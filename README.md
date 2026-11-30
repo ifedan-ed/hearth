@@ -488,6 +488,16 @@ mailbox.
   it does not allow when it is added and at every use (reading, syncing,
   sending); one added before is switched off with a notice, and nothing
   is deleted on its server.
+- Administration, Mail server: the outgoing mail Hearth sends itself
+  (invitations, sign-in codes, shares by mail, reminders, the weekly
+  summary) as the deployment set it: server and port, encryption, user,
+  whether a password is set (never the password) and the sender, each
+  with the setting it comes from. Read-only: the settings are MAIL_* in
+  the deployment and the password a secret file. Send test mail sends a
+  short message to an address (the admin's own by default) and shows
+  the server's own answer, "250 2.0.0 Ok: queued as ..." or its
+  refusal with the step, code and words; placeholder addresses are
+  refused. Mailboxes and the mail policy are linked from there.
 - All mailboxes together or one at a time, from the Mailboxes list in the
   sidebar or, on a phone, the mailbox sheet behind the avatar in Mail's
   header. The folders (Inbox, Starred, Sent, Drafts, Archive, Junk,
@@ -1907,6 +1917,37 @@ Photos folder or have opened Photos. docs/photos.md is the whole plan;
 albums, phone backup, import from Immich, places, people and search come
 in its later steps.
 
+## Administration, System
+
+One page for how the server and Hearth are doing now and over the last
+hour, refreshed every 10 seconds while it is open (and not at all while
+it is closed or the tab is hidden):
+
+- Server: the load over 1, 5 and 15 minutes with the processors, the
+  share of processor time in use, memory and swap, and the file store's
+  disk (local storage).
+- Each Hearth process (web and jobs when they run apart): how long it
+  has been up, its build and Go version, its processors and memory
+  against its container's limits, the Go runtime's memory and
+  goroutines, its network in and out, and for the process answering
+  people the requests and 5xx errors in the last hour.
+- Database: its size, connections against max_connections, statements
+  averaging over 250 ms (pg_stat_statements), the search index's tables
+  and Valkey's memory.
+- Background work: the lanes with work waiting or running, linked to
+  Jobs.
+- Services: Office, the virus scanner, LiteLLM, Qdrant, Vaultwarden,
+  LanguageTool, LiveKit and the mail server, each answering or not (only
+  those set up), asked at most every 30 seconds.
+- People: accounts active in the last 5 minutes, 24 hours and 7 days;
+  accounts, files and storage, shares and links.
+
+Small lines show the last hour, a point a minute. Each process samples
+itself every 10 seconds (its cgroup, /proc, the Go runtime and its own
+request counters) into Valkey; nothing runs a shell command and nothing
+is added to a request. GRAFANA_DASHBOARD_URL adds a link to the Grafana
+dashboard for anything older.
+
 ## Weekly summary for admins
 
 Once a week Hearth mails its admins a short summary, through the same mail
@@ -1930,9 +1971,9 @@ read back from an older report, and a healthy server gets none:
   security.virus_found).
 - Personal storage or a space's library at 90% of its quota or more, and the
   file store's disk with less than 10% free (local storage only).
-- Engines that do not answer: Office, the virus scanner, LiteLLM, Qdrant
-  and Vaultwarden, each only when set up. An engine is asked twice, 15 s
-  apart, and listed only when both fail.
+- Engines that do not answer: Office, the virus scanner, LiteLLM, Qdrant,
+  Vaultwarden, LanguageTool and Talk's LiveKit, each only when set up.
+  An engine is asked twice, 15 s apart, and listed only when both fail.
 - 25 or more ERROR lines logged in the week, with the most frequent.
 
 Backups are not in the summary: they are made by ops-ansible on the host,
@@ -2734,6 +2775,7 @@ every mistake named.
 | HEARTH_ROLE | all | What `hearth serve` runs: web (the web app, the API, sync, the live events; no job), jobs (every job lane and timed job, the mail indexer; LISTEN answers only /healthz and /readyz) or all of it. A server with background work to spare its people runs one web and one jobs process of the same image (deploy/docker-compose.yml) |
 | LISTEN | :8080 | Web app and API (with HEARTH_ROLE=jobs, the health checks only) |
 | METRICS_LISTEN | empty (off) | Prometheus /metrics, never public |
+| GRAFANA_DASHBOARD_URL | empty (no link) | The Grafana dashboard Administration, System links to |
 | TRUSTED_PROXIES | empty | Addresses or CIDRs whose X-Forwarded-For is believed; behind a proxy on the Docker host, the gateway of every network the container is on. Without it every visitor has the proxy's address: the sign-in limit per address, the Security log and the Connect a device page's "another network" caution all need it |
 | SESSION_IDLE_HOURS | 168 | A session unused this long ends |
 | SESSION_MAX_DAYS | 30 | A session ends this long after sign-in |

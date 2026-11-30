@@ -247,6 +247,11 @@ func NewStore(c valkey.Client, idle, max, appIdle time.Duration) *Store {
 func (s *Store) indexTTL() time.Duration { return max(s.max, s.appIdle) }
 
 func key(id string) string     { return kv.Prefix + "sess:" + id }
+// ActiveKey is the sorted set of accounts by their sessions' last use (a
+// Unix time), written with each session; internal/sysinfo counts and
+// trims it.
+const ActiveKey = kv.Prefix + "active"
+
 func userKey(uid int64) string { return kv.Prefix + "usess:" + strconv.FormatInt(uid, 10) }
 func idOf(token string) string { s := sha256.Sum256([]byte(token)); return hex.EncodeToString(s[:]) }
 func random(n int) string {
@@ -341,6 +346,13 @@ func (s *Store) save(ctx context.Context, sess *Session, isNew bool) error {
 		// The per-user index lets "sign out everywhere" find every session;
 		// entries whose session expired are dropped when it is read.
 		cmds = append(cmds, s.kv.B().Sadd().Key(userKey(sess.UserID)).Member(sess.ID).Build())
+	}
+	if sess.State == Full {
+		// Who was here lately, for Administration, System's active
+		// people (internal/sysinfo): one entry per account, its score the
+		// last write of any of its sessions. It rides in this write,
+		// which a session makes at most once a minute (touchEvery).
+		cmds = append(cmds, s.kv.B().Zadd().Key(ActiveKey).ScoreMember().ScoreMember(float64(sess.LastSeen.Unix()), strconv.FormatInt(sess.UserID, 10)).Build())
 	}
 	if isNew || sess.App {
 		// A browser session outlives no one's indexTTL from its start, and

@@ -1,0 +1,9 @@
+/* Sparkline (ui/sparkline.tsx; docs/design-system.md, "Sparklines"): a
+   2 px line in the accent over a soft fill, as tall as a line of type
+   and a half; warn for a figure that is wrong when it rises (errors). */
+.sparkline { display: block; width: 100%; height: 32px; overflow: visible; }
+.sparkline-line { fill: none; stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; }
+.sparkline-accent .sparkline-line { stroke: var(--accent); }
+.sparkline-accent .sparkline-area { fill: var(--accent-soft); }
+.sparkline-warn .sparkline-line { stroke: var(--warn); }
+.sparkline-warn .sparkline-area { fill: var(--warn-soft); }

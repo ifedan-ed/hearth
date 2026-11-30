@@ -9,6 +9,7 @@ import { DropOverlay } from '../../ui/dropzone'
 import { lazy, Suspense, useLayoutEffect, useState, type ReactNode } from 'react'
 import { usePhone } from '../../lib/media'
 import { EditorBar } from '../../ui/editorbar'
+import { Sparkline } from '../../ui/sparkline'
 import { Icon } from '../../ui/icons'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { Avatar, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, Loading, PasswordField, Switch, ask, toast } from '../../ui/ui'
@@ -155,6 +156,13 @@ export function Design() {
           <span className="chips"><span className="chip">Work<button type="button" aria-label="Remove Work">×</button></span></span>
         </div>
         <Copy value="hearth-example-token" label="Token" />
+      </Group>
+
+      <Group title="Sparklines">
+        <div className="ds-sparks">
+          <Sparkline values={[12, 18, 15, 30, 26, 41, 38, 22, 19, 25, 31, 28]} max={100} label="Processors, last hour" />
+          <Sparkline values={[0, 0, 1, 0, 3, 0, 0, 2, 0, 0]} tone="warn" label="Errors a minute, last hour" />
+        </div>
       </Group>
 
       <Group title="Menus, dialogs, toasts">

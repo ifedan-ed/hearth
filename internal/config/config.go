@@ -39,6 +39,10 @@ type Config struct {
 	// METRICS_LISTEN: where Prometheus scrapes /metrics, never the public
 	// address. Empty: no metrics are served.
 	MetricsListen string
+	// GRAFANA_DASHBOARD_URL: the Grafana dashboard that watches this
+	// Hearth, linked from Administration, System for anything older than
+	// its last hour. Empty: no link.
+	GrafanaDashboard string
 	// PUBLIC_URL: the address people use, e.g. https://hearth.example.
 	// It fixes the cookie's Secure flag, the passkeys' relying party and the
 	// origin every changing request must come from. http is allowed only for
@@ -83,21 +87,21 @@ type Config struct {
 	// the builds). Served from Administration, Get the apps, and to the
 	// apps' updaters. Empty: no releases are served. An absolute path.
 	AppReleasesDir string
-	Federation      Federation
-	Spaces          Spaces
-	Office          Office
-	PDF             PDF
-	OCR             OCR
-	Images          Images
-	Typst           Typst
-	Notes           Notes
-	Literature      Literature
-	Translate       Translate
-	Passwords       Passwords
-	Talk            Talk
-	Jobs            Jobs
-	Photos          Photos
-	Backup          Backup
+	Federation     Federation
+	Spaces         Spaces
+	Office         Office
+	PDF            PDF
+	OCR            OCR
+	Images         Images
+	Typst          Typst
+	Notes          Notes
+	Literature     Literature
+	Translate      Translate
+	Passwords      Passwords
+	Talk           Talk
+	Jobs           Jobs
+	Photos         Photos
+	Backup         Backup
 
 	// MIGRATE_ON_START: apply database migrations when serving starts
 	// (default true). Set false where a separate step runs `hearth migrate`
@@ -726,6 +730,7 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 		Role:             Role(r.oneOf("HEARTH_ROLE", string(RoleAll), string(RoleAll), string(RoleWeb), string(RoleJobs))),
 		Listen:           r.str("LISTEN", ":8080"),
 		MetricsListen:    r.str("METRICS_LISTEN", ""),
+		GrafanaDashboard: r.str("GRAFANA_DASHBOARD_URL", ""),
 		DatabaseURL:      r.required("DATABASE_URL"),
 		DatabaseMaxConns: int32(r.int("DATABASE_MAX_CONNS", 20, 2, 500)),
 		ValkeyURL:        r.required("VALKEY_URL"),
@@ -867,6 +872,9 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	}
 	if t := c.PDF.TSA; t != "" && !strings.HasPrefix(t, "http://") && !strings.HasPrefix(t, "https://") {
 		r.fail("PDF_TSA_URL: an http or https address")
+	}
+	if u := c.GrafanaDashboard; u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+		r.fail("GRAFANA_DASHBOARD_URL: an http or https address")
 	}
 	c.Notes = Notes{ClipAllowPrivate: r.bool("NOTES_CLIP_ALLOW_PRIVATE", false)}
 	c.Translate = Translate{URL: r.str("LIBRETRANSLATE_URL", "")}

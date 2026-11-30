@@ -1,4 +1,4 @@
-// Administration: users, groups, jobs, the audit log, the weekly summary
+// Administration: the system, users, groups, mail, jobs, the audit log, the weekly summary
 // and the design system's catalogue (other modules add their own
 // sections), for admins only.
 import { lazyNamed, type HearthModule } from '../shell/modules'
@@ -11,11 +11,15 @@ export const admin: HearthModule = {
   visible: (u) => u.isAdmin || u.groupAdmin,
   screen: lazyNamed(() => import('../shell/Sections'), 'AdminScreen'),
   admin: [
+    // How the server and Hearth are doing (internal/sysinfo).
+    { id: 'system', title: 'System', icon: 'activity', order: 5, component: lazyNamed(() => import('../screens/admin/System'), 'System') },
     { id: 'users', title: 'Users', icon: 'user', order: 10, component: lazyNamed(sections, 'UsersSection') },
     { id: 'invites', title: 'Invitations', icon: 'mail', order: 15, groupAdmins: true, component: lazyNamed(sections, 'Invites') },
     { id: 'security', title: 'Security', icon: 'shield', order: 25, component: lazyNamed(sections, 'Security') },
     // The organisation's identity provider (docs/plans/organisations.md, O10a).
     { id: 'signin', title: 'Sign-in', icon: 'key', order: 26, component: lazyNamed(() => import('../screens/admin/SignInProvider'), 'SignInProvider') },
+    // The outgoing mail's settings (read-only) and a test message.
+    { id: 'mail-server', title: 'Mail server', icon: 'send', order: 26.5, component: lazyNamed(() => import('../screens/admin/MailServer'), 'MailServer') },
     // New members' Hearth Mail mailboxes (internal/mailprov).
     { id: 'mailboxes', title: 'Mailboxes', icon: 'mail', order: 27, component: lazyNamed(() => import('../screens/admin/Mailboxes'), 'Mailboxes') },
     // Legal holds (docs/plans/organisations.md, O7).

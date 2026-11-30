@@ -27,7 +27,8 @@ import (
 // starts, and why there:
 //
 //	both  the machine's load reading (the lanes pause on it; Admin, Jobs
-//	      shows it), the request and error tally, the metrics listener
+//	      shows it), the request and error tally, the metrics listener,
+//	      the process's sample for Admin, System
 //	web   the sync restore guard, team spaces, the web app and API, the
 //	      live event stream's subscription, Copilot stops, the virus
 //	      scanner's watch (its outage notice goes out once), Office's
@@ -66,6 +67,10 @@ func serve() error {
 		h = a.HealthHandler()
 	}
 	go a.Load.Watch(ctx, 5*time.Second)
+	// This process's own figures for Administration, System, every 10 s
+	// into Valkey (internal/sysinfo): the page is served by web and must
+	// show jobs too, and neither can read the other's memory.
+	go a.System.Run(ctx)
 	// The job runner: on the stop it lets running jobs finish for a few
 	// seconds, then stops and releases them to the next instance; serve
 	// waits for that (jobsDone) before the process ends.
