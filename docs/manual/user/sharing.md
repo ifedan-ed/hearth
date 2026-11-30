@@ -1,0 +1,141 @@
+# Sharing
+
+You can share any file or folder with people and groups in your
+organisation, with teams, with people outside by their email address,
+and with people on other Nextcloud or Hearth servers. A public link lets
+anyone who has it open the item, with a password and an end date if you
+want them.
+
+A share never gives more than you have yourself: if you can only view a
+folder, you cannot let someone else edit it.
+
+## Sharing with people
+
+1. Open the item's details and its Sharing section. With one item
+   selected, Share does the same.
+2. In Share with, start typing a name, an email address or a group. Pick
+   the person, group or team from the list.
+3. The share starts as Can view. Use the list next to the name to change
+   it to Can edit.
+
+![The Sharing section with one person and one link](../images/sharing-panel.png)
+
+The person sees the item under Shared, With you, and gets a
+notification.
+
+### Roles
+
+- Can view: open and download.
+- Can edit: also change, add and delete (for a folder, its contents).
+- Custom appears when the rights were set some other way, for example
+  from the Nextcloud apps.
+
+Under More for a person there is May share on. With it ticked, they may
+share the item with others, never with more rights than they have.
+
+To end a share, select Stop sharing with that person (the cross on the
+row).
+
+### Who can reach an item
+
+The Sharing section lists everyone who can reach the item and why: the
+owner, its own shares, shares of a folder above it ("Through Projects"),
+and the members of a space ("Through the space Marketing"). Only the
+shares made on the item itself can be changed there.
+
+## Sharing with people outside
+
+Type a full email address in Share with and pick it. If the address has
+no account, Hearth makes it a guest and mails them what you shared.
+Guests sign in with a code sent to that address; they have no password.
+A guest sees only what is shared with them, cannot share anything
+themselves, and is switched off after a long time without signing in.
+
+Your organisation may turn guests off. The address is then not offered.
+
+## Sharing with another server
+
+To share with someone on another Nextcloud or Hearth server, type their
+federated address, `name@server`, for example
+`ana@cloud.example.org`, and pick it.
+
+Shares that people on other servers send you come in the same way.
+Not in the web app yet: a list of offered shares to accept or decline.
+
+## What others share with you
+
+Shared in the navigation has three tabs: With you, By you and Links.
+
+Something new shared with you waits under With you. It already opens
+from there, and search, Recent and the Copilot find it. To have it among
+your own files (and on your synced devices), select Add to My files. If
+you already have something with the same name, it arrives as, for
+example, "Team (2)".
+
+To stop seeing something shared with you, choose Leave share from its
+menu in your files. The owner's copy is not touched.
+
+## Public links
+
+1. In the Sharing section, select Create link.
+2. Copy the Link address and send it.
+
+Each link has its own settings:
+
+- Access: Can view, Can edit, or for folders Upload only.
+- Expires: an end date; select No expiry to remove it.
+- Password: select Add to set one, Change to replace it, Remove to take
+  it off.
+- More options for the link:
+  - Hide download: visitors can view but not download.
+  - Download limit: how many full downloads are allowed (viewing in the
+    page does not count).
+  - Label: a name for the link, so you can tell several apart.
+
+Select Send link by mail to mail the address to someone. To end a
+link, select Delete link; it stops working at once.
+
+A visitor with a password-protected link types the password once per
+browser. Wrong guesses are slowed down, as on the sign-in page.
+
+### Upload-only links
+
+A folder's link with Access set to Upload only works as a drop box.
+Visitors can upload files but cannot see what is in the folder, and
+their uploads never replace files already there.
+
+### When your organisation sets rules
+
+Your organisation can require a password and an end date for every link,
+limit how far ahead the end date may be, or turn public links off. When
+a password is required, the Sharing section asks for the Link password
+before it makes the link. Links made before public links were turned off
+stop working while the rule is in place.
+
+## Watermarks
+
+Your organisation can mark files that are seen but not owned. When this
+is on:
+
+- PDFs and pictures opened through a public link carry the link and the
+  time.
+- PDFs and pictures you can only view (shared with you as Can view, or
+  in a space you only read) carry your name, your email address and the
+  time, also when you download them.
+- Office documents you can only view open in a secure view with the same
+  mark.
+
+Files in end-to-end encrypted folders are never marked, because Hearth
+cannot read them. Files copied by the sync apps or over WebDAV are the
+stored files, without a mark.
+
+## Comments
+
+The Comments section of a file's details is shared by everyone who can
+see the file. See [Files](files.md#comments).
+
+## Sharing encrypted folders
+
+End-to-end encrypted folders are shared with people only, not with
+groups, teams or plain links. See [Encrypted
+folders](encrypted-folders.md).

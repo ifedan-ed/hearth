@@ -12076,6 +12076,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/rooms/{room}/scheduled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The person's messages to send later in a room, soonest first */
+        get: operations["talk-scheduled"];
+        put?: never;
+        /** Keep a sealed message to send later */
+        post: operations["talk-schedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/scheduled/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change one of the person's messages to send later: its text (sealed again) or its time */
+        put: operations["talk-schedule-edit"];
+        post?: never;
+        /** Delete one of the person's messages to send later */
+        delete: operations["talk-schedule-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/scheduled/{id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send one of the person's messages to send later now */
+        post: operations["talk-schedule-now"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/threads/{root}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A thread: its root, the replies and the reactions on them, oldest first, with their senders' keys */
+        get: operations["talk-thread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/threads/{root}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Mark a thread the person is in as read */
+        put: operations["talk-thread-read"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/rooms/{room}/typing": {
         parameters: {
             query?: never;
@@ -12153,6 +12240,23 @@ export interface paths {
         };
         /** The person's teams, to open a conversation to */
         get: operations["talk-teams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The threads the person is in, the most recent reply first, with unread counts */
+        get: operations["talk-my-threads"];
         put?: never;
         post?: never;
         delete?: never;
@@ -20382,6 +20486,22 @@ export interface components {
             sender: number;
             /** Format: int64 */
             seq: number;
+            thread?: components["schemas"]["TalkThreadInfo"];
+        };
+        TalkMyThread: {
+            /** Format: date-time */
+            lastAt: string;
+            /** Format: int64 */
+            replies: number;
+            /** Format: int64 */
+            room: number;
+            root: components["schemas"]["TalkMessage"];
+            /** Format: int64 */
+            unread: number;
+        };
+        TalkMyThreadsOutputBody: {
+            signers: components["schemas"]["TalkSigner"][];
+            threads: components["schemas"]["TalkMyThread"][];
         };
         TalkNewGeneration: {
             commitment: string;
@@ -20513,8 +20633,47 @@ export interface components {
             role: string;
             rotate: boolean;
             /** Format: int64 */
+            scheduled: number;
+            /** Format: int64 */
+            scheduledStale: number;
+            /** Format: int64 */
+            threadUnread: number;
+            /** Format: int64 */
             unread: number;
             waiting: boolean;
+        };
+        TalkScheduleEditInputBody: {
+            /**
+             * Format: date-time
+             * @description A new time
+             */
+            at?: string;
+            /** @description The message sealed again (a new text, or the room's new keys) */
+            body?: string;
+            generation?: components["schemas"]["TalkNewGeneration"];
+        };
+        TalkScheduleInputBody: {
+            /**
+             * Format: date-time
+             * @description When to send it
+             */
+            at: string;
+            /** @description The sealed message (HRTM), written now */
+            body: string;
+            /** @description The room's next key generation, made with it */
+            generation?: components["schemas"]["TalkNewGeneration"];
+        };
+        TalkScheduled: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            id: number;
+            message: components["schemas"]["TalkMessage"];
+            stale: boolean;
+        };
+        TalkScheduledListOutputBody: {
+            scheduled: components["schemas"]["TalkScheduled"][];
+            signers: components["schemas"]["TalkSigner"][];
         };
         TalkSelfOutputBody: {
             /** Format: int64 */
@@ -20564,6 +20723,24 @@ export interface components {
         };
         TalkTeamsOutputBody: {
             teams: components["schemas"]["TalkTeam"][];
+        };
+        TalkThreadInfo: {
+            /** Format: date-time */
+            lastAt: string;
+            /** Format: int64 */
+            replies: number;
+            /** Format: int64 */
+            unread: number;
+        };
+        TalkThreadPage: {
+            in: boolean;
+            messages: components["schemas"]["TalkMessage"][];
+            more: boolean;
+            /** Format: int64 */
+            replies: number;
+            signers: components["schemas"]["TalkSigner"][];
+            /** Format: int64 */
+            unread: number;
         };
         TalkUnlocked: {
             identities: components["schemas"]["TalkIdentity"][];
@@ -48881,6 +49058,236 @@ export interface operations {
             };
         };
     };
+    "talk-scheduled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkScheduledListOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkScheduleInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkScheduled"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-schedule-edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkScheduleEditInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkScheduled"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-schedule-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-schedule-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkSent"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-thread": {
+        parameters: {
+            query?: {
+                /** @description Messages after this sequence number; 0 from the root */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                room: number;
+                root: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkThreadPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-thread-read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                root: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "talk-typing": {
         parameters: {
             query?: never;
@@ -49017,6 +49424,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TalkTeamsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-my-threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkMyThreadsOutputBody"];
                 };
             };
             /** @description Error */

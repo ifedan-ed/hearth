@@ -1,0 +1,39 @@
+# The manual
+
+The user guide (`user/`) and the administration guide (`admin/`), written
+for the people who use and run Hearth. The same Markdown is shown in
+Hearth under Help (`/help`, packed by `web/scripts/help-docs.mjs`) and
+built as a static site (`npm run docs:site` in `web/`).
+
+## Layout
+
+- `user/index.md` and `admin/index.md` list their part's pages in order;
+  that list is the navigation in Help and on the site.
+- Each page starts with `# Title`. Links between pages are relative
+  (`files.md#versions`, `../admin/storage.md`).
+- Pictures are in `images/`, referenced as `../images/<name>.png`. They
+  are taken by `web/e2e/docs-shots.spec.ts` from sample data and copied
+  here with `node scripts/docs-images.mjs` (in `web/`).
+- `admin/configuration.md` has one `### NAME` entry for every setting in
+  `internal/config/config.go`. Its first line is `Default: ...` or
+  `Required ...`.
+
+## Style
+
+- Plain, direct sentences, in the second person for people using Hearth.
+- Short paragraphs; numbered steps for tasks.
+- Screen names exactly as Hearth shows them, in plain text: no bold, and
+  quotes only where a name would otherwise be unclear.
+- No marketing words, no "in this section" openings, no closing
+  summaries, no names of assistants or models.
+- Only what Hearth does today. Anything not released is said so in one
+  plain sentence.
+- Example hosts and sample data only (`hearth.example.org`, Contoso).
+
+## The check
+
+`npm run docs:check` (part of `npm run lint` and CI) fails when a setting
+in the code is missing from the configuration reference or the other way
+round, when a default differs, when a link or an anchor does not resolve,
+when a picture is missing or unused, when a page is not in its index, or
+on bold text and the words the style rules out.

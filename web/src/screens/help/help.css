@@ -1,0 +1,9 @@
+/* Help (screens/help): the search field atop the navigation, a page of
+   the manual at a reading width, search results with a line of context. */
+.help-search { margin: 8px 8px 4px; }
+.help-doc { max-width: 760px; padding-bottom: 48px; }
+/* The manual's screenshots: as wide as the text at most, with an edge so
+   a white screen stands apart from the page. */
+.help-doc img { max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.help-results { max-width: 760px; }
+.help-snippet { color: var(--muted); font-size: var(--font-size-200); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
