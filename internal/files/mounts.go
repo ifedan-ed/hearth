@@ -217,10 +217,13 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 		m    *mount
 		name string
 		save func(ctx context.Context, q *store.Queries, point string) error
+		// now reads where the mount is recorded at the moment (placeMount).
+		now placedNow
 	}
 	var placed, unplaced []arrival
 	taken := map[string]bool{PendingRoot: true}
 	keep := func(a arrival, recorded string) {
+		a.now.known = strings.Trim(recorded, "/")
 		if p := strings.Trim(recorded, "/"); p != "" && !taken[strings.ToLower(p)] {
 			a.m.point = p
 			taken[strings.ToLower(p)] = true
@@ -243,6 +246,11 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 			return q.SetMountPoint(ctx, store.SetMountPointParams{UserID: u.ID, StorageKey: key, Path: point})
 		}
 	}
+	pointNow := func(key string) placedNow {
+		return placedNow{read: func(ctx context.Context, q *store.Queries) (string, error) {
+			return q.MountPointOf(ctx, store.MountPointOfParams{UserID: u.ID, StorageKey: key})
+		}}
+	}
 
 	// Other modules' storages (spaces' libraries), where they say so.
 	for _, src := range s.mountSources {
@@ -257,7 +265,7 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 			}
 			have[x.Key] = true
 			keep(arrival{m: &mount{key: x.Key, backend: b, perm: x.Perm, kind: MountLibrary, versioned: versioned,
-				quotaKey: x.Key, limit: x.Limit, ownerKey: x.Key, ownerName: x.Name}, name: mountName(x.Name), save: savePoint(x.Key)}, recorded[x.Key])
+				quotaKey: x.Key, limit: x.Limit, ownerKey: x.Key, ownerName: x.Name}, name: mountName(x.Name), save: savePoint(x.Key), now: pointNow(x.Key)}, recorded[x.Key])
 		}
 	}
 
@@ -274,7 +282,7 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 		have[key] = true
 		// The backend is opened on first use, not for every request.
 		keep(arrival{m: &mount{key: key, perm: perm, kind: MountExternal, limit: -1, ownerKey: key, ownerName: e.Name},
-			name: mountName(e.Name), save: savePoint(key)}, recorded[key])
+			name: mountName(e.Name), save: savePoint(key), now: pointNow(key)}, recorded[key])
 	}
 
 	if s.remote != nil {
@@ -288,7 +296,7 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 				ownerKey: remoteKey(r.ID), ownerName: r.Owner}, name: mountName(r.Name),
 				save: func(ctx context.Context, q *store.Queries, point string) error {
 					return q.SetRemoteMountPath(ctx, store.SetRemoteMountPathParams{ID: id, MountPath: point})
-				}}, r.MountPath)
+				}, now: placedNow{read: func(ctx context.Context, q *store.Queries) (string, error) { return q.RemoteMountOf(ctx, id) }}}, r.MountPath)
 		}
 	}
 
@@ -346,7 +354,9 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 		}
 		keep(arrival{m: m, name: mountName(sh.ItemName), save: func(ctx context.Context, q *store.Queries, point string) error {
 			return q.SetShareMount(ctx, store.SetShareMountParams{ShareID: id, UserID: u.ID, Path: point})
-		}}, at)
+		}, now: placedNow{read: func(ctx context.Context, q *store.Queries) (string, error) {
+			return q.ShareMountOf(ctx, store.ShareMountOfParams{ShareID: id, UserID: u.ID})
+		}}}, at)
 	}
 
 	if placing {
@@ -387,7 +397,7 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 			}
 		}
 		for _, a := range unplaced {
-			point, err := s.placeMount(ctx, u, storage.Parent(a.name), storage.Name(a.name), true, taken, a.save)
+			point, err := s.placeMount(ctx, u, storage.Parent(a.name), storage.Name(a.name), true, taken, a.save, a.now)
 			if err != nil {
 				return nil, err
 			}

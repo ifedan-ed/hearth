@@ -389,7 +389,7 @@ test('a longer line stays on one row: centred, left and right', async ({ page, b
   await tool(page, 'Edit text and pictures')
   await expect(page.locator('.pdf-textlayer')).toBeAttached({ timeout: 30_000 })
   const cases: { from: string; to: string; edge: 'centre' | 'left' | 'right' }[] = [
-    { from: 'Chi Ogunleye', to: 'Chimamanda Ogunleye', edge: 'centre' },
+    { from: 'Ngozi Okafor', to: 'Ngozichukwu Okafor', edge: 'centre' },
     { from: 'Date: 27 November 2026', to: 'Date: 27 November 2026, at the hall', edge: 'left' },
     { from: 'Secretary', to: 'Club Secretary and Treasurer', edge: 'right' },
   ]

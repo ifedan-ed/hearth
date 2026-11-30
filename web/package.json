@@ -9,7 +9,9 @@
     "gen:api": "cd .. && go run ./cmd/hearth openapi > web/openapi.json && cd web && openapi-typescript openapi.json -o src/api/schema.d.ts && rm openapi.json",
     "test": "vitest run",
     "e2e": "playwright test",
-    "lint": "node scripts/lint-mobile.mjs && node scripts/lint-tokens.mjs",
+    "lint": "node scripts/lint-mobile.mjs && node scripts/lint-tokens.mjs && node scripts/docs-check.mjs",
+    "docs:check": "node scripts/docs-check.mjs",
+    "docs:site": "node scripts/docs-site.mjs",
     "audit:mobile": "E2E_AUDIT=all playwright test mobile.spec",
     "size": "node scripts/size.mjs",
     "icons": "node scripts/icons.mjs"

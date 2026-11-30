@@ -76,7 +76,7 @@ const overlap = (a: { x: number; y: number; width: number; height: number }, b: 
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 
 test('a book page edits in place: drawn, nothing else moves, notes beside the pages', async ({ page, baseURL }, info) => {
-  test.skip(isPhone(info), 'desktop editing; the phone edits in a sheet (pdf-textedit.spec.ts)')
+  test.skip(isPhone(info), 'desktop editing; phones: pdf-textedit.spec.ts')
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const s = await person(page, info, baseURL!, 'pdfbook')
@@ -170,7 +170,7 @@ test('a book page edits in place: drawn, nothing else moves, notes beside the pa
 })
 
 test('a note about the block stands beside the pages, never over their text', async ({ page, baseURL }, info) => {
-  test.skip(isPhone(info), 'the phone shows notes in its sheet')
+  test.skip(isPhone(info), 'desktop editing; phones: pdf-textedit.spec.ts')
   const s = await person(page, info, baseURL!, 'pdfnote')
   const id = await s.upload('/indented-book.pdf', fx('indented-book.pdf'))
   const ps = await s.paragraphs(id)

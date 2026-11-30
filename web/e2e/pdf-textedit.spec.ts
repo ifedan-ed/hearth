@@ -283,7 +283,9 @@ test('phone: a tap edits the text in place, the line above the keyboard; Done sa
   await shot(page, test.info(), `pdf-te-phone-2-keyboard-${browserName}`)
 
   // Typing: drawn on the page, in the block; the page itself is not drawn
-  // again (its canvas stays the same element).
+  // again (its canvas stays the same element, once drawn at the zoom the
+  // block opened at).
+  await settle(page, 1)
   await page.evaluate(() => { (document.querySelector('.page[data-page-number="1"] canvas') as HTMLCanvasElement & { kept?: boolean }).kept = true })
   await editor(page).evaluate((t: HTMLTextAreaElement) => { const at = t.value.indexOf('long stretches') + 'long'.length; t.setSelectionRange(at, at); document.dispatchEvent(new Event('selectionchange')) })
   await page.keyboard.insertText(' and costly')

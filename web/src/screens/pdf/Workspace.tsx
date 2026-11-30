@@ -24,7 +24,7 @@ import type { BlockSave } from './textedit/TextLayer'
 import type { TextBlock } from './textedit/model'
 import { reveal, useEditMode, type EditMode } from './EditMode'
 import { PhoneTools, type PhoneItem } from './PhoneTools'
-import { usePhone } from '../../lib/media'
+import { useMedia, usePhone } from '../../lib/media'
 import './pdf.css'
 
 const PagesPanel = lazy(() => import('./PagesPanel'))
@@ -146,8 +146,11 @@ export default function Workspace({ path }: ScreenProps) {
   // Touch screens and phone-wide windows: the panels are sheets at the
   // foot and text is edited with the bar on the keyboard (TextLayer).
   const phone = useMemo(() => matchMedia('(max-width: 720px), (pointer: coarse)').matches, [])
-  // Phone-wide: the one-row toolbar (PhoneTools).
+  // Phone-wide: the one-row toolbar (PhoneTools); under 375 px its Save is
+  // an icon tool (a button with words keeps a 16 px gutter, which the row
+  // has no room for there).
   const narrow = usePhone()
+  const tiny = useMedia('(max-width: 374px)')
 
   // The pdf.js viewer, made once for this screen.
   useEffect(() => {
@@ -565,8 +568,9 @@ export default function Workspace({ path }: ScreenProps) {
   const canRedo = redos.length > 0 && !busy
   // Save is on when there is something to save: what pdf.js's editors and
   // the form hold, or a text block open with changes (Save saves it).
-  const saveButton = info && canEdit && (
-    <Button kind="primary" icon="save" className="pdf-save" busy={saving || (narrow && busy)} disabled={!dirty && !textChanged} aria-label="Save" onClick={() => void save()}>Save</Button>
+  const saveButton = info && canEdit && (narrow && tiny
+    ? <button type="button" className="pdf-tool pdf-save-icon" aria-label="Save" title="Save" aria-busy={saving || busy} disabled={(!dirty && !textChanged) || saving || busy} onClick={() => void save()}><Icon name="save" size={20} /></button>
+    : <Button kind="primary" icon="save" className="pdf-save" busy={saving || (narrow && busy)} disabled={!dirty && !textChanged} aria-label="Save" onClick={() => void save()}>Save</Button>
   )
   const badges = (
     <>
@@ -700,6 +704,9 @@ export default function Workspace({ path }: ScreenProps) {
               </Suspense>
             )}
           </div>
+          {/* On a phone the page number is under More; the page in view
+              and the count stay on the pages' corner. */}
+          {narrow && pages > 0 && <div className="pdf-pageno pdf-pagechip">{page} of {pages}</div>}
           {!doc && !error && !info?.locked && <div className="pdf-loading"><Loading /></div>}
           {info?.locked && (
             <Suspense fallback={<Loading />}>
