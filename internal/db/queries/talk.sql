@@ -131,38 +131,79 @@ SELECT seq, created_at FROM talk_messages WHERE room_id = $1 AND sender_id = $2 
 -- Sending: the next sequence number and the message in one statement,
 -- only while the sender is a member and the generation is the room's
 -- current one; the sender's read point moves to it (what one writes, one
--- has read). Only a written message (kind 1) counts towards unread
--- (msgs, num) and moves the room up the list (last_at): a reaction does
--- neither. Gives the members to deliver to. No row: not a member, or the
--- generation is not current.
+-- has read). Only a written message (kind 1) in the chat itself counts
+-- towards unread (msgs, num) and moves the room up the list (last_at): a
+-- reaction does neither, and nor does a reply in a thread (kind 1 whose
+-- ref names its root, a written message of the chat). A reply counts in
+-- its thread (talk_threads.replies) instead: its writer is in the thread
+-- and has read it, its root's writer is in it from the first reply.
+-- Gives the members to deliver to and, for a reply, the thread's replies
+-- and who is in it. No row: not a member, the generation is not current,
+-- or the root is not a message of the chat.
 -- name: TalkSend :one
 WITH r AS (
-    UPDATE talk_rooms tr SET last_seq = tr.last_seq + 1, msgs = tr.msgs + (@kind::smallint = 1)::int,
-        last_at = CASE WHEN @kind::smallint = 1 THEN now() ELSE tr.last_at END
+    UPDATE talk_rooms tr SET last_seq = tr.last_seq + 1, msgs = tr.msgs + (@kind::smallint = 1 AND @ref::bigint = 0)::int,
+        last_at = CASE WHEN @kind::smallint = 1 AND @ref::bigint = 0 THEN now() ELSE tr.last_at END
     WHERE tr.id = @room_id AND tr.gen = @gen AND NOT tr.rotate
       AND EXISTS (SELECT 1 FROM talk_members em WHERE em.room_id = @room_id AND em.user_id = @sender_id)
+      AND (@kind::smallint <> 1 OR @ref::bigint = 0 OR EXISTS (
+          SELECT 1 FROM talk_messages rt WHERE rt.room_id = @room_id AND rt.seq = @ref::bigint AND rt.kind = 1 AND rt.ref = 0))
     RETURNING tr.last_seq, tr.msgs
 ), ins AS (
     INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, ref, gen, body, num)
-    SELECT @room_id, r.last_seq, @sender_id, @client_id, @kind::smallint, @ref, @gen, @body, r.msgs FROM r
+    SELECT @room_id, r.last_seq, @sender_id, @client_id, @kind::smallint, @ref::bigint, @gen, @body, r.msgs FROM r
     RETURNING talk_messages.seq, talk_messages.created_at, talk_messages.num
 ), rd AS (
     UPDATE talk_members rm SET read_seq = (SELECT ins.seq FROM ins), read_msgs = (SELECT ins.num FROM ins)
     WHERE rm.room_id = @room_id AND rm.user_id = @sender_id AND EXISTS (SELECT 1 FROM ins)
+), th AS (
+    INSERT INTO talk_threads AS t (room_id, root_seq, replies, last_seq, last_at)
+    SELECT @room_id, @ref::bigint, 1, ins.seq, ins.created_at FROM ins WHERE @kind::smallint = 1 AND @ref::bigint > 0
+    ON CONFLICT (room_id, root_seq) DO UPDATE SET replies = t.replies + 1, last_seq = EXCLUDED.last_seq, last_at = EXCLUDED.last_at
+    RETURNING t.replies
+), tw AS (
+    INSERT INTO talk_thread_members AS w (room_id, root_seq, user_id, read_replies, notified_replies)
+    SELECT @room_id, @ref::bigint, @sender_id, th.replies, th.replies FROM th
+    ON CONFLICT (room_id, root_seq, user_id) DO UPDATE SET read_replies = EXCLUDED.read_replies, notified_replies = EXCLUDED.notified_replies
+), ta AS (
+    INSERT INTO talk_thread_members (room_id, root_seq, user_id)
+    SELECT @room_id, @ref::bigint, rt.sender_id FROM th, talk_messages rt
+    WHERE rt.room_id = @room_id AND rt.seq = @ref::bigint AND rt.sender_id <> @sender_id
+      AND EXISTS (SELECT 1 FROM users u WHERE u.id = rt.sender_id)
+    ON CONFLICT DO NOTHING
 )
-SELECT ins.seq, ins.created_at, (SELECT array_agg(tm.user_id)::bigint[] FROM talk_members tm WHERE tm.room_id = @room_id) AS members
+SELECT ins.seq, ins.created_at, (SELECT array_agg(tm.user_id)::bigint[] FROM talk_members tm WHERE tm.room_id = @room_id) AS members,
+       coalesce((SELECT th.replies FROM th), 0)::bigint AS replies,
+       (SELECT array_agg(f.u)::bigint[] FROM (
+           SELECT x.user_id AS u FROM talk_thread_members x WHERE x.room_id = @room_id AND x.root_seq = @ref::bigint AND EXISTS (SELECT 1 FROM th)
+           UNION SELECT @sender_id::bigint WHERE EXISTS (SELECT 1 FROM th)
+           UNION SELECT rt.sender_id FROM talk_messages rt WHERE rt.room_id = @room_id AND rt.seq = @ref::bigint AND EXISTS (SELECT 1 FROM th)
+       ) f) AS following
 FROM ins;
 
--- A page of messages before a sequence number, newest first (scrolling
--- back): one index range on the primary key.
+-- A page of the chat's messages before a sequence number, newest first
+-- (scrolling back): one index range on the primary key. Replies in
+-- threads are left out (the thread lists them); a thread's root comes
+-- with its replies, last reply and the person's unread in it.
 -- name: TalkMessagesBefore :many
-SELECT seq, sender_id, kind, ref, gen, body, created_at FROM talk_messages
-WHERE room_id = $1 AND seq < $2 ORDER BY seq DESC LIMIT $3;
+SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at,
+       coalesce(t.replies, 0)::bigint AS replies, t.last_at AS thread_at,
+       coalesce(t.replies - tm.read_replies, 0)::bigint AS thread_unread
+FROM talk_messages m
+LEFT JOIN talk_threads t ON t.room_id = m.room_id AND t.root_seq = m.seq
+LEFT JOIN talk_thread_members tm ON tm.room_id = t.room_id AND tm.root_seq = t.root_seq AND tm.user_id = @user_id
+WHERE m.room_id = @room_id AND m.seq < @seq AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq DESC LIMIT @lim;
 
--- Messages after a sequence number, oldest first (catching up).
+-- The chat's messages after a sequence number, oldest first (catching
+-- up), as TalkMessagesBefore.
 -- name: TalkMessagesAfter :many
-SELECT seq, sender_id, kind, ref, gen, body, created_at FROM talk_messages
-WHERE room_id = $1 AND seq > $2 ORDER BY seq LIMIT $3;
+SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at,
+       coalesce(t.replies, 0)::bigint AS replies, t.last_at AS thread_at,
+       coalesce(t.replies - tm.read_replies, 0)::bigint AS thread_unread
+FROM talk_messages m
+LEFT JOIN talk_threads t ON t.room_id = m.room_id AND t.root_seq = m.seq
+LEFT JOIN talk_thread_members tm ON tm.room_id = t.room_id AND tm.root_seq = t.root_seq AND tm.user_id = @user_id
+WHERE m.room_id = @room_id AND m.seq > @seq AND NOT (m.kind = 1 AND m.ref > 0) ORDER BY m.seq LIMIT @lim;
 
 -- The read point moves forward only and never past the last message; the
 -- count of written messages read comes from the message there (one
@@ -186,11 +227,16 @@ SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, 
        coalesce(lm.created_at, r.created_at) AS last_msg_at,
        coalesce(p.id, 0)::bigint AS peer_id, coalesce(p.username, '')::text AS peer_username,
        coalesce(p.display_name, '')::text AS peer_display_name,
-       (r.gen > 0 AND NOT EXISTS (SELECT 1 FROM talk_room_keys k WHERE k.room_id = r.id AND k.gen = r.gen AND k.user_id = m.user_id))::boolean AS waiting
+       (r.gen > 0 AND NOT EXISTS (SELECT 1 FROM talk_room_keys k WHERE k.room_id = r.id AND k.gen = r.gen AND k.user_id = m.user_id))::boolean AS waiting,
+       (SELECT coalesce(sum(t.replies - tw.read_replies), 0) FROM talk_thread_members tw
+        JOIN talk_threads t ON t.room_id = tw.room_id AND t.root_seq = tw.root_seq
+        WHERE tw.user_id = m.user_id AND tw.room_id = r.id)::bigint AS thread_unread,
+       (SELECT count(*) FROM talk_scheduled sc WHERE sc.sender_id = m.user_id AND sc.room_id = r.id)::bigint AS scheduled,
+       (SELECT count(*) FROM talk_scheduled sc WHERE sc.sender_id = m.user_id AND sc.room_id = r.id AND sc.stale)::bigint AS scheduled_stale
 FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
 LEFT JOIN LATERAL (
     SELECT seq, sender_id, body, created_at FROM talk_messages x
-    WHERE x.room_id = r.id AND x.kind = 1 ORDER BY x.seq DESC LIMIT 1
+    WHERE x.room_id = r.id AND x.kind = 1 AND x.ref = 0 ORDER BY x.seq DESC LIMIT 1
 ) lm ON true
 LEFT JOIN LATERAL (
     SELECT u.id, u.username, u.display_name FROM talk_members o JOIN users u ON u.id = o.user_id

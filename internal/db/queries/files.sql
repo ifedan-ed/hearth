@@ -585,3 +585,14 @@ GROUP BY 1;
 -- with every change a sync client sees (sizes, names, contents).
 -- name: StorageVersion :one
 SELECT coalesce((SELECT epoch || ':' || seq FROM fs_feed_heads WHERE storage_key = $1), '')::text;
+
+-- Where one mount of a person is recorded now (inside the hold that
+-- places it: another table built at once may have placed it meanwhile).
+-- name: MountPointOf :one
+SELECT coalesce((SELECT path FROM mount_points WHERE user_id = $1 AND storage_key = $2), '')::text;
+
+-- name: ShareMountOf :one
+SELECT coalesce((SELECT path FROM share_mounts WHERE share_id = $1 AND user_id = $2 AND NOT hidden), '')::text;
+
+-- name: RemoteMountOf :one
+SELECT coalesce((SELECT mount_path FROM remote_shares WHERE id = $1), '')::text;

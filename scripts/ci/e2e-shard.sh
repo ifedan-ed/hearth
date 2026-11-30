@@ -6,7 +6,7 @@
 #
 # This is web/e2e/README.md's "A complete local run" in one script, the
 # steps dellrun's Playwright job takes too: the services come from
-# scripts/test.sh --keep (Postgres, Valkey, MinIO, Vaultwarden, Qdrant,
+# scripts/test.sh --keep (Postgres, Valkey, S3 (Silo), Vaultwarden, Qdrant,
 # the inbuxa mail server, and Dovecot with its SMTP for Hearth's own
 # mail), and the stand-in model, timestamp authority and clamd from their
 # switches. Office (its own run), the real model and the 100,000-photo

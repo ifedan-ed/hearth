@@ -6,7 +6,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { ago } from '../../lib/format'
-import { Link, match, navigate } from '../../lib/router'
+import { Link, match, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
@@ -46,6 +46,20 @@ const loadMedia = () => import('./media/Picker')
 const MediaPicker = lazy(loadMedia)
 const Rich = lazy(() => import('./media/Rich'))
 
+// Threads and send later (thread.tsx, later.tsx): the thread panel, the
+// Threads view, the send button's menu, a custom time and the scheduled
+// messages; each a chunk of its own, fetched when first opened (or its
+// button pointed at).
+const loadThread = () => import('./thread')
+const ThreadPanel = lazy(() => loadThread().then((m) => ({ default: m.ThreadPanel })))
+const ThreadsView = lazy(() => loadThread().then((m) => ({ default: m.ThreadsView })))
+const loadLater = () => import('./later-ui')
+const SendLater = lazy(() => loadLater().then((m) => ({ default: m.SendLater })))
+const ScheduledPanel = lazy(() => loadLater().then((m) => ({ default: m.ScheduledPanel })))
+// The composer's + menu (plus.tsx): what can be put into the chat.
+const loadPlus = () => import('./plus')
+const PlusMenu = lazy(() => loadPlus().then((m) => ({ default: m.PlusMenu })))
+
 // Picking: the picker is open for the composer or for a message's
 // reaction; media: the GIFs, stickers and xkcd picker (with /xkcd's words).
 type Picking = { anchor: DOMRect; seq?: number }
@@ -67,6 +81,7 @@ export default function Talk({ boot, path }: ScreenProps) {
   const m = match('/talk/r/:id', path)
   const roomId = m ? Number(m.id) : null
   const link = match('/talk/join/:token', path)?.token
+  const threads = path === '/talk/threads'
   const st = useTalk()
   const [making, setMaking] = useState<MakingWhat | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
@@ -81,17 +96,18 @@ export default function Talk({ boot, path }: ScreenProps) {
   const room = roomId ? st.rooms.find((r) => r.id === roomId) : undefined
   const guest = user.kind === 'guest'
   return (
-    <AppFrame className={`talk${roomId || link ? ' has-room' : ''}`}>
+    <AppFrame className={`talk${roomId || link || threads ? ' has-room' : ''}`}>
       <div className="talk-body">
         <section className="talk-list-col" aria-label="Chats">
-          <RoomList rooms={st.rooms} status={st.status} error={st.error} selected={roomId}
+          <RoomList rooms={st.rooms} status={st.status} error={st.error} selected={roomId} threads={threads}
             onNew={(e) => {
               const r = e.currentTarget.getBoundingClientRect()
               setMenu({ x: r.left, y: r.bottom + 4 })
             }} />
         </section>
         <section className="talk-room-col" aria-label={room ? roomName(room) : 'Chat'}>
-          {link ? <Suspense fallback={<Loading />}>{st.status === 'ready' ? <JoinLink token={link} /> : <Loading />}</Suspense>
+          {threads ? <Suspense fallback={<Loading />}><ThreadsView rooms={st.rooms} ready={st.status === 'ready'} /></Suspense>
+            : link ? <Suspense fallback={<Loading />}>{st.status === 'ready' ? <JoinLink token={link} /> : <Loading />}</Suspense>
             : roomId && room ? <RoomPane key={roomId} room={room} me={user.id} copilot={boot.copilot && !guest} calls={st.calls} /> : roomId && st.status === 'ready' ? (
               <Empty icon="chat" text="This chat is not there" />
             ) : roomId ? <Loading /> : <div className="talk-none"><Icon name="chat" size={48} /></div>}
@@ -105,9 +121,11 @@ export default function Talk({ boot, path }: ScreenProps) {
 const ROW = 68
 
 // RoomList is the person's chats, most recent first, filtered as typed.
-function RoomList({ rooms, status, error, selected, onNew }: {
-  rooms: Room[]; status: string; error?: string; selected: number | null; onNew: (e: MouseEvent<HTMLButtonElement>) => void
+function RoomList({ rooms, status, error, selected, threads, onNew }: {
+  rooms: Room[]; status: string; error?: string; selected: number | null; threads: boolean; onNew: (e: MouseEvent<HTMLButtonElement>) => void
 }) {
+  // Replies unread in the threads the person is in, over every room.
+  const threadUnread = useMemo(() => rooms.reduce((n, r) => n + r.threadUnread, 0), [rooms])
   const [q, setQ] = useState('')
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
@@ -124,6 +142,12 @@ function RoomList({ rooms, status, error, selected, onNew }: {
         </div>
         <IconButton icon="plus" label="New" aria-haspopup="menu" onPointerEnter={loadPanels} onFocus={loadPanels} onClick={onNew} />
       </div>
+      <Link href="/talk/threads" className={`talk-row talk-threads-row${threads ? ' active' : ''}${threadUnread ? ' unread' : ''}`} aria-current={threads ? 'page' : undefined}
+        onPointerEnter={loadThread} onFocus={loadThread}>
+        <Icon name="comment" size={20} />
+        <span className="talk-row-name">Threads</span>
+        {threadUnread > 0 && <span className="talk-unread" aria-label={`${threadUnread} unread`}>{threadUnread > 99 ? '99+' : threadUnread}</span>}
+      </Link>
       {status === 'error' && <div className="talk-list-error"><ErrorText error={new Error(error)} /><Button onClick={() => location.reload()}>Try again</Button></div>}
       {(status === 'opening' || status === 'idle') && !rooms.length ? <Loading /> : shown.length === 0 && status === 'ready' ? (
         <div className="talk-list-empty"><Empty icon="chat" text={q ? 'No chat matches' : 'No chats yet'}>{!q && <Button kind="primary" icon="plus" aria-haspopup="menu" onClick={onNew}>New</Button>}</Empty></div>
@@ -182,8 +206,16 @@ export function RoomAvatar({ r, size, link }: { r: Pick<Room, 'id' | 'kind' | 'p
 export const pictureUrl = (room: number, stamp: number, link?: string) =>
   `/api/v1/talk/pictures/${room}?v=${stamp}${link ? `&link=${link}` : ''}`
 
+// clearField empties the composer after its text went another way (sent
+// later), as a send does.
+export function clearField(el: HTMLTextAreaElement) {
+  el.value = ''
+  el.style.height = 'auto'
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
 // shortTime is a list's time: the hour today, the day this week, the date.
-function shortTime(iso: string): string {
+export function shortTime(iso: string): string {
   const d = new Date(iso)
   const now = new Date()
   if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -210,6 +242,23 @@ function presenceLine(r: Room): string {
 export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; me: number; copilot: boolean; embedded?: boolean; calls?: boolean }) {
   const msgs = useRoomMessages(room.id)
   const [details, setDetails] = useState(false)
+  // The thread open beside the chat (?thread=<root>), or a new one.
+  const search = useSearch()
+  const linked = Number(new URLSearchParams(search).get('thread')) || 0
+  const [making, setMaking] = useState(false)
+  const thread: number | 'new' | null = making ? 'new' : linked || null
+  const openThreadAt = useCallback((root: number) => {
+    setMaking(false)
+    navigate(`/talk/r/${room.id}?thread=${root}`)
+  }, [room.id])
+  const closeThreadPanel = () => {
+    setMaking(false)
+    if (linked) navigate(`/talk/r/${room.id}`)
+  }
+  // The + menu and the send button's menu, by where they were opened.
+  const [plus, setPlus] = useState<DOMRect | null>(null)
+  const [later, setLater] = useState<{ anchor: DOMRect; text: string } | null>(null)
+  const [scheduled, setScheduled] = useState(false)
   const [picking, setPicking] = useState<Picking | null>(null)
   const [media, setMedia] = useState<Media | null>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
@@ -236,9 +285,25 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         <IconButton icon="info" label="Chat details" aria-pressed={details} onPointerEnter={loadPanels} onFocus={loadPanels} onClick={() => setDetails(!details)} />
       </header>}
       {calls && room.call && <Suspense fallback={null}><CallStrip room={room} me={me} /></Suspense>}
-      <Messages room={room} me={me} msgs={msgs.messages} calls={msgs.calls} reacts={msgs.reacts} more={msgs.more} loading={msgs.loading} onMore={onMore} />
+      <Messages room={room} me={me} msgs={msgs.messages} calls={msgs.calls} reacts={msgs.reacts} more={msgs.more} loading={msgs.loading} onMore={onMore}
+        onThread={room.kind === 'file' ? undefined : openThreadAt} />
       {room.waiting && <div className="talk-waiting" role="status">Waiting for a member to share the keys</div>}
-      <Composer room={room} field={composer} onEmoji={(anchor) => setPicking({ anchor })} onMedia={setMedia} copilot={copilot} />
+      {room.scheduled > 0 && (
+        <button type="button" className="talk-scheduled-bar" onPointerEnter={loadLater} onFocus={loadLater} onClick={() => setScheduled(true)}>
+          <Icon name="scheduled" size={16} />{room.scheduled === 1 ? '1 scheduled message' : `${room.scheduled} scheduled messages`}
+        </button>
+      )}
+      <Composer room={room} field={composer} onEmoji={(anchor) => setPicking({ anchor })} onMedia={setMedia} copilot={copilot}
+        onPlus={room.kind === 'file' ? undefined : setPlus} onLater={(anchor, text) => setLater({ anchor, text })} />
+      {plus && <Suspense fallback={null}><PlusMenu anchor={plus} room={room} onClose={() => setPlus(null)} onThread={() => setMaking(true)} /></Suspense>}
+      {later && (
+        <Suspense fallback={null}>
+          <SendLater anchor={later.anchor} room={room} text={later.text} onClose={() => setLater(null)}
+            onSent={() => composer.current && clearField(composer.current)} onList={() => setScheduled(true)} />
+        </Suspense>
+      )}
+      {scheduled && <Suspense fallback={null}><ScheduledPanel room={room} onClose={() => setScheduled(false)} /></Suspense>}
+      {thread && <Suspense fallback={null}><ThreadPanel key={thread} room={room} me={me} root={thread} copilot={copilot} onClose={closeThreadPanel} onOpen={openThreadAt} /></Suspense>}
       {media && (
         <Suspense fallback={null}>
           <MediaPicker room={room.id} anchor={media.anchor} tab={media.tab} query={media.query} onClose={() => setMedia(null)} />
@@ -262,8 +327,9 @@ const GROUP_GAP = 5 * 60_000
 // an older page added above moves nothing; each row's size is kept by the
 // browser once drawn (content-visibility), so long histories scroll at
 // full speed.
-function Messages({ room, me, msgs, calls, reacts, more, loading, onMore }: {
+function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThread }: {
   room: Room; me: number; msgs: Msg[]; calls: Map<number, Call>; reacts: Map<number, Reaction[]>; more: boolean; loading: boolean; onMore: (seq: number, at: DOMRect) => void
+  onThread?: (root: number) => void
 }) {
   // On a touch screen a tap on a message shows its reaction button (no
   // hover there); one message at a time.
@@ -306,7 +372,7 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore }: {
           <MessageRow key={m.pending || !m.seq ? `c${m.client}` : `s${m.seq}`} m={m} mine={m.sender === me} first={first} day={day}
             name={m.bot || m.notice ? askedBy(m) : room.kind !== 'direct' ? names.get(m.sender) ?? '' : ''} onRetry={() => void send(room.id, m.text)}
             reacts={m.seq ? reacts.get(m.seq) : undefined} me={me} room={room.id} active={active === m.seq} setActive={setActive} onMore={onMore}
-            call={m.notice === 'call' ? calls.get(m.seq) : undefined} />
+            call={m.notice === 'call' ? calls.get(m.seq) : undefined} onThread={onThread} />
         ))}
       </div>
     </div>
@@ -315,7 +381,7 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore }: {
 
 // useNames gives the display names of a group's members, for the names
 // above their messages.
-function useNames(room: Room): Map<number, string> {
+export function useNames(room: Room): Map<number, string> {
   const [names, setNames] = useState(new Map<number, string>())
   useEffect(() => {
     if (room.kind === 'direct') return
@@ -334,10 +400,12 @@ function useNames(room: Room): Map<number, string> {
 // or (touch) a tap, the button that adds one. Memoised: a reaction on
 // another message, typing or a new message leave it as it is (onRetry
 // aside, its props are values or stable functions).
-const MessageRow = memo(function MessageRow({ m, mine, first, day, name, onRetry, reacts, me, room, active, setActive, onMore, call }: {
+// onThread: replying in a thread from this message is offered (the
+// chat's own messages, never inside a thread).
+export const MessageRow = memo(function MessageRow({ m, mine, first, day, name, onRetry, reacts, me, room, active, setActive, onMore, call, onThread }: {
   m: Msg; mine: boolean; first: boolean; day: string | null; name: string; onRetry: () => void
   reacts?: Reaction[]; me: number; room: number; active: boolean; setActive: (seq: number) => void; onMore: (seq: number, at: DOMRect) => void
-  call?: Call
+  call?: Call; onThread?: (root: number) => void
 }) {
   const time = new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   const canReact = !!m.seq && !m.pending && m.ok
@@ -371,6 +439,7 @@ const MessageRow = memo(function MessageRow({ m, mine, first, day, name, onRetry
           : first && !mine && name && <div className="talk-msg-name">{name}</div>}
         <div className="talk-msg-line">
           <div className="talk-bubble" onClick={(e) => canReact && !(e.target as Element).closest('a,button') && matchMedia('(pointer: coarse)').matches && setActive(active ? 0 : m.seq)}>
+            {m.title && <strong className="talk-msg-title">{m.title}</strong>}
             {m.rich && <Suspense fallback={<span className="talk-pic loading" />}><Rich room={room} rich={m.rich} /></Suspense>}
             {m.ok ? m.text && <MessageText text={m.text} /> : <span className="talk-unreadable">This message could not be opened</span>}
             <span className="talk-msg-meta">
@@ -378,9 +447,18 @@ const MessageRow = memo(function MessageRow({ m, mine, first, day, name, onRetry
                 : m.pending ? (bot && !m.text ? 'Writing' : 'Sending') : time}
             </span>
           </div>
-          {canReact && (hot || active) && <IconButton icon="react" label="React" className="talk-react-btn" onPointerEnter={loadPicker} onFocus={loadPicker}
+          {canReact && (hot || active) && <IconButton icon="react" label="React" className="icon-btn talk-react-btn" onPointerEnter={loadPicker} onFocus={loadPicker}
             onClick={(e) => (setActive(0), onMore(m.seq, e.currentTarget.getBoundingClientRect()))} />}
+          {canReact && onThread && !bot && (hot || active) && <IconButton icon="comment" label="Reply in thread" className="icon-btn talk-react-btn"
+            onPointerEnter={loadThread} onFocus={loadThread} onClick={() => (setActive(0), onThread(m.seq))} />}
         </div>
+        {m.thread && m.thread.replies > 0 && onThread && (
+          <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} onPointerEnter={loadThread} onFocus={loadThread} onClick={() => onThread(m.seq)}>
+            <Icon name="comment" size={16} />{m.thread.replies === 1 ? '1 reply' : `${m.thread.replies} replies`}
+            <span className="talk-thread-at">{shortTime(m.thread.lastAt)}</span>
+            {m.thread.unread > 0 && <span className="talk-unread" aria-label={`${m.thread.unread} unread`}>{m.thread.unread}</span>}
+          </button>
+        )}
         {reacts && (
           <div className="talk-reacts" role="group" aria-label="Reactions">
             {reacts.map((r) => {
@@ -401,8 +479,12 @@ const MessageRow = memo(function MessageRow({ m, mine, first, day, name, onRetry
 // Composer is where a message is written. The field is not React state:
 // typing redraws nothing outside it, and only an empty field changing to
 // a written one (or back) redraws the send button.
-function Composer({ room, field: ref, onEmoji, onMedia, copilot }: {
-  room: Room; field: RefObject<HTMLTextAreaElement | null>; onEmoji: (at: DOMRect) => void; onMedia: (m: Media) => void; copilot: boolean
+// thread: the composer of a thread's panel (its messages are replies);
+// onPlus opens the + menu, onLater the send button's menu with the text
+// written.
+export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread = 0, onPlus, onLater }: {
+  room: Room; field: RefObject<HTMLTextAreaElement | null>; onEmoji: (at: DOMRect) => void; onMedia?: (m: Media) => void; copilot: boolean
+  thread?: number; onPlus?: (at: DOMRect) => void; onLater?: (at: DOMRect, text: string) => void
 }) {
   const [has, setHas] = useState(false)
   // A state worth saying: "@Copilot" in a chat the Copilot is not in
@@ -421,7 +503,7 @@ function Composer({ room, field: ref, onEmoji, onMedia, copilot }: {
     const text = el.value
     // "/xkcd words" (or a number) opens the xkcd picker with them.
     const x = /^\s*\/xkcd\b\s*(.*)$/is.exec(text)
-    if (x) {
+    if (x && onMedia) {
       el.value = ''
       setHas(false)
       grow()
@@ -436,7 +518,7 @@ function Composer({ room, field: ref, onEmoji, onMedia, copilot }: {
     el.value = ''
     setHas(false)
     grow()
-    void send(room.id, text)
+    void send(room.id, text, {}, undefined, thread)
   }
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // On a computer Enter sends and Shift+Enter is a new line; on a touch
@@ -450,8 +532,9 @@ function Composer({ room, field: ref, onEmoji, onMedia, copilot }: {
     <>
     {note && <div className="talk-note" role="status">{note}</div>}
     <form className="talk-composer" onSubmit={(e) => (e.preventDefault(), submit())}>
+      {onPlus && <IconButton icon="plus" label="Add" type="button" aria-haspopup="menu" onPointerEnter={loadPlus} onFocus={loadPlus} onClick={(e) => onPlus(e.currentTarget.getBoundingClientRect())} />}
       <IconButton icon="emoji" label="Emoji" type="button" onPointerEnter={loadPicker} onFocus={loadPicker} onClick={(e) => onEmoji(e.currentTarget.getBoundingClientRect())} />
-      <IconButton icon="gif" label="GIFs and stickers" type="button" onPointerEnter={loadMedia} onFocus={loadMedia} onClick={(e) => onMedia({ anchor: e.currentTarget.getBoundingClientRect(), tab: 'gifs' })} />
+      {onMedia && <IconButton icon="gif" label="GIFs and stickers" type="button" onPointerEnter={loadMedia} onFocus={loadMedia} onClick={(e) => onMedia({ anchor: e.currentTarget.getBoundingClientRect(), tab: 'gifs' })} />}
       <textarea ref={ref} rows={1} aria-label="Message" placeholder={room.kind === 'file' ? 'Message' : `Message ${roomName(room)}`} onKeyDown={onKey}
         onInput={(e) => {
           const v = !!e.currentTarget.value.trim()
@@ -459,7 +542,11 @@ function Composer({ room, field: ref, onEmoji, onMedia, copilot }: {
           if (v) typing(room.id)
           grow()
         }} />
-      <IconButton icon="send" label="Send" type="submit" disabled={!has} className="talk-send" />
+      <span className="talk-send-group">
+        <IconButton icon="send" label="Send" type="submit" disabled={!has} className="icon-btn talk-send" />
+        {onLater && <IconButton icon="chevronDown" label="Send later" type="button" aria-haspopup="menu" disabled={!has} className="icon-btn talk-send-more"
+          onPointerEnter={loadLater} onFocus={loadLater} onClick={(e) => ref.current && onLater(e.currentTarget.getBoundingClientRect(), ref.current.value)} />}
+      </span>
     </form>
     </>
   )

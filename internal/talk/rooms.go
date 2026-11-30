@@ -389,6 +389,13 @@ type RoomView struct {
 	Picture     int64    `json:"picture,omitempty"`
 	// Call is the call going on in the room, if any (calls.go).
 	Call *Call `json:"call,omitempty"`
+	// ThreadUnread: replies the person has not read in the room's threads
+	// they are in (threads.go); Scheduled and ScheduledStale: their
+	// messages to send later here, and how many of them wait to be sealed
+	// again (scheduled.go).
+	ThreadUnread   int64 `json:"threadUnread"`
+	Scheduled      int64 `json:"scheduled"`
+	ScheduledStale int64 `json:"scheduledStale"`
 }
 
 // RoomKey is one of the person's wraps, with its generation's record.
@@ -448,7 +455,8 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 	var peers []int64
 	for i, r := range rows {
 		v := RoomView{ID: r.ID, Kind: r.Kind, Name: r.Name, Gen: r.Gen, Rotate: r.Rotate, LastSeq: r.LastSeq, LastAt: r.LastAt,
-			Members: r.Members, ReadSeq: r.ReadSeq, Msgs: r.Msgs, Unread: max(0, r.Msgs-r.ReadMsgs), Role: r.Role, Waiting: r.Waiting, Copilot: r.Copilot}
+			Members: r.Members, ReadSeq: r.ReadSeq, Msgs: r.Msgs, Unread: max(0, r.Msgs-r.ReadMsgs), Role: r.Role, Waiting: r.Waiting, Copilot: r.Copilot,
+			ThreadUnread: max(0, r.ThreadUnread), Scheduled: r.Scheduled, ScheduledStale: r.ScheduledStale}
 		if r.FileID != nil {
 			v.File = *r.FileID
 		}
