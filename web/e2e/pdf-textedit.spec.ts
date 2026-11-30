@@ -224,25 +224,98 @@ test('outlines never cross the letters, at three zooms', async ({ page, baseURL,
   }
 })
 
-test('phone: a tap opens the block in a sheet above the keyboard; done saves it', async ({ page, baseURL, browserName }) => {
-  test.skip(!isPhone(test.info()), 'the phone sheet')
-  const { s, id, ps } = await begin(page, baseURL!, 'tesheet')
+// keyboard lays a simulated on-screen keyboard of h px over the page, as
+// iOS Safari does: the visual viewport shrinks and nothing else changes
+// (h 0 shuts it). Hearth's own watch (lib/viewport.ts) and the editor
+// hear it as they hear a real one.
+async function keyboard(page: Page, h: number) {
+  await page.evaluate((h) => {
+    const vv = window.visualViewport!
+    Object.defineProperty(vv, 'height', { configurable: true, get: () => innerHeight - h })
+    vv.dispatchEvent(new Event('resize'))
+  }, h)
+  await page.waitForTimeout(400)
+}
+
+// Phones edit in place, as computers do (Maintainer, 2026-11-30: "can edit be
+// directly and smoother?"): a tap opens the block where it is, with the
+// keyboard; no sheet. The line stays in view above the keyboard and the
+// slim bar on it; the page is not drawn again while typing; Done saves,
+// and the text is kept after a reload; Cancel keeps it as it was.
+test('phone: a tap edits the text in place, the line above the keyboard; Done saves it', async ({ page, baseURL, browserName }) => {
+  test.skip(!isPhone(test.info()), 'phones')
+  const { s, id, ps } = await begin(page, baseURL!, 'teinplace')
   const target = block(ps, 'Background:')
+  const tools = page.getByRole('toolbar', { name: 'PDF tools' })
+  const toolsAt = (await tools.boundingBox())!.y
+  const save = tools.getByRole('button', { name: 'Save', exact: true })
+  await expect(save).toBeDisabled()
+  await shot(page, test.info(), `pdf-te-phone-1-before-${browserName}`)
+  // The first tap edits.
   const at = await pointIn(page, 1, target.rect, 0.5, 0.3, W)
-  await page.mouse.click(at.x, at.y)
-  const sheet = page.getByRole('dialog', { name: 'Text on page 1' })
-  await expect(sheet).toBeVisible()
-  const text = sheet.getByRole('textbox', { name: 'Text' })
+  await page.touchscreen.tap(at.x, at.y)
+  await expect(editor(page)).toBeFocused({ timeout: 15_000 })
+  await expect(page.locator('.pdf-te-outline.edit')).toBeVisible()
+  // In place: no sheet, no dialog; the slim bar with Cancel and Done.
+  await expect(page.locator('.pdf-te-sheet')).toHaveCount(0)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const bar = page.getByRole('toolbar', { name: 'Text on page 1' })
+  await expect(bar.getByRole('button', { name: 'Done' })).toBeVisible()
+  await expect(bar.getByRole('button', { name: 'Cancel' })).toBeVisible()
   // 16 px: the browser does not zoom in on focus.
-  expect(await text.evaluate((t) => getComputedStyle(t).fontSize)).toBe('16px')
-  const b = (await sheet.boundingBox())!
-  expect(b.y + b.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1)
-  await text.fill(target.text.replace('idle for long stretches', 'idle for long and costly stretches'))
+  expect(parseFloat(await editor(page).evaluate((t) => getComputedStyle(t).fontSize))).toBeGreaterThanOrEqual(16)
+  // Nothing above the pages moved.
+  expect(Math.abs((await tools.boundingBox())!.y - toolsAt)).toBeLessThan(1)
+
+  // The keyboard comes up: the bar stands on it, and the line being
+  // edited shows above the bar, below the tools.
+  await keyboard(page, 336)
+  const view = page.viewportSize()!
+  const caretInView = async () => {
+    const c = await page.locator('.pdf-te-caret').boundingBox()
+    const b = await bar.boundingBox()
+    const top = (await page.locator('.pdf-stage').boundingBox())!.y
+    return !!c && !!b && c.y >= top - 1 && c.y + c.height <= b.y + 1
+  }
+  await expect.poll(async () => { const b = (await bar.boundingBox())!; return Math.round(b.y + b.height) }).toBeLessThanOrEqual(view.height - 336 + 1)
+  await expect.poll(caretInView, { timeout: 5_000 }).toBe(true)
+  await shot(page, test.info(), `pdf-te-phone-2-keyboard-${browserName}`)
+
+  // Typing: drawn on the page, in the block; the page itself is not drawn
+  // again (its canvas stays the same element).
+  await page.evaluate(() => { (document.querySelector('.page[data-page-number="1"] canvas') as HTMLCanvasElement & { kept?: boolean }).kept = true })
+  await editor(page).evaluate((t: HTMLTextAreaElement) => { const at = t.value.indexOf('long stretches') + 'long'.length; t.setSelectionRange(at, at); document.dispatchEvent(new Event('selectionchange')) })
+  await page.keyboard.insertText(' and costly')
   await expect(page.locator('.pdf-te-page path').first()).toBeAttached({ timeout: 15_000 })
-  await shot(page, test.info(), `pdf-te-sheet-${browserName}`)
-  await sheet.getByRole('button', { name: 'Done' }).click()
+  expect(await editor(page).inputValue()).toContain('idle for long and costly stretches')
+  expect(await page.evaluate(() => !!(document.querySelector('.page[data-page-number="1"] canvas') as HTMLCanvasElement & { kept?: boolean }).kept)).toBe(true)
+  await expect.poll(caretInView, { timeout: 5_000 }).toBe(true)
+  // Changes to save: Save is on.
+  await expect(save).toBeEnabled()
+  await shot(page, test.info(), `pdf-te-phone-3-typed-${browserName}`)
+
+  await bar.getByRole('button', { name: 'Done' }).click()
+  await keyboard(page, 0)
   await expect.poll(async () => block(await s.paragraphs(id), 'Background:').text, { timeout: 30_000 }).toContain('long and costly stretches')
-  await expect(sheet).toHaveCount(0)
+  await expect(bar).toHaveCount(0, { timeout: 30_000 })
+  await expect(editor(page)).not.toBeFocused()
+  await settle(page, 1)
+  await shot(page, test.info(), `pdf-te-phone-4-saved-${browserName}`)
+  // Kept: the page's own text after a reload.
+  await page.reload()
+  await settle(page, 1)
+  await expect(page.locator('.page[data-page-number="1"] .textLayer')).toContainText('long and costly', { timeout: 30_000 })
+
+  // Cancel leaves the text as it was.
+  await startText(page)
+  const again = await pointIn(page, 1, block(await s.paragraphs(id), 'Background:').rect, 0.5, 0.3, W)
+  await page.touchscreen.tap(again.x, again.y)
+  await expect(editor(page)).toBeFocused({ timeout: 15_000 })
+  await page.keyboard.insertText('zzz')
+  await page.getByRole('toolbar', { name: 'Text on page 1' }).getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.locator('.pdf-te-outline.edit')).toHaveCount(0)
+  await page.waitForTimeout(1000)
+  expect(block(await s.paragraphs(id), 'Background:').text).not.toContain('zzz')
 })
 
 // typeAndTime types into the block being edited, a letter at a time as a
