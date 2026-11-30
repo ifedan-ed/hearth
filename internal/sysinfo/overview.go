@@ -118,10 +118,12 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			s.probes, s.probedAt = probe(ctx, s.d.Services), now
+			// Not the request's own end: an admin who leaves mid-read
+			// must not leave "down" for everyone for probeEvery.
+			s.probes, s.probedAt = probe(context.WithoutCancel(ctx), s.d.Services), now
 		}()
 	}
-	o := &Overview{At: now, Grafana: s.d.Grafana, Lanes: []jobs.LaneState{}}
+	o := &Overview{At: now, Grafana: s.d.Grafana}
 	err := s.read(ctx, o, now)
 	wg.Wait()
 	if err != nil {
@@ -149,6 +151,9 @@ func (s *Service) read(ctx context.Context, o *Overview, now time.Time) error {
 	o.Valkey = s.valkey(ctx)
 	if o.Lanes, err = s.d.Jobs.Lanes(ctx); err != nil {
 		return err
+	}
+	if o.Lanes == nil {
+		o.Lanes = []jobs.LaneState{} // a list, never null, for the page
 	}
 	if o.People, err = s.people(ctx, now); err != nil {
 		return err
