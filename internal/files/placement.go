@@ -74,8 +74,17 @@ func mountName(name string) string {
 // hold of the name, after the entry is judged absent there, so no write
 // can take the name between the two. Without numbered a taken name is
 // ErrExists, carrying the home entry when one has it.
+//
+// now, when given, reads where this very mount is recorded at the moment:
+// two tables of u built at once (a request and the jobs process) both
+// find the mount unplaced, and the second, waiting on the first's hold
+// of the name, then finds that name held. Without now it went on to the
+// next numbered name and recorded the mount there, so the mount moved
+// under the first's feet (a write to its first place answered 404). With
+// it, a record made since known (what the table read) is the mount's
+// place, taken as it is.
 func (s *Service) placeMount(ctx context.Context, u User, dir, name string, numbered bool, taken map[string]bool,
-	save func(ctx context.Context, q *store.Queries, point string) error) (string, error) {
+	save func(ctx context.Context, q *store.Queries, point string) error, now ...placedNow) (string, error) {
 	key := homeKey(u.ID)
 	home := storage.NewSub(s.primary, homePrefix(u.ID))
 	for i := 1; i <= maxNumbered; i++ {
@@ -86,8 +95,18 @@ func (s *Service) placeMount(ctx context.Context, u User, dir, name string, numb
 			}
 			continue
 		}
-		free := false
+		free, already := false, ""
 		err := s.hold(ctx, section.Set{Excl: []section.Place{place(key, point)}}, func(h *held) error {
+			if len(now) > 0 {
+				p, err := now[0].read(ctx, h.q)
+				if err != nil {
+					return err
+				}
+				if p = strings.Trim(p, "/"); p != "" && p != now[0].known {
+					already = p
+					return nil
+				}
+			}
 			switch e, err := h.adopt(ctx, key, home, point); {
 			case err == nil:
 				if !numbered {
@@ -112,12 +131,23 @@ func (s *Service) placeMount(ctx context.Context, u User, dir, name string, numb
 		if err != nil {
 			return "", err
 		}
+		if already != "" {
+			taken[strings.ToLower(already)] = true
+			return already, nil
+		}
 		if free {
 			taken[strings.ToLower(point)] = true
 			return point, nil
 		}
 	}
 	return "", ErrExists
+}
+
+// placedNow is how placeMount reads a mount's recorded place in its hold,
+// and the place the table had read (known, "" for none).
+type placedNow struct {
+	read  func(ctx context.Context, q *store.Queries) (string, error)
+	known string
 }
 
 // mountNamed refuses putting an entry at inner of storage key when a mount

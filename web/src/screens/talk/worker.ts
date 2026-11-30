@@ -36,7 +36,7 @@ export type Sealedmsg = { room: number; seq: number; sender: number; gen: number
 // payload: what the sender's device sealed (docs/talk-format.md,
 // "Messages"); fields a reader does not know are kept and ignored.
 export type Opened = { seq: number; room: number; ok: boolean; kind: number; ref: number; client: string; payload?: Payload }
-export type Payload = { v?: number; text?: string; emoji?: string; on?: boolean; bot?: string; for?: number; notice?: string; video?: boolean; n?: number } & Rich
+export type Payload = { v?: number; text?: string; emoji?: string; on?: boolean; bot?: string; for?: number; notice?: string; video?: boolean; n?: number; title?: string } & Rich
 
 let ring: WasmTalk | null = null
 let device: Device | null = null

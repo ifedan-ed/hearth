@@ -81,7 +81,7 @@ func (w *world) write(u files.User, p string, b []byte) {
 	}
 }
 
-// targets are the throwaway servers there are: SFTP, WebDAV, S3 (MinIO).
+// targets are the throwaway servers there are: SFTP, WebDAV, S3 (Silo).
 func targets(t *testing.T) map[string]personal.PersonalBackupInput {
 	stamp := strconv.FormatInt(time.Now().UnixNano(), 36)
 	out := map[string]personal.PersonalBackupInput{}

@@ -76,7 +76,7 @@ $LOADWAIT docker build -q -t "$IMAGE" . >/dev/null
 # The other images are pulled multi-platform indexes holding one platform's
 # layers, which kind's import refuses; a one-line local build makes each a
 # plain single-platform image under the same name.
-for img in postgres:18.6-alpine valkey/valkey:9.1.2-alpine minio/minio:RELEASE.2025-09-07T16-13-09Z curlimages/curl:8.14.1; do
+for img in postgres:18.6-alpine valkey/valkey:9.1.2-alpine pgsty/silo:RELEASE.2026-11-12T00-00-00Z curlimages/curl:8.14.1; do
   printf 'FROM %s\n' "$img" | docker build -q -t "hearth-k8stest/${img##*/}" - >/dev/null
   "$work/kind" load docker-image --name "$CLUSTER" "hearth-k8stest/${img##*/}" >/dev/null
   docker rmi "hearth-k8stest/${img##*/}" >/dev/null
@@ -89,7 +89,7 @@ $K create namespace hearth-deps >/dev/null
 $K -n hearth-deps create secret generic deps --from-literal=password="$dbpass" >/dev/null
 $K apply -f deploy/kubernetes/test/deps.yaml >/dev/null
 $K -n hearth-deps wait --for=condition=available deploy --all --timeout=180s >/dev/null
-pass "Postgres, Valkey and MinIO (with its bucket) ready"
+pass "Postgres, Valkey and Silo (S3, with its bucket) ready"
 
 # --------------------------------------------------------- install ----
 $K create namespace "$NS" >/dev/null

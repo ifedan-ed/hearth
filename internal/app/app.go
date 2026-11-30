@@ -777,9 +777,10 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	})
 	if cfg.Talk.Enabled {
 		a.Talk = talk.New(talk.Deps{Pool: a.Pool, KV: a.KV, Box: box, Hub: a.Hub, SealedCopyDefault: cfg.Talk.SealedCopyDefault,
-			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Log: a.Log})
+			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Jobs: a.Jobs, Log: a.Log})
 		// A file's chat keeps only those who can read the file.
 		fileaccess.New(a.Pool, a.Talk, a.Files, a.Jobs, a.Log).Register()
+		a.registerTalkJobs()
 	}
 	// The weekly summary for admins, through the same mail as invitations,
 	// with its checks on what this deploy has set up.
@@ -1025,6 +1026,40 @@ func (a *App) HealthHandler() http.Handler {
 	return mux
 }
 
+// registerTalkJobs gives the scheduler Talk's kinds. Called where Talk is
+// made: registerJobs runs before it (a check of a.Talk there never held,
+// so xkcd's daily refresh was never registered).
+func (a *App) registerTalkJobs() {
+	// xkcd's comics for Talk's /xkcd, refreshed daily from xkcd.com's own
+	// JSON (internal/talk xkcd.go): the first run fetches the whole list at
+	// four comics a second, newest first, and a run cut short by its
+	// timeout is carried on the next day.
+	a.Jobs.Register(jobs.Kind{Name: "talk.xkcd", Every: 24 * time.Hour, Timeout: 30 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		return a.Talk.XkcdRefresh(ctx)
+	}})
+	// Messages sent later: each released at its time by its own keyed
+	// job, and a sweep each minute for one whose job was lost; the word
+	// to a thread's people a little after a burst of replies
+	// (internal/talk scheduled.go, threads.go).
+	a.Jobs.Register(jobs.Kind{Name: talk.ReleaseKind, Timeout: time.Minute, Handler: a.Talk.ReleaseJob})
+	a.Jobs.Register(jobs.Kind{Name: talk.ReleaseDueKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		n, err := a.Talk.ReleaseDue(ctx)
+		if n > 0 {
+			a.Log.InfoContext(ctx, "talk: late messages released by the sweep", "messages", n)
+		}
+		return err
+	}})
+	a.Jobs.Register(jobs.Kind{Name: talk.ThreadNotifyKind, Timeout: time.Minute, Handler: func(ctx context.Context, raw json.RawMessage) error {
+		var p struct {
+			Key string `json:"key"`
+		}
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return jobs.Permanent(err)
+		}
+		return a.Talk.NotifyThread(ctx, p.Key)
+	}})
+}
+
 // registerJobs gives the scheduler its kinds: the files' housekeeping,
 // each recurring and aligned to its period. Other packages add theirs
 // (share expiry, mail snooze) the same way.
@@ -1048,15 +1083,6 @@ func (a *App) registerJobs() {
 				a.Log.InfoContext(ctx, "typst packages: index fetched", "versions", n)
 			}
 			return err
-		}})
-	}
-	// xkcd's comics for Talk's /xkcd, refreshed daily from xkcd.com's own
-	// JSON (internal/talk xkcd.go): the first run fetches the whole list at
-	// four comics a second, newest first, and a run cut short by its
-	// timeout is carried on the next day.
-	if a.Talk != nil {
-		a.Jobs.Register(jobs.Kind{Name: "talk.xkcd", Every: 24 * time.Hour, Timeout: 30 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
-			return a.Talk.XkcdRefresh(ctx)
 		}})
 	}
 	a.Jobs.Register(jobs.Kind{Name: "files.trash_expiry", Every: time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error {

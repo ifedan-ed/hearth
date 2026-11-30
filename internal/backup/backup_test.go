@@ -442,15 +442,28 @@ func TestRestoreTest(t *testing.T) {
 	if n != 0 {
 		t.Fatalf("%d test databases left", n)
 	}
-	// Damage every data pack: the test must fail and say so.
-	_ = filepath.WalkDir(filepath.Join(w.repo, "data", "data"), func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			b, _ := os.ReadFile(p)
-			b[len(b)/2] ^= 0xff
-			_ = os.WriteFile(p, b, 0o644)
+	// Damage every data pack: the test must fail and say so. restic
+	// leaves its packs read-only, which only root writes over: made
+	// writable first, and every step checked, so the damage is never
+	// silently skipped (it was on GitHub's runners, which are not root).
+	damaged := 0
+	if err := filepath.WalkDir(filepath.Join(w.repo, "data", "data"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
 		}
-		return nil
-	})
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		b[len(b)/2] ^= 0xff
+		if err := os.Chmod(p, 0o644); err != nil {
+			return err
+		}
+		damaged++
+		return os.WriteFile(p, b, 0o644)
+	}); err != nil || damaged == 0 {
+		t.Fatalf("damaging the repository: %d packs, %v", damaged, err)
+	}
 	if _, err := w.a.Backup.Test(w.ctx, nil); err == nil {
 		t.Fatal("the test passed on a damaged repository")
 	}
@@ -491,7 +504,7 @@ func TestRetention(t *testing.T) {
 }
 
 // TestTargets: a backup to SFTP (through the REST bridge) and to S3
-// (MinIO) runs, lists its runs and restores a folder, as to a folder.
+// (Silo) runs, lists its runs and restores a folder, as to a folder.
 // Bad settings are refused with every mistake named.
 func TestTargets(t *testing.T) {
 	w := newWorld(t)

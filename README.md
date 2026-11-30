@@ -579,6 +579,16 @@ not been reviewed by an outside party yet.
 - One order per chat, a message sent twice stored once, messages written
   offline sent on reconnect, read state shared by all of a person's
   devices.
+- Threads: reply in a thread from any message, or start one with a title
+  from the composer's + menu; replies open in a panel beside the chat (a
+  page on a phone) and never count as the chat's unread. The Threads view
+  at the top of the chat list lists the threads you are in with their
+  unread replies, and a burst of replies brings one notification.
+- Send later: the send button's menu sends a message later today,
+  tomorrow at 9:00, on Monday or at a time you choose, in your own time
+  zone (Settings). It is sealed on your device when you write it and sent
+  by the server at that time, also after a restart. Scheduled messages
+  can be edited, sent now or deleted.
 - Reactions: any emoji on a message, from a quick row or the full emoji
   picker, shown live to everyone in the chat and taken back with a second
   press; sealed like messages, and never counted as unread.
@@ -1343,7 +1353,9 @@ back, the versions and sharing.
   reaches it only through Hearth, and nothing is kept.
 - Speech input (Home tab): Dictate in the editor, recorded and recognised
   on Hearth's page with the person's Dictate settings; the words go in at
-  the cursor.
+  the cursor. Closing its panel (the ✕, or Escape in it) stops at once:
+  the microphone is let go and words still being recognised are dropped.
+  Every add-in panel closes the same way.
 - Photo Editor (Plugins tab): crop, rotate and adjust a picture in the
   document, in the browser. Citations and Zotero are under References
   below.
@@ -2948,7 +2960,7 @@ with the master key. Names with characters SMB and OneDrive refuse
 typed.
 
 `scripts/test-external.sh` tests every kind against a real server in a
-container (SFTP, Samba, FTP, WebDAV, Nextcloud, MinIO). Google Drive,
+container (SFTP, Samba, FTP, WebDAV, Nextcloud, and S3 on Silo, the maintained fork of MinIO). Google Drive,
 OneDrive and Dropbox are tested against fake copies of their APIs only.
 
 ## Security in the browser
@@ -3074,7 +3086,7 @@ the file store and the event stream all answer.
 ```
 scripts/test.sh                  go vet, the sqlc check, every Go test (race detector on;
                                  TEST_NO_RACE=1 leaves it off, for speed budgets),
-                                 against throwaway Postgres, Valkey, MinIO and Qdrant containers
+                                 against throwaway Postgres, Valkey, S3 (Silo) and Qdrant containers
                                  (Postgres on deploy/postgres/postgresql.conf, as live;
                                  INDEX_BENCH=1: the content search's speed budget on
                                  100 000 parts instead of 10 000; TEST_PLAN=FILE: only the
@@ -3188,7 +3200,7 @@ scripts/test-signing-legal.sh    signed PDFs at every level checked by pyHanko a
                                  containers without network; reports in docs/signing-legal-reports
 scripts/test-external.sh         the external storage backends against real SFTP, SMB, FTP,
                                  WebDAV, Nextcloud and S3 servers (NO_NEXTCLOUD=1 skips Nextcloud)
-scripts/test-backup.sh           the backups against real Postgres, Valkey, MinIO, SFTP and WebDAV:
+scripts/test-backup.sh           the backups against real Postgres, Valkey, S3 (Silo), SFTP and WebDAV:
                                  whole-server, person and folder restores compared by checksum and
                                  row counts, the restore test, personal backups plain and age-
                                  encrypted (opened with the age program), resume, permissions
