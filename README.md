@@ -2086,6 +2086,75 @@ server address alone, with your username and an app password:
   that lasts ten minutes, on Android as a system account with no other
   app needed. Revoking that app password (in the app or in Settings)
   disconnects them.
+- The profile is signed when the server runs the profile signer (below),
+  so iOS and macOS show it as Verified with the server's name instead of
+  Unsigned.
+
+### Signing the contacts and calendars profile
+
+A small service of its own, hearth-signer (cmd/hearth-signer), holds the
+signing key; Hearth never does. Hearth sends it each profile over an
+internal network with a shared secret, and it signs only a profile that
+sets up Contacts and Calendar accounts for this server over TLS: nothing
+else (no certificates, device management, VPN, Wi-Fi or restrictions),
+at most 64 KB, a few a second at most, each signing a line in its log.
+
+Which certificate signs is chosen in Administration, Profile signing:
+
+- Server certificate (the default): the TLS certificate of Hearth's own
+  domain, read from the reverse proxy's storage, read-only, and read
+  again within a minute of a renewal. Anyone with a public certificate
+  (Let's Encrypt) gets this with no Apple account: iOS shows the profile
+  as Verified, with the domain's name.
+- Uploaded certificate: a .p12 or .pfx file with its password, or PEM
+  (an Apple distribution certificate, say, or another code-signing
+  certificate). It is kept only in the signer. iOS shows it as Verified
+  if its chain reaches a root the device trusts.
+- Unsigned: as without a signer.
+
+When the chosen certificate cannot sign (no public certificate, as on a
+home network with a self-signed one; expired; another name) or there is
+no signer, the profile goes out unsigned, as before, and installs the same
+accounts; iOS then shows Unsigned on its install screen, and the app says
+nothing more about it.
+
+Running the signer (deploy/docker-compose.yml, service hearth-signer, as
+an example): build it with `docker build -f deploy/signer/Dockerfile .`,
+put it on a network shared with Hearth's web process only, give both the
+same secret file (32 characters or more), and point it at the
+certificate:
+
+| Setting | Meaning |
+| --- | --- |
+| SIGNER_DOMAIN | Hearth's host name (required); the certificate must name it, and the profile's accounts must point at it |
+| SIGNER_SECRET_FILE | The shared secret (required) |
+| SIGNER_STATE_DIR | Where the choice and an uploaded certificate are kept (required; a volume of its own) |
+| SIGNER_LISTEN | Where it listens (default :8090) |
+| SIGNER_CERT_FILE and SIGNER_KEY_FILE | The certificate chain and key as PEM files |
+| SIGNER_CADDY_DIR | Caddy's data directory; the signer finds certificates/<issuer>/<domain>/<domain>.crt and .key there |
+| SIGNER_TRAEFIK_ACME | Traefik's acme.json |
+
+Set one of the last three, or none (then only an uploaded certificate
+signs). Where each proxy keeps the files, to mount read-only:
+
+- Caddy: its data directory, /data in the official image
+  (/root/.local/share/caddy when Caddy runs as root on the host,
+  /var/lib/caddy/.local/share/caddy for the Debian package):
+  SIGNER_CADDY_DIR. Caddy keeps the key readable by its own user only,
+  so either run the signer as that user or, better, copy the domain's
+  .crt and .key into a folder the signer's user owns after each renewal
+  and use SIGNER_CERT_FILE and SIGNER_KEY_FILE (this server does: a path
+  unit on Caddy's file copies it into deploy/data/signer-cert).
+- Traefik: the acme.json its certificate resolver writes
+  (certificatesResolvers.<name>.acme.storage, often /letsencrypt/acme.json):
+  SIGNER_TRAEFIK_ACME.
+- nginx or Apache with certbot: /etc/letsencrypt/live/<domain>/fullchain.pem
+  and privkey.pem. Those two are links into /etc/letsencrypt/archive, so
+  mount /etc/letsencrypt whole, read-only, and set SIGNER_CERT_FILE and
+  SIGNER_KEY_FILE to the live paths.
+
+Hearth's settings: SIGNER_URL and SIGNER_SECRET_FILE, in the web process
+only (Settings, below).
 
 ## Invitations, reminders and subscriptions
 
@@ -2171,6 +2240,7 @@ occurrence or for the whole series.
 
 ```
 cmd/hearth            the one binary: serve, migrate, openapi, user create and delete, healthcheck
+cmd/hearth-signer     the profile signer, a service of its own (internal/signer)
 internal/app          wiring: connects the services and builds the HTTP handler
 internal/config       every setting, read from the environment
 internal/db           Postgres: migrations (goose), queries (sqlc), store (generated)
@@ -2178,6 +2248,8 @@ internal/auth         sign-in, two-factor, passkeys, app passwords, sessions
   password            argon2id, and Nextcloud's hash formats
   totp, session, throttle
 internal/mobileconfig the Apple configuration profile for the system's contacts and calendars
+internal/signer       the profile signer (cmd/hearth-signer): checks and signs that profile; api the wire contract
+internal/signerclient Hearth's side of the signer
 internal/users        accounts and groups
 internal/teams        teams
 internal/notifications, internal/events (live stream over Valkey pub/sub)
@@ -2789,6 +2861,7 @@ every mistake named.
 | OFFICE_ENGINE_KEY | empty (off) | The key the office engine presents to Hearth's assistant gateway (its aiSettings provider key), at least 32 characters; empty: no assistant |
 | OFFICE_SHARED_DIR | empty | The folder shared with the Hearth Office container: Hearth writes the editor's colour themes and the extra fonts there |
 | LIBRETRANSLATE_URL | empty (off) | The LibreTranslate server the reader's Look up translates phrases with, asked by Hearth server to server (live: http://libretranslate:5000 on the network site_translate); without it phrases are not translated and single words come from the dictionaries only |
+| SIGNER_URL, SIGNER_SECRET_FILE | empty (off) | The profile signer (hearth-signer), both or neither: it signs the native apps' contacts and calendars profile ("Signing the contacts and calendars profile"); the secret is 32 characters or more. Without it the profile is served unsigned |
 | LANGUAGETOOL_URL | empty (off) | Hearth's own LanguageTool server (deploy/languagetool), which checks spelling and grammar for the Office editor's add-in through Hearth |
 | OFFICE_JWT_SECRET | empty (Hearth Office does not convert to PDF) | Hearth Office's JWT secret (the engine's JWT_SECRET, the same value), at least 32 characters: signs Convert to PDF's requests to the engine |
 | PDF_ENGINE | empty (PDF tools off) | The PDF engine, hearth-pdf; the image ships /usr/local/bin/hearth-pdf |
@@ -3611,7 +3684,7 @@ builds the image at a commit, dumps the database, releases and checks
 the PDF engine at pdf/ENGINE_REV from the engine's checkout on the server
 (the build context pdfcraft-git); a plain `docker build --ssh
 default=<key> .` fetches that commit from Forgejo instead. The parts are `server`,
-`office`, `languagetool`, `vault`, `scan`, `calls`, `settings` and `database` (only
+`office`, `languagetool`, `vault`, `scan`, `calls`, `signer`, `settings` and `database` (only
 when named: it restarts Postgres); `-e parts=server`
 (or a comma-separated list) deploys only those. The office engine is the
 part `office`: deploy/office/Dockerfile names its published image by
@@ -3627,7 +3700,13 @@ network `proofing` with Hearth only), and Vaultwarden the part `vault`
 host's network, signalling on 127.0.0.1:7895 behind Caddy at
 calls.example, media on UDP 50700-50800 and TCP 7896, TURN over TLS
 through 443 at calls-turn.example; no state; a recreate ends the calls
-under way). Vaultwarden, unlike the engines, keeps state, every
+under way). The profile signer is the part `signer` (deploy/signer/Dockerfile,
+built from the repository's root; on the internal network `signing` with
+Hearth's web only; its secret secrets/signer-secret from SOPS, owned by
+the signer's user 65533 and readable by Hearth's group 65532; the
+certificate a copy of Caddy's for hearth.example in
+data/signer-cert, made by ops-ansible's caddy role on every renewal; its
+state in the volume signer-state, not backed up). Vaultwarden, unlike the engines, keeps state, every
 vault, in deploy/data/vaultwarden (SQLite), which Hearth's backup holds.
 Its sign-ups, invitations, mail and own web vault are off: Hearth makes
 the accounts (and deletes or disables one with its Hearth account), and

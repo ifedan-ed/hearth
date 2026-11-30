@@ -973,6 +973,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/profile-signing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which certificate signs the contacts and calendars profile
+         * @description From the profile signer. configured false: no signer is set up and profiles go out unsigned; reachable false: it did not answer (profiles go out unsigned until it does).
+         */
+        get: operations["admin-profile-signing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/profile-signing/certificate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Upload a certificate to sign with (kept by the signer only)
+         * @description A .p12 or .pfx file with its password, or PEM. The signer keeps it; Hearth passes it on and keeps no copy. It becomes the mode.
+         */
+        put: operations["admin-profile-signing-upload"];
+        post?: never;
+        /** Remove the uploaded certificate (the server's certificate signs again if it was the mode) */
+        delete: operations["admin-profile-signing-remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/profile-signing/mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose what signs: the server's certificate, the uploaded one, or nothing */
+        put: operations["admin-profile-signing-mode"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/reader": {
         parameters: {
             query?: never;
@@ -6126,7 +6184,7 @@ export interface paths {
         };
         /**
          * The contacts and calendars profile (opened by Safari or the Mac app)
-         * @description A good token answers the profile (application/x-apple-aspen-config, an attachment, never cached) and is spent. A token that is unknown, used or expired, or whose app password was revoked, answers 404 with no detail. Unsigned.
+         * @description A good token answers the profile (application/x-apple-aspen-config, an attachment, never cached) and is spent. A token that is unknown, used or expired, or whose app password was revoked, answers 404 with no detail. Signed (CMS signed-data, the same media type) when the profile signer signs now (Administration, Profile signing); unsigned otherwise.
          */
         get: operations["native-dav-profile-download"];
         put?: never;
@@ -17909,6 +17967,34 @@ export interface components {
             displayName?: string;
             email?: string;
         };
+        ProfileSigningModeInputBody: {
+            /** @enum {string} */
+            mode: "domain" | "uploaded" | "off";
+        };
+        ProfileSigningOutputBody: {
+            /**
+             * @description What signs the next profile; empty: it goes out unsigned
+             * @enum {string}
+             */
+            active?: "domain" | "uploaded";
+            /** @description A signer is set up (SIGNER_URL) */
+            configured: boolean;
+            domain?: components["schemas"]["SignerCertificate"];
+            /**
+             * @description The admins' choice
+             * @enum {string}
+             */
+            mode?: "domain" | "uploaded" | "off";
+            /** @description It answered just now */
+            reachable: boolean;
+            uploaded?: components["schemas"]["SignerCertificate"];
+        };
+        ProfileSigningUploadInputBody: {
+            /** @description The file's bytes, base64 */
+            file: string;
+            /** @description Opens a .p12 or .pfx file */
+            password?: string;
+        };
         Progress: {
             /** Format: date-time */
             openedAt: string;
@@ -19311,6 +19397,19 @@ export interface components {
             fileId: number;
             level: string;
             path: string;
+        };
+        SignerCertificate: {
+            issuer?: string;
+            /** Format: date-time */
+            notAfter?: string;
+            present: boolean;
+            /** @description Why a present certificate is not usable, or why the server's could not be read */
+            problem?: string;
+            subject?: string;
+            /** @description Its chain reaches a root in the public trust list (an Apple distribution certificate's does not: Apple's devices trust it themselves) */
+            trusted: boolean;
+            /** @description It signs: the server's must be publicly trusted for this domain; an uploaded one within its dates */
+            usable: boolean;
         };
         SignerInput: {
             initials?: string;
@@ -23411,6 +23510,130 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-profile-signing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileSigningOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-profile-signing-upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileSigningUploadInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileSigningOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-profile-signing-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileSigningOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-profile-signing-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileSigningModeInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileSigningOutputBody"];
+                };
             };
             /** @description Error */
             default: {
