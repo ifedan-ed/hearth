@@ -1,0 +1,133 @@
+/* What Home's three layouts share (home/parts.tsx): type, section heads,
+   file marks and covers, list rows, the storage meter and the first
+   steps. Only the stylesheet's tokens; the primary colour is an accent
+   (links, the chosen chip, a kind's icon), never a ground. */
+/* The tooltip that says a file's folder (parts.tsx, WhereLine), built
+   into this stylesheet rather than imported from the script: imported
+   by two chunks (Home and the design catalogue), the bundler made it a
+   file of its own, one request more before Home is usable
+   (performance.md, "Home's requests"). */
+@import '../ui/tip.css';
+.hm { --hm-line: var(--border); --hm-pad: 32px; }
+.hm-wrap { max-width: 1240px; margin: 0 auto; padding: 28px var(--hm-pad) 48px; }
+.hm h1 { font-size: var(--font-size-600); font-weight: 600; letter-spacing: -.01em; margin: 0; }
+.hm h2 { font-size: var(--font-size-400); font-weight: 600; margin: 0; }
+.hm h3 { font-size: var(--font-size-200); font-weight: 600; color: var(--muted); margin: 0 0 2px; }
+.hm ul, .hm ol { list-style: none; margin: 0; padding: 0; }
+.hm a { color: inherit; text-decoration: none; }
+.hm-sub { color: var(--muted); font-size: var(--font-size-300); }
+.hm-muted { color: var(--muted); }
+.hm-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.hm-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.hm-strong { font-weight: 500; color: var(--text); }
+.hm-ok { color: var(--ok); }
+.hm-faint { color: var(--border-max); }
+.hm-fav { color: var(--favourite); margin-left: 6px; vertical-align: -2px; }
+.hm-head { display: flex; align-items: center; gap: 12px; min-height: 34px; margin-bottom: 8px; }
+.hm-head h2 { margin-right: auto; }
+.hm-more { color: var(--accent); font-weight: 600; font-size: var(--font-size-300); padding: 6px 8px; margin: -6px -8px -6px 0; border-radius: var(--radius-sm); white-space: nowrap; }
+.hm-more:hover { background: var(--accent-soft); }
+.hm-none { color: var(--muted); margin: 0; padding: 10px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.hm-none .hm-more { margin: 0; }
+.hm-icon-btn { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; flex: none; }
+.hm-icon-btn:hover { background: var(--surface-2); color: var(--text); }
+
+/* Upload. */
+.hm-actions { display: flex; gap: 8px; margin: 20px 0 28px; flex-wrap: wrap; }
+.hm-act { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 12px; border: 1px solid var(--border-dark); border-radius: var(--radius-pill); background: var(--surface); color: var(--text); font: inherit; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.hm-act svg { color: var(--accent); }
+.hm-act:hover { background: var(--surface-2); }
+.hm-act.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); padding-right: 16px; }
+.hm-act.primary svg { color: inherit; }
+.hm-act.primary:hover { background: var(--accent-hover); }
+.hm-failed { align-self: center; color: var(--danger); font-size: var(--font-size-300); }
+/* The folder the next upload goes to, chosen for once (Upload's menu). */
+.hm-once { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 32px; align-self: center; padding: 0 4px 0 12px; border: 1px solid var(--border-dark); border-radius: var(--radius-pill); background: var(--surface); font-size: var(--font-size-300); }
+.hm-once-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-once-x { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--muted); cursor: pointer; }
+.hm-once-x:hover { background: var(--surface-2); color: var(--text); }
+
+/* Filter chips beside a heading. */
+.hm-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.hm-chip { border: 1px solid var(--border-dark); background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-300); padding: 4px 12px; border-radius: var(--radius-pill); cursor: pointer; white-space: nowrap; min-height: 30px; }
+.hm-chip:hover { background: var(--surface-2); }
+.hm-chip[aria-pressed='true'] { background: var(--accent-soft); border-color: transparent; color: var(--accent-soft-text); font-weight: 600; }
+
+/* A file's small mark and large cover, tinted by kind. */
+.hm-mark { flex: none; display: grid; place-items: center; border-radius: var(--radius); overflow: hidden; color: var(--muted); background: var(--surface-2); }
+.hm-mark img { width: 100%; height: 100%; object-fit: cover; }
+.hm-cover { display: grid; place-items: center; aspect-ratio: 16 / 10; overflow: hidden; background: var(--surface-2); color: var(--muted); }
+.hm-cover img { width: 100%; height: 100%; object-fit: cover; }
+.hm-cover.page { padding: 16px 24px 0; align-items: start; }
+.hm-cover.page img { object-position: top; border-radius: var(--radius-sm) var(--radius-sm) 0 0; box-shadow: var(--shadow-4); background: var(--paper); }
+.hm-k-folder, .hm-k-shared, .hm-k-doc, .hm-k-note { color: var(--accent); background: var(--accent-soft); }
+.hm-k-sheet { color: var(--ok); background: var(--ok-soft); }
+.hm-k-slides, .hm-k-archive { color: var(--warn); background: var(--warn-soft); }
+.hm-k-pdf { color: var(--danger); background: var(--danger-soft); }
+.hm-k-image, .hm-k-video, .hm-k-audio { color: var(--favourite); background: var(--warn-soft); }
+
+.hm-two { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.35; }
+
+/* Lists in a narrow column: events, tasks, mail. */
+.hm-list { display: flex; flex-direction: column; }
+.hm-line, .hm-event, .hm-task { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 8px; margin: 0 -8px; border-radius: var(--radius-sm); }
+.hm-line:hover, .hm-event:hover, .hm-task:hover { background: var(--surface-2); }
+.hm-day + .hm-day { margin-top: 10px; }
+.hm-time { width: 62px; flex: none; font-size: var(--font-size-300); color: var(--muted); font-variant-numeric: tabular-nums; }
+.hm-event > i { width: 4px; align-self: stretch; margin: 6px 0; border-radius: var(--radius-xs); flex: none; }
+.hm-tick { width: 18px; height: 18px; border: 2px solid var(--border-max); border-radius: 50%; flex: none; }
+.hm-task .hm-name { flex: 1; font-weight: 400; }
+.hm-due { font-size: var(--font-size-200); color: var(--muted); white-space: nowrap; }
+.hm-due.today { color: var(--warn); font-weight: 600; }
+.hm-due.late { color: var(--danger); font-weight: 600; }
+
+/* The storage meter. */
+.hm-bar { display: flex; gap: 2px; height: 8px; border-radius: var(--radius-sm); background: var(--surface-3); overflow: hidden; }
+.hm-bar.tall { height: 12px; border-radius: var(--radius-sm); }
+.hm-bar span { min-width: 3px; }
+.hm-seg-pictures { background: var(--accent); }
+.hm-seg-video { background: var(--favourite); }
+.hm-seg-audio { background: color-mix(in srgb, var(--accent) 45%, var(--surface)); }
+.hm-seg-documents { background: var(--ok); }
+.hm-seg-other { background: var(--border-max); }
+.hm-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px !important; font-size: var(--font-size-200); color: var(--muted); }
+.hm-legend li { display: flex; align-items: center; gap: 6px; }
+.hm-legend i { width: 8px; height: 8px; border-radius: 50%; }
+
+/* A new account's first steps. */
+.hm-steps { border: 1px solid var(--hm-line); border-radius: var(--radius); padding: 16px 20px 8px; background: var(--surface); }
+.hm-steps header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 4px; }
+.hm-steps li + li { border-top: 1px solid var(--hm-line); }
+.hm-steps a, .hm-steps button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0; border: 0; background: transparent; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.hm-steps li:not(.done) a:hover .hm-step-label, .hm-steps button:hover .hm-step-label { color: var(--accent); }
+.hm-step-icon { width: 32px; height: 32px; border-radius: var(--radius); display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
+.hm-step-label { flex: 1; font-weight: 500; }
+.hm-steps .done .hm-step-label { color: var(--muted); font-weight: 400; text-decoration: line-through; }
+.hm-steps .done .hm-step-icon { background: var(--surface-2); color: var(--muted); }
+
+@media (max-width: 720px) {
+  .hm { --hm-pad: 16px; }
+  .hm-act { height: 44px; }
+  .hm-once { height: 44px; }
+  .hm-once-x { width: 44px; height: 44px; margin-right: -4px; }
+    .hm-wrap { padding: 20px max(var(--hm-pad), var(--safe-right)) calc(32px + var(--safe-bottom)) max(var(--hm-pad), var(--safe-left)); }
+  .hm h1 { font-size: var(--font-size-500); }
+  .hm-chip { min-height: 44px; padding: 6px 16px; }
+  .hm-icon-btn { width: 44px; height: 44px; }
+  .hm-line, .hm-event, .hm-task { min-height: 48px; }
+  .hm-more { padding: 12px 8px; margin: -12px -8px -12px 0; }
+}
+
+/* A cover's ground stays neutral whatever the kind: the kind's colour is
+   the icon's only (the primary colour is an accent, never a surface). */
+.hm-cover[class*='hm-k-'] { background: var(--surface-2); }
+
+.hm-slot:empty { display: none; }
+.customize-list li { gap: 4px; }
+
+/* A file's folder as a line of its own on touch screens, where its
+   tooltip (ui/tip.css) cannot show (parts.tsx, WhereLine). */
+.hm-where-touch { display: none; }
+@media (hover: none), (pointer: coarse) {
+  .hm-where-touch { display: block; }
+}

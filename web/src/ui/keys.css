@@ -1,0 +1,9 @@
+/* The keyboard shortcuts dialog (ui/keys.tsx). */
+.keys-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin: 0; }
+.keys-list > div { display: flex; align-items: center; gap: 10px; }
+.keys-list dt { display: flex; gap: 4px; min-width: 96px; }
+.keys-list dd { margin: 0; font-size: var(--font-size-300); }
+.keys-list kbd { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-sm); background: var(--surface-2); font: 500 var(--font-size-200) ui-monospace, monospace; }
+@media (max-width: 720px) {
+  .keys-list { grid-template-columns: 1fr; }
+}

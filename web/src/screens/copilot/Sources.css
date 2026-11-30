@@ -1,0 +1,68 @@
+/* The sources an answer cites, under it (Sources.tsx): one compact row
+   that opens into a numbered list, each row a source's number, kind icon, title and
+   its kind and place on a second line; and a citation's preview card.
+   Fluent 2: neutral rows on the answer's own ground, the surface-2 hover
+   of a list row, the number in the same neutral badge as the citation in
+   the text (copilot.css, .cp-cite), so the two read as one. */
+.cp-sources { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
+/* Shut: one compact row, the kinds' icons overlapping and the count. */
+.cp-sources-row { display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; min-height: 32px; padding: 2px 8px 2px 4px;
+  border: 1px solid var(--border-dark); border-radius: var(--radius-pill); background: var(--surface); color: var(--muted); font: inherit;
+  font-size: var(--font-size-300); cursor: pointer; transition: background-color var(--duration-faster) var(--ease); }
+.cp-sources-row:hover { background: var(--surface-2); color: var(--text); }
+.cp-sources-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.cp-sources-row > .icon { flex: none; }
+.cp-sources-icons { display: inline-flex; }
+.cp-sources-icon { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; box-sizing: border-box;
+  border: 1px solid var(--border-dark); border-radius: 50%; background: var(--surface-raised); color: var(--muted); }
+.cp-sources-icon + .cp-sources-icon { margin-left: -8px; }
+.cp-sources-etc { font-size: var(--font-size-100); }
+.cp-sources-list[hidden] { display: none; }
+/* Two columns where the answer is wide, one in the panel and on phones. */
+.cp-sources-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 8px; }
+.cp-sources-list > li { min-width: 0; }
+.cp-src { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 8px; border-radius: var(--radius); color: var(--text);
+  text-decoration: none; transition: background-color var(--duration-faster) var(--ease); }
+.cp-src:hover, .cp-src-hot { background: var(--surface-2); }
+.cp-src:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.cp-src > .icon { flex: none; color: var(--muted); }
+.cp-src-n { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 20px; height: 20px; padding: 0 4px;
+  box-sizing: border-box; border-radius: var(--radius-sm); background: var(--surface-3); color: var(--text); font-size: var(--font-size-200);
+  font-weight: 600; font-variant-numeric: tabular-nums; }
+.cp-src-text { display: flex; flex-direction: column; min-width: 0; }
+.cp-src-title, .cp-src-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-src-title { font-size: var(--font-size-300); line-height: var(--line-height-300); }
+.cp-src-meta { color: var(--muted); font-size: var(--font-size-200); line-height: var(--line-height-200); }
+.cp-sources-more { align-self: flex-start; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius); background: none;
+  color: var(--accent); font: inherit; font-size: var(--font-size-300); cursor: pointer; }
+.cp-sources-more:hover { background: var(--surface-2); }
+.cp-sources-more:focus-visible { outline: 2px solid var(--focus); }
+
+/* A citation's preview: Fluent's popover, a raised neutral card with
+   the 8 shadow, under the number; a label only (no pointer). */
+.cp-card { position: fixed; z-index: 60; width: 320px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 8px 12px 12px;
+  display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--surface-raised);
+  box-shadow: var(--shadow-8); color: var(--text); pointer-events: none; animation: cp-card-in var(--duration-fast) var(--ease-out); }
+.cp-card-kind { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--font-size-200); }
+.cp-card-title { font-size: var(--font-size-300); line-height: var(--line-height-300); font-weight: 600; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cp-card-place { color: var(--muted); font-size: var(--font-size-200); line-height: var(--line-height-200); overflow-wrap: anywhere; }
+@keyframes cp-card-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cp-card { animation: none; } }
+
+/* Phones: 44 px rows, one column. */
+@media (max-width: 720px) {
+  .cp-sources-list { grid-template-columns: minmax(0, 1fr); }
+  .cp-src, .cp-sources-more, .cp-sources-row { min-height: 44px; }
+}
+
+/* A file's row ends in Show (its folder in Files), a square beside the
+   link, as OneDrive's "open file location". */
+.cp-src-row { display: flex; align-items: stretch; gap: 2px; }
+.cp-src-row > .cp-src { flex: 1; min-width: 0; }
+.cp-src-show { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 40px; border-radius: var(--radius); color: var(--muted); }
+.cp-src-show:hover { background: var(--surface-2); color: var(--text); }
+.cp-src-show:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+@media (max-width: 720px) {
+  .cp-src-show { width: 44px; min-height: 44px; }
+}

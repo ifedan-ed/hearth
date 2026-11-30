@@ -1,0 +1,743 @@
+package spaces
+
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+	"strings"
+	"time"
+
+	"hearth/internal/acl"
+	"hearth/internal/db"
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+	"hearth/internal/jobs"
+	"hearth/internal/tables"
+	"hearth/internal/tables/cols"
+)
+
+// Simple workflows on the scheduler (internal/jobs): approvals and alerts.
+//
+// An approval asks chosen people to approve something: a page to publish,
+// a file or list item waiting under content approval, or a sign-off anyone
+// asks for. Any one approver decides, or all must approve (one rejection
+// settles it). Approvers are notified at once and reminded at the due
+// date; the requester hears the outcome, and the outcome is applied (the
+// page published, the file or item approved).
+//
+// An alert tells someone of changes to a list or library: at once (changes
+// in a burst are gathered into one notification a few seconds later) or
+// once a day.
+
+// KindSpaces is the kind of notification Spaces sends.
+const KindSpaces = "spaces"
+
+type approvalSpec struct {
+	target, purpose      string
+	targetID, container  int64
+	title, message, mode string
+	approvers            []int64
+	due                  *time.Time
+}
+
+type madeApproval struct {
+	id int64
+	// announce sends the notifications' live events, after commit.
+	announce func()
+}
+
+// newApproval records an approval and notifies its approvers, in the
+// caller's transaction.
+func (s *Service) newApproval(ctx context.Context, q *store.Queries, a access, sp approvalSpec) (madeApproval, error) {
+	if len(sp.approvers) == 0 {
+		return madeApproval{}, fault.Conflict("no_approvers", "Nobody here can approve it")
+	}
+	if sp.mode != "all" {
+		sp.mode = "any"
+	}
+	ap, err := q.CreateApproval(ctx, store.CreateApprovalParams{SpaceID: a.space.ID, Target: sp.target, Purpose: sp.purpose, TargetID: sp.targetID,
+		ContainerID: sp.container, Title: sp.title, Message: strings.TrimSpace(sp.message), RequestedBy: &a.actor.ID,
+		Approvers: cols.Uniq(sp.approvers), Mode: sp.mode, DueAt: sp.due})
+	if err != nil {
+		return madeApproval{}, err
+	}
+	what := map[string]string{"publish": "publishing ", "content": "", "signoff": "a sign-off on "}[sp.purpose]
+	name := a.actor.Name
+	if name == "" {
+		name = "Someone"
+	}
+	var tells []func()
+	for _, u := range ap.Approvers {
+		if u == a.actor.ID {
+			continue
+		}
+		tell, err := s.notes.Notify(ctx, q, u, KindSpaces, name+" asks you to approve "+what+sp.title+" ("+a.space.Title+")", "/spaces/approvals")
+		if err != nil {
+			return madeApproval{}, err
+		}
+		tells = append(tells, tell)
+	}
+	if sp.due != nil && s.jobs != nil {
+		if _, err := s.jobs.Enqueue(ctx, "spaces.approval_due", "approval:"+strconv.FormatInt(ap.ID, 10), map[string]int64{"id": ap.ID}, *sp.due); err != nil {
+			return madeApproval{}, err
+		}
+	}
+	return madeApproval{id: ap.ID, announce: func() {
+		for _, t := range tells {
+			t()
+		}
+	}}, nil
+}
+
+// askContentApproval asks the owners of what holds an item or file to
+// approve it. It returns what to call after commit.
+func (s *Service) askContentApproval(ctx context.Context, q *store.Queries, a access, target string, id, container int64, scope *int64, title string) (func(), error) {
+	sc := a.space.ScopeID
+	if scope != nil {
+		sc = *scope
+	}
+	approvers, err := acl.UsersAt(ctx, q, sc, acl.Full)
+	if err != nil {
+		return nil, err
+	}
+	ap, err := s.newApproval(ctx, q, a, approvalSpec{target: target, purpose: "content", targetID: id, container: container, title: title,
+		approvers: approvers, mode: "any"})
+	if err != nil {
+		return nil, err
+	}
+	return ap.announce, nil
+}
+
+// Approval as the API shows it.
+type Approval struct {
+	ID          int64      `json:"id"`
+	SpaceID     int64      `json:"spaceId"`
+	SpaceTitle  string     `json:"spaceTitle"`
+	SpaceSlug   string     `json:"spaceSlug"`
+	Target      string     `json:"target" enum:"page,file,item"`
+	Purpose     string     `json:"purpose" enum:"publish,content,signoff"`
+	TargetID    int64      `json:"targetId"`
+	ContainerID int64      `json:"containerId,omitempty"`
+	Title       string     `json:"title"`
+	Message     string     `json:"message"`
+	Requester   string     `json:"requester"`
+	Mode        string     `json:"mode" enum:"any,all"`
+	Status      string     `json:"status" enum:"pending,approved,rejected,cancelled"`
+	DueAt       *time.Time `json:"dueAt,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	DecidedAt   *time.Time `json:"decidedAt,omitempty"`
+	// Mine: one is an approver who has not answered yet.
+	Mine      bool       `json:"mine"`
+	Responses []Response `json:"responses"`
+	// Link opens what it is about.
+	Link string `json:"link"`
+}
+
+// Response is one approver's answer.
+type Response struct {
+	Name     string    `json:"name"`
+	Decision string    `json:"decision" enum:"approved,rejected"`
+	Comment  string    `json:"comment"`
+	At       time.Time `json:"at"`
+}
+
+// Approvals lists what one is asked to approve and what one asked for
+// (pending ones, and the last 30 days').
+func (s *Service) Approvals(ctx context.Context, actor Actor) ([]Approval, error) {
+	q := store.New(s.pool)
+	rows, err := q.MyApprovals(ctx, actor.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Approval, 0, len(rows))
+	for _, r := range rows {
+		ap := Approval{ID: r.ID, SpaceID: r.SpaceID, SpaceTitle: r.SpaceTitle, SpaceSlug: r.SpaceSlug, Target: r.Target, Purpose: r.Purpose,
+			TargetID: r.TargetID, ContainerID: r.ContainerID, Title: r.Title, Message: r.Message, Requester: r.Requester, Mode: r.Mode,
+			Status: r.Status, DueAt: r.DueAt, CreatedAt: r.CreatedAt, DecidedAt: r.DecidedAt}
+		for _, u := range r.Approvers {
+			if u == actor.ID && r.Status == "pending" && !r.Answered {
+				ap.Mine = true
+			}
+		}
+		if ap.Responses, err = responses(ctx, q, r.ID); err != nil {
+			return nil, err
+		}
+		ap.Link = s.linkOf(ctx, q, r.SpaceSlug, r.Target, r.TargetID, r.ContainerID)
+		out = append(out, ap)
+	}
+	return out, nil
+}
+
+func responses(ctx context.Context, q *store.Queries, id int64) ([]Response, error) {
+	rows, err := q.ApprovalResponses(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Response, len(rows))
+	for i, r := range rows {
+		out[i] = Response{Name: r.Name, Decision: r.Decision, Comment: r.Comment, At: r.At}
+	}
+	return out, nil
+}
+
+// linkOf is the web app's address of an approval's subject.
+func (s *Service) linkOf(ctx context.Context, q *store.Queries, slug, target string, id, container int64) string {
+	base := "/spaces/" + slug
+	switch target {
+	case "page":
+		return base + "/pages/" + strconv.FormatInt(id, 10)
+	case "item":
+		return base + "/lists/" + strconv.FormatInt(container, 10) + "?item=" + strconv.FormatInt(id, 10)
+	case "file":
+		if e, err := q.GetEntryByID(ctx, id); err == nil {
+			dir := "/" + strings.TrimPrefix(e.Path, "/")
+			if i := strings.LastIndexByte(dir, '/'); i >= 0 {
+				dir = dir[:i]
+			}
+			return base + "/libraries/" + strconv.FormatInt(container, 10) + "?path=" + dir + "&file=" + e.Name
+		}
+		return base + "/libraries/" + strconv.FormatInt(container, 10)
+	}
+	return base
+}
+
+// Decide records one approver's answer and, when it settles the approval,
+// applies the outcome.
+func (s *Service) Decide(ctx context.Context, actor Actor, id int64, approve bool, comment string) error {
+	decision := "rejected"
+	if approve {
+		decision = "approved"
+	}
+	if len([]rune(comment)) > 2000 {
+		return fault.Invalid("comment", "At most 2000 characters")
+	}
+	var after func()
+	// The page an approval published, for the hooks.
+	var published *Change
+	// The list item an approval settled (its table and row): what readers
+	// see of it changed either way.
+	var item [2]int64
+	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		ap, err := q.GetApproval(ctx, id)
+		if db.NotFound(err) {
+			return fault.NotFound
+		}
+		if err != nil {
+			return err
+		}
+		approver := false
+		for _, u := range ap.Approvers {
+			approver = approver || u == actor.ID
+		}
+		if !approver {
+			return fault.NotFound
+		}
+		if ap.Status != "pending" {
+			return fault.Conflict("approval_settled", "This was settled already")
+		}
+		if err := q.AddApprovalResponse(ctx, store.AddApprovalResponseParams{ApprovalID: id, UserID: actor.ID, Decision: decision,
+			Comment: strings.TrimSpace(comment)}); err != nil {
+			return err
+		}
+		outcome := decision
+		if ap.Mode == "all" && decision == "approved" {
+			rs, err := q.ApprovalResponses(ctx, id)
+			if err != nil {
+				return err
+			}
+			yes := map[int64]bool{}
+			for _, r := range rs {
+				if r.Decision == "approved" {
+					yes[r.UserID] = true
+				}
+			}
+			for _, u := range ap.Approvers {
+				if !yes[u] {
+					outcome = "" // others still to answer
+				}
+			}
+		}
+		if outcome == "" {
+			return nil
+		}
+		after = s.settle(ctx, q, ap, outcome, actor)
+		if outcome == "approved" && ap.Target == "page" && ap.Purpose == "publish" {
+			published = &Change{SpaceID: ap.SpaceID, PageID: ap.TargetID}
+		}
+		if ap.Target == "item" && ap.Purpose == "content" {
+			item = [2]int64{ap.ContainerID, ap.TargetID}
+		}
+		return nil
+	})
+	if err == nil && after != nil {
+		after()
+	}
+	if err == nil && published != nil {
+		s.changed(ctx, *published)
+	}
+	if err == nil && item[1] != 0 {
+		s.tables.RowChanged(ctx, item[0], item[1])
+	}
+	return err
+}
+
+// settle closes an approval with its outcome, applies it to the page,
+// file or item, and tells the requester. Called in a transaction; returns
+// what to send after commit.
+func (s *Service) settle(ctx context.Context, q *store.Queries, ap store.SpaceApproval, outcome string, by Actor) func() {
+	if err := q.SetApprovalStatus(ctx, store.SetApprovalStatusParams{ID: ap.ID, Status: outcome}); err != nil {
+		s.log.ErrorContext(ctx, "spaces: approval not settled", "approval", ap.ID, "err", err)
+		return nil
+	}
+	ok := outcome == "approved"
+	var err error
+	switch {
+	case ap.Target == "page" && ap.Purpose == "publish":
+		var p store.SpacePage
+		if p, err = q.GetPage(ctx, store.GetPageParams{ID: ap.TargetID, SpaceID: ap.SpaceID}); err == nil {
+			if ok {
+				_, err = s.publish(ctx, q, p, &by.ID, "Approved")
+			} else {
+				err = q.SetPageState(ctx, store.SetPageStateParams{ID: p.ID, SpaceID: ap.SpaceID, State: "draft"})
+			}
+		}
+	case ap.Target == "file" && ap.Purpose == "content":
+		err = q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: ap.TargetID, Approval: &outcome})
+	case ap.Target == "item" && ap.Purpose == "content":
+		err = q.SetRowApproval(ctx, store.SetRowApprovalParams{ID: ap.TargetID, TableID: ap.ContainerID, Approval: &outcome})
+	}
+	if err != nil && !db.NotFound(err) {
+		s.log.ErrorContext(ctx, "spaces: approval outcome not applied", "approval", ap.ID, "err", err)
+	}
+	if ap.RequestedBy == nil || *ap.RequestedBy == by.ID {
+		return nil
+	}
+	verb := map[bool]string{true: " approved ", false: " rejected "}[ok]
+	name := by.Name
+	if name == "" {
+		name = "An approver"
+	}
+	tell, err := s.notes.Notify(ctx, q, *ap.RequestedBy, KindSpaces, name+verb+ap.Title, "/spaces/approvals")
+	if err != nil {
+		s.log.ErrorContext(ctx, "spaces: requester not told", "approval", ap.ID, "err", err)
+		return nil
+	}
+	return tell
+}
+
+// Cancel withdraws an approval (its requester, or the space's owners).
+func (s *Service) Cancel(ctx context.Context, actor Actor, id int64) error {
+	return db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		ap, err := q.GetApproval(ctx, id)
+		if db.NotFound(err) {
+			return fault.NotFound
+		}
+		if err != nil {
+			return err
+		}
+		if ap.RequestedBy == nil || *ap.RequestedBy != actor.ID {
+			a, err := s.open(ctx, q, actor, ap.SpaceID)
+			if err != nil {
+				return err
+			}
+			if err := acl.Need(a.at(), acl.Full); err != nil {
+				return err
+			}
+		}
+		if ap.Status != "pending" {
+			return fault.Conflict("approval_settled", "This was settled already")
+		}
+		if ap.Target == "page" && ap.Purpose == "publish" {
+			if err := q.SetPageState(ctx, store.SetPageStateParams{ID: ap.TargetID, SpaceID: ap.SpaceID, State: "draft"}); err != nil {
+				return err
+			}
+		}
+		return q.SetApprovalStatus(ctx, store.SetApprovalStatusParams{ID: id, Status: "cancelled"})
+	})
+}
+
+// SignOff is a sign-off someone asks for.
+type SignOff struct {
+	Target string `json:"target" enum:"file,item"`
+	// TargetID: the item's id, or the file's path in the library.
+	TargetID    int64      `json:"targetId,omitempty"`
+	Path        string     `json:"path,omitempty" maxLength:"4096"`
+	ContainerID int64      `json:"containerId" doc:"The list or library"`
+	Approvers   []int64    `json:"approvers" minItems:"1" maxItems:"20"`
+	Mode        string     `json:"mode" enum:"any,all"`
+	DueAt       *time.Time `json:"dueAt,omitempty"`
+	Message     string     `json:"message,omitempty" maxLength:"2000"`
+}
+
+// RequestSignOff asks chosen people to sign off a file or item (anyone
+// who may edit it). Each approver must be able to read it.
+func (s *Service) RequestSignOff(ctx context.Context, actor Actor, spaceID int64, so SignOff) (int64, error) {
+	var id int64
+	var after func()
+	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		a, err := s.open(ctx, q, actor, spaceID)
+		if err != nil {
+			return err
+		}
+		var title string
+		var scopes []*int64
+		switch so.Target {
+		case "item":
+			l, _, it, err := tables.RowFor(ctx, q, s.openList(actor, spaceID, so.ContainerID), so.TargetID)
+			if err != nil {
+				return err
+			}
+			vals := map[string]any{}
+			_ = json.Unmarshal(it.Data, &vals)
+			title, scopes = titleOf(vals, l.Title), []*int64{it.ScopeID, l.ScopeID}
+		case "file":
+			o, err := s.openLibrary(ctx, q, actor, spaceID, so.ContainerID, acl.Edit)
+			if err != nil {
+				return err
+			}
+			n, err := s.files.Stat(ctx, o.fu, so.Path)
+			if err != nil {
+				return err
+			}
+			so.TargetID, title, scopes = n.ID, n.Name, []*int64{o.lib.ScopeID}
+		default:
+			return fault.Invalid("target", "Ask for a sign-off on a file or an item")
+		}
+		if err := acl.Need(a.at(scopes...), acl.Edit); err != nil {
+			return err
+		}
+		for _, u := range so.Approvers {
+			b, err := s.open(ctx, q, Actor{ID: u}, spaceID)
+			if err != nil || b.at(scopes...) < acl.Read {
+				return fault.Invalid("approver", "Every approver must be able to see it")
+			}
+		}
+		if so.DueAt != nil && so.DueAt.Before(time.Now()) {
+			return fault.Invalid("due", "The due date has passed")
+		}
+		ap, err := s.newApproval(ctx, q, a, approvalSpec{target: so.Target, purpose: "signoff", targetID: so.TargetID, container: so.ContainerID,
+			title: title, message: so.Message, mode: so.Mode, approvers: so.Approvers, due: so.DueAt})
+		id, after = ap.id, ap.announce
+		return err
+	})
+	if err == nil && after != nil {
+		after()
+	}
+	return id, err
+}
+
+// ApprovalsOf lists the approvals of one file or item (those who can see
+// it), newest first.
+func (s *Service) ApprovalsOf(ctx context.Context, actor Actor, spaceID int64, target string, id int64) ([]Approval, error) {
+	q := store.New(s.pool)
+	a, err := s.open(ctx, q, actor, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	if err := acl.Need(a.at(), acl.Read); err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id, purpose, title, message, mode, status, due_at, created_at, decided_at,
+		COALESCE((SELECT COALESCE(NULLIF(u.display_name, ''), u.username) FROM users u WHERE u.id = requested_by), '')
+		FROM space_approvals WHERE space_id = $1 AND target = $2 AND target_id = $3 ORDER BY id DESC LIMIT 50`, spaceID, target, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Approval{}
+	for rows.Next() {
+		ap := Approval{SpaceID: spaceID, Target: target, TargetID: id}
+		if err := rows.Scan(&ap.ID, &ap.Purpose, &ap.Title, &ap.Message, &ap.Mode, &ap.Status, &ap.DueAt, &ap.CreatedAt, &ap.DecidedAt, &ap.Requester); err != nil {
+			return nil, err
+		}
+		out = append(out, ap)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if out[i].Responses, err = responses(ctx, q, out[i].ID); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// PendingCount is how many approvals wait for one's answer.
+func (s *Service) PendingCount(ctx context.Context, userID int64) (int64, error) {
+	return store.New(s.pool).CountMyPendingApprovals(ctx, userID)
+}
+
+// ----------------------------------------------------------------- alerts --
+
+// Alert is one's alert on a list or library.
+type Alert struct {
+	ListID    int64 `json:"listId,omitempty"`
+	LibraryID int64 `json:"libraryId,omitempty"`
+	// Frequency: now or daily; empty (when setting) stops the alert.
+	Frequency string `json:"frequency,omitempty" enum:"now,daily,"`
+}
+
+// Alerts lists one's alerts on a space.
+func (s *Service) Alerts(ctx context.Context, actor Actor, spaceID int64) ([]Alert, error) {
+	q := store.New(s.pool)
+	if _, err := s.open(ctx, q, actor, spaceID); err != nil {
+		return nil, err
+	}
+	rows, err := q.MyAlerts(ctx, store.MyAlertsParams{UserID: actor.ID, SpaceID: &spaceID})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Alert, len(rows))
+	for i, r := range rows {
+		out[i] = Alert{Frequency: r.Frequency}
+		if r.ListID != nil {
+			out[i].ListID = *r.ListID
+		}
+		if r.LibraryID != nil {
+			out[i].LibraryID = *r.LibraryID
+		}
+	}
+	return out, nil
+}
+
+// SetAlert asks to be told of changes to a list or library (frequency
+// "now" or "daily"), or stops ("" frequency). One must be able to read it.
+func (s *Service) SetAlert(ctx context.Context, actor Actor, spaceID int64, al Alert) error {
+	return db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		a, err := s.open(ctx, q, actor, spaceID)
+		if err != nil {
+			return err
+		}
+		// What the alert is on: a list or a library of this space.
+		var listID, libID *int64
+		var scope *int64
+		switch {
+		case al.ListID != 0 && al.LibraryID == 0:
+			t, err := q.GetSpaceTable(ctx, store.GetSpaceTableParams{ID: al.ListID, SpaceID: &spaceID})
+			if db.NotFound(err) {
+				return fault.NotFound
+			}
+			if err != nil {
+				return err
+			}
+			listID, scope = &t.ID, t.ScopeID
+		case al.LibraryID != 0 && al.ListID == 0:
+			l, err := library(ctx, q, a, al.LibraryID)
+			if err != nil {
+				return err
+			}
+			libID, scope = &l.ID, l.ScopeID
+		default:
+			return fault.Invalid("column_owner", "Name a list or a library")
+		}
+		if err := acl.Need(a.at(scope), acl.Read); err != nil {
+			return err
+		}
+		if al.Frequency == "" {
+			return q.DeleteAlert(ctx, store.DeleteAlertParams{UserID: actor.ID, ListID: listID, LibraryID: libID})
+		}
+		if al.Frequency != "now" && al.Frequency != "daily" {
+			return fault.Invalid("frequency", "Now or daily")
+		}
+		if err := q.SetAlert(ctx, store.SetAlertParams{UserID: actor.ID, ListID: listID, LibraryID: libID, Frequency: al.Frequency}); err != nil {
+			return err
+		}
+		return q.UpdateAlertFrequency(ctx, store.UpdateAlertFrequencyParams{UserID: actor.ID, ListID: listID, LibraryID: libID, Frequency: al.Frequency})
+	})
+}
+
+// alert queues a line for everyone with an alert on a list or library
+// (not the person who made the change), and schedules the "at once"
+// ones a few seconds later, so a burst of changes is one notification.
+// Failures are logged: an alert never fails the change.
+func (s *Service) alert(ctx context.Context, q *store.Queries, listID, libraryID *int64, by Actor, line string) {
+	rows, err := q.AlertsFor(ctx, store.AlertsForParams{ListID: listID, LibraryID: libraryID})
+	if err != nil {
+		s.log.ErrorContext(ctx, "spaces: alerts not read", "err", err)
+		return
+	}
+	who := by.Name
+	if who == "" {
+		if u, err := q.GetUser(ctx, by.ID); err == nil {
+			who = u.DisplayName
+			if who == "" {
+				who = u.Username
+			}
+		}
+	}
+	for _, al := range rows {
+		if al.UserID == by.ID {
+			continue
+		}
+		if err := q.QueueAlert(ctx, store.QueueAlertParams{ID: al.ID, Line: who + " " + line}); err != nil {
+			s.log.ErrorContext(ctx, "spaces: alert not queued", "err", err)
+			continue
+		}
+		if al.Frequency == "now" && s.jobs != nil {
+			key := "alert:" + strconv.FormatInt(al.ID, 10)
+			if _, err := s.jobs.Enqueue(ctx, "spaces.alert", key, map[string]int64{"id": al.ID}, time.Now().Add(5*time.Second)); err != nil {
+				s.log.ErrorContext(ctx, "spaces: alert not scheduled", "err", err)
+			}
+		}
+	}
+}
+
+// sendAlert sends one alert's queued lines as one notification, if its
+// owner can still read the list or library.
+func (s *Service) sendAlert(ctx context.Context, al store.SpaceAlert) error {
+	var after func()
+	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		if err := q.ClearAlert(ctx, al.ID); err != nil || len(al.Pending) == 0 {
+			return err
+		}
+		var spaceID int64
+		var scope *int64
+		var title, link string
+		if al.ListID != nil {
+			row, err := q.SpaceTableWithSlug(ctx, *al.ListID)
+			if err != nil {
+				return err
+			}
+			spaceID, scope, title = *row.SpaceID, row.ScopeID, row.Title
+			link = "/spaces/" + row.SpaceSlug + "/lists/" + strconv.FormatInt(row.ID, 10)
+		} else {
+			row, err := q.LibraryByID(ctx, *al.LibraryID)
+			if err != nil {
+				return err
+			}
+			space, err := q.GetSpace(ctx, row.SpaceID)
+			if err != nil {
+				return err
+			}
+			spaceID, scope, title = row.SpaceID, row.ScopeID, row.Title
+			link = "/spaces/" + space.Slug + "/libraries/" + strconv.FormatInt(row.ID, 10)
+		}
+		u, err := q.GetUser(ctx, al.UserID)
+		if err != nil {
+			return err
+		}
+		a, err := s.open(ctx, q, Actor{ID: al.UserID, Guest: u.Kind == "guest"}, spaceID)
+		if err != nil || a.at(scope) < acl.Read {
+			return nil // no longer theirs to read
+		}
+		subject := al.Pending[len(al.Pending)-1]
+		if n := len(al.Pending); n > 1 {
+			subject = strconv.Itoa(n) + " changes in " + title + ": " + strings.Join(al.Pending[max(0, n-3):], "; ")
+		}
+		if len([]rune(subject)) > 400 {
+			subject = string([]rune(subject)[:399]) + "…"
+		}
+		after, err = s.notes.Notify(ctx, q, al.UserID, KindSpaces, subject, link)
+		return err
+	})
+	if err == nil && after != nil {
+		after()
+	}
+	return err
+}
+
+// ------------------------------------------------------------------- jobs --
+
+func (s *Service) registerJobs() {
+	s.jobs.Register(jobs.Kind{Name: "spaces.alert", Handler: func(ctx context.Context, raw json.RawMessage) error {
+		var p struct{ ID int64 }
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return jobs.Permanent(err)
+		}
+		al, err := store.New(s.pool).GetAlert(ctx, p.ID)
+		if db.NotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return s.sendAlert(ctx, al)
+	}})
+	// The daily summaries.
+	s.jobs.Register(jobs.Kind{Name: "spaces.alerts_daily", Every: 24 * time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		rows, err := store.New(s.pool).DueDigests(ctx)
+		if err != nil {
+			return err
+		}
+		for _, al := range rows {
+			if err := s.sendAlert(ctx, al); err != nil {
+				return err
+			}
+		}
+		return nil
+	}})
+	// A reminder at an approval's due date to those who have not answered.
+	s.jobs.Register(jobs.Kind{Name: "spaces.approval_due", Handler: func(ctx context.Context, raw json.RawMessage) error {
+		var p struct{ ID int64 }
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return jobs.Permanent(err)
+		}
+		return s.remind(ctx, p.ID)
+	}})
+	// Files of libraries whose space was deleted.
+	sweep := func(ctx context.Context, _ json.RawMessage) error { return s.Sweep(ctx) }
+	s.jobs.Register(jobs.Kind{Name: "spaces.sweep", Every: 6 * time.Hour, Timeout: 30 * time.Minute, Handler: sweep})
+	s.jobs.Register(jobs.Kind{Name: "spaces.sweep_now", Timeout: 30 * time.Minute, Handler: sweep})
+}
+
+func (s *Service) remind(ctx context.Context, id int64) error {
+	var tells []func()
+	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		ap, err := q.GetApproval(ctx, id)
+		if db.NotFound(err) || (err == nil && ap.Status != "pending") {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		rs, err := q.ApprovalResponses(ctx, id)
+		if err != nil {
+			return err
+		}
+		answered := map[int64]bool{}
+		for _, r := range rs {
+			answered[r.UserID] = true
+		}
+		for _, u := range ap.Approvers {
+			if answered[u] {
+				continue
+			}
+			tell, err := s.notes.Notify(ctx, q, u, KindSpaces, "Due now: please approve "+ap.Title, "/spaces/approvals")
+			if err != nil {
+				return err
+			}
+			tells = append(tells, tell)
+		}
+		return nil
+	})
+	for _, t := range tells {
+		t()
+	}
+	return err
+}
+
+// sweepSoon runs the sweep shortly after a space or library is deleted.
+func (s *Service) sweepSoon(ctx context.Context) {
+	if s.jobs == nil {
+		return
+	}
+	if _, err := s.jobs.Enqueue(ctx, "spaces.sweep_now", "sweep", nil, time.Now().Add(10*time.Second)); err != nil {
+		s.log.WarnContext(ctx, "spaces: sweep not scheduled", "err", err)
+	}
+}
+
+// Sweep removes the files of libraries that no longer exist (their
+// library, space or team was deleted).
+func (s *Service) Sweep(ctx context.Context) error {
+	keys, err := store.New(s.pool).OrphanLibraryKeys(ctx)
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if err := s.files.PurgeStorage(ctx, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}

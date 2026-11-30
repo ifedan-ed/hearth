@@ -1,0 +1,2 @@
+# Hearth's Rust is written to 140 columns (cargo fmt).
+max_width = 140

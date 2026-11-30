@@ -1,0 +1,22 @@
+Files in this folder, used by the PDF fidelity harness (internal/pdfops/fidelity):
+
+fw9-2024.pdf
+  US Internal Revenue Service, Form W-9 (Rev. March 2024), from
+  https://www.irs.gov/pub/irs-prior/fw9--2024.pdf. A work of the US federal
+  government, in the public domain.
+
+pdf20-utf8-test.pdf
+  From the PDF Association's PDF 2.0 examples
+  (https://github.com/pdf-association/pdf20examples, revision c20f2c1).
+  Copyright PDF Association, licensed under the Creative Commons
+  Attribution-ShareAlike 4.0 International licence
+  (https://creativecommons.org/licenses/by-sa/4.0/). Unchanged.
+
+libreoffice-hebrew.pdf, libreoffice-hebrew.fodt
+  Made for these tests: the .fodt exported to PDF/UA by LibreOffice
+  (Gotenberg 8.38.1). The text is Genesis 1:1-5 in Hebrew and in the King
+  James Version (both in the public domain) and sentences written for
+  Hearth.
+
+Every other corpus file is downloaded by its pinned URL and checked
+against its SHA-256 (corpus.json lists source and licence for each).

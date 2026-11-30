@@ -1,0 +1,58 @@
+/* The header over every signed-in screen (shell/Header.tsx) and its
+   search box (Search.tsx). Loaded after styles.css (main.tsx). What its
+   buttons open is styled in menus.css, which comes with their code.
+
+   The header has no colour of its own: it stands on the page, with the
+   instance's name in the primary colour. Surfaces take the shared tokens (--page-bg, --surface-raised,
+   --border-dark); nothing here sets a colour of its own. */
+
+.topbar {
+  position: sticky; top: 0; z-index: 30; height: var(--bar); display: flex; align-items: center; gap: 12px;
+  padding: var(--safe-top) max(12px, var(--safe-right)) 0 max(8px, var(--safe-left));
+  background: var(--page-bg); color: var(--text);
+}
+.topbar-left { display: flex; align-items: center; gap: 4px; flex: 1 1 0; min-width: max-content; }
+.topbar-right { display: flex; align-items: center; gap: 2px; flex: 1 1 0; justify-content: flex-end; }
+.topbar .icon-btn { width: 40px; height: 40px; border-radius: 50%; color: var(--text); }
+.topbar .icon-btn:hover, .topbar .icon-btn[aria-expanded='true'] { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.topbar-brand { display: inline-flex; align-items: center; height: var(--bar-inner); padding: 0 4px 0 6px; color: var(--accent); flex: none; }
+.topbar-brand .brand { font-size: var(--font-size-500); font-weight: 600; letter-spacing: -.01em; }
+/* "Hearth | Files": a hairline, then the open app. */
+.topbar-current { display: inline-flex; align-items: center; height: 24px; margin-left: 8px; padding-left: 16px; border-left: 1px solid var(--border-max); font-size: var(--font-size-400); font-weight: 500; white-space: nowrap; }
+
+/* Search first: a wide pill in the middle, on the content's surface. */
+.search { position: relative; flex: 0 1 640px; min-width: 0; }
+.topbar .search-box { min-height: 40px; padding: 0 16px; border: 0; border-radius: var(--radius-pill); background: var(--surface); color: var(--muted); }
+.topbar .search-box input { min-height: 40px; }
+.topbar .search-box:hover { box-shadow: var(--shadow-4); }
+.topbar .search-box:focus-within { box-shadow: var(--shadow-16); }
+.kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); font-size: var(--font-size-200); color: var(--muted); }
+.search-box:focus-within .kbd { display: none; }
+
+.bell { position: relative; }
+.bell .dot { position: absolute; top: 2px; right: 0; min-width: 17px; height: 17px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--danger-fill); color: var(--on-colour); font-size: var(--font-size-100); font-weight: 600; display: grid; place-items: center; }
+.avatar-btn { border: 0; background: transparent; padding: 4px; border-radius: 50%; cursor: pointer; display: inline-flex; }
+
+/* -------------------------------------------------------------- phone -- */
+/* Up to 720 px wide, or a touch screen on its side. */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .topbar { gap: 0; padding-left: max(4px, var(--safe-left)); padding-right: max(4px, var(--safe-right)); }
+  .topbar-left { min-width: 0; }
+  /* One name at a time: the open app's, or the instance's on the
+     dashboard. */
+  .topbar-left:has(.topbar-current) .topbar-brand { display: none; }
+  .topbar-current { border: 0; margin: 0; padding: 0 6px; font-size: var(--font-size-500); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .topbar-right { flex: 0 0 auto; }
+  /* Search is an icon that opens over the header. */
+  .search { flex: 0 0 auto; display: flex; justify-content: flex-end; }
+  .search .search-box { display: none; }
+  .search.expanded { position: fixed; left: 0; right: 0; top: 0; height: var(--bar); z-index: 45; display: flex; gap: 4px; align-items: center; background: var(--page-bg);
+    padding: calc(4px + var(--safe-top)) max(8px, var(--safe-right)) 4px max(8px, var(--safe-left)); }
+  .search.expanded .search-box { display: flex; flex: 1; }
+  .search.expanded .search-toggle { display: none; }
+  .search.expanded .search-results { position: fixed; top: var(--bar); left: 0; right: 0; bottom: var(--kb); max-height: none; border-radius: 0; padding-bottom: calc(8px + var(--safe-bottom)); }
+}
+@media (pointer: coarse) {
+  .topbar .icon-btn { width: 44px; height: 44px; }
+  .topbar .icon-btn:active { background: color-mix(in srgb, var(--text) 14%, transparent); }
+}

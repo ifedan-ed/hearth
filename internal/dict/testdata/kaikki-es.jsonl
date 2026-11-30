@@ -1,0 +1,5 @@
+{"word": "perro", "pos": "noun", "lang_code": "es", "forms": [{"form": "perros", "tags": ["plural"]}, {"form": "perra", "tags": ["feminine"]}, {"form": "es-noun", "tags": ["inflection-template"]}], "senses": [{"glosses": ["dog (a domesticated animal kept as a pet or for work)"]}, {"glosses": ["lazy person"]}]}
+{"word": "casa", "pos": "noun", "lang_code": "es", "forms": [{"form": "casas", "tags": ["plural"]}], "senses": [{"glosses": ["house"]}, {"glosses": ["home"]}]}
+{"word": "corriendo", "pos": "verb", "lang_code": "es", "senses": [{"glosses": ["gerund of correr"], "form_of": [{"word": "correr"}]}]}
+{"word": "correr", "pos": "verb", "lang_code": "es", "senses": [{"glosses": ["to run"]}]}
+{"word": "dog", "pos": "noun", "lang_code": "en", "senses": [{"glosses": ["not Spanish"]}]}

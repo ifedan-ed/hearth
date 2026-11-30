@@ -1,0 +1,63 @@
+/* Home, "Overview" (home/overview): figures, then bordered panels with
+   small tables. Plain on purpose: thin rules, tabular numbers, no
+   pictures. */
+.home-overview .app-content { background: var(--surface-2); }
+.hmb-top { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 24px; }
+.hmb.embedded .hm-wrap { padding: 0; max-width: none; }
+.hmb-stat-link { align-self: flex-start; margin: 6px 0 -6px -8px; }
+.hmb-top > div { margin-right: auto; min-width: 0; }
+.hmb-top p { margin: 2px 0 0; }
+.hmb .hm-steps { margin-bottom: 20px; }
+
+.hmb-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 0 20px; background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius); }
+.hmb-stats > div { padding: 16px 20px 20px; display: flex; flex-direction: column; min-width: 0; }
+.hmb-stats > div + div { border-left: 1px solid var(--hm-line); }
+.hmb-stats dt { font-size: var(--font-size-200); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.hmb-stats dd { margin: 6px 0 2px; font-size: var(--font-size-700); font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.hmb-stats .hm-bar { margin-top: 12px; height: 6px; }
+.hmb-full { background: var(--danger); }
+
+.hmb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.hmb-panel { background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius); padding: 0 20px 16px; }
+.hmb-panel > header { display: flex; align-items: center; gap: 10px; min-height: 52px; border-bottom: 1px solid var(--hm-line); margin: 0 -20px 16px; padding: 0 20px; }
+.hmb-panel > header h2 { margin-right: auto; }
+.hmb-note { font-size: var(--font-size-200); font-weight: 600; color: var(--danger); background: var(--danger-soft); padding: 2px 10px; border-radius: var(--radius-pill); }
+.hmb-panel .hm-bar { margin-bottom: 10px; }
+
+.hmb-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.hmb-table th { text-align: left; font-size: var(--font-size-200); font-weight: 600; color: var(--muted); padding: 0 0 6px; }
+.hmb-table td { padding: 0; height: 40px; border-top: 1px solid var(--hm-line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hmb-table .num { text-align: right; font-variant-numeric: tabular-nums; width: 96px; }
+.hmb-table .num.wide { width: 150px; }
+.hmb-table th:nth-child(2):not(.num), .hmb-table td:nth-child(2):not(.num) { width: 36%; }
+.hmb-dot { display: inline-block; width: 10px; height: 10px; border-radius: var(--radius-xs); margin-right: 10px; flex: none; }
+.hmb-item { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 40px; }
+.hmb-item .hmb-dot { margin-right: 0; border-radius: 50%; }
+.hmb-item:hover .hm-name { color: var(--accent); }
+.hmb-item .hm-name { font-weight: 400; }
+.hmb-with { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.hmb-badge { margin-left: 10px; font-size: var(--font-size-200); font-weight: 600; color: var(--ok); background: var(--ok-soft); padding: 2px 8px; border-radius: var(--radius-pill); }
+.hmb-late { color: var(--danger); font-weight: 600; }
+
+.hmb-feed li { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.hmb-feed li + li { border-top: 1px solid var(--hm-line); }
+.hmb-feed-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.hmb-feed-line b { font-weight: 500; color: var(--text); }
+.hmb-feed time { flex: none; }
+
+@media (max-width: 900px) {
+  .hmb-grid { grid-template-columns: minmax(0, 1fr); }
+  .hmb-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hmb-stats > div:nth-child(3) { border-left: 0; }
+  .hmb-stats > div:nth-child(n + 3) { border-top: 1px solid var(--hm-line); }
+}
+@media (max-width: 720px) {
+  .hmb-stats > div { padding: 16px 16px 16px; }
+  .hmb-stats dd { font-size: var(--font-size-600); }
+  .hmb-panel { padding: 0 16px 10px; }
+  .hmb-panel > header { margin: 0 -16px 12px; padding: 0 16px; }
+  .hmb-table td, .hmb-item { height: 44px; min-height: 44px; }
+  .hmb-table .num { width: 84px; }
+  .hmb-table .num.wide { width: 132px; }
+  .hmb-top p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

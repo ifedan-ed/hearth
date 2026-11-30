@@ -1,0 +1,17 @@
+/* The uploads panel (uploads.tsx): Files' and Home's, so it is its own
+   stylesheet and Home does not bring Files' with it. */
+.uploads { position: fixed; right: max(16px, var(--safe-right)); bottom: calc(16px + max(var(--safe-bottom), var(--kb))); width: 360px; max-height: calc(50 * var(--dvh)); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-8); z-index: 30; }
+.uploads header { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--border); }
+.uploads ul { list-style: none; margin: 0; padding: 6px; overflow: auto; }
+.uploads li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 6px 8px; align-items: center; }
+.uploads .uname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-300); }
+.uploads .uname .icon, .uploads .uname svg { vertical-align: -3px; }
+.uploads .ubar { grid-column: 1 / -1; height: 4px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
+.uploads .ubar span { display: block; height: 100%; background: var(--accent); transition: width var(--duration-normal); }
+.uploads .ustate { display: flex; align-items: center; gap: 4px; font-size: var(--font-size-200); }
+.uploads .ubar.unknown span { width: 100%; opacity: .3; }
+.uploads .done .ubar span { background: var(--ok); }
+.uploads .failed .ubar span { background: var(--danger); }
+.uploads .ucount { font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) { .uploads { left: 8px; right: 8px; width: auto; bottom: calc(8px + max(var(--safe-bottom), var(--kb))); } }
+.uploads .uconflict { margin-top: 0; }

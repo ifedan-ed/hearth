@@ -1,0 +1,133 @@
+package spaces
+
+import (
+	"context"
+	"strings"
+
+	"hearth/internal/acl"
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+	"hearth/internal/tables/cols"
+)
+
+// Search within a space: its pages (title and words), list items (any
+// value) and library files (name), each filtered by what the person may
+// read, as the rest of Spaces is.
+
+// SpaceHit is one search result.
+type SpaceHit struct {
+	Kind    string `json:"kind" enum:"page,item,file"`
+	Title   string `json:"title"`
+	Snippet string `json:"snippet,omitempty"`
+	// Where: the page's kind, the list's or library's title.
+	Where string `json:"where"`
+	// Address within the web app.
+	Link string `json:"link"`
+}
+
+// Search finds pages, items and files of a space.
+func (s *Service) Search(ctx context.Context, actor Actor, spaceID int64, text string) ([]SpaceHit, error) {
+	text = strings.ToLower(strings.TrimSpace(text))
+	if len([]rune(text)) < 2 {
+		return nil, fault.Invalid("search", "Type at least two letters")
+	}
+	q := store.New(s.pool)
+	a, err := s.open(ctx, q, actor, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	base := "/spaces/" + a.space.Slug
+	out := []SpaceHit{}
+	like := likeEscape(text)
+
+	// Pages: editors search the latest words, readers the published ones.
+	for _, editor := range []bool{true, false} {
+		rows, err := q.SearchPages(ctx, store.SearchPagesParams{SpaceID: spaceID, Editor: editor, Q: like})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			lv := a.at(r.ScopeID)
+			if (editor && lv < acl.Edit) || (!editor && (lv < acl.Read || lv >= acl.Edit || !r.HasPublished)) {
+				continue
+			}
+			title := r.Title
+			if !editor && r.PubTitle != nil {
+				title = *r.PubTitle
+			}
+			out = append(out, SpaceHit{Kind: "page", Title: title, Snippet: teaser(r.Snippet, 160), Where: r.Kind,
+				Link: base + "/pages/" + itoa(r.ID)})
+		}
+	}
+
+	// List items, through the same query as views (so item permissions,
+	// own-items-only and content approval apply), a few per list.
+	lists, err := q.SpaceTables(ctx, &spaceID)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range lists {
+		page, err := s.Items(ctx, actor, spaceID, l.ID, ItemQuery{Q: text, Limit: 10, Filters: []cols.Filter{}, Sort: []cols.Sort{}})
+		if err != nil {
+			continue // not readable
+		}
+		for _, it := range page.Items {
+			out = append(out, SpaceHit{Kind: "item", Title: titleOf(it.Data, l.Title), Where: l.Title,
+				Link: base + "/lists/" + itoa(l.ID) + "?item=" + itoa(it.ID)})
+		}
+	}
+
+	// Files of the libraries one may read, by name.
+	libs, err := q.ListLibraries(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	keys, byKey := libraryKeys(a, libs)
+	if len(keys) > 0 {
+		rows, err := q.SearchLibraryFiles(ctx, store.SearchLibraryFilesParams{Keys: keys, Q: like})
+		if err != nil {
+			return nil, err
+		}
+		ids := make([]int64, len(rows))
+		for i, r := range rows {
+			ids[i] = r.ID
+		}
+		meta, err := q.DocMeta(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		hidden := map[int64]bool{}
+		byID := make(map[int64]store.SpaceLibrary, len(byKey))
+		for _, l := range byKey {
+			byID[l.ID] = l
+		}
+		for _, m := range meta {
+			lib := byID[m.LibraryID]
+			o := opened{lib: lib, lv: a.at(lib.ScopeID)}
+			hidden[m.FileID] = hiddenFrom(o, m.Approval, m.ApprovedAt, nil)
+		}
+		for _, r := range rows {
+			if hidden[r.ID] {
+				continue
+			}
+			lib := byKey[r.StorageKey]
+			dir := ""
+			if i := strings.LastIndexByte(r.Path, '/'); i >= 0 {
+				dir = r.Path[:i]
+			}
+			link := base + "/libraries/" + itoa(lib.ID) + "?path=/" + dir
+			if !r.IsDir {
+				link += "&file=" + r.Name
+			} else {
+				link = base + "/libraries/" + itoa(lib.ID) + "?path=/" + r.Path
+			}
+			out = append(out, SpaceHit{Kind: "file", Title: r.Name, Where: lib.Title, Link: link})
+		}
+	}
+	return out, nil
+}
+
+// likeEscape makes text match itself in a LIKE pattern.
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}

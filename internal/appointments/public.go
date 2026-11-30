@@ -1,0 +1,635 @@
+package appointments
+
+// The public pages: booking (/p/book/<slug>), a booking's own page for
+// its booker (/p/booking/<token>), polls (/p/poll/<token>) and the zone
+// chooser (/p/zones). Server-rendered HTML with the stylesheet and the
+// one small script inlined, so a phone paints the page from the first
+// response; no sign-in, no web app. The policy is the page's own: nothing
+// loads from anywhere, only the inlined style and script (by hash) run.
+//
+// Times are shown in the visitor's zone: the address's tz, else the
+// page's (the script asks again with the browser's zone before painting).
+// Links carry the zone on, so every later page is already right.
+//
+// Forms answer with a redirect (303) to a page that shows the result, so
+// a reload never sends anything twice. Only buttons (POST) change
+// anything: mail scanners open links on their own.
+
+import (
+	"context"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"html/template"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+	"hearth/internal/pim"
+)
+
+//go:embed public.html
+var publicHTML string
+
+//go:embed public.css
+var publicCSS string
+
+//go:embed public.js
+var publicJS string
+
+var publicTmpl = template.Must(template.New("p").Parse(publicHTML))
+
+// publicCSP allows the inlined stylesheet and script by their hashes and
+// nothing else: no other script, style, frame or connection.
+var publicCSP = func() string {
+	h := func(s string) string {
+		sum := sha256.Sum256([]byte(s))
+		return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	}
+	return "default-src 'none'; style-src " + h(publicCSS) + "; script-src " + h(publicJS) +
+		"; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'"
+}()
+
+// view is what a public page shows; each page uses its part.
+type view struct {
+	Title string
+	// Zone is the zone times are shown in; Fixed when the address chose it.
+	Zone     string
+	Fixed    bool
+	CSS      template.CSS
+	JS       template.JS
+	ZonesURL string
+
+	Owner, Heading, Description string
+	Facts                       []string
+
+	// The booking page.
+	Lengths          []link
+	Week, Prev, Next string
+	Days             []dayView
+	Closed, Moving   string
+	// The form.
+	When, Error, Back string
+	Taken             bool
+	Name, Email       string
+	Questions         []Question
+	Answers           []string
+	// A booking's page.
+	Done, Location, Link string
+	Cancelled, Confirm   bool
+	CancelURL, Self, ICS string
+	Move, AskCancel      string
+	Again                string
+	// A poll.
+	Chosen  string
+	Options []optionView
+	// The zone chooser.
+	Zones []link
+}
+
+type link struct {
+	URL, Label string
+	On         bool
+}
+
+type dayView struct {
+	Label string
+	Slots []link
+}
+
+type optionView struct {
+	Label, Tally, Names, Name, Mine string
+	Chosen                          bool
+}
+
+// visitor is who is looking: their zone and how they read a clock.
+type visitor struct {
+	loc    *time.Location
+	fixed  bool
+	twelve bool
+}
+
+func visitorOf(r *http.Request, fallback string) visitor {
+	v := visitor{loc: zoneOf(fallback)}
+	if q := r.URL.Query(); q.Has("tz") {
+		v.fixed = true
+		if l := pim.LoadZone(q.Get("tz")); l != nil {
+			v.loc = l
+		}
+	}
+	// American English reads "3:30 pm"; everyone else "15:30".
+	v.twelve = strings.HasPrefix(strings.ToLower(r.Header.Get("Accept-Language")), "en-us")
+	return v
+}
+
+func (v visitor) clock(t time.Time) string {
+	if v.twelve {
+		return strings.Replace(strings.Replace(t.In(v.loc).Format("3:04 PM"), "AM", "am", 1), "PM", "pm", 1)
+	}
+	return t.In(v.loc).Format("15:04")
+}
+
+// span is a meeting's time in words, in the visitor's zone.
+func (v visitor) span(start, end time.Time) string {
+	return start.In(v.loc).Format("Monday 2 January 2006") + ", " + v.clock(start) + " – " + v.clock(end)
+}
+
+// when is span with the zone named, for a page about one meeting.
+func (v visitor) when(start, end time.Time) string {
+	return v.span(start, end) + " (" + strings.ReplaceAll(v.loc.String(), "_", " ") + ")"
+}
+
+// with adds the visitor's zone to a page's address.
+func (v visitor) with(path string, q url.Values) string {
+	if q == nil {
+		q = url.Values{}
+	}
+	q.Set("tz", v.loc.String())
+	return path + "?" + q.Encode()
+}
+
+func (s *Service) render(w http.ResponseWriter, status int, name string, d view, v visitor) {
+	d.CSS, d.JS = template.CSS(publicCSS), template.JS(publicJS)
+	d.Zone, d.Fixed = v.loc.String(), v.fixed
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Security-Policy", publicCSP)
+	w.WriteHeader(status)
+	if err := publicTmpl.ExecuteTemplate(w, name, d); err != nil {
+		s.log.Warn("appointments page", "page", name, "err", err)
+	}
+}
+
+func (s *Service) message(w http.ResponseWriter, r *http.Request, status int, heading, msg string) {
+	s.render(w, status, "message", view{Title: heading, Heading: heading, Error: msg}, visitorOf(r, "UTC"))
+}
+
+// errorText is an error as the visitor reads it.
+func errorText(err error) string {
+	if f, ok := fault.As(err); ok {
+		return f.Message
+	}
+	return "Something went wrong. Try again in a moment."
+}
+
+func statusOf(err error) int {
+	if f, ok := fault.As(err); ok {
+		return f.Status
+	}
+	return http.StatusInternalServerError
+}
+
+// Mount puts the public pages on mux.
+func (s *Service) Mount(mux *http.ServeMux) {
+	mux.HandleFunc("GET /p/book/{slug}", s.serveBook)
+	mux.HandleFunc("GET /p/book/{slug}/{start}", s.serveForm)
+	mux.HandleFunc("POST /p/book/{slug}/{start}", s.serveForm)
+	mux.HandleFunc("GET /p/booking/{token}", s.serveBooking)
+	mux.HandleFunc("POST /p/booking/{token}/cancel", s.serveCancel)
+	mux.HandleFunc("GET /p/booking/{token}/event.ics", s.serveICS)
+	mux.HandleFunc("GET /p/poll/{token}", s.servePoll)
+	mux.HandleFunc("POST /p/poll/{token}", s.servePoll)
+	mux.HandleFunc("GET /p/zones", s.serveZones)
+}
+
+// facts are a page's lines under its title: length, place, link.
+func facts(o offer, minutes int) []string {
+	var out []string
+	if minutes > 0 {
+		out = append(out, durationText(minutes))
+	}
+	if o.rules.Location != "" {
+		out = append(out, o.rules.Location)
+	}
+	if o.rules.Link != "" {
+		out = append(out, "Video meeting")
+	}
+	return out
+}
+
+func durationText(m int) string {
+	switch {
+	case m%60 == 0 && m >= 60:
+		if m == 60 {
+			return "1 hour"
+		}
+		return strconv.Itoa(m/60) + " hours"
+	case m > 60:
+		return fmt.Sprintf("%d h %d min", m/60, m%60)
+	}
+	return strconv.Itoa(m) + " min"
+}
+
+// moving is the booking a "change time" visit moves, when the address
+// carries a booker's secret for this page.
+func (s *Service) moving(ctx context.Context, r *http.Request, o offer) (*store.ApptBooking, string) {
+	tok := r.URL.Query().Get("r")
+	if tok == "" {
+		tok = r.PostFormValue("r")
+	}
+	if tok == "" {
+		return nil, ""
+	}
+	b, err := s.q.ApptBookingByToken(ctx, tokenHash(tok))
+	if err != nil || b.Status != "booked" || b.PageID == nil || *b.PageID != o.page.ID {
+		return nil, ""
+	}
+	return &b, tok
+}
+
+// minutesOf is the length asked for, when the page offers it, else the
+// page's first.
+func minutesOf(r *http.Request, o offer, moving *store.ApptBooking) int {
+	if moving != nil {
+		return int(moving.EndsAt.Sub(moving.StartsAt) / time.Minute)
+	}
+	if n, err := strconv.Atoi(r.URL.Query().Get("len")); err == nil && o.rules.offers(n) {
+		return n
+	}
+	return o.rules.Durations[0]
+}
+
+// serveBook is the page's free times, a week at a time.
+func (s *Service) serveBook(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	slug := r.PathValue("slug")
+	o, err := s.offerBySlug(ctx, slug)
+	if err != nil {
+		s.message(w, r, http.StatusNotFound, "Not found", "This booking page does not exist.")
+		return
+	}
+	v := visitorOf(r, o.rules.Zone)
+	mv, tok := s.moving(ctx, r, o)
+	minutes := minutesOf(r, o, mv)
+	base := "/p/book/" + slug
+	d := view{Title: o.page.Title, Owner: ownerName(o.owner), Heading: o.page.Title, Description: o.rules.Description,
+		Facts: facts(o, minutes), ZonesURL: "/p/zones?to=" + url.QueryEscape(r.URL.RequestURI())}
+	keep := func(extra url.Values) url.Values {
+		q := url.Values{}
+		if len(o.rules.Durations) > 1 && mv == nil {
+			q.Set("len", strconv.Itoa(minutes))
+		}
+		if tok != "" {
+			q.Set("r", tok)
+		}
+		for k, vs := range extra {
+			q[k] = vs
+		}
+		return q
+	}
+	if mv != nil {
+		d.Moving = "Now: " + v.span(mv.StartsAt, mv.EndsAt)
+	}
+	if !o.bookable() {
+		d.Closed = "Not taking bookings"
+		s.render(w, http.StatusOK, "book", d, v)
+		return
+	}
+	if mv == nil {
+		for _, m := range o.rules.Durations {
+			d.Lengths = append(d.Lengths, link{URL: v.with(base, url.Values{"len": {strconv.Itoa(m)}}), Label: durationText(m), On: m == minutes})
+		}
+	}
+	slots, err := s.slots(ctx, o, minutes, mv)
+	if err != nil {
+		s.log.WarnContext(ctx, "booking page's free times", "page", o.page.ID, "err", err)
+		s.message(w, r, http.StatusInternalServerError, o.page.Title, errorText(err))
+		return
+	}
+	// The week shown: from the date asked for, else from the first free
+	// day (today when there is none).
+	now := s.now().In(v.loc)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, v.loc)
+	first := today
+	if day, err := time.ParseInLocation(time.DateOnly, r.URL.Query().Get("d"), v.loc); err == nil && !day.Before(today) {
+		first = day
+	} else if len(slots) > 0 {
+		t := slots[0].In(v.loc)
+		first = time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, v.loc)
+	}
+	last := first.AddDate(0, 0, 7)
+	d.Week = weekText(first, last.AddDate(0, 0, -1))
+	if first.After(today) {
+		prev := first.AddDate(0, 0, -7)
+		if prev.Before(today) {
+			prev = today
+		}
+		d.Prev = v.with(base, keep(url.Values{"d": {prev.Format(time.DateOnly)}}))
+	}
+	for _, t := range slots {
+		lt := t.In(v.loc)
+		if lt.Before(first) {
+			continue
+		}
+		if !lt.Before(last) {
+			d.Next = v.with(base, keep(url.Values{"d": {lt.Format(time.DateOnly)}}))
+			break
+		}
+		label := lt.Format("Monday 2 January")
+		if n := len(d.Days); n == 0 || d.Days[n-1].Label != label {
+			d.Days = append(d.Days, dayView{Label: label})
+		}
+		d.Days[len(d.Days)-1].Slots = append(d.Days[len(d.Days)-1].Slots,
+			link{URL: v.with(base+"/"+strconv.FormatInt(t.Unix(), 10), keep(nil)), Label: v.clock(t)})
+	}
+	s.render(w, http.StatusOK, "book", d, v)
+}
+
+// weekText is "30 November – 6 December 2026".
+func weekText(a, b time.Time) string {
+	switch {
+	case a.Year() != b.Year():
+		return a.Format("2 January 2006") + " – " + b.Format("2 January 2006")
+	case a.Month() != b.Month():
+		return a.Format("2 January") + " – " + b.Format("2 January 2006")
+	}
+	return a.Format("2") + " – " + b.Format("2 January 2006")
+}
+
+// serveForm is one time chosen: the booker's details, and booking it (or
+// moving their booking to it).
+func (s *Service) serveForm(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	slug := r.PathValue("slug")
+	o, err := s.offerBySlug(ctx, slug)
+	if err != nil {
+		s.message(w, r, http.StatusNotFound, "Not found", "This booking page does not exist.")
+		return
+	}
+	unix, err := strconv.ParseInt(r.PathValue("start"), 10, 64)
+	if err != nil {
+		s.message(w, r, http.StatusNotFound, "Not found", "This time does not exist.")
+		return
+	}
+	if r.Method == http.MethodPost {
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		if err := r.ParseForm(); err != nil {
+			s.message(w, r, http.StatusBadRequest, o.page.Title, "The form could not be read.")
+			return
+		}
+	}
+	start := time.Unix(unix, 0)
+	v := visitorOf(r, o.rules.Zone)
+	if z := pim.LoadZone(r.PostFormValue("tz")); z != nil {
+		v.loc = z
+	}
+	mv, tok := s.moving(ctx, r, o)
+	minutes := minutesOf(r, o, mv)
+	length := time.Duration(minutes) * time.Minute
+	back := url.Values{}
+	if len(o.rules.Durations) > 1 && mv == nil {
+		back.Set("len", strconv.Itoa(minutes))
+	}
+	if tok != "" {
+		back.Set("r", tok)
+	}
+	d := view{Title: o.page.Title, Owner: ownerName(o.owner), Heading: o.page.Title, Facts: facts(o, minutes),
+		When: v.when(start, start.Add(length)), Back: v.with("/p/book/"+slug, back), Questions: o.rules.Questions,
+		Answers: make([]string, len(o.rules.Questions))}
+	if mv != nil {
+		d.Moving = "move"
+	}
+	if r.Method == http.MethodGet {
+		if !o.bookable() || !s.stillFree(ctx, o, start, length, mv) {
+			d.Taken, d.Error = true, "This time is no longer free."
+			s.render(w, http.StatusOK, "form", d, v)
+			return
+		}
+		s.render(w, http.StatusOK, "form", d, v)
+		return
+	}
+	if !s.allowed(ctx, "book:"+slug) {
+		d.Error = ErrBusy.Message
+		s.render(w, http.StatusTooManyRequests, "form", d, v)
+		return
+	}
+	if mv != nil {
+		if _, err := s.Reschedule(ctx, tok, start); err != nil {
+			d.Error, d.Taken = errorText(err), errors.Is(err, ErrSlotTaken)
+			s.render(w, statusOf(err), "form", d, v)
+			return
+		}
+		http.Redirect(w, r, v.with("/p/booking/"+tok, url.Values{"done": {"moved"}}), http.StatusSeeOther)
+		return
+	}
+	in := BookInput{Start: start, Minutes: minutes, Name: r.PostFormValue("name"), Email: r.PostFormValue("email"), Zone: v.loc.String()}
+	for i := range o.rules.Questions {
+		in.Answers = append(in.Answers, r.PostFormValue("q"+strconv.Itoa(i)))
+	}
+	_, token, err := s.Book(ctx, slug, in)
+	if err != nil {
+		d.Error, d.Taken = errorText(err), errors.Is(err, ErrSlotTaken) || errors.Is(err, ErrUnavailable)
+		d.Name, d.Email, d.Answers = in.Name, in.Email, in.Answers
+		s.render(w, statusOf(err), "form", d, v)
+		return
+	}
+	http.Redirect(w, r, v.with("/p/booking/"+token, url.Values{"done": {"booked"}}), http.StatusSeeOther)
+}
+
+// stillFree says whether a time is still offered (for the form, before
+// the booker types anything; booking checks again under the lock).
+func (s *Service) stillFree(ctx context.Context, o offer, start time.Time, length time.Duration, mv *store.ApptBooking) bool {
+	w, err := s.window(ctx, s.q, o, length, start, start.Add(time.Second), mv)
+	return err == nil && o.rules.Free(w, start)
+}
+
+// bookingPage reads a booking by its secret with its page and owner.
+func (s *Service) bookingPage(ctx context.Context, token string) (store.ApptBooking, offer, error) {
+	b, err := s.q.ApptBookingByToken(ctx, tokenHash(token))
+	if err != nil {
+		return b, offer{}, notFound(err)
+	}
+	owner, err := s.pim.UserByID(ctx, b.OwnerID)
+	if err != nil {
+		return b, offer{}, err
+	}
+	o := offer{owner: owner, rules: Rules{Zone: b.Zone}}
+	if b.PageID != nil {
+		if p, err := s.q.ApptPageByID(ctx, *b.PageID); err == nil {
+			if po, err := s.offerOf(ctx, p); err == nil {
+				o = po
+			}
+		}
+	}
+	return b, o, nil
+}
+
+var doneWords = map[string]string{"booked": "Booked", "moved": "Moved", "cancelled": "Cancelled"}
+
+// serveBooking is a booking's own page for its booker.
+func (s *Service) serveBooking(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	tok := r.PathValue("token")
+	b, o, err := s.bookingPage(ctx, tok)
+	if err != nil {
+		s.message(w, r, http.StatusNotFound, "Not found", "This booking link is not valid.")
+		return
+	}
+	v := visitorOf(r, b.Zone)
+	self := "/p/booking/" + tok
+	d := view{Title: b.Title, Owner: ownerName(o.owner), Heading: b.Title, Facts: facts(o, int(b.EndsAt.Sub(b.StartsAt)/time.Minute)),
+		When: v.when(b.StartsAt, b.EndsAt), Location: o.rules.Location, Link: o.rules.Link, Name: b.Name, Email: b.Email,
+		Done: doneWords[r.URL.Query().Get("done")], Cancelled: b.Status != "booked", Self: v.with(self, nil),
+		ICS: self + "/event.ics", CancelURL: v.with(self+"/cancel", nil), AskCancel: v.with(self, url.Values{"cancel": {"1"}}),
+		Confirm: r.URL.Query().Get("cancel") == "1", ZonesURL: "/p/zones?to=" + url.QueryEscape(r.URL.RequestURI())}
+	if d.Cancelled && o.bookable() {
+		d.Again = v.with("/p/book/"+o.page.Slug, nil)
+	}
+	if !d.Cancelled && o.bookable() {
+		d.Move = v.with("/p/book/"+o.page.Slug, url.Values{"r": {tok}})
+	}
+	s.render(w, http.StatusOK, "booking", d, v)
+}
+
+// serveCancel is the booker's cancel button.
+func (s *Service) serveCancel(w http.ResponseWriter, r *http.Request) {
+	tok := r.PathValue("token")
+	if _, err := s.CancelByToken(r.Context(), tok); err != nil {
+		s.message(w, r, statusOf(err), "Not cancelled", errorText(err))
+		return
+	}
+	v := visitorOf(r, "UTC")
+	q := url.Values{"done": {"cancelled"}}
+	if v.fixed {
+		http.Redirect(w, r, v.with("/p/booking/"+tok, q), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/p/booking/"+tok+"?"+q.Encode(), http.StatusSeeOther)
+}
+
+// serveICS is the booking as a file to add to any calendar.
+func (s *Service) serveICS(w http.ResponseWriter, r *http.Request) {
+	b, o, err := s.bookingPage(r.Context(), r.PathValue("token"))
+	if err != nil || b.Status != "booked" {
+		http.NotFound(w, r)
+		return
+	}
+	parts := s.ownerCopy(o, b, 0)
+	parts.Summary = b.Title + " with " + ownerName(o.owner)
+	parts.Description, parts.Alarm = "", 0
+	if o.rules.Zone == "" {
+		parts.Zone = b.Zone
+	}
+	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="booking.ics"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(parts.encode(s.now()))
+}
+
+// voteCookie keeps a participant's secret for one poll, so coming back
+// shows (and changes) their own answers.
+func voteCookie(pollToken string) string { return "appt_vote_" + pollToken[:min(len(pollToken), 12)] }
+
+// servePoll is a poll for its participants, and their answers.
+func (s *Service) servePoll(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	tok := r.PathValue("token")
+	row, p, err := s.pollByToken(ctx, tok)
+	if err != nil {
+		s.message(w, r, http.StatusNotFound, "Not found", "This poll does not exist.")
+		return
+	}
+	owner, err := s.pim.UserByID(ctx, row.OwnerID)
+	if err != nil {
+		s.message(w, r, http.StatusInternalServerError, p.Title, errorText(err))
+		return
+	}
+	v := visitorOf(r, p.Zone)
+	mine := ""
+	if c, err := r.Cookie(voteCookie(tok)); err == nil {
+		mine = c.Value
+	}
+	d := view{Title: p.Title, Owner: ownerName(owner), Heading: p.Title, Description: p.Description,
+		ZonesURL: "/p/zones?to=" + url.QueryEscape(r.URL.RequestURI())}
+	if p.Location != "" {
+		d.Facts = []string{p.Location}
+	}
+	status := http.StatusOK
+	if r.Method == http.MethodPost {
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		if z := pim.LoadZone(r.PostFormValue("tz")); z != nil {
+			v.loc = z
+		}
+		in := VoteInput{Name: r.PostFormValue("name"), Email: r.PostFormValue("email"), Answers: map[int64]string{}}
+		for _, o := range p.Options {
+			in.Answers[o.ID] = r.PostFormValue("o" + strconv.FormatInt(o.ID, 10))
+		}
+		if !s.allowed(ctx, "poll:"+tok) {
+			err = ErrBusy
+		} else {
+			var voted string
+			if voted, err = s.Vote(ctx, tok, mine, in); err == nil {
+				http.SetCookie(w, &http.Cookie{Name: voteCookie(tok), Value: voted, Path: "/p/poll/" + tok, MaxAge: 400 * 24 * 3600,
+					HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(s.origin, "https://")})
+				http.Redirect(w, r, v.with("/p/poll/"+tok, url.Values{"done": {"1"}}), http.StatusSeeOther)
+				return
+			}
+		}
+		d.Error, status = errorText(err), statusOf(err)
+		d.Name, d.Email = in.Name, in.Email
+	}
+	if r.URL.Query().Get("done") == "1" {
+		d.Done = "Saved"
+	}
+	answers := map[string]string{}
+	if vote, ok := s.myVote(ctx, row.ID, mine); ok && r.Method == http.MethodGet {
+		d.Name, d.Email = vote.Name, vote.Email
+		answers = voteAnswers(vote)
+	}
+	d.Closed = map[bool]string{true: "closed"}[p.Closed]
+	for _, o := range p.Options {
+		id := strconv.FormatInt(o.ID, 10)
+		ov := optionView{Label: v.span(o.Start, o.End), Name: "o" + id, Mine: answers[id], Chosen: p.Chosen == o.ID}
+		if ov.Mine == "" {
+			ov.Mine = "no"
+			if r.Method == http.MethodPost {
+				ov.Mine = r.PostFormValue("o" + id)
+			}
+		}
+		ov.Tally = fmt.Sprintf("%d yes · %d maybe", o.Yes, o.Maybe)
+		var names []string
+		for _, pv := range p.People {
+			switch pv.Answers[id] {
+			case "yes":
+				names = append(names, pv.Name)
+			case "maybe":
+				names = append(names, pv.Name+" (maybe)")
+			}
+		}
+		ov.Names = strings.Join(names, ", ")
+		if ov.Chosen {
+			d.Chosen = "Chosen: " + ov.Label
+		}
+		d.Options = append(d.Options, ov)
+	}
+	s.render(w, status, "poll", d, v)
+}
+
+// serveZones is the zone chooser: every common zone as a link back to the
+// page it came from with that zone.
+func (s *Service) serveZones(w http.ResponseWriter, r *http.Request) {
+	to, err := url.Parse(r.URL.Query().Get("to"))
+	// Only back to a public page of this space: never an open redirect.
+	if err != nil || to.IsAbs() || to.Host != "" || !strings.HasPrefix(to.Path, "/p/") || strings.HasPrefix(to.Path, "//") {
+		s.message(w, r, http.StatusNotFound, "Not found", "")
+		return
+	}
+	v := visitorOf(r, "UTC")
+	q := to.Query()
+	if z := pim.LoadZone(q.Get("tz")); z != nil {
+		v.loc = z
+	}
+	d := view{Title: "Time zone", Back: to.RequestURI()}
+	for _, z := range pim.CommonZones() {
+		q.Set("tz", z)
+		d.Zones = append(d.Zones, link{URL: to.Path + "?" + q.Encode(), Label: strings.ReplaceAll(z, "_", " ")})
+	}
+	s.render(w, http.StatusOK, "zones", d, v)
+}

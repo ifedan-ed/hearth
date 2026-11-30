@@ -1,0 +1,1586 @@
+{
+ "chunker": "cdc1",
+ "about": "The cross-check set: recipes chosen once by a seeded generator and written out whole, so no implementation needs this generator. See fuzz_part for the recipes.",
+ "cases": [
+  {
+   "name": "fuzz-00",
+   "parts": [
+    [
+     "stream",
+     0,
+     0
+    ]
+   ],
+   "size": 0,
+   "hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "lengths": [],
+   "manifestDigest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "name": "fuzz-01",
+   "parts": [
+    [
+     "stream",
+     1,
+     1
+    ]
+   ],
+   "size": 1,
+   "hash": "sha256:d1211001882d2ce16a8553e449b6c8b7f71e61836efc2e416143808f20e721e7",
+   "lengths": [
+    1
+   ],
+   "manifestDigest": "sha256:409495e4657aa4db2e44a16eb36b2d4db8b84a2fc12fe9b69c1e7bbb22a039ea"
+  },
+  {
+   "name": "fuzz-02",
+   "parts": [
+    [
+     "stream",
+     63,
+     2
+    ]
+   ],
+   "size": 63,
+   "hash": "sha256:ad765eb2f71d59f8663460e3e57b180c5bdd322c09978a01c3aa94d2ce985c4c",
+   "lengths": [
+    63
+   ],
+   "manifestDigest": "sha256:54fb9e691a53398fbf528d0436324f27aeadf73c24c17207c787f645fc229a4a"
+  },
+  {
+   "name": "fuzz-03",
+   "parts": [
+    [
+     "stream",
+     64,
+     3
+    ]
+   ],
+   "size": 64,
+   "hash": "sha256:4a7e436b075b2b0d12ba59c36b8ed116690ee9d0b06553716ce7a8ff60940971",
+   "lengths": [
+    64
+   ],
+   "manifestDigest": "sha256:53a542b297cb90b10486e243cdbf155ed8f163258323fd0b3f0ec95ddb71170d"
+  },
+  {
+   "name": "fuzz-04",
+   "parts": [
+    [
+     "stream",
+     524224,
+     4
+    ]
+   ],
+   "size": 524224,
+   "hash": "sha256:6f63ca1a2762b559aada2f73f323ac878c3cd72a3667c1d8d39431f4d468074a",
+   "lengths": [
+    524224
+   ],
+   "manifestDigest": "sha256:4d1c799482d53cd0f8a777a8f072e5c5894fa340801834f1243f78a2dd86c49f"
+  },
+  {
+   "name": "fuzz-05",
+   "parts": [
+    [
+     "stream",
+     524287,
+     5
+    ]
+   ],
+   "size": 524287,
+   "hash": "sha256:2ba0836a29c218e06d266ed0bd468a1b85ff08d5eda665db0794b0e339660d42",
+   "lengths": [
+    524287
+   ],
+   "manifestDigest": "sha256:56c6b520309b3a88eb9db7a128f1930d4e38347f89267f2100a329da8e2abb2d"
+  },
+  {
+   "name": "fuzz-06",
+   "parts": [
+    [
+     "stream",
+     524288,
+     6
+    ]
+   ],
+   "size": 524288,
+   "hash": "sha256:83e510635f6c2a6f4b7500fcd557a3ed958a7442d9dea67b9ef72d4d38a0c642",
+   "lengths": [
+    524288
+   ],
+   "manifestDigest": "sha256:aad57199f4378e4e18b5fde6e597e147613a7ddf9ab6be852a131864faed5881"
+  },
+  {
+   "name": "fuzz-07",
+   "parts": [
+    [
+     "stream",
+     524289,
+     7
+    ]
+   ],
+   "size": 524289,
+   "hash": "sha256:bcab86d7ccf47f94c94db69c68141c2de74c34ce21643bc4e1f0457a0858ad08",
+   "lengths": [
+    524289
+   ],
+   "manifestDigest": "sha256:2a3248e2351ac0a2d9be3db1594f59f33a843955b1eaf706b9fb6280a5a5b7a8"
+  },
+  {
+   "name": "fuzz-08",
+   "parts": [
+    [
+     "stream",
+     2097151,
+     8
+    ]
+   ],
+   "size": 2097151,
+   "hash": "sha256:49dea86d4c1793c1cf46f9d0e98ddea03e2d86c2282a644891c00a84ba40cb53",
+   "lengths": [
+    563130,
+    1534021
+   ],
+   "manifestDigest": "sha256:dbabfd19adffc566ca202801ef95ab048b490d326f56e0ad6324035f99f72cd2"
+  },
+  {
+   "name": "fuzz-09",
+   "parts": [
+    [
+     "stream",
+     2097152,
+     9
+    ]
+   ],
+   "size": 2097152,
+   "hash": "sha256:ac933965734a96c08dcaaef844311e1c181a4e2d52eed5658fd0a1c577ac7440",
+   "lengths": [
+    2097152
+   ],
+   "manifestDigest": "sha256:a48b95df248cd3c8c27bd03772129e27be30ae84d4b4ccbab04c0022a6d9ecbb"
+  },
+  {
+   "name": "fuzz-10",
+   "parts": [
+    [
+     "stream",
+     2097153,
+     10
+    ]
+   ],
+   "size": 2097153,
+   "hash": "sha256:fccf0a9187708db4c0008f1540abd527123630abcf1d1eaea3c17be7420b8f03",
+   "lengths": [
+    1744820,
+    352333
+   ],
+   "manifestDigest": "sha256:8ef2f378e3c7065e2a872596878e1fc7cc7dca588dd96fcf77aae722ecb8110c"
+  },
+  {
+   "name": "fuzz-11",
+   "parts": [
+    [
+     "stream",
+     8388607,
+     11
+    ]
+   ],
+   "size": 8388607,
+   "hash": "sha256:31748145cdc06641b8e12ac6f3f8bcf6299c4c9baa7b9caf029f5b8517abdcbc",
+   "lengths": [
+    2847131,
+    2685227,
+    2856249
+   ],
+   "manifestDigest": "sha256:e0dd347201034022a35cec4bdc484e133b49b05deeb719d5bb4d37712df5a5e6"
+  },
+  {
+   "name": "fuzz-12",
+   "parts": [
+    [
+     "stream",
+     8388608,
+     12
+    ]
+   ],
+   "size": 8388608,
+   "hash": "sha256:88fe451d32f3dc331d207da03e804c037ae2b8f0f7f5a622e47bb6f06bd6087c",
+   "lengths": [
+    2284515,
+    2099679,
+    3918689,
+    85725
+   ],
+   "manifestDigest": "sha256:49acccaab0953b2a6986000f1daf34d7cefb28261332f8b96b9ad3fb5e311a83"
+  },
+  {
+   "name": "fuzz-13",
+   "parts": [
+    [
+     "stream",
+     8388609,
+     13
+    ]
+   ],
+   "size": 8388609,
+   "hash": "sha256:11cad8af48c704e6bafc2478a9622097ed2c164fdf11088bb7adc95e46e96648",
+   "lengths": [
+    2401745,
+    2173985,
+    2369213,
+    1443666
+   ],
+   "manifestDigest": "sha256:1605e3df63aa2006ab17a29087a3e1002b0dea41e20b21ba7bde654d6fe3f101"
+  },
+  {
+   "name": "fuzz-14",
+   "parts": [
+    [
+     "stream",
+     16777216,
+     14
+    ]
+   ],
+   "size": 16777216,
+   "hash": "sha256:61a6ecd3a92539b1fa905edf2b40027cdc6f4890306f917796b36e42c034cfc6",
+   "lengths": [
+    2054753,
+    3114830,
+    2142037,
+    1886175,
+    2113837,
+    2300639,
+    2526382,
+    638563
+   ],
+   "manifestDigest": "sha256:ce7a2e0b93d95ecc7df002b53b31e849b09bc863b7f4d8a0fbfb8c110a914254"
+  },
+  {
+   "name": "fuzz-15",
+   "parts": [
+    [
+     "stream",
+     16777217,
+     15
+    ]
+   ],
+   "size": 16777217,
+   "hash": "sha256:686e59e432aed6f8dadb5e67f1956f14ad5ddae7dc35fbf955514d6f4cf9abc9",
+   "lengths": [
+    3485809,
+    2884415,
+    2840880,
+    2348408,
+    684789,
+    2025573,
+    2507343
+   ],
+   "manifestDigest": "sha256:a563eca7101e07f7788d8510869f63847465c1d689216176e69fa25362f75696"
+  },
+  {
+   "name": "fuzz-16",
+   "parts": [
+    [
+     "zeros",
+     8912896
+    ]
+   ],
+   "size": 8912896,
+   "hash": "sha256:aba5081a5f67fef5e25e934d19ff22af66da317bf949a8cb6a32f7c3a8e39b7c",
+   "lengths": [
+    8388608,
+    524288
+   ],
+   "manifestDigest": "sha256:9c141e5b9eef017f0a19396ee739f73cc74274a6be9a65ab5d69f899f580e64b"
+  },
+  {
+   "name": "fuzz-17",
+   "parts": [
+    [
+     "byte",
+     12582912,
+     255
+    ]
+   ],
+   "size": 12582912,
+   "hash": "sha256:6747318cfda6f6bb9e77ee1c229d37b1799610bc1d41e5165cc40ccf2363a7c4",
+   "lengths": [
+    8388608,
+    4194304
+   ],
+   "manifestDigest": "sha256:40852aa4442300758d36cd3f6e8471e650ae13c928328e289b590379d547baea"
+  },
+  {
+   "name": "fuzz-18",
+   "parts": [
+    [
+     "repeat",
+     12582912,
+     1,
+     7
+    ]
+   ],
+   "size": 12582912,
+   "hash": "sha256:586b0b149cae1af278c4be1872cbe3344d8eefdcf57ae176fba8361d5d102bba",
+   "lengths": [
+    8388608,
+    4194304
+   ],
+   "manifestDigest": "sha256:845edb3d596a3f93864b42ee14d000bdd689335ad01f59fb6b1023eb78ec6b41"
+  },
+  {
+   "name": "fuzz-19",
+   "parts": [
+    [
+     "repeat",
+     12582912,
+     64,
+     8
+    ]
+   ],
+   "size": 12582912,
+   "hash": "sha256:923f52dfba2e1be2bc6592868c7764a3c2caac50f70ef525e02174eb44aae3b0",
+   "lengths": [
+    8388608,
+    4194304
+   ],
+   "manifestDigest": "sha256:146b041e35a9e48992543cd4494feb3241aa0ef913f291ebc86335c0b5bc85af"
+  },
+  {
+   "name": "fuzz-20",
+   "parts": [
+    [
+     "repeat",
+     12582912,
+     4096,
+     9
+    ]
+   ],
+   "size": 12582912,
+   "hash": "sha256:e446ea34a4c125d001c8f71f7465f30079df683428fcf59293d533a47eec8825",
+   "lengths": [
+    8388608,
+    4194304
+   ],
+   "manifestDigest": "sha256:c051d47d709c6f0f33fe85740e559a12b24d2f38b0951461a51ffa176b14a5fd"
+  },
+  {
+   "name": "fuzz-21",
+   "parts": [
+    [
+     "repeat",
+     12582912,
+     3145728,
+     10
+    ]
+   ],
+   "size": 12582912,
+   "hash": "sha256:f3ee0ce78865e7c4388cbcbadb16b5edf2a53e2bbe7c1e689c38ad9185fa64b6",
+   "lengths": [
+    1744820,
+    2941973,
+    3145728,
+    3145728,
+    1604663
+   ],
+   "manifestDigest": "sha256:80568236a6eb8d9ccbac20f8805d5301e75851fcac8c3ee37225519c72504f7f"
+  },
+  {
+   "name": "fuzz-22",
+   "parts": [
+    [
+     "byte",
+     2144,
+     85
+    ]
+   ],
+   "size": 2144,
+   "hash": "sha256:065f972d0a8b03d3c7b528a0690b38876d7bf10add087e73907888b1de0de33b",
+   "lengths": [
+    2144
+   ],
+   "manifestDigest": "sha256:22022e61f215cb5360e08f7fe16c4f63385cd19d8880ba9086dbf912b19e8d97"
+  },
+  {
+   "name": "fuzz-23",
+   "parts": [
+    [
+     "zeros",
+     1944
+    ],
+    [
+     "zeros",
+     280
+    ],
+    [
+     "byte",
+     12557748,
+     14
+    ]
+   ],
+   "size": 12559972,
+   "hash": "sha256:531fe1b56a7f164dcb08dd0e3bcaab1d11d15c6c87431f9b8624808f73425303",
+   "lengths": [
+    8388608,
+    4171364
+   ],
+   "manifestDigest": "sha256:f3bba25205d197809a975bcb842e388b225c81120858a165bf218739956ce791"
+  },
+  {
+   "name": "fuzz-24",
+   "parts": [
+    [
+     "zeros",
+     2247
+    ]
+   ],
+   "size": 2247,
+   "hash": "sha256:77d7505da9bef699140a0c2d3cf5c55fedd1c06cd6d2252ee633e971e81eeee2",
+   "lengths": [
+    2247
+   ],
+   "manifestDigest": "sha256:42a955500e5d4e5593f382f428e8f6f60a706705a1471091cb3bf64f9a314ff3"
+  },
+  {
+   "name": "fuzz-25",
+   "parts": [
+    [
+     "zeros",
+     798254
+    ]
+   ],
+   "size": 798254,
+   "hash": "sha256:84141d25d4e52948705748236fb8a6dd578d8d02e5d2a39a4776ba6e8523ae0a",
+   "lengths": [
+    798254
+   ],
+   "manifestDigest": "sha256:bc5767e9249c375e56e5d0a8d7603002ac5e369d8ca2a469a7af924a5e70913c"
+  },
+  {
+   "name": "fuzz-26",
+   "parts": [
+    [
+     "stream",
+     7386263,
+     295471328
+    ],
+    [
+     "zeros",
+     9067970
+    ],
+    [
+     "stream",
+     363022,
+     171038902
+    ]
+   ],
+   "size": 16817255,
+   "hash": "sha256:a17cc48e45f45aec5f9f9134d4451c31ef29e2c988c707a53a4d062dad252da9",
+   "lengths": [
+    2527678,
+    775450,
+    687806,
+    3065699,
+    8388608,
+    1372014
+   ],
+   "manifestDigest": "sha256:6ed94b5c7540ef88e3abc08738b6e605e7834441999186ed9a2a8e40e0c277d0"
+  },
+  {
+   "name": "fuzz-27",
+   "parts": [
+    [
+     "stream",
+     937101,
+     87422976
+    ],
+    [
+     "stream",
+     553136,
+     544273995
+    ],
+    [
+     "stream",
+     359497,
+     239801476
+    ],
+    [
+     "zeros",
+     3843
+    ]
+   ],
+   "size": 1853577,
+   "hash": "sha256:ecc047faa35af20ea493467411df3d71a607e5da4d2fd51cdd333808480c6e34",
+   "lengths": [
+    1853577
+   ],
+   "manifestDigest": "sha256:0ebef6984f6764f7eecd20f18a8af48ad540690b528da00ca1c600dbaa2b68b5"
+  },
+  {
+   "name": "fuzz-28",
+   "parts": [
+    [
+     "stream",
+     366798,
+     86587038
+    ],
+    [
+     "repeat",
+     2348,
+     63,
+     119309529
+    ],
+    [
+     "repeat",
+     861951,
+     65536,
+     631456348
+    ],
+    [
+     "stream",
+     5143439,
+     575375622
+    ]
+   ],
+   "size": 6374536,
+   "hash": "sha256:3b2ceea27942339859c34dcab3808aeff2209c3bb7468b6032995cda25df21a7",
+   "lengths": [
+    2504044,
+    2216269,
+    1654223
+   ],
+   "manifestDigest": "sha256:3461e71f3732d2f3855f0eab9f9daf174cd7afb5fd18cba6370e71bc3ac661bc"
+  },
+  {
+   "name": "fuzz-29",
+   "parts": [
+    [
+     "zeros",
+     1617650
+    ],
+    [
+     "stream",
+     3825,
+     894959176
+    ]
+   ],
+   "size": 1621475,
+   "hash": "sha256:2df6cfa1981f3da2a5333c30f903858c8db609fad520ace046a011f0aff86aaf",
+   "lengths": [
+    1621475
+   ],
+   "manifestDigest": "sha256:4cfc6d37571c7b06aa13140679a3a135a7e62dd598e07b2cf37e0689254a695a"
+  },
+  {
+   "name": "fuzz-30",
+   "parts": [
+    [
+     "stream",
+     10122232,
+     780680426
+    ]
+   ],
+   "size": 10122232,
+   "hash": "sha256:2d3ea915cddeb71421c2687079c37bf1ff3611dcec6f16740ed4b252ce6a890d",
+   "lengths": [
+    2303117,
+    1787922,
+    2175090,
+    3081240,
+    774863
+   ],
+   "manifestDigest": "sha256:aeb3c13df63bf7f6fde09657384328abb532494bcb7003f7ecc54ea21ded3075"
+  },
+  {
+   "name": "fuzz-31",
+   "parts": [
+    [
+     "zeros",
+     8018766
+    ],
+    [
+     "byte",
+     582995,
+     68
+    ]
+   ],
+   "size": 8601761,
+   "hash": "sha256:73964dbb1e87e05bb540e7faa7b28a5364691b61f0b502364cd8f1a1323b2e91",
+   "lengths": [
+    8388608,
+    213153
+   ],
+   "manifestDigest": "sha256:18f0412d2939e67587ef4532f4b53da58a454800b51710b478da34a85d4ff1ff"
+  },
+  {
+   "name": "fuzz-32",
+   "parts": [
+    [
+     "zeros",
+     1512
+    ]
+   ],
+   "size": 1512,
+   "hash": "sha256:ce74475c230513d255bf8e9c6dfafae15f6c650efa6e4117ef58aadfccc22c1e",
+   "lengths": [
+    1512
+   ],
+   "manifestDigest": "sha256:27c8247956fca9c00f632a95fa3afa0e6268d406fb315f77613f30d762a77b59"
+  },
+  {
+   "name": "fuzz-33",
+   "parts": [
+    [
+     "byte",
+     3806,
+     34
+    ],
+    [
+     "zeros",
+     12355151
+    ]
+   ],
+   "size": 12358957,
+   "hash": "sha256:fa81030358a387ae537445b391e77a21753716fac6c6a9e6697e48a41ba81d3d",
+   "lengths": [
+    8388608,
+    3970349
+   ],
+   "manifestDigest": "sha256:06a75316ea87ba45d7aff45c952a6fa4221cac3ae75764a86acaef4b4db78e93"
+  },
+  {
+   "name": "fuzz-34",
+   "parts": [
+    [
+     "stream",
+     10273988,
+     775778744
+    ],
+    [
+     "zeros",
+     5929573
+    ],
+    [
+     "byte",
+     3611531,
+     50
+    ]
+   ],
+   "size": 19815092,
+   "hash": "sha256:f2cc7a7192937202d29adbea4cbf2eef370e538734fe28865e2fc5277b5e91c3",
+   "lengths": [
+    2140525,
+    3228173,
+    2848608,
+    1654567,
+    8388608,
+    1554611
+   ],
+   "manifestDigest": "sha256:688ad6f80930adfa3df8cb24f499b84a56523bf067352c8e15a06f778570dbf9"
+  },
+  {
+   "name": "fuzz-35",
+   "parts": [
+    [
+     "repeat",
+     1865,
+     63,
+     317072732
+    ],
+    [
+     "stream",
+     8283334,
+     357321683
+    ]
+   ],
+   "size": 8285199,
+   "hash": "sha256:afdeba9fdd181917218fb42d662809ef9231c8beb7f24e2c78e18ff557f3e0ef",
+   "lengths": [
+    2892042,
+    713567,
+    3193711,
+    1485879
+   ],
+   "manifestDigest": "sha256:420143b49524261d56101ef03738585edda15820f9c3d10f42a396120a91afa3"
+  },
+  {
+   "name": "fuzz-36",
+   "parts": [
+    [
+     "repeat",
+     6436755,
+     63,
+     11199605
+    ],
+    [
+     "repeat",
+     320584,
+     1,
+     906018335
+    ],
+    [
+     "stream",
+     3506,
+     593379020
+    ]
+   ],
+   "size": 6760845,
+   "hash": "sha256:5af0a4336942e08f6f50944df1aaa158737778efa1e1dfcf60487b6ee03ba86d",
+   "lengths": [
+    6760845
+   ],
+   "manifestDigest": "sha256:ecafc554a91c46f2966b993abf2f910f5def459f26f48f90a2fef638ced159bf"
+  },
+  {
+   "name": "fuzz-37",
+   "parts": [
+    [
+     "repeat",
+     764440,
+     1,
+     439260291
+    ]
+   ],
+   "size": 764440,
+   "hash": "sha256:8ea9a16b59ba987bc4fe38c8c1dbf59fa21cfad1e7abab6cbbbca497680acf1d",
+   "lengths": [
+    764440
+   ],
+   "manifestDigest": "sha256:36c3828baf5828577038ab6c2b71eeecf15adf4016da53e49130d1527cf98a24"
+  },
+  {
+   "name": "fuzz-38",
+   "parts": [
+    [
+     "zeros",
+     1005450
+    ],
+    [
+     "stream",
+     323263,
+     963112815
+    ]
+   ],
+   "size": 1328713,
+   "hash": "sha256:51ca899e0abf38f6c43d909801fc63b42e537a0056fafa2f39914f822ca68a4d",
+   "lengths": [
+    1328713
+   ],
+   "manifestDigest": "sha256:1da438efe97a611a444cf01f473c1187b2839f49ec44fdd97d7c23a83cd476f4"
+  },
+  {
+   "name": "fuzz-39",
+   "parts": [
+    [
+     "byte",
+     1644,
+     58
+    ],
+    [
+     "stream",
+     369734,
+     130829950
+    ],
+    [
+     "byte",
+     706242,
+     65
+    ],
+    [
+     "repeat",
+     685703,
+     1,
+     200189919
+    ]
+   ],
+   "size": 1763323,
+   "hash": "sha256:4e7f6801cffba455e4e5414db5504b2af6f23a1fc222c92cc7ffd1d12727c803",
+   "lengths": [
+    1763323
+   ],
+   "manifestDigest": "sha256:dc16b10377ac46481fc253e8a31af30ea6547882dbc6f1caccf8854b2aa40a12"
+  },
+  {
+   "name": "fuzz-40",
+   "parts": [
+    [
+     "stream",
+     1833978,
+     388551239
+    ],
+    [
+     "repeat",
+     1645,
+     65,
+     513722284
+    ]
+   ],
+   "size": 1835623,
+   "hash": "sha256:47765c7f5a68289d0ab6bfaa38c5896f6dfcd698948803b5502d8d1849e079d8",
+   "lengths": [
+    1835623
+   ],
+   "manifestDigest": "sha256:63239c304ae7b26bceff6dfe03209732d6fce67b90212d19adb518d336703ebf"
+  },
+  {
+   "name": "fuzz-41",
+   "parts": [
+    [
+     "repeat",
+     1563,
+     64,
+     861971135
+    ],
+    [
+     "stream",
+     891430,
+     311628739
+    ],
+    [
+     "stream",
+     381381,
+     509081789
+    ],
+    [
+     "byte",
+     752014,
+     89
+    ]
+   ],
+   "size": 2026388,
+   "hash": "sha256:7823c8841a4584cc296d7fcdc42fa2d9860bf00c7fb7c537c006d750ca561f7a",
+   "lengths": [
+    2026388
+   ],
+   "manifestDigest": "sha256:272b9e7539dc3807959e8eae997bc80bf6d74a03e330d012a6ea45d5a8e8571c"
+  },
+  {
+   "name": "fuzz-42",
+   "parts": [
+    [
+     "stream",
+     886205,
+     52276013
+    ]
+   ],
+   "size": 886205,
+   "hash": "sha256:2a4f480c8e4f5cd35fe24ca10f2461be8195005da8391e406e633ef6f5979a9b",
+   "lengths": [
+    886205
+   ],
+   "manifestDigest": "sha256:71774f2afdda6ad386679b55acbcf15081823151e156c9dbb8518bfe07cd21b8"
+  },
+  {
+   "name": "fuzz-43",
+   "parts": [
+    [
+     "byte",
+     1959,
+     41
+    ]
+   ],
+   "size": 1959,
+   "hash": "sha256:72a19c9df37c25d96469a6a58c02015e6c465bb8ef5c1461419528d5c65edd41",
+   "lengths": [
+    1959
+   ],
+   "manifestDigest": "sha256:dee7c74d0f3cdf69b332d53ac53b00e098c11d4aa27706c4bebe8eaa2e35741b"
+  },
+  {
+   "name": "fuzz-44",
+   "parts": [
+    [
+     "stream",
+     5378800,
+     417685219
+    ],
+    [
+     "stream",
+     376749,
+     884294252
+    ],
+    [
+     "stream",
+     1040,
+     691805532
+    ],
+    [
+     "repeat",
+     1811,
+     63,
+     74844285
+    ]
+   ],
+   "size": 5758400,
+   "hash": "sha256:edfce97e0f5204c8db62815f7068ae16e9210002355e5272e7e8a1fb6e7ad1fe",
+   "lengths": [
+    2117849,
+    3007006,
+    633545
+   ],
+   "manifestDigest": "sha256:3f14d67d5dc247c2562e8647be093c7af44ac559c973f33744f0254467f6fa58"
+  },
+  {
+   "name": "fuzz-45",
+   "parts": [
+    [
+     "zeros",
+     4430359
+    ],
+    [
+     "stream",
+     2377,
+     435590525
+    ],
+    [
+     "stream",
+     601,
+     306031734
+    ],
+    [
+     "stream",
+     389047,
+     147271631
+    ]
+   ],
+   "size": 4822384,
+   "hash": "sha256:494b05d4ecda8c92f486ef8c7aeda7e405faa1bc7e8a1da192dc99692dd8c0fa",
+   "lengths": [
+    4446725,
+    375659
+   ],
+   "manifestDigest": "sha256:acf7dde613e5d925a837bce32bef5922ca5492a44f6f51b24ffcc46525b87d12"
+  },
+  {
+   "name": "fuzz-46",
+   "parts": [
+    [
+     "repeat",
+     1044,
+     2,
+     409154602
+    ],
+    [
+     "stream",
+     8528638,
+     710592485
+    ],
+    [
+     "byte",
+     399617,
+     242
+    ],
+    [
+     "byte",
+     670451,
+     171
+    ]
+   ],
+   "size": 9599750,
+   "hash": "sha256:a8652fd0aab5886528f1423b15bfc9cd89210a07165481763c5c304b37d1eba3",
+   "lengths": [
+    2345841,
+    2123832,
+    2332403,
+    2797674
+   ],
+   "manifestDigest": "sha256:55740f11c39710ecd0cb2ca9f31d0907f8e4917e5b9855a3e8f7378054ff76bc"
+  },
+  {
+   "name": "fuzz-47",
+   "parts": [
+    [
+     "stream",
+     566,
+     580796518
+    ],
+    [
+     "stream",
+     3530,
+     775970850
+    ]
+   ],
+   "size": 4096,
+   "hash": "sha256:d355dcd1c522082ff37f7a02ff37b8eb60a112fcda2559ed00231930edada6bc",
+   "lengths": [
+    4096
+   ],
+   "manifestDigest": "sha256:27058a9e9ff9482101d062b5ac8594d2d78a95a84b79543da64668f908b0a569"
+  },
+  {
+   "name": "fuzz-48",
+   "parts": [
+    [
+     "stream",
+     789,
+     482287825
+    ],
+    [
+     "byte",
+     2997694,
+     36
+    ],
+    [
+     "byte",
+     6034995,
+     32
+    ],
+    [
+     "stream",
+     8312776,
+     318277190
+    ]
+   ],
+   "size": 17346254,
+   "hash": "sha256:bdcfd10d35864fd880429bedf743672eb53bc29ace0fd3f73977625844fa81ca",
+   "lengths": [
+    8388608,
+    2168121,
+    2661019,
+    2449279,
+    1679227
+   ],
+   "manifestDigest": "sha256:5916ed36e165e24c08529b846db334946a1c7dc6fb74db9e9d3f2b7f49994e28"
+  },
+  {
+   "name": "fuzz-49",
+   "parts": [
+    [
+     "stream",
+     8,
+     309425158
+    ],
+    [
+     "stream",
+     8952221,
+     829129254
+    ],
+    [
+     "stream",
+     3081,
+     823443358
+    ],
+    [
+     "stream",
+     11662613,
+     991869956
+    ]
+   ],
+   "size": 20617923,
+   "hash": "sha256:ee23592c043cc2f63957e900154aa6c54bf669cc140ce1feb83760ab487ff821",
+   "lengths": [
+    2385930,
+    2590156,
+    2104485,
+    2188244,
+    2897554,
+    2474145,
+    698510,
+    3730320,
+    1548579
+   ],
+   "manifestDigest": "sha256:64e5b6a78eb9c7b9b99ce0c17df79c5e281c57585257105f680e87e862b03d4a"
+  },
+  {
+   "name": "fuzz-50",
+   "parts": [
+    [
+     "stream",
+     7310787,
+     234521672
+    ],
+    [
+     "byte",
+     328,
+     25
+    ],
+    [
+     "zeros",
+     395070
+    ],
+    [
+     "zeros",
+     3002
+    ]
+   ],
+   "size": 7709187,
+   "hash": "sha256:7c9664dd40258416f2ba925d2f93f4d4f67bd6113b243a05fd40faaba5e6184a",
+   "lengths": [
+    3182870,
+    2263551,
+    2262766
+   ],
+   "manifestDigest": "sha256:341f8df80c7336fa500ab4e7e376e7df7b0f9b6add1da49b89536492b2b78f1e"
+  },
+  {
+   "name": "fuzz-51",
+   "parts": [
+    [
+     "stream",
+     972775,
+     279982576
+    ],
+    [
+     "byte",
+     740,
+     181
+    ]
+   ],
+   "size": 973515,
+   "hash": "sha256:6ec4313bfe9a1f8c882eb001eda82c595f29d0e15d8912587ec2773d066b3cf9",
+   "lengths": [
+    973515
+   ],
+   "manifestDigest": "sha256:d8899a4552b15f38a7b09c7e34d31732607f0fb54365a5e782fb013b38d24a2d"
+  },
+  {
+   "name": "fuzz-52",
+   "parts": [
+    [
+     "stream",
+     414188,
+     148814607
+    ],
+    [
+     "byte",
+     433629,
+     187
+    ]
+   ],
+   "size": 847817,
+   "hash": "sha256:83036fce5d4ae424bc2279aaba2980307afea6c6e7edd79aee10e3f3c36a0ca9",
+   "lengths": [
+    847817
+   ],
+   "manifestDigest": "sha256:c71202587363bcd332538ac81036ed64b8bb975d4501c99e71ea439fcdef4f7a"
+  },
+  {
+   "name": "fuzz-53",
+   "parts": [
+    [
+     "byte",
+     2738,
+     71
+    ],
+    [
+     "stream",
+     3743,
+     786864198
+    ],
+    [
+     "byte",
+     2528,
+     195
+    ],
+    [
+     "byte",
+     2023,
+     36
+    ]
+   ],
+   "size": 11032,
+   "hash": "sha256:00fd9bd91c9e9fc1da84c241b8e9ec336c74a17ace95615e3c33875611692b51",
+   "lengths": [
+    11032
+   ],
+   "manifestDigest": "sha256:b8ea9c88318f95c79a2d30c6409cab9732b8f5cd6b8aad8dee12c7d2ed03a318"
+  },
+  {
+   "name": "fuzz-54",
+   "parts": [
+    [
+     "stream",
+     720315,
+     466204125
+    ],
+    [
+     "stream",
+     4752744,
+     67364101
+    ],
+    [
+     "zeros",
+     779378
+    ]
+   ],
+   "size": 6252437,
+   "hash": "sha256:a3b8fdd83194f0c66ec2699c9187663ff6c62404053545ed208295fba13eab9e",
+   "lengths": [
+    1085026,
+    2742746,
+    2424665
+   ],
+   "manifestDigest": "sha256:1fddc856552e2159fc1bb4d7987294bdc570c6aa48c39b05a8b3b4c5215040e9"
+  },
+  {
+   "name": "fuzz-55",
+   "parts": [
+    [
+     "repeat",
+     4203730,
+     65,
+     465518162
+    ],
+    [
+     "stream",
+     910168,
+     313469664
+    ],
+    [
+     "stream",
+     8941724,
+     1036996617
+    ],
+    [
+     "stream",
+     3707,
+     276112909
+    ]
+   ],
+   "size": 14059329,
+   "hash": "sha256:3b9386a7a5bcaeba646c57d8dcc7704175c5e4528632b844b6c56fc5a275a527",
+   "lengths": [
+    5343913,
+    2638258,
+    2377005,
+    2497918,
+    1202235
+   ],
+   "manifestDigest": "sha256:9288d643f872c91f65ba0acf1562598d572cadef9ea1bc031b5349ce2a20c91d"
+  },
+  {
+   "name": "fuzz-56",
+   "parts": [
+    [
+     "stream",
+     1948,
+     307325505
+    ]
+   ],
+   "size": 1948,
+   "hash": "sha256:56e11e07f360afd261ff4e26205add1983775597b7e189403959a7fbec411c63",
+   "lengths": [
+    1948
+   ],
+   "manifestDigest": "sha256:5d1f118cdd3bd373af5b2d0066908d433b4fb6b90f5aa305e9a38d96505edc84"
+  },
+  {
+   "name": "fuzz-57",
+   "parts": [
+    [
+     "stream",
+     320916,
+     122361986
+    ],
+    [
+     "zeros",
+     2
+    ]
+   ],
+   "size": 320918,
+   "hash": "sha256:8955950c77da24cf7ad9b2a3ca7306e520ddae272766eb00e4ad8ff54e6fd06e",
+   "lengths": [
+    320918
+   ],
+   "manifestDigest": "sha256:c39dbe903c54244c964ebdf19175f3af51ad1cf1d29d2782f06400a396a7bd87"
+  },
+  {
+   "name": "fuzz-58",
+   "parts": [
+    [
+     "zeros",
+     509701
+    ]
+   ],
+   "size": 509701,
+   "hash": "sha256:a118ebfc15bde7d456ad79bd362bf71274200e96427ecef2fe479292c55493c2",
+   "lengths": [
+    509701
+   ],
+   "manifestDigest": "sha256:9ecc04578dc7691dad7f9051ec8ea7d871173577555da12262ac4355e0ee88b2"
+  },
+  {
+   "name": "fuzz-59",
+   "parts": [
+    [
+     "stream",
+     11214087,
+     108782308
+    ],
+    [
+     "stream",
+     390,
+     607107895
+    ],
+    [
+     "stream",
+     532403,
+     170122812
+    ]
+   ],
+   "size": 11746880,
+   "hash": "sha256:c34b7af5fe76fb1d88c3afc6d7c445b2a5b14f24c2175ab905f6b49eddee73e9",
+   "lengths": [
+    2141499,
+    2307870,
+    2257391,
+    2777664,
+    2262456
+   ],
+   "manifestDigest": "sha256:6eeca92378f08f0b6eaafc1864931f64028f643781eb4918312d03eb03c450b3"
+  },
+  {
+   "name": "fuzz-60",
+   "parts": [
+    [
+     "repeat",
+     968963,
+     524295,
+     477548779
+    ]
+   ],
+   "size": 968963,
+   "hash": "sha256:12bf8c52e5465d19b685bc08108fabfd1535daad3ec6b6b44c487cf8baa8708c",
+   "lengths": [
+    968963
+   ],
+   "manifestDigest": "sha256:bcbf3a65fb987f75111c523d9bfa91dcb800c7bf610a1f147d2342cbf48da75c"
+  },
+  {
+   "name": "fuzz-61",
+   "parts": [
+    [
+     "stream",
+     6844458,
+     545206663
+    ],
+    [
+     "stream",
+     4441001,
+     277702677
+    ]
+   ],
+   "size": 11285459,
+   "hash": "sha256:814cd748e1b1407605cc0455f01a8fa3c1debc4aed7c6e97d5847744bf3e83c9",
+   "lengths": [
+    3184507,
+    845750,
+    603501,
+    2408047,
+    2170417,
+    2073237
+   ],
+   "manifestDigest": "sha256:d6e17cf69a59068beb25b3f8e6b506e1b7c99366780e782cc31ee6e5a55c4bf5"
+  },
+  {
+   "name": "fuzz-62",
+   "parts": [
+    [
+     "repeat",
+     1443,
+     65536,
+     460264621
+    ],
+    [
+     "byte",
+     3820550,
+     178
+    ],
+    [
+     "repeat",
+     948444,
+     65536,
+     125086516
+    ]
+   ],
+   "size": 4770437,
+   "hash": "sha256:7e93f55ad9d11ad8196c6be304e896d23110d7c91f52609103fdb2c6b91a44fa",
+   "lengths": [
+    4770437
+   ],
+   "manifestDigest": "sha256:67e4c8db15a3a47fffd38812352c3644b1e65b691e2be0c0e6ac9f07d9f7d19f"
+  },
+  {
+   "name": "fuzz-63",
+   "parts": [
+    [
+     "stream",
+     8006366,
+     948942281
+    ],
+    [
+     "repeat",
+     1860,
+     2,
+     309392571
+    ]
+   ],
+   "size": 8008226,
+   "hash": "sha256:ca23cf0664bc6fdfeef469badb7a2edbd48c0122ec984d01aefd039d4fb611af",
+   "lengths": [
+    3444833,
+    2183099,
+    2374888,
+    5406
+   ],
+   "manifestDigest": "sha256:9a76753b8586b0f5015ef70e6a2d84fcca3dd24d0d34222959e7280d02003ada"
+  },
+  {
+   "name": "fuzz-64",
+   "parts": [
+    [
+     "zeros",
+     524224
+    ],
+    [
+     "hex",
+     64,
+     "61981d8072ce5fc419f4ab2601674f4c12c7388d398526fa0e1702066effc9d8b4036fc8023618a54a2b0796fbc447c34bb91bc580b07c3fcacfd517f602d10e"
+    ],
+    [
+     "stream",
+     1048576,
+     524288
+    ]
+   ],
+   "size": 1572864,
+   "hash": "sha256:2f3429476775921642b4488c34e65722b9a927650ece459ffd21a0de94e96423",
+   "lengths": [
+    524288,
+    1048576
+   ],
+   "manifestDigest": "sha256:d01e4dc22cd76e717057189ff9f0950d80abb74e67da86d16ef84db16d9907f5"
+  },
+  {
+   "name": "fuzz-65",
+   "parts": [
+    [
+     "zeros",
+     524223
+    ],
+    [
+     "hex",
+     64,
+     "61981d8072ce5fc419f4ab2601674f4c12c7388d398526fa0e1702066effc9d8b4036fc8023618a54a2b0796fbc447c34bb91bc580b07c3fcacfd517f602d10e"
+    ],
+    [
+     "stream",
+     1048576,
+     524287
+    ]
+   ],
+   "size": 1572863,
+   "hash": "sha256:06ef5f114f24e424024a58131f46c63d4ab1d12d40c4ccb22a98de733cf212a0",
+   "lengths": [
+    1572863
+   ],
+   "manifestDigest": "sha256:7983eec67a889b105022a10966520e3a2af5a56025ceac9b0da0c25770b08392"
+  },
+  {
+   "name": "fuzz-66",
+   "parts": [
+    [
+     "zeros",
+     2097087
+    ],
+    [
+     "hex",
+     64,
+     "61981d8072ce5fc419f4ab2601674f4c12c7388d398526fa0e1702066effc9d8b4036fc8023618a54a2b0796fbc447c34bb91bc580b07c3fcacfd517f602d10e"
+    ],
+    [
+     "stream",
+     1048576,
+     2097151
+    ]
+   ],
+   "size": 3145727,
+   "hash": "sha256:d007ac0f6019acb73edd76ab919528f360d59b9da25bd47786626edd76f41c41",
+   "lengths": [
+    2097151,
+    1048576
+   ],
+   "manifestDigest": "sha256:164ffff893334c8e9fd4497720071fe56832deaeb2294581fd5859795e979982"
+  },
+  {
+   "name": "fuzz-67",
+   "parts": [
+    [
+     "zeros",
+     2097087
+    ],
+    [
+     "hex",
+     64,
+     "0517e5c8515ee0af8df2bad4cb34c8d2b625e8707ef76ef34627c15b0f2aa37ed4f3920e99aa69654d86a4ee69ca0a943ae088bc999b8c9ff8f88e73dca6c674"
+    ],
+    [
+     "stream",
+     1048576,
+     2097151
+    ]
+   ],
+   "size": 3145727,
+   "hash": "sha256:8888937d8cb9eae774bf07d1b8580e2993ba6e6b48e79f4467f896523cdba5fa",
+   "lengths": [
+    2121656,
+    1024071
+   ],
+   "manifestDigest": "sha256:99d7cc24c9dfed85f4738a887f10c3456fcb9a839790ba1512e294648a2d40de"
+  },
+  {
+   "name": "fuzz-68",
+   "parts": [
+    [
+     "zeros",
+     2097088
+    ],
+    [
+     "hex",
+     64,
+     "0517e5c8515ee0af8df2bad4cb34c8d2b625e8707ef76ef34627c15b0f2aa37ed4f3920e99aa69654d86a4ee69ca0a943ae088bc999b8c9ff8f88e73dca6c674"
+    ],
+    [
+     "stream",
+     1048576,
+     2097152
+    ]
+   ],
+   "size": 3145728,
+   "hash": "sha256:b9b35b489d3f3fb1d4a6d482b0b10470ce69cc2f5f3d6f2123898ec1ef24e5b7",
+   "lengths": [
+    2097152,
+    1048576
+   ],
+   "manifestDigest": "sha256:c452c4407efe71d20cf71bdc774c9c4d1a5637460aa22bf7a5c4fa363f078b08"
+  },
+  {
+   "name": "fuzz-69",
+   "parts": [
+    [
+     "zeros",
+     8388543
+    ],
+    [
+     "hex",
+     64,
+     "0517e5c8515ee0af8df2bad4cb34c8d2b625e8707ef76ef34627c15b0f2aa37ed4f3920e99aa69654d86a4ee69ca0a943ae088bc999b8c9ff8f88e73dca6c674"
+    ],
+    [
+     "stream",
+     1048576,
+     8388607
+    ]
+   ],
+   "size": 9437183,
+   "hash": "sha256:338e7522fa5d13858040178af0f9373f461a13525ad622207cf4557fccd764f8",
+   "lengths": [
+    8388607,
+    1048576
+   ],
+   "manifestDigest": "sha256:9cb28c630840e169e78d42a2af416bc165954755bfb7d1c9d8e1a371c7d3c0a9"
+  }
+ ]
+}

@@ -1,0 +1,28 @@
+// The Office API as the screens use it (internal/office).
+import { api, type Schemas } from '../../api/client'
+
+export type OfficeSession = Schemas['OfficeSession']
+export type Kind = 'document' | 'spreadsheet' | 'presentation'
+export type RepairResult = Schemas['OfficeRepairOutputBody']
+
+export const officeApi = {
+  open: (fileId: number, mode: 'edit' | 'view', phone: boolean, dark: boolean, page = false) =>
+    api<OfficeSession>('POST', '/office/open', { fileId, mode, phone, dark, ...(page ? { page } : {}) }),
+  openLink: (token: string, path: string, mode: 'edit' | 'view', visitor: string, name: string, phone: boolean, dark: boolean) =>
+    api<OfficeSession>('POST', `/public/${encodeURIComponent(token)}/office/open`, { path, mode, visitor, name, phone, dark }),
+  create: (folder: string, kind: Kind, name: string, templateId?: number) =>
+    api<Schemas['FileItem']>('POST', '/office/new', { folder, kind, name, ...(templateId ? { templateId } : {}) }),
+  templates: () => api<Schemas['OfficeTemplatesOutputBody']>('GET', '/office/templates'),
+  repair: (file: number) => api<RepairResult>('POST', '/office/repair', { file }),
+}
+
+// phone: the engine's phone editor (its touch layout, keyboard and
+// formatting sheets) for a phone held either way: up to 720 px wide, or a
+// touch screen under 500 px tall (a phone on its side, which the desktop
+// editor's small targets do not suit). The same test as the phone rules
+// in styles.css and office.css.
+export const isPhone = () => matchMedia('(max-width: 720px), (pointer: coarse) and (max-height: 500px)').matches
+
+// isDark (lib/dark.ts): the page is drawn dark now, for the editor's
+// "as Hearth" theme.
+export { isDark } from '../../lib/dark'

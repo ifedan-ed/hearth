@@ -1,0 +1,355 @@
+package talk
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"time"
+
+	"hearth/internal/db"
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+)
+
+// Calls (docs/plans/talk.md, section 6; step T11): voice and video in any
+// room, one call at a time per room, carried by Hearth's own LiveKit
+// (livekit.go). The server keeps what LiveKit sees anyway (who is in a
+// call, when it started and ended) and mints the tokens; the media key
+// never comes here. The caller's device makes it and seals it into a
+// notice in the room ({"notice":"call"}, docs/talk-format.md "Calls"),
+// whose sequence number starts the call here; a member's device opens it
+// like any message and gives it to LiveKit's frame encryption, so LiveKit
+// relays media it cannot decode. When someone is taken out of the room
+// during a call they are taken out of the call too, and a member still in
+// it seals a new key in the room's next generation ({"notice":"callkey"}),
+// which the removed person cannot open.
+
+// Refusals of calls.
+var (
+	ErrCallsOff = fault.New(404, "talk_calls_off", "Calls are not on for this server")
+	ErrBadCall  = fault.Invalid("talk_bad_call", "That is not a call in this chat")
+	ErrNoCall   = fault.New(404, "talk_no_call", "That call has ended")
+	ErrBadHook  = fault.Unauthorized
+)
+
+// noticeKind is a notice's kind in a message's header (docs/talk-format.md).
+const noticeKind = 5
+
+// ringMembers bounds whose bell a new call rings: everyone in a direct
+// chat or a group of up to this many; in a larger one the call shows in
+// the chat and in each open tab, without a notification each.
+const ringMembers = 100
+
+// Call is one call as members' devices see it.
+type Call struct {
+	ID   int64 `json:"id"`
+	Room int64 `json:"room"`
+	// StartSeq is the notice that started it (its history line, and its
+	// first key); KeySeq the notice with the key in use now.
+	StartSeq   int64      `json:"startSeq"`
+	KeySeq     int64      `json:"keySeq"`
+	Video      bool       `json:"video"`
+	StartedBy  int64      `json:"startedBy"`
+	StartedAt  time.Time  `json:"startedAt"`
+	AnsweredAt *time.Time `json:"answeredAt,omitempty"`
+	EndedAt    *time.Time `json:"endedAt,omitempty"`
+	// People are in it now; Joined is everyone who was.
+	People []int64 `json:"people"`
+	Joined []int64 `json:"joined"`
+}
+
+func callOf(r store.TalkCall) Call {
+	c := Call{ID: r.ID, Room: r.RoomID, StartSeq: r.StartSeq, KeySeq: r.KeySeq, Video: r.Video, StartedAt: r.StartedAt,
+		AnsweredAt: r.AnsweredAt, EndedAt: r.EndedAt, People: r.People, Joined: r.Joined}
+	if r.StartedBy != nil {
+		c.StartedBy = *r.StartedBy
+	}
+	return c
+}
+
+// Joining is what a device needs to enter a call: the call, LiveKit's
+// address and a token for this person in it.
+type Joining struct {
+	Call  Call   `json:"call"`
+	URL   string `json:"url"`
+	Token string `json:"token"`
+}
+
+// CallsOn says whether this server has a LiveKit for calls.
+func (s *Service) CallsOn() bool { return s.d.LiveKit != nil }
+
+// StartCall starts a call in the room from the notice the person's device
+// just sent with the call's key (seq), or, when a call is already going
+// on there, hands that one back to join (both people pressed Call at
+// once). The others hear it ring: an event to every member, and a
+// notification in a direct chat or a smaller group.
+func (s *Service) StartCall(ctx context.Context, p Person, room, seq int64, video bool) (Joining, error) {
+	if s.d.LiveKit == nil {
+		return Joining{}, ErrCallsOff
+	}
+	q := store.New(s.d.Pool)
+	if err := s.checkNotice(ctx, q, p, room, seq, 0); err != nil {
+		return Joining{}, err
+	}
+	if err := q.TalkEndStaleCall(ctx, room); err != nil {
+		return Joining{}, err
+	}
+	row, err := q.TalkStartCall(ctx, store.TalkStartCallParams{RoomID: room, StartSeq: seq, StartedBy: &p.ID, Video: video})
+	fresh := err == nil
+	if db.NotFound(err) {
+		row, err = q.TalkLiveCall(ctx, room)
+	}
+	if err != nil {
+		return Joining{}, orNoCall(err)
+	}
+	c := callOf(row)
+	if fresh {
+		s.ring(ctx, p, c)
+	}
+	return s.joining(ctx, p, c)
+}
+
+// JoinCall gives the person a token for a call going on in the room.
+func (s *Service) JoinCall(ctx context.Context, p Person, room, call int64) (Joining, error) {
+	if s.d.LiveKit == nil {
+		return Joining{}, ErrCallsOff
+	}
+	row, err := store.New(s.d.Pool).TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: room})
+	if err != nil {
+		return Joining{}, orNoCall(err)
+	}
+	if row.EndedAt != nil {
+		return Joining{}, ErrNoCall
+	}
+	return s.joining(ctx, p, callOf(row))
+}
+
+func (s *Service) joining(ctx context.Context, p Person, c Call) (Joining, error) {
+	name := p.Username
+	if people, err := store.New(s.d.Pool).TalkPeople(ctx, []int64{p.ID}); err == nil && len(people) == 1 && people[0].DisplayName != "" {
+		name = people[0].DisplayName
+	}
+	tok, err := s.d.LiveKit.JoinToken(c.ID, p.ID, name)
+	if err != nil {
+		return Joining{}, err
+	}
+	return Joining{Call: c, URL: s.d.LiveKit.URL, Token: tok}, nil
+}
+
+// CallKey records a new key for a call in progress: the notice (seq) the
+// person's device sealed it in, which names the call's first notice as
+// its reference. Everyone in the call hears it and moves to that key.
+func (s *Service) CallKey(ctx context.Context, p Person, room, call, seq int64) (Call, error) {
+	q := store.New(s.d.Pool)
+	row, err := q.TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: room})
+	if err != nil {
+		return Call{}, orNoCall(err)
+	}
+	if row.EndedAt != nil {
+		return Call{}, ErrNoCall
+	}
+	if !slices.Contains(row.People, p.ID) {
+		return Call{}, ErrBadCall
+	}
+	if err := s.checkNotice(ctx, q, p, room, seq, row.StartSeq); err != nil {
+		return Call{}, err
+	}
+	row, err = q.TalkCallKey(ctx, store.TalkCallKeyParams{ID: call, KeySeq: seq})
+	if db.NotFound(err) {
+		// A newer key is in already (two members made one at once).
+		row, err = q.TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: room})
+	}
+	if err != nil {
+		return Call{}, err
+	}
+	c := callOf(row)
+	s.tellCall(ctx, c, false, false)
+	return c, nil
+}
+
+// checkNotice: the message at seq is the person's own notice in the room
+// with the reference given (0 for a call's first notice).
+func (s *Service) checkNotice(ctx context.Context, q *store.Queries, p Person, room, seq, ref int64) error {
+	n, err := q.TalkCallNotice(ctx, store.TalkCallNoticeParams{RoomID: room, Seq: seq})
+	if db.NotFound(err) {
+		return ErrBadCall
+	}
+	if err != nil {
+		return err
+	}
+	if n.SenderID != p.ID || n.Kind != noticeKind || n.Ref != ref {
+		return ErrBadCall
+	}
+	return nil
+}
+
+// CallsAt gives the calls a page of the chat shows the start notices of.
+func (s *Service) CallsAt(ctx context.Context, room int64, seqs []int64) ([]Call, error) {
+	rows, err := store.New(s.d.Pool).TalkCallsAt(ctx, store.TalkCallsAtParams{RoomID: room, Seqs: seqs})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Call, len(rows))
+	for i, r := range rows {
+		out[i] = callOf(r)
+	}
+	return out, nil
+}
+
+// liveCalls gives the calls going on in the person's rooms, by room.
+func (s *Service) liveCalls(ctx context.Context, q *store.Queries, uid int64) (map[int64]Call, error) {
+	if s.d.LiveKit == nil {
+		return nil, nil
+	}
+	rows, err := q.TalkLiveCallsOf(ctx, uid)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]Call, len(rows))
+	for _, r := range rows {
+		out[r.RoomID] = callOf(r)
+	}
+	return out, nil
+}
+
+// CallHook is a LiveKit webhook: someone came into a call or left it, or
+// the call's room closed (everyone gone). Each changes the call's row and
+// tells the room's members; anything else is ignored.
+func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error {
+	if s.d.LiveKit == nil {
+		return ErrCallsOff
+	}
+	h, err := s.d.LiveKit.readHook(auth, body)
+	if err != nil {
+		return err
+	}
+	if h.Room == nil {
+		return nil
+	}
+	call, ok := callOfRoom(h.Room.Name)
+	if !ok {
+		return nil
+	}
+	q := store.New(s.d.Pool)
+	var row store.TalkCall
+	switch h.Event {
+	case "participant_joined", "participant_left":
+		if h.Participant == nil {
+			return nil
+		}
+		uid, ok := userOf(h.Participant.Identity)
+		if !ok {
+			return nil
+		}
+		if h.Event == "participant_joined" {
+			row, err = q.TalkCallJoined(ctx, store.TalkCallJoinedParams{ID: call, UserID: uid})
+		} else {
+			row, err = q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: uid})
+		}
+	case "room_finished":
+		row, err = q.TalkCallEnded(ctx, call)
+	default:
+		return nil
+	}
+	if db.NotFound(err) {
+		// Over already, or not a call of this database: nothing to say.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s.tellCall(ctx, callOf(row), false, false)
+	return nil
+}
+
+// leftRoom is called after uid was taken out of a room: out of its call
+// too, and a member still in the call is asked to make a new key.
+func (s *Service) leftRoom(ctx context.Context, room, uid int64) {
+	if s.d.LiveKit == nil {
+		return
+	}
+	row, err := store.New(s.d.Pool).TalkLiveCall(ctx, room)
+	if err != nil {
+		return
+	}
+	if err := s.d.LiveKit.removeParticipant(ctx, row.ID, uid); err != nil {
+		s.d.Log.Warn("talk: not taken out of the call", "call", row.ID, "err", err)
+	}
+	s.tellCall(ctx, callOf(row), false, true)
+}
+
+// ring tells the room a call started: an event to every member's tabs (the
+// caller's other tabs too), and a notification to the others in a room
+// small enough (ringMembers).
+func (s *Service) ring(ctx context.Context, p Person, c Call) {
+	members := s.tellCall(ctx, c, true, false)
+	if s.d.Notify == nil || len(members) > ringMembers+1 {
+		return
+	}
+	name := p.Username
+	if people, err := store.New(s.d.Pool).TalkPeople(ctx, []int64{p.ID}); err == nil && len(people) == 1 && people[0].DisplayName != "" {
+		name = people[0].DisplayName
+	}
+	what := "Call from "
+	if c.Video {
+		what = "Video call from "
+	}
+	for _, m := range members {
+		if m == p.ID {
+			continue
+		}
+		announce, err := s.d.Notify.Notify(ctx, nil, m, "talk", what+name, "/talk/r/"+itoa(c.Room))
+		if err != nil {
+			s.d.Log.Warn("talk: call not notified", "err", err)
+			continue
+		}
+		announce()
+	}
+}
+
+// tellCall sends a call's state to the room's members and gives them.
+// ring: it just started; rekey: a member in it should seal a new key.
+func (s *Service) tellCall(ctx context.Context, c Call, ring, rekey bool) []int64 {
+	members, err := store.New(s.d.Pool).TalkMemberIDs(ctx, c.Room)
+	if err != nil {
+		s.d.Log.Warn("talk: call not told", "err", err)
+		return nil
+	}
+	s.publish(ctx, members, event{T: "call", Room: c.Room, Call: &c, Ring: ring, Rekey: rekey})
+	return members
+}
+
+func orNoCall(err error) error {
+	if db.NotFound(err) {
+		return ErrNoCall
+	}
+	return err
+}
+
+// DeclineCall is the person saying no to a call ringing for them: their
+// other tabs stop ringing, and in a direct chat the caller hears it and
+// hangs up.
+func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) error {
+	row, err := store.New(s.d.Pool).TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: room})
+	if err != nil {
+		return orNoCall(err)
+	}
+	if row.EndedAt != nil {
+		return nil
+	}
+	c := callOf(row)
+	members, err := store.New(s.d.Pool).TalkMemberIDs(ctx, room)
+	if err != nil {
+		return err
+	}
+	s.publish(ctx, members, event{T: "call", Room: room, Call: &c, Declined: p.ID})
+	return nil
+}
+
+// userOf reads a user id back from a LiveKit identity (JoinToken's).
+func userOf(identity string) (int64, bool) {
+	id, err := strconv.ParseInt(identity, 10, 64)
+	return id, err == nil && id > 0
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }

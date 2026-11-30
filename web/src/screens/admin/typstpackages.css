@@ -1,0 +1,4 @@
+/* Typst packages (admins, TypstPackages.tsx): the mirrored versions as
+   setting rows, the size, last use and Remove at the end. */
+.ty-pkgs { list-style: none; margin: 0; padding: 0; gap: 0; }
+.ty-pkg-meta { display: flex; align-items: center; gap: 12px; font-variant-numeric: tabular-nums; }

@@ -1,0 +1,51 @@
+/* The Sharing section (Sharing.tsx). People are plain rows (picture,
+   name, rights on one line), as OneDrive's "Manage access" lists them;
+   each link is one card. Sizes are fixed where content loads in, so
+   nothing below jumps when the list arrives. */
+.sharing { display: flex; flex-direction: column; gap: 16px; }
+.share-skeleton { height: 120px; border-radius: var(--radius-sm); background: var(--surface-2); }
+
+/* ---- people with access ---- */
+.share-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.share-item { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 52px; padding: 4px 0; }
+.share-item + .share-item { border-top: 1px solid var(--border); }
+.share-item > .avatar { flex: none; }
+.share-item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.share-item-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-item-name { font-weight: 500; }
+/* Why someone has access may take two lines rather than be cut. */
+.share-item-text > .small { white-space: normal; }
+/* The controls sit in the row itself, so the fold under More (ordered
+   last, a full line) opens below the row rather than inside it. */
+.share-item-controls { display: contents; }
+.share-rights-text { color: var(--muted); font-size: var(--font-size-300); flex: none; padding-right: 8px; }
+.sharing select { min-height: 34px; padding: 0 6px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-300); }
+.share-rights { flex: none; max-width: 9.5rem; }
+.share-more { order: 1; flex-basis: 100%; }
+.share-perms { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 4px 0 6px 40px; }
+.share-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; font-size: var(--font-size-300); }
+.share-toggle input { accent-color: var(--accent); width: 16px; height: 16px; }
+
+/* ---- links ---- */
+.share-links { display: flex; flex-direction: column; gap: 8px; }
+.share-links-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.share-links-head h4 { margin: 0; font-size: var(--font-size-400); font-weight: 600; }
+.share-link { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.share-link-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.share-link-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--surface-2); color: var(--text); flex: none; }
+.share-link-options { display: flex; flex-direction: column; }
+.share-option-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; border-top: 1px solid var(--border); }
+.share-option-row > span:first-child { color: var(--muted); font-size: var(--font-size-300); }
+.share-option-row .share-toggle span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.share-more .share-link-options { padding-top: 4px; }
+.share-inline { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.share-link input[type='date'], .share-link input[type='number'], .share-link input[type='text'], .share-link input[type='password'], .share-mail input {
+  min-height: 34px; padding: 0 8px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; max-width: 170px;
+}
+.share-mail { align-self: flex-start; margin-top: 4px; }
+.share-mail input { max-width: 220px; }
+
+/* ---- the internal link ---- */
+.share-internal { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border); }
+.share-internal-label { font-size: var(--font-size-300); color: var(--muted); }
+.share-internal .copy code { font-size: var(--font-size-300); }

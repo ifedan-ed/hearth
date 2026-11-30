@@ -1,0 +1,79 @@
+[
+  {
+    "name": "the report: first cited is 1, a pair reads upwards",
+    "text": "Revenue rose [2] [1]. Costs fell [9]. Staff [10]. Rent [5]. Travel [7] [4] [6]. Tax [3] [8].",
+    "known": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    "want": "Revenue rose [1] [2]. Costs fell [3]. Staff [4]. Rent [5]. Travel [6] [7] [8]. Tax [9] [10].",
+    "order": [2, 1, 9, 10, 5, 7, 4, 6, 3, 8]
+  },
+  {
+    "name": "a source cited again keeps its number; a run mixing old and new reads upwards",
+    "text": "A [3]. B and A [2][3]. C [1].",
+    "known": [1, 2, 3],
+    "want": "A [1]. B and A [1][2]. C [3].",
+    "order": [3, 2, 1]
+  },
+  {
+    "name": "already in order: unchanged",
+    "text": "One [1], two [2] and one again [1].",
+    "known": [1, 2],
+    "want": "One [1], two [2] and one again [1].",
+    "order": [1, 2]
+  },
+  {
+    "name": "a chat's later answer starts again at 1",
+    "text": "Found Budget [7]. Found Plan [4].",
+    "known": [1, 2, 3, 4, 5, 6, 7],
+    "want": "Found Budget [1]. Found Plan [2].",
+    "order": [7, 4]
+  },
+  {
+    "name": "a group is renumbered and put upwards",
+    "text": "Both say so [3, 1].",
+    "known": [1, 2, 3],
+    "want": "Both say so [1, 2].",
+    "order": [3, 1]
+  },
+  {
+    "name": "numbers that are not sources are left as they are",
+    "text": "See [4] and the array a[0] of [12] items [2].",
+    "known": [2, 4],
+    "want": "See [1] and the array a[0] of [12] items [2].",
+    "order": [4, 2]
+  },
+  {
+    "name": "code is code",
+    "text": "Use `x[2]` here [2].\n\n```go\nv := a[1]\n```\n\nThen [1].",
+    "known": [1, 2],
+    "want": "Use `x[2]` here [1].\n\n```go\nv := a[1]\n```\n\nThen [2].",
+    "order": [2, 1]
+  },
+  {
+    "name": "links and defined references are not citations",
+    "text": "A link [3](https://x.org), a reference [5] and a fact [4].\n\n[5]: https://y.org",
+    "known": [3, 4, 5],
+    "want": "A link [3](https://x.org), a reference [5] and a fact [1].\n\n[5]: https://y.org",
+    "order": [4]
+  },
+  {
+    "name": "a mark before a colon in a sentence is a citation",
+    "text": "It is on page 2 [4]: tomatoes need sun [7].\n\n[9]: https://y.org",
+    "known": [4, 7, 9],
+    "want": "It is on page 2 [1]: tomatoes need sun [2].\n\n[9]: https://y.org",
+    "order": [4, 7]
+  },
+  {
+    "name": "marks on separate lines are separate runs",
+    "text": "- First [2]\n- Second [1]",
+    "known": [1, 2],
+    "want": "- First [1]\n- Second [2]",
+    "order": [2, 1]
+  },
+  {
+    "name": "no citations",
+    "text": "Hello.",
+    "known": [1],
+    "want": "Hello.",
+    "order": []
+  }
+]

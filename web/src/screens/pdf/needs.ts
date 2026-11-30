@@ -1,0 +1,121 @@
+// What a PDF asks of its reader (internal/pdfneeds): the server's
+// analysis, the Files badge, and the order Fill & Sign leads through it.
+// Kept small and free of React: Files loads it for the badge alone, and
+// the workspace before it knows whether the bar is needed at all.
+import { api, type Schemas } from '../../api/client'
+import type { Badge } from '../../shell/modules'
+import type { Item } from '../files/fapi'
+
+export type Needs = Schemas['PDFNeeds']
+export type Suggestion = Schemas['DetectedSuggestion']
+export type DetectedField = Schemas['DetectedField']
+type Rect = [number, number, number, number]
+
+export const needsApi = {
+  get: (id: number) => api<Needs>('GET', `/pdf/${id}/needs`),
+  batch: (ids: number[]) => api<{ items: Schemas['PDFNeedsItem'][] }>('POST', '/pdf/needs', { ids }),
+  toSign: () => api<Schemas['PdfToSignOutputBody']>('GET', '/pdf/to-sign'),
+}
+
+// plural writes "1 field" and "2 fields".
+export const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`
+
+// summary is the bar's sentence, or '' when there is nothing to do.
+export function summary(c: { fill: number; sign: number }): string {
+  const parts: string[] = []
+  if (c.fill) parts.push(`${plural(c.fill, 'field')} to fill`)
+  if (c.sign) parts.push(`${plural(c.sign, 'place')} to sign`)
+  return parts.length ? `This document has ${parts.join(' and ')}` : ''
+}
+
+// badges answers Files' row marks for a listing's PDFs in one request.
+export async function badges(items: Item[]): Promise<Map<number, Badge>> {
+  const out = new Map<number, Badge>()
+  for (let i = 0; i < items.length; i += 1000) {
+    const r = await needsApi.batch(items.slice(i, i + 1000).map((it) => it.id))
+    for (const n of r.items ?? []) {
+      if (n.sign > 0) out.set(n.id, { label: 'Sign', icon: 'signature', title: plural(n.sign, 'place') + ' to sign' })
+      else if (n.fill > 0) out.set(n.id, { label: 'Fill', icon: 'formField', title: plural(n.fill, 'field') + ' to fill' })
+    }
+  }
+  return out
+}
+
+// Step is one stop of Fill & Sign: a form field (filled in pdf.js's own
+// widget), or a place on the page (a signature, initials, a date, a name
+// or text placed by the server as one change on Done).
+export type Step =
+  | { kind: 'field'; key: string; page: number; box: Rect; required: boolean; field: DetectedField }
+  | { kind: 'place'; key: string; page: number; box: Rect; required: boolean; place: 'signature' | 'initials' | 'date' | 'name' | 'text'; label: string }
+
+// steps orders what is left to do: required fields first, then the rest,
+// each in reading order (page, then top to bottom, then left to right).
+// A group of radio buttons is one stop; filled fields, read-only ones and
+// buttons are none.
+export function steps(n: Needs): Step[] {
+  const out: Step[] = []
+  const radios = new Set<string>()
+  for (const f of n.fields ?? []) {
+    if (f.filled || f.readOnly || f.type === 'button' || f.type === 'signature') continue
+    if (f.type === 'radio') {
+      if (radios.has(f.name)) continue
+      radios.add(f.name)
+    }
+    const box = f.box as Rect
+    if (f.sign) out.push({ kind: 'place', key: 'f:' + f.name, page: f.page, box, required: f.required, place: 'signature', label: 'Signature' })
+    else out.push({ kind: 'field', key: 'f:' + f.name, page: f.page, box, required: f.required, field: f })
+  }
+  for (const s of n.signatures ?? []) {
+    if (!s.signed && s.page > 0) out.push({ kind: 'place', key: 's:' + s.field, page: s.page, box: s.box as Rect, required: true, place: 'signature', label: 'Signature' })
+  }
+  ;(n.suggestions ?? []).forEach((s, i) => out.push({ kind: 'place', key: 'g:' + i, page: s.page, box: s.box as Rect, required: false, place: s.kind as 'signature', label: s.label }))
+  const reading = (a: Step, b: Step) => a.page - b.page || (Math.abs(a.box[1] - b.box[1]) > 6 ? a.box[1] - b.box[1] : a.box[0] - b.box[0])
+  return [...out.filter((s) => s.required).sort(reading), ...out.filter((s) => !s.required).sort(reading)]
+}
+
+// today writes today's date as the person's browser writes dates.
+export const today = (d = new Date()) => d.toLocaleDateString(undefined, { year: 'numeric', month: '2-digit', day: '2-digit' })
+
+// Assigned is a signing request's field placed from the analysis: signer
+// is -1 while nobody is chosen (the sender must assign it), role the
+// party the layout named.
+export type Assigned = { signer: number; kind: 'signature' | 'initials' | 'date' | 'name' | 'text'; box: { page: number; x: number; y: number; w: number; h: number }; label: string; role: string }
+
+// autoFields places a request's fields from the analysis: every place to
+// sign, date, initial, name or fill, and every empty signature field.
+// With one signer all are theirs. With several, the layout decides only
+// when it is plain: as many named parties ("Tenant", "Landlord") or
+// separate signature blocks as there are signers, given to the signers in
+// the order they first appear. Otherwise each is left for the sender to
+// assign; nothing is guessed silently.
+export function autoFields(n: Needs, signers: number): Assigned[] {
+  const fields: (Assigned & { block: number })[] = []
+  for (const s of n.suggestions ?? []) {
+    const [x0, y0, x1, y1] = s.box
+    fields.push({ signer: -1, kind: s.kind as Assigned['kind'], box: { page: s.page, x: x0, y: y0, w: Math.max(8, x1 - x0), h: Math.max(8, y1 - y0) }, label: s.kind === 'text' ? s.label : '', role: s.role ?? '', block: s.block })
+  }
+  let extra = 1000
+  for (const s of n.signatures ?? []) {
+    if (s.signed || s.page < 1) continue
+    const [x0, y0, x1, y1] = s.box
+    // A signature field named Initials (Prepare form's Initials) is the
+    // signer's initials.
+    const kind = /^initials\b/i.test(s.field) ? 'initials' : 'signature'
+    fields.push({ signer: -1, kind, box: { page: s.page, x: x0, y: y0, w: Math.max(8, x1 - x0), h: Math.max(8, y1 - y0) }, label: '', role: '', block: extra++ })
+  }
+  // An empty field named Date signed (Prepare form's Date signed) is
+  // where the signing date goes.
+  for (const f of n.fields ?? []) {
+    if (f.filled || f.page < 1 || f.type !== 'text' || !/^date signed\b/i.test(f.name)) continue
+    const [x0, y0, x1, y1] = f.box
+    fields.push({ signer: -1, kind: 'date', box: { page: f.page, x: x0, y: y0, w: Math.max(8, x1 - x0), h: Math.max(8, y1 - y0) }, label: '', role: '', block: extra++ })
+  }
+  if (signers === 1) return fields.map(({ block: _, ...f }) => ({ ...f, signer: 0 }))
+  const roles = [...new Set(fields.map((f) => f.role).filter(Boolean))]
+  const blocks = [...new Set(fields.filter((f) => f.kind === 'signature').map((f) => f.block))]
+  return fields.map(({ block, ...f }) => {
+    if (roles.length === signers && f.role) return { ...f, signer: roles.indexOf(f.role) }
+    if (!roles.length && blocks.length === signers && blocks.includes(block)) return { ...f, signer: blocks.indexOf(block) }
+    return f
+  })
+}

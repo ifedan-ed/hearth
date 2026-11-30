@@ -1,0 +1,19 @@
+/* The notifications popover (shell/Notifications.tsx), loaded with it
+   when the bell is first opened. */
+.notes { width: 380px; max-height: calc(70 * var(--dvh)); display: flex; flex-direction: column; }
+.notes-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--border); min-height: 50px; }
+.notes ul { list-style: none; margin: 0; padding: 6px; overflow: auto; overscroll-behavior: contain; }
+.notes li { display: flex; align-items: flex-start; gap: 4px; border-radius: var(--radius-sm); }
+.notes li:hover { background: var(--surface-2); }
+.notes li.unread .note-text span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 8px; vertical-align: 2px; }
+.note-text { flex: 1; display: flex; flex-direction: column; padding: 8px 10px; min-width: 0; }
+.note-text time { font-size: var(--font-size-200); }
+.notes-empty { padding: 32px 16px; margin: 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+/* Inside short windows, and above the keyboard on a phone. */
+.notes { max-height: calc(100 * var(--dvh) - var(--bar) - 12px); overflow-y: auto; overscroll-behavior: contain; }
+@media (max-width: 720px) {
+  .notes { position: fixed; left: 8px; right: 8px; top: calc(var(--bar) + 4px); width: auto; }
+}
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .notes { max-height: calc(100 * var(--dvh) - var(--bar) - 12px - var(--kb)); }
+}

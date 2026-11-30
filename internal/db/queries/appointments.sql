@@ -1,0 +1,125 @@
+-- Appointments (internal/appointments): booking pages, bookings, polls.
+-- Every owner-side statement names the owner, so one person never reaches
+-- another's pages, bookings or polls.
+
+-- Booking pages ---------------------------------------------------------
+
+-- name: ApptPages :many
+SELECT * FROM appt_pages WHERE owner_id = $1 ORDER BY created_at, id;
+
+-- name: ApptPage :one
+SELECT * FROM appt_pages WHERE id = $1 AND owner_id = $2;
+
+-- The public page: by its address.
+-- name: ApptPageBySlug :one
+SELECT * FROM appt_pages WHERE slug = $1;
+
+-- name: ApptPageByID :one
+SELECT * FROM appt_pages WHERE id = $1;
+
+-- name: ApptCreatePage :one
+INSERT INTO appt_pages (owner_id, slug, title, active, calendar_id, rules)
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING *;
+
+-- name: ApptUpdatePage :one
+UPDATE appt_pages SET slug = $3, title = $4, active = $5, calendar_id = $6, rules = $7, updated_at = now()
+WHERE id = $1 AND owner_id = $2 RETURNING *;
+
+-- name: ApptDeletePage :execrows
+DELETE FROM appt_pages WHERE id = $1 AND owner_id = $2;
+
+-- Bookings ----------------------------------------------------------------
+
+-- Serialises bookings of one owner: whoever holds it checks the owner's
+-- free time and writes, so two people booking the last slot at once
+-- cannot both win. Held to the end of the transaction.
+-- name: ApptLockOwner :exec
+SELECT pg_advisory_xact_lock(hashtextextended('appt-owner', sqlc.arg(owner_id)::bigint));
+
+-- The owner's bookings that hold time in [since, until): the overlap
+-- check (the buffers widen the window), and the page's, for its limit per
+-- day. A booking being moved (id except_id) does not stand in its own way.
+-- name: ApptBookedBetween :many
+SELECT id, page_id, starts_at, ends_at FROM appt_bookings
+WHERE owner_id = $1 AND status = 'booked' AND id <> sqlc.arg(except_id)::bigint
+  AND starts_at < sqlc.arg(until)::timestamptz AND ends_at > sqlc.arg(since)::timestamptz
+ORDER BY starts_at;
+
+-- name: ApptCreateBooking :one
+INSERT INTO appt_bookings (page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, token_hash, event_uid, calendar_id, event_uri)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *;
+
+-- name: ApptBookingByToken :one
+SELECT * FROM appt_bookings WHERE token_hash = $1;
+
+-- name: ApptBookingByUID :one
+SELECT * FROM appt_bookings WHERE event_uid = $1;
+
+-- name: ApptBookingByID :one
+SELECT * FROM appt_bookings WHERE id = $1;
+
+-- name: ApptOwnBooking :one
+SELECT * FROM appt_bookings WHERE id = $1 AND owner_id = $2;
+
+-- The owner's bookings from a time on (upcoming), soonest first.
+-- name: ApptBookings :many
+SELECT * FROM appt_bookings
+WHERE owner_id = $1 AND status = 'booked' AND ends_at > sqlc.arg(since)::timestamptz
+ORDER BY starts_at LIMIT 500;
+
+-- name: ApptMoveBooking :one
+UPDATE appt_bookings SET starts_at = $2, ends_at = $3 WHERE id = $1 RETURNING *;
+
+-- name: ApptCancelBooking :one
+UPDATE appt_bookings SET status = 'cancelled', cancelled_at = now() WHERE id = $1 AND status = 'booked' RETURNING *;
+
+-- Polls --------------------------------------------------------------------
+
+-- name: ApptPolls :many
+SELECT p.*, (SELECT count(*) FROM appt_poll_votes v WHERE v.poll_id = p.id)::int AS votes
+FROM appt_polls p WHERE p.owner_id = $1 ORDER BY p.created_at DESC, p.id DESC;
+
+-- name: ApptPoll :one
+SELECT * FROM appt_polls WHERE id = $1 AND owner_id = $2;
+
+-- name: ApptPollByToken :one
+SELECT * FROM appt_polls WHERE token = $1;
+
+-- name: ApptCreatePoll :one
+INSERT INTO appt_polls (owner_id, token, title, description, location, zone, calendar_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *;
+
+-- name: ApptUpdatePoll :one
+UPDATE appt_polls SET title = $3, description = $4, location = $5, zone = $6, calendar_id = $7, updated_at = now()
+WHERE id = $1 AND owner_id = $2 RETURNING *;
+
+-- name: ApptClosePoll :one
+UPDATE appt_polls SET chosen_option = $2, event_uid = $3, closed_at = now(), updated_at = now()
+WHERE id = $1 AND closed_at IS NULL RETURNING *;
+
+-- name: ApptDeletePoll :execrows
+DELETE FROM appt_polls WHERE id = $1 AND owner_id = $2;
+
+-- name: ApptPollOptions :many
+SELECT * FROM appt_poll_options WHERE poll_id = $1 ORDER BY starts_at, ends_at;
+
+-- name: ApptAddPollOption :exec
+INSERT INTO appt_poll_options (poll_id, starts_at, ends_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING;
+
+-- name: ApptDeletePollOption :exec
+DELETE FROM appt_poll_options WHERE id = $1 AND poll_id = $2;
+
+-- name: ApptPollVotes :many
+SELECT * FROM appt_poll_votes WHERE poll_id = $1 ORDER BY id;
+
+-- name: ApptPollVoteByToken :one
+SELECT * FROM appt_poll_votes WHERE token_hash = $1 AND poll_id = $2;
+
+-- name: ApptCreateVote :one
+INSERT INTO appt_poll_votes (poll_id, name, email, answers, token_hash) VALUES ($1, $2, $3, $4, $5) RETURNING *;
+
+-- name: ApptUpdateVote :one
+UPDATE appt_poll_votes SET name = $2, email = $3, answers = $4, updated_at = now() WHERE id = $1 RETURNING *;
+
+-- name: ApptDeleteVote :execrows
+DELETE FROM appt_poll_votes v USING appt_polls p WHERE v.id = $1 AND v.poll_id = p.id AND p.id = sqlc.arg(poll_id)::bigint AND p.owner_id = $2;

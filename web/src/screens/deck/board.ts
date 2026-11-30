@@ -1,0 +1,100 @@
+// A board as its screen holds it, and the pure steps that change it: a
+// live change merged in, a card or stack moved before the server answers
+// (optimistic), the cards of a stack in order. Kept apart from React so
+// the rules are tested on their own (deck.test.ts).
+import type { BoardView, Card, Change, Stack } from './dapi'
+
+// byPos orders by position, then id, as the server does.
+const byPos = <T extends { position: number; id: number }>(a: T, b: T) => a.position - b.position || a.id - b.id
+
+export function stacksOf(v: BoardView): Stack[] {
+  return [...v.stacks].sort(byPos)
+}
+
+// cardsIn are a stack's live cards in order.
+export function cardsIn(v: BoardView, stackId: number): Card[] {
+  return v.cards.filter((c) => c.stackId === stackId && !c.archived).sort(byPos)
+}
+
+// merge applies a change from the event stream (or an answer of our
+// own) to the board shown. A card is taken when it is at least as new as
+// the one shown (version), unless a change of ours to it is still on its
+// way (pending): our answer will bring it. A card now archived, or on
+// another board, leaves the view.
+export function merge(v: BoardView, c: Change, pending: ReadonlySet<number> = new Set()): BoardView {
+  let cards = v.cards
+  let stacks = v.stacks
+  let labels = v.labels
+  if (c.cards?.length) {
+    const byId = new Map(cards.map((x) => [x.id, x]))
+    for (const n of c.cards) {
+      if (pending.has(n.id)) continue
+      const old = byId.get(n.id)
+      if (old && old.version > n.version) continue
+      if (n.boardId !== v.board.id || n.archived) byId.delete(n.id)
+      else byId.set(n.id, n)
+    }
+    cards = [...byId.values()]
+  }
+  if (c.stacks?.length) {
+    const byId = new Map(stacks.map((x) => [x.id, x]))
+    for (const n of c.stacks) byId.set(n.id, n)
+    stacks = [...byId.values()]
+  }
+  if (c.labels?.length) {
+    const byId = new Map(labels.map((x) => [x.id, x]))
+    for (const n of c.labels) byId.set(n.id, n)
+    labels = [...byId.values()]
+  }
+  const gone = c.removed ?? {}
+  if (gone.cards?.length) cards = cards.filter((x) => !gone.cards!.includes(x.id))
+  if (gone.stacks?.length) {
+    stacks = stacks.filter((x) => !gone.stacks!.includes(x.id))
+    cards = cards.filter((x) => !gone.stacks!.includes(x.stackId))
+  }
+  if (gone.labels?.length) {
+    labels = labels.filter((x) => !gone.labels!.includes(x.id))
+    cards = cards.map((x) => (x.labels.some((l) => gone.labels!.includes(l)) ? { ...x, labels: x.labels.filter((l) => !gone.labels!.includes(l)) } : x))
+  }
+  return { ...v, cards, stacks, labels }
+}
+
+// placeBetween is where an item goes right after `after` (0: first)
+// among others in order: halfway to the next, as the server places it.
+// The server's answer then gives the real position.
+export function placeBetween(others: { id: number; position: number }[], after: number): number {
+  if (after === 0) return others.length ? others[0].position - 1024 : 1024
+  const i = others.findIndex((o) => o.id === after)
+  if (i < 0) return (others.at(-1)?.position ?? 0) + 1024
+  if (i === others.length - 1) return others[i].position + 1024
+  return (others[i].position + others[i + 1].position) / 2
+}
+
+// moveCard moves a card in the view: to a stack, right after a card there.
+export function moveCard(v: BoardView, id: number, stackId: number, after: number): BoardView {
+  const others = cardsIn(v, stackId).filter((c) => c.id !== id)
+  const position = placeBetween(others, after)
+  return { ...v, cards: v.cards.map((c) => (c.id === id ? { ...c, stackId, position } : c)) }
+}
+
+// moveStack moves a stack in the view, right after another.
+export function moveStack(v: BoardView, id: number, after: number): BoardView {
+  const others = stacksOf(v).filter((s) => s.id !== id)
+  const position = placeBetween(others, after)
+  return { ...v, stacks: v.stacks.map((s) => (s.id === id ? { ...s, position } : s)) }
+}
+
+// afterFor is the item an item dropped before list[index] goes right
+// after (0: first): the nearest one above that is not the item itself.
+export function afterFor(list: { id: number }[], id: number, index: number): number {
+  for (let j = Math.min(index, list.length) - 1; j >= 0; j--) if (list[j].id !== id) return list[j].id
+  return 0
+}
+
+// matches says whether a card holds every word of a filter (title,
+// description, label titles, assignees' names).
+export function matches(c: Card, words: string[], labelTitle: (id: number) => string): boolean {
+  if (!words.length) return true
+  const hay = [c.title, c.description, ...c.labels.map(labelTitle), ...c.assignees.map((a) => a.name ?? '')].join(' ').toLowerCase()
+  return words.every((w) => hay.includes(w))
+}

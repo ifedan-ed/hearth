@@ -1,0 +1,288 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"hearth/internal/db/store"
+	"hearth/internal/files"
+	"hearth/internal/shares"
+)
+
+// Sharing: the person's side (make, change, remove shares; answer shares
+// from other servers). Public links are in public.go, federation's own
+// endpoints in ocm.go.
+
+type sharesOutput struct {
+	Body struct {
+		Shares []shares.Share `json:"shares"`
+	}
+}
+
+type shareOutput struct{ Body shares.Share }
+
+type accessOutput struct {
+	Body struct {
+		Access []shares.Access `json:"access"`
+	}
+}
+
+type incomingOutput struct {
+	Body struct {
+		Shares []shares.Incoming `json:"shares"`
+	}
+}
+
+type sharesForInput struct {
+	Path string `query:"path" maxLength:"4096"`
+}
+
+// shareBody is what the sharing panel sends. On a change, fields left out
+// stay; "" removes a password, 0 a download limit, "none" an expiry.
+type shareBody struct {
+	Path          string      `json:"path,omitempty" maxLength:"4096"`
+	Type          string      `json:"type,omitempty" enum:"user,group,team,link,email,remote,guest" doc:"guest: an address, which makes a guest for it (or is the account that has it)"`
+	WithID        int64       `json:"withId,omitempty"`
+	With          string      `json:"with,omitempty" maxLength:"400" doc:"An email address (email) or name@server (remote)"`
+	Permissions   *files.Perm `json:"permissions,omitempty" minimum:"1" maximum:"31"`
+	Password      *string     `json:"password,omitempty" maxLength:"200"`
+	ExpiresAt     *string     `json:"expiresAt,omitempty" doc:"RFC 3339 time or date (YYYY-MM-DD), or \"none\""`
+	DownloadLimit *int32      `json:"downloadLimit,omitempty" minimum:"0" maximum:"100000"`
+	HideDownload  *bool       `json:"hideDownload,omitempty"`
+	Label         *string     `json:"label,omitempty" maxLength:"100"`
+	Note          *string     `json:"note,omitempty" maxLength:"2000"`
+}
+
+type shareCreateInput struct {
+	Body shareBody
+}
+
+type shareUpdateInput struct {
+	ID   int64 `path:"id"`
+	Body shareBody
+}
+
+// request turns the body into the service's Request.
+func (b shareBody) request() (shares.Request, error) {
+	r := shares.Request{Path: b.Path, Type: b.Type, WithID: b.WithID, WithText: b.With, Permissions: b.Permissions,
+		Password: b.Password, DownloadLimit: b.DownloadLimit, HideDownload: b.HideDownload, Label: b.Label, Note: b.Note}
+	if b.ExpiresAt != nil {
+		t, err := parseExpiry(*b.ExpiresAt)
+		if err != nil {
+			return r, err
+		}
+		r.Expires = &t
+	}
+	return r, nil
+}
+
+// parseExpiry reads a time or a date (a date means the end of that day,
+// UTC); "none" or "" is no expiry (the zero time).
+func parseExpiry(s string) (time.Time, error) {
+	s = strings.TrimSpace(s)
+	if s == "" || s == "none" {
+		return time.Time{}, nil
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	if d, err := time.Parse("2006-01-02", s); err == nil {
+		return d.Add(24*time.Hour - time.Second), nil
+	}
+	return time.Time{}, shares.ErrExpiry
+}
+
+// Recipients are the autocomplete answers of the sharing panel.
+type Recipients struct {
+	People []recipient `json:"people"`
+	Groups []recipient `json:"groups"`
+	Teams  []recipient `json:"teams"`
+	// Email is set when the search text is an email address; Remote when it
+	// is a federated id name@server.
+	Email  string `json:"email,omitempty"`
+	Remote string `json:"remote,omitempty"`
+}
+
+type recipient struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Sub   string `json:"sub,omitempty"`
+	Guest bool   `json:"guest,omitempty"`
+}
+
+type recipientsInput struct {
+	Q string `query:"q" maxLength:"400"`
+}
+
+type recipientsOutput struct{ Body Recipients }
+
+type remoteSharesOutput struct {
+	Body struct {
+		Shares []shares.RemoteShare `json:"shares"`
+	}
+}
+
+type remoteAnswerInput struct {
+	ID     int64  `path:"id"`
+	Answer string `path:"answer" enum:"accept,decline"`
+}
+
+func (s *Server) registerShares() {
+	tags := []string{"Sharing"}
+	register(s, huma.Operation{OperationID: "shares-of", Method: http.MethodGet, Path: "/shares", Tags: tags,
+		Summary: "The shares of a file or folder"}, Browser,
+		func(ctx context.Context, in *sharesForInput) (*sharesOutput, error) {
+			list, err := s.shares.ForPath(ctx, fuser(principal(ctx)), in.Path)
+			out := &sharesOutput{}
+			out.Body.Shares = list
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "shares-mine", Method: http.MethodGet, Path: "/shares/mine", Tags: tags,
+		Summary: "Everything one has shared"}, Browser,
+		func(ctx context.Context, _ *empty) (*sharesOutput, error) {
+			list, err := s.shares.SharedByMe(ctx, fuser(principal(ctx)))
+			out := &sharesOutput{}
+			out.Body.Shares = list
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "share-access", Method: http.MethodGet, Path: "/shares/access", Tags: tags,
+		Summary: "Who reaches a file or folder, and why"}, Browser,
+		func(ctx context.Context, in *sharesForInput) (*accessOutput, error) {
+			list, err := s.shares.AccessList(ctx, fuser(principal(ctx)), in.Path)
+			out := &accessOutput{}
+			out.Body.Access = list
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "shares-with-me", Method: http.MethodGet, Path: "/shares/with-me", Tags: tags,
+		Summary: "What others share with one, newest first"}, Browser,
+		func(ctx context.Context, _ *empty) (*incomingOutput, error) {
+			list, err := s.shares.SharedWithMe(ctx, fuser(principal(ctx)))
+			out := &incomingOutput{}
+			out.Body.Shares = list
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "share-place", Method: http.MethodPost, Path: "/shares/{id}/place", Tags: tags,
+		Summary: "Add something shared with one to one's files (at the top)"}, Browser,
+		func(ctx context.Context, in *idPath) (*itemOutput, error) {
+			u := fuser(principal(ctx))
+			n, err := s.files.PlaceShare(ctx, u, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			it, err := s.item(ctx, u, n)
+			return &itemOutput{Body: it}, err
+		})
+
+	register(s, huma.Operation{OperationID: "share-create", Method: http.MethodPost, Path: "/shares", Tags: tags,
+		Summary: "Share a file or folder", DefaultStatus: 201}, Member,
+		func(ctx context.Context, in *shareCreateInput) (*shareOutput, error) {
+			r, err := in.Body.request()
+			if err != nil {
+				return nil, err
+			}
+			sh, err := s.shares.Create(ctx, fuser(principal(ctx)), r)
+			return &shareOutput{Body: sh}, err
+		})
+
+	register(s, huma.Operation{OperationID: "share-update", Method: http.MethodPatch, Path: "/shares/{id}", Tags: tags,
+		Summary: "Change a share's permissions or link options"}, Member,
+		func(ctx context.Context, in *shareUpdateInput) (*shareOutput, error) {
+			r, err := in.Body.request()
+			if err != nil {
+				return nil, err
+			}
+			sh, err := s.shares.Update(ctx, fuser(principal(ctx)), in.ID, r)
+			return &shareOutput{Body: sh}, err
+		})
+
+	register(s, huma.Operation{OperationID: "share-delete", Method: http.MethodDelete, Path: "/shares/{id}", Tags: tags,
+		Summary: "Stop sharing"}, Member,
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			return &empty{}, s.shares.Delete(ctx, fuser(principal(ctx)), in.ID)
+		})
+
+	register(s, huma.Operation{OperationID: "share-recipients", Method: http.MethodGet, Path: "/shares/recipients", Tags: tags,
+		Summary: "Whom one can share with: people, groups, teams, an email address, someone on another server"}, Member,
+		func(ctx context.Context, in *recipientsInput) (*recipientsOutput, error) {
+			return s.recipients(ctx, principal(ctx), in.Q)
+		})
+
+	register(s, huma.Operation{OperationID: "remote-shares", Method: http.MethodGet, Path: "/shares/remote", Tags: tags,
+		Summary: "Shares other servers offered one"}, Browser,
+		func(ctx context.Context, _ *empty) (*remoteSharesOutput, error) {
+			list, err := s.shares.RemoteShares(ctx, fuser(principal(ctx)))
+			out := &remoteSharesOutput{}
+			out.Body.Shares = list
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "remote-share-answer", Method: http.MethodPost, Path: "/shares/remote/{id}/{answer}", Tags: tags,
+		Summary: "Accept or decline a share from another server"}, Browser,
+		func(ctx context.Context, in *remoteAnswerInput) (*empty, error) {
+			return &empty{}, s.shares.AnswerRemote(ctx, fuser(principal(ctx)), in.ID, in.Answer == "accept")
+		})
+
+	register(s, huma.Operation{OperationID: "remote-share-leave", Method: http.MethodDelete, Path: "/shares/remote/{id}", Tags: tags,
+		Summary: "Remove an accepted share from another server"}, Browser,
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			return &empty{}, s.shares.LeaveRemote(ctx, fuser(principal(ctx)), in.ID)
+		})
+}
+
+// recipients answers the sharing panel's search: people by name (guests by
+// their exact name only, as the directory never lists them), groups, one's
+// own teams, and an email address or federated id typed in full.
+func (s *Server) recipients(ctx context.Context, p *Principal, q string) (*recipientsOutput, error) {
+	out := &recipientsOutput{}
+	out.Body.People, out.Body.Groups, out.Body.Teams = []recipient{}, []recipient{}, []recipient{}
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return out, nil
+	}
+	people, err := s.users.SearchPeople(ctx, q, 10)
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range people {
+		if x.ID == p.User.ID {
+			continue
+		}
+		name := x.DisplayName
+		if name == "" {
+			name = x.Username
+		}
+		out.Body.People = append(out.Body.People, recipient{ID: x.ID, Name: name, Sub: x.Username, Guest: x.Guest})
+	}
+	st := store.New(s.pool)
+	groups, err := st.SearchGroups(ctx, store.SearchGroupsParams{Q: q, Lim: 5})
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range groups {
+		out.Body.Groups = append(out.Body.Groups, recipient{ID: g.ID, Name: g.Name})
+	}
+	teams, err := st.SearchTeamsOfUser(ctx, store.SearchTeamsOfUserParams{UserID: p.User.ID, Q: q, Lim: 5})
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range teams {
+		out.Body.Teams = append(out.Body.Teams, recipient{ID: t.ID, Name: t.Name})
+	}
+	if at := strings.LastIndexByte(q, '@'); at > 0 && at < len(q)-1 {
+		if id, err := shares.ParseCloudID(q); err == nil && strings.Contains(id.Server, ".") || strings.Contains(q, "://") || strings.Contains(q[at:], ":") {
+			out.Body.Remote = q
+		}
+		if !strings.Contains(q, "://") && strings.Count(q, "@") == 1 && strings.Contains(q[at:], ".") {
+			out.Body.Email = strings.ToLower(q)
+		}
+	}
+	return out, nil
+}

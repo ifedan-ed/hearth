@@ -1,0 +1,492 @@
+[
+ {
+  "name": "fw9-2024.pdf",
+  "sha256": "2d420cbb4123dcf1fb82595b2359cfbb5d81f00b9df9d359fcc7af361d093f53",
+  "source": "US Internal Revenue Service, Form W-9 (Rev. March 2024), irs.gov/pub/irs-prior/fw9--2024.pdf",
+  "licence": "Public domain (a work of the US federal government)",
+  "features": [
+   "forms",
+   "gov",
+   "tagged",
+   "linearized",
+   "signed-ur",
+   "subset",
+   "links"
+  ],
+  "quick": true
+ },
+ {
+  "name": "pdf20-utf8-test.pdf",
+  "sha256": "a7ca717ef062df0a65e58487d26358c81424b76084a2000ca1c74b9e5776b7a1",
+  "source": "PDF Association, pdf20examples (github.com/pdf-association/pdf20examples at c20f2c1)",
+  "licence": "CC BY-SA 4.0 (PDF Association); see testdata/NOTICE",
+  "features": [
+   "pdf20",
+   "layers",
+   "tagged",
+   "bookmarks"
+  ],
+  "quick": true
+ },
+ {
+  "name": "libreoffice-hebrew.pdf",
+  "sha256": "03bed9f1895044838594bc4a11dba4e9cf6bc4cdcaa6e6401549090d4fd17528",
+  "source": "Made for these tests: testdata/libreoffice-hebrew.fodt exported by LibreOffice (Gotenberg 8.38.1) as PDF/UA",
+  "licence": "Public domain text (Genesis 1:1-5 in Hebrew and in the King James Version); the rest written for Hearth",
+  "features": [
+   "libreoffice",
+   "multicolumn",
+   "justified",
+   "rtl",
+   "hebrew",
+   "tagged",
+   "subset"
+  ],
+  "quick": true
+ },
+ {
+  "name": "tracemonkey.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/tracemonkey.pdf",
+  "sha256": "3662ff519e485810520552bf301d8c3b2b917fd2f83303f4965d7abed367e113",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "latex",
+   "multicolumn",
+   "justified",
+   "subset",
+   "images"
+  ]
+ },
+ {
+  "name": "TAMReview.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/TAMReview.pdf",
+  "sha256": "a6db6d2f5e4f97e1e28a5919a875a40b89e38d0229b33cc023ca4d353f3ab3ec",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "htmldoc",
+   "subset",
+   "links",
+   "bookmarks"
+  ]
+ },
+ {
+  "name": "french_diacritics.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/french_diacritics.pdf",
+  "sha256": "eb6af7155988924ca0ba75cd95d21a93ea730b77b111dacb5d6599fa00867194",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "latex",
+   "subset"
+  ]
+ },
+ {
+  "name": "ArabicCIDTrueType.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/ArabicCIDTrueType.pdf",
+  "sha256": "1cad1de912ba29f89a6d8b08bc5b0f84382874ffedab2c8f9e05ef608c265bb1",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "rtl",
+   "arabic",
+   "cid"
+  ]
+ },
+ {
+  "name": "ThuluthFeatures.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/ThuluthFeatures.pdf",
+  "sha256": "752304c24a50834d111793fc038cafc892c071d04f214072729c41a178c161e7",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "rtl",
+   "arabic"
+  ]
+ },
+ {
+  "name": "vertical.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/vertical.pdf",
+  "sha256": "514511143db12309893fb69cdf98c76f2361c20da394f79fdff2c119ed7a4393",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "cjk",
+   "vertical",
+   "cid"
+  ]
+ },
+ {
+  "name": "XiaoBiaoSong.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/XiaoBiaoSong.pdf",
+  "sha256": "1ea20b84d94b90fa1ccb08bdd2e79e710071e0593fde6d547ab1cd4a3ebc0f88",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "cjk",
+   "cid"
+  ]
+ },
+ {
+  "name": "cid_cff.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/cid_cff.pdf",
+  "sha256": "d894d356411217414fd9040d3d038612e1f4a1598936b2385a76458dd6d64d38",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "cid",
+   "layers"
+  ]
+ },
+ {
+  "name": "simpletype3font.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/simpletype3font.pdf",
+  "sha256": "a5697cbc51c19816944658b91e3a41f86e98ae63fbd1007798994b073385aef1",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "type3"
+  ]
+ },
+ {
+  "name": "alphatrans.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/alphatrans.pdf",
+  "sha256": "234c0ab8e9458f4d17133b08d2b66170eeb92be2a80e1508aa5117a2bf568f63",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "transparency"
+  ]
+ },
+ {
+  "name": "blendmode.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/blendmode.pdf",
+  "sha256": "39ce34c2d32738c7c94970fd76559ecb9efd671f5ab99e515a853674e7a824ce",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "transparency"
+  ]
+ },
+ {
+  "name": "transparency_group.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/transparency_group.pdf",
+  "sha256": "029dd50635adee0711836095b76aab62226ca8731f6642a9454b25e2668226dd",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "transparency",
+   "layers"
+  ]
+ },
+ {
+  "name": "perf_structure_optional_content.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/perf_structure_optional_content.pdf",
+  "sha256": "89edde6d2acdee4fac1774cb17e457897a16f24e46e99b2fde9477952d202abb",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "layers"
+  ]
+ },
+ {
+  "name": "structure_simple.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/structure_simple.pdf",
+  "sha256": "5b5510bb5f91c86aa0bbd4882842d4583c814e0e69a0cfbff0e70dc250a8d0f3",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "tagged"
+  ]
+ },
+ {
+  "name": "tracemonkey_a11y.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/tracemonkey_a11y.pdf",
+  "sha256": "35730b8e3ad3873ccc70067a4688b08dde6240ff0d9db94e7f38dabeb6d748d7",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "tagged",
+   "multicolumn"
+  ]
+ },
+ {
+  "name": "bug1937438_from_word.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/bug1937438_from_word.pdf",
+  "sha256": "e03f741a8d0f6b6bbc811b39616f28d09ffb5098ab0f9ea89a0dfbd3f22e51b9",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "word",
+   "tagged"
+  ]
+ },
+ {
+  "name": "attachment.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/attachment.pdf",
+  "sha256": "9acec9f83f1557183c83a87111b85141e657849ac2aa92864ffd63cc91572379",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "attachments"
+  ]
+ },
+ {
+  "name": "nested_outline.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/nested_outline.pdf",
+  "sha256": "1283aa2173bc57def82323ea2601a4e08ada5beb2466873aec8aa04ddd74c013",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "bookmarks"
+  ]
+ },
+ {
+  "name": "rotation.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/rotation.pdf",
+  "sha256": "5087c2afe763d145537d652bb3bc6c321ace3a267b2679ae2c178add3ba7f1d9",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "rotated",
+   "linearized"
+  ]
+ },
+ {
+  "name": "hello_world_rotated.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/hello_world_rotated.pdf",
+  "sha256": "ab0cb700cd5e5338fd676dfca25becae800acd2be03a4e57856485b8cfd2d28b",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "rotated"
+  ]
+ },
+ {
+  "name": "xref_command_missing.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/xref_command_missing.pdf",
+  "sha256": "88d3905774607b3f529e369db122b2d14051417993c9a704472c91c6702ccff6",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "brokenxref"
+  ]
+ },
+ {
+  "name": "160F-2019.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/160F-2019.pdf",
+  "sha256": "f41f0818365ffd14ca4e55c0556355193bd76632b970d60cc2dec554cac6f379",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "forms",
+   "gov",
+   "tagged",
+   "linearized"
+  ]
+ },
+ {
+  "name": "xfa_issue14315.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/xfa_issue14315.pdf",
+  "sha256": "d039a40ea28384bae8d1a24929a4288aae1aeb433c441fd39c04fad618fa6f19",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "forms",
+   "xfa",
+   "linearized"
+  ]
+ },
+ {
+  "name": "signed_verified.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/signed_verified.pdf",
+  "sha256": "1fe9051d9ac1f39828988040db471916251dc2953c1a32efd6596e4975da848c",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "signed",
+   "forms"
+  ]
+ },
+ {
+  "name": "empty_protected.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/empty_protected.pdf",
+  "sha256": "69556af04215faec7da3e93e823c64f1b74679e52fd10379176f0e0462dd4b6c",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "encrypted",
+   "linearized"
+  ]
+ },
+ {
+  "name": "22060_A1_01_Plans.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/22060_A1_01_Plans.pdf",
+  "sha256": "bd0203ede39cfe101c7d1ea6555e1c9fc408247627a47de549ebf2590f1b887b",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "largepage",
+   "vector"
+  ]
+ },
+ {
+  "name": "freeculture.pdf",
+  "url": "https://raw.githubusercontent.com/mozilla/pdf.js/32fb05b3b7216a9d9f496284392f04a5601266fb/test/pdfs/freeculture.pdf",
+  "sha256": "753441c619c529c8d0fc3e7e470f07c9547838fc7229bea8c1dcf854acee03b4",
+  "source": "pdf.js test corpus (github.com/mozilla/pdf.js, test/pdfs at 32fb05b3b7216a9d9f496284392f04a5601266fb)",
+  "licence": "Apache-2.0 (the pdf.js repository, which distributes it as a test file)",
+  "features": [
+   "book",
+   "links",
+   "bookmarks",
+   "linearized",
+   "long"
+  ]
+ },
+ {
+  "name": "f1040-2024.pdf",
+  "url": "https://www.irs.gov/pub/irs-prior/f1040--2024.pdf",
+  "sha256": "0a7a54354283044cb41373c6faabfa50955d44bdf91b4b76fa1ca2bf13f6d718",
+  "source": "US Internal Revenue Service, Form 1040 (2024), irs.gov/pub/irs-prior",
+  "licence": "Public domain (a work of the US federal government)",
+  "features": [
+   "forms",
+   "gov",
+   "tagged",
+   "linearized",
+   "signed-ur",
+   "xfa"
+  ]
+ },
+ {
+  "name": "pdf20-simple.pdf",
+  "url": "https://raw.githubusercontent.com/pdf-association/pdf20examples/c20f2c17bfcc4baab7cfe62e70fae64caf14d5fa/Simple%20PDF%202.0%20file.pdf",
+  "sha256": "296d2a0b2ce19b606f29265694f194a754fbc61783982b5b8d730e8637482236",
+  "source": "PDF Association, pdf20examples at c20f2c1",
+  "licence": "CC BY-SA 4.0 (PDF Association)",
+  "features": [
+   "pdf20"
+  ]
+ },
+ {
+  "name": "arxiv-2302.13971v1.pdf",
+  "url": "https://arxiv.org/pdf/2302.13971v1",
+  "sha256": "2e663675ae36ad12adb2f5a05281bac2747ecf8d23d92bedd9f937a89fee7136",
+  "source": "arXiv 2302.13971v1 (Touvron et al., LLaMA)",
+  "licence": "CC BY 4.0 (stated on arxiv.org/abs/2302.13971)",
+  "features": [
+   "latex",
+   "multicolumn",
+   "links",
+   "subset",
+   "images"
+  ]
+ },
+ {
+  "name": "arxiv-2310.06825v1.pdf",
+  "url": "https://arxiv.org/pdf/2310.06825v1",
+  "sha256": "dfbac4e7035344b305c947481f2e7e8a02f7a24a563917eb6e47f6591d14c5ae",
+  "source": "arXiv 2310.06825v1 (Jiang et al., Mistral 7B)",
+  "licence": "CC BY 4.0 (stated on arxiv.org/abs/2310.06825)",
+  "features": [
+   "latex",
+   "links",
+   "bookmarks",
+   "subset",
+   "images"
+  ]
+ },
+ {
+  "name": "archive-japanesefarmers.pdf",
+  "url": "https://archive.org/download/japanesefarmersi00iris_0/japanesefarmersi00iris_0.pdf",
+  "sha256": "917940d20b54320c91cb40bb4ea0d52790275a82e7b3964af9b16a03250057d1",
+  "source": "Internet Archive, japanesefarmersi00iris_0 ('Japanese farmers in California', 1919, microform scan with OCR text)",
+  "licence": "Public domain in the US (published 1919)",
+  "features": [
+   "scan",
+   "ocr",
+   "jbig2",
+   "jpx"
+  ]
+ },
+ {
+  "name": "cia-foia-cert-identity.pdf",
+  "url": "https://web.archive.org/web/2024id_/https://www.cia.gov/readingroom/docs/FOIACertofIdentity.pdf",
+  "sha256": "805a638ecae2b86dd1fe0e69de2ae7ee3215eb26b6da7983cf95f7225e384c44",
+  "source": "CIA Information and Privacy Coordinator, FOIA Certification of Identity",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "flat-form",
+   "gov",
+   "sign-places"
+  ]
+ },
+ {
+  "name": "hud-52517.pdf",
+  "url": "https://www.hud.gov/sites/dfiles/OCHCO/documents/52517ENG.pdf",
+  "sha256": "3a0ea9b1e83ea3ec6f94f776c39d1c8e89e1b943022f229a95a4468f18813046",
+  "source": "HUD, Form HUD-52517, Request for Tenancy Approval, Housing Choice Voucher Program",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "flat-form",
+   "gov",
+   "sign-places",
+   "tenancy"
+  ]
+ },
+ {
+  "name": "scan-cia-beneficiary.pdf",
+  "url": "https://web.archive.org/web/20250226004329id_/https://www.cia.gov/readingroom/docs/CIA-RDP57-00384R000500140103-0.pdf",
+  "sha256": "38a36e6274bc1926f9afb08957f54055ca3cbc0158b3e6f262b6ddb1059c810a",
+  "source": "US Civil Service Commission, Form 2806-1 (Dec 1939), Designation, Change, or Revocation of Beneficiary (blank; CIA CREST release CIA-RDP57-00384R000500140103-0)",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105; also pre-1940 government form, released in CIA FOIA reading room",
+  "features": [
+   "scan",
+   "sign-places",
+   "gov"
+  ]
+ },
+ {
+  "name": "govinfo-fr-2023-28799.pdf",
+  "url": "https://www.govinfo.gov/content/pkg/FR-2024-01-02/pdf/2023-28799.pdf",
+  "sha256": "6048b758530bf10caab08576aa15e295500c9f1b1ef4ec418dffeaf178eb9076",
+  "source": "US Government Publishing Office, Federal Register 2024-01-02, document 2023-28799 (govinfo.gov)",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "gov",
+   "multicolumn",
+   "type1c",
+   "print"
+  ]
+ },
+ {
+  "name": "govinfo-conan-2017-7.pdf",
+  "url": "https://www.govinfo.gov/content/pkg/GPO-CONAN-2017/pdf/GPO-CONAN-2017-7.pdf",
+  "sha256": "e3ea21c6edc2a441a5fe79ef5e1843f3c23126f8a6e0837c47c767cc704082ff",
+  "source": "US Government Publishing Office, The Constitution Annotated (2017), part 7 (govinfo.gov), set by XML Professional Publisher",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "gov",
+   "book",
+   "type1c",
+   "footnotes"
+  ]
+ },
+ {
+  "name": "mmwr-7201-indesign.pdf",
+  "url": "https://web.archive.org/web/2024id_/https://www.cdc.gov/mmwr/volumes/72/wr/pdfs/mm7201-H.pdf",
+  "sha256": "237dbfe746ee0414fd771f5b0fd50c1fb5912f825f60d7175551232fd90e1948",
+  "source": "CDC, Morbidity and Mortality Weekly Report 72(1), 2023 (Adobe InDesign 18), via the Internet Archive",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "gov",
+   "indesign",
+   "multicolumn",
+   "type1c",
+   "subset",
+   "images"
+  ]
+ }
+]

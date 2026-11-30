@@ -1,0 +1,361 @@
+// Settings sections of the core: profile, password, two-factor and
+// passkeys, app passwords, sessions and the time zone.
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { api, type Schemas } from '../../api/client'
+import { useData } from '../../lib/data'
+import { ago, device } from '../../lib/format'
+import { useUsable } from '../../lib/usable'
+import * as webauthn from '../../lib/webauthn'
+import type { ScreenProps } from '../../shell/modules'
+import { Icon } from '../../ui/icons'
+import { ask, Badge, Button, Copy, Dialog, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import './settings.css'
+import '../../ui/sheet.css'
+
+// Each section is registered by its module (modules/settings.ts) and drawn
+// by the shared settings screen (shell/Sections.tsx), which loads this file
+// when a section is first opened.
+export function Profile({ boot, setBoot }: ScreenProps) {
+  const u = boot.user!
+  const [displayName, setDisplayName] = useState(u.displayName)
+  const [email, setEmail] = useState(u.email)
+  useUsable()
+  const save = useAction(async () => {
+    const user = await api<Schemas['User']>('PATCH', '/me/profile', { displayName, email })
+    setBoot({ ...boot, user })
+    toast('Saved')
+  })
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    void save.run()
+  }
+  return (
+    <form className="stack narrow" onSubmit={submit}>
+      {/* The username cannot change: shown as text, not as a field one cannot type in. */}
+      <div className="field"><span className="field-name">Username</span><span className="field-value">{u.username}</span></div>
+      <Field label="Display name" maxLength={128} value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" />
+      <Field label="Email" type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+      <ErrorText error={save.error} />
+      <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
+    </form>
+  )
+}
+
+export function Password() {
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [again, setAgain] = useState('')
+  useUsable()
+  const save = useAction(async () => {
+    await api('POST', '/me/password', { current, new: next })
+    setCurrent('')
+    setNext('')
+    setAgain('')
+    toast('Password changed')
+  })
+  const mismatch = again !== '' && again !== next
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!mismatch) void save.run()
+  }
+  return (
+    <form className="stack narrow" onSubmit={submit}>
+      <Field label="Current password" type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
+      <Field label="New password" type="password" autoComplete="new-password" required minLength={10} value={next} onChange={(e) => setNext(e.target.value)} />
+      <Field label="New password again" type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)}
+        error={mismatch ? 'Does not match' : undefined} />
+      <ErrorText error={save.error} />
+      <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Change password</Button></div>
+    </form>
+  )
+}
+
+export function Security() {
+  const { data, reload } = useData(() => api<Schemas['Security']>('GET', '/me/security'))
+  const [setup, setSetup] = useState(false)
+  const [codes, setCodes] = useState<string[] | null>(null)
+  const [renaming, setRenaming] = useState<Schemas['Passkey'] | null>(null)
+  const [newName, setNewName] = useState('')
+  const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); await reload() })
+  useUsable(data !== null)
+  if (!data) return <Loading />
+
+  const disableTOTP = () => act.run(async () => {
+    if (await ask('Turn off the authenticator app?', 'Turn off')) await api('DELETE', '/me/totp')
+  })
+  const newCodes = () => act.run(async () => {
+    if (data.backupCodes.total > 0 && !(await ask('Replace your backup codes? The old ones stop working.', 'Replace', false))) return
+    setCodes((await api<Schemas['CodesOutputBody']>('POST', '/me/backup-codes')).codes ?? [])
+  })
+  const addPasskey = () => act.run(async () => {
+    const opts = await api<any>('POST', '/me/passkeys/begin')
+    const answer = await webauthn.create(opts)
+    const name = guessName()
+    await api('POST', `/me/passkeys/finish?name=${encodeURIComponent(name)}`, undefined, { raw: JSON.stringify(answer) })
+    toast('Passkey added')
+  })
+  const removePasskey = (p: Schemas['Passkey']) => act.run(async () => {
+    if (await ask(`Remove the passkey ${p.name}?`, 'Remove')) await api('DELETE', `/me/passkeys/${p.id}`)
+  })
+  const rename = () => act.run(async () => {
+    if (renaming && newName.trim()) await api('PATCH', `/me/passkeys/${renaming.id}`, { name: newName.trim() })
+    setRenaming(null)
+  })
+  const passkeys = data.passkeys ?? []
+
+  return (
+    <div className="stack">
+      <ErrorText error={act.error instanceof DOMException ? null : act.error} />
+      <div className="setting">
+        <div className="setting-label"><Icon name="device" /><span><strong>Authenticator app</strong></span></div>
+        {data.totp ? (
+          <div className="row"><Badge tone="ok">On</Badge><Button onClick={disableTOTP}>Turn off</Button></div>
+        ) : <Button kind="primary" onClick={() => setSetup(true)}>Set up</Button>}
+      </div>
+
+      <div className="setting setting-block">
+        <div className="setting-row">
+          <div className="setting-label"><Icon name="fingerprint" /><span><strong>Passkeys</strong></span></div>
+          {webauthn.supported() && <Button icon="plus" onClick={addPasskey} busy={act.busy}>Add passkey</Button>}
+        </div>
+        {passkeys.length > 0 && (
+          <ul className="list compact">
+            {passkeys.map((p) => (
+              <li key={p.id}>
+                <span className="list-main"><span className="list-text"><span className="list-title">{p.name}</span><span className="muted">Last used {ago(p.lastUsedAt).toLowerCase()}</span></span></span>
+                <IconButton icon="settings" label={`Rename ${p.name}`} onClick={() => { setNewName(p.name); setRenaming(p) }} />
+                <IconButton icon="trash" label={`Remove ${p.name}`} onClick={() => removePasskey(p)} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="setting">
+        <div className="setting-label"><Icon name="list" /><span><strong>Backup codes</strong>
+          {data.backupCodes.total > 0 && <span className="muted"> {data.backupCodes.unused} of {data.backupCodes.total} left</span>}</span></div>
+        <Button onClick={newCodes}>{data.backupCodes.total > 0 ? 'New codes' : 'Make codes'}</Button>
+      </div>
+
+      <Dialog open={renaming !== null} title="Rename passkey" onClose={() => setRenaming(null)}>
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); void rename() }}>
+          <Field label="Name" required maxLength={64} value={newName} onChange={(e) => setNewName(e.target.value)} autoFocus />
+          <div className="actions"><Button kind="primary" type="submit">Save</Button></div>
+        </form>
+      </Dialog>
+      <TOTPSetup open={setup} onClose={() => setSetup(false)} onDone={(c) => { setSetup(false); if (c.length) setCodes(c); void reload(); toast('Authenticator app on') }} />
+      <Dialog open={codes !== null} title="Backup codes" onClose={() => setCodes(null)}>
+        <ol className="codes">{codes?.map((c) => <li key={c}><code>{c}</code></li>)}</ol>
+        <div className="actions">
+          <Button icon="copy" onClick={() => navigator.clipboard?.writeText((codes ?? []).join('\n')).then(() => toast('Copied'))}>Copy</Button>
+          <Button kind="primary" onClick={() => setCodes(null)}>Done</Button>
+        </div>
+      </Dialog>
+    </div>
+  )
+}
+
+// guessName names a new passkey after the device it was made on.
+function guessName() {
+  const ua = navigator.userAgent
+  return /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac'
+    : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'Passkey'
+}
+
+function TOTPSetup({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: (codes: string[]) => void }) {
+  const [setup, setSetup] = useState<Schemas['TOTPSetup'] | null>(null)
+  const [code, setCode] = useState('')
+  const begin = useAction(async () => setSetup(await api<Schemas['TOTPSetup']>('POST', '/me/totp/begin')))
+  const confirm = useAction(async () => {
+    const r = await api<Schemas['CodesOutputBody']>('POST', '/me/totp/confirm', { code })
+    setSetup(null)
+    setCode('')
+    onDone(r.codes ?? [])
+  })
+  useEffect(() => {
+    if (open) void begin.run()
+    // begin is a fresh function each render; opening is what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+  const close = () => {
+    setSetup(null)
+    setCode('')
+    begin.setError(null)
+    onClose()
+  }
+  return (
+    <Dialog open={open} title="Authenticator app" onClose={close}>
+      {!setup ? (begin.error ? <ErrorText error={begin.error} /> : <Loading />) : (
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); void confirm.run() }}>
+          <img className="qr" alt="QR code" src={'data:image/svg+xml;utf8,' + encodeURIComponent(setup.qr)} width={200} height={200} />
+          <Copy value={setup.secret} label="Secret" />
+          <Field label="Code" inputMode="numeric" autoComplete="one-time-code" required maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
+          <ErrorText error={confirm.error} />
+          <div className="actions"><Button kind="primary" type="submit" busy={confirm.busy}>Turn on</Button></div>
+        </form>
+      )}
+    </Dialog>
+  )
+}
+
+export function AppPasswords() {
+  const { data, reload } = useData(() => api<Schemas['Security']>('GET', '/me/security'))
+  const [name, setName] = useState('')
+  const [made, setMade] = useState<Schemas['NewAppPasswordOutputBody'] | null>(null)
+  const create = useAction(async () => {
+    setMade(await api<Schemas['NewAppPasswordOutputBody']>('POST', '/me/app-passwords', { name }))
+    setName('')
+    await reload()
+  })
+  const revoke = useAction(async (a: Schemas['AppPassword']) => {
+    if (!(await ask(`Revoke ${a.name}? That device signs out.`, 'Revoke'))) return
+    await api('DELETE', `/me/app-passwords/${a.id}`)
+    await reload()
+  })
+  useUsable(data !== null)
+  const list = data?.appPasswords ?? []
+  return (
+    <div className="stack">
+      <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void create.run() }}>
+        <Field label="Device name" required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} placeholder="Laptop" />
+        <Button kind="primary" type="submit" icon="plus" busy={create.busy}>Create</Button>
+      </form>
+      <ErrorText error={create.error || revoke.error} />
+      {data === null ? <Loading /> : list.length === 0 ? <p className="muted">No app passwords</p> : (
+        <ul className="list">
+          {list.map((a) => (
+            <li key={a.id}>
+              <span className="list-main"><span className="list-icon"><Icon name="key" /></span><span className="list-text">
+                <span className="list-title">{a.name}</span>
+                <span className="muted">{a.lastUsedAt ? `Used ${ago(a.lastUsedAt).toLowerCase()}${a.lastUsedIp ? ' · ' + a.lastUsedIp : ''}` : 'Not used yet'}</span>
+              </span></span>
+              <Button kind="ghost" onClick={() => revoke.run(a)}>Revoke</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Dialog open={made !== null} title={made?.appPassword.name ?? ''} onClose={() => setMade(null)}>
+        {made && (
+          <div className="stack">
+            <Copy value={made.loginName} label="Username" />
+            <Copy value={made.secret} label="App password" />
+            <div className="actions"><Button kind="primary" onClick={() => setMade(null)}>Done</Button></div>
+          </div>
+        )}
+      </Dialog>
+    </div>
+  )
+}
+
+export function Sessions() {
+  const { data, reload } = useData(() => api<Schemas['Security']>('GET', '/me/security'))
+  const act = useAction(async (id: string) => {
+    await api('DELETE', `/me/sessions/${encodeURIComponent(id)}`)
+    await reload()
+  })
+  const wipe = useAction(async () => {
+    if (!(await ask('Sign out everywhere, remove every app password and sync device, and have the apps delete Hearth\'s data?', 'Wipe'))) return
+    await api('POST', '/me/wipe')
+    location.assign('/')
+  })
+  useUsable(data !== null)
+  if (!data) return <Loading />
+  const sessions = data.sessions ?? []
+  return (
+    <div className="stack">
+      <ErrorText error={act.error} />
+      <ul className="list">
+        {sessions.map((s) => (
+          <li key={s.id}>
+            <span className="list-main"><span className="list-icon"><Icon name={/Mobile|Android|iPhone/.test(s.userAgent) ? 'device' : 'monitor'} /></span>
+              <span className="list-text">
+                <span className="list-title">{device(s.userAgent)} {s.current && <Badge tone="accent">This browser</Badge>}</span>
+                <span className="muted">{s.ip || 'Unknown address'} · {s.current ? 'Now' : ago(s.lastSeen)}</span>
+              </span>
+            </span>
+            {!s.current && <Button kind="ghost" onClick={() => act.run(s.id)}>Sign out</Button>}
+          </li>
+        ))}
+      </ul>
+      {sessions.length > 1 && <div className="actions"><Button onClick={() => act.run('others')}>Sign out all other browsers</Button></div>}
+      {/* A lost device (O9): everything ends, this browser too, and the
+          apps delete Hearth's data when they next connect. */}
+      <div className="danger-zone">
+        <Button kind="danger" onClick={() => void wipe.run()}>Wipe all my devices</Button>
+      </div>
+      <ErrorText error={wipe.error} />
+    </div>
+  )
+}
+
+// TimeZone is the zone calendars, all-day events and reminders are read
+// in. Empty follows the browser (and UTC for apps that cannot tell).
+export function TimeZone() {
+  const browser = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  const [zone, setZone] = useState<string | null>(null)
+  useEffect(() => {
+    api<{ timeZone: string }>('GET', '/me/timezone').then((r) => setZone(r.timeZone)).catch(() => setZone(''))
+  }, [])
+  useUsable(zone !== null)
+  const zones = useMemo(() => {
+    const f = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf
+    const list = f ? f('timeZone') : []
+    return list.includes('UTC') ? list : ['UTC', ...list]
+  }, [])
+  const save = useAction(async () => {
+    await api('PUT', '/me/timezone', { timeZone: zone ?? '' })
+    toast('Saved')
+  })
+  if (zone === null) return <Loading />
+  return (
+    <form className="stack narrow" onSubmit={(e) => { e.preventDefault(); void save.run() }}>
+      <div className="field">
+        <label htmlFor="tz">Time zone</label>
+        <select id="tz" value={zone} onChange={(e) => setZone(e.target.value)}>
+          <option value="">This device's ({browser.replace(/_/g, ' ')})</option>
+          {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
+        </select>
+      </div>
+      <p className="muted">The calendar shows times in it, and reminders and all-day events follow it.</p>
+      <ErrorText error={save.error} />
+      <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
+    </form>
+  )
+}
+
+// The works Hearth shows from others, with their licences: what the
+// licences ask to be credited where the work is used (the reader's Look
+// up names its sources too). The software's own credits are in the
+// README.
+const CREDITS: { name: string; href: string; by: string; licence: string; licenceHref: string; note?: string }[] = [
+  {
+    name: 'Open English WordNet', href: 'https://en-word.net/', by: 'the Open English WordNet team, from Princeton WordNet',
+    licence: 'CC BY 4.0', licenceHref: 'https://creativecommons.org/licenses/by/4.0/', note: 'Look up: definitions and examples',
+  },
+  {
+    name: 'Wiktionary', href: 'https://en.wiktionary.org/', by: 'Wiktionary contributors, through kaikki.org (Tatu Ylonen, Wiktextract)',
+    licence: 'CC BY-SA 4.0', licenceHref: 'https://creativecommons.org/licenses/by-sa/4.0/',
+    note: 'Look up: words in Spanish, French and English; entries grouped by sense and long notes shortened',
+  },
+  {
+    name: 'LibreTranslate', href: 'https://libretranslate.com/', by: 'LibreTranslate contributors; Argos Translate and OPUS-MT models',
+    licence: 'AGPL-3.0', licenceHref: 'https://www.gnu.org/licenses/agpl-3.0.html', note: 'Look up: translation of phrases, run unchanged on this server',
+  },
+]
+
+// About lists those works and their licences.
+export function About() {
+  useUsable()
+  return (
+    <ul className="stack about-credits">
+      {CREDITS.map((c) => (
+        <li key={c.name} className="setting setting-block">
+          <a href={c.href} target="_blank" rel="noreferrer" className="about-name">{c.name}</a>
+          <span className="muted">{c.by}</span>
+          <a href={c.licenceHref} target="_blank" rel="noreferrer" className="about-licence">{c.licence}</a>
+          {c.note && <span className="muted">{c.note}</span>}
+        </li>
+      ))}
+    </ul>
+  )
+}

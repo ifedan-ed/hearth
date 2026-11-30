@@ -1,0 +1,51 @@
+// The notifications popover under the header's bell: the list, newest
+// first, with mark-all-read and dismiss. It loads, with its styles, when
+// the bell is first opened; the unread count is the shell's (Shell.tsx).
+import { useEffect, useState } from 'react'
+import { api, type Schemas } from '../api/client'
+import { on } from '../lib/events'
+import { ago } from '../lib/format'
+import { Link } from '../lib/router'
+import { Button, IconButton, Loading } from '../ui/ui'
+import './notifications.css'
+
+export default function Notifications({ setUnread, close }: { setUnread: (n: number) => void; close: () => void }) {
+  const [items, setItems] = useState<Schemas['Notification'][] | null>(null)
+  useEffect(() => {
+    api<Schemas['NotificationsOutputBody']>('GET', '/notifications').then((r) => {
+      setItems(r.items ?? [])
+      setUnread(r.unread)
+    })
+    return on('notification', (n) => setItems((xs) => [n, ...(xs ?? [])]))
+  }, [setUnread])
+  const readAll = async () => {
+    await api('POST', '/notifications/read', {})
+    setItems((xs) => xs?.map((x) => ({ ...x, readAt: x.readAt ?? new Date().toISOString() })) ?? null)
+    setUnread(0)
+  }
+  const dismiss = async (id: number) => {
+    await api('DELETE', `/notifications/${id}`)
+    setItems((xs) => xs?.filter((x) => x.id !== id) ?? null)
+  }
+  return (
+    <div className="popover notes" data-surface="popover" role="dialog" aria-label="Notifications">
+      <div className="notes-head">
+        <strong>Notifications</strong>
+        {items && items.some((x) => !x.readAt) && <Button kind="ghost" onClick={readAll}>Mark all read</Button>}
+      </div>
+      {items === null ? <Loading /> : items.length === 0 ? <p className="muted notes-empty">No notifications</p> : (
+        <ul>
+          {items.map((n) => (
+            <li key={n.id} className={n.readAt ? '' : 'unread'}>
+              <Link href={n.link || '/'} onClick={close} className="note-text">
+                <span>{n.subject}</span>
+                <time className="muted">{ago(n.createdAt)}</time>
+              </Link>
+              <IconButton icon="x" label="Dismiss" onClick={() => dismiss(n.id)} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}

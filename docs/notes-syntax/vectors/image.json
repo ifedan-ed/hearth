@@ -1,0 +1,13 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "image",
+      "attrs": {
+        "alt": "alt",
+        "src": "pic.png",
+        "title": null
+      }
+    }
+  ]
+}

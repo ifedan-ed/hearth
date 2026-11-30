@@ -1,0 +1,4 @@
+/* The model menu's own rules, loaded with its chunk (ModelMenu.tsx): the
+   chat's pictures switch under the list. */
+.cp-models-pictures { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 44px; padding: 4px 12px; border-top: 1px solid var(--border); }

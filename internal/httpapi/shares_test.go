@@ -1,0 +1,239 @@
+package httpapi_test
+
+import (
+	"encoding/json"
+	"strconv"
+	"strings"
+	"testing"
+
+	"hearth/internal/config"
+)
+
+func TestSharingAPI(t *testing.T) {
+	e := newEnv(t)
+	e.user("dan", false, "user")
+	eve := e.user("eve", false, "user")
+	e.user("gus", false, "guest")
+	d, ev, g := e.client(), e.client(), e.client()
+	must(t, d.signin("dan", pw), 200)
+	must(t, ev.signin("eve", pw), 200)
+	must(t, g.signin("gus", pw), 200)
+	must(t, d.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Trip"}), 201)
+	must(t, d.put("/Trip/plan.txt", "go north"), 200)
+
+	// Autocomplete: eve by name; the guest only by exact username.
+	r := must(t, d.do("GET", "/api/v1/shares/recipients?q=ev", nil), 200)
+	if !strings.Contains(string(r.raw), `"sub":"eve"`) {
+		t.Fatalf("recipients: %s", r.raw)
+	}
+	if r := must(t, d.do("GET", "/api/v1/shares/recipients?q=gu", nil), 200); strings.Contains(string(r.raw), "gus") {
+		t.Fatalf("guest listed by prefix: %s", r.raw)
+	}
+	if r := must(t, d.do("GET", "/api/v1/shares/recipients?q=gus", nil), 200); !strings.Contains(string(r.raw), `"guest":true`) {
+		t.Fatalf("guest not found by name: %s", r.raw)
+	}
+	if r := must(t, d.do("GET", "/api/v1/shares/recipients?q=ann@example.org", nil), 200); r.body["email"] != "ann@example.org" {
+		t.Fatalf("email: %s", r.raw)
+	}
+
+	s := must(t, d.do("POST", "/api/v1/shares", map[string]any{"path": "/Trip", "type": "user", "withId": eve.ID, "permissions": 1}), 201)
+	sid := int64(s.body["id"].(float64))
+	if s.body["withName"] != "Eve" && s.body["with"] != "eve" {
+		t.Fatalf("share: %s", s.raw)
+	}
+	// Listed under Shared, not in her files until she adds it (step S6).
+	if r := must(t, ev.do("GET", "/api/v1/files/list?path=/", nil), 200); strings.Contains(string(r.raw), `"name":"Trip"`) {
+		t.Fatalf("placed before Add to My files: %s", r.raw)
+	}
+	if r := must(t, ev.do("GET", "/api/v1/shares/with-me", nil), 200); !strings.Contains(string(r.raw), `"name":"Trip"`) || strings.Contains(string(r.raw), `"path"`) {
+		t.Fatalf("eve's Shared: %s", r.raw)
+	}
+	must(t, d.do("POST", "/api/v1/shares/"+itoa(sid)+"/place", nil), 404) // not dan's to add
+	if r := must(t, ev.do("POST", "/api/v1/shares/"+itoa(sid)+"/place", nil), 200); r.body["path"] != "/Trip" || r.body["mount"] != "share" {
+		t.Fatalf("placed: %s", r.raw)
+	}
+	if r := must(t, ev.do("GET", "/api/v1/files/list?path=/", nil), 200); !strings.Contains(string(r.raw), `"name":"Trip"`) {
+		t.Fatalf("eve's root: %s", r.raw)
+	}
+	// Eve sees no share list of dan's item, and cannot change his share.
+	if r := must(t, ev.do("GET", "/api/v1/shares?path=/Trip", nil), 200); len(r.body["shares"].([]any)) != 0 {
+		t.Fatalf("eve sees dan's shares: %s", r.raw)
+	}
+	must(t, ev.do("PATCH", "/api/v1/shares/"+itoa(sid), map[string]any{"permissions": 31}), 403)
+	// A guest cannot share; only members reach the route.
+	must(t, g.do("POST", "/api/v1/shares", map[string]any{"path": "/x", "type": "link"}), 403)
+	must(t, d.do("PATCH", "/api/v1/shares/"+itoa(sid), map[string]any{"permissions": 3}), 200)
+	if r := must(t, d.do("GET", "/api/v1/shares/mine", nil), 200); len(r.body["shares"].([]any)) != 1 {
+		t.Fatalf("mine: %s", r.raw)
+	}
+	must(t, d.do("DELETE", "/api/v1/shares/"+itoa(sid), nil), 204)
+	if r := must(t, ev.do("GET", "/api/v1/files/list?path=/", nil), 200); strings.Contains(string(r.raw), "Trip") {
+		t.Fatal("eve still sees it")
+	}
+}
+
+func TestPublicLinks(t *testing.T) {
+	e := newEnv(t)
+	e.user("dan", false, "user")
+	d := e.client()
+	must(t, d.signin("dan", pw), 200)
+	must(t, d.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Pics"}), 201)
+	must(t, d.put("/Pics/a.txt", "hello"), 200)
+	l := must(t, d.do("POST", "/api/v1/shares", map[string]any{"path": "/Pics", "type": "link", "password": "secret pw",
+		"downloadLimit": 1, "expiresAt": "2999-01-01"}), 201)
+	token := l.body["token"].(string)
+	if !strings.HasSuffix(l.body["url"].(string), "/s/"+token) {
+		t.Fatalf("link: %s", l.raw)
+	}
+
+	v := e.client() // a visitor, not signed in
+	if r := must(t, v.do("GET", "/api/v1/public/"+token, nil), 401); r.code() != "password_required" {
+		t.Fatal(r.code())
+	}
+	// The page itself carries the state for the first screen.
+	res, body := v.raw("GET", "/s/"+token, nil, nil)
+	if res.StatusCode != 200 || !strings.Contains(string(body), `"needsPassword":true`) {
+		t.Fatalf("page: %d %s", res.StatusCode, body)
+	}
+	must(t, v.do("POST", "/api/v1/public/"+token+"/unlock", map[string]string{"password": "nope"}), 403)
+	must(t, v.do("POST", "/api/v1/public/"+token+"/unlock", map[string]string{"password": "secret pw"}), 200)
+	sh := must(t, v.do("GET", "/api/v1/public/"+token, nil), 200)
+	if sh.body["name"] != "Pics" || len(sh.body["items"].([]any)) != 1 {
+		t.Fatalf("share: %s", sh.raw)
+	}
+	_, body = v.raw("GET", "/s/"+token, nil, nil)
+	if !strings.Contains(string(body), `"name":"a.txt"`) {
+		t.Fatalf("unlocked page has no listing: %s", body)
+	}
+	// Viewing does not count; a download does, once.
+	if res, b := v.raw("GET", "/api/v1/public/"+token+"/content?path=/a.txt", nil, nil); res.StatusCode != 200 || string(b) != "hello" {
+		t.Fatalf("view: %d %s", res.StatusCode, b)
+	}
+	if res, _ := v.raw("GET", "/api/v1/public/"+token+"/content?path=/a.txt", nil, map[string]string{"Range": "bytes=1-2"}); res.StatusCode != 206 {
+		t.Fatalf("range: %d", res.StatusCode)
+	}
+	if res, _ := v.raw("GET", "/api/v1/public/"+token+"/content?path=/a.txt&download=true", nil, nil); res.StatusCode != 200 {
+		t.Fatalf("download: %d", res.StatusCode)
+	}
+	if r := must(t, v.do("GET", "/api/v1/public/"+token, nil), 410); r.code() != "link_used_up" {
+		t.Fatal(r.code())
+	}
+	// A path out of the share is not reachable.
+	other := e.client()
+	if r := other.do("GET", "/api/v1/public/"+token+"/list?path=/../", nil); r.status == 200 {
+		t.Fatal("left the share")
+	}
+	must(t, other.do("GET", "/api/v1/public/notatokenatall", nil), 404)
+}
+
+func TestDropFolderUpload(t *testing.T) {
+	e := newEnv(t)
+	e.user("dan", false, "user")
+	d := e.client()
+	must(t, d.signin("dan", pw), 200)
+	must(t, d.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Inbox"}), 201)
+	must(t, d.put("/Inbox/private.txt", "mine"), 200)
+	l := must(t, d.do("POST", "/api/v1/shares", map[string]any{"path": "/Inbox", "type": "link", "permissions": 4}), 201)
+	token := l.body["token"].(string)
+
+	v := e.client()
+	v.csrf = ""
+	sh := must(t, v.do("GET", "/api/v1/public/"+token, nil), 200)
+	if sh.body["dropOnly"] != true || len(sh.body["items"].([]any)) != 0 {
+		t.Fatalf("drop shows: %s", sh.raw)
+	}
+	must(t, v.do("GET", "/api/v1/public/"+token+"/list?path=/", nil), 403)
+	if res, _ := v.raw("GET", "/api/v1/public/"+token+"/content?path=/private.txt", nil, nil); res.StatusCode != 403 {
+		t.Fatalf("drop read: %d", res.StatusCode)
+	}
+	up := must(t, v.do("POST", "/api/v1/public/"+token+"/uploads", map[string]any{"name": "private.txt", "size": 6}), 201)
+	id := up.body["id"].(string)
+	if up.body["path"] != "/private.txt" {
+		t.Fatalf("drop told the real name: %s", up.raw)
+	}
+	for i, part := range []string{"abc", "def"} {
+		res, b := v.raw("PUT", "/api/v1/public/"+token+"/uploads/"+id+"/"+strconv.Itoa(i+1), strings.NewReader(part), nil)
+		if res.StatusCode != 204 {
+			t.Fatalf("chunk: %d %s", res.StatusCode, b)
+		}
+	}
+	must(t, v.do("POST", "/api/v1/public/"+token+"/uploads/"+id+"/finish", map[string]any{"size": 6}), 204)
+	// It landed beside the private file, never over it.
+	ls := must(t, d.do("GET", "/api/v1/files/list?path=/Inbox", nil), 200)
+	raw, _ := json.Marshal(ls.body)
+	if !strings.Contains(string(raw), "private (2).txt") {
+		t.Fatalf("upload: %s", raw)
+	}
+	if res, b := d.raw("GET", "/api/v1/files/content?path="+q("/Inbox/private.txt"), nil, nil); string(b) != "mine" {
+		t.Fatalf("overwritten: %d %s", res.StatusCode, b)
+	}
+}
+
+func TestOCMEndpoints(t *testing.T) {
+	e := newEnv(t, func(c *config.Config) { c.Federation.Enabled = true })
+	e.user("dan", false, "user")
+	v := e.client()
+	disc := must(t, v.do("GET", "/ocm-provider/", nil), 200)
+	if disc.body["enabled"] != true || disc.body["endPoint"] != e.base+"/ocm" || disc.body["version"] == nil {
+		t.Fatalf("discovery: %s", disc.raw)
+	}
+	must(t, v.do("GET", "/.well-known/ocm", nil), 200)
+	host := strings.TrimPrefix(e.base, "http://")
+	body := map[string]any{"shareWith": "dan@" + host, "name": "Notes.md", "providerId": "9", "owner": "ann@cloud.example.org",
+		"ownerDisplayName": "Ann", "sharedBy": "ann@cloud.example.org", "shareType": "user", "resourceType": "file",
+		"protocol": map[string]any{"name": "webdav", "options": map[string]any{"sharedSecret": "tok123"}}}
+	v.origin = ""
+	r := must(t, v.do("POST", "/ocm/shares", body), 201)
+	if r.body["recipientDisplayName"] != "dan" {
+		t.Fatalf("receive: %s", r.raw)
+	}
+	body["shareWith"] = "nobody@" + host
+	must(t, v.do("POST", "/ocm/shares", body), 400)
+	d := e.client()
+	must(t, d.signin("dan", pw), 200)
+	list := must(t, d.do("GET", "/api/v1/shares/remote", nil), 200)
+	if len(list.body["shares"].([]any)) != 1 {
+		t.Fatalf("pending: %s", list.raw)
+	}
+	n := map[string]any{"notificationType": "SHARE_UNSHARED", "resourceType": "file", "providerId": "9", "notification": map[string]any{"sharedSecret": "wrong"}}
+	must(t, v.do("POST", "/ocm/notifications", n), 403)
+	n["notification"] = map[string]any{"sharedSecret": "tok123"}
+	must(t, v.do("POST", "/ocm/notifications", n), 201)
+}
+
+func TestPublicWebDAV(t *testing.T) {
+	e := newEnv(t)
+	e.user("dan", false, "user")
+	d := e.client()
+	must(t, d.signin("dan", pw), 200)
+	must(t, d.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Dav"}), 201)
+	must(t, d.put("/Dav/x.txt", "dav body"), 200)
+	l := must(t, d.do("POST", "/api/v1/shares", map[string]any{"path": "/Dav", "type": "link", "password": "pw!", "permissions": 15}), 201)
+	token := l.body["token"].(string)
+	v := e.client()
+	v.csrf = ""
+	// No password, wrong password, right password.
+	v.basic = []string{token, ""}
+	if res, _ := v.raw("PROPFIND", "/public.php/webdav/", nil, map[string]string{"Depth": "1"}); res.StatusCode != 403 {
+		t.Fatalf("without password: %d", res.StatusCode)
+	}
+	v.basic = []string{token, "pw!"}
+	res, b := v.raw("PROPFIND", "/public.php/webdav/", nil, map[string]string{"Depth": "1"})
+	if res.StatusCode != 207 || !strings.Contains(string(b), "x.txt") {
+		t.Fatalf("propfind: %d %s", res.StatusCode, b)
+	}
+	if res, b := v.raw("GET", "/public.php/webdav/x.txt", nil, nil); string(b) != "dav body" {
+		t.Fatalf("get: %d %s", res.StatusCode, b)
+	}
+	if res, _ := v.raw("PUT", "/public.php/webdav/new.txt", strings.NewReader("n"), nil); res.StatusCode != 201 {
+		t.Fatalf("put: %d", res.StatusCode)
+	}
+	v.basic = []string{"anyone", "pw!"}
+	if res, b := v.raw("GET", "/public.php/dav/files/"+token+"/new.txt", nil, nil); string(b) != "n" {
+		t.Fatalf("dav/files: %d %s", res.StatusCode, b)
+	}
+	v.basic = []string{"wrongtoken123", "pw!"}
+	if res, _ := v.raw("PROPFIND", "/public.php/webdav/", nil, nil); res.StatusCode != 404 {
+		t.Fatalf("unknown token: %d", res.StatusCode)
+	}
+}

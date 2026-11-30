@@ -1,0 +1,12 @@
+/* The shared row menu (ui/rowmenu.tsx). */
+.rowmenu { position: fixed; z-index: 40; min-width: 200px; padding: 4px; background: var(--surface-raised); border: 1px solid var(--border-dark); border-radius: var(--radius); box-shadow: var(--shadow-16); display: flex; flex-direction: column; }
+.rowmenu button { display: flex; align-items: center; gap: 8px; min-height: var(--click); padding: 6px 8px; border: 0; background: none; border-radius: var(--radius-sm); cursor: pointer; text-align: left; color: var(--text); }
+.rowmenu button:hover, .rowmenu button:focus-visible { background: var(--surface-2); }
+.rowmenu button.danger { color: var(--danger); }
+.rowmenu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; width: 100%; }
+.menu-scrim { position: fixed; inset: 0; z-index: 39; }
+.rowmenu .rowmenu-noicon { width: 18px; flex: none; }
+.rowmenu .rowmenu-tick { margin-left: auto; display: inline-flex; color: var(--accent); }
+/* Short windows (a phone on its side) and the keyboard: the menu scrolls
+   inside the window, clear of the home indicator. */
+.rowmenu { max-height: calc(100 * var(--dvh) - var(--bar) - var(--safe-bottom) - var(--kb) - 16px); overflow-y: auto; overscroll-behavior: contain; }

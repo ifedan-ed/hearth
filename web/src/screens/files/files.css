@@ -1,0 +1,229 @@
+/* The Files app: loaded with its chunk, so other screens never pay for it. */
+
+/* The navigation's foot: the space used, as Nextcloud shows it. */
+.quota { padding: 4px 10px 6px; font-size: var(--font-size-300); display: flex; flex-direction: column; gap: 6px; }
+.quota-text { display: flex; align-items: center; gap: 10px; }
+.quota-bar { height: 4px; border-radius: var(--radius-pill); background: var(--surface-3); overflow: hidden; margin-left: 32px; }
+.quota-bar span { display: block; height: 100%; background: var(--accent); border-radius: var(--radius-pill); }
+
+/* The content: a top row (the navigation toggle, New, the path, the
+   view switch) and the list, edge to edge as Nextcloud's. */
+.files-main { flex: 1 0 auto; min-width: 0; padding: 0 0 96px; position: relative; display: flex; flex-direction: column; gap: 4px; }
+/* The folder fills the frame to its foot: the whole of it takes a drop, not only the rows. */
+.files-main:focus { outline: none; }
+.flat-rows { display: flex; flex-direction: column; gap: 4px; }
+.files-head { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 8px 8px 4px; position: sticky; top: var(--bar); z-index: 4; background: var(--surface); }
+.crumbs { display: flex; align-items: center; gap: 0; min-width: 0; flex: 1; overflow: hidden; }
+.crumbs a, .crumbs span { padding: 4px 8px; border-radius: var(--radius-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.crumbs a { color: var(--text); font-weight: 400; }
+.crumbs a:hover { background: var(--surface-2); }
+.crumbs svg { color: var(--muted); flex: none; }
+/* The "up to the parent" icon, shown instead of the parent's name on a phone. */
+.crumbs .crumb-up { display: none; color: var(--text); }
+.crumbs a.drop-target { background: var(--accent-soft); color: var(--accent-soft-text); }
+.files-tools { display: flex; gap: 4px; align-items: center; }
+.files-tools select { min-height: 34px; }
+
+/* the list */
+.flist { background: var(--surface); }
+.frow { display: grid; grid-template-columns: 36px minmax(0, 1fr) 110px 150px 34px 34px 34px; align-items: center; gap: 8px; padding: 0 12px 0 8px; height: 44px; border-bottom: 1px solid var(--border); cursor: default; user-select: none; box-sizing: border-box; }
+.frow.head { height: 44px; }
+.skeleton-row .skel, .skeleton-row .skel-line { background: var(--surface-2); border-radius: var(--radius-sm); animation: shimmer 1.2s infinite; background-image: linear-gradient(90deg, var(--surface-2), var(--surface), var(--surface-2)); background-size: 200% 100%; } /* raw: a loop's period */
+.skeleton-row .skel-line { height: 14px; width: 40%; }
+.frow.head { color: var(--muted); }
+.frow.head button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 4px 0; text-align: left; display: inline-flex; gap: 4px; align-items: center; }
+.frow:not(.head):hover { background: var(--surface-2); }
+.frow.drop-target { outline: 2px dashed var(--accent); outline-offset: -3px; }
+.fname { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fname a, .fname button.link { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+/* Underlined, not the accent: on the hovered row's grey the accent falls under 4.5:1. */
+.fname a:hover, .fname button.link:hover { text-decoration: underline; }
+.fname .badge { flex: none; }
+/* The second line (the share mark, size and date): phones only, below.
+   Before the phone rules, which it once came after and so hid. */
+.fname .sub { display: none; color: var(--muted); font-size: var(--font-size-200); }
+.fmeta { color: var(--muted); font-size: var(--font-size-300); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ficon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--radius-sm); color: var(--muted); overflow: hidden; flex: none; }
+.ficon.folder { color: var(--accent); }
+.ficon img { width: 100%; height: 100%; object-fit: cover; }
+.ficon, .fcard .thumb { position: relative; }
+.kbadge { position: absolute; right: 1px; bottom: 1px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--accent); box-shadow: 0 0 0 1px var(--border); }
+.fcard .thumb .kbadge { width: 24px; height: 24px; right: 6px; bottom: 6px; }
+/* A page preview (PDF, document) shows the top of the page with its edge
+   drawn, so a mostly white page never vanishes into a white row. */
+.ficon.pdf img, .ficon.doc img, .ficon.sheet img, .ficon.slides img { object-position: top; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--paper); }
+.fav { color: var(--muted); border: 0; background: none; cursor: pointer; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-sm); }
+.fav.on { color: var(--favourite); }
+.fav:hover { background: var(--surface-3); }
+
+/* the grid */
+.fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; align-content: start; padding: 0 12px; }
+.fcard { height: 164px; box-sizing: border-box; position: relative; background: var(--surface); border: 1px solid transparent; border-radius: var(--radius); padding: 8px; display: flex; flex-direction: column; gap: 6px; cursor: default; user-select: none; }
+.fcard:hover { background: var(--surface-2); }
+.fcard[aria-selected='true'] { border-color: var(--accent); }
+/* The round check on the tile's corner (ui/selection). */
+.fcard > .sel-box { position: absolute; top: 10px; left: 10px; z-index: 2; }
+/* The grid's sorting, where the list has its column heads. */
+.fgrid-head { display: flex; align-items: center; gap: 16px; height: 44px; padding: 0 12px; color: var(--muted); }
+.fgrid-head button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 4px 0; }
+/* The list's gap is in its head row's place: the bar keeps the rows where they were. */
+.files-main > .selbar { margin: 0 8px -4px; }
+.fcard .thumb { height: 120px; flex: none; border-radius: var(--radius-sm); background: var(--surface-2); display: grid; place-items: center; overflow: hidden; color: var(--muted); }
+.fcard .thumb img { width: 100%; height: 100%; object-fit: cover; }
+.fcard .thumb.pdf, .fcard .thumb.doc, .fcard .thumb.sheet, .fcard .thumb.slides { background: var(--paper); box-shadow: inset 0 0 0 1px var(--border); }
+.fcard .thumb.pdf img, .fcard .thumb.doc img, .fcard .thumb.sheet img, .fcard .thumb.slides img { object-position: top; }
+.fcard .thumb.folder { color: var(--accent); }
+/* A card's name and its share mark on one line; the name gives way. */
+.fcard .cname-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.fcard .cname-row .cname { min-width: 0; }
+.fcard .cname { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; color: inherit; font: inherit; font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* drop (the uploads panel: uploads.css) */
+
+/* menus */
+
+/* selection bar */
+
+/* picker */
+
+/* details (the sidebar's tabs) */
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: var(--font-size-300); margin: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.feed li { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); font-size: var(--font-size-300); }
+.feed li:first-child { border-top: 0; }
+.feed .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.feed time { color: var(--muted); font-size: var(--font-size-200); white-space: nowrap; }
+.comment-box textarea { width: 100%; min-height: 70px; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+
+/* viewer */
+.viewer { position: fixed; inset: 0; z-index: 60; background: var(--media-bg); color: var(--on-colour); display: flex; flex-direction: column; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+/* Beside a docked panel (the Copilot, 1024 px and wider) the viewer
+   stops at the panel, so what the panel opened is seen next to it. */
+@media (min-width: 1024px) { .shell.with-panel .viewer { right: calc(var(--panel-w) + var(--frame-gap)); } }
+.viewer-bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; }
+.viewer-bar .vname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; padding-left: 6px; }
+.viewer .icon-btn { color: var(--on-colour); }
+.viewer .icon-btn:hover { background: var(--on-media-hover); }
+.viewer-stage { flex: 1; min-height: 0; display: grid; place-items: center; position: relative; overflow: auto; }
+.viewer-stage img.fit { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; }
+.viewer-stage img.full { cursor: zoom-out; max-width: none; }
+.viewer-stage video { max-width: 100%; max-height: 100%; }
+.viewer-stage audio { width: min(520px, 90vw); }
+.viewer-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; border-radius: 50%; border: 0; background: var(--overlay); color: var(--on-colour); cursor: pointer; display: grid; place-items: center; }
+.viewer-nav.prev { left: 12px; }
+.viewer-nav.prev svg { transform: rotate(180deg); }
+.viewer-nav.next { right: 12px; }
+.viewer-text { width: min(960px, 100%); height: 100%; overflow: auto; margin: 0; padding: 20px 24px; background: var(--surface); color: var(--text); font: var(--font-size-300)/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.viewer-pdf { width: 100%; height: 100%; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; }
+.viewer-pdf canvas { background: var(--paper); box-shadow: var(--shadow-8); max-width: 100%; height: auto !important; }
+.viewer-none { display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--on-colour); }
+
+.flat-path { color: var(--muted); font-size: var(--font-size-200); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A flat list's name and its folder are two lines of one row: the row is
+   what is pressed, so the name's link (out of the tab order) keeps its
+   line's height on a touch screen instead of the 44 px a link alone gets,
+   which pushed the folder over the next row's name. */
+.fname > a[tabindex='-1'] { min-height: 0; }
+
+@media (max-width: 720px) {
+  .frow.trash-row { grid-template-columns: 44px minmax(0, 1fr) 34px 34px; }
+  .frow.flat-row { grid-template-columns: 44px minmax(0, 1fr) 34px; }
+  .files-main { padding: 0 0 120px; }
+  .files-head { padding: 6px 4px 4px; }
+  .crumbs a, .crumbs span { font-size: var(--font-size-400); padding: 4px; }
+  /* The open folder and, before it, a button up to its parent: four
+     crumbs in 200px were cut to single letters ("F > P > Hear…"). */
+  .crumbs > span:not(:nth-last-child(-n+2)) { display: none; }
+  .crumbs > span:nth-last-child(2) { flex: none; }
+  .crumbs > span:nth-last-child(2) > svg:first-child { display: none; }
+  .crumbs > span:nth-last-child(2) .crumb-name { display: none; }
+  .crumbs > span:nth-last-child(2) .crumb-up { display: grid; }
+  .crumbs > span:nth-last-child(2) a { display: grid; place-items: center; width: var(--click); height: var(--click); padding: 0; flex: none; }
+  .frow { grid-template-columns: 44px minmax(0, 1fr) 34px; padding: 0 4px; height: 56px; }
+  .frow .c-size, .frow .c-date, .frow .c-fav, .frow .c-share { display: none; }
+  .frow.head, .fgrid-head { display: none; }
+  /* The name takes the first line, the row's width (a long name was as
+     wide as its text and ran over the row's menu button); the chips (the
+     owner, Team, Sign) follow the size and date on the second line. Under
+     the name, a 22 px chip pushed the row's content past its divider. */
+  .fname { flex-flow: row wrap; align-items: center; column-gap: 6px; row-gap: 0; }
+  /* The name is out of the tab order: the row is what a finger presses
+     (56 px), so the name is a line of text, not a 44 px target of its own. */
+  .fname > a, .fname > button.link { flex: 0 0 100%; min-height: 0; }
+  .fname .sub { display: block; order: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fname > .badge { order: 2; height: 18px; padding: 0 6px; }
+  .fgrid { gap: 8px; padding: 0 8px; }
+  .fcard { height: 154px; }
+  /* The card is what a finger presses; its name (out of the tab order)
+     is a line of text, not a 44 px target that ran past the card's foot. */
+  .fcard .cname { min-height: 0; }
+  .fcard .thumb { height: 110px; }
+  .viewer-nav { width: 40px; height: 40px; }
+}
+/* The share mark (parts.tsx ShareMark): after the name on a computer, at
+   the head of the second line on a phone, where the name takes the row. */
+.share-mark { display: inline-flex; flex: none; color: var(--muted); }
+.share-mark.public { color: var(--accent); }
+.fname .sub .share-mark { display: none; vertical-align: -3px; margin-right: 4px; }
+@media (max-width: 720px) {
+  .fname > .share-mark { display: none; }
+  .fname .sub .share-mark { display: inline-flex; }
+}
+.files-feed { padding: 0 16px; max-width: 800px; }
+.files-main > .empty { flex: 1; }
+.frow .c-share { color: var(--accent); }
+/* The virus scan's mark (VirusMark): on a card it sits over the thumbnail's corner. */
+.fcard > .badge { position: absolute; top: 14px; right: 14px; }
+.virus-mark { gap: 4px; }
+
+/* A phone: New shows as its plus alone (the name stays for screen readers),
+   so the open folder's name keeps room beside the 44 px buttons. */
+@media (max-width: 430px) {
+  .files-new { font-size: 0; gap: 0; padding: 0; width: 44px; flex: none; }
+  /* The 44 px buttons sit close; the up button stands for the path, so
+     no chevron after it. */
+  .files-head { gap: 2px; }
+  .crumbs > span:last-child:not(:first-child) > svg:first-child { display: none; }
+}
+/* On a phone Select and the folder's details move into the head's own
+   menu, so the open folder's name keeps room to be read. */
+.files-tools .files-narrow { display: none; }
+@media (max-width: 430px) {
+  .files-tools .files-wide { display: none; }
+  .files-tools .files-narrow { display: inline-grid; }
+}
+/* At 320 px the view switch goes into that menu too. */
+@media (max-width: 340px) {
+  .files-tools .files-view { display: none; }
+}
+
+/* ---- Shared (SharedView.tsx): the tabs, then plain rows of icon, name
+   over who and what role, when, and the row's buttons. ---- */
+.shared-view .shared-tabs { margin: 0 16px 8px; }
+.shared-list { list-style: none; margin: 0; padding: 0; background: var(--surface); }
+.shared-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; min-height: 56px; padding: 4px 12px 4px 8px; border-bottom: 1px solid var(--border); }
+.shared-text { display: flex; flex-direction: column; min-width: 0; }
+.shared-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; background: none; padding: 0; font: inherit; color: inherit; }
+button.shared-name { cursor: pointer; }
+button.shared-name:hover { text-decoration: underline; }
+.shared-sub { color: var(--muted); font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shared-when { color: var(--muted); font-size: var(--font-size-300); white-space: nowrap; }
+.shared-actions { display: flex; gap: 2px; }
+@media (max-width: 720px) {
+  .shared-view .shared-tabs { margin: 0 8px 4px; }
+  .shared-row { grid-template-columns: 36px minmax(0, 1fr) auto; padding: 4px 4px 4px 8px; }
+  .shared-when { display: none; }
+}
+
+/* A row brought into view for the person (?select=, a file just made,
+   the file a viewer closed on): edged in the accent for a moment
+   (Browser.tsx, FOUND_MS), fading out. */
+.frow, .fcard { transition: box-shadow var(--duration-slow) var(--ease-out); }
+.frow.found, .fcard.found { box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* Files' Spaces view: a row is the space's mark, its name over one's
+   role, and the button that opens the space (no time column). */
+.spaces-view .shared-row { grid-template-columns: 36px minmax(0, 1fr) auto; }

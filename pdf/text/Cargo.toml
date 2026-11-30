@@ -1,0 +1,38 @@
+# hearth-pdf-text: the PDF engine's text blocks and their layout, for editing
+# text in place (docs/decisions.md, "Editing PDF text in place").
+#
+# Built inside PdfCraft's workspace like hearth-pdf (the Dockerfile copies it
+# to apps/hearth-pdf-text): to WebAssembly for the browser's editing worker
+# (web/src/screens/pdf/textedit), and natively for its tests. The browser
+# lays out every keystroke with exactly the rewrite the server's save runs,
+# so what the person sees while typing is what is written.
+[package]
+name = "hearth-pdf-text"
+description = "Hearth's PDF text blocks and their layout, for editing text in place"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+pdfcraft-cos = { workspace = true }
+pdfcraft-edit = { workspace = true }
+# The complete faces the server offers for a PDF's subset fonts
+# (server_faces): the same rule picks and matches them here as in the save.
+pdfcraft-fonts = { workspace = true }
+pdfcraft-model = { workspace = true }
+serde_json = { workspace = true }
+# Drafts drawn by the renderer the page backgrounds use (hayro through
+# craft-pdf's interpret feature), and its path type.
+craft-pdf = { workspace = true, features = ["interpret"] }
+kurbo = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+
+[dev-dependencies]
+proptest = { workspace = true }

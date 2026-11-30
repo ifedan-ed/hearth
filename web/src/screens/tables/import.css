@@ -1,0 +1,40 @@
+/* The import dialog (TableImport.tsx): the file's columns over its first
+   rows as a table on a computer (its controls in the header, the rows
+   scrolling inside the dialog both ways), a list on a phone; then the
+   run's bar and the report. A skipped column fades. Tokens only. */
+
+/* Wide on a computer; on a phone the sheet's own full width (ui/sheet.css: every dialog is a sheet on a phone). */
+@media (min-width: 721px) {
+  .dialog.dialog-full:has(> .dialog-body > .ti) { width: min(1040px, calc(100vw - 48px)); }
+}
+.ti-progress { display: flex; align-items: center; gap: 12px; }
+.ti-progress progress { flex: 1; min-width: 0; height: 6px; accent-color: var(--accent); }
+.ti-progress .muted { font-size: var(--font-size-300); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.ti-scroll { overflow: auto; max-height: calc(60 * var(--dvh)); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);
+  overscroll-behavior: contain; }
+.ti-table { border-collapse: separate; border-spacing: 0; font-size: var(--font-size-300); font-variant-numeric: tabular-nums; }
+.ti-table th { position: sticky; top: 0; z-index: 1; background: var(--surface-2); border-bottom: 1px solid var(--border-dark); padding: 8px;
+  vertical-align: top; text-align: left; font-weight: 400; }
+.ti-table td { padding: 0 8px; height: 32px; border-bottom: 1px solid var(--border); max-width: 240px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.ti-table th + th, .ti-table td + td { border-left: 1px solid var(--border); }
+.ti-controls { display: flex; flex-direction: column; gap: 4px; min-width: 160px; }
+.ti-controls input, .ti-controls select { width: 100%; min-height: 32px; }
+.ti-table .ti-skip { color: var(--dim); }
+.ti-table td.ti-skip { background: var(--surface-2); }
+.ti-count { margin-right: auto; font-size: var(--font-size-300); font-variant-numeric: tabular-nums; }
+
+.ti-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.ti-list li { display: flex; flex-direction: column; gap: 4px; padding: 12px; }
+.ti-list li + li { border-top: 1px solid var(--border); }
+.ti-list .ti-controls { flex-direction: row; min-width: 0; }
+.ti-list .ti-controls > * { flex: 1; min-width: 0; min-height: 44px; }
+.ti-list .ti-skip .ti-eg { color: var(--dim); }
+.ti-eg { font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ti-problems { list-style: none; margin: 0; padding: 0; max-height: calc(40 * var(--dvh)); overflow: auto; border: 1px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--surface); font-size: var(--font-size-300); }
+.ti-problems li { padding: 8px 12px; }
+.ti-problems li + li { border-top: 1px solid var(--border); }
+.ti-row { font-weight: 600; font-variant-numeric: tabular-nums; margin-right: 4px; }

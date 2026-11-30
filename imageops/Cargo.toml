@@ -1,0 +1,43 @@
+# hearth-image: Hearth's picture engine (docs/decisions.md, "Pictures in
+# Files"). One static program run per job by internal/imageops, confined
+# (its own folder, no network, no new programs, limits on memory, time
+# and pixels).
+[package]
+name = "hearth-image"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+anyhow = "1.0.105"
+fast_image_resize = { version = "6.2.0", default-features = false, features = ["rayon"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "gif", "tiff", "bmp", "webp", "avif", "rayon"] }
+img-parts = "0.4.2"
+kamadak-exif = "0.6.2"
+landlock = "0.4.8"
+libc = "0.2.191"
+libheif-rs = { version = "3.0.0", default-features = false, features = ["v1_23"] }
+mimalloc = { version = "0.1.52", default-features = false }
+moxcms = "0.8.1"
+rayon = "1.12.0"
+resvg = { version = "0.50.0", default-features = false, features = ["text", "raster-images"] }
+seccompiler = "0.5.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+turbojpeg = { version = "1.5.1", features = ["image"] }
+webp = { version = "0.3.1", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "abort"
+strip = true
+
+# For building while developing: optimised, without link-time
+# optimisation (which takes minutes); the image uses release.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16

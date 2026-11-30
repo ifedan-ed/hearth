@@ -1,0 +1,129 @@
+-- name: CreateUser :one
+INSERT INTO users (username, email, display_name, password_hash, kind, is_admin, webauthn_handle, created_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING *;
+
+-- name: GetUser :one
+SELECT * FROM users WHERE id = $1;
+
+-- name: GetUserForUpdate :one
+SELECT * FROM users WHERE id = $1 FOR UPDATE;
+
+-- Sign-in accepts the username or the email, in any case.
+-- name: FindUserByLogin :one
+SELECT * FROM users
+WHERE lower(username) = lower(sqlc.arg(login)::text) OR lower(email) = lower(sqlc.arg(login)::text)
+ORDER BY (lower(username) = lower(sqlc.arg(login)::text)) DESC
+LIMIT 1;
+
+-- name: GetUserByWebauthnHandle :one
+SELECT * FROM users WHERE webauthn_handle = $1;
+
+-- name: ListUsers :many
+SELECT * FROM users
+WHERE sqlc.arg(q)::text = ''
+   OR lower(username) LIKE '%' || lower(sqlc.arg(q)::text) || '%'
+   OR lower(coalesce(email, '')) LIKE '%' || lower(sqlc.arg(q)::text) || '%'
+   OR lower(display_name) LIKE '%' || lower(sqlc.arg(q)::text) || '%'
+ORDER BY lower(username)
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
+
+-- name: CountUsers :one
+SELECT count(*) FROM users;
+
+-- name: CountActiveAdmins :one
+SELECT count(*) FROM users WHERE is_admin AND disabled_at IS NULL;
+
+-- name: ActiveAdminIDs :many
+-- Who hears of a server problem as it happens (the virus scanner's outage).
+SELECT id FROM users WHERE is_admin AND disabled_at IS NULL ORDER BY id;
+
+-- People a member may pick (to share with, to add to a team): enabled
+-- accounts found by name. Guests are found only by their exact username or
+-- email, so the directory never lists them but they can still be let in.
+-- name: SearchPeople :many
+SELECT id, username, display_name, kind FROM users
+WHERE disabled_at IS NULL
+  AND (lower(username) = lower(sqlc.arg(q)::text)
+       OR lower(coalesce(email, '')) = lower(sqlc.arg(q)::text)
+       OR (kind = 'user' AND (lower(username) LIKE lower(sqlc.arg(q)::text) || '%'
+                              OR lower(display_name) LIKE '%' || lower(sqlc.arg(q)::text) || '%')))
+ORDER BY lower(username)
+LIMIT sqlc.arg(lim);
+
+-- name: UpdateProfile :one
+-- A changed address is no longer proven for emailed codes
+-- (email_code_at; docs/plans/organisations.md, O2).
+UPDATE users SET display_name = $2, email = $3, updated_at = now(),
+    email_code_at = CASE WHEN lower(email) IS DISTINCT FROM lower($3) THEN NULL ELSE email_code_at END
+WHERE id = $1 RETURNING *;
+
+-- name: SetPassword :exec
+UPDATE users SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE id = $1;
+
+-- A rehash on sign-in keeps password_changed_at: the password did not change.
+-- name: RehashPassword :exec
+UPDATE users SET password_hash = $2 WHERE id = $1;
+
+-- name: SetUserAdmin :exec
+UPDATE users SET is_admin = $2, updated_at = now() WHERE id = $1;
+
+-- name: SetUserDisabled :exec
+-- An admin's change: whatever disabled the account before, it is now the
+-- admin's word (disabled_by cleared).
+UPDATE users SET disabled_at = CASE WHEN sqlc.arg(disabled)::boolean THEN now() END, disabled_by = NULL, updated_at = now() WHERE id = $1;
+
+-- name: DisableByProvider :execrows
+-- The organisation's provider no longer knows the person (internal/sso):
+-- disabled, marked as the provider's doing. An account already disabled
+-- (by an admin or before) is left as it is.
+UPDATE users SET disabled_at = now(), disabled_by = 'provider', updated_at = now()
+WHERE id = $1 AND disabled_at IS NULL;
+
+-- name: EnableByProvider :execrows
+-- The provider knows the person again: only its own disabling is undone.
+UPDATE users SET disabled_at = NULL, disabled_by = NULL, updated_at = now()
+WHERE id = $1 AND disabled_by = 'provider';
+
+-- name: DeleteUser :exec
+DELETE FROM users WHERE id = $1;
+
+-- name: TouchLogin :exec
+UPDATE users SET last_login_at = now() WHERE id = $1;
+
+-- name: SetTOTPPending :exec
+UPDATE users SET totp_pending_enc = $2 WHERE id = $1;
+
+-- name: EnableTOTP :exec
+UPDATE users SET totp_secret_enc = totp_pending_enc, totp_pending_enc = NULL, totp_enabled_at = now(), totp_last_step = $2
+WHERE id = $1 AND totp_pending_enc IS NOT NULL;
+
+-- name: DisableTOTP :exec
+UPDATE users SET totp_secret_enc = NULL, totp_pending_enc = NULL, totp_enabled_at = NULL, totp_last_step = 0 WHERE id = $1;
+
+-- Marks a TOTP time step as used; no row back means it already was (a
+-- replayed code), checked and set in one statement.
+-- name: UseTOTPStep :execrows
+UPDATE users SET totp_last_step = sqlc.arg(step) WHERE id = $1 AND totp_last_step < sqlc.arg(step);
+
+-- Serialises changes that could leave no active admin (disable, demote,
+-- delete): taken first in such a transaction, then the count is checked.
+-- name: LockAdmins :exec
+SELECT pg_advisory_xact_lock(7300001);
+
+-- The account with this username exactly (any case), never an email:
+-- for commands that act on one named account.
+-- name: GetUserByUsername :one
+SELECT * FROM users WHERE lower(username) = lower(sqlc.arg(username)::text);
+
+-- Guests with no sign-in since the cut (or made before it and never
+-- signed in), still switched on: for the daily switch-off.
+-- name: IdleGuests :many
+SELECT id, username, email FROM users
+WHERE kind = 'guest' AND disabled_at IS NULL AND coalesce(last_login_at, created_at) < sqlc.arg(cut)::timestamptz
+ORDER BY id;
+
+-- The people who share something with a person directly, to tell them
+-- when that person (a guest) is switched off.
+-- name: SharersWithUser :many
+SELECT DISTINCT owner_id FROM shares WHERE with_user_id = $1;

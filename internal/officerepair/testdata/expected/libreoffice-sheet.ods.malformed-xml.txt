@@ -1,0 +1,249 @@
+Month
+Field
+Crates
+Note
+Month 1
+silver
+461
+Quiet harvest lantern meadow quiet.
+Month 2
+copper
+190
+Willow stone maple silver ember.
+Month 3
+quiet
+454
+Meadow harvest river lantern thunder.
+Month 4
+lantern
+360
+Anchor harvest copper silver ember.
+Month 5
+maple
+842
+Anchor lantern stone canyon copper.
+Month 6
+ember
+555
+Willow copper quiet ember canyon.
+Month 7
+river
+647
+Anchor violet silver stone silver.
+Month 8
+stone
+476
+Lantern stone thunder copper lantern.
+Month 9
+quiet
+372
+Thunder quiet stone thunder quiet.
+Month 10
+thunder
+305
+River lantern river violet harvest.
+Month 11
+canyon
+733
+Willow silver thunder anchor canyon.
+Month 12
+orchard
+509
+Meadow river maple orchard violet.
+Month 1
+quiet
+882
+Quiet willow ember lantern copper.
+Month 2
+silver
+771
+Meadow violet anchor lantern stone.
+Month 3
+canyon
+566
+Quiet meadow anchor harvest lantern.
+Month 4
+thunder
+640
+Lantern copper harvest anchor canyon.
+Month 5
+willow
+178
+Violet orchard anchor willow violet.
+Month 6
+harvest
+799
+Maple maple thunder thunder ember.
+Month 7
+thunder
+756
+Thunder copper willow violet meadow.
+Month 8
+violet
+242
+Orchard maple copper quiet lantern.
+Month 9
+silver
+258
+Violet violet harvest willow stone.
+Month 10
+harvest
+5
+Canyon violet willow ember stone.
+Month 11
+maple
+239
+Harvest stone copper copper lantern.
+Month 12
+ember
+525
+Meadow willow thunder river harvest.
+Month 1
+ember
+223
+Stone ember quiet orchard stone.
+Month 2
+copper
+262
+Stone copper river quiet anchor.
+Month 3
+ember
+190
+Maple lantern copper stone canyon.
+Month 4
+canyon
+65
+Anchor harvest silver orchard lantern.
+Month 5
+meadow
+408
+Thunder anchor maple maple anchor.
+Month 6
+stone
+320
+Ember anchor anchor river ember.
+Month 7
+copper
+401
+Silver copper river anchor meadow.
+Month 8
+anchor
+117
+Lantern silver ember willow meadow.
+Month 9
+orchard
+16
+Stone orchard silver lantern ember.
+Month 10
+meadow
+150
+Ember maple meadow meadow lantern.
+Month 11
+harvest
+393
+Canyon copper maple orchard stone.
+Month 12
+canyon
+323
+Stone silver lantern meadow violet.
+Month 1
+silver
+630
+Copper canyon meadow copper stone.
+Month 2
+silver
+531
+Meadow silver ember harvest orchard.
+Month 3
+violet
+743
+Copper stone stone quiet harvest.
+Month 4
+silver
+614
+Willow maple anchor maple violet.
+Month 5
+anchor
+399
+Ember willow willow meadow river.
+Month 6
+river
+634
+Canyon willow violet willow willow.
+Month 7
+meadow
+830
+Canyon silver harvest lantern orchard.
+Month 8
+ember
+441
+Ember lantern willow stone stone.
+Month 9
+orchard
+85
+Quiet lantern stone silver orchard.
+Month 10
+river
+878
+Lantern harvest copper orchard canyon.
+Month 11
+maple
+831
+Meadow violet lantern ember thunder.
+Month 12
+meadow
+332
+Thunder willow orchard thunder canyon.
+Month 1
+copper
+607
+Thunder violet quiet ember stone.
+Month 2
+copper
+187
+Silver meadow thunder quiet silver.
+Month 3
+meadow
+812
+Thunder harvest stone ember willow.
+Month 4
+harvest
+259
+Silver ember thunder silver ember.
+Month 5
+orchard
+369
+Quiet lantern willow violet meadow.
+Month 6
+stone
+304
+Thunder maple quiet river stone.
+ R&D Month 7
+violet
+153
+Maple anchor anchor ember stone.
+Month 8
+orchard
+501
+Violet stone river stone river.
+Month 9
+ember
+312
+Harvest ember violet anchor maple.
+Month 10
+orchard
+210
+Ember canyon meadow orchard river.
+Month 11
+violet
+725
+Orchard willow harvest lantern orchard.
+Month 12
+thunder
+412
+Thunder river stone ember willow.
+Total crates
+26432
+Label
+Orchard ledger summary
+

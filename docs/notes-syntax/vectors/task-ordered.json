@@ -1,0 +1,33 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "orderedList",
+      "attrs": {
+        "start": 1
+      },
+      "content": [
+        {
+          "type": "listItem",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "markdownInline",
+                  "attrs": {
+                    "source": "[ ]"
+                  }
+                },
+                {
+                  "type": "text",
+                  "text": "numbered to-do"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

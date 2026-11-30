@@ -1,0 +1,108 @@
+/* Spaces: the space header and navigation, space pages, cards and the
+   shared controls of lists and libraries. Built on the frame's tokens
+   (styles.css), nothing of its own. The screens' own parts are in
+   pages/pages.css, library.css and list.css. */
+
+.space-frame .app-content { display: flex; flex-direction: column; }
+
+/* The navigation's head: the space's mark and name. */
+.space-nav-title { display: flex; align-items: center; gap: 10px; padding: 6px 8px; font-weight: 600; border-radius: var(--radius-sm); }
+.space-nav-title:hover { background: var(--surface-2); }
+.space-logo { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-text); font-weight: 700; flex: none; }
+.space-logo.big { width: 44px; height: 44px; font-size: var(--font-size-500); border-radius: var(--radius); }
+
+/* The header above every screen of a space. */
+.space-header { border-bottom: 1px solid var(--border); }
+.space-hub { display: flex; align-items: center; gap: 4px 16px; flex-wrap: wrap; padding: 6px 16px; background: var(--accent-soft); color: var(--accent-soft-text); font-size: var(--font-size-300); }
+.space-hub a { color: inherit; }
+.space-hub a:hover { text-decoration: underline; }
+.space-hub-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.space-head-row { display: flex; align-items: center; gap: 12px; padding: 10px 16px 10px 8px; min-height: 64px; }
+.space-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.space-title { font-size: var(--font-size-500); line-height: 1.2; overflow-wrap: anywhere; }
+.space-title a:hover { text-decoration: underline; }
+@media (pointer: coarse) { .space-title a { display: inline-flex; align-items: center; min-height: 44px; } }
+.space-sub { font-size: var(--font-size-300); }
+.space-search { display: flex; align-items: center; gap: 6px; border: 1px solid var(--border-max); border-radius: var(--radius-pill); padding: 0 12px; min-height: 34px; width: min(280px, 40vw); color: var(--muted); }
+.space-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.space-search input { border: 0; background: transparent; flex: 1; min-width: 0; min-height: 32px; color: var(--text); outline: none; }
+.space-topnav { display: flex; gap: 4px 20px; flex-wrap: wrap; padding: 0 16px 10px 72px; }
+.space-topnav a { padding: 6px 0; font-weight: 500; border-bottom: 2px solid transparent; }
+.space-topnav a:hover { border-bottom-color: var(--accent); }
+
+/* A screen of a space. */
+.space-page { width: 100%; max-width: 1200px; padding: 12px 24px 64px; }
+.space-page.wide { max-width: none; }
+.space-page-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 48px; margin-bottom: 8px; }
+.space-page-head h2 { flex: 1; min-width: 0; font-size: var(--font-size-500); overflow-wrap: anywhere; }
+.space-page-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* The Spaces home: space cards and the news feed. */
+.space-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 28px; }
+.space-card { display: flex; gap: 12px; align-items: center; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.space-card:hover { border-color: var(--border-dark); box-shadow: var(--shadow-sm); }
+.space-card-text { display: flex; flex-direction: column; min-width: 0; }
+.space-card-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.space-section { font-size: var(--font-size-400); margin: 8px 0 12px; }
+.news-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.news-card { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+.news-card:hover { box-shadow: var(--shadow-sm); border-color: var(--border-dark); }
+.news-card img, .news-card .news-noimg { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--accent-soft); display: grid; place-items: center; color: var(--accent); }
+.news-card-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 4px; }
+.news-card-body h3 { font-size: var(--font-size-400); line-height: 1.3; }
+.news-card-body p { margin: 0; color: var(--muted); font-size: var(--font-size-300); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.news-meta { font-size: var(--font-size-200); color: var(--muted); }
+
+/* Lists of things in a space (contents, approvals, search). */
+.space-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-300); }
+.space-table th { text-align: left; font-weight: 600; color: var(--muted); font-size: var(--font-size-200); padding: 8px 10px; border-bottom: 1px solid var(--border-dark); white-space: nowrap; }
+.space-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.space-table tr:hover td { background: var(--surface-2); }
+.space-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.space-table-wrap { overflow-x: auto; }
+
+.space-approval { display: flex; flex-direction: column; gap: 6px; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.space-approval-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.space-approval-head a { font-weight: 600; }
+.space-approval .responses { margin: 0; padding-left: 18px; font-size: var(--font-size-300); color: var(--muted); }
+.space-approval textarea { width: 100%; }
+
+/* Shared controls. */
+.space-textarea { width: 100%; padding: 8px 12px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); background: var(--surface); font: inherit; resize: vertical; }
+.space-textarea.mono { font-family: ui-monospace, monospace; font-size: var(--font-size-300); }
+.space-note { white-space: pre-wrap; }
+.space-picks { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); max-height: 220px; overflow: auto; }
+.space-picks button { width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: 6px; cursor: pointer; color: var(--text); }
+.space-picks button:hover, .space-picks button:focus-visible { background: var(--surface-2); }
+.space-filter { flex-wrap: wrap; }
+.space-filter select { min-width: 0; max-width: 100%; }
+.space-filter input { min-width: 120px; }
+.space-links-edit .field-row { align-items: center; }
+.space-settings section { padding: 18px 0; border-bottom: 1px solid var(--border); }
+.space-settings h3 { font-size: var(--font-size-400); margin-bottom: 10px; }
+.space-hits { list-style: none; margin: 0; padding: 0; }
+.space-hits li { padding: 10px 0; border-bottom: 1px solid var(--border); display: flex; gap: 12px; align-items: flex-start; }
+.space-hits .hit-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.space-hits a { font-weight: 600; }
+
+@media (max-width: 719px) {
+  .dialog .field-row { flex-wrap: wrap; }
+  .dialog .field-row select { max-width: 100%; }
+  .space-head-row { flex-wrap: wrap; padding-right: 16px; }
+  .space-logo.big { width: 36px; height: 36px; font-size: var(--font-size-400); }
+
+  /* 16 px gutters (docs/design.md, "Phone", rule 10): the row's 8 px
+     is for the navigation's button, whose icon sits further in. */
+  .space-search { order: 3; width: calc(100% - 8px); margin-left: 8px; }
+  .space-topnav { padding-left: 16px; }
+  .space-page { padding: 8px 16px 48px; }
+}
+.space-settings { max-width: 760px; }
+
+/* A space's overview (no home page of its own): its files, pages and
+   tables as short lists of links. */
+.space-overview { margin: 16px 0 0; }
+.space-overview h3 { font-size: var(--font-size-400); margin: 0 0 4px; }
+.space-overview ul { list-style: none; margin: 0; padding: 0; }
+.space-overview li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; border-bottom: 1px solid var(--border); }
+.space-overview li .row { gap: 8px; min-width: 0; overflow-wrap: anywhere; }

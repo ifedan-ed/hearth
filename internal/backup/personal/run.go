@@ -1,0 +1,453 @@
+package personal
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"filippo.io/age"
+	"golang.org/x/time/rate"
+
+	"hearth/internal/db"
+	"hearth/internal/db/store"
+	"hearth/internal/files"
+	"hearth/internal/jobs"
+	"hearth/internal/notifications"
+	"hearth/internal/storage"
+)
+
+// Job kinds and the lane.
+const (
+	lane     = "personal-backup"
+	kindTick = "personal-backup.tick"
+	kindRun  = "personal-backup.run"
+	// every is how long after its last start a backup is due again.
+	every = 20 * time.Hour
+	// runTimeout bounds one run; the next goes on where it stopped.
+	runTimeout = 7 * time.Hour
+	// tellAfter: the person hears of failures once this many runs in a
+	// row failed (a target down for one night is not worth a word).
+	tellAfter = 3
+	// pageSize is how many files one query of the walk reads.
+	pageSize = 500
+)
+
+// Register adds the lane and the kinds. Call once before the runner runs.
+func (s *Service) Register() {
+	s.d.Jobs.AddLane(jobs.Lane{Name: lane, Width: 1})
+	s.d.Jobs.Register(jobs.Kind{Name: kindTick, Every: 10 * time.Minute, Handler: s.tick})
+	s.d.Jobs.Register(jobs.Kind{Name: kindRun, Lane: lane, Forget: true, Timeout: runTimeout, MaxAttempts: 1, Handler: s.runJob})
+}
+
+// window is the admins' hours and bandwidth (Administration, Backups).
+type window struct {
+	hours jobs.Hours
+	bytes int
+}
+
+func (s *Service) window(ctx context.Context) (window, error) {
+	q := store.New(s.d.Pool)
+	if err := q.EnsureBackupSettings(ctx); err != nil {
+		return window{}, err
+	}
+	set, err := q.BackupSettings(ctx)
+	if err != nil {
+		return window{}, err
+	}
+	h, err := jobs.ParseHours(set.PersonalHours, s.d.Zone)
+	if err != nil {
+		return window{}, err
+	}
+	return window{hours: h, bytes: int(set.PersonalKib) * 1024}, nil
+}
+
+// tick queues, inside the hours, every backup not started for a day, as
+// backlog (it waits while the server is busy).
+func (s *Service) tick(ctx context.Context, _ json.RawMessage) error {
+	w, err := s.window(ctx)
+	if err != nil {
+		return err
+	}
+	now := s.d.Now()
+	if !w.hours.Contains(now) {
+		return nil
+	}
+	ids, err := store.New(s.d.Pool).PersonalBackupsDue(ctx, timePtr(now.Add(-every)))
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := s.d.Jobs.EnqueueAt(ctx, kindRun, strconv.FormatInt(id, 10), runPayload{ID: id}, now, jobs.PriorityBulk); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type runPayload struct {
+	ID int64 `json:"id"`
+	// Now: the person asked; it runs outside the hours too.
+	Now bool `json:"now"`
+}
+
+// RunNow queues one of the person's backups at once.
+func (s *Service) RunNow(ctx context.Context, userID, id int64) error {
+	if _, err := s.own(ctx, userID, id); err != nil {
+		return err
+	}
+	_, err := s.d.Jobs.EnqueueAt(ctx, kindRun, strconv.FormatInt(id, 10), runPayload{ID: id, Now: true}, s.d.Now(), jobs.PriorityNormal)
+	return err
+}
+
+func (s *Service) runJob(ctx context.Context, raw json.RawMessage) error {
+	var p runPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return jobs.Permanent(err)
+	}
+	_, err := s.Run(ctx, p.ID, p.Now)
+	// The outcome is on the backup's row; the next night tries again.
+	if err != nil && !errors.Is(err, context.Canceled) {
+		s.d.Log.WarnContext(ctx, "personal backup failed", "backup", p.ID, "err", err)
+	}
+	return nil
+}
+
+// Report is what one run did, kept on the backup's row.
+type Report struct {
+	// Done: every file is at the target as it is now. False: the run
+	// stopped (the hours ended, the server stopped) and the next goes on.
+	Done      bool     `json:"done"`
+	Written   int64    `json:"written"`
+	Bytes     int64    `json:"bytes"`
+	Unchanged int64    `json:"unchanged"`
+	Removed   int64    `json:"removed"`
+	EndToEnd  int64    `json:"endToEnd"`
+	Failed    int64    `json:"failed"`
+	Errors    []string `json:"errors,omitempty"`
+	Seconds   float64  `json:"seconds"`
+}
+
+// errHours: the hours ended; the run stops and goes on tomorrow.
+var errHours = errors.New("the hours for backups ended")
+
+// Run copies one backup now. asked: the person pressed "Back up now" (the
+// hours do not apply).
+func (s *Service) Run(ctx context.Context, id int64, asked bool) (Report, error) {
+	var rep Report
+	q := store.New(s.d.Pool)
+	r, err := q.PersonalBackup(ctx, id)
+	if db.NotFound(err) {
+		return rep, nil // deleted meanwhile
+	}
+	if err != nil {
+		return rep, err
+	}
+	if !r.Enabled && !asked {
+		return rep, nil
+	}
+	w, err := s.window(ctx)
+	if err != nil {
+		return rep, err
+	}
+	if err := q.StartPersonalBackup(ctx, id); err != nil {
+		return rep, err
+	}
+	started := s.d.Now()
+	runErr := s.copyAll(ctx, r, w, asked, &rep)
+	rep.Seconds = s.d.Now().Sub(started).Seconds()
+	msg := ""
+	stopped := errors.Is(runErr, errHours) || errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded)
+	if runErr != nil && !stopped {
+		msg = runErr.Error()
+	}
+	if rep.Failed > 0 && msg == "" {
+		msg = strconv.FormatInt(rep.Failed, 10) + " files could not be copied"
+	}
+	body, _ := json.Marshal(rep)
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	failures, err := q.FinishPersonalBackup(fctx, store.FinishPersonalBackupParams{ID: id, Report: body, Error: msg})
+	if err != nil {
+		return rep, err
+	}
+	if msg != "" && failures == tellAfter {
+		if announce, err := s.d.Notes.Notify(fctx, nil, r.UserID, notifications.KindServer,
+			"Your backup "+r.Name+" has failed "+strconv.Itoa(tellAfter)+" times: "+short(msg), "/settings/backups"); err == nil {
+			announce()
+		}
+	}
+	if stopped {
+		return rep, nil
+	}
+	return rep, runErr
+}
+
+func short(m string) string {
+	if len(m) > 140 {
+		return m[:137] + "..."
+	}
+	return m
+}
+
+// copyAll walks the person's files and copies what changed.
+func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window, asked bool, rep *Report) error {
+	q := store.New(s.d.Pool)
+	u, err := q.GetUser(ctx, r.UserID)
+	if err != nil {
+		return err
+	}
+	user := files.User{ID: u.ID, Username: u.Username}
+	target, err := s.target(ctx, r)
+	if err != nil {
+		return err
+	}
+	defer closeBackend(target)
+	var recipient age.Recipient
+	if r.AgeRecipient != "" {
+		if recipient, err = age.ParseX25519Recipient(r.AgeRecipient); err != nil {
+			return err
+		}
+	}
+	known := map[int64]store.PersonalBackupFilesRow{}
+	rows, err := q.PersonalBackupFiles(ctx, r.ID)
+	if err != nil {
+		return err
+	}
+	for _, f := range rows {
+		known[f.EntryID] = f
+	}
+	limit := rate.NewLimiter(rate.Limit(w.bytes), max(w.bytes, 256<<10))
+	c := &copier{s: s, ctx: ctx, target: target, recipient: recipient, limit: limit, rep: rep, backup: r.ID, made: map[string]bool{"": true}}
+	seen := map[int64]bool{}
+	folders := r.Folders
+	if len(folders) == 0 {
+		folders = []string{"/"}
+	}
+	key := homeKey(u.ID)
+	e2ee, err := q.BackupEndToEndFolders(ctx)
+	if err != nil {
+		return err
+	}
+	var sealed []string
+	for _, e := range e2ee {
+		if e.StorageKey == key {
+			sealed = append(sealed, e.Path)
+		}
+	}
+	for _, f := range folders {
+		k, inner, _, err := s.d.Files.Where(ctx, user, f)
+		if err != nil || k != key {
+			// A folder deleted since it was chosen, or no longer the
+			// person's own: nothing of it is copied.
+			rep.Errors = appendErr(rep.Errors, f+": not in your own files")
+			rep.Failed++
+			continue
+		}
+		var after int64
+		for {
+			page, err := q.OwnFilesUnder(ctx, store.OwnFilesUnderParams{StorageKey: key, Prefix: inner, After: after, Lim: pageSize})
+			if err != nil {
+				return err
+			}
+			for _, e := range page {
+				after = e.ID
+				if seen[e.ID] {
+					continue
+				}
+				seen[e.ID] = true
+				if under(e.Path, sealed) {
+					rep.EndToEnd++
+					continue
+				}
+				if !asked && !w.hours.Contains(s.d.Now()) {
+					return errHours
+				}
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				dest := e.Path
+				if recipient != nil {
+					dest += ".age"
+				}
+				old, had := known[e.ID]
+				if had && old.Etag == e.Etag && old.Path == dest {
+					rep.Unchanged++
+					continue
+				}
+				if err := c.copy(e.ID, dest, e.Etag, e.Size); err != nil {
+					if ctx.Err() != nil {
+						return ctx.Err()
+					}
+					if errors.Is(err, errTarget) {
+						return err
+					}
+					rep.Failed++
+					rep.Errors = appendErr(rep.Errors, e.Path+": "+err.Error())
+					continue
+				}
+				if had && old.Path != dest && r.Mirror {
+					c.remove(old.Path)
+				}
+			}
+			if len(page) < pageSize {
+				break
+			}
+		}
+	}
+	// Files that left (deleted, moved out of the folders chosen): their
+	// record goes; their copy too when the person asked for a mirror.
+	for id, f := range known {
+		if seen[id] {
+			continue
+		}
+		if r.Mirror {
+			c.remove(f.Path)
+		}
+		if err := q.DeletePersonalBackupFile(ctx, store.DeletePersonalBackupFileParams{BackupID: r.ID, EntryID: id}); err != nil {
+			return err
+		}
+	}
+	rep.Done = rep.Failed == 0
+	return nil
+}
+
+// under says whether a path is in one of the folders.
+func under(p string, folders []string) bool {
+	for _, f := range folders {
+		if p == f || strings.HasPrefix(p, f+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func appendErr(list []string, m string) []string {
+	if len(list) >= 20 {
+		return list
+	}
+	return append(list, m)
+}
+
+// errTarget wraps a failure of the target itself (it stops the run: every
+// further file would fail the same way).
+var errTarget = errors.New("the target")
+
+// copier writes files to one target.
+type copier struct {
+	s         *Service
+	ctx       context.Context
+	target    storage.Backend
+	recipient age.Recipient
+	limit     *rate.Limiter
+	rep       *Report
+	backup    int64
+	made      map[string]bool
+}
+
+// copy writes one file to dest and records it.
+func (c *copier) copy(id int64, dest, etag string, size int64) error {
+	src, entry, err := c.s.d.Files.OpenEntry(c.ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := c.mkdirs(path.Dir(dest)); err != nil {
+		return err
+	}
+	rc, err := src.Open(c.ctx)
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	var body io.Reader = &throttled{r: rc, l: c.limit, ctx: c.ctx}
+	length := size
+	if c.recipient != nil {
+		// Encrypted as it streams: the plain bytes never touch the disk
+		// or the target.
+		pr, pw := io.Pipe()
+		go func(in io.Reader) {
+			w, err := age.Encrypt(pw, c.recipient)
+			if err == nil {
+				_, err = io.Copy(w, in)
+				if cerr := w.Close(); err == nil {
+					err = cerr
+				}
+			}
+			pw.CloseWithError(err)
+		}(body)
+		body, length = pr, -1
+	}
+	if _, err := c.target.Write(c.ctx, dest, body, length); err != nil {
+		return err
+	}
+	c.rep.Written++
+	c.rep.Bytes += size
+	// The etag recorded is the one read: a file changed while it was
+	// copied is copied again next time.
+	return store.New(c.s.d.Pool).PutPersonalBackupFile(c.ctx, store.PutPersonalBackupFileParams{BackupID: c.backup, EntryID: id, Path: dest,
+		Etag: entry.Etag, Size: size})
+}
+
+// mkdirs makes a folder at the target once per run.
+func (c *copier) mkdirs(dir string) error {
+	if dir == "." || dir == "/" {
+		dir = ""
+	}
+	if c.made[dir] {
+		return nil
+	}
+	if err := c.target.MakeDir(c.ctx, dir); err != nil {
+		return fmt.Errorf("%w: %v", errTarget, err)
+	}
+	c.made[dir] = true
+	return nil
+}
+
+// remove deletes a copy at the target (a mirror's deleted file); a copy
+// already gone is fine.
+func (c *copier) remove(p string) {
+	if err := c.target.Remove(c.ctx, p); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		c.rep.Errors = appendErr(c.rep.Errors, p+": not removed: "+err.Error())
+		return
+	}
+	c.rep.Removed++
+}
+
+// throttled reads at most the limiter's rate.
+type throttled struct {
+	r   io.Reader
+	l   *rate.Limiter
+	ctx context.Context
+}
+
+func (t *throttled) Read(p []byte) (int, error) {
+	if len(p) > t.l.Burst() {
+		p = p[:t.l.Burst()]
+	}
+	n, err := t.r.Read(p)
+	if n > 0 {
+		// Reserved and slept on here rather than WaitN, which fails at
+		// once when the wait would pass the context's deadline: a reader
+		// that fills its buffer ignores an error that comes with the
+		// bytes, so the limit would be lost. Bytes read are given only
+		// once their time has come; a stop drops them with ctx's error.
+		r := t.l.ReserveN(time.Now(), n)
+		if d := r.Delay(); d > 0 {
+			timer := time.NewTimer(d)
+			select {
+			case <-timer.C:
+			case <-t.ctx.Done():
+				timer.Stop()
+				return 0, t.ctx.Err()
+			}
+		}
+	}
+	return n, err
+}
+
+func timePtr(t time.Time) *time.Time { return &t }

@@ -1,0 +1,10 @@
+{
+  "about": "Floors for the CI slice (scripts/eval-copilot.sh --slice 200 --arm 3 --check), a little under arm 3's slice scores of 2026-11-25 with the stand-in's word-hash vectors (all 0.66, name 1.00, exact 1.00, long 1.00 recall at 10); no leaks. Arm 1's slice floors were all 0.28, name 0.95, exact 0.35. A step that improves finding raises them in the same commit.",
+  "floors": {
+    "all.recall10": 0.6,
+    "name.recall10": 0.95,
+    "exact.recall10": 0.95,
+    "long.recall10": 0.9
+  },
+  "leaks": 0
+}

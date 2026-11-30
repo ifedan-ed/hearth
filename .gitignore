@@ -1,0 +1,49 @@
+# The web app's build goes into the binary (internal/web/dist); only the
+# placeholder that keeps go:embed happy is in git.
+/internal/web/dist/*
+!/internal/web/dist/.gitkeep
+/web/node_modules/
+/web/test-results/
+/web/playwright-report/
+/web/.vite/
+# The deploy's settings and data stay on the server.
+/deploy/.env
+/deploy/data/
+/deploy/secrets/
+/web/screenshots/
+__pycache__/
+# The crypto core's WebAssembly build (scripts/build-crypt.sh, or the
+# Dockerfile's crypt stage) and cargo's and the fuzzer's outputs.
+/web/src/crypt/pkg/
+/crypt/target/
+/crypt/fuzz/target/
+/crypt/fuzz/corpus/
+/crypt/fuzz/artifacts/
+/crypt/fuzz/coverage/
+/.e2e-office/
+.work/
+/pdf/bin/
+# The OneNote reader's WebAssembly build (scripts/build-onenote.sh, or the
+# Dockerfile's onenote stage), embedded by internal/notes/importer/onenote.
+/onenote/target/
+/internal/notes/importer/onenote/wasm/*.wasm
+/.onenote-build.*/
+/web/.live/
+# Core dumps (a crashed test binary or engine); patterns that match only
+# dump files, never a folder or source file named core.
+core.[0-9]*
+*.core
+# The picture engine's build (scripts/build-image-engine.sh) and cargo's.
+/imageops/bin/
+/imageops/target/
+typst/bin/
+/web/src/screens/pdf/textedit/pkg/
+# The text recognition helper and its models (scripts/build-ocr-helper.sh,
+# or the Dockerfile's ocr stage), and cargo's output.
+/ocr/bin/
+/ocr/target/
+# A `go build ./scripts/standin-llm` from the root leaves its binary here,
+# and loadwait logs land beside it (both were committed by mistake, on
+# 2026-11-25 and 2026-11-29).
+/standin-llm
+/*.log

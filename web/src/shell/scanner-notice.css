@@ -1,0 +1,10 @@
+/* The admins' notice while the virus scanner is out (shell/ScannerNotice.tsx),
+   loaded only when it shows: pinned at the bottom, clear of the toasts, until it clears itself. */
+.scanner-banner {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + var(--safe-bottom)); z-index: 60;
+  display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 32px);
+  padding: 10px 16px; border-radius: var(--radius-sm); box-shadow: var(--shadow-8); font-size: var(--font-size-300);
+  background: var(--warn-soft); color: var(--text); border-left: 4px solid var(--warn);
+}
+.scanner-banner > svg { flex: none; color: var(--warn); }
+.scanner-banner a { flex: none; color: var(--text); text-decoration: underline; min-height: 44px; display: inline-flex; align-items: center; }

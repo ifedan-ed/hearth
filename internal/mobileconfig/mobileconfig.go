@@ -1,0 +1,196 @@
+// Package mobileconfig writes the Apple configuration profile that sets
+// up an iPhone's, iPad's or Mac's own Contacts, Calendar and Reminders
+// against Hearth's CardDAV and CalDAV (the native app's "Contacts and
+// calendars" setting; internal/httpapi davaccounts.go). It is pure: the
+// caller gives the server's address, the account and the app password,
+// and gets the profile's bytes, an unsigned XML property list.
+//
+// Installing a profile whose PayloadIdentifier is already installed
+// replaces that profile, so the identifier is fixed per server and
+// account (reversed host + ".dav." + username), and each payload's UUID
+// is derived from the app password's id: the same password gives the
+// same profile, a new one replaces the old.
+package mobileconfig
+
+import (
+	"bytes"
+	"crypto/sha1"
+	"encoding/xml"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+// DAVProfile is what the profile is made from.
+type DAVProfile struct {
+	// Origin is Hearth's public origin (scheme, host and port), the
+	// configured PUBLIC_URL's.
+	Origin *url.URL
+	// Name is the instance's name (theming), the accounts' description
+	// and the profile's display name.
+	Name string
+	// Username is the account's login name, the accounts' user name.
+	Username string
+	// Password is the app password's secret.
+	Password string
+	// AppPasswordID is the app password's id, the seed of the UUIDs.
+	AppPasswordID int64
+}
+
+// MediaType is what the profile is served as; Safari offers to install
+// a download of this type.
+const MediaType = "application/x-apple-aspen-config"
+
+// davRoot is where Hearth's DAV tree lives (internal/caldav).
+const davRoot = "/remote.php/dav/"
+
+// endpoint is the host, port and TLS switch a payload names.
+type endpoint struct {
+	host string
+	port int
+	ssl  bool
+}
+
+// endpointOf reads the server's host, port and TLS from its origin: an
+// https origin with no port is 443, an http one 80.
+func endpointOf(u *url.URL) (endpoint, error) {
+	e := endpoint{host: u.Hostname(), ssl: u.Scheme == "https"}
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return e, fmt.Errorf("mobileconfig: origin scheme %q", u.Scheme)
+	}
+	switch p := u.Port(); {
+	case p != "":
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 1 || n > 65535 {
+			return e, fmt.Errorf("mobileconfig: origin port %q", p)
+		}
+		e.port = n
+	case e.ssl:
+		e.port = 443
+	default:
+		e.port = 80
+	}
+	if e.host == "" {
+		return e, fmt.Errorf("mobileconfig: origin has no host")
+	}
+	return e, nil
+}
+
+// reverseHost turns "cloud.example.com" into "com.example.cloud", the
+// start of a reverse-DNS identifier.
+func reverseHost(host string) string {
+	parts := strings.Split(host, ".")
+	for i, j := 0, len(parts)-1; i < j; i, j = i+1, j-1 {
+		parts[i], parts[j] = parts[j], parts[i]
+	}
+	return strings.Join(parts, ".")
+}
+
+// stableUUID is a name-based UUID (version 5 layout, SHA-1) of the
+// server, the app password and the payload's role: the same inputs give
+// the same UUID on every download.
+func stableUUID(host string, apID int64, role string) string {
+	h := sha1.Sum([]byte("hearth dav profile\x00" + host + "\x00" + strconv.FormatInt(apID, 10) + "\x00" + role))
+	h[6] = (h[6] & 0x0f) | 0x50
+	h[8] = (h[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%X-%X-%X-%X-%X", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
+}
+
+// DAV writes the profile: one CardDAV and one CalDAV account payload.
+func DAV(p DAVProfile) ([]byte, error) {
+	e, err := endpointOf(p.Origin)
+	if err != nil {
+		return nil, err
+	}
+	if p.Username == "" || p.Password == "" {
+		return nil, fmt.Errorf("mobileconfig: no account or password")
+	}
+	id := reverseHost(e.host) + ".dav." + p.Username
+	principal := davRoot + "principals/users/" + url.PathEscape(p.Username) + "/"
+	account := func(kind, payloadType string) dict {
+		k := func(s string) string { return kind + s }
+		return dict{
+			{k("AccountDescription"), p.Name},
+			{k("HostName"), e.host},
+			{k("Port"), e.port},
+			{k("UseSSL"), e.ssl},
+			{k("Username"), p.Username},
+			{k("Password"), p.Password},
+			{k("PrincipalURL"), principal},
+			{"PayloadType", payloadType},
+			{"PayloadVersion", 1},
+			{"PayloadIdentifier", id + "." + strings.ToLower(kind)},
+			{"PayloadUUID", stableUUID(e.host, p.AppPasswordID, kind)},
+			{"PayloadDisplayName", p.Name + " " + map[string]string{"CardDAV": "contacts", "CalDAV": "calendars"}[kind]},
+		}
+	}
+	root := dict{
+		{"PayloadContent", []any{account("CardDAV", "com.apple.carddav.account"), account("CalDAV", "com.apple.caldav.account")}},
+		{"PayloadDisplayName", p.Name},
+		{"PayloadIdentifier", id},
+		{"PayloadType", "Configuration"},
+		{"PayloadUUID", stableUUID(e.host, p.AppPasswordID, "profile")},
+		{"PayloadVersion", 1},
+		{"PayloadRemovalDisallowed", false},
+	}
+	var b bytes.Buffer
+	b.WriteString(xml.Header)
+	b.WriteString(`<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">` + "\n")
+	b.WriteString(`<plist version="1.0">` + "\n")
+	write(&b, root, 0)
+	b.WriteString("</plist>\n")
+	return b.Bytes(), nil
+}
+
+// entry is one key and value of a plist dictionary; dict keeps them in
+// the order written, so the profile's bytes are the same every time.
+type entry struct {
+	key   string
+	value any
+}
+
+type dict []entry
+
+// write writes one plist value (a dict, an array, a string, an integer
+// or a boolean), every string escaped.
+func write(b *bytes.Buffer, v any, depth int) {
+	pad := strings.Repeat("\t", depth)
+	switch t := v.(type) {
+	case dict:
+		b.WriteString(pad + "<dict>\n")
+		for _, e := range t {
+			b.WriteString(pad + "\t<key>")
+			escape(b, e.key)
+			b.WriteString("</key>\n")
+			write(b, e.value, depth+1)
+		}
+		b.WriteString(pad + "</dict>\n")
+	case []any:
+		b.WriteString(pad + "<array>\n")
+		for _, x := range t {
+			write(b, x, depth+1)
+		}
+		b.WriteString(pad + "</array>\n")
+	case string:
+		b.WriteString(pad + "<string>")
+		escape(b, t)
+		b.WriteString("</string>\n")
+	case int:
+		b.WriteString(pad + "<integer>" + strconv.Itoa(t) + "</integer>\n")
+	case bool:
+		if t {
+			b.WriteString(pad + "<true/>\n")
+		} else {
+			b.WriteString(pad + "<false/>\n")
+		}
+	default:
+		panic(fmt.Sprintf("mobileconfig: no plist form for %T", v))
+	}
+}
+
+// escape writes text as XML character data (&, <, >, quotes; characters
+// XML cannot carry become U+FFFD, as encoding/xml does).
+func escape(b *bytes.Buffer, s string) {
+	_ = xml.EscapeText(b, []byte(s))
+}

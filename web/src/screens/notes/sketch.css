@@ -1,0 +1,9 @@
+/* The sketch editor covers the window, above Hearth's header; Excalidraw
+   draws everything inside. Its library panel stays hidden: it draws its
+   items through innerHTML, which the page's policy refuses. */
+.sketch-overlay { position: fixed; inset: 0; z-index: 1000; background: var(--surface); display: flex; flex-direction: column; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+.sketch-overlay > .loading { margin: auto; }
+.sketch-bar { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px; border-bottom: 1px solid var(--border); }
+.sketch-canvas { flex: 1; min-height: 0; position: relative; }
+.sketch-canvas .excalidraw .default-sidebar-trigger,
+.sketch-canvas .excalidraw .sidebar-trigger { display: none; }

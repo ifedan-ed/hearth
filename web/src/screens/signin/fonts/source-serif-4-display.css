@@ -1,0 +1,8 @@
+/* Source Serif 4 (LICENCES.md), self-hosted: one weight (600), Latin
+   only, for the photo design's name and heading. Other scripts fall
+   through to the system's serif by unicode-range. font-display: swap
+   shows the text at once in the fallback below, whose metrics are
+   adjusted to this face's (measured against Times New Roman bold), so
+   the text neither waits unseen nor moves when the face arrives. */
+@font-face { font-family: 'Hearth Source Serif'; src: url('./source-serif-4-display.woff2') format('woff2'); font-weight: 600; font-style: normal; font-display: swap; unicode-range: U+0020-007E, U+00A0-00FF, U+2013-2014, U+2018-2019, U+201C-201D, U+2022, U+2026; }
+@font-face { font-family: 'Hearth Source Serif Fallback'; src: local('Times New Roman Bold'), local('Times New Roman'), local('Liberation Serif Bold'), local('Liberation Serif'); font-weight: 600; size-adjust: 98.7%; ascent-override: 105%; descent-override: 33.9%; line-gap-override: 0%; }

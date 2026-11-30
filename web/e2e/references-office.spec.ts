@@ -1,0 +1,331 @@
+// References in Hearth Office's document editor (its tab is Citations:
+// the editor has a References tab of its own), against the real engine
+// (scripts/office-engines.sh, the image with the References add-in): the
+// References tab; citing from the library and from PubMed in one search;
+// the bibliography; a style change for the whole document; editing a
+// citation; the saved .docx in Zotero's own field format (instructions in
+// runs of at most 255 characters, as Word writes them; ZOTERO_PREF
+// properties); a .docx made the Word and Zotero way opened, refreshed and
+// edited; two people on one document; download and upload again; a
+// document of 100 citations refreshed (timed); an .odt says citations
+// stay plain text. Desktop width: the editor's toolbar tabs are a desktop
+// editor's (the phone editor has none). Screenshots references-office-*.
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { expect, test, type Frame, type Page } from '@playwright/test'
+import { makeUser, password, shot, signIn, signedIn, unique, placeShare } from './helpers'
+import { dismiss, editor, loaded, session, until } from './office-helpers'
+
+test.skip(!process.env.E2E_OFFICE_URL, 'needs the office engines (scripts/office-engines.sh up)')
+test.skip(({ isMobile }) => isMobile, 'the toolbar tab is the desktop editor\'s')
+test.setTimeout(240_000)
+
+const fixture = (name: string) => fileURLToPath(new URL('./fixtures/references/' + name, import.meta.url))
+
+// part is one file of a .docx, as text.
+function part(b: Buffer, name: string): string {
+  const dir = mkdtempSync(join(tmpdir(), 'refs-e2e-'))
+  try {
+    writeFileSync(join(dir, 'd.docx'), b)
+    return execFileSync('unzip', ['-p', join(dir, 'd.docx'), name], { maxBuffer: 1 << 26 }).toString()
+  } catch {
+    return ''
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+type Field = { instr: string; runs: number[]; result: string; superscript: boolean }
+
+// fields reads a .docx's complex fields as Word stores them: begin,
+// instrText in runs, separate, result, end.
+function fields(xml: string): Field[] {
+  const out: Field[] = []
+  const re = /<w:fldChar w:fldCharType="(begin|separate|end)"\s*\/>|<w:instrText[^>]*>([^<]*)<\/w:instrText>|<w:t[^>]*>([^<]*)<\/w:t>|<w:vertAlign w:val="superscript"\s*\/>/g
+  let cur: Field | null = null
+  let state = ''
+  let m: RegExpExecArray | null
+  const named: Record<string, string> = { quot: '"', apos: "'", lt: '<', gt: '>', amp: '&' }
+  const un = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (all, e: string) =>
+    e[0] === '#' ? String.fromCodePoint(parseInt(e.slice(e[1] === 'x' || e[1] === 'X' ? 2 : 1), e[1] === 'x' || e[1] === 'X' ? 16 : 10)) : named[e] ?? all)
+  while ((m = re.exec(xml))) {
+    if (m[1] === 'begin') { cur = { instr: '', runs: [], result: '', superscript: false }; state = 'instr' }
+    else if (m[1] === 'separate') state = 'result'
+    else if (m[1] === 'end') { if (cur) out.push(cur); cur = null; state = '' }
+    else if (m[2] !== undefined && cur && state === 'instr') { cur.instr += un(m[2]); cur.runs.push(un(m[2]).length) }
+    else if (m[3] !== undefined && cur && state === 'result') cur.result += un(m[3])
+    else if (m[0].startsWith('<w:vertAlign') && cur && state === 'result') cur.superscript = true
+  }
+  return out
+}
+
+// refs is the References add-in's side panel.
+async function panel(page: Page): Promise<Frame> {
+  let f: Frame | undefined
+  await expect.poll(() => {
+    f = page.frames().find((x) => x.url().includes('/hearth-references/panel.html'))
+    return !!f
+  }, { timeout: 30_000 }).toBe(true)
+  return f!
+}
+
+// button clicks a button of the References tab.
+async function tabButton(ed: Frame, name: string) {
+  const tab = ed.locator('.ribtab', { hasText: /^\s*Citations\s*$/ })
+  await expect(tab).toBeVisible({ timeout: 30_000 })
+  await tab.click()
+  // A big button's caption is split over two lines (a line break, no
+  // space between the words in its text).
+  const words = new RegExp('^\\s*' + name.split(' ').join('\\s*') + '\\s*$')
+  await ed.locator('.btn-slot:visible').filter({ hasText: words }).first().click()
+}
+
+async function openDoc(page: Page, id: number) {
+  await page.goto('/office/' + id)
+  await loaded(page)
+  const ed = await editor(page)
+  await dismiss(page)
+  return ed
+}
+
+// save clicks into the page (the side panel may hold the keyboard) and
+// presses Ctrl+S once the editor has sent the add-in's changes: while it
+// is sending them it ignores a Save (apiBase asc_Save, canSave), as a
+// person would see by the status line not yet saying all is saved.
+async function save(page: Page, ed: Frame) {
+  const box = (await page.locator('.office-frame').boundingBox())!
+  await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.8)
+  await page.keyboard.press('Control+End')
+  await expect(ed.getByText('All changes saved')).toBeVisible({ timeout: 30_000 }).catch(() => {})
+  await page.waitForTimeout(1000)
+  await page.keyboard.press('Control+s')
+}
+
+async function cite(page: Page, ed: Frame, words: string, title: RegExp, opts: { fromPubMed?: boolean; page?: string } = {}) {
+  await tabButton(ed, 'Insert citation')
+  const p = await panel(page)
+  await p.getByLabel('Search your library and PubMed').fill(words)
+  const group = p.locator('.group', { hasText: opts.fromPubMed ? 'PubMed' : 'Your libraries' })
+  const result = group.locator('.result', { hasText: title }).first()
+  await expect(result).toBeVisible({ timeout: 30_000 })
+  await result.getByRole('button', { name: /^Add to the citation/ }).click()
+  if (opts.page) await p.locator('.picked').last().getByLabel('Page').fill(opts.page)
+  const t0 = Date.now()
+  await p.getByRole('button', { name: 'Insert' }).click()
+  await expect(p.getByText('Citation inserted')).toBeVisible({ timeout: 30_000 })
+  return Date.now() - t0
+}
+
+test('cite from the library and PubMed, a bibliography, a style, saved as Zotero fields', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'rof')
+  await makeUser(baseURL!, who)
+  const api = await session(baseURL!, who)
+  const lib = (await api.json('GET', '/references/libraries')).libraries[0].id
+  await api.json('POST', `/references/libraries/${lib}/identifiers`, { text: '31194879' })
+  const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Paper' })
+  await signIn(page, who, password)
+  await signedIn(page)
+  const ed = await openDoc(page, doc.id)
+  await page.keyboard.type('Inhaled steroids slow growth ')
+  const t = await cite(page, ed, 'inhaled corticosteroids growth', /Inhaled corticosteroids in children/)
+  info.annotations.push({ type: 'speed', description: `insert a citation: ${t} ms` })
+  await page.keyboard.type(' and GenBank holds the sequences ')
+  await cite(page, ed, 'GenBank[ti] AND 2013[dp] AND Nucleic Acids Res[ta]', /GenBank/, { fromPubMed: true })
+  await page.keyboard.press('Enter')
+  await tabButton(ed, 'Bibliography')
+  await shot(page, info, 'references-office-vancouver')
+
+  // Saved: Zotero's own fields and preferences.
+  await save(page, ed)
+  let saved = Buffer.alloc(0)
+  expect(await until(async () => {
+    saved = await api.bytes('/Paper.docx')
+    return fields(part(saved, 'word/document.xml')).length === 3
+  })).toBe(true)
+  const fs1 = fields(part(saved, 'word/document.xml'))
+  // Words typed straight after a citation land in the document (the add-in
+  // gives the keyboard back when it is done).
+  expect(part(saved, 'word/document.xml')).toContain(' and GenBank holds the sequences ')
+  expect(fs1[0].instr).toMatch(/^ ADDIN ZOTERO_ITEM CSL_CITATION \{"citationID":/)
+  expect(fs1[0].result).toBe('(1)')
+  expect(fs1[1].result).toBe('(2)')
+  expect(fs1[2].instr).toBe(' ADDIN ZOTERO_BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY ')
+  expect(fs1[2].result).toContain('Axelsson I')
+  writeFileSync(info.outputPath('Paper.docx'), saved)
+  for (const f of fs1) expect(Math.max(...f.runs)).toBeLessThanOrEqual(255)
+  const c1 = JSON.parse(fs1[0].instr.replace(/^ ADDIN ZOTERO_ITEM CSL_CITATION /, '').trim())
+  expect(c1.citationItems[0].uris[0]).toMatch(/\/references\/items\/[a-z0-9]{12}\/[2-9A-Z]{8}$/)
+  expect(c1.citationItems[0].itemData.PMID).toBe('31194879')
+  expect(c1.properties.noteIndex).toBe(0)
+  expect(part(saved, 'docProps/custom.xml')).toContain('name="ZOTERO_PREF_1"')
+  expect(part(saved, 'docProps/custom.xml')).toContain('styles/nlm-citation-sequence')
+  // The paper found in PubMed went into the library.
+  const rows = (await api.json('GET', `/references/libraries/${lib}/items?q=GenBank`)).items
+  expect(rows.length).toBe(1)
+
+  // AMA: superscript numbers; APA: author and year, the page in the citation.
+  await tabButton(ed, 'Style')
+  let p = await panel(page)
+  await p.getByLabel('Find a style').fill('AMA')
+  await p.getByRole('radio', { name: /AMA Manual of Style/ }).check()
+  await expect(p.getByText('Style applied')).toBeVisible({ timeout: 30_000 })
+  await save(page, ed)
+  let ama = Buffer.alloc(0)
+  const amaOK = await until(async () => {
+    ama = await api.bytes('/Paper.docx')
+    const f = fields(part(ama, 'word/document.xml'))
+    return f.length === 3 && f[0].result === '1' && f[0].superscript
+  })
+  writeFileSync(info.outputPath('Paper-ama.docx'), ama)
+  expect(amaOK).toBe(true)
+  await shot(page, info, 'references-office-ama')
+  await p.getByLabel('Find a style').fill('APA')
+  await p.getByRole('radio', { name: /APA Style 7th/ }).check()
+  await expect(p.getByText('Style applied')).toBeVisible({ timeout: 30_000 })
+  await save(page, ed)
+  expect(await until(async () => {
+    const f = fields(part(await api.bytes('/Paper.docx'), 'word/document.xml'))
+    return f.length === 3 && f[0].result === '(Axelsson et al., 2019)' && !f[0].superscript
+  })).toBe(true)
+  // The citation list finds each mark.
+  await p.getByRole('tab', { name: 'Citations' }).click()
+  await expect(p.locator('.doc-item')).toHaveCount(3)
+  await shot(page, info, 'references-office-apa')
+})
+
+test('a .docx made with Word and Zotero: read, refreshed, edited, its untouched fields kept', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'roz')
+  await makeUser(baseURL!, who)
+  const api = await session(baseURL!, who)
+  const node = await api.put('/From Word.docx', readFileSync(fixture('zotero-word.docx')))
+  const before = fields(part(readFileSync(fixture('zotero-word.docx')), 'word/document.xml'))
+  await signIn(page, who, password)
+  await signedIn(page)
+  const ed = await openDoc(page, node.id)
+  await tabButton(ed, 'Citation list')
+  const p = await panel(page)
+  await expect(p.locator('.doc-item')).toHaveCount(4)
+  await shot(page, info, 'references-office-from-word')
+  // Refresh with the document's own style (Zotero's old id for Vancouver).
+  await p.getByRole('button', { name: 'Refresh' }).click()
+  await expect(p.getByText(/Citations (updated|are up to date)/)).toBeVisible({ timeout: 60_000 })
+  await save(page, ed)
+  let after: Field[] = []
+  let got = Buffer.alloc(0)
+  const ok = await until(async () => {
+    got = await api.bytes('/From Word.docx')
+    after = fields(part(got, 'word/document.xml'))
+    return after.length === 4 && after[0].result !== before[0].result
+  })
+  writeFileSync(info.outputPath('From Word.docx'), got)
+  expect(ok).toBe(true)
+  // Every field is still Zotero's, its JSON whole, in runs of 255 at most.
+  for (const f of after.slice(0, 3)) {
+    expect(f.instr).toMatch(/^ ADDIN ZOTERO_ITEM CSL_CITATION \{/)
+    expect(() => JSON.parse(f.instr.slice(f.instr.indexOf('{')))).not.toThrow()
+    expect(Math.max(...f.runs)).toBeLessThanOrEqual(255)
+  }
+  expect(after[3].instr).toContain('ZOTERO_BIBL')
+  expect(part(await api.bytes('/From Word.docx'), 'docProps/custom.xml')).toContain('ZOTERO_PREF_1')
+})
+
+test('two people on one document see the same citations; download and upload keep them', async ({ browser, baseURL }, info) => {
+  const a = unique(info, 'roa'), b = unique(info, 'rob')
+  await makeUser(baseURL!, a)
+  const bu = await makeUser(baseURL!, b)
+  const api = await session(baseURL!, a)
+  const lib = (await api.json('GET', '/references/libraries')).libraries[0].id
+  await api.json('POST', `/references/libraries/${lib}/identifiers`, { text: '31194879' })
+  const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Shared paper' })
+  const sh = await api.json('POST', '/shares', { path: '/Shared paper.docx', type: 'user', withId: bu.id, permissions: 3 })
+  await placeShare(baseURL!, b, sh.id)
+  const pages: Page[] = []
+  for (const who of [a, b]) {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const page = await ctx.newPage()
+    await signIn(page, who, password)
+    await signedIn(page)
+    pages.push(page)
+  }
+  const edA = await openDoc(pages[0], doc.id)
+  const shared = await session(baseURL!, b)
+  const bNode = await shared.json('GET', '/files/stat?path=' + encodeURIComponent('/Shared paper.docx'))
+  const edB = await openDoc(pages[1], bNode.id)
+  await pages[0].keyboard.type('Growth ')
+  await cite(pages[0], edA, 'inhaled corticosteroids', /Inhaled corticosteroids/)
+  // The second person's add-in reads a real field (from the document, not
+  // their own library, which is empty).
+  await tabButton(edB, 'Citation list')
+  const pb = await panel(pages[1])
+  await expect.poll(async () => {
+    await pb.getByRole('button', { name: 'Refresh' }).click()
+    return pb.locator('.doc-item').count()
+  }, { timeout: 60_000 }).toBe(1)
+  await shot(pages[1], info, 'references-office-coedit')
+  await save(pages[0], edA)
+  let bytes = Buffer.alloc(0)
+  expect(await until(async () => {
+    bytes = await api.bytes('/Shared paper.docx')
+    return fields(part(bytes, 'word/document.xml')).length === 1
+  })).toBe(true)
+  // Downloaded and uploaded as a new file: the field is still there.
+  await api.put('/Copy.docx', bytes)
+  expect(fields(part(await api.bytes('/Copy.docx'), 'word/document.xml'))[0].instr).toContain('ZOTERO_ITEM CSL_CITATION')
+  for (const p of pages) await p.context().close()
+})
+
+test('refresh a document of 100 citations', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'ro100')
+  await makeUser(baseURL!, who)
+  const api = await session(baseURL!, who)
+  const node = await api.put('/Hundred.docx', readFileSync(fixture('zotero-100.docx')))
+  await signIn(page, who, password)
+  await signedIn(page)
+  const ed = await openDoc(page, node.id)
+  await tabButton(ed, 'Citation list')
+  const p = await panel(page)
+  await expect(p.locator('.doc-item')).toHaveCount(101, { timeout: 30_000 })
+  const t0 = Date.now()
+  await p.getByRole('button', { name: 'Refresh' }).click()
+  await expect(p.getByText(/Citations (updated|are up to date)/)).toBeVisible({ timeout: 120_000 })
+  const ms = Date.now() - t0
+  info.annotations.push({ type: 'speed', description: `refresh 100 citations: ${ms} ms` })
+  console.log(`[references] refresh of 100 citations: ${ms} ms`)
+  expect(ms).toBeLessThan(15_000)
+})
+
+test('an .odt says its citations stay plain text', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'roo')
+  await makeUser(baseURL!, who)
+  const api = await session(baseURL!, who)
+  const doc = await api.put('/Draft.odt', readFileSync(fixture('blank.odt')))
+  await signIn(page, who, password)
+  await signedIn(page)
+  const ed = await openDoc(page, doc.id)
+  await tabButton(ed, 'Insert citation')
+  const p = await panel(page)
+  await expect(p.getByText('Citations in .odt documents are saved as plain text')).toBeVisible()
+  await shot(page, info, 'references-office-odt')
+})
+
+test('the Zotero tab, kept beside References, asks for the key in Settings when none is set', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'rozk')
+  await makeUser(baseURL!, who)
+  const api = await session(baseURL!, who)
+  const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Zotero side' })
+  await signIn(page, who, password)
+  await signedIn(page)
+  const ed = await openDoc(page, doc.id)
+  await ed.locator('.ribtab', { hasText: /^\s*Plugins\s*$/ }).click()
+  await ed.locator('.btn-slot:visible').filter({ hasText: /^\s*Zotero\s*$/ }).first().click()
+  let z: Frame | undefined
+  await expect.poll(() => {
+    z = page.frames().find((x) => x.url().includes('/zotero/index.html'))
+    return !!z
+  }, { timeout: 30_000 }).toBe(true)
+  await expect(z!.getByText('Set your Zotero API key in Hearth: Settings, Office.')).toBeVisible({ timeout: 30_000 })
+  await shot(page, info, 'references-office-zotero')
+})

@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest'
+import { change, effectiveAdjust, fitAspect, frameSize, initialEdit, outputSize, overlaySvg, recipe, redo, start, straightenedSize, undo } from './editState'
+
+describe('editor state', () => {
+  it('builds no operations for an untouched picture', () => {
+    expect(recipe(initialEdit('jpeg'), 4000, 3000)).toEqual({ ops: [], output: { format: 'jpeg', quality: 85, metadata: 'all' } })
+  })
+  it('puts operations in the one order the server applies', () => {
+    const e = { ...initialEdit('png'), turns: 1, flipH: true, straighten: 3, crop: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 },
+      adjust: { ...initialEdit('png').adjust, exposure: 20 }, redactions: [{ x: 0, y: 0, w: 0.1, h: 0.1 }],
+      shapes: [{ kind: 'box' as const, x: 0.2, y: 0.2, w: 0.1, h: 0.1, color: '#ff0000', width: 4 }],
+      watermark: { text: 'Hearth', anchor: 'br' as const, size: 0.3, opacity: 0.6, color: '#ffffff' },
+      output: { format: 'png' as const, quality: 85, width: 800, height: null, metadata: 'none' as const } }
+    expect(recipe(e, 4000, 3000).ops.map((o) => o.op)).toEqual(['rotate', 'flip', 'straighten', 'adjust', 'redact', 'overlay', 'crop', 'watermark', 'resize'])
+  })
+  it('matches the server straightening size', () => {
+    // imageops/src/ops.rs straighten_keeps_proportions uses the same numbers.
+    const [w, h] = straightenedSize(4000, 3000, 10)
+    expect(Math.abs(w / h - 4 / 3)).toBeLessThan(0.01)
+    expect(straightenedSize(40, 30, 0)).toEqual([40, 30])
+    expect(frameSize({ ...initialEdit('jpeg'), turns: 1 }, 4000, 3000)).toEqual([3000, 4000])
+  })
+  it('computes the final size', () => {
+    const e = { ...initialEdit('jpeg'), crop: { x: 0, y: 0, w: 0.5, h: 0.5 } }
+    expect(outputSize(e, 4000, 3000)).toEqual([2000, 1500])
+    expect(outputSize({ ...e, output: { ...e.output, width: 1000 } }, 4000, 3000)).toEqual([1000, 750])
+  })
+  it('fits a crop to a ratio', () => {
+    const r = fitAspect({ x: 0, y: 0, w: 1, h: 1 }, 1, 4000, 3000)
+    expect(r.w * 4000).toBeCloseTo(3000)
+    expect(r.h).toBeCloseTo(1)
+    expect(r.x).toBeCloseTo(0.125)
+  })
+  it('adds filters to the sliders, within range', () => {
+    const e = { ...initialEdit('jpeg'), filter: 'Mono', adjust: { ...initialEdit('jpeg').adjust, saturation: -50 } }
+    expect(effectiveAdjust(e).saturation).toBe(-100)
+  })
+  it('undoes and redoes, merging slider moves', () => {
+    let h = start(initialEdit('jpeg'))
+    h = change(h, { turns: 1 })
+    h = change(h, { straighten: 1 })
+    h = change(h, { straighten: 2 }, true)
+    expect(h.past.length).toBe(2)
+    h = undo(h)
+    expect(h.now.straighten).toBe(0)
+    expect(h.now.turns).toBe(1)
+    h = redo(h)
+    expect(h.now.straighten).toBe(2)
+  })
+  it('escapes text in the drawing layer', () => {
+    const svg = overlaySvg([{ kind: 'text', x: 0.1, y: 0.1, text: '<script>&', color: '#fff', size: 40 }], 1000, 500)
+    expect(svg).toContain('&lt;script&gt;&amp;')
+    expect(svg).not.toContain('<script>')
+  })
+})

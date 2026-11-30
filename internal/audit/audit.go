@@ -1,0 +1,268 @@
+// Package audit records sign-ins, admin actions and security changes in
+// the append-only audit_log table (migration 00002).
+//
+// An entry is written with the same transaction as the change it describes,
+// so a change never commits without its entry nor an entry without its
+// change. Failed sign-ins have no change to go with and are written on
+// their own. Entries never hold a password, code, token or key.
+package audit
+
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+	"time"
+
+	"hearth/internal/db/store"
+)
+
+// Actions recorded. Grouped by prefix, which the admin screen filters on.
+const (
+	SigninOK         = "signin.ok"
+	SigninFailed     = "signin.failed"
+	SigninThrottled  = "signin.throttled"
+	SignOut          = "signin.signout"
+	SecondFactorFail = "signin.second_factor_failed"
+	// WebViewFromApp: the native app opened a web screen signed in, with
+	// a one-time ticket (internal/auth, webticket.go).
+	WebViewFromApp    = "signin.web_view_from_app"
+	PasswordChanged   = "security.password_changed"
+	PasswordConfirmed = "security.password_confirmed"
+	TOTPEnabled       = "security.totp_enabled"
+	TOTPDisabled      = "security.totp_disabled"
+	BackupCodesMade   = "security.backup_codes_generated"
+	PasskeyAdded      = "security.passkey_added"
+	PasskeyRemoved    = "security.passkey_removed"
+	AppPasswordMade   = "security.app_password_created"
+	AppPasswordGone   = "security.app_password_revoked"
+	SessionRevoked    = "security.session_revoked"
+	// Sync devices (docs/sync-api.md section 3): connected through the
+	// browser grant, removed (by the person, by itself, or with "sign out
+	// everywhere"), and removed because one token was used by two holders
+	// (details: the device's name).
+	SyncDeviceAdded   = "security.sync_device_added"
+	SyncDeviceRemoved = "security.sync_device_removed"
+	SyncTokenReused   = "security.sync_token_reused"
+	// VirusFound: a virus found by the scan, the upload refused (strict
+	// mode) or the owner and admins warned (details: the signature's
+	// name); the weekly summary for admins counts these.
+	VirusFound = "security.virus_found"
+	// VirusIgnored and VirusDeleted: a finding an admin dismissed as a
+	// false alarm, or whose file was deleted for good.
+	VirusIgnored      = "admin.virus_ignored"
+	VirusDeleted      = "security.virus_deleted"
+	UserCreated       = "admin.user_created"
+	UserDeleted       = "admin.user_deleted"
+	UserDisabled      = "admin.user_disabled"
+	UserEnabled       = "admin.user_enabled"
+	UserAdminChanged  = "admin.user_admin_changed"
+	UserPasswordReset = "admin.user_password_reset"
+	UserTwoFactorOff  = "admin.user_two_factor_reset"
+	UserGroupsChanged = "admin.user_groups_changed"
+	GroupCreated      = "admin.group_created"
+	GroupRenamed      = "admin.group_renamed"
+	GroupDeleted      = "admin.group_deleted"
+	// GroupAdminChanged: a member made one of a group's admins, or no
+	// longer one (details: the username and the new state).
+	GroupAdminChanged = "admin.group_admin_changed"
+	// Invitations (docs/plans/organisations.md, O1): made, sent again
+	// with a new link, revoked (target: the invitation, named by its
+	// address), and accepted by the new account (details: who invited).
+	InviteCreated  = "admin.invite_created"
+	InviteResent   = "admin.invite_resent"
+	InviteRevoked  = "admin.invite_revoked"
+	InviteAccepted = "signin.invite_accepted"
+	// PolicyChanged: a security policy saved or removed, for everyone or
+	// a group, or the ways that count (details: before and after).
+	PolicyChanged = "admin.policy_changed"
+	// TwoFactorSetupDue: a sign-in found a two-factor policy's grace
+	// period over and stopped at the setup step.
+	TwoFactorSetupDue = "security.two_factor_setup_due"
+	// MailProvisioningChanged: Administration, Mailboxes saved (details:
+	// the fields).
+	MailProvisioningChanged = "admin.mail_provisioning_changed"
+	// EmailCodeOn: the person chose emailed codes as their second step.
+	EmailCodeOn = "security.email_code_enabled"
+	// The organisation's identity provider (O10a, internal/sso): its
+	// settings saved (details: the fields, never the secret); an account
+	// linked to a provider's subject (details: how), made at a first
+	// sign-in, disabled or enabled again because the provider no longer
+	// knows, or again knows, the person; sessions ended by the provider's
+	// back-channel logout.
+	SSOChanged             = "admin.sso_changed"
+	IdentityLinked         = "identity.linked"
+	IdentityAccountCreated = "identity.account_created"
+	IdentityDisabled       = "identity.disabled_by_provider"
+	IdentityEnabled        = "identity.enabled_by_provider"
+	SSOLogout              = "signin.sso_logout"
+	UserQuotaChanged       = "admin.user_quota_changed"
+	// Administration, Spaces (team folders became spaces in sharing step
+	// S5; old entries keep their admin.team_folder_* actions).
+	SpaceQuotaChanged = "admin.space_quota_changed"
+	SpaceManagerAdded = "admin.space_manager_added"
+	SpaceDeleted      = "admin.space_deleted"
+	MountCreated      = "admin.mount_created"
+	MountChanged      = "admin.mount_changed"
+	MountDeleted      = "admin.mount_deleted"
+	// The audit itself (O6, internal/readaudit): how long entries are
+	// kept changed (details: before and after), entries older than that
+	// deleted by the timed job (details: how many of each), an export
+	// made (details: what, the dates and the format).
+	AuditKeepChanged = "admin.audit_keep_changed"
+	AuditPruned      = "admin.audit_pruned"
+	AuditExported    = "admin.audit_exported"
+	// AuditVerified: an admin checked the log's hash chain (details:
+	// whether it held, entries checked, faults found).
+	AuditVerified = "admin.audit_verified"
+	// LegalHoldOn and LegalHoldOff: a legal hold put on a person (or its
+	// reason changed; details: the reason) and released (O7).
+	LegalHoldOn  = "admin.legal_hold_on"
+	LegalHoldOff = "admin.legal_hold_off"
+	// DevicesWiped: every session, sync device and app password of a
+	// person ended, the apps told to wipe (O9; details: how many).
+	DevicesWiped = "security.devices_wiped"
+	// SCIMChanged: provisioning switched on or off, or a new token made
+	// (O10, internal/scim; details: which, never the token).
+	SCIMChanged = "admin.scim_changed"
+)
+
+// Passwords (internal/passwords): a vault account made for a member, the
+// vault opened with Hearth's sign-in (the sealed user key handed to the
+// browser), "Unlock with Hearth's sign-in" turned on or off, and its
+// "Require two-factor" turned on or off.
+const (
+	PasswordsAccountMade  = "security.passwords_account_created"
+	PasswordsUnlock       = "security.passwords_unlock"
+	PasswordsSigninOn     = "security.passwords_signin_unlock_on"
+	PasswordsSigninOff    = "security.passwords_signin_unlock_off"
+	PasswordsTwoFactorOn  = "security.passwords_unlock_two_factor_on"
+	PasswordsTwoFactorOff = "security.passwords_unlock_two_factor_off"
+)
+
+// Talk (internal/talk): a person's Talk keys made, the sealed copy of their
+// unlock key released to a session (the server could open their messages
+// then; docs/talk-format.md), and "Require two-factor to open messages"
+// turned on or off.
+const (
+	TalkKeysMade = "security.talk_keys_created"
+	TalkUnlock   = "security.talk_unlock"
+	// TalkPasskeyWrap: a passkey with PRF can now open the person's
+	// messages on its own.
+	TalkPasskeyWrap  = "security.talk_passkey_wrap"
+	TalkTwoFactorOn  = "security.talk_unlock_two_factor_on"
+	TalkTwoFactorOff = "security.talk_unlock_two_factor_off"
+	// TalkCopilotOn and Off: the Copilot let into a room or sent out of
+	// it (the target is the room); while on, members' devices may hand it
+	// the room's recent messages.
+	TalkCopilotOn  = "talk.copilot_on"
+	TalkCopilotOff = "talk.copilot_off"
+	// TalkRoomCopy: an open conversation's sealed copy of its keys given
+	// to someone who joined it by themselves (the target is the room).
+	TalkRoomCopy = "talk.room_copy"
+)
+
+// TalkRoomTarget names a Talk room as a target (by id only: a room's
+// name is the members' words).
+func TalkRoomTarget(id int64) Target {
+	return Target{Type: "talk_room", ID: id}
+}
+
+// Actor is who did it; zero for nobody known (a failed sign-in).
+type Actor struct {
+	ID   int64
+	Name string
+}
+
+// Target is what it was done to.
+type Target struct {
+	Type string
+	ID   int64
+	Name string
+}
+
+// UserTarget names an account as a target.
+func UserTarget(id int64, username string) Target {
+	return Target{Type: "user", ID: id, Name: username}
+}
+
+// Origin is where the request came from; internal/httpapi puts it into
+// every request's context.
+type Origin struct {
+	IP        string
+	UserAgent string
+}
+
+type originKey struct{}
+
+// WithOrigin returns ctx carrying o.
+func WithOrigin(ctx context.Context, o Origin) context.Context {
+	return context.WithValue(ctx, originKey{}, o)
+}
+
+// OriginOf is the request's origin, empty outside a request (a command).
+func OriginOf(ctx context.Context) Origin {
+	o, _ := ctx.Value(originKey{}).(Origin)
+	return o
+}
+
+// Record writes one entry through q (the change's transaction).
+func Record(ctx context.Context, q *store.Queries, actor Actor, action string, target Target, details map[string]any) error {
+	raw := []byte("{}")
+	if len(details) > 0 {
+		var err error
+		if raw, err = json.Marshal(details); err != nil {
+			return err
+		}
+	}
+	o := OriginOf(ctx)
+	var actorID *int64
+	if actor.ID != 0 {
+		actorID = &actor.ID
+	}
+	targetID := ""
+	if target.ID != 0 {
+		targetID = strconv.FormatInt(target.ID, 10)
+	}
+	ua := o.UserAgent
+	if len(ua) > 256 {
+		ua = ua[:256]
+	}
+	return q.InsertAudit(ctx, store.InsertAuditParams{
+		ActorID: actorID, ActorName: actor.Name, Action: action, TargetType: target.Type, TargetID: targetID,
+		TargetName: target.Name, Ip: o.IP, UserAgent: ua, Details: raw,
+	})
+}
+
+// Entry is one entry as the admin screen shows it.
+type Entry struct {
+	ID         int64          `json:"id"`
+	At         time.Time      `json:"at"`
+	ActorID    int64          `json:"actorId,omitempty"`
+	ActorName  string         `json:"actorName"`
+	Action     string         `json:"action"`
+	TargetType string         `json:"targetType"`
+	TargetName string         `json:"targetName"`
+	IP         string         `json:"ip"`
+	UserAgent  string         `json:"userAgent"`
+	Details    map[string]any `json:"details"`
+}
+
+// List returns up to limit entries older than beforeID (0: the newest),
+// optionally only actions starting with prefix.
+func List(ctx context.Context, q *store.Queries, beforeID int64, prefix string, limit int32) ([]Entry, error) {
+	rows, err := q.ListAudit(ctx, store.ListAuditParams{BeforeID: beforeID, ActionPrefix: prefix, Lim: limit})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Entry, 0, len(rows))
+	for _, r := range rows {
+		e := Entry{ID: r.ID, At: r.At, ActorName: r.ActorName, Action: r.Action, TargetType: r.TargetType,
+			TargetName: r.TargetName, IP: r.Ip, UserAgent: r.UserAgent}
+		if r.ActorID != nil {
+			e.ActorID = *r.ActorID
+		}
+		_ = json.Unmarshal(r.Details, &e.Details)
+		out = append(out, e)
+	}
+	return out, nil
+}

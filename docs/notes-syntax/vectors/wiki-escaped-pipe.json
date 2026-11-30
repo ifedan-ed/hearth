@@ -1,0 +1,22 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "Page with | pipe",
+          "marks": [
+            {
+              "type": "link",
+              "attrs": {
+                "href": "wiki:Page with \\| pipe"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

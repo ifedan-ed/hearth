@@ -1,0 +1,214 @@
+// One page of a space (its home, a page or a news post), as SharePoint's
+// modern pages: readers see the published version; editors see the latest
+// and edit it in place (?edit=1): add blocks, set their width and
+// settings, move and remove them, then save a draft (a minor version) or
+// publish (a major one), or submit it for approval where the space asks
+// for it. Version history, permissions and "make home page" are here too.
+import { useEffect, useState } from 'react'
+import { api, ApiError } from '../../../api/client'
+import { Link, navigate, useSearch } from '../../../lib/router'
+import { useUsable } from '../../../lib/usable'
+import { Icon } from '../../../ui/icons'
+import { AppSidebar } from '../../../ui/layout'
+import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
+import { SpacePermissionsDialog } from '../perms'
+import { can, pageHref, spaceHref, type Block, type Page } from '../sapi'
+import { SpacePage, type SpaceCtx } from '../SpacesScreen'
+import { BlockSettings, blockKinds, blockName, BlockView, newBlock } from './blocks'
+import { VersionsPanel } from './versions'
+import './pages.css'
+
+const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+export default function PageScreen({ ctx, pageId }: { ctx: SpaceCtx; pageId: number }) {
+  const search = useSearch()
+  const [page, setPage] = useState<Page | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  useEffect(() => {
+    if (!pageId) return
+    api<Page>('GET', `/spaces/${ctx.space.id}/pages/${pageId}`).then(setPage, setError)
+  }, [ctx.space.id, pageId])
+  useUsable(page !== null || !!error || !pageId)
+  // A wiki page has its own screen.
+  useEffect(() => {
+    if (page?.kind === 'wiki') navigate(spaceHref(ctx.space.slug, `/wiki/${page.id}`), true)
+  }, [page, ctx.space.slug])
+  if (error) {
+    const gone = error instanceof ApiError && error.status === 404
+    return <Empty icon="pageEdit" text={gone ? 'Page not found' : 'The page could not be opened'}><Link href={spaceHref(ctx.space.slug)}>Home</Link></Empty>
+  }
+  if (!page) return <Loading />
+  const editing = new URLSearchParams(search).get('edit') === '1' && can(page.level, 'edit')
+  return editing
+    ? <PageEditor key={`e${page.id}`} ctx={ctx} page={page} onSaved={setPage} />
+    : <PageView key={`v${page.id}`} ctx={ctx} page={page} onChanged={setPage} />
+}
+
+// here is a page's address; the space's home page lives at the space's.
+const here = (p: Page, slug: string, edit = false) => `${p.isHome ? spaceHref(slug) : pageHref(slug, p.id)}${edit ? '?edit=1' : ''}`
+
+// PageState shows where a page is: SharePoint's draft, waiting and
+// published marks, the version and who changed it last.
+function PageState({ page }: { page: Page }) {
+  return (
+    <div className="pg-state">
+      {page.kind === 'news' && <Badge tone="accent">News</Badge>}
+      {page.state === 'pending' && <Badge tone="warn">Waiting for approval</Badge>}
+      {page.state === 'draft' && <Badge tone="warn">{page.published ? 'Draft' : 'Draft, not published'}</Badge>}
+      {page.state === 'published' && page.level !== 'read' && <Badge tone="ok">Published</Badge>}
+      <span className="muted">
+        {page.level !== 'read' && `Version ${page.version} · `}
+        {page.modifiedBy && `${page.modifiedBy} · `}
+        {when.format(new Date(page.kind === 'news' && page.publishedAt ? page.publishedAt : page.modifiedAt))}
+      </span>
+    </div>
+  )
+}
+
+function PageView({ ctx, page, onChanged }: { ctx: SpaceCtx; page: Page; onChanged: (p: Page) => void }) {
+  const [versions, setVersions] = useState(false)
+  const [perms, setPerms] = useState(false)
+  const edit = can(page.level, 'edit')
+  const full = can(page.level, 'full')
+  const act = useAction(async (fn: () => Promise<unknown>) => { await fn() })
+  const publish = () => act.run(async () => {
+    const p = await api<Page>('POST', `/spaces/${ctx.space.id}/pages/${page.id}/publish`, {})
+    onChanged(p)
+    toast(p.state === 'pending' ? 'Submitted for approval' : 'Published')
+  })
+  const makeHome = () => act.run(async () => {
+    await api('POST', `/spaces/${ctx.space.id}/pages/${page.id}/home`)
+    await ctx.reloadSpace()
+    toast('This is now the home page')
+  })
+  const del = () => act.run(async () => {
+    if (!(await ask(`Delete ${page.title}?`, 'Delete page'))) return
+    await api('DELETE', `/spaces/${ctx.space.id}/pages/${page.id}`)
+    await ctx.reloadContents()
+    navigate(spaceHref(ctx.space.slug, page.kind === 'news' ? '/news' : '/pages'))
+  })
+  const submitting = ctx.space.pageApproval && !full
+  return (
+    <SpacePage title={page.title} actions={edit && (
+      <>
+        <Button kind="primary" icon="pencil" onClick={() => navigate(here(page, ctx.space.slug, true))}>Edit</Button>
+        {page.state === 'draft' && <Button icon="send" busy={act.busy} onClick={() => void publish()}>{submitting ? 'Submit for approval' : 'Publish'}</Button>}
+        <IconButton icon="history" label="Version history" onClick={() => setVersions(true)} />
+        {full && <IconButton icon="shield" label="Page permissions" onClick={() => setPerms(true)} />}
+        {full && !page.isHome && page.kind === 'page' && page.published && <IconButton icon="home" label="Make home page" onClick={() => void makeHome()} />}
+        {!page.isHome && <IconButton icon="trash" label="Delete page" onClick={() => void del()} />}
+      </>
+    )}>
+      <PageState page={page} />
+      {page.state === 'pending' && full && <p className="pg-note"><Link href="/spaces/approvals">Approvals</Link></p>}
+      <ErrorText error={act.error} />
+      <div className="pg-grid">
+        {(page.content.blocks ?? []).map((b) => <div key={b.id} className={`pg-blk span-${b.span || 3} kind-${b.kind}`}><BlockView block={b} ctx={ctx} /></div>)}
+      </div>
+      {versions && <VersionsPanel ctx={ctx} page={page} onClose={() => setVersions(false)}
+        onRestored={(p) => { onChanged(p); setVersions(false); toast(`Restored as version ${p.version}`) }} />}
+      <SpacePermissionsDialog open={perms} onClose={() => setPerms(false)} space={ctx.space.id} object={{ kind: 'page', id: page.id }} title={page.title} />
+    </SpacePage>
+  )
+}
+
+// PageEditor edits a page in place; nothing reaches the server until Save
+// as draft or Publish.
+function PageEditor({ ctx, page, onSaved }: { ctx: SpaceCtx; page: Page; onSaved: (p: Page) => void }) {
+  const [title, setTitle] = useState(page.title)
+  const [blocks, setBlocks] = useState<Block[]>(page.content.blocks ?? [])
+  const [selected, setSelected] = useState<string | null>(null)
+  const [adding, setAdding] = useState<number | null>(null)
+  const dirty = title !== page.title || JSON.stringify(blocks) !== JSON.stringify(page.content.blocks ?? [])
+  const submitting = ctx.space.pageApproval && !can(page.level, 'full')
+  const base = `/spaces/${ctx.space.id}/pages/${page.id}`
+  const save = async () => (dirty ? api<Page>('PUT', base, { title, content: { blocks } }) : page)
+  const saveDraft = useAction(async () => {
+    const p = await save()
+    onSaved(p)
+    toast('Draft saved')
+    navigate(here(p, ctx.space.slug), true)
+  })
+  const publish = useAction(async () => {
+    let p = await save()
+    if (p.state === 'draft') p = await api<Page>('POST', `${base}/publish`, {})
+    onSaved(p)
+    toast(p.state === 'pending' ? 'Submitted for approval' : 'Published')
+    navigate(here(p, ctx.space.slug), true)
+  })
+  const discard = async () => {
+    if (dirty && !(await ask('Your changes will be lost.', 'Discard changes'))) return
+    navigate(here(page, ctx.space.slug), true)
+  }
+  const update = (b: Block) => setBlocks((bs) => bs.map((x) => (x.id === b.id ? b : x)))
+  const move = (i: number, by: number) => setBlocks((bs) => {
+    const out = [...bs]
+    const [x] = out.splice(i, 1)
+    out.splice(i + by, 0, x)
+    return out
+  })
+  const remove = (id: string) => {
+    setBlocks((bs) => bs.filter((b) => b.id !== id))
+    if (selected === id) setSelected(null)
+  }
+  const add = (kind: Block['kind']) => {
+    const b = newBlock(kind, ctx)
+    setBlocks((bs) => {
+      const out = [...bs]
+      out.splice(adding ?? bs.length, 0, b)
+      return out
+    })
+    setAdding(null)
+    if (kind !== 'divider') setSelected(b.id)
+  }
+  const current = blocks.find((b) => b.id === selected)
+  const busy = saveDraft.busy || publish.busy
+  return (
+    <SpacePage title={`Editing ${page.title}`} actions={
+      <>
+        <Button onClick={() => void discard()}>Discard changes</Button>
+        <Button busy={busy} onClick={() => void saveDraft.run()}>Save as draft</Button>
+        <Button kind="primary" icon="send" busy={busy} onClick={() => void publish.run()}>{submitting ? 'Submit for approval' : 'Publish'}</Button>
+      </>
+    }>
+      <div className="pg-edit-head">
+        <Field label="Title" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
+      </div>
+      <ErrorText error={saveDraft.error ?? publish.error} />
+      <div className="pg-grid editing">
+        {blocks.map((b, i) => (
+          <div key={b.id} className={`pg-blk span-${b.span || 3} kind-${b.kind}${selected === b.id ? ' selected' : ''}`}>
+            <div className="pg-blk-bar" role="toolbar" aria-label={`Block ${i + 1}: ${blockName(b.kind)}`}>
+              <span className="pg-blk-name">{blockName(b.kind)}</span>
+              <select aria-label={`Width of block ${i + 1}`} value={b.span || 3} onChange={(e) => update({ ...b, span: Number(e.target.value) })}>
+                <option value={1}>One third</option><option value={2}>Two thirds</option><option value={3}>Full width</option>
+              </select>
+              <IconButton icon="arrowUp" label={`Move block ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)} />
+              <IconButton icon="arrowDown" label={`Move block ${i + 1} down`} disabled={i === blocks.length - 1} onClick={() => move(i, 1)} />
+              {b.kind !== 'divider' && <IconButton icon="pencil" label={`Edit block ${i + 1}`} onClick={() => setSelected(b.id)} />}
+              <IconButton icon="trash" label={`Remove block ${i + 1}`} onClick={() => remove(b.id)} />
+            </div>
+            <div className="pg-blk-body">
+              {b.kind === 'text' && !b.text ? <p className="muted">Empty text</p> : <BlockView block={b} ctx={ctx} />}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="pg-add"><Button icon="plus" onClick={() => setAdding(blocks.length)}>Add a block</Button></div>
+      {current && (
+        <AppSidebar title={blockName(current.kind)} label="Block settings" onClose={() => setSelected(null)}>
+          <div className="stack pg-settings">
+            <BlockSettings block={current} ctx={ctx} onChange={update} />
+          </div>
+        </AppSidebar>
+      )}
+      <Dialog open={adding !== null} title="Add a block" onClose={() => setAdding(null)}>
+        <div className="pg-kinds">
+          {blockKinds.map((k) => (
+            <button key={k.kind} type="button" onClick={() => add(k.kind)}><Icon name={k.icon} size={24} /><span>{k.name}</span></button>
+          ))}
+        </div>
+      </Dialog>
+    </SpacePage>
+  )
+}

@@ -1,0 +1,14 @@
+/* Virus scan (Scanner.tsx). */
+/* At least 16px on phones (AGENTS.md, "Phones"). */
+@media (max-width: 720px) { .scanner select { font-size: var(--font-size-400); } }
+.scanner-head { margin: 8px 0 0; font-size: var(--font-size-400); font-weight: 600; }
+.scanner-q { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.scanner-q-what { display: grid; gap: 4px; min-width: 0; }
+.scanner-q-what > * { overflow-wrap: anywhere; }
+.scanner-q-found { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.scanner-q-act { flex: none; }
+@media (max-width: 600px) {
+  .scanner-q .setting { flex-direction: column; align-items: stretch; }
+  .scanner-q-act { justify-content: flex-end; }
+}
+.scanner-version { overflow-wrap: anywhere; text-align: right; min-width: 0; }

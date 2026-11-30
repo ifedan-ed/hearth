@@ -1,0 +1,42 @@
+/* Backups (Admin.tsx, Personal.tsx): cards of fields on neutral surfaces,
+   the history and the restore dialog's folder list. Loaded with these
+   screens only. */
+.backups-card { padding: 16px; background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius); }
+.backups-card h3 { margin: 0; font-size: var(--font-size-400); font-weight: 600; }
+.backups-actions { flex-wrap: wrap; }
+.backups-keep { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.backups-keep .field { flex: 1 1 120px; min-width: 0; }
+.backups-num input { width: 100%; box-sizing: border-box; }
+.backups-parts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.backups-parts li { display: flex; gap: 10px; align-items: flex-start; }
+.backups-parts li > .icon { flex: none; margin-top: 2px; color: var(--ok, var(--accent)); }
+.backups-parts .backups-left-out > .icon { color: var(--muted); }
+.backups-history .list-main { width: 100%; }
+.backups-history .list-text .small { white-space: normal; overflow-wrap: anywhere; }
+.backups-report { margin: 0 0 8px; padding: 10px; max-height: 280px; overflow: auto; background: var(--surface-2); border-radius: var(--radius-sm); font-size: var(--font-size-200); white-space: pre-wrap; overflow-wrap: anywhere; }
+.backups-browse { border: 1px solid var(--border-dark); border-radius: var(--radius); overflow: hidden; }
+.backups-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 8px 10px; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.backups-crumbs span { display: inline-flex; align-items: center; }
+.backups-crumbs .link { min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--accent); cursor: pointer; }
+.backups-entries { max-height: 300px; overflow: auto; margin: 0; }
+.backups-entries .list-main { width: 100%; }
+.backups-target { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (max-width: 720px) {
+  .backups-crumbs .link { min-height: 44px; }
+  .backups-actions > .button, .backups-actions > button { flex: 1 1 calc(50% - 8px); }
+}
+/* A label with several controls (the nightly time and its switch, the
+   test's day, hour and switch) puts them on a line of their own on a
+   phone rather than past the card's edge. */
+.backups .setting:not(.setting-block) { flex-wrap: wrap; }
+.backups .setting > .row { flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.backups .setting > .row .switch { flex: none; }
+.backups-target h3 { min-width: 0; overflow-wrap: anywhere; }
+.backups-folders { list-style: none; margin: 6px 0 0; padding: 0; }
+.backups-folders li { display: flex; align-items: center; gap: 8px; min-height: 40px; border-bottom: 1px solid var(--border); }
+.backups-folders .icon-button { width: 40px; height: 40px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+@media (max-width: 720px) { .backups-folders .icon-button { width: 44px; height: 44px; } }
+/* A personal backup's three buttons: at the card's end on a computer,
+   sharing one row on a phone. */
+.backups-card-actions { justify-content: flex-end; flex-wrap: wrap; }
+@media (max-width: 720px) { .backups-card-actions > button { flex: 1 1 0; } }

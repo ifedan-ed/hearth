@@ -1,0 +1,31 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "Text "
+        }
+      ]
+    },
+    {
+      "type": "image",
+      "attrs": {
+        "alt": "pic",
+        "src": "pic.png",
+        "title": null
+      }
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "text."
+        }
+      ]
+    }
+  ]
+}

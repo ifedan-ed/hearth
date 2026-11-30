@@ -1,0 +1,330 @@
+// Package tries is Hearth's one control on guessing a secret: a password,
+// an authenticator or backup code, an app password, a public link's
+// password, a signer's emailed code, a vault password. It follows
+// Microsoft's Smart Lockout and NIST SP 800-63B 5.2.2: wrong tries are
+// counted per account and per kind of secret, the waits grow, and nothing
+// is ever locked for good.
+//
+// The ladders, the same numbers as another app and Tools:
+//
+//	                       free  then                               closed a day at
+//	stranger  password     2     1 min after 3rd, 5 min after 4th   5th wrong
+//	stranger  each code    1     1 min after 2nd                    3rd wrong
+//	known     password     4     1, 5, 15 min, 1 h, 4 h, 5th..9th   10th wrong
+//	known     each code    2     1 min after 3rd, 5 min after 4th   5th wrong
+//
+// "Password" is every secret a person chooses (the account's, an app
+// password, a link's, the vault's); "code" every one Hearth or an
+// authenticator makes (TOTP, backup, mailed codes). The day runs from the
+// last wrong try; a right answer clears the count. A known device (a
+// browser or phone that signed in to this account before, known.go in
+// internal/auth) has a count of its own, so a stranger's wrong tries
+// never shut the owner out on their usual device, and the owner's
+// mistakes there never add to the stranger's count.
+//
+// A try is counted (INCR) before its secret is judged, so tries sent all
+// at once are held to the ladder too; one that could not be judged (the
+// database failed) is given back (Void). Every wrong try a stranger makes
+// also counts against their network (an IPv4 address, or an IPv6 /64: one
+// subscriber's block) up to SIGNIN_FAILURES_PER_IP in
+// SIGNIN_WINDOW_MINUTES: a high flood ceiling against one network
+// spraying many accounts, never low enough to hold back a household. Known devices
+// skip that ceiling: a phone behind a carrier's shared address is never
+// held back by someone else on it.
+//
+// The refusal is the same sentence for every account, real or not ("Too
+// many tries. Wait 5 minutes."): callers count a login that matches no
+// account under the login itself, so the answers never tell which exist.
+// With Valkey away a try is refused as unavailable, never let through
+// uncounted.
+//
+// Keys (Hearth's Valkey, kv.Prefix first): tries:<kind>:<subject>[:<device>]
+// the count, living a day from the last try; tries-wait:<same> the time the
+// next try is allowed, in Unix milliseconds, living until then; tries-net:
+// <network> a network's wrong tries in its window.
+package tries
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"net/netip"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/valkey-io/valkey-go"
+
+	"hearth/internal/fault"
+	"hearth/internal/kv"
+)
+
+// The kinds of secret, each counted apart (a wrong code never spends a
+// password try). Passkeys have none: an assertion cannot be guessed, so a
+// failed one counts against the network only (Begin with no subject).
+const (
+	Password      = "password"
+	TOTP          = "totp"
+	EmailCode     = "email_code"
+	BackupCode    = "backup_code"
+	AppPassword   = "app_password"
+	LinkPassword  = "link_password"
+	SignCode      = "sign_code"
+	VaultPassword = "vault_password"
+	Passkey       = "passkey"
+	// WebTicket: the native app's one-time ticket for its web view
+	// (internal/auth webticket.go); 256 random bits, so, as a passkey,
+	// counted against the network only.
+	WebTicket = "web_ticket"
+	// Invite: an invitation's link (internal/users invites.go), 256
+	// random bits too, counted against the network only.
+	Invite = "invite"
+	// SSO: the organisation's sign-in's round trip (its state), link
+	// ticket and the app's code (internal/sso), 256 random bits each,
+	// counted against the network only.
+	SSO = "sso"
+	// DavProfile: the one-time link to a contacts-and-calendars profile
+	// for Apple's systems (internal/auth davprofile.go), 256 random bits,
+	// counted against the network only.
+	DavProfile = "dav_profile"
+	// SCIM: the directory's provisioning token (internal/scim), 256
+	// random bits, counted against the network only.
+	SCIM = "scim"
+)
+
+// Closed is how long a count lives after its last try, and so how long a
+// kind stays closed once a ladder's top is reached.
+const Closed = 24 * time.Hour
+
+// ladder is the waits after each wrong try short of the top (waits[n-1]
+// after the n-th; 0 for none) and the top, where the kind closes.
+type ladder struct {
+	waits []time.Duration
+	top   int64
+}
+
+var (
+	strangerPassword = ladder{waits: []time.Duration{0, 0, time.Minute, 5 * time.Minute}, top: 5}
+	strangerCode     = ladder{waits: []time.Duration{0, time.Minute}, top: 3}
+	knownPassword    = ladder{waits: []time.Duration{0, 0, 0, 0, time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, 4 * time.Hour}, top: 10}
+	knownCode        = ladder{waits: []time.Duration{0, 0, time.Minute, 5 * time.Minute}, top: 5}
+)
+
+// isCode says which ladders a kind climbs: a code's (made by Hearth or an
+// authenticator) or a password's (chosen by a person).
+func isCode(kind string) bool {
+	switch kind {
+	case TOTP, BackupCode, EmailCode, SignCode:
+		return true
+	}
+	return false
+}
+
+// ladderFor is the ladder of a kind for a stranger or a known device.
+func ladderFor(kind string, known bool) ladder {
+	switch {
+	case isCode(kind) && known:
+		return knownCode
+	case isCode(kind):
+		return strangerCode
+	case known:
+		return knownPassword
+	}
+	return strangerPassword
+}
+
+// wait is the wait after the n-th wrong try: Closed at the top.
+func (l ladder) wait(n int64) time.Duration {
+	if n >= l.top {
+		return Closed
+	}
+	if n < 1 || int(n) > len(l.waits) {
+		return 0
+	}
+	return l.waits[n-1]
+}
+
+// ErrUnavailable answers a try while Valkey cannot count it.
+var ErrUnavailable = fault.New(503, "signin_unavailable", "Signing in is unavailable. Try again in a moment.")
+
+// TooMany is the refusal while a wait runs: the same sentence for every
+// account, with Retry-After.
+func TooMany(d time.Duration) *fault.Error {
+	return &fault.Error{Status: 429, Code: "too_many_tries", Message: "Too many tries. Wait " + waitText(d) + ".", RetryAfter: d}
+}
+
+// waitText is a wait said plainly: minutes, rounded up, under two hours;
+// hours, rounded up, beyond.
+func waitText(d time.Duration) string {
+	m := int64((d + time.Minute - 1) / time.Minute)
+	switch {
+	case m <= 1:
+		return "1 minute"
+	case m < 120:
+		return fmt.Sprintf("%d minutes", m)
+	}
+	return fmt.Sprintf("%d hours", (m+59)/60)
+}
+
+// Counter counts tries in Valkey, so every instance sees the same counts.
+type Counter struct {
+	kv         valkey.Client
+	perNetwork int64
+	window     time.Duration
+	// now is the clock waits are judged by; tests move it.
+	now func() time.Time
+}
+
+// New makes a Counter with the network ceiling (config.Signin).
+func New(c valkey.Client, perNetwork int, window time.Duration) *Counter {
+	return &Counter{kv: c, perNetwork: int64(perNetwork), window: window, now: time.Now}
+}
+
+// SetClock replaces the clock (tests).
+func (c *Counter) SetClock(now func() time.Time) { c.now = now }
+
+// Network is the block an address belongs to for counting: the address
+// itself for IPv4, its /64 for IPv6, so rotating through one's own block
+// does not reset the count.
+func Network(ip netip.Addr) string {
+	if ip.Is6() && !ip.Is4In6() {
+		p, _ := ip.Prefix(64)
+		return p.String()
+	}
+	return ip.Unmap().String()
+}
+
+// Account is the subject for an account found by its id (its username
+// and its address count as one).
+func Account(id int64) string { return "u" + strconv.FormatInt(id, 10) }
+
+// Unknown is the subject for a name that matches no account: a hash of
+// the name trimmed and lower-cased, so no typed name is kept in Valkey.
+func Unknown(name string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(name))))
+	return "n" + hex.EncodeToString(sum[:16])
+}
+
+// Try is one counted try in progress. Exactly one of Wrong, Right or Void
+// ends it.
+type Try struct {
+	c       *Counter
+	ladder  ladder
+	count   string // "" for a network-only try
+	waitKey string
+	net     string // "" for a known device's try
+	n       int64
+}
+
+// Begin is called before a secret is judged. kind is one of the kinds
+// above; subject says whose count (Account(id), a typed login, a link's
+// token), "" for a try counted against the network alone; device is a
+// known device's id ("" for a stranger), which picks its own count and
+// skips the network ceiling. Refused (TooMany) while a wait runs or at the
+// top, ErrUnavailable without Valkey.
+func (c *Counter) Begin(ctx context.Context, kind, subject, device string, ip netip.Addr) (*Try, error) {
+	t := &Try{c: c, ladder: ladderFor(kind, false)}
+	if device == "" || subject == "" {
+		t.net = kv.Prefix + "tries-net:" + Network(ip)
+		n, err := c.kv.Do(ctx, c.kv.B().Get().Key(t.net).Build()).AsInt64()
+		if err != nil && !valkey.IsValkeyNil(err) {
+			return nil, ErrUnavailable
+		}
+		if n >= c.perNetwork {
+			ms, err := c.kv.Do(ctx, c.kv.B().Pttl().Key(t.net).Build()).AsInt64()
+			if err != nil {
+				return nil, ErrUnavailable
+			}
+			return nil, TooMany(max(time.Duration(ms)*time.Millisecond, time.Second))
+		}
+	}
+	if subject == "" {
+		return t, nil
+	}
+	name := kind + ":" + subject
+	if device != "" {
+		name += ":" + device
+		t.ladder = ladderFor(kind, true)
+	}
+	t.count, t.waitKey = kv.Prefix+"tries:"+name, kv.Prefix+"tries-wait:"+name
+	raw, err := c.kv.Do(ctx, c.kv.B().Get().Key(t.waitKey).Build()).ToString()
+	if err != nil && !valkey.IsValkeyNil(err) {
+		return nil, ErrUnavailable
+	}
+	if until, _ := strconv.ParseInt(raw, 10, 64); until > c.now().UnixMilli() {
+		return nil, TooMany(time.Duration(until-c.now().UnixMilli()) * time.Millisecond)
+	}
+	res := c.kv.DoMulti(ctx, c.kv.B().Incr().Key(t.count).Build(),
+		c.kv.B().Pexpire().Key(t.count).Milliseconds(Closed.Milliseconds()).Build())
+	if t.n, err = res[0].AsInt64(); err != nil {
+		return nil, ErrUnavailable
+	}
+	if res[1].Error() != nil {
+		t.Void(ctx)
+		return nil, ErrUnavailable
+	}
+	if t.n > t.ladder.top {
+		// Only tries sent together get here (the top's wait is set at the
+		// top): given back, so the count never runs past it.
+		t.Void(ctx)
+		return nil, TooMany(Closed)
+	}
+	return t, nil
+}
+
+// Wrong records a wrong answer and says it: as the caller's own refusal
+// (said) while it earns no wait, else the wait itself, so the person
+// learns of it now rather than at the next try.
+func (t *Try) Wrong(ctx context.Context, said error) error {
+	if t.net != "" {
+		// The window starts at the network's first wrong try (NX: later
+		// ones do not push its end out).
+		res := t.c.kv.DoMulti(ctx, t.c.kv.B().Incr().Key(t.net).Build(),
+			t.c.kv.B().Pexpire().Key(t.net).Milliseconds(t.c.window.Milliseconds()).Nx().Build())
+		for _, r := range res {
+			if r.Error() != nil {
+				return ErrUnavailable
+			}
+		}
+	}
+	if t.count == "" {
+		return said
+	}
+	d := t.ladder.wait(t.n)
+	if d <= 0 {
+		return said
+	}
+	until := t.c.now().Add(d).UnixMilli()
+	if err := t.c.kv.Do(ctx, t.c.kv.B().Set().Key(t.waitKey).Value(strconv.FormatInt(until, 10)).Px(d).Build()).Error(); err != nil {
+		// The count still holds the top; only the shorter wait is lost.
+		return said
+	}
+	return TooMany(d)
+}
+
+// Right clears this count and its wait. Only this one: the owner signing
+// in on a known device never lifts a stranger's wait, and the reverse.
+func (t *Try) Right(ctx context.Context) {
+	if t.count != "" {
+		t.c.kv.DoMulti(ctx, t.c.kv.B().Del().Key(t.count, t.waitKey).Build())
+	}
+}
+
+// Void gives the try back: the secret was never judged.
+func (t *Try) Void(ctx context.Context) {
+	if t.count != "" {
+		t.c.kv.Do(ctx, t.c.kv.B().Decr().Key(t.count).Build())
+	}
+}
+
+// Forget clears a subject's stranger counts of the given kinds: a new
+// password, set by its owner or an admin, opens the account again at once.
+// Known devices' counts stay; they hold back no one but that device.
+func (c *Counter) Forget(ctx context.Context, subject string, kinds ...string) error {
+	keys := make([]string, 0, 2*len(kinds))
+	for _, k := range kinds {
+		keys = append(keys, kv.Prefix+"tries:"+k+":"+subject, kv.Prefix+"tries-wait:"+k+":"+subject)
+	}
+	return c.kv.Do(ctx, c.kv.B().Del().Key(keys...).Build()).Error()
+}

@@ -1,0 +1,5 @@
+/* Archives (Archives.tsx): a number and its unit. */
+.archive-limit { display: inline-flex; align-items: center; gap: 8px; }
+.archive-limit input { width: 8em; min-height: 36px; padding: 0 10px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); text-align: right; font-size: var(--font-size-400); }
+@media (max-width: 720px) { .archive-limit input { min-height: 44px; } }

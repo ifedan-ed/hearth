@@ -1,0 +1,78 @@
+/* The split design (split.tsx). Left, the form on the plain surface, on
+   one left edge from the brand at the top to the links at the foot.
+   Right, a neutral pane (a shade off the surface, with one faint wash
+   of the primary colour in a corner) holding the collage, which runs
+   off the right edge. Nothing is written on the pane, so an admin's
+   colour or picture can take it whole. */
+body:has(.sx-split) { background: light-dark(#ffffff, #121316); }
+.sx-split {
+  --sx-ctl: 48px; --sx-radius: 10px; --sx-gap: 18px;
+  --sx-surface: light-dark(#ffffff, #121316);
+  --sx-field: light-dark(#ffffff, #1b1d21);
+  min-height: 100dvh; display: grid; grid-template-columns: minmax(440px, 42fr) 58fr; background: var(--sx-surface);
+}
+.sx-split-pane {
+  display: flex; flex-direction: column; min-width: 0;
+  padding: max(36px, var(--safe-top)) clamp(24px, 6vw, 96px) max(16px, var(--safe-bottom)) max(clamp(24px, 6vw, 96px), var(--safe-left));
+}
+.sx-split .sx-lockup { --sx-mark: 34px; }
+.sx-split .sx-slogan { font-size: .9375rem; color: var(--sx-ink-2); }
+.sx-split-main { width: 100%; max-width: 380px; margin: auto 0; padding: 32px 0 48px; display: flex; flex-direction: column; animation: sx-split-in .4s ease-out both; }
+.sx-split h1 { margin: 0 0 28px; font-size: 2rem; font-weight: 680; letter-spacing: -.032em; line-height: 1.1; }
+.sx-split .sx-ways { align-items: flex-start; }
+.sx-split .sx-ways .sx-btn { margin-left: -12px; }
+.sx-split-foot { min-height: 44px; color: var(--sx-ink-2); }
+/* ------------------------------------------------------------- art -- */
+.sx-split-art {
+  position: relative; isolation: isolate; overflow: clip; margin: 12px 12px 12px 0; border-radius: 28px; color: var(--sx-ink);
+  border: 1px solid light-dark(rgb(16 24 40 / 6%), rgb(255 255 255 / 7%));
+  background:
+    radial-gradient(60% 50% at 100% 100%, light-dark(oklch(from var(--brand) .86 calc(c * .6) h / 70%), oklch(from var(--brand) .34 calc(c * .7) h / 60%)), transparent 100%),
+    light-dark(#eef1f5, #1b1d22);
+}
+/* An admin's background: their colour is the pane's ground (the collage
+   stands on it), their picture fills the pane in the collage's place. */
+.sx-split-art[data-ground='color'] { background: var(--signin-ground); border-color: transparent; }
+.sx-split-art[data-ground='image'] { background: var(--signin-ground); border-color: transparent; }
+.sx-split-art .sx-picture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.sx-split-art[data-ground='image']::after { content: ''; position: absolute; inset: 0; background: rgb(0 0 0 / var(--dim)); }
+/* The collage: wider than its pane, so it runs off the right edge. It
+   comes after the form and fades in. */
+.sx-collage { position: absolute; left: 5%; top: 50%; width: 116%; translate: 0 -50%; }
+/* The picture's own width and height (split.tsx) give it its box before
+   it arrives. */
+.sx-collage img { display: block; width: 100%; height: auto; animation: sx-split-collage .9s cubic-bezier(.2, .8, .2, 1) both; }
+.sx-collage-dark { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='light-contrast']) .sx-collage-light { display: none; }
+  :root:not([data-theme='light']):not([data-theme='light-contrast']) .sx-collage-dark { display: block; }
+}
+:root[data-theme^='dark'] .sx-collage-light { display: none; }
+:root[data-theme^='dark'] .sx-collage-dark { display: block; }
+@keyframes sx-split-in { from { opacity: 0; translate: 0 8px; } }
+@keyframes sx-split-collage { from { opacity: 0; transform: translate(28px, 12px); } }
+
+/* Narrow: the collage becomes a band over the form (its upper part, as
+   a glimpse), the form below on the page's gutters. */
+@media (max-width: 860px) {
+  .sx-split { display: flex; flex-direction: column-reverse; }
+  .sx-split-pane { flex: 1; padding: 0 max(22px, var(--safe-right)) max(10px, var(--safe-bottom)) max(22px, var(--safe-left)); }
+  .sx-split-brand { margin-top: 22px; }
+  .sx-split .sx-lockup { --sx-mark: 30px; }
+  .sx-split-main { margin: 0; max-width: none; padding: 22px 0 20px; }
+  .sx-split h1 { font-size: 1.75rem; margin-bottom: 22px; }
+  .sx-split-art { margin: 0; border: 0; border-radius: 0; height: min(26dvh, 230px); flex: none; }
+  .sx-collage { left: 10%; top: 14%; width: 124%; translate: 0 0; }
+  .sx-split-foot { margin-top: auto; display: flex; justify-content: center; }
+}
+/* The keyboard open: the band gives way and the form closes up, so the
+   button stays above the keys. */
+@media (max-width: 860px) and (max-height: 620px) {
+  .sx-split { --sx-gap: 12px; --sx-ctl: 44px; }
+  .sx-split-art { display: none; }
+  .sx-split-brand { margin-top: max(12px, var(--safe-top)); }
+  .sx-split .sx-lockup { --sx-mark: 24px; }
+  .sx-split .sx-slogan { display: none; }
+  .sx-split-main { padding-top: 10px; }
+  .sx-split h1 { font-size: 1.375rem; margin-bottom: 12px; }
+}

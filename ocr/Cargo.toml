@@ -1,0 +1,49 @@
+# hearth-ocr: Hearth's text recognition helper (docs/decisions.md, "Text
+# recognition on PP-OCR"). One program run per job by internal/ocrengine,
+# confined (its own folder, no network, no new programs, limits on memory
+# and time): it reads page pictures with PaddleOCR's PP-OCRv6 models
+# (Apache-2.0) on ONNX Runtime (MIT) through oar-ocr (Apache-2.0), in
+# column-aware reading order, and answers JSON lines of words with their
+# boxes. The models are not in the binary: the image ships them, pinned
+# by checksum (Dockerfile, the ocr stage).
+[package]
+name = "hearth-ocr"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+anyhow = "1.0.105"
+# The pictures it is handed: Hearth gives PNG (page renders, pictures the
+# picture engine drew) or a JPEG as it was; the others for tests and
+# tools.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "tiff", "gif", "bmp", "webp"] }
+landlock = "0.4.8"
+libc = "0.2.191"
+# ONNX Runtime is linked in statically (ort's download-binaries: the
+# archive named and checked by SHA-256 in ort-sys's own list, at the
+# version Cargo.lock pins), so the program needs only the C and C++
+# libraries at run time (distroless/cc).
+oar-ocr = { version = "=0.11.0", default-features = true }
+rayon = "1.12.0"
+seccompiler = "0.5.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+# Only for `hearth-ocr dict`, run once when the image is built: the
+# models' character list is in their inference.yml.
+yaml-rust2 = "0.13.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "abort"
+strip = true
+
+# For building while developing: optimised, without link-time
+# optimisation; the image uses release.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16

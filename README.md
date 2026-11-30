@@ -1,0 +1,3788 @@
+# Hearth
+
+A self-hosted cloud for files, calendar, contacts, mail, documents, PDFs and
+signing, with an assistant that works across all of it. Written in Go, web
+first.
+
+Hearth is the working name; it can change.
+
+Its aim is a suite in the way Microsoft 365 is:
+
+- Files as OneDrive and SharePoint (team spaces, wikis)
+- Mail as Outlook (Tidings and Hearth Mail)
+- Chat and calls as Teams (Matrix and LiveKit)
+- Calendar, contacts and tasks
+- Office through Hearth Office (a fork of Euro-Office)
+- An assistant across all of it
+
+There is one sign-in, one search and one notification stream. Each part
+still runs on its own and speaks open standards.
+
+Status: phases 0 (foundations), 1 (files), 2 (calendar, contacts,
+tasks), 3 (mail), 4 (Spaces), 4a (file encryption), 5 (the Copilot) and 6
+(PDF, signing, readers) are built and run at hearth.example, with
+Office, Notes and Markdown files from phase 7, Passwords and Deck from
+phase 8 and the first step of Photos (phase 8b); see the [roadmap](docs/roadmap.md).
+
+Mail, with an invitation answered into Hearth Calendar:
+
+![The mail screen: folders, the conversation list and an invitation card with Accept, Maybe and Decline](docs/screenshots/mail.png)
+
+| Home | Files | Calendar | Mail on a phone |
+| --- | --- | --- | --- |
+| ![Home, Files first: Upload, recent files with who did what, the agenda, tasks and storage](docs/screenshots/dashboard.png) | ![The file list](docs/screenshots/files.png) | ![The calendar week](docs/screenshots/calendar.png) | ![The inbox at phone width](docs/screenshots/mail-phone.png) |
+
+Every app has one frame: a quiet header with the launcher, search and the
+account, a navigation on the left, the content, a sidebar for details
+([design](docs/design.md)). It follows Microsoft's Fluent 2 design
+system: its colours, type, spacing, corners, shadows and motion as tokens,
+light, dark and high contrast ([design system](docs/design-system.md);
+admins see every component under Administration, Design system). Admins
+theme it with their organisation's colour, from which the accents are
+made, and the Nextcloud phone and desktop apps take the same colours.
+
+How it fits together ([architecture](docs/architecture.md)):
+
+<img src="docs/figures/architecture.svg" alt="Browsers and the apps reach Caddy, which passes them to one Go program, hearth, and to Hearth Office and Vaultwarden. Hearth keeps data in Postgres and Valkey and files on disk, and uses ClamAV, its own Qdrant, LiteLLM and people's mail servers" width="400">
+
+## What works now
+
+- Accounts with a username or email and a password (argon2id).
+- Two-factor sign-in: an authenticator app (TOTP), passkeys, backup codes.
+- Passkey sign-in without a password.
+- App passwords, one per device, each revocable.
+- Sessions: a list of signed-in browsers and phone apps, sign out one or
+  all others.
+- Sign-in and push notifications for the phone app (see The phone app).
+- Password confirmation before security changes and admin actions.
+- Wrong passwords and codes held back with growing waits, never a
+  permanent lockout: for a password two wrong tries free, then 1
+  minute, then 5 minutes, then that method closed for a day; codes one
+  free, then 1 minute, then a day. Each account and each
+  kind of secret has its own count, so does each network, and the
+  answer is the same whether the account exists or not.
+- Known devices: a browser or phone that signed in before keeps its own,
+  more lenient count, so a stranger's guesses never lock the owner out
+  of their usual device.
+- Wrong app passwords are counted per app password: a forgotten device
+  with an old one holds back only itself.
+- Sign-in through the organisation's own identity provider (OpenID
+  Connect: Zitadel, Keycloak, Microsoft Entra, Google Workspace, Okta;
+  Hearth is a client only, never a provider), set up in Administration,
+  Sign-in: the issuer, the client, the claims for username, address,
+  name and groups, accounts made at the first sign-in or for invited
+  people only, and groups from the provider's claim kept in step at
+  every sign-in. Microsoft Entra ID has a preset (the tenant, its claims
+  and app roles, its own verified-address claims, front-channel logout;
+  docs/plans/organisations.md, section 6). A "Sign in with ..." button on the sign-in page; a
+  policy can make it the only way in for everyone or chosen groups
+  (Hearth's admins keep their own sign-in). An existing account is
+  linked by the provider's verified address once its owner gives its
+  password. Access ends when the provider disables or deletes someone
+  (Hearth asks it every ten minutes, which needs the offline_access
+  scope); back-channel logout and signing out at the provider too are
+  supported; the provider's own two-factor can count. PKCE, state and
+  nonce on every round trip; the phone app signs in through the
+  system's browser sheet.
+- Sign-in through a SAML 2.0 identity provider instead (AD FS, Microsoft
+  Entra ID, Okta, Keycloak, Shibboleth; Hearth is a service provider
+  only): the provider's metadata by address or pasted, attributes for
+  username, address, name and groups, Hearth's own metadata to copy,
+  signed assertions required, encrypted assertions read (or required),
+  sign-ins started at Hearth or (if allowed) at the provider, and single
+  logout both ways. The same account rules as OpenID Connect.
+- Planned, not built: sign-in through a provider interface, so other
+  identity systems (LDAP and Active Directory) can be added as modules,
+  and emailed codes, magic links, recovery and new-device mail on
+  Hearth's own sign-in ([the plan](docs/identity.md)).
+- Admin: create, disable, enable and delete users (deleting removes their
+  files, versions, previews, trash, shares and sessions too), reset
+  passwords and two-factor, make admins, groups, the audit log.
+- Invitations: an admin, or a group's admin for their own groups, invites
+  a person by address; the mailed link works once, for 1 to 30 days, and
+  the person chooses their own username and password and arrives signed
+  in. Open invitations can be sent again (a new link) or revoked. Nothing
+  is mailed to placeholder addresses or to addresses that have an account.
+- Security policies for organisations, off until an admin sets one, for
+  everyone or per group (Administration, Security): two-factor required,
+  with a grace period of sign-ins and days, after which sign-in stops at a
+  setup step until an authenticator app, a passkey or (if allowed) emailed
+  codes are set up; recovery is an admin's two-factor reset. Sign out
+  after N minutes unused (with a warning a minute before, across tabs) and
+  a longest session in hours, and sign-in through the organisation's
+  provider only. End-to-end encrypted folders by default, or required,
+  for the folders people make at the top of their files (a plain one is
+  refused through the web, WebDAV and the sync apps); never encryption
+  at rest forced on everyone. A sharing policy: public links on or off
+  (links made before stop working while the policy does not allow them),
+  a password and an end within N days for every link, sharing with other
+  servers and with guests on or off. Watermarks: PDFs and pictures shown,
+  previewed or downloaded through the covered people's public links carry
+  the link and the time, and those the covered people open view only
+  (shared with them, a space they only read) carry their name, address
+  and the time, drawn by the PDF and picture engines, in zips too; Office
+  documents opened view only then open in secure view with the same
+  mark. End-to-end files are never marked (the server cannot read them),
+  and WebDAV and the sync apps get the stored bytes. An audit of reads (who opened or
+  downloaded which file, message, contact or event), off by default and
+  on for everyone or a group, beside the audit log in Administration,
+  Audit log; both export as CSV or JSON Lines (also `hearth audit
+  export`), and entries are kept for a number of days or always. The
+  audit log is tamper-evident: each entry is chained to the one before
+  by a SHA-256 hash, each day's head is anchored (logged, and copied
+  into the backup's keys repository), Verify in Administration, Audit
+  log checks the whole chain, and the export carries every entry's
+  hashes, which `hearth audit verify --file` checks on their own.
+  Retention: deleted files and old versions kept at least N days for
+  everyone or a group, and in a space's library for its retention days;
+  a legal hold on chosen people (Administration, Legal holds) keeps their
+  trash, every version, their account, their mail (nothing destroyed
+  through Hearth, and their Hearth Mail mailbox held on the mail server
+  too) and their Talk messages (no deletions) until it is released, and
+  a hold on a space keeps its libraries' trash and versions and the
+  space itself. An AI policy: the Copilot off, only some of the
+  admins' models, web search off, and the areas it may reach (mail,
+  files, calendar, notes). A model provider that sees health data needs
+  its own agreement (a BAA under HIPAA, a data processing agreement under
+  GDPR): point LiteLLM at a provider that signs one, or at a model on your
+  own hardware. Remote wipe of a lost device: an admin (Administration,
+  Users) or the person (Settings, Sessions) ends every session, sync
+  device and app password, and the apps delete Hearth's data when they
+  next connect. SCIM 2.0 provisioning (Administration, Sign-in): the
+  organisation's directory (Entra, Okta, ...) makes, changes, switches
+  off and removes accounts and groups with its own token. A "Regulated
+  preset" button fills everyone's policy with the strict values at once
+  (two-factor, short sessions, end-to-end folders by default, links with
+  passwords and ends, no guests or other servers, reads audited and kept
+  six years, no web search) and says what it set; each stays editable. The phone app is not signed out by these:
+  it locks instead. App passwords and sync devices keep working. Hearth
+  provides the controls; no software is HIPAA certified
+  ([the plan](docs/plans/organisations.md), section 4).
+- A weekly summary mail for admins: what needs their attention, then the
+  week's figures (see Weekly summary for admins).
+- Passwords: a Bitwarden-compatible password manager, encrypted in the
+  browser, shared through organisations, the same vaults in Bitwarden's
+  own apps (see Passwords).
+- Teams that people make and run themselves; guest accounts that see only
+  the teams they are let into.
+- Notifications under the bell, delivered live to every open tab.
+- Search across people, teams and settings.
+- Light and dark mode, and a layout for phone screens: fields that do not
+  zoom the page on iPhone, 44 px touch targets, 16 px side margins,
+  dialogs that rise from the bottom as sheets with their buttons in view,
+  the notch, the home indicator and the keyboard kept clear, and back
+  closing menus and dialogs first.
+- Files: one tree per person made of their own files, their spaces'
+  libraries, what others share with them and external storage; versions, trash, quotas,
+  locks, favourites, tags, comments, recent files, search by name, an
+  activity feed, live updates (the open folder catches up after the
+  connection drops, a restart or a phone waking), a virus scan on upload
+  (see Virus scan);
+  Markdown files shown formatted and edited in the browser (see Markdown
+  files); pictures and SVG viewed and edited (see Pictures and SVG). The
+  New menu is where things are made: upload files or a folder, a new
+  folder, text file (.txt), Markdown file (.md), document, spreadsheet,
+  presentation, Typst document or PDF; each is named, then opens, and
+  is in the list, brought into view and marked, when it is closed.
+- Upload whole folders, picked or dragged onto Files or Home: the
+  folders inside are made, empty ones too; the files go up in chunks
+  that resume after a dropped connection; a folder is one row in the
+  uploads panel with its count and bytes, Cancel and Retry; a name
+  already there is asked about once (merge, keep both or skip); a folder
+  of thousands of files is read as it goes up, so the page stays
+  responsive. Folder picking is offered where the browser has it (not on
+  iPhones and iPads).
+- Drag and drop from the computer, files and folders: onto Files (the
+  folder shown, a folder's row, All files in the navigation), anywhere on
+  Home (into the upload folder), a space's library, a message being
+  written (attached) and a PDF's pages (a PDF inserted after the page it
+  is dropped on); an overlay names where the drop goes.
+- Upload from a link (Files' New menu and Home's Upload menu): paste an
+  address and the server downloads the file into the folder in the
+  background, its progress in Files' uploads panel and a notification
+  when it is done or failed. Only http and https addresses on the open
+  internet (never this server's own networks, followed through at most
+  five redirects); the name from the answer or the address, its
+  content checked against its extension; at most 5 GB (Administration,
+  Uploads from links) and the folder's free space; three at a time per
+  person; scanned and indexed as any upload, and in the audit log.
+- Selecting in every list (Files, its trash and other views, the
+  pickers, Photos, Mail, Notes' pages, Spaces' libraries and lists,
+  References), as in
+  Google Drive and OneDrive: no boxes until you hover a row; click the
+  box or the icon, Ctrl or Cmd-click, Shift-click for a range, Ctrl or
+  Cmd+A for all, Escape to clear; the arrows, Space and Enter on the
+  keyboard. On a phone, press and hold a row, then tap to add more; the
+  actions, the count, Select all and Done sit in a bar at the foot, and
+  Back leaves selection. Every list's menu has Select too.
+- Archives (see Archives): Compress files and folders into a zip, with a
+  password (AES-256) if wanted; Extract a zip, tar, tar.gz, tar.bz2,
+  tar.xz or RAR here or into a folder of its name; look inside one in
+  its details (Contents) and extract only the items chosen. Selected
+  items download together as one zip, streamed.
+- Rename many at once: select several files or folders, then Rename;
+  a pattern with {name} and a number {n} (its start and digits), or
+  find and replace in the names; extensions kept; every new name shown
+  first, and nothing renamed while one would clash.
+- Encryption per folder or account: at rest with server-held keys, or end
+  to end, encrypted and decrypted in the browser (see Encryption).
+- Spaces' libraries in Files for everyone in the space, viewers too (read
+  only), listed under Spaces; a quota per library (Administration,
+  Spaces). Admins' team folders became spaces: same files, same storage.
+- External storage as folders: S3, SMB, SFTP, FTP, WebDAV, another
+  Nextcloud or Hearth, server folders, Google Drive, OneDrive, Dropbox;
+  mounted by admins for everyone or by people for themselves.
+- Primary storage on local disk or any S3.
+- Backups of the whole server (Administration, Backups): encrypted and
+  deduplicated with restic, to a folder, S3 (MinIO), Backblaze B2,
+  Scaleway or SFTP; nightly, kept by days, weeks, months and years;
+  tested every week by a real restore into a throwaway copy; restored
+  whole, for one person or for one folder (see Backups).
+- Personal backups (Settings, Backups): each person copies all their
+  files, or folders they choose, to their own S3, WebDAV, Nextcloud,
+  SFTP, Google Drive or OneDrive, as plain files or encrypted to their
+  own age key.
+- Scheduled jobs that run at their time to the second, once across
+  instances, with retries; visible in Admin.
+- Sharing with people, groups, teams and guests in roles: Can view or
+  Can edit, and whether they may share on (never more than one has).
+  Each file's Sharing section lists everyone who reaches it and why:
+  the owner, its own shares, the shares of folders above it, a team
+  folder's teams.
+- Sharing with someone outside by their address: they become a guest,
+  get a mail saying what was shared, and sign in with a code mailed to
+  that address, never a password. A guest sees only what is shared with
+  them, and is switched off after 180 days without signing in. A link
+  can still be sent by mail on its own.
+- Shared, in three tabs: what others share with you, what you share
+  with people, and your links, each with Remove. Something new shared
+  with you waits there until you add it to your files, where it then
+  syncs. It never hides something of your own with the same name: it
+  arrives as "Team (2)", and the same holds for a space's library and
+  an external storage. Before that it already opens from there, and search, the
+  Copilot, Recent and References find it, marked "Shared with you", as
+  Google Drive does. Lists mark shared
+  items with a people mark, and a globe for those anyone with a link
+  can open.
+- Public links: a password, an expiry date, a download limit, hidden
+  downloads, a label and a note; upload-only drop folders; links sent by
+  mail.
+- A details pane for every file and folder: the preview and facts, then
+  Sharing, Activity, Versions (compare a text version with the current
+  one, restore, name a version to keep it), Comments, Tags and the
+  sections other apps add, each opening in place. An internal link
+  (/files/id/<id>) shows a file in its folder for anyone who can reach
+  it (their files, a space's library, a share): scrolled to, selected and
+  marked, its details beside it on a computer. The address it lands on
+  (/files/all/<folder>?select=<id>) can be copied and shared.
+- Sharing with people on other servers (Nextcloud or Hearth) through Open
+  Cloud Mesh, both ways: shares from elsewhere appear as folders once
+  accepted.
+- Metrics for Prometheus, JSON logs (one line per request and per job, no
+  personal content), error reports to GlitchTip (README, "Logging and metrics").
+- Nextcloud's stored password hashes are read as they are, for importing
+  accounts later.
+- WebDAV, and the endpoints the Nextcloud desktop and phone apps call
+  (status, capabilities, login flow v2, chunked upload).
+- Contacts: address books with groups, photos, birthdays, addresses and
+  notes; search by name, email or phone; vCard import (2.1, 3.0, 4.0) and
+  export; finding and merging duplicates; sharing address books.
+- Tasks: lists, subtasks, due dates, importance, repeating tasks, tags and
+  notes; Today, Important and Planned views; sharing lists.
+- A launcher behind the header's nine dots, or Ctrl+K: find an app or a
+  file by typing, the apps opened last, the apps as tiles and recent
+  files with the folder each is in. New things are made in Files' New menu. Each person can reorder and
+  hide apps. People cards (photo, name, ways to reach someone) wherever a
+  person appears.
+- Calendar: day, week, month and agenda views; repeating events with
+  changes to one occurrence or the following ones; time zones; reminders;
+  attendees with their busy times and suggested free times; invitations
+  answered; drag to move and resize; calendars shared with people, groups
+  and teams, published, subscribed to by web address, imported and
+  exported as .ics. See "Calendar" below.
+- Appointments: booking pages people book without an account, and date
+  polls where people say which times suit them. See "Appointments" below.
+- Mail: several mailboxes on any server (JMAP, or IMAP and SMTP such as
+  Gmail and Outlook), each with its own sign-in; combined folders; new
+  mail live and as notifications; invitations into Hearth Calendar;
+  attachments from and into Files; snooze, send later and reminders to the
+  second; rules, out of office and blocked senders; search by words and by
+  meaning. See "Mail" below.
+- Dictate, voice typing: a microphone in mail compose, comments, Notes
+  pages, and task and event descriptions. See "Dictate" below.
+- Spaces, as SharePoint: a space with every team, communication spaces and
+  hubs, pages built from blocks with drafts, versions and approval, news,
+  wiki pages, document libraries and lists with columns, views and
+  permissions, approvals. See "Spaces" below.
+- Tables, as Microsoft Lists and Airtable: tables of one's own or shared,
+  a grid that types like a spreadsheet, views with filters, sorts,
+  grouping and a summary row, choices in colours; a space's lists are
+  tables too. See "Tables" below.
+- Office: Word, Excel, PowerPoint and OpenDocument files open in the
+  browser, full screen inside Hearth, with co-editing, a version kept on
+  every save, shares and public links honoured, and new documents,
+  spreadsheets and presentations from Files' New menu. The engine
+  is Hearth Office. See "Office" below.
+- Reader: EPUB books and PDFs in a reading view with progress kept per
+  person, highlights and notes, a Library of what one is reading, and read
+  aloud. See "Reader" below.
+- PDF: a workspace to view, comment, fill in, edit, reorder, merge, split,
+  compress, redact, recognise text, convert and compare PDFs. See "PDF"
+  below.
+- Signing: your own signatures, certificate signatures with timestamps
+  and long-term validation, signing requests to others with identity
+  checks, an audit trail and a signing certificate, and verifying signed
+  files. See "Signing" below.
+- Deck: boards of cards in stacks, with labels, assignees, due dates,
+  checklists, attachments, comments and sharing. See "Deck" below.
+- Photos: a timeline over the pictures and videos already in Files, with
+  a viewer, favourites, archive, hidden and trash. See "Photos" below.
+- Importing from Nextcloud: `hearth import nextcloud` copies an account's
+  calendars, task lists, address books, notes and chosen folders (see
+  Importing from Nextcloud).
+- A change feed of every file change per storage, for Hearth's own sync
+  engine ([the plan](docs/sync.md), [the protocol](docs/sync-api.md)). The
+  engine and its HTTP API are not built yet; until then the Nextcloud
+  desktop and phone apps sync.
+- The Copilot: an assistant beside every app and on a screen of its own,
+  answering from your files, mail, calendar, contacts, tasks and spaces
+  with links to its sources, and drafting mail, events, tasks and files
+  once you confirm. See "Copilot" below.
+- Notes, as OneNote: notebooks, sections and pages with typed text,
+  pictures and files, stylus ink and Excalidraw sketches; pages filed in
+  several sections, links between pages with backlinks; live co-editing;
+  a web clipper; imports from Joplin, Evernote, OneNote and Nextcloud
+  Notes. Every page is a Markdown file in Files. See "Notes" below.
+
+## Spaces
+
+A space is a place that belongs to an audience: a team (every team has
+one, made with it), groups, named people, or everyone. Its files, pages,
+tables and forms are inside, and its member list says who is in. Spaces
+live at /spaces/<address>; the launcher lists Spaces for people in one.
+How it is built: [docs/spaces.md](docs/spaces.md).
+
+- Sections: Files (its libraries), Pages, Tables, Forms and Members, each
+  shown when it holds something, and to managers always; a team's space
+  links its team. Without a home page, the front page lists what is
+  inside.
+- Members: who is in and their role (Can view, Can edit, Can manage), for
+  everyone in the space; managers change it with Manage access.
+- Members may share: a space's switch letting people who can edit share
+  its files too (managers always may).
+- In Files: Spaces lists the libraries of every space one is in, viewers
+  too (read only); each opens as a folder at the top of one's files and
+  syncs. A library under content approval shows there to its editors
+  only. A file's Sharing section lists who reaches it through the space.
+- Administration, Spaces: every space with its managers, its libraries'
+  size and quota; add a manager, delete a space that is no team's.
+
+- Select files in a library or items in a list to delete them together.
+- Team spaces (one per team: its owners and admins have full control, its
+  members edit) and communication spaces (an intranet or a department;
+  readable by everyone or by chosen people, groups and teams). Any space
+  can become a hub; spaces that join it show its links and its news rolls
+  up theirs.
+- Pages built from blocks: text (Markdown), pictures from the space's
+  libraries, quick links, embeds from allowed hosts, a library, a list,
+  news, people and the next events of a calendar. Saving keeps a draft
+  version that only editors see; publishing makes the version readers see.
+  Every version can be opened and restored. A space can ask for an owner's
+  approval before pages and news are published.
+- News posts, on the space, its hub and the Spaces home.
+- Wiki pages: a tree, Markdown, `[[Title]]` links and backlinks.
+- Document libraries, on the same storage as Files (versions, trash,
+  previews, sharing and the virus scan included): columns of every kind
+  kept with each file, views with filters, sorting and grouping, check-out
+  and check-in, content approval (readers see the last approved version),
+  retention and holds. Everyone in the space sees its libraries in Files,
+  so the Nextcloud apps sync them; check-out and holds apply there too.
+- Lists: tables of the space (see "Tables"), drawn in the space with the
+  Tables grid: text, notes, numbers, currency, yes/no, dates, choices,
+  people, lookups, links, email, phone, ratings and calculated columns;
+  views; forms that anyone who reads the space may fill in, with each
+  person seeing only their own answers if the list says so; versions of
+  every item; content approval.
+- Permissions: the roles Can view, Can edit and Can manage for people,
+  groups, teams, a team's owners or everyone; libraries, lists, pages and single list items
+  inherit the space's or have their own.
+- Approvals: pages, files and items waiting for approval, and sign-offs
+  anyone asks for (any one approver, or all), with reminders at the due
+  date. Alerts tell people of changes to a list or library at once or
+  once a day.
+- Search within a space, over pages, items and file names.
+
+## Tables
+
+Tables are a person's own, shared with people, groups, teams or everyone
+(Can view, Can edit, Can manage), or a space's lists. Members have the app;
+a guest has it once a table is shared with them. How it is built:
+internal/tables and [docs/plans/phase-8a.md](docs/plans/phase-8a.md).
+
+- Home lists the tables one reaches, newest change first; New makes one,
+  blank or from a template (tasks, issues, contacts, events, links).
+- The grid: every row reachable by scrolling, even at 50,000 rows (only
+  what is in view is drawn); the header and the first column stay put.
+  Click a cell or move with the arrows; type to edit, Enter or Tab to save
+  and move on, Escape to leave. Shift with the arrows or the mouse picks a
+  block, which copies to and pastes from Excel and Google Sheets (a paste
+  past the last row adds rows), clears with Delete and fills down with
+  Ctrl+D; Ctrl+Z undoes. Columns are made from the header's "+",
+  widened by dragging, moved, hidden and sorted from their menu.
+- The sixteen column kinds of Spaces' lists, calculated columns included.
+- Views: filters (all or any of them), several sorts, grouping with
+  counts, the summary row (filled, sum, average, least, most), shown
+  columns and widths. Changes apply at once and are kept with Save view;
+  anyone who reads a table may keep views of their own.
+- A row's record in the side pane: every column, saved as it changes, and
+  its history.
+- Phones: rows as cards, a row's record as a full sheet, New row.
+- Rows are selected as in every list, to delete them together.
+- Export: what the grid shows (its filters, sort and columns, saved or
+  not) as a CSV file or an Excel workbook, from the table's menu. In the
+  workbook numbers stay numbers and dates stay dates; times are in the
+  reader's own time zone. Large tables stream: the download starts at once.
+- Import: a CSV, TSV or Excel (.xlsx) file into a new table (Import on
+  Home) or its rows into a table (Import rows in the table's menu). The
+  preview shows the first rows with each column's kind guessed from all
+  its values (number, currency, yes/no, date, date and time, choice,
+  link, email, text); change a column's name or kind, or skip it; into a
+  table, columns match by name. The import runs in the background with
+  its progress and can be cancelled (nothing it wrote stays). Rows that
+  do not fit are left out and listed with why, and can be downloaded as
+  a CSV to fix and import again. Separators, Excel's Windows encoding,
+  decimal commas, thousands, day- or month-first dates are read as
+  written. Up to 200,000 rows and 500 columns.
+
+## Mail
+
+Mail stays on the mail servers; Hearth keeps only how to reach each
+mailbox.
+
+- Select conversations (as in every list, see What works now) to mark
+  them read or unread, star, archive, delete or move to junk together.
+- Mailboxes on JMAP servers (inbuxa, Stalwart, Fastmail) and on IMAP and
+  SMTP servers (Gmail, Outlook, iCloud, Dovecot and others) appear in the
+  same screens.
+- Each mailbox signs in on its own: with the mail server's own sign-in page
+  (OAuth), or a password, app password or API token. Gmail and Microsoft
+  accounts can use their own sign-in pages when the server has an OAuth
+  client for them. Signing in to Hearth does not open mail by itself.
+- Passwords and tokens are sealed with the master key and never reach the
+  browser: the web app's requests go through Hearth, which adds the
+  sign-in.
+- Your own Hearth Mail address is your native mailbox: listed first,
+  the sender of new mail by default, removed only by an admin. Gmail,
+  Microsoft and any other IMAP or JMAP mailbox are added beside it.
+- A Hearth Mail mailbox for every new member (Administration,
+  Mailboxes): made on Hearth Mail through its management API when an
+  invitation is accepted or someone first signs in through the
+  organisation's provider, at the address pattern (first.last,
+  firstlast, flast, first or the username) on the admin's domain, with
+  its quota, and connected as the person's own mailbox. When the account
+  is deleted the mailbox is locked and kept for the admin's number of
+  days, then deleted. Needs MAIL_PROVISION_URL and its key.
+- A mail policy, for everyone or per group (Administration, Security;
+  the strictest wins): organisation mail only, or only mailboxes on
+  allowed domains, beside the person's own. The server refuses a mailbox
+  it does not allow when it is added and at every use (reading, syncing,
+  sending); one added before is switched off with a notice, and nothing
+  is deleted on its server.
+- All mailboxes together or one at a time, from the Mailboxes list in the
+  sidebar or, on a phone, the mailbox sheet behind the avatar in Mail's
+  header. The folders (Inbox, Starred, Sent, Drafts, Archive, Junk,
+  Trash) apply to what is selected; each mailbox has its own colour,
+  shown on its rows in the combined inbox and changeable in Mail
+  settings.
+- Conversations; stars, archive, junk, move; keyboard shortcuts.
+- New mail arrives by itself, through Hearth's one live stream: the server
+  follows every mailbox (JMAP push, IMAP IDLE), so the unread count in the
+  launcher and desktop notifications work on every screen.
+- Drafts save themselves; Send can be undone for five seconds; replies come
+  from the address the mail was sent to, new mail from the selected
+  mailbox (with All mailboxes, the native one).
+- A composer like Outlook's: fonts and sizes (and your own default),
+  text and highlight colours, bold, italic, underline, strikethrough,
+  alignment, headings, bullets and numbering with indent, quotes, links,
+  tables with rows and columns added and removed, pictures in the text
+  (pasted, dropped or from Files, resized by a handle), clear formatting,
+  undo and redo. Pasting from Word or Google Docs keeps the structure and
+  drops the clutter. Messages go out as plain, standard HTML with inline
+  styles and pictures inside the message, plus a plain-text version.
+- Write in a corner window, the full window, or a window of its own
+  while you read other mail.
+- A signature for each address you send from, with formatting and a
+  picture; added to new mail, to replies and forwards, or both, above or
+  below the quoted message, and swapped when you change From.
+- Send later, snooze and "remind me if no reply" run on Hearth's scheduler,
+  to the second, with every browser closed.
+- Attach files from Files without downloading them first, send large files
+  as share links, and save attachments into Files.
+- Meeting invitations show as a card with the people and clashes with your
+  calendar; Accept, Maybe and Decline put the event in Hearth Calendar and
+  answer the organiser from your mailbox. Add to calendar for bookings and
+  appointments a message mentions, with Join for a video meeting link and
+  "In your calendar" once the event is there; a deadline ("expires on",
+  "due by") becomes a task or a reminder at that time.
+- Recipients come from Hearth Contacts; a sender's signature can fill in a
+  contact card after you check it.
+- Out of office, rules and blocked senders (Sieve) where the server offers
+  them; one-click unsubscribe; print.
+- Search by words and by meaning, fused into one ranking; similar
+  messages; mail in Hearth's search box and in the one search of
+  everything ("Search everything" below).
+- Hearth can be the browser's handler for mailto: links.
+
+Mail is part of Hearth's one search index, like files: on for everyone,
+and each person can switch the search of their own mail off in Settings,
+Search, which takes it out of the index at once. A mailbox is found only
+by its owner.
+
+Planned, not built: native integration with Hearth Mail, the suite's
+mail server. Invitations go into Hearth Calendar as they arrive. Phones
+get calendars and contacts from Hearth through Hearth Mail's ActiveSync.
+Recipients and the directory come from Hearth Contacts on every client,
+mail programs sign in with Hearth app passwords, and mail joins Hearth's
+shared search ([the plan](docs/mail-integration.md)).
+
+## Talk
+
+Hearth's own chat, encrypted on the device (phase 9; the plan is
+docs/plans/talk.md, the formats docs/talk-format.md). The encryption has
+not been reviewed by an outside party yet.
+
+- Direct chats and groups between people with accounts on this Hearth,
+  guests included; a group's owner, renaming, adding and leaving.
+- Conversations that start with nobody else in them: a name, a
+  description and a picture, people added later. Note to self, a chat
+  with yourself for notes and pictures.
+- Open conversations: listed in Browse for everyone in the organisation,
+  or for one team, to join by themselves; and a conversation link any
+  signed-in member can join by. Those who join read the history from
+  before, without waiting for a member to be online (the conversation
+  keeps a sealed copy of its keys while it is open or has a link; each
+  release is in the audit log).
+- Messages are sealed in the browser by Hearth's crypto core (Rust, as
+  WebAssembly, in a worker) and opened there; the server stores and orders
+  sealed bytes only.
+- Nothing to manage: signing in on a new device opens every earlier
+  message, with no key, recovery phrase or device check. By default Hearth
+  keeps a sealed copy of each person's key (TALK_SEALED_COPY_DEFAULT), so
+  any sign-in works, after an admin password reset too; each release of it
+  is in the audit log.
+- People added to a group read its history from before they joined.
+  Someone added before they first opened Talk gets the keys from the next
+  member's device that is online.
+- Live delivery, typing and presence (online, away, last seen) over the
+  one event stream; switches in Settings, Talk for online status, last
+  seen and typing, and "Require two-factor to open messages".
+- One order per chat, a message sent twice stored once, messages written
+  offline sent on reconnect, read state shared by all of a person's
+  devices.
+- Reactions: any emoji on a message, from a quick row or the full emoji
+  picker, shown live to everyone in the chat and taken back with a second
+  press; sealed like messages, and never counted as unread.
+- An emoji picker in the composer: every emoji of Unicode 15.1 by group
+  and by name, recent ones first.
+- GIFs and stickers from GIPHY (an admin switch, with GIPHY_API_KEY), and
+  sticker packs an admin uploads; a pack's sticker is sealed on the device
+  and sent like a picture.
+- xkcd: "/xkcd" with a number or words (title, alt text, transcript), or
+  the picker's xkcd tab, posts the comic as a card with its picture, alt
+  text and a link; the index is refreshed daily from xkcd.com.
+- A file's own chat: Chat in a file's row menu or details (Files) and in
+  the Office editor's bar opens that file's room, sealed like any chat
+  and listed in Talk under the file's name; anyone who can read the file
+  can join it, and reads its history once a member's device shares the
+  keys. Membership follows the file: whoever can no longer read it (the
+  share taken back or expired, out of the team, group or team folder,
+  switched off, the file deleted or moved away) is taken out, and the
+  next message goes under a new key they never get. A daily check
+  (talk.file_access_sweep) catches anything else.
+- Voice and video calls from any chat or conversation, one person or a
+  group: mute, camera off, switching between a phone's cameras, sharing a
+  screen from a computer, raising a hand, choosing the microphone, camera
+  and speaker, a speaker view and a grid, and a small call in the corner
+  while reading other chats or apps. A call rings on every Hearth screen
+  of the others (with the browser's notification when the tab is in the
+  background, and a notification under the bell); a call going on shows
+  in the chat with who is in it and Join, and each call leaves a line
+  (answered and how long, or missed). Media is encrypted end to end with
+  LiveKit's frame encryption under a key sealed into the chat like a
+  message; someone taken out of the chat during a call is taken out of
+  it and the others move to a new key. Hearth's own LiveKit carries the
+  media (deploy part `calls`), with TURN over TLS on port 443 for
+  networks that allow nothing else.
+- The Copilot in a chat: off by default, let in from the chat's details
+  (either person of a direct chat, a group's owner) and marked in the
+  chat's header for everyone. "@Copilot" followed by a question or
+  "summarise" gets an answer in the chat. Only the asking member's device
+  opens the recent messages (at most 50) and hands them to the Copilot
+  for that one question; nothing is kept. In a chat it is not in,
+  "@Copilot" sends nothing anywhere.
+
+## Dictate
+
+Voice typing, as in Word: press the microphone beside a text field and
+speak.
+
+- Words still being heard show grey at the cursor and turn black when
+  final.
+- Spoken commands: "new line", "new paragraph", "full stop", "comma" and
+  "question mark".
+- In mail compose, file comments, task notes, event descriptions and
+  Notes pages.
+- Settings, Dictate: the spoken language and the speech model (the
+  admins' default or another, such as deepgram-nova-3-medical for
+  medical words). Administration, Dictate: the default model, one stored
+  setting (groq-whisper-large-v3-turbo until changed).
+- The models offered are the ones LiteLLM lists for speech to text.
+- The browser cuts speech into short pieces at pauses and sends each to
+  Hearth, which passes it to LiteLLM's /audio/transcriptions; nothing goes
+  to a provider directly, and the LiteLLM key stays on the server.
+- No audio is kept: each piece lives in one request's memory.
+- A refused microphone or a failing model is said plainly beside the
+  button.
+- The delay from the end of speech to the final words is about 0.7 to
+  0.9 seconds with groq-whisper-large-v3-turbo: half a second of quiet to
+  tell the sentence is over, then the model.
+
+Dictate needs LITELLM_URL and LITELLM_KEY_FILE; without them the
+microphone is not shown.
+
+## Reader
+
+A reading view for EPUB books and PDFs, at /reader/<file id>.
+
+- The bar: back, the title with the chapter or page and the percentage,
+  then Contents, Find, Highlights, Text and display, Read aloud and More
+  (Bookmark, All highlights, Show in Files). Text and display opens
+  under its button, a sheet on a phone; changes apply at once.
+
+- EPUB books open in it from Files; PDFs from their workspace. The
+  Library (in Files' navigation) lists what one has opened: Continue
+  reading on top, then everything latest first, with each book's cover,
+  title and author, how far one is and how many highlights; All, Books
+  and PDFs narrow it, and so do one's own shelves (Shelves makes them). A
+  PDF's cover is its first page.
+- Links to a place: /reader/<id>?page=N (a PDF), ?chapter=N with
+  &fragment=<id> (a book), ?q=<words> marks words there, ?mark=<id> opens
+  at a highlight. Following a link does not move one's saved place until
+  one reads on.
+- Where one is in each file is kept per person and the reader goes back
+  there on every device, to the page and how far down it (in a book, the
+  first words on screen); it is saved as one stops scrolling and at once
+  when the tab is hidden or closed. The bar shows the chapter or page
+  and the percentage.
+- Find: words or a quoted phrase in the book or PDF being read, every
+  place listed in order with the words around it; a result goes there
+  and marks the words. Searched on the server (a PDF through the
+  content index, once it has read the file; every page is read).
+- Highlights in five colours, as a highlight, an underline or a
+  strike-through, and notes on them: select text and the selection bar
+  offers the colours, the style, Note, Look up, Copy and Read from here. They are one's own, kept in Hearth's database and never
+  written into the file or shown to anyone else; the side panel lists
+  them and goes to each. Bookmarks keep places to come back to.
+- Look up: select a word or a phrase and press Look up on the selection
+  bar. A word (or a set phrase such as "look up") shows its definitions
+  by part of speech, with an example, from Open English WordNet, then
+  its words in Spanish, French or English from Wiktionary, by sense,
+  with Copy. Inflected words find their headword ("ran", "geese",
+  "casas"). A longer selection, or a word the dictionary has no
+  translation for, is translated by the server's LibreTranslate,
+  sentence by sentence as it comes back. The language chosen last is
+  kept per person; a book's own language is not offered. A popover by
+  the selection on a computer, a sheet on a phone. The dictionaries are
+  on the server (`hearth dict import`); what one looks up is neither
+  kept nor logged.
+- Highlights (Files' navigation, under Library): every highlight in every
+  book and PDF, newest first, found by its words or note and narrowed to
+  a colour; each opens its file there. Export one file's highlights or
+  all of them as Markdown, CSV or JSON, or as a new page in Notes.
+- Books: the table of contents, chapter by chapter, Auto (light or dark
+  as Hearth is, the default), light, sepia or dark, text size, column width, typeface (the book serif, Literata, a sans
+  serif, Atkinson Hyperlegible), line spacing and margins, scrolled or in
+  pages turned with the arrow keys, a tap near either side or a swipe. The book's chapters are cleaned on the
+  server (no scripts, forms, styles or outside pictures) and shown in
+  Hearth's own reading column.
+- PDFs: every page at its own size and turn, drawn as it comes near the
+  screen and let go when far away, with selectable text and the same
+  colours; read dark, the page is inverted and its photos keep their own
+  colours (a scanned page of print goes dark with the text); the PDF's
+  outline is its Contents.
+- Zoom on PDFs: zoom out, the zoom menu (Fit width, Fit page, 50 to
+  400 %) and zoom in, in the bar (in Text and display on a phone); Ctrl
+  or Cmd with + - 0 or the wheel, a trackpad's pinch, two fingers' pinch
+  (with a pan as one pinches) and a double tap, to the column tapped and
+  again back to Fit width. The point under the fingers or the cursor
+  stays put, highlights and selecting stay on their words, and the zoom
+  is kept per file with one's place. Past the canvas limit (16.7 million
+  pixels, iPhone and iPad Safari's) the part of the page on screen is
+  drawn sharp over the rest, so a page at 400 % is as crisp as at 100 %.
+  The same in the native apps' web views.
+- Read aloud: from the first sentence on screen, sentence by sentence,
+  the sentence being read marked on the page, with pause, skip, stop and
+  speed. While it reads, a click or tap on any sentence reads from
+  there; Read from here on a selection starts from that sentence.
+  Multi-column PDFs are read column by column, whatever order the file
+  stores its text in. The words go to Hearth, which passes them to
+  LiteLLM's /audio/speech; nothing goes to a provider directly and
+  nothing is kept.
+- Settings, Reader: one's own speech model, voice and speed.
+  Administration, Reader: the default model and voice
+  (openrouter-kokoro-82m-tts with af_heart until changed). The models
+  offered are the ones LiteLLM lists for speech. For Kokoro, OpenAI,
+  Deepgram Aura 2, Orpheus, Sesame and Gemini speech models the voice is
+  picked from a list, with Play sample; for any other model it is typed,
+  and Save tries it once and refuses a voice the model does not take.
+
+Read aloud needs LITELLM_URL and LITELLM_KEY_FILE; without them its
+button is not shown. Look up's definitions and words need the
+dictionaries imported once:
+
+```
+hearth dict import wordnet english-wordnet-2025.xml.gz
+hearth dict import wiktionary-en --version 2026-10-30 kaikki.org-dictionary-English.jsonl.gz
+hearth dict import wiktionary-es --version 2026-10-30 kaikki.org-dictionary-Spanish.jsonl.gz
+hearth dict import wiktionary-fr --version 2026-10-30 kaikki.org-dictionary-French.jsonl.gz
+```
+
+(the files as published by
+[Open English WordNet](https://github.com/globalwordnet/english-wordnet/releases)
+and [kaikki.org](https://kaikki.org/dictionary/); `-` reads one from
+stdin). Phrases need LIBRETRANSLATE_URL. Administration, Reader shows
+which dictionaries are in and whether the translation server answers.
+Only people who can read a file can open it in the reader.
+
+## PDF
+
+A workspace for PDFs, at /pdf/<file id>: PDFs open in it from Files (the
+plain viewer is used when the server has no PDF engine). /pdf lists the
+PDFs one worked on lately and the tools that start without a document.
+
+- View: pages drawn as they scroll into view, search with every match
+  marked, zoom, page numbers, thumbnails.
+- Comment and mark up: highlight, draw, text boxes, picture stamps and
+  comments; fill in forms on the page. Save writes them into the file as
+  its next version; the earlier one stays in the version history.
+- Pages: pick pages (shift-click for a run), turn, delete, move (drag a
+  thumbnail, or Move to), insert a blank page or another PDF's pages, copy
+  pages into a new PDF, split every few pages, before picked pages or into
+  ranges, reverse their order, crop them (a box drawn on a page, or
+  margins in millimetres; Uncrop shows the whole page again), turn their
+  content by any angle (shrunk to keep the whole page, or not), fit them
+  to A4 or Letter (the whole page, or filling the sheet), with links,
+  comments, form fields and bookmarks moving with the content, and find
+  the blank pages (scanned blank pages too), picked for a look before
+  they are deleted.
+- Marks on the pages: a watermark (text in any script, or a picture; its
+  opacity, angle and size, on top of the page or behind it), a header
+  and footer (left, centre and right, with the page number, the page
+  count and the date), page numbers (position, format such as "Page 1
+  of 9", first number, all pages or all but the first). Undo takes each
+  back; Remove all takes the file's marks of that kind away.
+- Document: the title, author, subject and keywords, edited; the
+  bookmarks (added at the page in view, renamed, moved up, down, in and
+  out, pointed at another page, deleted); attachments added from Files,
+  saved to Files and deleted.
+- Edit: one mode, no choices to make first. Click text to edit it, click
+  a picture to select it, click an empty spot to type new text there (in
+  the family, size and colour of the text nearest to it). Undo and redo
+  cover every edit.
+- A line that grows longer stays one line: its box widens into the free
+  room beside it (both ways for centred text), and the handles on the
+  box's sides widen or narrow it by hand; it wraps only where there is
+  no room, and Shrink to fit stays a choice.
+- Stamps: Approved, Draft, Confidential and the other standard stamps,
+  or a picture from Files, placed where you put them and sized by their
+  corners.
+- Edit text in place: click into a paragraph and type, as in a word
+  processor: the caret lands where one clicks, selection with the mouse
+  and the keys, copy and paste, bold and italic where the document has
+  those faces, undo and redo. Text rewraps inside its paragraph's width
+  and the paragraph grows or shrinks downward; nothing else on the page
+  moves. If it would run into the text below, it says so and offers to
+  shrink it to fit or keep it. The paragraph keeps its own fonts, sizes,
+  colours and spacing; letters its font lacks are asked about at the
+  paragraph. Each paragraph is saved when one leaves it, as an update to
+  the file, after a check that nothing outside it moved and that it reads
+  back as typed; a save that fails the check changes nothing. On phones a tap opens the paragraph's text in a sheet at the
+  bottom.
+- Pictures: a selected picture is moved by dragging it and resized from
+  any of its four corners (mouse, finger or pen; the arrow keys move it
+  too), cropped with its own handles, turned, flipped, replaced (the new
+  picture keeps its own shape, upright, centred in the old one's box) or
+  deleted; Add a picture places one in its own shape, ready to move. The
+  picture's own data is never stored again: moving, resizing and
+  cropping change only where and how much of it is drawn.
+- Edit more: find and replace across the document. Scanned pages have no
+  text to edit until their text is recognised; a full-page scan is the
+  page itself, so a click on it adds text.
+- Prepare form: a row of field kinds across the page (text, date, check
+  box, radio, drop-down, signature, initials, date signed); choose one
+  and click where it goes, or drag its box. Fields are named from the
+  label printed beside them, moved and resized by their handles or the
+  arrow keys, duplicated, aligned, made required, given choices and a
+  text size in a small popover. Find fields proposes the blanks of a
+  printed form (lines, boxes, check boxes, signature lines) to keep or
+  leave out. Preview tries the form; Send for signature hands it to
+  Request signatures. New PDF form in Files starts one from a blank page
+  or from a PDF or document.
+- Fill & Sign: a PDF that asks for something says so in a bar ("This
+  document has 3 fields to fill and 1 place to sign"). Fill & Sign leads
+  through it, required fields first, then in reading order: each field
+  focused in turn, Next and Previous, and at the foot of the screen on
+  phones, above the keyboard. Places to sign take a saved signature or
+  initials or one drawn there; dates default to today, names to yours.
+  Every place is a suggestion that can be moved, resized or skipped.
+  Places are found in form fields and signature fields, and in flat and
+  scanned documents from their labels ("Signature", "Date", "Print name",
+  "Initials", in English and the main words in German, French, Spanish
+  and Portuguese) and the lines and boxes beside them. Each document is
+  analysed once in the background when it is uploaded (a copy or an
+  unchanged file is not analysed again); placing writes an update to the
+  file, so its pages keep their structure.
+- Redact: boxes, words and phrases, and patterns (email addresses, phone
+  numbers, dates, card numbers, IBANs, US social security numbers), with
+  the matches shown first. What is under them is removed from the file,
+  not covered, into a new file "name (redacted).pdf" (the original's
+  versions would still hold it); the saved file is read again and every
+  check is listed, and nothing is saved if anything readable is left.
+  Optionally also removes metadata, bookmarks, attachments and hidden
+  text.
+- Recognise text (OCR) on scanned pages, so they can be searched and
+  their text selected; the pictures stay as they are. Columns are read in
+  order, and the words of a page photographed at an angle follow its
+  lines. English.
+- Make smaller (keeping the quality, or with smaller pictures for
+  phones); the result is kept only when it is smaller.
+- Passwords: a protected copy next to the PDF (AES-256; a password to
+  open it, and printing, changes and copying restricted under a
+  permissions password). A PDF with a password opens to a password
+  field that removes it, as its new version. Restrictions are lifted
+  only with the permissions password.
+- Export to Word, PowerPoint, RTF, HTML, Markdown or plain text, next to
+  the PDF; pages to pictures (PNG, JPEG or WebP at 72, 150 or 300 dpi:
+  one page as the picture, more as a zip); print layouts as a new PDF
+  (2, 4, 6, 9 or 16 pages to a sheet, or a booklet, on A4 or Letter).
+- Remove comments and hidden data (metadata, attachments, form fields,
+  hidden text and layers, bookmarks, links and scripts, private data),
+  each kind listed with its count; Repair writes a damaged PDF anew from
+  what can be read of it.
+- Long jobs show how long they have been working and can be cancelled.
+- Compare with an older version or another PDF: the pages side by side
+  with the changed words lightly tinted and outlined, and the changes
+  listed by page; two documents that share little are said to be mostly
+  different instead of marked word by word.
+- The PDF app (in the launcher, under Tools): the PDFs worked on lately,
+  New PDF, Merge and Convert to PDF in its navigation, and Signing below
+  them.
+- New PDFs: blank, from typed text, or from pictures a page each (PNG,
+  JPEG, HEIC, WebP, AVIF, TIFF, GIF, BMP; photos the camera stored turned
+  are put upright) (Files' New menu, the PDF app). Merge PDFs in a
+  chosen order.
+- Convert documents, spreadsheets and presentations to PDF (the PDF tab of
+  a file's details in Files, or the PDF app), through Hearth Office
+  (OFFICE_JWT_SECRET). Every sheet of a workbook is printed, each within its print
+  area. Off while Office is off.
+- Links to the reader, signing and verifying for the open PDF.
+- Text Hearth writes onto pages (added text, a new PDF from text, form
+  values, comb fields and list boxes included) is drawn in its own
+  script: Yoruba with its dots and tones, Arabic and Hebrew (right to
+  left), Devanagari, Chinese, Japanese, Korean and emoji, from the fonts
+  in PDF_FONTS_DIR as embedded subsets, so it can be copied and searched.
+  Western European text stays in the standard fonts.
+- Edited text keeps its font when the PDF carries only part of it: a
+  letter the PDF's copy of Georgia, Times New Roman, Arial or another of
+  Microsoft's core fonts lacks is written in the complete font from
+  PDF_SERVER_FONTS_DIR (the Office core fonts on the server), not in a
+  stand-in. Fonts not in that folder still ask before a similar face is
+  used.
+
+Everything that changes a file goes through the same checks as any other
+change: people who can only read a file can view, search and export it
+but change nothing. The tools run in Hearth's PDF engine (pdf/), one
+limited process per job.
+
+What an edit preserves:
+
+- Everything outside what was edited stays where it was: the same fonts
+  (embedded and subset fonts are reused, never swapped), positions,
+  spacing, line breaks, colours, transparency, layers, links, bookmarks,
+  tags, metadata and attachments.
+- Edits, comments and form values are saved as an update appended to the
+  file, so pages that were not touched keep their content byte for byte
+  and existing signatures stay valid where the change is one they allow
+  (comments, form filling).
+- On a signed PDF, a change that would make the signatures invalid (page
+  edits, text, pictures, fields, text recognition) asks first and is not
+  saved without a yes.
+- A typed letter the paragraph's own font has no glyph for is asked
+  about at the paragraph: drawn in a similar font, or removed. The face
+  of the text is never swapped silently.
+- An edited paragraph wraps inside its own width: text never runs on
+  into the next column or over what is beside it.
+- Copying pages to a new PDF and splitting keep the document's
+  information, metadata and tags; the copied pages are the originals.
+- Make smaller, keeping the quality, stores pictures as they are; only
+  "Smaller pictures, for phones" lowers their resolution.
+- Redaction writes a new file and removes, besides what was marked, only
+  whole glyphs the marks touch, drawings they touch (filled rectangles
+  such as backgrounds keep their uncovered parts) and metadata that
+  repeats removed text.
+- Dynamic XFA forms open read-only: changing them would lose the form.
+
+## Search everything
+
+Hearth keeps one content index of the text of everything each person can
+read: their files, what is shared with them, spaces' document
+libraries and pages, Notes pages, and their mail. One search covers all
+of it; each result says what it is and opens in its own app.
+
+- Calendar events, tasks and contacts are in the same index: an event is
+  found by its title, place, description or attendees, a task by its
+  words, a contact by name, organisation, address, telephone number or
+  note. Each hit says what it is and opens in Calendar, Tasks or
+  Contacts. A calendar or address book shared with you is searched too;
+  an event marked private is found by its owner only; subscribed
+  calendars are not indexed.
+
+- The header's search lists matches "In contents" beside names, with the
+  matched words marked in the passage; a PDF opens at the passage's page.
+  The header matches the words typed; the Copilot searches by words and
+  meaning.
+- Spaces' published pages (pages, news, wiki) and the rows of tables (a
+  space's lists and your own tables) are found the same way, by the
+  people who may read them, and open in their space or table. Drafts and
+  changes waiting for approval are never indexed.
+- Two finders at once: the exact words (codes, invoice and part numbers,
+  names, doses) in Postgres's full-text search, and the meaning (the same
+  thing said in other words) through an embedding model, fused by rank.
+- Search by meaning has a cutoff per embedding model: a part less similar
+  to the question than that is not a match, so a question about nothing
+  you hold finds nothing by meaning. Word matches are never cut.
+- One vector collection for everyone, laid out by storage (a home, a team
+  folder, a library): each storage's parts are kept together with a search
+  graph of their own, and a search asks each place the person reads in,
+  so searches stay fast as the number of accounts grows.
+- Word, Excel, PowerPoint, OpenDocument, PDF, HTML, text, Markdown and
+  code files are read on the server. PDFs of any size are read page by
+  page where they are stored, every page for search by words; Office
+  files over 40 MB are not read; of a larger plain-text file the first
+  8 MB.
+- Scans and pictures are read by text recognition in the background
+  (English; PaddleOCR's PP-OCRv6 models, columns in reading order), a
+  page at a time, at the lowest processor priority and never while the
+  server is busy, a few pages a minute by day and faster at night
+  (Administration, Search index). A smaller, faster model reads while
+  the server is loaded, and pages read by it or by the earlier reader
+  are read again when there is room. Their words are found by search
+  and read by the Copilot; the file itself is never changed. "Recognise
+  text" in the PDF workspace still writes a text layer into a PDF, at
+  once, when asked.
+- Permissions are applied at every search, from what the person may read
+  at that moment: a share withdrawn stops matching at once, and every hit
+  is checked through Files before any of its text is shown. Counts and
+  passages are never taken from what the person cannot open.
+- Folders encrypted end to end are never indexed. Folders encrypted at
+  rest are indexed (their text sits in Hearth's database). External
+  storages are not indexed.
+- Changes are indexed in the background, a few seconds after a save: the
+  index follows the file system's change feed, so unchanged files are
+  never read again, and a copy of a file is not read or embedded again.
+  Existing files are indexed by a backfill that pauses while the server
+  is busy and runs faster at night.
+- Personal ranking: among results that match equally well, what you
+  work with comes first: the documents you opened, edited or shared
+  lately, and those from people you mail, meet or share with. Each count
+  fades by half every thirty days. It is yours alone: only your own
+  searches read it, nobody can list it, Settings, Search has a Clear
+  button, and the administrators can switch it off for everyone, which
+  deletes it.
+- Settings, Search: folders of your own files kept out of search.
+- Administration, Search index: on or off, the embedding model for search
+  by meaning (Off, or one LiteLLM offers, with the number of parts to
+  embed shown first) and its least similarity (filled in for models
+  Hearth has calibrated), the backlog's pace by day and at night, the counts,
+  the documents not indexed with the reason, "Read every file again", and
+  Personal ranking on or off.
+- The Copilot's search tool uses the same index (below).
+
+## Copilot
+
+An assistant across Hearth, in a panel beside any app (the sparkle button
+in the header), and an app of its own: Copilot in the launcher, right
+after Files (or the panel's "Open full screen" button), opens its screen
+with the chat history and shared chats. It is listed for the people who
+may use it: set up, switched on in Administration, and not for guests.
+
+![The Copilot beside Files: "this folder" read after a Confirm, the answer citing both files](docs/screenshots/copilot-panel.png)
+
+- It reads with your own permissions and nothing more: your files and
+  those shared with you, your mailboxes, your calendars, address books
+  and task lists and those shared with you, and the spaces you may read.
+  Folders encrypted end to end are never read (Hearth cannot read them);
+  the Copilot says so.
+- Answers cite their sources with numbers in the text, 1, 2, 3 in the
+  order the answer cites them, one number per source however often it
+  is cited. Under the answer, one compact row ("6 sources", with the
+  sources' kinds as small icons) opens into a numbered list of those
+  sources: each one's kind (file, page of a book or PDF, note, mail,
+  event, contact, task, space page, web page, PubMed record), title and
+  place. The browser remembers, per answer, whether the list was left
+  open. A number or a row opens the source at the passage cited: a PDF or book at the
+  cited page with the words searched for marked, a message, an event or
+  a note in its app, a web page in a new tab. On a computer, pointing at
+  a number previews its source. Copy answer keeps the numbers and adds
+  the sources as a numbered list with their addresses. A file's row
+  ends in Show, which opens Files at its folder with the file selected;
+  a cited event opens on its day with the event open.
+- What the Copilot did on the way to an answer (its thoughts, the
+  searches and reads) is one quiet line above it, such as "Searched
+  PubMed, read 4 papers · 12 s", which opens into the full list of
+  thoughts and steps. A step that failed is listed there, not in the
+  line, unless the whole answer failed. While an answer is written, the
+  line shows the step under way. The browser remembers, per answer,
+  whether the list was left open.
+- Answers are written in smoothly, word by word, and appear already
+  formatted: a table shows up once its first row is whole and then grows
+  a row at a time; code blocks, formulas, bold text and links appear once
+  they are complete, never as raw Markdown.
+- General questions get a direct answer from the model's own knowledge,
+  whatever you have open; your files, mail and the rest are used only
+  when the question is about them ("my files", "this folder", a named or
+  attached file, the open document when you say "this", your own things
+  such as "my sourdough" or "the trip I planned"). Things that
+  change (news, prices, results) are searched on the web, studies and
+  evidence in PubMed, when those are switched on. It knows today's date
+  and time in your time zone.
+- It reads the text of documents on the server: Word, Excel, PowerPoint,
+  OpenDocument, PDF (through PDFium), text, Markdown, HTML, Typst, CSV,
+  JSON, LaTeX, BibTeX and source code. Long files are read in parts.
+- Books and long PDFs: name one ("in my history of Rome, what does it say
+  about ...", "summarise chapter 12 of ..."), attach it, or ask from
+  beside a book open in the reader or a PDF open in the PDF workspace,
+  and the Copilot works on that file directly, whatever its length. It
+  searches every page (by words everywhere, by meaning on the first 200
+  pages), reads the pages or the chapter it needs, and finds chapters in
+  the book's table of contents. Each passage is cited by its page or
+  chapter and opens there. EPUB books are read the same way.
+- Actions are proposed, never done unasked: a draft in your Drafts folder,
+  an event, a task, a new text or Markdown file, a folder's files read for
+  a summary; sending, replying to and forwarding mail (with attachments
+  from Files), moving, archiving, trashing, marking and flagging mail;
+  editing a text file (the changes shown line by line, the old text kept
+  as a version), renaming, moving, copying, tagging, sharing (with people,
+  groups, by mail or as a link with expiry and password) and deleting
+  files to the trash; changing, moving and cancelling events, inviting
+  people and answering invitations (the card says who is told, and how),
+  changing and completing tasks, adding and changing contacts; writing a
+  note page and adding to one; filling in a PDF form field by field (the
+  form as it was kept as a version) and sending a PDF for signing at the
+  places to sign found on it; writing a space page, wiki page or news post,
+  editing a page's text (the changes shown line by line) and adding or
+  changing list items, with your role on the space; moving a Deck card
+  to another stack, assigning it, labelling it, setting its due date,
+  commenting on it and archiving it (the card before and after); writing
+  a Word document, an Excel workbook (from tables) or a PowerPoint
+  presentation (a title slide, a slide per heading, long text shrunk a
+  little or carried over to more slides so nothing runs off a slide,
+  tables as tables, "Notes:" as speaker notes) into Files; saving an answer as a
+  Markdown file or a PDF with its sources listed. Each shows what it will do, every
+  recipient and the whole message included, with Confirm and Decline;
+  only Confirm runs it, as you. A document's text is shown formatted,
+  a few lines with Show all. Recipients not in your contacts are
+  pointed out. A change confirmed after someone else changed the same
+  thing is refused, not written over theirs.
+- Open, a source or Show opened from the panel on a phone (or wherever
+  the panel covers the app) tucks the panel away and shows the file; the
+  Copilot button brings the chat back as it was. On a wide screen the
+  file opens beside the panel.
+- Presentations: "make a presentation about ..." (or "of this", or from
+  files you name) gives a designed slide deck: the outline appears in the
+  chat within seconds, then each slide in its place as it is written (a
+  number of slides you name is the number made), in
+  one of ten themes (a calm default in the organisation's colour). Every
+  text is sized to fit its box in the fonts PowerPoint, Hearth Office and
+  LibreOffice draw it in; slides cite the chat's numbered sources and end
+  with a sources slide; speaker notes on every slide. Open a slide to see
+  it full size with its notes. It stays with the chat until you press
+  Save to Files (then Open in Office), or Download it. Every shape and
+  text is an editable PowerPoint shape.
+- Pictures on slides: your own pictures or a folder of them ("with the
+  photos in Trip 2026"), figures (line charts, pies, flowcharts and the
+  rest of the figure types) drawn in the deck's colours, and, when the
+  admins chose an image model, pictures made for the slides that need
+  one. The organisation's logo is on the title slide; the sources slide
+  links to each source.
+- Change it in the chat: "make slide 4 a timeline", "add a slide on
+  costs after 3", "take out slide 6", "put a picture of a lighthouse on
+  slide 2" or "make that picture warmer" change that slide alone; another
+  theme from the card redraws it at once.
+- Reports: "write a report on ..." gives a Word document made the same
+  way: the sections appear in the chat as they are written, side by side.
+  Numbered headings, lists, tables that fit the page with their header
+  repeated, figures and pictures with numbered captions, citations as
+  numbered references with the list on its own page, a title page with
+  the organisation's logo and colour, page numbers. It stays with the
+  chat until Save to Files (then Open in Office), or Download.
+- Infographics: "make an infographic of ..." gives a designed poster: a
+  title, key numbers, a few sections of short points (some with a
+  figure) and a takeaway, in the organisation's colour or one of six
+  named styles, landscape, portrait or square. Shown in the chat when it
+  is drawn; Save to Files or Download as a PNG.
+- Web search and reading: when an admin chooses a search tool (one set up
+  in LiteLLM), the Copilot searches the web and reads pages and PDFs, each
+  cited with its link. Pages are fetched from the open internet only,
+  never from the server's own network, without cookies. A page you name is
+  read even with web search off.
+- Literature: PubMed (with your own NCBI key from References, if you set
+  one), open full texts from PMC, arXiv, preprint servers (medRxiv,
+  bioRxiv and others through Europe PMC), a paper by DOI, PMID, PMCID or
+  arXiv number, each cited with its link; papers can be saved to your
+  References after a Confirm.
+- Pictures: with a model that sees pictures, the Copilot looks at a
+  picture in your files when you ask about it. It edits pictures (crop,
+  resize, rotate, flip, adjust light and colour, redact boxes, convert to
+  JPEG, PNG, WebP or AVIF) and writes SVG drawings, each after a Confirm,
+  saved as a copy or as a new version (the old one kept). SVGs are
+  cleaned of scripts, links and outside references, and shown as
+  pictures.
+- Figures: charts, plots, flowcharts, timelines, tables, concept maps and
+  more, drawn in the chat for light and dark pages and saved to Files as
+  SVG or PNG after a Confirm.
+- Image model: when an admin chooses one, the Copilot makes pictures from
+  a description and changes pictures (yours or ones it made); they are
+  shown in the chat and saved to Files only after a Confirm.
+- Any picture in a chat (a figure, a made picture, an attached picture, a
+  drawing) opens on a press in a viewer: fitted or full size, Download
+  under its name, Open in new tab, Save to Files (at the top of your
+  files) for a picture of your own chat, Close or Escape.
+- Tools for sending and changing things are loaded only when a chat needs
+  them, so a plain question is answered as fast as before.
+- Save as under any answer saves it, with its sources, as Markdown, PDF,
+  Word, PowerPoint or Excel at the top of your files.
+- It searches inside your files and notes by words and meaning
+  ("Search inside files and notes"), beside finding files by name.
+- In the panel, "this folder" means the folder you have open.
+- Chats are kept, renamed, pinned, put in folders, archived and deleted
+  (with Undo) from the history. A chat can be shared by link: anyone signed in to Hearth with the link reads it, and
+  no one but you can continue it.
+- Editing a question and sending it again, or asking for another answer
+  (with another model if you like), keeps the earlier one: a chat is a
+  tree of versions and answers, and any of them can be shown again.
+- Any chat model LiteLLM offers can answer any one question; the list
+  says which models see pictures.
+- History: folders (nested), pinned and archived chats, and search over
+  your own questions and answers, newest first, a page at a time.
+- Attachments: pictures and documents from Files (read where they are)
+  or uploaded from the device (kept in your "Copilot uploads" folder).
+  Pictures go to models that see them; documents are read whole, up to
+  about 150 000 words and what the chosen model can read. Attachments are
+  cited like any other source.
+- Answers stream as they are written, with the steps taken (searching
+  files, reading a message) shown as they run; Stop ends an answer, from
+  any tab or device, and keeps what was written. Each answer records its
+  model, its time to the first word, its tokens and, where LiteLLM names
+  a price, its cost.
+- A long chat opens at its newest turns at once; older ones come in as
+  you scroll up, without the page moving.
+- Answers are drawn as Markdown: code blocks with their language and a
+  copy button, tables that scroll inside their own box, and maths written
+  in TeX ($...$, $$...$$) drawn as formulas.
+- Each question has Copy and Edit; each answer Copy, Answer again, Answer
+  with another model and Branch from here (the next question follows
+  that answer). Arrows under a question or an answer move between its
+  versions. Each answer names its model; its time to the first word is
+  shown on hover.
+- The composer takes several lines, files by its button, pasted or
+  dropped anywhere on the chat (pictures shown as previews), and the
+  model for that question: LiteLLM's chat models, the ones used lately
+  first, those that see pictures marked. A picture for a model that does
+  not see pictures is said before sending. Offline, the composer says so
+  and waits. On a phone Enter is a new line and the Send button sends.
+- Keyboard: Enter sends, Shift+Enter is a new line, Esc stops the answer,
+  ↑ in an empty field edits the last question, Shift+Esc goes to the
+  field, Alt+N a new chat, Alt+R answers again, Alt+C copies the last
+  answer, ? lists them.
+- On a phone the history is a sheet over the chat, the composer stays
+  above the keyboard, and the panel covers the app with a list of chats
+  of its own.
+- Settings, Copilot: your chat model, Make pictures (off by default: the
+  Copilot draws diagrams and charts as SVG figures, which are more
+  accurate) and the image model it uses when on, each the default or one
+  the admins allow; the composer's model menu turns pictures on or off
+  for one chat. Web search on or off, Show steps (collapsed to one line,
+  the default; expanded; or hidden, the answer alone, with the steps
+  under the answer's ⋯ menu), the voice answers are
+  read aloud in (your Reader voice, or any voice the Reader offers), and
+  whether the Copilot may use your mail, files, calendar (with contacts
+  and tasks) and notes, each on until you switch it off. Each choice
+  applies from the next question. Read aloud under an answer plays it
+  in that voice.
+- Administration, Copilot: the Copilot on or off, the assistant in the
+  Office editor on or off, the default model, which the Office editor's
+  assistant uses too (one setting for both), and the chat and image
+  models people may choose besides the defaults. The models offered are
+  those LiteLLM lists for chat; a choice the admins later take off the
+  list is the default again.
+- Administration, Copilot, Web search: the LiteLLM search tool the
+  Copilot searches with (Off by default; LiteLLM's search tools are
+  listed).
+- Administration, Copilot, Image model: the LiteLLM image model the
+  Copilot makes and changes pictures with (Off by default; the models
+  LiteLLM lists as image generation are offered). The daily limits below
+  apply to its tools like any other.
+- Administration, Copilot also holds the title model (a chat model that
+  names new chats while their first answer is written; none by default,
+  and chats are then named by their first words) and this server's
+  limits: how many questions a day each person may ask, and how many
+  times a day each may use each of the Copilot's tools. None are set
+  unless an admin sets them.
+- Guests have no Copilot.
+
+Every model call goes through LiteLLM; the key stays on the server. The
+Copilot needs LITELLM_URL and LITELLM_KEY_FILE; without them it is not
+offered.
+
+## Office
+
+Documents, spreadsheets and presentations (.docx, .xlsx, .pptx, the
+OpenDocument formats and the older Office formats) open in Hearth
+Office, Hearth's fork of Euro-Office, full screen under Hearth's header, with a slim bar for the way
+back, the versions and sharing.
+
+![Two people editing one document in Hearth Office](docs/screenshots/office-coediting.png)
+
+- The engine reaches Hearth through its WOPI host (internal/office).
+  Every request it makes is checked in one place: a short-lived access token for
+  one person and one file (signed, and revocable: it lapses an hour after
+  its last use and never lasts more than ten hours), the engine's network
+  address against the allow list, its proof-key signature, and the
+  person's access to the file as it is at that moment. Removing a share,
+  a link or an account stops an open editor at its next request.
+- Saving is an ordinary write: the quota, the virus scan, the activity
+  feed and the sync clients see it, and the content it replaces becomes a
+  version. Hearth Office saves on every Save as well as when the last
+  editor leaves.
+- Converted ahead: when a document, spreadsheet or presentation is
+  uploaded or changed, a background job asks Hearth Office to convert it
+  for the editor then, so its next open does not wait for the
+  conversion. A file someone has open is left until they finish.
+  Converted copies are kept across engine updates (two Docker volumes).
+- An editor kept ready: on a computer, while Files lists office
+  documents, the editor is loaded in the background for the file type
+  listed most; opening such a file to edit shows it in that editor without
+  waiting for the editor to load (about a second sooner). It follows the
+  admins' "Prepare the editor in the background" switch, and is not used
+  on phones or on a costly connection.
+- Fewer round trips: an open in the editor kept ready gets the engine's
+  editor page with Hearth's own answer (Hearth's server asks the engine
+  for it), the converted document arrives with the editor's first
+  message instead of a download of its own, and an editor's address
+  tells the browser to connect to the engine before the page is read.
+- While a document is open, the engine's lock is also a file lock:
+  WebDAV and the sync clients get "locked" rather than overwriting it.
+- Co-editing: everyone with write access edits at once.
+- Phones: documents, spreadsheets and presentations open in the engine's
+  phone editor, full screen under a slim bar with the way back. A
+  document opens in its reader first and the pencil starts editing;
+  spreadsheets and presentations open editing. Formatting is in the
+  editor's top bar (the A with a pencil). The editor ends above the
+  on-screen keyboard and keeps clear of the notch and the home bar.
+- Shares: a read-only share opens read only; a public link opens read
+  only or editable as the link allows, and its visitor gives a name once.
+- Repair a copy: a damaged document, spreadsheet or presentation (cut
+  short, its zip index lost, broken XML, missing pictures, styles or
+  bookkeeping parts) gets a repaired copy beside it, "name
+  (repaired).docx", from the file's menu in Files (and from the editor
+  when the engine reports that a file does not open). The original is not changed; the copy lists
+  what it could not keep ("1 picture missing"). Word, Excel, PowerPoint
+  and OpenDocument files; done by Hearth itself, in milliseconds for a
+  typical file.
+- New: Files' New menu makes a document,
+  spreadsheet or presentation (blank in the admins' format, OOXML or ODF,
+  or from a shared template), then open it.
+![Administration, Office](docs/screenshots/office-admin.png)
+
+- Administration, Office: Office on or off, Hearth Office's addresses,
+  Hearth's address
+  for the engine, the allow list, who may use Office (groups), which file
+  types open, the format of new documents, shared templates, extra fonts,
+  secure view (a watermark, no download, print or copying out: for all
+  documents, read-only ones, shared ones, public links, links that hide
+  downloads, groups or tags), and whether the editor is prepared in the
+  background (on by default: when Files lists office documents, the
+  engine's service worker fetches the editor while the page is idle, so
+  a first open is as fast as a later one; never on data saver, 2G or 3G,
+  mobile data, or a phone that does not say what its connection is).
+  The editor's assistant is switched on, and its model chosen, in
+  Administration, Copilot, with the Copilot's.
+- Settings, Office: the editor's interface (tabbed or compact) and theme
+  (as Hearth, light or dark), and a Zotero key for the editor's Zotero
+  add-in (kept sealed, handed to the person's own editor only).
+- The editor wears Hearth's colours: Hearth writes the engine's colour
+  themes from theming into the folder it shares with the engine.
+- AI Tools in Hearth Office, a tab in all three editors: a chat beside
+  the document (a Copilot chat with the document's text as it is now, and
+  the Copilot's search, PubMed and References), and quick actions:
+  summarise, rewrite, simplify, expand, proofread, translate, suggest a
+  title, key points, contents, draft, explain a formula, notes to slides.
+  A model picker lists the chat models LiteLLM offers and starts on the
+  person's own model. Every answer is shown first and goes into the
+  document only when accepted, in a text document as a tracked change.
+  Off by default (Administration, Copilot, the Office assistant switch);
+  for signed-in people only. Requests go from the editor to Hearth's page
+  to Hearth's API with the person's session, then to LiteLLM, whose key
+  never leaves the server.
+- Thesaurus (Review tab and the right-click menu): synonyms from the
+  OpenOffice and LibreOffice thesauruses kept in the engine's image,
+  offline; English, other languages as data packs.
+- Spelling and grammar (Review tab): checked by Hearth's own LanguageTool
+  server (LANGUAGETOOL_URL), on a network with no way out; the editor
+  reaches it only through Hearth, and nothing is kept.
+- Speech input (Home tab): Dictate in the editor, recorded and recognised
+  on Hearth's page with the person's Dictate settings; the words go in at
+  the cursor.
+- Photo Editor (Plugins tab): crop, rotate and adjust a picture in the
+  document, in the browser. Citations and Zotero are under References
+  below.
+- The admins' extra fonts: Hearth Office picks them up from the shared
+  folder when it restarts.
+- Microsoft's core fonts for the web (Times New Roman, Arial, Georgia,
+  Verdana, Courier New, Trebuchet MS, Comic Sans MS, Impact, Webdings,
+  Andale Mono, Arial Black) in Hearth Office, in the editor and in
+  Convert to PDF. Their licence does not allow passing them on, so they
+  are not in the engine's image: the deploy fetches Microsoft's own
+  archives, checks them against pinned checksums and mounts the fonts
+  into the engine (deploy/docker-compose.yml, ops-ansible's office part).
+  Calibri and Cambria documents use Carlito and Caladea, which have the
+  same widths and are in the image.
+- Cascadia Code and Cascadia Mono, Microsoft's open coding fonts, in
+  every weight, in Hearth Office and Convert to PDF, fetched by the
+  deploy beside the core fonts.
+
+Secure view in Hearth Office draws the watermark from the open request,
+which the visitor's browser carries: it deters, but a technical visitor
+could remove it. Print, download and copying out are refused by the
+engine from what Hearth tells it directly.
+
+## Signing
+
+Signing PDFs, oneself or by others, in place of Nextcloud's LibreSign. It
+is the signing for Office users too. It is part of the PDF app: a section of its navigation (To sign,
+Sent, Request signatures, Sign a PDF, My signatures, Certificates,
+Verify).
+
+- Your signatures: drawn with a finger, pen or mouse, typed in one of
+  three script faces, or a photo of your signature with the paper taken
+  out. Several can be kept; one signature and one set of initials are the
+  defaults.
+- Needs my signature: a view in Files listing the requests waiting for
+  you and your own PDFs with an empty signature field or a place to sign;
+  PDFs in Files' lists carry a small Sign or Fill mark.
+- Requests start with their fields placed where the document has places
+  to sign, date, initial or name: given to the signers when the layout
+  names as many parties ("Tenant", "Landlord") or signature blocks as
+  there are signers, otherwise left for you to assign. Every field can be
+  moved, resized, given to another signer or removed before sending.
+- Dynamic XFA forms are not signed: signing would blank their pages for
+  most viewers.
+- Sign a PDF yourself: click where the signature goes and sign, either as
+  a picture only or as a certificate signature (PAdES) with your picture
+  in it. The signed file replaces the original, which stays as a version,
+  or is saved beside it.
+- A certificate signature, and the name, initials and text fields a
+  signer fills, show their words in their own script: Yoruba with its
+  dots and tones, Arabic and Hebrew (right to left), Devanagari, Chinese,
+  Japanese, Korean and emoji, in embedded subset fonts, so the text can be
+  copied and searched.
+- Certificates: your own (a .p12 or .pfx file, kept with your Office
+  settings so both use the same one), or one from Hearth's own signing
+  authority. Hearth's are trusted only where its authority certificate is
+  installed; Certificates offers it for download, and it is published at
+  /api/v1/signing/ca.crt with its revocation list at /api/v1/signing/ca.crl.
+- Timestamps and long-term validation: with PDF_TSA_URL set, every
+  signature gets a timestamp from that authority, and the file carries
+  the certificates and revocation evidence needed to verify it years
+  later (PAdES B-LT). Completed requests also get an archive timestamp
+  (B-LTA), renewed by a daily job a year before the timestamp's
+  certificate or its algorithms (ETSI TS 119 312) reach their end.
+- Requests: send a PDF to Hearth people and anyone with an email address,
+  one after another or all at once, with a message, a closing date and
+  reminders. Place each signer's fields on the pages: signature,
+  initials, date, name, text. Each signer gets a private link by mail
+  (the owner can also copy it). Each signature is made with a certificate
+  issued for that signer, so the file says who signed, and later
+  signatures never break earlier ones.
+- Identity checks, chosen per signer: the link alone, a six-digit code
+  sent by email (10 minutes, once; this browser then counts as the
+  signer's), or signing in to Hearth as that account (how it signed in is
+  recorded). Until the check is passed, the link shows nothing of the
+  document.
+- Agreeing to sign electronically: before signing, the signer reads the
+  disclosure the admin sets and agrees, declines (the sender is told) or
+  asks to sign on paper (the sender is told; the request stays open).
+- Signing: draw, type or upload a signature, see it in place on the
+  document, then press Sign. Works on a phone: one column, the Sign
+  button in a bar at the bottom.
+- The trail: every step (sent, opened, code sent, identity confirmed,
+  agreed, document opened, signed, declined, completed, sealed, copies
+  sent) with its time, network address, browser and the document's
+  SHA-256 before and after. Each event's hash covers the one before it,
+  so any later change shows; the request's page checks the chain.
+- The signing certificate: when everyone has signed, a PDF naming every
+  signer, how they were identified and when they agreed and signed,
+  with every event, and the whole trail attached as audit-trail.json. It
+  is sealed by Hearth's seal certificate and timestamped. The signed PDF
+  and the certificate are saved next to the original, saved for signers
+  with Hearth accounts, and mailed to every signer and the sender
+  (attached up to 7 MB, else as a link); each signer's link downloads
+  both. A declined or cancelled request gets a sealed record too. The
+  certificate is a PDF/A-3 document set by Typst on A4: names in any
+  script (Arabic, Hebrew, Devanagari, Chinese, Japanese, Korean, emoji)
+  as typed, the trail as a table, every hash in monospace.
+- If anything after the last signature fails (an engine or the
+  timestamp authority down), the signatures stay made and a job
+  finishes the record and copies when it can; admins are told when it
+  gives up, and can retry it in Administration, Jobs.
+- How it was produced: a technical statement of how a request's records
+  were made, for whoever has to certify them as evidence (for example
+  under section 84 of Nigeria's Evidence Act). It is not that
+  certificate. Also PDF/A-3, set by Typst.
+- Retention (Administration, Signing): how long Hearth keeps completed
+  requests (10 years by default), declined, cancelled or expired ones (1
+  year), and identity evidence such as codes sent (90 days); a legal
+  hold on a request keeps it regardless. Files in people's folders are
+  never removed by this.
+- A remote signing service: the address and client credentials of a
+  qualified trust service provider's Cloud Signature Consortium API, and
+  a check that lists its credentials and whether each is qualified. It
+  does not sign through it yet.
+- What it reaches: docs/signing-legal.md says, per jurisdiction (US, EU,
+  Nigeria), which requirements are met and which are not, with the
+  results of the EU's DSS validator and pyHanko on Hearth's documents. It
+  is a technical description, not legal advice.
+- Verify: every signature in a PDF, checked (unchanged since signing, who
+  signed with what certificate, when, the PAdES level, changes made
+  afterwards, validation data), and a signing certificate's attached
+  trail with its hash chain, from Signing or a PDF's Signatures tab in
+  Files.
+
+## Notes
+
+Notebooks, sections and pages, as OneNote has them, in the Notes app.
+
+- Select a section's pages to move, take out or delete them together.
+- A page holds typed text (headings, bold, italic, underline, strike,
+  highlight, lists, to-do lists, quotes, code, tables, links), pictures
+  and files pasted or dropped in, stylus ink and sketches.
+- Ink is drawn on the page: a pen draws at any time, with its pressure
+  (its eraser end erases); a mouse or finger draws once Draw is on. Pen,
+  highlighter, eraser and five colours. A drawing keeps its size beside
+  the text at any window width, and is scaled down only where it does
+  not fit.
+- Full width, in the page's menu, lets the page fill a wide window
+  instead of a sheet of readable width.
+- Sketches open in Excalidraw over the page and are kept as a picture
+  with the drawing inside it.
+- A page can be filed in more sections than its own (Also file in); a
+  link to another page (Link to a page) shows on that page under "Linked
+  from".
+- Live co-editing: everyone with the page open sees the others' typing
+  at once, and who else is there.
+- Dictate in the editor's toolbar.
+- Search from the header's search box; Home's Notes section shows
+  the pages changed last; Notes' own New page starts one.
+- Sharing a notebook is sharing its folder: the notebook appears in the
+  other person's Notes, read only or editable as shared.
+- The web clipper: Settings, Notes has a "Clip to Hearth" bookmark to
+  drag to the bookmarks bar. On any page it clips the selection, or the
+  page's main text when nothing is selected, with its pictures, into the
+  section picked.
+- Import (Notes, Import notes): Joplin (.jex), Evernote (.enex), OneNote,
+  a .zip of Markdown files (Nextcloud Notes, Joplin's and Obsidian's
+  Markdown exports), or a Nextcloud Notes folder already in Files. Each
+  import makes new notebooks; links between imported notes stay links.
+  The upload shows its progress, and the dialog ends on what was imported
+  and what could not be.
+- OneNote: a whole notebook (.onepkg, from File, Export, Notebook in
+  OneNote for Windows), a notebook folder downloaded from OneDrive (.zip),
+  a single section (.one, from OneNote 2016 and later or OneDrive), or a
+  page saved as Single File Web Page (.mht). Sections keep their order and
+  colours (a section in a section group is named "Group - Section");
+  pages keep their order and creation date; text keeps its formatting,
+  headings, nested lists, to-do boxes, tags (as a sign or the tag's name
+  before the text), tables and links, and links between pages of the
+  notebook lead to the imported pages. Pictures and attached files come
+  along; pen drawings become Notes ink, so the pen goes on drawing on
+  them. A subpage follows its page, its level kept in the page's front
+  matter (onenote-level). Password-protected sections cannot be read
+  (remove the password in OneNote first); OneNote's math is kept as text,
+  audio and video recordings as attached files.
+
+Every page is a Markdown file in its owner's Files, at
+/Notebooks/<notebook>/<section>/<page>.md, with its pictures, ink
+(.ink.svg) and sketches (.excalidraw.png) in the notebook's _resources
+folder, so the Nextcloud desktop and phone apps sync them and any
+Markdown editor opens them. A page changed in a sync client or in Files
+shows the change the next time it is opened. Versions, trash, quotas and
+sharing are Files' own. Notes are not end-to-end encrypted, so search
+(and later the assistant) can read them with the person's permissions.
+
+- The file format is Obsidian-compatible Markdown, specified in
+  docs/notes-syntax (with the test cases every reader passes): links
+  between pages by name (`[[Page]]`, `[[Section/Page|text]]`, to a
+  heading or a block), tags, callouts, block ids, embeds, footnotes,
+  math and comments. A page's order, the other sections it is filed in
+  (front matter `order` and `also-in`), and colours and order of
+  notebooks and sections (`_notebook.json` in each notebook) are in the
+  files too: a restore of the files alone loses nothing.
+- Saving keeps the file as it was wherever the page was not edited: a
+  page opened and closed is never written, an edit to one paragraph or
+  list item changes only its lines, and what Notes does not show as
+  formatting (other tools' syntax, raw HTML, footnotes, comments, odd
+  spacing, line endings) is shown as its Markdown source and kept byte
+  for byte.
+- Subpages live in a folder named as their page, beside it (Asthma.md
+  and Asthma/), and are listed under their page.
+- The index Notes keeps beside the files (lists, links, tags, search) is
+  rebuilt from the files alone with `hearth notes reindex`.
+- Notebooks made before this format are moved to it by `hearth notes
+  migrate` (see Commands): a dry run first, every change kept as a
+  version and undoable.
+
+## Markdown files
+
+.md and .markdown files open formatted from Files, as GitHub shows them.
+
+- Headings, lists, task lists, tables, code, quotes, links, pictures,
+  footnotes and a safe part of HTML (details, kbd, sub, sup, centred
+  paragraphs and pictures).
+- Pictures beside the file ("img/photo.png", "../logo.png") are loaded
+  from Files with the reader's own permissions. Pictures from other sites
+  are not loaded: a link to each stands in, so opening a file never tells
+  another server who read it.
+- Edit shows the file's text with a live preview beside it (on a phone,
+  Write and Preview tabs); Save or Ctrl+S keeps the old content as a
+  version. If someone changed the file meanwhile, nothing is overwritten:
+  keep both (yours is saved beside it), replace, or discard yours.
+- The file is saved exactly as it was except where it was edited (its
+  line endings and byte-order mark included). Files that are not UTF-8
+  are shown, not edited.
+- Read-only shares and public links show the file formatted, without
+  Edit.
+- Scripts, styles, frames and forms in a file are never run or shown;
+  links can only go to the web, to mail, or to other files.
+- Files up to 2 MB open in the browser; a 1 MB file is drawn in parts
+  without holding up the page.
+- Export PDF (when Typst is set up, below) sets the file on a clean A4
+  page and saves the PDF beside it or downloads it; pictures beside the
+  file come along, pictures from other sites stay out.
+
+## Typst documents
+
+.typ files are Typst documents: written as text, set as pages.
+
+- A .typ file opens as its pages, compiled in the browser, and zooms
+  (buttons, Ctrl+wheel, two-finger pinch).
+- Edit shows the source in a code editor with Typst highlighting beside
+  the live preview (on a phone, Write and Preview tabs). Typing never
+  waits for the preview. Errors are underlined at their place and listed
+  below the source; a click jumps to the line.
+- The editor completes typst's functions and their parameters, labels
+  and citation keys after @, and file names in paths; pointing at a name
+  explains it. A click in the pages selects its source, and the line the
+  caret is on is outlined on its page. Outline lists the headings, Fonts
+  the fonts to use, and Add a file puts a picture or any file into the
+  document's folder (a picture is placed with #image).
+- Several people edit one document at once, each seeing the others'
+  carets and selections with their names. There is no Save: Hearth
+  writes the file a moment after typing stops (each write a version in
+  Files), and the bar says Saved, Saving or Offline. Edits made offline
+  are sent when the connection is back and merge with everyone else's;
+  a change made to the file outside the editor meanwhile is merged too.
+- The whole Typst language, as in typst's documentation: every example
+  of the tutorial, the guides and the reference compiles in Hearth
+  (scripts/test-typst-docs.sh checks all 725 against typst itself).
+- Any file in the document's folder and the folders under it can be
+  used: pictures, .bib and other bibliography files, data (CSV, JSON,
+  YAML, TOML, XML), other .typ files (#include), plugins (.wasm), syntax
+  and theme files for code blocks, and any text read with read(). Files
+  are read with the reader's own permissions; hidden files and anything
+  outside the folder are never read.
+- Export compiles the document on the server with the same Typst
+  version and the same fonts as the preview: a PDF saved beside it (a new
+  version when it is there) or downloaded, PNG or SVG pictures of the
+  pages (a .zip when there are several), or HTML. These are the formats
+  typst makes itself; its HTML export is experimental in typst 0.14 and
+  leaves out equations.
+- New, Typst document (Files' New menu)
+  starts blank or from a letter, a report or a CV.
+- Packages from Typst Universe (`#import "@preview/cetz:0.4.2"`) work in
+  the preview and the export, from Hearth's own mirror: the server
+  fetches a version (and the packages it imports) the first time a
+  document uses it, keeps its checksum and never replaces it; the
+  compiler itself never reaches the network, and the browser gets
+  packages from Hearth only. Administration, Typst packages lists what
+  is mirrored, fetches the package list again (it is fetched daily too)
+  and removes a version.
+- Cite in the editor: the first time, pick a References library or a
+  collection and a style (typst's own: AMA, Vancouver, APA, IEEE and
+  the rest; or one of Hearth's CSL styles, copied into the folder);
+  Hearth writes the library as references.bib beside the document and
+  adds the #bibliography line. Then Cite searches the library and
+  PubMed in one box and inserts @key; a paper from PubMed is added to
+  the library first. The file is brought up to date when the document
+  is opened, cited in or exported, and written only when the library
+  changed. Keys are the same as in References' BibTeX export.
+- Fonts are a bundled set only, so a page
+  looks the same everywhere: typst's own (Libertinus Serif, New Computer
+  Modern and its Math, DejaVu Sans Mono), Inter, the fonts typst's
+  documentation uses (IBM Plex Sans and Serif, Inria Serif, PT Sans,
+  Roboto, Source Serif 4, Ubuntu, Cascadia Code, Fira Math, STIX Two
+  Math, XITS Math, Noto Sans Math and Symbols 2), Noto Color Emoji, and
+  for other scripts IBM Plex Sans Arabic and Noto Sans Arabic, Hebrew,
+  Devanagari and CJK SC. The browser fetches a font only when a
+  document uses it. Fonts of your own (.ttf, .otf, .ttc) placed in the
+  document's folder or in a fonts folder in it are used too, in the
+  preview and the export, and fonts an admin adds for everyone
+  (Administration, Typst packages); the machine's own fonts never are.
+- Public links show the pages read-only; the visitor's browser compiles
+  them and the server only serves the files.
+- Every export runs confined: its own folder holding only the files the
+  document uses, no network, no other files on the machine, and limits on
+  time, memory, input and output size and on how many run at once (the
+  TYPST_ settings). A refusal says which limit.
+- The preview stops a compile that runs past 20 seconds or needs more
+  than 1.5 GB, and says so.
+
+## Pictures and SVG
+
+Pictures are part of Files (no app of their own).
+
+- A viewer for every picture: JPEG, PNG, GIF (animated), WebP, AVIF,
+  HEIC and HEIF, TIFF, BMP and SVG. Fitted to the window, wheel and
+  pinch zoom, pan, double tap to zoom, swipe or arrow keys through the
+  folder's pictures, swipe down to close, turn for viewing.
+- Large pictures open quickly: a 2048-pixel copy first, the full picture
+  only when zoomed past it. Pictures a browser cannot draw (HEIC, TIFF)
+  are shown from the server's copies. Upright from their EXIF
+  orientation.
+- A Picture tab in a file's details: dimensions, format, colour profile,
+  camera, lens, exposure, when and where it was taken (with a map link),
+  and buttons that remove the place or every detail as a new version
+  without touching the pixels.
+- An editor: crop with ratios (free, original, square, 4:3, 3:2, 16:9 and
+  the upright forms), turn, straighten, flip; exposure, contrast,
+  highlights, shadows, saturation, warmth and sharpness, with a live
+  preview; eight filters; arrows, boxes, text and pen; redaction that
+  replaces the pixels (and drops every detail of the file); a text or
+  picture watermark; resize; JPEG, PNG, WebP or AVIF out with a quality
+  setting and the resulting size shown; keep all details, all but the
+  place, or none; undo, redo and compare with the original.
+- Every save is a new version of the file (the one before stays in
+  Versions) or a copy; the edit is applied on the server to the full
+  picture, so nothing is lost to the preview's size.
+- On phones the editor keeps to crop, turn, straighten, light and colour,
+  filters and saving.
+- Batch actions on a selection (one picture or hundreds): resize,
+  compress, convert, turn, watermark and remove details, as copies or
+  replacing each picture (the one before stays in Versions), with
+  progress per picture and the first picture's resulting size and
+  dimensions shown while the settings change. Animated pictures are left
+  as they are.
+- Resize by the longest side, by width and height (fit inside, fit and
+  pad, fill and crop with the part to keep, or stretch) or by percent; presets Web
+  1920, Email 1280 and Thumbnail 400; never enlarge; light sharpening
+  after shrinking; Lanczos scaling; upright from the EXIF orientation.
+  Large JPEGs and HEICs are decoded already shrunk when made much
+  smaller, which makes them several times quicker.
+- Frame: pad a picture out to a ratio (1:1, 4:5, 3:2, 4:3, 16:9, 9:16)
+  without scaling it, and a border of even width; fit and pad to an
+  exact box; white, black, grey or transparent around it.
+- Watermarks in batches with a text or a picture from Files, at one of
+  nine places or repeated across, with its size and opacity.
+- Compress by quality or to a largest file size (the quality is lowered
+  first, then the picture made smaller if needed); any format in
+  (including HEIC), JPEG, PNG, WebP or AVIF out; colours kept with their
+  profile or converted to sRGB (AVIF always is, being written without a
+  profile); details kept, kept without the place, or removed.
+- SVG: drawn safely everywhere. Scripts, event handlers, foreignObject,
+  animations and anything fetched from elsewhere are removed before
+  Hearth draws an SVG (thumbnails, previews, Theming's logos). A code
+  view with a live preview beside it (two tabs on a phone), saved as a
+  new version; Clean saves the sanitised form; Export saves a PNG at a
+  chosen width.
+- The picture engine (imageops/, Rust) runs as a separate, confined
+  process per job: only its job's folder, no network, no new programs,
+  limits on memory, time and pixels.
+- Not offered: background removal (see docs/decisions.md, "Pictures in
+  Files").
+
+## Passwords
+
+A password manager in Hearth, built as a Bitwarden client in front of
+Vaultwarden (the Bitwarden-compatible server), so the same vaults also
+open in Bitwarden's own apps and browser extensions.
+
+- Logins (user name, password, one-time codes, web addresses with their
+  match setting), cards, identities and secure notes, with custom fields
+  (text, hidden, yes or no), notes, favourites, folders (nested by name,
+  "Bank/Cards") and attachments.
+- One-time codes (TOTP) shown live with a countdown, from a key, an
+  otpauth:// address or a Steam key.
+- Copy buttons; the clipboard is cleared again after a time you choose.
+  Passwords and hidden fields stay as dots until shown.
+- The generator: passwords (length, character sets, minimum digits and
+  special characters, no look-alikes) and passphrases from the EFF's word
+  list, from the navigation or beside the password field.
+- Each changed password goes into the item's history (the last five).
+- Instant search over the open vault, and from the header's search box
+  while the vault is unlocked.
+- Trash: deleted items can be restored, or deleted for good.
+- Sharing through organisations: make one, add Hearth people who have a
+  vault (one by one or a whole team), give each a role and the
+  collections they may use, to edit, to view, or to view without
+  passwords.
+- Unlock with Hearth's sign-in (on by default) or with the vault password
+  only; the vault locks after the minutes without use you choose, on
+  Lock, and when the tab closes or reloads.
+- Two-factor, your choice (off by default): require a sign-in that used
+  two-factor before Hearth's sign-in unlocks the vault, and turn on
+  two-step login for Bitwarden's apps with an authenticator app, security
+  keys and passkeys (up to five), or both, with one recovery code shown
+  once, all in Passwords settings. A security key is added on the vault's
+  own address, in a tab Passwords settings opens, because Bitwarden's apps
+  use it there.
+- Import from Nextcloud Passwords (its JSON export without a password, or
+  its CSV) and from Bitwarden (JSON, password-protected JSON, JSON
+  encrypted for the same account, CSV). Export to Bitwarden's JSON, with a
+  password or not encrypted.
+- Bitwarden's apps: Passwords settings shows the server address and your
+  sign-in name; the password is your vault password, plus a code from
+  your authenticator app or your security key when two-step login is on.
+
+The vault is encrypted and decrypted in the browser only, with
+Bitwarden's own scheme (Argon2id, AES-256 with HMAC, RSA for shared
+keys). Hearth's server passes encrypted values between the browser and
+Vaultwarden and never sees an item in the clear. "Unlock with Hearth's
+sign-in" keeps the vault key sealed with Hearth's master key, so whoever
+controls the server could open those vaults; turn it off to rely on the
+vault password alone. docs/decisions.md ("Passwords") has the design and
+threat model.
+
+## Deck
+
+Boards of cards in stacks, as Nextcloud's Deck has them, in the Deck app.
+
+- Boards in the navigation: Upcoming cards, All boards, Archived boards,
+  Shared with you, and deleted boards with Restore. New, edit (title and
+  colour), duplicate, export, archive and delete (with Undo) from a
+  board's menu.
+- Stacks side by side: add, rename (double-click the title), move by
+  dragging their heading, archive all their cards, delete with Undo.
+- Cards: drag within and between stacks with a mouse, or with a finger
+  after a short press; with the keyboard, Space picks a card (or a
+  stack's heading) up, the arrows move it and Space drops it. Move card
+  sends one to another board.
+- A card's details open in the sidebar: labels (each board has its own,
+  in colours), people, groups or teams assigned, a due date with Mark as
+  done, a Markdown description whose "- [ ]" items are a checklist ticked
+  in place (the tile shows "2/3"), attachments, comments and history.
+- Attachments come from Files without a copy: Attach from Files puts the
+  file itself on the card, and everyone on the board can open it; Upload
+  stores a file in your Files under Deck/<board> first.
+- Comments with @mentions; the person mentioned is told.
+- A card's assignees are told when it falls due (to the minute); overdue
+  dates show red.
+- Archive and delete cards with Undo; a board's Deleted tab restores
+  stacks and cards.
+- Sharing: a board is shared with people, groups and teams, each with
+  Can edit, Can share and Can manage. Changes anyone makes show on every
+  open copy of the board at once.
+- Search from the header's search box finds boards and cards; the
+  Home's Cards section lists what is due; cards with a due date show in Calendar, in their
+  board's colour.
+- Import a board from a Nextcloud Deck export (`occ deck:export`, JSON);
+  Export writes a board in the same format.
+- The Copilot can find and read your boards and cards, and add a card
+  once you confirm.
+
+Long stacks draw only the cards near the screen, so a board of a
+thousand cards opens and scrolls as quickly as a small one.
+
+## References
+
+A reference library for writing papers, in the References app: Hearth's
+own alternative to Zotero.
+
+- Your own library, and a library for each of your teams, shared with
+  the team: its owner and admins add, edit and delete; members add and
+  edit; guests in the team read and cite.
+- Collections for projects, nested as deep as you like, each with its
+  own notes; tags; Markdown notes on every reference.
+- Add papers by pasting PMIDs, PMCIDs and DOIs in bulk (looked up at
+  PubMed and Crossref), by importing a file (RIS, BibTeX, BibLaTeX, CSL
+  JSON, Zotero RDF, EndNote XML, PubMed XML, MEDLINE .nbib, or a .zip of
+  a Zotero export with its files), or by hand.
+- Search PubMed from References, with years, publication types and free
+  full text as filters; papers already in a library are marked, and one
+  or many are added with their full records (abstract, MeSH headings).
+- Papers already in a library are not added twice (the same DOI or
+  PMID, or the same title, year and first author); Duplicates lists the
+  ones that are there, and the extra copies go to the trash with Undo.
+- PDFs are linked from Files, not copied, and open in the PDF workspace;
+  in a team's library a file shows only to the people Files lets see it.
+- Search over titles, authors, journals, abstracts, tags, notes, DOIs
+  and PMIDs, in the app and from the header's search box.
+- Export a library, a collection or a selection as RIS, BibTeX,
+  BibLaTeX, CSL JSON, EndNote XML or Zotero RDF.
+- The trash keeps deleted references until it is emptied.
+- In Hearth Office's document editor, a Citations tab: Insert citation
+  searches your libraries and PubMed in one box (papers found in PubMed
+  are added to your library as you cite them), with a page, prefix or
+  suffix for each source; Edit citation; Bibliography; Refresh; Style
+  for the whole document (Vancouver, AMA, APA and 30 more, among them
+  NEJM, The Lancet, BMJ, JAMA, Nature, JACC, the ESC's and Elsevier's);
+  Citation list, which lists the document's citation marks and finds
+  each.
+- Citations are saved in Zotero's own Word format, so a paper written in
+  Hearth stays live for a co-author who uses Zotero in Word or
+  LibreOffice, and a Zotero-made paper can be edited and refreshed in
+  Hearth. In .odt documents citations are plain text.
+- Formatting uses citeproc-js with the Citation Style Language's own
+  styles and locales, the processor and styles Zotero uses.
+- In the same editor, the Zotero tab (Zotero's own add-in, kept in Hearth
+  Office) for people who keep a Zotero library: it signs in with the
+  Zotero API key set in Settings, Office, and writes the same citations,
+  so a document may mix both.
+- Settings, References: your own NCBI API key, used for your PubMed
+  lookups instead of the server's (checked with NCBI when saved, kept
+  sealed, never shown again; Replace and Remove).
+
+A library of 10,000 references opens, sorts and scrolls without delay:
+the list draws only the rows in view.
+
+## Photos
+
+A timeline over the pictures and videos you already keep in Hearth. Photos
+are ordinary files: Photos reads them where they are and never copies or
+moves them.
+
+- Shows your Photos folder, and any other folder you add in Photos
+  settings (your own, a space's library, a folder shared with you, external
+  storage), read in place. End-to-end encrypted folders are never read.
+- One timeline of everything, newest first, by the date each photo was
+  taken where it was taken (the camera's zone, or worked out from its GPS
+  clock), in justified rows under day headings. Opens at once, scrolls a
+  hundred thousand photos smoothly, with a scrubber of years and months
+  down the side.
+- Blurred placeholders (ThumbHash) draw before the pictures arrive;
+  pictures come in two sizes made in the background, and at once for
+  anything you are looking at.
+- The viewer: swipe or use the arrow keys, pinch or double-click to zoom,
+  drag to pan; the original loads when you zoom in. Videos play in place;
+  Live Photos play while you press LIVE. Details: date and time with its
+  zone, the file and its folder, size, camera, lens and exposure.
+- Live Photos (a still and its video) and RAW files beside their JPEG
+  show as one photo, and are deleted and restored together.
+- Favourites (the same as Files' favourites), Videos, Archive (out of
+  the timeline, the file untouched) and Hidden (asks for your password
+  again).
+- Select photos as in every list (a whole day too; a range with Shift;
+  press and hold on a phone): favourite, archive, hide, download, delete.
+- Deleting moves photos to Files' trash; Photos' Trash shows them as
+  pictures to put back or delete for good.
+- Upload from Photos into your Photos folder.
+- Keeps up with Files as it changes: uploads, moves, renames, deletes,
+  restores and new versions; a nightly pass finds changes made outside
+  Hearth, and Rescan does it at once.
+- Background work never loads the server: it pauses while the server is
+  busy (80 % memory or 90 % processors by default) and runs faster at
+  night; Administration, Jobs shows each lane and why it waits.
+
+Photos is listed in the launcher, under Media, for people who have a
+Photos folder or have opened Photos. docs/photos.md is the whole plan;
+albums, phone backup, import from Immich, places, people and search come
+in its later steps.
+
+## Weekly summary for admins
+
+Once a week Hearth mails its admins a short summary, through the same mail
+settings as invitations (MAIL_*). At the top, "Needs your attention" lists
+real problems only; then each area has a few plain figures and a link to
+its page in Administration. A quiet week says "Nothing needs your
+attention."
+
+Needs your attention. Each line is measured when the mail is made, never
+read back from an older report, and a healthy server gets none:
+
+- A certificate of Hearth's address or the Office engine's that is not
+  valid, or that has less than a quarter of its lifetime left (at most 14
+  days): ACME clients such as Caddy renew with a third left, so one this
+  close failed to renew. An address Hearth cannot reach is noted in the
+  System section, not listed as a certificate problem.
+- Scheduled jobs: one-off jobs that failed for good in the week, recurring
+  jobs whose latest run failed (one that failed once and ran fine since is
+  not listed), and jobs waiting after three or more failed attempts.
+- Uploads the virus scan refused in the week (also in the audit log, as
+  security.virus_found).
+- Personal storage or a space's library at 90% of its quota or more, and the
+  file store's disk with less than 10% free (local storage only).
+- Engines that do not answer: Office, the virus scanner, LiteLLM, Qdrant
+  and Vaultwarden, each only when set up. An engine is asked twice, 15 s
+  apart, and listed only when both fail.
+- 25 or more ERROR lines logged in the week, with the most frequent.
+
+Backups are not in the summary: they are made by ops-ansible on the host,
+whose state Hearth cannot read from its container.
+
+The figures, for the seven days before the summary's time:
+
+- People: accounts (enabled, guests included) with the change on the week
+  before, sign-ins and how many people, failed sign-ins, accounts held
+  back by the sign-in throttle, new app passwords, passkeys and phones.
+- Files: storage used (personal, spaces' libraries) with the
+  change, files added, public links created, links that expire in the
+  coming week.
+- Sharing and Spaces: shares with people, groups and teams, by mail and
+  with other servers; spaces made, pages published and edited.
+- Calendar: events added and changed. Notes: pages made and edited.
+- Copilot: questions asked and by how many people, chats, actions
+  confirmed. Counts only, never what was asked.
+- System: the version each running instance runs and how long it has
+  been up, the database's size, and the slowest requests (95th percentile
+  and mean, by route, with at least 20 requests in the week).
+
+The week's changes, request times and error counts are kept by Hearth
+itself (tables stats_daily, stats_routes, stats_errors, stats_instances;
+90 days): each instance adds its counts every five minutes, so they cover
+the whole week across deploys and instances.
+
+Administration, Weekly summary has one setting each: on or off (on by
+default), the day and hour (Monday 08:00), the time zone (UTC), and who
+gets it: all admins with an email address (the default) or a list of
+addresses. "Send a preview now" mails the seven days up to now to your own
+address at once. From the command line: `hearth digest preview --to
+ADDRESS`, `hearth digest show`.
+
+## WebDAV and the Nextcloud apps
+
+Hearth answers at the addresses Nextcloud uses, so its desktop and phone
+apps, file managers and rclone work against it unchanged:
+
+- Server address in the Nextcloud apps: `https://hearth.example`. The
+  app opens the browser; sign in there and choose Grant access (login
+  flow v2). The app gets its own app password.
+- WebDAV: `https://hearth.example/remote.php/dav/files/<username>/`
+  (or the older `/remote.php/webdav/`), with your username and an app
+  password from Settings, App passwords. Your account password is not
+  accepted there.
+- Chunked uploads (Nextcloud's, up to 50 MiB a chunk), locks, favourites
+  and custom properties work; litmus passes every suite.
+
+## The sync API (Hearth's own sync engine)
+
+Hearth's own desktop and phone sync engine talks to the server through
+`/api/v1/sync/` (docs/sync-api.md is the contract, version 1). The
+Nextcloud apps keep using WebDAV as above, unchanged.
+
+- Discovery: `GET /api/v1/sync/hello` gives the instance's id, the
+  contract versions and features spoken, and the limits.
+- Connecting a device: the client asks for a grant and opens the browser
+  at Hearth's Connect a device page; you sign in as always (with your
+  second factor or passkey), see the device's name and where its request
+  came from, and choose Allow. The request lasts two minutes, can be
+  allowed once, and the page cautions when it came from another network
+  than your browser; every new device is announced in your
+  notifications. A device without a browser (a server) shows a short
+  code and a link instead: you open the page on another machine and type
+  the code; five wrong codes refuse the device. The device receives a
+  token of its own (`hsd_...`) that opens
+  only the sync API, your files over WebDAV and the event stream (which
+  then carries bare wake-ups, never names). It renews itself every 30
+  days; the old token keeps working for a minute after the new one's
+  first use, and a copy used after that disconnects the device. Scripts
+  and the phone app may use an app password or the app's sign-in
+  instead, naming the device they speak for. Guests cannot sync.
+- Settings, Devices lists every syncing device with its system, when and
+  from where it was last seen; Remove ends its sign-in at once. Sign out
+  everywhere, an administrator's password reset and disabling an account
+  end them too; a password change does not.
+- The change feed: a person's mounts (their files, shares, spaces'
+  libraries, external storage), what changed in each since a cursor,
+  whole listings in pages, one entry by id, and one long poll over every
+  mount. A mount whose storage is down stays listed; its reads and writes
+  answer "unavailable" naming it. A database restored from a backup is
+  noticed (the restore guard) and every device lists its folders again;
+  no id is ever given out twice.
+- When an organisation's encryption policy for you changes (a policy set,
+  loosened or removed, or you join or leave a group that has one), your
+  own files' feed says so with the new policy, so a device sends again
+  the folders it was refused under "required" (feature
+  `policy-events`).
+- Reading and writing by id, each with a condition: a file's bytes of
+  the version named (`GET /sync/files/{id}/content`, with ranges),
+  creating a file, replacing its content, changing its time or execute
+  bit, making a folder, moving or renaming (optionally taking another
+  file's place in one step), copying on the server and deleting. A
+  write names what the device believes is there (an etag, a content
+  hash, a folder's change number, or "nothing has this name") and is
+  refused, with the present state, if it is not: of any number of
+  devices changing one file at once, one wins. The same holds for
+  WebDAV, the web app and Office, which write through the same path.
+- A file is never seen half written: uploads are received out of sight,
+  checked against the hash the device announced, and put in place in
+  one step. What a write, a move or a delete displaces is kept as a
+  version or in the trash before the answer. If the server stops in the
+  middle of a change, it finishes the change when it starts again.
+- Large files go up in upload sessions: numbered chunks of one fixed
+  size (1 to 50 MiB), each checked against its own hash, sent in any
+  order and resumed after a break (the session says which chunks it
+  holds). The finish joins them, checks the whole file's hash and makes
+  the file in one step, with the session's condition. It may be asked
+  again at any time and makes the file once; a long join answers "still
+  finishing" and goes on without the request. A session lives a day
+  after its last activity.
+- The hash check (`POST /sync/hashes/have`) tells a device which of its
+  new files' contents a folder it syncs already holds, so it copies on
+  the server instead of uploading. It answers for current files only,
+  never for the trash or old versions.
+- Block transfer: a file larger than 8 MiB is seen as a row of chunks
+  cut by its content (512 KiB to 8 MiB, about 2.4 MiB on average), each
+  with its SHA-256. A device sends the list of a file's chunks and then
+  only the chunks the server cannot find in files that person can
+  already read; the server builds the file from those and from parts of
+  the files it has, checks every chunk and the whole file's hash, and
+  commits it like any upload. For a download the device asks for the
+  file's chunk list and fetches only the parts it lacks. A large file
+  with a small change travels as one or two chunks instead of whole.
+  Files stay whole and plain on the server: the chunk lists are an index
+  that can be thrown away and made again, and only bytes on the wire are
+  saved, not disk. One person's uploads never show what another person
+  holds. Files in end-to-end encrypted folders and on external storage
+  travel whole.
+
+## Calendars and contacts in apps (CalDAV, CardDAV)
+
+Phones, Thunderbird, DAVx5 and macOS find calendars and contacts from the
+server address alone, with your username and an app password:
+
+- Server: `https://hearth.example` (discovery through
+  /.well-known/caldav and /.well-known/carddav). For apps that want the
+  full address: `https://hearth.example/remote.php/dav/`.
+- Calendars: `/remote.php/dav/calendars/<username>/<calendar>/`; address
+  books: `/remote.php/dav/addressbooks/users/<username>/<book>/`, the same
+  as Nextcloud's, so a device set up against Nextcloud keeps working.
+- Events, tasks, contacts, sync, free/busy, invitations, sharing (Apple's
+  and Nextcloud's ways) and publishing work from the apps.
+- A calendar as one file: open its address in a browser signed in, or
+  GET it (`.ics` for calendars, `.vcf` for address books).
+- The Hearth app sets up the phone's own Contacts, Calendar and
+  Reminders itself, with an app password of their own ("Contacts and
+  calendars (<device>)"), never your account password: on an iPhone,
+  iPad or Mac as a configuration profile downloaded once from a link
+  that lasts ten minutes, on Android as a system account with no other
+  app needed. Revoking that app password (in the app or in Settings)
+  disconnects them.
+
+## Invitations, reminders and subscriptions
+
+- Invitations: saving an event with attendees invites them. People with
+  an account get it in their calendar and schedule inbox; everyone else
+  gets mail with the event attached and accept, maybe and decline links.
+  Changes send updates, removing someone or deleting the event cancels,
+  answers come back to the organizer. CalDAV clients that schedule
+  themselves (SCHEDULE-AGENT=CLIENT) are left alone.
+- Meeting rooms and other resources: an account invited as a room
+  (CUTYPE=ROOM or RESOURCE) accepts when it is free and declines a clash.
+- Free/busy for several people at once, for finding a time.
+- Reminders at their time, to the second: a notification, or a mail for
+  email reminders.
+- Calendar subscriptions (webcal or https), refreshed on their interval.
+- Published calendars: a read-only page and a feed at
+  /p/calendar/<token> and /p/calendar/<token>.ics.
+
+## Calendar
+
+The Calendar app (web/src/screens/calendar) works on the calendars in
+internal/pim through these operations (internal/httpapi/events.go):
+
+| Operation | What |
+| --- | --- |
+| GET /pim/events?from=&to=&calendars= | every occurrence in a range (at most a year), repeating events expanded |
+| GET, PUT, DELETE /pim/calendars/{id}/events/{uri} | one event; `recurrenceId` picks an occurrence, `scope` is all, this or following |
+| POST /pim/calendars/{id}/events | a new event |
+| POST …/events/{uri}/move, …/respond | to another calendar; one's answer to an invitation |
+| POST /pim/calendars/{id}/import, GET …/export | .ics in (the body, up to 20 MB) and out |
+| POST /pim/free-busy, GET /pim/attendees?q= | busy times of people here; people and contacts to invite |
+| GET, PUT /me/timezone | the time zone the calendar shows (Settings, Time zone) |
+
+Keyboard: t today, d day, w week, m month, a (or l) agenda, the arrows
+(or j, k, n, p) for the next and previous, c a new event. On a touch
+screen press and hold an event to drag it. A person card's "Schedule a
+meeting" opens /calendar/new?attendee=<address>.
+
+On a phone the event editor is a page of its own: Close, the title and
+Save in a bar on top, the date and time on one row. An event of a
+subscription or of a calendar shared to read only opens as its details,
+with Copy to my calendar. Closing the editor with changes not saved
+(Close, Escape, the back gesture) asks first.
+
+## Appointments
+
+Booking pages and date polls, as Microsoft Bookings and Calendly
+(internal/appointments, web/src/screens/appointments).
+
+- Booking pages: a name, an address (/p/book/<address>), one or more
+  lengths, a place and a video meeting link (an outside service; Hearth
+  starts no calls), questions to ask. Free times come from your free time
+  in the calendars you choose, inside weekly hours and dates with their own
+  hours, with buffers before and after, a minimum notice, a most per day,
+  how many days ahead and how far apart start times are.
+- The booking page needs no account and works on any phone: one request,
+  its style and script inside it, times shown in the visitor's own time
+  zone. The booker gets a confirmation mail with the event attached and
+  links to change the time or cancel, and a reminder before the meeting.
+  The booking is an event in your calendar with the booker as attendee;
+  moving or deleting it in Calendar moves or cancels the booking.
+- Two people booking the last free time at once: one gets it, the other
+  is told it is taken.
+- Date polls: propose times, share the link (/p/poll/<token>); people
+  answer yes, maybe or no with their name (an email is optional) and can
+  change their answers later. You see everyone's answers and turn the best
+  time into an event that invites everyone who gave an address.
+- One limit on the public forms: 30 submissions per link in 10 minutes.
+- Mail goes through Hearth's mail settings (MAIL_*), never to example or
+  placeholder addresses.
+
+| Operation | What |
+| --- | --- |
+| GET, POST /appointments/pages; PUT, DELETE /appointments/pages/{id} | your booking pages |
+| GET /appointments/bookings; POST /appointments/bookings/{id}/cancel | your coming bookings |
+| GET, POST /appointments/polls; GET, PUT, DELETE /appointments/polls/{id} | your polls with their answers |
+| POST /appointments/polls/{id}/schedule; DELETE …/votes/{vote} | close a poll on a time; remove someone's answers |
+
+In Calendar, an invitation to a repeating event is answered for one
+occurrence or for the whole series.
+
+## Layout
+
+```
+cmd/hearth            the one binary: serve, migrate, openapi, user create and delete, healthcheck
+internal/app          wiring: connects the services and builds the HTTP handler
+internal/config       every setting, read from the environment
+internal/db           Postgres: migrations (goose), queries (sqlc), store (generated)
+internal/auth         sign-in, two-factor, passkeys, app passwords, sessions
+  password            argon2id, and Nextcloud's hash formats
+  totp, session, throttle
+internal/mobileconfig the Apple configuration profile for the system's contacts and calendars
+internal/users        accounts and groups
+internal/teams        teams
+internal/notifications, internal/events (live stream over Valkey pub/sub)
+internal/audit        the append-only audit log
+internal/storage      the storage interface; local and s3 backends; storagetest
+internal/httpapi      the HTTP API on Huma; one access check for every operation
+internal/web          serves the web app with the first screen's data in the page
+internal/webdav       WebDAV (/remote.php/dav/files, uploads, locks, properties)
+internal/ncapi        the other Nextcloud app endpoints (status, capabilities, login flow v2)
+internal/theming      the instance's and each person's theming, the brand ramp, the theme stylesheet
+internal/observe      logs, metrics, error reports
+web/                  the web app: React, TypeScript, Vite; Playwright tests in web/e2e
+  src/modules         one registration per part of Hearth (docs/design.md, "How to add a module")
+  src/styles.css      the design system's tokens (docs/design-system.md) and the shared pieces
+  src/ui/layout.tsx   the frame every app is drawn in
+  src/ui/selection    selecting rows in every list: the model, the hook, the box and the bar
+deploy/               the compose project for hearth.example
+```
+
+The OpenAPI document is generated from the code: `hearth openapi`, or
+`GET /api/v1/openapi.json`. Every operation carries `x-access`, the rule
+that decides who may call it.
+
+## Sharing
+
+A share points at a file or folder; the person who receives it sees it in
+their own files and may move it or leave it. A share never gives more
+than its maker has, and only someone with the share permission may share.
+Guests can receive shares but not make them.
+
+Public links open at /s/<token>. A link's password is asked once per
+browser; wrong guesses count against the visitor's address and the link,
+as sign-in does. A download limit counts full downloads (and zips); viewing
+in the page does not. An upload-only link (a drop folder) lets visitors
+upload without seeing anything; their files never replace what is there.
+Nextcloud's apps and other servers read shares over WebDAV at
+/public.php/webdav (the token as user name, the password if any) and
+/public.php/dav/files/<token>/.
+
+Other servers find Hearth at /ocm-provider/ and /.well-known/ocm and offer
+shares to /ocm/shares; a person here accepts or declines them in Files.
+To share with someone elsewhere, type name@server in the sharing panel.
+
+## Encryption
+
+People turn encryption on per folder (or for their whole account), in the
+folder's details, tab Encryption. Nothing already stored is encrypted
+until its owner turns it on. Two levels:
+
+- Encrypted at rest: every file in the folder is stored encrypted
+  (AES-256-GCM in 1 MiB chunks), each with its own key, wrapped by the
+  owner's key, which the server's master key protects. Protects against
+  stolen disks, leaked backups and storage providers. Previews, search,
+  sharing, WebDAV and the sync apps keep working. Turning it on or off
+  converts the files already there in the background. A library that was a
+  team folder can be encrypted by its editors, as the team folder could. Settings, Encryption, has the whole-account
+  switch.
+- End to end: files and their names are encrypted in the browser before
+  they are uploaded; the server stores random names and sealed bytes and
+  cannot read them. Each person sets up keys in Settings, Encryption: a
+  passphrase, and a recovery key shown once. Keys are post-quantum hybrid
+  (ML-KEM-768 with X25519), folder metadata is signed (Ed25519), and the
+  passphrase is stretched with Argon2id. A folder is shared with people
+  (not links, groups or teams) by wrapping its key for each; removing
+  someone gives the folder a new key for what comes after. Only for an
+  empty folder. Not available in end-to-end folders: server previews,
+  search, the Copilot, Office editing and the Nextcloud apps.
+- Public links in end-to-end folders (Share link on a file or folder, or
+  on the folder itself): the key is in the link's address after the #,
+  which browsers never send, so the server stores only sealed data. The
+  person opening it sees pictures, PDFs, text and video (streamed) in
+  their browser, a folder's names, and downloads when allowed. Options:
+  a password (both the address and the password are needed), an end,
+  view only, revoke. Removing someone from the folder ends its links.
+  The organisation's sharing policy applies. The page loads nothing from
+  other sites and sends no Referer.
+
+The end-to-end level has not been independently reviewed yet. One Rust
+core (crypt/) does the cryptography, compiled to WebAssembly for the
+browser (bulk AES through WebCrypto) and ready for the phone app through
+UniFFI. The formats are in docs/encryption.md, the threat model in
+docs/decisions.md, the speed in docs/performance.md.
+
+Keep MASTER_KEY_FILE safe and apart from the backups: files encrypted at
+rest cannot be restored without it. Hearth's own backup keeps a copy of
+it only encrypted to an age key you hold (Backups).
+
+## Backups
+
+Administration, Backups. The server's own backup, made with restic
+(encrypted, deduplicated, compressed):
+
+- Where: a folder on the server (inside BACKUP_LOCAL_ROOTS), S3 or
+  compatible (MinIO), Backblaze B2, Scaleway Object Storage, or SFTP
+  (checked against the server's host key; restic reaches it through
+  Hearth's own SFTP client, and the repository is laid out as restic's
+  own, so plain restic opens it). Check makes the repositories and opens
+  them.
+- What: each part declared by the module it belongs to, so a new module's
+  state is backed up by itself. The database (every table, one
+  consistent snapshot, with each table's rows and checksum), the file
+  store (files, versions, trash, libraries, Office fonts;
+  thumbnails and unfinished uploads left out), Valkey (sign-in sessions),
+  Passwords' Vaultwarden folder (copied consistently while it runs). The
+  page lists what each part holds and what is left out and why.
+- The master key is never in the backup. With an age public key given,
+  a copy of it, encrypted to that key, is kept in a second repository
+  beside the first, with its own password: the backup, even with its
+  restore kit, opens nothing encrypted at rest without your age
+  identity.
+- When and how long: nightly at a time of your choosing; the newest run
+  of each of so many days, weeks, months and years is kept (7, 4, 12, 3
+  by default); forgotten runs' space is freed weekly. An upload limit.
+- The weekly restore test: the newest run restored into throwaway
+  places (the database into a database of its own, every table's rows
+  and checksums compared, the at-rest keys opened; up to 200 files
+  restored and their contents checked against the hashes the database
+  holds; the other parts read through; a twelfth of the repository's
+  data read). Admins are notified when a backup or a test fails.
+- Restore one person's files or one folder from any kept run, into a
+  new "Restored <date>" folder of a person's files, never over anything
+  there. Folders encrypted end to end are left out (only their owner's
+  keys open them).
+- Runs, tests and restores are jobs of their own lane: one at a time
+  across instances, restic at the lowest processor and disk priority
+  with BACKUP_THREADS processors.
+- The restore kit (a JSON file: where the backup is, the target's
+  secrets and the repositories' passwords): download it once and keep it
+  offline. With it and your age identity a new server is restored:
+
+```
+# On the new server, with an empty database and file store:
+hearth backup restore-key --kit kit.json --identity age-identity.txt --out secrets/master.key
+hearth backup restore-server --kit kit.json --vaultwarden-dir data/vaultwarden
+```
+
+restore-server loads the newest run (or --run ID) into the empty
+database, file store, Valkey and Vaultwarden folder, migrates, and gives
+every storage a new sync epoch. The sync guard's folder
+(SYNC_LINEAGE_DIR) is left as it is, never restored: it must not match
+the restored database. On the live server the Ansible path is
+ops-ansible's restore playbook (its own nightly backup); Hearth's own
+backup is the second, independent copy.
+
+Personal backups, in Settings, Backups: each person copies all their own
+files, or folders they choose, to storage of their own: S3 and
+compatible (Backblaze B2, Scaleway, MinIO), WebDAV, Nextcloud, SFTP,
+Google Drive, OneDrive (through the same consent flow as external
+storage).
+
+- Plain, readable copies laid out as in Hearth; nothing is restored
+  through Hearth, the person browses their target.
+- Optional encryption to the person's own age public key: each file is a
+  standard .age file (`age -d -i key.txt file.age`); Hearth holds nothing
+  that can open it, and says once that a lost key is a lost backup.
+- Only the person's own files: never shares, spaces' libraries or external
+  storage; folders encrypted end to end are left out.
+- Incremental: only files that changed since the last run are copied;
+  each file is recorded as it is written, so a run that stops goes on
+  where it stopped. Optionally copies of deleted files are removed too.
+- Gentle: one backup at a time across the server, as background work
+  that waits while the server is busy, within the admins' hours
+  (01:00-07:00 by default) at the admins' bandwidth (4 MiB/s by
+  default); "Back up now" runs at once. Files are read as saved, so
+  nobody editing is held up.
+- The target's secrets are sealed with the master key. The person is
+  notified when a backup has failed three times in a row.
+
+## Contacts and tasks
+
+Contacts and tasks live in the same store as calendars (Postgres), so the
+web app, phones and desktop apps (CardDAV, CalDAV) see one set of data.
+
+- A contact is kept as the vCard a client sent. Editing it in Hearth
+  rewrites only the fields changed; everything else on the card (labels
+  from an iPhone, X- fields) stays exactly as it was.
+- Groups are the card's CATEGORIES, as Nextcloud, DAVx5 and phones use
+  them.
+- Photos are cropped square and stored in the card. Lists ask for small
+  versions, cached by the browser.
+- Import takes vCard 2.1 (old Android and Nokia exports), 3.0 and 4.0. A
+  card whose UID is already in the address book is updated, not added
+  twice.
+- Duplicates are cards with the same email address, the same phone number
+  (its last nine digits), or nearly the same name. Merging keeps every
+  distinct field on the card chosen and deletes the others.
+- Task lists are calendars that hold tasks. A subtask is a task with
+  RELATED-TO pointing at its parent. Completing a repeating task moves it
+  to its next date.
+
+## Importing from Nextcloud
+
+`hearth import nextcloud` copies one Nextcloud account into one Hearth
+account. It is a copy: Nextcloud is only read, never changed, and what
+changes in Hearth afterwards does not go back to Nextcloud.
+
+```
+hearth import nextcloud --url https://cloud.example.org --nc-user alice \
+    --password-file app-password.txt --user alice --copy \
+    --calendars --contacts --notes --files /Documents --files /Photos
+```
+
+- It signs in with an app password of the Nextcloud account (Settings,
+  Security, "Create new app password"), read from the file given
+  (`/dev/stdin` to pipe it in), never from the command line.
+- With none of `--calendars`, `--contacts`, `--notes`, `--files`, it lists
+  what could be copied: each calendar and address book with its number of
+  items, the notes, and the top-level folders with their sizes.
+- `--dry-run` says what would be copied, with counts and sizes, and writes
+  nothing. `--report FILE` also writes the report as JSON.
+- Calendars, task lists and subscriptions: each becomes its own calendar
+  in Hearth (at the address `nextcloud-<its address>`) with its name,
+  colour, order and time zone; every event and task is kept exactly as
+  Nextcloud stores it, with recurrences, exceptions, reminders,
+  attendees, attachments and categories. Copying sends no invitations,
+  replies or mail to anyone, and no reminder rings for what is past.
+- Address books: each becomes its own address book, every card kept
+  exactly, with photos and groups.
+- Notes: into the notebook "Nextcloud Notes", each category a section,
+  with the pictures they show, their dates, and their star as a
+  favourite.
+- Files: the folders (or files) named with `--files`, to the same paths,
+  with their times, stars, tags, earlier versions (with their dates) and
+  empty folders. Every copied file is checked against what was read.
+  `--max-bytes N` stops before N bytes; the account's quota and the
+  disk's free space are checked first.
+- Not copied: anything shared with the account by someone else (calendars,
+  address books, folders), Nextcloud's generated birthdays calendar and
+  system address book, end-to-end encrypted folders, mail, Talk,
+  Passwords, Deck, and the account's own shares (its files come without
+  them).
+- Running it again copies only what changed in Nextcloud since, and
+  downloads nothing unchanged. It never overwrites or deletes anything it
+  did not make: something already at a destination is left and reported,
+  and a copy changed in Hearth since is kept and reported. A run that was
+  stopped is finished by the next.
+- Inside the container: `docker exec -i hearth /hearth import nextcloud
+  ... --password-file /dev/stdin < app-password.txt`.
+
+## Importing from Immich
+
+`hearth import immich` copies one Immich account's photos and videos into
+one Hearth account's Photos. It is a copy: Immich is only read, never
+changed, and nothing made in Hearth goes back. Both can run side by side
+for as long as wanted.
+
+```
+hearth import immich --url https://photos.example.org --key-file immich-key.txt \
+    --user alice --copy --albums --people
+```
+
+- It reads Immich through its API with an API key of the account,
+  read from the file given (`/dev/stdin` to pipe it in), never from the
+  command line. Make the key in Immich (Account settings, API keys) with
+  only these permissions: asset.read, asset.download, asset.statistics,
+  user.read, stack.read, partner.read, and album.read for `--albums`,
+  person.read and face.read for `--people`. A key that may change
+  anything (or "all") is refused before anything is read.
+- Tested with Immich 3; another major version is refused.
+- With none of `--copy`, `--albums`, `--people`, it lists what could be
+  copied: photos and videos with their sizes, albums, and what is left
+  and why. `--dry-run` says what would be copied and writes nothing;
+  `--report FILE` also writes the report as JSON.
+- `--copy`: every photo and video's original file, byte for byte, into
+  `/Photos/<year>/<year-month>/` by the day it was taken, under its own
+  name (a name already used that month by other content gets the first
+  six characters of the file's hash: `IMG_0001 (3fa9c1).JPG`). Each copy
+  is checked against Immich's checksum and the hash Hearth stored. With
+  it come the dates with their time zones, places, descriptions, ratings,
+  favourites, archive, stacks, Live Photos (still and video together) and
+  RAW files with their JPEG; a date or place corrected in Immich comes as
+  corrected.
+- A photo the account already has (the same bytes anywhere in its
+  files) is not copied again; what Immich says of it is applied to the
+  file that is there.
+- `--albums` and `--people` keep the albums (name, description, order,
+  cover, members) and the people (names, birth dates, face boxes) for
+  Photos' albums and people. Who an album is shared with in Immich is in
+  the report only.
+- Not copied: Immich's trash, its locked folder (an API key cannot read
+  it), other accounts' photos (partner shares, albums shared with the
+  account), external libraries (show their folder in Photos instead),
+  and Immich's own edits (the original is copied).
+- Running it again asks Immich only for what changed since the last
+  complete run and downloads nothing it has. It never overwrites or
+  deletes anything it did not make: a favourite or archive changed in
+  Hearth since is kept and reported, a photo deleted in Hearth is not
+  brought back. A run that was stopped is finished by the next.
+  `--max-bytes N` stops before N bytes; the quota and the disk's free
+  space are checked first. At most four requests go to Immich at once.
+- Every night: `hearth import immich nightly --url URL --key-file FILE
+  --user alice [--albums] [--people]` repeats the import for that account
+  in the night window (`JOBS_NIGHT_HOURS`), as background work that waits
+  while the server is busy; the key is kept sealed. `--list` shows what
+  is set up and how the last run went; `--user alice --off` stops it.
+  Nothing runs until one is set up.
+- Inside the container: `docker exec -i hearth /hearth import immich
+  ... --key-file /dev/stdin < immich-key.txt`.
+
+## Browsers
+
+- Safari and iOS Safari 18 and later, Chrome, Edge and Android WebView
+  109 and later, Firefox ESR 128 and later.
+- Newer JavaScript built-ins that the PDF viewer and other parts call are
+  filled in where a browser lacks them, loaded only with the screens that
+  need them; the build fails when new code uses one that is not.
+
+## Building
+
+```
+scripts/build-crypt.sh                 # the encryption core as WebAssembly (web/src/crypt/pkg)
+scripts/build-pdf-engine.sh            # the PDF engine and its OCR models (pdf/bin), for tests
+scripts/build-ocr-helper.sh            # the text recognition helper and its models (ocr/bin), for tests
+scripts/build-pdf-text.sh              # the PDF text editor's engine as WebAssembly (web/src/screens/pdf/textedit/pkg)
+scripts/build-image-engine.sh          # the picture engine (imageops/bin), for tests
+scripts/fetch-typst.sh                 # the typst compiler the image ships (typst/bin), for tests
+scripts/build-onenote.sh               # the OneNote reader as WebAssembly, embedded in the binary
+cd web && npm ci && npm run build      # builds into internal/web/dist
+go build ./cmd/hearth                  # the binary, with the web app inside
+docker build -t hearth .               # or the image
+```
+
+After changing the API, `npm run gen:api` in web/ regenerates the web app's
+types, and `sqlc generate` regenerates internal/db/store after a change to
+internal/db/queries.
+
+## Look and theming
+
+Every app is drawn in one frame: the header, the navigation on the left,
+the content and a sidebar for an item's details. The header has no colour
+of its own: the launcher's button, the name, the open app's name, search,
+the Copilot, notifications, Settings and the account. On a phone the navigation slides in
+from the toggle at the top left. Menus close on a click outside them or
+Escape. Icons are Material Design Icons; the font is the system's.
+
+The apps:
+
+- The launcher (the nine dots, or Ctrl+K; Cmd+K on a Mac) opens at once
+  and is the one place to switch apps: a find field, the apps opened
+  last, the first eight apps of one order (Dashboard, Mail, Calendar,
+  Contacts, Tasks, Files, Notes and so on, unless you set your own) and
+  the files changed last. "All apps" shows every app under Communicate,
+  Organise, Work, Media and Tools.
+- Type in the find field to list apps and files by name;
+  the arrow keys and Enter open one, Escape closes. "/" puts the cursor
+  in the header's search, which looks inside everything.
+- Nothing is made from the launcher: new files come from Files' New
+  menu (upload files or a folder; a new folder, text file, Markdown
+  file, document, spreadsheet, presentation, Typst document or PDF),
+  and each app makes its own things (a message, an event, a card) from
+  its own New button.
+- On a phone the launcher is a full-screen sheet; back closes it.
+- The account card (your picture, top right): Manage account, the space
+  you use, Administration for admins, the theme, Sign out.
+- Smaller parts live inside the app they belong to: Signing in PDF, the
+  Library in Files, Office documents open from Files. The Copilot is the
+  header's panel.
+- Settings, Appearance, Apps: drag the apps into your own order (mouse,
+  touch, or the arrow keys on a row's handle) and switch off the ones you
+  do not use. A hidden app still opens by its address and from search.
+  Reset returns to the instance's order, which admins set in
+  Administration, Theming.
+
+![The launcher: a find field, New, recent apps, the apps and recent files](docs/screenshots/app-menu.png)
+
+Theming, as Nextcloud's theming app:
+
+- Administration, Theming: the name, slogan, primary colour, the sign-in
+  design and its background (a colour or an image; the signed-out
+  pages only: the signed-in pages stand on neutral surfaces), logo,
+  header logo, favicon, the legal notice and privacy links, whether
+  people may choose their own colour, the default Home layout and the
+  apps' default order.
+  The screen shows the values in use (Hearth's defaults are
+  the name Hearth and the colour #0082c9) with a reset for each.
+- The apps stand on calm neutral surfaces: a quiet grey page, white (in
+  dark themes, dark grey) panels, menus and dialogs with clear edges. The
+  primary colour marks buttons, selection, links and focus; the
+  background colour or picture is shown on the sign-in pages.
+- Settings, Appearance: system, light, dark, high contrast or dark high
+  contrast; a font for dyslexia; the Home layout; one's own colour. As
+  in Google Workspace, nobody puts a picture of their own behind the
+  apps.
+  All of it is kept with
+  the account, so every device follows it, and arrives with the page.
+- Three sign-in designs to choose from in Theming, with a live preview
+  at desktop and phone size: Split (the default; the form beside a
+  collage of Hearth's own screens, made from the app itself), Card (a
+  white card on a quiet page, one step at a time) and Photo (a different
+  landscape each day behind a card, the name in a serif). The admins'
+  background colour or picture takes each design's own ground; no text is
+  ever written on a picture.
+- Every design signs in with a password, a passkey (also offered in the
+  username field's suggestions) and the second step, keeps every text at
+  WCAG AA in light and dark with any primary colour, and works at phone
+  size with the keyboard open. A public link's password page and its
+  "not found" page use the same design.
+- Button and link colours are worked out from the primary colour so text
+  on them stays readable, whatever colour is chosen.
+- The Nextcloud apps read the name, colours and logo from the
+  capabilities and colour themselves to match.
+
+| Sign-in: Split | Sign-in: Card | Sign-in: Photo |
+| --- | --- | --- |
+| ![The split sign-in page: the form beside a collage of Hearth's screens](docs/screenshots/sign-in.png) | ![The card sign-in page: a white card on a quiet page](docs/screenshots/sign-in-card.png) | ![The photo sign-in page: a card over a landscape](docs/screenshots/sign-in-photo.png) |
+
+| Theming (admins) | Appearance (everyone) |
+| --- | --- |
+| ![The Theming settings: name, slogan, colours, background, links and images](docs/screenshots/theming.png) | ![The Appearance settings: theme, dyslexia font, Home layout, the apps' order and colour](docs/screenshots/appearance.png) |
+
+## Home
+
+The first page after signing in, in one of three layouts each person
+picks in Settings, Appearance (the admins choose the default in
+Theming):
+
+- Files first (the default): Upload, the files you worked on with who
+  did what and when ("Tomás edited · 25 min ago") and where they are,
+  chips to narrow them by kind, what others share with you, your
+  favourites, and beside them the agenda, tasks, Deck cards, unread
+  mail, notes and the storage meter by kind.
+- Overview: storage used, files, what you share and the devices you
+  are signed in on, then tables for storage by kind, recent activity,
+  what you share, devices, calendar, tasks and teams. The same page is
+  Settings, Account.
+- Today: what is next (with how long until it starts), what is due,
+  unread mail, notes and the files you were working on, under one line
+  that counts the day. "Summarise my day" opens the Copilot with that
+  question, ready to send.
+
+A file's folder ("Documents › Taxes") shows as its tooltip on a computer
+and in its second line on a touch screen, in every layout's lists of
+files.
+
+Upload is a menu: files, a folder, a file from a link, and Choose folder
+for one upload elsewhere. Uploads go to the upload folder chosen in
+Settings, Files (or in Customize): the top of your files until you pick
+another.
+
+A new account sees its first steps instead of empty boxes. Customize
+orders and hides the sections, one choice for all three layouts, kept
+with the account. Things are made inside each app (Files' New menu,
+Calendar's, and so on), never from Home. Home draws from data that comes
+with the page, so it asks for nothing before it can be used.
+
+## The phone app
+
+Hearth's phone app (iOS and Android, a separate repository) signs in
+through the same steps as the web, second factor included, sending
+`X-Hearth-Client: app` with each step. It then gets its session token in
+the answer instead of a cookie and sends it back as
+`Authorization: Bearer <token>`, to the API and to WebDAV alike. The app's
+sign-in lasts as long as it is used: it ends only after
+APP_SESSION_IDLE_DAYS unused, on signing out, on "sign out everywhere" or
+a password change. It shows in Security's session list as an app.
+
+Notifications reach the phone as push notifications, straight to Apple
+(APNs) and through Firebase Cloud Messaging for Android. The app
+registers its push token with `POST /api/v1/push/devices`; the token is
+bound to the app's session, so signing out stops the pushes.
+`POST /api/v1/push/test` sends a test notification to one's own phones.
+
+## The native apps
+
+Hearth's native apps (iPhone, iPad and Mac; Android) sign in the same
+way. The server also gives them:
+
+- Passkeys and links: `/.well-known/apple-app-space-association` and
+  `/.well-known/assetlinks.json` name the apps (Apple team BCNM824X74,
+  bundle and package com.maintainer.hearth, the Android signing key), so
+  the systems offer Hearth's passkeys and saved passwords in the apps
+  and open public links (`/s/...`) and Files links (`/files/...`) in
+  them. Passkeys made in the Android app are accepted with the app's
+  own origin (`android:apk-key-hash:...`). These identities are fixed in
+  internal/nativeapp, not settings.
+- Links open in the app when it is installed, on the web otherwise:
+  public links, Files (folders, files, the reader), Talk rooms, Mail and
+  Calendar. Admin, Office's editor, the web's sign-in links, Connect a
+  device, a signer's link and the public pages stay on the web.
+- Sign-in links come back where the sign-in began: a guest's code mail
+  links to `/app/signin/code` when the code was asked for in the app and
+  to `/signin/code` when it was asked for in a browser. The device that
+  asked signs in from its link by itself; any other device shows the
+  code, says where to continue, and can sign in there instead.
+- Web screens signed in: `POST /api/v1/auth/web-ticket` (the app's
+  Bearer session only) answers `201 {"ticket", "expiresIn": 60}`; the
+  app's web view posts the ticket as a form (`ticket`, `next`) to
+  `POST /api/v1/auth/web-ticket/exchange`, which sets the ordinary
+  session cookie and answers 303 to `next` (a path of this space). A
+  ticket works once within 60 seconds; a refused one lands on the
+  sign-in page. The web view's session ends with the app's sign-in.
+- Versions: every `/api/v1` answer carries `X-Hearth-API: 1`. The apps
+  send `X-Hearth-App: <ios|ipados|macos|android>/<build>`; a build below
+  its NATIVE_MIN_BUILD_* is answered 426 `app_update_required`, and
+  `GET /api/v1/apps/native` says `{"api": 1, "minBuild": {...}}` to any
+  build. Requests without the header are never refused for it.
+- Get the apps (Administration): Hearth serves its own app builds from
+  APP_RELEASES_DIR, which a release script on the host fills; Hearth
+  only reads it. Each platform's latest build first, older versions
+  below, with version, build, date, size and commit; Android builds
+  download, iOS builds install ad hoc on a registered device.
+- The folder: `index.json` (`{"schema": 1, "releases": [...]}`, newest
+  first; each release has platform, version, build, commit, date, file,
+  sha256, size, signer, bundleId), `update-android.json` and
+  `update-ios.json` (the in-app updater's manifests) each with a `.sig`
+  beside it (a base64 Ed25519 signature over the exact bytes), and the
+  builds under `android/` and `ios/`. The index is replaced by a rename
+  and read again when it changes.
+- The API: `GET /api/v1/apps/native/releases` (admins: the index's
+  releases); `GET /api/v1/apps/native/releases/{android|ios}/latest`
+  (anyone signed in, the apps' tokens too: `{"manifest", "signature"}`,
+  the manifest's exact bytes in base64, or 404);
+  `GET /api/v1/apps/native/release-files/{path}` (anyone signed in: a
+  path the index lists, also as one escaped segment, with ranges; any
+  other path is 404); `POST /api/v1/apps/native/releases/ios/install-link`
+  (anyone signed in, `{"build"}` optional: `{"url":
+  "itms-services://...", "expiresAt"}`). The link's manifest,
+  `/app-install/{token}/manifest.plist`, and its IPA,
+  `/app-install/{token}/Hearth.ipa`, need no sign-in: the token is an
+  HMAC good for 15 minutes and for that one build. Installs need Hearth
+  on https. These addresses stay open to an app below its minimum
+  build, so it can update.
+
+## Adding a module
+
+Each part of Hearth (Files, Mail, Calendar, Teams, Theming) is one module
+with one registration in web/src/modules: its route and screen, its place
+in the launcher and its group there, its navigation, settings and
+admin sections, Home's sections, search, what it adds to Files (its
+New menu entries among them), and, for a part that lives inside another
+app, the section it adds to that app's navigation. On the server a module is a package under internal and one file of
+API routes. A new module is one new registration, added to
+web/src/modules/index.ts, and touches no other module. The steps are in
+[docs/design.md](docs/design.md#how-to-add-a-module).
+
+## Settings
+
+All from the environment; a wrong value stops the server at start with
+every mistake named.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| PUBLIC_URL | (required) | The address people use; https, or http on localhost |
+| DATABASE_URL | (required) | Postgres |
+| DATABASE_MAX_CONNS | 20 | Pool size (Postgres's max_connections must cover every instance's pool plus about five each; README, "Database") |
+| VALKEY_URL | (required) | Valkey (sessions, throttle, live events), e.g. redis://default:PASSWORD@hearth-valkey:6379/0 |
+| VALKEY_PASSWORD | (deploy/.env) | Read by deploy/docker-compose.yml only, not by Hearth: hearth-valkey's requirepass, and the password in the compose file's VALKEY_URL |
+| MASTER_KEY_FILE | (required) | File with 32 random bytes (hex or base64); seals TOTP secrets |
+| STORAGE | (required) | local or s3 |
+| STORAGE_DIR | | The folder, with STORAGE=local |
+| S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY_FILE | | With STORAGE=s3 |
+| S3_REGION, S3_PREFIX | empty | |
+| S3_USE_SSL, S3_PATH_STYLE | true, true | |
+| HEARTH_ROLE | all | What `hearth serve` runs: web (the web app, the API, sync, the live events; no job), jobs (every job lane and timed job, the mail indexer; LISTEN answers only /healthz and /readyz) or all of it. A server with background work to spare its people runs one web and one jobs process of the same image (deploy/docker-compose.yml) |
+| LISTEN | :8080 | Web app and API (with HEARTH_ROLE=jobs, the health checks only) |
+| METRICS_LISTEN | empty (off) | Prometheus /metrics, never public |
+| TRUSTED_PROXIES | empty | Addresses or CIDRs whose X-Forwarded-For is believed; behind a proxy on the Docker host, the gateway of every network the container is on. Without it every visitor has the proxy's address: the sign-in limit per address, the Security log and the Connect a device page's "another network" caution all need it |
+| SESSION_IDLE_HOURS | 168 | A session unused this long ends |
+| SESSION_MAX_DAYS | 30 | A session ends this long after sign-in |
+| CONFIRM_MINUTES | 30 | How long a password confirmation lasts |
+| APP_SESSION_IDLE_DAYS | 180 | The phone app's sign-in ends after this long unused; in use it never ends |
+| PUSH_APNS_KEY_FILE, PUSH_APNS_KEY_ID, PUSH_APNS_TEAM_ID, PUSH_APNS_TOPIC | empty (iPhone push off) | Apple's push service: the team's .p8 key (a file), its key ID, the team ID and the app's bundle ID; set all or none |
+| PUSH_FCM_SERVICE_ACCOUNT_FILE | empty (Android push off) | A Google service account's JSON key for Firebase Cloud Messaging |
+| NATIVE_MIN_BUILD_IOS, NATIVE_MIN_BUILD_MACOS, NATIVE_MIN_BUILD_ANDROID | 0 (any) | The oldest build of each native app the API still serves (the iPad app counts as iOS); an older one is answered 426 `app_update_required` |
+| APP_RELEASES_DIR | (none: no builds served) | The folder of Hearth's own native app builds (index.json, the updater's signed manifests, the builds), read only; an absolute path |
+| SIGNIN_FAILURES_PER_IP | 300 | Wrong tries one network (an IPv4 address or an IPv6 /64) may make over all accounts in the window: a flood ceiling; each account's own waits are fixed |
+| SIGNIN_WINDOW_MINUTES | 15 | The network count's window, from its first wrong try |
+| PASSWORD_HASHES_AT_ONCE | 4 | argon2 computations at once (64 MiB each) |
+| PHOTOS | on | on or off: the Photos module |
+| PHOTOS_FACES, PHOTOS_PLACES | optin | off, optin (each person turns it on) or on (on until a person turns it off): face recognition and places, for the steps that bring them |
+| PHOTOS_RATE_DAY, PHOTOS_RATE_NIGHT | 60, 600 | Background photo jobs each Photos lane may start a minute, by day and in the night window; what someone is looking at is never held back |
+| JOBS_PAUSE_MEMORY_PERCENT, JOBS_PAUSE_CPU_PERCENT | 80, 90 | Background lanes wait while the server's memory or processors are this busy |
+| JOBS_NIGHT_HOURS | 01:00-07:00 | The night window (HH:MM-HH:MM; empty: none) |
+| JOBS_TIME_ZONE | UTC | The night window's time zone (also the backups' schedule's) |
+| BACKUP_RESTIC | empty | The restic program (the image has /usr/local/bin/restic); empty turns the server's backup off |
+| BACKUP_WORK_DIR | | restic's cache and a restore's staging, on disk; required with BACKUP_RESTIC |
+| BACKUP_LOCAL_ROOTS | empty | Comma-separated folders a backup may go to on this server; empty offers none |
+| BACKUP_VAULTWARDEN_DIR | empty | Passwords' Vaultwarden data folder (read-only is enough), for its part of the backup |
+| BACKUP_THREADS | 2 | Processors restic may use (1 to 16) |
+| BACKUP_TEST_DATABASE_URL | empty | An empty database for the weekly restore test; empty: it makes and drops one beside DATABASE_URL's (needs CREATEDB) |
+| ERROR_REPORTS_SERVER_DSN, ERROR_REPORTS_WEB_DSN | empty (off) | GlitchTip project keys |
+| ERROR_REPORTS_ENVIRONMENT | production | |
+| FFMPEG_PATH | empty (off) | ffmpeg for video thumbnails; the image ships /usr/local/bin/ffmpeg |
+| CLAMAV_ADDRESS | empty (off) | clamd's host:port for the virus scan on upload |
+| TRASH_DAYS | 30 | Deleted items are kept this long |
+| MAX_VERSIONS | 50 | Versions kept per file, after thinning |
+| FILES_SCAN_MINUTES | 15 | How often files are compared with the disk |
+| SYNC_GONE_DAYS | 90 | How long the sync feed keeps removal markers; a device away longer lists its folders again |
+| SYNC_HASH_MB_PER_S | 16 | How fast files without a content hash, and large files without a chunk list for block transfer, are read in the background (it also waits while the machine is busy) |
+| SYNC_TOKEN_IDLE_DAYS | 180 | A sync device that makes no request for this long is disconnected (0: never) |
+| GUEST_IDLE_DAYS | 180 | A guest (someone outside, invited by address) with no sign-in for this long is switched off, and whoever shared with them told (0: never) |
+| SYNC_LINEAGE_DIR | (required) | A folder outside the database and the file store, kept out of backups and never written by a restore: the sync restore guard's value. A database put back from a backup is found by it and every sync device lists its folders again |
+| EXTERNAL_LOCAL_ROOTS | empty | Server folders admins may mount, comma-separated |
+| CLAMAV_TIMEOUT_SECONDS | 120 | How long clamd may stay silent in a scan (taking a chunk or giving its verdict), not a limit on the whole upload; hearth.example uses 300 for bulk imports |
+| CLAMAV_RETRY_SECONDS | 60 | In strict mode, how long an upload waits for clamd when it does not answer (a signature reload, a restart) before it is refused; 0 refuses at once. Also how long clamd may be silent before admins are told |
+| MAIL_SMTP_HOST, MAIL_SMTP_PORT | empty (mail off) | The SMTP server; set with the rest of MAIL_* or not at all |
+| MAIL_SMTP_TLS | | tls (port 465), starttls, or none (localhost only) |
+| MAIL_SMTP_USERNAME, MAIL_SMTP_PASSWORD_FILE | empty | Login; the password read from a file |
+| MAIL_FROM | | The sender, e.g. maintainer@example.org |
+| MAIL_FROM_NAME | Hearth | The sender's name |
+| MAIL_OAUTH_CLIENTS | empty | OAuth clients registered for Hearth on mail servers that accept only those, as issuer=client-id pairs, comma-separated |
+| MAIL_LINK_THRESHOLD_MB | 10 | Files larger than this go out as share links |
+| MAIL_GOOGLE_CLIENT_ID, MAIL_GOOGLE_CLIENT_SECRET_FILE | empty | Gmail over IMAP with Google's sign-in; empty: app passwords |
+| MAIL_MICROSOFT_CLIENT_ID, MAIL_MICROSOFT_CLIENT_SECRET_FILE | empty | The same for Outlook and Microsoft 365 |
+| MAIL_ALLOW_PRIVATE_SERVERS | false | Let mailboxes live on private or loopback addresses: tests on one machine only |
+| MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: new members' mailboxes are made there (Administration, Mailboxes). Both or neither |
+| LITELLM_URL, LITELLM_KEY_FILE | empty (off) | The LiteLLM proxy and Hearth's key, both or neither: Dictate, the Copilot and the Office assistant, the reader's read aloud, and the content index's search by meaning |
+| QDRANT_URL, QDRANT_API_KEY_FILE | empty (off) | Hearth's Qdrant, both or neither: the vector store of the content index's search by meaning (files, notes, mail and the rest). The embedding model is chosen in Administration, Search index |
+| OFFICE_ENGINE_KEY | empty (off) | The key the office engine presents to Hearth's assistant gateway (its aiSettings provider key), at least 32 characters; empty: no assistant |
+| OFFICE_SHARED_DIR | empty | The folder shared with the Hearth Office container: Hearth writes the editor's colour themes and the extra fonts there |
+| LIBRETRANSLATE_URL | empty (off) | The LibreTranslate server the reader's Look up translates phrases with, asked by Hearth server to server (live: http://libretranslate:5000 on the network site_translate); without it phrases are not translated and single words come from the dictionaries only |
+| LANGUAGETOOL_URL | empty (off) | Hearth's own LanguageTool server (deploy/languagetool), which checks spelling and grammar for the Office editor's add-in through Hearth |
+| OFFICE_JWT_SECRET | empty (Hearth Office does not convert to PDF) | Hearth Office's JWT secret (the engine's JWT_SECRET, the same value), at least 32 characters: signs Convert to PDF's requests to the engine |
+| PDF_ENGINE | empty (PDF tools off) | The PDF engine, hearth-pdf; the image ships /usr/local/bin/hearth-pdf |
+| PDF_MODELS_DIR | empty (scanned pages unread when detecting places to sign) | The engine's own text recognition models (ocrs), read only by the detection of places to sign or fill; the image ships /usr/local/share/hearth-pdf/models |
+| OCR_HELPER | empty (no text recognition) | The text recognition helper, hearth-ocr (PP-OCRv6 on ONNX Runtime): Recognise text and the search index's reading of scans and pictures; the image ships /usr/local/bin/hearth-ocr |
+| OCR_MODELS_DIR | empty (required with OCR_HELPER) | Its models, a folder of small and tiny; the image ships /usr/local/share/hearth-ocr/models |
+| OCR_WORKERS | 2 | Readings at once for Recognise text (the background has one of its own) |
+| OCR_THREADS | 2 | Cores one reading may use |
+| OCR_TIMEOUT_SECONDS | 300 | One reading's limit |
+| OCR_MEMORY_MB | 2048 | One reading's memory limit (set by hearth-jail before the helper starts); a page takes about 1 GB with small, 0.5 GB with tiny |
+| OCR_TINY_MEMORY_PERCENT, OCR_TINY_CPU_PERCENT | 65, 70 | At or above either (this container's memory against its limit, its processors against its quota), pages are read by the tiny model |
+| PDF_FONTS_DIR | empty (Latin, Greek and Cyrillic only) | The fonts the PDF engine draws text beyond Western European with (signatures, form values, added text, watermarks, headers and footers, redaction labels, new PDFs from text): Inter-Regular.ttf, IBMPlexSansArabic-Regular.ttf, NotoSansArabic-Regular.ttf, NotoSansHebrew-Regular.ttf, NotoSansDevanagari-Regular.ttf, NotoSansCJKsc-Regular.otf and NotoEmoji.ttf; the image ships them with Typst's in /usr/local/share/typst/fonts. A missing file is warned about at start |
+| PDF_SERVER_FONTS_DIR | empty (none) | Complete fonts the PDF engine may embed when an edit needs a letter the PDF's copy of that same font lacks (matched by the exact font name, never another family); deploy/docker-compose.yml points it at the Office core fonts, /data/office/corefonts. Read only at its top level. Empty or without fonts: such letters need the person's agreement to a similar face (warned at start when set but empty) |
+| PDF_WORKERS | 2 | PDF jobs at once; more wait their turn |
+| PDF_TIMEOUT_SECONDS | 300 | One PDF job's limit |
+| PDF_MEMORY_MB | 1536 | One PDF job's memory limit (set by hearth-jail, beside Hearth's binary, before the engine starts) |
+| IMAGE_ENGINE | empty (picture tools off) | The picture engine, hearth-image; the image ships /usr/local/bin/hearth-image. Off: pictures show as the browser draws them, with no thumbnails or editing |
+| IMAGE_WORKERS | 4 | Picture jobs at once (thumbnails, edits, batches); more wait their turn |
+| IMAGE_THREADS | 2 | Cores one picture job may use |
+| IMAGE_TIMEOUT_SECONDS | 120 | One picture job's limit |
+| IMAGE_MEMORY_MB | 3072 | One picture job's memory limit (set by hearth-jail, beside Hearth's binary, before the engine starts) |
+| IMAGE_MAX_MEGAPIXELS | 100 | The largest picture read, checked from its header before decoding |
+| IMAGE_MAX_INPUT_MB | 256 | The largest picture file read |
+| TYPST_ENGINE | empty (no export) | The typst compiler; the image ships /usr/local/bin/typst. Off: .typ files still open and preview in the browser, with no Export PDF. Every compile runs in the jail program hearth-jail, which must be beside Hearth's binary (the image ships /hearth-jail); Hearth will not start without it |
+| TYPST_FONTS | empty (required with TYPST_ENGINE) | The bundled fonts; the image ships /usr/local/share/typst/fonts (typst/fonts in the repository) |
+| TYPST_WORKERS | 2 | Exports at once |
+| TYPST_WAIT_SECONDS | 10 | How long an export waits for one of them before it is refused as busy |
+| TYPST_THREADS | 2 | Threads one export uses |
+| TYPST_TIMEOUT_SECONDS | 60 | One export's time limit |
+| TYPST_MEMORY_MB | 1536 | One export's memory limit |
+| TYPST_MAX_INPUT_MB | 64 | A document and the files it uses, together |
+| TYPST_MAX_FILES | 500 | Files one document may use |
+| TYPST_MAX_OUTPUT_MB | 100 | The largest PDF an export writes |
+| TYPST_PACKAGES | (none) | The folder of Hearth's mirror of Typst Universe; empty: packages off |
+| TYPST_PACKAGES_URL | (none) | The package registry the mirror fetches from (https://packages.typst.org); required with TYPST_PACKAGES |
+| TYPST_SHARED_FONTS | (none) | The folder of fonts for everyone an admin adds; empty: none |
+| TYPST_PACKAGE_MAX_MB | 100 | The largest package archive fetched (four times that unpacked) |
+| PDF_TSA_URL | empty | The timestamp authority certificate signatures use (RFC 3161); empty: no timestamps, so no long-term validation |
+| FEDERATION | on | Sharing with other servers (on or off) |
+| COPILOT_WEB_ALLOW_PRIVATE | false | Let the Copilot read web pages on private and loopback addresses: tests on one machine only |
+| FILES_LINK_ALLOW_PRIVATE | false | Let uploads from a link reach private and loopback addresses: tests on one machine only |
+| NOTES_CLIP_ALLOW_PRIVATE | false | Let the web clipper fetch clipped pictures from private and loopback addresses: tests on one machine only |
+| NCBI_TOOL | hearth | The program's name sent to NCBI with every PubMed request |
+| NCBI_EMAIL | (none) | The deployment's contact address sent to NCBI: a generic address, not a person's |
+| NCBI_API_KEY_FILE | (none) | A file holding the deployment's NCBI API key: PubMed requests at 10 a second instead of 3, for everyone who has not set a key of their own |
+| CROSSREF_MAILTO | (none) | The contact address sent to Crossref for DOI lookups (its faster "polite" pool) |
+| SPACES_EMBED_HOSTS | empty (embeds off) | Hosts whose pages a space's embed block may show, comma-separated (www.youtube.com); each also allows the names below it |
+| FEDERATION_ALLOW_INSECURE | false | Let federation use http and private addresses: tests on one machine only |
+| LOG_LEVEL | info | debug, info, warn, error |
+| WEB_DIR | empty | Serve the web app from a folder instead of the built-in copy |
+| MIGRATE_ON_START | true | Apply migrations when serving starts; false where a separate step runs `hearth migrate` |
+| SHUTDOWN_SECONDS | 30 | On SIGTERM, how long requests in flight may take before the process exits |
+| TALK | false | true offers Talk (the app shows only then) |
+| TALK_SEALED_COPY_DEFAULT | none; required with TALK=true | true or false: whether new Talk accounts keep Hearth's sealed copy of their key, so any sign-in opens their messages |
+| CALLS_LIVEKIT_URL | none | Talk's calls: where browsers reach Hearth's LiveKit (wss://...); it joins the page's connect-src, and the camera and screen sharing are allowed on Hearth's pages. Empty: no calls. With it, the three below are required |
+| CALLS_LIVEKIT_API_URL | none; required with CALLS_LIVEKIT_URL | where Hearth reaches LiveKit's API (http or https), to take someone out of a call |
+| CALLS_LIVEKIT_KEY | none; required with CALLS_LIVEKIT_URL | the name of the API key LiveKit runs with (deploy/livekit/livekit.yaml signs its webhooks with hearth-calls) |
+| CALLS_LIVEKIT_SECRET | none; required with CALLS_LIVEKIT_URL | that key's secret, at least 32 characters: it signs room tokens and LiveKit's webhooks (POST /api/v1/talk/calls/hook) |
+| GIPHY_API_KEY | none | GIPHY's key for GIFs and stickers in Talk (developers.giphy.com); without it the admin switch stays off. The browser searches and loads GIPHY directly, as GIPHY requires, so the key is given to signed-in browsers and the page allows GIPHY's hosts. A beta key allows 100 calls an hour; a production key needs GIPHY's approval |
+| VAULTWARDEN_URL | empty (Passwords off) | Passwords' Vaultwarden as Hearth reaches it (http://hearth-vaultwarden); set with the two below or not at all |
+| VAULTWARDEN_ADMIN_TOKEN_FILE | | Its admin token in plain (Vaultwarden keeps only the hash), at least 32 characters |
+| VAULTWARDEN_EMAIL_DOMAIN | | Vault sign-in names are <username>@<this>; no mail is sent to them |
+| VAULTWARDEN_PUBLIC_URL | empty | Where Bitwarden's apps reach the same server (https), shown in Passwords settings; empty: through Hearth only |
+
+## External storage
+
+Folders from elsewhere can be mounted into Hearth. Each kind and what it
+needs (internal/storage/external lists the fields for the forms):
+
+| Kind | Needs |
+| --- | --- |
+| Server folder | an absolute folder inside one an admin allowed |
+| S3 or compatible | endpoint, bucket, access key and secret key |
+| SMB / Windows share | host, share, username and password (domain optional) |
+| SFTP | host, username, a password or a private key, and the host key's SHA256 fingerprint |
+| FTP / FTPS | host, username and password; TLS optional |
+| WebDAV | the folder's address; username and password if it asks |
+| Nextcloud or Hearth | the server's address, a username and an app password |
+| Google Drive, OneDrive, Dropbox | an OAuth client (ID and secret), then connecting the account |
+
+Any mount can be read-only. Passwords, keys and tokens are stored sealed
+with the master key. Names with characters SMB and OneDrive refuse
+(: * ? " < > |) are stored the way macOS stores them and read back as
+typed.
+
+`scripts/test-external.sh` tests every kind against a real server in a
+container (SFTP, Samba, FTP, WebDAV, Nextcloud, MinIO). Google Drive,
+OneDrive and Dropbox are tested against fake copies of their APIs only.
+
+## Security in the browser
+
+The page allows scripts and styles from Hearth only (no inline script, no
+eval), loads nothing from elsewhere, and requires Trusted Types with a
+policies that only accept the PDF viewer's and the encryption core's own
+workers: no text can become HTML or script. WebAssembly may be compiled
+('wasm-unsafe-eval', which allows no eval of strings) for the encryption
+core. The office engine's origin (from the Office settings) is the one
+other origin the page may frame and post a form to; the microphone is
+allowed for Hearth's own pages (Dictate) and that frame only. CI checks the Go and npm
+dependencies for known vulnerabilities; accepted ones are listed with their
+reason in scripts/vulncheck/accepted.txt.
+
+## Commands
+
+```
+hearth serve                     migrate, then serve (the default)
+hearth migrate                   only migrate
+hearth openapi                   print the OpenAPI document
+hearth user create --username NAME [--email E] [--display-name N] [--admin] [--guest] < password
+hearth user delete --username NAME
+                                 delete an account with its files, versions,
+                                 previews, trash, shares and sessions (as
+                                 Admin's Delete; never the last admin)
+hearth mail native set --username NAME --address SERVER [--login LOGIN] < password
+                                 connect a person's own Hearth Mail address as their
+                                 native mailbox (safe to repeat; the password only on stdin)
+hearth mail native remove --username NAME
+                                 disconnect it (its mail stays on the server)
+hearth crypt rotate --owner home:ID|tf:ID   a new at-rest key for one account or team
+                                 folder; its files, versions and trash re-encrypted
+hearth crypt reseal --old-master-key-file F  move the at-rest keys to a new MASTER_KEY_FILE
+hearth backup run | test | status | kit
+                                 the server's backup now, its restore test now, its
+                                 state, its restore kit (JSON)
+hearth backup restore-key --kit F --identity F --out F [--run ID]
+                                 the master key back from the backup's encrypted copy
+hearth backup audit-anchors --kit F [--run ID]
+                                 the audit log's day anchors kept with a run (JSON), to
+                                 compare with the database's
+hearth backup restore-server --kit F [--run ID] [--vaultwarden-dir D] [--skip PART,...]
+                                 a whole backup into this server's empty database
+                                 and file store, then new sync epochs
+hearth office set --hearth-office-url URL --hearth-office-internal-url URL
+      --wopi-url URL [--wopi-allow CIDR,...]
+                                 Hearth Office's addresses, and Office on (the rest of
+                                 the Office settings, and the switch to turn it off,
+                                 are in Administration, Office)
+hearth office show               Office on or off, the addresses and whether it answers
+hearth copilot set --model NAME [--off] [--office]
+                                 the Copilot's default model (as LiteLLM names it), the
+                                 Copilot off, the Office editor's assistant on
+hearth copilot show              the Copilot's switches and model
+hearth index set [--on|--off] [--embed-model NAME [--min-score X]|--no-embed] [--rate-day N] [--rate-night N]
+                                 the content index's settings (a flag left out keeps its
+                                 value; a new model brings its calibrated least
+                                 similarity unless --min-score is given); prints the
+                                 index's state
+hearth index show                the content index's settings, counts and queue
+hearth digest preview --to ADDRESS
+                                 the weekly summary for admins, sent to one address now
+hearth digest show               the weekly summary's settings, recipients and next time
+hearth audit export --what log|reads --from YYYY-MM-DD --to YYYY-MM-DD [--format csv|jsonl]
+                                 the audit log or the audit of reads to standard output
+                                 (the export is recorded in the log)
+hearth audit verify [--file EXPORT.jsonl]
+                                 check the audit log's hash chain in the database, or a
+                                 JSON Lines export of the log on its own; exits non-zero
+                                 when it does not hold
+hearth import nextcloud --url URL --nc-user ID --password-file FILE --user NAME --copy
+      [--calendars] [--contacts] [--notes] [--files PATH]... [--max-bytes N] [--dry-run] [--report FILE]
+                                 copy a Nextcloud account into a Hearth account
+                                 ("Importing from Nextcloud")
+hearth import immich --url URL --key-file FILE --user NAME [--copy] [--albums] [--people]
+      [--max-bytes N] [--dry-run] [--report FILE]
+                                 copy an Immich account's photos into a Hearth
+                                 account's Photos ("Importing from Immich")
+hearth import immich nightly --url URL --key-file FILE --user NAME [--albums] [--people]
+hearth import immich nightly --user NAME --off | --list
+                                 repeat that import every night, stop it, or list it
+hearth sync new-epoch            every storage gets a new sync epoch: run after
+                                 restoring the database by hand (the restore
+                                 playbook runs it); sync clients list their
+                                 folders again
+hearth sync status               the sync feed's storages, markers, and files
+                                 still without a content hash
+hearth sync changes --user NAME --mount ID [--cursor C] [--limit N]
+                                 one mount's sync feed as that person sees it
+                                 (JSON; a check, e.g. after a deploy)
+hearth signing unfinished        signing requests whose completion, sealed record
+                                 or copies are missing (only reads)
+hearth signing finish --request ID | --all
+                                 do that missing work now (the job signing.finish
+                                 does it by itself; this is for what it gave up on)
+hearth notes reindex (--user NAME | --all)
+                                 build Notes' index again from the files alone
+hearth notes migrate --user NAME [--apply] [--report FILE]
+                                 a person's notebooks to the current file format
+                                 (links by name, order, placements and colours in
+                                 the files, OneNote subpages under their pages);
+                                 without --apply a dry run that only reports; run
+                                 again to finish one that was stopped; every file
+                                 written keeps its old content as a named version
+hearth notes migrate --user NAME --undo [--run ID]
+                                 put back what a migration (or all of them) wrote,
+                                 where the files are still as it left them
+hearth dict import SOURCE [--version V] (FILE | -)
+                                 replace one of the reader's Look up dictionaries
+                                 (wordnet, wiktionary-en, -es, -fr) with a file as
+                                 published, gzipped or not; readers keep the old
+                                 one until the new one is whole
+hearth dict show                 the dictionaries imported, editions and SHA-256
+hearth healthcheck               exit 0 if the server answers /healthz
+```
+
+`/healthz` answers when the process runs; `/readyz` when Postgres, Valkey,
+the file store and the event stream all answer.
+
+## Tests
+
+```
+scripts/test.sh                  go vet, the sqlc check, every Go test (race detector on;
+                                 TEST_NO_RACE=1 leaves it off, for speed budgets),
+                                 against throwaway Postgres, Valkey, MinIO and Qdrant containers
+                                 (Postgres on deploy/postgres/postgresql.conf, as live;
+                                 INDEX_BENCH=1: the content search's speed budget on
+                                 100 000 parts instead of 10 000; TEST_PLAN=FILE: only the
+                                 tests FILE lists, "PACKAGE [RUN-REGEX]" a line, without the
+                                 sqlc check and vet, as the GitHub workflow's Go shards run)
+scripts/gh-test.sh [BRANCH]      the Go suite and the browser suite on GitHub's runners, in
+                                 parallel shards (.github/workflows/tests.yml): exports the
+                                 branch to the public build copy, starts the run, waits, and
+                                 prints each job's result with the failing tests; --go PKGS,
+                                 --specs SPECS, --no-go, --no-e2e, --webkit, --no-wait
+scripts/export/public-mirror.sh  the public build copy of a branch (github.com/ifedan-ed/hearth):
+                                 a filtered snapshot, checked for private words, model names,
+                                 large files and secrets (gitleaks), pushed as a fast-forward
+                                 only (--push); scripts/gh-test.sh runs it
+scripts/dbscale/run.sh           the hot queries' p50/p95 on a filled test Postgres (README,
+                                 "Database")
+scripts/test-media.sh            previews, virus scan and mail against a real clamd and mailpit
+scripts/test-federation.sh       sharing both ways with a real Nextcloud 31
+scripts/test-dav-clients.sh      real CalDAV/CardDAV clients (python caldav, vdirsyncer) and
+                                 DAVx5's and Thunderbird's request sequences; --nextcloud
+                                 runs them against a Nextcloud 31 as well
+scripts/test-scheduling.sh       invitations, updates, cancellations and replies by mail
+                                 through a real mailpit, read back and parsed
+scripts/test-ncimport.sh         `hearth import nextcloud` against a real Nextcloud 35 with
+                                 made-up data: a deep comparison, reruns, changes on both
+                                 sides, a killed run resumed, --max-bytes, no mail sent, and
+                                 Nextcloud unchanged (KEEP=1 leaves it running)
+scripts/test-photoimport.sh      `hearth import immich` against a throwaway Immich 3.4 with a
+                                 generated library (COUNT pictures, 3000) seeded through its
+                                 API: refused keys, a deep comparison, reruns that download
+                                 nothing, changes on both sides, a killed run resumed,
+                                 --max-bytes, the nightly job, and Immich unchanged (its
+                                 database and every request on the wire)
+scripts/mail-server.sh           a throwaway inbuxa with three test mailboxes (test.sh starts it;
+                                 NO_MAIL_SERVER=1 leaves it out); MAIL_TEST_DOVECOT=1 adds a
+                                 Dovecot for the browser tests of IMAP mailboxes, MAIL_TEST_QDRANT=1
+                                 a Qdrant for search by meaning
+scripts/test-imap.sh             the IMAP connector against Dovecot, with an SMTP server in front
+                                 of its LMTP (scripts/mailtest/dovecot.sh)
+scripts/test-passwords.sh        Passwords against Bitwarden's own CLI: a vault Hearth's code
+                                 wrote, read by `bw`, and what `bw` wrote, read by Hearth's code
+                                 (a throwaway Vaultwarden with TLS; test.sh starts one without)
+scripts/test-crypt.sh            the Rust crypto core: tests, test vectors, clippy, the
+                                 UniFFI bindings check
+scripts/build-crypt.sh           the core as WebAssembly into web/src/crypt/pkg (needed
+                                 before building the web app)
+scripts/build-pdf-engine.sh      the PDF engine into pdf/bin, at the engine commit in
+                                 pdf/ENGINE_REV from the engine's checkout
+                                 (PDF_ENGINE_CHECKOUT, default /srv/
+                                 hearth-pdfcraft); test.sh and the browser tests use it
+                                 when it is there (otherwise the PDF tests skip)
+scripts/build-pdf-text.sh        the PDF engine's text model (pdf/text) as WebAssembly into
+                                 web/src/screens/pdf/textedit/pkg (needed before building
+                                 the web app); its own tests: cargo test -p hearth-pdf-text
+                                 inside the engine's workspace (pdf/text/Cargo.toml)
+scripts/build-image-engine.sh    the picture engine into imageops/bin; test.sh and the
+                                 browser tests use it when it is there (otherwise the
+                                 picture tests skip)
+scripts/test-image-engine.sh     the picture engine's own Rust tests (sizes, fit and fill,
+                                 colour conversion, size limits), in the Dockerfile's
+                                 imageops-test stage
+scripts/fetch-typst.sh           the typst compiler (the Dockerfile's version, its checksum
+                                 checked) into typst/bin; test.sh and the browser tests use
+                                 it when it is there (otherwise the Typst tests skip)
+node web/scripts/typst-fonts.mjs after adding or changing a font in typst/fonts (and its
+                                 SHA256SUMS): the preview's font list
+node web/scripts/mail-render-check.mjs <message.eml> <folder>
+                                 a sent message drawn by Chromium, WebKit and Gecko and as
+                                 Gmail serves it, with its HTML checked against Outlook's
+                                 and Gmail's rules (mail-compose.spec saves sent.eml)
+ARCHIVE_TEST_7Z=<7z>             7-Zip itself extracts a zip Hearth encrypted
+                                 (internal/archive TestSevenZipOpensOurs; skipped without
+                                 7z); internal/archive/testdata/make.sh remakes the fixtures
+scripts/build-onenote.sh         the OneNote reader (onenote/) into
+                                 internal/notes/importer/onenote/wasm; the Go build embeds it
+                                 (without it the OneNote tests skip and the server says it
+                                 cannot read OneNote's files)
+scripts/office-engines.sh up     a throwaway Hearth Office: Office's browser tests
+                                 and Convert to PDF (pdf.spec, details-pane.spec,
+                                 TestConvertToPDFRealEngine with TEST_OFFICE_*)
+scripts/pyhanko/build.sh         pyHanko, the independent checker of signed PDFs in the tests
+scripts/test-pdf-fidelity.sh     every PDF edit on a corpus of public PDFs, each result compared
+                                 with the original (pixels outside the edit, fonts, text, structure,
+                                 signatures); --quick, --file, --op; report in .work/fidelity.
+                                 scripts/pdftools/build.sh builds its qpdf/poppler image; test.sh
+                                 runs the quick part when the engine and that image are there
+scripts/export-quality/run.sh    PDF-to-Word export scored per file (text, order, paragraphs,
+                                 headings, lists, tables, fonts, pictures) on generated letters,
+                                 reports, articles and slides plus the fidelity corpus;
+                                 table.py compares two engines' scores
+scripts/test-officegen-engine.sh the presentations made from Markdown opened in Hearth Office's own
+                                 converter (x2t, from the pinned image): every slide must become a
+                                 PDF page; files in .work/officegen-engine
+scripts/test-pdf-detect.sh       the detection of places to sign or fill on a corpus of public forms
+                                 with hand-made labels: precision and recall per kind against the
+                                 recorded floors, time a page; report in .work/detect (the ordinary
+                                 Go run checks the three committed forms)
+scripts/test-slides.sh           presentations Hearth draws (internal/slides): every theme times every
+                                 kind, the longest texts the layout allows and other scripts, drawn by
+                                 LibreOffice and by Hearth Office's converter in throwaway containers,
+                                 every word held to its box; the files and PDFs kept in .work/slides-check
+scripts/test-reports.sh          reports Hearth writes (internal/reports): the corpus as .docx drawn by
+                                 the same two programs, every word inside the page's margins and every
+                                 table word whole; kept in .work/reports-check
+scripts/test-typst-docs.sh       every example of typst's documentation (725, at the version Hearth
+                                 runs) compiled by typst itself, by the export (in the jail) and by
+                                 the preview's compiler, then compared page by page; understood
+                                 differences in scripts/typst-docs/known.json with their reason
+scripts/test-signing-legal.sh    signed PDFs at every level checked by pyHanko and the EU's DSS
+                                 validator, and every signing certificate's audit trail, in
+                                 containers without network; reports in docs/signing-legal-reports
+scripts/test-external.sh         the external storage backends against real SFTP, SMB, FTP,
+                                 WebDAV, Nextcloud and S3 servers (NO_NEXTCLOUD=1 skips Nextcloud)
+scripts/test-backup.sh           the backups against real Postgres, Valkey, MinIO, SFTP and WebDAV:
+                                 whole-server, person and folder restores compared by checksum and
+                                 row counts, the restore test, personal backups plain and age-
+                                 encrypted (opened with the age program), resume, permissions
+scripts/test-backup-restore.sh   the built image backs up a throwaway stack and restores it whole
+                                 into a second one with the restore commands; files and tables compared
+scripts/fetch-restic.sh          restic at the image's version into .work/bin (the tests use it)
+scripts/wopi-validator.sh        Microsoft's WOPI validator against a test Hearth
+scripts/signin-collage.sh        the sign-in page's collage made again from the app's own screens
+                                 (sample data, a throwaway server); run when npm test says it is stale
+scripts/sync-proof.sh            the Nextcloud desktop client syncing a folder to a running
+                                 Hearth and back, compared by checksum
+E2E_CALLS=1 npx playwright test talk-calls
+                                 Talk's calls through a real LiveKit (the deploy's binary, taken
+                                 out of deploy/livekit's image by scripts/fetch-livekit.sh) on free
+                                 ports: two people in an encrypted video call at desktop and phone
+                                 size with the browsers' fake camera and microphone, pictures and
+                                 sound decoded both ways, an outsider without the key decoding no
+                                 frame, and Chromium with Firefox
+E2E_PDF_TSA=1 npx playwright test signing
+                                 the signing browser tests with a throwaway timestamp authority
+                                 (scripts/tsa, on a free port the test server starts it on)
+cd web && npm test               the web app's unit tests
+cd web && npm run compat         the built app against the browser targets (also the end of
+                                 `npm run build`): a built-in newer than Safari 18, Chrome 109
+                                 or Firefox ESR 128 fails it unless web/src/lib/compat fills it
+                                 in first (`-- --list` prints every use and why it passes)
+E2E_OLD_ENGINE=1 npx playwright test --project old-desktop --project old-phone --project old-iphone
+                                 the PDF workspace's, the reader's and the PDF editor's specs with
+                                 those built-ins taken away in the page and in pdf.js's worker
+                                 (without the switch, every run walks the reader and the workspace so)
+E2E_OLD_CHROMIUM=$(scripts/fetch-old-chromium.sh) npx playwright test --project chrome-109 --project chrome-109-phone
+                                 the same on a real Chromium 109 (fetched and checked into .work)
+GOTOOLCHAIN=go1.27.4 go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -format json ./... | go run ./scripts/vulncheck
+                                 known vulnerabilities the code reaches (fails on a scan that
+                                 did not load the code, as when built with an older Go)
+eval "$(E2E_PORT=18930 scripts/test.sh --keep)"  # throwaway services for the browser tests, then:
+cd web && E2E_PORT=18930 npx playwright test    every screen at desktop and phone width
+                                 (one E2E_PORT for both: the test mail server registers
+                                 that port's sign-in callback)
+```
+
+scripts/test-clients.sh runs litmus (the WebDAV test suite) and the
+Nextcloud desktop client's sync engine (nextcloudcmd) against a throwaway
+Hearth, syncing generated files both ways and comparing checksums.
+
+web/e2e/README.md lists every build, service and switch a complete local
+run needs, so no browser test skips for a missing part.
+
+The browser tests start their own server (scripts/e2e-server.sh) and save a
+screenshot of every screen to web/screenshots/. The server listens on
+`E2E_PORT` (18930 unless set; give each checkout its own when several run
+at once) and keeps its folder (the binary, a master key, uploaded files)
+in .work/e2e in the checkout, or in `E2E_WORK_ROOT`; folders left by
+killed servers are removed at the next start. CI runs all of it on every
+push (.forgejo/workflows/ci.yml).
+
+Dictate's tests: the Go tests use a stand-in transcription server;
+`DICTATE_LITELLM_URL`, `DICTATE_LITELLM_KEY_FILE` and
+`DICTATE_LITELLM_MODEL` add one real call through LiteLLM with a recorded
+sentence (web/e2e/fixtures/dictate.wav). The browser tests play that
+sentence through Chromium's fake microphone and need
+`E2E_LITELLM_KEY_FILE` (and `E2E_LITELLM_URL` when LiteLLM is not on
+127.0.0.1:4000); they print each delay from the end of speech to the final
+words.
+
+Photos' tests use made-up pictures and videos only
+(internal/photos/meta/metatest; `go run ./scripts/photogen samples DIR N`
+writes a set). Its speed budgets are held in the Go suite
+(TestPhotosTimelineBudgets: the spine and a window of a 100,000-photo
+library; `PHOTOS_SPEED=1` adds the database's size and the pipeline's
+throughput; BenchmarkTimelineSpine and BenchmarkTimelineWindow for
+`go test -bench`). The browser's scroll test of a 100,000-photo library
+runs with `E2E_PHOTOS_COUNT=100000 npx playwright test e2e/photos-bench.spec.ts`
+before a Photos merge (a heavy run: through loadwait). Photos' browser
+tests run on an iPhone (WebKit) as well as at desktop and phone width.
+
+The reader's browser tests (web/e2e/reader.spec.ts) read aloud through
+the real LiteLLM with `E2E_LITELLM_KEY_FILE` (skipped without), and with
+`E2E_READER_SAMPLES` (a folder holding thinkpython2.pdf and
+moby-dick.epub) time a 244-page PDF and a whole novel. The Go test
+TestSampleBooks opens real books from `READER_SAMPLES` the same way.
+web/e2e/reader-aloud.spec.ts (the stand-in model, also on an iPhone in
+WebKit) checks the column order, tapping to read and the voice list. The
+reading order is measured on real PDFs with `READER_ORDER_SAMPLES=<folder>
+npx vitest run order.corpus --silent=false` (against poppler's
+pdftotext), and the voice lists against the real LiteLLM with
+`READER_LIVE_LITELLM_URL` and `READER_LIVE_LITELLM_KEY_FILE` (go test
+./internal/reader -run TestCatalogueLive; it speaks a word in every
+voice).
+
+Notes' tests: internal/notes/doc checks that every kind of block and
+mark survives Markdown and back unchanged; internal/notes/importer reads
+real exports in its testdata (a Joplin .jex and Markdown export made by
+Joplin's own terminal app, Evernote .enex files from evernote2md's tests,
+a Nextcloud Notes folder, a OneNote-style .mht, and public OneNote files:
+a notebook package, a real OneNote export, OneDrive downloads and
+Microsoft's protocol test sections, listed in testdata/onenote/NOTICE);
+internal/notes/importer/onenote feeds the OneNote reader cut, randomly
+damaged and oversized files and holds it to its memory, time and output
+caps; internal/httpapi/notes_test.go
+calls every Notes operation as the owner, as readers and editors of a
+shared notebook and as a stranger, and imports each sample through the
+API. web/e2e/notes.spec.ts draws ink with a pen's pointer events,
+sketches in Excalidraw, co-edits as two people, clips with the
+bookmarklet and imports, at both widths; web/e2e/notes-onenote.spec.ts
+imports OneNote notebooks, sections and OneDrive downloads in the browser
+and opens the pages.
+
+The Copilot's tests: the Go tests (internal/httpapi/copilot_test.go,
+copilot_chat_test.go, copilot_tools_test.go, copilot_actions_test.go,
+which sends mail only through the throwaway mail server and checks that
+nothing changes before a Confirm, and copilot_s6b_test.go, the same for
+calendars, tasks, contacts, notes and PDFs, the PDF part with the engine), internal/copilot and its
+tool packages, and internal/db's TestCopilotChatMigration, which takes
+generated chats through the chat-tree migration and back) run
+against a stand-in model (internal/llm/llmtest) whose answers follow fixed
+rules, including the permission tests (what the Copilot may not see) and
+the checks every tool's declaration must pass;
+`COPILOT_LITELLM_URL`, `COPILOT_LITELLM_KEY_FILE` and `COPILOT_MODEL` add
+a real turn through LiteLLM that prints the time to the first word. The
+browser tests (web/e2e/copilot.spec.ts, and copilot-chat.spec.ts for
+every control of the chat, also on the iPhone project) need `E2E_COPILOT_STANDIN=1` (the
+stand-in, scripts/standin-llm) or `E2E_LITELLM_KEY_FILE` with
+`E2E_COPILOT_MODEL` (a real model; the timings printed are then real).
+
+The Copilot's speed budgets (docs/copilot-v2.md, C7) are tests that
+fail: internal/copilot/bench_test.go holds Hearth's own share of the
+first token under 60 ms, the statements run before the model call and
+the allocations per turn (`scripts/test.sh -run '^$' -bench
+TurnOverhead -benchmem ./internal/copilot` prints the figures);
+web/e2e/copilot-speed.spec.ts (with `E2E_COPILOT_STANDIN=1`) holds the
+panel's opening, the first word on screen and a 500-message chat's
+opening to their budgets, and in that chat holds typing to the composer
+alone (no other redraw, under a frame of work per key) and a streamed
+answer to its own turn; `npm run size -- --check` in web/ holds the
+first page and the Copilot's chunks under web/size-budget.json (the
+image build runs it too, so a build over a ceiling fails).
+scripts/copilot-live-check.sh measures the first word on the live server
+with a temporary account (five questions, median under 1.5 s) and
+deletes the account; `--presentations` adds three presentations and
+`--documents` a report and an infographic, each timed from the send.
+
+Notes' speed budgets (docs/notes-v2.md, B6) are tests too:
+internal/notes/bench_test.go (`scripts/test.sh -run TestNotesBudgets -v
+./internal/notes`; the converter, opening and saving pages, statements
+per call; `HEARTH_NOTES_BIG=1` adds the 10,000-page notebook: section
+lists, search, rebuilding the index), web/e2e/notes-speed.spec.ts (a page
+opening, typing measured as the browser's own work per key, a 5,000-block
+page, another person's keystroke, typing to the file written;
+`NOTES_BENCH_BIG=1` adds the 10,000-page notebook) and Notes' rows in
+web/size-budget.json. web/e2e/notes-a11y.spec.ts audits every Notes
+screen with axe-core and walks it with the Tab key. A budget missed today
+is printed as a known failure with its figure and held to it.
+
+Notes' file format is proven by internal/notes/doc's tests: the
+specification's cases (docs/notes-syntax/vectors, also read by the
+editor in web/src/screens/notes/syntax.test.ts), a corpus of awkward
+files (docs/notes-syntax/corpus), and every generated page, each read
+and saved unedited (the same bytes) and edited, block by block and item
+by item (only that block's bytes change); `go test -fuzz FuzzRead
+./internal/notes/doc` fuzzes the reader. internal/notes's
+TestReindexEqualsIndex, TestMigrate and TestMigrateResumes prove the
+index and the migration; web/e2e/notes-model.spec.ts does the same
+through the editor.
+
+The notebooks these tests use come from scripts/notes-gen: generated
+content only, the same bytes for the same seed.
+
+    go run ./scripts/notes-gen hash -preset standard -seed 1
+    go run ./scripts/notes-gen files -preset all -seed 1 -out DIR
+    go run ./scripts/notes-gen load -preset long -seed 1 -url http://localhost:18930 -user NAME < password-file
+
+Presets: standard (three notebooks with every block kind, link shape,
+placement, colour, order, OneNote subpage level, awkward name and file
+shape other tools write), long (pages of 50, 300 and 5,000 blocks), big
+(a notebook of 10,000 pages) and all; `-long`, `-pages` and `-sections`
+change the numbers, and `-salt` changes only the pages' ids (page ids
+are unique per server, so each account loaded gets its own). `files` writes the notebooks as they sit in Files
+plus notes-gen.json (what the files do not hold today, and how to make
+them again); `load` puts them into a test Hearth (localhost only).
+
+Tables' speed is measured on generated tables from scripts/tables-gen:
+twenty columns of every common kind, the same bytes for the same seed
+(`go run ./scripts/tables-gen -seed 1 -rows 50000` prints their digest).
+`TABLES_SCALE=1 go test -run TestTablesScale ./internal/httpapi/` loads
+50,000 and then 200,000 rows into a test database and prints the
+engine's times (`TABLES_EXPLAIN=1` adds the plans). TestTablesBudgets
+holds a 50,000-row table to its budgets through the API; the race
+detector makes every request several times slower, so the budgets are
+held only without it: `TEST_NO_RACE=1 scripts/test.sh -run
+TestTablesBudgets ./internal/httpapi`, or on the Dell with
+`DELLRUN_NO_RACE=1 dellrun go-test <worktree> ./internal/httpapi -run
+TestTablesBudgets -v`. web/e2e/tables.spec.ts measures the grid's
+scrolling over 50,000 rows (main-thread time per frame, and the cells in
+the page).
+
+Talk's tests: `go test -run TestTalk ./internal/talk/ ./internal/httpapi/`
+covers keys and the sealed copy, an admin reset, rooms and members, one
+order under two senders, tampering, presence, and a scan of every table
+and of Valkey for a sent message's text (none may hold it).
+`TALK_SCALE=1` runs TestTalkSpeedBudgets in a room of 1,000,000 messages
+(a page of 50 and a send each under 30 ms at p95). scripts/test-crypt.sh
+holds the crypto core to crypt/vectors/talk.json, which the Go tests read
+too; web/e2e/talk.spec.ts runs on desktop, phone and iPhone (WebKit).
+
+The Copilot's evaluation (docs/bench/copilot-eval): a generated corpus of
+1 589 documents and 130 fixed questions. `scripts/eval-copilot.sh` loads
+it into a throwaway Hearth and scores an arm (`--arm 1` to `5`,
+`--reranker`, `--answers` for the real model with `EVAL_MODEL` and
+`EVAL_LITELLM_KEY_FILE`, `--slice 200 --check` for the CI slice);
+`go run ./scripts/copilot-eval report FILE...` prints and compares runs.
+`scripts/eval-copilot-general.sh LABEL` asks the general-questions set on
+live with a temporary account (`MODELS=all`, the default, runs every chat
+model the admins allow): 40 general questions with nothing, a folder, a
+PDF or an Office document open, 21 about the account's files, 18 that need
+the web, PubMed or neither, and 6 about the date; `scripts/eval-copilot.sh
+--general` runs it on a throwaway server. `go run ./scripts/copilot-eval
+general-report [-asked TIME] [-skip WORD] FILE...` scores saved runs
+again, one line per model (questions whose model call failed are counted
+apart).
+Arms 2 to 5 search the content index: its embeddings come from the real
+LiteLLM's `EVAL_EMBED_MODEL` (an embedding model's LiteLLM name) when
+`EVAL_LITELLM_KEY_FILE` is given, else from the stand-in's word-hash
+vectors (free and repeatable; the CI slice runs arm 3 so). `go run
+./scripts/copilot-eval lexbench -db URL -qdrant URL -qdrant-key K`
+compares the word finders (Postgres's full text ranked several ways,
+Qdrant's BM25) on the corpus. `go run ./scripts/copilot-eval cutoffbench
+-model M -key-file F` calibrates an embedding model's least similarity
+for search by meaning on the corpus (recall at 10 at every cutoff, and
+how many off-corpus queries still match). `INDEX_BENCH=1 go test
+./internal/index -run TestTenant` measures search across 200 accounts
+and 100 000 parts with shares between them (needs TEST_DATABASE_URL and
+TEST_QDRANT_URL).
+
+Typst's tests need the compiler (scripts/fetch-typst.sh): the Go
+suite's hostile cases (`go test ./internal/typst ./internal/confined`:
+reads outside the folder, the network, packages, an endless loop, a huge
+allocation, input, file, output and slot limits, the jail's own probe;
+the tests build the jail program, cmd/hearth-jail, themselves) and the
+font choice (the fonts a signing record's text needs give the same PDF
+as all of them), and export budgets (1, 20 and 200 pages), the API tests
+(internal/httpapi/documents_test.go: as the person, shared folders,
+traversal), web/e2e/typst.spec.ts (templates, editing, errors, export,
+the folder rule in the browser, public links, the preview against the
+exported PDF, Markdown's PDF before and after; desktop, phone and the
+iPhone in WebKit) and web/e2e/typst-speed.spec.ts (opening cold and warm,
+a key to the page redrawn, what typing renders). `npm run size -- --check`
+holds the Typst chunks too. The signing tests need it as well as the PDF
+engine: the records' hostile names and PDF/A (`go test
+./internal/signing -run Typst`) and the API's
+(internal/httpapi/signing_typst_test.go: names in every script and in
+Typst syntax, and a record finished by its job after Typst was away).
+
+Office's browser tests (web/e2e/office.spec.ts) run against the real
+engine: `scripts/office-engines.sh up` starts Hearth Office (the pinned
+image) in a throwaway container named for E2E_PORT, on free ports, and
+prints the settings to export (E2E_OFFICE_DIR names a work folder); the
+test server is reached by it through scripts/tcprelay. With
+`E2E_LITELLM_KEY_FILE` the assistant answers through the real LiteLLM.
+`scripts/office-engines.sh down` removes it. Without the engine those
+tests are skipped.
+
+The weekly summary's tests (internal/digest) check every figure and
+every attention check against a real Postgres and real TLS and HTTP
+servers, including that a healthy server gets no attention items. With
+`DOVECOT_SMTP` and `DOVECOT_IMAP` (scripts/mailtest/dovecot.sh) one
+summary is sent through Hearth's mailer and read back over IMAP;
+`DIGEST_MAIL_OUT` names a folder for the received message and its HTML.
+The browser test (web/e2e/digest.spec.ts) sends a real preview when
+`E2E_SMTP` names that Dovecot's SMTP address.
+
+The virus scan: the files tests (internal/files) run against a
+switchable clamd (internal/scan/scantest), a stand-in that counts the
+scans it is asked for, or the same in front of a real clamd when
+`TEST_CLAMAV_ADDRESS` is set: files usable at once, findings warned of
+(Delete, Ignore), disguised and polyglot files, the media and size skips, the
+verdict memory (no scan for a known content), rescans under newer
+signatures, the scanner away, a restart with checks waiting, the modes
+switched at run time, and in strict mode an upload waiting out a short
+absence and refused after a long one. internal/httpapi
+TestScanAccessMatrix checks that every route serves a file awaiting its
+check, and a file with a finding, to everyone who may read it. The browser test
+(web/e2e/scanner.spec.ts) needs `E2E_CLAMD=1`: the test server then
+scans through scripts/clamd-standin on a free port, which the test stops
+and starts through a second one, and checks the admins' notice comes and
+goes.
+
+web/qa is a click-through walkthrough of every screen, menu and dialog at
+both widths, against a running Hearth (local or live with a test account),
+with checks for cut-off fields, overflow, contrast and Escape; how to run
+it and the last checklist are in docs/qa/walkthrough.md.
+
+## Archives
+
+Compress and Extract are in Files' row menu and selection bar, on a
+computer and a phone. Both run in the background (the jobs process, two
+at a time across the server); the transfers panel shows how far each is
+and has Cancel. An extraction that is cancelled or fails takes away what
+it had made.
+
+- Compress: the items chosen in one folder become "Name.zip" beside them
+  (the name can be changed; a taken name gets a number). Compression
+  Normal or None. A password encrypts every file with AES-256 (the
+  WinZip AE-2 format), which 7-Zip, WinZip, WinRAR, Keka, bsdtar and the
+  Windows 11 23H2 Explorer and later open. Windows Explorer before
+  Windows 11 23H2, and macOS Archive Utility, cannot open AES zips: use
+  7-Zip or Keka there. Folder names in a zip are never encrypted.
+- Extract: zip (plain, ZipCrypto and AES), tar, tar.gz, tar.bz2, tar.xz
+  and RAR (versions 1.5 to 7, one volume). "Extract to" makes a folder
+  named after the archive; "Extract here" puts its items beside it, each
+  taken name numbered. The password is asked for when the archive is
+  encrypted, and a wrong one is said at once. 7z is not read (see
+  docs/decisions.md, "Archives in Files").
+- Contents: an archive's items in its details pane without extracting
+  it (a zip's directory; a stream format's first 5,000 items or 3
+  seconds of reading). Select some, then Extract.
+- Safety: a name that climbs out of the folder (.., an absolute path, a
+  drive letter) and links are listed and never extracted. One extraction
+  makes at most 10 GB, 100,000 files and folders, and grows by at most
+  200 times (judged past 10 MB), in Administration, Archives. Decoders'
+  memory is capped (256 MB of dictionary). The quota is checked before
+  (a zip's or RAR's sizes) and as each file lands; extracted files are
+  scanned and indexed as uploads are. Not in end-to-end folders, and an
+  encrypted archive's contents are never read without its password.
+
+## Virus scan
+
+Uploads are scanned by clamd (ClamAV), in one of three modes chosen in
+Administration, Virus scan:
+
+- In the background (the default): an upload is accepted and usable by
+  everyone at once, and checked within seconds by a background job.
+  Nothing is held back while it waits. If the check finds a virus, the
+  file stays where it is and readable; its owner and the admins are
+  notified, and the file is marked "Virus found" in Files for everyone
+  who sees it.
+- Before accepting: the upload is answered only after its verdict, and an
+  infected one is refused.
+- Off: nothing is scanned.
+
+In every mode pictures, videos and sound recognised by their content
+(not their name), files larger than "Largest file to scan" (100 MB by
+default) and contents scanned before (copies, re-uploads, restored
+versions) are not sent to clamd.
+
+Administration, Virus scan lists the viruses found, with Delete (the file
+goes to the trash, restorable as any deleted file, and still marked
+there) and Ignore (a false alarm: the mark goes, and the same finding in
+the same file is not reported again). A file's owner can delete it from
+the file's details. When clamd's signatures
+update, contents seen in the last week are scanned again at once,
+everything else on a rolling monthly schedule, at low priority.
+
+## Logging and metrics
+
+Hearth writes JSON lines to stdout; Alloy ships every Hearth container's
+output to Loki (labels app="hearth", container, level), and Prometheus
+scrapes /metrics on METRICS_LISTEN (:9090, never public) of both
+processes, hearth (web) and hearth-jobs. The Grafana dashboard "Hearth"
+(folder Hearth at logs.example) and its alert rules are generated in
+the monitoring repository (grafana/generators/hearth_dashboard.py,
+hearth_alerts.py).
+
+- One line per request: `{"msg":"request","method","route","status",
+  "ms","bytes","rid","user"}`. The route is the mux's template
+  (`/api/v1/files/{id}`), never the path or the query; user is the
+  account's id. Health checks are left out.
+- Every request has an id, sent back as X-Request-Id; every line logged
+  with the request's context carries it as rid, so a "request failed"
+  line (the error and its cause) is found from the request line or from a
+  person's report.
+- One line per job: `{"msg":"job done","kind","lane","job","ms",
+  "result"}`; retries (WARN) and failures (ERROR) with the error. One per
+  Copilot answer: `{"msg":"copilot: run","run","state","ms","first_ms",
+  "steps","tokens_in","tokens_out"}`.
+- Nothing personal in clear: file and folder names, paths, logins, mail
+  addresses, subjects, searches and texts become a pseudonym (`~` and 8
+  hex digits, the same within one process's lines), tokens and secrets
+  `[redacted]`, and errors lose addresses, tokens and queries
+  (internal/observe/scrub.go; decisions.md, "Logs without personal
+  content"). Postgres logs no values either (deploy/postgres/postgresql.conf).
+- LOG_LEVEL sets the level (info by default; debug lines cost nothing at
+  info). A line is one write to stdout; the request path's added cost is
+  measured in docs/performance.md, "Logging and metrics".
+- Metrics: hearth_http_requests_total and hearth_http_request_seconds by
+  route, method and status; hearth_jobs_total and hearth_job_seconds by
+  kind and result, hearth_job_lateness_seconds; the lanes
+  (hearth_job_lane_jobs by state, hearth_job_lane_due,
+  hearth_job_lane_oldest_due_seconds, hearth_job_lane_held; from the jobs
+  process only, read at most every 10 s); hearth_copilot_runs_total,
+  hearth_copilot_first_word_seconds, hearth_copilot_run_seconds and the
+  tools'; the database pool (hearth_db_pool_connections by state,
+  _acquires_total, _waits_total, _wait_seconds_total); live event streams,
+  the virus scanner, sign-ins and the Go runtime. Postgres and Valkey are
+  read by exporters in the monitoring repository.
+- Errors also go to GlitchTip when ERROR_REPORTS_SERVER_DSN is set, with
+  the same scrubbing.
+
+## Database
+
+Hearth's own Postgres 18 (hearth-postgres in deploy/docker-compose.yml)
+runs with the settings in deploy/postgres/postgresql.conf, sized for this
+server: 512 MB of shared buffers in a 2 GB container, 50 connections,
+16 MB per sort or hash, SSD costs, JIT off, lz4-compressed WAL, autovacuum
+sooner than the defaults. The reasons and measurements are in
+docs/decisions.md ("Postgres settings, indexes and pgbouncer") and
+docs/performance.md ("The database at scale").
+
+- Changing a setting: edit that file (or the service in the compose
+  file), merge, then `ansible-playbook deploy.yml -e apps=hearth -e
+  parts=database` in ops-ansible. It checks the file with a throwaway
+  Postgres and reloads Postgres (no connection ends). Only when a
+  setting needs a restart (shared_buffers, max_connections,
+  shared_preload_libraries, ...) or the service changed, it dumps the
+  database to /var/lib/app-deploy/hearth/dumps (database-*.dump, three
+  kept) and recreates Postgres (a few seconds in which Hearth answers 503
+  and then reconnects). Then it checks that no setting waits for a
+  restart and that /readyz answers. Other deploys never touch Postgres;
+  a plain `deploy.yml -e apps=hearth` says when the settings differ.
+- What is slow: pg_stat_statements is loaded.
+  `docker exec hearth-postgres psql -U hearth -d hearth -c "SELECT
+  calls, round(mean_exec_time::numeric, 2) AS ms, left(query, 120) FROM
+  pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20"`. Statements
+  over 250 ms are in Postgres's log with their text, and over 500 ms with
+  their plan (auto_explain); lock waits and temporary files too
+  (`docker logs hearth-postgres`). Never their arguments, and no error's
+  DETAIL: those can hold a file's name or a document's text.
+- Queries: paths are in the "C" collation; "a folder and everything in
+  it" is `starts_with(path, folder || '/')`, which the unique index on
+  (storage_key, path) finds as a range. A foreign key gets an index on
+  its column. A query that runs on every request is checked with
+  EXPLAIN (ANALYZE, BUFFERS) on the scale test below (AGENTS.md).
+- The scale test: scripts/dbscale fills a throwaway Postgres with 200
+  accounts and 100,000 files (shares, activity, jobs, Notes, the content
+  index), then times the hot queries with pgbench:
+  `scripts/dbscale/run.sh CONTAINER fill`, then
+  `scripts/dbscale/run.sh CONTAINER 10 16` (ten seconds each, sixteen
+  clients) or `... explain QUERY`. scripts/photogen adds a photo library;
+  scripts/dbscale/blocks.sql (piped into the container's psql) adds
+  block transfer's chunk lists for the queries block_sources,
+  block_sources_in and uncut_files.
+- No pgbouncer: Hearth holds session advisory locks and LISTENs on
+  connections of its own, which transaction pooling would break, and
+  session pooling would save nothing over pgx's pool (decisions.md).
+
+## Deploying
+
+deploy/ is the compose project for hearth.example: Hearth, its own
+Postgres, Valkey, ClamAV (the virus scan), Qdrant (search by meaning
+over mail), the office engine Hearth Office (office.example; it
+also turns office files into PDFs for the PDF tools) and Vaultwarden
+(Passwords' server, vault.example for Bitwarden's apps), behind Caddy (/etc/caddy/sites/hearth.caddy). Hearth runs as
+two containers of one image: hearth (HEARTH_ROLE=web) answers people,
+and hearth-jobs (HEARTH_ROLE=jobs) does all background work under a
+6 GB memory cap, a quarter of web's processor weight and at most four
+processors, started once web is healthy. A deploy
+of the part `server` restarts only those two; the office engine,
+Vaultwarden and ClamAV are parts of their own (below), Postgres's
+settings are the part `database` (README, "Database"), and Valkey and
+Qdrant are started once by hand and keep running (`docker compose up -d
+hearth-qdrant`, for example). TRUSTED_PROXIES in the
+compose file lists the gateway of every Docker network the Hearth
+container is on: Caddy's connection arrives from one of them, and with
+only one listed every visitor is recorded under the proxy's address.
+Settings in deploy/.env (see deploy/.env.example); the master key, the
+SMTP password, the LiteLLM key, Qdrant's key, Apple's push key
+(apns-key.p8), Vaultwarden's admin token (plain for Hearth, its Argon2
+hash for Vaultwarden) and the mail provisioning key in deploy/secrets/ (all
+written by deploy.yml from SOPS, `-e parts=settings`); files in
+deploy/data/files. deploy/data/sync-lineage (owned by 65532, mode 700)
+holds the sync restore guard's value (SYNC_LINEAGE_DIR): it is left out
+of the backup and never written by a restore, so a database put back
+from a backup is noticed and every sync device lists its folders again.
+
+New members' mailboxes (Administration, Mailboxes) are connected to the
+example.org mail server, inbuxa: MAIL_PROVISION_URL is
+https://mail.example and MAIL_PROVISION_TOKEN_FILE is
+deploy/secrets/mail-provision-key, in ops-ansible's
+`secrets/hearth.sops.yaml` (`files: mail-provision-key`), with a copy in
+/srv/secrets/hearth-mail-provision-key. It is the API key of
+maintainer@example.org, an account with no password whose role,
+"Hearth provisioning", is the User role plus getting, finding, making,
+changing and deleting accounts and reading domains: it cannot change the
+server's settings, domains or roles, nor grant more than a user has.
+Making mailboxes stays off until an admin switches it on there with a
+domain and address pattern. To replace the key: make a new one for that
+account in inbuxa's console (stalwart.example), write it to both
+places, run the settings deploy, then delete the old key.
+
+Updates go through ops-ansible: `ansible-playbook deploy.yml -e apps=hearth`
+builds the image at a commit, dumps the database, releases and checks
+`/readyz`, and rolls back on a failed check. The server's image builds
+the PDF engine at pdf/ENGINE_REV from the engine's checkout on the server
+(the build context pdfcraft-git); a plain `docker build --ssh
+default=<key> .` fetches that commit from Forgejo instead. The parts are `server`,
+`office`, `languagetool`, `vault`, `scan`, `calls`, `settings` and `database` (only
+when named: it restarts Postgres); `-e parts=server`
+(or a comma-separated list) deploys only those. The office engine is the
+part `office`: deploy/office/Dockerfile names its published image by
+digest, so its "build" only pulls; a new engine is a new digest there.
+It keeps no state and is not backed up. Its secrets (OFFICE_JWT_SECRET,
+OFFICE_ENGINE_KEY) are in deploy/.env, and Hearth is given both (the
+first signs Convert to PDF); data/office is the folder Hearth
+shares with it (owned by 65532). LanguageTool is the part
+`languagetool` (deploy/languagetool/Dockerfile; no state, on the internal
+network `proofing` with Hearth only), and Vaultwarden the part `vault`
+(deploy/vaultwarden/Dockerfile); Talk's LiveKit is the part `calls`
+(deploy/livekit: the published image by digest and livekit.yaml; on the
+host's network, signalling on 127.0.0.1:7895 behind Caddy at
+calls.example, media on UDP 50700-50800 and TCP 7896, TURN over TLS
+through 443 at calls-turn.example; no state; a recreate ends the calls
+under way). Vaultwarden, unlike the engines, keeps state, every
+vault, in deploy/data/vaultwarden (SQLite), which Hearth's backup holds.
+Its sign-ups, invitations, mail and own web vault are off: Hearth makes
+the accounts (and deletes or disables one with its Hearth account), and
+Caddy refuses its admin page from outside. Its page folder
+(WEB_VAULT_FOLDER) holds only Bitwarden's WebAuthn connector pages and
+Hearth's page for adding a security key, built into the image with
+Hearth's address (the build argument HEARTH_URL, which ops-ansible
+passes); Caddy gives that page a policy of its own (no frames). Mail stays
+off on purpose: Vaultwarden's email two-step needs its mail switched on,
+which stops Hearth making vault accounts (docs/decisions.md). After the first deploy, set Office's
+addresses once: `docker compose exec hearth /hearth office set
+--hearth-office-url https://office.example
+--hearth-office-internal-url http://hearth-office --wopi-url
+http://hearth:8080 --wopi-allow 172.31.184.0/24`. By hand:
+
+```
+cd deploy
+docker compose build hearth && docker compose up -d
+docker compose exec -T hearth /hearth user create --username NAME --admin < password-file
+docker compose exec -T hearth /hearth user delete --username NAME
+```
+
+ClamAV is the part `scan` (deploy/clamav: the published image by digest
+plus run.sh, which ends the container when clamd or freshclam ends, so
+Docker starts it again). Its settings are in the compose file: four scans
+at once (MaxThreads 4; more wait in clamd's queue with their streams on
+disk), one signature database in memory at a time
+(ConcurrentDatabaseReload no), streams up to 2000 MB read (at or above the
+largest file Hearth sends, which the admin setting caps at 2000 MB), its
+limits said rather than answered "OK" (AlertExceedsMax), four looks a
+day for new signatures, and a 5 GB memory limit: about 1 GB loaded, and a
+scan holds a decoded picture (about 340 MB for a 48-megapixel photo, 760
+MB for 108), so four large photos at once reach 4 GB. In background mode
+the checks run at most three scans at once, leaving a thread for the
+rest. During a reload (about 25 s) or a restart (about 40 s) checks wait
+and strict-mode uploads wait for it, up to CLAMAV_RETRY_SECONDS; past
+that strict uploads are refused, never stored unscanned, and admins see
+a notice in the web app, a notification and the hearth_virus_scanner_up
+metric at 0. When both change, deploy `server` before `scan`.
+
+Backups run nightly through ops-ansible's backup role (the Postgres dump,
+the Valkey data, the files, Vaultwarden's database and folder, the
+settings and the source), and, once an admin sets a target, through
+Hearth's own (Backups). restic's cache is the named volume backup-work;
+Vaultwarden's folder is mounted into Hearth read-only for its part.
+
+## Kubernetes
+
+The live server runs on Docker Compose; Hearth also runs on Kubernetes with
+the Helm chart in deploy/kubernetes/hearth. Pods keep nothing of their
+own: sessions, locks and live events are in Valkey, metadata in Postgres,
+files in S3 (`STORAGE=s3`). Postgres, Valkey and the S3 store are yours to
+provide.
+
+```
+helm install hearth deploy/kubernetes/hearth -f my-values.yaml
+```
+
+- Connections: Postgres's max_connections must cover every pod's pool
+  at once, during a rolling update too: (maxReplicas + 2) x
+  (DATABASE_MAX_CONNS + 5) + 5. The chart sets DATABASE_MAX_CONNS to 10
+  (half of it is the most file changes a pod runs at once), so its six
+  pods need 125. Use deploy/postgres/postgresql.conf as the starting
+  point for your Postgres's settings, with max_connections raised to
+  that, and load pg_stat_statements. Do not put pgbouncer in transaction
+  mode in front of Hearth: its session advisory locks and LISTENs need
+  their own server connections (README, "Database").
+- Migrations run in a Job before each install or upgrade (`hearth
+  migrate`, which needs only Postgres); the pods start with
+  MIGRATE_ON_START=false.
+- On SIGTERM a pod reports itself not ready, ends its event streams (the
+  browsers reconnect to another pod) and gives requests in flight
+  SHUTDOWN_SECONDS to finish.
+- The chart has the Deployment (non-root, read-only root file system, no
+  capabilities), Service, Ingress (nginx, set up for the event stream and
+  large uploads), HPA, PodDisruptionBudget, NetworkPolicy and an optional
+  ServiceMonitor. Plain settings go in `config`, secret ones in a Secret
+  (`secrets.existingSecret`), with the master key and the S3 secret key
+  mounted as files.
+- The sync restore guard needs a ReadWriteMany PersistentVolumeClaim of
+  your own (`syncLineage.claimName`), shared by every pod and the
+  migration Job and kept out of your backups (SYNC_LINEAGE_DIR).
+- scripts/test-kubernetes.sh installs it on a throwaway kind cluster and
+  checks sessions across pods, the event stream through a rolling restart,
+  a request finishing on a pod being deleted, the HPA and the
+  PodDisruptionBudget, then removes the cluster.
+
+## Documents
+
+- [Roadmap](docs/roadmap.md): phases, what each delivers, when it is done
+- [Left to do](docs/todo.md): everything still open, by area
+- [Files](docs/files.md), [Spaces](docs/spaces.md),
+  [Encryption](docs/encryption.md), [Signing to legal
+  requirements](docs/signing-legal.md): how those parts work
+- Plans: [Copilot v2](docs/copilot-v2.md), [the sync engine](docs/sync.md)
+  and [its protocol](docs/sync-api.md), [Photos](docs/photos.md), [Notes
+  v2](docs/notes-v2.md)
+- [Performance](docs/performance.md): measured speed and the budgets
+- [What it replaces](docs/inventory.md): every app of the current Nextcloud
+- [Architecture](docs/architecture.md): how it is built
+- [Design](docs/design.md): the look, theming, and how to add a module
+- [Decisions](docs/decisions.md): choices made and why
+- [Progress](docs/progress.md): what was done last, what is next
+- [Working rules](AGENTS.md): how code is written, tested and deployed here
+
+## Credits
+
+- The reader's Look up shows definitions and examples from
+  [Open English WordNet](https://en-word.net/) (the Open English WordNet
+  team, from Princeton WordNet;
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and words
+  in other languages from [Wiktionary](https://en.wiktionary.org/)
+  (Wiktionary contributors, extracted by [kaikki.org](https://kaikki.org/)'s
+  Wiktextract; [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)),
+  grouped by sense with long notes shortened. Phrases are translated by
+  [LibreTranslate](https://github.com/LibreTranslate/LibreTranslate)
+  (AGPL-3.0), run unchanged as its own server, with Argos Translate and
+  OPUS-MT models. Settings, About lists them in the app.
+
+- Presentations are measured and drawn in Carlito and Caladea (SIL OFL
+  1.1, internal/slides/fonts/files holds their licences), and written on
+  python-pptx's default template (MIT, internal/slides/pptx/NOTICE).
+- The PDF engine is Hearth's own fork of
+  [PdfCraft](https://github.com/storytold/pdfcraft) (MIT or Apache-2.0),
+  kept as its own repository (projects/hearth-pdfcraft) and pinned by
+  pdf/ENGINE_REV; signature
+  text is subset with typst's [subsetter](https://github.com/typst/subsetter)
+  (MIT or Apache-2.0).
+- Text recognition reads with PaddleOCR's PP-OCRv6 small and tiny models
+  (PaddlePaddle Authors, Apache-2.0) through
+  [oar-ocr](https://github.com/greatv/oar-ocr) (Apache-2.0) on
+  [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT); the
+  image carries their licences (ocr/LICENSE-MODELS, ocr/NOTICE). The
+  detection of places to sign or fill reads scanned pages with the ocrs
+  models by Robert Knight, trained on HierText
+  ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)).
+- OneNote's files are read by [onenote.rs](https://github.com/msiemens/onenote.rs)
+  by Markus Siemens (MPL-2.0), unchanged, inside onenote/ (onenote/NOTICE).
+- Passphrases use the EFF's long word list (Electronic Frontier Foundation,
+  [CC BY 3.0 US](https://creativecommons.org/licenses/by/3.0/us/)).
+- Passwords' server is [Vaultwarden](https://github.com/dani-garcia/vaultwarden)
+  (AGPL-3.0), run unchanged; Hearth's Bitwarden client is its own, written
+  from Bitwarden's published documentation. vault.example serves
+  Bitwarden's three WebAuthn connector pages from the web vault build in
+  Vaultwarden's image (Bitwarden, GPL-3.0), unchanged.
+- PDFs are drawn in the browser by [pdf.js](https://mozilla.github.io/pdf.js/)
+  (Apache-2.0) and thumbnails by [PDFium](https://pdfium.googlesource.com/pdfium/)
+  (BSD-3-Clause, Apache-2.0).
+- Markdown is read by [marked](https://marked.js.org/)'s lexer (MIT); Hearth
+  draws it itself.
+- Typst documents are compiled by [Typst](https://github.com/typst/typst)
+  0.14.2 (Apache-2.0), on the server as its release binary and in the
+  browser through [typst.ts](https://github.com/Myriad-Dreamin/typst.ts)
+  0.7.0 (Apache-2.0); the source editor is
+  [CodeMirror](https://codemirror.net/) 6 (MIT). The bundled fonts are
+  Libertinus Serif (SIL OFL 1.1), Inter 4.1 (SIL OFL 1.1), New Computer
+  Modern Math (GUST Font License) and DejaVu Sans Mono (Bitstream Vera
+  licence, public domain changes); typst/fonts holds their licences.

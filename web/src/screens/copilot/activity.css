@@ -1,0 +1,43 @@
+/* An answer's activity (Activity.tsx) and the step lines, in the stream
+   helpers' chunk:
+   one quiet line, muted, no box, that opens into the list of thoughts
+   and steps beside a thin rule; the live line is the same line with the
+   spinner. Fluent 2's subtle button for the line (no fill until hovered). */
+.cp-activity { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; color: var(--muted);
+  font-size: var(--font-size-300); line-height: var(--line-height-300); }
+.cp-activity-head { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 32px; margin-left: -8px; padding: 0 8px;
+  border: 0; border-radius: var(--radius); background: none; color: inherit; font: inherit; cursor: pointer;
+  transition: background-color var(--duration-faster) var(--ease), color var(--duration-faster) var(--ease); }
+.cp-activity-head:hover { background: var(--surface-2); color: var(--text); }
+.cp-activity-head:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.cp-activity-head > .icon { flex: none; }
+.cp-activity-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-activity-now { flex-direction: row; align-items: center; gap: 8px; min-height: 32px; }
+.cp-activity-list { display: flex; flex-direction: column; gap: 6px; align-self: stretch; min-width: 0; padding-left: 12px; border-left: 2px solid var(--border-dark); }
+
+/* A thought, folded inside the list. */
+.cp-reasoning { color: var(--muted); font-size: var(--font-size-300); }
+.cp-reasoning summary { cursor: pointer; width: fit-content; }
+.cp-reasoning p { margin: 6px 0 0; white-space: pre-wrap; }
+
+/* Step lines (views/Step.tsx), here and above a tool's own view, with
+   the stream helpers that draw both: what the Copilot looked at. A step's note goes on to a line of
+   its own when it does not fit beside the label. */
+.cp-step-view { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.cp-step { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--muted); font-size: var(--font-size-300); min-width: 0; }
+.cp-step .icon { flex: none; }
+.cp-step-done .icon { color: var(--ok); }
+.cp-step-failed .icon { color: var(--warn); }
+.cp-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-step-note::before { content: '·'; margin-right: 8px; }
+.cp-step-note { flex: 1 1 10em; min-width: 0; overflow-wrap: anywhere; }
+.cp-step-failed .cp-step-note { flex-basis: 100%; padding-left: 24px; }
+.cp-step-failed .cp-step-note::before { content: none; }
+.cp-spin { width: 14px; height: 14px; flex: none; border: 2px solid var(--border-dark); border-top-color: var(--accent); border-radius: 50%; animation: cp-turn .8s linear infinite; } /* raw: a spinner's turn */
+@keyframes cp-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cp-spin { animation: none; } }
+
+/* Phones: a 44 px line. */
+@media (max-width: 720px) {
+  .cp-activity-head, .cp-activity-now { min-height: 44px; }
+}

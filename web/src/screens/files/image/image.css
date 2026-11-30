@@ -1,0 +1,11 @@
+/* Pictures in Files: the viewer (light; its editor, code view and batch
+   dialog bring their own styles). */
+.pic-count { color: var(--on-colour); opacity: .75; font-size: var(--font-size-300); padding: 0 6px; font-variant-numeric: tabular-nums; }
+.pic-stage { touch-action: none; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: grab; }
+.pic-stage:active { cursor: grabbing; }
+.pic-stage img.pic { position: absolute; left: 50%; top: 50%; max-width: none; transform: translate(-50%, -50%); transform-origin: center; will-change: transform; -webkit-user-drag: none; }
+.pic-stage img.pic-thumb { filter: blur(6px); }
+@media (max-width: 720px) {
+  .pic-viewer .viewer-nav { display: none; }
+  .pic-count { display: none; }
+}

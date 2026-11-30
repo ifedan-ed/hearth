@@ -1,0 +1,64 @@
+/* Home, "Today" (home/today): in the frame on a neutral ground, the
+   greeting in the text colour, then solid bordered cards of unequal
+   weight. The primary colour appears only as an accent (the lead event's
+   bar, links, the Copilot button). */
+.home-today .app-content { background: var(--surface-2); }
+.hmc .hm-wrap { padding-top: 36px; }
+.hmc-hero { position: relative; margin-bottom: 28px; }
+.hmc-date { margin: 0 0 6px; font-size: var(--font-size-200); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.hmc h1 { font-size: var(--font-size-800); letter-spacing: -.02em; line-height: 1.15; }
+.hmc-sum { margin: 12px 0 0; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; font-size: var(--font-size-400); color: var(--muted); }
+.hmc-ask { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px 0 12px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-soft-text) !important; font-size: var(--font-size-300); font-weight: 600; }
+.hmc-ask:hover { background: var(--accent-soft-hover); }
+.hmc-tune { position: absolute; top: 0; right: 0; }
+
+.hmc-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3.4fr); gap: 20px; align-items: start; }
+.hmc-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.hmc-card { background: var(--surface); color: var(--text); border: 1px solid var(--border-dark); border-radius: var(--radius-lg); padding: 16px 20px 16px; }
+.hmc-card .hm-steps { border: 0; padding: 0; }
+.hmc-col > .hm-slot, .hmc-foot > .hm-slot { display: contents; }
+.hmc-foot { margin-top: 20px; }
+.hmc-foot:empty, .hmc-col:empty { display: none; }
+
+.hmc-lead { display: flex; flex-direction: column; gap: 4px; padding: 16px 20px 20px; border-radius: var(--radius); background: var(--surface-2); border-left: 4px solid var(--c); }
+.hmc-lead:hover { background: var(--surface-3); }
+.hmc-until { font-size: var(--font-size-200); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: color-mix(in srgb, var(--c) 70%, var(--text)); }
+.hmc-lead-title { font-size: var(--font-size-600); font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
+.hmc-lead-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; color: var(--muted); }
+.hmc-lead-meta svg { margin-left: 10px; }
+.hmc-rest { margin-top: 10px !important; }
+.hmc-when { width: 84px; display: flex; flex-direction: column; line-height: 1.3; }
+.hmc-when b { color: var(--text); font-weight: 500; }
+
+.hmc-notes li + li { border-top: 1px solid var(--hm-line); }
+.hmc-notes a { display: flex; flex-direction: column; gap: 2px; padding: 10px 0; }
+.hmc-notes a:hover .hm-name { color: var(--accent); }
+.hmc-snip { color: var(--muted); font-size: var(--font-size-300); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hmc-wait { height: 120px; }
+
+.hmc-covers { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
+.hmc-cover { display: flex; flex-direction: column; min-width: 0; }
+.hmc-cover .hm-cover { border-radius: var(--radius); border: 1px solid var(--hm-line); margin-bottom: 8px; transition: box-shadow var(--duration-fast); }
+.hmc-cover:hover .hm-cover { box-shadow: var(--shadow-16); }
+
+@media (max-width: 1100px) {
+  .hmc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hmc-col:first-child { grid-column: 1 / -1; }
+  .hmc-covers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hmc-covers li:nth-child(n + 4) { display: none; }
+}
+@media (max-width: 720px) {
+  .hmc .hm-wrap { padding: 20px 12px calc(32px + var(--safe-bottom)); }
+  .hmc-hero { padding: 0 4px; margin-bottom: 20px; }
+  .hmc h1 { font-size: var(--font-size-700); padding-right: 44px; }
+  .hmc-sum { font-size: var(--font-size-400); }
+  .hmc-ask { height: 44px; }
+  .hmc-tune { right: 0; width: 44px; height: 44px; }
+  .hmc-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .hmc-col { gap: 12px; }
+  .hmc-foot { margin-top: 12px; }
+  .hmc-card { padding: 16px 16px; }
+  .hmc-lead-title { font-size: var(--font-size-500); }
+  .hmc-covers { display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x mandatory; margin: 0 -16px; padding: 0 16px; scroll-padding: 0 16px; }
+  .hmc-covers li, .hmc-covers li:nth-child(n + 4) { display: block; flex: 0 0 58%; scroll-snap-align: start; min-width: 0; }
+}

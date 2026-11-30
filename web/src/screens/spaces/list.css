@@ -1,0 +1,28 @@
+/* A space's list and its form: the frame of the Tables grid, the item
+   sidebar's parts, the settings and the form. Tokens from styles.css only. */
+
+.list-desc { margin: -4px 0 10px; }
+/* The Tables grid of the list's items (screens/tables), inside the
+   space's page: a framed block the height of what is left of the window. */
+.list-table { border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; background: var(--surface); }
+.list-table .tv { height: max(420px, calc(100 * var(--dvh) - 230px)); }
+
+/* The item sidebar. */
+.list-props { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.list-props dt { font-size: var(--font-size-200); color: var(--muted); }
+.list-props dd { margin: 0; overflow-wrap: anywhere; }
+.list-versions, .list-approvals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.list-versions li, .list-approvals li { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.list-approvals li { gap: 2px; }
+.list-meta-line { font-size: var(--font-size-300); margin: 0; }
+.list-conflict { display: flex; align-items: center; gap: 8px; }
+
+/* List settings. */
+.list-settings-h { font-size: var(--font-size-400); margin: 8px 0 0; }
+.list-columns > li { min-height: 44px; }
+
+/* The form. */
+.list-form { max-width: 640px; }
+.list-form-intro { white-space: pre-wrap; margin: 0; }
+.list-form-done { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 24px 0; }
+.list-form-done p { margin: 0; font-size: var(--font-size-400); }

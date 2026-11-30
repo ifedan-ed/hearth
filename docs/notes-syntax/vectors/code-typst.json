@@ -1,0 +1,17 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "codeBlock",
+      "attrs": {
+        "language": "typst"
+      },
+      "content": [
+        {
+          "type": "text",
+          "text": "#set page(width: 10cm)"
+        }
+      ]
+    }
+  ]
+}

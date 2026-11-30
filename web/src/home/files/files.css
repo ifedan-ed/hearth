@@ -1,0 +1,43 @@
+/* Home, "Files first" (home/files): a main column of files and a side
+   column of the day; one column on a phone. */
+.hma-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.hma-top p { margin: 2px 0 0; }
+
+.hma-cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 48px; align-items: start; }
+.hma-main, .hma-side { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
+.hma-side { gap: 28px; }
+
+.hma-rows li + li { border-top: 1px solid var(--hm-line); }
+.hma-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 250px) 72px; align-items: center; gap: 16px; min-height: 56px; padding: 0 8px; margin: 0 -8px; border-radius: var(--radius-sm); }
+.hma-row:hover { background: var(--surface-2); }
+.hma-touch-m { display: none; }
+.hma-size { text-align: right; font-variant-numeric: tabular-nums; }
+
+.hma-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; }
+.hma-tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hma-tile { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 0 12px; border: 1px solid var(--hm-line); border-radius: var(--radius); }
+.hma-tile.small { min-height: 52px; gap: 10px; padding-left: 10px; }
+.hma-tile:hover { background: var(--surface-2); }
+.hma-storage .hm-head { margin-bottom: 4px; }
+
+.hma-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 220px; border: 2px dashed var(--border-dark); border-radius: var(--radius); background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+.hma-drop .hm-name { color: var(--text); margin-top: 8px; }
+.hma-drop:hover, .hma-drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+
+@media (max-width: 1100px) {
+  .hma-cols { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .hma-row { grid-template-columns: 36px minmax(0, 1fr) minmax(0, 220px); }
+  .hma-size { display: none; }
+}
+@media (max-width: 720px) {
+  .hma-actions { margin-top: 16px; margin-bottom: 24px; }
+  .hma-row { grid-template-columns: 40px minmax(0, 1fr); min-height: 64px; }
+  .hma-row .hm-mark { width: 40px !important; height: 40px !important; }
+  /* One line of activity under the name says more than the folder. */
+  .hma-touch, .hma-where { display: none; }
+  .hma-touch-m { display: block; }
+  .hma-tiles, .hma-tiles.two { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .hma-tiles:not(.two) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hma-main .hm-head { flex-wrap: wrap; }
+  .hma-main .hm-chips { order: 3; flex: 0 0 calc(100% + 2 * var(--hm-pad)); margin: 0 calc(-1 * var(--hm-pad)); padding: 0 var(--hm-pad); }
+}

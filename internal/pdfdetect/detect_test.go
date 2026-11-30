@@ -1,0 +1,172 @@
+package pdfdetect
+
+import (
+	"image"
+	"image/color"
+	"image/draw"
+	"testing"
+)
+
+// page builds a Letter page with the given lines and rules.
+func page(lines []Line, rules ...Rect) Page {
+	return Page{Number: 1, Width: 612, Height: 792, Lines: lines, Shapes: Shapes{Rules: rules}}
+}
+
+func kinds(ss []DetectedSuggestion) []string {
+	var out []string
+	for _, s := range ss {
+		out = append(out, s.Kind)
+	}
+	return out
+}
+
+func TestLabelWithRule(t *testing.T) {
+	// "Signature" and "Date" on one line, each followed by a drawn rule.
+	p := page([]Line{{"Signature: Date:", Rect{72, 700, 330, 712}}},
+		Rect{130, 711, 300, 712}, Rect{336, 711, 500, 712})
+	got := suggest(p, nil, nil)
+	if len(got) != 2 || !((got[0].Kind == KindSignature && got[1].Kind == KindDate) || (got[1].Kind == KindSignature && got[0].Kind == KindDate)) {
+		t.Fatalf("want a signature and a date, got %+v", got)
+	}
+	for _, s := range got {
+		if s.Box[3] != 711 || s.Confidence < MinConfidence {
+			t.Errorf("place %+v should sit on its rule", s)
+		}
+	}
+}
+
+func TestCaptionUnderLine(t *testing.T) {
+	// A contract's signature line: the rule, its caption under it.
+	p := page([]Line{{"Tenant's signature", Rect{72, 704, 160, 714}}}, Rect{72, 700, 280, 701})
+	got := suggest(p, nil, nil)
+	if len(got) != 1 || got[0].Kind != KindSignature || got[0].Role != "Tenant" || got[0].Box[3] != 700 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestNotPlaces(t *testing.T) {
+	for _, l := range []Line{
+		// A sentence that mentions a signature.
+		{"By signing below the borrower agrees that the signature binds them to every term", Rect{72, 400, 540, 410}},
+		// A heading.
+		{"Section I: Signature", Rect{72, 100, 300, 124}},
+		// A date that is an answer of its own, and a table's column.
+		{"Date of birth:", Rect{72, 500, 140, 510}},
+		{"Date Rented", Rect{300, 500, 360, 510}},
+		// A name's middle initial.
+		{"Name (First, Middle Initial, Last)", Rect{72, 600, 240, 610}},
+	} {
+		p := page([]Line{l}, Rect{l.Rect[2] + 4, l.Rect[3] - 1, l.Rect[2] + 200, l.Rect[3]})
+		if got := suggest(p, nil, nil); len(got) != 0 {
+			t.Errorf("%q: got %+v", l.Text, got)
+		}
+	}
+	// A label with no place beside it is not suggested either.
+	if got := suggest(page([]Line{{"Signature", Rect{72, 300, 120, 310}}, {"Lorem ipsum dolor sit amet", Rect{72, 312, 300, 322}}}), []*DetectedField{{}}, nil); len(got) != 0 {
+		t.Errorf("a bare label: %+v", got)
+	}
+}
+
+func TestInitialsBox(t *testing.T) {
+	p := page([]Line{{"Initials", Rect{72, 700, 110, 710}}})
+	p.Boxes = []Rect{{116, 696, 150, 714}}
+	got := suggest(p, nil, nil)
+	if len(got) != 1 || got[0].Kind != KindInitials || got[0].Box != (Rect{116, 696, 150, 714}) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestFieldNamedByLabel(t *testing.T) {
+	// "Signature" under a text field: the field is the place (Sign), no
+	// suggestion is made over it.
+	f := &DetectedField{Name: "sig", Type: "text", Page: 1, Box: Rect{72, 680, 300, 698}}
+	got := suggest(page([]Line{{"Signature", Rect{72, 700, 120, 710}}}), []*DetectedField{f}, []Rect{f.Box})
+	if len(got) != 0 || !f.Sign {
+		t.Fatalf("got %+v, sign %v", got, f.Sign)
+	}
+}
+
+func TestCountsAndBlocks(t *testing.T) {
+	r := Analyse(Input{Pages: 1,
+		Fields: []DetectedField{
+			{Name: "a", Type: "text", Page: 1, Box: Rect{0, 0, 10, 10}},
+			{Name: "r", Type: "radio", Page: 1, Box: Rect{0, 20, 10, 30}},
+			{Name: "r", Type: "radio", Page: 1, Box: Rect{20, 20, 30, 30}},
+			{Name: "done", Type: "text", Page: 1, Filled: true, Box: Rect{0, 40, 10, 50}},
+			{Name: "s", Type: "text", Page: 1, Sign: true, Box: Rect{0, 60, 10, 70}},
+		},
+		Signatures: []DetectedSignature{{Field: "x", Page: 1, Signed: true, Signer: "Ada"}, {Field: "y", Page: 1}},
+		Analysed: []Page{page([]Line{{"Landlord", Rect{72, 600, 120, 610}}, {"Signature", Rect{72, 650, 120, 660}}, {"Date", Rect{300, 650, 330, 660}}},
+			Rect{72, 646, 250, 647}, Rect{300, 646, 450, 647})}})
+	c := r.Counts()
+	// Fill: a, the radio group once, the date; sign: s, y, the signature.
+	if c.Fill != 3 || c.Sign != 3 {
+		t.Fatalf("counts %+v (suggestions %+v)", c, r.Suggestions)
+	}
+	for _, s := range r.Suggestions {
+		if s.Block != 1 || s.Role != "Landlord" {
+			t.Errorf("%+v: one block, the landlord's", s)
+		}
+	}
+}
+
+func TestFindRules(t *testing.T) {
+	// A page at 100 dpi: a rule, a dotted line, a box, and a word's worth
+	// of solid ink (which is not a rule).
+	img := image.NewGray(image.Rect(0, 0, 850, 1100))
+	draw.Draw(img, img.Bounds(), &image.Uniform{color.Gray{255}}, image.Point{}, draw.Src)
+	ink := func(x0, y0, x1, y1 int) {
+		draw.Draw(img, image.Rect(x0, y0, x1, y1), &image.Uniform{color.Gray{0}}, image.Point{}, draw.Src)
+	}
+	ink(100, 500, 400, 501)         // a rule, 300 px
+	for x := 100; x < 400; x += 4 { // a dotted line
+		ink(x, 600, x+2, 601)
+	}
+	ink(500, 200, 560, 201)
+	ink(500, 240, 560, 241)
+	ink(500, 200, 501, 241)
+	ink(559, 200, 560, 241) // a box
+	ink(100, 800, 300, 815) // a bar of ink 15 px high
+	sh := FindRules(img, 100, 200)
+	if len(sh.Rules) < 3 {
+		t.Fatalf("rules %v", sh.Rules)
+	}
+	for _, r := range sh.Rules {
+		if r[1] > 570 && r[1] < 590 {
+			t.Errorf("the bar was taken for a rule: %v", r)
+		}
+	}
+	if len(sh.Boxes) != 1 {
+		t.Errorf("boxes %v", sh.Boxes)
+	}
+	if !NewPicture(img, 100, 200).Inked() {
+		t.Error("an inked page read as blank")
+	}
+}
+
+func TestLinesFromWords(t *testing.T) {
+	ls := LinesFromWords([]Word{{"witness)", Rect{130, 100, 170, 110}}, {"(Signature", Rect{72, 100, 120, 110}}, {"of", Rect{122, 100, 129, 110}}})
+	if len(ls) != 1 || ls[0].Text != "(Signature of witness)" {
+		t.Fatalf("%+v", ls)
+	}
+}
+
+func TestWrittenPlaceLeftOut(t *testing.T) {
+	// The W-4's kind of line, drawn at 100 dpi; then the same with a
+	// signature written on it.
+	img := image.NewGray(image.Rect(0, 0, 850, 1100))
+	draw.Draw(img, img.Bounds(), &image.Uniform{color.Gray{255}}, image.Point{}, draw.Src)
+	draw.Draw(img, image.Rect(180, 986, 420, 988), &image.Uniform{color.Gray{0}}, image.Point{}, draw.Src)
+	lines := []Line{{"Signature", Rect{72, 700, 120, 710}}}
+	mk := func() Page {
+		pic := NewPicture(img, 100, 200)
+		return Page{Number: 1, Width: 612, Height: 792, Lines: lines, Shapes: pic.Shapes(), Picture: pic}
+	}
+	if got := suggest(mk(), nil, nil); len(got) != 1 {
+		t.Fatalf("the empty line: %+v", got)
+	}
+	draw.Draw(img, image.Rect(200, 960, 380, 984), &image.Uniform{color.Gray{30}}, image.Point{}, draw.Src)
+	if got := suggest(mk(), nil, nil); len(got) != 0 {
+		t.Fatalf("a signed line is still offered: %+v", got)
+	}
+}

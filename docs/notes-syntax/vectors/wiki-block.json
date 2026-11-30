@@ -1,0 +1,22 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "Page#^a1b2",
+          "marks": [
+            {
+              "type": "link",
+              "attrs": {
+                "href": "wiki:Page#^a1b2"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

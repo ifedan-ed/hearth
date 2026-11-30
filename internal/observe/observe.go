@@ -1,0 +1,254 @@
+// Package observe is how Hearth can be watched: structured JSON logs on
+// stdout (Alloy ships them to Loki), Prometheus metrics on their own
+// address, and errors to GlitchTip (a Sentry-compatible tracker).
+//
+// Errors are reported from the log, not from each handler: every place that
+// fails already logs at ERROR, so a log handler turns those lines into
+// reports and nothing else has to know reporting exists. The web app's
+// errors come to Hearth (POST /api/v1/client-errors) and are forwarded with
+// a DSN the browser never sees.
+package observe
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"math/rand/v2"
+	"net/http"
+	"os"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"hearth/internal/reqctx"
+	"hearth/internal/tally"
+)
+
+// Logger is the JSON logger at level ("debug", "info", "warn", "error"),
+// wrapped so ERROR lines are counted for the weekly summary (internal/tally) and
+// also reported when rep is not nil. Every line passes Scrub (scrub.go):
+// nothing a person wrote or named reaches the log in clear. A line logged
+// with a request's context carries the request's id ("rid").
+func Logger(level string, rep *Reporter) *slog.Logger {
+	return newLogger(os.Stdout, level, rep)
+}
+
+// newLogger is Logger writing to w (tests and benchmarks write to
+// nowhere). The JSON handler writes each line with one Write to w, so
+// stdout is the only I/O a line costs.
+func newLogger(w io.Writer, level string, rep *Reporter) *slog.Logger {
+	var l slog.Level
+	_ = l.UnmarshalText([]byte(level))
+	h := tally.Handler(scrubHandler{slog.NewJSONHandler(w, &slog.HandlerOptions{Level: l})})
+	if rep != nil {
+		h = &reportingHandler{next: h, rep: rep}
+	}
+	return slog.New(ridHandler{h})
+}
+
+// Revision is the commit the binary was built from (go build records it
+// in a git checkout; the image build passes it with -ldflags), or "dev".
+var Revision = ""
+
+// Release names this build in reports and on /healthz.
+func Release() string {
+	if Revision != "" {
+		return Revision
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.revision" && s.Value != "" {
+				return s.Value
+			}
+		}
+	}
+	return "dev"
+}
+
+var (
+	requests = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "hearth_http_requests_total", Help: "HTTP requests by route, method and status.",
+	}, []string{"route", "method", "status"})
+	duration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name: "hearth_http_request_seconds", Help: "Time to answer, by route and method (event streams left out).",
+		Buckets: []float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10},
+	}, []string{"route", "method"})
+)
+
+// HTTP counts, times and logs every request the mux answers. The route
+// label is the mux's pattern ("/api/v1/teams/{id}"), never the raw path,
+// so ids do not each make a new series and no file's name is logged. Wrap
+// the mux itself: it writes the matched pattern into the request it was
+// given.
+//
+// Each request gets an id, sent back as X-Request-Id and put on every line
+// logged with its context (an error's "request failed" among them), so a
+// person's report of a failure finds its lines. Who asked is the account's
+// id, set by the authentication (SetUser), never a name.
+//
+// Cost (docs/performance.md, "Logging and metrics"): the writer below, the
+// id (a random number, 13 characters at most) and the request's context are
+// its allocations, and the line is one Write to stdout.
+func HTTP(log *slog.Logger, mux http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w}
+		sw.info.ID = strconv.FormatUint(rand.Uint64(), 36)
+		sw.ridHeader[0] = sw.info.ID
+		w.Header()["X-Request-Id"] = sw.ridHeader[:]
+		r = r.WithContext(reqctx.With(r.Context(), &sw.info))
+		mux.ServeHTTP(sw, r)
+		route := r.Pattern
+		if _, p, ok := strings.Cut(route, " "); ok {
+			route = p
+		}
+		if route == "" {
+			route = "unmatched"
+		}
+		status := sw.status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		method := r.Method
+		switch method {
+		case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		default:
+			method = "other"
+		}
+		took := time.Since(start)
+		requests.WithLabelValues(route, method, statusText(status)).Inc()
+		stream := strings.HasPrefix(sw.Header().Get("Content-Type"), "text/event-stream")
+		health := route == "/healthz" || route == "/readyz"
+		if !stream {
+			duration.WithLabelValues(route, method).Observe(took.Seconds())
+			if !health {
+				tally.Request(route, method, took)
+			}
+		}
+		// One line per request. Health checks (every 30 s from Docker) are
+		// left out. The query and the path are never logged: either can
+		// name a file, a folder or a search.
+		if health {
+			return
+		}
+		h := log.Handler()
+		if !h.Enabled(r.Context(), slog.LevelInfo) {
+			return
+		}
+		// Whole milliseconds, as an integer: slog writes a float through
+		// encoding/json (an allocation and a reflection a line); the
+		// histogram above has the precision.
+		rec := slog.NewRecord(time.Now(), slog.LevelInfo, "request", 0)
+		rec.AddAttrs(slog.String("method", method), slog.String("route", route), slog.Int("status", status),
+			slog.Int64("ms", took.Milliseconds()), slog.Int64("bytes", sw.bytes))
+		rec.AddAttrs(slog.String("rid", sw.info.ID))
+		if u := sw.info.User(); u != 0 {
+			rec.AddAttrs(slog.Int64("user", u))
+		}
+		_ = h.Handle(context.Background(), rec)
+	})
+}
+
+// statusText is a status code's label without an allocation for the
+// common ones.
+func statusText(code int) string {
+	switch code {
+	case 200:
+		return "200"
+	case 204:
+		return "204"
+	case 206:
+		return "206"
+	case 207:
+		return "207"
+	case 304:
+		return "304"
+	case 404:
+		return "404"
+	}
+	return strconv.Itoa(code)
+}
+
+// statusWriter notes the status and the bytes sent, and carries the
+// request's reqctx.Info (one allocation for both; the context holds a
+// pointer to info). Unwrap keeps
+// http.ResponseController (flushing the event stream) working through it;
+// ReadFrom keeps the server's sendfile path for files copied into it.
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+	bytes  int64
+	info   reqctx.Info
+	// ridHeader backs X-Request-Id's value, so the header takes no
+	// allocation of its own.
+	ridHeader [1]string
+}
+
+// WriteHeader notes the first final status: an informational answer
+// ahead of it (103 Early Hints, internal/web's Hint) is not the request's.
+func (w *statusWriter) WriteHeader(code int) {
+	if w.status == 0 && code >= 200 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	n, err := w.ResponseWriter.Write(b)
+	w.bytes += int64(n)
+	return n, err
+}
+
+// ReadFrom hands a copy to the underlying writer (the server's own uses
+// sendfile for a file), counting what went.
+func (w *statusWriter) ReadFrom(src io.Reader) (int64, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	n, err := io.Copy(w.ResponseWriter, src)
+	w.bytes += n
+	return n, err
+}
+
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// ridHandler puts the request id on every line logged with a request's
+// context.
+type ridHandler struct{ next slog.Handler }
+
+func (h ridHandler) Enabled(ctx context.Context, l slog.Level) bool { return h.next.Enabled(ctx, l) }
+
+func (h ridHandler) Handle(ctx context.Context, rec slog.Record) error {
+	if ctx != nil {
+		if id := reqctx.ID(ctx); id != "" {
+			rec.AddAttrs(slog.String("rid", id))
+		}
+	}
+	return h.next.Handle(ctx, rec)
+}
+
+func (h ridHandler) WithAttrs(a []slog.Attr) slog.Handler { return ridHandler{h.next.WithAttrs(a)} }
+
+func (h ridHandler) WithGroup(name string) slog.Handler { return ridHandler{h.next.WithGroup(name)} }
+
+// MetricsServer serves /metrics on addr until ctx ends.
+func MetricsServer(ctx context.Context, addr string, log *slog.Logger) {
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", promhttp.Handler())
+	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		<-ctx.Done()
+		_ = srv.Close()
+	}()
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Error("metrics server stopped", "err", err)
+	}
+}

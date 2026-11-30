@@ -1,0 +1,33 @@
+/* "Connect a device": one card in the middle of the page, the device,
+   where its request came from, the field for the code it shows (a device
+   without a browser only), and the two choices. */
+.connect { display: grid; place-items: start center; padding: 48px 16px; min-height: 100%; }
+.connect-card { width: 100%; max-width: 440px; padding: 24px; background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius-lg, var(--radius-lg)); box-shadow: var(--shadow, none); }
+.connect-card h1 { margin: 0 0 20px; font-size: var(--font-size-500); font-weight: 600; }
+.connect-device { display: flex; align-items: center; gap: 16px; }
+.connect-icon { display: grid; place-items: center; width: 52px; height: 52px; flex: none; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+.connect-text { display: flex; flex-direction: column; min-width: 0; }
+.connect-name { font-weight: 600; overflow-wrap: anywhere; }
+/* What follows the device line sits 24 px below it (the 4 px grid),
+   the form or the line that says how the request ended. */
+.connect-form { margin-top: 24px; }
+/* Where and when the device asked: two short facts, label beside value. */
+.connect-from { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
+.connect-from dt { color: var(--muted); }
+.connect-from dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+/* The request did not come from this browser's address: the one thing on
+   the page that should stop a person, so it is the only coloured block. */
+.connect-caution { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--warn); font-weight: 600; }
+.connect-caution svg { flex: none; margin-top: 1px; }
+.connect-rule { margin: 0; }
+.connect-code input { font-size: var(--font-size-500); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; font-variant-numeric: tabular-nums; text-align: center; }
+.connect-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.connect-note { margin: 0; color: var(--muted); }
+/* After .connect-note, whose margin: 0 would otherwise take this away
+   (it did: "Connected" sat right under the device's line). */
+.connect-ended { margin-top: 24px; }
+@media (max-width: 720px) {
+  .connect { padding: 24px 16px; }
+  .connect-card { padding: 20px 16px; }
+  .connect-actions .btn { flex: 1; min-height: 44px; }
+}

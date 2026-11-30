@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE LexicalResource SYSTEM "http://globalwordnet.github.io/schemas/WN-LMF-1.3.dtd">
+<!-- A made-up lexicon in Open English WordNet's layout (WN-LMF), for
+     internal/dict's tests and the browser tests' server. The words are
+     real; every definition and example is written for these tests. -->
+<LexicalResource xmlns:dc="https://globalwordnet.github.io/schemas/dc/">
+  <Lexicon id="test" label="Test Wordnet" language="en" email="test@example.org"
+           license="https://creativecommons.org/licenses/by/4.0" version="test-1" url="https://example.org/">
+    <LexicalEntry id="test-difficulty-n">
+      <Lemma writtenForm="difficulty" partOfSpeech="n"/>
+      <Sense id="test-difficulty-1" synset="test-0001-n"/>
+    </LexicalEntry>
+    <LexicalEntry id="test-dog-n">
+      <Lemma writtenForm="dog" partOfSpeech="n"/>
+      <Sense id="test-dog-1" synset="test-0002-n"/>
+      <Sense id="test-dog-2" synset="test-0003-n"/>
+    </LexicalEntry>
+    <LexicalEntry id="test-domestic_dog-n">
+      <Lemma writtenForm="domestic dog" partOfSpeech="n"/>
+      <Sense id="test-domestic_dog-1" synset="test-0002-n"/>
+    </LexicalEntry>
+    <LexicalEntry id="test-dog-v">
+      <Lemma writtenForm="dog" partOfSpeech="v"/>
+      <Sense id="test-dog-v-1" synset="test-0004-v"/>
+    </LexicalEntry>
+    <LexicalEntry id="test-fox-n">
+      <Lemma writtenForm="fox" partOfSpeech="n"/>
+      <Sense id="test-fox-1" synset="test-0005-n"/>
+    </LexicalEntry>
+    <LexicalEntry id="test-goose-n">
+      <Lemma writtenForm="goose" partOfSpeech="n"/>
+      <Form writtenForm="geese"/>
+      <Sense id="test-goose-1" synset="test-0006-n"/>
+    </LexicalEntry>
+    <LexicalEntry id="test-jump-v">
+      <Lemma writtenForm="jump" partOfSpeech="v"/>
+      <Sense id="test-jump-1" synset="test-0007-v"/>
+    </LexicalEntry>
+    <LexicalEntry id="test-look_up-v">
+      <Lemma writtenForm="look up" partOfSpeech="v"/>
+      <Sense id="test-look_up-1" synset="test-0008-v"/>
+    </LexicalEntry>
+    <LexicalEntry id="test-palace-n">
+      <Lemma writtenForm="palace" partOfSpeech="n"/>
+      <Sense id="test-palace-1" synset="test-0009-n"/>
+    </LexicalEntry>
+    <LexicalEntry id="test-quick-a">
+      <Lemma writtenForm="quick" partOfSpeech="a"/>
+      <Sense id="test-quick-1" synset="test-0010-a"/>
+    </LexicalEntry>
+    <LexicalEntry id="test-run-v">
+      <Lemma writtenForm="run" partOfSpeech="v"/>
+      <Form writtenForm="ran"/>
+      <Form writtenForm="running"/>
+      <Sense id="test-run-1" synset="test-0011-v"/>
+      <Sense id="test-run-2" synset="test-0012-v"/>
+    </LexicalEntry>
+    <LexicalEntry id="test-Rome-n">
+      <Lemma writtenForm="Rome" partOfSpeech="n"/>
+      <Sense id="test-Rome-1" synset="test-0013-n"/>
+    </LexicalEntry>
+    <Synset id="test-0001-n" members="test-difficulty-n" partOfSpeech="n">
+      <Definition>something hard to do or to get past</Definition>
+      <Example>the difficulties of the climb</Example>
+    </Synset>
+    <Synset id="test-0002-n" members="test-dog-n test-domestic_dog-n" partOfSpeech="n">
+      <Definition>a domesticated animal of the wolf family kept as a pet or for work</Definition>
+      <Example>the dog barked at the gate</Example>
+      <Example>she walks her dog every morning</Example>
+    </Synset>
+    <Synset id="test-0003-n" members="test-dog-n" partOfSpeech="n">
+      <Definition>a person thought of as worthless</Definition>
+    </Synset>
+    <Synset id="test-0004-v" members="test-dog-v" partOfSpeech="v">
+      <Definition>to follow someone closely and without stopping</Definition>
+      <Example>reporters dogged the minister</Example>
+    </Synset>
+    <Synset id="test-0005-n" members="test-fox-n" partOfSpeech="n">
+      <Definition>a small wild animal of the dog family with a bushy tail</Definition>
+    </Synset>
+    <Synset id="test-0006-n" members="test-goose-n" partOfSpeech="n">
+      <Definition>a large water bird with a long neck</Definition>
+    </Synset>
+    <Synset id="test-0007-v" members="test-jump-v" partOfSpeech="v">
+      <Definition>to push oneself off the ground into the air</Definition>
+      <Example>the cat jumped onto the table</Example>
+    </Synset>
+    <Synset id="test-0008-v" members="test-look_up-v" partOfSpeech="v">
+      <Definition>to find a word or a fact in a book of reference</Definition>
+    </Synset>
+    <Synset id="test-0009-n" members="test-palace-n" partOfSpeech="n">
+      <Definition>the large home of a king, a queen or a head of state</Definition>
+    </Synset>
+    <Synset id="test-0010-a" members="test-quick-a" partOfSpeech="a">
+      <Definition>moving or done with speed</Definition>
+      <Example>a quick walk before dinner</Example>
+    </Synset>
+    <Synset id="test-0011-v" members="test-run-v" partOfSpeech="v">
+      <Definition>to move on foot faster than walking</Definition>
+      <Example>he ran to the station</Example>
+    </Synset>
+    <Synset id="test-0012-v" members="test-run-v" partOfSpeech="v">
+      <Definition>to be in charge of something</Definition>
+    </Synset>
+    <Synset id="test-0013-n" members="test-Rome-n" partOfSpeech="n">
+      <Definition>the capital city of Italy</Definition>
+    </Synset>
+  </Lexicon>
+</LexicalResource>

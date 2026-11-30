@@ -1,0 +1,183 @@
+// Search index (admins): the content index of files and notes
+// (internal/index). On or off, the embedding model for search by meaning
+// (Off, or one LiteLLM offers; the parts still to embed are shown before
+// one is chosen, as its cost) with its meaning cutoff (filled in with the
+// calibrated value when a model Hearth has measured is chosen), the
+// backlog's rates by day and night, text recognition of scans and
+// pictures (on or off, its pages a minute by day and night, what is left
+// and why it waits), the counts, and the documents not indexed with the
+// reason. "Read every file
+// again" sets every storage's place in the change feed back to the start.
+import { useEffect, useState, type FormEvent } from 'react'
+import { api, type Schemas } from '../../api/client'
+import { useData } from '../../lib/data'
+import { ago, when } from '../../lib/format'
+import { useUsable } from '../../lib/usable'
+import { ask, Button, ErrorText, Loading, Switch, toast, useAction } from '../../ui/ui'
+import '../settings/settings.css'
+import './index.css'
+
+type Status = Schemas['IndexStatus']
+
+const nf = new Intl.NumberFormat()
+
+export function SearchIndex() {
+  const { data, error, reload } = useData(() => api<Status>('GET', '/admin/index'))
+  useUsable(data !== null || error !== null)
+  // The backlog moves by itself: look again while it does.
+  const moving = !!data && (data.queued > 0 || data.backfilling > 0 || (data.settings.ocr && data.toRecognise > 0))
+  useEffect(() => {
+    if (!moving) return
+    const t = setInterval(() => void reload(), 5000)
+    return () => clearInterval(t)
+  }, [moving, reload])
+  if (error) return <ErrorText error={error} />
+  if (!data) return <Loading />
+  return (
+    <div className="stack ix">
+      <Form data={data} reload={reload} />
+      <Counts data={data} />
+      <Problems data={data} />
+    </div>
+  )
+}
+
+function Form({ data, reload }: { data: Status; reload: () => Promise<void> }) {
+  const s = data.settings
+  const [enabled, setEnabled] = useState(s.enabled)
+  const [model, setModel] = useState(s.embedModel)
+  const [cut, setCut] = useState(String(s.minScore))
+  const [day, setDay] = useState(String(s.rateDay))
+  const [night, setNight] = useState(String(s.rateNight))
+  const [ocr, setOcr] = useState(s.ocr)
+  const [ocrDay, setOcrDay] = useState(String(s.ocrRateDay))
+  const [ocrNight, setOcrNight] = useState(String(s.ocrRateNight))
+  const [signals, setSignals] = useState(s.signals)
+  useEffect(() => {
+    setEnabled(s.enabled); setModel(s.embedModel); setCut(String(s.minScore)); setDay(String(s.rateDay)); setNight(String(s.rateNight))
+    setOcr(s.ocr); setOcrDay(String(s.ocrRateDay)); setOcrNight(String(s.ocrRateNight)); setSignals(s.signals)
+  }, [s.enabled, s.embedModel, s.minScore, s.rateDay, s.rateNight, s.ocr, s.ocrRateDay, s.ocrRateNight, s.signals])
+  // A model brings its calibrated cutoff; one not measured keeps what is
+  // typed (0 when nothing is).
+  const pick = (m: string) => {
+    setModel(m)
+    const known = data.calibrated?.[m]
+    setCut(m === s.embedModel ? String(s.minScore) : known !== undefined ? String(known) : m ? cut : '0')
+  }
+  const save = useAction(async (e: FormEvent) => {
+    e.preventDefault()
+    if (model && model !== s.embedModel && !(await ask(`Embed ${nf.format(data.partsToEmbed || data.parts)} parts with ${model}?`, 'Embed', false))) return
+    await api('PUT', '/admin/index', {
+      enabled, embedModel: model, minScore: model ? Number(cut) : 0, rateDay: Number(day), rateNight: Number(night),
+      ocr, ocrRateDay: Number(ocrDay), ocrRateNight: Number(ocrNight), signals,
+    })
+    await reload()
+    toast('Saved')
+  })
+  const again = useAction(async () => {
+    if (!(await ask('Read every file again? Unchanged files keep their text.', 'Read again', false))) return
+    await api('POST', '/admin/index/rebuild')
+    await reload()
+    toast('Reading again')
+  })
+  const changed = enabled !== s.enabled || model !== s.embedModel || (!!model && Number(cut) !== s.minScore) || Number(day) !== s.rateDay || Number(night) !== s.rateNight ||
+    ocr !== s.ocr || Number(ocrDay) !== s.ocrRateDay || Number(ocrNight) !== s.ocrRateNight || signals !== s.signals
+  const models = data.models.includes(s.embedModel) || !s.embedModel ? data.models : [s.embedModel, ...data.models]
+  return (
+    <form className="stack" onSubmit={(e) => void save.run(e)}>
+      <div className="setting">
+        <span className="setting-label"><strong>Search contents</strong></span>
+        <Switch checked={enabled} onChange={setEnabled} label="Search contents" />
+      </div>
+      <label className="setting">
+        <span className="setting-label"><strong>Search by meaning</strong></span>
+        <select value={model} onChange={(e) => pick(e.target.value)} disabled={!data.meaningPossible}>
+          <option value="">Off</option>
+          {models.map((m) => <option key={m} value={m}>{m}</option>)}
+        </select>
+      </label>
+      {data.meaningError && <p className="error-text">{data.meaningError}</p>}
+      {model && (
+        <label className="setting">
+          <span className="setting-label"><strong>Least similarity</strong></span>
+          <span className="ix-num">
+            <input type="number" inputMode="decimal" min={0} max={0.99} step={0.01} required value={cut} aria-label="Least similarity for search by meaning" onChange={(e) => setCut(e.target.value)} />
+          </span>
+        </label>
+      )}
+      <Rate label="Backlog by day" value={day} onChange={setDay} max={100000} unit="documents a minute" />
+      <Rate label="Backlog at night" value={night} onChange={setNight} max={100000} unit="documents a minute" />
+      <div className="setting">
+        <span className="setting-label"><strong>Text recognition</strong></span>
+        <Switch checked={ocr && data.ocrPossible} onChange={setOcr} label="Text recognition" disabled={!data.ocrPossible} />
+      </div>
+      {ocr && data.ocrPossible && (
+        <>
+          <Rate label="Recognition by day" value={ocrDay} onChange={setOcrDay} max={10000} unit="pages a minute" />
+          <Rate label="Recognition at night" value={ocrNight} onChange={setOcrNight} max={10000} unit="pages a minute" />
+        </>
+      )}
+      <div className="setting">
+        <span className="setting-label"><strong>Personal ranking</strong></span>
+        <Switch checked={signals} onChange={setSignals} label="Personal ranking" />
+      </div>
+      <div className="row">
+        {changed && <Button kind="primary" type="submit" busy={save.busy}>Save</Button>}
+        <Button type="button" onClick={() => void again.run()} busy={again.busy}>Read every file again</Button>
+      </div>
+      <ErrorText error={save.error ?? again.error} />
+    </form>
+  )
+}
+
+// Rate is one of the backlogs' rates: a whole number a minute.
+function Rate({ label, value, onChange, max, unit }: { label: string; value: string; onChange: (v: string) => void; max: number; unit: string }) {
+  return (
+    <label className="setting">
+      <span className="setting-label"><strong>{label}</strong></span>
+      <span className="ix-num">
+        <input type="number" inputMode="numeric" min={1} max={max} required value={value} aria-label={`${label}, ${unit}`} onChange={(e) => onChange(e.target.value)} />
+        <span className="muted">a minute</span>
+      </span>
+    </label>
+  )
+}
+
+function Counts({ data }: { data: Status }) {
+  const rows: [string, number][] = [
+    ['Indexed', data.ready], ['Waiting', data.waiting], ['Not indexed', data.skipped], ['Failed', data.failed],
+    ['Queued', data.queued], ['Parts', data.parts],
+  ]
+  if (data.settings.embedModel) rows.push(['With meaning', data.withVectors], ['Parts to embed', data.partsToEmbed])
+  else if (data.meaningPossible) rows.push(['Parts to embed', data.parts])
+  if (data.ocrPossible) rows.push(['To recognise', data.toRecognise], ['Recognised', data.recognised])
+  if (data.ocrPossible && data.toReread > 0) rows.push(['Pages to read again', data.toReread])
+  return (
+    <>
+      <dl className="ix-counts" aria-label="Counts">
+        {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{nf.format(v)}</dd></div>)}
+      </dl>
+      {data.settings.ocr && data.ocrHeld && <p className="muted small" role="status">Text recognition paused: {data.ocrHeld}</p>}
+    </>
+  )
+}
+
+const states: Record<string, string> = { failed: 'Failed', skipped: 'Not indexed', waiting: 'Waiting' }
+
+function Problems({ data }: { data: Status }) {
+  const list = data.problems ?? []
+  if (list.length === 0) return null
+  return (
+    <section className="stack" aria-label="Not indexed">
+      <h3 className="ix-head">Not indexed</h3>
+      <ul className="ix-list">
+        {list.map((p) => (
+          <li key={p.kind + p.path + p.at}>
+            <span className="ix-row"><strong>{p.path}</strong><span className="badge">{states[p.state] ?? p.state}</span></span>
+            <span className="muted small">{p.reason} · <time dateTime={p.at} title={when(p.at)}>{ago(p.at)}</time></span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

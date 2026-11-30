@@ -1,0 +1,61 @@
+/* A Typst document in Files (typst/TypstFile.tsx): on the Markdown
+   viewer's frame (markdown.css), the pages on the dark stage like a PDF;
+   editing, the source and the pages side by side (wide) or behind tabs
+   (phone). Syntax colours are Hearth's tokens under the editor's names. */
+.ty-viewer {
+  --ty-keyword: var(--accent);
+  --ty-string: var(--ok);
+  --ty-number: var(--warn);
+  --ty-function: var(--accent);
+  --ty-raw: var(--muted);
+}
+.ty-layout { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ty-layout.wide { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ty-tabs { margin: 8px 12px; align-self: flex-start; }
+.ty-source { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); color: var(--text); }
+.ty-source[hidden] { display: none; }
+.ty-layout.wide .ty-source { border-right: 1px solid var(--border-dark); }
+.ty-editor { flex: 1; min-height: 0; overflow: hidden; display: flex; }
+/* The editor itself is styled inside its shadow root (Editor.tsx). */
+/* Co-editing (Editor.tsx, LivePane): whether the server has the text, and
+   who else is in the document, each in their caret's colour. */
+.ty-live { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ty-live-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 4px 12px; border-bottom: 1px solid var(--border); font-size: var(--font-size-200); color: var(--muted); }
+.ty-live-people { display: flex; gap: 4px; margin-left: auto; }
+/* The editor's bar stands on the light source pane, not the viewer's dark
+   bar: its buttons take the text colour, not the viewer's light grey
+   (files.css, .viewer .icon-btn), which made them look disabled. */
+.ty-tools { display: flex; gap: 2px; }
+.viewer .ty-live-bar .icon-btn, .ty-live-bar .icon-btn { color: var(--text); }
+.viewer .ty-live-bar .icon-btn:hover, .ty-live-bar .icon-btn:hover { background: var(--surface-2); color: var(--text); }
+.ty-live-person { display: inline-flex; border-radius: 50%; box-shadow: 0 0 0 2px var(--c); }
+.ty-live-0 { --c: var(--accent); } .ty-live-1 { --c: var(--ok); } .ty-live-2 { --c: var(--warn); }
+.ty-live-3 { --c: var(--danger); } .ty-live-4 { --c: #8e44ad; } .ty-live-5 { --c: #00838f; }
+.ty-problems { list-style: none; margin: 0; padding: 4px 0; max-height: 30%; overflow: auto; border-top: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: var(--font-size-300); }
+.ty-problems li > * { display: flex; gap: 10px; width: 100%; padding: 6px 16px; min-height: var(--click); align-items: center; text-align: left; border: 0; background: transparent; color: inherit; font: inherit; }
+.ty-problems button { cursor: pointer; }
+.ty-problems button:hover { background: var(--surface-2); }
+.ty-where { color: var(--danger); font-variant-numeric: tabular-nums; flex: none; }
+.ty-side { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ty-side > .ty-problems { flex: none; }
+.ty-stopped { margin: 0; padding: 8px 16px; background: var(--warn-soft); color: var(--text); font-size: var(--font-size-300); }
+.ty-preview { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ty-pages { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 16px; touch-action: pan-x pan-y; }
+.ty-page-box { position: relative; flex: none; }
+/* The source line the caret is on, shown on its page (textmap.ts). */
+.ty-mark { position: absolute; pointer-events: none; border-radius: var(--radius-xs); background: color-mix(in srgb, var(--accent) 18%, transparent); outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+.ty-page { display: block; flex: none; background: var(--paper); box-shadow: var(--shadow-4); }
+.ty-zoom { position: absolute; z-index: 2; right: 16px; bottom: calc(16px + var(--safe-bottom)); display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--radius-pill); background: var(--surface); color: var(--text); box-shadow: var(--shadow-16); }
+.ty-zoom-value { min-width: 56px; min-height: var(--click); border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--font-size-300); font-variant-numeric: tabular-nums; cursor: pointer; }
+.ty-public { height: min(calc(80 * var(--dvh)), 1100px); display: flex; flex-direction: column; background: var(--surface-3); border-radius: var(--radius); overflow: hidden; }
+@media (max-width: 720px) {
+  .ty-pages { padding: 8px; gap: 8px; }
+  .ty-problems li > * { padding: 6px 12px; }
+}
+/* Touch screens: 16 px text, so iOS never zooms in when the editor takes
+   focus (docs/design.md, "Phone"). */
+@media (pointer: coarse) {
+  }
+.pub-stage .ty-public { width: min(1000px, 100%); }
+.pub-viewer-body .ty-public { width: min(1000px, 100%); height: 100%; align-self: stretch; }
+.ty-zoom .icon-btn { color: var(--text); }

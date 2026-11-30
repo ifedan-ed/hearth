@@ -1,0 +1,5 @@
+go test fuzz v1
+[]byte("```\f")
+uint16(4)
+byte('\b')
+string("0")

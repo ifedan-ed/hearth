@@ -1,0 +1,54 @@
+# Fuzzing the parsers of hearth-crypt with cargo-fuzz (libFuzzer, nightly):
+#   cargo +nightly fuzz run stream -- -max_total_time=300
+# Its own workspace, so the main build never needs nightly.
+[package]
+name = "hearth-crypt-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+hearth-crypt = { path = "../core" }
+zeroize = "1"
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "stream"
+path = "fuzz_targets/stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "metadata"
+path = "fuzz_targets/metadata.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wrap"
+path = "fuzz_targets/wrap.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "account"
+path = "fuzz_targets/account.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "talk"
+path = "fuzz_targets/talk.rs"
+test = false
+doc = false
+bench = false

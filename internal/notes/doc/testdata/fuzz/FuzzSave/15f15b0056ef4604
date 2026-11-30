@@ -1,0 +1,5 @@
+go test fuzz v1
+[]byte("0\n0\n-:\n-")
+uint16(179)
+byte('P')
+string("0")

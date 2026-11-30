@@ -1,0 +1,306 @@
+package mailsrc
+
+// The mail source against a real Postgres and Qdrant, a made-up JMAP
+// server and a made-up model (fakes_test.go), with the real job runner:
+// mailboxes are read, messages found by words and by meaning as their
+// owner and by nobody else, changes followed, and a mailbox switched off
+// or removed gone at once. The search and similar cases are the ones the
+// separate mail index it replaced was held to (parity).
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"hearth/internal/db/store"
+	"hearth/internal/index"
+	"hearth/internal/jmap"
+	"hearth/internal/jobs"
+	"hearth/internal/testenv"
+)
+
+// noReader: mail hands its text over; nothing is read from a file.
+type noReader struct{}
+
+func (noReader) Supported(string, string) bool { return false }
+func (noReader) Plain(string, string) bool     { return false }
+func (noReader) Read(context.Context, string, string, []byte) (index.Extracted, error) {
+	return index.Extracted{}, errors.New("no reader")
+}
+func (noReader) Streams(string, string) bool { return false }
+func (noReader) ReadStream(context.Context, string, string, index.Seekable, func(context.Context) error) (index.Extracted, error) {
+	return index.Extracted{}, errors.New("no reader")
+}
+func (noReader) PageAlone(context.Context, string, string, index.Seekable, int) ([]byte, int, error) {
+	return nil, 0, errors.New("no reader")
+}
+
+type rig struct {
+	t    *testing.T
+	ctx  context.Context
+	x    *index.Service
+	s    *Source
+	q    *store.Queries
+	llm  *fakeLiteLLM
+	exec func(sql string, args ...any)
+	one  func(sql string, args ...any) int
+}
+
+// newRig builds the index with the mail source over the given mailboxes
+// (account id to its server; accounts 1x belong to the first person, 2x
+// to the second) and runs the jobs.
+func newRig(t *testing.T, conns map[int64]jmap.Conn) *rig {
+	t.Helper()
+	qurl, qkey := os.Getenv("TEST_QDRANT_URL"), os.Getenv("TEST_QDRANT_KEY")
+	if qurl == "" {
+		t.Skip("TEST_QDRANT_URL not set; run scripts/test.sh")
+	}
+	pool := testenv.Postgres(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	log := slog.New(slog.DiscardHandler)
+	r := &rig{t: t, ctx: ctx, q: store.New(pool), llm: newFakeLiteLLM(t)}
+	r.exec = func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.one = func(sql string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, sql, args...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, name := range []string{"ada", "ben"} {
+		r.exec(`INSERT INTO users (username, password_hash, webauthn_handle) VALUES ($1::text, 'x', sha256(convert_to($1::text, 'UTF8')))`, name)
+	}
+	for id := range conns {
+		owner := "ada"
+		if id >= 20 {
+			owner = "ben"
+		}
+		r.exec(`INSERT INTO mail_accounts (id, user_id, kind, auth, server, username, secret) OVERRIDING SYSTEM VALUE
+			VALUES ($1, (SELECT id FROM users WHERE username = $2), 'jmap', 'token', 'https://mail.example.org', $3, '\x00')`,
+			id, owner, "box"+strconv.FormatInt(id, 10)+"@example.org")
+	}
+	runner := jobs.New(pool, log, 4)
+	r.x = index.New(index.Deps{Pool: pool, Jobs: runner, Log: log, Reader: noReader{}, LiteLLMURL: r.llm.srv.URL, LiteLLMKey: "key",
+		QdrantURL: qurl, QdrantKey: qkey, Collection: "test_mailsrc"})
+	r.s = New(pool, runner, log)
+	r.s.SetAccounts(&fakeAccounts{q: r.q, conns: conns})
+	r.x.AddSource(r.s)
+	r.x.Register()
+	set, err := r.x.Settings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The backlog unheld: a test's first pass is a backlog too.
+	set.EmbedModel, set.RateDay, set.RateNight = "bge", 100000, 100000
+	if _, err := r.x.SetSettings(ctx, set); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { _ = runner.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	return r
+}
+
+func (r *rig) user(name string) int64 {
+	return int64(r.one(`SELECT id FROM users WHERE username = $1`, name))
+}
+
+// eventually waits for cond, at most three minutes (a first pass of two
+// thousand messages on a loaded machine).
+func (r *rig) eventually(what string, cond func() bool) {
+	r.t.Helper()
+	for end := time.Now().Add(3 * time.Minute); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if cond() {
+			return
+		}
+	}
+	r.t.Fatalf("never happened: %s", what)
+}
+
+// embedded is how many of a mailbox's messages are findable by words
+// and by meaning.
+func (r *rig) embedded(acct int64) int {
+	return r.one(`SELECT count(*) FROM index_docs WHERE scope = $1 AND state = 'ready' AND vec_model = 'bge'`, Scope(acct))
+}
+
+func ids(hits []Hit) []string {
+	out := make([]string, len(hits))
+	for i, h := range hits {
+		out[i] = Ref(h.AccountID, h.EmailID)
+	}
+	return out
+}
+
+func TestMailInTheOneIndex(t *testing.T) {
+	// Two mailboxes of Ada use the same email ids (two servers); Ben has
+	// mail with the very same words.
+	a, b, c := newFakeMail("A"), newFakeMail("B"), newFakeMail("C")
+	a.add("M1", "Invoice for November", "Please find the invoice for November attached, payment within thirty days. Reference QX-4471.")
+	a.add("M2", "Lunch on Friday", "Shall we have lunch at the Italian place on Friday?")
+	b.add("M1", "Your invoice is overdue", "The invoice payment is overdue, please settle the outstanding amount.")
+	b.add("M2", "Holiday photos", "Here are the photos from the beach holiday.")
+	c.add("M1", "Invoice for November", "Please find the invoice for November attached, payment within thirty days. Reference QX-4471.")
+	r := newRig(t, map[int64]jmap.Conn{11: a, 12: b, 21: c})
+	ctx := r.ctx
+	ada, ben := r.user("ada"), r.user("ben")
+	if err := r.x.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.eventually("the first pass", func() bool { return r.embedded(11) == 2 && r.embedded(12) == 2 && r.embedded(21) == 1 })
+
+	// The one search, as the header and the Copilot ask it: a code found
+	// by its word, the hit typed, linked and cited as Mail's own tools
+	// cite a message.
+	res, err := r.x.Search(ctx, index.Viewer{ID: ada}, index.Query{Text: "QX-4471", Match: index.MatchWords})
+	if err != nil || len(res.Hits) != 1 {
+		t.Fatalf("search: %v %+v", err, res.Hits)
+	}
+	h := res.Hits[0]
+	if h.Kind != "mail" || h.Title != "Invoice for November" || h.Link != "/mail?open=11:M1" || h.Cite != "11:M1" ||
+		h.Path != "/box11@example.org/Invoice for November" || len(h.Passages) == 0 {
+		t.Fatalf("hit: %+v", h)
+	}
+	// By a correspondent (the person filter; addresses are lower case).
+	if res, _ := r.x.Search(ctx, index.Viewer{ID: ada}, index.Query{Text: "invoice", Person: "ann@example.org", Match: index.MatchWords}); len(res.Hits) != 2 {
+		t.Fatalf("by person: %+v", res.Hits)
+	}
+	if res, _ := r.x.Search(ctx, index.Viewer{ID: ada}, index.Query{Text: "invoice", Person: "nobody@example.org", Match: index.MatchWords}); len(res.Hits) != 0 {
+		t.Fatalf("by another person: %+v", res.Hits)
+	}
+	// Ben finds his own copy and never Ada's.
+	res, _ = r.x.Search(ctx, index.Viewer{ID: ben}, index.Query{Text: "invoice November overdue", Limit: 50})
+	if len(res.Hits) != 1 || res.Hits[0].Ref != "21:M1" {
+		t.Fatalf("ben: %+v", res.Hits)
+	}
+
+	// The Mail screen's search by meaning (the old mail index's cases).
+	hits, err := r.s.Search(ctx, ada, "overdue invoice payment", []int64{11, 12}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The two invoices lead; mail with no word in common (similarity
+	// nought in the made-up model) may or may not follow.
+	if got := ids(hits); len(got) < 2 || got[0] != "12:M1" || got[1] != "11:M1" {
+		t.Fatalf("meaning: %v", got)
+	}
+	if hits, _ := r.s.Search(ctx, ada, "invoice", []int64{11}, 10); len(hits) != 2 || hits[0].AccountID != 11 {
+		t.Fatalf("one mailbox: %v", ids(hits))
+	}
+	if _, err := r.s.Search(ctx, ben, "invoice", []int64{11, 12}, 10); !errors.Is(err, ErrNotOn) {
+		t.Fatalf("another person's mailboxes: %v", err)
+	}
+	if hits, _ := r.s.Search(ctx, ben, "invoice", []int64{11, 21}, 10); len(hits) != 1 || hits[0].AccountID != 21 {
+		t.Fatalf("ben by meaning: %v", ids(hits))
+	}
+	sim, err := r.s.Similar(ctx, ada, 11, "M1", []int64{11, 12}, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(sim); len(got) == 0 || got[0] != "12:M1" || slices.Contains(got, "11:M1") {
+		t.Fatalf("similar: %v", got)
+	}
+	if _, err := r.s.Similar(ctx, ada, 11, "nope", []int64{11}, 10); !errors.Is(err, index.ErrNotIndexed) {
+		t.Fatalf("similar to an unknown message: %v", err)
+	}
+	// Ben may not start from Ada's message, even naming his own mailbox.
+	if _, err := r.s.Similar(ctx, ben, 11, "M1", []int64{21}, 10); !errors.Is(err, index.ErrNotIndexed) {
+		t.Fatalf("similar from another person's message: %v", err)
+	}
+
+	// New mail, and the push watcher's nudge.
+	a.add("M3", "Invoice reminder", "A reminder about the November invoice.")
+	start := time.Now()
+	if err := r.s.Changed(ctx, 11); err != nil {
+		t.Fatal(err)
+	}
+	r.eventually("the new mail", func() bool { return r.embedded(11) == 3 })
+	t.Logf("a new mail findable %v after Changed", time.Since(start).Round(time.Millisecond))
+	// A deleted mail leaves the index.
+	a.remove("M2")
+	_ = r.s.Changed(ctx, 11)
+	r.eventually("the deletion", func() bool { return r.embedded(11) == 2 })
+	if res, _ := r.x.Search(ctx, index.Viewer{ID: ada}, index.Query{Text: "lunch Italian", Match: index.MatchWords}); len(res.Hits) != 0 {
+		t.Fatalf("a deleted mail is still found: %+v", res.Hits)
+	}
+
+	// (The job that read the deletion ends a moment after the index has
+	// forgotten the message.)
+	r.eventually("the mailbox's job done", func() bool {
+		return r.one(`SELECT count(*) FROM mail_index_accounts WHERE account_id = 11 AND state = 'idle'`) == 1
+	})
+	st, err := r.s.Status(ctx, ada)
+	if err != nil || len(st.Accounts) != 2 || !st.Model.OK || !st.Qdrant.OK || st.Error != nil || st.Accounts[0].Total == nil ||
+		*st.Accounts[0].Total != 2 || st.Accounts[0].Indexed != 2 || st.Accounts[0].State != "idle" {
+		t.Fatalf("status: %v %+v", err, st)
+	}
+
+	// The server forgets the state the changes were read from: the
+	// mailbox is forgotten whole and read again in the same run.
+	listed := a.queries.Load()
+	a.mu.Lock()
+	a.forget = true
+	a.mu.Unlock()
+	_ = r.s.Changed(ctx, 11)
+	r.eventually("the mailbox read again", func() bool { return a.queries.Load() > listed && r.embedded(11) == 2 })
+
+	// Ada switches the search of her mail off: nothing of hers is found
+	// from that moment, before anything is removed, and then it is gone.
+	r.exec(`INSERT INTO mail_prefs (user_id, semantic) VALUES ($1, false)`, ada)
+	if res, _ := r.x.Search(ctx, index.Viewer{ID: ada}, index.Query{Text: "invoice", Limit: 50}); len(res.Hits) != 0 {
+		t.Fatalf("found after switching off: %+v", res.Hits)
+	}
+	if err := r.s.ForgetUser(ctx, ada); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.one(`SELECT count(*) FROM index_docs WHERE scope IN ('mail:11', 'mail:12')`); n != 0 {
+		t.Fatalf("%d documents left after ForgetUser", n)
+	}
+	// A job still queued for one of her messages writes no row.
+	if err := r.x.IndexNow(ctx, Kind, "11:M1"); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.one(`SELECT count(*) FROM index_docs WHERE scope = 'mail:11'`); n != 0 {
+		t.Fatal("a message of a switched-off mailbox was indexed")
+	}
+	// Ben's mailbox removed: the sweep clears it.
+	r.exec(`DELETE FROM mail_accounts WHERE id = 21`)
+	if err := r.s.Reload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.eventually("the removed mailbox cleared", func() bool {
+		return r.one(`SELECT count(*) FROM index_docs WHERE scope = 'mail:21'`) == 0 && r.one(`SELECT count(*) FROM mail_index_accounts`) == 0
+	})
+}
+
+// A mailbox's first pass is listed in pages, and every message arrives
+// once.
+func TestFirstPassInPages(t *testing.T) {
+	a := newFakeMail("A")
+	n := pageSize*3 + 7
+	for i := range n {
+		a.add("M"+strconv.Itoa(i), "Note "+strconv.Itoa(i), "Stock count for bin "+strconv.Itoa(i)+".")
+	}
+	r := newRig(t, map[int64]jmap.Conn{11: a})
+	start := time.Now()
+	if err := r.x.Backfill(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.eventually("every message indexed", func() bool {
+		return r.one(`SELECT count(*) FROM index_docs WHERE scope = 'mail:11' AND state = 'ready'`) == n
+	})
+	t.Logf("%d messages listed and indexed in %v", n, time.Since(start).Round(time.Millisecond))
+	if got := r.one(`SELECT total FROM mail_index_accounts WHERE account_id = 11 AND backfill_done`); got != n {
+		t.Fatalf("total %d, want %d", got, n)
+	}
+}

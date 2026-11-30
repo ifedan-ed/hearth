@@ -1,0 +1,134 @@
+[
+ {
+  "file": "excel-chart.xlsx",
+  "sha256": "51f27aabf7417f5aaa0542857b6bb56a92d4afbabdc5c63f084c06f92b67429d",
+  "source": "Apache POI test-data/spreadsheet/WithChart.xlsx (saved by Microsoft Word, Excel or PowerPoint)",
+  "licence": "Apache-2.0"
+ },
+ {
+  "file": "excel-pictures.xlsx",
+  "sha256": "97b1ab359d6aecbe37864f30c85106e386f0a19bea8f290103927362a2701066",
+  "source": "Apache POI test-data/spreadsheet/WithDrawing.xlsx (saved by Microsoft Word, Excel or PowerPoint)",
+  "licence": "Apache-2.0"
+ },
+ {
+  "file": "excel-sample.xlsx",
+  "sha256": "44f1b6ef310c370d4902ee3452e6174da25a67bdb09f47850d51b3287cb3db71",
+  "source": "Apache POI test-data/spreadsheet/SampleSS.xlsx (saved by Microsoft Word, Excel or PowerPoint)",
+  "licence": "Apache-2.0"
+ },
+ {
+  "file": "hearthoffice-document.docx",
+  "sha256": "411d3919e1ebf8902e546941841619bb6e7f363d709e8485831ea88e3083dc25",
+  "source": "the pylib- file of the same kind saved by Hearth Office's converter (x2t)",
+  "licence": "made for this corpus"
+ },
+ {
+  "file": "hearthoffice-sheet.xlsx",
+  "sha256": "03b7161a2d5d5bc0c59ca1dc859b67a94639b81dbc4e42ad3d4cb20dd9aa2fb9",
+  "source": "the pylib- file of the same kind saved by Hearth Office's converter (x2t)",
+  "licence": "made for this corpus"
+ },
+ {
+  "file": "hearthoffice-slides.pptx",
+  "sha256": "0f8161c96df68fb7b50696822f4c79a94bbffd957de28034c1c513f3915b794c",
+  "source": "the pylib- file of the same kind saved by Hearth Office's converter (x2t)",
+  "licence": "made for this corpus"
+ },
+ {
+  "file": "libreoffice-document.docx",
+  "sha256": "a2d9bc7d094e9785ad94f9a10510b0b640b09b52a6656741de37ec5dcc9bf57c",
+  "source": "the pylib- file of the same kind saved by LibreOffice 25.2 (soffice --convert-to)",
+  "licence": "made for this corpus"
+ },
+ {
+  "file": "libreoffice-document.odt",
+  "sha256": "f9d1ba8f7c34bccec31c6781395a40e3486da370297ca169d6918ff2b53e2b3d",
+  "source": "the pylib- file of the same kind saved by LibreOffice 25.2 (soffice --convert-to)",
+  "licence": "made for this corpus"
+ },
+ {
+  "file": "libreoffice-sheet.ods",
+  "sha256": "68e44f082c3572fb36f4f4f2a11d5160ee1158c0416fc82f1202c7a1a9ce6445",
+  "source": "the pylib- file of the same kind saved by LibreOffice 25.2 (soffice --convert-to)",
+  "licence": "made for this corpus"
+ },
+ {
+  "file": "libreoffice-sheet.xlsx",
+  "sha256": "3bddb494e41d381892b31fae26ced33c5352d894319fe31af650ef3063ea58f4",
+  "source": "the pylib- file of the same kind saved by LibreOffice 25.2 (soffice --convert-to)",
+  "licence": "made for this corpus"
+ },
+ {
+  "file": "libreoffice-slides.odp",
+  "sha256": "eec78699bd7f578fece880c9f7def930e2ee9fee349c8ea7778515a22c93df66",
+  "source": "the pylib- file of the same kind saved by LibreOffice 25.2 (soffice --convert-to)",
+  "licence": "made for this corpus"
+ },
+ {
+  "file": "libreoffice-slides.pptx",
+  "sha256": "2821bd7d9724c8e4932337b762d6ebb96bab0e9e62535d1189918c8a6dcf1345",
+  "source": "the pylib- file of the same kind saved by LibreOffice 25.2 (soffice --convert-to)",
+  "licence": "made for this corpus"
+ },
+ {
+  "file": "powerpoint-sample.pptx",
+  "sha256": "bfb4b2f07c9233afd2f32aa5781d849d0c7d225bf03721a10becf487b481d828",
+  "source": "Apache POI test-data/slideshow/SampleShow.pptx (saved by Microsoft Word, Excel or PowerPoint)",
+  "licence": "Apache-2.0"
+ },
+ {
+  "file": "powerpoint-shapes.pptx",
+  "sha256": "19fde9b87e33dd1a95fdbba0cf6abc2278bf03874f4665c7f8b88b6afe4a2571",
+  "source": "Apache POI test-data/slideshow/shapes.pptx (saved by Microsoft Word, Excel or PowerPoint)",
+  "licence": "Apache-2.0"
+ },
+ {
+  "file": "powerpoint-table.pptx",
+  "sha256": "b9c3eb4b198ef3e53a4ff1a5ef4118a5ce6ba1760592c553abf665b37dcac5f8",
+  "source": "Apache POI test-data/slideshow/table_test.pptx (saved by Microsoft Word, Excel or PowerPoint)",
+  "licence": "Apache-2.0"
+ },
+ {
+  "file": "pylib-document.docx",
+  "sha256": "8ed320a90b3aa5def7abc27911e599fb586c05ad41e38235359d46441b4a0dc1",
+  "source": "made-up text written by makeoriginals.py (python-docx, openpyxl, python-pptx)",
+  "licence": "made for this corpus"
+ },
+ {
+  "file": "pylib-sheet.xlsx",
+  "sha256": "25cfb95dfebd95129021c2ebf0c84974868befb144374c54e7806fb29f7e7417",
+  "source": "made-up text written by makeoriginals.py (python-docx, openpyxl, python-pptx)",
+  "licence": "made for this corpus"
+ },
+ {
+  "file": "pylib-slides.pptx",
+  "sha256": "a9550f1b0c0fc6d9f24171ecfb97716f1c0faab41c0fe5402270574e5d0ca9f7",
+  "source": "made-up text written by makeoriginals.py (python-docx, openpyxl, python-pptx)",
+  "licence": "made for this corpus"
+ },
+ {
+  "file": "word-headers.docx",
+  "sha256": "bdf91038f9a5454355e6393b7b74fd819a4adc480b4a7011a86e878403952b5b",
+  "source": "Apache POI test-data/document/Headers.docx (saved by Microsoft Word, Excel or PowerPoint)",
+  "licence": "Apache-2.0"
+ },
+ {
+  "file": "word-picture.docx",
+  "sha256": "fb9f0bfa791921c43fe113005d3bb7d639ab2946c082e7d24d31e0bf73003036",
+  "source": "Apache POI test-data/document/WithGIF.docx (saved by Microsoft Word, Excel or PowerPoint)",
+  "licence": "Apache-2.0"
+ },
+ {
+  "file": "word-sample.docx",
+  "sha256": "ea2c517bd7be4628887eb97f630334b93b894f4522d2c0adae263e602d76df92",
+  "source": "Apache POI test-data/document/SampleDoc.docx (saved by Microsoft Word, Excel or PowerPoint)",
+  "licence": "Apache-2.0"
+ },
+ {
+  "file": "word-table.docx",
+  "sha256": "3b1965a295c4a5c24573a6d5f2ded93f7de3e7a46ffe26b881456f1c4ddd6335",
+  "source": "Apache POI test-data/document/TestTableColumns.docx (saved by Microsoft Word, Excel or PowerPoint)",
+  "licence": "Apache-2.0"
+ }
+]

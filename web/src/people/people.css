@@ -1,0 +1,24 @@
+/* People cards (PersonCard.tsx): wherever a person shows in the suite. */
+.person-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; width: 300px; max-width: calc(100vw - 32px); box-sizing: border-box; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-16); text-align: left; }
+.person-card.compact { box-shadow: none; }
+.person-top { display: flex; gap: 12px; align-items: center; }
+.person-photo { position: relative; flex: none; }
+.person-photo img { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; display: block; }
+.presence { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); background: var(--muted); }
+.presence.available { background: var(--ok); }
+.presence.busy { background: var(--danger); }
+.presence.away { background: var(--warn); }
+.person-id { display: flex; flex-direction: column; min-width: 0; }
+.person-name { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.person-name:hover { color: var(--accent); }
+.person-sub { color: var(--muted); font-size: var(--font-size-300); }
+.person-actions { display: flex; gap: 6px; }
+.person-action { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--text); }
+a.person-action:hover { background: var(--accent-soft); color: var(--accent); }
+.person-action.off { opacity: .4; cursor: default; }
+.person-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; margin: 0; font-size: var(--font-size-300); align-items: center; }
+.person-facts dt { color: var(--muted); display: grid; }
+.person-facts dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-facts a { color: var(--accent); }
+.person-hover { position: relative; display: inline; }
+.person-pop { position: absolute; left: 0; top: calc(100% + 6px); z-index: 45; display: block; }

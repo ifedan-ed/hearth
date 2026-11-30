@@ -1,0 +1,494 @@
+package references
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"hearth/internal/csl"
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+)
+
+// Row is a record as the library's list shows it: small, so a library of
+// 10,000 records comes in one answer the screen can sort and filter
+// without asking again.
+type Row struct {
+	ID        int64     `json:"id"`
+	Key       string    `json:"key"`
+	Type      string    `json:"type"`
+	Title     string    `json:"title"`
+	Authors   string    `json:"authors"`
+	Year      int       `json:"year,omitempty"`
+	Container string    `json:"container,omitempty"`
+	DOI       string    `json:"doi,omitempty"`
+	PMID      string    `json:"pmid,omitempty"`
+	Tags      []string  `json:"tags,omitempty"`
+	Added     time.Time `json:"added"`
+	HasFile   bool      `json:"hasFile,omitempty"`
+	HasNote   bool      `json:"hasNote,omitempty"`
+}
+
+// Record is one reference in full.
+type Record struct {
+	ID      int64  `json:"id"`
+	Library int64  `json:"library"`
+	Key     string `json:"key"`
+	// URI names the record in documents' citations (stable for its life).
+	URI string   `json:"uri"`
+	CSL csl.Item `json:"csl"`
+	// Tags are the person's own labels.
+	Tags []string `json:"tags"`
+	// Extra: source fields with no CSL home (an import's leftovers,
+	// PubMed's MeSH headings), kept and exported.
+	Extra       map[string]string `json:"extra,omitempty"`
+	Collections []int64           `json:"collections"`
+	Notes       []Note            `json:"notes"`
+	Files       []LinkedFile      `json:"files"`
+	Created     time.Time         `json:"created"`
+	Updated     time.Time         `json:"updated"`
+	Trashed     bool              `json:"trashed,omitempty"`
+}
+
+// NewRecord is a record to add.
+type NewRecord struct {
+	CSL   csl.Item          `json:"csl"`
+	Tags  []string          `json:"tags,omitempty" maxItems:"100"`
+	Extra map[string]string `json:"extra,omitempty"`
+	// Collection puts it in a collection of the same library (0: none).
+	Collection int64 `json:"collection,omitempty"`
+}
+
+// Change edits a record; nil leaves a part as it is.
+type Change struct {
+	CSL  *csl.Item `json:"csl,omitempty"`
+	Tags []string  `json:"tags,omitempty" maxItems:"100" doc:"Replaces the tags when given (an empty list removes them all)"`
+	// SetTags says Tags was given (an empty list clears).
+	SetTags bool `json:"setTags,omitempty"`
+}
+
+// ListQuery picks the list's rows.
+type ListQuery struct {
+	Collection int64
+	Trash      bool
+	// Words searches the records (title, authors, journal, abstract,
+	// tags, notes, identifiers), PubMed-style words or "quoted phrases".
+	Words string
+}
+
+// URI is the item URI written into documents for a record of library uid
+// (decisions.md, "References: citations in documents").
+func (s *Service) URI(uid, key string) string {
+	return s.origin + "/references/items/" + uid + "/" + key
+}
+
+// List is the library's rows (Row), newest first.
+func (s *Service) List(ctx context.Context, g Grant, lq ListQuery) ([]Row, error) {
+	p := store.RefListParams{LibraryID: g.Library, Trash: lq.Trash, Query: strings.TrimSpace(lq.Words)}
+	if lq.Collection > 0 {
+		p.CollectionID = &lq.Collection
+	}
+	rows, err := s.q.RefList(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Row, len(rows))
+	for i, r := range rows {
+		out[i] = Row{ID: r.ID, Key: r.Key, Type: r.Type, Title: r.Title, Authors: r.Authors, Container: r.Container,
+			Tags: r.Tags, Added: r.CreatedAt, HasFile: r.HasFile, HasNote: r.HasNote, DOI: deref(r.Doi), PMID: deref(r.Pmid)}
+		if r.Year != nil {
+			out[i].Year = int(*r.Year)
+		}
+	}
+	return out, nil
+}
+
+// Get reads one record in full (its notes, collections and the linked
+// files the actor can see).
+func (s *Service) Get(ctx context.Context, a Actor, g Grant, id int64) (Record, error) {
+	row, err := s.q.RefItem(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && row.LibraryID != g.Library {
+		return Record{}, ErrNotFound
+	}
+	if err != nil {
+		return Record{}, err
+	}
+	r, err := s.record(g.UID, row.ID, row.LibraryID, row.Key, row.Csl, row.Extra, row.Tags, row.CreatedAt, row.UpdatedAt, row.DeletedAt)
+	if err != nil {
+		return Record{}, err
+	}
+	if r.Collections, err = s.q.RefCollectionsOfItem(ctx, id); err != nil {
+		return Record{}, err
+	}
+	if r.Notes, err = s.itemNotes(ctx, id); err != nil {
+		return Record{}, err
+	}
+	if r.Files, err = s.itemFiles(ctx, a, id); err != nil {
+		return Record{}, err
+	}
+	return r, nil
+}
+
+// record builds a Record from its stored parts.
+func (s *Service) record(uid string, id, lib int64, key string, cslJSON, extraJSON []byte, tags []string, created, updated time.Time, deleted *time.Time) (Record, error) {
+	r := Record{ID: id, Library: lib, Key: key, URI: s.URI(uid, key), Tags: tags, Created: created, Updated: updated,
+		Trashed: deleted != nil, Collections: []int64{}, Notes: []Note{}, Files: []LinkedFile{}}
+	if err := json.Unmarshal(cslJSON, &r.CSL); err != nil {
+		return Record{}, err
+	}
+	if len(extraJSON) > 2 {
+		if err := json.Unmarshal(extraJSON, &r.Extra); err != nil {
+			return Record{}, err
+		}
+	}
+	if r.Tags == nil {
+		r.Tags = []string{}
+	}
+	return r, nil
+}
+
+// Create adds a record.
+func (s *Service) Create(ctx context.Context, a Actor, g Grant, in NewRecord) (Record, error) {
+	if err := checkItem(&in.CSL); err != nil {
+		return Record{}, err
+	}
+	if in.Collection > 0 {
+		if lib, err := s.q.RefCollectionLibrary(ctx, in.Collection); err != nil || lib != g.Library {
+			return Record{}, fault.Invalid("references_collection", "The collection is not in this library")
+		}
+	}
+	var id int64
+	err := s.tx(ctx, func(q *store.Queries) error {
+		ids, err := s.insertMany(ctx, q, g.Library, a.ID, []newRow{{rec: in}})
+		if err == nil {
+			id = ids[0]
+		}
+		return err
+	})
+	if err != nil {
+		return Record{}, err
+	}
+	return s.Get(ctx, a, g, id)
+}
+
+// newRow is a record about to be added, with the notes that go with it
+// (their words go into the record's search at once).
+type newRow struct {
+	rec   NewRecord
+	notes []string
+}
+
+// insertBatch is how many records go to Postgres in one round trip.
+const insertBatch = 1000
+
+// insertMany adds records inside a transaction and returns their ids in
+// order. Keys are drawn clear of the library's existing ones first (a
+// unique violation would abort the whole transaction), and the rows go in
+// batches: an import of 10,000 records is ten round trips, not 20,000.
+func (s *Service) insertMany(ctx context.Context, q *store.Queries, lib, by int64, rows []newRow) ([]int64, error) {
+	if len(rows) == 0 {
+		return []int64{}, nil
+	}
+	taken := map[string]bool{}
+	keys, err := q.RefKeysOfLibrary(ctx, lib)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range keys {
+		taken[k] = true
+	}
+	params := make([]store.RefInsertItemParams, len(rows))
+	for i, r := range rows {
+		key := newKey()
+		for taken[key] {
+			key = newKey()
+		}
+		taken[key] = true
+		tags := cleanTags(r.rec.Tags)
+		extra, err := json.Marshal(cleanExtra(r.rec.Extra))
+		if err != nil {
+			return nil, err
+		}
+		r.rec.CSL.ID = key
+		body, err := json.Marshal(r.rec.CSL)
+		if err != nil {
+			return nil, err
+		}
+		d := derive(r.rec.CSL, tags, r.notes)
+		params[i] = store.RefInsertItemParams{LibraryID: lib, Key: key, Csl: body, Extra: extra, Tags: tags, Type: d.Type,
+			Title: d.Title, Authors: d.Authors, Year: d.Year, Container: d.Container, Doi: d.DOI, Pmid: d.PMID, Pmcid: d.PMCID,
+			TitleKey: d.TitleKey, FirstAuthor: d.FirstAuthor, WA: d.WA, WB: d.WB, WC: d.WC, WD: d.WD}
+		if by > 0 {
+			params[i].CreatedBy = &by
+		}
+	}
+	ids := make([]int64, len(rows))
+	for start := 0; start < len(params); start += insertBatch {
+		chunk := params[start:min(start+insertBatch, len(params))]
+		var batchErr error
+		res := q.RefInsertItem(ctx, chunk)
+		res.QueryRow(func(i int, row store.RefInsertItemRow, err error) {
+			if err != nil && batchErr == nil {
+				batchErr = err
+			}
+			ids[start+i] = row.ID
+		})
+		if err := res.Close(); err != nil && batchErr == nil {
+			batchErr = err
+		}
+		if batchErr != nil {
+			return nil, batchErr
+		}
+	}
+	// Collections, one statement per collection; notes, one per note.
+	byColl := map[int64][]int64{}
+	for i, r := range rows {
+		if r.rec.Collection > 0 {
+			byColl[r.rec.Collection] = append(byColl[r.rec.Collection], ids[i])
+		}
+		for _, n := range r.notes {
+			id := ids[i]
+			if _, err := q.RefCreateNote(ctx, store.RefCreateNoteParams{LibraryID: lib, ItemID: &id, Body: n, CreatedBy: params[i].CreatedBy}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for c, list := range byColl {
+		if err := q.RefAddToCollection(ctx, store.RefAddToCollectionParams{CollectionID: c, Ids: list, LibraryID: lib}); err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
+}
+
+// Update changes a record's citation data and tags.
+func (s *Service) Update(ctx context.Context, a Actor, g Grant, id int64, ch Change) (Record, error) {
+	err := s.tx(ctx, func(q *store.Queries) error {
+		row, err := q.RefItem(ctx, id)
+		if err != nil || row.LibraryID != g.Library {
+			return ErrNotFound
+		}
+		var it csl.Item
+		if err := json.Unmarshal(row.Csl, &it); err != nil {
+			return err
+		}
+		tags := row.Tags
+		if ch.CSL != nil {
+			if err := checkItem(ch.CSL); err != nil {
+				return err
+			}
+			it = *ch.CSL
+		}
+		it.ID = row.Key
+		if ch.SetTags {
+			tags = cleanTags(ch.Tags)
+		}
+		return s.rewrite(ctx, q, id, it, row.Extra, tags)
+	})
+	if err != nil {
+		return Record{}, err
+	}
+	return s.Get(ctx, a, g, id)
+}
+
+// rewrite stores a record's data again with everything derived from it
+// (and from its notes, which feed the search).
+func (s *Service) rewrite(ctx context.Context, q *store.Queries, id int64, it csl.Item, extra []byte, tags []string) error {
+	notes, err := q.RefNoteTexts(ctx, &id)
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(it)
+	if err != nil {
+		return err
+	}
+	if len(extra) == 0 {
+		extra = []byte("{}")
+	}
+	d := derive(it, tags, notes)
+	return q.RefUpdateItem(ctx, store.RefUpdateItemParams{ID: id, Csl: body, Extra: extra, Tags: tags, Type: d.Type,
+		Title: d.Title, Authors: d.Authors, Year: d.Year, Container: d.Container, Doi: d.DOI, Pmid: d.PMID, Pmcid: d.PMCID,
+		TitleKey: d.TitleKey, FirstAuthor: d.FirstAuthor, WA: d.WA, WB: d.WB, WC: d.WC, WD: d.WD})
+}
+
+// reindex derives a record's search text again (its notes changed).
+func (s *Service) reindex(ctx context.Context, q *store.Queries, id int64) error {
+	row, err := q.RefItem(ctx, id)
+	if err != nil {
+		return err
+	}
+	var it csl.Item
+	if err := json.Unmarshal(row.Csl, &it); err != nil {
+		return err
+	}
+	return s.rewrite(ctx, q, id, it, row.Extra, row.Tags)
+}
+
+// Batch is one change to many records of a library at once.
+type Batch struct {
+	IDs []int64 `json:"ids" minItems:"1" maxItems:"20000"`
+	// AddTo and RemoveFrom: collections of the same library.
+	AddTo      int64    `json:"addTo,omitempty"`
+	RemoveFrom int64    `json:"removeFrom,omitempty"`
+	AddTags    []string `json:"addTags,omitempty" maxItems:"20"`
+	RemoveTags []string `json:"removeTags,omitempty" maxItems:"20"`
+}
+
+// Apply carries a batch out.
+func (s *Service) Apply(ctx context.Context, g Grant, b Batch) error {
+	for _, c := range []int64{b.AddTo, b.RemoveFrom} {
+		if c == 0 {
+			continue
+		}
+		if lib, err := s.q.RefCollectionLibrary(ctx, c); err != nil || lib != g.Library {
+			return fault.Invalid("references_collection", "The collection is not in this library")
+		}
+	}
+	return s.tx(ctx, func(q *store.Queries) error {
+		if b.AddTo > 0 {
+			if err := q.RefAddToCollection(ctx, store.RefAddToCollectionParams{CollectionID: b.AddTo, Ids: b.IDs, LibraryID: g.Library}); err != nil {
+				return err
+			}
+		}
+		if b.RemoveFrom > 0 {
+			if err := q.RefRemoveFromCollection(ctx, store.RefRemoveFromCollectionParams{CollectionID: b.RemoveFrom, Ids: b.IDs}); err != nil {
+				return err
+			}
+		}
+		if len(b.AddTags) == 0 && len(b.RemoveTags) == 0 {
+			return nil
+		}
+		rows, err := q.RefItemsByIDs(ctx, b.IDs)
+		if err != nil {
+			return err
+		}
+		drop := map[string]bool{}
+		for _, t := range b.RemoveTags {
+			drop[strings.ToLower(strings.TrimSpace(t))] = true
+		}
+		for _, r := range rows {
+			if r.LibraryID != g.Library {
+				continue
+			}
+			var tags []string
+			for _, t := range r.Tags {
+				if !drop[strings.ToLower(t)] {
+					tags = append(tags, t)
+				}
+			}
+			tags = cleanTags(append(tags, b.AddTags...))
+			if err := q.RefSetTags(ctx, store.RefSetTagsParams{ID: r.ID, Tags: tags}); err != nil {
+				return err
+			}
+			if err := s.reindex(ctx, q, r.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Trash moves records to the library's trash.
+func (s *Service) Trash(ctx context.Context, g Grant, ids []int64) error {
+	return s.q.RefTrashItems(ctx, store.RefTrashItemsParams{Ids: ids, LibraryID: g.Library})
+}
+
+// Restore takes records out of the trash.
+func (s *Service) Restore(ctx context.Context, g Grant, ids []int64) error {
+	return s.q.RefRestoreItems(ctx, store.RefRestoreItemsParams{Ids: ids, LibraryID: g.Library})
+}
+
+// EmptyTrash deletes the trash's records for good (their notes and file
+// links with them; the files themselves stay in Files).
+func (s *Service) EmptyTrash(ctx context.Context, g Grant) (int64, error) {
+	return s.q.RefEmptyTrash(ctx, g.Library)
+}
+
+// Tag is a tag and how many records carry it.
+type Tag struct {
+	Name  string `json:"name"`
+	Items int64  `json:"items"`
+}
+
+// Tags lists a library's tags.
+func (s *Service) Tags(ctx context.Context, g Grant) ([]Tag, error) {
+	rows, err := s.q.RefLibraryTags(ctx, g.Library)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Tag, len(rows))
+	for i, r := range rows {
+		out[i] = Tag{Name: r.Tag, Items: r.Items}
+	}
+	return out, nil
+}
+
+// The bounds of one record.
+const (
+	maxTitle  = 2000
+	maxRecord = 256 << 10
+)
+
+// checkItem checks a record a person or an import sends: a known type
+// (an unknown one becomes "document"), a title or something to cite it
+// by, and a sane size.
+func checkItem(it *csl.Item) error {
+	if !csl.IsType(it.Type) {
+		it.Type = "document"
+	}
+	it.Title = strings.TrimSpace(it.Title)
+	if it.Title == "" && it.DOI == "" && it.PMID == "" && len(it.Author) == 0 {
+		return fault.Invalid("references_empty", "A reference needs at least a title")
+	}
+	if len([]rune(it.Title)) > maxTitle {
+		return fault.Invalid("references_title", "The title is too long")
+	}
+	b, err := json.Marshal(it)
+	if err != nil {
+		return err
+	}
+	if len(b) > maxRecord {
+		return fault.Invalid("references_too_large", "The reference is too large")
+	}
+	return nil
+}
+
+// cleanExtra keeps at most 100 extra fields of at most 10,000 characters.
+func cleanExtra(m map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range m {
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		if k == "" || v == "" || len(k) > 100 || len(out) == 100 {
+			continue
+		}
+		if len(v) > 10000 {
+			v = v[:10000]
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// tx runs fn in a transaction.
+func (s *Service) tx(ctx context.Context, fn func(q *store.Queries) error) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := fn(s.q.WithTx(tx)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func deref(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}

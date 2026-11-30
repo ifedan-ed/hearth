@@ -1,0 +1,16 @@
+/* From a link (LinkDialog.tsx): the folder row and the download's progress;
+   the upload folder's row (UploadFolder.tsx). */
+.lk-folder { flex-wrap: nowrap; }
+.lk-label { color: var(--muted); flex: none; }
+.lk-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.lk-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; }
+.lk-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.lk-state { color: var(--muted); font-size: var(--font-size-200); }
+.lk-progress.failed .lk-state { color: var(--danger); grid-column: 1 / -1; }
+.lk-bar { grid-column: 1 / -1; height: 4px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
+.lk-bar span { display: block; height: 100%; background: var(--accent); transition: width var(--duration-normal); }
+.lk-progress.done .lk-bar span { background: var(--ok); }
+.lk-progress.failed .lk-bar span { background: var(--danger); }
+/* Waiting, or a size the answer did not give: a faint full bar. */
+.lk-bar.unknown span { width: 100%; opacity: .3; }
+.upload-folder-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }

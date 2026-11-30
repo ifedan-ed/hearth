@@ -1,0 +1,292 @@
+// Signing in and the second step as state, without a look: every
+// direction draws these the way it stages them, so the five cannot differ
+// in behaviour. The requests are the ones screens/SignIn.tsx and
+// TwoFactor.tsx make.
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { api, ApiError, type Boot } from '../../api/client'
+import * as webauthn from '../../lib/webauthn'
+import { useUsable } from '../../lib/usable'
+import * as passkey from './passkey'
+
+// A prompt the person closed, one the page cancelled, or an autofill
+// offer that could not be made is not an error.
+const dismissed = (err: unknown) => err instanceof passkey.Unavailable || (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'AbortError'))
+const asError = (err: unknown) => (err instanceof ApiError ? err : new ApiError(0, 'passkey', 'Passkey not accepted'))
+
+// The server's prompt lasts five minutes (internal/auth, ceremonyTTL);
+// the offer waiting in the username field is renewed before that, and
+// only so many times: a page left open does not keep asking for ever.
+const offerRenewMs = 4 * 60 * 1000
+const offerRenewals = 3
+
+export type SignInFlow = ReturnType<typeof useSignIn>
+
+// useSignIn is the first step as state. The two ways in are independent:
+// while a passkey prompt is open the password can still be typed and
+// sent (a prompt that hangs must never be the only thing on the page),
+// and whichever way succeeds first signs in and withdraws the other.
+//
+// offer: passkeys are also offered in the username field's suggestions.
+// The server keeps a challenge for each such offer, so it is not asked
+// for when the page loads (every visitor, signed in elsewhere or not,
+// would cost one) but when the person first touches the field
+// (startOffer, which the forms call from the field's own events).
+export function useSignIn(setBoot: (b: Boot) => void, opts: { offer?: boolean } = {}) {
+  const [login, setLogin] = useState('')
+  const [password, setPassword] = useState('')
+  const [sending, setSending] = useState(false)
+  const [prompting, setPrompting] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  // failures counts refused passwords, so a form can put the cursor back
+  // in the password field each time.
+  const [failures, setFailures] = useState(0)
+  // The offer waiting in the field, and the open prompt: each can be
+  // withdrawn (the browser allows one at a time).
+  const waiting = useRef<AbortController | null>(null)
+  const prompt = useRef<AbortController | null>(null)
+  const offer = useRef({ started: false, stopped: false, timer: 0, renewals: 0 })
+  useUsable()
+
+  // Leaving the page (signed in, or on to the second step) withdraws both.
+  useEffect(() => () => {
+    offer.current.stopped = true
+    clearTimeout(offer.current.timer)
+    waiting.current?.abort()
+    prompt.current?.abort()
+  }, [])
+
+  const offerOnce = async () => {
+    const o = offer.current
+    if (o.stopped || !(await passkey.autofillAvailable()) || o.stopped) return
+    const ctl = new AbortController()
+    waiting.current = ctl
+    o.timer = window.setTimeout(() => {
+      ctl.abort()
+      if (o.renewals++ < offerRenewals) void offerOnce()
+      else o.started = false // the next touch of the field offers again
+    }, offerRenewMs)
+    try {
+      setBoot(await passkey.signIn({ autofill: true, signal: ctl.signal }))
+    } catch (err) {
+      // Only the server refusing a passkey the person picked is worth
+      // saying; a browser that would not wait is not.
+      if (err instanceof ApiError && !o.stopped) setError(err)
+    }
+  }
+
+  // startOffer: the person touched the username field.
+  const startOffer = () => {
+    const o = offer.current
+    if (!opts.offer || o.started || o.stopped || prompting || !webauthn.supported()) return
+    o.started = true
+    o.renewals = 0
+    void offerOnce()
+  }
+
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault()
+    setSending(true)
+    setError(null)
+    try {
+      const boot = await api<Boot>('POST', '/auth/signin', { login, password })
+      prompt.current?.abort()
+      setBoot(boot)
+    } catch (err) {
+      setError(err)
+      setPassword('')
+      setFailures((n) => n + 1)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const withPasskey = async () => {
+    // The offer waiting in the field gives way to the prompt.
+    clearTimeout(offer.current.timer)
+    waiting.current?.abort()
+    offer.current.started = false
+    const ctl = new AbortController()
+    prompt.current = ctl
+    setPrompting(true)
+    setError(null)
+    try {
+      setBoot(await passkey.signIn({ signal: ctl.signal }))
+    } catch (err) {
+      if (!dismissed(err)) setError(asError(err))
+    } finally {
+      setPrompting(false)
+    }
+  }
+
+  return { login, setLogin, password, setPassword, sending, prompting, error, failures, clearError: () => setError(null), submit, withPasskey, startOffer, passkeys: webauthn.supported() }
+}
+
+export type Method = 'totp' | 'passkey' | 'backup_code' | 'email_code'
+export const methodTitles: Record<Method, string> = { totp: 'Authenticator app', passkey: 'Passkey', backup_code: 'Backup code', email_code: 'Emailed code' }
+
+// The second step's routes for a typed code, by method.
+const codePath: Partial<Record<Method, string>> = { totp: '/auth/signin/totp', backup_code: '/auth/signin/backup-code', email_code: '/auth/signin/email-code' }
+export type SecondFlow = ReturnType<typeof useSecondStep>
+
+export function useSecondStep(methods: string[], setBoot: (b: Boot) => void) {
+  const available = methods.filter((m): m is Method => m in methodTitles)
+  const [method, setMethodState] = useState<Method>(available[0] ?? 'totp')
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  // sent: an emailed code went out for this sign-in (the account chose
+  // emailed codes under a two-factor policy).
+  const [sent, setSent] = useState(false)
+  useUsable()
+
+  const cancel = async () => {
+    await api('POST', '/auth/signout').catch(() => {})
+    setBoot({ signedIn: false, apps: [], unread: 0, mailUnread: 0, confirmed: false, copilot: false })
+  }
+
+  const run = async (fn: () => Promise<Boot>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      setBoot(await fn())
+    } catch (err) {
+      // The pending sign-in ran out: back to the first step.
+      if (err instanceof ApiError && err.code === 'no_pending_signin') return cancel()
+      if (!dismissed(err)) setError(asError(err))
+      setCode('')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    void run(() => api<Boot>('POST', codePath[method]!, { code }))
+  }
+
+  const sendCode = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await api('POST', '/auth/signin/email-code/send')
+      setSent(true)
+    } catch (err) {
+      setError(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const withPasskey = () => run(async () => {
+    const opts = await api<any>('POST', '/auth/signin/passkey/begin')
+    const answer = await webauthn.get(opts)
+    return api<Boot>('POST', '/auth/signin/passkey/finish', undefined, { raw: JSON.stringify(answer) })
+  })
+
+  const setMethod = (m: Method) => { setMethodState(m); setError(null); setCode('') }
+
+  return { available, method, setMethod, code, setCode, busy, error, submit, withPasskey, cancel, sent, sendCode }
+}
+
+// The state the last code request answered, kept for this browser (not
+// this tab: the mailed link opens in a new one), so a link carrying it is
+// known as this browser's own (internal/auth guestcode.go).
+const stateKey = 'hearth.signin-state'
+function keepState(address: string, state: string) {
+  try { localStorage.setItem(stateKey, JSON.stringify({ address, state })) } catch { /* private mode: the link then asks */ }
+}
+function heldState(address: string): string {
+  try {
+    const held = JSON.parse(localStorage.getItem(stateKey) ?? 'null') as { address?: string; state?: string } | null
+    return held?.address === address ? held.state ?? '' : ''
+  } catch { return '' }
+}
+function dropState() {
+  try { localStorage.removeItem(stateKey) } catch { /* nothing kept */ }
+}
+
+// SigninLink is a mailed sign-in link opened here: /signin/code (begun
+// in a browser) or /app/signin/code (begun in the app, opened here
+// because the app is not on this device), with address, code and state
+// in the fragment. mine: this browser asked for it.
+export type SigninLink = { address: string; code: string; state: string; inApp: boolean; mine: boolean }
+
+// readSigninLink reads such a link once and takes its secrets out of the
+// address bar, so the code is not left in the history.
+export function readSigninLink(): SigninLink | null {
+  const inApp = location.pathname === '/app/signin/code'
+  if (!inApp && location.pathname !== '/signin/code') return null
+  const f = new URLSearchParams(location.hash.slice(1))
+  history.replaceState(null, '', '/')
+  const address = f.get('a') ?? '', code = f.get('c') ?? '', state = f.get('s') ?? ''
+  if (!address || !/^\d{6}$/.test(code)) return null
+  return { address, code, state, inApp, mine: !inApp && state !== '' && heldState(address) === state }
+}
+
+// useGuestCode is a guest's way in (docs/plans/sharing-and-sites.md,
+// section 3): their address, a code mailed there, the code. Asking says
+// "sent" whether or not the address is a guest's (the server answers
+// the same); another code may be asked for after 30 seconds, as the
+// server allows. address: from the invitation's link (?guest=), if any.
+export function useGuestCode(setBoot: (b: Boot) => void, address = '') {
+  const [addr, setAddr] = useState(address)
+  const [code, setCode] = useState('')
+  const [sent, setSent] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const [again, setAgain] = useState(0) // seconds until another code may be asked for
+  useUsable()
+  useEffect(() => {
+    if (again <= 0) return
+    const t = setTimeout(() => setAgain((n) => n - 1), 1000)
+    return () => clearTimeout(t)
+  }, [again])
+
+  const send = async (e?: FormEvent) => {
+    e?.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      const r = await api<{ state: string }>('POST', '/auth/signin/guest-code', { address: addr })
+      keepState(addr.trim().toLowerCase(), r.state)
+      setSent(true)
+      setCode('')
+      setAgain(30)
+    } catch (err) {
+      setError(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // verify signs in with the code typed, or with a link's code (and its
+  // state when the link is this browser's own).
+  const verify = async (e?: FormEvent, link?: SigninLink) => {
+    e?.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      const body = link ? { address: link.address, code: link.code, ...(link.mine ? { state: link.state } : {}) } : { address: addr, code }
+      const b = await api<Boot>('POST', '/auth/signin/guest-code/verify', body)
+      dropState()
+      setBoot(b)
+    } catch (err) {
+      setError(err)
+      setCode('')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const change = () => { setSent(false); setCode(''); setError(null) }
+
+  // Typing a new code takes away "Wrong or expired code": it was about the
+  // code just cleared. A wait ("Too many tries") stays, as it still holds.
+  const typeCode = (v: string) => {
+    setCode(v)
+    if (v && error instanceof ApiError && error.code === 'wrong_code') setError(null)
+  }
+
+  return { addr, setAddr, code, setCode: typeCode, sent, busy, error, again, send, verify, change }
+}
+export type GuestFlow = ReturnType<typeof useGuestCode>

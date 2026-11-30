@@ -1,0 +1,25 @@
+%!PS-Adobe-3.0
+%%Title: A dedication page set as a book printer sets it
+%%BoundingBox: 0 0 488 692
+%%EndComments
+<< /PageSize [488 692] >> setpagedevice
+% Text in a "Black" separation (full tint draws black), as InDesign books are printed.
+/sep { [/Separation /Black /DeviceCMYK { 0 0 0 4 -1 roll }] setcolorspace } def
+/spot { [/Separation /PANTONE#20186#20C /DeviceCMYK { dup 0 mul exch dup 1 mul exch dup 0.81 mul exch 0.04 mul }] setcolorspace } def
+/centre { dup stringwidth pop 488 exch sub 2 div } def
+sep 1 setcolor
+/Helvetica-Bold findfont 12 scalefont setfont
+(Dedication) centre 616.8 moveto show
+/Times-Roman findfont 9.96 scalefont setfont
+(To our children:) centre 596.8 moveto show
+(Daisy and Sam Kirkwood) centre 583.9 moveto show
+(Max, Kitty and Emily Sterne) centre 570.9 moveto show
+/Times-Roman findfont 10 scalefont setfont
+72 500 moveto (A paragraph set in a Black separation runs across the page, as a) show
+72 488 moveto (printer's file for a book does, and wraps onto a second and a third) show
+72 476 moveto (line that the editor must keep where they were.) show
+spot 1 setcolor
+/Times-Italic findfont 10 scalefont setfont
+72 440 moveto (A line in a spot colour, drawn in its red.) show
+showpage
+%%EOF

@@ -1,0 +1,4 @@
+/* Dictate's settings: on a phone a long model name wraps the choice under
+   its label rather than running off the card. */
+.dictate-settings .setting { flex-wrap: wrap; }
+.dictate-settings select { max-width: 100%; min-width: 0; }

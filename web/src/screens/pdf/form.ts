@@ -1,0 +1,202 @@
+// Prepare form's logic (docs/plans/prepare-form.md), apart from its
+// screen: the kinds of field and their usual sizes, where a click or a
+// drag puts a field, names that do not clash, and the edits (pdfops
+// add_field, field_props, delete_field) that place, move, duplicate and
+// align fields. Boxes are [x0, y0, x1, y1] in points from the page's
+// top-left corner, as the server takes them.
+import type { IconName } from '../../ui/icons'
+import type { PDFOp } from './api'
+import type { Box } from './viewer'
+
+// Kind is what the palette offers. Initials and Date signed are a
+// signature field and a date field under names other programs (and
+// Request signatures) read as such: PDF has no kind of its own for them.
+export type Kind = 'text' | 'date' | 'checkbox' | 'radio' | 'combo' | 'signature' | 'initials' | 'datesigned'
+
+export const kinds: { id: Kind; label: string; icon: IconName; type: NonNullable<PDFOp['type']>; size: [number, number]; base: string }[] = [
+  { id: 'text', label: 'Text', icon: 'text', type: 'text', size: [180, 22], base: 'Text' },
+  { id: 'date', label: 'Date', icon: 'calendar', type: 'date', size: [100, 22], base: 'Date' },
+  { id: 'checkbox', label: 'Check box', icon: 'checkSquare', type: 'checkbox', size: [14, 14], base: 'Check box' },
+  { id: 'radio', label: 'Radio', icon: 'circle', type: 'radio', size: [14, 14], base: 'Group' },
+  { id: 'combo', label: 'Drop-down', icon: 'chevronDown', type: 'combo', size: [140, 22], base: 'Drop-down' },
+  { id: 'signature', label: 'Signature', icon: 'signature', type: 'signature', size: [180, 40], base: 'Signature' },
+  { id: 'initials', label: 'Initials', icon: 'pencil', type: 'signature', size: [60, 30], base: 'Initials' },
+  { id: 'datesigned', label: 'Date signed', icon: 'calendarDay', type: 'date', size: [100, 22], base: 'Date signed' },
+]
+export const kindOf = (id: Kind) => kinds.find((k) => k.id === id)!
+
+// A drop-down starts with two choices to rename (the engine needs some).
+export const startChoices = ['Choice 1', 'Choice 2']
+
+// Widget is one place of a field on a page (a radio group has several).
+export type Widget = { page: number; rect: Box }
+
+// FormField is a field as /pdf/{id}/fields lists it (the engine's
+// form_fields), with the places of all its widgets.
+export type FormField = {
+  name: string
+  type: string
+  page: number
+  rect: Box
+  required?: boolean
+  options?: (string | { value: string; label: string })[]
+  export_values?: (string | null)[]
+  widgets?: { page: number; rect: Box | null }[]
+}
+
+// widgetsOf is every place of a field, in the engine's order.
+export function widgetsOf(f: FormField): Widget[] {
+  if (f.widgets?.length) return f.widgets.filter((w) => w.rect).map((w) => ({ page: w.page, rect: w.rect as Box }))
+  return f.rect?.length === 4 ? [{ page: f.page, rect: f.rect }] : []
+}
+
+// choicesOf is a drop-down's choices as names.
+export const choicesOf = (f: FormField) => (f.options ?? []).map((o) => (typeof o === 'string' ? o : o.label || o.value))
+
+// placed is a field's box from a click (a point: the kind's size around
+// it) or a drag (the box as dragged), kept on the page (w x h points).
+export function placed(at: Box, kind: Kind, w: number, h: number): Box {
+  if (at[2] - at[0] >= 4 && at[3] - at[1] >= 4) return at
+  const [fw, fh] = kindOf(kind).size
+  const x = Math.min(Math.max(0, at[0] - fw / 2), Math.max(0, w - fw))
+  const y = Math.min(Math.max(0, at[1] - fh / 2), Math.max(0, h - fh))
+  return [x, y, x + fw, y + fh]
+}
+
+// unique is name, or name with the next free number, among taken.
+// Periods make a dotted (parent.child) name, so they never stay.
+export function unique(name: string, taken: Iterable<string>): string {
+  const base = name.replace(/\./g, ' ').replace(/\s+/g, ' ').trim()
+  const all = new Set(taken)
+  if (base && !all.has(base)) return base
+  for (let n = base ? 2 : 1; ; n++) {
+    const next = `${base || 'Field'} ${n}`
+    if (!all.has(next)) return next
+  }
+}
+
+// nameFor is a new field's name: its label (what the server read beside
+// it), else the kind's word, numbered when taken. Initials and Date
+// signed keep their word first, so the kind can be read from the name.
+export function nameFor(kind: Kind, label: string, taken: Iterable<string>): string {
+  const k = kindOf(kind)
+  if (kind === 'initials' || kind === 'datesigned') return unique(label && !label.toLowerCase().startsWith(k.base.toLowerCase()) ? `${k.base} ${label}` : k.base, taken)
+  return unique(label || k.base, taken)
+}
+
+// addOps are the edit that puts a new field of kind at box. A radio
+// joins group with its own value when given one.
+export function addOps(kind: Kind, page: number, box: Box, name: string, group?: { name: string; values: (string | null)[] }): PDFOp[] {
+  const k = kindOf(kind)
+  if (kind === 'radio' && group) {
+    return [{ op: 'add_field', page, type: 'radio', rect: box, group: group.name, export: nextValue(group.values) }]
+  }
+  const op: PDFOp = { op: 'add_field', page, type: k.type, rect: box, name }
+  if (kind === 'radio') op.export = 'Choice 1'
+  if (kind === 'combo') op.options = startChoices
+  return [op]
+}
+
+// nextValue is a new radio button's value in a group: Choice n after
+// the highest there.
+export function nextValue(values: (string | null)[]): string {
+  let n = 0
+  for (const v of values) {
+    const m = /^Choice (\d+)$/.exec(v ?? '')
+    if (m) n = Math.max(n, Number(m[1]))
+  }
+  return `Choice ${Math.max(n, values.length) + 1}`
+}
+
+// moveOps are the edit that puts widget i of field f at box: the field's
+// rect for a field with one place; a radio button of a group with
+// several is taken out and put back there with its value (the engine
+// moves a field's first widget only).
+export function moveOps(f: FormField, i: number, box: Box): PDFOp[] {
+  const ws = widgetsOf(f)
+  if (ws.length <= 1) return [{ op: 'field_props', field: f.name, rect: box }]
+  const value = f.export_values?.[i] ?? `Choice ${i + 1}`
+  return [
+    { op: 'delete_field', field: f.name, widget: i + 1 },
+    { op: 'add_field', page: ws[i].page, type: 'radio', rect: box, group: f.name, export: value },
+  ]
+}
+
+// deleteOps remove widget i of f (a radio button), or the whole field.
+export function deleteOps(f: FormField, i: number): PDFOp[] {
+  return widgetsOf(f).length > 1 ? [{ op: 'delete_field', field: f.name, widget: i + 1 }] : [{ op: 'delete_field', field: f.name }]
+}
+
+// kindFromField reads a listed field back as a palette kind.
+export function kindFromField(f: FormField): Kind {
+  if (f.type === 'signature') return /^initials\b/i.test(f.name) ? 'initials' : 'signature'
+  if (f.type === 'combo' || f.type === 'list') return 'combo'
+  if (f.type === 'checkbox' || f.type === 'radio') return f.type
+  if (/^date signed\b/i.test(f.name)) return 'datesigned'
+  return 'text'
+}
+
+// duplicateOps copy field f (its first place) just below itself, or
+// beside it when there is no room below, under a new name.
+export function duplicateOps(f: FormField, taken: Iterable<string>, pageH: number): { ops: PDFOp[]; name: string } {
+  const [w] = widgetsOf(f)
+  const kind = kindFromField(f)
+  const r = w.rect
+  const h = r[3] - r[1]
+  const down = r[3] + 6 + h <= pageH
+  const box: Box = down ? [r[0], r[3] + 6, r[2], r[3] + 6 + h] : [r[2] + 6, r[1], r[2] + 6 + (r[2] - r[0]), r[3]]
+  if (kind === 'radio') {
+    return { ops: addOps('radio', w.page, box, f.name, { name: f.name, values: f.export_values ?? [] }), name: f.name }
+  }
+  const name = unique(f.name, taken)
+  const ops = addOps(kind, w.page, box, name)
+  if (kind === 'combo') (ops[0] as PDFOp).options = choicesOf(f).length ? choicesOf(f) : startChoices
+  if (f.required) ops.push({ op: 'field_props', field: name, required: true })
+  return { ops, name }
+}
+
+// Align is how several fields are lined up.
+export type Align = 'left' | 'top' | 'size'
+
+// alignOps line up fields (their first places) to the first one: the same
+// left edge, the same top, or the same size; one edit, one Undo.
+export function alignOps(fs: FormField[], how: Align): PDFOp[] {
+  if (fs.length < 2) return []
+  const first = widgetsOf(fs[0])[0]?.rect
+  if (!first) return []
+  const ops: PDFOp[] = []
+  for (const f of fs.slice(1)) {
+    const ws = widgetsOf(f)
+    if (!ws.length) continue
+    const r = ws[0].rect
+    const w = r[2] - r[0], h = r[3] - r[1]
+    const box: Box = how === 'left' ? [first[0], r[1], first[0] + w, r[3]]
+      : how === 'top' ? [r[0], first[1], r[2], first[1] + h]
+        : [r[0], r[1], r[0] + (first[2] - first[0]), r[1] + (first[3] - first[1])]
+    if (box.some((v, i) => Math.abs(v - r[i]) > 0.01)) ops.push(...moveOps(f, 0, box))
+  }
+  return ops
+}
+
+// nudged is box moved by (dx, dy) points, kept on the page.
+export function nudged(b: Box, dx: number, dy: number, w: number, h: number): Box {
+  const x = Math.min(Math.max(0, b[0] + dx), Math.max(0, w - (b[2] - b[0])))
+  const y = Math.min(Math.max(0, b[1] + dy), Math.max(0, h - (b[3] - b[1])))
+  return [x, y, x + (b[2] - b[0]), y + (b[3] - b[1])]
+}
+
+// Proposal is a field Find fields proposed (pdfops PDFFieldProposal).
+export type Proposal = { kind: string; page: number; rect: Box; name: string; comb?: number }
+
+// proposalOps add the proposals kept, as one edit, named uniquely.
+export function proposalOps(ps: Proposal[], taken: Iterable<string>): PDFOp[] {
+  const names = new Set(taken)
+  const ops: PDFOp[] = []
+  for (const p of ps) {
+    const kind: Kind = p.kind === 'checkbox' ? 'checkbox' : p.kind === 'signature' ? 'signature' : p.kind === 'initials' ? 'initials' : p.kind === 'date' ? 'datesigned' : 'text'
+    const name = nameFor(kind, p.name, names)
+    names.add(name)
+    ops.push(...addOps(kind, p.page, p.rect, name))
+  }
+  return ops
+}

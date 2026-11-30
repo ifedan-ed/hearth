@@ -1,0 +1,16 @@
+/* Encryption screens: the folder tab, the keys in Settings, the admin
+   overview and the end-to-end folder view (web/src/crypt). */
+.crypt-note { background: var(--warn-soft); color: var(--warn); padding: 8px 12px; border-radius: var(--radius-sm); margin: 0; }
+.crypt-state { font-weight: 500; margin: 0; }
+.crypt-tab p, .crypt-settings p { margin: 0; }
+.crypt-e2ee { border-top: 1px solid var(--border); padding-top: 16px; }
+.crypt-gate { max-width: 420px; }
+.crypt-gate p { margin: 0; }
+.crypt-recovery, .crypt-fp { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-word; }
+.crypt-recovery { display: block; padding: 12px; border-radius: var(--radius-sm); background: var(--surface-3); font-size: var(--font-size-400); letter-spacing: .03em; }
+.crypt-settings h3 { margin: 0; font-size: var(--font-size-400); font-weight: 600; }
+.e2ee-banner { display: flex; gap: 10px; align-items: flex-start; padding: 10px 16px; margin: 0 16px 8px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-soft-text); font-size: var(--font-size-300); }
+.e2ee-banner p { margin: 0; }
+.e2ee-gate { padding: 16px; }
+.e2ee-progress { padding: 6px 16px; font-size: var(--font-size-300); }
+.e2ee-viewer img { max-width: 100%; max-height: calc(70 * var(--dvh)); display: block; margin: 0 auto; }

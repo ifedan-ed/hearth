@@ -1,0 +1,353 @@
+// Contacts: address books and groups beside a searchable list, and the
+// contact itself (details, editor) beside that; on a phone one of them at
+// a time. The whole list is loaded once (a summary per card) and searched
+// in the browser, so typing filters at once; a change anywhere (this tab,
+// another, a phone syncing over CardDAV) reloads it through the event
+// stream.
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { api, ApiError } from '../../api/client'
+import { on } from '../../lib/events'
+import { Link, match, navigate } from '../../lib/router'
+import { useUsable } from '../../lib/usable'
+import { Icon } from '../../ui/icons'
+import { ask, Avatar, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { CollectionDialog, collections, Dot, ShareDialog, type Collection } from '../pim/collections'
+import { RowMenu, type MenuAction } from '../../ui/rowmenu'
+import { capi, contactPath, exportURL, keyOf, matches, photoURL, type GroupCount, type ImportResult, type Ref, type Summary } from './capi'
+import { Details } from './Details'
+import { Duplicates } from './Duplicates'
+import { Editor } from './Editor'
+import { useScrollWindow } from '../../ui/scrollwindow'
+import { AppFrame, AppNavigation, NavCaption, NavItem, NavToggle } from '../../ui/layout'
+import '../pim/pim.css'
+import './contacts.css'
+
+type Filter = { kind: 'all' } | { kind: 'group'; name: string } | { kind: 'book'; id: number }
+
+// The screen's routes: the list alone, a contact, its editor, a new
+// contact, the duplicates finder.
+function route(path: string) {
+  let m
+  if ((m = match('/contacts/c/:book/:uri/edit', path))) return { view: 'edit' as const, ref: { book: Number(m.book), uri: m.uri } }
+  if ((m = match('/contacts/c/:book/:uri', path))) return { view: 'show' as const, ref: { book: Number(m.book), uri: m.uri } }
+  if (path === '/contacts/new') return { view: 'new' as const, ref: null }
+  if (path === '/contacts/duplicates') return { view: 'dupes' as const, ref: null }
+  return { view: 'list' as const, ref: null }
+}
+
+export default function Contacts({ path }: { path: string }) {
+  const r = route(path)
+  const [list, setList] = useState<Summary[] | null>(null)
+  const [groups, setGroups] = useState<GroupCount[]>([])
+  const [books, setBooks] = useState<Collection[]>([])
+  const [filter, setFilter] = useState<Filter>({ kind: 'all' })
+  const [q, setQ] = useState('')
+  const [error, setError] = useState<unknown>(null)
+  const [dialog, setDialog] = useState<null | { kind: 'book'; edit: Collection | null } | { kind: 'share'; coll: Collection } | { kind: 'import' } | { kind: 'group'; from: string }>(null)
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; actions: MenuAction[] } | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      const [l, g, b] = await Promise.all([capi.list(), capi.groups(), collections('addressbook')])
+      setList(l)
+      setGroups(g)
+      setBooks(b)
+      setError(null)
+    } catch (e) {
+      setError(e)
+    }
+  }, [])
+  useEffect(() => {
+    void load()
+  }, [load])
+  useUsable(list !== null)
+  useEffect(() => {
+    document.title = 'Contacts - Hearth'
+  }, [])
+
+  // Live: any change to an address book this person sees reloads the
+  // summaries (debounced: an import is many changes).
+  const bookIDs = useRef(new Set<number>())
+  bookIDs.current = new Set(books.map((b) => b.id))
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const later = () => {
+      clearTimeout(t)
+      t = setTimeout(() => void load(), 250)
+    }
+    const offs = [
+      on('pim.object', (d) => bookIDs.current.has(d.collection) && later()),
+      on('pim.collection', () => later()),
+    ]
+    return () => {
+      offs.forEach((f) => f())
+      clearTimeout(t)
+    }
+  }, [load])
+
+  const visibleBooks = useMemo(() => new Set(books.filter((b) => !b.hidden).map((b) => b.id)), [books])
+  const shown = useMemo(() => (list ?? []).filter((c) => {
+    if (!visibleBooks.has(c.book) && !(filter.kind === 'book' && filter.id === c.book)) return false
+    if (filter.kind === 'group' && !(c.groups ?? []).some((g) => g.toLowerCase() === filter.name.toLowerCase())) return false
+    if (filter.kind === 'book' && c.book !== filter.id) return false
+    return matches(c, q)
+  }), [list, filter, q, visibleBooks])
+
+  const writableBooks = books.filter((b) => b.writable)
+  const defaultBook = filter.kind === 'book' && writableBooks.some((b) => b.id === filter.id) ? filter.id : writableBooks[0]?.id
+
+  // Optimistic delete: gone from the list at once, back if refused.
+  const remove = async (c: Ref & { fn: string; etag: string }) => {
+    if (!(await ask(`Delete ${c.fn}? This cannot be undone.`, 'Delete'))) return
+    const before = list
+    setList((xs) => xs?.filter((x) => keyOf(x) !== keyOf(c)) ?? null)
+    if (r.ref && keyOf(r.ref) === keyOf(c)) navigate('/contacts', true)
+    try {
+      await capi.remove(c, c.etag)
+      toast(`Deleted ${c.fn}`)
+    } catch (e) {
+      setList(before)
+      toast(e instanceof ApiError ? e.message : 'Could not delete')
+    }
+  }
+
+  const bookMenu = (e: React.MouseEvent, b: Collection) => {
+    e.preventDefault()
+    const at = { x: e.clientX, y: e.clientY }
+    setMenu({ at, actions: [
+      { label: 'Edit', icon: 'pencil', run: () => setDialog({ kind: 'book', edit: b }) },
+      { label: 'Share', icon: 'share', run: () => setDialog({ kind: 'share', coll: b }), hidden: !b.owned },
+      { label: 'Import contacts', icon: 'upload', run: () => setDialog({ kind: 'import' }), hidden: !b.writable },
+      { label: 'Download', icon: 'download', run: () => location.assign(exportURL(b.id)) },
+      { label: b.hidden ? 'Show in lists' : 'Hide from lists', icon: 'list', run: () => void toggleHidden(b) },
+      'sep',
+      { label: b.owned ? 'Delete' : 'Leave', icon: 'trash', danger: true, run: () => void deleteBook(b) },
+    ] })
+  }
+  const toggleHidden = async (b: Collection) => {
+    setBooks((xs) => xs.map((x) => (x.id === b.id ? { ...x, hidden: !b.hidden } : x)))
+    try {
+      await api('PATCH', `/pim/collections/${b.id}`, { name: b.name, color: b.color, description: b.description, order: b.order, hidden: !b.hidden })
+    } catch (e) {
+      setBooks((xs) => xs.map((x) => (x.id === b.id ? b : x)))
+      toast(e instanceof ApiError ? e.message : 'Could not change it')
+    }
+  }
+  const deleteBook = async (b: Collection) => {
+    const text = b.owned ? `Delete the address book ${b.name} and every contact in it?` : `Stop seeing ${b.name}?`
+    if (!(await ask(text, b.owned ? 'Delete' : 'Leave'))) return
+    try {
+      await api('DELETE', `/pim/collections/${b.id}`)
+      if (filter.kind === 'book' && filter.id === b.id) setFilter({ kind: 'all' })
+      void load()
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Could not delete it')
+    }
+  }
+  const groupMenu = (e: React.MouseEvent, g: GroupCount) => {
+    e.preventDefault()
+    setMenu({ at: { x: e.clientX, y: e.clientY }, actions: [
+      { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'group', from: g.name }) },
+      { label: 'Remove group', icon: 'trash', danger: true, run: () => void removeGroup(g) },
+    ] })
+  }
+  const removeGroup = async (g: GroupCount) => {
+    if (!(await ask(`Remove the group ${g.name}? Its ${g.count} contacts stay; only the group goes.`, 'Remove'))) return
+    const refs = (list ?? []).filter((c) => (c.groups ?? []).some((x) => x.toLowerCase() === g.name.toLowerCase()))
+    try {
+      await capi.members(g.name, false, refs.map((c) => ({ book: c.book, uri: c.uri })))
+      if (filter.kind === 'group' && filter.name === g.name) setFilter({ kind: 'all' })
+      void load()
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Could not remove it')
+    }
+  }
+
+  const pane = r.view === 'show' && r.ref ? <Details key={keyOf(r.ref)} ref_={r.ref} books={books} groups={groups} onDelete={remove} onChanged={load} />
+    : r.view === 'edit' && r.ref ? <Editor key={'e' + keyOf(r.ref)} ref_={r.ref} books={books} groups={groups} onSaved={load} />
+    : r.view === 'new' ? <Editor key="new" ref_={null} books={books} groups={groups} defaultBook={defaultBook} presetGroup={filter.kind === 'group' ? filter.name : undefined} onSaved={load} />
+    : r.view === 'dupes' ? <Duplicates books={books} onChanged={load} />
+    : null
+
+  const filterTitle = filter.kind === 'group' ? filter.name : filter.kind === 'book' ? (books.find((b) => b.id === filter.id)?.name ?? 'Contacts') : 'All contacts'
+  return (
+    <AppFrame className={`contacts${pane ? ' has-pane' : ''}`} navigation={
+      <AppNavigation label="Address books and groups"
+        top={<Button kind="primary" icon="plus" className="nav-new" onClick={() => navigate('/contacts/new')} disabled={!defaultBook}>New contact</Button>}
+        footer={<>
+          <NavItem name="Find duplicates" icon="merge" onClick={() => navigate('/contacts/duplicates')} active={r.view === 'dupes'} />
+          <NavItem name="Import" icon="upload" onClick={() => setDialog({ kind: 'import' })} disabled={writableBooks.length === 0} />
+        </>}>
+        <NavItem name="All contacts" icon="contacts" active={filter.kind === 'all'} onClick={() => setFilter({ kind: 'all' })}
+          count={list?.filter((c) => visibleBooks.has(c.book)).length ?? ''} />
+        {groups.length > 0 && <NavCaption title="Groups" />}
+        {groups.map((g) => (
+          <NavItem key={g.name} name={g.name} icon="users" count={g.count} active={filter.kind === 'group' && filter.name === g.name}
+            onClick={() => setFilter({ kind: 'group', name: g.name })} onContextMenu={(e) => groupMenu(e, g)}
+            actions={<IconButton icon="more" label={`Actions for ${g.name}`} onClick={(e) => groupMenu(e, g)} />} />
+        ))}
+        <NavCaption title="Address books" action={<IconButton icon="plus" label="New address book" onClick={() => setDialog({ kind: 'book', edit: null })} />} />
+        {books.map((b) => (
+          <NavItem key={b.id} name={<>{b.name}{!b.owned && <span className="muted"> · {b.owner}</span>}</>} lead={<Dot color={b.color} />}
+            dim={b.hidden} active={filter.kind === 'book' && filter.id === b.id} onClick={() => setFilter({ kind: 'book', id: b.id })} onContextMenu={(e) => bookMenu(e, b)}
+            actions={<IconButton icon="more" label={`Actions for ${b.name}`} onClick={(e) => bookMenu(e, b)} />} />
+        ))}
+      </AppNavigation>
+    }>
+      <div className="contacts-body">
+      <section className="clist-col" aria-label={filterTitle}>
+        <div className="clist-head">
+          <NavToggle />
+          <div className="search-field">
+            <Icon name="search" size={18} />
+            <input type="search" placeholder="Search contacts" aria-label="Search contacts" value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          <span className="only-phone"><IconButton icon="plus" label="New contact" onClick={() => navigate('/contacts/new')} disabled={!defaultBook} /></span>
+        </div>
+        <ErrorText error={error} />
+        {list === null ? <Loading /> : shown.length === 0 ? (
+          <div className="clist-empty">
+            <Empty icon="contacts" text={q ? 'No contact matches' : filter.kind === 'group' ? 'Nobody in this group' : 'No contacts yet'}>
+              {!q && defaultBook && <Button icon="upload" onClick={() => setDialog({ kind: 'import' })}>Import a vCard file</Button>}
+            </Empty>
+          </div>
+        ) : <ContactList items={shown} selected={r.ref ? keyOf(r.ref) : ''} />}
+      </section>
+
+      {pane && <section className="cpane">{pane}</section>}
+
+      {menu && <RowMenu at={menu.at} actions={menu.actions} close={() => setMenu(null)} />}
+      <CollectionDialog open={dialog?.kind === 'book'} kind="addressbook" edit={dialog?.kind === 'book' ? dialog.edit : null}
+        onClose={() => setDialog(null)} onSaved={() => void load()} />
+      <ShareDialog coll={dialog?.kind === 'share' ? dialog.coll : null} onClose={() => setDialog(null)} />
+      <ImportDialog open={dialog?.kind === 'import'} books={writableBooks} initial={defaultBook} onClose={() => setDialog(null)} onDone={() => void load()} />
+      <RenameGroup from={dialog?.kind === 'group' ? dialog.from : ''} onClose={() => setDialog(null)} onDone={(to) => {
+        if (filter.kind === 'group' && dialog?.kind === 'group' && filter.name === dialog.from) setFilter({ kind: 'group', name: to })
+        void load()
+      }} />
+      </div>
+    </AppFrame>
+  )
+}
+
+const ROW = 60
+
+// ContactList is the virtualised list: only the rows in view are drawn.
+function ContactList({ items, selected }: { items: Summary[]; selected: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  const win = useScrollWindow(box, items.length, ROW)
+  // Keep the open contact in view when the list changes under it.
+  useEffect(() => {
+    const i = items.findIndex((c) => keyOf(c) === selected)
+    if (i >= 0) win.scrollTo(i)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected])
+  return (
+    <div ref={box} className="clist" role="list" aria-label="Contacts">
+      <div style={{ height: win.padTop }} />
+      {items.slice(win.start, win.end).map((c) => {
+        const k = keyOf(c)
+        return (
+          <Link key={k} href={contactPath(c)} role="listitem" className={`crow${k === selected ? ' active' : ''}`} aria-current={k === selected ? 'true' : undefined}>
+            <Photo c={c} size={40} />
+            <span className="crow-text">
+              <span className="crow-name">{c.fn}</span>
+              <span className="crow-sub">{c.email || c.phone || c.org || ''}</span>
+            </span>
+          </Link>
+        )
+      })}
+      <div style={{ height: win.padBottom }} />
+    </div>
+  )
+}
+
+// Photo is a contact's picture, or initials on a colour when it has none.
+export function Photo({ c, size }: { c: { book: number; uri: string; etag: string; fn: string; hasPhoto: boolean }; size: number }) {
+  const [failed, setFailed] = useState(false)
+  if (c.hasPhoto && !failed) {
+    return <img className="cphoto" src={photoURL(c, c.etag, size > 64 ? 256 : 64)} alt="" width={size} height={size} loading="lazy" decoding="async" onError={() => setFailed(true)} />
+  }
+  return <Avatar name={c.fn} size={size} />
+}
+
+// ImportDialog reads a .vcf file into an address book and says how it
+// went, card by card for the ones it could not take.
+function ImportDialog({ open, books, initial, onClose, onDone }: { open: boolean; books: Collection[]; initial?: number; onClose: () => void; onDone: () => void }) {
+  const [book, setBook] = useState<number | undefined>(initial)
+  const [file, setFile] = useState<File | null>(null)
+  const [res, setRes] = useState<ImportResult | null>(null)
+  useEffect(() => {
+    if (open) {
+      setBook(initial ?? books[0]?.id)
+      setFile(null)
+      setRes(null)
+    }
+    // Only when it opens: the books reload after an import, which must
+    // not clear the result being shown.
+  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  const act = useAction(async () => {
+    if (!file || !book) return
+    const r = await capi.import(book, file)
+    setRes(r)
+    onDone()
+  })
+  return (
+    <Dialog open={open} title="Import contacts" onClose={onClose}>
+      {res ? (
+        <div className="stack">
+          <p>{res.created} added, {res.updated} updated{(res.failed?.length ?? 0) > 0 ? `, ${res.failed!.length} not imported` : ''}.</p>
+          {(res.failed?.length ?? 0) > 0 && (
+            <ul className="import-failed">
+              {res.failed!.map((f) => <li key={f.index}><strong>{f.name || `Contact ${f.index}`}</strong>: {f.reason}</li>)}
+            </ul>
+          )}
+          <div className="actions"><Button kind="primary" onClick={onClose}>Done</Button></div>
+        </div>
+      ) : (
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); void act.run() }}>
+          <div className="field">
+            <label htmlFor="imp-file">A vCard file (.vcf)</label>
+            <input id="imp-file" type="file" accept=".vcf,.vcard,text/vcard,text/x-vcard" onChange={(e: ChangeEvent<HTMLInputElement>) => setFile(e.target.files?.[0] ?? null)} />
+          </div>
+          <div className="field">
+            <label htmlFor="imp-book">Into</label>
+            <select id="imp-book" value={book ?? ''} onChange={(e) => setBook(Number(e.target.value))}>
+              {books.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </div>
+          <ErrorText error={act.error} />
+          <div className="actions">
+            <Button type="button" onClick={onClose}>Cancel</Button>
+            <Button kind="primary" type="submit" busy={act.busy} disabled={!file || !book}>Import</Button>
+          </div>
+        </form>
+      )}
+    </Dialog>
+  )
+}
+
+function RenameGroup({ from, onClose, onDone }: { from: string; onClose: () => void; onDone: (to: string) => void }) {
+  const [to, setTo] = useState('')
+  useEffect(() => setTo(from), [from])
+  const act = useAction(async () => {
+    await capi.renameGroup(from, to.trim())
+    onDone(to.trim())
+    onClose()
+  })
+  return (
+    <Dialog open={from !== ''} title="Rename group" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void act.run() }}>
+        <div className="field">
+          <label htmlFor="grp-name">Name</label>
+          <input id="grp-name" value={to} onChange={(e) => setTo(e.target.value)} maxLength={200} required autoFocus />
+        </div>
+        <ErrorText error={act.error} />
+        <div className="actions">
+          <Button type="button" onClick={onClose}>Cancel</Button>
+          <Button kind="primary" type="submit" busy={act.busy} disabled={!to.trim() || to.trim() === from}>Rename</Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}

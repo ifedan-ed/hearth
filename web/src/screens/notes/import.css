@@ -1,0 +1,7 @@
+/* Import notes (Import.tsx, loaded when the dialog opens): the upload's
+   progress, then what was imported. */
+.note-import-progress { display: flex; align-items: center; gap: 10px; }
+.note-import-progress progress { flex: 1; min-width: 0; height: 6px; accent-color: var(--accent); }
+.note-import-progress .muted { font-size: var(--font-size-300); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.note-import-result h3 { font-size: var(--font-size-400); margin: 0; }
+.note-import-result ul { margin: 0; padding-left: 20px; max-height: calc(40 * var(--dvh)); overflow: auto; overflow-wrap: anywhere; font-size: var(--font-size-300); color: var(--muted); }

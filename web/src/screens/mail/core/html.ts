@@ -1,0 +1,260 @@
+/**
+ * Turning a message body into a safe document for the reading frame.
+ *
+ * Three layers, so that one mistake does not open the door:
+ * 1. DOMPurify removes scripts, forms, frames, plugins and event handlers.
+ * 2. The frame is sandboxed without allow-scripts, so nothing can run even
+ *    if something slipped through.
+ * 3. The frame's page, /mail-frame, carries its own Content-Security-Policy
+ *    (internal/mailapp/frame.go): no script at all, and no remote load
+ *    (tracking pixels, remote CSS, fonts) until the reader chooses to show
+ *    images, which loads /mail-frame?remote=1 instead.
+ *
+ * Hearth's page requires Trusted Types, so no string is ever assigned as
+ * HTML here: DOMPurify hands back DOM nodes (its own "dompurify" policy
+ * does the parsing), which are moved into the frame or the editor. Only
+ * sanitised HTML ever becomes nodes.
+ *
+ * Unlike a sanitiser that strips <style> to protect the host page, the frame
+ * isolates styles, so newsletters keep their layout.
+ *
+ * The DOMPurify configuration and the idea of guarding data: URIs follow
+ * Bulwark webmail's lib/email-sanitization.ts (AGPL-3.0,
+ * https://github.com/bulwarkmail/webmail).
+ */
+import DOMPurify from 'dompurify'
+
+const FORBID_TAGS = ['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'form', 'input',
+  'button', 'textarea', 'select', 'option', 'meta', 'link', 'base', 'svg', 'math', 'template', 'noscript']
+
+/** http(s), mail and phone links, cid: and blob: images, and raster data: images only. */
+const ALLOWED_URI = /^(?:(?:https?|mailto|tel|cid|blob):|data:image\/(?:png|jpe?g|gif|webp|bmp|avif)(?=[;,])|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i
+
+export interface PreparedBody {
+  /** Sanitised inner HTML for the frame's <body>. */
+  html: string
+  /** True when the message loads anything from the network. */
+  hasRemote: boolean
+  /** True when the message brings its own colours and layout. */
+  designed: boolean
+}
+
+const REMOTE_URL = /url\(\s*['"]?\s*(?:https?:)?\/\//i
+
+/**
+ * DOMPurify lets data: URIs through on media elements whatever
+ * ALLOWED_URI_REGEXP says, so raster-only is enforced here. SVG in a data:
+ * URI could carry script that the sanitiser never sees.
+ */
+const SAFE_DATA_URI = /^data:image\/(?:png|jpe?g|gif|webp|bmp|avif)[;,]/i
+
+/** DOMPurify's settings for every piece of mail HTML. */
+const CONFIG = {
+  FORBID_TAGS,
+  FORBID_ATTR: ['formaction', 'xlink:href', 'ping'],
+  ADD_TAGS: ['style'],
+  ADD_ATTR: ['target', 'bgcolor', 'background', 'align', 'valign', 'width', 'height', 'cellpadding', 'cellspacing', 'border'],
+  ALLOW_DATA_ATTR: false,
+  ALLOWED_URI_REGEXP: ALLOWED_URI,
+  FORCE_BODY: true,
+}
+
+/**
+ * Sanitise HTML and replace cid: references with the object URLs in `cids`.
+ * Until `allowRemote`, remote pictures are taken out (not merely blocked
+ * by the frame's policy), so nothing is even asked for: no tracking pixel
+ * learns the message was opened, and no refusal clutters the console.
+ */
+export function prepareHtml(raw: string, cids: Record<string, string> = {}, allowRemote = false): PreparedBody {
+  let hasRemote = false
+  let designed = false
+  DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+    const el = node as Element
+    if (!el.getAttribute) return
+    if (el.tagName === 'A' && el.getAttribute('href')) {
+      el.setAttribute('target', '_blank')
+      el.setAttribute('rel', 'noopener noreferrer')
+    }
+    for (const attr of ['src', 'background']) {
+      const value = el.getAttribute(attr)
+      if (!value) continue
+      if (/^\s*data:/i.test(value) && !SAFE_DATA_URI.test(value.trim())) {
+        el.removeAttribute(attr)
+      } else if (value.toLowerCase().startsWith('cid:')) {
+        const replacement = cids[value.slice(4).replace(/^<|>$/g, '')]
+        if (replacement) el.setAttribute(attr, replacement)
+        else el.removeAttribute(attr)
+      } else if (/^(https?:)?\/\//i.test(value)) {
+        hasRemote = true
+        if (!allowRemote) el.removeAttribute(attr)
+      }
+    }
+    if (el.getAttribute('srcset')) {
+      hasRemote = true
+      if (!allowRemote) el.removeAttribute('srcset')
+    }
+    const style = el.getAttribute('style')
+    if (style) {
+      if (REMOTE_URL.test(style)) hasRemote = true
+      if (/(^|;)\s*(background(-color)?|color)\s*:/i.test(style)) designed = true
+    }
+    if (el.hasAttribute('bgcolor')) designed = true
+  })
+  DOMPurify.addHook('uponSanitizeElement', (node, data) => {
+    if (data.tagName === 'style') {
+      designed = true
+      if (REMOTE_URL.test(node.textContent ?? '') || /@import/i.test(node.textContent ?? '')) hasRemote = true
+    }
+    if (data.tagName === 'table') designed = true
+  })
+  let html: string
+  try {
+    html = DOMPurify.sanitize(raw, CONFIG) as string
+  } finally {
+    DOMPurify.removeAllHooks()
+  }
+  return { html: collapseQuotes(html), hasRemote, designed }
+}
+
+const escapeMap: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => escapeMap[c])
+
+const LINK_RE = /\b(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|\b([\w.+-]+@[\w-]+(?:\.[\w-]+)+)\b/g
+
+/** Plain text to HTML: links become links, quoted blocks become quotes. */
+export function prepareText(text: string): PreparedBody {
+  const lines = text.replace(/\r\n/g, '\n').split('\n')
+  const out: string[] = []
+  let depth = 0
+  for (const line of lines) {
+    const m = line.match(/^((?:>\s?)+)/)
+    const level = m ? (m[1].match(/>/g) ?? []).length : 0
+    while (depth < level) { out.push('<blockquote type="cite">'); depth++ }
+    while (depth > level) { out.push('</blockquote>'); depth-- }
+    const content = escapeHtml(m ? line.slice(m[1].length) : line).replace(LINK_RE, (_match, url, mail) => url
+      ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`
+      : `<a href="mailto:${mail}">${mail}</a>`)
+    out.push(content + '\n')
+  }
+  while (depth-- > 0) out.push('</blockquote>')
+  return { html: collapseQuotes(`<div class="plain">${out.join('')}</div>`), hasRemote: false, designed: false }
+}
+
+/**
+ * Fold the quoted history of a reply behind a native <details> toggle. It
+ * needs no script, so it works inside the sandboxed frame. Only quotes that
+ * follow some new text are folded, never a message that is all quote.
+ */
+export function collapseQuotes(html: string): string {
+  if (typeof document === 'undefined') return html
+  const doc = document.implementation.createHTMLDocument('')
+  doc.body.append(toFragment(html))
+  const quotes = doc.body.querySelectorAll('div.hearth-quote, blockquote[type="cite"], div.gmail_quote, blockquote.gmail_quote, div#divRplyFwdMsg')
+  for (const quote of Array.from(quotes)) {
+    if (quote.closest('details.tq')) continue
+    if (!hasTextBefore(doc.body, quote)) continue
+    const details = doc.createElement('details')
+    details.className = 'tq'
+    const summary = doc.createElement('summary')
+    summary.textContent = '•••'
+    summary.setAttribute('aria-label', 'Show quoted text')
+    quote.replaceWith(details)
+    details.append(summary, quote)
+  }
+  return doc.body.innerHTML
+}
+
+function hasTextBefore(root: HTMLElement, target: Element): boolean {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  let node: Node | null
+  while ((node = walker.nextNode())) {
+    if (target.contains(node)) return false
+    if ((node.textContent ?? '').trim().length > 0 && !(node.parentElement?.closest('blockquote, .gmail_quote'))) return true
+  }
+  return false
+}
+
+export interface FrameTheme {
+  text: string
+  muted: string
+  link: string
+  border: string
+  font: string
+}
+
+/**
+ * HTML as nodes, sanitised on the way: the one way mail code turns a
+ * string into DOM (the frame, the composer, reading text out of HTML).
+ * The nodes belong to this document; appending them elsewhere moves them.
+ */
+export function toFragment(html: string): DocumentFragment {
+  return DOMPurify.sanitize(html, { ...CONFIG, RETURN_DOM_FRAGMENT: true }) as unknown as DocumentFragment
+}
+
+/**
+ * The attribute an element's inline style is kept in while the composer
+ * reads HTML: parsed as "style", each one is a policy violation WebKit
+ * reports (the page refuses inline styles), though the composer only
+ * reads their text (editor/schema.ts, editor/paste.ts).
+ */
+export const HELD_STYLE = 'hearth-style'
+
+/** Rename style attributes inside tags (never text) to HELD_STYLE. */
+export function holdStyles(html: string): string {
+  return html.replace(/<[a-z][^>]*>/gi, (tag) => tag.replace(/(\s)style(\s*=)/gi, `$1${HELD_STYLE}$2`))
+}
+
+/** An element's inline style as text, whether held or not. */
+export function styleText(el: Element): string | null {
+  return el.getAttribute(HELD_STYLE) ?? el.getAttribute('style')
+}
+
+/** HTML as sanitised nodes for the composer: as toFragment, with styles held, not applied. */
+export function toEditorFragment(html: string): DocumentFragment {
+  return DOMPurify.sanitize(holdStyles(html), { ...CONFIG, ADD_ATTR: [...CONFIG.ADD_ATTR, HELD_STYLE], ADD_URI_SAFE_ATTR: [HELD_STYLE], RETURN_DOM_FRAGMENT: true }) as unknown as DocumentFragment
+}
+
+/** The text of some HTML (quoting a message, search snippets). */
+export function htmlText(html: string): string {
+  const div = document.createElement('div')
+  div.append(toFragment(html))
+  return div.innerText || div.textContent || ''
+}
+
+/**
+ * The frame's own style. Designed mail sits on white "paper" (it was made
+ * for white); simple mail takes the theme's colours so it reads naturally
+ * in dark mode too.
+ */
+export function frameStyle(body: PreparedBody, theme: FrameTheme): string {
+  const colours = body.designed ? 'color:#1d1d1f;background:#fff' : `color:${theme.text};background:transparent`
+  const link = body.designed ? '#0b57d0' : theme.link
+  const line = body.designed ? '#d0d7de' : theme.border
+  // No scroll bars in the frame: it is sized to its content, and a bar
+  // appearing would narrow it, change the scale and the height, and so on.
+  return `html,body{margin:0;padding:0}
+html{overflow:hidden}
+body{${colours};font:15px/1.6 ${theme.font};overflow-wrap:anywhere;word-break:normal;padding:${body.designed ? '16px' : '2px 0 8px'}}
+:root{color-scheme:${body.designed ? 'light' : 'light dark'}}
+a{color:${link}}
+img{max-width:100%;height:auto}
+table{max-width:100%}
+pre,.plain{white-space:pre-wrap;font:inherit;margin:0}
+blockquote{margin:8px 0;padding:0 0 0 12px;border-left:3px solid ${line};color:${body.designed ? '#57606a' : theme.muted}}
+details.tq{margin:10px 0}
+details.tq>summary{display:inline-block;cursor:pointer;list-style:none;padding:0 8px;border-radius:8px;line-height:18px;font-size:12px;letter-spacing:1px;color:${theme.muted};border:1px solid ${line}}
+details.tq>summary::-webkit-details-marker{display:none}
+details.tq[open]>summary{margin-bottom:6px}`
+}
+
+/** Write a prepared body into the frame's document (/mail-frame). */
+export function fillFrame(doc: Document, body: PreparedBody, theme: FrameTheme) {
+  let style = doc.getElementById('hearth-style')
+  if (!style) {
+    style = doc.createElement('style')
+    style.id = 'hearth-style'
+    doc.head.append(style)
+  }
+  style.textContent = frameStyle(body, theme)
+  doc.body.replaceChildren(toFragment(body.html))
+}

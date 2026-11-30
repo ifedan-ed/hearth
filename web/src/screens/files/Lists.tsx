@@ -1,0 +1,202 @@
+// The other views of Files: recent, favourites, tags,
+// trash and the activity feed. Clicking an item opens it where it lives;
+// rows select as in the folder browser (ui/selection).
+import { NavToggle } from '../../ui/layout'
+import { useEffect, useMemo, useState } from 'react'
+import { arraySource, SelectBox, SelectionBar, useSelection, type BarAction } from '../../ui/selection'
+import { useData } from '../../lib/data'
+import { on } from '../../lib/events'
+import { ago, when } from '../../lib/format'
+import { Link, navigate } from '../../lib/router'
+import { useUsable } from '../../lib/usable'
+import { Icon } from '../../ui/icons'
+import { ask, Button, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { Feed } from './details/activity'
+import { download, filesApi, urls, type Item } from './fapi'
+import { FileIcon } from './parts'
+import { iconOf, kindOf, parent, placeOf, routeOf, size } from './paths'
+import '../../ui/shared.css'
+
+// Head is a view's top row; onSelect puts the list's Select in it.
+export function Head({ title, children, onSelect }: { title: string; children?: React.ReactNode; onSelect?: () => void }) {
+  useEffect(() => {
+    document.title = `${title} - Hearth`
+  }, [title])
+  return (
+    <div className="files-head"><NavToggle /><div className="crumbs"><span aria-current="page">{title}</span></div>
+      {(children || onSelect) && <div className="files-tools">{children}{onSelect && <IconButton icon="select" label="Select" onClick={onSelect} />}</div>}
+    </div>
+  )
+}
+
+// folderName is the folder an item is in, as Home and the launcher name
+// it ("Documents › Taxes", "Shared with you", "My files" at the top).
+const folderName = placeOf
+
+// FlatRows lists items from all over, each with the folder it is in.
+// Selected items download together; in Favourites they can also leave
+// the favourites at once. head draws what stands above the rows and is
+// given the list's Select; the views' heads stay while selecting, with
+// the bar under them.
+export function FlatRows({ title, items, empty, reload, head }: {
+  title: string; items: Item[] | null; empty: string; reload?: () => void; head?: (enter?: () => void) => React.ReactNode
+}) {
+  useUsable(items !== null)
+  const rows = useMemo(() => items ?? [], [items])
+  const source = useMemo(() => arraySource(rows, (it) => it.id), [rows])
+  const sel = useSelection({ source, version: rows, open: (i) => navigate(routeOf(rows[i].path)) })
+  const chosen = rows.filter((it) => sel.keys.has(it.id))
+  const actions: BarAction[] = [
+    { label: 'Download', icon: 'download', run: () => download(chosen.length === 1 && !chosen[0].isDir ? urls.content(chosen[0].path, true) : urls.zip(chosen.map((c) => c.path), title)) },
+    { label: 'Remove from favourites', icon: 'star', hidden: !reload, run: async () => {
+      await Promise.all(chosen.map((c) => filesApi.favourite(c.path, false)))
+      sel.clear()
+      reload?.()
+    } },
+  ]
+  return (
+    <div className="flat-rows" onKeyDown={sel.onKeyDown}>
+      {head?.(rows.length ? sel.enter : undefined)}
+      {items === null ? <Loading /> : !items.length ? <Empty icon="file" text={empty} /> : (
+        <>
+          <SelectionBar sel={sel} actions={actions} label="Selection" />
+          <div className="flist" role="grid" aria-label={title} {...sel.listProps} onKeyDown={undefined}>
+            {rows.map((it, i) => (
+              <div key={it.id} role="row" {...sel.rowProps(i)} className="frow flat-row" onClick={() => navigate(routeOf(it.path))}>
+                <span className={`ficon sel-slot ${kindOf(it.mime, it.isDir)}`} role="gridcell"><FileIcon item={it} /><SelectBox sel={sel} i={i} label={it.name} /></span>
+                <span className="fname" role="gridcell" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 0 }}>
+                  <Link href={routeOf(it.path)} tabIndex={-1}>{it.name}</Link>
+                  <span className="flat-path">{folderName(it.path)}</span>
+                </span>
+                <span className="fmeta c-size" role="gridcell">{it.isDir ? '' : size(it.size)}</span>
+                <span className="fmeta c-date" role="gridcell" title={when(it.mtime)}>{ago(it.mtime)}</span>
+                <span className="c-fav" role="gridcell">{it.favourite && <Icon name="star" size={18} filled />}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+// FlatList is a whole view of such items: its top row with Select, what
+// stands above (Tags' chips), the rows.
+function FlatList({ title, items, empty, reload, above }: { title: string; items: Item[] | null; empty: string; reload?: () => void; above?: React.ReactNode }) {
+  return (
+    <div className="files-main">
+      <FlatRows title={title} items={items} empty={empty} reload={reload} head={(enter) => <><Head title={title} onSelect={enter} />{above}</>} />
+    </div>
+  )
+}
+
+export function Recent() {
+  const { data } = useData(() => filesApi.recent())
+  return <FlatList title="Recent" items={data?.items ?? null} empty="No recent files" />
+}
+
+export function Favourites() {
+  const { data, reload } = useData(() => filesApi.favourites())
+  return <FlatList title="Favourites" items={data?.items ?? null} empty="No favourites" reload={() => void reload()} />
+}
+
+export function Tags({ id }: { id?: number }) {
+  const tags = useData(() => filesApi.tags())
+  const files = useData(async () => (id ? filesApi.tagged(id) : null), [id])
+  useUsable(tags.data !== null)
+  const tag = tags.data?.tags.find((t) => t.id === id)
+  const chips = (
+    <>
+      {!tags.data ? <Loading /> : tags.data.tags.length === 0 ? <Empty icon="tag" text="No tags" /> : (
+        <div className="chips">
+          {tags.data.tags.map((t) => (
+            <Link key={t.id} href={`/files/tags/${t.id}`} className="chip" style={{ padding: '4px 12px', background: t.id === id ? 'var(--accent-soft)' : undefined }}>
+              {t.name} <span className="muted">{t.files}</span>
+            </Link>
+          ))}
+        </div>
+      )}
+    </>
+  )
+  if (id) return <FlatList title={tag ? tag.name : 'Tags'} above={chips} items={files.data?.items ?? null} empty="No files with this tag" />
+  return <div className="files-main"><Head title="Tags" />{chips}</div>
+}
+
+export function Trash() {
+  const { data, reload } = useData(() => filesApi.trash())
+  // Live, as a folder is: what is deleted while the trash is open (in
+  // another tab, or a delete still finishing when it was opened) comes in
+  // (a burst of changes, one reload).
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const off = on('files', () => {
+      clearTimeout(t)
+      t = setTimeout(() => void reload(), 300)
+    })
+    return () => {
+      off()
+      clearTimeout(t)
+    }
+  }, [reload])
+  const act = useAction(async (fn: () => Promise<unknown>, done: string) => {
+    await fn()
+    toast(done)
+    await reload()
+  })
+  useUsable(data !== null)
+  const items = data?.items ?? null
+  const rows = useMemo(() => items ?? [], [items])
+  const source = useMemo(() => arraySource(rows, (t) => t.id), [rows])
+  // Nothing in the trash opens: a click on a row selects it.
+  const sel = useSelection({ source, version: rows })
+  const chosen = rows.filter((t) => sel.keys.has(t.id))
+  const many = (what: string) => (chosen.length === 1 ? chosen[0].name : `${chosen.length} items`) + ' ' + what
+  const actions: BarAction[] = [
+    { label: 'Restore', icon: 'restore', run: () => act.run(async () => { for (const t of chosen) await filesApi.restore(t.id); sel.clear() }, many('restored')) },
+    { label: 'Delete for good', icon: 'trash', danger: true, run: async () => {
+      if (await ask(`Delete ${chosen.length === 1 ? chosen[0].name : `${chosen.length} items`} for good?`, 'Delete')) {
+        await act.run(async () => { for (const t of chosen) await filesApi.purge(t.id); sel.clear() }, many('deleted'))
+      }
+    } },
+  ]
+  return (
+    <div className="files-main" onKeyDown={sel.onKeyDown}>
+      <Head title="Trash" onSelect={rows.length ? sel.enter : undefined}>
+        {items && items.length > 0 && <Button kind="danger" icon="trash" onClick={async () => {
+          if (await ask('Delete everything in the trash for good?', 'Empty trash')) await act.run(() => filesApi.emptyTrash(), 'Trash emptied')
+        }}>Empty trash</Button>}
+      </Head>
+      <ErrorText error={act.error} />
+      {items === null ? <Loading /> : items.length === 0 ? <Empty icon="trash" text="The trash is empty" /> : (
+        <>
+          <SelectionBar sel={sel} actions={actions} label="Selection" />
+          <div className="flist" role="grid" aria-label="Trash" {...sel.listProps} onKeyDown={undefined}>
+            {rows.map((t, i) => (
+              <div key={t.id} role="row" {...sel.rowProps(i)} className="frow trash-row" onClick={() => sel.toggle(i)}>
+                <span className={`ficon sel-slot ${kindOf(t.mime, t.isDir)}`} role="gridcell"><Icon name={iconOf(t.mime, t.isDir)} /><SelectBox sel={sel} i={i} label={t.name} /></span>
+                <span className="fname" role="gridcell" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 0 }}>
+                  <span className="row" style={{ gap: 8 }}>{t.name}{t.virus && <span className="badge badge-warn virus-mark"><Icon name="alert" size={14} />Virus found</span>}</span>
+                  <span className="flat-path">{parent(t.originalPath)}</span>
+                </span>
+                <span className="fmeta c-size" role="gridcell">{size(t.size)}</span>
+                <span className="fmeta c-date" role="gridcell" title={when(t.deletedAt)}>{ago(t.deletedAt)}</span>
+                <IconButton icon="restore" label={`Restore ${t.name}`} tabIndex={-1} onClick={(e) => { e.stopPropagation(); act.run(() => filesApi.restore(t.id), `${t.name} restored`) }} />
+                <IconButton icon="x" label={`Delete ${t.name} for good`} tabIndex={-1} onClick={async (e) => {
+                  e.stopPropagation()
+                  if (await ask(`Delete ${t.name} for good?`, 'Delete')) await act.run(() => filesApi.purge(t.id), `${t.name} deleted`)
+                }} />
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+export function Activity() {
+  const [ready, setReady] = useState(false)
+  useUsable(ready)
+  useEffect(() => setReady(true), [])
+  return <div className="files-main"><Head title="Activity" /><div className="files-feed"><Feed all /></div></div>
+}

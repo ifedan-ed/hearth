@@ -1,0 +1,47 @@
+package publink
+
+// The one control on a public page (Maintainer: one essential control, not a
+// pile): each link takes at most Limit submissions in Window, counted in
+// Valkey so every instance shares the count. A busy page of a real person
+// gets nowhere near it; a script filling a form stops at it. No CAPTCHA,
+// no per-address counts. Appointments' booking pages and polls use it
+// too, under their own name.
+
+import (
+	"context"
+	"time"
+
+	"github.com/valkey-io/valkey-go"
+
+	"hearth/internal/kv"
+)
+
+// The limit per link.
+const (
+	Limit  = 30
+	Window = 10 * time.Minute
+)
+
+// Limiter counts submissions per link in Valkey, under one module's name.
+type Limiter struct {
+	kv     valkey.Client
+	prefix string
+}
+
+// NewLimiter makes a limiter whose keys are the module's own (appt for
+// Appointments, link for public_links).
+func NewLimiter(c valkey.Client, module string) *Limiter {
+	return &Limiter{kv: c, prefix: kv.Prefix + module + ":rl:"}
+}
+
+// Allow counts one submission to key and says whether it is within the
+// limit. The window starts at the first (NX: later ones do not extend it).
+func (l *Limiter) Allow(ctx context.Context, key string) (bool, error) {
+	k := l.prefix + key
+	res := l.kv.DoMulti(ctx, l.kv.B().Incr().Key(k).Build(), l.kv.B().Pexpire().Key(k).Milliseconds(Window.Milliseconds()).Nx().Build())
+	n, err := res[0].AsInt64()
+	if err != nil {
+		return true, err
+	}
+	return n <= Limit, nil
+}

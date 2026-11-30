@@ -1,0 +1,79 @@
+/* Tasks: navigation | the list | a task's details. On a phone the list,
+   or the task, fills the screen. */
+/* Tasks, as Nextcloud Tasks: the list on a grey ground, its rows in one
+   white card; a task's details in the frame's sidebar. */
+.tasks .app-content { background: var(--surface-3); }
+.tmain { min-width: 0; padding: 8px 8px 80px; display: flex; flex-direction: column; gap: 10px; }
+.thead { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.thead h1 { font-size: var(--font-size-500); margin: 0 0 0 4px; }
+.thead select { min-height: 34px; }
+.tadd { display: flex; align-items: center; gap: 10px; padding: 0 8px 0 12px; min-height: 36px; background: var(--surface); border: 1px solid var(--border-max); border-radius: var(--radius-sm); color: var(--text); }
+.tadd:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.tadd input { flex: 1; border: 0; background: transparent; outline: none; min-height: 34px; font: inherit; color: var(--text); }
+.tlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius-sm); overflow: hidden; }
+.trow { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 2px 6px 2px 8px; box-sizing: border-box; background: var(--surface); border-bottom: 1px solid var(--border); cursor: pointer; }
+.trow:last-child { border-bottom: 0; }
+.trow:hover { background: var(--surface-2); }
+.trow.active { background: var(--accent-soft); }
+.trow.drop { box-shadow: inset 0 3px 0 var(--accent); }
+.trow.pending { opacity: .7; }
+.trow.done .ttitle { text-decoration: line-through; color: var(--muted); }
+.tcheck { border: 0; background: none; padding: 4px; border-radius: 50%; color: var(--muted); cursor: pointer; display: grid; place-items: center; flex: none; }
+.tcheck:hover { color: var(--accent); }
+.tcheck[aria-checked='true'] { color: var(--ok); }
+.ttext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ttitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tmeta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: var(--font-size-200); color: var(--muted); }
+.tmeta:empty { display: none; }
+.tmeta span { display: inline-flex; align-items: center; gap: 4px; }
+.tdue.late, .tdue-text.late { color: var(--danger); font-weight: 500; }
+.ttag { background: var(--surface-2); border-radius: var(--radius-pill); padding: 0 8px; }
+.tprio { display: grid; place-items: center; }
+.tprio.high { color: var(--danger); }
+.tprio.medium { color: var(--warn); }
+.tprio.low { color: var(--muted); }
+.tmore { opacity: 0; }
+.trow:hover .tmore, .trow.active .tmore, .tmore:focus-visible { opacity: 1; }
+@media (hover: none) { .tmore { opacity: 1; } }
+/* On the grey ground the accent falls under 4.5:1; the tinted text colour reads. */
+.tshowdone { align-self: flex-start; color: var(--accent-soft-text); }
+
+.tpanel { padding: 12px 20px 48px; display: flex; flex-direction: column; gap: 16px; }
+.tpanel-list { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--font-size-300); }
+.tpanel-title { display: flex; gap: 6px; align-items: flex-start; }
+.tsummary { flex: 1; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; font: inherit; font-size: var(--font-size-500); font-weight: 600; color: var(--text); resize: none; padding: 4px 6px; field-sizing: content; min-height: 1.6em; }
+.tsummary:hover { border-color: var(--border); }
+.tsummary:focus { outline: none; border-color: var(--focus); background: var(--surface); }
+.tsummary.done { text-decoration: line-through; color: var(--muted); }
+.tparent { margin: 0; color: var(--muted); font-size: var(--font-size-300); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tsubs { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 4px 8px; }
+.tsubrow { display: flex; align-items: center; gap: 4px; }
+.tsubrow.done .tsubname { text-decoration: line-through; color: var(--muted); }
+.tsubname { color: var(--text); font-weight: 400; text-align: left; }
+.tsubadd { display: flex; align-items: center; gap: 8px; color: var(--accent); padding: 4px 4px; }
+.tsubadd input { flex: 1; border: 0; background: transparent; outline: none; min-height: 34px; font: inherit; color: var(--text); }
+.tfields { display: flex; flex-direction: column; gap: 4px; }
+.tfield { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.tfield > span:first-child { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--font-size-300); }
+.tfield select { min-height: 36px; }
+.tdate { display: flex; gap: 6px; align-items: center; }
+.tdate input { min-height: 36px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.tdue-text { margin: 2px 0 0; font-size: var(--font-size-300); color: var(--muted); }
+.tprogress { display: flex; align-items: center; gap: 8px; }
+.tprogress input { accent-color: var(--accent); }
+.ttag-input { border: 1px dashed var(--border); border-radius: var(--radius-pill); padding: 2px 10px; background: transparent; font: inherit; font-size: var(--font-size-300); color: var(--text); width: 110px; }
+.tfield .chips { justify-content: flex-end; }
+.tnotes { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+.tnotes:focus { outline: none; border-color: var(--focus); }
+.tpanel-foot { display: flex; gap: 8px; align-items: center; }
+.tpanel-foot select { min-height: 38px; }
+.tcreated { font-size: var(--font-size-200); margin: 0; }
+
+@media (max-width: 1100px) {
+
+}
+@media (max-width: 720px) {
+  .tmain { padding: 6px 16px 80px; }
+  .tmore { opacity: 1; }
+  .tpanel { padding: 4px 16px 48px; }
+}

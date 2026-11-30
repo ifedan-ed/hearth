@@ -1,0 +1,5 @@
+/* Markdown kept as its source (extensions.ts): a block edited as text,
+   a chip in a line. Loaded with the editor, not with the Notes widget. */
+.note-body pre.note-md-source { white-space: pre-wrap; color: var(--muted); border: 1px dashed var(--border-dark); background: var(--surface); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.note-md-chip { display: inline-block; max-width: 100%; padding: 0 6px; border: 1px dashed var(--border-dark); border-radius: var(--radius-sm); color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .85em; line-height: 1.5; vertical-align: baseline; overflow-wrap: anywhere; }
+.note-md-chip.ProseMirror-selectednode { outline: 2px solid var(--accent); }

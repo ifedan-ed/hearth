@@ -1,0 +1,291 @@
+package shares
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/netip"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"hearth/internal/auth/tries"
+	"hearth/internal/db"
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+	"hearth/internal/files"
+	"hearth/internal/orgpolicy"
+)
+
+// Public links: a visitor with the token sees the shared item alone, at
+// "/", through a scoped user that acts as the share's owner (so uploads to
+// a drop folder land in the owner's files, counted against their quota).
+
+// Link refusals.
+var (
+	ErrLinkGone       = fault.New(404, "link_not_found", "This link does not exist or has expired")
+	ErrLinkUsedUp     = fault.New(410, "link_used_up", "This link was downloaded as often as allowed")
+	ErrPasswordNeeded = fault.New(401, "password_required", "Password needed")
+	ErrWrongPassword  = fault.New(403, "wrong_password", "Wrong password")
+	ErrNoDownload     = fault.New(403, "download_hidden", "Downloading is switched off for this link")
+)
+
+// Link is an opened public share.
+type Link struct {
+	Share store.Share
+	// User is the scoped user who sees the item at "/".
+	User files.User
+	// Root is the shared item itself.
+	Root files.Node
+	// Owner names who shared it.
+	Owner string
+	// Policy is its maker's sharing policy now: whether what the link
+	// shows is watermarked (orgpolicy.Sharing.WatermarkLinks, O5).
+	Policy orgpolicy.Sharing
+}
+
+// Perm is what the link allows.
+func (l *Link) Perm() files.Perm { return files.Perm(l.Share.Permissions) }
+
+// DropOnly: visitors may upload but see nothing.
+func (l *Link) DropOnly() bool { return l.Perm() == files.PermCreate }
+
+// deriveKey makes a purpose-bound key from the master key.
+func deriveKey(master []byte, purpose string) []byte {
+	m := hmac.New(sha256.New, master)
+	m.Write([]byte(purpose))
+	return m.Sum(nil)
+}
+
+// LinkCookie is the cookie that remembers a link's password was given.
+func LinkCookie(token string) string { return "hearth_link_" + token }
+
+// cookieValue proves the password of this share, as it is now: changing
+// the password makes old cookies worthless.
+func (s *Service) cookieValue(sh store.Share) string {
+	m := hmac.New(sha256.New, s.linkKey)
+	m.Write([]byte(*sh.Token))
+	m.Write([]byte{0})
+	if sh.PasswordHash != nil {
+		m.Write([]byte(*sh.PasswordHash))
+	}
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// lookup finds a live link or mail share by its token.
+func (s *Service) lookup(ctx context.Context, token string) (store.Share, error) {
+	if len(token) < 8 || len(token) > 64 {
+		return store.Share{}, ErrLinkGone
+	}
+	sh, err := store.New(s.pool).GetShareByToken(ctx, &token)
+	if db.NotFound(err) {
+		return store.Share{}, ErrLinkGone
+	}
+	if err != nil {
+		return store.Share{}, err
+	}
+	if sh.ExpiresAt != nil && time.Now().After(*sh.ExpiresAt) {
+		return store.Share{}, ErrLinkGone
+	}
+	// Its maker's sharing policy now (policy.go): a link it no longer
+	// allows is gone, alike.
+	if ok, err := s.linkWorks(ctx, sh); err != nil || !ok {
+		if err != nil {
+			return store.Share{}, err
+		}
+		return store.Share{}, ErrLinkGone
+	}
+	return sh, nil
+}
+
+// Peek tells about a link before its password: whether one is needed. It
+// gives away nothing else.
+func (s *Service) Peek(ctx context.Context, token string) (needsPassword bool, err error) {
+	sh, err := s.lookup(ctx, token)
+	if err != nil || (sh.ShareType != TypeLink && sh.ShareType != TypeEmail) {
+		return false, ErrLinkGone
+	}
+	return sh.PasswordHash != nil, nil
+}
+
+// OpenLink opens a link for a visitor; cookie is the value of LinkCookie
+// they hold, if any.
+func (s *Service) OpenLink(ctx context.Context, token, cookie string) (*Link, error) {
+	sh, err := s.lookup(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	if sh.ShareType != TypeLink && sh.ShareType != TypeEmail {
+		return nil, ErrLinkGone
+	}
+	if sh.PasswordHash != nil && !hmac.Equal([]byte(cookie), []byte(s.cookieValue(sh))) {
+		return nil, ErrPasswordNeeded
+	}
+	return s.open(ctx, sh)
+}
+
+// OpenByID opens a link by its id, for a document opened through it
+// earlier (internal/office checks every request of the editor again): the
+// link must still exist, be a link and be live. Its password was given
+// when the document was opened.
+func (s *Service) OpenByID(ctx context.Context, id int64) (*Link, error) {
+	sh, err := store.New(s.pool).GetShare(ctx, id)
+	if db.NotFound(err) {
+		return nil, ErrLinkGone
+	}
+	if err != nil {
+		return nil, err
+	}
+	if sh.ShareType != TypeLink && sh.ShareType != TypeEmail || sh.ExpiresAt != nil && time.Now().After(*sh.ExpiresAt) {
+		return nil, ErrLinkGone
+	}
+	if ok, err := s.linkWorks(ctx, sh); err != nil || !ok {
+		if err != nil {
+			return nil, err
+		}
+		return nil, ErrLinkGone
+	}
+	return s.open(ctx, sh)
+}
+
+// open makes the scoped user of a share.
+func (s *Service) open(ctx context.Context, sh store.Share) (*Link, error) {
+	if sh.DownloadLimit != nil && sh.DownloadCount >= *sh.DownloadLimit {
+		return nil, ErrLinkUsedUp
+	}
+	owner, err := store.New(s.pool).GetUser(ctx, sh.OwnerID)
+	if err != nil || owner.DisabledAt != nil {
+		return nil, ErrLinkGone
+	}
+	u, root, err := s.files.ScopedUser(ctx, files.User{ID: owner.ID, Username: owner.Username}, sh.FileID, files.Perm(sh.Permissions))
+	if err != nil {
+		return nil, ErrLinkGone
+	}
+	name := owner.DisplayName
+	if name == "" {
+		name = owner.Username
+	}
+	if e, err := store.New(s.pool).GetEntryByID(ctx, sh.FileID); err == nil {
+		root.Name = e.Name
+	}
+	// The maker's policy was read for linkWorks a moment ago: this is
+	// the cache's memory, no statement.
+	pol, err := s.sharingOf(ctx, sh.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	return &Link{Share: sh, User: u, Root: root, Owner: name, Policy: pol}, nil
+}
+
+// Unlock checks a link's password and returns the cookie value that
+// remembers it. Wrong passwords are counted per link and against the
+// visitor's network, by sign-in's ladder (internal/auth/tries).
+func (s *Service) Unlock(ctx context.Context, ip netip.Addr, token, password string) (string, error) {
+	sh, err := s.lookup(ctx, token)
+	if err != nil || (sh.ShareType != TypeLink && sh.ShareType != TypeEmail) {
+		return "", ErrLinkGone
+	}
+	if sh.PasswordHash == nil {
+		return s.cookieValue(sh), nil
+	}
+	try, err := s.tries.Begin(ctx, tries.LinkPassword, token, "", ip)
+	if err != nil {
+		return "", err
+	}
+	ok, _, err := s.hasher.Verify(password, *sh.PasswordHash)
+	if err != nil {
+		try.Void(ctx)
+		return "", err
+	}
+	if !ok {
+		return "", try.Wrong(ctx, ErrWrongPassword)
+	}
+	try.Right(ctx)
+	return s.cookieValue(sh), nil
+}
+
+// CountDownload counts one full download of a link, refusing once its
+// limit is reached; a link without a limit counts too (shown to the owner).
+func (s *Service) CountDownload(ctx context.Context, l *Link) error {
+	_, err := store.New(s.pool).CountDownload(ctx, l.Share.ID)
+	if db.NotFound(err) {
+		return ErrLinkUsedUp
+	}
+	return err
+}
+
+// DropName picks the name an upload to a drop folder gets: the visitor's
+// own, with " (2)", " (3)"... when it is taken (a visitor never overwrites
+// or even learns what is there).
+func (s *Service) DropName(ctx context.Context, l *Link, name string) (string, error) {
+	name = strings.TrimSpace(path.Base("/" + name))
+	if name == "/" || name == "." || name == "" || len(name) > 250 {
+		return "", files.ErrInvalid
+	}
+	ext := path.Ext(name)
+	base := strings.TrimSuffix(name, ext)
+	candidate := name
+	for i := 2; i < 1000; i++ {
+		if _, err := s.files.Stat(ctx, l.User, "/"+candidate); err == files.ErrNotFound {
+			return "/" + candidate, nil
+		} else if err != nil {
+			return "", err
+		}
+		candidate = base + " (" + strconv.Itoa(i) + ")" + ext
+	}
+	return "", files.ErrExists
+}
+
+// davCache remembers, for a few minutes, the link passwords a WebDAV
+// client gave correctly: a client sends them on every request, and argon2
+// on each would cost 60 ms and 64 MiB a time.
+type davEntry struct {
+	cookie  string
+	expires time.Time
+}
+
+// OpenDAV opens a link, mail or federated share for public WebDAV
+// (internal/webdav.LinkOpener). A federated share's token is its shared
+// secret and has no password.
+func (s *Service) OpenDAV(ctx context.Context, ip netip.Addr, token, password string) (files.User, error) {
+	sh, err := s.lookup(ctx, token)
+	if err != nil {
+		return files.User{}, err
+	}
+	switch sh.ShareType {
+	case TypeLink, TypeEmail, TypeRemote:
+	default:
+		return files.User{}, ErrLinkGone
+	}
+	if sh.PasswordHash != nil {
+		key := token + "\x00" + hashText(password)
+		want := s.cookieValue(sh)
+		s.davMu.Lock()
+		e, ok := s.davOK[key]
+		s.davMu.Unlock()
+		if !ok || e.cookie != want || time.Now().After(e.expires) {
+			got, err := s.Unlock(ctx, ip, token, password)
+			if err != nil {
+				return files.User{}, err
+			}
+			s.davMu.Lock()
+			if len(s.davOK) > 10000 {
+				s.davOK = map[string]davEntry{}
+			}
+			s.davOK[key] = davEntry{cookie: got, expires: time.Now().Add(5 * time.Minute)}
+			s.davMu.Unlock()
+		}
+	}
+	l, err := s.open(ctx, sh)
+	if err != nil {
+		return files.User{}, err
+	}
+	return l.User, nil
+}
+
+func hashText(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}

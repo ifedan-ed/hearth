@@ -1,0 +1,423 @@
+package linkfetch
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// The test server listens on 127.0.0.1; the tests' judge takes that one
+// address as the internet and refuses everything else (127.0.0.2 stands
+// for a private address a name may point at), so every refusal below is
+// the fetcher's own judgement, never a connection that failed.
+var testServer = netip.MustParseAddr("127.0.0.1")
+
+func judge(ip netip.Addr) bool { return ip == testServer }
+
+// dns is a stand-in resolver: answers by name, counting the lookups.
+type dns struct {
+	answers map[string][]netip.Addr
+	// next answers given from the second lookup of a name on (a name
+	// that rebinds).
+	next  map[string][]netip.Addr
+	calls atomic.Int32
+	seen  map[string]int
+}
+
+func (d *dns) lookup(_ context.Context, host string) ([]netip.Addr, error) {
+	d.calls.Add(1)
+	if d.seen == nil {
+		d.seen = map[string]int{}
+	}
+	d.seen[host]++
+	if d.seen[host] > 1 && d.next[host] != nil {
+		return d.next[host], nil
+	}
+	if a, ok := d.answers[host]; ok {
+		return a, nil
+	}
+	return nil, errors.New("no such host")
+}
+
+func addrs(s ...string) []netip.Addr {
+	out := make([]netip.Addr, len(s))
+	for i, a := range s {
+		out[i] = netip.MustParseAddr(a)
+	}
+	return out
+}
+
+func serve(t *testing.T, h http.HandlerFunc) (port string) {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	_, port, _ = net.SplitHostPort(srv.Listener.Addr().String())
+	return port
+}
+
+var errOver = errors.New("over the limit")
+
+func open(f *Fetcher, url string, max int64) (*Download, error) {
+	return f.Open(context.Background(), url, max, errOver)
+}
+
+func readAll(t *testing.T, d *Download) ([]byte, error) {
+	t.Helper()
+	defer d.Body.Close()
+	return io.ReadAll(d.Body)
+}
+
+// TestBlockedAddresses: every range off the open internet is refused as
+// typed (an IP address in the link) and when a name resolves to it, by
+// the deployment's judge (netguard.Internet and this machine's own
+// networks): loopback, RFC 1918, link-local and the metadata service's
+// addresses, carrier-grade NAT (a cloud's metadata at 100.100.100.200,
+// the tailnet), "this network", the reserved blocks, IPv6 loopback,
+// link-local and unique-local (fd00:ec2::254 is a metadata address),
+// IPv4 mapped into IPv6, NAT64, and the Docker networks Hearth's
+// container is on.
+func TestBlockedAddresses(t *testing.T) {
+	blocked := []string{
+		"127.0.0.1", "127.8.9.10", "10.0.0.1", "10.240.38.2", "172.16.0.1", "172.31.184.5", "192.168.1.1",
+		"169.254.169.254", "169.254.0.1", "100.100.100.200", "100.64.0.1", "0.0.0.0", "198.18.0.1", "240.0.0.1",
+		"255.255.255.255", "224.0.0.1", "::1", "fe80::1", "fd00:ec2::254", "fc00::1", "::ffff:127.0.0.1",
+		"::ffff:10.0.0.1", "64:ff9b::a00:1", "::",
+	}
+	f := New(false)
+	for _, ip := range blocked {
+		a := netip.MustParseAddr(ip)
+		host := ip
+		if a.Is6() && !a.Is4In6() || strings.Contains(ip, ":") {
+			host = "[" + ip + "]"
+		}
+		if _, err := f.Check("http://" + host + "/x"); !errors.Is(err, ErrPrivate) {
+			t.Errorf("%s as typed: %v", ip, err)
+		}
+		// The same address behind a name.
+		g := &Fetcher{allow: f.allow, local: f.local, idle: time.Second, resolve: (&dns{answers: map[string][]netip.Addr{"inside.test": {a}}}).lookup}
+		if _, err := open(g, "http://inside.test/x", 1<<20); !errors.Is(err, ErrPrivate) {
+			t.Errorf("%s behind a name: %v", ip, err)
+		}
+	}
+	for _, ip := range []string{"8.8.8.8", "93.184.216.34", "2606:4700::1111"} {
+		if !f.ok(netip.MustParseAddr(ip)) {
+			t.Errorf("%s refused", ip)
+		}
+	}
+	// This machine's own networks (a Docker network in a public-looking
+	// range would be among them) are refused whatever their range.
+	g := &Fetcher{allow: func(netip.Addr) bool { return true }, local: []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}}
+	if g.ok(netip.MustParseAddr("203.0.113.7")) || !g.ok(netip.MustParseAddr("203.0.114.7")) {
+		t.Fatal("the machine's own networks are not judged")
+	}
+}
+
+// TestNameWithOnePrivateAnswer: a name with one answer off the internet
+// among public ones is refused, whichever comes first.
+func TestNameWithOnePrivateAnswer(t *testing.T) {
+	port := serve(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("hello")) })
+	d := &dns{answers: map[string][]netip.Addr{"mixed.test": addrs("127.0.0.1", "127.0.0.2")}}
+	f := NewWith(judge, d.lookup, time.Second)
+	if _, err := open(f, "http://mixed.test:"+port+"/a.txt", 1<<20); !errors.Is(err, ErrPrivate) {
+		t.Fatalf("mixed answers: %v", err)
+	}
+}
+
+// TestSchemesAndAddresses: only http and https, no credentials, a real
+// address.
+func TestSchemesAndAddresses(t *testing.T) {
+	f := NewWith(judge, (&dns{}).lookup, time.Second)
+	for url, want := range map[string]error{
+		"ftp://example.com/a":                    ErrScheme,
+		"file:///etc/passwd":                     ErrAddress,
+		"gopher://example.com/":                  ErrScheme,
+		"javascript:alert(1)":                    ErrAddress,
+		"https://user:pw@example.com/a":          ErrCredentials,
+		"https://user@example.com/a":             ErrCredentials,
+		"":                                       ErrAddress,
+		"not a link":                             ErrAddress,
+		"https://" + strings.Repeat("a", MaxURL): ErrAddress,
+	} {
+		if _, err := f.Check(url); !errors.Is(err, want) {
+			t.Errorf("%q: %v, want %v", url, err, want)
+		}
+	}
+}
+
+// TestRedirectIntoPrivate: a redirect is judged before it is followed:
+// to a private address as typed, to a name that resolves to one, to
+// another scheme; more than five redirects are refused.
+func TestRedirectIntoPrivate(t *testing.T) {
+	var hops atomic.Int32
+	var port string
+	port = serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/to-ip":
+			http.Redirect(w, r, "http://10.0.0.1/secret", http.StatusFound)
+		case "/to-loopback":
+			http.Redirect(w, r, "http://127.0.0.2:"+port+"/file.txt", http.StatusFound)
+		case "/to-name":
+			http.Redirect(w, r, "http://inside.test:"+port+"/file.txt", http.StatusFound)
+		case "/to-file":
+			http.Redirect(w, r, "file:///etc/passwd", http.StatusFound)
+		case "/loop":
+			hops.Add(1)
+			http.Redirect(w, r, "/loop", http.StatusFound)
+		case "/file.txt":
+			_, _ = w.Write([]byte("private bytes"))
+		}
+	})
+	d := &dns{answers: map[string][]netip.Addr{"inside.test": addrs("127.0.0.2"), "public.test": addrs("127.0.0.1")}}
+	f := NewWith(judge, d.lookup, time.Second)
+	for p, want := range map[string]error{"/to-ip": ErrPrivate, "/to-loopback": ErrPrivate, "/to-name": ErrPrivate, "/to-file": ErrScheme, "/loop": ErrRedirects} {
+		if _, err := open(f, "http://public.test:"+port+p, 1<<20); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", p, err, want)
+		}
+	}
+	if n := hops.Load(); n != MaxRedirects+1 {
+		t.Errorf("the loop was followed %d times", n)
+	}
+}
+
+// TestRebindingUsesThePinnedAddress: a name that answers the test
+// server first and a private address afterwards (DNS rebinding) is
+// looked up once per fetch; every connection of the fetch (each
+// redirect opens a new one: keep-alives are off) goes to the address
+// judged, never to the second answer.
+func TestRebindingUsesThePinnedAddress(t *testing.T) {
+	var conns atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/end.txt" {
+			http.Redirect(w, r, "/end.txt", http.StatusFound)
+			return
+		}
+		_, _ = w.Write([]byte("the file"))
+	}))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	d := &dns{answers: map[string][]netip.Addr{"rebind.test": addrs("127.0.0.1")}, next: map[string][]netip.Addr{"rebind.test": addrs("127.0.0.2")}}
+	f := NewWith(judge, d.lookup, time.Second)
+	dl, err := open(f, "http://rebind.test:"+port+"/start", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := readAll(t, dl)
+	if err != nil || string(b) != "the file" {
+		t.Fatalf("%q %v", b, err)
+	}
+	if n := d.calls.Load(); n != 1 {
+		t.Fatalf("the name was looked up %d times", n)
+	}
+	if n := conns.Load(); n < 2 {
+		t.Fatalf("one connection only (%d): the redirect did not dial again", n)
+	}
+	// A second fetch looks up again: now the private answer, refused.
+	if _, err := open(f, "http://rebind.test:"+port+"/start", 1<<20); !errors.Is(err, ErrPrivate) {
+		t.Fatalf("the rebound name: %v", err)
+	}
+}
+
+// TestSizeLimits: an announced size over the limit is refused before a
+// byte is read; a body without one is cut where it passes the limit; a
+// body of exactly the limit is whole.
+func TestSizeLimits(t *testing.T) {
+	port := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		data := strings.Repeat("x", 1000)
+		if r.URL.Path == "/chunked.txt" {
+			for i := 0; i < 10; i++ {
+				_, _ = io.WriteString(w, data)
+				w.(http.Flusher).Flush()
+			}
+			return
+		}
+		w.Header().Set("Content-Length", "10000")
+		_, _ = io.WriteString(w, strings.Repeat(data, 10))
+	})
+	f := NewWith(judge, nil, time.Second)
+	base := "http://127.0.0.1:" + port
+	if _, err := open(f, base+"/sized.txt", 9999); !errors.Is(err, errOver) {
+		t.Fatalf("announced over: %v", err)
+	}
+	dl, err := open(f, base+"/chunked.txt", 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dl.Size != -1 {
+		t.Fatalf("size %d", dl.Size)
+	}
+	if b, err := readAll(t, dl); !errors.Is(err, errOver) || len(b) > 5000 {
+		t.Fatalf("chunked over: %d %v", len(b), err)
+	}
+	dl, err = open(f, base+"/sized.txt", 10000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := readAll(t, dl); err != nil || len(b) != 10000 || dl.Size != 10000 {
+		t.Fatalf("exactly the limit: %d %v", len(b), err)
+	}
+}
+
+// TestCancelAndSilence: cancelling the context stops a body mid-way with
+// the cancel's cause; a body that goes silent is dropped after the idle
+// time with ErrSlow; headers that never come are bounded too (here by the
+// context).
+func TestCancelAndSilence(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	port := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, strings.Repeat("y", 600))
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	})
+	f := NewWith(judge, nil, 200*time.Millisecond)
+	stop := errors.New("cancelled by the person")
+	ctx, cancel := context.WithCancelCause(context.Background())
+	dl, err := f.Open(ctx, "http://127.0.0.1:"+port+"/slow.txt", 1<<20, errOver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { time.Sleep(50 * time.Millisecond); cancel(stop) }()
+	if _, err := readAll(t, dl); !errors.Is(err, stop) {
+		t.Fatalf("cancel: %v", err)
+	}
+	start := time.Now()
+	dl, err = open(f, "http://127.0.0.1:"+port+"/slow.txt", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readAll(t, dl); !errors.Is(err, ErrSlow) {
+		t.Fatalf("silence: %v", err)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("the idle watch took %v", took)
+	}
+}
+
+// TestNamesAndTypes: the name from Content-Disposition (RFC 6266's
+// filename* first), else the address's last part after redirects, else
+// "download"; cleaned of folders and control characters; given an
+// extension from its kind when it has none; refused when a name's
+// extension promises a kind its bytes are not (a web page for a PDF).
+func TestNamesAndTypes(t *testing.T) {
+	pdf := "%PDF-1.7\n1 0 obj\n<<>>\nendobj\n"
+	png := "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+	html := "<!DOCTYPE html><html><body>Sign in</body></html>"
+	port := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if cd := q.Get("cd"); cd != "" {
+			w.Header().Set("Content-Disposition", cd)
+		}
+		if ct := q.Get("ct"); ct != "" {
+			w.Header().Set("Content-Type", ct)
+		}
+		switch q.Get("body") {
+		case "pdf":
+			_, _ = io.WriteString(w, pdf)
+		case "png":
+			_, _ = io.WriteString(w, png)
+		case "html":
+			_, _ = io.WriteString(w, html)
+		default:
+			_, _ = io.WriteString(w, "a,b\n1,2\n")
+		}
+		if r.URL.Path == "/moved" {
+			return
+		}
+	})
+	base := "http://127.0.0.1:" + port
+	f := NewWith(judge, nil, time.Second)
+	for _, c := range []struct{ path, name, kind string }{
+		{"/files/report.pdf?body=pdf", "report.pdf", "application/pdf"},
+		{"/x?body=pdf&cd=" + qe(`attachment; filename="old.pdf"; filename*=UTF-8''na%C3%AFve%20r%C3%A9sum%C3%A9.pdf`), "naïve résumé.pdf", "application/pdf"},
+		{"/x?body=pdf&cd=" + qe(`attachment; filename="../../etc/report.pdf"`), "report.pdf", "application/pdf"},
+		{"/x?body=pdf&cd=" + qe(`attachment; filename=".hidden.pdf"`), "hidden.pdf", "application/pdf"},
+		{"/?body=png", "download.png", "image/png"},
+		{"/picture?body=png", "picture.png", "image/png"},
+		{"/data?ct=text/csv", "data.csv", "text/plain"},
+		{"/notes?ct=application/octet-stream", "notes.txt", "text/plain"},
+		{"/book.txt", "book.txt", "text/plain"},
+		{"/page.html?body=html", "page.html", "text/html"},
+		{"/" + strings.Repeat("n", 300) + ".pdf?body=pdf", strings.Repeat("n", 196) + ".pdf", "application/pdf"},
+	} {
+		dl, err := open(f, base+c.path, 1<<20)
+		if err != nil {
+			t.Errorf("%s: %v", c.path, err)
+			continue
+		}
+		dl.Body.Close()
+		if dl.Name != c.name || dl.Type != c.kind {
+			t.Errorf("%s: %q %q, want %q %q", c.path, dl.Name, dl.Type, c.name, c.kind)
+		}
+	}
+	for _, p := range []string{"/report.pdf?body=html", "/photo.jpg?body=png", "/x?body=html&cd=" + qe(`attachment; filename="sheet.xlsx"`)} {
+		if _, err := open(f, base+p, 1<<20); err == nil || !strings.Contains(err.Error(), "is not a") {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+}
+
+// TestClean: what an answer may name a file is made a name Files takes
+// (Go's HTTP stack refuses control characters in a header, so they are
+// checked here, as a name from an address's path may carry them).
+func TestClean(t *testing.T) {
+	for in, want := range map[string]string{
+		"bad\x01name.pdf": "badname.pdf", "a\u200bb.txt": "ab.txt", `..\..\win.ini`: "win.ini", " . ": "download",
+		"...": "download", "ok.txt.": "ok.txt", "\xff\xfe.txt": "txt",
+	} {
+		if got := clean(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestStatus: only 200 is a file.
+func TestStatus(t *testing.T) {
+	port := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		var code int
+		_, _ = fmt.Sscanf(r.URL.Path, "/%d", &code)
+		w.WriteHeader(code)
+	})
+	f := NewWith(judge, nil, time.Second)
+	for _, code := range []int{204, 206, 403, 404, 500} {
+		if _, err := open(f, fmt.Sprintf("http://127.0.0.1:%s/%d", port, code), 1<<20); err == nil || !strings.Contains(err.Error(), fmt.Sprint(code)) {
+			t.Errorf("%d: %v", code, err)
+		}
+	}
+}
+
+// TestUnreachable: a name that does not resolve, and a port nobody
+// listens on, are "could not be reached".
+func TestUnreachable(t *testing.T) {
+	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	addr := l.Addr().String()
+	l.Close()
+	f := NewWith(judge, (&dns{}).lookup, time.Second)
+	for _, u := range []string{"http://nowhere.test/a", "http://" + addr + "/a"} {
+		if _, err := open(f, u, 1<<20); !errors.Is(err, ErrUnreachable) {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+}
+
+func qe(s string) string {
+	r := strings.NewReplacer("%", "%25", " ", "%20", ";", "%3B", "\"", "%22", "=", "%3D", "'", "%27", "&", "%26", "\x01", "%01")
+	return r.Replace(s)
+}

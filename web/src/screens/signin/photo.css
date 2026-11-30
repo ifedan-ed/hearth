@@ -1,0 +1,94 @@
+/* The photo design (photo.tsx). The photo is the page and carries no
+   text: the brand is inside the card, the caption and links on a solid
+   plate, so every word stands on a neutral surface and no veil dulls
+   the picture (dark themes dim it as they dim the page). */
+body:has(.sx-photo) { background: #10151b; }
+.sx-photo {
+  /* The serif sets the name and the heading only (signin.css gives
+     --sx-display to those two). */
+  --sx-display: 'Hearth Source Serif', 'Hearth Source Serif Fallback', Georgia, 'Times New Roman', serif;
+  --sx-ctl: 50px; --sx-radius: 12px; --sx-gap: 14px;
+  --sx-surface: light-dark(#ffffff, #17191d);
+  --sx-field: light-dark(#ffffff, #0f1114);
+  --edge: clamp(24px, 7.5vw, 124px);
+  position: relative; isolation: isolate; min-height: 100dvh; display: grid; grid-template-rows: 1fr auto;
+  padding: max(36px, var(--safe-top)) max(var(--edge), var(--safe-right)) max(20px, var(--safe-bottom)) max(var(--edge), var(--safe-left));
+}
+/* ------------------------------------------------------------- art -- */
+.sx-photo-art { position: absolute; inset: 0; z-index: -1; overflow: clip; background-color: #24313d; }
+/* Each picture's mean colour, painted before anything of it arrives. */
+.sx-photo-art[data-photo='alpine-valley'] { background-color: #496478; }
+.sx-photo-art[data-photo='aoraki-sunrise'] { background-color: #7c7381; }
+.sx-photo-art[data-photo='lapland-aurora'] { background-color: #545b68; }
+.sx-photo-art[data-photo='azure-lake'] { background-color: #667990; }
+.sx-photo-art[data-photo='mountain-reflection'] { background-color: #686257; }
+.sx-photo-art[data-photo='blue-folds'] { background-color: #1981a9; }
+.sx-photo-art[data-photo='big-sur-fog'] { background-color: #58645c; }
+.sx-photo-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* The placeholder is 32px wide: blurred and a little enlarged, so its
+   edges do not show. */
+.sx-photo-placeholder { filter: blur(24px) saturate(1.1); scale: 1.12; }
+/* An admin's background in the daily picture's place: their picture, or
+   their colour as the ground. */
+.sx-photo:not([data-ground='default']) .sx-photo-art { background-color: var(--signin-ground); }
+/* Dark themes dim the picture as they dim the page. */
+.sx-photo-art::after { content: ''; position: absolute; inset: 0; background: rgb(0 0 0 / var(--dim)); }
+/* ----------------------------------------------------------- brand -- */
+.sx-photo .sx-lockup { --sx-mark: 34px; }
+.sx-photo .sx-wordmark { font-weight: 600; font-size: 1.625rem; letter-spacing: -.012em; }
+.sx-photo .sx-slogan { font-size: .9375rem; color: var(--sx-ink-2); }
+/* ------------------------------------------------------------ card -- */
+.sx-photo-card {
+  align-self: center; width: 100%; max-width: 408px; margin: 28px 0; padding: 40px 40px 34px; border-radius: 22px;
+  background: var(--sx-surface); color: var(--sx-ink);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 20%), 0 18px 36px -12px rgb(0 0 0 / 38%), 0 48px 96px -32px rgb(0 0 0 / 55%);
+  animation: sx-photo-rise .6s cubic-bezier(.2, .8, .2, 1) both;
+}
+.sx-photo-step { display: flex; flex-direction: column; animation: sx-photo-step .3s ease-out; }
+.sx-photo h1 { margin: 30px 0 24px; font-size: 2.125rem; font-weight: 600; letter-spacing: -.018em; line-height: 1.1; }
+.sx-photo .sx-btn-primary { min-height: 54px; }
+.sx-photo .sx-btn-quiet { align-self: center; }
+.sx-photo .sx-form > .sx-btn-quiet:last-child { margin-bottom: -8px; }
+.sx-photo .sx-ways { align-items: center; }
+/* ------------------------------------------------------------ foot -- */
+.sx-photo-foot { display: flex; min-height: 44px; }
+.sx-photo-credit { margin: 0; }
+.sx-photo-by { white-space: nowrap; }
+.sx-photo-credit a { display: inline-block; padding: 12px 0; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
+.sx-photo-credit a:hover { text-decoration-color: currentColor; }
+@keyframes sx-photo-rise { from { transform: translateY(18px); } }
+@keyframes sx-photo-step { from { opacity: 0; } }
+
+/* A phone: the photo is the top of the page, the form a sheet over its
+   foot with the brand at its head and the caption and links at its
+   foot. Nothing is fixed, so the keyboard pushes the page, never covers
+   the button. */
+@media (max-width: 640px) {
+  body:has(.sx-photo) { background: light-dark(#ffffff, #17191d); }
+  .sx-photo { display: flex; flex-direction: column; padding: 0; }
+  .sx-photo-art { bottom: auto; height: min(40dvh, 360px); }
+  .sx-photo-card { flex: 1; max-width: none; margin: min(30dvh, 270px) 0 0; padding: 26px 22px 8px; border-radius: 26px 26px 0 0; box-shadow: none;
+    /* In dark the sheet and the dimmed photo are close in tone: a hairline keeps its edge. */
+    border-top: 1px solid light-dark(transparent, rgb(255 255 255 / 12%)); }
+  .sx-photo .sx-lockup { --sx-mark: 30px; }
+  .sx-photo .sx-wordmark { font-size: 1.5rem; }
+  .sx-photo h1 { font-size: 1.875rem; margin: 24px 0 20px; }
+  .sx-photo-foot { justify-content: center; padding: 4px 22px max(10px, var(--safe-bottom)); background: var(--sx-surface); }
+  .sx-photo-foot .sx-plate { flex-direction: column; gap: 0; padding: 0; border: 0; box-shadow: none; text-align: center; }
+  .sx-photo-credit { padding-top: 8px; }
+  /* The caption on its own line, the photographer under it. */
+  .sx-photo-credit > span[aria-hidden] { display: none; }
+  .sx-photo-by { display: block; }
+}
+@media (max-width: 640px) and (max-height: 620px) {
+  .sx-photo-art { height: 110px; }
+  .sx-photo-card { margin-top: 72px; padding-top: 18px; }
+  .sx-photo h1 { margin: 14px 0 14px; font-size: 1.5rem; }
+  .sx-photo .sx-slogan { display: none; }
+}
+@media (min-width: 641px) and (max-height: 640px) {
+  .sx-photo { padding-top: 16px; }
+  .sx-photo .sx-slogan { display: none; }
+  .sx-photo-card { margin: 12px 0; padding: 22px 32px; }
+  .sx-photo h1 { margin: 14px 0 14px; font-size: 1.75rem; }
+}

@@ -1,0 +1,271 @@
+// Spaces (phase 4, sharing step S5): the module's screen. /spaces is one's
+// spaces and the news from all of them; /spaces/approvals what waits for
+// one's approval; /spaces/<slug>/... one space, with its sections on the
+// left (home; Files, Pages, Tables, Forms, Members) and its header (its
+// hub's links, its own links, search) above the content.
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { api, ApiError, type User } from '../../api/client'
+import { useData } from '../../lib/data'
+import { Link, match, navigate, useSearch } from '../../lib/router'
+import type { ScreenProps } from '../../shell/modules'
+import { Icon } from '../../ui/icons'
+import { AppFrame, AppNavigation, NavCaption, NavItem, NavToggle } from '../../ui/layout'
+import { Empty, Loading } from '../../ui/ui'
+import { can, libraryHref, listHref, spaceHref, type Contents, type Home, type Space } from './sapi'
+import './spaces.css'
+
+const SpacesHome = lazy(() => import('./SpacesHome'))
+const Approvals = lazy(() => import('./Approvals'))
+const SpaceContents = lazy(() => import('./SpaceContents'))
+const SpaceSettings = lazy(() => import('./SpaceSettings'))
+const SpaceSearch = lazy(() => import('./SpaceSearch'))
+const PageScreen = lazy(() => import('./pages/PageScreen'))
+const PagesList = lazy(() => import('./pages/PagesList'))
+const Wiki = lazy(() => import('./pages/Wiki'))
+const LibraryScreen = lazy(() => import('./LibraryScreen'))
+const ListScreen = lazy(() => import('./ListScreen'))
+const ListForm = lazy(() => import('./ListForm'))
+const Members = lazy(() => import('./Members'))
+const Overview = lazy(() => import('./Overview'))
+
+// SpaceCtx is what every screen of one space is given: the space (with one's
+// level), its hub, its home page, its contents, who is looking, and ways to
+// reload after a change.
+export type SpaceCtx = {
+  space: Space
+  hub?: Space
+  home: Home
+  contents: Contents
+  user: User
+  reloadSpace: () => Promise<void>
+  reloadContents: () => Promise<void>
+}
+
+const Ctx = createContext<SpaceCtx | null>(null)
+
+// useSpace is the open space, for components deep in a space's screens.
+export function useSpace(): SpaceCtx {
+  const c = useContext(Ctx)
+  if (!c) throw new Error('useSpace outside a space')
+  return c
+}
+
+export default function SpacesScreen({ boot, path }: ScreenProps) {
+  const user = boot.user!
+  if (path === '/spaces' || path === '/spaces/') return <AllSpaces user={user} path={path} />
+  if (path === '/spaces/approvals') return <AllSpaces user={user} path={path} />
+  const m = /^\/spaces\/([a-z0-9-]+)(\/.*)?$/.exec(path)
+  if (!m) return <AllSpaces user={user} path={path} />
+  return <OneSpace key={m[1]} slug={m[1]} rest={m[2] ?? ''} user={user} />
+}
+
+// AllSpaces is the Spaces home and the approvals list, with the list of
+// one's spaces in the navigation.
+function AllSpaces({ user, path }: { user: User; path: string }) {
+  const spaces = useData(() => api<{ spaces: Space[]; approvals: number }>('GET', '/spaces'))
+  const nav = (
+    <AppNavigation label="Spaces">
+      <NavItem name="Spaces" icon="home" href="/spaces" active={path === '/spaces'} />
+      <NavItem name="Approvals" icon="approve" href="/spaces/approvals" active={path === '/spaces/approvals'} count={spaces.data?.approvals} />
+      {(spaces.data?.spaces ?? []).length > 0 && <NavCaption title="Your spaces" />}
+      {(spaces.data?.spaces ?? []).map((s) => (
+        <NavItem key={s.id} name={s.title} icon={s.isHub ? 'hub' : s.kind === 'team' ? 'users' : 'globe'} href={spaceHref(s.slug)} />
+      ))}
+    </AppNavigation>
+  )
+  return (
+    <AppFrame navigation={nav}>
+      <Suspense fallback={<Loading />}>
+        {path === '/spaces/approvals'
+          ? <Approvals onChanged={() => void spaces.reload()} />
+          : <SpacesHome user={user} spaces={spaces.data?.spaces ?? null} reload={spaces.reload} />}
+      </Suspense>
+    </AppFrame>
+  )
+}
+
+// OneSpace loads a space (with its hub and home page) and its contents, and
+// draws its frame around the screen the rest of the path names.
+function OneSpace({ slug, rest, user }: { slug: string; rest: string; user: User }) {
+  const [home, setHome] = useState<Home | null>(null)
+  const [contents, setContents] = useState<Contents | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const reloadSpace = useCallback(async () => {
+    try {
+      setHome(await api<Home>('GET', `/space-at/${slug}`))
+    } catch (e) {
+      setError(e)
+    }
+  }, [slug])
+  const reloadContents = useCallback(async () => {
+    if (!home) return
+    setContents(await api<Contents>('GET', `/spaces/${home.space.id}/contents`))
+  }, [home?.space.id])
+  useEffect(() => {
+    void reloadSpace()
+  }, [reloadSpace])
+  useEffect(() => {
+    void reloadContents().catch(setError)
+  }, [reloadContents])
+  if (error) {
+    const gone = error instanceof ApiError && error.status === 404
+    return (
+      <AppFrame>
+        <Empty icon="spaces" text={gone ? 'This space does not exist or is not shared with you' : 'The space could not be opened'}>
+          <Link href="/spaces">All spaces</Link>
+        </Empty>
+      </AppFrame>
+    )
+  }
+  if (!home || !contents) return <AppFrame><Loading /></AppFrame>
+  const ctx: SpaceCtx = { space: home.space, hub: home.hub, home, contents, user, reloadSpace, reloadContents }
+  return (
+    <Ctx.Provider value={ctx}>
+      <AppFrame navigation={<SpaceNav ctx={ctx} rest={rest} />} className="space-frame">
+        <SpaceHeader ctx={ctx} />
+        <Suspense fallback={<Loading />}>
+          <SpaceRoute ctx={ctx} rest={rest} />
+        </Suspense>
+      </AppFrame>
+    </Ctx.Provider>
+  )
+}
+
+// SpaceRoute picks the screen for the rest of a space's path.
+function SpaceRoute({ ctx, rest }: { ctx: SpaceCtx; rest: string }) {
+  const search = useSearch()
+  const p = (pattern: string) => match(pattern, rest || '/')
+  let m: Record<string, string> | null
+  if (rest === '' || rest === '/') return ctx.space.homePageId ? <PageScreen ctx={ctx} pageId={ctx.space.homePageId} /> : <Overview ctx={ctx} />
+  if ((m = p('/pages/:id'))) return <PageScreen key={m.id} ctx={ctx} pageId={Number(m.id)} />
+  if (p('/pages')) return <PagesList ctx={ctx} kind="page" />
+  if (p('/news')) return <PagesList ctx={ctx} kind="news" />
+  if ((m = p('/wiki/:id'))) return <Wiki key={m.id} ctx={ctx} pageId={Number(m.id)} />
+  if (p('/wiki')) return <Wiki ctx={ctx} pageId={0} />
+  if ((m = p('/libraries/:id'))) {
+    const q = new URLSearchParams(search)
+    return <LibraryScreen key={m.id} ctx={ctx} libraryId={Number(m.id)} path={q.get('path') || '/'} file={q.get('file') ?? undefined} />
+  }
+  if ((m = p('/lists/:id/form'))) return <ListForm key={m.id} ctx={ctx} listId={Number(m.id)} />
+  if ((m = p('/lists/:id'))) {
+    const q = new URLSearchParams(search)
+    return <ListScreen key={m.id} ctx={ctx} listId={Number(m.id)} item={Number(q.get('item')) || undefined} />
+  }
+  if (p('/contents')) return <SpaceContents ctx={ctx} />
+  if (p('/members')) return <Members ctx={ctx} />
+  if (p('/settings')) return <SpaceSettings ctx={ctx} />
+  if (p('/search')) return <SpaceSearch ctx={ctx} q={new URLSearchParams(search).get('q') ?? ''} />
+  return <Empty icon="spaces" text="Not found"><Link href={spaceHref(ctx.space.slug)}>Home</Link></Empty>
+}
+
+// SpaceNav is the space's navigation: its home, then its sections (sharing
+// step S5, docs/plans/sharing-and-sites.md section 5): Files (its
+// libraries), Pages, Tables, Forms and Members, a team's space with its
+// team. A section shows when it holds something, and to managers always
+// (they add to it from Contents).
+function SpaceNav({ ctx, rest }: { ctx: SpaceCtx; rest: string }) {
+  const { space, contents } = ctx
+  const at = (r: string) => rest === r || rest.startsWith(r + '/')
+  const manage = can(space.level, 'full')
+  const tables = contents.lists.filter((l) => l.template !== 'form')
+  const forms = contents.lists.filter((l) => l.template === 'form')
+  const add = (what: string) => manage && <NavItem name={`New ${what}`} icon="plus" href={spaceHref(space.slug, '/contents')} />
+  return (
+    <AppNavigation label="Space" top={
+      <Link href={spaceHref(space.slug)} className="space-nav-title">
+        <span className="space-logo" aria-hidden>{space.title.slice(0, 1).toUpperCase()}</span>
+        <span>{space.title}</span>
+      </Link>
+    } footer={
+      <>
+        <NavItem name="Contents" icon="grid" href={spaceHref(space.slug, '/contents')} active={at('/contents')} />
+        {manage && <NavItem name="Settings" icon="settings" href={spaceHref(space.slug, '/settings')} active={at('/settings')} />}
+        <NavItem name="All spaces" icon="back" href="/spaces" />
+      </>
+    }>
+      <NavItem name="Home" icon="home" href={spaceHref(space.slug)} active={rest === '' || rest === '/'} />
+      {(contents.libraries.length > 0 || manage) && <NavCaption title="Files" />}
+      {contents.libraries.map((l) => (
+        <NavItem key={l.id} name={l.title} icon="library" href={libraryHref(space.slug, l.id)} active={at(`/libraries/${l.id}`)} />
+      ))}
+      {contents.libraries.length === 0 && add('library')}
+      <NavCaption title="Pages" />
+      <NavItem name="Pages" icon="pageEdit" href={spaceHref(space.slug, '/pages')} active={at('/pages')} />
+      <NavItem name="News" icon="news" href={spaceHref(space.slug, '/news')} active={at('/news')} />
+      <NavItem name="Wiki" icon="wiki" href={spaceHref(space.slug, '/wiki')} active={at('/wiki')} />
+      {(tables.length > 0 || manage) && <NavCaption title="Tables" />}
+      {tables.map((l) => (
+        <NavItem key={l.id} name={l.title} icon="table" href={listHref(space.slug, l.id)} active={at(`/lists/${l.id}`)} />
+      ))}
+      {tables.length === 0 && add('table')}
+      {(forms.length > 0 || manage) && <NavCaption title="Forms" />}
+      {forms.map((l) => (
+        <NavItem key={l.id} name={l.title} icon="form" href={listHref(space.slug, l.id)} active={at(`/lists/${l.id}`)} />
+      ))}
+      {forms.length === 0 && add('form')}
+      <NavCaption title="Members" />
+      <NavItem name="Members" icon="people" href={spaceHref(space.slug, "/members")} active={at('/members')} />
+      {space.kind === 'team' && space.teamId ? <NavItem name="Team" icon="users" href={`/teams/${space.teamId}`} /> : null}
+      {space.kind === 'team' && space.nav.length > 0 && <NavCaption title="Links" />}
+      {space.kind === 'team' && space.nav.map((l, i) => <NavItem key={i} name={l.title} icon="link" href={l.url} />)}
+    </AppNavigation>
+  )
+}
+
+// SpaceHeader heads every screen of a space: the hub's bar when it joined
+// one, the space's name, a communication space's links along the top, and
+// search within the space.
+function SpaceHeader({ ctx }: { ctx: SpaceCtx }) {
+  const { space, hub } = ctx
+  const [q, setQ] = useState('')
+  return (
+    <header className="space-header">
+      {hub && (
+        <nav className="space-hub" aria-label={`Hub ${hub.title}`}>
+          <Link href={spaceHref(hub.slug)} className="space-hub-name"><Icon name="hub" size={16} />{hub.title}</Link>
+          {hub.nav.map((l, i) => <Link key={i} href={l.url}>{l.title}</Link>)}
+        </nav>
+      )}
+      <div className="space-head-row">
+        <NavToggle />
+        <span className="space-logo big" aria-hidden>{space.title.slice(0, 1).toUpperCase()}</span>
+        <div className="space-head-text">
+          <h1 className="space-title"><Link href={spaceHref(space.slug)}>{space.title}</Link></h1>
+          <span className="muted space-sub">
+            {space.kind === 'team' ? `Team space${space.teamName ? ` of ${space.teamName}` : ''}` : 'Space'}
+            {space.isHub && ' · Hub'}
+            {space.hubTitle && !hub && ` · ${space.hubTitle}`}
+          </span>
+        </div>
+        <form className="space-search" role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim().length > 1) navigate(spaceHref(space.slug, `/search?q=${encodeURIComponent(q.trim())}`)) }}>
+          <Icon name="search" size={18} />
+          <input aria-label={`Search ${space.title}`} placeholder="Search this space" value={q} onChange={(e) => setQ(e.target.value)} />
+        </form>
+      </div>
+      {space.kind === 'communication' && space.nav.length > 0 && (
+        <nav className="space-topnav" aria-label="Space links">
+          {space.nav.map((l, i) => <Link key={i} href={l.url}>{l.title}</Link>)}
+        </nav>
+      )}
+    </header>
+  )
+}
+
+// SpacePage is a space screen's body: a title row with actions, then the
+// content. Screens of a space use it in place of ui's Page (the space
+// header already holds the navigation toggle).
+export function SpacePage({ title, actions, children, wide }: { title: ReactNode; actions?: ReactNode; children: ReactNode; wide?: boolean }) {
+  const { space } = useSpace()
+  useEffect(() => {
+    document.title = `${typeof title === 'string' ? title + ' - ' : ''}${space.title} - Hearth`
+  }, [title, space.title])
+  return (
+    <div className={`space-page${wide ? ' wide' : ''}`}>
+      <div className="space-page-head">
+        <h2>{title}</h2>
+        {actions && <div className="space-page-actions">{actions}</div>}
+      </div>
+      {children}
+    </div>
+  )
+}

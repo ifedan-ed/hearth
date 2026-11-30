@@ -1,0 +1,1160 @@
+package spaces
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"io"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"hearth/internal/acl"
+	"hearth/internal/db"
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+	"hearth/internal/files"
+	"hearth/internal/shares"
+	"hearth/internal/tables"
+	"hearth/internal/tables/cols"
+)
+
+// Document libraries: storages of the files system (key "lib:<id>", or
+// "tf:<id>" for a library that was a team folder before sharing step S5;
+// space_libraries.storage_key says which), so
+// uploads, versions, trash, previews, the virus scan, WebDAV and sharing
+// are the files code itself. Spaces adds the SharePoint parts on top:
+// columns kept per file id, views, check-out and check-in, content
+// approval, retention and holds. Check-out, retention and holds are
+// enforced by a guard inside internal/files, so the Nextcloud apps and
+// WebDAV meet the same rules as the web app.
+
+// Library is a library as its space shows it.
+type Library struct {
+	ID              int64     `json:"id"`
+	SpaceID         int64     `json:"spaceId"`
+	Title           string    `json:"title"`
+	Description     string    `json:"description"`
+	RequireCheckout bool      `json:"requireCheckout"`
+	ContentApproval bool      `json:"contentApproval"`
+	ShowInFiles     bool      `json:"showInFiles"`
+	RetentionDays   int       `json:"retentionDays"`
+	Hold            bool      `json:"hold"`
+	Unique          bool      `json:"unique"`
+	Level           string    `json:"level" enum:"none,read,edit,full"`
+	CreatedAt       time.Time `json:"createdAt"`
+}
+
+func libraryOut(l store.SpaceLibrary, lv acl.Level) Library {
+	out := Library{ID: l.ID, SpaceID: l.SpaceID, Title: l.Title, Description: l.Description, RequireCheckout: l.RequireCheckout,
+		ContentApproval: l.ContentApproval, ShowInFiles: l.ShowInFiles, Hold: l.Hold, Unique: l.ScopeID != nil, Level: lv.String(),
+		CreatedAt: l.CreatedAt}
+	if l.RetentionDays != nil {
+		out.RetentionDays = int(*l.RetentionDays)
+	}
+	return out
+}
+
+// LibraryEdit makes or changes a library.
+type LibraryEdit struct {
+	Title           string `json:"title" maxLength:"100"`
+	Description     string `json:"description,omitempty" maxLength:"1000"`
+	RequireCheckout bool   `json:"requireCheckout,omitempty"`
+	ContentApproval bool   `json:"contentApproval,omitempty"`
+	ShowInFiles     bool   `json:"showInFiles,omitempty"`
+	// RetentionDays: files are kept at least this many days after they
+	// were added (0: no retention).
+	RetentionDays int `json:"retentionDays,omitempty" minimum:"0" maximum:"36500"`
+	// Hold: nothing in the library may be deleted.
+	Hold bool `json:"hold,omitempty"`
+}
+
+func (e *LibraryEdit) clean() (*int32, error) {
+	e.Title, e.Description = strings.TrimSpace(e.Title), strings.TrimSpace(e.Description)
+	if e.Title == "" || len([]rune(e.Title)) > 100 || strings.ContainsAny(e.Title, "/\\") {
+		return nil, fault.Invalid("library_title", "Use 1 to 100 characters, no slashes")
+	}
+	if e.RetentionDays <= 0 {
+		return nil, nil
+	}
+	d := int32(e.RetentionDays)
+	return &d, nil
+}
+
+// CreateLibrary makes a library with an "All documents" view (full
+// control).
+func (s *Service) CreateLibrary(ctx context.Context, actor Actor, spaceID int64, e LibraryEdit) (Library, error) {
+	days, err := e.clean()
+	if err != nil {
+		return Library{}, err
+	}
+	var out Library
+	err = db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		a, err := s.open(ctx, q, actor, spaceID)
+		if err != nil {
+			return err
+		}
+		if err := acl.Need(a.at(), acl.Full); err != nil {
+			return err
+		}
+		l, err := q.CreateLibrary(ctx, store.CreateLibraryParams{SpaceID: spaceID, Title: e.Title, Description: e.Description,
+			RequireCheckout: e.RequireCheckout, ContentApproval: e.ContentApproval, ShowInFiles: e.ShowInFiles, RetentionDays: days})
+		if db.IsUniqueViolation(err) {
+			return fault.Conflict("library_taken", "A library with this name exists")
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := q.CreateView(ctx, store.CreateViewParams{LibraryID: l.ID, Title: "All documents", Columns: []string{"name", "modified", "size"},
+			Filters: []byte("[]"), Sort: []byte("[]"), IsDefault: true}); err != nil {
+			return err
+		}
+		out = libraryOut(l, a.at())
+		return nil
+	})
+	if err == nil {
+		s.files.Invalidate()
+	}
+	return out, err
+}
+
+// UpdateLibrary changes a library's settings (full control).
+func (s *Service) UpdateLibrary(ctx context.Context, actor Actor, spaceID, id int64, e LibraryEdit) (Library, error) {
+	days, err := e.clean()
+	if err != nil {
+		return Library{}, err
+	}
+	var out Library
+	var key string // the library's storage, for Narrowed
+	err = db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		a, l, err := s.library(ctx, q, actor, spaceID, id)
+		if err != nil {
+			return err
+		}
+		key = l.StorageKey
+		if err := acl.Need(a.at(l.ScopeID), acl.Full); err != nil {
+			return err
+		}
+		err = q.UpdateLibrary(ctx, store.UpdateLibraryParams{ID: id, SpaceID: spaceID, Title: e.Title, Description: e.Description,
+			RequireCheckout: e.RequireCheckout, ContentApproval: e.ContentApproval, ShowInFiles: e.ShowInFiles, RetentionDays: days, Hold: e.Hold})
+		if db.IsUniqueViolation(err) {
+			return fault.Conflict("library_taken", "A library with this name exists")
+		}
+		if err != nil {
+			return err
+		}
+		l, err = q.GetLibrary(ctx, store.GetLibraryParams{ID: id, SpaceID: spaceID})
+		out = libraryOut(l, a.at(l.ScopeID))
+		return err
+	})
+	if err == nil {
+		s.files.Invalidate()
+		// Content approval turned on takes the library out of viewers'
+		// files: whatever keeps people per file (a file's chat) follows.
+		if e.ContentApproval {
+			s.files.Narrowed(ctx, files.Narrowing{Storage: key})
+		}
+	}
+	return out, err
+}
+
+// DeleteLibrary removes a library (full control); its files go with it
+// (the sweep removes them from storage), unless it or a file in it is held.
+func (s *Service) DeleteLibrary(ctx context.Context, actor Actor, spaceID, id int64) error {
+	var key string // the library's storage, for Narrowed
+	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		a, l, err := s.library(ctx, q, actor, spaceID, id)
+		if err != nil {
+			return err
+		}
+		key = l.StorageKey
+		if err := acl.Need(a.at(l.ScopeID), acl.Full); err != nil {
+			return err
+		}
+		if err := s.deletable(ctx, q, l, l.StorageKey, "", a.actor.ID); err != nil {
+			return err
+		}
+		// An admin's legal hold on the space (O7) keeps its libraries;
+		// files in them still go to the trash, which it keeps.
+		if held, err := q.SpaceHeld(ctx, spaceID); err != nil || held {
+			if err != nil {
+				return err
+			}
+			return ErrSpaceHeld
+		}
+		return q.DeleteLibrary(ctx, store.DeleteLibraryParams{ID: id, SpaceID: spaceID})
+	})
+	if err == nil {
+		s.files.Invalidate()
+		s.files.Narrowed(ctx, files.Narrowing{Storage: key})
+		s.sweepSoon(ctx)
+	}
+	return err
+}
+
+func (s *Service) library(ctx context.Context, q *store.Queries, actor Actor, spaceID, id int64) (access, store.SpaceLibrary, error) {
+	a, err := s.open(ctx, q, actor, spaceID)
+	if err != nil {
+		return access{}, store.SpaceLibrary{}, err
+	}
+	l, err := q.GetLibrary(ctx, store.GetLibraryParams{ID: id, SpaceID: spaceID})
+	if db.NotFound(err) {
+		return access{}, l, fault.NotFound
+	}
+	return a, l, err
+}
+
+// permOf is what a level lets one do with files: read; edit adds
+// changing, adding and deleting, and sharing where the space lets its
+// members share (members_share); full control adds sharing always.
+func permOf(lv acl.Level, membersShare bool) files.Perm {
+	switch lv {
+	case acl.Read:
+		return files.PermRead
+	case acl.Edit:
+		if membersShare {
+			return files.PermAll
+		}
+		return files.PermAll &^ files.PermShare
+	case acl.Full:
+		return files.PermAll
+	}
+	return 0
+}
+
+// opened is a library opened for one request: the space, the library, one's
+// level and the files user that sees the library at "/".
+type opened struct {
+	a   access
+	lib store.SpaceLibrary
+	lv  acl.Level
+	fu  files.User
+}
+
+func (s *Service) openLibrary(ctx context.Context, q *store.Queries, actor Actor, spaceID, id int64, want acl.Level) (opened, error) {
+	a, l, err := s.library(ctx, q, actor, spaceID, id)
+	if err != nil {
+		return opened{}, err
+	}
+	lv := a.at(l.ScopeID)
+	if err := acl.Need(lv, want); err != nil {
+		return opened{}, err
+	}
+	fu, err := s.files.StorageUser(ctx, actor.files(), l.StorageKey, permOf(lv, a.space.MembersShare))
+	return opened{a: a, lib: l, lv: lv, fu: fu}, err
+}
+
+// Doc is a file or folder of a library with its columns and state.
+type Doc struct {
+	ID    int64     `json:"id"`
+	Name  string    `json:"name"`
+	Path  string    `json:"path"`
+	IsDir bool      `json:"isDir"`
+	Size  int64     `json:"size"`
+	MTime time.Time `json:"mtime"`
+	Mime  string    `json:"mime"`
+	// Data: the library's column values.
+	Data           map[string]any `json:"data"`
+	CheckedOutBy   int64          `json:"checkedOutBy,omitempty"`
+	CheckedOutName string         `json:"checkedOutName,omitempty"`
+	CheckedOutAt   *time.Time     `json:"checkedOutAt,omitempty"`
+	CheckinComment string         `json:"checkinComment,omitempty"`
+	// Approval: pending, approved or rejected where the library asks for
+	// content approval.
+	Approval        string    `json:"approval,omitempty" enum:"pending,approved,rejected,"`
+	ApprovalComment string    `json:"approvalComment,omitempty"`
+	Hold            bool      `json:"hold"`
+	AddedAt         time.Time `json:"addedAt"`
+}
+
+// Folder is one folder of a library as a view shows it.
+type Folder struct {
+	Library Library       `json:"library"`
+	Path    string        `json:"path"`
+	Columns []cols.Column `json:"columns"`
+	Views   []SpaceView   `json:"views"`
+	ViewID  int64         `json:"viewId,omitempty"`
+	Items   []Doc         `json:"items"`
+	// People names those the values mention; Lookups the looked-up items.
+	People  map[string]string            `json:"people"`
+	Lookups map[string]map[string]string `json:"lookups"`
+}
+
+// Folder lists a folder of a library through a view: its filters, sort
+// and grouping apply to the folder's items (folders first).
+func (s *Service) Folder(ctx context.Context, actor Actor, spaceID, id int64, path string, viewID int64, limit int) (Folder, error) {
+	q := store.New(s.pool)
+	o, err := s.openLibrary(ctx, q, actor, spaceID, id, acl.Read)
+	if err != nil {
+		return Folder{}, err
+	}
+	have, err := libColumns(ctx, q, o.lib.ID)
+	if err != nil {
+		return Folder{}, err
+	}
+	views, err := libViews(ctx, q, o.lib.ID)
+	if err != nil {
+		return Folder{}, err
+	}
+	dir, nodes, err := s.files.List(ctx, o.fu, path)
+	if err != nil {
+		return Folder{}, err
+	}
+	if !dir.IsDir {
+		return Folder{}, files.ErrNotDir
+	}
+	out := Folder{Library: libraryOut(o.lib, o.lv), Path: dir.Path, Columns: have, Views: views, People: map[string]string{},
+		Lookups: map[string]map[string]string{}}
+	docs, err := s.docs(ctx, q, o, nodes)
+	if err != nil {
+		return Folder{}, err
+	}
+	var filters []cols.Filter
+	var sorts []cols.Sort
+	if v := pickView(views, viewID); v != nil {
+		out.ViewID, filters, sorts = v.ID, v.Filters, v.Sort
+		if v.GroupBy != "" {
+			sorts = append([]cols.Sort{{Column: v.GroupBy}}, sorts...)
+		}
+	}
+	docs = applyView(docs, have, filters, sorts, actor.ID)
+	if limit > 0 && len(docs) > limit {
+		docs = docs[:limit]
+	}
+	out.Items = docs
+	rows := make([]tables.Row, len(docs))
+	for i, d := range docs {
+		rows[i] = tables.Row{Data: d.Data}
+	}
+	if err := tables.Names(ctx, q, have, rows, out.People, out.Lookups); err != nil {
+		return Folder{}, err
+	}
+	return out, nil
+}
+
+// docs joins files to their library state, leaving out what readers may
+// not see yet (never approved files under content approval).
+func (s *Service) docs(ctx context.Context, q *store.Queries, o opened, nodes []files.Node) ([]Doc, error) {
+	ids := make([]int64, len(nodes))
+	for i, n := range nodes {
+		ids[i] = n.ID
+	}
+	meta, err := q.DocMeta(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int64]store.DocMetaRow, len(meta))
+	for _, m := range meta {
+		byID[m.FileID] = m
+	}
+	out := make([]Doc, 0, len(nodes))
+	for _, n := range nodes {
+		d := Doc{ID: n.ID, Name: n.Name, Path: n.Path, IsDir: n.IsDir, Size: n.Size, MTime: n.MTime, Mime: n.Mime, Data: map[string]any{}}
+		if m, ok := byID[n.ID]; ok {
+			if hiddenFrom(o, m.Approval, m.ApprovedAt, m.CheckedOutBy) {
+				continue
+			}
+			_ = json.Unmarshal(m.Data, &d.Data)
+			d.CheckedOutName, d.CheckedOutAt, d.CheckinComment, d.ApprovalComment, d.Hold, d.AddedAt =
+				m.CheckedOutName, m.CheckedOutAt, m.CheckinComment, m.ApprovalComment, m.Hold, m.AddedAt
+			if m.CheckedOutBy != nil {
+				d.CheckedOutBy = *m.CheckedOutBy
+			}
+			if m.Approval != nil {
+				d.Approval = *m.Approval
+			}
+		}
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+// hiddenFrom: a reader (below edit) does not see a file under content
+// approval that was never approved.
+func hiddenFrom(o opened, approval *string, approvedAt *time.Time, _ *int64) bool {
+	return o.lv < acl.Edit && o.lib.ContentApproval && approval != nil && *approval != "approved" && approvedAt == nil
+}
+
+// applyView filters and sorts a folder's documents as a view says,
+// folders first.
+func applyView(docs []Doc, have []cols.Column, filters []cols.Filter, sorts []cols.Sort, me int64) []Doc {
+	kinds := cols.KindsOf(cols.LibraryBuiltIns, have)
+	get := func(d Doc, key string) any {
+		switch key {
+		case "name":
+			return d.Name
+		case "size":
+			return float64(d.Size)
+		case "modified":
+			return d.MTime.UTC().Format(time.RFC3339)
+		}
+		return d.Data[key]
+	}
+	out := docs[:0]
+	for _, d := range docs {
+		ok := true
+		for _, f := range filters {
+			if !d.IsDir && !matches(get(d, f.Column), kinds[f.Column], f, me) {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			out = append(out, d)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].IsDir != out[j].IsDir {
+			return out[i].IsDir
+		}
+		for _, so := range sorts {
+			c := compareAny(get(out[i], so.Column), get(out[j], so.Column))
+			if c != 0 {
+				return (c < 0) != so.Desc
+			}
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out
+}
+
+// matches is one view filter applied in Go (libraries; lists filter in
+// SQL).
+func matches(v any, kind string, f cols.Filter, me int64) bool {
+	val := f.Value
+	switch strings.ToLower(val) {
+	case "[me]":
+		val = strconv.FormatInt(me, 10)
+	case "[today]":
+		val = time.Now().Format("2006-01-02")
+	}
+	empty := v == nil || v == "" || (func() bool { a, ok := v.([]any); return ok && len(a) == 0 })()
+	switch f.Op {
+	case "empty":
+		return empty
+	case "notempty":
+		return !empty
+	case "contains":
+		return strings.Contains(strings.ToLower(cols.Text(v)), strings.ToLower(val))
+	}
+	var c int
+	switch kind {
+	case "number", "currency", "rating", "lookup":
+		want, err := strconv.ParseFloat(val, 64)
+		if err != nil || empty {
+			return f.Op == "ne"
+		}
+		c = cmp.Compare(cols.Number(v), want)
+	case "boolean":
+		have := cols.Truth(v)
+		want := val == "true" || val == "yes" || val == "1"
+		if have == want {
+			c = 0
+		} else {
+			c = 1
+		}
+	case "person", "multichoice":
+		has := false
+		for _, x := range append([]any{}, flat(v)...) {
+			if cols.Text(x) == val {
+				has = true
+			}
+		}
+		if f.Op == "eq" {
+			return has
+		}
+		return f.Op == "ne" && !has
+	default:
+		c = strings.Compare(strings.ToLower(cols.Text(v)), strings.ToLower(val))
+	}
+	switch f.Op {
+	case "eq":
+		return c == 0
+	case "ne":
+		return c != 0
+	case "lt":
+		return c < 0
+	case "gt":
+		return c > 0
+	case "le":
+		return c <= 0
+	case "ge":
+		return c >= 0
+	}
+	return false
+}
+
+func flat(v any) []any {
+	if a, ok := v.([]any); ok {
+		return a
+	}
+	return []any{v}
+}
+
+func compareAny(a, b any) int {
+	switch {
+	case a == nil && b == nil:
+		return 0
+	case a == nil:
+		return 1
+	case b == nil:
+		return -1
+	}
+	if x, ok := a.(float64); ok {
+		if y, ok := b.(float64); ok {
+			return cmp.Compare(x, y)
+		}
+	}
+	return strings.Compare(strings.ToLower(cols.Text(a)), strings.ToLower(cols.Text(b)))
+}
+
+// doc is one file of a library with its state.
+func (s *Service) doc(ctx context.Context, q *store.Queries, o opened, path string) (Doc, error) {
+	n, err := s.files.Stat(ctx, o.fu, path)
+	if err != nil {
+		return Doc{}, err
+	}
+	ds, err := s.docs(ctx, q, o, []files.Node{n})
+	if err != nil {
+		return Doc{}, err
+	}
+	if len(ds) == 0 {
+		return Doc{}, fault.NotFound
+	}
+	return ds[0], nil
+}
+
+// Doc is one file or folder of a library.
+func (s *Service) Doc(ctx context.Context, actor Actor, spaceID, id int64, path string) (Doc, error) {
+	q := store.New(s.pool)
+	o, err := s.openLibrary(ctx, q, actor, spaceID, id, acl.Read)
+	if err != nil {
+		return Doc{}, err
+	}
+	return s.doc(ctx, q, o, path)
+}
+
+// Upload stores a file in a library (editors). Check-out and content
+// approval apply through the files guard and observer.
+func (s *Service) Upload(ctx context.Context, actor Actor, spaceID, id int64, path string, r io.Reader, size int64) (Doc, error) {
+	q := store.New(s.pool)
+	o, err := s.openLibrary(ctx, q, actor, spaceID, id, acl.Edit)
+	if err != nil {
+		return Doc{}, err
+	}
+	if _, _, err := s.files.Write(ctx, o.fu, path, r, size, files.WriteOptions{}); err != nil {
+		return Doc{}, err
+	}
+	return s.doc(ctx, q, o, path)
+}
+
+// Mkdir makes a folder in a library (editors).
+func (s *Service) Mkdir(ctx context.Context, actor Actor, spaceID, id int64, path string) (Doc, error) {
+	q := store.New(s.pool)
+	o, err := s.openLibrary(ctx, q, actor, spaceID, id, acl.Edit)
+	if err != nil {
+		return Doc{}, err
+	}
+	if _, err := s.files.Mkdir(ctx, o.fu, path); err != nil {
+		return Doc{}, err
+	}
+	return s.doc(ctx, q, o, path)
+}
+
+// Move renames or moves within a library (editors).
+func (s *Service) Move(ctx context.Context, actor Actor, spaceID, id int64, from, to string) (Doc, error) {
+	q := store.New(s.pool)
+	o, err := s.openLibrary(ctx, q, actor, spaceID, id, acl.Edit)
+	if err != nil {
+		return Doc{}, err
+	}
+	if _, _, err := s.files.Move(ctx, o.fu, from, to, false, nil); err != nil {
+		return Doc{}, err
+	}
+	return s.doc(ctx, q, o, to)
+}
+
+// DeleteDoc moves a file or folder of a library to its trash (editors),
+// unless retention, a hold or someone's check-out keeps it.
+func (s *Service) DeleteDoc(ctx context.Context, actor Actor, spaceID, id int64, path string) error {
+	o, err := s.openLibrary(ctx, store.New(s.pool), actor, spaceID, id, acl.Edit)
+	if err != nil {
+		return err
+	}
+	return s.files.Delete(ctx, o.fu, path, nil)
+}
+
+// Download opens a file to read. A reader of a library under content
+// approval gets the last approved version of a file changed since.
+func (s *Service) Download(ctx context.Context, actor Actor, spaceID, id int64, path string) (io.ReadCloser, files.Node, error) {
+	q := store.New(s.pool)
+	o, err := s.openLibrary(ctx, q, actor, spaceID, id, acl.Read)
+	if err != nil {
+		return nil, files.Node{}, err
+	}
+	n, err := s.files.Stat(ctx, o.fu, path)
+	if err != nil {
+		return nil, files.Node{}, err
+	}
+	if m, err := q.DocMetaOne(ctx, n.ID); err == nil {
+		if hiddenFrom(o, m.Approval, m.ApprovedAt, nil) {
+			return nil, files.Node{}, fault.NotFound
+		}
+		if o.lv < acl.Edit && o.lib.ContentApproval && m.Approval != nil && *m.Approval != "approved" && m.ApprovedAt != nil {
+			// The content approved is the version kept when the file
+			// was first replaced after its approval.
+			vs, err := s.files.Versions(ctx, o.fu, path)
+			if err != nil {
+				return nil, files.Node{}, err
+			}
+			best := int64(0)
+			for _, v := range vs {
+				if v.ID > m.ApprovedAt.UnixMicro() && (best == 0 || v.ID < best) {
+					best = v.ID
+				}
+			}
+			if best != 0 {
+				vn, v, r, err := s.files.ReadVersion(ctx, o.fu, path, best)
+				if err != nil {
+					return nil, files.Node{}, err
+				}
+				vn.Size, vn.MTime = v.Size, v.MTime
+				return r, vn, nil
+			}
+		}
+	}
+	return s.files.Read(ctx, o.fu, path, 0, -1)
+}
+
+// Seen is a library's file as the actor sees it (its rights in Perm) and
+// whether it is in an end-to-end folder: what the organisation's
+// watermarks are decided on (internal/httpapi watermark.go), asked only
+// under a policy that marks.
+func (s *Service) Seen(ctx context.Context, actor Actor, spaceID, id int64, path string) (files.Node, bool, error) {
+	o, err := s.openLibrary(ctx, store.New(s.pool), actor, spaceID, id, acl.Read)
+	if err != nil {
+		return files.Node{}, false, err
+	}
+	n, err := s.files.Stat(ctx, o.fu, path)
+	if err != nil {
+		return files.Node{}, false, err
+	}
+	return n, s.files.EndToEnd(ctx, o.fu, path), nil
+}
+
+// Preview is a file's thumbnail, for those who may see the file.
+func (s *Service) Preview(ctx context.Context, actor Actor, spaceID, id int64, path string, w, h int) ([]byte, string, string, error) {
+	q := store.New(s.pool)
+	o, err := s.openLibrary(ctx, q, actor, spaceID, id, acl.Read)
+	if err != nil {
+		return nil, "", "", err
+	}
+	if _, err := s.doc(ctx, q, o, path); err != nil {
+		return nil, "", "", err
+	}
+	return s.files.Preview(ctx, o.fu, path, w, h)
+}
+
+// Versions lists a file's kept versions (editors).
+func (s *Service) Versions(ctx context.Context, actor Actor, spaceID, id int64, path string) ([]files.Version, error) {
+	o, err := s.openLibrary(ctx, store.New(s.pool), actor, spaceID, id, acl.Edit)
+	if err != nil {
+		return nil, err
+	}
+	return s.files.Versions(ctx, o.fu, path)
+}
+
+// RestoreVersion brings back a kept version (editors; check-out applies).
+func (s *Service) RestoreVersion(ctx context.Context, actor Actor, spaceID, id int64, path string, vid int64) (Doc, error) {
+	q := store.New(s.pool)
+	o, err := s.openLibrary(ctx, q, actor, spaceID, id, acl.Edit)
+	if err != nil {
+		return Doc{}, err
+	}
+	if _, err := s.files.RestoreVersion(ctx, o.fu, path, vid); err != nil {
+		return Doc{}, err
+	}
+	return s.doc(ctx, q, o, path)
+}
+
+// editDoc loads a file to change its library state, with its state row.
+func (s *Service) editDoc(ctx context.Context, q *store.Queries, actor Actor, spaceID, id int64, path string, want acl.Level) (opened, files.Node, store.SpaceDocMetum, error) {
+	o, err := s.openLibrary(ctx, q, actor, spaceID, id, want)
+	if err != nil {
+		return o, files.Node{}, store.SpaceDocMetum{}, err
+	}
+	n, err := s.files.Stat(ctx, o.fu, path)
+	if err != nil {
+		return o, n, store.SpaceDocMetum{}, err
+	}
+	m, err := q.EnsureDocMeta(ctx, store.EnsureDocMetaParams{FileID: n.ID, LibraryID: id})
+	return o, n, m, err
+}
+
+// SetValues changes a file's column values (editors; not while someone
+// else has it checked out, nor without checking out where the library
+// requires it).
+func (s *Service) SetValues(ctx context.Context, actor Actor, spaceID, id int64, path string, data map[string]any) (Doc, error) {
+	q := store.New(s.pool)
+	o, n, m, err := s.editDoc(ctx, q, actor, spaceID, id, path, acl.Edit)
+	if err != nil {
+		return Doc{}, err
+	}
+	if err := checkoutAllows(o.lib, m, actor.ID); err != nil {
+		return Doc{}, err
+	}
+	have, err := libColumns(ctx, q, o.lib.ID)
+	if err != nil {
+		return Doc{}, err
+	}
+	old := map[string]any{}
+	_ = json.Unmarshal(m.Data, &old)
+	vals, err := tables.Check(ctx, q, have, data, old)
+	if err != nil {
+		return Doc{}, err
+	}
+	raw, _ := json.Marshal(vals)
+	if err := q.SetDocValues(ctx, store.SetDocValuesParams{FileID: n.ID, Data: raw}); err != nil {
+		return Doc{}, err
+	}
+	return s.doc(ctx, q, o, path)
+}
+
+var (
+	errCheckedOut    = fault.New(423, "checked_out", "Someone else has this file checked out")
+	errCheckOutFirst = fault.New(423, "check_out_first", "Check the file out before changing it")
+)
+
+// checkoutAllows: nobody else has the file out, and one has it out where
+// the library requires check-out.
+func checkoutAllows(lib store.SpaceLibrary, m store.SpaceDocMetum, user int64) error {
+	if m.CheckedOutBy != nil && *m.CheckedOutBy != user {
+		return errCheckedOut
+	}
+	if lib.RequireCheckout && (m.CheckedOutBy == nil || *m.CheckedOutBy != user) {
+		return errCheckOutFirst
+	}
+	return nil
+}
+
+// CheckOut takes a file for oneself (editors): nobody else may change it
+// until it is checked in or the check-out is discarded.
+func (s *Service) CheckOut(ctx context.Context, actor Actor, spaceID, id int64, path string) (Doc, error) {
+	q := store.New(s.pool)
+	o, n, m, err := s.editDoc(ctx, q, actor, spaceID, id, path, acl.Edit)
+	if err != nil {
+		return Doc{}, err
+	}
+	if n.IsDir {
+		return Doc{}, files.ErrIsDir
+	}
+	if m.CheckedOutBy != nil {
+		if *m.CheckedOutBy == actor.ID {
+			return s.doc(ctx, q, o, path)
+		}
+		return Doc{}, errCheckedOut
+	}
+	etag := n.ETag
+	if err := q.CheckOutDoc(ctx, store.CheckOutDocParams{FileID: n.ID, CheckedOutBy: &actor.ID, CheckoutEtag: &etag}); err != nil {
+		return Doc{}, err
+	}
+	return s.doc(ctx, q, o, path)
+}
+
+// CheckIn gives a file back with a comment (its holder, or an owner
+// taking it back).
+func (s *Service) CheckIn(ctx context.Context, actor Actor, spaceID, id int64, path, comment string) (Doc, error) {
+	q := store.New(s.pool)
+	o, n, m, err := s.editDoc(ctx, q, actor, spaceID, id, path, acl.Edit)
+	if err != nil {
+		return Doc{}, err
+	}
+	if err := holderOrOwner(o, m, actor.ID); err != nil {
+		return Doc{}, err
+	}
+	if err := q.CheckInDoc(ctx, store.CheckInDocParams{FileID: n.ID, CheckinComment: strings.TrimSpace(comment)}); err != nil {
+		return Doc{}, err
+	}
+	return s.doc(ctx, q, o, path)
+}
+
+func holderOrOwner(o opened, m store.SpaceDocMetum, user int64) error {
+	if m.CheckedOutBy == nil {
+		return fault.Conflict("not_checked_out", "The file is not checked out")
+	}
+	if *m.CheckedOutBy != user && o.lv < acl.Full {
+		return errCheckedOut
+	}
+	return nil
+}
+
+// DiscardCheckOut gives a file back as it was at check-out: changes made
+// meanwhile are undone (they stay as versions).
+func (s *Service) DiscardCheckOut(ctx context.Context, actor Actor, spaceID, id int64, path string) (Doc, error) {
+	q := store.New(s.pool)
+	o, n, m, err := s.editDoc(ctx, q, actor, spaceID, id, path, acl.Edit)
+	if err != nil {
+		return Doc{}, err
+	}
+	if err := holderOrOwner(o, m, actor.ID); err != nil {
+		return Doc{}, err
+	}
+	at := *m.CheckedOutAt
+	changed := m.CheckoutEtag == nil || *m.CheckoutEtag != n.ETag
+	// Check in first, so the restore below is not refused by the
+	// check-out itself.
+	if err := q.CheckInDoc(ctx, store.CheckInDocParams{FileID: n.ID, CheckinComment: m.CheckinComment}); err != nil {
+		return Doc{}, err
+	}
+	if changed {
+		vs, err := s.files.Versions(ctx, o.fu, path)
+		if err != nil {
+			return Doc{}, err
+		}
+		first := int64(0)
+		for _, v := range vs {
+			if v.ID >= at.UnixMicro() && (first == 0 || v.ID < first) {
+				first = v.ID
+			}
+		}
+		if first != 0 {
+			if _, err := s.files.RestoreVersion(ctx, o.fu, path, first); err != nil {
+				return Doc{}, err
+			}
+		}
+	}
+	return s.doc(ctx, q, o, path)
+}
+
+// Approve decides a pending file (full control): approved, readers see
+// it; rejected, they keep seeing the version approved before, if any.
+func (s *Service) Approve(ctx context.Context, actor Actor, spaceID, id int64, path string, approve bool, comment string) (Doc, error) {
+	q := store.New(s.pool)
+	o, n, _, err := s.editDoc(ctx, q, actor, spaceID, id, path, acl.Full)
+	if err != nil {
+		return Doc{}, err
+	}
+	decision := "rejected"
+	if approve {
+		decision = "approved"
+	}
+	if err := q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: n.ID, Approval: &decision, ApprovalComment: strings.TrimSpace(comment)}); err != nil {
+		return Doc{}, err
+	}
+	// The workflow asking for it is settled too.
+	if ap, err := q.PendingApprovalFor(ctx, store.PendingApprovalForParams{Target: "file", TargetID: n.ID, Purpose: "content"}); err == nil {
+		if tell := s.settle(ctx, q, ap, decision, actor); tell != nil {
+			tell()
+		}
+	}
+	return s.doc(ctx, q, o, path)
+}
+
+// SetHold puts a file (or folder) on hold, or takes it off (full
+// control): held, it cannot be deleted or moved away.
+func (s *Service) SetHold(ctx context.Context, actor Actor, spaceID, id int64, path string, on bool) (Doc, error) {
+	q := store.New(s.pool)
+	o, n, _, err := s.editDoc(ctx, q, actor, spaceID, id, path, acl.Full)
+	if err != nil {
+		return Doc{}, err
+	}
+	if err := q.SetDocHold(ctx, store.SetDocHoldParams{FileID: n.ID, Hold: on}); err != nil {
+		return Doc{}, err
+	}
+	return s.doc(ctx, q, o, path)
+}
+
+// ---------------------------------------------------- files system hooks --
+
+var (
+	errHeld     = fault.New(423, "held", "This is on hold and cannot be deleted or moved")
+	errRetained = fault.New(423, "retained", "The library's retention keeps this for now")
+)
+
+// deletable refuses to delete or move away what a hold, the library's
+// retention or another person's check-out keeps.
+func (s *Service) deletable(ctx context.Context, q *store.Queries, lib store.SpaceLibrary, key, inner string, user int64) error {
+	if lib.Hold {
+		return errHeld
+	}
+	rows, err := q.DocMetaUnder(ctx, store.DocMetaUnderParams{StorageKey: key, Path: inner})
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		switch {
+		case r.Hold:
+			return errHeld
+		case r.CheckedOutBy != nil && *r.CheckedOutBy != user:
+			return errCheckedOut
+		case lib.RetentionDays != nil && time.Since(r.AddedAt) < time.Duration(*lib.RetentionDays)*24*time.Hour:
+			return errRetained
+		}
+	}
+	return nil
+}
+
+// libraryGuard is the files system's guard for libraries' storages ("lib:"
+// and "tf:"; a "tf:" storage is always a library since step S5): whoever
+// changes a library's file (the web app, WebDAV, a Nextcloud app), its
+// check-out, holds and retention apply.
+type libraryGuard struct{ s *Service }
+
+func (g libraryGuard) CheckChange(ctx context.Context, u files.User, key, inner string, entryID int64, op files.Op) error {
+	q := store.New(g.s.pool)
+	row, err := q.LibraryByKey(ctx, key)
+	if db.NotFound(err) {
+		return files.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	lib := store.SpaceLibrary{ID: row.ID, SpaceID: row.SpaceID, RequireCheckout: row.RequireCheckout, RetentionDays: row.RetentionDays, Hold: row.Hold}
+	switch op {
+	case files.OpDelete, files.OpMoveOut:
+		return g.s.deletable(ctx, q, lib, key, inner, u.ID)
+	case files.OpWrite:
+		if entryID == 0 {
+			return nil
+		}
+		m, err := q.DocMetaOne(ctx, entryID)
+		if db.NotFound(err) {
+			m = store.SpaceDocMetum{FileID: entryID}
+		} else if err != nil {
+			return err
+		}
+		return checkoutAllows(lib, m, u.ID)
+	}
+	return nil
+}
+
+// libraryObserver hears of every change in a library: a new file gets its
+// state row (when it was added, for retention); under content approval, a
+// file changed by someone without full control waits for approval; alerts
+// are queued.
+type libraryObserver struct{ s *Service }
+
+func (o libraryObserver) Changed(ctx context.Context, u files.User, key, inner, action string, e *store.FsEntry) {
+	if e == nil {
+		return
+	}
+	s := o.s
+	var id int64
+	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		row, err := q.LibraryByKey(ctx, key)
+		if db.NotFound(err) {
+			return nil // a storage of this kind that is no library (yet)
+		}
+		if err != nil {
+			return err
+		}
+		id = row.ID
+		name := e.Name
+		switch action {
+		case "deleted":
+			s.alert(ctx, q, nil, &id, Actor{ID: u.ID}, "deleted "+name+" in "+row.Title)
+			return nil
+		case "created", "changed", "moved", "copied", "restored_version":
+		default:
+			return nil
+		}
+		if e.IsDir {
+			return nil
+		}
+		if _, err := q.EnsureDocMeta(ctx, store.EnsureDocMetaParams{FileID: e.ID, LibraryID: id}); err != nil {
+			return err
+		}
+		verb := "changed "
+		if action == "created" {
+			verb = "added "
+		}
+		s.alert(ctx, q, nil, &id, Actor{ID: u.ID}, verb+name+" in "+row.Title)
+		if !row.ContentApproval || action == "moved" {
+			return nil
+		}
+		a, err := s.open(ctx, q, Actor{ID: u.ID, Guest: u.Guest}, row.SpaceID)
+		if err != nil {
+			return err
+		}
+		if a.at(row.ScopeID) >= acl.Full {
+			approved := "approved"
+			return q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: e.ID, Approval: &approved})
+		}
+		pending := "pending"
+		if err := q.SetDocApproval(ctx, store.SetDocApprovalParams{FileID: e.ID, Approval: &pending}); err != nil {
+			return err
+		}
+		if err := q.CancelApprovalsFor(ctx, store.CancelApprovalsForParams{Target: "file", TargetID: e.ID}); err != nil {
+			return err
+		}
+		after, err := s.askContentApproval(ctx, q, a, "file", e.ID, id, row.ScopeID, name)
+		if err != nil {
+			return err
+		}
+		// Told once the transaction is in.
+		defer after()
+		return nil
+	})
+	if err != nil {
+		s.log.ErrorContext(ctx, "spaces: library change not recorded", "library", id, "err", err)
+	}
+}
+
+// filesMounts are the libraries of one's spaces that show in Files, for
+// everyone who can at least view them (sharing step S5): "<space>" for a
+// space's first library (its Documents), "<space> - <library>" for the
+// others. A library under content approval shows only to its editors: a
+// viewer must never sync a file still waiting for approval, which the
+// library's own screen hides from them (hiddenFrom).
+func (s *Service) filesMounts(ctx context.Context, u files.User) ([]files.LibraryMount, error) {
+	q := store.New(s.pool)
+	levels, err := s.myScopes(ctx, q, Actor{ID: u.ID, Guest: u.Guest})
+	if err != nil || len(levels) == 0 {
+		return nil, err
+	}
+	scopes := make([]int64, 0, len(levels))
+	for sc := range levels {
+		scopes = append(scopes, sc)
+	}
+	rows, err := q.FilesLibraries(ctx, scopes)
+	if err != nil {
+		return nil, err
+	}
+	out := []files.LibraryMount{}
+	for _, r := range rows {
+		sc := r.SpaceScopeID
+		if r.ScopeID != nil {
+			sc = *r.ScopeID
+		}
+		lv := levels[sc]
+		if lv < acl.Read || (r.ContentApproval && lv < acl.Edit) {
+			continue
+		}
+		name := r.SpaceTitle
+		if r.ID != r.FirstID {
+			name += " - " + r.Title
+		}
+		limit := int64(-1)
+		if r.QuotaBytes != nil {
+			limit = *r.QuotaBytes
+		}
+		out = append(out, files.LibraryMount{Name: strings.ReplaceAll(name, "/", "-"), Key: r.StorageKey,
+			Perm: permOf(lv, r.MembersShare), Limit: limit})
+	}
+	return out, nil
+}
+
+// libraryKeys are the storages of the libraries of a space one may read,
+// for search.
+func libraryKeys(a access, libs []store.SpaceLibrary) ([]string, map[string]store.SpaceLibrary) {
+	keys := []string{}
+	byKey := map[string]store.SpaceLibrary{}
+	for _, l := range libs {
+		if a.at(l.ScopeID) >= acl.Read {
+			k := l.StorageKey
+			keys = append(keys, k)
+			byKey[k] = l
+		}
+	}
+	slices.Sort(keys)
+	return keys, byKey
+}
+
+// StorageAccess is the access list's rows for a library's storage
+// (shares.StorageAccess): everyone the space, or the library when it is
+// restricted, is open to, with their role and the space's name as the
+// reason ("Through the space Cardiology"). Unknown storages answer ok
+// false.
+func (s *Service) StorageAccess(ctx context.Context, key string) ([]shares.Access, bool, error) {
+	q := store.New(s.pool)
+	lib, err := q.LibraryByKey(ctx, key)
+	if db.NotFound(err) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	space, err := q.GetSpace(ctx, lib.SpaceID)
+	if err != nil {
+		return nil, false, err
+	}
+	scope := lib.SpaceScopeID
+	if lib.ScopeID != nil {
+		scope = *lib.ScopeID
+	}
+	grants, err := acl.Grants(ctx, q, scope)
+	if err != nil {
+		return nil, false, err
+	}
+	out := make([]shares.Access, 0, len(grants))
+	for _, g := range grants {
+		lv := acl.ParseLevel(g.Level)
+		a := shares.Access{Kind: g.Kind, ID: g.ID, Name: g.Name, Reason: shares.ReasonSpace, Via: lib.SpaceTitle,
+			Reshare: lv == acl.Full || (lv == acl.Edit && space.MembersShare)}
+		switch lv {
+		case acl.Read:
+			a.Role = shares.RoleView
+		case acl.Edit:
+			a.Role = shares.RoleEdit
+		default:
+			a.Role = shares.RoleManage
+		}
+		if g.Kind == "everyone" {
+			a.Name = "Everyone in Hearth"
+		}
+		out = append(out, a)
+	}
+	return out, true, nil
+}
+
+// InFiles is one space as Files' Spaces view lists it: the space, and its
+// libraries with where each sits in one's Files.
+type InFiles struct {
+	Space     Space            `json:"space"`
+	Libraries []LibraryInFiles `json:"libraries"`
+}
+
+// LibraryInFiles is a library and its folder in one's Files.
+type LibraryInFiles struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+	Path  string `json:"path"`
+}
+
+// SpacesInFiles lists one's spaces whose libraries show in one's Files
+// (filesMounts decides which), for Files' Spaces view: three statements
+// whatever the number of spaces (the spaces, their libraries, the mount
+// table, which is cached).
+func (s *Service) SpacesInFiles(ctx context.Context, actor Actor) ([]InFiles, error) {
+	mine, err := s.Mine(ctx, actor)
+	if err != nil || len(mine) == 0 {
+		return []InFiles{}, err
+	}
+	points, err := s.files.LibraryPoints(ctx, actor.files())
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, len(mine))
+	for i, x := range mine {
+		ids[i] = x.ID
+	}
+	libs, err := store.New(s.pool).LibrariesOfSpaces(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	bySpace := map[int64][]LibraryInFiles{}
+	for _, l := range libs {
+		if p, ok := points[l.StorageKey]; ok {
+			bySpace[l.SpaceID] = append(bySpace[l.SpaceID], LibraryInFiles{ID: l.ID, Title: l.Title, Path: p})
+		}
+	}
+	out := []InFiles{}
+	for _, x := range mine {
+		if l := bySpace[x.ID]; len(l) > 0 {
+			out = append(out, InFiles{Space: x, Libraries: l})
+		}
+	}
+	return out, nil
+}

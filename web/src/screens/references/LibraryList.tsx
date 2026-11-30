@@ -1,0 +1,220 @@
+// A library's records as one long list: the whole library comes in one
+// answer (small rows, RefRow) and is drawn in windows (useScrollWindow),
+// so sorting and filtering by a tag happen at once on the client and a
+// library of 10,000 records scrolls without delay. Searching asks the
+// server (titles, authors, abstracts, notes and identifiers are searched
+// there), a moment after typing stops. Records select as every list does
+// (ui/selection: the box on hover, Ctrl, Shift, the keys, press and hold
+// on a phone) and are acted on together: a collection, the trash, export.
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { navigate } from '../../lib/router'
+import { Icon } from '../../ui/icons'
+import { NavToggle } from '../../ui/layout'
+import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
+import { useScrollWindow } from '../../ui/scrollwindow'
+import { ask, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
+import { placePath, type Place } from './ReferencesScreen'
+import { RecordPanel } from './RecordPanel'
+import { rapi, type Collection, type Library, type Row } from './rapi'
+
+const ROW = 56
+
+type Sort = 'added' | 'title' | 'author' | 'year'
+
+// One collator for every comparison: a.localeCompare(b, ...) builds one
+// per call, which made sorting 10,000 titles take over half a second.
+const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
+
+const sorters: Record<Sort, (a: Row, b: Row) => number> = {
+  added: (a, b) => (a.added < b.added ? 1 : a.added > b.added ? -1 : b.id - a.id),
+  title: (a, b) => collator.compare(a.title, b.title),
+  author: (a, b) => collator.compare(a.authors, b.authors) || (a.year ?? 0) - (b.year ?? 0),
+  year: (a, b) => (b.year ?? 0) - (a.year ?? 0) || collator.compare(a.title, b.title),
+}
+
+function readSort(): Sort {
+  try {
+    const s = localStorage.getItem('hearth.references.sort')
+    if (s && s in sorters) return s as Sort
+  } catch { /* private mode: the default */ }
+  return 'added'
+}
+
+type Props = {
+  place: Place
+  library: Library
+  collections: Collection[]
+  tag: string
+  version: number
+  canEdit: boolean
+  canDelete: boolean
+  onChanged: () => void
+  onExport: (ids: number[]) => void
+  onAdd: () => void
+}
+
+export function LibraryList({ place, library, collections, tag, version, canEdit, canDelete, onChanged, onExport, onAdd }: Props) {
+  const [rows, setRows] = useState<Row[] | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const [words, setWords] = useState('')
+  const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<Sort>(readSort)
+  const [moving, setMoving] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const trash = place.view === 'trash'
+
+  // Typing searches a moment after it stops.
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(words.trim()), 250)
+    return () => clearTimeout(t)
+  }, [words])
+  useEffect(() => {
+    let live = true
+    rapi.items(library.id, { collection: place.coll || undefined, trash, q: query || undefined }).then(
+      (r) => { if (live) { setRows(r); setError(null) } },
+      (e) => { if (live) setError(e) },
+    )
+    return () => { live = false }
+  }, [library.id, place.coll, trash, query, version])
+
+  const shown = useMemo(() => {
+    const list = (rows ?? []).filter((r) => !tag || (r.tags ?? []).includes(tag))
+    return query ? list : [...list].sort(sorters[sort])
+  }, [rows, tag, sort, query])
+  const win = useScrollWindow(box, shown.length, ROW)
+
+  const setSorted = (s: Sort) => {
+    setSort(s)
+    try { localStorage.setItem('hearth.references.sort', s) } catch { /* not kept */ }
+  }
+  const open = (id: number) => navigate(placePath({ ...place, record: id }))
+  const close = () => navigate(placePath({ ...place, record: 0 }))
+  const source = useMemo(() => arraySource(shown, (r) => r.id), [shown])
+  const sel = useSelection({ source, version: shown, reset: `${library.id}/${place.coll}/${trash}`, open: (i) => open(shown[i].id), reveal: win.scrollTo })
+  const foot = useBarAtFoot()
+  const ids = sel.selected()
+  const { toggle, extendTo } = sel
+
+  const toTrash = async () => {
+    if (!(await ask(`Move ${ids.length === 1 ? 'this reference' : ids.length + ' references'} to the trash?`, 'Move to trash'))) return
+    await rapi.trash(library.id, ids)
+    sel.clear()
+    toast(`${ids.length === 1 ? 'Reference' : ids.length + ' references'} moved to the trash`, { label: 'Undo', run: async () => { await rapi.restore(library.id, ids); onChanged() } })
+    onChanged()
+  }
+  const restore = async () => {
+    await rapi.restore(library.id, ids)
+    sel.clear()
+    onChanged()
+  }
+  const empty = async () => {
+    if (!(await ask('Delete every reference in the trash for good? Their files stay in Files.', 'Empty trash'))) return
+    await rapi.emptyTrash(library.id)
+    onChanged()
+  }
+  const removeFromCollection = async () => {
+    await rapi.batch(library.id, { ids, removeFrom: place.coll })
+    sel.clear()
+    onChanged()
+  }
+
+  const actions: BarAction[] = trash
+    ? [{ label: 'Restore', icon: 'restore', hidden: !canEdit, run: () => void restore() }]
+    : [
+      { label: 'Add to collection', icon: 'folder', hidden: !canEdit, run: () => setMoving(true) },
+      { label: 'Remove from collection', icon: 'x', hidden: !canEdit || !place.coll, run: () => void removeFromCollection() },
+      { label: 'Export', icon: 'download', run: () => onExport(ids) },
+      { label: 'Move to trash', icon: 'trash', danger: true, hidden: !canDelete, run: () => void toTrash() },
+    ]
+  const bar = <SelectionBar sel={sel} actions={actions} label="Selected references" />
+
+  const title = trash ? 'Trash' : place.coll ? collections.find((c) => c.id === place.coll)?.name ?? 'Collection' : library.name
+
+  return (
+    <div className={`ref-body${place.record ? ' has-record' : ''}`}>
+      <div className="ref-list-col">
+        {sel.selecting && !foot ? bar : <>
+        <div className="ref-head">
+          <NavToggle />
+          <h1 className="ref-title" title={title}>{title}</h1>
+          <label className="ref-search">
+            <Icon name="search" size={18} />
+            <input type="search" value={words} onChange={(e) => setWords(e.target.value)} placeholder="Search references" aria-label="Search references" />
+          </label>
+          {!query && (
+            <select className="ref-sort" value={sort} onChange={(e) => setSorted(e.target.value as Sort)} aria-label="Sort">
+              <option value="added">Date added</option>
+              <option value="title">Title</option>
+              <option value="author">First author</option>
+              <option value="year">Year</option>
+            </select>
+          )}
+          {shown.length > 0 && <IconButton icon="select" label="Select" onClick={sel.enter} />}
+          {trash && canDelete && (rows?.length ?? 0) > 0 && <Button kind="ghost" icon="trash" onClick={() => void empty()}>Empty trash</Button>}
+        </div>
+        {bar}</>}
+        <ErrorText error={error} />
+        <div className="ref-list" role="grid" aria-label="References" aria-busy={rows === null} {...sel.listProps}
+          ref={(el) => { box.current = el; sel.listProps.ref(el) }}>
+          {rows === null ? <Loading /> : shown.length === 0 ? (
+            query ? <Empty icon="search" text="No references match" />
+              : trash ? <Empty icon="trash" text="The trash is empty" />
+                : <Empty icon="references" text="No references yet">{canEdit && <Button kind="primary" icon="plus" onClick={onAdd}>Add reference</Button>}</Empty>
+          ) : (
+            <div style={{ paddingTop: win.padTop, paddingBottom: win.padBottom }}>
+              {shown.slice(win.start, win.end).map((r, k) => {
+                const i = win.start + k
+                return (
+                  <div key={r.id} role="row" {...sel.rowProps(i)} aria-current={place.record === r.id || undefined}
+                    className={`ref-row${place.record === r.id ? ' active' : ''}`} onClick={() => open(r.id)}>
+                    <span className="ref-check sel-slot" role="gridcell">
+                      <SelectMark on={sel.keys.has(r.id)} tab={sel.focus === i} label={r.title || 'reference'} onPick={(shift) => (shift ? extendTo(i) : toggle(i))} />
+                    </span>
+                    <button type="button" className="ref-row-main" tabIndex={-1} onClick={(e) => { e.stopPropagation(); open(r.id) }}>
+                      <span className="ref-row-title">{r.title || '(no title)'}</span>
+                      <span className="ref-row-sub">{[r.authors, r.container].filter(Boolean).join(' · ')}{r.year ? <span className="ref-sub-year">{(r.authors || r.container ? ' · ' : '') + r.year}</span> : null}</span>
+                    </button>
+                    <span className="ref-row-marks" aria-hidden>
+                      {r.hasNote && <Icon name="note" size={16} />}
+                      {r.hasFile && <Icon name="pdf" size={16} />}
+                    </span>
+                    <span className="ref-row-year">{r.year || ''}</span>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+        {rows !== null && <div className="ref-foot muted">{shown.length === 1 ? '1 reference' : `${shown.length.toLocaleString()} references`}</div>}
+      </div>
+      {place.record > 0 && (
+        <RecordPanel key={place.record} id={place.record} lib={library.id} collections={collections} canEdit={canEdit && !trash}
+          onClose={close} onChanged={onChanged} />
+      )}
+      {moving && <MoveDialog collections={collections} onClose={() => setMoving(false)} onPick={async (c) => {
+        await rapi.batch(library.id, { ids, addTo: c })
+        setMoving(false)
+        sel.clear()
+        toast(`Added to ${collections.find((x) => x.id === c)?.name ?? 'the collection'}`)
+        onChanged()
+      }} />}
+    </div>
+  )
+}
+
+/** MoveDialog picks a collection. */
+function MoveDialog({ collections, onClose, onPick }: { collections: Collection[]; onClose: () => void; onPick: (id: number) => Promise<void> }) {
+  const [error, setError] = useState<unknown>(null)
+  return (
+    <Dialog open title="Add to collection" onClose={onClose}>
+      <ErrorText error={error} />
+      {collections.length === 0 ? <p className="muted">Make a collection first.</p> : (
+        <ul className="ref-pick">
+          {collections.map((c) => (
+            <li key={c.id}><button type="button" onClick={() => onPick(c.id).catch(setError)}><Icon name="folder" size={20} />{c.name}</button></li>
+          ))}
+        </ul>
+      )}
+    </Dialog>
+  )
+}

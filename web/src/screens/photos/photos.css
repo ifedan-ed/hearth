@@ -1,0 +1,132 @@
+/* Photos (screens/photos): the timeline, the viewer, settings, trash.
+   Hearth's tokens only; the viewer is black, as every photo viewer is, so
+   the picture's colours read true in light and dark themes alike. */
+
+.ph-frame .app-content { overflow: hidden; }
+.ph-page { display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%; }
+.ph-bar { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 16px 0 4px; flex: none; }
+.ph-bar h1 { flex: 1; min-width: 0; font-size: var(--font-size-500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-bar-actions { display: flex; align-items: center; gap: 4px; }
+.ph-page > .selbar:not(.foot) { min-height: 52px; border-radius: 0; flex: none; }
+.ph-uploading { color: var(--muted); font-size: var(--font-size-300); margin-right: 6px; }
+.ph-page-body { padding: 8px 24px 64px; overflow-y: auto; flex: 1; min-height: 0; }
+.ph-page-body .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+
+/* The timeline: one scrolling box, the tiles placed absolutely in a
+   canvas as tall as the whole library. Its own scroll bar is hidden: the
+   scrubber stands in for it. */
+.ph-timeline { position: relative; flex: 1; min-height: 0; }
+.ph-scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; padding-right: 0; }
+.ph-scroll::-webkit-scrollbar { display: none; }
+.ph-canvas { position: relative; contain: strict; width: 100%; }
+.ph-day { position: absolute; left: 0; right: 48px; top: 0; height: 48px; display: flex; align-items: center; gap: 6px; padding: 0 8px; }
+.ph-day h3 { margin: 0; font-size: var(--font-size-400); font-weight: 600; }
+.ph-day-check { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--border-max);
+  background: transparent; color: transparent; padding: 0; cursor: pointer; opacity: 0; transition: opacity var(--duration-faster); }
+.ph-day:hover .ph-day-check, [data-selecting] .ph-day-check, .ph-day-check:focus-visible { opacity: 1; }
+.ph-day-check.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.ph-tile { position: absolute; left: 0; top: 0; overflow: hidden; border-radius: var(--radius-xs); }
+/* The picture: its placeholder behind, the thumbnail fading in over it;
+   pulled in from the edges when selected. */
+.ph-pic { position: absolute; inset: 0; overflow: hidden; background-color: var(--surface-3); background-size: cover; background-position: center; transition: transform var(--duration-fast); }
+.ph-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity var(--duration-normal); }
+.ph-pic img.in { opacity: 1; }
+.ph-tile.selected { background-color: var(--accent-soft); }
+.ph-tile.selected .ph-pic { transform: scale(.86); border-radius: var(--radius-sm); }
+.ph-open { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; padding: 0; background: transparent; cursor: pointer; -webkit-touch-callout: none; user-select: none; }
+.ph-open:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+/* The round check on the tile's corner (ui/selection draws and shows it). */
+.ph-check { position: absolute; top: 1px; left: 1px; z-index: 2; }
+.ph-mark { position: absolute; font-size: var(--font-size-200); font-weight: 600; color: var(--on-colour); text-shadow: 0 0 3px var(--overlay); pointer-events: none; display: inline-flex; align-items: center; gap: 2px; }
+.ph-duration { right: 6px; top: 6px; }
+.ph-live, .ph-raw { right: 6px; top: 6px; letter-spacing: .04em; font-size: var(--font-size-200); }
+.ph-fav { position: absolute; left: 6px; bottom: 4px; color: var(--on-colour); filter: drop-shadow(0 0 2px var(--overlay)); pointer-events: none; }
+
+/* The scrubber, on the timeline's right edge. */
+.ph-scrubber { position: absolute; top: 8px; bottom: 8px; right: 0; width: 48px; cursor: ns-resize; touch-action: none; user-select: none; z-index: 2; }
+.ph-year { position: absolute; right: 8px; top: 0; font-size: var(--font-size-200); color: var(--muted); margin-top: -.5em; pointer-events: none; }
+.ph-handle { position: absolute; right: 4px; top: 0; width: 20px; height: 3px; border-radius: var(--radius-xs); background: var(--accent); opacity: .6; pointer-events: none; }
+.ph-scrubber:hover .ph-handle, .ph-scrubber.dragging .ph-handle { opacity: 1; }
+.ph-scrub-label { position: absolute; right: 44px; top: 0; margin-top: -16px; padding: 4px 10px; border-radius: var(--radius-lg); white-space: nowrap; pointer-events: none;
+  background: var(--surface); color: var(--text); box-shadow: var(--shadow-8); font-size: var(--font-size-300); font-weight: 600; }
+
+/* The viewer: over everything, edge to edge. */
+.ph-viewer { position: fixed; inset: 0; z-index: 900; background: var(--media-bg); color: var(--on-colour); display: flex; }
+.ph-viewer-bar { position: absolute; left: 0; right: 0; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px;
+  padding: max(6px, var(--safe-top)) max(8px, var(--safe-right)) 6px max(8px, var(--safe-left));
+  background: linear-gradient(var(--overlay), transparent); }
+.ph-viewer.with-info .ph-viewer-bar { right: 360px; }
+.ph-viewer .icon-btn { color: var(--on-colour); }
+.ph-viewer .icon-btn:hover { background: var(--on-media-hover); }
+.ph-viewer-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.ph-viewer-title span { font-weight: 600; }
+.ph-viewer-title small { opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-viewer-actions { display: flex; gap: 2px; }
+.ph-stage { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; user-select: none; }
+.ph-picture { position: absolute; inset: 0; background-position: center; background-repeat: no-repeat; background-size: contain; transform-origin: center; will-change: transform; }
+.ph-picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; -webkit-user-drag: none; }
+.ph-picture .ph-high { opacity: 0; transition: opacity var(--duration-normal); }
+.ph-picture .ph-high.in { opacity: 1; }
+.ph-live-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.ph-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--media-bg); }
+.ph-nav { position: absolute; top: 50%; z-index: 2; transform: translateY(-50%); width: 48px; height: 48px; border-radius: 50%; border: 0;
+  background: var(--overlay); color: var(--on-colour); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.ph-nav:hover { background: color-mix(in srgb, var(--media-bg) 70%, transparent); }
+.ph-nav.prev { left: 12px; }
+.ph-nav.next { right: 12px; }
+.ph-live-btn { position: absolute; left: 12px; bottom: max(16px, var(--safe-bottom)); z-index: 2; display: inline-flex; align-items: center; gap: 4px;
+  min-height: 44px; padding: 0 16px; border-radius: var(--radius-lg); border: 0; background: var(--overlay); color: var(--on-colour); font-weight: 600; font-size: var(--font-size-200); cursor: pointer; }
+.ph-live-btn.on { background: var(--accent); }
+.ph-viewer-error { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; }
+
+/* The details panel: a column on a wide screen, a sheet on a phone. */
+.ph-info { width: 360px; flex: none; background: var(--surface); color: var(--text); overflow-y: auto; padding-bottom: var(--safe-bottom); }
+.ph-info header { display: flex; align-items: center; justify-content: space-between; padding: 12px 8px 4px 16px; }
+.ph-info header h2 { font-size: var(--font-size-400); margin: 0; }
+.ph-info .icon-btn { color: var(--text); }
+.ph-info .icon-btn:hover { background: var(--surface-2); }
+.ph-info dl { margin: 0; padding: 4px 16px; }
+.ph-info-row { display: flex; gap: 16px; padding: 10px 0; }
+.ph-info-row > svg { flex: none; color: var(--muted); margin-top: 2px; }
+.ph-info-row dt { font-weight: 600; overflow-wrap: anywhere; }
+.ph-info-row dd { margin: 2px 0 0; color: var(--muted); font-size: var(--font-size-300); overflow-wrap: anywhere; }
+.ph-info-row dd a { color: var(--accent); }
+.ph-info-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 16px 16px; }
+
+/* Settings and the trash. */
+.ph-settings { max-width: 720px; }
+.ph-settings section { margin-bottom: 28px; }
+.ph-settings h2 { font-size: var(--font-size-400); margin: 0 0 8px; }
+.ph-folders { list-style: none; margin: 0 0 12px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.ph-folders li { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 4px 4px 16px; }
+.ph-folders li + li { border-top: 1px solid var(--border); }
+.ph-folder-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ph-folder-actions { display: flex; }
+.ph-progress { margin: 0; color: var(--muted); }
+.ph-failed { color: var(--danger); }
+.ph-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; cursor: pointer; border-bottom: 1px solid var(--border); }
+.ph-trash-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.ph-trash { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 4px; }
+.ph-trash-tile { position: relative; display: block; width: 100%; aspect-ratio: 1; border: 0; padding: 0; overflow: hidden; cursor: pointer;
+  background: var(--surface-3) center / cover; border-radius: var(--radius-xs); }
+.ph-trash-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ph-trash-tile[aria-selected='true'] img { transform: scale(.86); border-radius: var(--radius-sm); }
+
+@media (max-width: 1099px) {
+  .ph-viewer.with-info .ph-viewer-bar { right: 0; }
+  /* The picture keeps the top of the screen above the sheet. */
+  .ph-viewer.with-info .ph-stage { flex: none; width: 100%; height: 40dvh; }
+  .ph-info { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: 60dvh; z-index: 4; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-28); }
+}
+@media (max-width: 599px) {
+  /* 16 px gutters for the days' titles (docs/design.md, "Phone", rule 10). */
+  .ph-page-body { padding: 8px 16px 48px; }
+  .ph-day { right: 0; padding: 0 16px; height: 40px; }
+  .ph-day h3 { font-size: var(--font-size-300); }
+  .ph-scrubber { width: 28px; }
+  .ph-year { display: none; }
+  .ph-handle { right: 2px; width: 6px; height: 44px; border-radius: var(--radius-xs); opacity: 0; transition: opacity var(--duration-slow); margin-top: -24px; }
+  .ph-scrubber.awake .ph-handle { opacity: .85; }
+  .ph-scrub-label { right: 24px; }
+  .ph-nav { display: none; }
+}

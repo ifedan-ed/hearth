@@ -1,0 +1,2 @@
+# Known vulnerabilities accepted on purpose, each with its reason.
+GO-2026-5051 go-smb2 can panic reading a hostile server's directory listing; no fixed version exists. internal/storage/smb recovers the panic into an error and drops the connection (2026-11-23).

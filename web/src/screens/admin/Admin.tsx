@@ -1,0 +1,988 @@
+// Admin sections: accounts, groups, team folders, jobs and the audit log.
+// Only shown to admins (the API refuses everyone else anyway).
+import { useEffect, useState, type FormEvent } from 'react'
+import { api, type Schemas, type User } from '../../api/client'
+import { useData } from '../../lib/data'
+import type { ScreenProps } from '../../shell/modules'
+import { ago, device, when } from '../../lib/format'
+import { useUsable } from '../../lib/usable'
+import { Icon } from '../../ui/icons'
+import { RowMenu } from '../../ui/rowmenu'
+import { ask, Avatar, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
+import { ExportDialog, KeepDialog, Reads, VerifyDialog } from './Reads'
+import '../settings/settings.css'
+import '../../ui/shared.css'
+
+// Each section is registered by its module (modules/admin.ts,
+// modules/files.ts) and drawn by the shared admin screen
+// (shell/Sections.tsx), which loads this file when one is first opened.
+
+// UsersSection is the Users section with the signed-in admin.
+export function UsersSection({ boot }: ScreenProps) {
+  return <Users me={boot.user!} />
+}
+
+// randomPassword makes a strong password for a new account or a reset:
+// 18 characters from an alphabet without look-alikes.
+function randomPassword() {
+  const abc = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  const bytes = crypto.getRandomValues(new Uint8Array(18))
+  return Array.from(bytes, (b) => abc[b % abc.length]).join('')
+}
+
+function Users({ me }: { me: User }) {
+  const [q, setQ] = useState('')
+  const [term, setTerm] = useState('')
+  useEffect(() => {
+    const t = setTimeout(() => setTerm(q.trim()), 200)
+    return () => clearTimeout(t)
+  }, [q])
+  const { data, reload } = useData(() => api<Schemas['UsersListOutputBody']>('GET', `/admin/users?q=${encodeURIComponent(term)}&limit=200`), [term])
+  const groups = useData(() => api<Schemas['GroupsOutputBody']>('GET', '/admin/groups'))
+  const [creating, setCreating] = useState(false)
+  const [open, setOpen] = useState<User | null>(null)
+  useUsable(data !== null)
+  const list = data?.users ?? []
+  return (
+    <div className="stack">
+      <div className="toolbar">
+        <label className="search-box grow">
+          <Icon name="search" size={18} />
+          <input type="search" placeholder="Search users" aria-label="Search users" value={q} onChange={(e) => setQ(e.target.value)} />
+        </label>
+        <Button kind="primary" icon="plus" onClick={() => setCreating(true)}>New user</Button>
+      </div>
+      {data === null ? <Loading /> : list.length === 0 ? <Empty icon="user" text="No users" /> : (
+        <ul className="list">
+          {list.map((u) => (
+            <li key={u.id}>
+              <button className="list-main" onClick={() => setOpen(u)}>
+                <Avatar name={u.displayName || u.username} />
+                <span className="list-text">
+                  <span className="list-title">{u.displayName || u.username}</span>
+                  <span className="muted">{u.username}{u.email ? ` · ${u.email}` : ''}</span>
+                </span>
+              </button>
+              <span className="badges">
+                {u.isAdmin && <Badge tone="accent">Admin</Badge>}
+                {u.kind === 'guest' && <Badge>Guest</Badge>}
+                {u.disabled && <Badge tone="warn">Disabled</Badge>}
+                {u.twoFactor && <Badge tone="ok">2FA</Badge>}
+              </span>
+              <span className="muted list-meta hide-phone">{u.lastLoginAt ? ago(u.lastLoginAt) : 'Never signed in'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <CreateUser open={creating} groups={groups.data?.groups ?? []} onClose={() => setCreating(false)} onCreated={() => { void reload(); void groups.reload() }} />
+      <UserDialog user={open} me={me} groups={groups.data?.groups ?? []} onClose={() => setOpen(null)} onChanged={(u) => { setOpen(u); void reload(); void groups.reload() }} />
+    </div>
+  )
+}
+
+function CreateUser({ open, groups, onClose, onCreated }: { open: boolean; groups: Schemas['GroupInfo'][]; onClose: () => void; onCreated: () => void }) {
+  const blank = { username: '', email: '', displayName: '', password: '', kind: 'user', isAdmin: false, groupIds: [] as number[] }
+  const [f, setF] = useState(blank)
+  const [made, setMade] = useState<{ username: string; password: string } | null>(null)
+  useEffect(() => {
+    if (open) setF({ ...blank, password: randomPassword() })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+  const save = useAction(async () => {
+    await api('POST', '/admin/users', { ...f, isAdmin: f.kind === 'guest' ? false : f.isAdmin })
+    setMade({ username: f.username, password: f.password })
+    onCreated()
+  })
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    void save.run()
+  }
+  const close = () => {
+    setMade(null)
+    save.setError(null)
+    onClose()
+  }
+  return (
+    <Dialog open={open} title={made ? 'User created' : 'New user'} onClose={close}>
+      {made ? (
+        <div className="stack">
+          <Copy value={made.username} label="Username" />
+          <Copy value={made.password} label="Password" />
+          <div className="actions"><Button kind="primary" onClick={close}>Done</Button></div>
+        </div>
+      ) : (
+        <form className="stack" onSubmit={submit}>
+          <Field label="Username" required maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9._@\-]*" autoCapitalize="none" spellCheck={false}
+            value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} autoFocus />
+          <Field label="Display name" maxLength={128} value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} />
+          <Field label="Email" type="email" maxLength={254} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+          <div className="field-row">
+            <Field label="Password" className="grow" required minLength={10} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="off" spellCheck={false} />
+            <IconButton icon="key" label="New password" type="button" onClick={() => setF({ ...f, password: randomPassword() })} />
+          </div>
+          <fieldset className="choice">
+            <legend>Account</legend>
+            {[['user', 'Member'], ['guest', 'Guest']].map(([k, label]) => (
+              <label key={k}><input type="radio" name="kind" checked={f.kind === k} onChange={() => setF({ ...f, kind: k })} />{label}</label>
+            ))}
+            {f.kind === 'user' && <label><input type="checkbox" checked={f.isAdmin} onChange={(e) => setF({ ...f, isAdmin: e.target.checked })} />Admin</label>}
+          </fieldset>
+          {groups.length > 0 && <GroupPicker groups={groups} value={f.groupIds} onChange={(groupIds) => setF({ ...f, groupIds })} />}
+          <ErrorText error={save.error} />
+          <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Create</Button></div>
+        </form>
+      )}
+    </Dialog>
+  )
+}
+
+export function GroupPicker({ groups, value, onChange }: { groups: { id: number; name: string }[]; value: number[]; onChange: (v: number[]) => void }) {
+  return (
+    <fieldset className="choice">
+      <legend>Groups</legend>
+      {groups.map((g) => (
+        <label key={g.id}>
+          <input type="checkbox" checked={value.includes(g.id)} onChange={(e) => onChange(e.target.checked ? [...value, g.id] : value.filter((x) => x !== g.id))} />
+          {g.name}
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
+function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | null; me: User; groups: Schemas['GroupInfo'][]; onClose: () => void; onChanged: (u: User | null) => void }) {
+  const [reset, setReset] = useState<string | null>(null)
+  const act = useAction(async (fn: () => Promise<void>) => fn())
+  useEffect(() => {
+    setReset(null)
+    act.setError(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id])
+  if (!user) return <Dialog open={false} title="" onClose={onClose}>{null}</Dialog>
+  const patch = (body: object) => act.run(async () => onChanged(await api<User>('PATCH', `/admin/users/${user.id}`, body)))
+  const self = user.id === me.id
+  return (
+    <Dialog open title={user.displayName || user.username} onClose={onClose} wide>
+      <div className="stack">
+        <div className="user-head">
+          <Avatar name={user.displayName || user.username} size={44} />
+          <div>
+            <div className="list-title">{user.username}</div>
+            <div className="muted">{user.email || 'No email'} · {user.lastLoginAt ? `Signed in ${ago(user.lastLoginAt).toLowerCase()}` : 'Never signed in'}</div>
+          </div>
+        </div>
+        <ErrorText error={act.error} />
+        <div className="setting">
+          <span>Disabled</span>
+          <Switch checked={user.disabled} label="Disabled" disabled={self} onChange={(v) => patch({ disabled: v })} />
+        </div>
+        {user.kind !== 'guest' && (
+          <div className="setting">
+            <span>Admin</span>
+            <Switch checked={user.isAdmin} label="Admin" onChange={(v) => patch({ isAdmin: v })} />
+          </div>
+        )}
+        {groups.length > 0 && (
+          <GroupPicker groups={groups} value={user.groups.map((g) => g.id)} onChange={(ids) => patch({ groupIds: ids })} />
+        )}
+        <QuotaSetting user={user} onSave={(quota) => patch({ quota })} />
+        <div className="setting setting-block">
+          <div className="setting-row">
+            <span>Password</span>
+            <Button onClick={() => setReset(randomPassword())}>Reset</Button>
+          </div>
+          {reset !== null && (
+            <form className="stack" onSubmit={(e) => { e.preventDefault(); void act.run(async () => { await api('POST', `/admin/users/${user.id}/password`, { password: reset }); toast('Password set'); }) }}>
+              <Copy value={reset} label="New password" />
+              <div className="actions"><Button kind="primary" type="submit" busy={act.busy}>Set password</Button></div>
+            </form>
+          )}
+        </div>
+        {user.twoFactor && (
+          <div className="setting">
+            <span>Two-factor</span>
+            <Button onClick={() => act.run(async () => {
+              if (!(await ask(`Remove ${user.username}'s authenticator app, passkeys and backup codes?`, 'Reset two-factor'))) return
+              await api('POST', `/admin/users/${user.id}/reset-two-factor`)
+              onChanged(await api<User>('GET', `/admin/users/${user.id}`))
+            })}>Reset</Button>
+          </div>
+        )}
+        {!self && (
+          <div className="setting">
+            <span>Devices</span>
+            <Button onClick={() => act.run(async () => {
+              if (!(await ask(`Sign ${user.username} out everywhere and wipe Hearth from their apps?`, 'Wipe devices'))) return
+              const w = await api<Schemas['Wiped']>('POST', `/admin/users/${user.id}/wipe`)
+              toast(w.apps ? `Wiped: ${w.apps} ${w.apps === 1 ? 'app' : 'apps'} told to delete Hearth's data` : 'Signed out everywhere')
+            })}>Wipe</Button>
+          </div>
+        )}
+        {!self && (
+          <div className="danger-zone">
+            <Button kind="danger" icon="trash" onClick={() => act.run(async () => {
+              if (!(await ask(`Delete ${user.username} and everything theirs?`, 'Delete user'))) return
+              await api('DELETE', `/admin/users/${user.id}`)
+              toast('User deleted')
+              onChanged(null)
+            })}>Delete user</Button>
+          </div>
+        )}
+      </div>
+    </Dialog>
+  )
+}
+
+export function Groups() {
+  const { data, reload } = useData(() => api<Schemas['GroupsOutputBody']>('GET', '/admin/groups'))
+  const [name, setName] = useState('')
+  const [open, setOpen] = useState<Schemas['GroupInfo'] | null>(null)
+  const create = useAction(async () => {
+    await api('POST', '/admin/groups', { name })
+    setName('')
+    await reload()
+  })
+  useUsable(data !== null)
+  const list = data?.groups ?? []
+  return (
+    <div className="stack">
+      <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void create.run() }}>
+        <Field label="Group name" required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
+        <Button kind="primary" icon="plus" type="submit" busy={create.busy}>Create</Button>
+      </form>
+      <ErrorText error={create.error} />
+      {data === null ? <Loading /> : list.length === 0 ? <Empty icon="users" text="No groups" /> : (
+        <ul className="list">
+          {list.map((g) => (
+            <li key={g.id}>
+              <button className="list-main" onClick={() => setOpen(g)}>
+                <span className="list-icon"><Icon name="users" /></span>
+                <span className="list-text"><span className="list-title">{g.name}</span></span>
+              </button>
+              <span className="muted list-meta">{g.members}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <GroupDialog group={open} onClose={() => setOpen(null)} onChanged={() => { setOpen(null); void reload() }} />
+    </div>
+  )
+}
+
+function GroupDialog({ group, onClose, onChanged }: { group: Schemas['GroupInfo'] | null; onClose: () => void; onChanged: () => void }) {
+  const [name, setName] = useState('')
+  const members = useData(async () => (group ? api<Schemas['GroupMembersOutputBody']>('GET', `/admin/groups/${group.id}/members`) : null), [group?.id])
+  const act = useAction(async (fn: () => Promise<void>) => fn())
+  useEffect(() => setName(group?.name ?? ''), [group])
+  if (!group) return <Dialog open={false} title="" onClose={onClose}>{null}</Dialog>
+  return (
+    <Dialog open title={group.name} onClose={onClose}>
+      <div className="stack">
+        <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void act.run(async () => { await api('PATCH', `/admin/groups/${group.id}`, { name }); onChanged() }) }}>
+          <Field label="Name" required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
+          <Button type="submit">Rename</Button>
+        </form>
+        <ErrorText error={act.error} />
+        {members.data && ((members.data.members ?? []).length === 0 ? <p className="muted">No members</p> : (
+          <ul className="list compact">
+            {(members.data.members ?? []).map((p) => (
+              <li key={p.id}>
+                <span className="list-main"><Avatar name={p.displayName || p.username} size={28} /><span className="list-text"><span className="list-title">{p.displayName || p.username}</span><span className="muted">{p.username}</span></span></span>
+                <span className="muted hide-phone">Group admin</span>
+                <Switch label={`Group admin: ${p.displayName || p.username}`} checked={p.admin} onChange={(admin) => void act.run(async () => { await api('PUT', `/admin/groups/${group.id}/admins/${p.id}`, { admin }); await members.reload() })} />
+              </li>
+            ))}
+          </ul>
+        ))}
+        <div className="danger-zone">
+          <Button kind="danger" icon="trash" onClick={() => act.run(async () => {
+            if (!(await ask(`Delete the group ${group.name}?`, 'Delete group'))) return
+            await api('DELETE', `/admin/groups/${group.id}`)
+            onChanged()
+          })}>Delete group</Button>
+        </div>
+      </div>
+    </Dialog>
+  )
+}
+
+const filters = [
+  { value: '', title: 'All' },
+  { value: 'signin.', title: 'Sign-ins' },
+  { value: 'security.', title: 'Security' },
+  { value: 'admin.', title: 'Admin' },
+  // The audit of reads (O6): a list of its own, not a prefix.
+  { value: 'reads', title: 'Reads' },
+]
+
+// actionText writes an audit action as words: "admin.user_created" is
+// "User created".
+// The sign-in group's names say little without the group ("signin.ok"
+// read as "Ok"); the others read as they are ("App password created").
+const SIGNIN_WORDS: Record<string, string> = {
+  'signin.ok': 'Signed in', 'signin.failed': 'Sign-in failed', 'signin.throttled': 'Sign-in held back (too many tries)',
+  'signin.signout': 'Signed out', 'signin.second_factor_failed': 'Second factor failed',
+  'signin.sso_logout': 'Signed out by the organisation', 'identity.linked': 'Linked to the organisation',
+  'identity.account_created': 'Account made at first sign-in', 'identity.disabled_by_provider': 'Disabled by the organisation',
+  'identity.enabled_by_provider': 'Enabled by the organisation', 'admin.sso_changed': 'Organisation sign-in changed',
+  'admin.mail_provisioning_changed': 'Mailboxes changed',
+}
+
+function actionText(a: string) {
+  if (SIGNIN_WORDS[a]) return SIGNIN_WORDS[a]
+  const s = a.slice(a.indexOf('.') + 1).replace(/_/g, ' ')
+  return s[0].toUpperCase() + s.slice(1)
+}
+
+export function Audit() {
+  const [prefix, setPrefix] = useState('')
+  const [entries, setEntries] = useState<Schemas['Entry'][] | null>(null)
+  const [more, setMore] = useState(false)
+  const load = async (before: number) => {
+    const r = await api<Schemas['AuditOutputBody']>('GET', `/admin/audit?prefix=${prefix}&before=${before}&limit=100`)
+    const got = r.entries ?? []
+    setEntries((xs) => (before ? [...(xs ?? []), ...got] : got))
+    setMore(got.length === 100)
+  }
+  const [dialog, setDialog] = useState<'export' | 'keep' | 'verify' | null>(null)
+  const reads = prefix === 'reads'
+  useEffect(() => {
+    setEntries(null)
+    if (!reads) void load(0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefix])
+  useUsable(reads || entries !== null)
+  return (
+    <div className="stack">
+      <div className="toolbar">
+        <span className="grow" />
+        <IconButton icon="certificate" label="Verify" onClick={() => setDialog('verify')} />
+        <IconButton icon="download" label="Export" onClick={() => setDialog('export')} />
+        <IconButton icon="tune" label="Keep entries" onClick={() => setDialog('keep')} />
+      </div>
+      <div className="segmented" role="tablist" aria-label="Filter">
+        {filters.map((f) => <button key={f.value} role="tab" aria-selected={prefix === f.value} onClick={() => setPrefix(f.value)}>{f.title}</button>)}
+      </div>
+      <ExportDialog open={dialog === 'export'} onClose={() => setDialog(null)} />
+      <KeepDialog open={dialog === 'keep'} onClose={() => setDialog(null)} />
+      <VerifyDialog open={dialog === 'verify'} onClose={() => setDialog(null)} />
+      {reads ? <Reads /> : entries === null ? <Loading /> : entries.length === 0 ? <Empty icon="list" text="Nothing yet" /> : (
+        <ul className="list audit">
+          {entries.map((e) => (
+            <li key={e.id}>
+              <span className="list-main"><span className="list-text">
+                <span className="list-title">{actionText(e.action)}{e.targetName && <span className="muted"> · {e.targetName}</span>}</span>
+                <span className="muted">{e.actorName || 'Someone'} · {e.ip || 'no address'} · {device(e.userAgent)}</span>
+              </span></span>
+              <time className="muted list-meta" dateTime={e.at} title={when(e.at)}>{ago(e.at)}</time>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!reads && more && <div className="actions"><Button onClick={() => entries && load(entries[entries.length - 1].id)}>More</Button></div>}
+    </div>
+  )
+}
+
+// Sizes are typed and shown in GB (decimal, as disks are sold).
+const GB = 1_000_000_000
+
+export function formatBytes(n: number): string {
+  if (n < 0) return 'No limit'
+  if (n < 1000) return `${n} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let v = n / 1000
+  let i = 0
+  while (v >= 1000 && i < units.length - 1) {
+    v /= 1000
+    i++
+  }
+  return `${v < 10 ? v.toFixed(1).replace(/\.0$/, '') : Math.round(v)} ${units[i]}`
+}
+
+// gbOrNone reads a quota typed in GB; empty is no limit.
+function gbOrNone(text: string): number {
+  const t = text.trim()
+  if (!t) return -1
+  const n = Number(t.replace(',', '.'))
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * GB) : NaN
+}
+
+function QuotaSetting({ user, onSave }: { user: User; onSave: (quota: number) => void }) {
+  const [text, setText] = useState(user.quota < 0 ? '' : String(user.quota / GB))
+  const usage = useData(() => api<Schemas['UsageOutputBody']>('GET', `/admin/users/${user.id}/usage`), [user.id])
+  const value = gbOrNone(text)
+  return (
+    <form className="setting" onSubmit={(e) => { e.preventDefault(); if (!Number.isNaN(value)) onSave(value) }}>
+      <span>Quota <span className="muted">{usage.data ? formatBytes(usage.data.used) + ' used' : ''}</span></span>
+      <span className="row">
+        <input className="quota-input" aria-label="Quota in GB" inputMode="decimal" placeholder="No limit" value={text}
+          onChange={(e) => setText(e.target.value)} aria-invalid={Number.isNaN(value) || undefined} />
+        <span className="muted">GB</span>
+        <Button type="submit" disabled={Number.isNaN(value) || value === user.quota}>Save</Button>
+      </span>
+    </form>
+  )
+}
+
+// Spaces (sharing step S5): every space, its managers, its libraries'
+// size and quota. Team folders became spaces, so this replaced the Team
+// folders page. A space opens to its quotas, Add manager (for a space
+// whose managers have gone; a team folder's space starts with none) and,
+// for a space that is no team's, Delete.
+export function Spaces() {
+  const { data, reload } = useData(() => api<Schemas['AdminSpacesOutputBody']>('GET', '/admin/spaces'))
+  const [open, setOpen] = useState<Schemas['AdminSpace'] | null>(null)
+  useUsable(data !== null)
+  const list = data?.spaces ?? []
+  const used = (s: Schemas['AdminSpace']) => s.libraries.reduce((n, l) => n + l.used, 0)
+  return (
+    <div className="stack">
+      {data === null ? <Loading /> : list.length === 0 ? <Empty icon="spaces" text="No spaces" /> : (
+        <ul className="list" aria-label="Spaces">
+          {list.map((s) => (
+            <li key={s.id}>
+              <button className="list-main" onClick={() => setOpen(s)}>
+                <span className="list-icon"><Icon name={s.teamName ? 'users' : 'spaces'} /></span>
+                <span className="list-text">
+                  <span className="list-title">{s.title}</span>
+                  <span className="muted">{s.managers.join(', ') || 'No managers'}</span>
+                </span>
+              </button>
+              <span className="muted list-meta">{formatBytes(used(s))}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <SpaceDialog space={open} onClose={() => setOpen(null)} onSaved={(close) => { if (close) setOpen(null); void reload() }} />
+    </div>
+  )
+}
+
+function SpaceDialog({ space, onClose, onSaved }: { space: Schemas['AdminSpace'] | null; onClose: () => void; onSaved: (close: boolean) => void }) {
+  const [quotas, setQuotas] = useState<Record<number, string>>({})
+  const [pick, setPick] = useState('')
+  const people = useData(async () => (space ? api<Schemas['UsersListOutputBody']>('GET', '/admin/users?limit=200') : null), [space?.id])
+  useEffect(() => {
+    setQuotas(Object.fromEntries((space?.libraries ?? []).map((l) => [l.id, l.quota >= 0 ? String(l.quota / GB) : ''])))
+    setPick('')
+  }, [space])
+  const save = useAction(async () => {
+    for (const l of space?.libraries ?? []) {
+      const q = gbOrNone(quotas[l.id] ?? '')
+      if (q !== l.quota) await api('PUT', `/admin/libraries/${l.id}/quota`, { quota: q })
+    }
+    toast('Saved')
+    onSaved(true)
+  })
+  const manager = useAction(async () => {
+    await api('POST', `/admin/spaces/${space!.id}/managers`, { userId: Number(pick) })
+    setPick('')
+    toast('Manager added')
+    onSaved(true)
+  })
+  const del = useAction(async () => {
+    if (!space || !(await ask(`Delete ${space.title} and everything in it?`, 'Delete space'))) return
+    await api('DELETE', `/admin/spaces/${space.id}`)
+    onSaved(true)
+  })
+  const members = (people.data?.users ?? []).filter((u) => u.kind !== 'guest')
+  const bad = (space?.libraries ?? []).some((l) => Number.isNaN(gbOrNone(quotas[l.id] ?? '')))
+  return (
+    <Dialog open={space !== null} title={space?.title ?? ''} onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void save.run() }}>
+        {(space?.libraries ?? []).map((l) => (
+          <Field key={l.id} label={`${l.title}: ${formatBytes(l.used)} used, quota in GB`} inputMode="decimal" placeholder="No limit"
+            value={quotas[l.id] ?? ''} onChange={(e) => setQuotas({ ...quotas, [l.id]: e.target.value })} />
+        ))}
+        <div className="field">
+          <label htmlFor="space-manager">Add manager</label>
+          <div className="row">
+            <select id="space-manager" value={pick} onChange={(e) => setPick(e.target.value)}>
+              <option value="">Choose a member</option>
+              {members.map((u) => <option key={u.id} value={u.id}>{u.displayName || u.username}</option>)}
+            </select>
+            <Button type="button" icon="plus" disabled={!pick} busy={manager.busy} onClick={() => void manager.run()}>Add</Button>
+          </div>
+        </div>
+        <ErrorText error={save.error || manager.error || del.error} />
+        <div className="actions">
+          {space && !space.teamName && <Button kind="danger" type="button" icon="trash" onClick={() => void del.run()}>Delete</Button>}
+          <span className="grow" />
+          <Button kind="primary" type="submit" busy={save.busy} disabled={bad}>Save</Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+const jobStates = [
+  { value: '', title: 'All' },
+  { value: 'pending', title: 'Waiting' },
+  { value: 'running', title: 'Running' },
+  { value: 'failed', title: 'Failed' },
+  { value: 'done', title: 'Done' },
+]
+
+// Lanes are background work (Photos' stages): each lane's jobs at once of
+// its width, how many wait, and why its backlog waits when it does.
+function Lanes({ lanes, load }: { lanes: Schemas['LaneState'][]; load?: Schemas['JobLoad'] }) {
+  return (
+    <section aria-label="Background work">
+      <h2 className="section-title">Background work</h2>
+      {load && <p className="muted">Server: memory {Math.round(load.memory)} %, processors {Math.round(load.cpu)} %</p>}
+      <ul className="list audit">
+        {lanes.map((l) => (
+          <li key={l.name}>
+            <span className="list-main"><span className="list-text">
+              <span className="list-title">{l.name}</span>
+              <span className="muted">
+                {l.running} of {l.width} running · {l.waiting.toLocaleString()} waiting{l.failed ? ` · ${l.failed} failed` : ''}
+                {l.rate >= 0 ? ` · ${l.rate} a minute` : ''}
+              </span>
+            </span></span>
+            <Badge tone={l.held ? 'warn' : l.running ? 'accent' : 'neutral'}>{l.held ? `Paused: ${l.held}` : l.running ? 'Working' : 'Idle'}</Badge>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+export function Jobs() {
+  const [state, setState] = useState('')
+  const { data, reload } = useData(() => api<Schemas['JobsOutputBody']>('GET', `/admin/jobs?state=${state}`), [state])
+  const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); await reload() })
+  useUsable(data !== null)
+  const tone = (s: string) => (s === 'failed' ? 'warn' : s === 'done' ? 'ok' : s === 'running' ? 'accent' : 'neutral') as 'warn' | 'ok' | 'accent' | 'neutral'
+  return (
+    <div className="stack">
+      <div className="segmented" role="tablist" aria-label="State">
+        {jobStates.map((s) => (
+          <button key={s.value} role="tab" aria-selected={state === s.value} onClick={() => setState(s.value)}>
+            {s.title}{s.value && data ? ` ${data.counts[s.value] ?? 0}` : ''}
+          </button>
+        ))}
+      </div>
+      <ErrorText error={act.error} />
+      {data && data.lanes.length > 0 && <Lanes lanes={data.lanes} load={data.load} />}
+      {data === null ? <Loading /> : data.jobs.length === 0 ? <Empty icon="list" text="No jobs" /> : (
+        <ul className="list audit">
+          {data.jobs.map((j) => (
+            <li key={j.id}>
+              <span className="list-main"><span className="list-text">
+                <span className="list-title">{j.kind}{j.key && j.key !== 'recurring' ? <span className="muted"> · {j.key}</span> : ''}</span>
+                <span className="muted">
+                  {j.state === 'pending' || j.state === 'running' ? `Due ${when(j.runAt)}` : `Finished ${j.finishedAt ? ago(j.finishedAt) : ''}`}
+                  {j.attempts > 0 ? ` · attempt ${j.attempts} of ${j.maxAttempts}` : ''}
+                </span>
+                {j.lastError && <span className="job-error">{j.lastError}</span>}
+              </span></span>
+              <Badge tone={tone(j.state)}>{j.state === 'pending' ? 'Waiting' : j.state[0].toUpperCase() + j.state.slice(1)}</Badge>
+              {j.state === 'failed' && <Button kind="ghost" onClick={() => act.run(() => api('POST', `/admin/jobs/${j.id}/retry`))}>Retry</Button>}
+              {j.state !== 'running' && <IconButton icon="trash" label={`Remove ${j.kind}`} onClick={() => act.run(() => api('DELETE', `/admin/jobs/${j.id}`))} />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+// Invitations (docs/plans/organisations.md, O1): admins, and a group's
+// admins for their groups, invite by address; the person chooses their
+// own sign-in from the mailed link. The server decides who sees and may
+// change which invitation; the groups offered are the ones this person
+// may invite into.
+const INVITE_DAYS = [1, 3, 7, 14, 30]
+
+function endsIn(iso: string, now = Date.now()): string {
+  const days = Math.ceil((Date.parse(iso) - now) / 86_400_000)
+  return days <= 1 ? 'Ends today' : `Ends in ${days} days`
+}
+
+export function Invites({ boot }: ScreenProps) {
+  const { data, reload } = useData(() => api<Schemas['InvitesOutputBody']>('GET', '/admin/invites'))
+  const [inviting, setInviting] = useState(false)
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; inv: Schemas['Invite'] } | null>(null)
+  const act = useAction(async (fn: () => Promise<void>) => fn())
+  useUsable(data !== null)
+  const list = data?.invites ?? []
+  const groupsOnly = !boot.user?.isAdmin
+  return (
+    <div className="stack">
+      <div className="toolbar">
+        <span className="grow" />
+        <Button kind="primary" icon="plus" onClick={() => setInviting(true)} disabled={groupsOnly && (data?.groups ?? []).length === 0}>Invite</Button>
+      </div>
+      <ErrorText error={act.error} />
+      {data === null ? <Loading /> : list.length === 0 ? <Empty icon="mail" text="No open invitations" /> : (
+        <ul className="list">
+          {list.map((inv) => (
+            <li key={inv.id}>
+              <span className="list-main">
+                <Avatar name={inv.displayName || inv.email} />
+                <span className="list-text">
+                  <span className="list-title">{inv.displayName || inv.email}</span>
+                  <span className="muted">{[inv.displayName ? inv.email : '', ...(inv.groups ?? []).map((g) => g.name)].filter(Boolean).join(' · ')}</span>
+                </span>
+              </span>
+              <span className="badges">{inv.expired && <Badge tone="warn">Expired</Badge>}</span>
+              {!inv.expired && <span className="muted list-meta hide-phone">{endsIn(inv.expiresAt)}</span>}
+              <IconButton icon="more" label={`Actions for ${inv.email}`} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ at: { x: r.right - 200, y: r.bottom + 4 }, inv }) }} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {menu && <RowMenu at={menu.at} close={() => setMenu(null)} actions={[
+        { label: 'Resend', icon: 'mail', run: () => void act.run(async () => { await api('POST', `/admin/invites/${menu.inv.id}/resend`); toast('Sent'); await reload() }) },
+        { label: 'Revoke', icon: 'trash', danger: true, run: () => void act.run(async () => {
+          if (!(await ask(`Revoke the invitation to ${menu.inv.email}?`, 'Revoke'))) return
+          await api('DELETE', `/admin/invites/${menu.inv.id}`)
+          await reload()
+        }) },
+      ]} />}
+      <InviteDialog open={inviting} groups={data?.groups ?? []} groupsOnly={groupsOnly} onClose={() => setInviting(false)} onSent={() => { setInviting(false); toast('Invitation sent'); void reload() }} />
+    </div>
+  )
+}
+
+function InviteDialog({ open, groups, groupsOnly, onClose, onSent }: { open: boolean; groups: Schemas['Group'][]; groupsOnly: boolean; onClose: () => void; onSent: () => void }) {
+  const blank = { email: '', displayName: '', groupIds: [] as number[], days: 7 }
+  const [f, setF] = useState(blank)
+  const send = useAction(async () => {
+    await api('POST', '/admin/invites', f)
+    onSent()
+  })
+  useEffect(() => {
+    if (open) {
+      // A group's admin with one group invites into it.
+      setF({ ...blank, groupIds: groupsOnly && groups.length === 1 ? [groups[0].id] : [] })
+      send.setError(null)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+  return (
+    <Dialog open={open} title="Invite" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void send.run() }}>
+        <Field label="Email" type="email" required maxLength={254} autoCapitalize="none" spellCheck={false} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoFocus />
+        <Field label="Name" maxLength={128} value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} />
+        {groups.length > 0 && <GroupPicker groups={groups} value={f.groupIds} onChange={(groupIds) => setF({ ...f, groupIds })} />}
+        <div className="field">
+          <label htmlFor="invite-days">Valid for</label>
+          <select id="invite-days" value={f.days} onChange={(e) => setF({ ...f, days: Number(e.target.value) })}>
+            {INVITE_DAYS.map((d) => <option key={d} value={d}>{d === 1 ? '1 day' : `${d} days`}</option>)}
+          </select>
+        </div>
+        <ErrorText error={send.error} />
+        <div className="actions"><Button kind="primary" type="submit" busy={send.busy} disabled={groupsOnly && f.groupIds.length === 0}>Send</Button></div>
+      </form>
+    </Dialog>
+  )
+}
+
+// Security (docs/plans/organisations.md, O2): two-factor required for
+// everyone or for chosen groups, each with its grace period, and the ways
+// that count. Nothing is required until a policy is saved here.
+const WAYS: { id: string; title: string }[] = [
+  { id: 'totp', title: 'Authenticator app' }, { id: 'passkey', title: 'Passkey' }, { id: 'email_code', title: 'Emailed code' },
+]
+
+// The areas an AI policy can keep the Copilot out of (O8).
+const AI_AREAS: { id: NonNullable<Schemas['Policy']['aiOffAreas']>[number]; title: string }[] = [
+  { id: 'mail', title: 'Mail' }, { id: 'files', title: 'Files' }, { id: 'calendar', title: 'Calendar' }, { id: 'notes', title: 'Notes' },
+]
+
+function policySummary(p: Schemas['Policy']) {
+  const grace = p.graceSignins === 0 || p.graceDays === 0 ? 'no grace' : `${p.graceSignins} sign-ins, ${p.graceDays} days`
+  const parts = [p.twoFactor ? `Two-factor · ${grace}` : 'Two-factor not required']
+  if (p.idleMinutes) parts.push(`Sign out after ${p.idleMinutes} min`)
+  if (p.maxHours) parts.push(`Longest session ${p.maxHours} h`)
+  if (p.ssoOnly) parts.push('Organisation sign-in only')
+  if (p.mailMode === 'organisation') parts.push('Organisation mail only')
+  if (p.mailMode === 'domains') parts.push(`Mail: ${(p.mailDomains ?? []).join(', ')}`)
+  if (p.noLinks) parts.push('No public links')
+  else {
+    if (p.linkPassword) parts.push('Links need a password')
+    if (p.linkDays) parts.push(`Links end within ${p.linkDays} ${p.linkDays === 1 ? 'day' : 'days'}`)
+  }
+  if (p.linksStopped) parts.push(`${p.linksStopped} ${p.linksStopped === 1 ? 'link stops' : 'links stop'}`)
+  if (p.noGuests) parts.push('No guests')
+  if (p.noFederation) parts.push('No other servers')
+  if (p.watermarkLinks && !p.noLinks) parts.push('Links watermarked')
+  if (p.watermarkViews) parts.push('Views watermarked')
+  if (p.watermarkOffice && (p.watermarkLinks || p.watermarkViews)) parts.push('Office watermarked')
+  if (p.auditReads) parts.push('Reads audited')
+  if (p.keepDays) parts.push(`Deleted files kept ${p.keepDays} days`)
+  if (p.copilotOff) parts.push('Copilot off')
+  else {
+    if (p.aiModels?.length) parts.push(`Models: ${p.aiModels.join(', ')}`)
+    if (p.noWebSearch) parts.push('No web search')
+    if (p.aiOffAreas?.length) parts.push(`Copilot kept out of ${p.aiOffAreas.join(', ')}`)
+  }
+  if (p.e2ee) parts.push(`${p.e2ee === 'required' ? 'End-to-end required' : 'End-to-end by default'}${p.plainFolders ? ` (${p.plainFolders} plain ${p.plainFolders === 1 ? 'folder' : 'folders'})` : ''}`)
+  return parts.join(' · ')
+}
+
+export function Security() {
+  const { data, reload } = useData(() => api<Schemas['PoliciesOutputBody']>('GET', '/admin/security'))
+  const [open, setOpen] = useState<Schemas['Policy'] | 'new' | null>(null)
+  const [preset, setPreset] = useState(false)
+  const act = useAction(async (fn: () => Promise<void>) => fn())
+  useUsable(data !== null)
+  if (!data) return <Loading />
+  const methods = data.methods ?? []
+  const setWay = (id: string, on: boolean) => void act.run(async () => {
+    await api('PUT', '/admin/security/methods', { methods: WAYS.map((w) => w.id).filter((w) => (w === id ? on : methods.includes(w))) })
+    await reload()
+  })
+  const policies = data.policies ?? []
+  return (
+    <div className="stack">
+      <fieldset className="choice">
+        <legend>Ways that count</legend>
+        {WAYS.map((w) => (
+          <label key={w.id}>
+            <input type="checkbox" checked={methods.includes(w.id)} disabled={act.busy || (w.id === 'email_code' && !data.mailOn && !methods.includes(w.id))}
+              onChange={(e) => setWay(w.id, e.target.checked)} />
+            {w.title}
+          </label>
+        ))}
+      </fieldset>
+      <ErrorText error={act.error} />
+      <div className="toolbar">
+        <span className="grow" />
+        <Button onClick={() => setPreset(true)}>Regulated preset</Button>
+        <Button kind="primary" icon="plus" onClick={() => setOpen('new')}>Add policy</Button>
+      </div>
+      <RegulatedDialog open={preset} onClose={() => setPreset(false)} onApplied={() => { setPreset(false); toast('Regulated preset applied to everyone'); void reload() }} />
+      {policies.length === 0 ? <Empty icon="shield" text="No policies" /> : (
+        <ul className="list">
+          {policies.map((p) => (
+            <li key={p.groupId}>
+              <button className="list-main" onClick={() => setOpen(p)}>
+                <span className="list-icon"><Icon name={p.groupId ? 'users' : 'shield'} /></span>
+                <span className="list-text"><span className="list-title">{p.groupId ? p.groupName : 'Everyone'}</span><span className="muted">{policySummary(p)}</span></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <PolicyDialog open={open} groups={data.groups ?? []} models={data.models ?? []} taken={policies.map((p) => p.groupId)} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); void reload() }} />
+    </div>
+  )
+}
+
+// The regulated preset (O11): what it sets, then Apply. It fills
+// everyone's policy; every value stays editable in it afterwards.
+function RegulatedDialog({ open, onClose, onApplied }: { open: boolean; onClose: () => void; onApplied: () => void }) {
+  const [lines, setLines] = useState<string[] | null>(null)
+  useEffect(() => {
+    if (open && lines === null) void api<Schemas['RegulatedOutputBody']>('GET', '/admin/security/regulated').then((r) => setLines(r.lines ?? []), () => setLines([]))
+  }, [open, lines])
+  const apply = useAction(async () => {
+    await api('POST', '/admin/security/regulated')
+    onApplied()
+  })
+  return (
+    <Dialog open={open} title="Regulated preset" onClose={onClose}>
+      <div className="stack">
+        {lines === null ? <Loading /> : <ul className="regulated-lines" aria-label="What it sets">{lines.map((l) => <li key={l}>{l}</li>)}</ul>}
+        <ErrorText error={apply.error} />
+        <div className="actions"><Button kind="primary" busy={apply.busy} onClick={() => void apply.run()}>Apply to everyone</Button></div>
+      </div>
+    </Dialog>
+  )
+}
+
+function PolicyDialog({ open, groups, models, taken, onClose, onSaved }: { open: Schemas['Policy'] | 'new' | null; groups: Schemas['Group'][]; models: string[]; taken: number[]; onClose: () => void; onSaved: () => void }) {
+  const existing = open && open !== 'new' ? open : null
+  const choices = [{ id: 0, name: 'Everyone' }, ...groups].filter((g) => !taken.includes(g.id))
+  const blank = { group: 0, twoFactor: true, graceSignins: 3, graceDays: 14, idleMinutes: 0, maxHours: 0, ssoOnly: false,
+    mailMode: '' as NonNullable<Schemas['Policy']['mailMode']>, mailDomains: '', e2ee: '' as NonNullable<Schemas['Policy']['e2ee']>,
+    noLinks: false, linkPassword: false, linkDays: 0, noGuests: false, noFederation: false, auditReads: false, keepDays: 0,
+    watermarkLinks: false, watermarkViews: false, watermarkOffice: false,
+    copilotOff: false, aiModels: [] as string[], noWebSearch: false, aiOffAreas: [] as NonNullable<Schemas['Policy']['aiOffAreas']> }
+  const [f, setF] = useState(blank)
+  const save = useAction(async () => {
+    const { group, mailDomains, ...rules } = f
+    await api('PUT', `/admin/security/policies/${group}`, { ...rules, mailDomains: mailDomains.split(/[\s,]+/).filter(Boolean) })
+    onSaved()
+  })
+  const remove = useAction(async () => {
+    if (!(await ask(`Remove the policy for ${existing!.groupId ? existing!.groupName : 'everyone'}?`, 'Remove'))) return
+    await api('DELETE', `/admin/security/policies/${existing!.groupId}`)
+    onSaved()
+  })
+  useEffect(() => {
+    if (!open) return
+    save.setError(null)
+    if (existing) setF({ group: existing.groupId, twoFactor: existing.twoFactor, graceSignins: existing.graceSignins, graceDays: existing.graceDays,
+      idleMinutes: existing.idleMinutes ?? 0, maxHours: existing.maxHours ?? 0, ssoOnly: existing.ssoOnly ?? false,
+      mailMode: existing.mailMode ?? '', mailDomains: (existing.mailDomains ?? []).join(', '), e2ee: existing.e2ee ?? '',
+      noLinks: existing.noLinks ?? false, linkPassword: existing.linkPassword ?? false, linkDays: existing.linkDays ?? 0,
+      noGuests: existing.noGuests ?? false, noFederation: existing.noFederation ?? false, auditReads: existing.auditReads ?? false,
+      keepDays: existing.keepDays ?? 0, copilotOff: existing.copilotOff ?? false, aiModels: existing.aiModels ?? [],
+      noWebSearch: existing.noWebSearch ?? false, aiOffAreas: existing.aiOffAreas ?? [],
+      watermarkLinks: existing.watermarkLinks ?? false, watermarkViews: existing.watermarkViews ?? false,
+      watermarkOffice: existing.watermarkOffice ?? false })
+    else setF({ ...blank, group: choices[0]?.id ?? 0 })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
+  const num = (v: string, hi: number) => Math.max(0, Math.min(hi, Math.floor(Number(v) || 0)))
+  return (
+    <Dialog open={open !== null} title={existing ? (existing.groupId ? existing.groupName : 'Everyone') : 'Add policy'} onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void save.run() }}>
+        {!existing && (
+          <div className="field">
+            <label htmlFor="policy-group">For</label>
+            <select id="policy-group" value={f.group} onChange={(e) => setF({ ...f, group: Number(e.target.value) })}>
+              {choices.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+          </div>
+        )}
+        <div className="setting">
+          <span className="setting-label"><strong>Two-factor required</strong></span>
+          <Switch label="Two-factor required" checked={f.twoFactor} onChange={(twoFactor) => setF({ ...f, twoFactor })} />
+        </div>
+        {f.twoFactor && (
+          <div className="field-row">
+            <Field label="Sign-ins allowed" type="number" inputMode="numeric" min={0} max={100} className="grow" value={f.graceSignins} onChange={(e) => setF({ ...f, graceSignins: num(e.target.value, 100) })} />
+            <Field label="Days allowed" type="number" inputMode="numeric" min={0} max={365} className="grow" value={f.graceDays} onChange={(e) => setF({ ...f, graceDays: num(e.target.value, 365) })} />
+          </div>
+        )}
+        <div className="field-row">
+          <Field label="Sign out after (minutes)" type="number" inputMode="numeric" min={5} max={1440} placeholder="Off" className="grow"
+            value={f.idleMinutes || ''} onChange={(e) => setF({ ...f, idleMinutes: num(e.target.value, 1440) })} />
+          <Field label="Longest session (hours)" type="number" inputMode="numeric" min={1} max={8760} placeholder="Off" className="grow"
+            value={f.maxHours || ''} onChange={(e) => setF({ ...f, maxHours: num(e.target.value, 8760) })} />
+        </div>
+        {/* The organisation's provider as the only way in (O10a); Hearth's
+            admins keep their own sign-in. */}
+        <div className="setting">
+          <span className="setting-label">Organisation sign-in only</span>
+          <Switch label="Organisation sign-in only" checked={f.ssoOnly} onChange={(ssoOnly) => setF({ ...f, ssoOnly })} />
+        </div>
+        {/* The mail policy: which mailboxes beside their own Hearth Mail one. */}
+        <div className="field">
+          <label htmlFor="policy-mail">Other mailboxes</label>
+          <select id="policy-mail" value={f.mailMode} onChange={(e) => setF({ ...f, mailMode: e.target.value as typeof f.mailMode })}>
+            <option value="">Any</option>
+            <option value="domains">Allowed domains only</option>
+            <option value="organisation">Organisation mail only</option>
+          </select>
+        </div>
+        {f.mailMode === 'domains' && (
+          <Field label="Allowed domains" required maxLength={2000} autoCapitalize="none" spellCheck={false} placeholder="hospital.org"
+            value={f.mailDomains} onChange={(e) => setF({ ...f, mailDomains: e.target.value })} />
+        )}
+        {/* The sharing policy (O5): each a switch, the days one number. */}
+        <div className="setting">
+          <span className="setting-label">Public links</span>
+          <Switch label="Public links" checked={!f.noLinks} onChange={(on) => setF({ ...f, noLinks: !on })} />
+        </div>
+        {!f.noLinks && (
+          <>
+            <div className="setting">
+              <span className="setting-label">Links need a password</span>
+              <Switch label="Links need a password" checked={f.linkPassword} onChange={(linkPassword) => setF({ ...f, linkPassword })} />
+            </div>
+            <Field label="Links end within (days)" type="number" inputMode="numeric" min={1} max={365} placeholder="No limit"
+              value={f.linkDays || ''} onChange={(e) => setF({ ...f, linkDays: num(e.target.value, 365) })} />
+          </>
+        )}
+        <div className="setting">
+          <span className="setting-label">Guests</span>
+          <Switch label="Guests" checked={!f.noGuests} onChange={(on) => setF({ ...f, noGuests: !on })} />
+        </div>
+        <div className="setting">
+          <span className="setting-label">Other servers</span>
+          <Switch label="Other servers" checked={!f.noFederation} onChange={(on) => setF({ ...f, noFederation: !on })} />
+        </div>
+        {/* Watermarks (O5): the viewer and the time on PDFs and pictures
+            shown through links, or opened view only by the people
+            covered; Office's secure view too. The server cannot read
+            end-to-end files, so they are never marked. */}
+        {!f.noLinks && (
+          <div className="setting">
+            <span className="setting-label">Watermark links</span>
+            <Switch label="Watermark links" checked={f.watermarkLinks} onChange={(watermarkLinks) => setF({ ...f, watermarkLinks })} />
+          </div>
+        )}
+        <div className="setting">
+          <span className="setting-label">Watermark view-only files</span>
+          <Switch label="Watermark view-only files" checked={f.watermarkViews} onChange={(watermarkViews) => setF({ ...f, watermarkViews })} />
+        </div>
+        {((f.watermarkLinks && !f.noLinks) || f.watermarkViews) && (
+          <>
+            <div className="setting">
+              <span className="setting-label">Watermark in Office</span>
+              <Switch label="Watermark in Office" checked={f.watermarkOffice} onChange={(watermarkOffice) => setF({ ...f, watermarkOffice })} />
+            </div>
+            <p className="muted">PDFs and pictures only; never end-to-end files.</p>
+          </>
+        )}
+        {/* The audit of reads (O6): off by default, personal data about staff. */}
+        <div className="setting">
+          <span className="setting-label">Audit reads</span>
+          <Switch label="Audit reads" checked={f.auditReads} onChange={(auditReads) => setF({ ...f, auditReads })} />
+        </div>
+        {/* The AI policy (O8): the Copilot, its models, web search, areas. */}
+        <div className="setting">
+          <span className="setting-label">Copilot</span>
+          <Switch label="Copilot" checked={!f.copilotOff} onChange={(on) => setF({ ...f, copilotOff: !on })} />
+        </div>
+        {!f.copilotOff && (
+          <>
+            {models.length > 1 && (
+              <fieldset className="choice">
+                <legend>Models</legend>
+                {models.map((m) => (
+                  <label key={m}>
+                    <input type="checkbox" checked={f.aiModels.includes(m)}
+                      onChange={(e) => setF({ ...f, aiModels: e.target.checked ? [...f.aiModels, m] : f.aiModels.filter((x) => x !== m) })} />
+                    {m}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            <div className="setting">
+              <span className="setting-label">Web search</span>
+              <Switch label="Web search" checked={!f.noWebSearch} onChange={(on) => setF({ ...f, noWebSearch: !on })} />
+            </div>
+            <fieldset className="choice">
+              <legend>Copilot may reach</legend>
+              {AI_AREAS.map((a) => (
+                <label key={a.id}>
+                  <input type="checkbox" checked={!f.aiOffAreas.includes(a.id)}
+                    onChange={(e) => setF({ ...f, aiOffAreas: e.target.checked ? f.aiOffAreas.filter((x) => x !== a.id) : [...f.aiOffAreas, a.id] })} />
+                  {a.title}
+                </label>
+              ))}
+            </fieldset>
+            <p className="muted">Health data needs an agreement with each model's provider (a BAA or a DPA).</p>
+          </>
+        )}
+        {/* Retention (O7): deleted files and old versions kept so long. */}
+        <Field label="Keep deleted files (days)" type="number" inputMode="numeric" min={1} max={36500} placeholder="As usual"
+          value={f.keepDays || ''} onChange={(e) => setF({ ...f, keepDays: num(e.target.value, 36500) })} />
+        {/* The encryption policy for folders made at the top of one's
+            files (O4): never encryption at rest for the whole server. */}
+        <div className="field">
+          <label htmlFor="policy-e2ee">New folders</label>
+          <select id="policy-e2ee" value={f.e2ee} onChange={(e) => setF({ ...f, e2ee: e.target.value as typeof f.e2ee })}>
+            <option value="">As each person chooses</option>
+            <option value="default">End-to-end by default</option>
+            <option value="required">End-to-end required</option>
+          </select>
+        </div>
+        {f.e2ee && <p className="muted">No previews, search, Copilot or Office in end-to-end folders.</p>}
+        <ErrorText error={save.error ?? remove.error} />
+        <div className="actions">
+          {existing && <Button kind="danger" type="button" busy={remove.busy} onClick={() => void remove.run()}>Remove</Button>}
+          <Button kind="primary" type="submit" busy={save.busy} disabled={!existing && choices.length === 0}>Save</Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}

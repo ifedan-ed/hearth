@@ -1,0 +1,32 @@
+// Administration: users, groups, jobs, the audit log, the weekly summary
+// and the design system's catalogue (other modules add their own
+// sections), for admins only.
+import { lazyNamed, type HearthModule } from '../shell/modules'
+
+const sections = () => import('../screens/admin/Admin')
+
+export const admin: HearthModule = {
+  id: 'admin', name: 'Administration', icon: 'shield', route: '/admin', order: 95, kind: 'page',
+  // A group's admins see Administration too, with Invitations alone.
+  visible: (u) => u.isAdmin || u.groupAdmin,
+  screen: lazyNamed(() => import('../shell/Sections'), 'AdminScreen'),
+  admin: [
+    { id: 'users', title: 'Users', icon: 'user', order: 10, component: lazyNamed(sections, 'UsersSection') },
+    { id: 'invites', title: 'Invitations', icon: 'mail', order: 15, groupAdmins: true, component: lazyNamed(sections, 'Invites') },
+    { id: 'security', title: 'Security', icon: 'shield', order: 25, component: lazyNamed(sections, 'Security') },
+    // The organisation's identity provider (docs/plans/organisations.md, O10a).
+    { id: 'signin', title: 'Sign-in', icon: 'key', order: 26, component: lazyNamed(() => import('../screens/admin/SignInProvider'), 'SignInProvider') },
+    // New members' Hearth Mail mailboxes (internal/mailprov).
+    { id: 'mailboxes', title: 'Mailboxes', icon: 'mail', order: 27, component: lazyNamed(() => import('../screens/admin/Mailboxes'), 'Mailboxes') },
+    // Legal holds (docs/plans/organisations.md, O7).
+    { id: 'holds', title: 'Legal holds', icon: 'lock', order: 28, component: lazyNamed(() => import('../screens/admin/Holds'), 'Holds') },
+    { id: 'groups', title: 'Groups', icon: 'users', order: 20, component: lazyNamed(sections, 'Groups') },
+    // Hearth's own native app builds (internal/appreleases).
+    { id: 'apps', title: 'Get the apps', icon: 'device', order: 45, component: lazyNamed(() => import('../screens/admin/Apps'), 'Apps') },
+    { id: 'jobs', title: 'Jobs', icon: 'clock', order: 50, component: lazyNamed(sections, 'Jobs') },
+    { id: 'audit', title: 'Audit log', icon: 'list', order: 60, component: lazyNamed(sections, 'Audit') },
+    { id: 'digest', title: 'Weekly summary', icon: 'mail', order: 65, component: lazyNamed(() => import('../screens/admin/Digest'), 'Digest') },
+    // The design system's catalogue (docs/design-system.md).
+    { id: 'design', title: 'Design system', icon: 'palette', order: 99, component: lazyNamed(() => import('../screens/admin/Design'), 'Design') },
+  ],
+}

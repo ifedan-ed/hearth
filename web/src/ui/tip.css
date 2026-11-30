@@ -1,0 +1,28 @@
+/* Tooltip (docs/design-system.md, "Tooltips"): Fluent's small label for
+   what an item does not say itself (a file's folder), under the element
+   it belongs to, after a short pause on hover or keyboard focus. Any
+   element with data-tip="text" gets one; the stylesheet is imported by
+   the screen that uses it, never by the first page.
+
+   Only where there is a pointer that hovers: on touch nothing is
+   hover-only, so a screen shows the same words in a second line there
+   (the phone rules, docs/design.md "Phone"). */
+@media (hover: hover) and (pointer: fine) {
+  [data-tip] { position: relative; }
+  [data-tip]::after {
+    content: attr(data-tip);
+    position: absolute; left: 8px; top: calc(100% + 4px); z-index: 40;
+    width: max-content; max-width: min(320px, 80vw); padding: 4px 8px; box-sizing: border-box;
+    border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface-raised);
+    box-shadow: var(--shadow-8); color: var(--text); font-size: var(--font-size-200); font-weight: 400;
+    line-height: 1.35; white-space: normal; overflow-wrap: anywhere; text-align: left; pointer-events: none;
+    opacity: 0; visibility: hidden;
+    transition: opacity var(--duration-fast) var(--ease), visibility 0s linear var(--duration-fast);
+  }
+  /* Shown after a pause (Fluent's show delay), so sweeping the pointer
+     over a list does not flash a label at every row. */
+  [data-tip]:hover::after, [data-tip]:focus-visible::after {
+    opacity: 1; visibility: visible;
+    transition: opacity var(--duration-fast) var(--ease) var(--duration-slow), visibility 0s linear var(--duration-slow);
+  }
+}

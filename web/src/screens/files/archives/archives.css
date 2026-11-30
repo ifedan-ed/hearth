@@ -1,0 +1,13 @@
+/* Archives in Files: the Extract dialog's choice and the details'
+   Contents (Contents.tsx). */
+.choice-stack { flex-direction: column; align-items: flex-start; }
+.arc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.arc-list { display: flex; flex-direction: column; max-height: calc(60 * var(--dvh)); overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.arc-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; cursor: default; }
+.arc-row[aria-selected='true'] { background: var(--accent-soft); }
+.arc-row:hover { background: var(--surface-2); }
+.arc-icon { display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
+.arc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arc-size { font-size: var(--font-size-200); white-space: nowrap; }
+.arc-skipped .arc-name { color: var(--muted); text-decoration: line-through; }
+@media (max-width: 720px) { .arc-row { min-height: 44px; } }

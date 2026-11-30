@@ -1,0 +1,8 @@
+The blank documents in this folder come from ONLYOFFICE's document-templates
+(https://github.com/ONLYOFFICE/document-templates, as forked by Euro-Office;
+new/en-US), Apache License 2.0, Copyright Ascensio System SIA. new.odt,
+new.ods and new.odp are those files converted to OpenDocument by LibreOffice.
+Changed by Hearth (2026-11-27): new.docx's relationship to a webSettings
+part it does not have, and new.xlsx's sheet print settings' reference to a
+relationship it does not have, removed (both read as damage by Repair a
+copy; neither is needed).

@@ -1,0 +1,190 @@
+package references
+
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+	"strings"
+
+	"hearth/internal/csl"
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+	"hearth/internal/ncbi"
+)
+
+// Found is a record found by a search across the person's libraries,
+// with its citation data so it can be cited straight from the result.
+type Found struct {
+	ID      int64  `json:"id"`
+	Library int64  `json:"library"`
+	Key     string `json:"key"`
+	// URI names the record in documents' citations.
+	URI       string   `json:"uri"`
+	Title     string   `json:"title"`
+	Authors   string   `json:"authors"`
+	Year      int      `json:"year,omitempty"`
+	Container string   `json:"container,omitempty"`
+	DOI       string   `json:"doi,omitempty"`
+	PMID      string   `json:"pmid,omitempty"`
+	CSL       csl.Item `json:"csl"`
+}
+
+// readable is every library the person can read (no library is made
+// here: a search must not write).
+func (s *Service) readable(ctx context.Context, a Actor) ([]int64, error) {
+	rows, err := s.q.RefLibrariesOf(ctx, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(rows))
+	for _, r := range rows {
+		if rights(r.Role, a.Guest) >= NeedRead {
+			ids = append(ids, r.ID)
+		}
+	}
+	return ids, nil
+}
+
+// Search finds records matching words in all the person's libraries,
+// best first (the header's search and the editor's).
+func (s *Service) Search(ctx context.Context, a Actor, words string, limit int) ([]Found, error) {
+	words = strings.TrimSpace(words)
+	if words == "" {
+		return []Found{}, nil
+	}
+	libs, err := s.readable(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.q.RefSearch(ctx, store.RefSearchParams{Libraries: libs, Query: words, Max: int32(limit)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Found, 0, len(rows))
+	for _, r := range rows {
+		f := Found{ID: r.ID, Library: r.LibraryID, Key: r.Key, URI: s.URI(r.Uid, r.Key), Title: r.Title, Authors: r.Authors, Container: r.Container,
+			DOI: deref(r.Doi), PMID: deref(r.Pmid)}
+		if r.Year != nil {
+			f.Year = int(*r.Year)
+		}
+		if err := json.Unmarshal(r.Csl, &f.CSL); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// Paper is a PubMed search result, and the person's records of it.
+type Paper struct {
+	ncbi.Summary
+	// Records: the ids of the person's records of this paper (by PMID),
+	// in any of their libraries; empty when it is in none.
+	Records []int64 `json:"records"`
+}
+
+// PubMedResults is a page of a PubMed search.
+type PubMedResults struct {
+	Total       int     `json:"total"`
+	Papers      []Paper `json:"papers"`
+	Translation string  `json:"translation,omitempty"`
+}
+
+// PubMed searches PubMed (one esearch and one esummary request, both
+// cached) and marks the papers already in the person's libraries.
+func (s *Service) PubMed(ctx context.Context, a Actor, q ncbi.Query) (PubMedResults, error) {
+	lit, err := s.literature(ctx, a)
+	if err != nil {
+		return PubMedResults{}, err
+	}
+	hits, err := lit.Search(ctx, q)
+	if err != nil {
+		return PubMedResults{}, err
+	}
+	sums, err := lit.Summaries(ctx, hits.PMIDs)
+	if err != nil {
+		return PubMedResults{}, err
+	}
+	out := PubMedResults{Total: hits.Total, Translation: hits.Translation, Papers: make([]Paper, len(sums))}
+	libs, err := s.readable(ctx, a)
+	if err != nil {
+		return PubMedResults{}, err
+	}
+	have, err := s.q.RefItemsByPMIDs(ctx, store.RefItemsByPMIDsParams{Libraries: libs, Pmids: hits.PMIDs})
+	if err != nil {
+		return PubMedResults{}, err
+	}
+	byPMID := map[string][]int64{}
+	for _, h := range have {
+		byPMID[deref(h.Pmid)] = append(byPMID[deref(h.Pmid)], h.ID)
+	}
+	for i, sm := range sums {
+		out.Papers[i] = Paper{Summary: sm, Records: byPMID[sm.PMID]}
+		if out.Papers[i].Records == nil {
+			out.Papers[i].Records = []int64{}
+		}
+	}
+	return out, nil
+}
+
+// Citable is a record as a citation carries it: its id, its URI and its
+// CSL record.
+type Citable struct {
+	ID  int64    `json:"id"`
+	URI string   `json:"uri"`
+	CSL csl.Item `json:"csl"`
+}
+
+// maxResolve bounds one Resolve: a long paper cites a few hundred works.
+const maxResolve = 1000
+
+// Resolve finds records the person can read, by id or by the item URIs
+// documents carry (Hearth's own: <origin>/references/items/<library>/<key>;
+// other URIs, a Zotero library's, are left out). The answer is keyed by
+// what was asked: the id as text, or the URI.
+func (s *Service) Resolve(ctx context.Context, a Actor, ids []int64, uris []string) (map[string]Citable, error) {
+	out := map[string]Citable{}
+	if len(ids)+len(uris) == 0 {
+		return out, nil
+	}
+	if len(ids)+len(uris) > maxResolve {
+		return nil, fault.Invalid("references_too_many", "Ask for at most 1,000 records at a time")
+	}
+	prefix := s.origin + "/references/items/"
+	refs := []string{}
+	byRef := map[string]string{}
+	for _, u := range uris {
+		if rest, ok := strings.CutPrefix(u, prefix); ok && strings.Count(rest, "/") == 1 {
+			refs = append(refs, rest)
+			byRef[rest] = u
+		}
+	}
+	libs, err := s.readable(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	if ids == nil {
+		ids = []int64{}
+	}
+	rows, err := s.q.RefItemsForCiting(ctx, store.RefItemsForCitingParams{Libraries: libs, Ids: ids, Refs: refs})
+	if err != nil {
+		return nil, err
+	}
+	asked := map[int64]bool{}
+	for _, id := range ids {
+		asked[id] = true
+	}
+	for _, r := range rows {
+		c := Citable{ID: r.ID, URI: s.URI(r.Uid, r.Key)}
+		if err := json.Unmarshal(r.Csl, &c.CSL); err != nil {
+			return nil, err
+		}
+		if asked[r.ID] {
+			out[strconv.FormatInt(r.ID, 10)] = c
+		}
+		if u, ok := byRef[r.Uid+"/"+r.Key]; ok {
+			out[u] = c
+		}
+	}
+	return out, nil
+}

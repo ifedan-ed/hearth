@@ -1,0 +1,38 @@
+# hearth-pdf: Hearth's PDF engine (docs/decisions.md, "PDF engine").
+#
+# A small program over PdfCraft (github.com/storytold/pdfcraft, MIT OR
+# Apache-2.0). It is built inside PdfCraft's own workspace, at the pinned
+# revision in pdf/PDFCRAFT_REV, as apps/hearth-pdf (the Dockerfile's
+# pdfengine stage and scripts/build-pdf-engine.sh copy it there), so it
+# compiles against exactly the crates, patches and lock file PdfCraft is
+# tested with. pdf/Cargo.lock is that lock file with this crate added.
+[package]
+name = "hearth-pdf"
+description = "Hearth's PDF engine: PdfCraft's tools, plus PAdES signing with timestamps and long-term validation"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "hearth-pdf"
+path = "src/main.rs"
+
+[dependencies]
+pdfcraft-automation = { workspace = true }
+pdfcraft-engine = { workspace = true }
+# The fonts a visible signature draws other scripts with (unicode_text).
+pdfcraft-fonts = { workspace = true }
+pdfcraft-cos = { workspace = true }
+pdfcraft-sign = { workspace = true }
+pdfcraft-platform = { workspace = true }
+# Reading attachments' bytes (extra.rs): the renderer's own reader.
+pdfcraft-render = { workspace = true }
+serde_json = { workspace = true }
+# musl's own allocator is slow under many threads (redaction took 3.5 s
+# instead of 1 s); mimalloc (MIT) brings the static build back to glibc's
+# speed.
+mimalloc = { version = "0.1", default-features = false }
+# Timestamps (RFC 3161) and revocation lists over HTTP(S): rustls with the
+# Mozilla roots built in, so the static binary needs no system files.
+ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip"] }

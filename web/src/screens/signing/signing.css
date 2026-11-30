@@ -1,0 +1,191 @@
+/* Signing's screens (internal/signing): lists, the document with its
+   fields, the signing panel, signature making, the signer's own page.
+   Hearth's tokens only (styles.css). */
+
+.sign-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.sign-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; background: none;
+  border-radius: var(--radius-sm); color: var(--text); text-align: left; font: inherit; cursor: pointer; text-decoration: none;
+}
+.sign-row:hover { background: var(--surface-2); }
+.sign-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.sign-row-main > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.between { justify-content: space-between; }
+.row.wrap { flex-wrap: wrap; }
+.small { font-size: var(--font-size-300); }
+.mono { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+
+/* The document and the panel beside it (above it on a phone). */
+.sign-work { display: flex; gap: 20px; align-items: flex-start; }
+.sign-panel { width: 320px; flex: none; position: sticky; top: 12px; max-height: calc(100 * var(--dvh) - 140px); overflow: auto; padding: 2px; }
+.sign-panel h2 { font-size: var(--font-size-400); margin: 0; }
+.sign-pages { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 8px; background: var(--surface-2); border-radius: var(--radius); }
+.sign-page { position: relative; background: var(--paper); box-shadow: var(--shadow-4); max-width: 100%; }
+.sign-page canvas { display: block; width: 100%; height: 100%; }
+.sign-layer { position: absolute; inset: 0; }
+.sign-pages.placing .sign-layer { cursor: crosshair; }
+.sign-box {
+  position: absolute; display: flex; align-items: center; justify-content: center; gap: 4px; overflow: hidden;
+  border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: var(--radius-sm);
+  font-size: var(--font-size-200); font-weight: 600; color: var(--accent-soft-text); pointer-events: auto;
+}
+.sign-box img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.sign-box-x { position: absolute; top: 0; right: 0; width: 20px; height: 20px; border: 0; background: var(--surface); color: var(--text); border-radius: 0 0 0 var(--radius-sm); cursor: pointer; line-height: 1; }
+/* One colour per signer (six, then again). */
+.signer-0 { --signer: #0070ad; } .signer-1 { --signer: #b5542a; } .signer-2 { --signer: #2a7d3b; }
+.signer-3 { --signer: #7a3fa8; } .signer-4 { --signer: #9a6b00; } .signer-5 { --signer: #b0305a; }
+.sign-box[class*='signer-'] { border-color: var(--signer); background: color-mix(in srgb, var(--signer) 14%, transparent); color: var(--signer); }
+.sign-signer-edit { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.sign-signer-edit > li { border-left: 4px solid var(--signer); padding: 4px 0 4px 10px; display: flex; flex-direction: column; gap: 8px; }
+.sign-radio { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.sign-radio input { margin-top: 4px; flex: none; }
+.sign-consent { padding: 10px; background: var(--surface-2); border-radius: var(--radius-sm); font-size: var(--font-size-300); }
+
+/* Making a signature. */
+.seg { display: inline-flex; align-self: flex-start; border: 1px solid var(--border-max); border-radius: var(--radius-pill); overflow: hidden; }
+.seg button { border: 0; background: none; padding: 6px 16px; font: inherit; color: var(--text); cursor: pointer; }
+.seg button.on { background: var(--accent); color: var(--accent-text); }
+.sign-maker { display: flex; flex-direction: column; gap: 12px; }
+.sign-pad { width: 100%; height: 160px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); background: var(--paper); touch-action: none; cursor: crosshair; }
+.sign-faces { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.sign-face { font-size: var(--font-size-800); padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--paper); color: #1b2a5c; cursor: pointer; /* raw: a signature's ink */ text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sign-face.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.sign-preview { max-width: 100%; max-height: 120px; object-fit: contain; background: var(--paper); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px; align-self: flex-start; }
+.sign-mark-choice { display: flex; flex-wrap: wrap; gap: 8px; }
+.sign-mark-choice button { width: 132px; height: 56px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--paper); cursor: pointer; }
+.sign-mark-choice button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.sign-mark-choice img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+/* My signatures. */
+.sign-marks-section { margin-bottom: 24px; }
+.sign-marks-section h2 { margin: 0; font-size: var(--font-size-400); }
+.sign-marks { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.sign-marks li { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.sign-marks li.default { border-color: var(--accent); }
+.sign-marks img { height: 80px; object-fit: contain; background: var(--paper); border-radius: var(--radius-sm); }
+
+/* Certificates and verify. */
+.sign-certs { max-width: 760px; }
+.sign-certs h2 { margin: 0; font-size: var(--font-size-400); }
+.sign-cert { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; font-size: var(--font-size-300); }
+.sign-cert dt { color: var(--muted); }
+.sign-cert dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.sign-verify { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; max-width: 860px; }
+.sign-verify p { margin: 0; }
+.sign-tab .sign-verify .card { padding: 12px; }
+.sign-picker { max-width: 640px; }
+.sign-picker-path { display: flex; gap: 6px; align-items: center; color: var(--muted); overflow-wrap: anywhere; }
+
+/* A request. */
+.sign-request { max-width: 860px; }
+.sign-request h2 { margin: 8px 0 0; font-size: var(--font-size-400); }
+.sign-message { white-space: pre-wrap; margin: 0; padding: 10px 12px; background: var(--surface-2); border-radius: var(--radius-sm); }
+.sign-signers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.sign-signers li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.sign-signers .copy { flex-basis: 100%; min-width: 0; }
+.sign-signers .copy code { overflow-wrap: anywhere; }
+.sign-trail { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+.sign-result { display: flex; flex-direction: column; gap: 4px; }
+.sign-others { margin: 0; padding-left: 16px; }
+
+/* The signer's own page. */
+.sign-link { min-height: calc(100 * var(--dvh)); background: var(--background, var(--surface)); color: var(--text); }
+.sign-link-bar { display: flex; align-items: baseline; gap: 12px; padding: calc(12px + var(--safe-top)) max(20px, var(--safe-right)) 12px max(20px, var(--safe-left)); background: var(--header-bg, var(--accent)); color: var(--header-text, #fff); }
+.sign-link-bar .muted { color: inherit; opacity: .8; }
+.sign-link-brand { font-weight: 600; font-size: var(--font-size-400); }
+.sign-link-main { padding: 20px; max-width: 1400px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.sign-link-head h1 { margin: 0 0 4px; font-size: var(--font-size-600); overflow-wrap: anywhere; }
+.sign-link-head { display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 720px) { .sign-link-head h1 { font-size: var(--font-size-500); } }
+
+@media (max-width: 1023px) {
+  .sign-work { flex-direction: column; align-items: stretch; }
+  .sign-panel { width: auto; position: static; max-height: none; overflow: visible; }
+  .sign-pages { padding: 4px; }
+  .sign-link-main { padding: 12px max(16px, var(--safe-right)) 12px max(16px, var(--safe-left)); }
+}
+/* A message is prose, not code (the shared textarea style is monospace). */
+.sign-panel textarea, .sign-link textarea { font-family: inherit; font-size: var(--font-size-400); }
+
+/* The signer's steps (legal signing: identity check, agreement, signing). */
+.sign-work-single .sign-panel { width: 100%; max-width: 520px; }
+.sign-disclosure {
+  white-space: pre-wrap; max-height: calc(45 * var(--dvh)); overflow: auto; padding: 12px; font-size: var(--font-size-400); line-height: 1.5;
+  background: var(--surface-2); border-radius: var(--radius-sm); border: 1px solid var(--border);
+}
+/* Sign: in the panel on wide screens; in a bar at the bottom on phones,
+   under the document with the signature in place. */
+.sign-act-bar { display: none; }
+@media (max-width: 1023px) {
+  .sign-act-wide { display: none; }
+  .sign-link.with-bar .sign-link-main { padding-bottom: calc(88px + var(--safe-bottom)); }
+  .sign-act-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    padding: 12px 16px calc(12px + var(--safe-bottom)); background: var(--surface); border-top: 1px solid var(--border);
+    box-shadow: var(--shadow-8);
+  }
+  .sign-act-bar .btn { min-height: 44px; min-width: 120px; }
+  .sign-panel .btn { min-height: 44px; }
+}
+.sign-detail { overflow-wrap: anywhere; }
+.sign-row-main > .small { white-space: normal; overflow-wrap: anywhere; }
+
+/* Fields placed from the document's analysis: one with no signer yet is
+   drawn in the neutral colour until the sender gives it one; the picked
+   one is outlined; every box moves by dragging and resizes by its
+   corner. */
+.sign-box.unassigned { border: 2px dashed var(--muted); background: color-mix(in srgb, var(--muted) 12%, transparent); color: var(--text); }
+.sign-box.picked { outline: 3px solid var(--focus, var(--accent)); outline-offset: 1px; }
+.sign-box.movable { cursor: move; touch-action: none; overflow: visible; }
+.sign-resize { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border-radius: 50%; background: currentColor; border: 2px solid var(--surface); cursor: nwse-resize; touch-action: none; }
+.sign-resize::before { content: ""; position: absolute; inset: -15px; }
+.sign-picked { padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+
+/* On touch screens a field's × would grow to a 44 px target and cover a
+   small field, so a tap meant to pick it removed it: there the field is
+   picked by a tap and removed from its panel (Remove). */
+@media (pointer: coarse) {
+  .sign-box-x { display: none; }
+}
+
+/* Signing oneself (SignYourself.tsx). Wide screens: the steps beside the
+   document, Sign at their end, no bar. Phones: the document first, full
+   width; the steps a sheet over the bottom, folded to a bar with the
+   signature, the certificate and Sign (always in reach), opened by a tap
+   on the bar. */
+.sign-self-bar, .sign-sheet-head { display: none; }
+@media (max-width: 1023px) {
+  .sign-self { display: block; padding-bottom: calc(84px + var(--safe-bottom)); }
+  .sign-self .sign-pages { padding: 0; background: none; }
+  .sign-self .sign-act-wide { display: none; }
+  .sign-self .sign-panel {
+    display: none; position: fixed; top: auto; left: 0; right: 0; bottom: calc(72px + var(--safe-bottom)); z-index: 30;
+    max-height: calc(70 * var(--dvh) - 72px); overflow: auto; padding: 0 16px 16px; background: var(--surface);
+    border-top: 1px solid var(--border); border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-28);
+  }
+  .sign-self.sheet-open .sign-panel { display: flex; }
+  .sign-sheet-head { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 1; margin: 0 -16px; padding: 8px 8px 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .sign-sheet-head h2 { font-size: var(--font-size-400); line-height: var(--line-height-400); }
+  .sign-sheet-head .icon-btn { min-width: 44px; min-height: 44px; }
+  .sign-self-bar {
+    display: flex; align-items: center; gap: 12px; position: fixed; left: 0; right: 0; bottom: 0; z-index: 31;
+    padding: 12px max(16px, var(--safe-right)) calc(12px + var(--safe-bottom)) max(16px, var(--safe-left));
+    background: var(--surface); border-top: 1px solid var(--border-dark);
+  }
+  .sign-self-bar > .btn { min-height: 44px; min-width: 96px; flex: none; }
+  .sign-self-summary {
+    flex: 1; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 4px 8px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); text-align: left; cursor: pointer;
+  }
+  .sign-self-summary img { width: 64px; height: 36px; object-fit: contain; background: var(--paper); border-radius: var(--radius-sm); flex: none; }
+  .sign-self-none { font-size: var(--font-size-200); color: var(--muted); flex: none; }
+  .sign-self-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .sign-self-text > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sign-mark-choice button { min-height: 44px; }
+  .sign-radio { min-height: 44px; align-items: center; }
+}
+/* The header's back arrow is a button here (back where the person came
+   from), drawn as the link-style back arrow of other pages. */
+.page-head button.back { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
+/* The file's name on one line, cut short rather than wrapped. */
+.app-page:has(.sign-self) .page-head h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }

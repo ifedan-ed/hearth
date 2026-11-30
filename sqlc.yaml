@@ -1,0 +1,35 @@
+# Go code for the SQL in internal/db/queries, generated into
+# internal/db/store by `sqlc generate` (scripts/test.sh checks it is current).
+version: "2"
+sql:
+  - engine: postgresql
+    schema: internal/db/migrations
+    queries: internal/db/queries
+    gen:
+      go:
+        package: store
+        out: internal/db/store
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+          # A wall-clock time in no zone (Photos' taken_local): read as a
+          # time.Time in UTC whose fields are the clock's.
+          - db_type: pg_catalog.timestamp
+            go_type: time.Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              type: time.Time
+              pointer: true
+          - column: passkeys.data
+            go_type:
+              type: "[]byte"
+          - column: audit_log.details
+            go_type:
+              type: "[]byte"
+          - column: theming.signin_backdrop
+            go_type:
+              type: "[]byte"

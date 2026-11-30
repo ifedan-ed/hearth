@@ -1,0 +1,263 @@
+package sched
+
+// Reminders (VALARM, RFC 5545 3.6.6) through the job scheduler. Each
+// object with alarms has one row in pim_alarms (its next reminder) and one
+// keyed job at that time: the scheduler wakes for it to the second. When
+// it fires, the reminder goes out and the next one is planned from there.
+//
+// Who is reminded: the calendar's owner. Attendees have their own copy in
+// their own calendar, with their own alarms; people a calendar is shared
+// with are not reminded of its events (as Nextcloud does by default), so
+// sharing a calendar with a group does not set off everyone's phone.
+
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/emersion/go-ical"
+
+	"hearth/internal/db/store"
+	"hearth/internal/jobs"
+	"hearth/internal/mail"
+	"hearth/internal/pim"
+)
+
+// Reminder kinds as stored.
+const (
+	actionDisplay = "display"
+	actionEmail   = "email"
+)
+
+// lateLimit: a reminder more than this late (the server was down) is
+// skipped rather than sent long after it mattered.
+const lateLimit = 6 * time.Hour
+
+// alarmHit is one reminder: when, for which occurrence, and how.
+type alarmHit struct {
+	Fire   time.Time
+	Occ    pim.Occurrence
+	Action string
+}
+
+// nextAlarm is the first reminder of a calendar text strictly after
+// `after`, read in zone.
+func nextAlarm(data string, zone *time.Location, after time.Time) (alarmHit, bool) {
+	cal, err := pim.ParseICS([]byte(data))
+	if err != nil {
+		return alarmHit{}, false
+	}
+	// Reminders fire up to a month after their occurrence's start (a
+	// positive trigger), and any time before it.
+	occs, err := pim.OccurrencesIn(cal, zone, after.Add(-31*24*time.Hour), after.Add(400*24*time.Hour), 0)
+	if err != nil {
+		return alarmHit{}, false
+	}
+	var best alarmHit
+	found := false
+	consider := func(t time.Time, occ pim.Occurrence, action string) {
+		if !t.After(after) {
+			return
+		}
+		if !found || t.Before(best.Fire) {
+			best, found = alarmHit{Fire: t, Occ: occ, Action: action}, true
+		}
+	}
+	absolute := map[time.Time]bool{}
+	for _, occ := range occs {
+		c := occ.Component
+		lastAck := utcProp(c, "X-MOZ-LASTACK")
+		for _, a := range c.Children {
+			if a.Name != ical.CompAlarm {
+				continue
+			}
+			action := actionDisplay
+			if strings.EqualFold(text(a, ical.PropAction), "EMAIL") {
+				action = actionEmail
+			}
+			ack := utcProp(a, "ACKNOWLEDGED")
+			for _, t := range triggers(a, occ) {
+				if t.IsZero() || (!ack.IsZero() && !t.After(ack)) || (!lastAck.IsZero() && !t.After(lastAck)) {
+					continue
+				}
+				if isAbsolute(a) {
+					// An absolute trigger on a series fires once, not per occurrence.
+					if absolute[t] {
+						continue
+					}
+					absolute[t] = true
+				}
+				consider(t, occ, action)
+			}
+		}
+		// Thunderbird's snooze: X-MOZ-SNOOZE-TIME (or -<occurrence> for
+		// one of a series) is when to remind again.
+		for name, props := range c.Props {
+			if !strings.HasPrefix(name, "X-MOZ-SNOOZE-TIME") {
+				continue
+			}
+			for _, p := range props {
+				if t, err := time.Parse("20060102T150405Z", p.Value); err == nil {
+					consider(t, occ, actionDisplay)
+				}
+			}
+		}
+	}
+	return best, found
+}
+
+func utcProp(c *ical.Component, name string) time.Time {
+	if p := c.Props.Get(name); p != nil {
+		if t, err := time.Parse("20060102T150405Z", strings.TrimSpace(p.Value)); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
+func isAbsolute(a *ical.Component) bool {
+	p := a.Props.Get(ical.PropTrigger)
+	return p != nil && (strings.EqualFold(p.Params.Get(ical.ParamValue), "DATE-TIME") || strings.HasSuffix(p.Value, "Z") && !strings.Contains(p.Value, "P"))
+}
+
+// triggers are the times one alarm fires for one occurrence: its trigger
+// and its repeats.
+func triggers(a *ical.Component, occ pim.Occurrence) []time.Time {
+	p := a.Props.Get(ical.PropTrigger)
+	if p == nil {
+		return nil
+	}
+	var first time.Time
+	if isAbsolute(a) {
+		t, err := time.Parse("20060102T150405Z", strings.TrimSpace(p.Value))
+		if err != nil {
+			return nil
+		}
+		first = t
+	} else {
+		d, err := p.Duration()
+		if err != nil {
+			return nil
+		}
+		anchor := occ.Start
+		if strings.EqualFold(p.Params.Get(ical.ParamRelated), "END") {
+			anchor = occ.End
+		}
+		if anchor.IsZero() {
+			return nil
+		}
+		first = anchor.Add(d)
+	}
+	out := []time.Time{first}
+	if rp, dp := a.Props.Get(ical.PropRepeat), a.Props.Get(ical.PropDuration); rp != nil && dp != nil {
+		n, _ := strconv.Atoi(strings.TrimSpace(rp.Value))
+		step, err := dp.Duration()
+		if err == nil && step > 0 {
+			for i := 1; i <= n && i <= 20; i++ {
+				out = append(out, first.Add(time.Duration(i)*step))
+			}
+		}
+	}
+	return out
+}
+
+// alarmJob is the reminder job's payload.
+type alarmJob struct {
+	Object int64 `json:"object"`
+}
+
+func alarmKey(id int64) string { return "obj:" + strconv.FormatInt(id, 10) }
+
+// planAlarms works out an object's next reminder after now and puts its
+// job in place (or removes the row when there is none).
+func (s *Service) planAlarms(ctx context.Context, obj pim.Object, coll pim.Collection) error {
+	owner, err := s.pim.UserByID(ctx, coll.OwnerID)
+	if err != nil {
+		return err
+	}
+	return s.planFrom(ctx, obj, coll.Zone(owner.Zone), owner.ID, s.now())
+}
+
+func (s *Service) planFrom(ctx context.Context, obj pim.Object, zone *time.Location, userID int64, after time.Time) error {
+	if !strings.Contains(obj.Data, "BEGIN:VALARM") && !strings.Contains(obj.Data, "X-MOZ-SNOOZE-TIME") {
+		return s.q.ClearAlarm(ctx, store.ClearAlarmParams{ObjectID: obj.ID, UserID: userID})
+	}
+	hit, ok := nextAlarm(obj.Data, zone, after)
+	if !ok {
+		return s.q.ClearAlarm(ctx, store.ClearAlarmParams{ObjectID: obj.ID, UserID: userID})
+	}
+	if err := s.q.SetAlarm(ctx, store.SetAlarmParams{ObjectID: obj.ID, UserID: userID, FireAt: hit.Fire, Occurrence: hit.Occ.Start,
+		Action: hit.Action}); err != nil {
+		return err
+	}
+	_, err := s.jobs.Enqueue(ctx, kindAlarm, alarmKey(obj.ID), alarmJob{Object: obj.ID}, hit.Fire)
+	return err
+}
+
+// fire is the reminder job: send what is due, plan the next.
+func (s *Service) fire(ctx context.Context, payload json.RawMessage) error {
+	var j alarmJob
+	if err := json.Unmarshal(payload, &j); err != nil {
+		return jobs.Permanent(err)
+	}
+	rows, err := s.q.AlarmsOf(ctx, j.Object)
+	if err != nil || len(rows) == 0 {
+		return err
+	}
+	obj, err := s.pim.ObjectByID(ctx, j.Object)
+	if err != nil {
+		return nil // deleted meanwhile; its rows went with it
+	}
+	owner, coll, err := s.pim.Owner(ctx, obj.CollectionID)
+	if err != nil {
+		return err
+	}
+	zone := coll.Zone(owner.Zone)
+	now := s.now()
+	for _, row := range rows {
+		if row.UserID != owner.ID {
+			continue
+		}
+		if row.FireAt.After(now.Add(time.Second)) {
+			// Planned again for later since this job was made.
+			_, err := s.jobs.Enqueue(ctx, kindAlarm, alarmKey(obj.ID), alarmJob{Object: obj.ID}, row.FireAt)
+			return err
+		}
+		if now.Sub(row.FireAt) <= lateLimit {
+			if hit, ok := nextAlarm(obj.Data, zone, row.FireAt.Add(-time.Nanosecond)); ok && hit.Fire.Equal(row.FireAt) {
+				s.remind(ctx, owner, coll, obj, hit, zone)
+			}
+		}
+		if err := s.planFrom(ctx, obj, zone, owner.ID, row.FireAt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// remind sends one reminder: a notification, or a mail.
+func (s *Service) remind(ctx context.Context, owner pim.User, coll pim.Collection, obj pim.Object, hit alarmHit, zone *time.Location) {
+	c := hit.Occ.Component
+	title := text(c, ical.PropSummary)
+	if title == "" {
+		title = "Untitled event"
+	}
+	when := occurrenceText(hit.Occ, zone)
+	switch hit.Action {
+	case actionEmail:
+		if !s.mailOn() || owner.Email == "" {
+			return
+		}
+		m, err := mail.EventMessage(owner.Email, mail.Event{Kind: "reminder", Title: title, When: when, Location: text(c, ical.PropLocation),
+			Description: text(c, ical.PropDescription), Link: s.origin + "/calendar"})
+		if err == nil {
+			s.queueMail(ctx, m)
+		}
+	default:
+		// The suite's one notification stream: the bell, the tab's live
+		// update, and later the phone, all from this.
+		s.notify(ctx, owner.ID, "Reminder: "+title+", "+when)
+	}
+}

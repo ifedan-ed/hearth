@@ -1,0 +1,581 @@
+package appointments
+
+// Booking, moving and cancelling, and the free times a page offers.
+//
+// Two people booking the last free time at once: each booking takes the
+// owner's lock (a transaction-scoped advisory lock, ApptLockOwner), checks
+// the time is still free against the owner's calendars and the bookings
+// table, and writes its row before letting go. The second to take the
+// lock sees the first's row and is refused (ErrSlotTaken), so exactly one
+// wins (TestLastSlotRace). The event in the calendar is written after the
+// row is committed, outside the lock: a slow calendar write never holds
+// other bookers up, and if it fails the row is taken back.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/emersion/go-ical"
+
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+	"hearth/internal/mail"
+	"hearth/internal/pim"
+	"hearth/internal/pim/sched"
+)
+
+// Booking is one booking, as its owner and its booker see it.
+type Booking struct {
+	ID int64 `json:"id"`
+	// PageID is the page it was made on; 0 when that page was deleted.
+	PageID  int64     `json:"pageId"`
+	Title   string    `json:"title"`
+	Start   time.Time `json:"start"`
+	End     time.Time `json:"end"`
+	Name    string    `json:"name"`
+	Email   string    `json:"email"`
+	Zone    string    `json:"zone"`
+	Answers []Answer  `json:"answers"`
+	// Status: booked or cancelled.
+	Status     string `json:"status" enum:"booked,cancelled"`
+	CalendarID int64  `json:"calendarId"`
+	EventURI   string `json:"eventUri"`
+}
+
+// Answer is a question asked and what the booker wrote.
+type Answer struct {
+	Question string `json:"question"`
+	Answer   string `json:"answer"`
+}
+
+func bookingOf(r store.ApptBooking) Booking {
+	b := Booking{ID: r.ID, Title: r.Title, Start: r.StartsAt, End: r.EndsAt, Name: r.Name, Email: r.Email, Zone: r.Zone,
+		Status: r.Status, EventURI: r.EventUri, Answers: []Answer{}}
+	if r.PageID != nil {
+		b.PageID = *r.PageID
+	}
+	if r.CalendarID != nil {
+		b.CalendarID = *r.CalendarID
+	}
+	_ = json.Unmarshal(r.Answers, &b.Answers)
+	return b
+}
+
+// offer is a page as the public side reads it: the row, its rules and
+// its owner.
+type offer struct {
+	page  store.ApptPage
+	rules Rules
+	owner pim.User
+}
+
+// bookable says whether the page takes bookings now.
+func (o offer) bookable() bool { return o.page.Active && o.page.CalendarID != nil }
+
+func (s *Service) offerOf(ctx context.Context, r store.ApptPage) (offer, error) {
+	o := offer{page: r}
+	if err := json.Unmarshal(r.Rules, &o.rules); err != nil {
+		return o, err
+	}
+	u, err := s.pim.UserByID(ctx, r.OwnerID)
+	if err != nil {
+		return o, err
+	}
+	o.owner = u
+	return o, nil
+}
+
+// offerBySlug reads a page by its public address.
+func (s *Service) offerBySlug(ctx context.Context, slug string) (offer, error) {
+	r, err := s.q.ApptPageBySlug(ctx, slug)
+	if err != nil {
+		return offer{}, notFound(err)
+	}
+	return s.offerOf(ctx, r)
+}
+
+// dayBounds is the start of from's day and the end of to's, in zone.
+func dayBounds(from, to time.Time, zone string) (time.Time, time.Time) {
+	loc := zoneOf(zone)
+	a, b := from.In(loc), to.In(loc)
+	return time.Date(a.Year(), a.Month(), a.Day(), 0, 0, 0, 0, loc), time.Date(b.Year(), b.Month(), b.Day()+1, 0, 0, 0, 0, loc)
+}
+
+// window gathers what Slots needs for start times in [from, to): the
+// owner's busy time in the page's calendars and their bookings (with
+// room for buffers and the meeting itself), and the page's bookings per
+// day. except is a booking being moved, left out of both.
+func (s *Service) window(ctx context.Context, q *store.Queries, o offer, length time.Duration, from, to time.Time, except *store.ApptBooking) (Window, error) {
+	w := Window{Now: s.now(), Length: length, From: from, To: to, PerDay: map[string]int{}}
+	since := from.Add(-time.Duration(o.rules.BufferBefore) * time.Minute)
+	until := to.Add(length + time.Duration(o.rules.BufferAfter)*time.Minute)
+	dayStart, dayEnd := dayBounds(from, to, o.rules.Zone)
+	if dayStart.Before(since) {
+		since = dayStart
+	}
+	if dayEnd.After(until) {
+		until = dayEnd
+	}
+	exceptID, exceptUID := int64(0), ""
+	if except != nil {
+		exceptID, exceptUID = except.ID, except.EventUid
+	}
+	busy, err := s.pim.FreeBusyIn(ctx, o.owner, o.rules.BusyCalendars, since, until, exceptUID)
+	if err != nil {
+		return w, err
+	}
+	for _, b := range busy {
+		w.Busy = append(w.Busy, Interval{b.Start, b.End})
+	}
+	booked, err := q.ApptBookedBetween(ctx, store.ApptBookedBetweenParams{OwnerID: o.owner.ID, ExceptID: exceptID, Since: since, Until: until})
+	if err != nil {
+		return w, err
+	}
+	for _, b := range booked {
+		w.Busy = append(w.Busy, Interval{b.StartsAt, b.EndsAt})
+		if b.PageID != nil && *b.PageID == o.page.ID {
+			w.PerDay[localDate(b.StartsAt, o.rules.Zone)]++
+		}
+	}
+	return w, nil
+}
+
+// slots are a page's free start times for a meeting of minutes, over
+// its whole horizon.
+func (s *Service) slots(ctx context.Context, o offer, minutes int, except *store.ApptBooking) ([]time.Time, error) {
+	now := s.now()
+	length := time.Duration(minutes) * time.Minute
+	w, err := s.window(ctx, s.q, o, length, now, o.rules.horizonEnd(now, zoneOf(o.rules.Zone)), except)
+	if err != nil {
+		return nil, err
+	}
+	return o.rules.Slots(w), nil
+}
+
+// BookInput is what a booker sends.
+type BookInput struct {
+	Start   time.Time
+	Minutes int
+	Name    string
+	Email   string
+	// Zone is the booker's time zone, for their mail.
+	Zone    string
+	Answers []string
+}
+
+// clean checks a booker's input against the page.
+func (in *BookInput) clean(o offer) error {
+	in.Name = strings.TrimSpace(in.Name)
+	in.Email = strings.TrimSpace(in.Email)
+	if in.Name == "" || len(in.Name) > 200 {
+		return fault.Invalid("name", "Give your name")
+	}
+	if len(in.Email) > 320 || mail.Placeholder(in.Email) {
+		return ErrBadEmail
+	}
+	if !o.rules.offers(in.Minutes) {
+		return fault.Invalid("minutes", "Choose one of the lengths offered")
+	}
+	if pim.LoadZone(in.Zone) == nil {
+		in.Zone = o.rules.Zone
+	}
+	if len(in.Answers) > len(o.rules.Questions) {
+		in.Answers = in.Answers[:len(o.rules.Questions)]
+	}
+	for len(in.Answers) < len(o.rules.Questions) {
+		in.Answers = append(in.Answers, "")
+	}
+	for i, q := range o.rules.Questions {
+		in.Answers[i] = strings.TrimSpace(in.Answers[i])
+		if len(in.Answers[i]) > 5000 {
+			return fault.Invalid("answers", "An answer is too long")
+		}
+		if q.Required && in.Answers[i] == "" {
+			return fault.Invalid("answers", "Answer "+q.Label)
+		}
+	}
+	return nil
+}
+
+// Book makes a booking on the page at slug, or refuses it when the time
+// is not free (any more). It returns the booking and the secret for the
+// booker's links.
+func (s *Service) Book(ctx context.Context, slug string, in BookInput) (Booking, string, error) {
+	o, err := s.offerBySlug(ctx, slug)
+	if err != nil {
+		return Booking{}, "", err
+	}
+	if !o.bookable() {
+		return Booking{}, "", ErrUnavailable
+	}
+	if err := in.clean(o); err != nil {
+		return Booking{}, "", err
+	}
+	coll, err := s.pim.Collection(ctx, o.owner, *o.page.CalendarID)
+	if err != nil || !coll.Writable {
+		return Booking{}, "", ErrUnavailable
+	}
+	answers := make([]Answer, len(o.rules.Questions))
+	for i, q := range o.rules.Questions {
+		answers[i] = Answer{Question: q.Label, Answer: in.Answers[i]}
+	}
+	rawAnswers, _ := json.Marshal(answers)
+	uid := "appt-" + randomHex(16)
+	token := s.bookingToken(uid)
+	hash := tokenHash(token)
+	length := time.Duration(in.Minutes) * time.Minute
+	var row store.ApptBooking
+	err = s.tx(ctx, func(q *store.Queries) error {
+		if err := q.ApptLockOwner(ctx, o.owner.ID); err != nil {
+			return err
+		}
+		w, err := s.window(ctx, q, o, length, in.Start, in.Start.Add(time.Second), nil)
+		if err != nil {
+			return err
+		}
+		if !o.rules.Free(w, in.Start) {
+			return ErrSlotTaken
+		}
+		row, err = q.ApptCreateBooking(ctx, store.ApptCreateBookingParams{PageID: &o.page.ID, OwnerID: o.owner.ID, Title: o.page.Title,
+			StartsAt: in.Start, EndsAt: in.Start.Add(length), Name: in.Name, Email: in.Email, Zone: in.Zone, Answers: rawAnswers,
+			TokenHash: hash, EventUid: uid, CalendarID: &coll.ID, EventUri: uid + ".ics"})
+		return err
+	})
+	if err != nil {
+		return Booking{}, "", err
+	}
+	if _, _, err := s.pim.PutObject(ctx, o.owner, coll, row.EventUri, s.ownerCopy(o, row, 0).encode(s.now()),
+		pim.Put{IfNoneMatch: true, Origin: sched.OriginDelivered}); err != nil {
+		// The time is given back: a booking with no event would be a
+		// booking the owner never sees.
+		if _, err2 := s.pool.Exec(ctx, "DELETE FROM appt_bookings WHERE id = $1", row.ID); err2 != nil {
+			s.log.ErrorContext(ctx, "booking without its event not removed", "booking", row.ID, "err", err2)
+		}
+		return Booking{}, "", fmt.Errorf("writing the booking's event: %w", err)
+	}
+	b := bookingOf(row)
+	s.mailBooker(ctx, o, row, token, mailBooked, 0)
+	s.planReminder(ctx, o.rules, row)
+	s.notify(ctx, o.owner.ID, fmt.Sprintf("%s booked %s, %s", row.Name, o.page.Title, whenText(row.StartsAt, row.EndsAt, o.owner.Zone)), linkBookings)
+	return b, token, nil
+}
+
+// ownerCopy is the event in the owner's calendar.
+func (s *Service) ownerCopy(o offer, b store.ApptBooking, seq int) eventParts {
+	var desc []string
+	var answers []Answer
+	_ = json.Unmarshal(b.Answers, &answers)
+	for _, a := range answers {
+		if a.Answer != "" {
+			desc = append(desc, a.Question+"\n"+a.Answer)
+		}
+	}
+	e := eventParts{UID: b.EventUid, Start: b.StartsAt, End: b.EndsAt, Zone: o.rules.Zone, Summary: b.Title + ": " + b.Name,
+		Location: whereText(o.rules), URL: o.rules.Link, Description: strings.Join(desc, "\n\n"), Sequence: seq,
+		AttendeeEmail: b.Email, AttendeeName: b.Name, PartStat: "ACCEPTED", Alarm: o.rules.Reminder}
+	if o.owner.Email != "" && !mail.Placeholder(o.owner.Email) {
+		e.OrganizerEmail, e.OrganizerName = o.owner.Email, ownerName(o.owner)
+	}
+	return e
+}
+
+// whereText is where a meeting is, in one line: the place and the link.
+func whereText(r Rules) string {
+	switch {
+	case r.Location != "" && r.Link != "":
+		return r.Location + " · " + r.Link
+	case r.Link != "":
+		return r.Link
+	}
+	return r.Location
+}
+
+// BookingByToken reads a booking by its booker's secret, with whether it
+// may still be moved (its page is there and taking bookings).
+func (s *Service) BookingByToken(ctx context.Context, token string) (Booking, bool, error) {
+	r, err := s.q.ApptBookingByToken(ctx, tokenHash(token))
+	if err != nil {
+		return Booking{}, false, notFound(err)
+	}
+	movable := false
+	if r.PageID != nil && r.Status == "booked" {
+		if p, err := s.q.ApptPageByID(ctx, *r.PageID); err == nil && p.Active && p.CalendarID != nil {
+			movable = true
+		}
+	}
+	return bookingOf(r), movable, nil
+}
+
+// pageSlugOf is the address of a booking's page, for "choose another
+// time"; "" when the page is gone.
+func (s *Service) pageSlugOf(ctx context.Context, b Booking) string {
+	if b.PageID == 0 {
+		return ""
+	}
+	p, err := s.q.ApptPageByID(ctx, b.PageID)
+	if err != nil {
+		return ""
+	}
+	return p.Slug
+}
+
+// Reschedule moves a booking to another free time on its page, keeping
+// its length. The event moves in the owner's calendar and the booker
+// gets the change.
+func (s *Service) Reschedule(ctx context.Context, token string, start time.Time) (Booking, error) {
+	r, err := s.q.ApptBookingByToken(ctx, tokenHash(token))
+	if err != nil {
+		return Booking{}, notFound(err)
+	}
+	if r.Status != "booked" || r.PageID == nil {
+		return Booking{}, ErrUnavailable
+	}
+	p, err := s.q.ApptPageByID(ctx, *r.PageID)
+	if err != nil {
+		return Booking{}, notFound(err)
+	}
+	o, err := s.offerOf(ctx, p)
+	if err != nil {
+		return Booking{}, err
+	}
+	if !o.bookable() {
+		return Booking{}, ErrUnavailable
+	}
+	length := r.EndsAt.Sub(r.StartsAt)
+	var moved store.ApptBooking
+	err = s.tx(ctx, func(q *store.Queries) error {
+		if err := q.ApptLockOwner(ctx, o.owner.ID); err != nil {
+			return err
+		}
+		w, err := s.window(ctx, q, o, length, start, start.Add(time.Second), &r)
+		if err != nil {
+			return err
+		}
+		if !o.rules.Free(w, start) {
+			return ErrSlotTaken
+		}
+		moved, err = q.ApptMoveBooking(ctx, store.ApptMoveBookingParams{ID: r.ID, StartsAt: start, EndsAt: start.Add(length)})
+		return err
+	})
+	if err != nil {
+		return Booking{}, err
+	}
+	seq := s.moveEvent(ctx, o, moved)
+	s.mailBooker(ctx, o, moved, token, mailMoved, seq)
+	s.planReminder(ctx, o.rules, moved)
+	s.notify(ctx, o.owner.ID, fmt.Sprintf("%s moved %s to %s", moved.Name, moved.Title, whenText(moved.StartsAt, moved.EndsAt, o.owner.Zone)), linkBookings)
+	return bookingOf(moved), nil
+}
+
+// moveEvent sets the event's new times in the owner's calendar, keeping
+// whatever else the owner changed in it, and returns its new SEQUENCE.
+// An event that is gone is written again.
+func (s *Service) moveEvent(ctx context.Context, o offer, b store.ApptBooking) int {
+	coll, obj, cal, err := s.eventOf(ctx, o.owner, b)
+	if err != nil {
+		if coll.ID != 0 {
+			_, _, err = s.pim.PutObject(ctx, o.owner, coll, b.EventUri, s.ownerCopy(o, b, 1).encode(s.now()), pim.Put{Origin: sched.OriginDelivered})
+		}
+		if err != nil {
+			s.log.WarnContext(ctx, "moved booking's event not written", "booking", b.ID, "err", err)
+		}
+		return 1
+	}
+	parts := s.ownerCopy(o, b, 0)
+	fresh := parts.calendar(s.now())
+	seq := 1
+	for _, c := range cal.Children {
+		if c.Name != ical.CompEvent {
+			continue
+		}
+		if p := c.Props.Get(ical.PropSequence); p != nil {
+			fmt.Sscan(p.Value, &seq)
+			seq++
+		}
+		for _, ch := range fresh.Children {
+			if ch.Name == ical.CompEvent {
+				c.Props.Set(ch.Props.Get(ical.PropDateTimeStart))
+				c.Props.Set(ch.Props.Get(ical.PropDateTimeEnd))
+				c.Props.Set(ch.Props.Get(ical.PropDateTimeStamp))
+			}
+		}
+		raw(c, ical.PropSequence, fmt.Sprint(seq))
+		c.Props.Del(ical.PropDuration)
+	}
+	// The zone's block, when the owner's client wrote the times otherwise.
+	hasZone := false
+	for _, c := range cal.Children {
+		if c.Name == ical.CompTimezone {
+			if p := c.Props.Get(ical.PropTimezoneID); p != nil && p.Value == o.rules.Zone {
+				hasZone = true
+			}
+		}
+	}
+	if !hasZone {
+		for _, c := range fresh.Children {
+			if c.Name == ical.CompTimezone {
+				cal.Children = append([]*ical.Component{c}, cal.Children...)
+			}
+		}
+	}
+	data, err := pim.EncodeICS(cal)
+	if err == nil {
+		_, _, err = s.pim.PutObject(ctx, o.owner, coll, obj.URI, data, pim.Put{IfMatch: obj.ETag, Origin: sched.OriginDelivered})
+	}
+	if err != nil {
+		s.log.WarnContext(ctx, "moved booking's event not saved", "booking", b.ID, "err", err)
+	}
+	return seq
+}
+
+// eventOf finds a booking's event: its calendar (when it is still
+// there), the object and its parsed text.
+func (s *Service) eventOf(ctx context.Context, owner pim.User, b store.ApptBooking) (pim.Collection, pim.Object, *ical.Calendar, error) {
+	if b.CalendarID == nil {
+		return pim.Collection{}, pim.Object{}, nil, ErrNotFound
+	}
+	coll, err := s.pim.Collection(ctx, owner, *b.CalendarID)
+	if err != nil {
+		return pim.Collection{}, pim.Object{}, nil, err
+	}
+	obj, err := s.pim.Object(ctx, owner, coll, b.EventUri)
+	if err != nil {
+		return coll, pim.Object{}, nil, err
+	}
+	cal, err := pim.ParseICS([]byte(obj.Data))
+	return coll, obj, cal, err
+}
+
+// CancelByToken is the booker cancelling from their link.
+func (s *Service) CancelByToken(ctx context.Context, token string) (Booking, error) {
+	r, err := s.q.ApptBookingByToken(ctx, tokenHash(token))
+	if err != nil {
+		return Booking{}, notFound(err)
+	}
+	return s.cancel(ctx, r, false)
+}
+
+// CancelOwn is the owner cancelling a booking from Appointments.
+func (s *Service) CancelOwn(ctx context.Context, u pim.User, id int64) (Booking, error) {
+	r, err := s.q.ApptOwnBooking(ctx, store.ApptOwnBookingParams{ID: id, OwnerID: u.ID})
+	if err != nil {
+		return Booking{}, notFound(err)
+	}
+	return s.cancel(ctx, r, true)
+}
+
+// cancel marks a booking cancelled, takes its event out of the owner's
+// calendar and tells the booker (and the owner, when the booker did it).
+// Cancelling twice changes nothing.
+func (s *Service) cancel(ctx context.Context, r store.ApptBooking, byOwner bool) (Booking, error) {
+	done, err := s.q.ApptCancelBooking(ctx, r.ID)
+	if errors.Is(err, errNoRows) {
+		return bookingOf(r), nil
+	}
+	if err != nil {
+		return Booking{}, err
+	}
+	owner, err := s.pim.UserByID(ctx, r.OwnerID)
+	if err != nil {
+		return Booking{}, err
+	}
+	o := offer{owner: owner}
+	if r.PageID != nil {
+		if p, err := s.q.ApptPageByID(ctx, *r.PageID); err == nil {
+			o, _ = s.offerOf(ctx, p)
+		}
+	}
+	if o.rules.Zone == "" {
+		o.rules.Zone = r.Zone
+	}
+	seq := 1
+	if coll, obj, cal, err := s.eventOf(ctx, owner, r); err == nil {
+		for _, c := range cal.Children {
+			if p := c.Props.Get(ical.PropSequence); c.Name == ical.CompEvent && p != nil {
+				fmt.Sscan(p.Value, &seq)
+				seq++
+			}
+		}
+		if err := s.pim.DeleteObject(ctx, owner, coll, obj.URI, pim.Put{Origin: sched.OriginDelivered}); err != nil {
+			s.log.WarnContext(ctx, "cancelled booking's event not removed", "booking", r.ID, "err", err)
+		}
+	}
+	kind := mailCancelled
+	if byOwner {
+		kind = mailCancelledByOwner
+	} else {
+		s.notify(ctx, owner.ID, fmt.Sprintf("%s cancelled %s, %s", r.Name, r.Title, whenText(r.StartsAt, r.EndsAt, owner.Zone)), linkBookings)
+	}
+	s.mailBooker(ctx, o, done, "", kind, seq)
+	return bookingOf(done), nil
+}
+
+// Bookings lists a person's coming bookings, soonest first.
+func (s *Service) Bookings(ctx context.Context, u pim.User) ([]Booking, error) {
+	rows, err := s.q.ApptBookings(ctx, store.ApptBookingsParams{OwnerID: u.ID, Since: s.now()})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Booking, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, bookingOf(r))
+	}
+	return out, nil
+}
+
+// reminderJob is a booker's reminder waiting in the scheduler: the
+// booking and the start it was planned for (a moved booking plans a new
+// one; the old one finds the start changed and sends nothing).
+type reminderJob struct {
+	ID    int64 `json:"id"`
+	Start int64 `json:"start"`
+}
+
+func (s *Service) planReminder(ctx context.Context, r Rules, b store.ApptBooking) {
+	if r.Reminder <= 0 {
+		return
+	}
+	at := b.StartsAt.Add(-time.Duration(r.Reminder) * time.Minute)
+	if !at.After(s.now()) {
+		return // booked inside the reminder's window: the confirmation is enough
+	}
+	if _, err := s.jobs.Enqueue(ctx, kindReminder, fmt.Sprintf("booking:%d", b.ID), reminderJob{ID: b.ID, Start: b.StartsAt.Unix()}, at); err != nil {
+		s.log.WarnContext(ctx, "booking reminder not planned", "booking", b.ID, "err", err)
+	}
+}
+
+func (s *Service) remind(ctx context.Context, payload json.RawMessage) error {
+	var j reminderJob
+	if err := json.Unmarshal(payload, &j); err != nil {
+		return nil
+	}
+	r, err := s.q.ApptBookingByID(ctx, j.ID)
+	if errors.Is(err, errNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if r.Status != "booked" || r.StartsAt.Unix() != j.Start || !r.StartsAt.After(s.now()) {
+		return nil
+	}
+	owner, err := s.pim.UserByID(ctx, r.OwnerID)
+	if err != nil {
+		return err
+	}
+	o := offer{owner: owner, rules: Rules{Zone: r.Zone}}
+	if r.PageID != nil {
+		if p, err := s.q.ApptPageByID(ctx, *r.PageID); err == nil {
+			o, _ = s.offerOf(ctx, p)
+		}
+	}
+	s.mailBooker(ctx, o, r, "", mailReminder, 0)
+	return nil
+}
+
+// linkBookings is where a booking's notification opens.
+const linkBookings = "/appointments/bookings"

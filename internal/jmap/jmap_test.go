@@ -1,0 +1,195 @@
+package jmap
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+// fakeServer is a JMAP server answering the session, the API (echoing the
+// method names), uploads, downloads and a push stream; it accepts only
+// the token "good" and counts sign-in attempts.
+func fakeServer(t *testing.T, sessionHost string) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var tries atomic.Int32
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	host := srv.URL
+	if sessionHost != "" {
+		host = sessionHost
+	}
+	authed := func(w http.ResponseWriter, r *http.Request) bool {
+		tries.Add(1)
+		if r.Header.Get("Authorization") != "Bearer good" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return false
+		}
+		return true
+	}
+	mux.HandleFunc("GET /.well-known/jmap", func(w http.ResponseWriter, r *http.Request) {
+		if !authed(w, r) {
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"capabilities":    map[string]any{CapCore: map[string]any{}, CapMail: map[string]any{}},
+			"accounts":        map[string]any{"A1": map[string]any{"name": "ann@example.org", "isPersonal": true}},
+			"primaryAccounts": map[string]string{CapMail: "A1"},
+			"username":        "ann@example.org",
+			"apiUrl":          host + "/api",
+			"uploadUrl":       host + "/up/{accountId}",
+			"downloadUrl":     host + "/down/{accountId}/{blobId}/{name}?type={type}",
+			"eventSourceUrl":  host + "/push?types={types}&closeafter={closeafter}&ping={ping}",
+			"state":           "s1",
+		})
+	})
+	mux.HandleFunc("POST /api", func(w http.ResponseWriter, r *http.Request) {
+		if !authed(w, r) {
+			return
+		}
+		var req Request
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		out := Response{SessionState: "s1"}
+		for _, c := range req.MethodCalls {
+			if c.Name == "Fail/get" {
+				out.MethodResponses = append(out.MethodResponses, Call("error", map[string]string{"type": "cannotCalculateChanges"}, c.ID))
+				continue
+			}
+			out.MethodResponses = append(out.MethodResponses, Call(c.Name, map[string]any{"echo": c.Name}, c.ID))
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	})
+	mux.HandleFunc("POST /up/A1", func(w http.ResponseWriter, r *http.Request) {
+		if !authed(w, r) {
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		_ = json.NewEncoder(w).Encode(Blob{AccountID: "A1", BlobID: "B-" + string(b), Type: r.Header.Get("Content-Type"), Size: int64(len(b))})
+	})
+	mux.HandleFunc("GET /down/A1/B1/blob", func(w http.ResponseWriter, r *http.Request) {
+		if !authed(w, r) {
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, "hello")
+	})
+	mux.HandleFunc("GET /push", func(w http.ResponseWriter, r *http.Request) {
+		if !authed(w, r) {
+			return
+		}
+		if r.URL.Query().Get("types") != "Email,Mailbox" || r.URL.Query().Get("closeafter") != "no" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, ": ping\n\nevent: state\ndata: {\"@type\":\"StateChange\",\"changed\":{\"A1\":{\"Email\":\"e2\"}}}\n\nevent: state\ndata: broken\n\n")
+	})
+	t.Cleanup(srv.Close)
+	return srv, &tries
+}
+
+// tokens hands out "stale" first and "good" once a refresh is asked for,
+// as an OAuth access token that expired early would.
+func tokens() AuthFunc {
+	var refreshed atomic.Bool
+	return func(_ context.Context, refresh bool) (string, error) {
+		if refresh {
+			refreshed.Store(true)
+		}
+		if refreshed.Load() {
+			return "Bearer good", nil
+		}
+		return "Bearer stale", nil
+	}
+}
+
+func TestHTTPConn(t *testing.T) {
+	srv, tries := fakeServer(t, "")
+	c := NewHTTPConn(srv.URL+"/.well-known/jmap", tokens(), http.DefaultTransport)
+	ctx := context.Background()
+
+	s, err := c.Session(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.MailAccount() != "A1" || !s.Supports(CapMail) || s.Supports(CapSieve) || len(s.Raw) == 0 {
+		t.Fatalf("session: %+v", s)
+	}
+	if n := tries.Load(); n != 2 {
+		t.Fatalf("a refused token is renewed once: %d tries", n)
+	}
+
+	r, err := Run(ctx, c, Using, Call("Mailbox/get", map[string]any{"accountId": "A1"}, "m"), Call("Fail/get", nil, "f"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var echo struct{ Echo string }
+	if err := r.Get("m", &echo); err != nil || echo.Echo != "Mailbox/get" {
+		t.Fatalf("m: %v %+v", err, echo)
+	}
+	if err := r.Get("f", nil); !IsCannotCalculate(err) {
+		t.Fatalf("f: %v", err)
+	}
+	if err := r.Get("missing", nil); err == nil {
+		t.Fatal("a missing call id is an error")
+	}
+
+	b, err := c.Upload(ctx, "A1", "text/plain", strings.NewReader("x"))
+	if err != nil || b.BlobID != "B-x" || b.Type != "text/plain" {
+		t.Fatalf("upload: %v %+v", err, b)
+	}
+	if _, err := c.Upload(ctx, "other", "", strings.NewReader("x")); err == nil {
+		t.Fatal("upload to an account outside the session")
+	}
+	rc, typ, err := c.Download(ctx, "A1", "B1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(rc)
+	rc.Close()
+	if string(body) != "hello" || typ != "text/plain" {
+		t.Fatalf("download: %q %q", body, typ)
+	}
+
+	var got []StateChange
+	err = c.Watch(ctx, []string{"Email", "Mailbox"}, func(sc StateChange) { got = append(got, sc) })
+	if err == nil || len(got) != 2 || got[0]["A1"]["Email"] != "e2" || got[1] != nil {
+		t.Fatalf("watch: %v %v", err, got)
+	}
+}
+
+func TestSessionPointingElsewhereRefused(t *testing.T) {
+	srv, _ := fakeServer(t, "https://evil.example")
+	c := NewHTTPConn(srv.URL+"/.well-known/jmap", func(context.Context, bool) (string, error) { return "Bearer good", nil }, http.DefaultTransport)
+	if _, err := c.Session(context.Background()); err == nil || !strings.Contains(err.Error(), "another server") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestUnauthorized(t *testing.T) {
+	srv, _ := fakeServer(t, "")
+	c := NewHTTPConn(srv.URL+"/.well-known/jmap", func(context.Context, bool) (string, error) { return "Bearer bad", nil }, http.DefaultTransport)
+	if _, err := c.Session(context.Background()); err != ErrUnauthorized {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestInvocationJSON(t *testing.T) {
+	in := Call("Email/get", map[string]any{"ids": []string{"a"}}, "0")
+	raw, err := json.Marshal(in)
+	if err != nil || string(raw) != `["Email/get",{"ids":["a"]},"0"]` {
+		t.Fatalf("%s %v", raw, err)
+	}
+	var out Invocation
+	if err := json.Unmarshal(raw, &out); err != nil || out.Name != "Email/get" || out.ID != "0" || string(out.Args) != `{"ids":["a"]}` {
+		t.Fatalf("%+v %v", out, err)
+	}
+	res := SetResult{NotUpdated: map[string]SetError{"e1": {Type: "notFound"}}}
+	if res.Err() == nil || (SetResult{}).Err() != nil {
+		t.Fatal("SetResult.Err")
+	}
+}

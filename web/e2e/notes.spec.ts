@@ -1,0 +1,332 @@
+// Notes: notebooks, sections and pages; typing with formatting saved as
+// Markdown in Files; links and backlinks; a pasted picture; stylus ink
+// (a real pen's pointer events, with pressure); an Excalidraw sketch;
+// live co-editing between two people; search, the dashboard widget and
+// the create row; the web clipper's bookmarklet; imports; Dictate when a
+// speech model is there. Every step at desktop and phone width, with no
+// policy complaints. Screenshots n0-nx. Speed (a page opening, typing)
+// is notes-speed.spec.ts's, measured so that load cannot distort it.
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { api, isPhone, makeUser, nav, openApp, password, shot, signIn, signedIn, unique, watchPolicy, placeShare } from './helpers'
+
+const sample = (name: string) => fileURLToPath(new URL(`../../internal/notes/importer/testdata/${name}`, import.meta.url))
+
+// file reads a file of the person's through the Files API.
+async function fileText(page: Page, path: string) {
+  return page.evaluate(async (p) => (await fetch('/api/v1/files/content?path=' + encodeURIComponent(p))).text(), path)
+}
+
+const editor = (page: Page) => page.getByRole('textbox', { name: 'Page text' })
+
+async function saved(page: Page) {
+  await expect(page.locator('.note-status')).toHaveAttribute('data-status', 'saved', { timeout: 10_000 })
+}
+
+// showPage makes sure the page pane is in view (on a phone the list and
+// the page take turns).
+async function newNotebook(page: Page, info: TestInfo, name: string) {
+  const n = await nav(page, 'Notebooks')
+  await n.getByRole('button', { name: 'New notebook' }).click()
+  const d = page.getByRole('dialog', { name: 'New notebook' })
+  await d.getByLabel('Name').fill(name)
+  await d.getByRole('button', { name: 'Create' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'General' })).toBeVisible()
+  void info
+}
+
+async function newPage(page: Page, title: string) {
+  await page.getByRole('region', { name: 'Pages' }).getByRole('button', { name: 'New page' }).first().click()
+  const t = page.getByLabel('Page title')
+  await expect(t).toHaveValue('Untitled page')
+  await t.fill(title)
+  await t.press('Enter')
+  // No waiting: a key straight after Enter goes into the page.
+}
+
+test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async ({ page, baseURL }, info) => {
+  test.setTimeout(180_000)
+  const policy = watchPolicy(page)
+  const name = unique(info, 'nt')
+  await makeUser(baseURL!, name, { displayName: 'Nora Notes' })
+  await signIn(page, name, password)
+  await signedIn(page)
+  await page.evaluate(() => localStorage.clear())
+  await openApp(page, 'Notes')
+  await expect(page.getByText('No notebooks yet')).toBeVisible()
+  await shot(page, info, 'n0-empty')
+
+  await newNotebook(page, info, 'Medicine')
+  await newPage(page, 'Ward round')
+  // Typing with the toolbar: a heading, bold, a list, a to-do.
+  const ed = editor(page)
+  await page.getByLabel('Style').selectOption({ label: 'Heading 2' })
+  await page.keyboard.type('Bed 4')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Fever settled on ')
+  await page.getByRole('button', { name: 'Bold' }).click()
+  await page.keyboard.type('amoxicillin')
+  await page.getByRole('button', { name: 'Bold' }).click()
+  await page.keyboard.type(' day 3.')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'To-do list' }).click()
+  await page.keyboard.type('Repeat FBC')
+  await saved(page)
+  const md = await fileText(page, '/Notebooks/Medicine/General/Ward round.md')
+  expect(md).toContain('hearth-id: ')
+  expect(md).toContain('## Bed 4')
+  expect(md).toContain('Fever settled on **amoxicillin** day 3.')
+  expect(md).toContain('- [ ] Repeat FBC')
+  await shot(page, info, 'n1-page')
+
+  // A pasted picture is stored beside the page.
+  await ed.click()
+  await page.keyboard.press('Control+End')
+  await ed.evaluate((el, png) => {
+    const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0))
+    const dt = new DataTransfer()
+    dt.items.add(new File([bytes], 'rash.png', { type: 'image/png' }))
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+  }, readFileSync(fileURLToPath(new URL('fixtures/photo.png', import.meta.url))).toString('base64'))
+  await expect(page.locator('.note-image img')).toBeVisible()
+  await expect.poll(async () => (await page.locator('.note-image img').evaluate((i: HTMLImageElement) => i.naturalWidth)) > 0).toBe(true)
+  await saved(page)
+  expect(await fileText(page, '/Notebooks/Medicine/General/Ward round.md')).toMatch(/!\[rash\.png\]\(\.\.\/_resources\/[0-9a-f]{8}-rash\.png\)/)
+
+  // Ink: a pen draws at once, with its pressure; a mouse once Draw is on.
+  await page.getByRole('button', { name: 'Ink (draw with a pen)' }).click()
+  const canvas = page.getByRole('img', { name: 'Ink drawing' })
+  await expect(canvas).toBeVisible()
+  await canvas.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const ev = (type: string, x: number, y: number, pressure: number) => el.dispatchEvent(new PointerEvent(type, {
+      pointerType: 'pen', pointerId: 7, pressure, clientX: r.left + x, clientY: r.top + y, bubbles: true, cancelable: true, buttons: type === 'pointerup' ? 0 : 1,
+    }))
+    ev('pointerdown', 40, 40, 0.3)
+    for (let i = 1; i <= 30; i++) ev('pointermove', 40 + i * 8, 40 + Math.sin(i / 3) * 25, 0.3 + i / 60)
+    ev('pointerup', 280, 60, 0)
+  })
+  await expect(canvas).toHaveAttribute('data-strokes', '1')
+  const ink = page.locator('.note-ink')
+  await ink.hover()
+  await ink.getByRole('button', { name: 'Draw', exact: true }).click()
+  const box = (await canvas.boundingBox())!
+  await page.mouse.move(box.x + 60, box.y + 120)
+  await page.mouse.down()
+  for (let i = 1; i <= 15; i++) await page.mouse.move(box.x + 60 + i * 12, box.y + 120 + (i % 4) * 6)
+  await page.mouse.up()
+  await expect(canvas).toHaveAttribute('data-strokes', '2')
+  await expect.poll(async () => {
+    const m = /\]\(\.\.\/_resources\/([0-9a-f]{8}-ink\.ink\.svg)\)/.exec(await fileText(page, '/Notebooks/Medicine/General/Ward round.md'))
+    if (!m) return 0
+    return ((await fileText(page, '/Notebooks/Medicine/_resources/' + m[1])).match(/<path /g) ?? []).length
+  }, { timeout: 15_000 }).toBe(2)
+  // The picture is still there: the drawing went in after it.
+  await expect(page.locator('.note-image img')).toHaveCount(1)
+  await shot(page, info, 'n2-ink')
+  await ink.getByRole('button', { name: 'Drawing', exact: true }).click()
+
+  // A sketch in Excalidraw: a rectangle, then Done; the page shows it.
+  await page.getByRole('button', { name: 'Sketch', exact: true }).click()
+  const sketch = page.getByRole('dialog', { name: 'Sketch' })
+  await expect(sketch.locator('canvas').first()).toBeVisible({ timeout: 30_000 })
+  await sketch.getByTitle(/^Rectangle/).click()
+  const area = (await sketch.locator('.sketch-canvas').boundingBox())!
+  await page.mouse.move(area.x + area.width / 2 - 120, area.y + area.height / 2 - 60)
+  await page.mouse.down()
+  await page.mouse.move(area.x + area.width / 2 + 120, area.y + area.height / 2 + 60, { steps: 8 })
+  await page.mouse.up()
+  await shot(page, info, 'n3-sketch-editor')
+  await sketch.getByRole('button', { name: 'Done' }).click()
+  await expect(sketch).toBeHidden({ timeout: 15_000 })
+  await expect(page.locator('.note-sketch img')).toBeVisible()
+  await expect.poll(async () => page.locator('.note-sketch img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(100)
+  await saved(page)
+  expect(await fileText(page, '/Notebooks/Medicine/General/Ward round.md')).toMatch(/!\[Sketch\]\(\.\.\/_resources\/[0-9a-f]{8}-sketch\.excalidraw\.png\)/)
+  await shot(page, info, 'n4-sketch')
+
+  // A second page links to the first; following the link shows the
+  // backlink.
+  if (isPhone(info)) await page.getByRole('button', { name: 'Back to the pages' }).click()
+  await newPage(page, 'Discharge plan')
+  await page.keyboard.type('Follow up after ')
+  await page.getByRole('button', { name: 'Link to a page' }).click()
+  const link = page.getByRole('dialog', { name: 'Link to a page' })
+  await link.getByLabel('Search pages').fill('ward')
+  await link.getByRole('button', { name: /Ward round/ }).click()
+  await expect(editor(page).getByRole('link', { name: 'Ward round' })).toBeVisible()
+  await saved(page)
+  // The file holds the link by name (syntax v2), the shortest that is
+  // unique in the notebook.
+  expect(await fileText(page, '/Notebooks/Medicine/General/Discharge plan.md')).toContain('[[Ward round]]')
+  await editor(page).getByRole('link', { name: 'Ward round' }).click()
+  await expect(page.getByLabel('Page title')).toHaveValue('Ward round')
+  const back = page.getByRole('region', { name: 'Linked from' })
+  await expect(back.getByRole('link', { name: 'Discharge plan' })).toBeVisible()
+  await back.scrollIntoViewIfNeeded()
+  await shot(page, info, 'n5-backlinks')
+
+  // A new section, and the page filed there too.
+  const n = await nav(page, 'Notebooks')
+  await n.getByRole('button', { name: 'Actions for Medicine' }).click()
+  await page.getByRole('menuitem', { name: 'New section' }).click()
+  const sd = page.getByRole('dialog', { name: 'New section' })
+  await sd.getByLabel('Name').fill('Cardiology')
+  await sd.getByRole('button', { name: 'Create' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Cardiology' })).toBeVisible()
+  await (await nav(page, 'Notebooks')).getByRole('link', { name: 'General' }).click()
+  const list = page.getByRole('region', { name: 'Pages' })
+  await list.getByRole('button', { name: 'Actions for Ward round' }).click()
+  await page.getByRole('menuitem', { name: 'Also file in…' }).click()
+  const pick = page.getByRole('dialog', { name: /File “Ward round”/ })
+  await pick.getByRole('option', { name: 'Cardiology' }).click()
+  await pick.getByRole('button', { name: 'File it' }).click()
+  await (await nav(page, 'Notebooks')).getByRole('link', { name: 'Cardiology' }).click()
+  await expect(list.getByRole('link', { name: /Ward round/ })).toBeVisible()
+  await shot(page, info, 'n6-filed')
+
+  expect(policy).toEqual([])
+})
+
+test('notes: co-editing, sharing, search, widget, create row', async ({ browser, page, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const policy = watchPolicy(page)
+  const owner = unique(info, 'na')
+  const guest = unique(info, 'nb')
+  const u2 = await makeUser(baseURL!, guest, { displayName: 'Bea Beside' })
+  await makeUser(baseURL!, owner, { displayName: 'Ann Author' })
+  const a = await api(baseURL!, owner, password)
+  const nb = await a.call('POST', '/notes/notebooks', { name: 'Team' })
+  const p = await a.call('POST', `/notes/sections/${nb.sections[0].id}/pages`, { title: 'Minutes' })
+  const sh = await a.call('POST', '/shares', { path: '/Notebooks/Team', type: 'user', withId: u2.id, permissions: 31 })
+  await placeShare(baseURL!, guest, sh.id)
+  await a.dispose()
+
+  await signIn(page, owner, password)
+  await signedIn(page)
+  // The dashboard's widget, then a new page at Notes' own address.
+  await expect(page.getByRole('link', { name: /Minutes/ }).first()).toBeVisible()
+  await page.goto('/notes/new')
+  await expect(page.getByLabel('Page title')).toHaveValue('Untitled page')
+  await page.goto(`/notes/p/${p.id}`)
+  await expect(editor(page)).toBeVisible()
+
+  const other = await browser.newContext({ viewport: page.viewportSize()!, isMobile: isPhone(info), hasTouch: isPhone(info) })
+  const bp = await other.newPage()
+  const policyB = watchPolicy(bp)
+  await signIn(bp, guest, password)
+  await signedIn(bp)
+  await bp.goto(`/notes/p/${p.id}`)
+  await expect(editor(bp)).toBeVisible()
+  // Each sees the other there.
+  await expect(page.locator('.note-viewers [title="Bea Beside"]')).toBeVisible()
+  await expect(bp.locator('.note-viewers [title="Ann Author"]')).toBeVisible()
+
+  await editor(page).click()
+  await page.keyboard.type('Agreed: weekly ward meeting.')
+  await expect(editor(bp)).toContainText('Agreed: weekly ward meeting.', { timeout: 10_000 })
+  await editor(bp).click()
+  await bp.keyboard.press('Control+End')
+  await bp.keyboard.press('Enter')
+  await bp.keyboard.type('Bea will book the room.')
+  await expect(editor(page)).toContainText('Bea will book the room.', { timeout: 10_000 })
+  await saved(page)
+  await saved(bp)
+  await shot(bp, info, 'n7-coediting')
+  await expect.poll(async () => fileText(page, '/Notebooks/Team/General/Minutes.md'), { timeout: 10_000 }).toContain('Bea will book the room.')
+  const md = await fileText(page, '/Notebooks/Team/General/Minutes.md')
+  expect(md).toContain('Agreed: weekly ward meeting.')
+  expect(md.match(/Agreed/g)?.length).toBe(1)
+
+  // The shared notebook in Bea's list, marked with its owner.
+  await bp.goto('/notes')
+  await expect((await nav(bp, 'Notebooks')).getByText('Team')).toBeVisible()
+
+  // Search from the header.
+  await page.goto('/notes')
+  if (isPhone(info)) await page.getByRole('button', { name: 'Search' }).click()
+  await page.getByRole('combobox', { name: 'Search' }).fill('weekly ward')
+  const hit = page.getByRole('listbox', { name: 'Search results' }).getByRole('group', { name: 'Notes' }).getByRole('option', { name: /Minutes/ })
+  await expect(hit).toBeVisible({ timeout: 10_000 })
+  await shot(page, info, 'n8-search')
+  await hit.click()
+  await expect(page.getByLabel('Page title')).toHaveValue('Minutes')
+
+  await other.close()
+  expect(policy).toEqual([])
+  expect(policyB).toEqual([])
+})
+
+test('notes: web clipper and imports', async ({ page, context, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const policy = watchPolicy(page)
+  const name = unique(info, 'nc')
+  await makeUser(baseURL!, name)
+  const a = await api(baseURL!, name, password)
+  await a.call('POST', '/notes/notebooks', { name: 'Web' })
+  await a.dispose()
+  await signIn(page, name, password)
+  await signedIn(page)
+
+  // Settings, Notes: the clipper's bookmark.
+  await page.goto('/settings/notes')
+  const mark = page.getByRole('link', { name: 'Clip to Hearth' })
+  await expect(mark).toHaveAttribute('href', /^javascript:/)
+  await shot(page, info, 'n9-settings')
+  const code = decodeURIComponent((await mark.getAttribute('href'))!.slice('javascript:'.length))
+
+  // The bookmarklet on another page: a selection is clipped.
+  const space = await context.newPage()
+  await space.setContent('<html><head><title>Bread recipe</title></head><body><article><h1>Bread</h1><p id="p">Knead <b>well</b> for ten minutes.</p><p>Not this.</p></article></body></html>')
+  await space.evaluate(() => {
+    const r = document.createRange()
+    r.selectNodeContents(document.getElementById('p')!)
+    getSelection()!.addRange(r)
+  })
+  const popup = context.waitForEvent('page')
+  await space.evaluate(code)
+  const clip = await popup
+  const clipPolicy = watchPolicy(clip)
+  await expect(clip.getByRole('heading', { name: 'Clip to Notes' })).toBeVisible()
+  await expect(clip.getByLabel('Title')).toHaveValue('Bread recipe')
+  await shot(clip, info, 'n10-clip')
+  await clip.getByRole('button', { name: 'Save to Notes' }).click()
+  await expect(clip.getByLabel('Page title')).toHaveValue('Bread recipe')
+  await expect(editor(clip)).toContainText('Knead well for ten minutes.')
+  await expect(editor(clip)).not.toContainText('Not this.')
+  await clip.close()
+  await space.close()
+
+  // Imports: a Joplin export and an Evernote one.
+  await page.goto('/notes')
+  const n = await nav(page, 'Notebooks')
+  await n.getByRole('button', { name: 'Import notes' }).click()
+  const d = page.getByRole('dialog', { name: 'Import notes' })
+  await d.getByLabel('From').selectOption('joplin')
+  await d.getByLabel('Export file').setInputFiles(sample('joplin.jex'))
+  await shot(page, info, 'n11-import')
+  await d.getByRole('button', { name: 'Import' }).click()
+  await expect(d.getByRole('status')).toHaveText('Imported 3 pages in 2 sections')
+  await d.getByRole('button', { name: 'Done' }).click()
+  const books = await nav(page, 'Notebooks')
+  await expect(books.getByText('Recipes')).toBeVisible()
+  await books.getByRole('link', { name: 'Cardiology' }).click()
+  await page.getByRole('region', { name: 'Pages' }).getByRole('link', { name: /Murmurs/ }).click()
+  await expect(editor(page)).toContainText('Systolic murmurs first')
+
+  await (await nav(page, 'Notebooks')).getByRole('button', { name: 'Import notes' }).click()
+  await d.getByLabel('From').selectOption('evernote')
+  await d.getByLabel('Export file').setInputFiles(sample('evernote-export.enex'))
+  await d.getByLabel('Notebook name').fill('Evernote')
+  await d.getByRole('button', { name: 'Import' }).click()
+  await expect(d.getByRole('status')).toHaveText('Imported 1 page in 1 section')
+  await d.getByRole('button', { name: 'Done' }).click()
+  await (await nav(page, 'Notebooks')).getByText('Evernote').click()
+  await page.getByRole('region', { name: 'Pages' }).getByRole('link', { name: /Sample note/ }).click()
+  await expect(page.locator('.note-image img')).toBeVisible()
+  await shot(page, info, 'n12-imported')
+
+  expect(policy).toEqual([])
+  expect(clipPolicy).toEqual([])
+})

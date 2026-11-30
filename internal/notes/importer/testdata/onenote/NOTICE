@@ -1,0 +1,56 @@
+Public sample OneNote files for the importer's tests. None is made from
+anyone's own notes. Each keeps its source's licence.
+
+notebook.onepkg
+  A cabinet (MSZIP, made with gcab 1.6: gcab -c -z) of the sample notebook
+  in msiemens/onenote.rs, crates/parser/tests/samples at revision
+  de3a64e8159c684b137ded89c3fef3c17272ec1d: "Open Notebook.onetoc2",
+  "New Section 1.one" and the folder "New Section Group" (its
+  "Open Notebook.onetoc2", "New Section 1.one", "New Section 2.one").
+  The table of contents also lists "Schnelle Notizen.one", left out here
+  for size. Copyright Markus Siemens, Mozilla Public License 2.0
+  (https://mozilla.org/MPL/2.0/; source:
+  https://github.com/msiemens/onenote.rs).
+
+joplin-test.onepkg            (packages/app-cli/tests/support/onenote/test.onepkg)
+onedrive-subpages.zip         (packages/app-cli/tests/support/onenote/subpages.zip)
+tagged-lines.one              (packages/app-cli/tests/support/onenote/tagged-lines.one)
+onedrive-truncated.zip        (packages/app-cli/tests/support/onenote/truncated.zip)
+  From Joplin (https://github.com/laurent22/joplin) at revision
+  67e2cecac2e59aeaf0f07ce85d26e2225d176331. joplin-test.onepkg is a real
+  OneNote export (LZX compressed); onedrive-subpages.zip a notebook folder
+  as OneDrive downloads it; onedrive-truncated.zip holds a whole
+  section and one cut short. Copyright (c) 2016-2025 Laurent Cozic,
+  AGPL-3.0-or-later (https://spdx.org/licenses/AGPL-3.0-or-later.html).
+
+OneWithFileData.one
+AlternativePackaging.one
+Encryption.one
+  From Microsoft's Office Interoperability Test Suites
+  (https://github.com/OfficeDev/Interop-TestSuites,
+  FileSyncandWOPI/Source/MS-ONESTORE/TestSuite/Resources) at revision
+  fe87ed3253de01804a2ae6e1d0015943da6023f8: a desktop (OneNote 2016)
+  section with an attached file, a section in the OneDrive (FSSHTTP)
+  packaging, and a password-protected section. Under this licence:
+
+  The MIT License (MIT)
+
+  Copyright (c) 2015 Office
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.

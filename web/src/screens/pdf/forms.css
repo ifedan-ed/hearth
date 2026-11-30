@@ -1,0 +1,55 @@
+/* Prepare form (FormsPanel.tsx; docs/plans/prepare-form.md). Loaded with
+   the panel only. */
+
+/* While preparing, pdf.js's fill-in widgets are hidden: the fields are
+   drawn as boxes of their own, and a click never types into one. */
+.pdf-ws.mode-field .annotationLayer { visibility: hidden; }
+
+/* The kinds of field, across the top of the pages (the strip under the
+   toolbar); Preview at its end. A row that scrolls sideways on a phone. */
+.pdf-form-bar { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: thin; }
+.pdf-form-gap { flex: 1; min-width: 8px; }
+.pdf-form-kind {
+  display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 36px; padding: 4px 10px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text);
+  font: inherit; font-size: var(--font-size-300); cursor: pointer;
+}
+.pdf-form-kind:hover { background: var(--surface-2); }
+.pdf-form-kind[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-soft-text); }
+.pdf-form-kind:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 720px), (pointer: coarse) {
+  .pdf-form-kind { min-height: 44px; }
+}
+
+/* A field while preparing: a light fill, its name inside when it fits. */
+.pdf-shape.field { background: color-mix(in srgb, var(--accent) 8%, transparent); pointer-events: auto; cursor: pointer; }
+.pdf-shape.field.movable { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.pdf-shape > .pdf-field-name { color: var(--accent-soft-text); font-size: var(--font-size-100); line-height: 14px; /* raw: one line inside a 16 px box */ text-overflow: ellipsis; }
+/* Proposals of Find fields: kept, and left out (a click toggles). */
+.pdf-shape.proposal { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: auto; cursor: pointer; }
+.pdf-shape.skipped { border: 1px dashed var(--border-strong); background: transparent; pointer-events: auto; cursor: pointer; opacity: .6; }
+
+/* The selected field's properties, beside it. */
+.pdf-shape > .pdf-field-pop {
+  position: absolute; left: 0; top: calc(100% + 10px); z-index: 5; width: 260px; padding: 12px; pointer-events: auto; cursor: default;
+  white-space: normal; overflow: visible; color: var(--text); font-size: var(--font-size-300); line-height: var(--line-height-300);
+  border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--surface-raised); box-shadow: var(--shadow-8);
+}
+.pdf-field-props .actions { flex-wrap: wrap; }
+.pdf-field-props select { width: 100%; }
+
+/* The fields' list: each a button that selects its field. */
+.pdf-field-list li { padding: 0; }
+.pdf-field-list button > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pdf-field-list button > .muted { flex: none; white-space: nowrap; }
+.pdf-field-list button { display: flex; justify-content: space-between; gap: 8px; width: 100%; min-height: 36px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pdf-field-list button:hover { background: var(--surface-2); }
+.pdf-field-list button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-soft-text); }
+@media (max-width: 720px), (pointer: coarse) {
+  .pdf-field-list button { min-height: 44px; }
+}
+
+/* The bar brings its own padding and edge: the strip around it is the
+   text editor's too, styled there once that editor has loaded. */
+.pdf-te-strip:has(> .pdf-form-bar) { padding: 0; border: 0; }
+.pdf-form-bar { padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface); }

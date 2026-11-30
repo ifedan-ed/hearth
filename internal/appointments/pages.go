@@ -1,0 +1,192 @@
+package appointments
+
+// Booking pages as their owner manages them.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
+	"unicode"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"golang.org/x/text/unicode/norm"
+
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+	"hearth/internal/pim"
+)
+
+// Page is a booking page as its owner sees it.
+type Page struct {
+	ID    int64  `json:"id"`
+	Slug  string `json:"slug"`
+	URL   string `json:"url"`
+	Title string `json:"title"`
+	// Active: the page takes bookings.
+	Active bool `json:"active"`
+	// CalendarID is where bookings go; 0 when that calendar was deleted
+	// (the page takes no bookings until another is chosen).
+	CalendarID int64 `json:"calendarId"`
+	Rules      Rules `json:"rules"`
+}
+
+// PageInput is a new page or a change to one.
+type PageInput struct {
+	// Slug is the page's address; made from the title when empty.
+	Slug       string `json:"slug,omitempty" maxLength:"63"`
+	Title      string `json:"title" minLength:"1" maxLength:"200"`
+	Active     bool   `json:"active"`
+	CalendarID int64  `json:"calendarId"`
+	Rules      Rules  `json:"rules"`
+}
+
+var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{2,62}$`)
+
+// slugFrom makes an address from a title: lower case letters and digits
+// joined by dashes, accents dropped, and four random characters so two
+// pages called "Office hours" do not collide.
+func slugFrom(title string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range norm.NFKD.String(strings.ToLower(title)) {
+		switch {
+		case r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r)):
+			b.WriteRune(r)
+			dash = false
+		case unicode.Is(unicode.Mn, r):
+			// an accent, dropped
+		case !dash && b.Len() > 0:
+			b.WriteByte('-')
+			dash = true
+		}
+		if b.Len() >= 40 {
+			break
+		}
+	}
+	base := strings.Trim(b.String(), "-")
+	if base == "" {
+		base = "meet"
+	}
+	return base + "-" + randomHex(2)
+}
+
+func (s *Service) pageOf(r store.ApptPage) (Page, error) {
+	var rules Rules
+	if err := json.Unmarshal(r.Rules, &rules); err != nil {
+		return Page{}, err
+	}
+	p := Page{ID: r.ID, Slug: r.Slug, URL: s.origin + "/p/book/" + r.Slug, Title: r.Title, Active: r.Active, Rules: rules}
+	if r.CalendarID != nil {
+		p.CalendarID = *r.CalendarID
+	}
+	return p, nil
+}
+
+// Pages lists a person's booking pages.
+func (s *Service) Pages(ctx context.Context, u pim.User) ([]Page, error) {
+	rows, err := s.q.ApptPages(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Page, 0, len(rows))
+	for _, r := range rows {
+		p, err := s.pageOf(r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// check validates a page's input as its owner: the rules, the address,
+// and calendars they may write (bookings) and read (busy time).
+func (s *Service) check(ctx context.Context, u pim.User, in *PageInput) error {
+	in.Title = strings.TrimSpace(in.Title)
+	if in.Title == "" {
+		return fault.Invalid("title", "Give the page a name")
+	}
+	in.Slug = strings.ToLower(strings.TrimSpace(in.Slug))
+	if in.Slug == "" {
+		in.Slug = slugFrom(in.Title)
+	}
+	if !slugRe.MatchString(in.Slug) {
+		return fault.Invalid("slug", "The address is 3 to 63 letters, digits and dashes")
+	}
+	if err := in.Rules.Check(); err != nil {
+		return err
+	}
+	if err := s.writableCalendar(ctx, u, in.CalendarID); err != nil {
+		return err
+	}
+	for _, id := range in.Rules.BusyCalendars {
+		if _, err := s.pim.Collection(ctx, u, id); err != nil {
+			return fault.Invalid("rules_busyCalendars", "A calendar to check is not yours to read")
+		}
+	}
+	return nil
+}
+
+// writableCalendar refuses a calendar the owner cannot write events to.
+func (s *Service) writableCalendar(ctx context.Context, u pim.User, id int64) error {
+	c, err := s.pim.Collection(ctx, u, id)
+	if err != nil || !c.Writable || c.Kind != pim.KindCalendar || !c.Has(pim.CompEvent) {
+		return fault.Invalid("calendarId", "Choose a calendar of yours for the bookings")
+	}
+	return nil
+}
+
+func slugTaken(err error) error {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" {
+		return ErrSlugTaken
+	}
+	return err
+}
+
+// CreatePage makes a booking page.
+func (s *Service) CreatePage(ctx context.Context, u pim.User, in PageInput) (Page, error) {
+	if err := s.check(ctx, u, &in); err != nil {
+		return Page{}, err
+	}
+	raw, err := json.Marshal(in.Rules)
+	if err != nil {
+		return Page{}, err
+	}
+	r, err := s.q.ApptCreatePage(ctx, store.ApptCreatePageParams{OwnerID: u.ID, Slug: in.Slug, Title: in.Title, Active: in.Active,
+		CalendarID: &in.CalendarID, Rules: raw})
+	if err != nil {
+		return Page{}, slugTaken(err)
+	}
+	return s.pageOf(r)
+}
+
+// UpdatePage changes a booking page. Bookings already made keep their
+// times; new rules apply to new bookings.
+func (s *Service) UpdatePage(ctx context.Context, u pim.User, id int64, in PageInput) (Page, error) {
+	if err := s.check(ctx, u, &in); err != nil {
+		return Page{}, err
+	}
+	raw, err := json.Marshal(in.Rules)
+	if err != nil {
+		return Page{}, err
+	}
+	r, err := s.q.ApptUpdatePage(ctx, store.ApptUpdatePageParams{ID: id, OwnerID: u.ID, Slug: in.Slug, Title: in.Title, Active: in.Active,
+		CalendarID: &in.CalendarID, Rules: raw})
+	if err != nil {
+		return Page{}, slugTaken(notFound(err))
+	}
+	return s.pageOf(r)
+}
+
+// DeletePage removes a booking page. Its bookings stay, with their
+// events and their bookers' cancel links.
+func (s *Service) DeletePage(ctx context.Context, u pim.User, id int64) error {
+	n, err := s.q.ApptDeletePage(ctx, store.ApptDeletePageParams{ID: id, OwnerID: u.ID})
+	if err == nil && n == 0 {
+		return ErrNotFound
+	}
+	return err
+}

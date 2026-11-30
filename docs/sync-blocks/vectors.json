@@ -1,0 +1,280 @@
+{
+ "chunker": "cdc1",
+ "parameters": {
+  "min": 524288,
+  "normal": 2097152,
+  "max": 8388608,
+  "bitsSmall": 23,
+  "bitsLarge": 19,
+  "window": 64
+ },
+ "gear": {
+  "0": "da3dbb6944e75180",
+  "1": "fd54f0fafb8d5ddd",
+  "255": "0a37dccefc6226e0",
+  "tableSha256": "6d85edc4e90e44a3fa67f25143aca3876a24a88d6be1da61f750409d7fb9c5fa"
+ },
+ "manifestDigest": "SHA-256 over, for each chunk in order, its 32-byte hash then its length as 8 bytes little-endian",
+ "vectors": [
+  {
+   "name": "stream-64m",
+   "input": "stream(67108864)",
+   "size": 67108864,
+   "hash": "sha256:5c5a1d587921bec0d5eaf995f7f40a231efab5f1ceff5e0ba18a0a4cf89d931e",
+   "chunks": 28,
+   "lengths": [
+    3019700,
+    2496586,
+    1577781,
+    2202357,
+    2478404,
+    3125462,
+    3035857,
+    3440797,
+    2221473,
+    2400733,
+    2967400,
+    1259238,
+    2133547,
+    2218312,
+    4303827,
+    2246338,
+    2142139,
+    2122768,
+    2097770,
+    2117606,
+    3548791,
+    1685414,
+    2232621,
+    2272078,
+    2641571,
+    2149327,
+    2216772,
+    754195
+   ],
+   "manifestDigest": "sha256:5628d5f2418b6748b3e100002a73ccc83c147e5bcead0c9e2bce970f9db660c5",
+   "firstChunk": "sha256:cb0902bf008e445372f68e098ce214e35239dec0e25542eaf505e4a332475900",
+   "lastChunk": "sha256:fbdc352a427ec3a3b31a3cea2dfd229188e267d1e7f78e512b717eeffc00ca4d"
+  },
+  {
+   "name": "empty",
+   "input": "no bytes",
+   "size": 0,
+   "hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "chunks": 0,
+   "lengths": [],
+   "manifestDigest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "name": "one-byte",
+   "input": "stream(1)",
+   "size": 1,
+   "hash": "sha256:9defb0a9e163278be0e05aa01b312ec78cfa3726869503385e76e3a4b7950648",
+   "chunks": 1,
+   "lengths": [
+    1
+   ],
+   "manifestDigest": "sha256:b938d06449d4eaeb9aa82846596d06257a25c8dc59bb862bebf27daa80dbc621",
+   "firstChunk": "sha256:9defb0a9e163278be0e05aa01b312ec78cfa3726869503385e76e3a4b7950648",
+   "lastChunk": "sha256:9defb0a9e163278be0e05aa01b312ec78cfa3726869503385e76e3a4b7950648"
+  },
+  {
+   "name": "at-min",
+   "input": "stream(524288)",
+   "size": 524288,
+   "hash": "sha256:40f63c2d140eaeb6d4cd906459fbb2e0676504b6344aafb7aa77e2f5cd05c1f1",
+   "chunks": 1,
+   "lengths": [
+    524288
+   ],
+   "manifestDigest": "sha256:c69e19a7759ae62472f91fed3fd4d70f75989425a5929f27ccd97cad0ce2022c",
+   "firstChunk": "sha256:40f63c2d140eaeb6d4cd906459fbb2e0676504b6344aafb7aa77e2f5cd05c1f1",
+   "lastChunk": "sha256:40f63c2d140eaeb6d4cd906459fbb2e0676504b6344aafb7aa77e2f5cd05c1f1"
+  },
+  {
+   "name": "min-plus-one",
+   "input": "stream(524289)",
+   "size": 524289,
+   "hash": "sha256:14f41c8cf2b8cc1f0bdc1036f76ecb5ae9a0b5848d9ba5931a0dc4b9e5f9cb49",
+   "chunks": 1,
+   "lengths": [
+    524289
+   ],
+   "manifestDigest": "sha256:9d2212a3679425ba96faa7a6baa84635316ce7cc9e066c93553fb7fd23dc912a",
+   "firstChunk": "sha256:14f41c8cf2b8cc1f0bdc1036f76ecb5ae9a0b5848d9ba5931a0dc4b9e5f9cb49",
+   "lastChunk": "sha256:14f41c8cf2b8cc1f0bdc1036f76ecb5ae9a0b5848d9ba5931a0dc4b9e5f9cb49"
+  },
+  {
+   "name": "first-chunk-exact",
+   "input": "stream(3019700): the first chunk of stream-64m and nothing more",
+   "size": 3019700,
+   "hash": "sha256:cb0902bf008e445372f68e098ce214e35239dec0e25542eaf505e4a332475900",
+   "chunks": 1,
+   "lengths": [
+    3019700
+   ],
+   "manifestDigest": "sha256:139b380b3ed23a4beb19ce2fc854c8c103934e460469b0b5ba117311e143e2f6",
+   "firstChunk": "sha256:cb0902bf008e445372f68e098ce214e35239dec0e25542eaf505e4a332475900",
+   "lastChunk": "sha256:cb0902bf008e445372f68e098ce214e35239dec0e25542eaf505e4a332475900"
+  },
+  {
+   "name": "first-chunk-plus-one",
+   "input": "stream(3019701)",
+   "size": 3019701,
+   "hash": "sha256:d502b16a6a008b4e184e42e7b9aa6de2f6e2dd4869c1518b02c0b25ca42d588f",
+   "chunks": 2,
+   "lengths": [
+    3019700,
+    1
+   ],
+   "manifestDigest": "sha256:d3a99d5475597c3a304b83e6aaf2d024d6acbcf5535de2107d58a1cfdd8b1298",
+   "firstChunk": "sha256:cb0902bf008e445372f68e098ce214e35239dec0e25542eaf505e4a332475900",
+   "lastChunk": "sha256:d03502c43d74a30b936740a9517dc4ea2b2ad7168caa0a774cefe793ce0b33e7"
+  },
+  {
+   "name": "zeros-20m",
+   "input": "20971520 zero bytes",
+   "size": 20971520,
+   "hash": "sha256:cd52d81e25f372e6fa4db2c0dfceb59862c1969cab17096da352b34950c973cc",
+   "chunks": 3,
+   "lengths": [
+    8388608,
+    8388608,
+    4194304
+   ],
+   "manifestDigest": "sha256:3f9362ae10ac2433689dc49b5dd0218efeb369743f3fb9d59e0d86344859309b",
+   "firstChunk": "sha256:2daeb1f36095b44b318410b3f4e8b5d989dcc7bb023d1426c492dab0a3053e74",
+   "lastChunk": "sha256:bb9f8df61474d25e71fa00722318cd387396ca1736605e1248821cc0de3d3af8"
+  },
+  {
+   "name": "overwrite-middle",
+   "input": "stream-64m with the 1048576 bytes at offset 33554432 replaced by the first 1048576 bytes of stream-64m, each XOR 0xff",
+   "size": 67108864,
+   "hash": "sha256:0d20347f174c8a9f18fc388181e77ca18f1630da3d9e19b6b2f72a1fb84ba57e",
+   "chunks": 28,
+   "lengths": [
+    3019700,
+    2496586,
+    1577781,
+    2202357,
+    2478404,
+    3125462,
+    3035857,
+    3440797,
+    2221473,
+    2400733,
+    2967400,
+    1259238,
+    2133547,
+    2697397,
+    3824742,
+    2246338,
+    2142139,
+    2122768,
+    2097770,
+    2117606,
+    3548791,
+    1685414,
+    2232621,
+    2272078,
+    2641571,
+    2149327,
+    2216772,
+    754195
+   ],
+   "manifestDigest": "sha256:06ffddf76a0b5e5bac5ee5bc3c25bd2fe044c81501b048738fd04f8825fb4a29",
+   "firstChunk": "sha256:cb0902bf008e445372f68e098ce214e35239dec0e25542eaf505e4a332475900",
+   "lastChunk": "sha256:fbdc352a427ec3a3b31a3cea2dfd229188e267d1e7f78e512b717eeffc00ca4d",
+   "chunksAlsoIn": {
+    "stream-64m": 26
+   }
+  },
+  {
+   "name": "insert-quarter",
+   "input": "stream-64m with the same 1048576 changed bytes inserted at offset 16777216 (everything after moves)",
+   "size": 68157440,
+   "hash": "sha256:f594ac42471b58fede79467ad04d27bafbc82cb878fb16495aec56b9af4e4c30",
+   "chunks": 29,
+   "lengths": [
+    3019700,
+    2496586,
+    1577781,
+    2202357,
+    2478404,
+    3125462,
+    2480197,
+    2148910,
+    2896123,
+    2221473,
+    2400733,
+    2967400,
+    1259238,
+    2133547,
+    2218312,
+    4303827,
+    2246338,
+    2142139,
+    2122768,
+    2097770,
+    2117606,
+    3548791,
+    1685414,
+    2232621,
+    2272078,
+    2641571,
+    2149327,
+    2216772,
+    754195
+   ],
+   "manifestDigest": "sha256:976ebb7ee5414aec6bdcd00c40fbc3b52d66099a7d83bff96664d9328079af60",
+   "firstChunk": "sha256:cb0902bf008e445372f68e098ce214e35239dec0e25542eaf505e4a332475900",
+   "lastChunk": "sha256:fbdc352a427ec3a3b31a3cea2dfd229188e267d1e7f78e512b717eeffc00ca4d",
+   "chunksAlsoIn": {
+    "stream-64m": 26
+   }
+  },
+  {
+   "name": "remove-start",
+   "input": "stream-64m without its first 1000 bytes",
+   "size": 67107864,
+   "hash": "sha256:b11e27487937db89c910a94421601e5d6fc49a69f8574bf679ae0f77745a365e",
+   "chunks": 28,
+   "lengths": [
+    3018700,
+    2496586,
+    1577781,
+    2202357,
+    2478404,
+    3125462,
+    3035857,
+    3440797,
+    2221473,
+    2400733,
+    2967400,
+    1259238,
+    2133547,
+    2218312,
+    4303827,
+    2246338,
+    2142139,
+    2122768,
+    2097770,
+    2117606,
+    3548791,
+    1685414,
+    2232621,
+    2272078,
+    2641571,
+    2149327,
+    2216772,
+    754195
+   ],
+   "manifestDigest": "sha256:b253cd7e9ccbc58efcaa6eaf0c2d84ca5a914d852764741e4dd839669eb829ce",
+   "firstChunk": "sha256:54e0169e2514d0af5b6964c28c07836b21f2c9b639eae6ab7db6418619937eac",
+   "lastChunk": "sha256:fbdc352a427ec3a3b31a3cea2dfd229188e267d1e7f78e512b717eeffc00ca4d",
+   "chunksAlsoIn": {
+    "stream-64m": 27
+   }
+  }
+ ]
+}

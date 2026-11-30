@@ -1,0 +1,25 @@
+/* A Markdown file in Files (markdown/MarkdownFile.tsx): the viewer's dark
+   frame with the file on a page in the middle; editing, the text and its
+   preview side by side (wide) or behind tabs (phone). */
+.md-viewer .md-stage { display: block; place-items: initial; overflow: auto; overscroll-behavior: contain; }
+.md-viewer .md-stage.editing { display: flex; flex-direction: column; overflow: hidden; }
+.md-paper { width: min(900px, 100%); min-height: 100%; margin: 0 auto; padding: 32px 48px 64px; background: var(--surface); color: var(--text); }
+.md-viewer .md-save { min-height: 32px; padding: 0 16px; }
+.md-alert { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 16px; background: var(--warn-soft); color: var(--text); }
+.md-alert .error-text { margin: 0; }
+.md-alert-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.md-edit { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); width: min(900px, 100%); margin: 0 auto; }
+.md-edit.wide { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; }
+.md-edit .segmented { margin: 8px 12px; align-self: flex-start; }
+.md-source-wrap { position: relative; flex: 1; min-height: 0; display: flex; }
+.md-source { flex: 1; min-width: 0; resize: none; border: 0; border-radius: 0; margin: 0; padding: 24px 28px; background: var(--surface); color: var(--text); font: var(--font-size-300)/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 4; outline: none; }
+.md-edit.wide .md-source-wrap { border-right: 1px solid var(--border-dark); }
+.md-dictate { position: absolute; top: 8px; right: 12px; }
+.md-edit .md-preview { width: auto; min-height: 0; height: 100%; margin: 0; overflow: auto; padding: 24px 28px 48px; }
+.md-edit:not(.wide) .md-preview { flex: 1; height: auto; }
+@media (max-width: 720px) {
+  .md-paper { padding: 20px 16px 48px; }
+  .md-source { padding: 12px 16px; font-size: var(--font-size-300); }
+  .md-edit .md-preview { padding: 16px; }
+  .md-alert { padding: 8px 12px; }
+}

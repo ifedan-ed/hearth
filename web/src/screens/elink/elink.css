@@ -1,0 +1,7 @@
+/* An end-to-end link's page (ELink.tsx): the public link page's layout
+   (screens/public/public.css), with the mark that says the bytes were
+   opened here, the wait while the key is derived, and room for a PDF. */
+.elink-mark { display: inline-flex; align-items: center; gap: 8px; }
+.elink-wait { min-height: calc(100 * var(--dvh)); display: grid; place-items: center; }
+.elink-pdf { width: 100%; max-height: calc(75 * var(--dvh)); overflow: auto; }
+.pub-viewer-body .elink-pdf { max-width: 900px; max-height: 100%; align-self: stretch; }

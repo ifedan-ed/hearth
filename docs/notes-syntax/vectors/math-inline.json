@@ -1,0 +1,24 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "Inline "
+        },
+        {
+          "type": "markdownInline",
+          "attrs": {
+            "source": "$x^2$"
+          }
+        },
+        {
+          "type": "text",
+          "text": " math."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+/* Settings and Administration: setting rows, the two-factor QR code and
+   backup codes, the admin lists, Appearance's theme cards and Theming's
+   images. Loaded with those screens only, not with every first page. */
+.setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius); min-height: 56px; }
+/* A list as wide as its longest choice wraps under its label and stays
+   inside the row (Administration's Signing ran past it on a phone). */
+.setting > select { max-width: 100%; min-width: 0; }
+.setting-block { flex-direction: column; align-items: stretch; }
+/* The row wraps: on a phone a label with several controls (Appearance's
+   background: a list and an upload button) puts them on a line of their
+   own rather than running off the screen. */
+.setting-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.setting-row > .row { flex-wrap: wrap; }
+.setting-label { display: flex; align-items: center; gap: 12px; color: var(--muted); }
+.setting-label strong { color: var(--text); font-weight: 500; }
+/* A number with its unit ("25 MB"), as the virus scan's and the links'
+   limits take it; 16px and 44px tall on phones (AGENTS.md, "Phones"). */
+.setting-amount { display: inline-flex; align-items: center; gap: 8px; }
+.setting-amount input { width: 6.5em; min-height: 36px; padding: 0 10px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); text-align: right; font-size: var(--font-size-400); }
+@media (max-width: 720px) { .setting-amount input { min-height: 44px; } }
+.dialog .setting { padding: 10px 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent; min-height: 52px; }
+.user-head { display: flex; align-items: center; gap: 12px; }
+
+.qr { display: block; margin: 0 auto; width: 200px; height: 200px; border-radius: var(--radius); background: var(--paper); }
+.codes { columns: 2; padding: 0; margin: 0 0 16px; list-style: none; font-size: var(--font-size-400); }
+.codes li { padding: 4px 0; }
+
+.audit .list-title { white-space: normal; }
+.job-error { color: var(--danger); font-size: var(--font-size-300); white-space: normal !important; }
+.quota-input { width: 90px; min-height: 34px; padding: 0 10px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); background: var(--surface); text-align: right; }
+.access-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--border); }
+
+/* Appearance: each theme as a small picture of itself, as Nextcloud's. */
+.theme-choice { flex-direction: row !important; flex-wrap: wrap; gap: 10px !important; }
+.theme-card { position: relative; display: flex !important; flex-direction: column; align-items: flex-start !important; gap: 6px !important; width: 150px; padding: 8px; border: 2px solid var(--border-dark); border-radius: var(--radius); cursor: pointer; }
+.theme-card:has(input:checked) { border-color: var(--accent); }
+.theme-card input { position: absolute; opacity: 0; }
+.theme-card:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.theme-swatch { width: 100%; height: 64px; border-radius: var(--radius-sm); border: 1px solid var(--border-dark); background: linear-gradient(var(--brand) 0 14px, #fff 14px); } /* raw: a picture of that theme, whatever the theme in use */
+.theme-dark .theme-swatch { background: linear-gradient(var(--brand) 0 14px, #171717 14px); } /* raw: a picture of that theme, whatever the theme in use */
+.theme-light-contrast .theme-swatch { background: linear-gradient(#000 0 14px, #fff 14px); border-color: #000; } /* raw: a picture of that theme, whatever the theme in use */
+.theme-dark-contrast .theme-swatch { background: linear-gradient(#fff 0 14px, #000 14px); border-color: #fff; } /* raw: a picture of that theme, whatever the theme in use */
+.theme-system .theme-swatch { background: linear-gradient(var(--brand) 0 14px, transparent 14px), linear-gradient(90deg, #fff 50%, #171717 50%); } /* raw: a picture of that theme, whatever the theme in use */
+.switch-box { width: 36px; height: 20px; accent-color: var(--accent); }
+.theming input[type='color'], .appearance input[type='color'] { width: 44px; height: 34px; padding: 2px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; }
+.theming-thumb { width: 64px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-sm); background: var(--surface-3); overflow: hidden; flex: none; }
+.theming-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.theming-none { width: 100%; height: 100%; }
+
+/* Appearance, Apps: the person's order for the apps, a row each. */
+.app-order-list { list-style: none; margin: 4px -16px -12px; padding: 0; }
+.app-order-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 16px 0 6px; border-top: 1px solid var(--border); background: var(--surface); }
+.app-order-row:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+.app-order-row > .icon { color: var(--muted); flex: none; }
+.app-order-row.off > .icon, .app-order-row.off .app-order-name { opacity: .5; }
+.app-order-row.dragging { background: var(--accent-soft); }
+.app-order-name { flex: 1; min-width: 0; }
+.app-order-handle { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); cursor: grab; touch-action: none; }
+.app-order-handle:hover, .app-order-handle:focus-visible { background: var(--surface-2); color: var(--text); }
+
+@media (max-width: 720px) {
+  /* Touch targets of 44 px: the handle and the switch's own box. */
+  .app-order-row { min-height: 48px; }
+  .app-order-handle { width: 44px; height: 44px; }
+  .app-order-row .switch-box { width: 44px; height: 24px; }
+  .codes { columns: 1; }
+  .access-row .grow { flex-basis: calc(100% - 50px); font-weight: 500; }
+  .access-row .icon-btn { order: -1; margin-left: auto; }
+}
+
+/* The Copilot's sections (screens/copilot/Settings.tsx): kept here, with
+   every section's shared styles, rather than in a stylesheet of their own
+   that the first page would have to name. */
+.cp-settings .setting { flex-wrap: wrap; }
+.cp-settings select { max-width: 100%; min-width: 0; }
+/* The limits' fields are wide enough for "No limit" at phone size. */
+.cp-limits .quota-input { width: 120px; }
+/* Theming's live preview of the sign-in design (admin/SigninPreview.tsx):
+   a frame at a real window's size, scaled into the form's width from its
+   top left corner; the box takes the scaled height. */
+.signin-preview { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.signin-preview-box { width: 100%; overflow: hidden; border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--surface-2); }
+.signin-preview-box iframe { display: block; border: 0; transform-origin: 0 0; }
+/* About: the works Hearth shows and their licences. */
+.about-credits { list-style: none; margin: 0; padding: 0; }
+.about-credits .setting-block { gap: 2px; }
+.about-name { font-weight: 600; color: var(--text); }
+.about-licence { color: var(--accent); }
+.about-name:hover, .about-licence:hover { text-decoration: underline; }

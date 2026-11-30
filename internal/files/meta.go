@@ -1,0 +1,374 @@
+package files
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"hearth/internal/db"
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+)
+
+// Extras is what hangs on files besides their content, read for a whole
+// listing in a few queries: favourites, tags, comment counts.
+type Extras struct {
+	Favourite map[int64]bool
+	Tags      map[int64][]Tag
+	Comments  map[int64]int64
+	// ShareTypes are the kinds of a file's live shares (user, group,
+	// team, link, email, remote), each once: the people and globe marks
+	// of listings and WebDAV's oc:share-types.
+	ShareTypes map[int64][]string
+}
+
+// Tag is a collaborative tag.
+type Tag struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Files int64  `json:"files,omitempty"`
+}
+
+// ExtrasOf reads the extras of the given files for one person.
+func (s *Service) ExtrasOf(ctx context.Context, u User, ids []int64) (Extras, error) {
+	q := store.New(s.pool)
+	x := Extras{Favourite: map[int64]bool{}, Tags: map[int64][]Tag{}, Comments: map[int64]int64{}, ShareTypes: map[int64][]string{}}
+	if len(ids) == 0 {
+		return x, nil
+	}
+	// Favourites and share kinds come in one statement (FileMarks), so
+	// the marks cost a listing nothing over the star alone.
+	marks, err := q.FileMarks(ctx, store.FileMarksParams{UserID: u.ID, Ids: ids})
+	if err != nil {
+		return x, err
+	}
+	for _, m := range marks {
+		if m.Mark == "favourite" {
+			x.Favourite[m.FileID] = true
+		} else {
+			x.ShareTypes[m.FileID] = append(x.ShareTypes[m.FileID], m.Mark)
+		}
+	}
+	tags, err := q.TagsOfFiles(ctx, ids)
+	if err != nil {
+		return x, err
+	}
+	for _, t := range tags {
+		x.Tags[t.FileID] = append(x.Tags[t.FileID], Tag{ID: t.ID, Name: t.Name})
+	}
+	counts, err := q.CommentCounts(ctx, ids)
+	if err != nil {
+		return x, err
+	}
+	for _, c := range counts {
+		x.Comments[c.FileID] = c.N
+	}
+	return x, nil
+}
+
+// SetFavourite marks or unmarks a file or folder.
+func (s *Service) SetFavourite(ctx context.Context, u User, p string, on bool) (Node, error) {
+	n, err := s.Stat(ctx, u, p)
+	if err != nil {
+		return Node{}, err
+	}
+	q := store.New(s.pool)
+	if on {
+		err = q.AddFavourite(ctx, store.AddFavouriteParams{UserID: u.ID, FileID: n.ID})
+	} else {
+		err = q.RemoveFavourite(ctx, store.RemoveFavouriteParams{UserID: u.ID, FileID: n.ID})
+	}
+	return n, err
+}
+
+// ByIDs turns file ids back into one's own paths, leaving out what one can
+// no longer see (favourites, tagged files).
+func (s *Service) ByIDs(ctx context.Context, u User, ids []int64) ([]Node, error) {
+	if len(ids) == 0 {
+		return []Node{}, nil
+	}
+	rows, err := store.New(s.pool).EntriesByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	return s.visible(ctx, u, rows)
+}
+
+// visible keeps the entries one can see, each with its path in one's tree.
+func (s *Service) visible(ctx context.Context, u User, rows []store.FsEntry) ([]Node, error) {
+	ms, err := s.mountsOf(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Node, 0, len(rows))
+	for _, e := range rows {
+		if m := seenThrough(ms, e); m != nil {
+			out = append(out, node(m, e))
+		}
+	}
+	return out, s.markFindings(ctx, out)
+}
+
+// seenThrough is the first mount of ms (longest point first) that shows
+// the entry, or nil when none does.
+func seenThrough(ms []*mount, e store.FsEntry) *mount {
+	for _, m := range ms {
+		if m.key != e.StorageKey {
+			continue
+		}
+		if m.root != "" && e.Path != m.root && !strings.HasPrefix(e.Path, m.root+"/") {
+			continue
+		}
+		return m
+	}
+	return nil
+}
+
+// Favourites lists one's favourites.
+func (s *Service) Favourites(ctx context.Context, u User) ([]Node, error) {
+	ids, err := store.New(s.pool).AllFavourites(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.ByIDs(ctx, u, ids)
+}
+
+// StorageKeys are the storages a person sees anything of: Notes narrows
+// its search to them before checking each hit with ByIDs.
+func (s *Service) StorageKeys(ctx context.Context, u User) ([]string, error) { return s.keysOf(ctx, u) }
+
+// keysOf are the storages one can see.
+func (s *Service) keysOf(ctx context.Context, u User) ([]string, error) {
+	ms, err := s.mountsOf(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var keys []string
+	for _, m := range ms {
+		if !seen[m.key] {
+			seen[m.key] = true
+			keys = append(keys, m.key)
+		}
+	}
+	return keys, nil
+}
+
+// Search finds files and folders by name across everything one can see
+// that Hearth has listed (external storage is searched as far as it was
+// browsed).
+func (s *Service) Search(ctx context.Context, u User, q string, limit int32) ([]Node, error) {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return []Node{}, nil
+	}
+	keys, err := s.keysOf(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	// Over-fetch: entries of shared storages outside the shared folder are
+	// dropped by visible.
+	rows, err := store.New(s.pool).SearchNames(ctx, store.SearchNamesParams{Keys: keys, Q: likeEscape(q), Lim: limit * 3})
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.visible(ctx, u, rows)
+	if len(out) > int(limit) {
+		out = out[:limit]
+	}
+	return out, err
+}
+
+// likeEscape stops % and _ typed in a search acting as wildcards.
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+// Recent lists the files changed most recently that one can see.
+func (s *Service) Recent(ctx context.Context, u User, limit int32) ([]Node, error) {
+	keys, err := s.keysOf(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := store.New(s.pool).RecentFiles(ctx, store.RecentFilesParams{Keys: keys, Lim: limit * 3})
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.visible(ctx, u, rows)
+	if len(out) > int(limit) {
+		out = out[:limit]
+	}
+	return out, err
+}
+
+// ----------------------------------------------------------------- tags --
+
+// Tags lists every tag with how many files carry it.
+func (s *Service) Tags(ctx context.Context) ([]Tag, error) {
+	rows, err := store.New(s.pool).ListTags(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Tag, len(rows))
+	for i, r := range rows {
+		out[i] = Tag{ID: r.ID, Name: r.Name, Files: r.Files}
+	}
+	return out, nil
+}
+
+// TagByName finds a tag, making it when create is set.
+func (s *Service) TagByName(ctx context.Context, name string, create bool) (Tag, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 64 {
+		return Tag{}, fault.Invalid("tag_name", "Use 1 to 64 characters")
+	}
+	q := store.New(s.pool)
+	t, err := q.FindTag(ctx, name)
+	if db.NotFound(err) && create {
+		t, err = q.CreateTag(ctx, name)
+		if db.IsUniqueViolation(err) {
+			t, err = q.FindTag(ctx, name)
+		}
+	}
+	if db.NotFound(err) {
+		return Tag{}, ErrNotFound
+	}
+	return Tag{ID: t.ID, Name: t.Name}, err
+}
+
+// SetTag puts a tag on a file or takes it off.
+func (s *Service) SetTag(ctx context.Context, u User, p string, tagName string, on bool) (Tag, error) {
+	n, err := s.Stat(ctx, u, p)
+	if err != nil {
+		return Tag{}, err
+	}
+	t, err := s.TagByName(ctx, tagName, on)
+	if err != nil {
+		return Tag{}, err
+	}
+	q := store.New(s.pool)
+	if on {
+		err = q.TagFile(ctx, store.TagFileParams{FileID: n.ID, TagID: t.ID})
+	} else {
+		err = q.UntagFile(ctx, store.UntagFileParams{FileID: n.ID, TagID: t.ID})
+	}
+	return t, err
+}
+
+// Tagged lists the files one can see that carry a tag.
+func (s *Service) Tagged(ctx context.Context, u User, tagID int64) ([]Node, error) {
+	ids, err := store.New(s.pool).FilesWithTag(ctx, tagID)
+	if err != nil {
+		return nil, err
+	}
+	return s.ByIDs(ctx, u, ids)
+}
+
+// ------------------------------------------------------------- comments --
+
+// Comment is one comment on a file.
+type Comment struct {
+	ID         int64      `json:"id"`
+	Author     string     `json:"author"`
+	AuthorName string     `json:"authorName"`
+	Body       string     `json:"body"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	EditedAt   *time.Time `json:"editedAt,omitempty"`
+	Mine       bool       `json:"mine"`
+}
+
+// Comments lists a file's comments, oldest first.
+func (s *Service) Comments(ctx context.Context, u User, p string) ([]Comment, error) {
+	n, err := s.Stat(ctx, u, p)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := store.New(s.pool).ListComments(ctx, n.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Comment, len(rows))
+	for i, r := range rows {
+		out[i] = Comment{ID: r.ID, Author: r.Author, AuthorName: r.AuthorName, Body: r.Body, CreatedAt: r.CreatedAt, EditedAt: r.EditedAt,
+			Mine: r.AuthorID != nil && *r.AuthorID == u.ID}
+	}
+	return out, nil
+}
+
+func cleanComment(body string) (string, error) {
+	body = strings.TrimSpace(body)
+	if body == "" || len([]rune(body)) > 10000 {
+		return "", fault.Invalid("comment", "Write 1 to 10000 characters")
+	}
+	return body, nil
+}
+
+// AddComment comments on a file (anyone who can see it may).
+func (s *Service) AddComment(ctx context.Context, u User, p, body string) (Comment, error) {
+	body, err := cleanComment(body)
+	if err != nil {
+		return Comment{}, err
+	}
+	l, err := s.resolve(ctx, u, p)
+	if err != nil {
+		return Comment{}, err
+	}
+	e, err := s.ensure(ctx, l.m.key, l.m.backend, l.inner)
+	if err != nil {
+		return Comment{}, err
+	}
+	author := u.ID
+	c, err := store.New(s.pool).AddComment(ctx, store.AddCommentParams{FileID: e.ID, AuthorID: &author, Body: body})
+	if err != nil {
+		return Comment{}, err
+	}
+	s.activity(ctx, u, l, "commented", &e, map[string]any{"comment": truncate(body, 200)})
+	return Comment{ID: c.ID, Author: u.Username, Body: c.Body, CreatedAt: c.CreatedAt, Mine: true}, nil
+}
+
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+// comment loads a comment on a file one can see, and checks it is one's own.
+func (s *Service) ownComment(ctx context.Context, u User, p string, id int64) error {
+	n, err := s.Stat(ctx, u, p)
+	if err != nil {
+		return err
+	}
+	c, err := store.New(s.pool).GetComment(ctx, id)
+	if db.NotFound(err) || (err == nil && c.FileID != n.ID) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if c.AuthorID == nil || *c.AuthorID != u.ID {
+		return ErrForbidden
+	}
+	return nil
+}
+
+// EditComment changes one's own comment.
+func (s *Service) EditComment(ctx context.Context, u User, p string, id int64, body string) error {
+	body, err := cleanComment(body)
+	if err != nil {
+		return err
+	}
+	if err := s.ownComment(ctx, u, p, id); err != nil {
+		return err
+	}
+	return store.New(s.pool).EditComment(ctx, store.EditCommentParams{ID: id, Body: body})
+}
+
+// DeleteComment removes one's own comment.
+func (s *Service) DeleteComment(ctx context.Context, u User, p string, id int64) error {
+	if err := s.ownComment(ctx, u, p, id); err != nil {
+		return err
+	}
+	return store.New(s.pool).DeleteComment(ctx, id)
+}

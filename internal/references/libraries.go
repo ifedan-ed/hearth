@@ -1,0 +1,200 @@
+package references
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+)
+
+// Library is a library as the person sees it.
+type Library struct {
+	ID int64 `json:"id"`
+	// Name: "My library", or the team's name.
+	Name string `json:"name"`
+	// Team is the team's id; 0 for the person's own.
+	Team int64 `json:"team,omitempty"`
+	// Can: read, edit or delete (the person's right there).
+	Can   string `json:"can" enum:"read,edit,delete"`
+	Items int64  `json:"items"`
+}
+
+func needName(n Need) string {
+	switch n {
+	case NeedDelete:
+		return "delete"
+	case NeedEdit:
+		return "edit"
+	}
+	return "read"
+}
+
+// Libraries lists the person's libraries: their own first (made on first
+// use), then each of their teams' (made when first seen), by name.
+func (s *Service) Libraries(ctx context.Context, a Actor) ([]Library, error) {
+	if _, err := s.q.RefPersonalLibrary(ctx, store.RefPersonalLibraryParams{OwnerID: &a.ID, Uid: newUID()}); err != nil {
+		return nil, err
+	}
+	if err := s.q.RefEnsureTeamLibraries(ctx, a.ID); err != nil {
+		return nil, err
+	}
+	rows, err := s.q.RefLibrariesOf(ctx, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Library, 0, len(rows))
+	for _, r := range rows {
+		l := Library{ID: r.ID, Name: r.TeamName, Items: r.Items, Can: needName(rights(r.Role, a.Guest))}
+		if r.TeamID != nil {
+			l.Team = *r.TeamID
+		} else {
+			l.Name = "My library"
+		}
+		out = append(out, l)
+	}
+	return out, nil
+}
+
+// libraryIDs is every library the person can read.
+func (s *Service) libraryIDs(ctx context.Context, a Actor) ([]int64, error) {
+	libs, err := s.Libraries(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, len(libs))
+	for i, l := range libs {
+		ids[i] = l.ID
+	}
+	return ids, nil
+}
+
+// Collection is a collection of a library, with its parent and how many
+// records are in it (not those under it).
+type Collection struct {
+	ID     int64  `json:"id"`
+	Parent int64  `json:"parent,omitempty"`
+	Name   string `json:"name"`
+	Items  int64  `json:"items"`
+}
+
+// Collections lists a library's collections by name (the screen builds
+// the tree from Parent).
+func (s *Service) Collections(ctx context.Context, g Grant) ([]Collection, error) {
+	rows, err := s.q.RefCollections(ctx, g.Library)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Collection, len(rows))
+	for i, r := range rows {
+		out[i] = Collection{ID: r.ID, Name: r.Name, Items: r.Items}
+		if r.ParentID != nil {
+			out[i].Parent = *r.ParentID
+		}
+	}
+	return out, nil
+}
+
+// CollectionEdit makes or changes a collection.
+type CollectionEdit struct {
+	Name string `json:"name" minLength:"1" maxLength:"200"`
+	// Parent: the collection it goes under (0: the top).
+	Parent int64 `json:"parent,omitempty"`
+}
+
+func (s *Service) checkParent(ctx context.Context, g Grant, self, parent int64) error {
+	if parent == 0 {
+		return nil
+	}
+	lib, err := s.q.RefCollectionLibrary(ctx, parent)
+	if err != nil || lib != g.Library {
+		return fault.Invalid("references_collection", "The collection is not in this library")
+	}
+	if self == 0 {
+		return nil
+	}
+	up, err := s.q.RefCollectionAncestors(ctx, parent)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(up, self) {
+		return fault.Invalid("references_cycle", "A collection cannot go inside itself")
+	}
+	return nil
+}
+
+func cleanName(n string) (string, error) {
+	n = strings.Join(strings.Fields(n), " ")
+	if n == "" || len([]rune(n)) > 200 {
+		return "", fault.Invalid("references_name", "Use 1 to 200 characters")
+	}
+	return n, nil
+}
+
+// CreateCollection makes a collection.
+func (s *Service) CreateCollection(ctx context.Context, g Grant, in CollectionEdit) (Collection, error) {
+	name, err := cleanName(in.Name)
+	if err != nil {
+		return Collection{}, err
+	}
+	if err := s.checkParent(ctx, g, 0, in.Parent); err != nil {
+		return Collection{}, err
+	}
+	p := store.RefCreateCollectionParams{LibraryID: g.Library, Name: name}
+	if in.Parent > 0 {
+		p.ParentID = &in.Parent
+	}
+	id, err := s.q.RefCreateCollection(ctx, p)
+	return Collection{ID: id, Parent: in.Parent, Name: name}, err
+}
+
+// UpdateCollection renames or moves a collection.
+func (s *Service) UpdateCollection(ctx context.Context, g Grant, id int64, in CollectionEdit) error {
+	name, err := cleanName(in.Name)
+	if err != nil {
+		return err
+	}
+	if err := s.checkParent(ctx, g, id, in.Parent); err != nil {
+		return err
+	}
+	p := store.RefUpdateCollectionParams{ID: id, Name: name}
+	if in.Parent > 0 {
+		p.ParentID = &in.Parent
+	}
+	return s.q.RefUpdateCollection(ctx, p)
+}
+
+// DeleteCollection deletes a collection and those under it; their
+// records stay in the library.
+func (s *Service) DeleteCollection(ctx context.Context, id int64) error {
+	return s.q.RefDeleteCollection(ctx, id)
+}
+
+// collectionPath finds or makes the collection at a path of names (an
+// import's collections), returning the last one's id.
+func (s *Service) collectionPath(ctx context.Context, q *store.Queries, lib int64, path []string) (int64, error) {
+	var parent *int64
+	var id int64
+	for _, name := range path {
+		name, err := cleanName(name)
+		if err != nil {
+			continue
+		}
+		got, err := q.RefCollectionByName(ctx, store.RefCollectionByNameParams{LibraryID: lib, ParentID: parent, Name: name})
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			if got, err = q.RefCreateCollection(ctx, store.RefCreateCollectionParams{LibraryID: lib, ParentID: parent, Name: name}); err != nil {
+				return 0, err
+			}
+		case err != nil:
+			return 0, err
+		}
+		id = got
+		parent = &got
+	}
+	return id, nil
+}

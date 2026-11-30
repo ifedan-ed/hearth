@@ -1,0 +1,336 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"hearth/internal/fault"
+	"hearth/internal/talk"
+)
+
+// Talk (internal/talk; docs/plans/talk.md): the person's keys and their
+// sealed copy, rooms, members, sealed messages, read points, typing and
+// presence. Routes that name a room are registered with TalkRoom, so the
+// access step has checked membership before the handler runs. Guests use
+// Talk in the rooms they are put in; making rooms is for members.
+
+var errTalkOff = fault.New(404, "talk_off", "Talk is not on for this server")
+
+// talkPerson is who a Talk call is for, with what the session proved.
+func talkPerson(p *Principal) talk.Person {
+	out := talk.Person{ID: p.User.ID, Username: p.User.Username}
+	if p.Session != nil {
+		out.SecondFactor = p.Session.SecondFactor()
+		out.Session = p.Session.ID
+	}
+	return out
+}
+
+type talkRoomsInput struct {
+	KeysAfter int64 `query:"keysAfter" minimum:"0" doc:"The highest room key number this device holds (List.keysTo); 0 for none"`
+}
+
+type talkListOutput struct{ Body talk.List }
+
+// Lengths of bytes are of their base64 (the JSON form): 1253 bytes are
+// 1672 characters, 106 are 144, 32 are 44.
+type talkKeysInput struct {
+	Body struct {
+		Public []byte `json:"public" maxLength:"1672" doc:"The Talk identity's public bundle (HRTP)"`
+		Sealed []byte `json:"sealed" maxLength:"144" doc:"The identity sealed under the unlock key (HRTI)"`
+		// Unlock is the unlock key itself, only when new keys keep the
+		// sealed copy (Me.newKeysSealedCopy).
+		Unlock []byte `json:"unlock,omitempty" maxLength:"44"`
+	}
+}
+
+type talkMeOutput struct{ Body talk.Me }
+
+type talkUnlockOutput struct{ Body talk.Unlocked }
+
+type talkSettingsInput struct{ Body talk.Switches }
+
+type talkKeysOutput struct{ Body talk.Keys }
+
+type talkPrfWrapInput struct {
+	Body struct {
+		CredHash string `json:"credHash" pattern:"^[0-9a-f]{64}$"`
+		Wrap     []byte `json:"wrap" maxLength:"132" doc:"The unlock key wrapped under the passkey's PRF secret (HRTU)"`
+	}
+}
+
+type talkPeopleKeysInput struct {
+	IDs string `query:"ids" maxLength:"60000" doc:"User ids, comma-separated (at most 5000)"`
+}
+
+type talkPeopleKeysOutput struct {
+	Body struct {
+		Keys []talk.PublicKey `json:"keys"`
+	}
+}
+
+type talkCreateInput struct {
+	Body struct {
+		Kind        string        `json:"kind" enum:"direct,group"`
+		Name        string        `json:"name,omitempty" maxLength:"800"`
+		Description string        `json:"description,omitempty" maxLength:"8000"`
+		Members     []int64       `json:"members" maxItems:"5000" doc:"Besides the maker: one for a direct chat; any number, none too, for a group"`
+		Open        talk.Openness `json:"open,omitempty" doc:"Who can find a group and join it by themselves"`
+	}
+}
+
+type talkCreatedOutput struct {
+	Body struct {
+		ID int64 `json:"id"`
+	}
+}
+
+type talkRoomPath struct {
+	Room int64 `path:"room"`
+}
+
+type talkDetailsOutput struct{ Body talk.Details }
+
+type talkAboutInput struct {
+	Room int64 `path:"room"`
+	Body struct {
+		Name        string `json:"name" maxLength:"800"`
+		Description string `json:"description" maxLength:"8000"`
+	}
+}
+
+type talkAddInput struct {
+	Room int64 `path:"room"`
+	Body struct {
+		Joiners []talk.Joiner `json:"joiners" maxItems:"5000"`
+	}
+}
+
+type talkMemberPath struct {
+	Room int64 `path:"room"`
+	User int64 `path:"user"`
+}
+
+type talkAnswerInput struct {
+	Room int64 `path:"room"`
+	User int64 `path:"user"`
+	Body struct {
+		Wraps []talk.GenWrap `json:"wraps" maxItems:"100000"`
+	}
+}
+
+type talkMessagesInput struct {
+	Room   int64 `path:"room"`
+	Before int64 `query:"before" minimum:"0" doc:"Messages before this sequence number, newest first; 0 for the newest"`
+	After  int64 `query:"after" minimum:"-1" default:"-1" doc:"Messages after this sequence number, oldest first (catching up); -1 for before"`
+	Limit  int   `query:"limit" minimum:"1" maximum:"200" default:"50"`
+}
+
+type talkPageOutput struct{ Body talk.Page }
+
+type talkSendInput struct {
+	Room int64 `path:"room"`
+	Body struct {
+		Body       []byte              `json:"body" maxLength:"88000" doc:"The sealed message (HRTM)"`
+		Generation *talk.NewGeneration `json:"generation,omitempty" doc:"A new room key generation made with this message"`
+	}
+}
+
+type talkSentOutput struct{ Body talk.Sent }
+
+type talkReadInput struct {
+	Room int64 `path:"room"`
+	Body struct {
+		Seq int64 `json:"seq" minimum:"0"`
+	}
+}
+
+type talkReadOutput struct {
+	Body struct {
+		Seq int64 `json:"seq"`
+	}
+}
+
+type talkPresenceInput struct {
+	Body struct {
+		Away bool `json:"away"`
+	}
+}
+
+func (s *Server) registerTalk() {
+	tags := []string{"talk"}
+	need := func() error {
+		if s.talk == nil {
+			return errTalkOff
+		}
+		return nil
+	}
+
+	s.registerTalkConversations(need)
+	s.registerTalkCalls(need)
+
+	register(s, huma.Operation{OperationID: "talk-rooms", Method: http.MethodGet, Path: "/talk/rooms", Tags: tags,
+		Summary: "The person's Talk state, rooms, the room keys their device lacks and the requests it can answer"}, Browser,
+		func(ctx context.Context, in *talkRoomsInput) (*talkListOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			l, err := s.talk.Rooms(ctx, talkPerson(principal(ctx)), in.KeysAfter)
+			return &talkListOutput{Body: l}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-keys", Method: http.MethodPost, Path: "/talk/keys", Tags: tags,
+		Summary: "Keep the person's first Talk keys, made by their device"}, Browser,
+		func(ctx context.Context, in *talkKeysInput) (*talkMeOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			me, err := s.talk.Setup(ctx, talkPerson(principal(ctx)), talk.NewKeys{Public: in.Body.Public, Sealed: in.Body.Sealed, Unlock: in.Body.Unlock})
+			return &talkMeOutput{Body: me}, err
+		})
+
+	// POST: it hands out a key and is recorded, so it carries the CSRF
+	// token like any change.
+	register(s, huma.Operation{OperationID: "talk-unlock", Method: http.MethodPost, Path: "/talk/unlock", Tags: tags,
+		Summary: "The person's unlock key from Hearth's sealed copy, and their sealed identities"}, Browser,
+		func(ctx context.Context, _ *empty) (*talkUnlockOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			u, err := s.talk.Unlock(ctx, talkPerson(principal(ctx)))
+			return &talkUnlockOutput{Body: u}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-identities", Method: http.MethodGet, Path: "/talk/identities", Tags: tags,
+		Summary: "The person's sealed Talk identities and their passkeys' PRF wraps (nothing that opens without a passkey)"}, Browser,
+		func(ctx context.Context, _ *empty) (*talkKeysOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			k, err := s.talk.KeysOf(ctx, talkPerson(principal(ctx)))
+			return &talkKeysOutput{Body: k}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-prf-wrap", Method: http.MethodPost, Path: "/talk/unlock-wraps", Tags: tags,
+		Summary: "Keep a passkey's PRF wrap of the person's unlock key, made by their device"}, Browser,
+		func(ctx context.Context, in *talkPrfWrapInput) (*empty, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			return nil, s.talk.PutPrfWrap(ctx, talkPerson(principal(ctx)), talk.PrfWrap{CredHash: in.Body.CredHash, Wrap: in.Body.Wrap})
+		})
+
+	register(s, huma.Operation{OperationID: "talk-settings", Method: http.MethodPut, Path: "/talk/settings", Tags: tags,
+		Summary: "Change the person's Talk settings"}, Browser,
+		func(ctx context.Context, in *talkSettingsInput) (*talkMeOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			me, err := s.talk.SetSwitches(ctx, talkPerson(principal(ctx)), in.Body)
+			return &talkMeOutput{Body: me}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-presence", Method: http.MethodPut, Path: "/talk/presence", Tags: tags,
+		Summary: "Say the person is away (idle) or back"}, Browser,
+		func(ctx context.Context, in *talkPresenceInput) (*empty, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			return nil, s.talk.SetAway(ctx, talkPerson(principal(ctx)), in.Body.Away)
+		})
+
+	register(s, huma.Operation{OperationID: "talk-people-keys", Method: http.MethodGet, Path: "/talk/people/keys", Tags: tags,
+		Summary: "People's current Talk public keys, for wrapping room keys for them"}, Browser,
+		func(ctx context.Context, in *talkPeopleKeysInput) (*talkPeopleKeysOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			ids, err := idList(in.IDs)
+			if err != nil {
+				return nil, err
+			}
+			keys, err := s.talk.PublicKeys(ctx, ids)
+			out := &talkPeopleKeysOutput{}
+			out.Body.Keys = keys
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-create-room", Method: http.MethodPost, Path: "/talk/rooms", Tags: tags,
+		Summary: "Start a direct chat, or a group with or without people (a direct chat that exists is given back)"}, Member,
+		func(ctx context.Context, in *talkCreateInput) (*talkCreatedOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			id, err := s.talk.CreateRoom(ctx, talkPerson(principal(ctx)), talk.NewRoom{Kind: in.Body.Kind, Name: in.Body.Name,
+				Description: in.Body.Description, Members: in.Body.Members, Open: in.Body.Open})
+			out := &talkCreatedOutput{}
+			out.Body.ID = id
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-room", Method: http.MethodGet, Path: "/talk/rooms/{room}", Tags: tags,
+		Summary: "A room's members"}, TalkRoom,
+		func(ctx context.Context, in *talkRoomPath) (*talkDetailsOutput, error) {
+			d, err := s.talk.RoomDetails(ctx, in.Room)
+			return &talkDetailsOutput{Body: d}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-about", Method: http.MethodPut, Path: "/talk/rooms/{room}/about", Tags: tags,
+		Summary: "Name and describe a group again"}, TalkRoom,
+		func(ctx context.Context, in *talkAboutInput) (*empty, error) {
+			return nil, s.talk.SetAbout(ctx, in.Room, in.Body.Name, in.Body.Description)
+		})
+
+	register(s, huma.Operation{OperationID: "talk-add-members", Method: http.MethodPost, Path: "/talk/rooms/{room}/members", Tags: tags,
+		Summary: "Add people to a group, with every room key generation wrapped for each"}, TalkRoomMember,
+		func(ctx context.Context, in *talkAddInput) (*empty, error) {
+			return nil, s.talk.AddMembers(ctx, talkPerson(principal(ctx)), in.Room, in.Body.Joiners)
+		})
+
+	register(s, huma.Operation{OperationID: "talk-remove-member", Method: http.MethodDelete, Path: "/talk/rooms/{room}/members/{user}", Tags: tags,
+		Summary: "Leave a group, or (its owner) take someone out"}, TalkRoom,
+		func(ctx context.Context, in *talkMemberPath) (*empty, error) {
+			return nil, s.talk.RemoveMember(ctx, talkPerson(principal(ctx)), talkRole(ctx), in.Room, in.User)
+		})
+
+	register(s, huma.Operation{OperationID: "talk-answer-keys", Method: http.MethodPost, Path: "/talk/rooms/{room}/keys/{user}", Tags: tags,
+		Summary: "Give a pending member every room key generation, wrapped for them"}, TalkRoom,
+		func(ctx context.Context, in *talkAnswerInput) (*empty, error) {
+			return nil, s.talk.AnswerRequest(ctx, talkPerson(principal(ctx)), in.Room, in.User, in.Body.Wraps)
+		})
+
+	register(s, huma.Operation{OperationID: "talk-messages", Method: http.MethodGet, Path: "/talk/rooms/{room}/messages", Tags: tags,
+		Summary: "A page of sealed messages, back from a point or after one, with their senders' signing keys"}, TalkRoom,
+		func(ctx context.Context, in *talkMessagesInput) (*talkPageOutput, error) {
+			before := in.Before
+			if before == 0 {
+				before = 1 << 62
+			}
+			p, err := s.talk.Messages(ctx, in.Room, before, in.After, in.Limit)
+			return &talkPageOutput{Body: p}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-send", Method: http.MethodPost, Path: "/talk/rooms/{room}/messages", Tags: tags,
+		Summary: "Send a sealed message (a resend with the same client id is stored once)"}, TalkRoom,
+		func(ctx context.Context, in *talkSendInput) (*talkSentOutput, error) {
+			sent, err := s.talk.Send(ctx, talkPerson(principal(ctx)), in.Room, in.Body.Body, in.Body.Generation)
+			return &talkSentOutput{Body: sent}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-read", Method: http.MethodPut, Path: "/talk/rooms/{room}/read", Tags: tags,
+		Summary: "Move the person's read point (shared by all their devices)"}, TalkRoom,
+		func(ctx context.Context, in *talkReadInput) (*talkReadOutput, error) {
+			seq, err := s.talk.MarkRead(ctx, talkPerson(principal(ctx)), in.Room, in.Body.Seq)
+			out := &talkReadOutput{}
+			out.Body.Seq = seq
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-typing", Method: http.MethodPost, Path: "/talk/rooms/{room}/typing", Tags: tags,
+		Summary: "Tell the room the person is typing"}, TalkRoom,
+		func(ctx context.Context, in *talkRoomPath) (*empty, error) {
+			return nil, s.talk.Typing(ctx, talkPerson(principal(ctx)), in.Room)
+		})
+}

@@ -1,0 +1,237 @@
+// Package index is the Copilot's content search (internal/index): one
+// tool, search, that finds everything the index holds for the person
+// (files, Notes pages, mail, events, tasks, contacts, space pages and
+// rows: docs/plans/one-index.md) by words and by meaning at once and
+// returns numbered sources with the passages that match, so the model
+// can cite them and read them whole. A passage on a PDF's page is
+// numbered as that page (pageCite), so its citation opens the PDF there.
+//
+// It sits beside search_files (names only), which stays: a name is the
+// cheapest thing to find, and the content search finds names too (its
+// title finder), so the two agree.
+//
+// Every call goes through index.Service as the person: the search's
+// filter is built from their areas now and every hit is checked through
+// Files before any text of it is read (internal/index, search.go), so the
+// tool holds no rights of its own.
+package index
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"hearth/internal/copilot/tool"
+	filesvc "hearth/internal/files"
+	indexsvc "hearth/internal/index"
+)
+
+// Deps is what the module works with.
+type Deps struct {
+	Index *indexsvc.Service
+}
+
+var access = tool.Access{Area: "index", Check: "index.Service as the person: their areas in every source now (files' mounts, their mailboxes, the calendars and address books they read, the spaces they read), every hit checked through its own module as the person before its text is read; end-to-end encrypted folders are never indexed"}
+
+type module struct{ Deps }
+
+// Module is the content search.
+func Module(d Deps) tool.Module {
+	m := module{d}
+	return tool.Module{Name: "index", Tools: []*tool.Tool{m.search()}}
+}
+
+// kinds are the source kinds the tool cites: the index's kinds, a Notes
+// page as the file it is (its link opens Notes), as before, and a row
+// as the item Spaces' tools call it (the kinds copilot.ChatSource names).
+var kinds = []string{"file", "mail", "event", "task", "contact", "page", "item"}
+
+// citeKind is the kind a hit is numbered under, the same its module's
+// own tools use, so one thing found by two tools is one source.
+func citeKind(kind string) string {
+	switch kind {
+	case "note":
+		return "file"
+	case "row":
+		// Spaces' own tools cite a list's row as an item.
+		return "item"
+	}
+	return kind
+}
+
+// passageChars is how much of each passage the model is given: enough to
+// judge the hit, not the document (read_file reads it).
+const passageChars = 600
+
+func (m module) search() *tool.Tool {
+	return &tool.Tool{
+		Name:  "search",
+		Title: "Search contents",
+		Description: "Search everything the person can read (files, Notes pages, mail, calendar events, tasks, contacts, space pages and rows; " +
+			"their own and what is shared with them) by exact words (codes, numbers, names) and by meaning at once. " +
+			"Returns numbered sources with the passages that match; read a source whole before answering from it. " +
+			"Only for a question about their own things, never for general knowledge.",
+		Params: `{"type":"object","properties":{` +
+			`"query":{"type":"string","description":"What to find: words, a code, or a question"},` +
+			`"kind":{"type":"string","enum":["file","note","mail","event","task","contact","page","row"],"description":"Only this kind of thing"},` +
+			`"person":{"type":"string","description":"Only what involves this person: a mail's sender or recipient, an event's attendee (an address), a file's owner (a user name)"},` +
+			`"folder":{"type":"string","description":"Only inside this folder, e.g. /Projects"},` +
+			`"after":{"type":"string","description":"Only documents dated on or after this day (YYYY-MM-DD)"},` +
+			`"before":{"type":"string","description":"Only documents dated before this day (YYYY-MM-DD)"},` +
+			`"match":{"type":"string","enum":["both","words","meaning"],"description":"both (default); words for exact codes; meaning for paraphrase"},` +
+			`"limit":{"type":"integer","minimum":1,"maximum":20,"description":"How many documents (default 10)"}},"required":["query"]}`,
+		Access: access, Cites: kinds, Parallel: true,
+		Timeout: 20 * time.Second, MaxResult: 16000,
+		Needs: func() bool { return m.Index != nil },
+		Label: func(a tool.Args) string { return "Searching contents for " + a.Str("query") },
+		Run:   m.run,
+	}
+}
+
+func (m module) run(ctx context.Context, c *tool.Call) (tool.Result, error) {
+	q := indexsvc.Query{Text: c.Args.Str("query"), Folder: c.Args.Str("folder"), Person: c.Args.Str("person"), Match: c.Args.Str("match"), Limit: int(c.Args.Num("limit"))}
+	if q.Text == "" {
+		return tool.Result{}, tool.Refuse("query is empty")
+	}
+	if k := c.Args.Str("kind"); k != "" {
+		q.Kinds = []string{k}
+	}
+	// The kinds the person keeps the Copilot out of (Settings, Copilot).
+	var ok bool
+	if q.Kinds, ok = allowedKinds(q.Kinds, c.Settings); !ok {
+		return tool.Result{}, tool.Refuse("the person keeps the Copilot out of their files and notes; do not search them")
+	}
+	var err error
+	if q.After, err = day(c.Args.Str("after"), c.Person.Location()); err != nil {
+		return tool.Result{}, err
+	}
+	if q.Before, err = day(c.Args.Str("before"), c.Person.Location()); err != nil {
+		return tool.Result{}, err
+	}
+	switch q.Match {
+	case "", indexsvc.MatchBoth, indexsvc.MatchWords, indexsvc.MatchMeaning:
+	default:
+		return tool.Result{}, tool.Refuse("match is both, words or meaning")
+	}
+	if !m.Index.Enabled(ctx) {
+		return tool.Result{Text: "Searching contents is switched off on this server; search_files finds files by name.", Note: "off"}, nil
+	}
+	res, err := m.Index.Search(ctx, indexsvc.Viewer{ID: c.Person.ID, Files: c.Person.Files}, q)
+	if err != nil {
+		return tool.Result{}, err
+	}
+	if len(res.Hits) == 0 {
+		return tool.Result{Text: "Nothing the person can read matches " + strconv.Quote(q.Text) + ".", Note: "nothing found"}, nil
+	}
+	var b strings.Builder
+	for _, h := range res.Hits {
+		detail := strings.TrimPrefix(filesvc.ShownPath(path.Dir(h.Path)), "/")
+		num, err := c.Sources.Number(ctx, citeKind(h.Kind), h.Cite, h.Title, h.Link, detail)
+		if err != nil {
+			return tool.Result{}, err
+		}
+		fmt.Fprintf(&b, "[%d] %s (%s, %s, dated %s, about %d words", num, h.Title, h.Kind, h.Path,
+			h.Date.In(c.Person.Location()).Format("2006-01-02"), h.Words)
+		if h.Owner != "" {
+			b.WriteString(", owned by " + h.Owner)
+		}
+		if h.Shared {
+			b.WriteString(", shared with them, not in their files")
+		}
+		b.WriteString(")\n")
+		for _, p := range h.Passages {
+			where := ""
+			switch {
+			case p.Page > 0:
+				where = "page " + strconv.Itoa(p.Page) + ": "
+			case p.Heading != "":
+				where = p.Heading + ": "
+			}
+			// A passage on a PDF's page is a source of its own, so the
+			// answer can cite the page and its number opens there.
+			if ref, title, link, ok := pageCite(h, p, q.Text); ok {
+				pn, err := c.Sources.Number(ctx, "file", ref, title, link, detail)
+				if err != nil {
+					return tool.Result{}, err
+				}
+				where = "[" + strconv.Itoa(pn) + "] " + where
+			}
+			b.WriteString("    " + where + clip(p.Text) + "\n")
+		}
+	}
+	if res.Meaning == "unavailable" {
+		b.WriteString("(Search by meaning did not answer; these are found by their words.)\n")
+	}
+	return tool.Result{Text: b.String(), Note: tool.Count(len(res.Hits), "found")}, nil
+}
+
+// pageCite is the source a passage on a PDF's page is cited as: the
+// page itself, under the ref and title the book tools give it
+// (internal/copilot/tools/books: "<id>#p<page>", "Page N · name"), so a
+// page found both here and by the book tools is one source with one
+// number. Its link opens the reader at that page with the words searched
+// for marked there (/reader/<id>?page=N&q=..., the reader's link to a
+// place: screens/reader/Reader.tsx, linked), so a number in the answer
+// shows the passage rather than the file's first page. ok is false for a
+// passage that is not on a page of a PDF file; it is cited by its
+// document's number.
+func pageCite(h indexsvc.Hit, p indexsvc.Passage, query string) (ref, title, link string, ok bool) {
+	if p.Page <= 0 || citeKind(h.Kind) != "file" || h.Mime != "application/pdf" || h.Cite == "" || strings.Trim(h.Cite, "0123456789") != "" {
+		return "", "", "", false
+	}
+	page := strconv.Itoa(p.Page)
+	link = "/reader/" + h.Cite + "?page=" + page
+	if query = strings.TrimSpace(query); query != "" {
+		link += "&q=" + url.QueryEscape(query)
+	}
+	return h.Cite + "#p" + page, "Page " + page + " · " + h.Title, link, true
+}
+
+// day reads a YYYY-MM-DD argument as the start of that day in the
+// person's zone.
+func day(s string, loc *time.Location) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.ParseInLocation("2006-01-02", s, loc)
+	if err != nil {
+		return time.Time{}, tool.Refuse("dates are YYYY-MM-DD")
+	}
+	return t, nil
+}
+
+// clip keeps a passage short, on a word boundary, on one line.
+func clip(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) <= passageChars {
+		return s
+	}
+	cut := strings.LastIndex(s[:passageChars], " ")
+	if cut < passageChars/2 {
+		cut = passageChars
+	}
+	return s[:cut] + " …"
+}
+
+// allowedKinds narrows a search's kinds (none named: both) to those the
+// person lets the Copilot reach; false when none is left.
+func allowedKinds(kinds []string, settings map[string]string) ([]string, bool) {
+	area := map[string]string{"file": "files", "note": "notes"}
+	if len(kinds) == 0 {
+		if settings[tool.PersonOff("files")] == "" && settings[tool.PersonOff("notes")] == "" {
+			return nil, true // both: the query's own "all"
+		}
+		kinds = []string{"file", "note"}
+	}
+	var out []string
+	for _, k := range kinds {
+		if settings[tool.PersonOff(area[k])] == "" {
+			out = append(out, k)
+		}
+	}
+	return out, len(out) > 0
+}

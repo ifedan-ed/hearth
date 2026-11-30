@@ -1,0 +1,25 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "markdownInline",
+          "attrs": {
+            "source": "![alt][p]"
+          }
+        }
+      ]
+    },
+    {
+      "type": "markdown",
+      "content": [
+        {
+          "type": "text",
+          "text": "[p]: pic.png"
+        }
+      ]
+    }
+  ]
+}

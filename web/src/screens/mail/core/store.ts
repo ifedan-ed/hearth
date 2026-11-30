@@ -1,0 +1,853 @@
+/**
+ * Lists, conversations and the actions on them, across accounts.
+ *
+ * Components read from `state` (mail/state.ts) and call the functions here;
+ * nothing else asks the mail servers for mail.
+ *
+ * Speed decisions:
+ * - A list is one HTTP request per account: the query, the threads behind
+ *   it and their emails, chained with JMAP back-references.
+ * - After a list arrives, the bodies of the top conversations are fetched
+ *   in the background, so opening one of them needs no network at all.
+ * - Flags, moves and deletes change the screen first and the server
+ *   second, and roll back with a message if the server says no.
+ * - New mail (push or poll, see mail/accounts.ts) is applied in place:
+ *   Email/changes updates the cache and the visible list is re-queried
+ *   silently, keeping scroll position and selection.
+ */
+import { LIST_PROPERTIES, READ_PROPERTIES } from './types'
+import type { Email, FilterCondition, Invocation, Mailbox } from './types'
+import type { Responses } from './client'
+import { byRole, OWN_FOLDERS, withLocalRoles } from './mailboxes'
+import { mergeParts, type Part } from './unified'
+import { fuse, strongHits, type RankedList } from './merge'
+import { subjectWords } from './words'
+import * as nc from './api'
+import {
+  account, client, connectedAccounts, emails, errorText, handleError, refOf, remember, runtimes, splitRef,
+  state, threadRefOf, threads, type View,
+} from './state'
+
+export const PAGE = 50
+const PREFETCH_THREADS = 8
+const PREFETCH_MAX_EMAILS = 24
+/** How long a newly arrived row stays highlighted. */
+const FRESH_MS = 4000
+
+let viewToken = 0
+/** The view to return to when the search box is cleared. */
+let beforeSearch: View | null = null
+/**
+ * Combined views: each account's loaded rows and total, keyed by
+ * "<role>:<account>". The page's preloaded inboxes land under "inbox:".
+ */
+const parts = new Map<string, { refs: string[], total: number | null }>()
+const partKey = (role: string, acct: string) => `${role}:${acct}`
+
+// ---------------------------------------------------------------------------
+// Mailboxes
+
+export function mailboxById(acct: string, id: string): Mailbox | undefined {
+  return account(acct)?.mailboxes.find((m) => m.id === id)
+}
+
+export function roleMailbox(acct: string, role: string): Mailbox | undefined {
+  return byRole(account(acct)?.mailboxes ?? [], role)
+}
+
+/** The account a view belongs to, or null for views over several accounts. */
+export function viewAccount(view: View | null = state.view): string | null {
+  if (!view) return null
+  if (view.kind === 'mailbox') return view.account
+  if (view.kind === 'unified') return view.account ?? null
+  if (view.kind === 'search' && view.scope !== 'all') return view.scope
+  return null
+}
+
+/**
+ * The selection the sidebar's folders apply to: one mailbox's id, or
+ * 'all' (every mailbox together). It follows the view, so a search or a
+ * link into a message keeps the folders of where it was opened from.
+ */
+export function selectedScope(view: View | null = state.view): string | 'all' {
+  return viewAccount(view) ?? 'all'
+}
+
+/** The folder whose role the current view shows, per account (unified = inbox). */
+export function viewMailboxFor(acct: string): string | null {
+  const view = state.view
+  if (view?.kind === 'mailbox') return view.account === acct ? view.mailboxId : null
+  if (view?.kind === 'unified') return roleMailbox(acct, view.role)?.id ?? null
+  return null
+}
+
+export function currentRole(): string | null {
+  const view = state.view
+  if (view?.kind === 'unified') return view.role
+  if (view?.kind !== 'mailbox') return null
+  return mailboxById(view.account, view.mailboxId)?.role ?? null
+}
+
+/**
+ * The mailbox with a role, created when the account has none yet (new
+ * accounts often lack Archive). Better than an Archive button that does
+ * nothing.
+ */
+export async function ensureRoleMailbox(acct: string, role: string, name: string): Promise<string> {
+  const existing = roleMailbox(acct, role)
+  if (existing) return existing.id
+  const c = client(acct)
+  const create = (withRole: boolean) => c.request([['Mailbox/set', { accountId: c.accountId, create: { n: { name, ...(withRole ? { role } : {}), parentId: null } } }, 'c']])
+  let r = await create(true)
+  // A server that does not know the role (Snoozed and Scheduled are not
+  // in every server's list) gets a plain folder; withLocalRoles finds it
+  // again by its name.
+  if (!r.c.args.created?.n && role in OWN_FOLDERS) r = await create(false)
+  const created = r.c.args.created?.n
+  if (!created) {
+    const err = r.c.args.notCreated?.n
+    throw new Error(err?.description || `Could not create the ${name} folder.`)
+  }
+  const mailbox: Mailbox = { id: created.id, name, role, parentId: null, sortOrder: 0, totalEmails: 0, unreadEmails: 0, totalThreads: 0, unreadThreads: 0 }
+  const a = account(acct)
+  if (a) a.mailboxes = [...a.mailboxes, mailbox]
+  return created.id
+}
+
+// ---------------------------------------------------------------------------
+// The cache
+
+/** The list query plus threads and their emails, as back-referenced calls. */
+export function listCalls(acct: string, filter: FilterCondition | Record<string, unknown>, position: number, limit: number): Invocation[] {
+  const accountId = client(acct).accountId
+  return [
+    ['Email/query', { accountId, filter, sort: [{ property: 'receivedAt', isAscending: false }], collapseThreads: true, position, limit, calculateTotal: true }, 'q'],
+    ['Email/get', { accountId, '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' }, properties: ['threadId'] }, 't0'],
+    ['Thread/get', { accountId, '#ids': { resultOf: 't0', name: 'Email/get', path: '/list/*/threadId' } }, 't'],
+    ['Email/get', { accountId, '#ids': { resultOf: 't', name: 'Thread/get', path: '/list/*/emailIds' }, properties: [...LIST_PROPERTIES] }, 'e'],
+  ]
+}
+
+/** Put threads and emails of a list response into the cache. */
+export function absorb(acct: string, r: Responses) {
+  for (const t of r.t.args.list as { id: string, emailIds: string[] }[]) threads.set(`${acct}:${t.id}`, t.emailIds.map((id) => `${acct}:${id}`))
+  for (const e of r.e.args.list as Email[]) mergeEmail(acct, e)
+  const rt = runtimes.get(acct)
+  if (rt && r.e.args.state && !rt.emailState) rt.emailState = r.e.args.state
+}
+
+/** Keep body properties already loaded when a lighter copy arrives. */
+export function mergeEmail(acct: string, e: Omit<Email, 'acct'> | Email) {
+  const ref = `${acct}:${e.id}`
+  const old = emails.get(ref)
+  emails.set(ref, old ? { ...old, ...e, acct } : { ...e, acct } as Email)
+}
+
+const refsOf = (acct: string, ids: string[]) => ids.map((id) => `${acct}:${id}`)
+
+/** Emails of a thread to show: all but those in Trash or Junk, unless that is where we are. */
+export function threadEmails(threadRef: string): Email[] {
+  const { acct } = splitRef(threadRef)
+  const refs = threads.get(threadRef) ?? []
+  const trash = roleMailbox(acct, 'trash')?.id
+  const junk = roleMailbox(acct, 'junk')?.id
+  const here = viewMailboxFor(acct)
+  const list = refs.map((r) => emails.get(r)).filter((e): e is Email => !!e)
+  const visible = list.filter((e) => {
+    const inBin = (trash && e.mailboxIds[trash]) || (junk && e.mailboxIds[junk])
+    return !inBin || (here !== null && e.mailboxIds[here])
+  })
+  return visible.length ? visible : list
+}
+
+export function hasBody(e: Email | undefined): boolean {
+  return !!e && e.bodyValues !== undefined
+}
+
+/** Fetch full bodies, one request per account involved. */
+async function fetchBodies(refs: string[]) {
+  const byAccount = new Map<string, string[]>()
+  for (const ref of refs) {
+    if (hasBody(emails.get(ref))) continue
+    const { acct, id } = splitRef(ref)
+    byAccount.set(acct, [...(byAccount.get(acct) ?? []), id])
+  }
+  await Promise.all([...byAccount].map(async ([acct, ids]) => {
+    const c = client(acct)
+    const r = await c.request([['Email/get', {
+      accountId: c.accountId, ids, properties: [...READ_PROPERTIES],
+      fetchHTMLBodyValues: true, fetchTextBodyValues: true, maxBodyValueBytes: 2_000_000,
+    }, 'b']])
+    for (const e of r.b.args.list as Email[]) mergeEmail(acct, e)
+  }))
+}
+
+/** Make sure these emails have their bodies (before editing a draft, say). */
+export async function loadBodies(refs: string[]) {
+  await fetchBodies(refs)
+}
+
+/** Load the top conversations' bodies while the user looks at the list. */
+async function prefetchBodies() {
+  const refs: string[] = []
+  for (const ref of state.list.slice(0, PREFETCH_THREADS)) {
+    const e = emails.get(ref)
+    for (const member of e ? threadEmails(threadRefOf(e)) : []) {
+      if (!hasBody(member) && refs.length < PREFETCH_MAX_EMAILS) refs.push(refOf(member))
+    }
+  }
+  try {
+    await fetchBodies(refs)
+  } catch {
+    // Prefetch is an optimisation; opening the thread will try again
+    // and report any error then.
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Views and lists
+
+/** Draw an account's inbox from data the page arrived with: no request at all. */
+export function useFirstScreen(acct: string, first: { inboxId: string, q: Record<string, any>, t: Record<string, any>, e: Record<string, any> }) {
+  remember(acct, 'inbox', first.inboxId)
+  absorb(acct, { t: { name: 'Thread/get', args: first.t }, e: { name: 'Email/get', args: first.e } })
+  parts.set(partKey('inbox', acct), { refs: refsOf(acct, first.q.ids), total: first.q.total ?? null })
+}
+
+/** Show what useFirstScreen loaded, for the given view, without a request. */
+export function showPreloaded(view: View) {
+  state.view = view
+  if (view.kind === 'mailbox') {
+    const p = parts.get(partKey('inbox', view.account))
+    state.list = p?.refs ?? []
+    state.total = p?.total ?? null
+  } else if (view.kind === 'unified') {
+    state.list = mergedUnified(view.role, view.account).refs
+    state.total = null
+  }
+  void prefetchBodies()
+}
+
+export async function openMailbox(acct: string, mailboxId: string) {
+  state.view = { kind: 'mailbox', account: acct, mailboxId }
+  state.selectedThread = null
+  nc.rememberView(acct)
+  await reloadList(false)
+}
+
+/**
+ * A role across every mailbox (Inbox, Starred, Sent... of All mailboxes),
+ * or Starred of one mailbox (`acct`): Starred is a search for the star,
+ * not a folder, so it has no mailbox view of its own.
+ */
+export async function openUnified(role = 'inbox', acct?: string) {
+  state.view = acct ? { kind: 'unified', role, account: acct } : { kind: 'unified', role }
+  state.selectedThread = null
+  // Only the combined Inbox is preloaded with the page, so only it is remembered.
+  if (role === 'inbox' && !acct) nc.rememberView('all')
+  await reloadList(false)
+}
+
+/** The inbox of an account, or the unified inbox when there are several. */
+export async function openHome(preferred: string | null = null) {
+  const live = connectedAccounts()
+  const pick = live.find((a) => a.id === preferred) ?? (live.length > 1 ? null : live[0])
+  if (!pick) {
+    if (live.length > 1) await openUnified('inbox')
+    return
+  }
+  const inbox = roleMailbox(pick.id, 'inbox') ?? pick.mailboxes[0]
+  if (inbox) await openMailbox(pick.id, inbox.id)
+}
+
+/** The accounts a combined view reads: every connected one, or its one. */
+function unifiedTargets(only: string | undefined) {
+  return connectedAccounts().filter((a) => !only || a.id === only)
+}
+
+function mergedUnified(role: string, only?: string) {
+  const list: Part[] = []
+  for (const a of unifiedTargets(only)) {
+    const p = parts.get(partKey(role, a.id))
+    if (!p) continue
+    list.push({
+      account: a.id,
+      items: p.refs.map((ref) => ({ ref, at: Date.parse(emails.get(ref)?.receivedAt ?? '') || 0 })),
+      hasMore: p.total === null ? false : p.refs.length < p.total,
+    })
+  }
+  return mergeParts(list)
+}
+
+/** What a combined view asks one account for: its folder with the role, or the starred mail outside Trash and Junk. */
+function partFilter(role: string, acct: string): FilterCondition | Record<string, unknown> | null {
+  if (role === 'starred') {
+    const exclude = excludedOf(acct)
+    return exclude.length ? { operator: 'AND', conditions: [{ hasKeyword: '$flagged' }, { inMailboxOtherThan: exclude }] } : { hasKeyword: '$flagged' }
+  }
+  const box = roleMailbox(acct, role)
+  return box ? { inMailbox: box.id } : null
+}
+
+/** Query one account's part of a combined view. Accounts without the folder are skipped. */
+async function loadPart(role: string, acct: string, position: number, limit: number) {
+  const filter = partFilter(role, acct)
+  if (!filter) return
+  const r = await client(acct).request(listCalls(acct, filter, position, limit))
+  absorb(acct, r)
+  const ids = refsOf(acct, r.q.args.ids as string[])
+  const key = partKey(role, acct)
+  const before = position === 0 ? [] : (parts.get(key)?.refs ?? [])
+  const seen = new Set(before)
+  parts.set(key, { refs: [...before, ...ids.filter((x) => !seen.has(x))], total: r.q.args.total ?? null })
+}
+
+/** Re-run the current list. `silent` keeps the old list on screen (push updates). */
+export async function reloadList(silent: boolean, onlyAccount: string | null = null) {
+  const view = state.view
+  if (!view) return
+  if (view.kind === 'search') return view.similar ? showSimilar(view.similar, silent) : runSearch(view.query, silent)
+  const token = ++viewToken
+  if (!silent) {
+    state.listLoading = true
+    state.list = []
+    state.total = null
+  }
+  state.listError = ''
+  try {
+    if (view.kind === 'mailbox') {
+      const limit = Math.max(PAGE, silent ? state.list.length : 0)
+      const r = await client(view.account).request(listCalls(view.account, { inMailbox: view.mailboxId }, 0, limit))
+      if (token !== viewToken) return
+      absorb(view.account, r)
+      state.list = refsOf(view.account, r.q.args.ids)
+      state.total = r.q.args.total ?? null
+    } else {
+      const role = view.role
+      const targets = unifiedTargets(view.account).filter((a) => !onlyAccount || a.id === onlyAccount)
+      const results = await Promise.allSettled(targets.map((a) => loadPart(role, a.id, 0, Math.max(PAGE, silent ? parts.get(partKey(role, a.id))?.refs.length ?? 0 : 0))))
+      if (token !== viewToken) return
+      results.forEach((res, i) => { if (res.status === 'rejected') handleError(res.reason, targets[i].id, true) })
+      const failed = results.find((res) => res.status === 'rejected')
+      if (failed && failed.status === 'rejected' && !silent) state.listError = errorText(failed.reason)
+      state.list = mergedUnified(role, view.account).refs
+      state.total = null
+    }
+    if (!silent) void prefetchBodies()
+  } catch (e) {
+    if (token === viewToken) state.listError = errorText(e)
+    handleError(e, viewAccount(view), true)
+  } finally {
+    if (token === viewToken) state.listLoading = false
+  }
+}
+
+export async function loadMore() {
+  const view = state.view
+  if (!view || state.listLoading) return
+  const token = viewToken
+  if (view.kind === 'mailbox') {
+    if (state.total !== null && state.list.length >= state.total) return
+    state.listLoading = true
+    try {
+      const r = await client(view.account).request(listCalls(view.account, { inMailbox: view.mailboxId }, state.list.length, PAGE))
+      if (token !== viewToken) return
+      absorb(view.account, r)
+      const seen = new Set(state.list)
+      state.list = [...state.list, ...refsOf(view.account, r.q.args.ids).filter((id) => !seen.has(id))]
+      state.total = r.q.args.total ?? state.total
+    } catch (e) {
+      handleError(e, view.account)
+    } finally {
+      if (token === viewToken) state.listLoading = false
+    }
+  } else if (view.kind === 'unified') {
+    const role = view.role
+    const next = mergedUnified(role, view.account).loadNext
+    if (next.length === 0) return
+    state.listLoading = true
+    try {
+      await Promise.all(next.map((acct) => loadPart(role, acct, parts.get(partKey(role, acct))?.refs.length ?? 0, PAGE)))
+      if (token !== viewToken) return
+      state.list = mergedUnified(role, view.account).refs
+    } catch (e) {
+      handleError(e)
+    } finally {
+      if (token === viewToken) state.listLoading = false
+    }
+  }
+}
+
+/** Whether the current list can grow by scrolling. */
+export function hasMore(): boolean {
+  const view = state.view
+  if (view?.kind === 'mailbox') return state.total !== null && state.list.length < state.total
+  if (view?.kind === 'unified') return mergedUnified(view.role, view.account).loadNext.length > 0
+  return false
+}
+
+// ---------------------------------------------------------------------------
+// Search
+
+/** Trash and Junk of an account: left out of searches. */
+const excludedOf = (acct: string) => ['trash', 'junk'].map((r) => roleMailbox(acct, r)?.id).filter((x): x is string => !!x)
+
+/** Cached refs that are not in Trash or Junk. */
+function usableOf(refs: string[]): string[] {
+  return refs.filter((ref) => {
+    const e = emails.get(ref)
+    if (!e) return false
+    const excluded = new Set(excludedOf(e.acct))
+    return !Object.keys(e.mailboxIds).some((m) => excluded.has(m))
+  })
+}
+
+/**
+ * Put fused results on screen: one row per conversation, at the rank of
+ * its best hit; rows found only by meaning get the small marker. `skip`
+ * leaves a conversation out (the message similar mail is shown for).
+ */
+function showRanked(lists: RankedList[], info: { meaningError: string | null, meaningUsed: boolean }, skip: string | null = null) {
+  const seenThreads = new Set<string>(skip ? [skip] : [])
+  const rows: string[] = []
+  const viaMeaning = new Set<string>()
+  for (const hit of fuse(lists)) {
+    const e = emails.get(hit.id)
+    if (!e || seenThreads.has(threadRefOf(e))) continue
+    seenThreads.add(threadRefOf(e))
+    rows.push(hit.id)
+    if (hit.via.meaning && !hit.via.text) viaMeaning.add(hit.id)
+  }
+  state.list = rows
+  state.total = rows.length
+  state.search = { meaning: viaMeaning, meaningError: info.meaningError, meaningUsed: info.meaningUsed }
+}
+
+/**
+ * Mail like an open message, across every account. By meaning when it is
+ * on (the message's own vectors); before the message is indexed, or with
+ * search by meaning off, by the words of its subject.
+ */
+export async function findSimilar(ref: string) {
+  const e = emails.get(ref)
+  if (!e) return
+  if (state.view?.kind !== 'search') beforeSearch = state.view
+  state.view = { kind: 'search', query: '', scope: 'all', similar: ref, label: e.subject ?? '' }
+  await showSimilar(ref, false)
+}
+
+async function showSimilar(ref: string, silent: boolean) {
+  const e = emails.get(ref)
+  if (!e) return
+  const token = ++viewToken
+  if (!silent) {
+    state.selectedThread = null
+    state.listLoading = true
+    state.list = []
+  }
+  state.listError = ''
+  const targets = connectedAccounts()
+  try {
+    let meaning: string[] = []
+    let note: string | null = null
+    if (state.semanticEnabled) {
+      try {
+        // The head of the list only: past it, "similar" is just "also mail".
+        const hits = strongHits(await nc.semanticSimilar(e.acct, e.id, targets.map((a) => a.id)), 0.07, 1)
+        meaning = hits.map((h) => `${h.account}:${h.emailId}`)
+        await loadUnknown(meaning.filter((r) => !emails.has(r)))
+      } catch (err) {
+        note = nc.messageOf(err)
+      }
+    }
+    // Words of the subject: the fallback, and a second signal with meaning.
+    const words = subjectWords(e.subject ?? '')
+    const text: string[] = []
+    if (words.length && (meaning.length === 0 || words.length >= 2)) {
+      const results = await Promise.allSettled(targets.map(async (a) => {
+        const exclude = excludedOf(a.id)
+        const any = { operator: 'OR', conditions: words.map((w) => ({ subject: w })) }
+        const filter = exclude.length ? { operator: 'AND', conditions: [any, { inMailboxOtherThan: exclude }] } : any
+        const r = await client(a.id).request(listCalls(a.id, filter, 0, 30))
+        return { acct: a.id, r }
+      }))
+      for (const res of results) {
+        if (res.status !== 'fulfilled') continue
+        absorb(res.value.acct, res.value.r)
+        text.push(...refsOf(res.value.acct, res.value.r.q.args.ids))
+      }
+    }
+    if (token !== viewToken) return
+    showRanked([{ ids: usableOf(meaning), source: 'meaning', weight: 2 }, { ids: text, source: 'text' }],
+      { meaningError: note, meaningUsed: state.semanticEnabled }, threadRefOf(e))
+    if (!silent) void prefetchBodies()
+  } catch (err) {
+    if (token === viewToken) state.listError = errorText(err)
+    handleError(err, null, true)
+  } finally {
+    if (token === viewToken) state.listLoading = false
+  }
+}
+
+/**
+ * Search: each account's full-text search and, when switched on, search
+ * by meaning, run in parallel and merged by rank. In an account's folder
+ * the search covers that account; anywhere else, every account. If search
+ * by meaning fails, the text results still show and the failure is stated
+ * above them.
+ */
+export async function runSearch(query: string, silent = false) {
+  const q = query.trim()
+  if (!q) {
+    const back = beforeSearch
+    beforeSearch = null
+    if (back?.kind === 'mailbox' && account(back.account)?.connected) await openMailbox(back.account, back.mailboxId)
+    else if (back?.kind === 'unified' && (!back.account || account(back.account)?.connected)) await openUnified(back.role, back.account)
+    else await openHome()
+    return
+  }
+  if (state.view?.kind !== 'search') beforeSearch = state.view
+  const scope = state.view?.kind === 'search' ? state.view.scope : (viewAccount() ?? 'all')
+  state.view = { kind: 'search', query: q, scope }
+  const token = ++viewToken
+  if (!silent) {
+    state.selectedThread = null
+    state.listLoading = true
+    state.list = []
+  }
+  state.listError = ''
+  const targets = connectedAccounts().filter((a) => scope === 'all' || a.id === scope)
+  const meaning = state.semanticEnabled
+    ? nc.semanticSearch(q, targets.map((a) => a.id)).then((hits) => ({ hits, error: null as string | null }), (e) => ({ hits: [] as nc.SemanticHit[], error: nc.messageOf(e) }))
+    : Promise.resolve({ hits: [] as nc.SemanticHit[], error: null })
+  try {
+    const text = await Promise.allSettled(targets.map(async (a) => {
+      const exclude = excludedOf(a.id)
+      const filter = exclude.length ? { operator: 'AND', conditions: [{ text: q }, { inMailboxOtherThan: exclude }] } : { text: q }
+      const subject = exclude.length ? { operator: 'AND', conditions: [{ subject: q }, { inMailboxOtherThan: exclude }] } : { subject: q }
+      const c = client(a.id)
+      const r = await c.request([
+        ...listCalls(a.id, filter, 0, PAGE),
+        ['Email/query', { accountId: c.accountId, filter: subject, sort: [{ property: 'receivedAt', isAscending: false }], limit: PAGE }, 's'],
+      ], ['s'])
+      return { acct: a.id, r }
+    }))
+    const sem = await meaning
+    if (token !== viewToken) return
+    const textRefs: string[] = []
+    for (const res of text) {
+      if (res.status === 'rejected') continue
+      absorb(res.value.acct, res.value.r)
+      textRefs.push(...refsOf(res.value.acct, res.value.r.q.args.ids))
+    }
+    const failed = text.find((res) => res.status === 'rejected')
+    if (failed && failed.status === 'rejected' && textRefs.length === 0) throw failed.reason
+    // Each server ranks by date; across accounts, newest first again.
+    const at = (ref: string) => Date.parse(emails.get(ref)?.receivedAt ?? '') || 0
+    if (targets.length > 1) textRefs.sort((x, y) => at(y) - at(x))
+
+    // When the words already found mail, only close meaning matches join
+    // them; on their own, the best few always show.
+    const meaningRefs = strongHits(sem.hits, 0.07, textRefs.length ? 1 : 3).map((h) => `${h.account}:${h.emailId}`)
+    await loadUnknown(meaningRefs.filter((ref) => !emails.has(ref)))
+    if (token !== viewToken) return
+    const subjectRefs: string[] = []
+    for (const res of text) if (res.status === 'fulfilled') subjectRefs.push(...refsOf(res.value.acct, res.value.r.s.args.ids ?? []))
+    if (targets.length > 1) subjectRefs.sort((x, y) => at(y) - at(x))
+    // One ranking: the words anywhere, the words in the subject (a strong
+    // sign the mail is about them) and the meaning, fused by rank.
+    showRanked([
+      { ids: textRefs, source: 'text' },
+      { ids: subjectRefs, source: 'text' },
+      { ids: usableOf(meaningRefs), source: 'meaning' },
+    ], { meaningError: sem.error, meaningUsed: state.semanticEnabled })
+    if (!silent) void prefetchBodies()
+  } catch (e) {
+    if (token === viewToken) state.listError = errorText(e)
+    handleError(e, scope === 'all' ? null : scope, true)
+  } finally {
+    if (token === viewToken) state.listLoading = false
+  }
+}
+
+/** Open the conversation of one email (a link from Hearth's search), loading it first if needed. */
+export async function openEmail(ref: string) {
+  try {
+    if (!emails.has(ref)) await loadUnknown([ref])
+    const e = emails.get(ref)
+    if (e) await openThread(threadRefOf(e))
+  } catch (err) {
+    handleError(err, splitRef(ref).acct)
+  }
+}
+
+/** Mails found only by meaning may not be cached yet: load them and their threads. */
+async function loadUnknown(refs: string[]) {
+  const byAccount = new Map<string, string[]>()
+  for (const ref of refs) {
+    const { acct, id } = splitRef(ref)
+    if (account(acct)?.connected) byAccount.set(acct, [...(byAccount.get(acct) ?? []), id])
+  }
+  await Promise.all([...byAccount].map(async ([acct, ids]) => {
+    const c = client(acct)
+    const r = await c.request([
+      ['Email/get', { accountId: c.accountId, ids, properties: [...LIST_PROPERTIES] }, 'e0'],
+      ['Thread/get', { accountId: c.accountId, '#ids': { resultOf: 'e0', name: 'Email/get', path: '/list/*/threadId' } }, 't'],
+      ['Email/get', { accountId: c.accountId, '#ids': { resultOf: 't', name: 'Thread/get', path: '/list/*/emailIds' }, properties: [...LIST_PROPERTIES] }, 'e'],
+    ])
+    absorb(acct, r)
+  }))
+}
+
+// ---------------------------------------------------------------------------
+// Conversations
+
+export async function openThread(threadRef: string) {
+  state.selectedThread = threadRef
+  const members = threadEmails(threadRef)
+  if (members.some((e) => !hasBody(e))) {
+    state.threadLoading = true
+    try {
+      await fetchBodies(members.map(refOf))
+    } catch (e) {
+      handleError(e, splitRef(threadRef).acct)
+    } finally {
+      state.threadLoading = false
+    }
+  }
+  const unread = threadEmails(threadRef).filter((e) => !e.keywords.$seen).map(refOf)
+  if (unread.length) void setKeyword(unread, '$seen', true)
+}
+
+export function closeThread() {
+  state.selectedThread = null
+}
+
+/** Adjust local unread counters so the sidebar is right before the server confirms. */
+function bumpUnread(acct: string, affected: Email[], delta: (e: Email) => number) {
+  const a = account(acct)
+  if (!a) return
+  const next = a.mailboxes.map((m) => ({ ...m }))
+  for (const e of affected) {
+    const d = delta(e)
+    if (!d) continue
+    for (const id of Object.keys(e.mailboxIds)) {
+      const m = next.find((x) => x.id === id)
+      if (m) m.unreadEmails = Math.max(0, m.unreadEmails + d)
+    }
+  }
+  a.mailboxes = next
+}
+
+function groupByAccount(refs: string[]): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  for (const ref of refs) {
+    const { acct } = splitRef(ref)
+    out.set(acct, [...(out.get(acct) ?? []), ref])
+  }
+  return out
+}
+
+export async function setKeyword(refs: string[], keyword: string, value: boolean) {
+  await Promise.all([...groupByAccount(refs)].map(async ([acct, group]) => {
+    const before = group.map((r) => emails.get(r)).filter((e): e is Email => !!e)
+    if (keyword === '$seen') bumpUnread(acct, before, (e) => (!!e.keywords.$seen === value ? 0 : value ? -1 : 1))
+    for (const e of before) {
+      const keywords = { ...e.keywords }
+      if (value) keywords[keyword] = true
+      else delete keywords[keyword]
+      emails.set(refOf(e), { ...e, keywords })
+    }
+    const update = Object.fromEntries(before.map((e) => [e.id, { [`keywords/${keyword}`]: value ? true : null }]))
+    try {
+      await setOrThrow(acct, { update })
+    } catch (e) {
+      for (const old of before) emails.set(refOf(old), old)
+      if (keyword === '$seen') bumpUnread(acct, before, (x) => (!!x.keywords.$seen === value ? 0 : value ? 1 : -1))
+      handleError(e, acct)
+    }
+  }))
+}
+
+/** Move whole threads of one account to one of its mailboxes (archive, trash, junk, any folder). */
+export async function moveThreads(threadRefs: string[], toMailboxId: string) {
+  if (threadRefs.length === 0) return
+  const acct = splitRef(threadRefs[0]).acct
+  const from = viewMailboxFor(acct)
+  const affected = threadRefs.flatMap((t) => threadEmails(t))
+  const before = affected.map((e) => ({ ...e }))
+  const listBefore = [...state.list]
+  const update: Record<string, Record<string, unknown>> = {}
+  for (const e of affected) {
+    const patch: Record<string, unknown> = { [`mailboxIds/${toMailboxId}`]: true }
+    // Leave the current folder; in a search, leave every other folder.
+    for (const id of Object.keys(e.mailboxIds)) {
+      if (id !== toMailboxId && (from === null || id === from)) patch[`mailboxIds/${id}`] = null
+    }
+    update[e.id] = patch
+    const mailboxIds: Record<string, boolean> = { ...e.mailboxIds, [toMailboxId]: true }
+    for (const key of Object.keys(patch)) if (patch[key] === null) delete mailboxIds[key.slice('mailboxIds/'.length)]
+    emails.set(refOf(e), { ...e, mailboxIds })
+  }
+  const gone = new Set(threadRefs)
+  removeRows(gone)
+  try {
+    await setOrThrow(acct, { update })
+  } catch (e) {
+    for (const old of before) emails.set(refOf(old), old)
+    state.list = listBefore
+    handleError(e, acct)
+  }
+}
+
+/** Delete threads for good (from Trash). */
+export async function destroyThreads(threadRefs: string[]) {
+  if (threadRefs.length === 0) return
+  const acct = splitRef(threadRefs[0]).acct
+  const ids = threadRefs.flatMap((t) => threadEmails(t)).map((e) => e.id)
+  const listBefore = [...state.list]
+  removeRows(new Set(threadRefs))
+  try {
+    await setOrThrow(acct, { destroy: ids })
+  } catch (e) {
+    state.list = listBefore
+    handleError(e, acct)
+  }
+}
+
+/** A draft that was sent or discarded leaves the list at once, before the server's change arrives. */
+export function forgetDraft(acct: string, id: string) {
+  const ref = `${acct}:${id}`
+  const e = emails.get(ref)
+  if (!e) return
+  const threadRef = threadRefOf(e)
+  const members = (threads.get(threadRef) ?? []).filter((r) => r !== ref)
+  emails.delete(ref)
+  if (members.length) {
+    threads.set(threadRef, members)
+    return
+  }
+  threads.delete(threadRef)
+  const before = state.list.length
+  state.list = state.list.filter((r) => r !== ref)
+  for (const [key, p] of parts) if (p.refs.includes(ref)) parts.set(key, { refs: p.refs.filter((r) => r !== ref), total: p.total === null ? null : Math.max(0, p.total - 1) })
+  if (state.total !== null && state.list.length < before) state.total = Math.max(0, state.total - 1)
+}
+
+/** Take rows out of the list (and the unified parts); select the next row, as mail apps do. */
+function removeRows(gone: Set<string>) {
+  const rowThread = (ref: string) => {
+    const e = emails.get(ref)
+    return e ? threadRefOf(e) : ''
+  }
+  const index = state.list.findIndex((ref) => rowThread(ref) === state.selectedThread)
+  state.list = state.list.filter((ref) => !gone.has(rowThread(ref)))
+  for (const [key, p] of parts) {
+    const refs = p.refs.filter((ref) => !gone.has(rowThread(ref)))
+    const removed = p.refs.length - refs.length
+    if (removed) parts.set(key, { refs, total: p.total === null ? null : Math.max(0, p.total - removed) })
+  }
+  if (state.selectedThread && gone.has(state.selectedThread)) {
+    const next = state.list[Math.min(Math.max(index, 0), state.list.length - 1)]
+    state.selectedThread = null
+    if (next && autoAdvance) void openThread(rowThread(next))
+  }
+}
+
+/** After archive or delete, open the next conversation (desktop); the phone goes back to the list. */
+let autoAdvance = true
+export function setAutoAdvance(on: boolean) { autoAdvance = on }
+
+export async function setOrThrow(acct: string, args: Record<string, unknown>) {
+  const c = client(acct)
+  const r = await c.request([['Email/set', { accountId: c.accountId, ...args }, 's']])
+  const failed = { ...(r.s.args.notUpdated ?? {}), ...(r.s.args.notDestroyed ?? {}), ...(r.s.args.notCreated ?? {}) }
+  const first = Object.values(failed)[0] as { type?: string, description?: string } | undefined
+  if (first) throw new Error(first.description || first.type || 'The mail server refused the change.')
+  return r
+}
+
+// ---------------------------------------------------------------------------
+// New mail
+
+/**
+ * Bring one account up to date after a push event, a poll tick or a nudge:
+ * folder counts, changed and removed emails, then the visible list.
+ */
+export async function refreshAccount(acct: string) {
+  const rt = runtimes.get(acct)
+  const a = account(acct)
+  if (!rt || !a) return
+  try {
+    const c = rt.client
+    const accountId = c.accountId
+    const calls: Invocation[] = [['Mailbox/get', { accountId }, 'm']]
+    if (rt.emailState) {
+      calls.push(['Email/changes', { accountId, sinceState: rt.emailState, maxChanges: 500 }, 'c'])
+      calls.push(['Email/get', { accountId, '#ids': { resultOf: 'c', name: 'Email/changes', path: '/created' }, properties: [...LIST_PROPERTIES] }, 'n'])
+      calls.push(['Email/get', { accountId, '#ids': { resultOf: 'c', name: 'Email/changes', path: '/updated' }, properties: [...LIST_PROPERTIES] }, 'u'])
+    }
+    const r = await c.request(calls, ['c', 'n', 'u'])
+    a.mailboxes = withLocalRoles(r.m.args.list as Mailbox[])
+    let created: Email[] = []
+    if (r.c && r.c.name !== 'error') {
+      for (const id of r.c.args.destroyed as string[]) emails.delete(`${acct}:${id}`)
+      if (r.u && r.u.name !== 'error') for (const e of r.u.args.list as Email[]) mergeEmail(acct, e)
+      if (r.n && r.n.name !== 'error') {
+        created = r.n.args.list as Email[]
+        for (const e of created) {
+          mergeEmail(acct, e)
+          // Replies join their conversation at once.
+          const tref = `${acct}:${e.threadId}`
+          const members = threads.get(tref) ?? []
+          if (!members.includes(`${acct}:${e.id}`)) threads.set(tref, [...members, `${acct}:${e.id}`])
+        }
+      }
+      rt.emailState = r.c.args.newState
+    } else if (r.c) {
+      // cannotCalculateChanges: start from the server's current state.
+      rt.emailState = null
+    }
+    if (!involves(acct)) return
+    const before = new Set(state.list)
+    await reloadList(true, acct)
+    markFresh(created.map((e) => `${acct}:${e.id}`).filter((ref) => !before.has(ref) && state.list.includes(ref)))
+  } catch (e) {
+    handleError(e, acct, true)
+  }
+}
+
+/** Whether the visible list shows mail of the account. */
+function involves(acct: string): boolean {
+  const view = state.view
+  if (!view) return false
+  if (view.kind === 'mailbox') return view.account === acct
+  if (view.kind === 'search') return view.scope === 'all' || view.scope === acct
+  return !view.account || view.account === acct
+}
+
+function markFresh(refs: string[]) {
+  if (refs.length === 0) return
+  state.fresh = new Set([...state.fresh, ...refs])
+  setTimeout(() => {
+    const next = new Set(state.fresh)
+    for (const ref of refs) next.delete(ref)
+    state.fresh = next
+  }, FRESH_MS)
+}
+
+/** Refresh every account now (the refresh button). */
+export async function refreshAll() {
+  await Promise.all(connectedAccounts().map((a) => refreshAccount(a.id)))
+  if (state.view?.kind === 'search') await reloadList(true)
+}
+
+/** Forget an account's rows when it is removed. */
+export function dropAccountRows(acct: string) {
+  for (const key of [...parts.keys()]) if (key.endsWith(`:${acct}`)) parts.delete(key)
+  const prefix = `${acct}:`
+  state.list = state.list.filter((ref) => !ref.startsWith(prefix))
+  if (state.selectedThread?.startsWith(prefix)) state.selectedThread = null
+  for (const key of [...emails.keys()]) if (key.startsWith(prefix)) emails.delete(key)
+  for (const key of [...threads.keys()]) if (key.startsWith(prefix)) threads.delete(key)
+}

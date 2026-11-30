@@ -1,0 +1,142 @@
+// Signing a PDF oneself: click where the signature goes, pick one's
+// signature, choose a certificate or none (then the signature is a
+// picture only, as Fill & Sign), and sign. The signed file replaces the
+// original (which stays as a version) or is saved beside it.
+//
+// On phones the document comes first, full width, under a header with a
+// back arrow and the file's name; the steps are a sheet at the bottom,
+// folded to a bar (the signature, the certificate, Sign) and opened by a
+// tap on it, so Sign is always in reach and nothing has to be scrolled
+// past to reach the page.
+import { useMemo, useState } from 'react'
+import { useData } from '../../lib/data'
+import { Link, navigate } from '../../lib/router'
+import { useUsable } from '../../lib/usable'
+import { Icon } from '../../ui/icons'
+import { Button, ErrorText, Field, Loading, Page, toast, useAction } from '../../ui/ui'
+import { urls } from '../files/fapi'
+import { parent, routeOf } from '../files/paths'
+import { AddMark } from './Marks'
+import { PdfPages } from './PdfPages'
+import { PdfPicker } from './Picker'
+import { fileRef, markURL, sapi, type Box } from './sapi'
+
+export default function SignYourself({ file }: { file: number }) {
+  if (!file) {
+    return (
+      <Page title="Sign a PDF">
+        <PdfPicker title="Choose the PDF to sign." onPick={(it) => navigate(`/pdf/signing/sign?file=${it.id}`)} />
+      </Page>
+    )
+  }
+  return <Signer file={file} />
+}
+
+// The size a signature is placed at, in points (about 6 by 2 cm).
+const W = 170
+const H = 56
+
+function Signer({ file }: { file: number }) {
+  const ref = useData(() => fileRef(file), [file])
+  const marks = useData(() => sapi.marks())
+  const certs = useData(() => sapi.certs())
+  const [box, setBox] = useState<Box | null>(null)
+  const [markId, setMarkId] = useState(0)
+  const [cert, setCert] = useState<'none' | 'hearth' | 'own' | ''>('')
+  const [reason, setReason] = useState('')
+  const [copy, setCopy] = useState(false)
+  const [adding, setAdding] = useState(false)
+  // The phone's step sheet: folded to its bar, or open.
+  const [open, setOpen] = useState(false)
+  // A finger taps; a mouse clicks.
+  const touch = useMemo(() => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, [])
+  useUsable(ref.data !== null || ref.error !== null)
+
+  const sigs = (marks.data ?? []).filter((m) => m.role === 'signature')
+  const chosen = markId || sigs.find((m) => m.default)?.id || 0
+  const c = certs.data
+  const certChoice = cert || (c?.own ? 'own' : c?.hearth ? 'hearth' : 'none')
+  const sign = useAction(async () => {
+    const out = await sapi.sign({ fileId: file, box: box!, markId: chosen, certificate: certChoice, reason: reason || undefined, copy: copy || !ref.data!.canUpdate })
+    toast(out.level === 'picture' ? 'Signed' : `Signed (${out.level})`)
+    navigate(out.level === 'picture' ? routeOf(parent(out.path)) : `/pdf/signing/verify?file=${out.fileId}`)
+  })
+
+  if (ref.error) return <Page title="Sign a PDF"><ErrorText error={ref.error} /></Page>
+  if (!ref.data) return <Loading />
+  // A press on a page puts the signature there, in the size it was given
+  // by its corner (the default size the first time).
+  const place = (page: number, x: number, y: number, size: { w: number; h: number }) => {
+    const w = Math.min(box?.w ?? W, size.w)
+    const h = Math.min(box?.h ?? H, size.h)
+    setBox({ page, x: Math.max(0, Math.min(size.w - w, x - w / 2)), y: Math.max(0, Math.min(size.h - h, y - h / 2)), w, h })
+  }
+  const folder = routeOf(parent(ref.data.path))
+  // Back where the person came from (the file's PDF editor, its folder),
+  // or to its folder when the page was opened directly.
+  const back = () => (history.length > 1 ? history.back() : navigate(folder))
+  const certName = { own: 'Own certificate', hearth: 'Hearth certificate', none: 'Picture only' }[certChoice]
+  const signButton = <Button kind="primary" busy={sign.busy} disabled={!box || !chosen} onClick={() => void sign.run()}>Sign</Button>
+
+  return (
+    <Page title={ref.data.name} back={<button type="button" className="back" aria-label="Back" title="Back" onClick={back}><Icon name="back" /></button>}>
+      <div className={`sign-work sign-self${open ? ' sheet-open' : ''}`}>
+        <aside id="sign-steps" className="sign-panel stack" aria-label="Signing">
+          <div className="sign-sheet-head">
+            <h2>Sign</h2>
+            <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => setOpen(false)}><Icon name="x" /></button>
+          </div>
+          <div className="stack">
+            <h2>1. Where</h2>
+            <p className="muted">{box ? `Page ${box.page}` : `${touch ? 'Tap' : 'Click'} on the page where your signature goes.`}</p>
+          </div>
+          <div className="stack">
+            <h2>2. Your signature</h2>
+            {sigs.length === 0 && <p className="muted">You have no saved signature yet.</p>}
+            <div className="sign-mark-choice" role="radiogroup" aria-label="Signature">
+              {sigs.map((m) => (
+                <button key={m.id} role="radio" aria-checked={chosen === m.id} className={chosen === m.id ? 'on' : ''} onClick={() => setMarkId(m.id)}>
+                  <img src={markURL(m.id)} alt="Signature" />
+                </button>
+              ))}
+            </div>
+            <Button icon="plus" onClick={() => setAdding(true)}>New signature</Button>
+          </div>
+          <div className="stack">
+            <h2>3. Certificate</h2>
+            <label className="sign-radio"><input type="radio" name="cert" checked={certChoice === 'own'} disabled={!c?.own} onChange={() => setCert('own')} />
+              <span>My own certificate{c?.own ? '' : ' (none added)'}</span></label>
+            <label className="sign-radio"><input type="radio" name="cert" checked={certChoice === 'hearth'} disabled={!c?.hearth} onChange={() => setCert('hearth')} />
+              <span>My certificate from Hearth{c?.hearth ? '' : ' (none yet)'}</span></label>
+            <label className="sign-radio"><input type="radio" name="cert" checked={certChoice === 'none'} onChange={() => setCert('none')} />
+              <span>None: the picture only</span></label>
+            <Link href="/pdf/signing/certificates" className="small">Manage certificates</Link>
+            {certChoice !== 'none' && <Field label="Reason (optional)" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />}
+          </div>
+          <label className="sign-radio">
+            <input type="checkbox" checked={copy || !ref.data.canUpdate} disabled={!ref.data.canUpdate} onChange={(e) => setCopy(e.target.checked)} />
+            <span>Save as a copy{ref.data.canUpdate ? '' : ' (you may not change this file)'}</span>
+          </label>
+          <ErrorText error={sign.error || marks.error || certs.error} />
+          <div className="sign-act-wide">{signButton}</div>
+        </aside>
+        {/* The phone's bar: what will be signed with, opening the steps, and Sign. */}
+        <div className="sign-self-bar">
+          <button type="button" className="sign-self-summary" aria-expanded={open} aria-controls="sign-steps" onClick={() => setOpen(!open)}>
+            {chosen ? <img src={markURL(chosen)} alt="Your signature" /> : <span className="sign-self-none">No signature</span>}
+            <span className="sign-self-text">
+              <span>{box ? `Page ${box.page}` : `${touch ? 'Tap' : 'Click'} to place`}</span>
+              <span className="muted small">{certName}</span>
+            </span>
+            <Icon name={open ? 'chevronDown' : 'chevronUp'} />
+          </button>
+          {signButton}
+        </div>
+        <PdfPages url={urls.content(ref.data.path)} placing onPlace={place}
+          placed={box && chosen ? [{ key: 'me', box, className: 'mine', children: <img src={markURL(chosen)} alt="Your signature here" />, onMove: setBox, keep: true }]
+            : box ? [{ key: 'me', box, className: 'mine', children: <span>Signature</span>, onMove: setBox, keep: true }] : []} />
+      </div>
+      <AddMark role={adding ? 'signature' : null} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); setMarkId(m.id); void marks.reload() }} />
+    </Page>
+  )
+}

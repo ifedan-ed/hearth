@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+<office:font-face-decls><style:font-face style:name="Liberation Serif" svg:font-family="'Liberation Serif'"/><style:font-face style:name="Liberation Sans" svg:font-family="'Liberation Sans'"/></office:font-face-decls>
+<office:automatic-styles>
+<style:style style:name="Sect" style:family="section"><style:section-properties><style:columns fo:column-count="2" fo:column-gap="0.8cm"/></style:section-properties></style:style>
+<style:style style:name="T" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-bottom="0.3cm"/><style:text-properties style:font-name="Liberation Sans" fo:font-size="15pt" fo:font-weight="bold"/></style:style>
+<style:style style:name="A" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-bottom="0.5cm"/><style:text-properties style:font-name="Liberation Serif" fo:font-size="10pt" fo:font-style="italic"/></style:style>
+<style:style style:name="H" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.15cm"/><style:text-properties style:font-name="Liberation Sans" fo:font-size="11pt" fo:font-weight="bold"/></style:style>
+<style:style style:name="J" style:family="paragraph"><style:paragraph-properties fo:text-align="justify" fo:margin-bottom="0.2cm"/><style:text-properties style:font-name="Liberation Serif" fo:font-size="10pt" style:letter-kerning="true" fo:language="en" fo:country="GB"/></style:style>
+<style:style style:name="B" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>
+</office:automatic-styles>
+<office:body><office:text>
+<text:p text:style-name="T">Booking shared instruments once a day</text:p>
+<text:p text:style-name="A">A. Writer and B. Reader, Department of Examples</text:p>
+<text:p text:style-name="H">Abstract</text:p>
+<text:p text:style-name="J"><text:span text:style-name="B">Background:</text:span> Scheduling shared laboratory instruments by hand leaves many of them idle for long stretches while queues form elsewhere, and the cost of that idleness is rarely measured across a whole department.</text:p>
+<text:p text:style-name="J"><text:span text:style-name="B">Methods:</text:span> We compared three months of bookings before and after a simple change: requests were collected for a day and then placed by ordering by 20% of the expected run time against the free slots, shortest first, with a fixed reserve for urgent work. Every instrument, booking and cancellation was recorded automatically.</text:p>
+<text:p text:style-name="J"><text:span text:style-name="B">Results:</text:span> Idle time fell from 31% to 18% of opening hours, the median wait for a booking dropped from 2.4 to 1.1 days, and urgent requests were never refused. The gain was largest for the two mass spectrometers, whose runs vary most in length.</text:p>
+<text:p text:style-name="J"><text:span text:style-name="B">Conclusions:</text:span> A plain rule applied once a day recovers a large share of lost instrument time without new software or staff, and it is easy to explain to everyone who books.</text:p>
+<text:p text:style-name="H">1. Introduction</text:p>
+<text:section text:style-name="Sect" text:name="Cols">
+<text:p text:style-name="J">Scheduling shared laboratory instruments by hand leaves many of them idle for long stretches while queues form elsewhere, and the cost of that idleness is rarely measured across a whole department. Scheduling shared laboratory instruments by hand leaves many of them idle for long stretches while queues form elsewhere, and the cost of that idleness is rarely measured across a whole department.</text:p>
+<text:p text:style-name="J">We compared three months of bookings before and after a simple change: requests were collected for a day and then placed by ordering by 20% of the expected run time against the free slots, shortest first, with a fixed reserve for urgent work. Every instrument, booking and cancellation was recorded automatically. We compared three months of bookings before and after a simple change: requests were collected for a day and then placed by ordering by 20% of the expected run time against the free slots, shortest first, with a fixed reserve for urgent work. Every instrument, booking and cancellation was recorded automatically.</text:p>
+<text:p text:style-name="J">Idle time fell from 31% to 18% of opening hours, the median wait for a booking dropped from 2.4 to 1.1 days, and urgent requests were never refused. The gain was largest for the two mass spectrometers, whose runs vary most in length. Idle time fell from 31% to 18% of opening hours, the median wait for a booking dropped from 2.4 to 1.1 days, and urgent requests were never refused. The gain was largest for the two mass spectrometers, whose runs vary most in length.</text:p>
+</text:section>
+</office:text></office:body></office:document>

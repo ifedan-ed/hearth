@@ -1,0 +1,51 @@
+/* Public link pages (Public.tsx), as Nextcloud's: the header bar in the
+   primary colour with the instance's mark and who shared, the content in
+   a white frame on the page. */
+.pub { min-height: calc(100 * var(--dvh)); display: flex; flex-direction: column; }
+.pub-bar { height: var(--bar); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: var(--safe-top) max(16px, var(--safe-right)) 0 max(16px, var(--safe-left)); background: color-mix(in srgb, var(--brand), #000 calc(var(--dim) * 100%)); /* raw: the header's dimming in dark themes, as shell/header.css */ color: var(--brand-text); }
+.pub-owner { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--brand-text); opacity: .85; }
+.pub-frame { flex: 1; margin: 0 var(--frame-gap) var(--frame-gap); border-radius: var(--radius-lg); background: var(--surface); }
+.pub-main { width: 100%; max-width: 960px; margin: 0 auto; padding: 20px 16px 48px; }
+.pub-title { overflow-wrap: anywhere; }
+.pub-note { white-space: pre-wrap; color: var(--muted); margin: 0; }
+.pub-file { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.pub-file .muted { margin: 0; }
+.pub-stage { width: 100%; display: grid; place-items: center; min-height: 200px; margin: 8px 0; }
+.pub-media { max-width: 100%; max-height: calc(70 * var(--dvh)); border-radius: var(--radius); background: var(--surface-2); }
+.pub-thumb { box-shadow: var(--shadow-4); }
+.pub-text { width: 100%; max-height: calc(70 * var(--dvh)); overflow: auto; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-300); }
+.pub-md { width: 100%; text-align: left; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px 28px; min-width: 0; }
+.pub-viewer-body .pub-md { max-width: 900px; max-height: 100%; overflow: auto; align-self: stretch; }
+.pub-icon { color: var(--muted); padding: 40px; }
+.pub-download { margin-top: 4px; }
+.pub-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.pub-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; font-size: var(--font-size-500); font-weight: 600; min-width: 0; }
+.pub-crumbs button { border: 0; background: transparent; font: inherit; color: inherit; cursor: pointer; padding: 4px 6px; border-radius: var(--radius-sm); overflow-wrap: anywhere; text-align: left; }
+.pub-crumbs button:hover { background: var(--surface-2); }
+.pub-actions { display: flex; align-items: center; gap: 8px; }
+.pub-progress { font-size: var(--font-size-300); }
+.pub-empty { padding: 32px 0; text-align: center; }
+.pub-list .list-icon img { width: 36px; height: 36px; object-fit: cover; border-radius: var(--radius-sm); }
+.pub-list .list-icon img.k-pdf, .pub-list .list-icon img.k-doc, .pub-list .list-icon img.k-sheet, .pub-list .list-icon img.k-slides { object-position: top; border: 1px solid var(--border); background: var(--paper); }
+.pub-viewer { position: fixed; inset: 0; z-index: 40; background: var(--media-bg); display: flex; flex-direction: column; color: var(--on-colour); padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+.pub-viewer-bar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+.pub-viewer-bar .icon-btn { color: var(--on-colour); }
+.pub-viewer-bar .btn { background: var(--on-media-hover); color: var(--on-colour); }
+.pub-viewer-bar .btn:hover { background: color-mix(in srgb, var(--on-colour) 22%, transparent); }
+.pub-viewer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.pub-viewer-body { flex: 1; display: grid; place-items: center; padding: 8px 12px 20px; min-height: 0; }
+.pub-viewer-body .pub-text { max-width: 900px; }
+.pub-viewer-body .pub-text { color: var(--text); }
+.pub-drop { display: flex; flex-direction: column; gap: 16px; }
+.pub-uploader { display: flex; flex-direction: column; gap: 12px; }
+.pub-dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 200px; border: 2px dashed var(--border); border-radius: var(--radius); background: var(--surface); color: var(--muted); cursor: pointer; font-weight: 500; }
+.pub-dropzone:hover, .pub-dropzone.over { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.pub-jobs progress { width: 100%; height: 6px; accent-color: var(--accent); }
+@media (max-width: 720px) {
+  .pub-main { padding: 16px 16px 40px; }
+  .pub-dropzone { min-height: 160px; }
+  .pub-md { padding: 16px; }
+  .pub-actions { width: 100%; }
+  .pub-actions > * { flex: 1; }
+}
+@media (max-width: 720px) { .pub-frame { border-radius: 0; } }

@@ -1,0 +1,54 @@
+/* Dialogs on a phone (ui.tsx's Dialog), kept off the first page: the
+   header's menus stylesheet (shell/menus.css) builds this sheet in, so it
+   comes once the page is idle; the signed-out signing page brings it with
+   its own chunk, and the screens whose dialogs are pages import it
+   themselves. A dialog opened before then fetches it as it opens
+   (ui.tsx, sheetStyles), the computer's dialog narrowed to the window for
+   that moment. */
+/* The mark sheetStyles reads: these rules are on the page already. */
+:root { --sheet-in: 1; }
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  /* Dialogs are sheets on a phone: the full width, rising from the
+     bottom edge above the keyboard, clear of the home indicator, with
+     16 px gutters (Maintainer, 2026-11-28: "fix all similar UI issues"). A
+     dialog that is a page (below) fills the screen instead. */
+  .dialog { width: 100vw; max-width: 100vw; margin: auto 0 var(--kb); border-width: 1px 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    box-shadow: var(--shadow-28); max-height: calc(92 * var(--dvh) - var(--kb)); }
+  .dialog-head { padding: 12px max(4px, var(--safe-right)) 4px max(16px, var(--safe-left)); }
+  .dialog-body { padding: 8px max(16px, var(--safe-right)) calc(24px + var(--safe-bottom)) max(16px, var(--safe-left)); }
+  /* Its own buttons (the last .actions row) stay in view while its
+     fields scroll, clear of the home indicator. */
+  .dialog-body:has(> .actions:last-child, > :is(form, .stack):last-child > .actions:last-child) { padding-bottom: 0; }
+  .dialog-body > .actions:last-child, .dialog-body > :is(form, .stack):last-child > .actions:last-child {
+    position: sticky; bottom: 0; z-index: 1; margin-top: 8px; padding: 12px 0 calc(12px + var(--safe-bottom)); background: var(--surface-raised); }
+}
+
+/* A dialog that is a page on a phone (Dialog's page: an editor, as
+   Outlook's and Google Calendar's). On a computer the head's Back and
+   action are not shown: it is the ordinary dialog. */
+.dialog.dialog-page .dialog-back, .dialog.dialog-page .dialog-action { display: none; }
+@media (max-width: 720px) {
+  /* The whole screen above the keyboard, nothing round or lifted: the
+     page replaces the screen rather than floating over it. */
+  .dialog.dialog-page { width: 100vw; max-width: 100vw; height: calc(100 * var(--dvh) - var(--kb)); max-height: none; margin: 0; border: 0;
+    border-radius: 0; box-shadow: none; background: var(--surface); }
+  /* The bar stays on top while the form scrolls: Close (or Back), the
+     title in Body1 Strong, the action at the right; clear of the notch. */
+  .dialog.dialog-page .dialog-head { position: sticky; top: 0; z-index: 2; min-height: 52px; box-sizing: border-box; gap: 8px; background: var(--surface);
+    border-bottom: 1px solid var(--border); padding: var(--safe-top) max(4px, var(--safe-right)) 0 max(4px, var(--safe-left)); }
+  .dialog.dialog-page .dialog-head h2 { flex: 1; min-width: 0; font-size: var(--font-size-400); line-height: var(--line-height-400); font-weight: 600;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dialog.dialog-page .dialog-head > .icon-btn:last-child { order: -1; }
+  .dialog.dialog-page .dialog-back, .dialog.dialog-page .dialog-action { display: flex; align-items: center; }
+  .dialog.dialog-page .dialog-action { padding-right: 12px; }
+  .dialog-head-back > .icon-btn:last-child { display: none; }
+  /* 16 px gutters, safe areas included, and room under the last field
+     for the home indicator. */
+  .dialog.dialog-page .dialog-body { padding: 12px max(16px, var(--safe-right)) calc(24px + var(--safe-bottom)) max(16px, var(--safe-left)); }
+}
+
+/* A value that cannot be changed, among a form's fields: the name as a
+   field's label, the value as text (never a switched-off field). Here
+   with the dialogs' sheets, which every screen showing one imports. */
+.field-name { font-size: var(--font-size-300); }
+.field-value { font-weight: 600; overflow-wrap: anywhere; }

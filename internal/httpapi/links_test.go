@@ -1,0 +1,287 @@
+package httpapi_test
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"hearth/internal/audit"
+	"hearth/internal/config"
+	"hearth/internal/files"
+)
+
+// linkServer is the outside server links point at: /book.txt a text,
+// /big.bin 2 MB, /slow.txt a body that sends a little and then waits
+// until the test lets it go.
+func linkServer(t *testing.T) (*httptest.Server, chan struct{}) {
+	t.Helper()
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/book.txt":
+			_, _ = io.WriteString(w, "It was the best of times.\n")
+		case "/big.bin":
+			w.Header().Set("Content-Length", fmt.Sprint(2<<20))
+			_, _ = w.Write(make([]byte, 2<<20))
+		case "/chunked.bin":
+			for i := 0; i < 4; i++ {
+				_, _ = w.Write(make([]byte, 512<<10))
+				w.(http.Flusher).Flush()
+			}
+		case "/slow.txt":
+			_, _ = io.WriteString(w, strings.Repeat("s", 4096))
+			w.(http.Flusher).Flush()
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(func() { close(release); srv.Close() })
+	return srv, release
+}
+
+func linksEnv(t *testing.T) *env {
+	return newEnv(t, func(c *config.Config) { c.Files.LinkAllowPrivate = true })
+}
+
+// TestLinkUploads: a link is downloaded by its job into the folder named,
+// as any upload (the file, its activity), with a notification and the
+// audit entries; the name is free in the folder; the per-person limit;
+// a queued upload cancelled; a guest refused.
+func TestLinkUploads(t *testing.T) {
+	e := linksEnv(t)
+	srv, _ := linkServer(t)
+	ada := e.user("ada", false, "user")
+	c := e.client()
+	must(t, c.signin("ada", pw), 200)
+	fu := files.User{ID: ada.ID, Username: "ada"}
+	ctx := context.Background()
+	if _, err := e.app.Files.Mkdir(ctx, fu, "/Inbox"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.app.Files.Write(ctx, fu, "/Inbox/book.txt", strings.NewReader("older"), 5, files.WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	up := must(t, c.do("POST", "/api/v1/files/links", map[string]any{"url": srv.URL + "/book.txt", "folder": "/Inbox"}), 201).body
+	if up["state"] != "queued" || up["host"] != "127.0.0.1" {
+		t.Fatalf("started: %v", up)
+	}
+	id := int64(up["id"].(float64))
+	if err := e.app.Links.Run(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	got := must(t, c.do("GET", "/api/v1/files/links", nil), 200).body["uploads"].([]any)[0].(map[string]any)
+	if got["state"] != "done" || got["name"] != "book (2).txt" || got["fileId"] == nil {
+		t.Fatalf("done: %v", got)
+	}
+	if b := e.readFile(fu, "/Inbox/book (2).txt"); string(b) != "It was the best of times.\n" {
+		t.Fatalf("the file: %q", b)
+	}
+	if string(e.readFile(fu, "/Inbox/book.txt")) != "older" {
+		t.Fatal("the file of the same name was replaced")
+	}
+	notes := string(must(t, c.do("GET", "/api/v1/notifications", nil), 200).raw)
+	if !strings.Contains(notes, "Downloaded book (2).txt") || !strings.Contains(notes, fmt.Sprintf("/files/id/%v", got["fileId"])) {
+		t.Fatalf("notification: %s", notes)
+	}
+	if n := e.dbCount(`SELECT count(*) FROM audit_log WHERE action IN ($1, $2) AND actor_id = $3`, "files.link_upload_started", "files.link_upload_done", ada.ID); n != 2 {
+		t.Fatalf("audit entries: %d", n)
+	}
+	if n := e.dbCount(`SELECT count(*) FROM audit_log WHERE details::text LIKE '%book.txt%'`); n != 0 {
+		t.Fatal("the audit log holds the address's path")
+	}
+
+	// Three unfinished at most; a queued one cancelled frees its place.
+	var ids []int64
+	for i := 0; i < 3; i++ {
+		ids = append(ids, int64(must(t, c.do("POST", "/api/v1/files/links", map[string]any{"url": srv.URL + "/book.txt", "folder": "/"}), 201).body["id"].(float64)))
+	}
+	must(t, c.do("POST", "/api/v1/files/links", map[string]any{"url": srv.URL + "/book.txt", "folder": "/"}), 429)
+	if st := must(t, c.do("POST", fmt.Sprintf("/api/v1/files/links/%d/cancel", ids[0]), nil), 200).body["state"]; st != "cancelled" {
+		t.Fatalf("cancel queued: %v", st)
+	}
+	if err := e.app.Links.Run(ctx, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.Files.Stat(ctx, fu, "/book.txt"); err == nil {
+		t.Fatal("a cancelled upload ran")
+	}
+	must(t, c.do("POST", "/api/v1/files/links", map[string]any{"url": srv.URL + "/book.txt", "folder": "/"}), 201)
+	// Not one's own: 404.
+	e.user("bob", false, "user")
+	bob := e.client()
+	must(t, bob.signin("bob", pw), 200)
+	must(t, bob.do("POST", fmt.Sprintf("/api/v1/files/links/%d/cancel", ids[1]), nil), 404)
+	// Refusals as typed, before anything is queued.
+	for u, code := range map[string]int{"ftp://example.com/a": 422, "https://u:p@example.com/": 422, "nothing": 422} {
+		must(t, bob.do("POST", "/api/v1/files/links", map[string]any{"url": u, "folder": "/"}), code)
+	}
+	must(t, bob.do("POST", "/api/v1/files/links", map[string]any{"url": srv.URL + "/book.txt", "folder": "/Nowhere"}), 404)
+	// Guests do not.
+	e.user("gus", false, "guest")
+	gus := e.client()
+	must(t, gus.signin("gus", pw), 200)
+	if r := gus.do("POST", "/api/v1/files/links", map[string]any{"url": srv.URL + "/book.txt", "folder": "/"}); r.status != 403 {
+		t.Fatalf("guest: %d", r.status)
+	}
+}
+
+// TestLinkUploadLimits: the admins' largest download (announced or not)
+// and the room in the person's quota end an upload with their reason and
+// leave no file; a running upload cancelled stops within its tick and
+// leaves none either.
+func TestLinkUploadLimits(t *testing.T) {
+	e := linksEnv(t)
+	srv, _ := linkServer(t)
+	e.user("root", true, "user")
+	ada := e.user("ada", false, "user")
+	admin, c := e.client(), e.client()
+	must(t, admin.signin("root", pw), 200)
+	must(t, c.signin("ada", pw), 200)
+	fu := files.User{ID: ada.ID, Username: "ada"}
+	ctx := context.Background()
+	run := func(url string) map[string]any {
+		t.Helper()
+		id := int64(must(t, c.do("POST", "/api/v1/files/links", map[string]any{"url": url, "folder": "/"}), 201).body["id"].(float64))
+		if err := e.app.Links.Run(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		for _, u := range must(t, c.do("GET", "/api/v1/files/links", nil), 200).body["uploads"].([]any) {
+			if m := u.(map[string]any); int64(m["id"].(float64)) == id {
+				return m
+			}
+		}
+		t.Fatal("upload not listed")
+		return nil
+	}
+	if s := must(t, admin.do("GET", "/api/v1/admin/files/links", nil), 200).body["maxBytes"]; s != float64(5<<30) {
+		t.Fatalf("default limit: %v", s)
+	}
+	must(t, admin.do("PUT", "/api/v1/admin/files/links", map[string]any{"maxBytes": 1 << 20}), 200)
+	must(t, admin.do("PUT", "/api/v1/admin/files/links", map[string]any{"maxBytes": 10}), 422)
+	must(t, c.do("PUT", "/api/v1/admin/files/links", map[string]any{"maxBytes": 1 << 30}), 403)
+	for _, p := range []string{"/big.bin", "/chunked.bin"} {
+		if u := run(srv.URL + p); u["state"] != "failed" || u["error"] != "The file is larger than 1 MB" {
+			t.Fatalf("%s over the admins' limit: %v", p, u)
+		}
+	}
+	must(t, admin.do("PUT", "/api/v1/admin/files/links", map[string]any{"maxBytes": 1 << 30}), 200)
+	if err := e.app.Files.SetUserQuota(ctx, audit.Actor{Name: "test"}, ada.ID, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/big.bin", "/chunked.bin"} {
+		if u := run(srv.URL + p); u["state"] != "failed" || u["error"] != "Not enough storage space" {
+			t.Fatalf("%s over the quota: %v", p, u)
+		}
+	}
+	if u := run(srv.URL + "/missing.pdf"); u["state"] != "failed" || u["error"] != "The link answered 404 Not Found" {
+		t.Fatalf("404: %v", u)
+	}
+	notes := string(must(t, c.do("GET", "/api/v1/notifications", nil), 200).raw)
+	if !strings.Contains(notes, "was not downloaded: Not enough storage space") {
+		t.Fatalf("failure notification: %s", notes)
+	}
+
+	// Cancel while it runs.
+	id := int64(must(t, c.do("POST", "/api/v1/files/links", map[string]any{"url": srv.URL + "/slow.txt", "folder": "/"}), 201).body["id"].(float64))
+	ran := make(chan error, 1)
+	go func() { ran <- e.app.Links.Run(ctx, id) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for e.dbCount(`SELECT count(*) FROM link_uploads WHERE id = $1 AND received > 0`, id) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the download never reported progress")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if st := must(t, c.do("POST", fmt.Sprintf("/api/v1/files/links/%d/cancel", id), nil), 200).body["state"]; st != "cancelling" {
+		t.Fatalf("cancel running: %v", st)
+	}
+	select {
+	case err := <-ran:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the cancelled download kept running")
+	}
+	if st := e.dbCount(`SELECT count(*) FROM link_uploads WHERE id = $1 AND state = 'cancelled'`, id); st != 1 {
+		t.Fatal("not cancelled")
+	}
+	_, ls, err := e.app.Files.List(ctx, fu, "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ls) != 0 {
+		t.Fatalf("files left behind: %v", ls)
+	}
+}
+
+// TestUploadFolder: the setting starts at the top of one's files,
+// follows the folder through a rename, says when it is gone, and refuses
+// a file or a folder one may not add to.
+func TestUploadFolder(t *testing.T) {
+	e := newEnv(t)
+	ada := e.user("ada", false, "user")
+	c := e.client()
+	must(t, c.signin("ada", pw), 200)
+	fu := files.User{ID: ada.ID, Username: "ada"}
+	ctx := context.Background()
+	if f := must(t, c.do("GET", "/api/v1/me/upload-folder", nil), 200).body; f["path"] != "/" || f["id"] != float64(0) {
+		t.Fatalf("default: %v", f)
+	}
+	if _, err := e.app.Files.Mkdir(ctx, fu, "/Inbox"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.app.Files.Write(ctx, fu, "/a.txt", strings.NewReader("a"), 1, files.WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	must(t, c.do("PUT", "/api/v1/me/upload-folder", map[string]any{"path": "/a.txt"}), 409)
+	must(t, c.do("PUT", "/api/v1/me/upload-folder", map[string]any{"path": "/Nope"}), 404)
+	must(t, c.do("PUT", "/api/v1/me/upload-folder", map[string]any{"path": "/Inbox"}), 200)
+	if _, _, err := e.app.Files.Move(ctx, fu, "/Inbox", "/Incoming", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f := must(t, c.do("GET", "/api/v1/me/upload-folder", nil), 200).body; f["path"] != "/Incoming" {
+		t.Fatalf("after a rename: %v", f)
+	}
+	if err := e.app.Files.Delete(ctx, fu, "/Incoming", nil); err != nil {
+		t.Fatal(err)
+	}
+	if f := must(t, c.do("GET", "/api/v1/me/upload-folder", nil), 200).body; f["gone"] != true {
+		t.Fatalf("after a delete: %v", f)
+	}
+	if f := must(t, c.do("PUT", "/api/v1/me/upload-folder", map[string]any{"path": "/"}), 200).body; f["path"] != "/" {
+		t.Fatalf("back to the top: %v", f)
+	}
+}
+
+// TestLinkUploadRefusesPrivate: on a deployment's settings the server
+// never reaches a local address: refused as typed, and when a name
+// resolves to it ("localhost") the job ends with the refusal.
+func TestLinkUploadRefusesPrivate(t *testing.T) {
+	e := newEnv(t)
+	srv, _ := linkServer(t)
+	e.user("ada", false, "user")
+	c := e.client()
+	must(t, c.signin("ada", pw), 200)
+	if r := string(must(t, c.do("POST", "/api/v1/files/links", map[string]any{"url": srv.URL + "/book.txt", "folder": "/"}), 422).raw); !strings.Contains(r, "open internet") {
+		t.Fatalf("as typed: %s", r)
+	}
+	url := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1) + "/book.txt"
+	id := int64(must(t, c.do("POST", "/api/v1/files/links", map[string]any{"url": url, "folder": "/"}), 201).body["id"].(float64))
+	if err := e.app.Links.Run(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	u := must(t, c.do("GET", "/api/v1/files/links", nil), 200).body["uploads"].([]any)[0].(map[string]any)
+	if u["state"] != "failed" || u["error"] != "That address is not on the open internet" {
+		t.Fatalf("by name: %v", u)
+	}
+}

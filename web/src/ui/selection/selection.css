@@ -1,0 +1,125 @@
+/* Selecting rows (ui/selection; docs/design.md, "Selecting"). Loaded with
+   the first list screen, never on the first page.
+
+   A list is any element with aria-multiselectable (useSelection's
+   listProps); a row is [data-sel-index]. The list says it is selecting
+   with data-selecting. */
+
+/* The box. A real checkbox sits over the drawn mark, transparent, so a
+   click, a tap, Space and a screen reader all reach the checkbox itself. */
+.sel-box {
+  position: relative; display: inline-grid; place-items: center; flex: none;
+  width: var(--click); height: var(--click);
+  opacity: 0; transition: opacity var(--duration-fast);
+}
+/* :root and the box's class outrank the touch screens' drawn checkbox
+   (styles.css): this one is never drawn itself, its mark is. */
+:root .sel-box > input.sel-input, :root .sel-box > input.sel-input:checked {
+  appearance: none; -webkit-appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box;
+  margin: 0; border: 0; border-radius: var(--radius-sm); background: transparent; box-shadow: none; cursor: pointer;
+}
+:root .sel-box > input.sel-input:focus-visible { outline: none; }
+/* The drawn box (::before) and, when on, its tick (::after: two edges of
+   a turned box), under the transparent checkbox. */
+.sel-box::before, .sel-box::after { content: ''; position: absolute; pointer-events: none; box-sizing: border-box; }
+.sel-box::before {
+  width: 18px; height: 18px; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  border: 2px solid var(--border-max); border-radius: var(--radius-sm); background: var(--surface);
+}
+.sel-box.on::before { background: var(--accent); border-color: var(--accent); }
+.sel-box.on::after {
+  width: 5px; height: 9px; left: 50%; top: 50%; transform: translate(-50%, -62%) rotate(45deg);
+  border: solid var(--accent-text); border-width: 0 2px 2px 0;
+}
+.sel-box:has(> .sel-input:focus-visible)::before { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* A grid tile's round check, on its corner (the list's CSS places it). */
+.sel-box.round::before {
+  width: 24px; height: 24px; border-radius: 50%; border-color: var(--on-colour);
+  background: var(--overlay); box-shadow: var(--shadow-2);
+}
+.sel-box.round.on::before { background: var(--accent); border-color: var(--accent); }
+
+/* When the box shows: on the hovered row (a mouse), on every row while
+   the list is selecting, and wherever the keyboard is. */
+[data-selecting] .sel-box, .sel-box.on, .sel-box:focus-within { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  [data-sel-index]:hover .sel-box { opacity: 1; }
+}
+
+/* The box takes the place of the row's icon or thumbnail (as Drive's
+   list and Gmail on a phone): the icon gives way while the box shows. */
+.sel-slot { position: relative; }
+.sel-slot > .sel-box { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.sel-slot > :not(.sel-box) { transition: opacity var(--duration-fast); }
+[data-selecting] .sel-slot > :not(.sel-box), .sel-slot:focus-within > :not(.sel-box) { opacity: 0; }
+@media (hover: hover) and (pointer: fine) {
+  [data-sel-index]:hover .sel-slot > :not(.sel-box) { opacity: 0; }
+}
+
+/* Rows. Selected is the pale primary, as the open row. */
+[data-sel-list] [data-sel-index][aria-selected='true'] { background: var(--accent-soft); color: var(--accent-soft-text); }
+[data-sel-list] [data-sel-index][aria-selected='true']:hover { background: var(--accent-soft-hover); }
+[data-sel-list] [data-sel-index]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* A press and hold on a row selects: no link or picture callout (iOS), no
+   start of a picture drag; manipulation keeps scrolling and pinch zoom
+   and drops only double-tap zoom (and with it the tap delay). Text in a
+   row is not selectable on a touch screen, where a hold would start a
+   text selection; elsewhere on the page text selects as ever. */
+[data-sel-list] [data-sel-index] { -webkit-touch-callout: none; touch-action: manipulation; }
+[data-sel-list] [data-sel-index] img { -webkit-user-drag: none; }
+@media (pointer: coarse) {
+  [data-sel-list] [data-sel-index] { -webkit-user-select: none; user-select: none; }
+  /* 44 px to the finger, and a tap opens until selection starts. */
+  .sel-box { width: 44px; height: 44px; }
+  [data-sel-list]:not([data-selecting]) .sel-box { pointer-events: none; }
+}
+
+/* The bar. On a computer it stands where the list's own top row was. */
+.selbar {
+  display: flex; align-items: center; gap: 4px; min-height: 44px; box-sizing: border-box; padding: 0 8px;
+  background: var(--accent-soft); color: var(--accent-soft-text); border-radius: var(--radius-sm);
+}
+.selbar .icon-btn { color: inherit; }
+.selbar .icon-btn:hover { background: var(--accent-soft-hover); }
+.selbar .icon-btn.danger { color: var(--danger); }
+.selbar .icon-btn[aria-pressed='true'] { background: var(--accent); color: var(--accent-text); }
+.selbar-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.selbar-count { font-weight: 600; padding: 0 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.selbar-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+
+/* On a phone: a card at the foot, over the home indicator's inset and the
+   keyboard (--kb, the phone work's measure of it, 0 without), the count
+   above a row of 44 px actions. The list keeps room under its last row. */
+.selbar.foot {
+  position: fixed; left: 8px; right: 8px; z-index: 40;
+  bottom: calc(8px + var(--safe-bottom) + var(--kb, 0px));
+  flex-direction: column; align-items: stretch; gap: 2px; padding: 4px 6px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-16);
+}
+.selbar.foot .icon-btn { width: 44px; height: 44px; }
+.selbar.foot .icon-btn:hover { background: var(--surface-2); }
+.selbar.foot .selbar-count { flex: 1; }
+.selbar.foot .selbar-actions { margin-left: 0; justify-content: space-around; border-top: 1px solid var(--border); padding-top: 2px; }
+/* The room under a selecting list is the bar's height (two 44 px rows,
+   their rule, padding and edge: 104 px) and its 8 px gap, plus the
+   home indicator's inset and the keyboard, as the bar's own bottom; so
+   the last row scrolls clear of it. A table takes no padding, so the
+   element holding it gets the room. */
+@media (max-width: 720px) {
+  [data-sel-list][data-selecting], :has(> table[data-sel-list][data-selecting]) {
+    padding-bottom: calc(120px + var(--safe-bottom) + var(--kb, 0px));
+  }
+}
+
+/* High contrast: selection is drawn with an edge, not only a tint. */
+:root[data-theme='light-contrast'] [data-sel-list] [data-sel-index][aria-selected='true'],
+:root[data-theme='dark-contrast'] [data-sel-list] [data-sel-index][aria-selected='true'] { outline: 2px solid var(--text); outline-offset: -2px; }
+:root[data-theme='light-contrast'] .sel-box::before, :root[data-theme='dark-contrast'] .sel-box::before { border-color: var(--text); }
+@media (forced-colors: active) {
+  [data-sel-list] [data-sel-index][aria-selected='true'] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .sel-box.on::before { forced-color-adjust: none; background: Highlight; border-color: Highlight; }
+  .sel-box.on::after { forced-color-adjust: none; border-color: HighlightText; }
+  .sel-box::before { border-color: CanvasText; }
+}

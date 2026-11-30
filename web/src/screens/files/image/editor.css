@@ -1,0 +1,148 @@
+/* The picture editor, the SVG code view and the batch dialog (loaded with
+   them, not with the viewer). Tokens only; the stage is the viewer's dark
+   ground in both themes, as photo editors keep it. */
+.ed { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: var(--surface); color: var(--text);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+.ed-bar { display: flex; align-items: center; gap: 6px; min-height: 52px; padding: 6px 16px 6px 10px; border-bottom: 1px solid var(--border); }
+.ed-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; padding: 0 6px; max-width: 40%; }
+.ed-spacer { flex: 1; }
+/* Drawn inside the viewer's dark frame: its light icon colour must not
+   carry over onto the editor's surface. */
+.ed .icon-btn { color: var(--text); }
+.ed .icon-btn:hover { background: var(--surface-2); color: var(--text); }
+.ed .icon-btn:disabled { color: var(--muted); opacity: .5; }
+.ed-bar .icon-btn.on { background: var(--accent-soft); color: var(--accent-soft-text); }
+.ed-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 2px 16px; background: var(--accent-soft); color: var(--accent-soft-text); font-size: var(--font-size-300); }
+.ed-main { flex: 1; min-height: 0; display: flex; }
+.ed-stage { flex: 1; min-width: 0; position: relative; display: grid; place-items: center; background: var(--media-bg); overflow: hidden; touch-action: none; }
+.ed-none { color: var(--on-colour); }
+.ed-view { position: relative; overflow: hidden; }
+.ed-layer { position: absolute; }
+.ed-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ed-original { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.ed-markup { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.ed-markup.active { pointer-events: auto; cursor: crosshair; touch-action: none; }
+.ed-mark { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.ed-ask { position: absolute; transform: translateY(-50%); z-index: 2; }
+.ed-ask input { font-size: var(--font-size-400); padding: 6px 8px; border-radius: var(--radius-sm); border: 2px solid var(--accent); background: var(--surface); color: var(--text); min-width: 160px; }
+
+/* Crop: the picture outside the frame is shaded; handles are 44 px to
+   touch, drawn smaller. */
+.ed-crop { position: absolute; inset: 0; touch-action: none; }
+.ed-crop-frame { position: absolute; box-shadow: 0 0 0 9999px var(--overlay); outline: 1px solid var(--on-colour); cursor: move; /* raw: the shade outside the crop is a ring as wide as any picture */
+  /* The rule of thirds: four lines of the light that frames the crop. */
+  --thirds: color-mix(in srgb, var(--on-colour) 40%, transparent);
+  background-image: linear-gradient(var(--thirds), var(--thirds)), linear-gradient(var(--thirds), var(--thirds)),
+    linear-gradient(90deg, var(--thirds), var(--thirds)), linear-gradient(90deg, var(--thirds), var(--thirds));
+  background-size: 100% 1px, 100% 1px, 1px 100%, 1px 100%; background-position: 0 33.33%, 0 66.66%, 33.33% 0, 66.66% 0; background-repeat: no-repeat; }
+.ed-crop-handle { position: absolute; width: 44px; height: 44px; transform: translate(-50%, -50%); touch-action: none; }
+.ed-crop-handle::after { content: ''; position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; transform: translate(-50%, -50%); background: var(--on-colour); border-radius: var(--radius-xs); box-shadow: var(--shadow-2); }
+.h-nw { left: 0; top: 0; cursor: nwse-resize; } .h-ne { left: 100%; top: 0; cursor: nesw-resize; }
+.h-sw { left: 0; top: 100%; cursor: nesw-resize; } .h-se { left: 100%; top: 100%; cursor: nwse-resize; }
+.h-n { left: 50%; top: 0; cursor: ns-resize; } .h-s { left: 50%; top: 100%; cursor: ns-resize; }
+.h-w { left: 0; top: 50%; cursor: ew-resize; } .h-e { left: 100%; top: 50%; cursor: ew-resize; }
+
+/* The tools: a column on the right, the tabs on top. */
+.ed-panel { width: 372px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); }
+.ed-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 6px; border-bottom: 1px solid var(--border); }
+.ed-tabs button { min-width: 44px; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--font-size-200); cursor: pointer; padding: 4px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-tabs button:hover { background: var(--surface-2); color: var(--text); }
+.ed-tabs button.on { background: var(--accent-soft); color: var(--accent-soft-text); }
+/* min-height 0: the tool scrolls inside the panel. Without it, a tool
+   taller than the phone's panel (46dvh, tabs below it, column-reverse)
+   ran out of its top, under the picture: the first slider's name was
+   hidden there. */
+.ed-tool { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
+.ed-group { display: flex; flex-direction: column; gap: 16px; }
+.ed-group > .btn { align-self: flex-start; }
+.ed-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ed-slider { display: flex; flex-direction: column; gap: 4px; }
+.ed-slider-head { display: flex; justify-content: space-between; font-size: var(--font-size-300); }
+.ed-slider output { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ed-slider input, .batch-field input[type=range] { width: 100%; accent-color: var(--accent); min-height: 28px; }
+.ed-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ed-chips button { min-height: 36px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border-max); border-radius: var(--radius-pill); background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-300); cursor: pointer; }
+.ed-chips button:hover { background: var(--surface-2); }
+.ed-chips button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.ed-swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+.ed-swatches button { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--border-max); cursor: pointer; padding: 0; }
+.ed-swatches button.on { outline: 3px solid var(--accent); outline-offset: 2px; }
+.ed-input { font: inherit; font-size: var(--font-size-400); min-height: 40px; padding: 0 10px; border-radius: var(--radius-sm); border: 2px solid var(--border-max); background: var(--surface); color: var(--text); width: 100%; box-sizing: border-box; }
+.ed-input:focus { border-color: var(--accent); outline: none; }
+.ed-size label, .svg-export label, .batch-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-size-300); }
+.ed-size .ed-input { width: 110px; }
+.ed-dim { min-width: 80px; padding-top: 20px; font-variant-numeric: tabular-nums; }
+.ed-size > span:first-of-type { padding-top: 20px; color: var(--muted); }
+.ed-radios { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ed-radios legend { font-size: var(--font-size-300); color: var(--muted); margin-bottom: 4px; }
+.ed-radios label, .ed-check { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.ed-estimate { margin: 0; font-variant-numeric: tabular-nums; color: var(--muted); min-height: 1.4em; }
+.ed-file { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-grid { display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; }
+.ed-grid button { width: 44px; height: 44px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; display: grid; place-items: center; }
+.ed-grid button span { width: 10px; height: 10px; border-radius: 50%; background: var(--border-max); }
+.ed-grid button.on { border-color: var(--accent); background: var(--accent-soft); }
+.ed-grid button.on span { background: var(--accent); }
+.ed-filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.ed-filters button { display: flex; flex-direction: column; align-items: center; gap: 4px; border: 2px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--font-size-200); cursor: pointer; padding: 4px; }
+.ed-filters button.on { border-color: var(--accent); }
+.ed-filters img, .ed-filter-blank { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-sm); background: var(--surface-3); display: block; }
+
+/* The SVG code view. */
+.svg-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
+.svg-text { width: 100%; height: 100%; box-sizing: border-box; resize: none; border: 0; border-right: 1px solid var(--border); padding: 16px 16px; background: var(--surface); color: var(--text); font: var(--font-size-200)/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; outline: none; }
+.svg-preview { min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px;
+  background: repeating-conic-gradient(var(--surface-2) 0% 25%, var(--surface) 0% 50%) 0 0 / 20px 20px; }
+.svg-preview img { max-width: 100%; max-height: calc(100% - 120px); flex: 1; min-height: 0; object-fit: contain; }
+.svg-bad { color: var(--danger); }
+.svg-removed { margin: 0; color: var(--muted); font-size: var(--font-size-300); }
+.svg-export { align-self: stretch; justify-content: center; align-items: flex-end; }
+.svg-export .ed-input { width: 120px; }
+
+/* The batch dialog. */
+.batch { gap: 16px; }
+/* Fields side by side that wrap on a phone; each at least wide enough
+   for its label and a five-digit number. */
+.batch-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-end; }
+.batch-row > .batch-field { flex: 1 1 120px; min-width: 0; }
+.batch-row > .ed-check { flex: none; }
+.batch-field .ed-grid { margin-top: 2px; }
+.batch-row > .ed-swatches { align-self: center; }
+/* Transparent, shown as a chequer. */
+.ed-swatches button.batch-clear { background: repeating-conic-gradient(var(--surface-3) 0% 25%, var(--surface) 0% 50%) 0 0 / 12px 12px; }
+.batch progress { width: 100%; accent-color: var(--accent); }
+.batch-items { list-style: none; margin: 0; padding: 0; max-height: 40dvh; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.batch-items li { display: flex; gap: 10px; justify-content: space-between; padding: 6px 4px; border-bottom: 1px solid var(--border); font-size: var(--font-size-300); }
+.batch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-state { flex: none; color: var(--muted); }
+.batch-items li.failed .batch-state { color: var(--danger); white-space: normal; text-align: right; max-width: 60%; }
+.batch-items li.done .batch-state { color: var(--ok); }
+
+/* Phones: the picture on top, the tools below it. */
+@media (max-width: 720px) {
+  .ed-main { flex-direction: column; }
+  .ed-panel { width: auto; border-left: 0; border-top: 1px solid var(--border); max-height: 46dvh; flex-direction: column-reverse; }
+  .ed-tabs { border-bottom: 0; border-top: 1px solid var(--border); }
+  .ed-tool { padding: 12px 16px; }
+  .ed-bar .btn { padding-inline: 12px; }
+  .ed-name { display: none; }
+  .svg-panes { grid-template-columns: 1fr; }
+  .svg-text { border-right: 0; }
+  .svg-tabs { border-bottom: 1px solid var(--border); }
+}
+/* Rename many: the new name in the text colour, not muted. */
+.batch-items li .rename-to { color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
+.batch-items li.failed .rename-to { color: var(--danger); }
+/* The batch dialog's tools as tabs (Fluent 2): the row scrolls on a
+   phone; the stack's gap is the space under it. */
+.batch-tabs { margin-bottom: 0; }
+/* Each tab keeps its width: the row scrolls instead of squeezing names
+   together on a phone. */
+.batch-tabs button { flex: none; }
+.batch-field .segmented { align-self: flex-start; }
+.batch-more summary { cursor: pointer; font-weight: 600; min-height: 32px; display: flex; align-items: center; gap: 4px; list-style: none; }
+.batch-more summary::-webkit-details-marker { display: none; }
+/* The chevron points right when closed and down when open. */
+.batch-more summary svg { transition: transform var(--duration-fast) var(--ease); }
+.batch-more[open] > summary svg { transform: rotate(90deg); }
+.batch-more > .stack { margin-top: 12px; }

@@ -1,0 +1,98 @@
+{
+ "7zip-aes128-store.zip": {
+  "source": "make.sh",
+  "licence": "made-up content, no rights",
+  "made by": "7-Zip 25.01 (Debian 7zip)",
+  "sha256": "785ef28961d03c351dd0c17bfc8e4467595670fd43883c15e37578b8e2c44a4b"
+ },
+ "7zip-aes256.zip": {
+  "source": "make.sh",
+  "licence": "made-up content, no rights",
+  "made by": "7-Zip 25.01 (Debian 7zip)",
+  "sha256": "b757e099414b48c1d9f1c5398659d65dc7d03ada549abc7d527260a7fa2aab55"
+ },
+ "7zip-plain.zip": {
+  "source": "make.sh",
+  "licence": "made-up content, no rights",
+  "made by": "7-Zip 25.01 (Debian 7zip)",
+  "sha256": "cb299777e8933eb86170e32060a1e94c2d7a68878226602a1ab6b4383be4baf9"
+ },
+ "7zip-zipcrypto.zip": {
+  "source": "make.sh",
+  "licence": "made-up content, no rights",
+  "made by": "7-Zip 25.01 (Debian 7zip)",
+  "sha256": "1b0a26c1d6bb360a84de200d29bb0363e60d5a1749809eb2de05f2e30a7901e0"
+ },
+ "infozip-zipcrypto.zip": {
+  "source": "make.sh",
+  "licence": "made-up content, no rights",
+  "made by": "Info-ZIP zip 3.0",
+  "sha256": "dc067c8d1b395987aa61db248f60519a433d9ff826e745abacd9dcaace1dbd57"
+ },
+ "made.tar.bz2": {
+  "source": "make.sh",
+  "licence": "made-up content, no rights",
+  "made by": "GNU tar",
+  "sha256": "d8f6c9f7f81ed80c1511a085689cd94c35422158c60df350001b7a059d6b960a"
+ },
+ "made.tar.gz": {
+  "source": "make.sh",
+  "licence": "made-up content, no rights",
+  "made by": "GNU tar",
+  "sha256": "fab71ec3d5f3f70888f13d08a4c5bbc2b7ceba716ea2ea420ad94c444d631d8d"
+ },
+ "made.tar.xz": {
+  "source": "make.sh",
+  "licence": "made-up content, no rights",
+  "made by": "GNU tar",
+  "sha256": "b1fb9a28222e968bb4916589fd9841c825978048d4bfad335166fc01902e124a"
+ },
+ "rar5-headers.rar": {
+  "source": "make.sh",
+  "licence": "made-up content, no rights",
+  "made by": "RAR 7.11",
+  "sha256": "8851ce0bb3b526103c80d064e2658ae4c886cea949c4103ecbc7b48d000bccee"
+ },
+ "rar5-pass.rar": {
+  "source": "make.sh",
+  "licence": "made-up content, no rights",
+  "made by": "RAR 7.11",
+  "sha256": "343f41a51daf2a1c9307eebc5af2a189a85bdf94563b4bb209cbd5525da9cb32"
+ },
+ "rar5-plain.rar": {
+  "source": "make.sh",
+  "licence": "made-up content, no rights",
+  "made by": "RAR 7.11",
+  "sha256": "33d621cea6871c6aef877e15728526df7038148c030bcbf406cb14720503e58f"
+ },
+ "time-7zip.zip": {
+  "source": "Go's archive/zip testdata (go1.27.4 src/archive/zip/testdata)",
+  "licence": "BSD-3-Clause (the Go Authors)",
+  "made by": "7-Zip",
+  "sha256": "12e1b7b71a0943547acca38516aef5d89d2466c79dae5279a915389b7beace4d"
+ },
+ "time-win7.zip": {
+  "source": "Go's archive/zip testdata (go1.27.4 src/archive/zip/testdata)",
+  "licence": "BSD-3-Clause (the Go Authors)",
+  "made by": "Windows 7 Explorer",
+  "sha256": "28774f00d29804f65a6af708a125d9b56ea20a98b1681ae4ab0e001474710e2a"
+ },
+ "time-winzip.zip": {
+  "source": "Go's archive/zip testdata (go1.27.4 src/archive/zip/testdata)",
+  "licence": "BSD-3-Clause (the Go Authors)",
+  "made by": "WinZip",
+  "sha256": "b1ae5e20dc1608e8fda463f6d19c667f1dd2ce290981565528a1e11ac7452bfa"
+ },
+ "utf8-7zip.zip": {
+  "source": "Go's archive/zip testdata (go1.27.4 src/archive/zip/testdata)",
+  "licence": "BSD-3-Clause (the Go Authors)",
+  "made by": "7-Zip",
+  "sha256": "fda31b416bcacec89be0a8e1a9fe8f16b07b1761b34285a073f3cdde25209c4e"
+ },
+ "winxp.zip": {
+  "source": "Go's archive/zip testdata (go1.27.4 src/archive/zip/testdata)",
+  "licence": "BSD-3-Clause (the Go Authors)",
+  "made by": "Windows XP Explorer",
+  "sha256": "d60fd70a6de4cc16363b5a424bcf703f5345f01c6a0595f5246ae12822bf719d"
+ }
+}

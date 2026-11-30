@@ -1,0 +1,27 @@
+/* Controls shared by several screens but never by the shell, so they
+   load with the screens that use them (each imports this file; Vite
+   puts it in a chunk of their own) instead of with the first page: a
+   segmented switch (Day, Week, Month), a list to pick from with its path
+   above it, and chips (tags, groups) with a remove button. */
+.segmented { display: inline-flex; background: var(--surface-3); border-radius: var(--radius-sm); padding: 4px; gap: 2px; flex-wrap: wrap; }
+.segmented button { border: 0; background: transparent; padding: 4px 12px; min-height: 28px; border-radius: var(--radius-sm); cursor: pointer; color: var(--text); font-size: var(--font-size-300); }
+.segmented button[aria-selected='true'] { background: var(--surface); font-weight: 600; box-shadow: var(--shadow-2); }
+.picker { border: 1px solid var(--border); border-radius: var(--radius-sm); max-height: 320px; overflow: auto; }
+.picker button { display: flex; width: 100%; align-items: center; gap: 8px; padding: 8px 10px; border: 0; background: none; border-top: 1px solid var(--border); cursor: pointer; text-align: left; color: var(--text); }
+.picker button:first-child { border-top: 0; }
+.picker button:hover { background: var(--surface-2); }
+.picker-crumbs { display: flex; flex-wrap: wrap; gap: 2px; font-size: var(--font-size-300); }
+.picker-crumbs button { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 2px 4px; border-radius: var(--radius-sm); }
+.picker-crumbs button:last-child { color: var(--text); font-weight: 500; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border-radius: var(--radius-pill); background: var(--surface-2); font-size: var(--font-size-300); }
+.chip button { border: 0; background: none; cursor: pointer; color: var(--muted); display: grid; place-items: center; padding: 2px; border-radius: 50%; }
+@media (pointer: coarse) {
+  .segmented button { min-height: 44px; }
+  .chip button { min-width: 32px; min-height: 32px; margin: -6px -4px -6px 0; }
+}
+
+/* A label and its switch on one row, ends apart (New folder's
+   "End-to-end encrypted"): for forms whose screen has no settings
+   stylesheet. */
+.row-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }

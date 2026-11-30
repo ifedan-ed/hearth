@@ -1,0 +1,11 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "ink",
+      "attrs": {
+        "src": "../_resources/ab12.ink.svg"
+      }
+    }
+  ]
+}

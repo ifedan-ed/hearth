@@ -1,0 +1,598 @@
+// A document library, as SharePoint's in the Nextcloud frame: the folder's
+// files through one of the library's views (columns, filters, sort,
+// grouping), with upload, new folder, columns, views, alerts and the
+// library's settings; a file's sidebar holds its properties, check-out and
+// check-in, approval, hold, versions and sign-offs. Every rule is the
+// server's (internal/spaces/libraries.go): the screen hides what one's
+// level could not do and shows the server's own message when it refuses
+// (a check-out, a hold, retention).
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { api, ApiError } from '../../api/client'
+import { DropOverlay, useFileDrop } from '../../ui/dropzone'
+import { captureDrop } from '../files/dropcapture'
+import { fromDrop, fromInput, type Picked, type Source } from '../files/uploads'
+import { useData } from '../../lib/data'
+import { navigate } from '../../lib/router'
+import { useUsable } from '../../lib/usable'
+import { Icon, type IconName } from '../../ui/icons'
+import { AppSidebar } from '../../ui/layout'
+import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
+import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { iconOf, kindOf, size } from '../files/paths'
+import { ColumnDialog, formatValue, groupItems, ValueView, ValuesForm, ViewDialog, type Names } from '../tables/columns'
+import { SpacePermissionsDialog } from './perms'
+import { can, docURL, libraryBuiltIns, libraryHref, previewURL, uploadDoc, type Alert, type Approval, type Column, type Doc, type Folder, type Library, type SpaceView } from './sapi'
+import { SpacePage, type SpaceCtx } from './SpacesScreen'
+import './library.css'
+import '../../ui/shared.css'
+
+const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+// joinPath puts a name in a folder ("/" + "a.txt" -> "/a.txt").
+const joinPath = (dir: string, name: string) => (dir === '/' ? '' : dir) + '/' + name
+
+export default function LibraryScreen({ ctx, libraryId, path, file }: { ctx: SpaceCtx; libraryId: number; path: string; file?: string }) {
+  const { space } = ctx
+  const [viewId, setViewId] = useState(0)
+  const folder = useData(() => api<Folder>('GET', `/spaces/${space.id}/libraries/${libraryId}?path=${encodeURIComponent(path)}${viewId ? `&view=${viewId}` : ''}`), [libraryId, path, viewId])
+  const [open, setOpen] = useState<string | undefined>(file)
+  const [dialog, setDialog] = useState<'' | 'folder' | 'column' | 'view' | 'newview' | 'settings' | 'perms'>('')
+  useEffect(() => setOpen(file), [file, path])
+  useUsable(folder.data !== null || !!folder.error)
+  // Files and folders dropped anywhere on the library go into the folder
+  // shown, through the Uploader (which binds its send here).
+  const sendDropped = useRef<((src: Source) => void) | null>(null)
+  const zone = useFileDrop((dt) => sendDropped.current?.(fromDrop(captureDrop(dt))), !!folder.data && can(folder.data.library.level, 'edit'))
+
+  if (folder.error) return <SpacePage title="Library"><Empty icon="library" text="This library or folder cannot be opened" /></SpacePage>
+  const f = folder.data
+  if (!f) return <Loading />
+  const lib = f.library
+  const view = f.views.find((v) => v.id === f.viewId)
+  const names: Names = { people: f.people, lookups: f.lookups }
+  const edit = can(lib.level, 'edit')
+  const full = can(lib.level, 'full')
+  const openDoc = f.items.find((d) => d.name === open && !d.isDir)
+  const reload = () => void folder.reload()
+  const go = (p: string) => navigate(libraryHref(space.slug, libraryId, p))
+
+  return (
+    <SpacePage wide title={lib.title} actions={
+      <>
+        {full && <IconButton icon="shield" label="Library permissions" onClick={() => setDialog('perms')} />}
+        {full && <IconButton icon="settings" label="Library settings" onClick={() => setDialog('settings')} />}
+      </>
+    }>
+      <div className="lib-drop" {...zone.area}>
+      {zone.over !== null && <DropOverlay text={`Upload to ${f.path === '/' ? lib.title : lib.title + ' › ' + f.path.split('/').filter(Boolean).join(' › ')}`} />}
+      <DocTable docs={f.items} columns={f.columns} view={view} names={names} openName={open} space={space.id} lib={libraryId} edit={edit} onChanged={reload}
+        onOpen={(d) => d.isDir ? go(d.path) : setOpen(d.name)} head={(enter) => <>
+      <div className="lib-tools" role="toolbar" aria-label="Library actions">
+        {edit && <Uploader space={space.id} lib={libraryId} folder={f.path} onDone={reload} bind={(fn) => { sendDropped.current = fn }} />}
+        {edit && <Button icon="folderPlus" onClick={() => setDialog('folder')}>New folder</Button>}
+        {full && <Button icon="columnAdd" onClick={() => setDialog('column')}>Add column</Button>}
+        <span className="lib-viewbar">
+          <select aria-label="View" value={f.viewId ?? 0} onChange={(e) => setViewId(Number(e.target.value))}>
+            {f.views.map((v) => <option key={v.id} value={v.id}>{v.title}</option>)}
+          </select>
+          {full && view && <IconButton icon="pencil" label="Edit view" onClick={() => setDialog('view')} />}
+          {full && <IconButton icon="plus" label="Create view" onClick={() => setDialog('newview')} />}
+          <AlertMe space={space.id} libraryId={libraryId} />
+          {enter && <IconButton icon="select" label="Select" onClick={enter} />}
+        </span>
+      </div>
+      <Crumbs title={lib.title} path={f.path} go={go} />
+      {lib.hold && <p className="lib-note"><Icon name="hold" size={16} />On hold</p>}
+      </>} />
+      </div>
+      {openDoc && (
+        <DocSidebar key={openDoc.id} ctx={ctx} lib={lib} doc={openDoc} columns={f.columns} names={names} folder={f.path}
+          onClose={() => setOpen(undefined)} onChanged={reload} onGone={() => { setOpen(undefined); reload() }} />
+      )}
+      <NewFolder open={dialog === 'folder'} onClose={() => setDialog('')} space={space.id} lib={libraryId} folder={f.path} onDone={reload} />
+      <ColumnDialog open={dialog === 'column'} onClose={() => setDialog('')} at={{ path: `/spaces/${space.id}`, body: { libraryId } }}
+        lists={ctx.contents.lists} onSaved={() => void reload()} />
+      <ViewDialog open={dialog === 'view' || dialog === 'newview'} onClose={() => setDialog('')} at={{ path: `/spaces/${space.id}`, body: { libraryId } }}
+        view={dialog === 'view' ? view : undefined} columns={f.columns} builtIns={libraryBuiltIns}
+        onSaved={(v: SpaceView) => {
+          // A view picked anew loads through viewId's change; reloading
+          // here too would fetch the old view alongside it.
+          if (v.id === viewId) reload()
+          else setViewId(v.id)
+        }} />
+      {dialog === 'settings' && <LibrarySettings ctx={ctx} lib={lib} onClose={() => setDialog('')} onSaved={reload} />}
+      <SpacePermissionsDialog open={dialog === 'perms'} onClose={() => setDialog('')} space={space.id} object={{ kind: 'library', id: libraryId }} title={lib.title} />
+    </SpacePage>
+  )
+}
+
+// Crumbs is the folder's place in the library.
+function Crumbs({ title, path, go }: { title: string; path: string; go: (p: string) => void }) {
+  const parts = path.split('/').filter(Boolean)
+  // At the library's top its name is the page's heading already.
+  if (parts.length === 0) return null
+  return (
+    <nav className="lib-crumbs" aria-label="Folder">
+      <button type="button" onClick={() => go('/')} aria-current={parts.length === 0 ? 'page' : undefined}>{title}</button>
+      {parts.map((p, i) => (
+        <Fragment key={i}>
+          <Icon name="chevron" size={16} />
+          <button type="button" onClick={() => go('/' + parts.slice(0, i + 1).join('/'))} aria-current={i === parts.length - 1 ? 'page' : undefined}>{p}</button>
+        </Fragment>
+      ))}
+    </nav>
+  )
+}
+
+// shownColumns is the view's columns as headers: built-ins and custom
+// columns, the name always first.
+function shownColumns(view: SpaceView | undefined, columns: Column[]): { key: string; title: string; col?: Column }[] {
+  const keys = view?.columns.length ? view.columns : ['name', 'modified', 'size', ...columns.map((c) => c.key)]
+  const out: { key: string; title: string; col?: Column }[] = []
+  for (const k of keys) {
+    const col = columns.find((c) => c.key === k)
+    if (col) out.push({ key: k, title: col.title, col })
+    else if (libraryBuiltIns[k]) out.push({ key: k, title: libraryBuiltIns[k] })
+  }
+  const name = out.findIndex((c) => c.key === 'name')
+  if (name > 0) out.unshift(...out.splice(name, 1))
+  if (name < 0) out.unshift({ key: 'name', title: 'Name' })
+  return out
+}
+
+// DocTable lists the folder's files through the view, grouped where the
+// view groups. On a phone only the name and its state remain. Files select
+// as in every list (ui/selection), in the order shown; while selecting on
+// a computer the selection bar stands where the library's tools (head)
+// were.
+function DocTable({ docs, columns, view, names, openName, onOpen, head, space, lib, edit, onChanged }: {
+  docs: Doc[]; columns: Column[]; view?: SpaceView; names: Names; openName?: string; onOpen: (d: Doc) => void
+  head: (enter?: () => void) => ReactNode; space: number; lib: number; edit: boolean; onChanged: () => void
+}) {
+  const cols = shownColumns(view, columns)
+  const groupCol = columns.find((c) => c.key === view?.groupBy)
+  const groups = groupItems(docs, view?.groupBy ?? '', (d) => {
+    if (view?.groupBy === 'name') return d.name
+    if (view?.groupBy === 'size') return size(d.size)
+    if (view?.groupBy === 'modified') return when.format(new Date(d.mtime))
+    return groupCol ? formatValue(groupCol, d.data[groupCol.key], names) || '(empty)' : ''
+  })
+  // The rows in the order shown (groups one after another), for ranges.
+  const order = useMemo(() => groups.flatMap((g) => g.rows), [docs, view, columns])
+  const index = useMemo(() => new Map(order.map((d, i) => [d.id, i])), [order])
+  const source = useMemo(() => arraySource(order, (d) => d.id), [order])
+  const sel = useSelection({ source, version: order, open: (i) => onOpen(order[i]) })
+  const foot = useBarAtFoot()
+  const chosen = order.filter((d) => sel.keys.has(d.id))
+  const actions: BarAction[] = [
+    { label: 'Download', icon: 'download', hidden: chosen.length !== 1 || chosen[0].isDir, run: () => { location.href = docURL(space, lib, chosen[0].path, true) } },
+    { label: 'Delete', icon: 'trash', danger: true, hidden: !edit, run: async () => {
+      if (!(await ask(`Delete ${chosen.length === 1 ? chosen[0].name : `${chosen.length} items`}?`, 'Delete'))) return
+      let failed = 0
+      for (const d of chosen) await api('DELETE', `/spaces/${space}/libraries/${lib}/content?path=${encodeURIComponent(d.path)}`).catch(() => failed++)
+      toast(failed ? `${failed} could not be deleted` : 'Deleted')
+      sel.clear()
+      onChanged()
+    } },
+  ]
+  const bar = <SelectionBar sel={sel} actions={actions} label="Selection" />
+  if (docs.length === 0) return <>{head()}<Empty icon="library" text="No files" /></>
+  return (
+    <>
+    {sel.selecting && !foot ? <div className="lib-selbar">{bar}</div> : <>{head(sel.enter)}{bar}</>}
+    <div className="lib-table-wrap">
+      <table className="lib-table" role="grid" aria-label="Files" {...sel.listProps}>
+        <thead>
+          <tr>{cols.map((c) => <th key={c.key} className={c.key === 'name' ? 'c-name' : `c-more${c.key === 'size' ? ' num' : ''}`}>{c.title}</th>)}</tr>
+        </thead>
+        {groups.map((g, gi) => (
+          <tbody key={gi}>
+            {g.name && <tr className="lib-group"><th colSpan={cols.length}>{groupCol?.title ?? libraryBuiltIns[view!.groupBy]}: {g.name} <span className="muted">({g.rows.length})</span></th></tr>}
+            {g.rows.map((d) => { const i = index.get(d.id) ?? 0; return (
+              <tr key={d.id} {...sel.rowProps(i)} className={d.name === openName ? 'selected' : undefined} aria-current={d.name === openName || undefined} onClick={() => onOpen(d)}>
+                {cols.map((c) => c.key === 'name' ? (
+                  <td key="name" className="c-name">
+                    <span className="lib-cell">
+                      <span className={`lib-icon sel-slot${d.isDir ? ' folder' : ''}`}>
+                        <Icon name={iconOf(d.mime, d.isDir)} />
+                        <SelectMark on={sel.keys.has(d.id)} tab={sel.focus === i} label={d.name} onPick={(shift) => (shift ? sel.extendTo(i) : sel.toggle(i))} />
+                      </span>
+                      <button type="button" className="lib-name" tabIndex={-1} onClick={(e) => { e.stopPropagation(); onOpen(d) }}>
+                        <span className="lib-name-text">{d.name}</span>
+                      </button>
+                      <DocState doc={d} />
+                    </span>
+                  </td>
+                ) : (
+                  <td key={c.key} className={`c-more${c.key === 'size' ? ' num' : ''}`}>
+                    {c.key === 'modified' ? when.format(new Date(d.mtime)) : c.key === 'size' ? (d.isDir ? '' : size(d.size))
+                      : c.col ? <ValueView col={c.col} value={d.data[c.key]} names={names} /> : null}
+                  </td>
+                ))}
+              </tr>
+            ) })}
+          </tbody>
+        ))}
+      </table>
+    </div>
+    </>
+  )
+}
+
+// DocState marks a file checked out, waiting for approval, rejected or
+// held.
+function DocState({ doc }: { doc: Doc }) {
+  if (!doc.checkedOutBy && !doc.hold && doc.approval !== 'pending' && doc.approval !== 'rejected') return null
+  return (
+    <span className="lib-state">
+      {doc.checkedOutBy ? <span className="lib-flag" role="img" title={`Checked out by ${doc.checkedOutName}`} aria-label={`Checked out by ${doc.checkedOutName}`}><Icon name="checkOut" size={18} /></span> : null}
+      {doc.approval === 'pending' && <Badge tone="warn">Pending</Badge>}
+      {doc.approval === 'rejected' && <Badge>Rejected</Badge>}
+      {doc.hold && <span className="lib-flag" role="img" title="On hold" aria-label="On hold"><Icon name="hold" size={18} /></span>}
+    </span>
+  )
+}
+
+// Uploader sends the files picked or dropped (a dropped folder walked as
+// it goes, its folders made, empty ones too), one after another through
+// the library's own upload (approval and columns apply), with progress.
+// bind hands the screen its send, for drops anywhere on the library.
+function Uploader({ space, lib, folder, onDone, bind }: { space: number; lib: number; folder: string; onDone: () => void; bind: (send: (src: Source) => void) => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  const [progress, setProgress] = useState('')
+  const send = useAction(async (src: Source) => {
+    let done = 0
+    let total = 0
+    const files: Picked[] = []
+    const dirs: string[] = []
+    // The walk hands over folders and files; folders are made first, in
+    // the order met (a parent before what is in it).
+    await src.walk((f, d) => { files.push(...f); dirs.push(...d); total += f.length }, new AbortController().signal)
+    try {
+      for (const d of dirs) {
+        await api('POST', `/spaces/${space}/libraries/${lib}/folders`, { path: joinPath(folder, d) }).catch((e) => { if (!(e instanceof ApiError && e.status === 409)) throw e })
+      }
+      for (const p of files) {
+        setProgress(`${++done}/${total}`)
+        await uploadDoc(space, lib, joinPath(folder, p.rel), p.file)
+      }
+      if (total) toast(total === 1 ? `${files[0].file.name} uploaded` : `${total} files uploaded`)
+    } finally {
+      setProgress('')
+      onDone()
+    }
+  })
+  useEffect(() => bind((src) => void send.run(src)))
+  return (
+    <>
+      <Button kind="primary" icon="upload" busy={send.busy} onClick={() => input.current?.click()}>{progress ? `Uploading ${progress}` : 'Upload'}</Button>
+      <input ref={input} type="file" multiple hidden aria-label="Files to upload" onChange={(e) => {
+        const list = [...(e.target.files ?? [])]
+        e.target.value = ''
+        if (list.length) void send.run(fromInput(list))
+      }} />
+      {send.error ? <div className="lib-upload-error"><ErrorText error={send.error} /></div> : null}
+    </>
+  )
+}
+
+function NewFolder({ open, onClose, space, lib, folder, onDone }: { open: boolean; onClose: () => void; space: number; lib: number; folder: string; onDone: () => void }) {
+  const [name, setName] = useState('')
+  useEffect(() => { if (open) setName('') }, [open])
+  const make = useAction(async () => {
+    await api('POST', `/spaces/${space}/libraries/${lib}/folders`, { path: joinPath(folder, name.trim()) })
+    onDone()
+    onClose()
+  })
+  return (
+    <Dialog open={open} title="New folder" onClose={onClose}>
+      <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void make.run() }}>
+        <Field label="Name" required maxLength={250} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        <ErrorText error={make.error} />
+        <div className="actions"><Button kind="primary" type="submit" busy={make.busy}>Create</Button></div>
+      </form>
+    </Dialog>
+  )
+}
+
+// AlertMe is one's alert on the library: off, at once, or daily.
+function AlertMe({ space, libraryId }: { space: number; libraryId: number }) {
+  const { data, reload } = useData(() => api<{ alerts: Alert[] }>('GET', `/spaces/${space}/alerts`), [space])
+  const current = data?.alerts.find((a) => a.libraryId === libraryId)?.frequency ?? ''
+  const set = useAction(async (frequency: string) => {
+    await api('PUT', `/spaces/${space}/alerts`, { libraryId, frequency })
+    await reload()
+    toast(frequency ? 'Alert set' : 'Alert removed')
+  })
+  return (
+    <label className="lib-alert">
+      <Icon name="bell" size={18} />
+      <select aria-label="Alert me" value={current} disabled={!data || set.busy} onChange={(e) => void set.run(e.target.value)}>
+        <option value="">No alerts</option>
+        <option value="now">Alert me at once</option>
+        <option value="daily">Daily summary</option>
+      </select>
+    </label>
+  )
+}
+
+// LibrarySettings changes the library (full control), or deletes it.
+function LibrarySettings({ ctx, lib, onClose, onSaved }: { ctx: SpaceCtx; lib: Library; onClose: () => void; onSaved: () => void }) {
+  const [e, setE] = useState({ title: lib.title, description: lib.description, requireCheckout: lib.requireCheckout, contentApproval: lib.contentApproval,
+    showInFiles: lib.showInFiles, retentionDays: lib.retentionDays, hold: lib.hold })
+  const base = `/spaces/${ctx.space.id}/libraries/${lib.id}`
+  const save = useAction(async () => {
+    await api<Library>('PUT', base, e)
+    await ctx.reloadContents()
+    onSaved()
+    onClose()
+  })
+  const del = useAction(async () => {
+    if (!(await ask(`Delete ${lib.title} and every file in it?`, 'Delete library'))) return
+    await api('DELETE', base)
+    await ctx.reloadContents()
+    navigate(`/spaces/${ctx.space.slug}/contents`)
+  })
+  const check = (k: 'requireCheckout' | 'contentApproval' | 'showInFiles' | 'hold', label: string) => (
+    <label className="check-row"><input type="checkbox" checked={e[k]} onChange={(x) => setE({ ...e, [k]: x.target.checked })} />{label}</label>
+  )
+  return (
+    <Dialog open title="Library settings" onClose={onClose}>
+      <form className="stack" onSubmit={(x: FormEvent) => { x.preventDefault(); void save.run() }}>
+        <Field label="Name" required maxLength={100} value={e.title} onChange={(x) => setE({ ...e, title: x.target.value })} />
+        <Field label="Description" maxLength={1000} value={e.description} onChange={(x) => setE({ ...e, description: x.target.value })} />
+        {check('requireCheckout', 'Require check-out')}
+        {check('contentApproval', 'Content approval')}
+        {check('showInFiles', 'Show in Files')}
+        {check('hold', 'Hold')}
+        <Field label="Retention (days)" type="number" min={0} max={36500} value={e.retentionDays}
+          onChange={(x) => setE({ ...e, retentionDays: Number(x.target.value) || 0 })} />
+        <ErrorText error={save.error ?? del.error} />
+        <div className="actions">
+          <Button type="button" kind="danger" onClick={() => void del.run()} busy={del.busy}>Delete library</Button>
+          <Button kind="primary" type="submit" busy={save.busy}>Save</Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+// DocSidebar is a file's details: properties and actions, versions and
+// approvals.
+function DocSidebar({ ctx, lib, doc, columns, names, folder, onClose, onChanged, onGone }: {
+  ctx: SpaceCtx; lib: Library; doc: Doc; columns: Column[]; names: Names; folder: string
+  onClose: () => void; onChanged: () => void; onGone: () => void
+}) {
+  const [tab, setTab] = useState('details')
+  const space = ctx.space.id
+  const base = `/spaces/${space}/libraries/${lib.id}`
+  const edit = can(lib.level, 'edit')
+  const full = can(lib.level, 'full')
+  const mine = doc.checkedOutBy === ctx.user.id
+  const [dialog, setDialog] = useState<'' | 'checkin' | 'move' | 'signoff'>('')
+  const act = useAction(async (fn: () => Promise<unknown>, done?: string) => {
+    await fn()
+    if (done) toast(done)
+    onChanged()
+  })
+  const post = (what: string, body: Record<string, unknown> = {}) => api('POST', `${base}/${what}`, { path: doc.path, ...body })
+  const del = () => act.run(async () => {
+    if (!(await ask(`Delete ${doc.name}?`, 'Delete'))) return
+    await api('DELETE', `${base}/content?path=${encodeURIComponent(doc.path)}`)
+    onGone()
+  })
+  const tabs: { id: string; label: string; icon: IconName }[] = [{ id: 'details', label: 'Details', icon: 'info' }]
+  if (edit) tabs.push({ id: 'versions', label: 'Versions', icon: 'history' })
+  tabs.push({ id: 'approvals', label: 'Approvals', icon: 'approve' })
+  return (
+    <AppSidebar label="File details" closeLabel="Close details" onClose={onClose}
+      figure={<span className="lib-icon"><Icon name={iconOf(doc.mime)} size={26} /></span>}
+      title={doc.name} subtitle={`${size(doc.size)} · ${when.format(new Date(doc.mtime))}`}
+      tabs={tabs} tab={tab} onTab={setTab}>
+      {tab === 'details' && (
+        <div className="stack lib-details">
+          {kindOf(doc.mime) === 'image' && <img className="lib-preview" src={previewURL(space, lib.id, doc.path, 512)} alt="" />}
+          {doc.hold && <p className="lib-note"><Icon name="hold" size={16} />On hold</p>}
+          {doc.approval === 'pending' && <p className="lib-note"><Icon name="approve" size={16} />Waiting for approval</p>}
+          {doc.approval === 'rejected' && <p className="lib-note"><Icon name="approve" size={16} />Rejected</p>}
+          {doc.checkedOutBy ? <p className="lib-note">Checked out by {doc.checkedOutName}{doc.checkedOutAt && `, ${when.format(new Date(doc.checkedOutAt))}`}</p> : null}
+          {doc.checkinComment && !doc.checkedOutBy && <p className="lib-note">Check-in comment: {doc.checkinComment}</p>}
+          {doc.approvalComment && <p className="lib-note">Approval comment: {doc.approvalComment}</p>}
+          <div className="lib-actions">
+            <a className="btn btn-secondary" href={docURL(space, lib.id, doc.path, true)} download><Icon name="download" size={18} /><span>Download</span></a>
+            {edit && !doc.checkedOutBy && <Button icon="checkOut" onClick={() => act.run(() => post('checkout'), 'Checked out')}>Check out</Button>}
+            {edit && doc.checkedOutBy && (mine || full) ? <Button icon="checkIn" onClick={() => setDialog('checkin')}>Check in</Button> : null}
+            {edit && doc.checkedOutBy && (mine || full) ? <Button icon="discard" onClick={() => act.run(async () => {
+              if (await ask('Discard the check-out and every change made since?', 'Discard check-out')) await post('discard')
+            }, 'Check-out discarded')}>Discard check-out</Button> : null}
+            {full && lib.contentApproval && (doc.approval === 'pending' || doc.approval === 'rejected') && (
+              <>
+                <Button icon="approve" onClick={() => act.run(() => post('approve', { on: true }), 'Approved')}>Approve</Button>
+                {doc.approval === 'pending' && <Button icon="x" onClick={() => act.run(() => post('approve', { on: false }), 'Rejected')}>Reject</Button>}
+              </>
+            )}
+            {full && <Button icon="hold" onClick={() => act.run(() => post('hold', { on: !doc.hold }), doc.hold ? 'Hold released' : 'On hold')}>{doc.hold ? 'Release hold' : 'Hold'}</Button>}
+            {edit && <Button icon="move" onClick={() => setDialog('move')}>Rename or move</Button>}
+            {edit && <Button icon="trash" kind="danger" onClick={() => void del()}>Delete</Button>}
+          </div>
+          <ErrorText error={act.error} />
+          {columns.length > 0 && (
+            <section className="lib-props" aria-label="Properties">
+              <h3>Properties</h3>
+              {edit ? (
+                <Properties space={space} lib={lib.id} doc={doc} columns={columns} names={names} onSaved={onChanged} />
+              ) : (
+                <dl className="kv">
+                  {columns.map((c) => <Fragment key={c.key}><dt>{c.title}</dt><dd><ValueView col={c} value={doc.data[c.key]} names={names} /></dd></Fragment>)}
+                </dl>
+              )}
+            </section>
+          )}
+        </div>
+      )}
+      {tab === 'versions' && <Versions base={base} doc={doc} onChanged={onChanged} />}
+      {tab === 'approvals' && <Approvals space={space} doc={doc} onAsk={() => setDialog('signoff')} edit={edit} />}
+      <CheckIn open={dialog === 'checkin'} onClose={() => setDialog('')} onCheckIn={(comment) => act.run(() => post('checkin', { comment }), 'Checked in')} />
+      <MoveDialog open={dialog === 'move'} onClose={() => setDialog('')} doc={doc} folder={folder}
+        onMove={(to) => act.run(async () => { await api('POST', `${base}/move`, { from: doc.path, to }); onGone() }, 'Moved')} />
+      {dialog === 'signoff' && <SignOffDialog space={space} lib={lib.id} doc={doc} onClose={() => setDialog('')} onDone={() => { setTab('approvals'); onChanged() }} />}
+    </AppSidebar>
+  )
+}
+
+// Properties is the file's column values, saved together.
+function Properties({ space, lib, doc, columns, names, onSaved }: { space: number; lib: number; doc: Doc; columns: Column[]; names: Names; onSaved: () => void }) {
+  const save = useAction(async (data: Record<string, unknown>) => {
+    if (Object.keys(data).length === 0) return
+    await api('PUT', `/spaces/${space}/libraries/${lib}/values`, { path: doc.path, data })
+    toast('Saved')
+    onSaved()
+  })
+  return <ValuesForm columns={columns} values={doc.data} names={names} onSubmit={(d) => void save.run(d)} submitLabel="Save properties" busy={save.busy} error={save.error} />
+}
+
+function CheckIn({ open, onClose, onCheckIn }: { open: boolean; onClose: () => void; onCheckIn: (comment: string) => void }) {
+  const [comment, setComment] = useState('')
+  useEffect(() => { if (open) setComment('') }, [open])
+  return (
+    <Dialog open={open} title="Check in" onClose={onClose}>
+      <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); onCheckIn(comment); onClose() }}>
+        <div className="field">
+          <label htmlFor="checkin-comment">Comment</label>
+          <textarea id="checkin-comment" className="space-textarea" rows={3} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)} autoFocus />
+        </div>
+        <div className="actions"><Button kind="primary" type="submit">Check in</Button></div>
+      </form>
+    </Dialog>
+  )
+}
+
+// MoveDialog renames a file, or moves it to another folder of the
+// library by its path.
+function MoveDialog({ open, onClose, doc, folder, onMove }: { open: boolean; onClose: () => void; doc: Doc; folder: string; onMove: (to: string) => void }) {
+  const [to, setTo] = useState(doc.path)
+  useEffect(() => { if (open) setTo(doc.path) }, [open, doc.path])
+  return (
+    <Dialog open={open} title="Rename or move" onClose={onClose}>
+      <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); if (to !== doc.path) onMove(to.startsWith('/') ? to : joinPath(folder, to)); onClose() }}>
+        <Field label="New path" required maxLength={4096} value={to} onChange={(e) => setTo(e.target.value)} autoFocus />
+        <div className="actions"><Button kind="primary" type="submit">Move</Button></div>
+      </form>
+    </Dialog>
+  )
+}
+
+type FileVersion = { id: number; size: number; mtime: string; author: string; label: string }
+
+// Versions lists a file's kept versions, newest first, each restorable.
+function Versions({ base, doc, onChanged }: { base: string; doc: Doc; onChanged: () => void }) {
+  const { data, error, reload } = useData(() => api<{ versions: FileVersion[] }>('GET', `${base}/versions?path=${encodeURIComponent(doc.path)}`), [doc.path, doc.mtime])
+  const restore = useAction(async (version: number) => {
+    await api('POST', `${base}/restore`, { path: doc.path, version })
+    toast('Version restored')
+    await reload()
+    onChanged()
+  })
+  if (error) return <ErrorText error={error} />
+  if (!data) return <Loading />
+  return (
+    <div className="stack">
+      <ErrorText error={restore.error} />
+      {data.versions.length === 0 ? <p className="muted">No earlier versions</p> : (
+        <ul className="lib-rows" aria-label="Versions">
+          {data.versions.map((v) => (
+            <li key={v.id}>
+              <span className="grow"><strong>{when.format(new Date(v.mtime))}</strong><span className="muted"> {size(v.size)}{v.author && ` · ${v.author}`}{v.label && ` · ${v.label}`}</span></span>
+              <IconButton icon="restore" label={`Restore version of ${when.format(new Date(v.mtime))}`} onClick={() => void restore.run(v.id)} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+const statusName: Record<string, string> = { pending: 'Waiting', approved: 'Approved', rejected: 'Rejected', cancelled: 'Withdrawn' }
+
+// Approvals lists the file's approvals and sign-offs, and asks for one.
+function Approvals({ space, doc, onAsk, edit }: { space: number; doc: Doc; onAsk: () => void; edit: boolean }) {
+  const { data, error } = useData(() => api<{ approvals: Approval[] }>('GET', `/spaces/${space}/approvals?target=file&object=${doc.id}`), [doc.id, doc.approval])
+  return (
+    <div className="stack">
+      {edit && <div><Button icon="send" onClick={onAsk}>Request sign-off</Button></div>}
+      {error ? <ErrorText error={error} /> : !data ? <Loading /> : data.approvals.length === 0 ? <p className="muted">No approvals</p> : (
+        <ul className="lib-rows" aria-label="Approvals">
+          {data.approvals.map((a) => (
+            <li key={a.id}>
+              <span className="grow lib-approval">
+                <span><strong>{a.purpose === 'signoff' ? 'Sign-off' : 'Approval'}</strong> <Badge tone={a.status === 'approved' ? 'ok' : a.status === 'pending' ? 'warn' : 'neutral'}>{statusName[a.status]}</Badge></span>
+                <span className="muted">{a.requester} · {when.format(new Date(a.createdAt))}</span>
+                {a.responses.map((r, i) => <span key={i} className="muted">{r.name}: {r.decision}{r.comment && ` (${r.comment})`}</span>)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+type Person = { id: number; username: string; displayName: string }
+
+// SignOffDialog asks chosen people to sign the file off: any one or all of
+// them, by an optional date.
+function SignOffDialog({ space, lib, doc, onClose, onDone }: { space: number; lib: number; doc: Doc; onClose: () => void; onDone: () => void }) {
+  const [q, setQ] = useState('')
+  const [found, setFound] = useState<Person[]>([])
+  const [picked, setPicked] = useState<Person[]>([])
+  const [mode, setMode] = useState<'any' | 'all'>('any')
+  const [due, setDue] = useState('')
+  const [message, setMessage] = useState('')
+  useEffect(() => {
+    if (!q.trim()) {
+      setFound([])
+      return
+    }
+    const t = setTimeout(() => api<{ people: Person[] }>('GET', `/people?q=${encodeURIComponent(q)}`).then((r) => setFound(r.people ?? []), () => setFound([])), 200)
+    return () => clearTimeout(t)
+  }, [q])
+  const send = useAction(async () => {
+    await api('POST', `/spaces/${space}/signoffs`, { target: 'file', path: doc.path, containerId: lib, approvers: picked.map((p) => p.id), mode,
+      dueAt: due ? new Date(due).toISOString() : undefined, message })
+    toast('Sign-off requested')
+    onDone()
+    onClose()
+  })
+  return (
+    <Dialog open title="Request sign-off" onClose={onClose}>
+      <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); void send.run() }}>
+        <div className="field">
+          <label htmlFor="signoff-q">Approvers</label>
+          {picked.length > 0 && (
+            <div className="chips">
+              {picked.map((p) => <span key={p.id} className="chip">{p.displayName || p.username}<IconButton icon="x" type="button" label={`Remove ${p.displayName || p.username}`} onClick={() => setPicked((x) => x.filter((y) => y.id !== p.id))} /></span>)}
+            </div>
+          )}
+          <input id="signoff-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or username" autoComplete="off" autoFocus />
+        </div>
+        {found.length > 0 && (
+          <ul className="space-picks" aria-label="People found">
+            {found.map((p) => <li key={p.id}><button type="button" onClick={() => { setPicked((x) => x.some((y) => y.id === p.id) ? x : [...x, p]); setQ('') }}>{p.displayName || p.username} <span className="muted">{p.username}</span></button></li>)}
+          </ul>
+        )}
+        <fieldset className="choice">
+          <legend>Who decides</legend>
+          <label><input type="radio" name="mode" checked={mode === 'any'} onChange={() => setMode('any')} />Any one</label>
+          <label><input type="radio" name="mode" checked={mode === 'all'} onChange={() => setMode('all')} />Everyone</label>
+        </fieldset>
+        <Field label="Due" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
+        <div className="field">
+          <label htmlFor="signoff-msg">Message</label>
+          <textarea id="signoff-msg" className="space-textarea" rows={2} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} />
+        </div>
+        <ErrorText error={send.error} />
+        <div className="actions"><Button kind="primary" type="submit" disabled={picked.length === 0} busy={send.busy}>Send</Button></div>
+      </form>
+    </Dialog>
+  )
+}

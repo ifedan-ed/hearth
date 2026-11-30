@@ -1,0 +1,174 @@
+// The store against a stand-in API: windows, sends of each kind (and
+// what each sends), words of one frame drawn in one go, the reveal's
+// pace (a word or more a frame, all at once on a step or the end), a
+// refused question given back, stop.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Chat, ChatItem, TurnEvent } from './capi'
+
+const calls: { path: string; body: Record<string, unknown> }[] = []
+let events: TurnEvent[] = []
+let refuse: Error | null = null
+const windows: Record<string, Chat> = {}
+
+function chat(ids: number[], more = false): Chat {
+  const items: ChatItem[] = ids.flatMap((q) => [{ kind: 'user', id: String(q), text: `q${q}` }, { kind: 'answer', id: String(q + 1000), text: `a${q}`, run: q * 10 }] as ChatItem[])
+  return {
+    id: 7, title: 'T', pinned: false, archived: false, createdAt: 'x', updatedAt: 'x', items, sources: [], more, busy: false,
+    turns: ids.map((q) => ({ message: q, run: q * 10, runs: [{ id: q * 10, prompt: q, model: 'standin', state: 'done', steps: 1, tokensIn: 1, tokensOut: 1, createdAt: '' }], versions: [q], attachments: [] })),
+  }
+}
+
+vi.mock('./capi', () => ({
+  capi: {
+    chat: vi.fn(async (_id: number, w: { turns?: number; before?: number }) => windows[`${w.turns ?? 0}:${w.before ?? 0}`]),
+    stop: vi.fn(async () => {}),
+    branch: vi.fn(async () => chat([1, 2])),
+  },
+  streamTurn: vi.fn(async (path: string, body: Record<string, unknown>, on: (e: TurnEvent) => void) => {
+    calls.push({ path, body })
+    if (refuse) throw refuse
+    for (const e of events) on(e)
+  }),
+}))
+
+const { ChatStore, FIRST, OLDER } = await import('./store')
+const { capi } = await import('./capi')
+
+// A store whose frames are run by hand, 16 ms apart.
+function made() {
+  const frames: (() => void)[] = []
+  let t = 0
+  const s = new ChatStore((fn) => frames.push(fn), () => (t += 16))
+  let drawn = 0
+  s.subscribe(() => drawn++)
+  return { s, frames, drawn: () => drawn, flush: () => frames.splice(0).forEach((f) => f()) }
+}
+
+beforeEach(() => {
+  calls.length = 0
+  events = []
+  refuse = null
+  for (const k of Object.keys(windows)) delete windows[k]
+  vi.stubGlobal('crypto', { randomUUID: () => 'key-1' })
+})
+
+describe('the chat store', () => {
+  it('opens a window and fetches older turns above it', async () => {
+    windows[`${FIRST}:0`] = chat([5, 6], true)
+    windows[`${OLDER}:5`] = chat([3, 4], false)
+    const { s } = made()
+    await s.open(7)
+    expect(s.state.thread.turns.map((t) => t.key)).toEqual([5, 6])
+    await s.loadOlder()
+    expect(s.state.thread.turns.map((t) => t.key)).toEqual([3, 4, 5, 6])
+    expect(s.state.thread.more).toBe(false)
+    await s.loadOlder() // nothing more: no request
+    expect(vi.mocked(capi.chat).mock.calls.length).toBe(2)
+  })
+
+  it('sends after the last answer, edits a version, branches from an earlier answer', async () => {
+    windows[`${FIRST}:0`] = chat([1, 2, 3])
+    windows['1:0'] = chat([9])
+    const { s } = made()
+    await s.open(7)
+    await s.send({ text: 'next', model: 'standin-large', attachments: [4], page: 'Files' })
+    expect(calls[0]).toEqual({ path: '/copilot/send', body: { chat: 7, text: 'next', key: 'key-1', model: 'standin-large', attachments: [4], page: 'Files', after: 30 } })
+    await s.open(7)
+    await s.send({ text: 'better', edit: 1 })
+    expect(calls[1].body).toMatchObject({ edit: 2 })
+    expect(calls[1].body.after).toBeUndefined()
+    await s.send({ text: 'other way', after: 0 })
+    expect(calls[2].body).toMatchObject({ after: 10 })
+  })
+
+  it('draws the words of one frame once, then settles the turn', async () => {
+    windows[`${FIRST}:0`] = chat([1])
+    windows['1:0'] = chat([2])
+    const { s, flush, drawn } = made()
+    await s.open(7)
+    events = [
+      { type: 'run', run: { id: 20, prompt: 2, model: 'standin', state: 'running', steps: 0, tokensIn: 0, tokensOut: 0, createdAt: '' } },
+      ...Array.from({ length: 30 }, () => ({ type: 'text', text: 'w ' }) as TurnEvent),
+    ]
+    const before = drawn()
+    // The stream ends without "done" here, so the turn is still live
+    // until finish fetches the settled one.
+    const p = s.send({ text: 'q' })
+    await Promise.resolve()
+    // The start and the run event are drawn at once; the 30 words wait
+    // for the frame.
+    expect(drawn() - before).toBeLessThanOrEqual(3)
+    flush()
+    await p
+    expect(s.state.live).toBeNull()
+    expect(s.state.thread.turns.map((t) => t.key)).toEqual([1, 2])
+  })
+
+  it('reveals the answer at a steady pace, and all of it on a step or the end', async () => {
+    windows[`${FIRST}:0`] = chat([1])
+    windows['1:0'] = chat([2])
+    const { s, flush, drawn } = made()
+    await s.open(7)
+    // The pace and the hold-back are their own chunk (stream/index.ts).
+    await (await import('./stream')).loadStream()
+    // The stream is held open until the test lets it go on.
+    let go = () => {}
+    const { streamTurn } = await import('./capi')
+    vi.mocked(streamTurn).mockImplementationOnce(async (_p, _b, on) => {
+      on({ type: 'run', run: { id: 20, prompt: 2, model: 'standin', state: 'running', steps: 0, tokensIn: 0, tokensOut: 0, createdAt: '' } })
+      for (const w of ['One ', 'two ', 'three ']) on({ type: 'text', text: w })
+      await new Promise<void>((r) => { go = r })
+      on({ type: 'step', step: { id: 's1', tool: 'search_files', state: 'done' } as never })
+      on({ type: 'text', text: 'Four five' })
+      await new Promise<void>((r) => { go = r })
+      on({ type: 'done' })
+    })
+    const p = s.send({ text: 'q' })
+    await Promise.resolve()
+    const { revealed } = await import('./stream')
+    const shown = () => revealed(s.state.live!).items.filter((it) => it.kind === 'answer').map((it) => it.text).join('|')
+    // Nothing is revealed before the first frame; the first word on the
+    // first frame, then a word every other frame (GAP), each frame that
+    // reveals nothing drawing nothing.
+    expect(shown()).toBe('')
+    flush()
+    expect(shown()).toBe('One ')
+    const n = drawn()
+    flush()
+    expect(shown()).toBe('One ')
+    expect(drawn()).toBe(n)
+    flush()
+    expect(shown()).toBe('One two ')
+    // A step shows all that came before it at once.
+    go()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(shown().startsWith('One two three |')).toBe(true)
+    flush()
+    expect(shown()).toBe('One two three |Four ')
+    // The end shows everything at once.
+    go()
+    await p
+    expect(s.state.live).toBeNull()
+  })
+
+  it('gives a refused question back and leaves the thread as it was', async () => {
+    windows[`${FIRST}:0`] = chat([1])
+    const { s } = made()
+    await s.open(7)
+    const { ApiError } = await import('../../api/client')
+    refuse = new ApiError(409, 'busy', 'The chat is answering')
+    expect(await s.send({ text: 'q' })).toBe('The chat is answering')
+    expect(s.state.live).toBeNull()
+    expect(s.state.thread.turns.length).toBe(1)
+    expect(s.state.error).toBe('The chat is answering')
+  })
+
+  it('stops through the server, from any tab', async () => {
+    windows[`${FIRST}:0`] = chat([1])
+    const { s } = made()
+    await s.open(7)
+    await s.stop()
+    expect(capi.stop).toHaveBeenCalledWith(7)
+  })
+})

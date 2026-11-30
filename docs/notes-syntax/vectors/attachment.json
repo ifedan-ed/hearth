@@ -1,0 +1,12 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "attachment",
+      "attrs": {
+        "name": "report.pdf",
+        "src": "../_resources/report.pdf"
+      }
+    }
+  ]
+}

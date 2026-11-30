@@ -1,0 +1,26 @@
+Month
+Field
+Crates
+Note
+Month 1
+silver
+461
+Quiet harvest lantern meadow quiet.
+Month 2
+copper
+190
+Willow stone maple silver ember.
+Month 3
+quiet
+454
+Meadow harvest river lantern thunder.
+Month 4
+lantern
+360
+Anchor harvest copper silver ember.
+Month 5
+maple
+842
+Anchor lantern stone canyon copper.
+Month 6
+paypecalcetQEert

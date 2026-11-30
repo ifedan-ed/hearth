@@ -1,0 +1,14 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "markdown",
+      "content": [
+        {
+          "type": "text",
+          "text": "\u003c!-- a comment --\u003e"
+        }
+      ]
+    }
+  ]
+}

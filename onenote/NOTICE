@@ -1,0 +1,19 @@
+hearth-onenote is Hearth's own code (src/), MPL-2.0. It is built with
+these crates, fetched by cargo at the versions in Cargo.lock, used
+unchanged:
+
+- onenote_parser and onenote_parser-macros 2.1.0, from
+  https://github.com/msiemens/onenote.rs at revision
+  de3a64e8159c684b137ded89c3fef3c17272ec1d. Copyright Markus Siemens.
+  Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/); its source
+  is that repository at that revision.
+- cab 0.6.0 (MIT), lzxd 0.2.7 (MIT OR Apache-2.0), typed-path, bytes,
+  serde, serde_json, time and their dependencies: MIT, Apache-2.0,
+  BSD-3-Clause (encoding_rs's data), Zlib (foldhash), Unicode-3.0
+  (unicode-ident), Unlicense-or-MIT; each crate's own licence file is in
+  its published package.
+
+The program's layout of a page (blocks in reading order, nested lists
+rebuilt on the Go side) is Hearth's; msiemens' one2html (MIT) was read
+for how OneNote encodes list markers, hidden hyperlink runs and ink
+units, and no code of it is copied.

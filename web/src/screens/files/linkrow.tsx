@@ -1,0 +1,31 @@
+// An upload from a link drawn small: its bar and its state in words,
+// shared by the link dialog and Files' transfers panel (so the panel does
+// not bring the dialog with it).
+import { size } from './paths'
+import { linkActive, type LinkUpload } from './links'
+
+type Up = LinkUpload
+
+/** How far along an upload is, in percent (a full bar once ended); null while it cannot be told. */
+export function percent(u: Up): number | null {
+  if (!linkActive(u)) return 100
+  return u.total > 0 ? Math.min(100, Math.round((u.received / u.total) * 100)) : null
+}
+
+/** An upload's bar. */
+export function Bar({ u, className = 'lk-bar' }: { u: Up; className?: string }) {
+  const p = percent(u)
+  return <span className={`${className}${p === null ? ' unknown' : ''}`}><span style={p === null ? undefined : { width: `${p}%` }} /></span>
+}
+
+/** An upload's state as words: its bytes while it runs, then how it ended. */
+export function stateWords(u: Up): string {
+  switch (u.state) {
+    case 'queued': return 'Waiting'
+    case 'cancelling': return 'Stopping'
+    case 'cancelled': return 'Stopped'
+    case 'done': return `Done · ${size(u.received)}`
+    case 'failed': return u.error || 'Failed'
+  }
+  return u.total > 0 ? `${size(u.received)} of ${size(u.total)}` : size(u.received)
+}

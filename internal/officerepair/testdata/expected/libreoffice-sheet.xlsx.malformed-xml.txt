@@ -1,0 +1,343 @@
+Month
+Field
+Crates
+Note
+Month 1
+silver
+Quiet harvest lantern meadow quiet.
+Month 2
+copper
+Willow stone maple silver ember.
+Month 3
+quiet
+Meadow harvest river lantern thunder.
+Month 4
+lantern
+Anchor harvest copper silver ember.
+Month 5
+maple
+Anchor lantern stone canyon copper.
+Month 6
+ember
+Willow copper quiet ember canyon.
+Month 7
+river
+Anchor violet silver stone silver.
+Month 8
+stone
+Lantern stone thunder copper lantern.
+Month 9
+Thunder quiet stone thunder quiet.
+Month 10
+thunder
+River lantern river violet harvest.
+Month 11
+canyon
+Willow silver thunder anchor canyon.
+Month 12
+orchard
+Meadow river maple orchard violet.
+Quiet willow ember lantern copper.
+Meadow violet anchor lantern stone.
+Quiet meadow anchor harvest lantern.
+Lantern copper harvest anchor canyon.
+willow
+Violet orchard anchor willow violet.
+harvest
+Maple maple thunder thunder ember.
+Thunder copper willow violet meadow.
+violet
+Orchard maple copper quiet lantern.
+Violet violet harvest willow stone.
+Canyon violet willow ember stone.
+Harvest stone copper copper lantern.
+Meadow willow thunder river harvest.
+Stone ember quiet orchard stone.
+Stone copper river quiet anchor.
+Maple lantern copper stone canyon.
+Anchor harvest silver orchard lantern.
+meadow
+Thunder anchor maple maple anchor.
+Ember anchor anchor river ember.
+Silver copper river anchor meadow.
+anchor
+Lantern silver ember willow meadow.
+Stone orchard silver lantern ember.
+Ember maple meadow meadow lantern.
+Canyon copper maple orchard stone.
+Stone silver lantern meadow violet.
+Copper canyon meadow copper stone.
+Meadow silver ember harvest orchard.
+Copper stone stone quiet harvest.
+Willow maple anchor maple violet.
+Ember willow willow meadow river.
+Canyon willow violet willow willow.
+Canyon silver harvest lantern orchard.
+Ember lantern willow stone stone.
+Quiet lantern stone silver orchard.
+Lantern harvest copper orchard canyon.
+Meadow violet lantern ember thunder.
+Thunder willow orchard thunder canyon.
+Thunder violet quiet ember stone.
+Silver meadow thunder quiet silver.
+Thunder harvest stone ember willow.
+Silver ember thunder silver ember. R&D 
+Quiet lantern willow violet meadow.
+Thunder maple quiet river stone.
+Maple anchor anchor ember stone.
+Violet stone river stone river.
+Harvest ember violet anchor maple.
+Ember canyon meadow orchard river.
+Orchard willow harvest lantern orchard.
+Thunder river stone ember willow.
+Total crates
+Label
+Orchard ledger summary
+
+
+
+
+
+
+461
+
+
+
+190
+
+
+
+454
+
+
+
+360
+
+
+
+842
+
+
+
+555
+
+
+
+647
+
+
+
+476
+
+
+
+372
+
+
+
+305
+
+
+
+733
+
+
+
+509
+
+
+
+882
+
+
+
+771
+
+
+
+566
+
+
+
+640
+
+
+
+178
+
+
+
+799
+
+
+
+756
+
+
+
+242
+
+
+
+258
+
+
+
+5
+
+
+
+239
+
+
+
+525
+
+
+
+223
+
+
+
+262
+
+
+
+190
+
+
+
+65
+
+
+
+408
+
+
+
+320
+
+
+
+401
+
+
+
+117
+
+
+
+16
+
+
+
+150
+
+
+
+393
+
+
+
+323
+
+
+
+630
+
+
+
+531
+
+
+
+743
+
+
+
+614
+
+
+
+399
+
+
+
+634
+
+
+
+830
+
+
+
+441
+
+
+
+85
+
+
+
+878
+
+
+
+831
+
+
+
+332
+
+
+
+607
+
+
+
+187
+
+
+
+812
+
+
+
+259
+
+
+
+369
+
+
+
+304
+
+
+
+153
+
+
+
+501
+
+
+
+312
+
+
+
+210
+
+
+
+725
+
+
+
+412
+
+
+26432
+
+

@@ -1,0 +1,214 @@
+{
+ "CascadiaCode-Regular.ttf": {
+  "family": "Cascadia Code",
+  "flags": "MONOSPACE"
+ },
+ "DejaVuSansMono-Bold.ttf": {
+  "family": "DejaVu Sans Mono",
+  "flags": "MONOSPACE"
+ },
+ "DejaVuSansMono-BoldOblique.ttf": {
+  "family": "DejaVu Sans Mono",
+  "flags": "MONOSPACE"
+ },
+ "DejaVuSansMono-Oblique.ttf": {
+  "family": "DejaVu Sans Mono",
+  "flags": "MONOSPACE"
+ },
+ "DejaVuSansMono.ttf": {
+  "family": "DejaVu Sans Mono",
+  "flags": "MONOSPACE"
+ },
+ "FiraMath-Regular.otf": {
+  "family": "Fira Math",
+  "flags": "MATH"
+ },
+ "IBMPlexSans-Bold.ttf": {
+  "family": "IBM Plex Sans",
+  "flags": ""
+ },
+ "IBMPlexSans-Light.ttf": {
+  "family": "IBM Plex Sans",
+  "flags": ""
+ },
+ "IBMPlexSans-Medium.ttf": {
+  "family": "IBM Plex Sans",
+  "flags": ""
+ },
+ "IBMPlexSans-Regular.ttf": {
+  "family": "IBM Plex Sans",
+  "flags": ""
+ },
+ "IBMPlexSansArabic-Regular.ttf": {
+  "family": "IBM Plex Sans Arabic",
+  "flags": ""
+ },
+ "IBMPlexSansArabic-SemiBold.ttf": {
+  "family": "IBM Plex Sans Arabic",
+  "flags": ""
+ },
+ "IBMPlexSansCondensed-Regular.ttf": {
+  "family": "IBM Plex Sans",
+  "flags": ""
+ },
+ "IBMPlexSerif-Regular.ttf": {
+  "family": "IBM Plex Serif",
+  "flags": "SERIF"
+ },
+ "InriaSerif-Bold.ttf": {
+  "family": "Inria Serif",
+  "flags": ""
+ },
+ "InriaSerif-BoldItalic.ttf": {
+  "family": "Inria Serif",
+  "flags": ""
+ },
+ "InriaSerif-Italic.ttf": {
+  "family": "Inria Serif",
+  "flags": ""
+ },
+ "InriaSerif-Regular.ttf": {
+  "family": "Inria Serif",
+  "flags": ""
+ },
+ "Inter-Bold.ttf": {
+  "family": "Inter",
+  "flags": ""
+ },
+ "Inter-Italic.ttf": {
+  "family": "Inter",
+  "flags": ""
+ },
+ "Inter-Regular.ttf": {
+  "family": "Inter",
+  "flags": ""
+ },
+ "Inter-SemiBold.ttf": {
+  "family": "Inter",
+  "flags": ""
+ },
+ "LibertinusSerif-Bold.otf": {
+  "family": "Libertinus Serif",
+  "flags": ""
+ },
+ "LibertinusSerif-BoldItalic.otf": {
+  "family": "Libertinus Serif",
+  "flags": ""
+ },
+ "LibertinusSerif-Italic.otf": {
+  "family": "Libertinus Serif",
+  "flags": ""
+ },
+ "LibertinusSerif-Regular.otf": {
+  "family": "Libertinus Serif",
+  "flags": ""
+ },
+ "LibertinusSerif-Semibold.otf": {
+  "family": "Libertinus Serif",
+  "flags": ""
+ },
+ "LibertinusSerif-SemiboldItalic.otf": {
+  "family": "Libertinus Serif",
+  "flags": ""
+ },
+ "NewCM10-Bold.otf": {
+  "family": "New Computer Modern",
+  "flags": "MATH"
+ },
+ "NewCM10-BoldItalic.otf": {
+  "family": "New Computer Modern",
+  "flags": "MATH"
+ },
+ "NewCM10-Italic.otf": {
+  "family": "New Computer Modern",
+  "flags": "MATH"
+ },
+ "NewCM10-Regular.otf": {
+  "family": "New Computer Modern",
+  "flags": "MATH"
+ },
+ "NewCMMath-Bold.otf": {
+  "family": "New Computer Modern Math",
+  "flags": "MATH"
+ },
+ "NewCMMath-Book.otf": {
+  "family": "New Computer Modern Math",
+  "flags": "MATH"
+ },
+ "NewCMMath-Regular.otf": {
+  "family": "New Computer Modern Math",
+  "flags": "MATH"
+ },
+ "NotoColorEmoji.ttf": {
+  "family": "Noto Color Emoji",
+  "flags": "MONOSPACE"
+ },
+ "NotoEmoji.ttf": {
+  "family": "Noto Emoji",
+  "flags": ""
+ },
+ "NotoSansArabic-Bold.ttf": {
+  "family": "Noto Sans Arabic",
+  "flags": ""
+ },
+ "NotoSansArabic-Regular.ttf": {
+  "family": "Noto Sans Arabic",
+  "flags": ""
+ },
+ "NotoSansCJKsc-Bold.otf": {
+  "family": "Noto Sans CJK SC",
+  "flags": ""
+ },
+ "NotoSansCJKsc-Regular.otf": {
+  "family": "Noto Sans CJK SC",
+  "flags": ""
+ },
+ "NotoSansDevanagari-Bold.ttf": {
+  "family": "Noto Sans Devanagari",
+  "flags": ""
+ },
+ "NotoSansDevanagari-Regular.ttf": {
+  "family": "Noto Sans Devanagari",
+  "flags": ""
+ },
+ "NotoSansHebrew-Bold.ttf": {
+  "family": "Noto Sans Hebrew",
+  "flags": ""
+ },
+ "NotoSansHebrew-Regular.ttf": {
+  "family": "Noto Sans Hebrew",
+  "flags": ""
+ },
+ "NotoSansMath-Regular.ttf": {
+  "family": "Noto Sans Math",
+  "flags": "MATH"
+ },
+ "NotoSansSymbols2-Regular.ttf": {
+  "family": "Noto Sans Symbols 2",
+  "flags": ""
+ },
+ "PTSans-Regular.ttf": {
+  "family": "PT Sans",
+  "flags": ""
+ },
+ "Roboto-Regular.ttf": {
+  "family": "Roboto",
+  "flags": ""
+ },
+ "STIXTwoMath-Regular.otf": {
+  "family": "STIX Two Math",
+  "flags": "SERIF | MATH"
+ },
+ "SourceSerif4-Regular.otf": {
+  "family": "Source Serif 4",
+  "flags": "SERIF"
+ },
+ "Ubuntu-Regular.ttf": {
+  "family": "Ubuntu",
+  "flags": ""
+ },
+ "XITSMath-Regular.otf": {
+  "family": "XITS Math",
+  "flags": "MATH"
+ }
+}

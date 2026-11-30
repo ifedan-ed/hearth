@@ -1,0 +1,4 @@
+/* Weekly summary (Digest.tsx): long time zone names shrink their list
+   rather than push it past the card on a phone. */
+.digest-settings .setting select { min-width: 0; max-width: 62%; }
+.digest-settings textarea { width: 100%; box-sizing: border-box; }

@@ -1,0 +1,263 @@
+-- References (internal/references): libraries, collections, records,
+-- notes and linked files.
+
+-- Libraries -------------------------------------------------------------
+
+-- name: RefPersonalLibrary :one
+INSERT INTO ref_libraries (owner_id, uid) VALUES ($1, $2)
+ON CONFLICT (owner_id) DO UPDATE SET owner_id = excluded.owner_id
+RETURNING id, uid;
+
+-- name: RefEnsureTeamLibraries :exec
+-- Every team the person is in gets its library (made on first sight).
+INSERT INTO ref_libraries (team_id, uid)
+SELECT m.team_id, substr(md5(random()::text || m.team_id::text), 1, 12)
+FROM team_members m WHERE m.user_id = $1
+ON CONFLICT (team_id) DO NOTHING;
+
+-- name: RefLibrariesOf :many
+-- The person's own library and their teams', with their role and the
+-- number of records (not in the trash).
+SELECT l.id, l.uid, l.owner_id, l.team_id, coalesce(t.name, '')::text AS team_name,
+       coalesce(m.role, 'owner')::text AS role,
+       (SELECT count(*) FROM ref_items i WHERE i.library_id = l.id AND i.deleted_at IS NULL)::bigint AS items
+FROM ref_libraries l
+LEFT JOIN teams t ON t.id = l.team_id
+LEFT JOIN team_members m ON m.team_id = l.team_id AND m.user_id = sqlc.arg(user_id)::bigint
+WHERE l.owner_id = sqlc.arg(user_id)::bigint OR m.user_id IS NOT NULL
+ORDER BY l.owner_id IS NULL, t.name;
+
+-- name: RefLibraryAccess :one
+-- The person's standing in a library: "owner" for their own, else their
+-- role in its team; no row when they have none.
+SELECT l.id, l.uid, l.team_id,
+       CASE WHEN l.owner_id = sqlc.arg(user_id)::bigint THEN 'owner' ELSE m.role END::text AS role
+FROM ref_libraries l
+LEFT JOIN team_members m ON m.team_id = l.team_id AND m.user_id = sqlc.arg(user_id)::bigint
+WHERE l.id = sqlc.arg(library_id)::bigint AND (l.owner_id = sqlc.arg(user_id)::bigint OR m.user_id IS NOT NULL);
+
+-- name: RefItemLibrary :one
+SELECT library_id, (deleted_at IS NOT NULL)::boolean AS deleted FROM ref_items WHERE id = $1;
+
+-- name: RefCollectionLibrary :one
+SELECT library_id FROM ref_collections WHERE id = $1;
+
+-- name: RefNoteLibrary :one
+SELECT library_id FROM ref_notes WHERE id = $1;
+
+-- name: RefFileLibrary :one
+SELECT i.library_id FROM ref_files f JOIN ref_items i ON i.id = f.item_id WHERE f.id = $1;
+
+-- Collections -------------------------------------------------------------
+
+-- name: RefCollections :many
+SELECT c.id, c.parent_id, c.name,
+       (SELECT count(*) FROM ref_item_collections ic JOIN ref_items i ON i.id = ic.item_id
+        WHERE ic.collection_id = c.id AND i.deleted_at IS NULL)::bigint AS items
+FROM ref_collections c WHERE c.library_id = $1 ORDER BY lower(c.name), c.id;
+
+-- name: RefCreateCollection :one
+INSERT INTO ref_collections (library_id, parent_id, name) VALUES ($1, $2, $3) RETURNING id;
+
+-- name: RefUpdateCollection :exec
+UPDATE ref_collections SET name = $2, parent_id = $3 WHERE id = $1;
+
+-- name: RefDeleteCollection :exec
+DELETE FROM ref_collections WHERE id = $1;
+
+-- name: RefCollectionByName :one
+SELECT id FROM ref_collections
+WHERE library_id = $1 AND parent_id IS NOT DISTINCT FROM sqlc.narg(parent_id)::bigint AND name = $2
+ORDER BY id LIMIT 1;
+
+-- name: RefCollectionAncestors :many
+-- The collection and those above it (moving one under itself is refused).
+WITH RECURSIVE up(id, parent_id) AS (
+    SELECT c.id, c.parent_id FROM ref_collections c WHERE c.id = $1
+    UNION ALL
+    SELECT c.id, c.parent_id FROM ref_collections c JOIN up ON c.id = up.parent_id
+)
+SELECT id FROM up;
+
+-- name: RefCollectionTree :many
+-- A collection and every one under it.
+WITH RECURSIVE down(id) AS (
+    SELECT $1::bigint
+    UNION ALL
+    SELECT c.id FROM ref_collections c JOIN down ON c.parent_id = down.id
+)
+SELECT id FROM down;
+
+-- Records -------------------------------------------------------------
+
+-- name: RefInsertItem :batchone
+-- Sent in batches: an import of 10,000 records is one round trip per
+-- batch, not per record.
+INSERT INTO ref_items (library_id, key, csl, extra, tags, type, title, authors, year, container,
+    doi, pmid, pmcid, title_key, first_author, search, created_by)
+VALUES (sqlc.arg(library_id), sqlc.arg(key), sqlc.arg(csl), sqlc.arg(extra), sqlc.arg(tags), sqlc.arg(type),
+    sqlc.arg(title), sqlc.arg(authors), sqlc.narg(year), sqlc.arg(container), sqlc.narg(doi), sqlc.narg(pmid),
+    sqlc.narg(pmcid), sqlc.arg(title_key), sqlc.arg(first_author),
+    setweight(to_tsvector('english', sqlc.arg(w_a)::text), 'A') || setweight(to_tsvector('english', sqlc.arg(w_b)::text), 'B') ||
+    setweight(to_tsvector('english', sqlc.arg(w_c)::text), 'C') || setweight(to_tsvector('english', sqlc.arg(w_d)::text), 'D'),
+    sqlc.narg(created_by))
+RETURNING id, created_at, updated_at;
+
+-- name: RefUpdateItem :exec
+UPDATE ref_items SET csl = sqlc.arg(csl), extra = sqlc.arg(extra), tags = sqlc.arg(tags), type = sqlc.arg(type),
+    title = sqlc.arg(title), authors = sqlc.arg(authors), year = sqlc.narg(year), container = sqlc.arg(container),
+    doi = sqlc.narg(doi), pmid = sqlc.narg(pmid), pmcid = sqlc.narg(pmcid), title_key = sqlc.arg(title_key),
+    first_author = sqlc.arg(first_author),
+    search = setweight(to_tsvector('english', sqlc.arg(w_a)::text), 'A') || setweight(to_tsvector('english', sqlc.arg(w_b)::text), 'B') ||
+        setweight(to_tsvector('english', sqlc.arg(w_c)::text), 'C') || setweight(to_tsvector('english', sqlc.arg(w_d)::text), 'D'),
+    updated_at = now()
+WHERE id = sqlc.arg(id);
+
+-- name: RefItem :one
+SELECT id, library_id, key, csl, extra, tags, created_at, updated_at, deleted_at FROM ref_items WHERE id = $1;
+
+-- name: RefItemsByIDs :many
+SELECT id, library_id, key, csl, extra, tags, created_at, updated_at, deleted_at FROM ref_items
+WHERE id = ANY(sqlc.arg(ids)::bigint[]);
+
+-- name: RefItemsOfLibrary :many
+-- Every record of a library (or its trash) for exporting.
+SELECT id, library_id, key, csl, extra, tags, created_at, updated_at, deleted_at FROM ref_items
+WHERE library_id = $1 AND deleted_at IS NULL ORDER BY id;
+
+-- name: RefList :many
+-- The list's rows: what the library screen draws, nothing more (the
+-- record itself is read when it is opened). Newest first; the screen
+-- sorts on the client.
+SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
+       EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
+       EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
+FROM ref_items i
+WHERE i.library_id = sqlc.arg(library_id)
+  AND (i.deleted_at IS NOT NULL) = sqlc.arg(trash)::boolean
+  AND (sqlc.narg(collection_id)::bigint IS NULL OR i.id IN
+       (SELECT item_id FROM ref_item_collections WHERE collection_id = sqlc.narg(collection_id)::bigint))
+  AND (sqlc.arg(query)::text = '' OR i.search @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
+       OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
+ORDER BY i.created_at DESC, i.id DESC;
+
+-- name: RefSearch :many
+-- Records matching words across the person's libraries, best first (the
+-- header's search, the editor's search).
+SELECT i.id, i.library_id, l.uid, i.key, i.csl, i.title, i.authors, i.year, i.container, i.doi, i.pmid,
+       ts_rank(i.search, websearch_to_tsquery('english', sqlc.arg(query)::text))::real AS rank
+FROM ref_items i JOIN ref_libraries l ON l.id = i.library_id
+WHERE i.library_id = ANY(sqlc.arg(libraries)::bigint[]) AND i.deleted_at IS NULL
+  AND (i.search @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
+       OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
+ORDER BY rank DESC, i.year DESC NULLS LAST
+LIMIT sqlc.arg(max)::int;
+
+-- name: RefDuplicateKeys :many
+-- Every record's duplicate keys, for finding duplicate groups in a library.
+SELECT id, doi, pmid, title_key, year, first_author FROM ref_items
+WHERE library_id = $1 AND deleted_at IS NULL ORDER BY id;
+
+-- name: RefTrashItems :exec
+UPDATE ref_items SET deleted_at = now() WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND library_id = sqlc.arg(library_id) AND deleted_at IS NULL;
+
+-- name: RefRestoreItems :exec
+UPDATE ref_items SET deleted_at = NULL WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND library_id = sqlc.arg(library_id);
+
+-- name: RefEmptyTrash :execrows
+DELETE FROM ref_items WHERE library_id = $1 AND deleted_at IS NOT NULL;
+
+-- name: RefSetTags :exec
+UPDATE ref_items SET tags = $2, updated_at = now() WHERE id = $1;
+
+-- name: RefLibraryTags :many
+SELECT t.tag::text AS tag, count(*)::bigint AS items
+FROM ref_items i, unnest(i.tags) AS t(tag)
+WHERE i.library_id = $1 AND i.deleted_at IS NULL
+GROUP BY t.tag ORDER BY lower(t.tag);
+
+-- name: RefKeysOfLibrary :many
+-- Every key in a library (trash included), so new keys are drawn clear
+-- of them before a batch of inserts.
+SELECT key FROM ref_items WHERE library_id = $1;
+
+-- Collections of records -------------------------------------------------
+
+-- name: RefAddToCollection :exec
+INSERT INTO ref_item_collections (item_id, collection_id)
+SELECT i.id, sqlc.arg(collection_id)::bigint FROM ref_items i
+WHERE i.id = ANY(sqlc.arg(ids)::bigint[]) AND i.library_id = sqlc.arg(library_id)
+ON CONFLICT DO NOTHING;
+
+-- name: RefRemoveFromCollection :exec
+DELETE FROM ref_item_collections WHERE collection_id = sqlc.arg(collection_id)::bigint AND item_id = ANY(sqlc.arg(ids)::bigint[]);
+
+-- name: RefCollectionsOfItem :many
+SELECT collection_id FROM ref_item_collections WHERE item_id = $1 ORDER BY collection_id;
+
+-- Notes -------------------------------------------------------------
+
+-- name: RefNotesOfItem :many
+SELECT id, item_id, collection_id, body, created_by, created_at, updated_at FROM ref_notes WHERE item_id = $1 ORDER BY created_at;
+
+-- name: RefNotesOfCollection :many
+SELECT id, item_id, collection_id, body, created_by, created_at, updated_at FROM ref_notes WHERE collection_id = $1 ORDER BY created_at;
+
+-- name: RefNoteTexts :many
+SELECT body FROM ref_notes WHERE item_id = $1 ORDER BY created_at;
+
+-- name: RefCreateNote :one
+INSERT INTO ref_notes (library_id, item_id, collection_id, body, created_by) VALUES ($1, $2, $3, $4, $5)
+RETURNING id, item_id, collection_id, body, created_by, created_at, updated_at;
+
+-- name: RefUpdateNote :one
+UPDATE ref_notes SET body = $2, updated_at = now() WHERE id = $1
+RETURNING id, item_id, collection_id, body, created_by, created_at, updated_at;
+
+-- name: RefNote :one
+SELECT id, item_id, collection_id, body, created_by, created_at, updated_at FROM ref_notes WHERE id = $1;
+
+-- name: RefDeleteNote :exec
+DELETE FROM ref_notes WHERE id = $1;
+
+-- Files -------------------------------------------------------------
+
+-- name: RefFilesOfItem :many
+SELECT id, item_id, file_id, created_at FROM ref_files WHERE item_id = $1 ORDER BY created_at;
+
+-- name: RefLinkFile :one
+INSERT INTO ref_files (item_id, file_id, added_by) VALUES ($1, $2, $3)
+ON CONFLICT (item_id, file_id) DO UPDATE SET item_id = excluded.item_id
+RETURNING id, item_id, file_id, created_at;
+
+-- name: RefUnlinkFile :exec
+DELETE FROM ref_files WHERE id = $1;
+
+-- name: RefItemsOfFile :many
+-- The records in the given libraries that link a file (a PDF opened in
+-- the reader names its reference).
+SELECT i.id, i.library_id, i.title FROM ref_files f JOIN ref_items i ON i.id = f.item_id
+WHERE f.file_id = $1 AND i.library_id = ANY(sqlc.arg(libraries)::bigint[]) AND i.deleted_at IS NULL;
+
+-- name: RefItemsByPMIDs :many
+-- The person's records of these PubMed papers (a PubMed search marks
+-- what is in a library already).
+SELECT id, pmid FROM ref_items
+WHERE library_id = ANY(sqlc.arg(libraries)::bigint[]) AND pmid = ANY(sqlc.arg(pmids)::text[]) AND deleted_at IS NULL;
+
+-- Settings ----------------------------------------------------------------
+
+-- name: RefUserNCBIKey :one
+SELECT ncbi_key FROM ref_user_settings WHERE user_id = $1;
+
+-- name: RefSetUserNCBIKey :exec
+INSERT INTO ref_user_settings (user_id, ncbi_key) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET ncbi_key = excluded.ncbi_key, updated_at = now();
+
+-- name: RefItemsForCiting :many
+-- Records with their library's name for item URIs: by id, or by library
+-- name and key (a URI read from a document), among the libraries given
+-- (the person's own and their teams').
+SELECT i.id, i.library_id, l.uid, i.key, i.csl FROM ref_items i JOIN ref_libraries l ON l.id = i.library_id
+WHERE i.library_id = ANY(sqlc.arg(libraries)::bigint[])
+  AND (i.id = ANY(sqlc.arg(ids)::bigint[]) OR (l.uid || '/' || i.key) = ANY(sqlc.arg(refs)::text[]));

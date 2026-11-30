@@ -1,0 +1,16 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "markdownInline",
+          "attrs": {
+            "source": "![[Page#^a1b2]]"
+          }
+        }
+      ]
+    }
+  ]
+}

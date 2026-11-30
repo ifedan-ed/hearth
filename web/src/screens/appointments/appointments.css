@@ -1,0 +1,59 @@
+/* Appointments (screens/appointments): booking pages as cards, the page
+   editor's sections, bookings by day, polls' times with everyone's
+   answers. Loaded with the screen only. Solid surfaces from the tokens;
+   the accent only marks (a chosen length, the best time). */
+.appt .app-page { max-width: 880px; }
+.appt-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.appt-card { display: flex; flex-direction: column; gap: 8px; }
+.appt-card p { margin: 0; }
+.appt-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.appt-card-head .section-title { margin: 0; }
+.appt-card-title { font-weight: 600; font-size: var(--font-size-400); color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.appt-card-title:hover { color: var(--accent); }
+.appt-card .actions { justify-content: flex-start; }
+.appt-card .copy { max-width: 100%; }
+.appt-day { margin-bottom: 20px; }
+.appt-booking p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.appt-time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.appt-answer { white-space: pre-wrap; }
+.appt-form { padding-bottom: 24px; }
+.appt-label { font-size: var(--font-size-300); font-weight: 500; }
+.appt-fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.appt-fieldset .check-row { min-height: 44px; }
+.field .appt-textarea { font-family: inherit; font-size: var(--font-size-400); }
+.appt-textarea { width: 100%; padding: 8px 12px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+.appt-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.appt-chip { min-height: 44px; min-width: 64px; padding: 0 16px; border: 1px solid var(--border-max); border-radius: var(--radius-pill); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.appt-chip[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--accent-text, #fff); }
+.appt-day-hours { display: grid; grid-template-columns: 11rem 1fr; align-items: start; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); }
+.appt-day-hours:first-of-type { border-top: 0; }
+.appt-day-name { min-height: 44px; }
+.appt-spans { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; }
+.appt-span { display: flex; align-items: center; gap: 6px; }
+.appt-span input { min-height: 44px; padding: 0 8px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.appt-override { display: grid; grid-template-columns: 12rem 1fr auto; align-items: end; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.appt-override .appt-day-hours { border: 0; grid-template-columns: 7rem 1fr; padding: 0; }
+.appt-limits { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 12px; }
+.appt-limits label { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-size-300); font-weight: 500; }
+.appt-limits select { width: 100%; }
+.appt-question, .appt-option-row { display: grid; grid-template-columns: 1fr auto auto; align-items: end; gap: 8px; }
+.appt-option-row { grid-template-columns: minmax(0, 1fr) minmax(0, 10rem) auto; }
+.appt-save { position: sticky; bottom: var(--kb); padding: 12px 0 max(12px, var(--safe-bottom)); background: var(--page-bg); border-top: 1px solid var(--border); }
+.appt-options { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.appt-option { display: flex; flex-direction: column; gap: 10px; }
+.appt-option.best { border-color: var(--accent); }
+.appt-option.chosen { border-color: var(--ok, #15803d); box-shadow: inset 4px 0 0 var(--ok, #15803d); }
+.appt-tally { font-variant-numeric: tabular-nums; }
+.appt-marks { display: flex; flex-wrap: wrap; gap: 6px; }
+.appt-mark { padding: 2px 10px; border-radius: var(--radius-pill); border: 1px solid var(--border-dark); font-size: var(--font-size-300); background: var(--surface-2); }
+.appt-mark.yes { border-color: var(--ok, #15803d); color: var(--ok, #15803d); background: var(--surface); }
+.appt-mark.maybe { border-style: dashed; border-color: var(--text); background: var(--surface); }
+.appt-mark.no { color: var(--muted); text-decoration: line-through; }
+@media (max-width: 640px) {
+  .appt-day-hours { grid-template-columns: 1fr; }
+  .appt-override { grid-template-columns: 1fr auto; }
+  .appt-override .appt-day-hours { grid-column: 1 / -1; grid-row: 2; }
+  .appt-question { grid-template-columns: 1fr auto; }
+  .appt-question .field { grid-column: 1 / -1; }
+}
+.appt-spans:empty { display: none; }

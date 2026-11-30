@@ -1,0 +1,37 @@
+# gitleaks' settings for this repository and its public build copy
+# (scripts/export/public-mirror.sh scans with them before every push, and
+# the copy's public-safety check finds them at the root). gitleaks' own
+# rules, with an allowlist of files whose matches were each read and are
+# test data or constants, never a secret (2026-11-30):
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Reviewed test data and constants"
+paths = [
+  # The crypto core's test vectors: keys and ciphertexts made for the
+  # tests (crypt/vectors, checked by the Rust and TypeScript suites).
+  '''(^|/)crypt/vectors/[a-z]+\.json$''',
+  # The public links' known answers, made from the format's description
+  # (internal/elinks, held equal to the Rust core's).
+  '''(^|/)internal/elinks/format_test\.go$''',
+  # A OneNote sample notebook with a password-protected section (made for
+  # the importer's tests).
+  '''(^|/)internal/notes/importer/testdata/onenote/Encryption\.one$''',
+  # The PDF engine's test certificates (upstream PdfCraft's signing tests).
+  '''(^|/)\.engine/pdfcraft/crates/sign/tests/data/[a-z0-9-]+\.p12$''',
+  # TOTP's RFC 6238 test secret; the native apps' Android certificate
+  # fingerprint (public: Hearth serves it in assetlinks.json); a made-up
+  # bad NCBI key; the alphabets tokens are drawn from; a comment naming
+  # the master key.
+  '''(^|/)internal/auth/totp/totp_test\.go$''',
+  '''(^|/)internal/nativeapp/nativeapp_test\.go$''',
+  '''(^|/)internal/references/references(_test)?\.go$''',
+  '''(^|/)internal/publink/publink\.go$''',
+  '''(^|/)internal/shares/shares\.go$''',
+  '''(^|/)internal/db/migrations/00080_talk\.sql$''',
+  # The browser tests' stand-in keys (GIPHY, the stand-in model) and a
+  # screenshot's name.
+  '''(^|/)scripts/e2e-server\.sh$''',
+  '''(^|/)web/e2e/talk\.spec\.ts$''',
+]

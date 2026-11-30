@@ -1,0 +1,6 @@
+/* Administration, Sign-in (SignInProvider.tsx): the provider's state
+   line, and the claims and group mappings as plain groups of fields. */
+.sso-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sso-claims, .sso-groups { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.sso-claims legend, .sso-groups legend { padding: 0; margin-bottom: 4px; font-size: var(--font-size-300); font-weight: 600; }
+.sso-map { align-items: flex-end; }

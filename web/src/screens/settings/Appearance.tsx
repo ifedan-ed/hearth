@@ -1,0 +1,89 @@
+// Appearance: the person's own theme (light, dark, high contrast), the
+// dyslexia font, their Home layout, the apps' order and which of them
+// show, and, when the admins allow it, their own colour (internal/
+// theming). There is no background of one's own: the signed-in pages
+// stand on neutral surfaces, as Google's do. Changes show at once.
+import { api, type Schemas } from '../../api/client'
+import { useData } from '../../lib/data'
+import { applyTheming, homeLayouts, useTheming } from '../../lib/theming'
+import { useRegistry } from '../../shell/registry'
+import { useUsable } from '../../lib/usable'
+import { Button, ErrorText, Loading, useAction } from '../../ui/ui'
+import { AppOrder } from './AppOrder'
+import './settings.css'
+
+type Personal = Schemas['Personal']
+
+const themes: { id: Personal['theme']; label: string }[] = [
+  { id: 'system', label: 'System' },
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+  { id: 'light-contrast', label: 'High contrast' },
+  { id: 'dark-contrast', label: 'Dark high contrast' },
+]
+
+export function Appearance() {
+  const mine = useData(() => api<Personal>('GET', '/me/theming'))
+  // The instance's settings say whether people may pick colours (and what
+  // "the instance's" is); members may read the public parts through Boot.
+  const me = useData(() => api<Schemas['Boot']>('GET', '/auth/me'))
+  useUsable(mine.data !== null)
+  const save = useAction(async (p: Personal) => {
+    // Shown at once; the server's answer replaces it.
+    mine.setData(p)
+    mine.setData(await api<Personal>('PUT', '/me/theming', p))
+    // The new colours' stylesheet and attributes, as the server makes them.
+    applyTheming((await api<Schemas['Boot']>('GET', '/auth/me')).theming)
+  })
+  // The apps' order in use (the admins', while the person follows it).
+  const live = useTheming().apps
+  const registry = useRegistry()
+  const p = mine.data
+  if (!p || !me.data) return <Loading />
+  const set = (patch: Partial<Personal>) => void save.run({ ...p, ...patch })
+  const effective = me.data.theming
+  // The person's own list as just changed (shown before the server
+  // answers), or the admins' while they follow it.
+  const arrangement = p.apps.custom ? p.apps : live
+  return (
+    <div className="stack appearance">
+      <fieldset className="choice block theme-choice">
+        <legend>Theme</legend>
+        {themes.map((t) => (
+          <label key={t.id} className={`theme-card theme-${t.id}`}>
+            <input type="radio" name="theme" checked={p.theme === t.id} onChange={() => set({ theme: t.id })} />
+            <span className="theme-swatch" aria-hidden />
+            <span>{t.label}</span>
+          </label>
+        ))}
+      </fieldset>
+      <label className="setting">
+        <span className="setting-label"><strong>Dyslexia font</strong></span>
+        <input type="checkbox" className="switch-box" checked={p.dyslexiaFont} onChange={(e) => set({ dyslexiaFont: e.target.checked })} />
+      </label>
+      <label className="setting">
+        <span className="setting-label"><strong>Home layout</strong></span>
+        <select aria-label="Home layout" value={p.homeLayout ?? 'instance'} onChange={(e) => set({ homeLayout: e.target.value as Personal['homeLayout'] })}>
+          <option value="instance">The instance's</option>
+          {(Object.keys(homeLayouts) as (keyof typeof homeLayouts)[]).map((k) => <option key={k} value={k}>{homeLayouts[k]}</option>)}
+        </select>
+      </label>
+      <AppOrder apps={registry.allApps(me.data, arrangement)} value={arrangement}
+        onChange={(next) => set({ apps: { custom: true, ...next } })}
+        onReset={p.apps.custom ? () => set({ apps: { custom: false, order: [], hidden: [] } }) : undefined} />
+      {effective?.userTheming && (
+      <div className="setting setting-block">
+        <div className="setting-row">
+          <span className="setting-label"><strong>Primary colour</strong></span>
+          <span className="row">
+            <input type="color" aria-label="Primary colour" value={p.primary === 'instance' ? effective?.primary ?? '#0082c9' : p.primary}
+              onChange={(e) => set({ primary: e.target.value })} />
+            {p.primary !== 'instance' && <Button kind="ghost" onClick={() => set({ primary: 'instance' })}>Use the instance's</Button>}
+          </span>
+        </div>
+      </div>
+      )}
+      <ErrorText error={save.error} />
+    </div>
+  )
+}

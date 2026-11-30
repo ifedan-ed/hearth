@@ -1,0 +1,751 @@
+package httpapi
+
+// Spaces (phase 4) as the web app uses them; internal/spaces holds every
+// rule. Operations are for browsers (Browser): spaces are a web feature,
+// and app passwords (devices) reach libraries through WebDAV and Files.
+// Making a communication space takes a member (not a guest).
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"hearth/internal/acl"
+	"hearth/internal/fault"
+	"hearth/internal/files"
+	"hearth/internal/spaces"
+	"hearth/internal/tables/cols"
+	"hearth/internal/users"
+)
+
+func spaceActor(p *Principal) spaces.Actor {
+	name := p.User.DisplayName
+	if name == "" {
+		name = p.User.Username
+	}
+	return spaces.Actor{ID: p.User.ID, Name: name, Guest: p.User.Kind == users.KindGuest}
+}
+
+// body wraps an answer as Huma's output.
+type body[T any] struct{ Body T }
+
+func out[T any](v T, err error) (*body[T], error) {
+	if err != nil {
+		return nil, err
+	}
+	return &body[T]{Body: v}, nil
+}
+
+type spacesQuery struct {
+	Q string `query:"q" maxLength:"100" doc:"Only spaces whose title holds this"`
+}
+
+type spacesList struct {
+	Spaces []spaces.Space `json:"spaces"`
+	// Approvals: how many approvals wait for one's answer.
+	Approvals int64 `json:"approvals"`
+}
+
+type slugPath struct {
+	Slug string `path:"slug" maxLength:"63"`
+}
+
+type spaceEditInput struct {
+	ID   int64 `path:"id"`
+	Body spaces.SpaceEdit
+}
+
+type teamSpacePath struct {
+	Team int64 `path:"team"`
+}
+
+type permsQuery struct {
+	ID     int64  `path:"id"`
+	Kind   string `query:"kind" enum:"space,library,list,page,item" required:"true"`
+	Object int64  `query:"object" required:"true"`
+	ListID int64  `query:"list" doc:"An item's list"`
+}
+
+type permsInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		Object   spaces.Object `json:"object"`
+		Inherits bool          `json:"inherits,omitempty"`
+		Grants   []acl.Grant   `json:"grants,omitempty" maxItems:"200"`
+	}
+}
+
+type newsQuery struct {
+	Scope string `query:"scope" enum:"all,space,hub" default:"all"`
+	Space int64  `query:"space"`
+	Limit int    `query:"limit" minimum:"0" maximum:"50"`
+}
+
+type searchQuery struct {
+	ID int64  `path:"id"`
+	Q  string `query:"q" maxLength:"200"`
+}
+
+type pagesQuery struct {
+	ID   int64  `path:"id"`
+	Kind string `query:"kind" enum:"page,news,wiki,"`
+}
+
+type pagePath struct {
+	ID   int64 `path:"id"`
+	Page int64 `path:"page"`
+}
+
+type pageSlugPath struct {
+	ID   int64  `path:"id"`
+	Slug string `path:"slug" maxLength:"90"`
+}
+
+type pageCreateInput struct {
+	ID   int64 `path:"id"`
+	Body spaces.NewPage
+}
+
+type pageSaveInput struct {
+	ID   int64 `path:"id"`
+	Page int64 `path:"page"`
+	Body spaces.PageEdit
+}
+
+type pagePublishInput struct {
+	ID   int64 `path:"id"`
+	Page int64 `path:"page"`
+	Body struct {
+		Comment string `json:"comment,omitempty" maxLength:"500"`
+	}
+}
+
+type pageVersionPath struct {
+	ID      int64  `path:"id"`
+	Page    int64  `path:"page"`
+	Version string `path:"version" maxLength:"20"`
+}
+
+type libraryInput struct {
+	ID   int64 `path:"id"`
+	Body spaces.LibraryEdit
+}
+
+type libraryEditInput struct {
+	ID   int64 `path:"id"`
+	Lib  int64 `path:"lib"`
+	Body spaces.LibraryEdit
+}
+
+type libPath struct {
+	ID  int64 `path:"id"`
+	Lib int64 `path:"lib"`
+}
+
+type folderQuery struct {
+	ID    int64  `path:"id"`
+	Lib   int64  `path:"lib"`
+	Path  string `query:"path" maxLength:"4096" default:"/"`
+	View  int64  `query:"view"`
+	Limit int    `query:"limit" minimum:"0" maximum:"5000"`
+}
+
+type docQuery struct {
+	ID   int64  `path:"id"`
+	Lib  int64  `path:"lib"`
+	Path string `query:"path" maxLength:"4096" required:"true"`
+}
+
+type docUploadInput struct {
+	ID   int64  `path:"id"`
+	Lib  int64  `path:"lib"`
+	Path string `query:"path" maxLength:"4096" required:"true"`
+	streamBody
+}
+
+type docContentInput struct {
+	ID       int64  `path:"id"`
+	Lib      int64  `path:"lib"`
+	Path     string `query:"path" maxLength:"4096" required:"true"`
+	Download bool   `query:"download"`
+}
+
+type docPreviewInput struct {
+	ID          int64  `path:"id"`
+	Lib         int64  `path:"lib"`
+	Path        string `query:"path" maxLength:"4096" required:"true"`
+	W           int    `query:"w" minimum:"16" maximum:"4096" default:"256"`
+	H           int    `query:"h" minimum:"16" maximum:"4096" default:"256"`
+	IfNoneMatch string `header:"If-None-Match" maxLength:"200"`
+}
+
+type docMoveInput struct {
+	ID   int64 `path:"id"`
+	Lib  int64 `path:"lib"`
+	Body struct {
+		From string `json:"from" maxLength:"4096"`
+		To   string `json:"to" maxLength:"4096"`
+	}
+}
+
+type docActionInput struct {
+	ID   int64 `path:"id"`
+	Lib  int64 `path:"lib"`
+	Body struct {
+		Path    string `json:"path" maxLength:"4096"`
+		Comment string `json:"comment,omitempty" maxLength:"2000"`
+		// approve: approve (true) or reject; hold: on or off.
+		On bool `json:"on,omitempty"`
+	}
+}
+
+type docValuesInput struct {
+	ID   int64 `path:"id"`
+	Lib  int64 `path:"lib"`
+	Body struct {
+		Path string         `json:"path" maxLength:"4096"`
+		Data map[string]any `json:"data"`
+	}
+}
+
+type docVersionInput struct {
+	ID   int64 `path:"id"`
+	Lib  int64 `path:"lib"`
+	Body struct {
+		Path    string `json:"path" maxLength:"4096"`
+		Version int64  `json:"version"`
+	}
+}
+
+type columnCreateInput struct {
+	ID   int64 `path:"id"`
+	Body spaces.NewColumn
+}
+
+type columnEditInput struct {
+	ID   int64 `path:"id"`
+	Col  int64 `path:"col"`
+	Body spaces.ColumnEdit
+}
+
+type colPath struct {
+	ID  int64 `path:"id"`
+	Col int64 `path:"col"`
+}
+
+type viewCreateInput struct {
+	ID   int64 `path:"id"`
+	Body spaces.ViewEdit
+}
+
+type viewEditInput struct {
+	ID   int64 `path:"id"`
+	View int64 `path:"view"`
+	Body spaces.ViewEdit
+}
+
+type viewPath struct {
+	ID   int64 `path:"id"`
+	View int64 `path:"view"`
+}
+
+type listCreateInput struct {
+	ID   int64 `path:"id"`
+	Body spaces.ListEdit
+}
+
+type listEditInput struct {
+	ID   int64 `path:"id"`
+	List int64 `path:"list"`
+	Body spaces.ListEdit
+}
+
+type listPath struct {
+	ID   int64 `path:"id"`
+	List int64 `path:"list"`
+}
+
+type itemsQuery struct {
+	ID     int64  `path:"id"`
+	List   int64  `path:"list"`
+	View   int64  `query:"view"`
+	Q      string `query:"q" maxLength:"200"`
+	Offset int    `query:"offset" minimum:"0" doc:"A jump: the window at this position"`
+	After  string `query:"after" maxLength:"4000" doc:"The next window: a window's next"`
+	Limit  int    `query:"limit" minimum:"0" maximum:"500"`
+}
+
+type itemPath struct {
+	ID   int64 `path:"id"`
+	List int64 `path:"list"`
+	Item int64 `path:"item"`
+}
+
+type itemCreateInput struct {
+	ID   int64 `path:"id"`
+	List int64 `path:"list"`
+	Body struct {
+		Data map[string]any `json:"data"`
+	}
+}
+
+type itemEditInput struct {
+	ID   int64 `path:"id"`
+	List int64 `path:"list"`
+	Item int64 `path:"item"`
+	Body struct {
+		Version int32          `json:"version,omitempty" doc:"The version you edited; 0 to overwrite"`
+		Data    map[string]any `json:"data"`
+	}
+}
+
+type decideInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		Approve bool   `json:"approve,omitempty"`
+		Comment string `json:"comment,omitempty" maxLength:"2000"`
+	}
+}
+
+type signOffInput struct {
+	ID   int64 `path:"id"`
+	Body spaces.SignOff
+}
+
+type approvalsOfQuery struct {
+	ID     int64  `path:"id"`
+	Target string `query:"target" enum:"page,file,item" required:"true"`
+	Object int64  `query:"object" required:"true"`
+}
+
+type alertInput struct {
+	ID   int64 `path:"id"`
+	Body spaces.Alert
+}
+
+type versionList struct {
+	Versions []spaces.PageVersion `json:"versions"`
+}
+
+type fileVersions struct {
+	Versions []files.Version `json:"versions"`
+}
+
+type idOut struct {
+	ID int64 `json:"id"`
+}
+
+func (s *Server) registerSpaces() {
+	tags := []string{"Spaces"}
+	op := func(id, method, path, summary string) huma.Operation {
+		return huma.Operation{OperationID: id, Method: method, Path: path, Tags: tags, Summary: summary}
+	}
+	created := func(o huma.Operation) huma.Operation { o.DefaultStatus = 201; return o }
+	who := func(ctx context.Context) spaces.Actor { return spaceActor(principal(ctx)) }
+
+	// ---------------------------------------------------------- spaces --
+	register(s, op("spaces", http.MethodGet, "/spaces", "The spaces one can read"), Browser,
+		func(ctx context.Context, in *spacesQuery) (*body[spacesList], error) {
+			list, err := s.spaces.Mine(ctx, who(ctx))
+			if err != nil {
+				return nil, err
+			}
+			res := spacesList{Spaces: []spaces.Space{}}
+			for _, x := range list {
+				if in.Q == "" || strings.Contains(strings.ToLower(x.Title), strings.ToLower(in.Q)) {
+					res.Spaces = append(res.Spaces, x)
+				}
+			}
+			res.Approvals, err = s.spaces.PendingCount(ctx, principal(ctx).User.ID)
+			return out(res, err)
+		})
+	register(s, created(op("space-create", http.MethodPost, "/spaces", "Make a communication space")), Member,
+		func(ctx context.Context, in *body[spaces.NewSpace]) (*body[spaces.Space], error) {
+			return out(s.spaces.Create(ctx, who(ctx), in.Body))
+		})
+	register(s, op("space-at", http.MethodGet, "/space-at/{slug}", "A space by its address, with its hub and home page"), Browser,
+		func(ctx context.Context, in *slugPath) (*body[spaces.Home], error) {
+			return out(s.spaces.At(ctx, who(ctx), in.Slug))
+		})
+	register(s, op("space-of-team", http.MethodGet, "/space-of-team/{team}", "A team's space"), Browser,
+		func(ctx context.Context, in *teamSpacePath) (*body[spaces.Space], error) {
+			return out(s.spaces.SpaceOfTeam(ctx, who(ctx), in.Team))
+		})
+	register(s, op("space", http.MethodGet, "/spaces/{id}", "One space"), Browser,
+		func(ctx context.Context, in *idPath) (*body[spaces.Space], error) {
+			return out(s.spaces.Get(ctx, who(ctx), in.ID))
+		})
+	register(s, op("space-update", http.MethodPut, "/spaces/{id}", "Change a space's settings (full control)"), Browser,
+		func(ctx context.Context, in *spaceEditInput) (*body[spaces.Space], error) {
+			return out(s.spaces.Update(ctx, who(ctx), in.ID, in.Body))
+		})
+	register(s, op("space-delete", http.MethodDelete, "/spaces/{id}", "Delete a communication space (full control)"), Browser,
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			return &empty{}, s.spaces.Delete(ctx, who(ctx), in.ID)
+		})
+	register(s, op("space-hubs", http.MethodGet, "/spaces/hubs", "Hubs one can join"), Browser,
+		func(ctx context.Context, _ *empty) (*body[spacesList], error) {
+			list, err := s.spaces.Hubs(ctx, who(ctx))
+			return out(spacesList{Spaces: list}, err)
+		})
+	register(s, op("spaces-in-files", http.MethodGet, "/spaces/in-files", "One's spaces with their libraries' folders in Files"), Browser,
+		func(ctx context.Context, _ *empty) (*body[struct {
+			Spaces []spaces.InFiles `json:"spaces"`
+		}], error) {
+			list, err := s.spaces.SpacesInFiles(ctx, who(ctx))
+			return out(struct {
+				Spaces []spaces.InFiles `json:"spaces"`
+			}{list}, err)
+		})
+	register(s, op("space-contents", http.MethodGet, "/spaces/{id}/contents", "A space's libraries, lists and pages"), Browser,
+		func(ctx context.Context, in *idPath) (*body[spaces.Contents], error) {
+			return out(s.spaces.Contents(ctx, who(ctx), in.ID))
+		})
+	register(s, op("space-search", http.MethodGet, "/spaces/{id}/search", "Search a space"), Browser,
+		func(ctx context.Context, in *searchQuery) (*body[struct {
+			Hits []spaces.SpaceHit `json:"hits"`
+		}], error) {
+			hits, err := s.spaces.Search(ctx, who(ctx), in.ID, in.Q)
+			return out(struct {
+				Hits []spaces.SpaceHit `json:"hits"`
+			}{hits}, err)
+		})
+	register(s, op("space-members", http.MethodGet, "/spaces/{id}/members", "Who is in a space, with their roles"), Browser,
+		func(ctx context.Context, in *idPath) (*body[struct {
+			Members []acl.Grant `json:"members"`
+		}], error) {
+			m, err := s.spaces.Members(ctx, who(ctx), in.ID)
+			return out(struct {
+				Members []acl.Grant `json:"members"`
+			}{m}, err)
+		})
+	register(s, op("space-permissions", http.MethodGet, "/spaces/{id}/permissions", "Who may do what with a space or part of it (full control)"), Browser,
+		func(ctx context.Context, in *permsQuery) (*body[spaces.Permissions], error) {
+			return out(s.spaces.Permissions(ctx, who(ctx), in.ID, spaces.Object{Kind: in.Kind, ID: in.Object, ListID: in.ListID}))
+		})
+	register(s, op("space-permissions-set", http.MethodPut, "/spaces/{id}/permissions", "Inherit permissions again, or set them (full control)"), Browser,
+		func(ctx context.Context, in *permsInput) (*body[spaces.Permissions], error) {
+			return out(s.spaces.SetPermissions(ctx, who(ctx), in.ID, in.Body.Object, in.Body.Inherits, in.Body.Grants))
+		})
+	register(s, op("spaces-news", http.MethodGet, "/spaces/news", "Published news: every space's, one space's or a hub's"), Browser,
+		func(ctx context.Context, in *newsQuery) (*body[struct {
+			News []spaces.NewsItem `json:"news"`
+		}], error) {
+			n, err := s.spaces.News(ctx, who(ctx), in.Scope, in.Space, in.Limit)
+			return out(struct {
+				News []spaces.NewsItem `json:"news"`
+			}{n}, err)
+		})
+
+	// ---------------------------------------------------------- pages --
+	register(s, op("space-pages", http.MethodGet, "/spaces/{id}/pages", "A space's pages"), Browser,
+		func(ctx context.Context, in *pagesQuery) (*body[struct {
+			Pages []spaces.PageInfo `json:"pages"`
+		}], error) {
+			p, err := s.spaces.Pages(ctx, who(ctx), in.ID, in.Kind)
+			return out(struct {
+				Pages []spaces.PageInfo `json:"pages"`
+			}{p}, err)
+		})
+	register(s, created(op("space-page-create", http.MethodPost, "/spaces/{id}/pages", "Make a page, news post or wiki page (editors)")), Browser,
+		func(ctx context.Context, in *pageCreateInput) (*body[spaces.Page], error) {
+			return out(s.spaces.CreatePage(ctx, who(ctx), in.ID, in.Body))
+		})
+	register(s, op("space-page", http.MethodGet, "/spaces/{id}/pages/{page}", "A page as one may see it"), Browser,
+		func(ctx context.Context, in *pagePath) (*body[spaces.Page], error) {
+			return out(s.spaces.Page(ctx, who(ctx), in.ID, in.Page))
+		})
+	register(s, op("space-page-at", http.MethodGet, "/spaces/{id}/page-at/{slug}", "A page by its address"), Browser,
+		func(ctx context.Context, in *pageSlugPath) (*body[spaces.Page], error) {
+			return out(s.spaces.PageAt(ctx, who(ctx), in.ID, in.Slug))
+		})
+	register(s, op("space-page-save", http.MethodPut, "/spaces/{id}/pages/{page}", "Save a page as a new draft version (editors)"), Browser,
+		func(ctx context.Context, in *pageSaveInput) (*body[spaces.Page], error) {
+			return out(s.spaces.SavePage(ctx, who(ctx), in.ID, in.Page, in.Body))
+		})
+	register(s, op("space-page-publish", http.MethodPost, "/spaces/{id}/pages/{page}/publish", "Publish a page, or submit it for approval"), Browser,
+		func(ctx context.Context, in *pagePublishInput) (*body[spaces.Page], error) {
+			return out(s.spaces.PublishPage(ctx, who(ctx), in.ID, in.Page, in.Body.Comment))
+		})
+	register(s, op("space-page-home", http.MethodPost, "/spaces/{id}/pages/{page}/home", "Make a page the space's home (full control)"), Browser,
+		func(ctx context.Context, in *pagePath) (*empty, error) {
+			return &empty{}, s.spaces.SetHome(ctx, who(ctx), in.ID, in.Page)
+		})
+	register(s, op("space-page-delete", http.MethodDelete, "/spaces/{id}/pages/{page}", "Delete a page (editors)"), Browser,
+		func(ctx context.Context, in *pagePath) (*empty, error) {
+			return &empty{}, s.spaces.DeletePage(ctx, who(ctx), in.ID, in.Page)
+		})
+	register(s, op("space-page-versions", http.MethodGet, "/spaces/{id}/pages/{page}/versions", "A page's versions (editors)"), Browser,
+		func(ctx context.Context, in *pagePath) (*body[versionList], error) {
+			v, err := s.spaces.PageVersions(ctx, who(ctx), in.ID, in.Page)
+			return out(versionList{v}, err)
+		})
+	register(s, op("space-page-version", http.MethodGet, "/spaces/{id}/pages/{page}/versions/{version}", "One version of a page (editors)"), Browser,
+		func(ctx context.Context, in *pageVersionPath) (*body[spaces.PageVersion], error) {
+			return out(s.spaces.PageVersion(ctx, who(ctx), in.ID, in.Page, in.Version))
+		})
+	register(s, op("space-page-restore", http.MethodPost, "/spaces/{id}/pages/{page}/versions/{version}/restore", "Restore a version as the newest draft (editors)"), Browser,
+		func(ctx context.Context, in *pageVersionPath) (*body[spaces.Page], error) {
+			return out(s.spaces.RestorePageVersion(ctx, who(ctx), in.ID, in.Page, in.Version))
+		})
+
+	// ------------------------------------------------------ libraries --
+	register(s, created(op("space-library-create", http.MethodPost, "/spaces/{id}/libraries", "Make a document library (full control)")), Browser,
+		func(ctx context.Context, in *libraryInput) (*body[spaces.Library], error) {
+			return out(s.spaces.CreateLibrary(ctx, who(ctx), in.ID, in.Body))
+		})
+	register(s, op("space-library-update", http.MethodPut, "/spaces/{id}/libraries/{lib}", "Change a library's settings (full control)"), Browser,
+		func(ctx context.Context, in *libraryEditInput) (*body[spaces.Library], error) {
+			return out(s.spaces.UpdateLibrary(ctx, who(ctx), in.ID, in.Lib, in.Body))
+		})
+	register(s, op("space-library-delete", http.MethodDelete, "/spaces/{id}/libraries/{lib}", "Delete a library and its files (full control)"), Browser,
+		func(ctx context.Context, in *libPath) (*empty, error) {
+			return &empty{}, s.spaces.DeleteLibrary(ctx, who(ctx), in.ID, in.Lib)
+		})
+	register(s, op("space-library", http.MethodGet, "/spaces/{id}/libraries/{lib}", "A folder of a library through a view"), Browser,
+		func(ctx context.Context, in *folderQuery) (*body[spaces.Folder], error) {
+			return out(s.spaces.Folder(ctx, who(ctx), in.ID, in.Lib, in.Path, in.View, in.Limit))
+		})
+	register(s, op("space-doc", http.MethodGet, "/spaces/{id}/libraries/{lib}/doc", "One file or folder with its columns and state"), Browser,
+		func(ctx context.Context, in *docQuery) (*body[spaces.Doc], error) {
+			return out(s.spaces.Doc(ctx, who(ctx), in.ID, in.Lib, in.Path))
+		})
+	register(s, op("space-doc-upload", http.MethodPut, "/spaces/{id}/libraries/{lib}/content", "Upload a file (editors)"), Browser,
+		func(ctx context.Context, in *docUploadInput) (*body[spaces.Doc], error) {
+			return out(s.spaces.Upload(ctx, who(ctx), in.ID, in.Lib, in.Path, in.body, in.size))
+		})
+	register(s, op("space-doc-download", http.MethodGet, "/spaces/{id}/libraries/{lib}/content", "A file's content"), Browser,
+		func(ctx context.Context, in *docContentInput) (*huma.StreamResponse, error) {
+			r, n, err := s.spaces.Download(ctx, who(ctx), in.ID, in.Lib, in.Path)
+			if err != nil {
+				return nil, err
+			}
+			// Under a policy that marks views, a file the person only
+			// reads is handed out marked (watermark.go).
+			if m := markOfViewer(principal(ctx), n, time.Now()); m != nil {
+				sealed := func() bool {
+					_, sealed, err := s.spaces.Seen(ctx, who(ctx), in.ID, in.Lib, in.Path)
+					return err != nil || sealed
+				}
+				c, ok, err := s.marked(ctx, n, m, "file", n.Mime, sealed, func() (io.ReadCloser, error) { return r, nil })
+				if err != nil || ok {
+					r.Close()
+				}
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					return serveMarked(c, dispositionOf(in.Download), markedName(n.Name, n.Mime, c.Type)), nil
+				}
+			}
+			return &huma.StreamResponse{Body: func(hctx huma.Context) {
+				defer r.Close()
+				kind := "inline"
+				if in.Download {
+					kind = "attachment"
+				}
+				hctx.SetHeader("Content-Type", n.Mime)
+				hctx.SetHeader("Content-Disposition", contentDisposition(kind, n.Name))
+				hctx.SetHeader("Content-Length", strconv.FormatInt(n.Size, 10))
+				hctx.SetHeader("Cache-Control", "private, no-cache")
+				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
+				hctx.SetStatus(http.StatusOK)
+				_, _ = io.Copy(hctx.BodyWriter(), r)
+			}}, nil
+		})
+	register(s, op("space-doc-preview", http.MethodGet, "/spaces/{id}/libraries/{lib}/preview", "A file's thumbnail"), Browser,
+		func(ctx context.Context, in *docPreviewInput) (*huma.StreamResponse, error) {
+			data, ctype, etag, err := s.spaces.Preview(ctx, who(ctx), in.ID, in.Lib, in.Path, in.W, in.H)
+			if errors.Is(err, files.ErrNoPreview) {
+				// As Files answers: a file without a picture is not an error.
+				return nil, fault.New(404, "no_preview", "No preview")
+			}
+			if err != nil {
+				return nil, err
+			}
+			tag := `"` + etag + "-" + strconv.Itoa(files.PreviewSize(in.W)) + `"`
+			if viewsMarked(principal(ctx)) {
+				n, sealed, err := s.spaces.Seen(ctx, who(ctx), in.ID, in.Lib, in.Path)
+				if err != nil {
+					return nil, err
+				}
+				if m := markOfViewer(principal(ctx), n, time.Now()); m != nil {
+					if data, err = s.markedPreview(ctx, n, m, data, ctype, etag, in.W, func() bool { return sealed }); err != nil {
+						return nil, err
+					}
+					tag = ""
+				}
+			}
+			return previewResponse(data, ctype, tag, in.IfNoneMatch, "private, no-cache"), nil
+		})
+	register(s, created(op("space-doc-folder", http.MethodPost, "/spaces/{id}/libraries/{lib}/folders", "Make a folder (editors)")), Browser,
+		func(ctx context.Context, in *docActionInput) (*body[spaces.Doc], error) {
+			return out(s.spaces.Mkdir(ctx, who(ctx), in.ID, in.Lib, in.Body.Path))
+		})
+	register(s, op("space-doc-move", http.MethodPost, "/spaces/{id}/libraries/{lib}/move", "Rename or move within the library (editors)"), Browser,
+		func(ctx context.Context, in *docMoveInput) (*body[spaces.Doc], error) {
+			return out(s.spaces.Move(ctx, who(ctx), in.ID, in.Lib, in.Body.From, in.Body.To))
+		})
+	register(s, op("space-doc-delete", http.MethodDelete, "/spaces/{id}/libraries/{lib}/content", "Delete to the library's trash (editors)"), Browser,
+		func(ctx context.Context, in *docQuery) (*empty, error) {
+			return &empty{}, s.spaces.DeleteDoc(ctx, who(ctx), in.ID, in.Lib, in.Path)
+		})
+	register(s, op("space-doc-values", http.MethodPut, "/spaces/{id}/libraries/{lib}/values", "Set a file's column values (editors)"), Browser,
+		func(ctx context.Context, in *docValuesInput) (*body[spaces.Doc], error) {
+			return out(s.spaces.SetValues(ctx, who(ctx), in.ID, in.Lib, in.Body.Path, in.Body.Data))
+		})
+	register(s, op("space-doc-checkout", http.MethodPost, "/spaces/{id}/libraries/{lib}/checkout", "Check a file out (editors)"), Browser,
+		func(ctx context.Context, in *docActionInput) (*body[spaces.Doc], error) {
+			return out(s.spaces.CheckOut(ctx, who(ctx), in.ID, in.Lib, in.Body.Path))
+		})
+	register(s, op("space-doc-checkin", http.MethodPost, "/spaces/{id}/libraries/{lib}/checkin", "Check a file in with a comment"), Browser,
+		func(ctx context.Context, in *docActionInput) (*body[spaces.Doc], error) {
+			return out(s.spaces.CheckIn(ctx, who(ctx), in.ID, in.Lib, in.Body.Path, in.Body.Comment))
+		})
+	register(s, op("space-doc-discard", http.MethodPost, "/spaces/{id}/libraries/{lib}/discard", "Discard a check-out: the file as it was"), Browser,
+		func(ctx context.Context, in *docActionInput) (*body[spaces.Doc], error) {
+			return out(s.spaces.DiscardCheckOut(ctx, who(ctx), in.ID, in.Lib, in.Body.Path))
+		})
+	register(s, op("space-doc-approve", http.MethodPost, "/spaces/{id}/libraries/{lib}/approve", "Approve (on) or reject a pending file (full control)"), Browser,
+		func(ctx context.Context, in *docActionInput) (*body[spaces.Doc], error) {
+			return out(s.spaces.Approve(ctx, who(ctx), in.ID, in.Lib, in.Body.Path, in.Body.On, in.Body.Comment))
+		})
+	register(s, op("space-doc-hold", http.MethodPost, "/spaces/{id}/libraries/{lib}/hold", "Put on hold (on) or release (full control)"), Browser,
+		func(ctx context.Context, in *docActionInput) (*body[spaces.Doc], error) {
+			return out(s.spaces.SetHold(ctx, who(ctx), in.ID, in.Lib, in.Body.Path, in.Body.On))
+		})
+	register(s, op("space-doc-versions", http.MethodGet, "/spaces/{id}/libraries/{lib}/versions", "A file's versions (editors)"), Browser,
+		func(ctx context.Context, in *docQuery) (*body[fileVersions], error) {
+			v, err := s.spaces.Versions(ctx, who(ctx), in.ID, in.Lib, in.Path)
+			return out(fileVersions{v}, err)
+		})
+	register(s, op("space-doc-restore", http.MethodPost, "/spaces/{id}/libraries/{lib}/restore", "Restore a file's version (editors)"), Browser,
+		func(ctx context.Context, in *docVersionInput) (*body[spaces.Doc], error) {
+			return out(s.spaces.RestoreVersion(ctx, who(ctx), in.ID, in.Lib, in.Body.Path, in.Body.Version))
+		})
+
+	// ------------------------------------------------ columns and views --
+	register(s, created(op("space-column-create", http.MethodPost, "/spaces/{id}/columns", "Add a column to a list or library (full control)")), Browser,
+		func(ctx context.Context, in *columnCreateInput) (*body[cols.Column], error) {
+			return out(s.spaces.CreateColumn(ctx, who(ctx), in.ID, in.Body))
+		})
+	register(s, op("space-column-update", http.MethodPut, "/spaces/{id}/columns/{col}", "Change a column (full control)"), Browser,
+		func(ctx context.Context, in *columnEditInput) (*body[cols.Column], error) {
+			return out(s.spaces.UpdateColumn(ctx, who(ctx), in.ID, in.Col, in.Body))
+		})
+	register(s, op("space-column-delete", http.MethodDelete, "/spaces/{id}/columns/{col}", "Remove a column and its values (full control)"), Browser,
+		func(ctx context.Context, in *colPath) (*empty, error) {
+			return &empty{}, s.spaces.DeleteColumn(ctx, who(ctx), in.ID, in.Col)
+		})
+	register(s, created(op("space-view-create", http.MethodPost, "/spaces/{id}/views", "Make a view (full control)")), Browser,
+		func(ctx context.Context, in *viewCreateInput) (*body[spaces.SpaceView], error) {
+			return out(s.spaces.SaveView(ctx, who(ctx), in.ID, 0, in.Body))
+		})
+	register(s, op("space-view-update", http.MethodPut, "/spaces/{id}/views/{view}", "Change a view (full control)"), Browser,
+		func(ctx context.Context, in *viewEditInput) (*body[spaces.SpaceView], error) {
+			return out(s.spaces.SaveView(ctx, who(ctx), in.ID, in.View, in.Body))
+		})
+	register(s, op("space-view-delete", http.MethodDelete, "/spaces/{id}/views/{view}", "Delete a view (full control)"), Browser,
+		func(ctx context.Context, in *viewPath) (*empty, error) {
+			return &empty{}, s.spaces.DeleteView(ctx, who(ctx), in.ID, in.View)
+		})
+
+	// ---------------------------------------------------------- lists --
+	register(s, created(op("space-list-create", http.MethodPost, "/spaces/{id}/lists", "Make a list (full control)")), Browser,
+		func(ctx context.Context, in *listCreateInput) (*body[spaces.ListInfo], error) {
+			return out(s.spaces.CreateList(ctx, who(ctx), in.ID, in.Body))
+		})
+	register(s, op("space-list-update", http.MethodPut, "/spaces/{id}/lists/{list}", "Change a list's settings (full control)"), Browser,
+		func(ctx context.Context, in *listEditInput) (*body[spaces.ListInfo], error) {
+			return out(s.spaces.UpdateList(ctx, who(ctx), in.ID, in.List, in.Body))
+		})
+	register(s, op("space-list-delete", http.MethodDelete, "/spaces/{id}/lists/{list}", "Delete a list and its items (full control)"), Browser,
+		func(ctx context.Context, in *listPath) (*empty, error) {
+			return &empty{}, s.spaces.DeleteList(ctx, who(ctx), in.ID, in.List)
+		})
+	register(s, op("space-list", http.MethodGet, "/spaces/{id}/lists/{list}", "A list through a view: a page of items"), Browser,
+		func(ctx context.Context, in *itemsQuery) (*body[spaces.ListPage], error) {
+			return out(s.spaces.Items(ctx, who(ctx), in.ID, in.List, spaces.ItemQuery{ViewID: in.View, Q: in.Q, Offset: in.Offset, After: in.After, Limit: in.Limit}))
+		})
+	register(s, op("space-list-form", http.MethodGet, "/spaces/{id}/lists/{list}/form", "A list's form"), Browser,
+		func(ctx context.Context, in *listPath) (*body[spaces.FormView], error) {
+			return out(s.spaces.Form(ctx, who(ctx), in.ID, in.List))
+		})
+	register(s, created(op("space-item-create", http.MethodPost, "/spaces/{id}/lists/{list}/items", "Add an item")), Browser,
+		func(ctx context.Context, in *itemCreateInput) (*body[spaces.Item], error) {
+			return out(s.spaces.CreateItem(ctx, who(ctx), in.ID, in.List, in.Body.Data))
+		})
+	register(s, op("space-item", http.MethodGet, "/spaces/{id}/lists/{list}/items/{item}", "One item"), Browser,
+		func(ctx context.Context, in *itemPath) (*body[spaces.Item], error) {
+			return out(s.spaces.Item(ctx, who(ctx), in.ID, in.List, in.Item))
+		})
+	register(s, op("space-item-update", http.MethodPatch, "/spaces/{id}/lists/{list}/items/{item}", "Change an item's values"), Browser,
+		func(ctx context.Context, in *itemEditInput) (*body[spaces.Item], error) {
+			return out(s.spaces.UpdateItem(ctx, who(ctx), in.ID, in.List, in.Item, in.Body.Version, in.Body.Data))
+		})
+	register(s, op("space-item-delete", http.MethodDelete, "/spaces/{id}/lists/{list}/items/{item}", "Delete an item"), Browser,
+		func(ctx context.Context, in *itemPath) (*empty, error) {
+			return &empty{}, s.spaces.DeleteItem(ctx, who(ctx), in.ID, in.List, in.Item)
+		})
+	register(s, op("space-item-versions", http.MethodGet, "/spaces/{id}/lists/{list}/items/{item}/versions", "An item's earlier versions"), Browser,
+		func(ctx context.Context, in *itemPath) (*body[struct {
+			Versions []spaces.ItemVersion `json:"versions"`
+		}], error) {
+			v, err := s.spaces.ItemVersions(ctx, who(ctx), in.ID, in.List, in.Item)
+			return out(struct {
+				Versions []spaces.ItemVersion `json:"versions"`
+			}{v}, err)
+		})
+
+	// ------------------------------------------------------ workflows --
+	register(s, op("spaces-approvals", http.MethodGet, "/space-approvals", "What one is asked to approve, and asked for"), Browser,
+		func(ctx context.Context, _ *empty) (*body[struct {
+			Approvals []spaces.Approval `json:"approvals"`
+		}], error) {
+			a, err := s.spaces.Approvals(ctx, who(ctx))
+			return out(struct {
+				Approvals []spaces.Approval `json:"approvals"`
+			}{a}, err)
+		})
+	register(s, op("spaces-approval-decide", http.MethodPost, "/space-approvals/{id}/decide", "Approve or reject (an approver)"), Browser,
+		func(ctx context.Context, in *decideInput) (*empty, error) {
+			return &empty{}, s.spaces.Decide(ctx, who(ctx), in.ID, in.Body.Approve, in.Body.Comment)
+		})
+	register(s, op("spaces-approval-cancel", http.MethodPost, "/space-approvals/{id}/cancel", "Withdraw an approval (its requester or the space's owners)"), Browser,
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			return &empty{}, s.spaces.Cancel(ctx, who(ctx), in.ID)
+		})
+	register(s, created(op("space-signoff", http.MethodPost, "/spaces/{id}/signoffs", "Ask people to sign off a file or item")), Browser,
+		func(ctx context.Context, in *signOffInput) (*body[idOut], error) {
+			id, err := s.spaces.RequestSignOff(ctx, who(ctx), in.ID, in.Body)
+			return out(idOut{id}, err)
+		})
+	register(s, op("space-approvals-of", http.MethodGet, "/spaces/{id}/approvals", "The approvals of a page, file or item"), Browser,
+		func(ctx context.Context, in *approvalsOfQuery) (*body[struct {
+			Approvals []spaces.Approval `json:"approvals"`
+		}], error) {
+			a, err := s.spaces.ApprovalsOf(ctx, who(ctx), in.ID, in.Target, in.Object)
+			return out(struct {
+				Approvals []spaces.Approval `json:"approvals"`
+			}{a}, err)
+		})
+	register(s, op("space-alerts", http.MethodGet, "/spaces/{id}/alerts", "One's alerts on a space"), Browser,
+		func(ctx context.Context, in *idPath) (*body[struct {
+			Alerts []spaces.Alert `json:"alerts"`
+		}], error) {
+			a, err := s.spaces.Alerts(ctx, who(ctx), in.ID)
+			return out(struct {
+				Alerts []spaces.Alert `json:"alerts"`
+			}{a}, err)
+		})
+	register(s, op("space-alert-set", http.MethodPut, "/spaces/{id}/alerts", "Be told of changes to a list or library, or stop"), Browser,
+		func(ctx context.Context, in *alertInput) (*empty, error) {
+			return &empty{}, s.spaces.SetAlert(ctx, who(ctx), in.ID, in.Body)
+		})
+}

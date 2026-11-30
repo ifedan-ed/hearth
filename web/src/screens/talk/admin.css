@@ -1,0 +1,9 @@
+/* Administration, Talk: the sticker packs (screens/talk/Admin.tsx). */
+.talk-admin-pack { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.talk-admin-pack-head { display: flex; align-items: center; gap: 8px; }
+.talk-admin-pack-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-admin-stickers { display: flex; flex-wrap: wrap; gap: 8px; }
+.talk-admin-sticker { position: relative; display: inline-flex; width: 72px; height: 72px; }
+.talk-admin-sticker img { width: 100%; height: 100%; object-fit: contain; }
+.talk-admin-sticker .icon-btn { position: absolute; top: -8px; right: -8px; background: var(--surface-raised); border: 1px solid var(--border-dark); border-radius: 50%; }
+.talk-details-h { margin: 8px 0 0; font-size: var(--font-size-200); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }

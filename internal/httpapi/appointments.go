@@ -1,0 +1,151 @@
+package httpapi
+
+// Appointments as its owner manages it (internal/appointments does the
+// work; every statement there names the owner, so one person never
+// reaches another's pages, bookings or polls). The public pages people
+// book and answer on are server-rendered by the package itself
+// (appointments.Mount), outside this API.
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"hearth/internal/appointments"
+)
+
+type apptPagesOutput struct {
+	Body struct {
+		Pages []appointments.Page `json:"pages"`
+	}
+}
+
+type apptPageOutput struct{ Body appointments.Page }
+
+type apptPageInput struct{ Body appointments.PageInput }
+
+type apptPageUpdateInput struct {
+	ID   int64 `path:"id"`
+	Body appointments.PageInput
+}
+
+type apptBookingsOutput struct {
+	Body struct {
+		Bookings []appointments.Booking `json:"bookings"`
+	}
+}
+
+type apptBookingOutput struct{ Body appointments.Booking }
+
+type apptPollsOutput struct {
+	Body struct {
+		Polls []appointments.Poll `json:"polls"`
+	}
+}
+
+type apptPollOutput struct{ Body appointments.Poll }
+
+type apptPollInput struct{ Body appointments.PollInput }
+
+type apptPollUpdateInput struct {
+	ID   int64 `path:"id"`
+	Body appointments.PollInput
+}
+
+type apptScheduleInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		OptionID int64 `json:"optionId" doc:"The proposed time chosen"`
+	}
+}
+
+type apptVotePath struct {
+	ID   int64 `path:"id"`
+	Vote int64 `path:"vote"`
+}
+
+func (s *Server) registerAppointments() {
+	tags := []string{"Appointments"}
+	register(s, huma.Operation{OperationID: "appt-pages", Method: http.MethodGet, Path: "/appointments/pages", Tags: tags,
+		Summary: "Your booking pages"}, Member,
+		func(ctx context.Context, _ *struct{}) (*apptPagesOutput, error) {
+			list, err := s.appts.Pages(ctx, puser(principal(ctx)))
+			out := &apptPagesOutput{}
+			out.Body.Pages = list
+			return out, err
+		})
+	register(s, huma.Operation{OperationID: "appt-page-create", Method: http.MethodPost, Path: "/appointments/pages", Tags: tags,
+		Summary: "Make a booking page", DefaultStatus: 201}, Member,
+		func(ctx context.Context, in *apptPageInput) (*apptPageOutput, error) {
+			p, err := s.appts.CreatePage(ctx, puser(principal(ctx)), in.Body)
+			return &apptPageOutput{Body: p}, err
+		})
+	register(s, huma.Operation{OperationID: "appt-page-update", Method: http.MethodPut, Path: "/appointments/pages/{id}", Tags: tags,
+		Summary: "Change a booking page"}, Member,
+		func(ctx context.Context, in *apptPageUpdateInput) (*apptPageOutput, error) {
+			p, err := s.appts.UpdatePage(ctx, puser(principal(ctx)), in.ID, in.Body)
+			return &apptPageOutput{Body: p}, err
+		})
+	register(s, huma.Operation{OperationID: "appt-page-delete", Method: http.MethodDelete, Path: "/appointments/pages/{id}", Tags: tags,
+		Summary: "Delete a booking page (its bookings stay)"}, Member,
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			return &empty{}, s.appts.DeletePage(ctx, puser(principal(ctx)), in.ID)
+		})
+	register(s, huma.Operation{OperationID: "appt-bookings", Method: http.MethodGet, Path: "/appointments/bookings", Tags: tags,
+		Summary: "Your coming bookings"}, Member,
+		func(ctx context.Context, _ *struct{}) (*apptBookingsOutput, error) {
+			list, err := s.appts.Bookings(ctx, puser(principal(ctx)))
+			out := &apptBookingsOutput{}
+			out.Body.Bookings = list
+			return out, err
+		})
+	register(s, huma.Operation{OperationID: "appt-booking-cancel", Method: http.MethodPost, Path: "/appointments/bookings/{id}/cancel", Tags: tags,
+		Summary: "Cancel a booking (the booker is told)"}, Member,
+		func(ctx context.Context, in *idPath) (*apptBookingOutput, error) {
+			b, err := s.appts.CancelOwn(ctx, puser(principal(ctx)), in.ID)
+			return &apptBookingOutput{Body: b}, err
+		})
+	register(s, huma.Operation{OperationID: "appt-polls", Method: http.MethodGet, Path: "/appointments/polls", Tags: tags,
+		Summary: "Your date polls"}, Member,
+		func(ctx context.Context, _ *struct{}) (*apptPollsOutput, error) {
+			list, err := s.appts.Polls(ctx, puser(principal(ctx)))
+			out := &apptPollsOutput{}
+			out.Body.Polls = list
+			return out, err
+		})
+	register(s, huma.Operation{OperationID: "appt-poll-create", Method: http.MethodPost, Path: "/appointments/polls", Tags: tags,
+		Summary: "Make a date poll", DefaultStatus: 201}, Member,
+		func(ctx context.Context, in *apptPollInput) (*apptPollOutput, error) {
+			p, err := s.appts.CreatePoll(ctx, puser(principal(ctx)), in.Body)
+			return &apptPollOutput{Body: p}, err
+		})
+	register(s, huma.Operation{OperationID: "appt-poll", Method: http.MethodGet, Path: "/appointments/polls/{id}", Tags: tags,
+		Summary: "One date poll with its times and answers"}, Member,
+		func(ctx context.Context, in *idPath) (*apptPollOutput, error) {
+			p, err := s.appts.PollFor(ctx, puser(principal(ctx)), in.ID)
+			return &apptPollOutput{Body: p}, err
+		})
+	register(s, huma.Operation{OperationID: "appt-poll-update", Method: http.MethodPut, Path: "/appointments/polls/{id}", Tags: tags,
+		Summary: "Change an open date poll"}, Member,
+		func(ctx context.Context, in *apptPollUpdateInput) (*apptPollOutput, error) {
+			p, err := s.appts.UpdatePoll(ctx, puser(principal(ctx)), in.ID, in.Body)
+			return &apptPollOutput{Body: p}, err
+		})
+	register(s, huma.Operation{OperationID: "appt-poll-delete", Method: http.MethodDelete, Path: "/appointments/polls/{id}", Tags: tags,
+		Summary: "Delete a date poll"}, Member,
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			return &empty{}, s.appts.DeletePoll(ctx, puser(principal(ctx)), in.ID)
+		})
+	register(s, huma.Operation{OperationID: "appt-poll-schedule", Method: http.MethodPost, Path: "/appointments/polls/{id}/schedule", Tags: tags,
+		Summary: "Close a poll on one time: an event in your calendar, everyone who gave an address invited"}, Member,
+		func(ctx context.Context, in *apptScheduleInput) (*apptPollOutput, error) {
+			p, err := s.appts.Schedule(ctx, puser(principal(ctx)), in.ID, in.Body.OptionID)
+			return &apptPollOutput{Body: p}, err
+		})
+	register(s, huma.Operation{OperationID: "appt-poll-vote-delete", Method: http.MethodDelete, Path: "/appointments/polls/{id}/votes/{vote}", Tags: tags,
+		Summary: "Remove one participant's answers"}, Member,
+		func(ctx context.Context, in *apptVotePath) (*empty, error) {
+			return &empty{}, s.appts.DeleteVote(ctx, puser(principal(ctx)), in.ID, in.Vote)
+		})
+}

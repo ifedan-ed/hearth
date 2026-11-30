@@ -1,0 +1,71 @@
+/* The composer (Composer.tsx): in the corner, the full window, a
+   browser window of its own, or the whole screen on a phone. Loaded with
+   the composer, not with Mail (2026-11-27; it was in mail.css). */
+.mail-compose-layer { position: fixed; right: 24px; bottom: 0; z-index: 40; pointer-events: none; }
+.mail-compose-layer dialog { pointer-events: auto; }
+/* One column no wider than the layer: an automatic one grew with the
+   widest line inside (a long From address in Safari), and the phone's
+   composer, with its Discard, ran past the screen's edge. */
+/* One row the layer's height too: with an automatic row the composer grew
+   with its text past the screen's foot and took Send with it (iPhone,
+   2026-11-27); with this the text scrolls inside it. */
+.mail-compose-layer.full, .mail-compose-layer.window { inset: var(--bar) 0 0 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+/* A browser window of its own: the composer is the whole window, over
+   the header (nothing else of Mail is drawn there). */
+.mail-compose-layer.window { inset: 0; z-index: 200; }
+.mail-compose { pointer-events: auto; position: relative; width: 640px; height: min(660px, calc(100 * var(--dvh) - var(--bar) - 24px)); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-bottom: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-28); }
+/* Full window: all the space below the header, edge to edge, no shade
+   over the mail (it is covered, not dimmed); the text keeps a readable
+   measure in the middle. */
+.mail-compose.full, .mail-compose.window { width: 100%; height: 100%; border-radius: 0; border: 0; box-shadow: none; }
+.mail-compose.full .mail-compose-fields, .mail-compose.full .mail-editor,
+.mail-compose.window .mail-compose-fields, .mail-compose.window .mail-editor { width: 100%; max-width: 1040px; margin: 0 auto; }
+.mail-compose-head { display: flex; align-items: center; gap: 4px; padding: 6px 8px 6px 16px; min-height: 48px; border-bottom: 1px solid var(--border); }
+.mail-compose-head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-400); }
+.mail-compose-fields { display: flex; flex-direction: column; padding: 0 16px; }
+.mail-from { display: flex; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--border); font-size: var(--font-size-300); color: var(--muted); }
+/* width 0: the select fills the line but never widens it; a long address
+   in it pushed the phone's composer, and its Discard, off the screen. */
+.mail-from select { flex: 1; min-width: 0; width: 0; border: 0; background: transparent; min-height: 40px; padding: 0; color: var(--text); }
+.mail-to-line { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); }
+.mail-to-line .mail-rcpt { flex: 1; border-bottom: 0; }
+.mail-rcpt { position: relative; display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 4px 0; border-bottom: 1px solid var(--border); cursor: text; }
+.mail-rcpt-label { color: var(--muted); font-size: var(--font-size-300); padding-top: 8px; min-width: 30px; }
+.mail-rcpt-chips { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
+.mail-rcpt-chips input { flex: 1; min-width: 120px; border: 0; outline: none; background: transparent; min-height: 32px; color: var(--text); font: inherit; }
+.mail-chip-addr { display: inline-flex; align-items: center; gap: 2px; height: 28px; padding: 0 4px 0 10px; border-radius: var(--radius-pill); background: var(--surface-2); font-size: var(--font-size-300); max-width: 100%; }
+.mail-chip-addr button { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+.mail-chip-addr button:hover { background: var(--border); color: var(--text); }
+.mail-rcpt-menu { position: absolute; left: 30px; right: 0; top: calc(100% - 2px); z-index: 5; list-style: none; margin: 0; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-16); max-height: 260px; overflow: auto; }
+.mail-rcpt-menu li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-sm); cursor: pointer; font-size: var(--font-size-300); }
+.mail-rcpt-menu li[aria-selected='true'], .mail-rcpt-menu li:hover { background: var(--surface-2); }
+.mail-rcpt-name { font-weight: 500; }
+.mail-rcpt-menu li .muted { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail-subject { min-height: 44px; border: 0; border-bottom: 1px solid var(--border); outline: none; background: transparent; color: var(--text); font: inherit; font-weight: 500; }
+.mail-chips { list-style: none; margin: 0; padding: 6px 16px; display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--border); max-height: 120px; overflow: auto; }
+.mail-attach { display: flex; align-items: center; gap: 8px; padding: 2px 2px 2px 10px; border-radius: var(--radius-sm); background: var(--surface-2); font-size: var(--font-size-300); max-width: 100%; }
+.mail-attach > svg { color: var(--muted); flex: none; }
+.mail-attach.error, .mail-attach.tooBig { background: var(--warn-soft); }
+.mail-attach-name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail-attach .icon-btn { width: 28px; height: 28px; }
+.mail-compose-foot { display: flex; align-items: center; gap: 4px; padding: 10px 12px; border-top: 1px solid var(--border); }
+.mail-send-group { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; }
+.mail-save { flex: 1; text-align: right; font-size: var(--font-size-200); padding-right: 4px; }
+
+@media (max-width: 720px) {
+  /* Full screen on a phone, above the keyboard and the home bar. */
+  .mail-compose-layer, .mail-compose-layer.full { inset: var(--bar) 0 var(--kb) 0; right: 0; }
+  /* With the keyboard up the fields can be taller than what is left:
+     the composer scrolls and Send's bar stays at its foot. */
+  .mail-compose { padding-bottom: var(--safe-bottom); overflow-y: auto; overscroll-behavior: contain; }
+  .mail-compose-foot { position: sticky; bottom: 0; z-index: 1; background: var(--surface); }
+  .mail-compose, .mail-compose.full { width: 100%; height: 100%; border-radius: 0; border: 0; }
+  .mail-compose-fields { padding: 0 16px; }
+  /* Cc Bcc stays on the To line, level with its first row. */
+  .mail-to-line { align-items: flex-start; }
+  .mail-to-line > .mail-link { min-height: 44px; flex: none; }
+  /* With people in it and nobody typing, the field takes no room of its
+     own, so it does not wrap onto an empty line of its own under them; a
+     press on the row brings it back (Recipients focuses it). */
+  .mail-rcpt-chips:not(:focus-within):has(.mail-chip-addr) input { flex: 0 0 0; min-width: 0; width: 0; padding: 0; }
+}

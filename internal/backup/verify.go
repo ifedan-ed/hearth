@@ -1,0 +1,338 @@
+package backup
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"hearth/internal/atrest"
+	"hearth/internal/backup/dbcopy"
+	"hearth/internal/backup/restic"
+	"hearth/internal/db"
+	"hearth/internal/db/store"
+	"hearth/internal/files"
+	"hearth/internal/storage/local"
+)
+
+// The weekly restore test: the newest run is really restored, into
+// throwaway places, and compared with what it says it holds.
+//
+//   - The repository's structure is checked, and a twelfth of its data
+//     read (a different twelfth each week, so all of it every quarter).
+//   - The database is loaded into a throwaway database (its own on the
+//     same server, or BACKUP_TEST_DATABASE_URL): every table's rows and
+//     checksum must match the backup's, and Postgres checks every foreign
+//     key as they go back on. The at-rest keys in the copy must open with
+//     the master key.
+//   - Files: up to sampleFiles files known to the restored database are
+//     restored from the file store's snapshot and their contents hashed
+//     (opened with the copy's keys when encrypted at rest): each must
+//     match the hash the database holds.
+//   - Every other part is read through (Valkey's stream counted, the
+//     Vaultwarden copy unpacked and its database's header checked).
+//
+// Nothing of it touches the live database, file store or Valkey.
+
+// Test sizes.
+const (
+	sampleFiles = 200
+	sampleBytes = 512 << 20
+	checkSubset = "1/12"
+)
+
+// TestReport is what a test found.
+type TestReport struct {
+	Run          string        `json:"run"`
+	Parts        []PartOutcome `json:"parts"`
+	Tables       int           `json:"tables"`
+	Rows         int64         `json:"rows"`
+	FilesChecked int           `json:"filesChecked"`
+	FilesMatched int           `json:"filesMatched"`
+	Problems     []string      `json:"problems,omitempty"`
+	Seconds      float64       `json:"seconds"`
+}
+
+func (s *Service) testJob(ctx context.Context, raw json.RawMessage) error {
+	var p struct {
+		By *int64 `json:"by"`
+	}
+	_ = json.Unmarshal(raw, &p)
+	_, err := s.Test(ctx, p.By)
+	// A failed test is recorded and reported, not retried.
+	if err != nil {
+		s.d.Log.WarnContext(ctx, "backup: the restore test failed", "err", err)
+	}
+	return nil
+}
+
+// Test runs the restore test on the newest run now.
+func (s *Service) Test(ctx context.Context, by *int64) (TestReport, error) {
+	started := s.d.Now()
+	var rep TestReport
+	row, err := store.New(s.d.Pool).StartBackupRun(ctx, store.StartBackupRunParams{Kind: "test", ByUser: by})
+	if err != nil {
+		return rep, err
+	}
+	runErr := s.test(ctx, &rep)
+	if runErr == nil && len(rep.Problems) > 0 {
+		runErr = fmt.Errorf("%d problems: %s", len(rep.Problems), strings.Join(rep.Problems[:min(3, len(rep.Problems))], "; "))
+	}
+	rep.Seconds = s.d.Now().Sub(started).Seconds()
+	s.finish(ctx, row.ID, rep.Run, rep, runErr)
+	if runErr != nil {
+		s.tellFailure(ctx, "test", "The backup's restore test failed: "+short(runErr))
+	}
+	return rep, runErr
+}
+
+func (s *Service) test(ctx context.Context, rep *TestReport) error {
+	_, data, keys, err := s.repos(ctx)
+	if err != nil {
+		return err
+	}
+	defer data.close()
+	defer keys.close()
+	m, err := findRun(ctx, data.repo, "")
+	if err != nil {
+		return err
+	}
+	rep.Run = m.Run
+	if err := data.repo.Check(ctx, checkSubset); err != nil {
+		rep.Problems = append(rep.Problems, "repository check: "+err.Error())
+	}
+	scratch, err := s.stageDir("test")
+	if err != nil {
+		return err
+	}
+	defer removeAll(scratch)
+	known := map[string]Part{}
+	for _, p := range s.parts {
+		known[p.Name] = p
+	}
+	var restored *pgxpool.Pool
+	for _, rec := range m.Parts {
+		res := PartOutcome{Name: rec.Name, Title: rec.Title}
+		switch {
+		case rec.Name == partDatabase:
+			pool, cleanup, err := s.throwawayDatabase(ctx)
+			if err != nil {
+				return fmt.Errorf("a throwaway database: %w", err)
+			}
+			defer cleanup()
+			v, err := s.streamPart(ctx, data.repo, rec, func(r io.Reader) (any, error) { return dbcopy.Load(ctx, pool, r) })
+			if err != nil {
+				res.Detail = err.Error()
+				break
+			}
+			sum := v.(dbcopy.Summary)
+			if m.Database != nil {
+				counts, err := dbcopy.Count(ctx, pool)
+				if err != nil {
+					res.Detail = err.Error()
+					break
+				}
+				if diff := dbcopy.CompareRows(m.Database.Rows(), counts); len(diff) > 0 {
+					res.Detail = strings.Join(diff, "; ")
+					break
+				}
+			}
+			for _, t := range sum.Tables {
+				rep.Rows += t.Rows
+			}
+			rep.Tables = len(sum.Tables)
+			restored = pool
+			res.OK = true
+			res.Detail = fmt.Sprintf("%d tables, %d rows", rep.Tables, rep.Rows)
+		case rec.Dir != "":
+			// Sampled below, once the database is there to say what each
+			// file must hold.
+			continue
+		default:
+			p, ok := known[rec.Name]
+			verify := func(r io.Reader) (any, error) {
+				n, err := io.Copy(io.Discard, r)
+				return map[string]int64{"bytes": n}, err
+			}
+			if ok && p.Verify != nil {
+				verify = func(r io.Reader) (any, error) { return p.Verify(ctx, r, scratch) }
+			}
+			v, err := s.streamPart(ctx, data.repo, rec, verify)
+			res.Summary = v
+			if err != nil {
+				res.Detail = err.Error()
+				break
+			}
+			res.OK = true
+		}
+		if !res.OK {
+			rep.Problems = append(rep.Problems, rec.Title+": "+res.Detail)
+		}
+		rep.Parts = append(rep.Parts, res)
+	}
+	if rec, ok := m.Part("files"); ok {
+		res := PartOutcome{Name: rec.Name, Title: rec.Title}
+		if restored == nil {
+			res.Detail = "not sampled: the database did not restore"
+		} else if err := s.sampleFiles(ctx, data.repo, rec, restored, scratch, rep); err != nil {
+			res.Detail = err.Error()
+		} else {
+			res.OK = rep.FilesChecked == rep.FilesMatched
+			res.Detail = fmt.Sprintf("%d of %d files sampled match", rep.FilesMatched, rep.FilesChecked)
+		}
+		if !res.OK {
+			rep.Problems = append(rep.Problems, rec.Title+": "+res.Detail)
+		}
+		rep.Parts = append(rep.Parts, res)
+	}
+	return nil
+}
+
+// sampleFiles restores a random sample of the files the restored
+// database knows (with their content hash) and compares each.
+func (s *Service) sampleFiles(ctx context.Context, repo restic.Repo, rec RunPart, pool *pgxpool.Pool, scratch string, rep *TestReport) error {
+	rows, err := pool.Query(ctx, `
+		SELECT storage_key, path, content_hash, size FROM fs_entries
+		WHERE NOT is_dir AND content_hash IS NOT NULL
+		  AND (storage_key LIKE 'home:%' OR storage_key LIKE 'tf:%' OR storage_key LIKE 'lib:%')
+		ORDER BY random() LIMIT $1`, sampleFiles)
+	if err != nil {
+		return err
+	}
+	type want struct {
+		rel  string
+		hash []byte
+	}
+	var list []want
+	var includes []string
+	var total int64
+	for rows.Next() {
+		var key, p string
+		var h []byte
+		var size int64
+		if err := rows.Scan(&key, &p, &h, &size); err != nil {
+			rows.Close()
+			return err
+		}
+		prefix, ok := files.StoragePrefix(key)
+		if !ok || total+size > sampleBytes {
+			continue
+		}
+		total += size
+		rel := path.Join(prefix, p)
+		list = append(list, want{rel: rel, hash: h})
+		includes = append(includes, path.Join(rec.Dir, rel))
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	target := filepath.Join(scratch, "files")
+	if err := repo.Restore(ctx, rec.Snapshot, target, includes); err != nil {
+		return err
+	}
+	// The copy's keys, opened with this server's master key: proves the
+	// two belong together as well as the files' bytes.
+	ring, err := atrest.NewKeyring(pool, s.d.MasterKey)
+	if err != nil {
+		return err
+	}
+	base, err := local.New(filepath.Join(target, filepath.FromSlash(rec.Dir)))
+	if err != nil {
+		return err
+	}
+	reader := atrest.Wrap(base, ring, neverSeal{})
+	for _, w := range list {
+		rep.FilesChecked++
+		rc, err := reader.Read(ctx, w.rel, 0, -1)
+		if err != nil {
+			rep.Problems = append(rep.Problems, w.rel+": "+err.Error())
+			continue
+		}
+		h := sha256.New()
+		_, err = io.Copy(h, rc)
+		rc.Close()
+		if err != nil {
+			rep.Problems = append(rep.Problems, w.rel+": "+err.Error())
+			continue
+		}
+		if !bytes.Equal(h.Sum(nil), w.hash) {
+			rep.Problems = append(rep.Problems, w.rel+": contents differ from the database's hash "+hex.EncodeToString(w.hash)[:12])
+			continue
+		}
+		rep.FilesMatched++
+	}
+	return nil
+}
+
+// throwawayDatabase gives an empty database for the test and what removes
+// it after: BACKUP_TEST_DATABASE_URL's (its tables dropped after), or one
+// made beside the server's own.
+func (s *Service) throwawayDatabase(ctx context.Context) (*pgxpool.Pool, func(), error) {
+	if u := s.d.Config.TestDatabaseURL; u != "" {
+		pool, err := db.Open(ctx, u, 4)
+		if err != nil {
+			return nil, nil, err
+		}
+		return pool, func() {
+			c := context.WithoutCancel(ctx)
+			if _, err := pool.Exec(c, "DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
+				s.d.Log.ErrorContext(c, "backup: emptying the test database failed", "err", err)
+			}
+			pool.Close()
+		}, nil
+	}
+	admin, err := pgx.Connect(ctx, s.d.DatabaseURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	name := "hearth_restore_test_" + hex.EncodeToString(b[:])
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+		admin.Close(ctx)
+		return nil, nil, err
+	}
+	drop := func() {
+		c := context.WithoutCancel(ctx)
+		if _, err := admin.Exec(c, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)"); err != nil {
+			s.d.Log.ErrorContext(c, "backup: dropping the test database failed", "database", name, "err", err)
+		}
+		admin.Close(c)
+	}
+	u, err := url.Parse(s.d.DatabaseURL)
+	if err != nil {
+		drop()
+		return nil, nil, err
+	}
+	u.Path = "/" + name
+	pool, err := db.Open(ctx, u.String(), 4)
+	if err != nil {
+		drop()
+		return nil, nil, err
+	}
+	return pool, func() { pool.Close(); drop() }, nil
+}
+
+// removeAll removes a stage folder; a failure is only logged by the
+// caller's next sweep (the folder is inside BACKUP_WORK_DIR).
+func removeAll(dir string) {
+	if dir != "" && dir != "/" {
+		_ = os.RemoveAll(dir)
+	}
+}

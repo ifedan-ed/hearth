@@ -1,0 +1,50 @@
+/* A presentation in the chat (Presentation.tsx) and its viewer
+   (PresentationViewer.tsx): their own chunk, loaded when a chat first
+   shows one. A neutral card with a visible edge (docs/design.md,
+   "Surfaces"); the slides in a grid of 16:9 pictures that never makes the
+   column scroll sideways on a phone; a slide still being written is a
+   quiet box with its outline title in it. */
+.cp-deck { align-self: stretch; border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--surface);
+  padding: 12px; display: flex; flex-direction: column; gap: 10px; max-width: min(100%, 720px); min-width: 0; }
+.cp-deck-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cp-deck-title { margin: 0; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
+.cp-deck-line { margin: 0; font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
+.cp-deck-line[data-failed] { color: var(--danger); }
+.cp-deck-slides { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.cp-deck-thumb { display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 1px solid var(--border-dark); border-radius: calc(var(--radius) - 2px);
+  background: var(--surface-2); overflow: hidden; cursor: pointer; min-height: 44px; }
+.cp-deck-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.cp-deck-thumb:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.cp-deck-waiting { cursor: default; display: flex; align-items: center; justify-content: center; padding: 6px; text-align: center;
+  font-size: .75rem; color: var(--muted); animation: cp-deck-wait 1.6s ease-in-out infinite; }
+.cp-deck-waiting span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+@keyframes cp-deck-wait { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .cp-deck-waiting { animation: none; } }
+.cp-deck-slide[data-trimmed] .cp-deck-thumb { border-color: var(--warn); }
+.cp-deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* The theme picker: label and control, at the row's end; the shared
+   select look and its phone size (styles.css). */
+.cp-deck-theme { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: .85rem; color: var(--muted); }
+.cp-deck-theme select { color: var(--text); }
+.cp-deck-viewer { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.cp-deck-stage { touch-action: pan-y pinch-zoom; user-select: none; }
+.cp-deck-stage img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; max-height: 70dvh; object-fit: contain; background: #fff;
+  border: 1px solid var(--border-dark); border-radius: calc(var(--radius) - 2px); }
+.cp-deck-nav { display: flex; justify-content: space-between; gap: 8px; }
+.cp-deck-notes { margin: 0; font-size: .9rem; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .cp-deck-slides { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* A report's sections (Report.tsx): a list of headings, each with its
+   first words once written; a section still being written is quiet. */
+.cp-report-sections { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cp-report-section { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--border-dark);
+  border-radius: calc(var(--radius) - 2px); background: var(--surface-2); min-width: 0; }
+.cp-report-section[data-failed] { border-color: var(--warn); }
+.cp-report-heading { font-weight: 600; font-size: .9rem; overflow-wrap: anywhere; }
+.cp-report-lead { font-size: .85rem; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.cp-report-waiting { color: var(--muted); animation: cp-deck-wait 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .cp-report-waiting { animation: none; } }
+/* An infographic's poster (Infographic.tsx): the picture at the card's
+   width in its own shape, opening full size. */
+.cp-poster { display: block; border: 1px solid var(--border-dark); border-radius: calc(var(--radius) - 2px); overflow: hidden; background: #fff; min-height: 44px; }
+.cp-poster img { display: block; width: 100%; height: auto; }
+.cp-poster:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }

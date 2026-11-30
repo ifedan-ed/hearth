@@ -1,0 +1,92 @@
+/* The card design (card.tsx). A quiet page: a pale ground with one bloom
+   of the primary colour in a corner where nothing stands; the card is
+   plain white (the surface in dark), 440px. An admin's colour or
+   picture takes the ground's place. */
+body:has(.sx-card) { background: light-dark(#f3f4f6, #101114); }
+.sx-card {
+  --sx-ctl: 46px; --sx-radius: 8px; --sx-gap: 20px;
+  --sx-surface: light-dark(#ffffff, #1a1c20);
+  --sx-field: light-dark(#ffffff, #121417);
+  position: relative; isolation: isolate; min-height: 100dvh; display: flex; flex-direction: column;
+  padding: max(24px, var(--safe-top)) max(16px, var(--safe-right)) max(12px, var(--safe-bottom)) max(16px, var(--safe-left));
+  /* Calm, not grey: one bloom of the primary colour and its two
+     neighbours rises from the lower right (as on Backblaze's page), on
+     a pale ground. */
+  background:
+    radial-gradient(46vmax 40vmax at 104% 104%, light-dark(oklch(from var(--brand) .7 calc(c * 1.05) h / 46%), oklch(from var(--brand) .46 c h / 40%)), transparent 100%),
+    radial-gradient(52vmax 38vmax at 74% 118%, light-dark(oklch(from var(--brand) .76 calc(c * .9) calc(h + 62) / 34%), oklch(from var(--brand) .42 c calc(h + 62) / 30%)), transparent 100%),
+    radial-gradient(40vmax 46vmax at 112% 62%, light-dark(oklch(from var(--brand) .84 calc(c * .8) calc(h - 48) / 38%), oklch(from var(--brand) .46 c calc(h - 48) / 26%)), transparent 100%),
+    linear-gradient(160deg, light-dark(#f7f7f8, #121316), light-dark(#f1f2f4, #0e0f12));
+}
+/* An admin's background behind the card: their colour as the ground,
+   their picture full bleed (dimmed in dark themes as the page is). */
+.sx-card[data-ground='color'], .sx-card[data-ground='image'] { background: var(--signin-ground); }
+.sx-card-art { position: absolute; inset: 0; z-index: -1; overflow: clip; }
+.sx-card-art .sx-picture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.sx-card-art::after { content: ''; position: absolute; inset: 0; background: rgb(0 0 0 / var(--dim)); }
+.sx-card-centre { margin: auto; width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 16px; padding: 12px 0 28px; }
+.sx-card-box, .sx-card-aside {
+  background: var(--sx-surface); border-radius: 14px; border: 1px solid light-dark(rgb(16 24 40 / 7%), rgb(255 255 255 / 9%));
+  box-shadow: 0 1px 2px rgb(16 24 40 / 5%), 0 12px 24px -8px rgb(16 24 40 / 10%), 0 32px 64px -24px rgb(16 24 40 / 18%);
+}
+.sx-card-box { padding: 40px 44px 40px; }
+.sx-card .sx-lockup { --sx-mark: 30px; }
+.sx-card .sx-slogan { font-size: .875rem; color: var(--sx-ink-2); }
+.sx-card-step { animation: sx-card-in .28s cubic-bezier(.2, .8, .2, 1) both; }
+.sx-card h1 { margin: 26px 0 22px; font-size: 1.5rem; font-weight: 650; letter-spacing: -.022em; line-height: 1.2; }
+@keyframes sx-card-in { from { opacity: 0; translate: 18px 0; } }
+/* The one next step, at the card's right edge as on the pages it
+   follows; full width on a phone, under the thumb. */
+.sx-card .sx-actions { align-items: flex-end; margin-top: 6px; }
+.sx-card .sx-actions .sx-btn { min-width: 132px; }
+/* The other way in: one row under the card. */
+.sx-card-aside { overflow: clip; }
+.sx-card .sx-row-btn { width: 100%; min-height: 56px; justify-content: flex-start; gap: 14px; padding: 0 16px 0 22px; border: 0; border-radius: 0; background: none; box-shadow: none; font-weight: 550; font-size: .9375rem; }
+.sx-card .sx-row-btn .sx-btn-label { flex: 1; text-align: left; }
+.sx-card .sx-row-btn .sx-glyph:first-child { width: 22px; height: 22px; color: var(--sx-primary); }
+.sx-card .sx-row-btn .sx-glyph:last-child { color: var(--sx-ink-2); }
+.sx-card .sx-row-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--sx-ink) 4%, transparent); }
+.sx-card .sx-row-btn:focus-visible { outline-offset: -3px; border-radius: 14px; }
+.sx-card .sx-ways { align-items: flex-start; }
+.sx-card .sx-ways .sx-btn { margin-left: -12px; }
+/* The links, on their plate at the lower left. */
+.sx-card-foot { display: flex; justify-content: flex-start; min-height: 44px; padding: 0 8px; }
+.sx-card[data-ground='default'] .sx-plate { box-shadow: none; }
+
+/* A phone: no card to look at, the page itself is the sheet (as the
+   pages it follows do); the next step spans the width. */
+@media (max-width: 520px) {
+  body:has(.sx-card) { background: light-dark(#ffffff, #1a1c20); }
+  .sx-card { background: var(--sx-surface); padding-top: max(20px, var(--safe-top)); }
+  .sx-card-centre { margin: 0 auto; padding-top: 16px; gap: 20px; }
+  .sx-card-box { padding: 12px 8px 4px; border: 0; border-radius: 0; box-shadow: none; }
+  .sx-card h1 { margin-top: 40px; font-size: 1.75rem; }
+  .sx-card .sx-actions { align-items: stretch; }
+  .sx-card-aside { margin: 0 8px; box-shadow: none; border-color: var(--sx-line); }
+  .sx-card-foot { justify-content: center; margin-top: auto; }
+  .sx-card .sx-plate { border: 0; box-shadow: none; padding: 0; }
+  /* An admin's background is a band over the form, which rises over
+     its foot as a sheet. */
+  .sx-card[data-ground='color'], .sx-card[data-ground='image'] { background: var(--sx-surface); padding-top: 0; }
+  /* The band ends under the sheet's rounded head, so none of it shows
+     beside the form. */
+  .sx-card-art { bottom: auto; height: calc(min(24dvh, 200px) + 28px); background: var(--signin-ground); }
+  .sx-card:not([data-ground='default']) .sx-card-centre { margin-top: min(24dvh, 200px); padding: 22px 0 0; position: relative; }
+  .sx-card:not([data-ground='default']) .sx-card-centre::before { content: ''; position: absolute; inset: 0 -16px auto; height: 40px; border-radius: 24px 24px 0 0; background: var(--sx-surface); z-index: -1; }
+  .sx-card:not([data-ground='default']) h1 { margin-top: 26px; }
+}
+@media (max-height: 560px) {
+  .sx-card-box { padding-top: 24px; padding-bottom: 24px; }
+  .sx-card h1, .sx-card:not([data-ground='default']) h1 { margin: 14px 0 14px; }
+  .sx-card .sx-slogan { display: none; }
+}
+/* The keyboard open on a phone: the band gives way. */
+@media (max-width: 520px) and (max-height: 620px) {
+  .sx-card-art { display: none; }
+  .sx-card:not([data-ground='default']) .sx-card-centre { margin-top: 0; padding-top: 16px; }
+  .sx-card:not([data-ground='default']) .sx-card-centre::before { display: none; }
+}
+/* Sign in with a code beside Next, on its row at every width: the card's
+   first step keeps its height (signin-designs.spec, the open keyboard). */
+.sx-card .sx-actions.sx-actions-two { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
+.sx-card .sx-actions.sx-actions-two .sx-btn-quiet { min-width: 0; }

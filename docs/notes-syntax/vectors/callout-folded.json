@@ -1,0 +1,25 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "blockquote",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "markdownInline",
+              "attrs": {
+                "source": "[!tip]-"
+              }
+            },
+            {
+              "type": "text",
+              "text": " Folded Hidden."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

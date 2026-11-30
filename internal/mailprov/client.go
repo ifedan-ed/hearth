@@ -1,0 +1,350 @@
+package mailprov
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Client is Hearth Mail's management API as Hearth uses it: the JMAP
+// registry objects (x:Domain, x:Account) behind POST /jmap/, signed in
+// with an API key of an admin account (a Bearer token). The same API
+// serves inbuxa, the server Hearth Mail is forked from, and Stalwart;
+// the admin capability's name is read from the session.
+type Client struct {
+	base  string
+	token string
+	http  *http.Client
+
+	mu  sync.Mutex
+	cap string
+	// acct is the key's own account id for the capability (the session's
+	// primary account), which the server's inbuxa: methods name.
+	acct string
+}
+
+// NewClient makes a Client for the server at base (its HTTP origin).
+func NewClient(base, token string, hc *http.Client) *Client {
+	if hc == nil {
+		hc = &http.Client{Timeout: 30 * time.Second}
+	}
+	return &Client{base: strings.TrimRight(base, "/"), token: token, http: hc}
+}
+
+// ErrUnavailable: the mail server could not be reached or failed; the
+// work is tried again later, never given up as done.
+var ErrUnavailable = errors.New("mailprov: the mail server is not available")
+
+// Account is a mailbox as Hearth makes it.
+type Account struct {
+	// Name is the address's local part; the address is Name@Domain.
+	Name     string
+	DomainID string
+	Password string
+	// QuotaBytes is the disk quota (0: the server's default).
+	QuotaBytes int64
+	// ExternalID ties it to the Hearth person ("hearth:<user id>"), so
+	// a run that failed halfway finds it again.
+	ExternalID  string
+	Description string
+}
+
+// capability is the server's admin capability, from its JMAP session.
+func (c *Client) capability(ctx context.Context) (string, error) {
+	c.mu.Lock()
+	cp := c.cap
+	c.mu.Unlock()
+	if cp != "" {
+		return cp, nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/jmap/session", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	res, err := c.http.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%w: session HTTP %d", ErrUnavailable, res.StatusCode)
+	}
+	var s struct {
+		Capabilities    map[string]any    `json:"capabilities"`
+		PrimaryAccounts map[string]string `json:"primaryAccounts"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&s); err != nil {
+		return "", err
+	}
+	for _, name := range []string{"urn:inbuxa:jmap", "urn:stalwart:jmap"} {
+		if _, ok := s.Capabilities[name]; ok {
+			c.mu.Lock()
+			c.cap = name
+			c.acct = s.PrimaryAccounts[name]
+			for _, k := range []string{"urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"} {
+				if c.acct == "" {
+					c.acct = s.PrimaryAccounts[k]
+				}
+			}
+			c.mu.Unlock()
+			return name, nil
+		}
+	}
+	return "", errors.New("mailprov: the server offers no management API to this key")
+}
+
+// call makes one JMAP method call and decodes its answer into out. A
+// method error, or anything not created, updated or destroyed, is an
+// error naming the method.
+func (c *Client) call(ctx context.Context, method string, args, out any) error {
+	cp, err := c.capability(ctx)
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(map[string]any{"using": []string{"urn:ietf:params:jmap:core", cp}, "methodCalls": []any{[]any{method, args, "0"}}})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/jmap/", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	if res.StatusCode >= 500 {
+		return fmt.Errorf("%w: %s HTTP %d", ErrUnavailable, method, res.StatusCode)
+	}
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("mailprov: %s answered HTTP %d", method, res.StatusCode)
+	}
+	var r struct {
+		MethodResponses [][]json.RawMessage `json:"methodResponses"`
+	}
+	if err := json.Unmarshal(raw, &r); err != nil || len(r.MethodResponses) != 1 || len(r.MethodResponses[0]) < 2 {
+		return fmt.Errorf("mailprov: %s: an answer it could not read", method)
+	}
+	var name string
+	_ = json.Unmarshal(r.MethodResponses[0][0], &name)
+	if name == "error" {
+		var e struct {
+			Type        string `json:"type"`
+			Description string `json:"description"`
+		}
+		_ = json.Unmarshal(r.MethodResponses[0][1], &e)
+		return fmt.Errorf("mailprov: %s: %s %s", method, e.Type, e.Description)
+	}
+	var set struct {
+		NotCreated   map[string]setError `json:"notCreated"`
+		NotUpdated   map[string]setError `json:"notUpdated"`
+		NotDestroyed map[string]setError `json:"notDestroyed"`
+	}
+	_ = json.Unmarshal(r.MethodResponses[0][1], &set)
+	for _, m := range []map[string]setError{set.NotCreated, set.NotUpdated, set.NotDestroyed} {
+		for _, e := range m {
+			return &SetError{Method: method, Type: e.Type, Description: e.Description, Properties: e.Properties}
+		}
+	}
+	if out != nil {
+		return json.Unmarshal(r.MethodResponses[0][1], out)
+	}
+	return nil
+}
+
+type setError struct {
+	Type        string   `json:"type"`
+	Description string   `json:"description"`
+	Properties  []string `json:"properties"`
+}
+
+// SetError is a change the server refused (an address taken, a quota out
+// of range): not tried again as it stands.
+type SetError struct {
+	Method, Type, Description string
+	// Properties names the properties refused, when the server says.
+	Properties []string
+}
+
+func (e *SetError) Error() string {
+	return fmt.Sprintf("mailprov: %s refused: %s %s %v", e.Method, e.Type, e.Description, e.Properties)
+}
+
+// DomainID is the id of a domain the server hosts; "" when it has none
+// of that name.
+func (c *Client) DomainID(ctx context.Context, name string) (string, error) {
+	var q struct {
+		IDs []string `json:"ids"`
+	}
+	if err := c.call(ctx, "x:Domain/query", map[string]any{"filter": map[string]any{"name": strings.ToLower(name)}}, &q); err != nil {
+		return "", err
+	}
+	if len(q.IDs) == 0 {
+		return "", nil
+	}
+	return q.IDs[0], nil
+}
+
+// ByExternalID is the id of the account Hearth made for externalID, ""
+// for none.
+func (c *Client) ByExternalID(ctx context.Context, externalID string) (string, error) {
+	var q struct {
+		IDs []string `json:"ids"`
+	}
+	if err := c.call(ctx, "x:Account/query", map[string]any{"filter": map[string]any{"externalId": externalID}}, &q); err != nil {
+		return "", err
+	}
+	if len(q.IDs) == 0 {
+		return "", nil
+	}
+	return q.IDs[0], nil
+}
+
+// quotas is an account's quota map: the disk quota only.
+func quotas(bytes int64) map[string]any {
+	if bytes <= 0 {
+		return map[string]any{}
+	}
+	return map[string]any{"maxDiskQuota": bytes}
+}
+
+// Create makes a user account and returns its id.
+func (c *Client) Create(ctx context.Context, a Account) (string, error) {
+	var r struct {
+		Created map[string]struct {
+			ID string `json:"id"`
+		} `json:"created"`
+	}
+	acc := map[string]any{"@type": "User", "name": a.Name, "domainId": a.DomainID, "description": a.Description,
+		"credentials": map[string]any{"0": map[string]any{"@type": "Password", "secret": a.Password}},
+		"roles":       map[string]any{"@type": "User"}, "permissions": map[string]any{"@type": "Inherit"}, "quotas": quotas(a.QuotaBytes),
+		"aliases": map[string]any{}, "memberGroupIds": map[string]any{}, "encryptionAtRest": map[string]any{"@type": "Disabled"},
+		"externalId": a.ExternalID}
+	if err := c.call(ctx, "x:Account/set", map[string]any{"create": map[string]any{"a": acc}}, &r); err != nil {
+		return "", err
+	}
+	id := r.Created["a"].ID
+	if id == "" {
+		return "", errors.New("mailprov: the account was made without an id")
+	}
+	return id, nil
+}
+
+// SetPassword replaces an account's sign-in credentials with one new
+// password: every other password, app password and key of it stops
+// working (a member who left cannot read the mail kept for retention).
+func (c *Client) SetPassword(ctx context.Context, id, password string) error {
+	return c.call(ctx, "x:Account/set", map[string]any{"update": map[string]any{id: map[string]any{
+		"credentials": map[string]any{"0": map[string]any{"@type": "Password", "secret": password}}}}}, nil)
+}
+
+// Name is an account's name (its address's local part).
+func (c *Client) Name(ctx context.Context, id string) (string, error) {
+	var r struct {
+		List []struct {
+			Name string `json:"name"`
+		} `json:"list"`
+	}
+	if err := c.call(ctx, "x:Account/get", map[string]any{"ids": []string{id}, "properties": []string{"name"}}, &r); err != nil {
+		return "", err
+	}
+	if len(r.List) != 1 || r.List[0].Name == "" {
+		return "", errors.New("mailprov: the account has no name")
+	}
+	return r.List[0].Name, nil
+}
+
+// Destroy deletes an account and its mail.
+func (c *Client) Destroy(ctx context.Context, id string) error {
+	return c.call(ctx, "x:Account/set", map[string]any{"destroy": []string{id}}, nil)
+}
+
+// account is the key's own account id (after the session is read).
+func (c *Client) account(ctx context.Context) (string, error) {
+	if _, err := c.capability(ctx); err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.acct, nil
+}
+
+// Hold places a legal hold of the mail server's own on one account
+// (inbuxa:LegalHold: while it is on, the server destroys nothing of the
+// account, whichever client asks, and keeps what is deleted in its
+// archive). reference ties it to the Hearth hold ("hearth:hold:<user
+// id>"); reason is recorded by the server's own audit. It returns the
+// hold's id.
+func (c *Client) Hold(ctx context.Context, accountID, name, reference, reason string) (string, error) {
+	var r struct {
+		Created map[string]struct {
+			ID string `json:"id"`
+		} `json:"created"`
+	}
+	acct, err := c.account(ctx)
+	if err != nil {
+		return "", err
+	}
+	hold := map[string]any{"name": name, "reference": reference, "scope": map[string]any{"accounts": []string{accountID}}}
+	if err := c.call(ctx, "inbuxa:LegalHold/set", map[string]any{"accountId": acct, "create": map[string]any{"h": hold}, "reason": reason}, &r); err != nil {
+		return "", err
+	}
+	id := r.Created["h"].ID
+	if id == "" {
+		return "", errors.New("mailprov: the hold was placed without an id")
+	}
+	return id, nil
+}
+
+// HoldByReference is the id of the active hold with that reference, ""
+// when there is none (a run that placed one and failed before recording
+// it finds it again).
+func (c *Client) HoldByReference(ctx context.Context, reference string) (string, error) {
+	var r struct {
+		List []struct {
+			ID        string `json:"id"`
+			Reference string `json:"reference"`
+			Released  bool   `json:"released"`
+		} `json:"list"`
+	}
+	acct, err := c.account(ctx)
+	if err != nil {
+		return "", err
+	}
+	if err := c.call(ctx, "inbuxa:LegalHold/get", map[string]any{"accountId": acct, "ids": nil, "properties": []string{"id", "reference", "released"}}, &r); err != nil {
+		return "", err
+	}
+	for _, h := range r.List {
+		if h.Reference == reference && !h.Released {
+			return h.ID, nil
+		}
+	}
+	return "", nil
+}
+
+// Release releases a hold (the server keeps it, read-only, for its
+// audit, with reason as the release's reason); the account's deleted
+// items follow the server's retention again.
+func (c *Client) Release(ctx context.Context, holdID, reason string) error {
+	acct, err := c.account(ctx)
+	if err != nil {
+		return err
+	}
+	return c.call(ctx, "inbuxa:LegalHold/set", map[string]any{"accountId": acct, "update": map[string]any{holdID: map[string]any{
+		"released": true}}, "reason": reason}, nil)
+}

@@ -1,0 +1,232 @@
+// Package pim holds calendars, address books and task lists: the store
+// that CalDAV, CardDAV and the web app all read and write, so a change made
+// in one is seen by the others at once.
+//
+// A collection is a calendar (events and tasks), an address book, or a
+// subscription to a calendar elsewhere. Each holds resources as the text a
+// client sent (iCalendar or vCard), checked on the way in and indexed by
+// the few things the server searches by: UID, the time span a calendar
+// object covers (every occurrence included), and the words search reads.
+//
+// Who may see what is decided here and nowhere else: the owner has
+// everything; a share gives read or read and write to a person, a group or
+// a team; a subscription is read-only for everyone (only its refresh
+// writes). Other packages hook in after each change (scheduling, reminders,
+// live updates) through Hook.
+package pim
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+)
+
+// Kinds of collection.
+const (
+	KindCalendar     = "calendar"
+	KindAddressBook  = "addressbook"
+	KindSubscription = "subscription"
+)
+
+// Access to a collection.
+type Access int
+
+const (
+	// AccessNone: not visible.
+	AccessNone Access = iota
+	// AccessRead: read its resources.
+	AccessRead
+	// AccessWrite: also add, change and delete resources.
+	AccessWrite
+	// AccessOwner: also change, share and delete the collection.
+	AccessOwner
+)
+
+// MaxObjectSize bounds one resource (a contact with a photo fits easily).
+const MaxObjectSize = 10 << 20
+
+// Refusals.
+var (
+	ErrNotFound     = fault.New(404, "not_found", "Not found")
+	ErrForbidden    = fault.New(403, "no_permission", "You may not do that here")
+	ErrExists       = fault.Conflict("exists", "Something with this name is already there")
+	ErrPrecondition = fault.New(412, "precondition_failed", "It changed in the meantime; reload and try again")
+	ErrUIDConflict  = fault.Conflict("uid_conflict", "Another item in this collection has the same UID")
+	ErrTooLarge     = fault.New(413, "too_large", "This item is too large")
+	ErrWrongKind    = fault.Invalid("wrong_kind", "This item does not belong in this kind of collection")
+	ErrLastOne      = fault.Conflict("last_collection", "Keep at least one calendar and one address book")
+	ErrBadZone      = fault.Invalid("timezone", "Unknown time zone")
+)
+
+// Invalid is a resource that is not valid iCalendar or vCard, or breaks a
+// CalDAV or CardDAV rule (the DAV layer turns it into the precondition the
+// RFC names).
+type Invalid struct{ Reason string }
+
+func (e *Invalid) Error() string { return "invalid: " + e.Reason }
+
+// AsInvalid reports whether err is a refused resource.
+func AsInvalid(err error) (*Invalid, bool) {
+	var i *Invalid
+	ok := errors.As(err, &i)
+	return i, ok
+}
+
+// User is who is asking.
+type User struct {
+	ID       int64
+	Username string
+	// Email is their address (scheduling knows them by it).
+	Email       string
+	DisplayName string
+	Guest       bool
+	// Zone is their time zone, for floating times; nil is UTC.
+	Zone *time.Location
+}
+
+// Collection is a calendar, address book or subscription as one user sees
+// it (their own colour and name for a shared one).
+type Collection struct {
+	ID          int64      `json:"id"`
+	OwnerID     int64      `json:"ownerId"`
+	OwnerName   string     `json:"owner"`
+	Kind        string     `json:"kind"`
+	URI         string     `json:"uri"`
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	Color       string     `json:"color"`
+	Order       int32      `json:"order"`
+	TimeZone    string     `json:"timeZone"`
+	Components  []string   `json:"components"`
+	SyncToken   int64      `json:"syncToken"`
+	Access      Access     `json:"-"`
+	Writable    bool       `json:"writable"`
+	Owned       bool       `json:"owned"`
+	Hidden      bool       `json:"hidden"`
+	SourceURL   string     `json:"sourceUrl,omitempty"`
+	Refresh     int32      `json:"refreshSeconds,omitempty"`
+	RefreshedAt *time.Time `json:"refreshedAt,omitempty"`
+	RefreshErr  string     `json:"refreshError,omitempty"`
+	Published   bool       `json:"published"`
+	PublishTok  string     `json:"-"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
+	// Own values, before a sharee's preferences replaced them.
+	OwnName  string `json:"-"`
+	OwnColor string `json:"-"`
+}
+
+// Has says whether a calendar takes this component.
+func (c Collection) Has(comp string) bool {
+	if c.Kind == KindAddressBook {
+		return comp == CompCard
+	}
+	for _, x := range c.Components {
+		if x == comp {
+			return true
+		}
+	}
+	return false
+}
+
+// Object is one stored resource.
+type Object struct {
+	ID           int64
+	CollectionID int64
+	URI          string
+	UID          string
+	ETag         string
+	Component    string
+	Data         string
+	Size         int32
+	Modified     time.Time
+	Created      time.Time
+	Start, End   *time.Time
+	Title        string
+}
+
+func objectOf(r store.PimObject) Object {
+	return Object{ID: r.ID, CollectionID: r.CollectionID, URI: r.Uri, UID: r.Uid, ETag: r.Etag, Component: r.Component,
+		Data: r.Data, Size: r.Size, Modified: r.ModifiedAt, Created: r.CreatedAt, Start: r.FirstStart, End: r.LastEnd, Title: r.Title}
+}
+
+// Change is what a Hook hears: a resource added, changed or deleted. Old
+// is nil for an addition, New nil for a deletion.
+type Change struct {
+	Actor      User
+	Collection Collection
+	Old, New   *Object
+	// Origin says who made it: "dav", "web", "import", "subscription",
+	// "scheduling" (a hook's own writes, which it skips), OriginMigration.
+	Origin string
+	// NoScheduleReply as in Put.
+	NoScheduleReply bool
+}
+
+// OriginMigration marks a copy brought over from another server (the
+// Nextcloud importer, internal/ncimport). It is stored exactly as it came
+// and schedules nothing: its invitations and answers were sent long ago by
+// the server it came from, and sending them again would mail every
+// attendee of years of meetings. Reminders still follow it, from now on
+// only (internal/pim/sched).
+const OriginMigration = "migration"
+
+// Hook runs after a change is committed. Errors are logged, not returned:
+// the change has happened.
+type Hook interface {
+	Changed(ctx context.Context, c Change)
+}
+
+// Guard runs before a calendar resource is stored and may change it or
+// refuse it (scheduling uses it: an attendee may change only their own
+// reply). data is the text about to be stored.
+type Guard interface {
+	BeforeStore(ctx context.Context, actor User, coll Collection, old *Object, data []byte, origin string) ([]byte, error)
+}
+
+// Publisher sends live updates (internal/events.Hub).
+type Publisher interface {
+	Publish(ctx context.Context, users []int64, sessions []string, typ string, data any) error
+}
+
+// Service is the store.
+type Service struct {
+	pool   *pgxpool.Pool
+	q      *store.Queries
+	log    *slog.Logger
+	hooks  []Hook
+	guards []Guard
+	events Publisher
+	now    func() time.Time
+}
+
+// Deps is what the Service is built from.
+type Deps struct {
+	Pool   *pgxpool.Pool
+	Log    *slog.Logger
+	Events Publisher
+}
+
+// New makes the Service.
+func New(d Deps) *Service {
+	return &Service{pool: d.Pool, q: store.New(d.Pool), log: d.Log, events: d.Events, now: time.Now}
+}
+
+// AddHook adds a hook run after every change.
+func (s *Service) AddHook(h Hook) { s.hooks = append(s.hooks, h) }
+
+// AddGuard adds a check run before calendar resources are stored.
+func (s *Service) AddGuard(g Guard) { s.guards = append(s.guards, g) }
+
+// etagOf is a resource's entity tag: its text's hash.
+func etagOf(data []byte) string {
+	h := sha256.Sum256(data)
+	return hex.EncodeToString(h[:16])
+}

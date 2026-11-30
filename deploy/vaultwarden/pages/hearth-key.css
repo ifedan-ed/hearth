@@ -1,0 +1,73 @@
+/* Hearth's key page on the vault's address (hearth-key.js): Hearth's look
+   in miniature, with the values of web/src/styles.css's tokens (this
+   page cannot load Hearth's stylesheet from another address under its
+   policy, and needs a dozen lines of it). Light and dark follow the
+   system, as Hearth's "system" theme. */
+:root {
+  --brand: #0082c9;
+  --bg: #ffffff;
+  --text: #222222;
+  --muted: #6b6b6b;
+  --border: #ededed;
+  --accent: #0070ad;
+  --accent-hover: #006298;
+  --accent-text: #ffffff;
+  --danger: #c90000;
+  --focus: #222222;
+  --shadow: 0 0 10px rgb(77 77 77 / 30%);
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, Oxygen-Sans, Cantarell, Ubuntu, 'Helvetica Neue', 'Noto Sans', 'Liberation Sans', Arial, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #171717;
+    --text: #ebebeb;
+    --muted: #999999;
+    --border: #292929;
+    --accent: #2e99d3;
+    --accent-hover: #4da8d9;
+    --accent-text: #000000;
+    --danger: #ff6f6f;
+    --focus: #ebebeb;
+    --shadow: 0 0 10px rgb(0 0 0 / 60%);
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100dvh; }
+body {
+  display: grid;
+  place-items: center;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  font: 15px/1.5 var(--font);
+  color: var(--text);
+  background: linear-gradient(170deg, color-mix(in srgb, var(--brand) 82%, #000000) 0%, var(--brand) 45%, color-mix(in srgb, var(--brand) 80%, #ffffff) 100%);
+}
+.card {
+  width: min(100%, 380px);
+  padding: 32px 28px 28px;
+  border-radius: 16px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+.mark { width: 48px; height: 48px; }
+.mark rect { fill: var(--brand); }
+.mark path { fill: #ffffff; }
+h1 { margin: 12px 0 20px; font-size: 20px; font-weight: 600; }
+.error { margin: 0 0 16px; color: var(--danger); }
+button {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--accent-hover); }
+button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: default; }

@@ -1,0 +1,95 @@
+/* Contacts: navigation | list | the contact. On a phone the list, or
+   the contact, fills the screen. */
+
+/* The content holds the list column and the open contact, in the
+   frame's height (each scrolls on its own). */
+.contacts-body { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: var(--frame-h); }
+.contacts:not(.has-pane) .contacts-body { grid-template-columns: minmax(0, 1fr); }
+
+/* min-width 0: as a grid item it was as wide as its longest name, which on a phone pushed the list and its search box past the window. */
+.clist-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--border); }
+.contacts:not(.has-pane) .clist-col { border-right: 0; }
+.clist-head { display: flex; gap: 6px; align-items: center; padding: 8px 8px 6px; }
+.clist { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 24px; overscroll-behavior: contain; }
+.clist-empty { padding: 12px; }
+.crow { display: flex; align-items: center; gap: 10px; height: 60px; box-sizing: border-box; padding: 0 8px; border-radius: var(--radius-sm); color: var(--text); text-decoration: none; position: relative; }
+.crow:hover { background: var(--surface-2); }
+.crow.active { background: var(--accent-soft); }
+.crow.active::before { content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: var(--radius-xs); background: var(--accent); }
+.crow-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.crow-name, .crow-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crow-name { font-weight: 500; }
+.crow-sub { color: var(--muted); font-size: var(--font-size-300); min-height: 1.2em; }
+img.cphoto { border-radius: 50%; object-fit: cover; flex: none; background: var(--surface-2); }
+
+.cpane { min-width: 0; overflow: auto; background: var(--surface); }
+.cdetails, .ceditor, .cdupes { max-width: 760px; margin: 0 auto; padding: 16px 28px 64px; display: flex; flex-direction: column; gap: 16px; }
+.cdetails-head { display: flex; gap: 20px; align-items: center; }
+.cdetails-head h1 { margin: 0 0 4px; font-size: var(--font-size-600); overflow-wrap: anywhere; }
+@media (max-width: 720px) { .cdetails-head h1 { font-size: var(--font-size-500); } }
+.cdetails-head p { margin: 2px 0; }
+.cbook { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--font-size-300); }
+.cfacts { display: flex; flex-direction: column; gap: 4px; }
+.cfact { display: flex; gap: 16px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius-sm); }
+.cfact:hover { background: var(--surface-2); }
+.cfact > svg { color: var(--muted); margin-top: 4px; flex: none; }
+.cfact-label { font-size: var(--font-size-200); color: var(--muted); }
+.cfact-value { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+a.cfact-value { color: var(--accent); text-decoration: none; }
+/* A phone number or address to tap: 44 px tall on a touch screen. */
+@media (pointer: coarse) { a.cfact-value { display: inline-flex; align-items: center; min-height: 44px; } }
+a.cfact-value:hover { text-decoration: underline; }
+.cgroups h2 { font-size: var(--font-size-200); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
+.cgroup-add { display: flex; gap: 6px; margin-top: 10px; max-width: 420px; }
+.cgroup-add input { flex: 1; min-height: 38px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+
+/* editor */
+.ceditor .csection { border: 0; border-top: 1px solid var(--border); padding: 16px 0 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+.ceditor .csection legend { font-weight: 600; padding: 0 8px 0 0; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.typed { display: flex; flex-direction: column; gap: 8px; }
+.typed-row { display: flex; gap: 8px; align-items: center; }
+.typed-row select { flex: none; width: 120px; min-height: 40px; }
+.typed-row input { flex: 1; min-width: 0; min-height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.typed-row input:focus, .cgroup-add input:focus, .ceditor textarea:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent); }
+.addr { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.ceditor textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
+.bday { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.field .bday input[type=date] { width: auto; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.cphoto-edit { display: flex; align-items: center; gap: 16px; }
+.cphoto-none { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--muted); flex: none; }
+.cphoto-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ceditor-foot { padding-top: 8px; }
+
+/* duplicates */
+.dupe-sets { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.dupe-set { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 10px; background: var(--surface); }
+.dupe-set fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.dupe-why { display: flex; gap: 6px; flex-wrap: wrap; }
+.dupe-card { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); cursor: pointer; }
+.dupe-card .crow-text { min-width: 0; }
+.dupe-card.on { border-color: var(--accent); background: var(--accent-soft); }
+.dupe-card input { accent-color: var(--accent); }
+.dupe-book { display: flex; align-items: center; gap: 6px; font-size: var(--font-size-200); color: var(--muted); white-space: nowrap; }
+.dupe-open { font-size: var(--font-size-300); color: var(--accent); }
+
+.import-failed { margin: 0; padding-left: 16px; max-height: 240px; overflow: auto; font-size: var(--font-size-300); }
+
+@media (max-width: 1100px) {
+  .contacts-body { grid-template-columns: 280px minmax(0, 1fr); }
+  .cdetails, .ceditor, .cdupes { padding: 12px 16px 64px; }
+}
+@media (max-width: 720px) {
+  .contacts-body, .contacts:not(.has-pane) .contacts-body { grid-template-columns: 1fr; }
+  .contacts.has-pane .clist-col { display: none; }
+  .clist-col { border-right: 0; }
+  .clist-head { padding: 6px 6px 6px; }
+  .clist { padding: 0 4px 24px; }
+  .cdetails, .ceditor, .cdupes { padding: 4px 16px 64px; gap: 16px; }
+  .cdetails-head { flex-direction: column; text-align: center; gap: 10px; }
+  .cdetails-head .cbook { justify-content: center; }
+  .grid2 { grid-template-columns: 1fr; }
+  .typed-row select { width: 112px; }
+  .cphoto-edit { flex-direction: column; align-items: flex-start; }
+  .dupe-book { display: none; }
+}

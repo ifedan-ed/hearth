@@ -1,0 +1,16 @@
+/* A document's text on a confirmation card (DocText.tsx): its own
+   chunk. The renderer's own rules (ui/markdown/markdown.css) made
+   compact: headings a step above the card's text, tight margins, and
+   the text clipped to a few lines, fading out, until Show all. */
+.cp-doc { max-height: 8.6em; overflow: hidden; }
+.cp-doc[data-open] { max-height: none; }
+.cp-doc-clip { -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent); mask-image: linear-gradient(to bottom, #000 62%, transparent); }
+.cp-doc-md { line-height: 1.45; }
+.cp-doc-md h1, .cp-doc-md h2, .cp-doc-md h3, .cp-doc-md h4, .cp-doc-md h5, .cp-doc-md h6 { margin: .6em 0 .25em; line-height: 1.3; font-weight: 600; border: 0; padding: 0; }
+.cp-doc-md h1 { font-size: 1.08rem; }
+.cp-doc-md h2 { font-size: 1.02rem; }
+.cp-doc-md h3, .cp-doc-md h4, .cp-doc-md h5, .cp-doc-md h6 { font-size: 1rem; }
+.cp-doc-md p, .cp-doc-md ul, .cp-doc-md ol, .cp-doc-md blockquote, .cp-doc-md pre, .cp-doc-md .md-table { margin: 0 0 .45em; }
+.cp-doc-md table { font-size: .88rem; }
+.cp-doc-md th, .cp-doc-md td { padding: 3px 8px; }
+.cp-doc-more { align-self: start; margin: 2px 0 0 -10px; }

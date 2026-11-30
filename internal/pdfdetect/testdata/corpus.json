@@ -1,0 +1,1197 @@
+[
+ {
+  "name": "cia-foia-cert-identity.pdf",
+  "sha256": "805a638ecae2b86dd1fe0e69de2ae7ee3215eb26b6da7983cf95f7225e384c44",
+  "source": "CIA Information and Privacy Coordinator, FOIA Certification of Identity",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "flat",
+   "gov",
+   "us"
+  ],
+  "places": [
+   {
+    "page": 1,
+    "kind": "signature",
+    "box": [
+     126,
+     694,
+     359,
+     716
+    ]
+   },
+   {
+    "page": 1,
+    "kind": "date",
+    "box": [
+     405,
+     700,
+     565,
+     716
+    ]
+   }
+  ],
+  "quick": true,
+  "committed_from": "https://web.archive.org/web/2024id_/https://www.cia.gov/readingroom/docs/FOIACertofIdentity.pdf"
+ },
+ {
+  "name": "commonpaper-mutual-nda.pdf",
+  "url": "https://commonpaper.com/standards/mutual-nda/1.0/mutual-nda-cover-page-and-standard-terms-pdf",
+  "sha256": "8d31fe0e0eb96649b180ec4f6eec84617ff2d499576f8dccde981e58c5a829d6",
+  "source": "Common Paper, Mutual Non-Disclosure Agreement v1.0 (cover page + standard terms)",
+  "licence": "CC BY 4.0, stated in the PDF footer ('free to use under CC BY 4.0') and on commonpaper.com/standards",
+  "features": [
+   "acroform",
+   "contract",
+   "multi-signer",
+   "us"
+  ],
+  "places": []
+ },
+ {
+  "name": "de-bmf-vordruck-ezva.pdf",
+  "url": "https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Weitere_Steuerthemen/Altersvorsorge/2026-10-26-vordruck-ezva.pdf?__blob=publicationFile&v=2",
+  "sha256": "42d5ba8f98b93b3908138725c362f8a4d99a036fd9de483000de101ff5dca73e",
+  "source": "Bundesministerium der Finanzen, Vordruck 'Erklärung zur Veranlagung von Alterseinkünften' 2026 (Anlage zum BMF-Schreiben vom 26.10.2026)",
+  "licence": "Amtliches Werk, §5 Abs. 1 UrhG: Vordruckmuster bekanntgemacht als Anlage eines BMF-Schreibens (amtlicher Erlass/Bekanntmachung), no copyright",
+  "features": [
+   "acroform",
+   "gov",
+   "de",
+   "tax",
+   "multi-signer"
+  ],
+  "places": [
+   {
+    "page": 3,
+    "kind": "signature",
+    "box": [
+     66,
+     605,
+     558,
+     636
+    ]
+   }
+  ]
+ },
+ {
+  "name": "fr-cerfa-15776.pdf",
+  "url": "https://www.formulaires.service-public.gouv.fr/gf/cerfa_15776.do",
+  "sha256": "c28daa99c33ce605a93b50cdbc2cabfc52ee489b3ff236b27071d9dec4061ae7",
+  "source": "Ministère de l'Intérieur / DILA (France), cerfa 15776*02, Certificat de cession d'un véhicule d'occasion",
+  "licence": "Licence Ouverte / Etalab 2.0: service-public.gouv.fr mentions légales 'Sauf mention contraire, tous les contenus de ce site sont sous licence etalab-2.0'",
+  "features": [
+   "flat",
+   "gov",
+   "fr",
+   "contract",
+   "multi-signer"
+  ],
+  "places": [
+   {
+    "page": 1,
+    "kind": "text",
+    "box": [
+     64,
+     498,
+     181,
+     514
+    ]
+   },
+   {
+    "page": 1,
+    "kind": "date",
+    "box": [
+     192,
+     498,
+     277,
+     514
+    ]
+   },
+   {
+    "page": 1,
+    "kind": "signature",
+    "box": [
+     393,
+     535,
+     563,
+     576
+    ]
+   },
+   {
+    "page": 1,
+    "kind": "text",
+    "box": [
+     64,
+     753,
+     181,
+     769
+    ]
+   },
+   {
+    "page": 1,
+    "kind": "date",
+    "box": [
+     192,
+     753,
+     277,
+     769
+    ]
+   },
+   {
+    "page": 1,
+    "kind": "signature",
+    "box": [
+     390,
+     785,
+     563,
+     830
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "text",
+    "box": [
+     64,
+     498,
+     181,
+     514
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "date",
+    "box": [
+     192,
+     498,
+     277,
+     514
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "signature",
+    "box": [
+     393,
+     535,
+     563,
+     576
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "text",
+    "box": [
+     64,
+     753,
+     181,
+     769
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "date",
+    "box": [
+     192,
+     753,
+     277,
+     769
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "signature",
+    "box": [
+     390,
+     785,
+     563,
+     830
+    ]
+   }
+  ]
+ },
+ {
+  "name": "fs-1200.pdf",
+  "url": "https://fiscal.treasury.gov/system/files/files/forms/FS_Form_1200.pdf",
+  "sha256": "675ad160372a8bb1aa6475b92b644598deed8cc17e4f22bb7669b30b8c6ee336",
+  "source": "Treasury Bureau of the Fiscal Service, FS Form 1200, Go Direct Sign-Up Form for Direct Deposit of Federal Benefit Payments",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "acroform",
+   "gov",
+   "us",
+   "bank",
+   "multi-signer"
+  ],
+  "places": [
+   {
+    "page": 1,
+    "kind": "signature",
+    "box": [
+     91,
+     626,
+     218,
+     657
+    ]
+   },
+   {
+    "page": 1,
+    "kind": "date",
+    "box": [
+     240,
+     626,
+     297,
+     657
+    ]
+   },
+   {
+    "page": 1,
+    "kind": "signature",
+    "box": [
+     365,
+     627,
+     491,
+     657
+    ]
+   },
+   {
+    "page": 1,
+    "kind": "date",
+    "box": [
+     514,
+     627,
+     570,
+     657
+    ]
+   }
+  ]
+ },
+ {
+  "name": "fw4.pdf",
+  "url": "https://www.irs.gov/pub/irs-pdf/fw4.pdf",
+  "sha256": "92444d8856ce55d9e25dca8b6d1420634fc68b11e1ab1f760916ea29ddd312b2",
+  "source": "IRS, Form W-4, Employee's Withholding Certificate",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "acroform",
+   "xfa",
+   "gov",
+   "us",
+   "tax"
+  ],
+  "places": [
+   {
+    "page": 1,
+    "kind": "signature",
+    "box": [
+     100,
+     678,
+     440,
+     701
+    ]
+   },
+   {
+    "page": 1,
+    "kind": "date",
+    "box": [
+     460,
+     685,
+     576,
+     701
+    ]
+   }
+  ]
+ },
+ {
+  "name": "gsa-sf-1449.pdf",
+  "url": "https://www.gsa.gov/system/files/SF1449-21.pdf",
+  "sha256": "2d725178981fb221c19b25a254e660d94231e7fb78934ea726fa7bbaf0247c7d",
+  "source": "GSA, Standard Form 1449, Solicitation/Contract/Order for Commercial Products and Commercial Services",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "acroform",
+   "xfa",
+   "gov",
+   "us",
+   "contract",
+   "multi-signer"
+  ],
+  "places": []
+ },
+ {
+  "name": "hud-52517.pdf",
+  "sha256": "3a0ea9b1e83ea3ec6f94f776c39d1c8e89e1b943022f229a95a4468f18813046",
+  "source": "HUD, Form HUD-52517, Request for Tenancy Approval, Housing Choice Voucher Program",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "flat",
+   "gov",
+   "us",
+   "tenancy",
+   "multi-signer"
+  ],
+  "places": [
+   {
+    "page": 2,
+    "kind": "name",
+    "box": [
+     29,
+     569,
+     306,
+     599
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "name",
+    "box": [
+     306,
+     569,
+     583,
+     599
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "signature",
+    "box": [
+     29,
+     599,
+     306,
+     635
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "signature",
+    "box": [
+     306,
+     599,
+     583,
+     635
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "date",
+    "box": [
+     200,
+     702,
+     306,
+     734
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "date",
+    "box": [
+     479,
+     702,
+     583,
+     734
+    ]
+   }
+  ],
+  "quick": true,
+  "committed_from": "https://www.hud.gov/sites/dfiles/OCHCO/documents/52517ENG.pdf"
+ },
+ {
+  "name": "hud-52641.pdf",
+  "url": "https://www.hud.gov/sites/dfiles/OCHCO/documents/52641.pdf",
+  "sha256": "28cfe6236c725c20f770e95631c8da8cf7e02675c2b6ebae3d8679cacbbbd335",
+  "source": "HUD, Form HUD-52641, Housing Assistance Payments (HAP) Contract, Section 8 Tenant-Based Assistance",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "acroform",
+   "gov",
+   "us",
+   "contract",
+   "tenancy",
+   "multi-signer"
+  ],
+  "places": []
+ },
+ {
+  "name": "irs-1040.pdf",
+  "url": "https://www.irs.gov/pub/irs-pdf/f1040.pdf",
+  "sha256": "3d31c226df0d189ced80e039d01cf0f8820c1019681a0f0ca6264de277b7e982",
+  "source": "IRS, Form 1040, U.S. Individual Income Tax Return",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "acroform",
+   "xfa",
+   "gov",
+   "us",
+   "tax",
+   "multi-signer"
+  ],
+  "places": [
+   {
+    "page": 2,
+    "kind": "signature",
+    "box": [
+     90,
+     645,
+     273,
+     665
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "date",
+    "box": [
+     273,
+     645,
+     323,
+     665
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "signature",
+    "box": [
+     90,
+     676,
+     273,
+     694
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "date",
+    "box": [
+     273,
+     676,
+     323,
+     694
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "signature",
+    "box": [
+     225,
+     717,
+     393,
+     731
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "date",
+    "box": [
+     393,
+     717,
+     450,
+     731
+    ]
+   }
+  ]
+ },
+ {
+  "name": "irs-2848.pdf",
+  "sha256": "14377021f95856c453d903aae6a178d8371b3a96e65c28418862394d9f8c2d8e",
+  "source": "IRS, Form 2848, Power of Attorney and Declaration of Representative",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "acroform",
+   "xfa",
+   "gov",
+   "us",
+   "tax",
+   "multi-signer"
+  ],
+  "places": [
+   {
+    "page": 2,
+    "kind": "signature",
+    "box": [
+     36,
+     216,
+     260,
+     240
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "date",
+    "box": [
+     273,
+     216,
+     346,
+     240
+    ]
+   }
+  ],
+  "quick": true,
+  "committed_from": "https://www.irs.gov/pub/irs-pdf/f2848.pdf"
+ },
+ {
+  "name": "irs-4506c.pdf",
+  "url": "https://www.irs.gov/pub/irs-pdf/f4506c.pdf",
+  "sha256": "5a5dfb4d1fd69341cc638955626956a9413c003a4b86d8b0bddb0dc7997fd2e1",
+  "source": "IRS, Form 4506-C, IVES Request for Transcript of Tax Return",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "acroform",
+   "xfa",
+   "gov",
+   "us",
+   "tax",
+   "bank",
+   "multi-signer"
+  ],
+  "places": []
+ },
+ {
+  "name": "sba-413.pdf",
+  "url": "https://web.archive.org/web/2025id_/https://www.sba.gov/sites/default/files/2025-02/SBAForm413.pdf",
+  "sha256": "e936bae79c4511db3b43d8ca2f3e79b154460a1988eefd2ada42b5ba58120f1f",
+  "source": "SBA, Form 413, Personal Financial Statement",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "acroform",
+   "gov",
+   "us",
+   "bank",
+   "multi-signer"
+  ],
+  "places": []
+ },
+ {
+  "name": "scan-cia-beneficiary.pdf",
+  "url": "https://web.archive.org/web/20250226004329id_/https://www.cia.gov/readingroom/docs/CIA-RDP57-00384R000500140103-0.pdf",
+  "sha256": "38a36e6274bc1926f9afb08957f54055ca3cbc0158b3e6f262b6ddb1059c810a",
+  "source": "US Civil Service Commission, Form 2806-1 (Dec 1939), Designation, Change, or Revocation of Beneficiary (blank; CIA CREST release CIA-RDP57-00384R000500140103-0)",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105; also pre-1940 government form, released in CIA FOIA reading room",
+  "features": [
+   "flat",
+   "scan",
+   "gov",
+   "us",
+   "multi-signer",
+   "witness"
+  ],
+  "places": [
+   {
+    "page": 1,
+    "kind": "signature",
+    "box": [
+     290,
+     400,
+     532,
+     428
+    ]
+   },
+   {
+    "page": 1,
+    "kind": "signature",
+    "box": [
+     28,
+     563,
+     265,
+     585
+    ]
+   },
+   {
+    "page": 1,
+    "kind": "signature",
+    "box": [
+     28,
+     590,
+     265,
+     608
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "signature",
+    "box": [
+     290,
+     400,
+     532,
+     428
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "signature",
+    "box": [
+     28,
+     563,
+     265,
+     585
+    ]
+   },
+   {
+    "page": 2,
+    "kind": "signature",
+    "box": [
+     28,
+     590,
+     265,
+     608
+    ]
+   }
+  ]
+ },
+ {
+  "name": "sf-1199a.pdf",
+  "url": "https://www.gsa.gov/system/files/2026-04/SF1199A-24.pdf",
+  "sha256": "be844b114e17ae2a340eeead10a9e1a2415c72c3765dce99944e8afda564ffe3",
+  "source": "GSA/Treasury Fiscal Service, Standard Form 1199A, Direct Deposit Sign-Up Form",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "acroform",
+   "xfa",
+   "gov",
+   "us",
+   "bank",
+   "multi-signer"
+  ],
+  "places": []
+ },
+ {
+  "name": "sf-312.pdf",
+  "url": "https://www.gsa.gov/system/files/2024-06/SF312-23.pdf",
+  "sha256": "333a38bb41abd80059c450c5c5213249f190ae934f5c05e7effeb80f84b7ea94",
+  "source": "GSA/ODNI, Standard Form 312, Classified Information Nondisclosure Agreement",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "acroform",
+   "xfa",
+   "gov",
+   "us",
+   "contract",
+   "multi-signer",
+   "witness"
+  ],
+  "places": []
+ },
+ {
+  "name": "sf-3881.pdf",
+  "url": "https://www.gsa.gov/system/files/SF3881-03b.pdf",
+  "sha256": "de55a3bec8ee4d78d379933f85845853e4610e50eafeb99850f3b546cc2b7d15",
+  "source": "GSA/Treasury, Standard Form 3881, ACH Vendor/Miscellaneous Payment Enrollment Form",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "acroform",
+   "xfa",
+   "gov",
+   "us",
+   "bank",
+   "multi-signer"
+  ],
+  "places": []
+ },
+ {
+  "name": "ssa-827.pdf",
+  "url": "https://web.archive.org/web/2025id_/https://www.ssa.gov/forms/ssa-827.pdf",
+  "sha256": "057687b0fff02cb75a6125b8ea47b974241845a76226a24c635ceb37f7447c82",
+  "source": "SSA, Form SSA-827, Authorization to Disclose Information to the Social Security Administration",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "acroform",
+   "xfa",
+   "gov",
+   "us",
+   "multi-signer",
+   "witness",
+   "encrypted"
+  ],
+  "places": []
+ },
+ {
+  "name": "uk-dwp-winter-fuel.pdf",
+  "url": "https://assets.publishing.service.gov.uk/media/6a998794f5b35599aec191ba/winter-fuel-payment-form-2026-to-2027.pdf",
+  "sha256": "50e698b1d38ea6205c91a14360ca62cb7c16bc635e9570994b161287d292767f",
+  "source": "DWP, Winter Fuel Payment claim form 2026 to 2027",
+  "licence": "Crown copyright, Open Government Licence v3.0 (stated on gov.uk / assets.publishing.service.gov.uk publication pages)",
+  "features": [
+   "acroform",
+   "gov",
+   "uk"
+  ],
+  "places": []
+ },
+ {
+  "name": "uk-hmrc-64-8.pdf",
+  "url": "https://assets.publishing.service.gov.uk/media/66b357e8ce1fd0da7b593443/form_64_8_042024_B.pdf",
+  "sha256": "9b52438ecc4d9e4aa4e67d4a61c21043b5419b755c111dcddf76b9fb1abaafc4",
+  "source": "HMRC, Form 64-8, Authorising your agent",
+  "licence": "Crown copyright, Open Government Licence v3.0 (stated on gov.uk / assets.publishing.service.gov.uk publication pages)",
+  "features": [
+   "acroform",
+   "gov",
+   "uk",
+   "tax",
+   "multi-signer"
+  ],
+  "places": [
+   {
+    "page": 1,
+    "kind": "signature",
+    "box": [
+     82,
+     596,
+     289,
+     631
+    ]
+   },
+   {
+    "page": 1,
+    "kind": "date",
+    "box": [
+     63,
+     632,
+     289,
+     646
+    ]
+   }
+  ]
+ },
+ {
+  "name": "uk-model-tenancy.pdf",
+  "url": "https://web.archive.org/web/2024id_/https://assets.publishing.service.gov.uk/media/62b17a918fa8f53571e130a9/Model_agreement_for_a_shorthold_assured_tenancy.pdf",
+  "sha256": "b869463a83f43741d0a53f9045ffa8621da9fa6978f1325cb6b8fd361a06ed60",
+  "source": "MHCLG (UK), Model agreement for a shorthold assured tenancy and accompanying guidance (print version)",
+  "licence": "Crown copyright, Open Government Licence v3.0 (stated on gov.uk / assets.publishing.service.gov.uk publication pages); gov.uk has since withdrawn the page (410), copy from Wayback",
+  "features": [
+   "flat",
+   "gov",
+   "uk",
+   "tenancy",
+   "contract",
+   "multi-signer",
+   "witness"
+  ],
+  "places": [
+   {
+    "page": 53,
+    "kind": "signature",
+    "box": [
+     126,
+     374,
+     310,
+     389
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "name",
+    "box": [
+     234,
+     388,
+     310,
+     403
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "date",
+    "box": [
+     120,
+     443,
+     300,
+     458
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "signature",
+    "box": [
+     126,
+     484,
+     310,
+     499
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "name",
+    "box": [
+     234,
+     498,
+     310,
+     513
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "date",
+    "box": [
+     120,
+     553,
+     300,
+     568
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "signature",
+    "box": [
+     126,
+     594,
+     310,
+     609
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "name",
+    "box": [
+     234,
+     608,
+     310,
+     623
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "date",
+    "box": [
+     120,
+     663,
+     300,
+     678
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "signature",
+    "box": [
+     368,
+     374,
+     552,
+     389
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "name",
+    "box": [
+     473,
+     388,
+     552,
+     403
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "date",
+    "box": [
+     362,
+     443,
+     542,
+     458
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "signature",
+    "box": [
+     368,
+     484,
+     552,
+     499
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "name",
+    "box": [
+     473,
+     498,
+     552,
+     513
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "date",
+    "box": [
+     362,
+     553,
+     542,
+     568
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "signature",
+    "box": [
+     368,
+     594,
+     552,
+     609
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "name",
+    "box": [
+     473,
+     608,
+     552,
+     623
+    ]
+   },
+   {
+    "page": 53,
+    "kind": "date",
+    "box": [
+     362,
+     663,
+     542,
+     678
+    ]
+   },
+   {
+    "page": 54,
+    "kind": "signature",
+    "box": [
+     126,
+     128,
+     310,
+     143
+    ]
+   },
+   {
+    "page": 54,
+    "kind": "signature",
+    "box": [
+     368,
+     111,
+     552,
+     143
+    ]
+   },
+   {
+    "page": 54,
+    "kind": "name",
+    "box": [
+     234,
+     142,
+     316,
+     157
+    ]
+   },
+   {
+    "page": 54,
+    "kind": "name",
+    "box": [
+     476,
+     142,
+     577,
+     157
+    ]
+   },
+   {
+    "page": 54,
+    "kind": "date",
+    "box": [
+     120,
+     197,
+     300,
+     212
+    ]
+   },
+   {
+    "page": 54,
+    "kind": "date",
+    "box": [
+     362,
+     197,
+     542,
+     212
+    ]
+   }
+  ]
+ },
+ {
+  "name": "uk-opg-lp1f.pdf",
+  "url": "https://assets.publishing.service.gov.uk/media/68e51ea8dadf7616351e4ee4/102025-LP1F-Lasting-power-of-attorney-financial-decisions.pdf",
+  "sha256": "fcc3ffb8d041d8bff67fb073733549b07dd9fa6a29ee69abc9797f49c30b1f71",
+  "source": "Office of the Public Guardian (UK), LP1F Lasting power of attorney: property and financial affairs",
+  "licence": "Crown copyright, Open Government Licence v3.0 (stated on gov.uk / assets.publishing.service.gov.uk publication pages)",
+  "features": [
+   "acroform",
+   "gov",
+   "uk",
+   "multi-signer",
+   "witness"
+  ],
+  "places": [
+   {
+    "page": 12,
+    "kind": "signature",
+    "box": [
+     40,
+     414,
+     283,
+     450
+    ]
+   },
+   {
+    "page": 12,
+    "kind": "signature",
+    "box": [
+     309,
+     414,
+     552,
+     450
+    ]
+   },
+   {
+    "page": 14,
+    "kind": "signature",
+    "box": [
+     40,
+     530,
+     283,
+     566
+    ]
+   },
+   {
+    "page": 14,
+    "kind": "signature",
+    "box": [
+     309,
+     530,
+     552,
+     566
+    ]
+   },
+   {
+    "page": 15,
+    "kind": "signature",
+    "box": [
+     40,
+     530,
+     283,
+     566
+    ]
+   },
+   {
+    "page": 15,
+    "kind": "signature",
+    "box": [
+     309,
+     530,
+     552,
+     566
+    ]
+   },
+   {
+    "page": 16,
+    "kind": "signature",
+    "box": [
+     40,
+     530,
+     283,
+     566
+    ]
+   },
+   {
+    "page": 16,
+    "kind": "signature",
+    "box": [
+     309,
+     530,
+     552,
+     566
+    ]
+   },
+   {
+    "page": 17,
+    "kind": "signature",
+    "box": [
+     40,
+     530,
+     283,
+     566
+    ]
+   },
+   {
+    "page": 17,
+    "kind": "signature",
+    "box": [
+     309,
+     530,
+     552,
+     566
+    ]
+   },
+   {
+    "page": 22,
+    "kind": "signature",
+    "box": [
+     40,
+     350,
+     283,
+     386
+    ]
+   },
+   {
+    "page": 22,
+    "kind": "signature",
+    "box": [
+     305,
+     350,
+     549,
+     386
+    ]
+   },
+   {
+    "page": 22,
+    "kind": "signature",
+    "box": [
+     40,
+     482,
+     283,
+     518
+    ]
+   },
+   {
+    "page": 22,
+    "kind": "signature",
+    "box": [
+     305,
+     482,
+     549,
+     518
+    ]
+   }
+  ]
+ },
+ {
+  "name": "uscis-g-28.pdf",
+  "url": "https://www.uscis.gov/sites/default/files/document/forms/g-28.pdf",
+  "sha256": "d73cd620d241b0f8dae1a1be51800568595527e945b00e89814cd8804466a6b1",
+  "source": "USCIS, Form G-28, Notice of Entry of Appearance as Attorney or Accredited Representative",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "acroform",
+   "xfa",
+   "gov",
+   "us",
+   "multi-signer",
+   "encrypted"
+  ],
+  "places": []
+ },
+ {
+  "name": "va-21-4142.pdf",
+  "url": "https://www.vba.va.gov/pubs/forms/VBA-21-4142-ARE.pdf",
+  "sha256": "70fe084275f2511f94eace7f3ffb22d546c40503dec6621491326c1e09c9cc4b",
+  "source": "VA, Form 21-4142, Authorization to Disclose Information to the Department of Veterans Affairs",
+  "licence": "Work of the US federal government; public domain under 17 U.S.C. 105",
+  "features": [
+   "acroform",
+   "xfa",
+   "gov",
+   "us"
+  ],
+  "places": []
+ }
+]

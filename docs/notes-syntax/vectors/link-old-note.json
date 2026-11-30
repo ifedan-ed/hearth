@@ -1,0 +1,22 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "A page",
+          "marks": [
+            {
+              "type": "link",
+              "attrs": {
+                "href": "note:7b1e1c4e-0000-4000-8000-000000000001"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

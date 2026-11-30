@@ -1,0 +1,90 @@
+// The viewer: images (next and previous through the folder's images,
+// zoom), video and audio (the browser's own players, streamed with Range),
+// text (plain), PDF (pdf.js, loaded only when a PDF is opened); anything
+// else is offered as a download.
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { Icon } from '../../ui/icons'
+import { Button, IconButton, Loading } from '../../ui/ui'
+import { useBackCloses } from '../../lib/viewport'
+import { download, urls, type Item } from './fapi'
+import { kindOf, size, TEXT_MAX } from './paths'
+
+const PdfView = lazy(() => import('./PdfView'))
+
+
+export function viewable(it: Item): boolean {
+  const k = kindOf(it.mime, it.isDir)
+  return k === 'image' || k === 'video' || k === 'audio' || k === 'pdf' || ((k === 'text' || k === 'code' || it.mime === 'text/csv') && it.size <= TEXT_MAX)
+}
+
+export function Viewer({ item, items, onOpen, onClose, onDetails }: {
+  item: Item; items: Item[]; onOpen: (it: Item) => void; onClose: () => void; onDetails: (it: Item) => void
+}) {
+  const kind = kindOf(item.mime)
+  // Next and previous move through the viewable files around this one.
+  const ring = items.filter((i) => !i.isDir && viewable(i))
+  const at = ring.findIndex((i) => i.id === item.id)
+  const prev = at > 0 ? ring[at - 1] : null
+  const next = at >= 0 && at < ring.length - 1 ? ring[at + 1] : null
+  const [zoom, setZoom] = useState(false)
+  useEffect(() => setZoom(false), [item.id])
+  // Mounted means open: a phone's back gesture closes it.
+  useBackCloses(true, onClose)
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+      else if (e.key === 'ArrowLeft' && prev && kind !== 'text') onOpen(prev)
+      else if (e.key === 'ArrowRight' && next && kind !== 'text') onOpen(next)
+    }
+    addEventListener('keydown', k)
+    return () => removeEventListener('keydown', k)
+  }, [prev, next, kind, onOpen, onClose])
+  useEffect(() => {
+    document.body.style.overflow = 'hidden'
+    return () => { document.body.style.overflow = '' }
+  }, [])
+
+  return (
+    <div className="viewer" role="dialog" aria-modal="true" aria-label={item.name}>
+      <div className="viewer-bar">
+        <IconButton icon="x" label="Close" onClick={onClose} />
+        <span className="vname">{item.name}</span>
+        {kind === 'image' && <IconButton icon={zoom ? 'zoomOut' : 'zoomIn'} label={zoom ? 'Fit' : 'Actual size'} onClick={() => setZoom(!zoom)} />}
+        {/* The details sidebar sits under the viewer: close it to show them. */}
+        <IconButton icon="info" label="Details" onClick={() => { onClose(); onDetails(item) }} />
+        <IconButton icon="download" label="Download" onClick={() => download(urls.content(item.path, true))} />
+      </div>
+      <div className="viewer-stage">
+        {kind === 'image' && (
+          <img key={item.id} src={urls.content(item.path) + '&v=' + item.etag} alt={item.name} className={zoom ? 'full' : 'fit'} onClick={() => setZoom(!zoom)} />
+        )}
+        {kind === 'video' && <video key={item.id} src={urls.content(item.path)} controls autoPlay playsInline />}
+        {kind === 'audio' && <audio key={item.id} src={urls.content(item.path)} controls autoPlay />}
+        {(kind === 'text' || kind === 'code' || item.mime === 'text/csv') && item.size <= TEXT_MAX && <TextView item={item} />}
+        {kind === 'pdf' && <Suspense fallback={<Loading />}><PdfView key={item.id} url={urls.content(item.path)} /></Suspense>}
+        {!viewable(item) && (
+          <div className="viewer-none">
+            <Icon name="file" size={48} />
+            <span>{size(item.size)}</span>
+            <Button kind="primary" icon="download" onClick={() => download(urls.content(item.path, true))}>Download</Button>
+          </div>
+        )}
+        {prev && kind !== 'text' && <button className="viewer-nav prev" aria-label="Previous" onClick={() => onOpen(prev)}><Icon name="chevron" /></button>}
+        {next && kind !== 'text' && <button className="viewer-nav next" aria-label="Next" onClick={() => onOpen(next)}><Icon name="chevron" /></button>}
+      </div>
+    </div>
+  )
+}
+
+function TextView({ item }: { item: Item }) {
+  const [text, setText] = useState<string | null>(null)
+  useEffect(() => {
+    const ctl = new AbortController()
+    fetch(urls.content(item.path), { signal: ctl.signal, credentials: 'same-origin' })
+      .then((r) => r.text())
+      .then(setText, () => {})
+    return () => ctl.abort()
+  }, [item.path, item.etag])
+  if (text === null) return <Loading />
+  return <pre className="viewer-text">{text}</pre>
+}

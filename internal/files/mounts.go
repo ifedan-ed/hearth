@@ -1,0 +1,573 @@
+package files
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"hearth/internal/db"
+	"hearth/internal/db/store"
+	"hearth/internal/storage"
+)
+
+// mount is one part of a person's tree: where it appears (point, "" for
+// the home that is the root), which storage it shows (key, backend) from
+// which folder of it (root), and with what permissions.
+type mount struct {
+	point   string // "" (the root) or "Photos", "Team/Shared bits": no leading slash
+	key     string
+	backend storage.Backend
+	root    string // the folder (or file) of the storage it shows
+	perm    Perm
+	kind    string
+	// versioned: on the primary store, so it has versions and trash.
+	versioned bool
+	shareID   int64
+	// itemID is the shared entry of a share (root is where it was when
+	// the table was built; the id is what it is).
+	itemID int64
+	// owner is shown as a file's owner (a share's owner's display name, a
+	// remote share's owner); ownerKey and ownerName are the sync API's
+	// `owner` and `ownerName` (docs/sync-api.md section 4, R35): a key for
+	// whose quota writes here count against, compared only, and what is
+	// shown for it.
+	owner     string
+	ownerKey  string
+	ownerName string
+	// quotaKey names whose quota a write counts against ("user:5", or a
+	// library's storage key)
+	// and limit is it (-1: none).
+	quotaKey string
+	limit    int64
+	// pending: a share that reaches the person but is not in their files
+	// (not added, docs/plans/sharing-and-sites.md "Found before it is
+	// added"): reachable at PendingPoint, never listed in a folder or
+	// given to a sync client.
+	pending bool
+}
+
+// PendingRoot is the top of the places of shares not added to one's files
+// ("/:shared/<share id>/<name>"). Nobody can make a name ":shared"
+// (validName), so nothing of one's own is ever under it.
+const PendingRoot = ":shared"
+
+// PendingPoint is where share id's item (named name) is reached before it
+// is added to one's files.
+func PendingPoint(shareID int64, name string) string {
+	return PendingRoot + "/" + strconv.FormatInt(shareID, 10) + "/" + name
+}
+
+// IsPending says whether a user path is under PendingRoot.
+func IsPending(p string) bool {
+	t := strings.Trim(p, "/")
+	return t == PendingRoot || strings.HasPrefix(t, PendingRoot+"/")
+}
+
+// storage keys
+func homeKey(uid int64) string    { return "home:" + strconv.FormatInt(uid, 10) }
+func extKey(id int64) string      { return "ext:" + strconv.FormatInt(id, 10) }
+func remoteKey(id int64) string   { return "remote:" + strconv.FormatInt(id, 10) }
+func homePrefix(uid int64) string { return "users/" + strconv.FormatInt(uid, 10) + "/files" }
+
+// teamPrefix is where a "tf:" storage lives: once a team folder's, now a
+// space's library kept on it (sharing step S5 moved no file).
+func teamPrefix(id int64) string { return "teamfolders/" + strconv.FormatInt(id, 10) + "/files" }
+
+// backendFor opens the storage behind a key ("home:5", "tf:3", "ext:7").
+func (s *Service) backendFor(ctx context.Context, key string) (storage.Backend, bool, error) {
+	kind, idText, ok := strings.Cut(key, ":")
+	id, err := strconv.ParseInt(idText, 10, 64)
+	if !ok || err != nil {
+		return nil, false, fmt.Errorf("files: bad storage key %q", key)
+	}
+	switch kind {
+	case "home":
+		return storage.NewSub(s.primary, homePrefix(id)), true, nil
+	case "tf":
+		return storage.NewSub(s.primary, teamPrefix(id)), true, nil
+	case "lib":
+		return storage.NewSub(s.primary, libraryPrefix(id)), true, nil
+	case "ext":
+		b, err := s.externalBackend(ctx, id)
+		return b, false, err
+	case "remote":
+		if s.remote == nil {
+			return nil, false, ErrNotFound
+		}
+		b, err := s.remote(ctx, id)
+		return b, false, err
+	}
+	return nil, false, fmt.Errorf("files: unknown storage %q", key)
+}
+
+// externalBackend opens (once) the backend of an external mount.
+func (s *Service) externalBackend(ctx context.Context, id int64) (storage.Backend, error) {
+	s.extMu.Lock()
+	b, ok := s.extBackends[id]
+	s.extMu.Unlock()
+	if ok {
+		return b, nil
+	}
+	if s.external == nil {
+		return nil, fault404()
+	}
+	row, err := store.New(s.pool).GetExternalMount(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	params := map[string]string{}
+	_ = json.Unmarshal(row.Params, &params)
+	b, err = s.external(ctx, ExternalMount{ID: row.ID, Kind: row.Kind, Params: params, Secret: row.SecretEnc, ReadOnly: row.ReadOnly})
+	if err != nil {
+		return nil, err
+	}
+	s.extMu.Lock()
+	s.extBackends[id] = b
+	s.extMu.Unlock()
+	return b, nil
+}
+
+func fault404() error { return ErrNotFound }
+
+// ForgetExternal drops an opened external backend after its mount changed.
+func (s *Service) ForgetExternal(id int64) {
+	s.extMu.Lock()
+	delete(s.extBackends, id)
+	s.extMu.Unlock()
+}
+
+// Invalidate drops the cached mount tables of these people (after a share,
+// team folder or mount change), or of everyone with none given.
+func (s *Service) Invalidate(userIDs ...int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(userIDs) == 0 {
+		s.mounts = map[int64]cachedMounts{}
+		return
+	}
+	for _, id := range userIDs {
+		delete(s.mounts, id)
+	}
+}
+
+// mountsOf is a person's mount table, longest point first, so the first
+// match of a path is the right mount.
+func (s *Service) mountsOf(ctx context.Context, u User) ([]*mount, error) {
+	if u.scope != nil {
+		return []*mount{u.scope}, nil
+	}
+	s.mu.Lock()
+	c, ok := s.mounts[u.ID]
+	s.mu.Unlock()
+	if ok && time.Since(c.at) < mountTTL {
+		return c.list, nil
+	}
+	list, err := s.buildMounts(ctx, u, true)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.mounts[u.ID] = cachedMounts{at: time.Now(), list: list}
+	s.mu.Unlock()
+	return list, nil
+}
+
+// buildMounts reads a person's mount table from the database. Every mount
+// but home sits where its place is recorded (share_mounts, remote_shares,
+// mount_points). With placing, a mount not placed yet (just arrived), or
+// found on a name a home entry holds (made before changelog (o)), is
+// placed now under the first free numbered name (placeMount), and the
+// places of libraries and storages the person no longer has are
+// dropped. Without placing (inside a hold, where no hold may start) such a
+// mount is left out: it holds no name yet.
+func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mount, error) {
+	q := store.New(s.pool)
+	limit := int64(-1)
+	me, err := q.GetUser(ctx, u.ID)
+	switch {
+	case db.NotFound(err):
+		// No account row (an account deleted while its request ran): its
+		// files are still named by its storage, without a quota.
+		me.Username = u.Username
+	case err != nil:
+		return nil, err
+	}
+	if me.QuotaBytes != nil {
+		limit = *me.QuotaBytes
+	}
+	home := &mount{point: "", key: homeKey(u.ID), backend: storage.NewSub(s.primary, homePrefix(u.ID)), perm: PermAll,
+		kind: MountHome, versioned: true, quotaKey: "user:" + strconv.FormatInt(u.ID, 10), limit: limit,
+		ownerKey: me.Username, ownerName: displayOr(me.DisplayName, me.Username)}
+	if u.Guest {
+		// A guest has no files of their own: only what is shared with them.
+		home.perm = PermRead
+	}
+	list := []*mount{home}
+
+	// Every other mount is an arrival: the name it comes with and how its
+	// place is saved. Those with a recorded place free among the mounts
+	// keep it (placed); the rest are placed below. The reserved top
+	// (PendingRoot) is never a place: an old item so named moves on.
+	type arrival struct {
+		m    *mount
+		name string
+		save func(ctx context.Context, q *store.Queries, point string) error
+	}
+	var placed, unplaced []arrival
+	taken := map[string]bool{PendingRoot: true}
+	keep := func(a arrival, recorded string) {
+		if p := strings.Trim(recorded, "/"); p != "" && !taken[strings.ToLower(p)] {
+			a.m.point = p
+			taken[strings.ToLower(p)] = true
+			placed = append(placed, a)
+			return
+		}
+		unplaced = append(unplaced, a)
+	}
+	points, err := q.MountPointsOfUser(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	recorded := make(map[string]string, len(points))
+	for _, p := range points {
+		recorded[p.StorageKey] = p.Path
+	}
+	have := map[string]bool{}
+	savePoint := func(key string) func(context.Context, *store.Queries, string) error {
+		return func(ctx context.Context, q *store.Queries, point string) error {
+			return q.SetMountPoint(ctx, store.SetMountPointParams{UserID: u.ID, StorageKey: key, Path: point})
+		}
+	}
+
+	// Other modules' storages (spaces' libraries), where they say so.
+	for _, src := range s.mountSources {
+		extra, err := src(ctx, u)
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range extra {
+			b, versioned, err := s.backendFor(ctx, x.Key)
+			if err != nil {
+				return nil, err
+			}
+			have[x.Key] = true
+			keep(arrival{m: &mount{key: x.Key, backend: b, perm: x.Perm, kind: MountLibrary, versioned: versioned,
+				quotaKey: x.Key, limit: x.Limit, ownerKey: x.Key, ownerName: x.Name}, name: mountName(x.Name), save: savePoint(x.Key)}, recorded[x.Key])
+		}
+	}
+
+	exts, err := q.ExternalMountsOfUser(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range exts {
+		perm := PermAll &^ PermShare
+		if e.ReadOnly {
+			perm = PermRead
+		}
+		key := extKey(e.ID)
+		have[key] = true
+		// The backend is opened on first use, not for every request.
+		keep(arrival{m: &mount{key: key, perm: perm, kind: MountExternal, limit: -1, ownerKey: key, ownerName: e.Name},
+			name: mountName(e.Name), save: savePoint(key)}, recorded[key])
+	}
+
+	if s.remote != nil {
+		remotes, err := q.AcceptedRemoteShares(ctx, u.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range remotes {
+			id := r.ID
+			keep(arrival{m: &mount{key: remoteKey(r.ID), perm: Perm(r.Permissions) &^ PermShare, kind: MountRemote, owner: r.Owner, limit: -1,
+				ownerKey: remoteKey(r.ID), ownerName: r.Owner}, name: mountName(r.Name),
+				save: func(ctx context.Context, q *store.Queries, point string) error {
+					return q.SetRemoteMountPath(ctx, store.SetRemoteMountPathParams{ID: id, MountPath: point})
+				}}, r.MountPath)
+		}
+	}
+
+	shares, err := q.SharesForUser(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, sh := range shares {
+		if sh.Hidden {
+			continue
+		}
+		// A share's storage is the primary store's (a person's files, a
+		// team folder): opening it asks nothing of a far side, so a
+		// failure here is Hearth's own and fails the table rather than
+		// leaving the share out (R31: absent means gone to a sync client).
+		b, versioned, err := s.backendFor(ctx, sh.StorageKey)
+		if err != nil {
+			return nil, err
+		}
+		perm := Perm(sh.Permissions)
+		if !sh.IsDir {
+			perm &^= PermCreate | PermDelete
+		}
+		owner := displayOr(sh.OwnerDisplay, sh.OwnerName)
+		qk := quotaKeyOf(sh.StorageKey, sh.OwnerID)
+		// Writes in a share of a person's files count against that
+		// person (the storage's owner, never a reshare's maker): their
+		// username, as their own home mount says. Anything else (a
+		// library's file shared) against its storage.
+		ownerKey, ownerName := sh.StorageKey, owner
+		if strings.HasPrefix(qk, "user:") && sh.StorageOwnerName != "" {
+			ownerKey, ownerName = sh.StorageOwnerName, displayOr(sh.StorageOwnerDisplay, sh.StorageOwnerName)
+		} else if qk != "" {
+			ownerKey = qk
+		}
+		m := &mount{key: sh.StorageKey, backend: b, root: sh.ItemPath, perm: perm, kind: MountShare,
+			versioned: versioned, shareID: sh.ID, itemID: sh.FileID, owner: owner, quotaKey: qk, limit: -1,
+			ownerKey: ownerKey, ownerName: ownerName}
+		// Not yet in the person's files: a share made since step S6
+		// (docs/plans/sharing-and-sites.md) is listed under Shared until
+		// they choose Add to My files (PlaceShare). Older shares, and
+		// everything shared with a guest (who has no files of their own
+		// to keep it apart from), are placed when first seen, as before.
+		// Such a share is still reachable, apart from the tree, so search,
+		// Recent, References and opening by id find it (pending).
+		if (sh.MountPath == nil || *sh.MountPath == "") && !sh.AutoPlace && !u.Guest {
+			m.point, m.pending = PendingPoint(sh.ID, sh.ItemName), true
+			list = append(list, m)
+			continue
+		}
+		id := sh.ID
+		at := ""
+		if sh.MountPath != nil {
+			at = *sh.MountPath
+		}
+		keep(arrival{m: m, name: mountName(sh.ItemName), save: func(ctx context.Context, q *store.Queries, point string) error {
+			return q.SetShareMount(ctx, store.SetShareMountParams{ShareID: id, UserID: u.ID, Path: point})
+		}}, at)
+	}
+
+	if placing {
+		// A mount on a name a home entry holds gives the name up and is
+		// placed again beside it, in the same folder.
+		if len(placed) > 0 {
+			paths := make([]string, len(placed))
+			for i, a := range placed {
+				paths[i] = a.m.point
+			}
+			onEntries, err := q.PathsWithEntries(ctx, store.PathsWithEntriesParams{StorageKey: home.key, Paths: paths})
+			if err != nil {
+				return nil, err
+			}
+			if len(onEntries) > 0 {
+				shadowing := map[string]bool{}
+				for _, p := range onEntries {
+					shadowing[p] = true
+				}
+				kept := placed[:0]
+				for _, a := range placed {
+					if !shadowing[a.m.point] {
+						kept = append(kept, a)
+						continue
+					}
+					delete(taken, strings.ToLower(a.m.point))
+					a.name = path.Join(storage.Parent(a.m.point), a.name)
+					unplaced = append(unplaced, a)
+				}
+				placed = kept
+			}
+		}
+		for _, p := range points {
+			if !have[p.StorageKey] {
+				if err := q.DeleteMountPoint(ctx, store.DeleteMountPointParams{UserID: u.ID, StorageKey: p.StorageKey}); err != nil {
+					return nil, err
+				}
+			}
+		}
+		for _, a := range unplaced {
+			point, err := s.placeMount(ctx, u, storage.Parent(a.name), storage.Name(a.name), true, taken, a.save)
+			if err != nil {
+				return nil, err
+			}
+			a.m.point = point
+			placed = append(placed, a)
+		}
+	}
+	for _, a := range placed {
+		list = append(list, a.m)
+	}
+	sortMounts(list)
+	return list, nil
+}
+
+// sortMounts orders a table for the first match of a path to be the right
+// mount (longest point first), with the pending mounts after the placed
+// ones and before home: their points never overlap a placed one's, and
+// where both show one entry (shared by name and to a group) the placed
+// one is found first by seenThrough and mountOfEntry.
+func sortMounts(list []*mount) {
+	rank := func(m *mount) int {
+		switch {
+		case m.point == "":
+			return 2
+		case m.pending:
+			return 1
+		}
+		return 0
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		if a, b := rank(list[i]), rank(list[j]); a != b {
+			return a < b
+		}
+		return len(list[i].point) > len(list[j].point)
+	})
+}
+
+// displayOr is a person's display name, or their username without one.
+func displayOr(display, username string) string {
+	if display == "" {
+		return username
+	}
+	return display
+}
+
+// quotaKeyOf names whose quota a storage counts against.
+func quotaKeyOf(key string, owner int64) string {
+	if strings.HasPrefix(key, "home:") {
+		return "user:" + strings.TrimPrefix(key, "home:")
+	}
+	if strings.HasPrefix(key, "lib:") || strings.HasPrefix(key, "tf:") {
+		return key
+	}
+	return ""
+}
+
+// loc is a path resolved to its mount.
+type loc struct {
+	m     *mount
+	inner string // the path inside the storage
+	user  string // the user-visible path, "/a/b"
+}
+
+// isMountRoot: the path is the top of a mount other than home.
+func (l loc) isMountRoot() bool { return l.m.point != "" && strings.Trim(l.user, "/") == l.m.point }
+
+// resolve finds where a user path lives.
+func (s *Service) resolve(ctx context.Context, u User, userPath string) (loc, error) {
+	m, p, inner, err := s.mountAt(ctx, u, userPath)
+	if err != nil {
+		return loc{}, err
+	}
+	if m.backend == nil {
+		b, _, err := s.backendFor(ctx, m.key)
+		if err != nil {
+			return loc{}, err
+		}
+		m.backend = b
+	}
+	return loc{m: m, inner: inner, user: p}, nil
+}
+
+// mountAt finds the mount a user path is in, with the path cleaned and its
+// place inside the storage, without opening the storage (which, for a far
+// side that is down, would fail).
+func (s *Service) mountAt(ctx context.Context, u User, userPath string) (m *mount, p, inner string, err error) {
+	p, err = CleanUserPath(userPath)
+	if err != nil {
+		return nil, "", "", err
+	}
+	rel := strings.TrimPrefix(p, "/")
+	ms, err := s.mountsOf(ctx, u)
+	if err != nil {
+		return nil, "", "", err
+	}
+	for _, m := range ms {
+		if m.point != "" && rel != m.point && !strings.HasPrefix(rel, m.point+"/") {
+			continue
+		}
+		if m.point == "" && IsPending(rel) {
+			// Under the reserved top but in no share: never one's own
+			// files (nothing may be made there).
+			return nil, "", "", ErrNotFound
+		}
+		rest := strings.TrimPrefix(strings.TrimPrefix(rel, m.point), "/")
+		inner := m.root
+		if rest != "" {
+			if inner != "" {
+				inner += "/" + rest
+			} else {
+				inner = rest
+			}
+		}
+		return m, p, inner, nil
+	}
+	return nil, "", "", ErrNotFound
+}
+
+// userPathOf is where a storage path appears in the tree of mount m.
+func userPathOf(m *mount, inner string) string {
+	rest := inner
+	if m.root != "" {
+		rest = strings.TrimPrefix(strings.TrimPrefix(inner, m.root), "/")
+	}
+	parts := []string{}
+	if m.point != "" {
+		parts = append(parts, m.point)
+	}
+	if rest != "" {
+		parts = append(parts, rest)
+	}
+	return "/" + strings.Join(parts, "/")
+}
+
+// childMounts are the mounts that appear directly inside user folder p.
+func (s *Service) childMounts(ms []*mount, p string) []*mount {
+	rel := strings.Trim(p, "/")
+	var out []*mount
+	for _, m := range ms {
+		if m.point == "" || m.pending {
+			continue
+		}
+		parent := path.Dir(m.point)
+		if parent == "." {
+			parent = ""
+		}
+		if parent == rel {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// storageKeys lists every storage a person can see (search, recent,
+// trash), with the folder of it each mount shows.
+func (s *Service) storageKeys(ctx context.Context, u User) ([]*mount, error) {
+	return s.mountsOf(ctx, u)
+}
+
+// ScopedUser is a user who sees only one item, at "/": a public link's
+// visitor, or a federated server reading a share. Changes they make are
+// recorded as by actor (the share's owner, as Nextcloud does for uploads
+// through a link). fileID is the shared item; perm what the share allows.
+func (s *Service) ScopedUser(ctx context.Context, actor User, fileID int64, perm Perm) (User, Node, error) {
+	e, err := store.New(s.pool).GetEntryByID(ctx, fileID)
+	if err != nil {
+		return User{}, Node{}, ErrNotFound
+	}
+	b, versioned, err := s.backendFor(ctx, e.StorageKey)
+	if err != nil {
+		return User{}, Node{}, err
+	}
+	if _, err := b.Stat(ctx, e.Path); err != nil {
+		return User{}, Node{}, mapStorageErr(err)
+	}
+	if !e.IsDir {
+		perm &^= PermCreate | PermDelete
+	}
+	m := &mount{point: "", key: e.StorageKey, backend: b, root: e.Path, perm: perm, kind: MountShare, versioned: versioned,
+		quotaKey: quotaKeyOf(e.StorageKey, actor.ID), limit: -1}
+	actor.scope = m
+	return actor, node(m, e), nil
+}

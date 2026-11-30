@@ -1,0 +1,337 @@
+// Package pdfdetect finds what a PDF asks of the person reading it: form
+// fields to fill, signature fields to sign, and, in flat documents (no
+// fields, or fields that leave the signature out, as the IRS's W-9 does),
+// the places that are likely meant for a signature, a date, a printed
+// name, initials or a short answer.
+//
+// It is pure analysis: it is handed what the PDF engine read from the
+// document (the fields, the signatures, each page's text lines with their
+// boxes, and each page drawn as a picture, from which the drawn rules and
+// boxes are found) and answers with a Result. It never opens a file, runs
+// a process or writes anything, so it is tested on its own, fast, and the
+// engine job that feeds it (internal/pdfops, detect.go) stays a thin
+// adapter.
+//
+// Everything it finds is a suggestion. Nothing is written into the file by
+// detection; the screens let the person accept, move, resize or remove
+// each one.
+//
+// Why the page picture and not the content stream's paths: the engine has
+// no tool that lists a page's vector paths, and the picture serves three
+// cases with one method: lines drawn as paths, lines typed as underscores
+// or dots, and lines in a scanned page. The cost is one render per page at
+// a low resolution (RenderDPI), measured in docs/performance.md.
+//
+// Conservative by design: a suggestion needs both a label ("Signature",
+// "Date", "Print name", ...) in a short, label-like line and an empty
+// place next to it (a rule, a box, or the empty part of a ruled cell). A
+// wrong suggestion on every page is worse than a missed one; the corpus
+// test (corpus_test.go) holds precision and recall to the floors recorded
+// in docs/decisions.md.
+package pdfdetect
+
+import (
+	"math"
+	"sort"
+)
+
+// Version is the analysis's version. A cached Result made by an older
+// version is analysed again (internal/pdfneeds), so improving the rules
+// reaches files already seen.
+const Version = 1
+
+// RenderDPI is the resolution the engine draws pages at for the rules and
+// boxes: 100 dpi makes a 0.5 pt rule about one pixel, still dark enough
+// to find, while a Letter page stays under a million pixels.
+const RenderDPI = 100
+
+// Rect is a box on a page in points from the top-left corner of the page
+// as displayed: [x0, y0, x1, y1], the convention of the engine's form and
+// text tools and of the browser's overlays.
+type Rect [4]float64
+
+// W is the box's width.
+func (r Rect) W() float64 { return r[2] - r[0] }
+
+// H is the box's height.
+func (r Rect) H() float64 { return r[3] - r[1] }
+
+// area is the box's area (0 for an empty or inverted box).
+func (r Rect) area() float64 { return math.Max(0, r.W()) * math.Max(0, r.H()) }
+
+// inter is the overlap of two boxes (possibly empty).
+func (r Rect) inter(o Rect) Rect {
+	return Rect{math.Max(r[0], o[0]), math.Max(r[1], o[1]), math.Min(r[2], o[2]), math.Min(r[3], o[3])}
+}
+
+// overlapOf is the share of r's area that o covers.
+func (r Rect) overlapOf(o Rect) float64 {
+	a := r.area()
+	if a == 0 {
+		return 0
+	}
+	return r.inter(o).area() / a
+}
+
+// Line is one line of text as the engine reads it (a run of words on one
+// baseline), or a line put together from recognised words on a scan.
+type Line struct {
+	Text string `json:"text"`
+	Rect Rect   `json:"rect"`
+}
+
+// Page is what the engine read of one page.
+type Page struct {
+	Number int
+	Width  float64
+	Height float64
+	Lines  []Line
+	// Shapes are the lines and boxes found in the page's picture
+	// (FindRules).
+	Shapes
+	// OCR: the lines were recognised from a scan, not read from text.
+	OCR bool
+	// Picture, when given, lets places already written in be left out.
+	Picture *Picture
+}
+
+// DetectedField is a form field (AcroForm) as the document defines it.
+type DetectedField struct {
+	Name string `json:"name"`
+	// Type: text, checkbox, radio, combo, list, signature, button.
+	Type     string `json:"type"`
+	Page     int    `json:"page"`
+	Box      Rect   `json:"box"`
+	Required bool   `json:"required"`
+	Filled   bool   `json:"filled"`
+	ReadOnly bool   `json:"readOnly,omitempty"`
+	// Sign: a text field its label calls a signature ("Signature" under
+	// or beside it), as many forms make the signature line: offered as a
+	// place to sign, with the person's signature picture, not as text.
+	Sign bool `json:"sign,omitempty"`
+}
+
+// DetectedSignature is a signature field, empty or signed.
+type DetectedSignature struct {
+	Field  string `json:"field"`
+	Page   int    `json:"page"`
+	Box    Rect   `json:"box"`
+	Signed bool   `json:"signed"`
+	// Signer is who signed, from the signature's certificate.
+	Signer string `json:"signer,omitempty"`
+}
+
+// Kinds of suggestion.
+const (
+	KindSignature = "signature"
+	KindDate      = "date"
+	KindInitials  = "initials"
+	KindName      = "name"
+	KindText      = "text"
+)
+
+// DetectedSuggestion is a likely place to sign or fill in a flat part of the
+// document.
+type DetectedSuggestion struct {
+	Kind string `json:"kind" enum:"signature,date,initials,name,text"`
+	Page int    `json:"page"`
+	// Box is the empty place to write in.
+	Box Rect `json:"box"`
+	// Confidence is from 0 to 1; only suggestions at MinConfidence or more
+	// are kept.
+	Confidence float64 `json:"confidence"`
+	// Label is the text that named the place ("Signature of U.S. person").
+	Label string `json:"label"`
+	// Role is the party the place belongs to when the layout names one
+	// ("Tenant", "Landlord", "Witness", "Signer 1"); empty otherwise.
+	Role string `json:"role,omitempty"`
+	// Block numbers the signature blocks: places close together (a
+	// signature with its date and printed name) share one, from 1.
+	Block int `json:"block"`
+}
+
+// MinConfidence is the floor below which a candidate is dropped, chosen
+// by measurement on the corpus (docs/decisions.md).
+const MinConfidence = 0.6
+
+// Input is everything the engine read.
+type Input struct {
+	Pages      int
+	XFA        string
+	Fields     []DetectedField
+	Signatures []DetectedSignature
+	// Analysed are the pages read for suggestions (all of them, or the
+	// first and last of a long document).
+	Analysed []Page
+}
+
+// Result is the analysis of one document.
+type Result struct {
+	Version int `json:"version"`
+	Pages   int `json:"pages"`
+	// XFA: "dynamic" (the workspace shows it read-only), "static", or "".
+	XFA         string       `json:"xfa,omitempty"`
+	Fields      []DetectedField      `json:"fields"`
+	Signatures  []DetectedSignature  `json:"signatures"`
+	Suggestions []DetectedSuggestion `json:"suggestions"`
+	// Partial: a long document whose middle pages were not read for
+	// suggestions (MaxPages).
+	Partial bool `json:"partial,omitempty"`
+	// Recognised lists the scanned pages read by text recognition.
+	Recognised []int `json:"recognised,omitempty"`
+}
+
+// DetectedCounts is what the bar and the Files badge say.
+type DetectedCounts struct {
+	// Fill: fields not filled in plus places to fill (dates, names, text).
+	Fill int `json:"fill"`
+	// Sign: empty signature fields plus places to sign or initial.
+	Sign int `json:"sign"`
+}
+
+// Counts sums what is left to do.
+func (r Result) Counts() DetectedCounts {
+	var c DetectedCounts
+	for _, f := range r.Fields {
+		if f.ReadOnly || f.Filled || f.Type == "signature" || f.Type == "button" {
+			continue
+		}
+		if f.Sign {
+			c.Sign++
+			continue
+		}
+		// A group of radio buttons is one answer, but the engine lists
+		// each button; counted once per name.
+		c.Fill++
+	}
+	c.Fill -= duplicateRadios(r.Fields)
+	for _, s := range r.Signatures {
+		if !s.Signed {
+			c.Sign++
+		}
+	}
+	for _, s := range r.Suggestions {
+		switch s.Kind {
+		case KindSignature, KindInitials:
+			c.Sign++
+		default:
+			c.Fill++
+		}
+	}
+	return c
+}
+
+// duplicateRadios is how many unfilled radio buttons share a name with an
+// earlier one (so a group counts once).
+func duplicateRadios(fs []DetectedField) int {
+	seen := map[string]bool{}
+	n := 0
+	for _, f := range fs {
+		if f.Type != "radio" || f.Filled || f.ReadOnly {
+			continue
+		}
+		if seen[f.Name] {
+			n++
+		}
+		seen[f.Name] = true
+	}
+	return n
+}
+
+// Analyse turns what the engine read into a Result.
+func Analyse(in Input) Result {
+	res := Result{Version: Version, Pages: in.Pages, XFA: in.XFA, Fields: in.Fields, Signatures: in.Signatures, Suggestions: []DetectedSuggestion{}}
+	if res.Fields == nil {
+		res.Fields = []DetectedField{}
+	}
+	if res.Signatures == nil {
+		res.Signatures = []DetectedSignature{}
+	}
+	res.Partial = len(in.Analysed) < in.Pages
+	// Widgets already in the file: a suggestion over one is the field
+	// itself, found exactly, and is dropped; a label beside one names
+	// that field.
+	taken := map[int][]Rect{}
+	fields := map[int][]*DetectedField{}
+	for i := range res.Fields {
+		f := &res.Fields[i]
+		taken[f.Page] = append(taken[f.Page], f.Box)
+		fields[f.Page] = append(fields[f.Page], f)
+	}
+	for _, s := range in.Signatures {
+		taken[s.Page] = append(taken[s.Page], s.Box)
+	}
+	for _, p := range in.Analysed {
+		if p.OCR {
+			res.Recognised = append(res.Recognised, p.Number)
+		}
+		res.Suggestions = append(res.Suggestions, suggest(p, fields[p.Number], taken[p.Number])...)
+	}
+	numberBlocks(res.Suggestions)
+	return res
+}
+
+// numberBlocks gives places close together on a page one block number,
+// in reading order, and lets a block's role reach its places that have
+// none (the date beside "Tenant's signature" belongs to the tenant).
+func numberBlocks(ss []DetectedSuggestion) {
+	sort.SliceStable(ss, func(i, j int) bool { return readingLess(ss[i], ss[j]) })
+	block := 0
+	// signed: blocks that have their signature already; a second one
+	// starts a block of its own (two parties side by side).
+	signed := map[int]bool{}
+	for i := range ss {
+		joined := false
+		for j := i - 1; j >= 0 && ss[j].Page == ss[i].Page; j-- {
+			if near(ss[j].Box, ss[i].Box) && (ss[i].Role == "" || ss[j].Role == "" || ss[i].Role == ss[j].Role) &&
+				!(ss[i].Kind == KindSignature && signed[ss[j].Block]) {
+				ss[i].Block = ss[j].Block
+				joined = true
+				break
+			}
+		}
+		if !joined {
+			block++
+			ss[i].Block = block
+		}
+		if ss[i].Kind == KindSignature {
+			signed[ss[i].Block] = true
+		}
+	}
+	roles := map[int]string{}
+	for _, s := range ss {
+		if s.Role != "" && roles[s.Block] == "" {
+			roles[s.Block] = s.Role
+		}
+	}
+	for i := range ss {
+		if ss[i].Role == "" {
+			ss[i].Role = roles[ss[i].Block]
+		}
+	}
+}
+
+// readingLess orders by page, then top to bottom in bands of a few
+// points, then left to right.
+func readingLess(a, b DetectedSuggestion) bool {
+	if a.Page != b.Page {
+		return a.Page < b.Page
+	}
+	if math.Abs(a.Box[3]-b.Box[3]) > 6 {
+		return a.Box[3] < b.Box[3]
+	}
+	return a.Box[0] < b.Box[0]
+}
+
+// near says whether two places belong to one signature block: within 70
+// points vertically and in the same column (overlapping horizontally, or
+// side by side on one band).
+func near(a, b Rect) bool {
+	vgap := math.Max(0, math.Max(a[1], b[1])-math.Min(a[3], b[3]))
+	if vgap > 70 {
+		return false
+	}
+	hover := math.Min(a[2], b[2]) - math.Max(a[0], b[0])
+	sameBand := math.Abs(a[3]-b[3]) < 8
+	return hover > -10 || (sameBand && math.Max(a[0], b[0])-math.Min(a[2], b[2]) < 200)
+}

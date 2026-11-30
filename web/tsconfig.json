@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "types": ["vite/client"]
+  },
+  "include": ["src"],
+  // Tests that check the app against Node's own crypto and run Bitwarden's
+  // CLI (*.node.test.ts, with their helper): run by vitest in Node, not
+  // part of the browser app's type check (no Node types here). And the
+  // filled-in built-ins' tests (src/lib/compat): they call built-ins newer
+  // than the lib types above, which stop at ES2023 so the app's own code
+  // cannot use them unchecked (scripts/compat.mjs).
+  "exclude": ["src/**/*.node.test.ts", "src/**/*.node.ts", "src/lib/compat/*.test.ts"]
+}

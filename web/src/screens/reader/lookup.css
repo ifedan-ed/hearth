@@ -1,0 +1,34 @@
+/* Look up (Lookup.tsx): a popover by the selection on a computer, a
+   sheet from the bottom on a phone, in the reader's own chunk of it. The
+   surface is the selection bar's: solid, edged, raised. */
+.reader-lookup { position: fixed; z-index: 55; width: 360px; max-width: calc(100vw - 16px); max-height: min(60dvh, 520px); display: flex; flex-direction: column;
+  border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-16); }
+.reader-lookup.sheet { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-width: none; max-height: 70dvh;
+  padding-bottom: var(--safe-bottom, 0px); border-radius: var(--radius-lg) var(--radius-lg) 0 0; border-width: 1px 0 0; box-shadow: var(--shadow-28); }
+.reader-lookup-head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 4px 16px; }
+.reader-lookup-word { flex: 1; min-width: 0; font-size: var(--font-size-500); line-height: var(--line-height-500); font-weight: 600; overflow-wrap: anywhere; }
+/* A phrase is the words themselves, at reading size and cut short. */
+.reader-lookup-word.phrase { font-size: var(--font-size-300); line-height: var(--line-height-300); font-weight: 400; color: var(--muted);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.reader-lookup-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 8px; display: flex; flex-direction: column; gap: 12px; }
+.reader-lookup .loading { padding: 12px; }
+.reader-lookup-senses section + section { margin-top: 8px; }
+.reader-lookup-pos { margin: 0 0 4px; font-size: var(--font-size-200); line-height: var(--line-height-200); font-weight: 600; color: var(--muted); font-style: italic; }
+.reader-lookup-senses ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.reader-lookup-senses li { line-height: var(--line-height-300); }
+.reader-lookup-example { display: block; color: var(--muted); font-style: italic; }
+.reader-lookup-more { margin-top: 8px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; min-height: 32px; }
+.reader-lookup-more:hover { text-decoration: underline; }
+.reader-lookup-none { margin: 0; color: var(--muted); }
+.reader-lookup-translate { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.reader-lookup-trhead { display: flex; align-items: center; gap: 8px; }
+.reader-lookup-trhead .reader-segments { flex: 1; min-width: 0; }
+.reader-lookup-words { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.reader-lookup-words li { display: flex; flex-direction: column; }
+.reader-lookup-tw { font-weight: 600; }
+.reader-lookup-sense { font-size: var(--font-size-200); line-height: var(--line-height-200); color: var(--muted); }
+.reader-lookup-machine p { margin: 0; white-space: pre-wrap; line-height: var(--line-height-300); }
+.reader-lookup-source { margin: 0; padding: 6px 16px 10px; font-size: var(--font-size-200); line-height: var(--line-height-200); color: var(--muted); }
+@media (pointer: coarse) {
+  .reader-lookup-more { min-height: 44px; }
+}

@@ -1,0 +1,8 @@
+/* The permissions dialog (ui/perms.tsx): loaded with it, never on the
+   first page. */
+.perm-inherit { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.perm-inherit p { margin: 0; flex: 1; min-width: 200px; }
+.perm-grants select { width: auto; }
+.perm-picks { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); max-height: 220px; overflow: auto; }
+.perm-picks button { width: 100%; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: var(--radius-sm); cursor: pointer; color: var(--text); min-height: 44px; }
+.perm-picks button:hover, .perm-picks button:focus-visible { background: var(--surface-2); }

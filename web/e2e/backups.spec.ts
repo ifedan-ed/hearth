@@ -1,0 +1,105 @@
+// Administration, Backups: a target set up and checked, the schedule and
+// what is kept saved, a backup run and tested from the page, one person's
+// folder restored into a new "Restored" folder of their files, and the
+// restore kit downloaded. Needs restic (scripts/fetch-restic.sh); skipped
+// without it, as the page then says backups are off.
+import { expect, request, test } from '@playwright/test'
+import { adminPassword, isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
+
+// A public key only: nothing in the test can open the key copy, and need
+// not (the Go tests restore the key with its identity).
+const recipient = 'age1hwfzm3umrql9esw34r3hzmngsdekw8wz7l8ar5jhgf6cdyk3vpmqlfrxqs'
+
+test('admin sets up backups, backs up, tests and restores a folder', async ({ page, baseURL }, info) => {
+  test.setTimeout(240_000)
+  const who = unique(info, 'bk')
+  await makeUser(baseURL!, who)
+  // The person's files: two in a folder and one beside it, written
+  // through the API.
+  const ctx = await request.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL! } })
+  const signin = await ctx.post('/api/v1/auth/signin', { data: { login: who, password } })
+  const csrf = (await signin.json()).csrf as string
+  expect((await ctx.post('/api/v1/files/folder', { data: { path: '/Reports' }, headers: { 'X-CSRF-Token': csrf } })).status()).toBe(201)
+  for (const [p, body] of [['/Reports/q1.md', '# Quarter one'], ['/Reports/q2.md', '# Quarter two'], ['/top.txt', 'top']]) {
+    const r = await ctx.put(`/api/v1/files/content?path=${encodeURIComponent(p)}`, { data: body, headers: { 'X-CSRF-Token': csrf } })
+    expect(r.status(), await r.text()).toBeLessThan(300)
+  }
+
+  await signIn(page, 'admin', adminPassword())
+  await signedIn(page)
+  await page.goto('/admin/backups')
+  await expect(page.getByRole('heading', { name: 'Backups', level: 1 })).toBeVisible()
+  if (await page.getByText('Backups are off on this server (BACKUP_RESTIC).').isVisible()) {
+    test.skip(true, 'restic not fetched (scripts/fetch-restic.sh)')
+  }
+  // Where: a folder on this server.
+  const where = page.getByRole('form', { name: 'Where' })
+  await where.getByLabel('Kind').selectOption('local')
+  await where.getByLabel('Folder').fill(`${process.env.E2E_BACKUP_ROOT}/${info.project.name}-${Date.now()}`)
+  await where.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved')).toBeVisible()
+  await where.getByRole('button', { name: 'Check' }).click()
+  await expect(where.getByText('Working')).toBeVisible({ timeout: 30_000 })
+
+  // When: nightly at 02:30, keep 7 days and 4 weeks, the key's copy.
+  const plan = page.getByRole('form', { name: 'When' })
+  const nightly = plan.getByRole('switch', { name: 'Every night' })
+  if (await nightly.getAttribute('aria-checked') !== 'true') await nightly.click()
+  await plan.getByLabel('Time').fill('02:30')
+  await plan.getByLabel('Days').fill('7')
+  await plan.getByLabel('Master key copy: age public key').fill(recipient)
+  await plan.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved').first()).toBeVisible()
+  await expect(page.getByText(/^Backup .* · Test /)).toBeVisible()
+  await shot(page, info, 'backups-1-settings')
+
+  // Back up now; the history shows it done.
+  const history = page.getByRole('region', { name: 'History' })
+  // finished waits for a new row of a kind (earlier projects of the same
+  // run left theirs) and for it to be done.
+  const rows = (kind: RegExp) => history.getByRole('button', { name: kind })
+  const before = async (kind: RegExp) => ((await history.count()) ? rows(kind).count() : 0)
+  const finished = async (kind: RegExp, n: number) => {
+    await expect(rows(kind)).toHaveCount(n + 1, { timeout: 120_000 })
+    await expect(rows(kind).first().getByText('Done')).toBeVisible({ timeout: 120_000 })
+  }
+  const backups = await before(/^Backup · /)
+  await page.getByRole('button', { name: 'Back up now' }).click()
+  await finished(/^Backup · /, backups)
+  await expect(page.getByRole('region', { name: 'In each backup' }).getByText('Encrypted to your age key, in its own repository')).toBeVisible()
+
+  // The restore test.
+  const tests = await before(/^Restore test · /)
+  await page.getByRole('button', { name: 'Test restore now' }).click()
+  await finished(/^Restore test · /, tests)
+  await shot(page, info, 'backups-2-history')
+
+  // Restore the person's Reports folder into their own files.
+  await page.getByRole('button', { name: 'Restore files' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Restore files' })
+  await dialog.getByLabel('Files of', { exact: true }).selectOption({ label: `${who[0].toUpperCase()}${who.slice(1)} (${who})` })
+  await dialog.getByRole('button', { name: 'Reports' }).click()
+  await expect(dialog.getByText('q1.md')).toBeVisible()
+  await expect(dialog.getByLabel('Into the files of')).not.toHaveValue('0')
+  await shot(page, info, 'backups-3-restore')
+  const restores = await before(/^Restore · /)
+  await dialog.getByRole('button', { name: 'Restore Reports' }).click()
+  await finished(/^Restore · /, restores)
+
+  // The person finds the folder beside their own, the files in it.
+  const list = await ctx.get('/api/v1/files/list?path=%2F')
+  expect(list.status(), await list.text()).toBe(200)
+  const names = ((await list.json()).children as { name: string }[]).map((i) => i.name)
+  const restored = names.find((n) => n.startsWith('Restored '))
+  expect(restored, names.join(', ')).toBeTruthy()
+  const back = await ctx.get(`/api/v1/files/content?path=${encodeURIComponent(`/${restored}/q2.md`)}`)
+  expect(await back.text()).toBe('# Quarter two')
+  await ctx.dispose()
+
+  // The restore kit downloads.
+  if (!isPhone(info)) {
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Restore kit' }).click()
+    expect((await download).suggestedFilename()).toBe('hearth-restore-kit.json')
+  }
+})

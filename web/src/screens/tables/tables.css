@@ -1,0 +1,167 @@
+/* Tables: Home's list, the table's bar and chips, the grid, the record,
+   the phone's cards. Solid neutral surfaces with a visible edge; the
+   primary colour only marks the chosen cell and the selection (AGENTS.md,
+   "Surfaces"). Tokens from styles.css only. */
+
+.tables-frame .app-content { min-width: 0; }
+
+/* Home */
+.tables-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.tables-list li + li { border-top: 1px solid var(--border); }
+.tables-item { display: grid; grid-template-columns: 32px 1fr auto auto; align-items: center; gap: 12px; min-height: 52px; padding: 6px 16px;
+  color: var(--text); text-decoration: none; }
+.tables-item:hover { background: var(--surface-2); }
+.tables-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.tables-icon { display: grid; place-items: center; color: var(--accent); }
+.tables-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tables-meta { font-size: var(--font-size-300); white-space: nowrap; }
+@media (max-width: 720px) {
+  .tables-item { grid-template-columns: 32px 1fr; }
+  .tables-meta { grid-column: 2; margin-top: -6px; }
+}
+
+/* The table: the bar, chips, then the grid to the window's edges. */
+.tv { display: flex; flex-direction: column; min-height: 0; height: var(--frame-h); }
+.tv-bar { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 12px; border-bottom: 1px solid var(--border);
+  background: var(--surface); flex-wrap: wrap; }
+.tv-title { font-size: var(--font-size-400); font-weight: 600; margin: 0 8px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32ch; }
+.tv-views { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1; overflow-x: auto; }
+.tv-tab { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); font: inherit; padding: 0 10px;
+  min-height: 40px; border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
+.tv-tab[aria-selected='true'] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.tv-tab:hover { color: var(--text); }
+.tv-tools { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.tv-search { display: flex; align-items: center; gap: 6px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); padding: 0 8px;
+  min-height: 34px; color: var(--muted); width: 200px; background: var(--surface); }
+.tv-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.tv-search input { border: 0; background: transparent; flex: 1; min-width: 0; min-height: 32px; outline: none; color: var(--text); }
+.tv-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.chip-label { border: 0; background: none; font: inherit; color: var(--text); padding: 0; cursor: pointer; }
+.tv-filter select, .tv-filter input { min-width: 0; }
+.tv-filter .grow { flex: 1; }
+
+/* The grid. Rows and cells are placed by position (top, left), so
+   scrolling moves nothing but what comes into view (docs/performance.md,
+   "The grid's scroll"). The numbers and the first column are one frozen
+   pane: one sticky layer. Cells paint only their content: the row lines
+   are the body's background and each column's line is one element for
+   the whole height, so a row scrolling in paints its text and nothing
+   else. A row part has a fixed size and contains its layout and paint
+   (contain: strict); a row is 35 px tall over its 1 px line. */
+.tg { position: relative; flex: 1; min-height: 0; overflow: auto; background: var(--surface); outline: none; overscroll-behavior: contain;
+  font-size: var(--font-size-300); font-variant-numeric: tabular-nums; }
+.tg:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.tg-body { position: relative; background: repeating-linear-gradient(to bottom, transparent 0 35px, var(--border) 35px 36px); }
+.tg-head, .tg-foot { position: sticky; z-index: 3; height: 36px; background: var(--surface-2); display: flex; }
+.tg-head { top: 0; border-bottom: 1px solid var(--border-dark); }
+.tg-foot { bottom: 0; border-top: 1px solid var(--border-dark); }
+.tg-frozen { position: sticky; left: 0; z-index: 2;
+  background: repeating-linear-gradient(to bottom, transparent 0 35px, var(--border) 35px 36px),
+    linear-gradient(to right, var(--surface-2) 0 64px, var(--surface) 64px); }
+.tg-row, .tg-rest, .tg-group, .tg-band { position: absolute; left: 0; height: 35px; }
+.tg-row { width: 100%; contain: strict; }
+.tg-rest { contain: strict; }
+.tg-band { background: var(--surface-2); }
+.tg-line { position: absolute; top: 36px; width: 1px; background: var(--border); pointer-events: none; }
+.tg-line.dark { background: var(--border-dark); }
+.tg-hc, .tg-fc { position: absolute; top: 0; height: 36px; box-sizing: border-box; border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border); padding: 0 8px; overflow: hidden; white-space: nowrap; display: flex; align-items: center; }
+/* A cell is its text on one line; one whose text may be wider than it
+   is cut with an ellipsis (Grid.tsx, cellView). */
+.tg-c { position: absolute; top: 0; height: 35px; box-sizing: border-box; padding: 0 8px; white-space: nowrap; line-height: 35px;
+  cursor: cell; user-select: none; }
+.tg-c.cut { overflow: hidden; text-overflow: ellipsis; }
+.k-number, .k-currency, .k-rating { text-align: right; }
+.tg-hc { font-weight: 600; padding: 0; background: var(--surface-2); }
+.tg-hb { flex: 1; display: flex; align-items: center; gap: 4px; height: 100%; padding: 0 8px; border: 0; background: none; font: inherit;
+  color: var(--text); cursor: pointer; min-width: 0; text-align: left; }
+.tg-hb:hover { background: var(--surface-3); }
+.tg-ht { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.tg-resize { position: absolute; right: -3px; top: 0; width: 7px; height: 100%; cursor: col-resize; z-index: 1; touch-action: none; }
+.tg-resize:hover { background: var(--accent); opacity: .4; }
+.tg-add-col { justify-content: center; border-right: 0; }
+.tg-c.in { background: var(--accent-soft); }
+.tg-c.active { box-shadow: inset 0 0 0 2px var(--accent); z-index: 1; }
+/* The row number's slot; the header's and the footer's stay put when
+   the grid scrolls sideways (the rows' are in the frozen pane). */
+.tg-num { position: absolute; left: 0; top: 0; z-index: 2; width: 63px; height: 35px; box-sizing: border-box; display: flex; align-items: center; gap: 2px;
+  padding: 0 4px 0 8px; color: var(--muted); font-size: var(--font-size-200); overflow: hidden; }
+.tg-head .tg-num, .tg-foot .tg-num { position: sticky; z-index: 4; width: 64px; height: 36px; background: var(--surface-2);
+  border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.tg-hc.frozen, .tg-fc.frozen { position: sticky; left: 64px; z-index: 4; border-right: 1px solid var(--border-dark); }
+.tg-num .badge { font-size: var(--font-size-100); padding: 0 4px; }
+.tv-lock { display: inline-grid; color: var(--muted); }
+/* The box sits over the number (hover and selecting show it in the
+   number's place, nothing moves); the open button at the right. The
+   row's hover is the grid's (.hover on both parts of the row). */
+.tg-num .sel-box { position: absolute; left: 4px; width: 28px; }
+.tg-row.hover .sel-box { opacity: 1; }
+.tg-n { width: 28px; text-align: center; }
+.tg-open { margin-left: auto; }
+.tg-row.hover .tg-n, [data-selecting] .tg-n, .tg-row.selected .tg-n { visibility: hidden; }
+.tg-open { border: 0; background: none; color: var(--muted); padding: 0 2px; min-width: 20px; cursor: pointer; font-size: var(--font-size-400); opacity: 0;
+  border-radius: var(--radius-sm); }
+.tg-open:hover { color: var(--text); background: var(--surface-3); }
+.tg-row.hover .tg-open, .tg-open:focus-visible { opacity: 1; }
+/* A touch screen has no hover: the open button is always there. */
+@media (hover: none) { .tg-open { opacity: 1; } }
+.tg-row.selected, .tg-rest.selected { background: var(--accent-soft); }
+.tg-chip { display: inline-block; vertical-align: middle; line-height: normal; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--surface-3);
+  margin-right: 4px; font-size: var(--font-size-200); }
+.tg-check { display: inline-grid; vertical-align: middle; place-items: center; width: 18px; height: 18px; border: 1px solid var(--border-max); border-radius: var(--radius-sm);
+  box-sizing: border-box; }
+.tg-check.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.tg-wait { display: inline-block; vertical-align: middle; width: 60%; height: 10px; border-radius: var(--radius-sm); background: var(--surface-2); }
+/* A group's name is in the frozen pane, over its band; it may run past
+   the first column. */
+.tg-group { z-index: 1; }
+.tg-group-name { display: flex; align-items: center; gap: 8px; height: 35px; padding: 0 12px; font-weight: 600; white-space: nowrap;
+  background: var(--surface-2); width: max-content; min-width: 100%; box-sizing: border-box; }
+.tg-new .tg-c { color: var(--muted); }
+.tg-new .tg-num { justify-content: center; }
+.tg-fc { border: 0; border-right: 1px solid var(--border); background: var(--surface-2); font: inherit; color: var(--text); cursor: pointer;
+  justify-content: flex-end; gap: 4px; }
+.tg-fc:hover { background: var(--surface-3); }
+.tg-editor { position: absolute; z-index: 5; height: 36px; }
+.tg-editor input, .tg-editor select { width: 100%; height: 36px; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 0;
+  padding: 0 6px; font: inherit; background: var(--surface-raised); color: var(--text); }
+.tg-pop { height: auto; width: 320px; padding: 12px; background: var(--surface-raised); border: 1px solid var(--border-dark); border-radius: var(--radius);
+  box-shadow: var(--shadow-16); }
+
+/* The record */
+.tv-record { padding-bottom: 16px; }
+.tv-history summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.tv-versions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: var(--font-size-300); }
+
+/* Phones: cards, a row's record as a full sheet. */
+.tv-cards { position: relative; flex: 1; min-height: 0; overflow: auto; overflow-x: hidden; padding: 8px 12px calc(80px + var(--safe-bottom, 0px)); background: var(--page-bg); }
+.tv-card { position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 16px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; text-align: left;
+  cursor: pointer; overflow: hidden; box-sizing: border-box; }
+.tv-card.selected { background: var(--accent-soft); border-color: var(--accent); }
+.tv-card-title { display: flex; align-items: center; gap: 8px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tv-card-field { font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tv-fab { position: fixed; right: max(16px, var(--safe-right)); bottom: calc(16px + var(--safe-bottom) + var(--kb)); min-height: 48px; z-index: 6; }
+@media (max-width: 720px) {
+  .tv-bar { padding: 4px 16px; }
+  .tv-title { max-width: 60vw; }
+  .tv-search { width: auto; flex: 1; min-width: 0; }
+  .tv-tools { width: 100%; }
+}
+
+/* Choice colours (tapi.ts choiceColours): Fluent's shared colours, a soft
+   fill with its dark text in light mode and a deep fill with light text in
+   dark mode (light-dark() follows the theme's color-scheme, styles.css). */
+[data-colour] { background: light-dark(var(--l), var(--d)); color: light-dark(var(--lf), var(--df)); }
+[data-colour='blue'] { --l: #cfe4fa; --lf: #004c87; --d: #002848; --df: #9ccdf6; }
+[data-colour='teal'] { --l: #c4e6e6; --lf: #005e5e; --d: #012728; --df: #8ad7d9; }
+[data-colour='green'] { --l: #c9eac7; --lf: #0b5a08; --d: #052505; --df: #a7e3a5; }
+[data-colour='yellow'] { --l: #fef7b2; --lf: #6e6500; --d: #3f3a00; --df: #fef599; }
+[data-colour='orange'] { --l: #fdcfb4; --lf: #8a3707; --d: #4a1e04; --df: #fdcfb4; }
+[data-colour='red'] { --l: #f1bbbc; --lf: #750b1c; --d: #3f1011; --df: #eeacb2; }
+[data-colour='pink'] { --l: #f7c0e3; --lf: #80215d; --d: #4d1137; --df: #f4abda; }
+[data-colour='purple'] { --l: #d8cce7; --lf: #401b6c; --d: #2a1a40; --df: #c6b1de; }
+[data-colour='gray'] { --l: #e1dfdd; --lf: #3b3a39; --d: #323130; --df: #d2d0ce; }
+.tc-colours { display: flex; flex-direction: column; gap: 6px; }
+.tc-colour-row { display: flex; align-items: center; gap: 8px; }
+.tc-colour-row .tg-chip { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

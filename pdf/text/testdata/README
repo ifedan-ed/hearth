@@ -1,0 +1,36 @@
+Made for the block model's tests (pdf/text/src/tests.rs); the text was
+written for Hearth.
+
+abstract-libreoffice.pdf   from abstract-libreoffice.fodt: soffice --headless --convert-to pdf
+                           (LibreOffice 25; Liberation fonts, subset, kerned, justified)
+abstract-typst.pdf         from abstract-typst.typ: typst compile (Libertinus, CID subsets,
+                           justified and hyphenated, tagged)
+layouts.pdf                from layouts.typ: typst compile --font-path /usr/share/fonts
+                           (columns, a list, a table, mixed fonts, turned text)
+
+separation-book.pdf        from separation-book.ps: gs -sDEVICE=pdfwrite -dPDFSETTINGS=/prepress
+                           (bare CFF subsets, Type1C), then separation-book.py (pikepdf) gives
+                           its Separation colours Type 0 sampled tints into DeviceRGB, as a
+                           book printer's file does: text in a "Black" separation (1 scn is
+                           full ink) and a spot red; a centred dedication of three rows
+
+certificate.pdf            from certificate.typ: typst compile with typst/fonts (a centred
+                           title over a smaller line in another colour, a centred name,
+                           lines set left and right on one row, a justified paragraph)
+
+ocr-line.pdf               from ocr-line.py (pikepdf): recognised text, invisible (3 Tr),
+                           over a dark band standing in for the scan
+
+libreoffice-tagged.pdf     internal/pdfops/fidelity/testdata/libreoffice-hebrew.pdf (LibreOffice
+                           PDF/UA, every line its own marked sequence; English and Hebrew)
+
+web/e2e/fixtures/abstract.pdf is abstract-libreoffice.pdf; long-300.pdf
+there is made from long-300.typ beside it.
+
+indented-book.pdf          from indented-book.ps: gs -sDEVICE=pdfwrite -dPDFSETTINGS=/prepress
+                           (URW's P052 as a bare CFF subset, Type1C; a face PdfCraft has no copy
+                           of, so an edit takes the rewrite that sets the paragraph itself): a copyright page whose
+                           paragraphs are told apart only by an indented first row, ragged at
+                           8 pt, one of two rows with a short second row; a justified preface
+                           column with an indented first row (2026-11-26, after a textbook's)
+

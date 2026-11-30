@@ -1,0 +1,23 @@
+[package]
+name = "hearth-crypt-ffi"
+description = "Hearth's crypto core for the phone app: Swift and Kotlin bindings through UniFFI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "lib"]
+
+# The bindings generator, run in library mode:
+#   cargo run -p hearth-crypt-ffi --bin uniffi-bindgen -- generate \
+#     --library <the built libhearth_crypt_ffi> --language kotlin --out-dir out
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+
+[dependencies]
+hearth-crypt = { path = "../core" }
+uniffi = { version = "0.32", features = ["cli"] }
+serde_json = "1"
+thiserror = "2"
+zeroize = "1"

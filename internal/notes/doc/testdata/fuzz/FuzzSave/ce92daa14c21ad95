@@ -1,0 +1,5 @@
+go test fuzz v1
+[]byte("0)\n\v\n\n0\n\n \v")
+uint16(53)
+byte('[')
+string("0")

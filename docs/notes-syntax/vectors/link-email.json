@@ -1,0 +1,38 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "mailto:a@example.org",
+          "marks": [
+            {
+              "type": "link",
+              "attrs": {
+                "href": "mailto:a@example.org"
+              }
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": " and "
+        },
+        {
+          "type": "text",
+          "text": "a@example.org",
+          "marks": [
+            {
+              "type": "link",
+              "attrs": {
+                "href": "mailto:a@example.org"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

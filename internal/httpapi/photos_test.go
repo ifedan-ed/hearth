@@ -1,0 +1,331 @@
+package httpapi_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"hearth/internal/config"
+	"hearth/internal/photos/meta/metatest"
+)
+
+// photosEnv is Hearth with Photos on and its job runner running. Its
+// tiers are the picture engine's (TEST_IMAGE_ENGINE, which newEnv sets
+// up): pictures are never decoded in the server.
+func photosEnv(t *testing.T) *env {
+	t.Helper()
+	if os.Getenv("TEST_IMAGE_ENGINE") == "" {
+		t.Skip("TEST_IMAGE_ENGINE not set (scripts/build-image-engine.sh)")
+	}
+	e := newEnv(t, func(c *config.Config) {
+		c.Photos = config.Photos{Enabled: true, Faces: "optin", Places: "on", RateDay: 1000, RateNight: 1000}
+		c.Jobs = config.Jobs{PauseMemory: 100, PauseCPU: 100, TimeZone: time.UTC}
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go func() { _ = e.app.Jobs.Run(ctx) }()
+	return e
+}
+
+// putBytes uploads a file, making the folders above it first.
+func (c *client) putBytes(p string, b []byte) resp {
+	c.e.t.Helper()
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	for i := 1; i < len(parts); i++ {
+		c.do("POST", "/api/v1/files/folder", map[string]string{"path": "/" + strings.Join(parts[:i], "/")})
+	}
+	res, raw := c.raw("PUT", "/api/v1/files/content?path="+url.QueryEscape(p), bytes.NewReader(b), nil)
+	return resp{status: res.StatusCode, raw: raw}
+}
+
+// spine reads a timeline's spine.
+func spineOf(t *testing.T, c *client, view string) resp {
+	t.Helper()
+	return must(t, c.do("GET", "/api/v1/photos/timeline?view="+view, nil), 200)
+}
+
+// waitCount waits until a timeline holds n photos whose dates are read.
+func waitIndexed(t *testing.T, e *env, c *client, n int) resp {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		r := spineOf(t, c, "")
+		var waiting int
+		_ = e.app.Pool.QueryRow(context.Background(), "SELECT count(*) FROM photo_stages WHERE stage IN ('meta','thumb') AND state = 'waiting'").Scan(&waiting)
+		if int(r.body["count"].(float64)) == n && waiting == 0 {
+			return r
+		}
+		if time.Now().After(deadline) {
+			rows, _ := e.app.Pool.Query(context.Background(), "SELECT kind, state, last_error, lane, priority FROM jobs WHERE kind LIKE 'photos.%'")
+			for rows.Next() {
+				var k, st, le, ln string
+				var pr int
+				_ = rows.Scan(&k, &st, &le, &ln, &pr)
+				t.Logf("job %s %s %s %s %d", k, st, le, ln, pr)
+			}
+			rows.Close()
+			t.Fatalf("timeline has %v photos (%d stages waiting), want %d: %s", r.body["count"], waiting, n, r.raw)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func window(t *testing.T, c *client, version float64) resp {
+	t.Helper()
+	return must(t, c.do("GET", fmt.Sprintf("/api/v1/photos/timeline/window?from=0&count=500&v=%d", int64(version)), nil), 200)
+}
+
+func ids(r resp) []int64 {
+	var out []int64
+	for _, v := range r.body["ids"].([]any) {
+		out = append(out, int64(v.(float64)))
+	}
+	return out
+}
+
+var june = time.Date(2024, 6, 1, 18, 30, 0, 0, time.UTC)
+
+func TestPhotosTimelineAndAccess(t *testing.T) {
+	e := photosEnv(t)
+	e.user("alice", false, "user")
+	e.user("bob", false, "user")
+	al, bo := e.client(), e.client()
+	must(t, al.signin("alice", pw), 200)
+	must(t, bo.signin("bob", pw), 200)
+
+	// Before any Photos folder, Photos is not in Alice's apps.
+	if strings.Contains(string(must(t, al.do("GET", "/api/v1/auth/me", nil), 200).raw), `"id":"photos"`) {
+		t.Fatal("Photos listed before it is used")
+	}
+	// Three photos taken on three days in three zones, a video, and a
+	// text file that is not a photo.
+	must(t, al.putBytes("/Photos/2024/a.jpg", metatest.Photo{W: 400, H: 300, Seed: 1, Taken: june, Offset: "+02:00"}.JPEG()), 200)
+	must(t, al.putBytes("/Photos/2024/b.jpg", metatest.Photo{W: 300, H: 400, Seed: 2, Taken: june.AddDate(0, 0, -1), Offset: "-05:00"}.JPEG()), 200)
+	must(t, al.putBytes("/Photos/old/c.jpg", metatest.Photo{W: 600, H: 200, Seed: 3, Taken: june.AddDate(-3, 0, 0)}.JPEG()), 200)
+	must(t, al.putBytes("/Photos/notes.txt", []byte("not a photo")), 200)
+	if !strings.Contains(string(must(t, al.do("GET", "/api/v1/auth/me", nil), 200).raw), `"id":"photos"`) {
+		t.Fatal("Photos not listed for someone with a Photos folder")
+	}
+	sp := waitIndexed(t, e, al, 3)
+	days := sp.body["days"].([]any)
+	if len(days) != 3 || days[0].(float64) <= days[1].(float64) {
+		t.Fatalf("days %v: newest first, one each", days)
+	}
+	shapes, _ := base64.StdEncoding.DecodeString(sp.body["shapes"].(string))
+	// a.jpg (4:3 landscape) is newest: its shape byte is above square.
+	if len(shapes) != 3 || shapes[0] <= 128 || shapes[1] >= 128 {
+		t.Fatalf("shapes %v", shapes)
+	}
+	w := window(t, al, sp.body["version"].(float64))
+	got := ids(w)
+	if len(got) != 3 {
+		t.Fatalf("window %s", w.raw)
+	}
+	for _, h := range w.body["hashes"].([]any) {
+		if h.(string) == "" {
+			t.Fatalf("a photo without its ThumbHash: %s", w.raw)
+		}
+	}
+	first := got[0]
+	// Details: the local time where it was taken, its zone.
+	d := must(t, al.do("GET", fmt.Sprintf("/api/v1/photos/%d", first), nil), 200)
+	if d.body["takenLocal"] != "2024-06-01T18:30:00" || d.body["offset"].(float64) != 120 || d.body["path"] != "/Photos/2024/a.jpg" {
+		t.Fatalf("details %s", d.raw)
+	}
+	// Pictures: the grid tier, cached for a year with its key.
+	key := w.body["keys"].([]any)[0].(string)
+	res, raw := al.raw("GET", fmt.Sprintf("/api/v1/photos/%d/tier/grid?k=%s", first, key), nil, nil)
+	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/jpeg" || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") || len(raw) < 100 {
+		t.Fatalf("grid tier %d %v", res.StatusCode, res.Header)
+	}
+	if res, _ := al.raw("GET", fmt.Sprintf("/api/v1/photos/%d/tier/preview", first), nil, nil); res.StatusCode != 200 {
+		t.Fatalf("preview %d", res.StatusCode)
+	}
+
+	// Bob sees none of it by id: not the details, not a picture, not an
+	// action. The answer is the same as for an id that does not exist.
+	for _, p := range []string{fmt.Sprintf("/api/v1/photos/%d", first), fmt.Sprintf("/api/v1/photos/%d/tier/grid", first), "/api/v1/photos/999999"} {
+		if r := bo.do("GET", p, nil); r.status != 404 {
+			t.Fatalf("bob got %s: %d %s", p, r.status, r.raw)
+		}
+	}
+	r := must(t, bo.do("POST", "/api/v1/photos/actions", map[string]any{"ids": got, "action": "delete"}), 200)
+	if r.body["done"].(float64) != 0 {
+		t.Fatal("bob deleted alice's photos")
+	}
+	if n := int(waitIndexed(t, e, al, 3).body["count"].(float64)); n != 3 {
+		t.Fatal("alice lost photos")
+	}
+
+	// Sharing a folder with Bob and showing it in his timeline: he sees
+	// those photos; when the share goes, they go.
+	share := shareTo(t, al, map[string]any{"path": "/Photos/2024", "type": "user", "withId": e.idOf("bob"), "permissions": 1})
+	must(t, bo.do("POST", "/api/v1/photos/sources", map[string]any{"path": "/2024"}), 201)
+	waitIndexed(t, e, bo, 2)
+	bw := window(t, bo, spineOf(t, bo, "").body["version"].(float64))
+	if res, _ := bo.raw("GET", fmt.Sprintf("/api/v1/photos/%d/tier/grid", ids(bw)[0]), nil, nil); res.StatusCode != 200 {
+		t.Fatalf("bob cannot see a shared photo: %d", res.StatusCode)
+	}
+	// Bob may not delete what he may only read.
+	if n := must(t, bo.do("POST", "/api/v1/photos/actions", map[string]any{"ids": ids(bw), "action": "delete"}), 200); n.body["done"].(float64) != 0 {
+		// Files refuses with 403; done stays 0.
+		t.Fatalf("read-only share: %s", n.raw)
+	}
+	must(t, al.do("DELETE", fmt.Sprintf("/api/v1/shares/%d", int64(share.body["id"].(float64))), nil), 204)
+	if res, _ := bo.raw("GET", fmt.Sprintf("/api/v1/photos/%d/tier/grid", ids(bw)[0]), nil, nil); res.StatusCode != 404 {
+		t.Fatalf("photo still visible after the share went: %d", res.StatusCode)
+	}
+
+	// Archive takes a photo out of the timeline into Archive; favourite is
+	// Files' favourite.
+	must(t, al.do("POST", "/api/v1/photos/actions", map[string]any{"ids": []int64{first}, "action": "archive"}), 200)
+	must(t, al.do("POST", "/api/v1/photos/actions", map[string]any{"ids": []int64{got[1]}, "action": "favourite"}), 200)
+	if n := spineOf(t, al, "").body["count"].(float64); n != 2 {
+		t.Fatalf("archived photo still in the timeline: %v", n)
+	}
+	if n := spineOf(t, al, "archive").body["count"].(float64); n != 1 {
+		t.Fatalf("archive holds %v", n)
+	}
+	if n := spineOf(t, al, "favourites").body["count"].(float64); n != 1 {
+		t.Fatalf("favourites hold %v", n)
+	}
+	if !strings.Contains(string(must(t, al.do("GET", "/api/v1/files/favourites", nil), 200).raw), "b.jpg") {
+		t.Fatal("favourite not in Files")
+	}
+	// Hidden needs the password again.
+	must(t, al.do("POST", "/api/v1/photos/actions", map[string]any{"ids": []int64{got[2]}, "action": "hide"}), 200)
+	if n := spineOf(t, al, "").body["count"].(float64); n != 1 {
+		t.Fatalf("hidden photo in the timeline: %v", n)
+	}
+
+	// Delete goes to Files' trash; Photos' trash lists it; restoring
+	// brings it back to the timeline.
+	must(t, al.do("POST", "/api/v1/photos/actions", map[string]any{"ids": []int64{got[1]}, "action": "delete"}), 200)
+	tr := must(t, al.do("GET", "/api/v1/photos/trash", nil), 200)
+	items := tr.body["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("trash %s", tr.raw)
+	}
+	trashID := int64(items[0].(map[string]any)["trashId"].(float64))
+	if res, _ := al.raw("GET", fmt.Sprintf("/api/v1/photos/trash/%d/tier/grid", trashID), nil, nil); res.StatusCode != 200 {
+		t.Fatalf("trash picture %d", res.StatusCode)
+	}
+	if res, _ := bo.raw("GET", fmt.Sprintf("/api/v1/photos/trash/%d/tier/grid", trashID), nil, nil); res.StatusCode != 404 {
+		t.Fatalf("bob sees alice's trash: %d", res.StatusCode)
+	}
+	if n := spineOf(t, al, "").body["count"].(float64); n != 0 {
+		t.Fatalf("deleted photo in the timeline: %v", n)
+	}
+	must(t, al.do("POST", fmt.Sprintf("/api/v1/trash/%d/restore", trashID), nil), 200)
+	waitIndexed(t, e, al, 1)
+
+	// Photos is only a view: drop its tables' rows and every file is
+	// still there.
+	_, err := e.app.Pool.Exec(context.Background(), "DELETE FROM photo_assets")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/Photos/2024/a.jpg", "/Photos/2024/b.jpg", "/Photos/old/c.jpg"} {
+		must(t, al.do("GET", "/api/v1/files/stat?path="+url.QueryEscape(p), nil), 200)
+	}
+}
+
+// Moves in Files keep a photo (same id), folders moved out of the Photos
+// folder take their photos out, a rescan finds files written behind
+// Hearth's back, and end-to-end folders are never sources.
+func TestPhotosFollowFiles(t *testing.T) {
+	e := photosEnv(t)
+	e.user("carol", false, "user")
+	c := e.client()
+	must(t, c.signin("carol", pw), 200)
+	must(t, c.putBytes("/Photos/x/one.jpg", metatest.Photo{W: 50, H: 50, Seed: 9, Taken: june}.JPEG()), 200)
+	must(t, c.putBytes("/Photos/x/two.jpg", metatest.Photo{W: 50, H: 50, Seed: 8, Taken: june}.JPEG()), 200)
+	w := window(t, c, waitIndexed(t, e, c, 2).body["version"].(float64))
+	before := ids(w)
+	must(t, c.do("POST", "/api/v1/files/move", map[string]any{"from": "/Photos/x/one.jpg", "to": "/Photos/one.jpg"}), 200)
+	after := ids(window(t, c, waitIndexed(t, e, c, 2).body["version"].(float64)))
+	if fmt.Sprint(sorted(before)) != fmt.Sprint(sorted(after)) {
+		t.Fatalf("a move changed the photo: %v -> %v", before, after)
+	}
+	must(t, c.do("POST", "/api/v1/files/move", map[string]any{"from": "/Photos/x", "to": "/Elsewhere"}), 200)
+	waitIndexed(t, e, c, 1)
+	// The folder added as a source brings them back, read in place.
+	must(t, c.do("POST", "/api/v1/photos/sources", map[string]any{"path": "/Elsewhere"}), 201)
+	waitIndexed(t, e, c, 2)
+	// End-to-end folders are never indexed, and never a source.
+	must(t, c.putBytes("/Photos/secret/z.jpg", metatest.Photo{W: 50, H: 50, Seed: 7, Taken: june}.JPEG()), 200)
+	waitIndexed(t, e, c, 3)
+	must(t, c.putBytes("/Vault/v.jpg", metatest.Photo{W: 50, H: 50, Seed: 6, Taken: june}.JPEG()), 200)
+	for _, p := range []string{"Photos/secret", "Vault"} {
+		if _, err := e.app.Pool.Exec(context.Background(), `INSERT INTO crypt_folders (entry_id, mode, state)
+			SELECT id, 'e2ee', 'on' FROM fs_entries WHERE storage_key = 'home:' || $1::bigint AND path = $2`, e.idOf("carol"), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := must(t, c.do("GET", "/api/v1/photos/settings", nil), 200).body["sources"].([]any)[0].(map[string]any)
+	must(t, c.do("POST", fmt.Sprintf("/api/v1/photos/sources/%d/rescan", int64(src["id"].(float64))), nil), 204)
+	waitIndexed(t, e, c, 2)
+	if r := c.do("POST", "/api/v1/photos/sources", map[string]any{"path": "/Vault"}); r.code() != "end_to_end" {
+		t.Fatalf("an end-to-end folder as a source: %d %s", r.status, r.raw)
+	}
+	// A source inside another is refused.
+	must(t, c.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Photos/sub"}), 201)
+	if r := c.do("POST", "/api/v1/photos/sources", map[string]any{"path": "/Photos/sub"}); r.status != 409 {
+		t.Fatal("a source inside the Photos folder was accepted")
+	}
+}
+
+func sorted(v []int64) []int64 {
+	out := append([]int64(nil), v...)
+	for i := range out {
+		for j := i + 1; j < len(out); j++ {
+			if out[j] < out[i] {
+				out[i], out[j] = out[j], out[i]
+			}
+		}
+	}
+	return out
+}
+
+// Live Photos and RAW pairs show as one tile, and are deleted together.
+func TestPhotosPairs(t *testing.T) {
+	e := photosEnv(t)
+	e.user("dora", false, "user")
+	c := e.client()
+	must(t, c.signin("dora", pw), 200)
+	id := "4D3C2B1A-0000-4000-8000-123456789ABC"
+	must(t, c.putBytes("/Photos/IMG_1.JPG", metatest.Photo{W: 40, H: 30, Seed: 1, Taken: june, LiveID: id, Make: "Apple"}.JPEG()), 200)
+	must(t, c.putBytes("/Photos/IMG_1.MOV", metatest.Movie{W: 40, H: 30, Duration: 2 * time.Second, CreationDate: "2024-06-01T18:30:00+0000", LiveID: id}.MOV()), 200)
+	must(t, c.putBytes("/Photos/DSC_2.JPG", metatest.Photo{W: 60, H: 40, Seed: 2, Taken: june.Add(-time.Hour)}.JPEG()), 200)
+	must(t, c.putBytes("/Photos/DSC_2.NEF", metatest.Photo{W: 60, H: 40, Seed: 2, Taken: june.Add(-time.Hour)}.RAW()), 200)
+	sp := waitIndexed(t, e, c, 2)
+	w := window(t, c, sp.body["version"].(float64))
+	flags := w.body["flags"].([]any)
+	if int(flags[0].(float64))&4 == 0 || int(flags[1].(float64))&8 == 0 {
+		t.Fatalf("pairs not marked: %s", w.raw)
+	}
+	d := must(t, c.do("GET", fmt.Sprintf("/api/v1/photos/%d", ids(w)[0]), nil), 200)
+	if d.body["livePath"] != "/Photos/IMG_1.MOV" {
+		t.Fatalf("live video %s", d.raw)
+	}
+	must(t, c.do("POST", "/api/v1/photos/actions", map[string]any{"ids": ids(w), "action": "delete"}), 200)
+	for _, p := range []string{"/Photos/IMG_1.JPG", "/Photos/IMG_1.MOV", "/Photos/DSC_2.JPG", "/Photos/DSC_2.NEF"} {
+		if r := c.do("GET", "/api/v1/files/stat?path="+url.QueryEscape(p), nil); r.status != 404 {
+			t.Fatalf("%s left behind", p)
+		}
+	}
+}
+
+func (e *env) idOf(name string) int64 {
+	var id int64
+	if err := e.app.Pool.QueryRow(context.Background(), `SELECT id FROM users WHERE username = $1`, name).Scan(&id); err != nil {
+		e.t.Fatal(err)
+	}
+	return id
+}

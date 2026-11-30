@@ -1,0 +1,21 @@
+/* The content index's settings (Admin.tsx, Personal.tsx). */
+.ix-num { display: inline-flex; align-items: center; gap: 8px; }
+.ix-num .muted { white-space: nowrap; }
+.ix-num input { width: 6.5em; min-height: 36px; padding: 0 10px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); text-align: right; font-size: var(--font-size-400); }
+.ix select { max-width: 100%; }
+@media (max-width: 720px) { .ix select { font-size: var(--font-size-400); } .ix-num input { min-height: 44px; } }
+.ix-head { margin: 8px 0 0; font-size: var(--font-size-400); font-weight: 600; }
+.ix-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 0; }
+.ix-counts div { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.ix-counts dt { font-size: var(--font-size-300); color: var(--muted); }
+.ix-counts dd { margin: 2px 0 0; font-size: var(--font-size-500); font-variant-numeric: tabular-nums; }
+.ix-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ix-list li { display: grid; gap: 2px; min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.ix-list li > * { overflow-wrap: anywhere; }
+.ix-row, .ix-list li.ix-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ix-row > strong { min-width: 0; overflow-wrap: anywhere; }
+.ix-add { display: flex; gap: 8px; flex-wrap: wrap; }
+.ix-add input { flex: 1; min-width: 12em; min-height: 36px; padding: 0 10px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); font-size: var(--font-size-400); }
+@media (max-width: 720px) { .ix-add input { min-height: 44px; } }

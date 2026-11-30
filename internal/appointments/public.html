@@ -1,0 +1,80 @@
+{{define "head"}}<!doctype html>
+<html lang="en" data-zone="{{.Zone}}"{{if .Fixed}} data-fixed{{end}}><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex">
+<title>{{.Title}}</title><style>{{.CSS}}</style><script>{{.JS}}</script></head>
+<body><main>{{end}}
+
+{{define "foot"}}<p class="foot">Hearth</p></main></body></html>{{end}}
+
+{{define "facts"}}<p class="owner">{{.Owner}}</p><h1>{{.Heading}}</h1>
+<ul class="facts">{{range .Facts}}<li>{{.}}</li>{{end}}</ul>{{end}}
+
+{{define "zone"}}<div class="bar"><span class="muted">{{.Zone}}</span><a href="{{.ZonesURL}}">Time zone</a></div>{{end}}
+
+{{define "book"}}{{template "head" .}}
+{{template "facts" .}}
+{{if .Description}}<p class="desc">{{.Description}}</p>{{end}}
+{{if .Moving}}<div class="msg">{{.Moving}}</div>{{end}}
+{{if .Closed}}<div class="msg">{{.Closed}}</div>{{else}}
+{{if gt (len .Lengths) 1}}<nav class="chips" aria-label="Length">{{range .Lengths}}<a class="chip" href="{{.URL}}"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>{{end}}
+{{template "zone" .}}
+<nav class="weeks" aria-label="Week">{{if .Prev}}<a class="button" href="{{.Prev}}" aria-label="Earlier">&lsaquo;</a>{{end}}<span>{{.Week}}</span>{{if .Next}}<a class="button" href="{{.Next}}" aria-label="Later">&rsaquo;</a>{{end}}</nav>
+{{range .Days}}<section class="day" aria-label="{{.Label}}"><h2>{{.Label}}</h2><div class="slots">{{range .Slots}}<a class="slot" href="{{.URL}}">{{.Label}}</a>{{end}}</div></section>
+{{else}}<div class="card muted">No free times{{if .Next}} this week{{end}}</div>{{end}}
+{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "form"}}{{template "head" .}}
+{{template "facts" .}}
+<p class="when">{{.When}}</p>
+{{if .Error}}<div class="msg" role="alert">{{.Error}}</div>{{end}}
+{{if .Taken}}<p><a class="button primary" href="{{.Back}}">Choose another time</a></p>{{else}}
+<form method="post" class="stack card">
+{{if not .Moving}}<label>Name<input type="text" name="name" required maxlength="200" autocomplete="name" value="{{.Name}}"></label>
+<label>Email<input type="email" name="email" required maxlength="320" autocomplete="email" value="{{.Email}}"></label>
+{{range $i, $q := .Questions}}<label><span>{{$q.Label}}{{if not $q.Required}} <span class="muted">(optional)</span>{{end}}</span><textarea name="q{{$i}}" maxlength="5000"{{if $q.Required}} required{{end}}>{{index $.Answers $i}}</textarea></label>
+{{end}}{{end}}<input type="hidden" name="tz" value="{{.Zone}}">
+<div class="actions"><button type="submit" class="primary">{{if .Moving}}Move here{{else}}Book{{end}}</button><a class="button" href="{{.Back}}">Back</a></div>
+</form>{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "booking"}}{{template "head" .}}
+{{if .Done}}<div class="msg ok" role="status">{{.Done}}</div>{{end}}
+{{template "facts" .}}
+<div class="card"><dl><dt>When</dt><dd>{{.When}}</dd>{{if .Location}}<dt>Where</dt><dd>{{.Location}}</dd>{{end}}{{if .Link}}<dt>Join</dt><dd><a href="{{.Link}}" rel="noopener noreferrer">{{.Link}}</a></dd>{{end}}<dt>Name</dt><dd>{{.Name}}</dd><dt>Email</dt><dd>{{.Email}}</dd></dl></div>
+{{if .Cancelled}}<div class="msg">Cancelled</div>{{if .Again}}<p><a class="button primary" href="{{.Again}}">Book another time</a></p>{{end}}
+{{else if .Confirm}}<form method="post" action="{{.CancelURL}}" class="card actions"><button type="submit" class="danger">Cancel booking</button><a class="button" href="{{.Self}}">Keep it</a></form>
+{{else}}<div class="actions"><a class="button primary" href="{{.ICS}}" download="booking.ics">Add to calendar</a>{{if .Move}}<a class="button" href="{{.Move}}">Change time</a>{{end}}<a class="button danger" href="{{.AskCancel}}">Cancel</a></div>{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "poll"}}{{template "head" .}}
+{{template "facts" .}}
+{{if .Description}}<p class="desc">{{.Description}}</p>{{end}}
+{{if .Done}}<div class="msg ok" role="status">{{.Done}}</div>{{end}}
+{{if .Error}}<div class="msg" role="alert">{{.Error}}</div>{{end}}
+{{if .Chosen}}<div class="msg ok">{{.Chosen}}</div>{{end}}
+{{template "zone" .}}
+<form method="post" class="stack">
+{{if not .Closed}}<div class="card stack"><label>Name<input type="text" name="name" required maxlength="200" autocomplete="name" value="{{.Name}}"></label>
+<label><span>Email <span class="muted">(optional)</span></span><input type="email" name="email" maxlength="320" autocomplete="email" value="{{.Email}}"></label></div>{{end}}
+<ol class="opts">{{range .Options}}<li class="opt{{if .Chosen}} chosen{{end}}">
+<div class="opt-head"><b>{{.Label}}</b><span class="tally">{{.Tally}}</span></div>
+{{if not $.Closed}}<fieldset class="seg"><legend>{{.Label}}</legend>{{$n := .Name}}{{$a := .Mine}}
+<label><input type="radio" name="{{$n}}" value="yes"{{if eq $a "yes"}} checked{{end}}><span>Yes</span></label>
+<label><input type="radio" name="{{$n}}" value="maybe"{{if eq $a "maybe"}} checked{{end}}><span>Maybe</span></label>
+<label><input type="radio" name="{{$n}}" value="no"{{if eq $a "no"}} checked{{end}}><span>No</span></label></fieldset>{{end}}
+{{if .Names}}<p class="names">{{.Names}}</p>{{end}}</li>{{end}}</ol>
+{{if not .Closed}}<input type="hidden" name="tz" value="{{.Zone}}"><div class="actions"><button type="submit" class="primary">{{if .Name}}Save answers{{else}}Send answers{{end}}</button></div>{{end}}
+</form>
+{{template "foot" .}}{{end}}
+
+{{define "zones"}}{{template "head" .}}
+<h1>Time zone</h1>
+<p><a class="button" href="{{.Back}}">Back</a></p>
+<ul class="zones">{{range .Zones}}<li><a href="{{.URL}}">{{.Label}}</a></li>{{end}}</ul>
+{{template "foot" .}}{{end}}
+
+{{define "message"}}{{template "head" .}}
+<h1>{{.Heading}}</h1>
+{{if .Error}}<div class="msg">{{.Error}}</div>{{end}}
+{{template "foot" .}}{{end}}

@@ -1,0 +1,64 @@
+/* Office: the editor fills the content area under Hearth's header; a slim
+   bar (40 px) above it holds the way back, the name and the panels. */
+.office-content { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.office-bar { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 2px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.office-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.office-badge { font-size: var(--font-size-200); padding: 2px 8px; border-radius: var(--radius); background: var(--surface-3); color: var(--muted); white-space: nowrap; }
+.office-spacer { flex: 1; }
+.office-stage { position: relative; flex: 1; min-height: 0; }
+.office-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--surface); }
+.office-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--surface); z-index: 1; }
+.office-loading p { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; padding: 0 16px; }
+.office-new .field select { width: 100%; }
+/* Repair a copy: the copy's name, then what it lacks. */
+.office-repair-busy { display: flex; justify-content: center; padding: 16px 0; }
+.office-repair-name { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.office-repair-lost { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+/* A link's editor: the whole window under the link's bar. */
+.pub-office { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--surface); z-index: 20; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+.pub-office .office-stage { flex: 1; }
+@media (max-width: 720px) {
+  .office-bar .btn span { display: none; }
+}
+/* A phone (the same test as api.ts's isPhone): the editor has the screen.
+   - Hearth's header hides: the engine's phone editor has its own top bar,
+     and two headers left the document a strip once the keyboard was up.
+     The Office bar stays, with the way back to the folder.
+   - The frame fills what is seen, and follows the keyboard. iOS Safari,
+     and Chrome on Android by default, lay the keyboard over the page and
+     pan the page up rather than shrinking it, and the editor's frame is a
+     window of its own that cannot see the keyboard: its sheets and the
+     line being typed sat under it. --vv-top and --vv-h (lib/viewport.ts)
+     are what is seen, above Safari's toolbar and the keyboard alike, so
+     the bars the editor draws at its foot (the slides' strip, the sheet
+     tabs) are never under either.
+   - Safe areas: the bar keeps out of the notch, the frame off the home
+     bar while the keyboard is shut, the sides off a landscape notch.
+   Fixed, not in the page's flow, so the page under it never scrolls. */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  body:has(.app-frame.office) .topbar { display: none; }
+  .app-frame.office {
+    position: fixed; z-index: 1; left: 0; right: 0; top: var(--vv-top);
+    height: var(--vv-h, calc(100 * var(--dvh))); min-height: 0;
+    padding: 0 var(--safe-right) 0 var(--safe-left);
+  }
+  .app-frame.office .office-bar { padding-top: calc(2px + var(--safe-top)); min-height: calc(44px + var(--safe-top)); }
+  .app-frame.office .office-stage { margin-bottom: max(0px, var(--safe-bottom) - var(--kb)); }
+}
+/* Settings */
+.office-settings textarea, .office-settings .setting-block input:not([type=checkbox]) { width: 100%; font: inherit; }
+.office-settings textarea { font-family: ui-monospace, monospace; font-size: var(--font-size-200); }
+.office-status { margin: 0; padding: 8px 12px; border-radius: var(--radius); background: var(--surface-2); }
+.office-status.ok { color: var(--ok); }
+.office-status.bad { color: var(--danger); }
+.office-checks { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.office-checks label, .office-check { display: flex; align-items: center; gap: 6px; }
+.office-uploads { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.office-uploads li { display: flex; align-items: center; gap: 12px; }
+.office-uploads li span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A link's guest gives a name before editing: a small card of its own. */
+.office-name-form { margin: 48px auto; width: min(360px, calc(100% - 32px)); background: var(--surface); color: var(--text); border-radius: var(--radius-lg); padding: 20px 16px; box-shadow: var(--shadow-4); display: flex; flex-direction: column; gap: 12px; }
+/* On a phone a long choice wraps under its label rather than running off
+   the card. */
+.office-settings .setting { flex-wrap: wrap; }
+.office-settings select { max-width: 100%; min-width: 0; }

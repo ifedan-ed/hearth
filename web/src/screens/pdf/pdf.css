@@ -1,0 +1,276 @@
+/* The PDF workspace: the document fills the content area under Hearth's
+   header; a slim bar (the way back, name, Save) and a row of tools above
+   it; panels on the right (a sheet over the document on a phone). */
+.pdf-ws .pdf-content { display: flex; flex-direction: column; padding: 0; overflow: hidden; min-width: 0; }
+.pdf-ws { display: flex; }
+.pdf-bar { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 2px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.pdf-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-badge { font-size: var(--font-size-200); padding: 2px 8px; border-radius: var(--radius-pill); background: var(--surface-3); color: var(--muted); white-space: nowrap; }
+.pdf-spacer { flex: 1; }
+.pdf-link { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.pdf-tools { position: relative; display: flex; align-items: center; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--border); background: var(--surface); overflow-x: auto; scrollbar-width: thin; }
+/* The workspace's toolbar as Fluent's: subtle icon buttons, a toggled
+   tool on the selected tint. */
+.pdf-tool { flex: none; display: inline-flex; align-items: center; justify-content: center; width: calc(var(--click) + 4px); height: calc(var(--click) + 4px); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); cursor: pointer; }
+.pdf-tool:hover { background: var(--surface-2); }
+.pdf-tool[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-soft-text); }
+.pdf-sep { flex: none; width: 1px; height: 24px; margin: 0 6px; background: var(--border); }
+.pdf-pageno { flex: none; display: flex; align-items: center; gap: 6px; font-size: var(--font-size-300); color: var(--muted); }
+.pdf-pageno input { width: 3.2em; min-height: 28px; padding: 0 4px; text-align: center; border: 1px solid var(--border-strong); border-bottom-color: var(--border-max); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.pdf-pageno input:focus { outline: none; border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
+.pdf-zoom { flex: none; min-width: 3.2em; text-align: center; font-size: var(--font-size-300); color: var(--muted); }
+.pdf-verify { flex: none; display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.pdf-menu { position: absolute; right: 8px; top: 44px; z-index: 5; display: flex; flex-direction: column; min-width: 200px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-raised); box-shadow: var(--shadow-16); }
+.pdf-menu button { padding: 8px 12px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.pdf-menu button:hover { background: var(--surface-2); }
+.pdf-stage { position: relative; flex: 1; min-height: 0; background: var(--surface-3); }
+/* pdf.js needs its scrolling container placed absolutely. */
+.pdf-scroll { position: absolute; inset: 0; overflow: auto; }
+.pdf-scroll:focus { outline: none; }
+.pdf-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pdf-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+/* A PDF page in the workspace: a shadow instead of pdf.js's border. */
+.pdf-ws .pdfViewer .page { box-shadow: var(--shadow-4); border: 0; margin: 12px auto; }
+.mode-redact .pdf-scroll, .mode-field .pdf-scroll { cursor: crosshair; touch-action: none; }
+.mode-comment .pdf-scroll { cursor: copy; }
+/* The Edit mode: text is edited where it is, an empty spot takes new
+   text (the text cursor everywhere), a picture is moved. */
+.mode-edit .pdf-scroll .page { cursor: text; }
+.mode-edit.on-picture .pdf-scroll .page { cursor: move; }
+/* While a server tool draws over the page, pdf.js's own layers keep out
+   of the way. */
+.mode-redact .textLayer, .mode-field .textLayer, .mode-redact .annotationLayer, .mode-field .annotationLayer { pointer-events: none; }
+
+.pdf-overlay { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 30; pointer-events: none; }
+.pdf-shape { position: absolute; display: block; padding: 0; border: 2px solid var(--accent); border-radius: var(--radius-xs); background: transparent; }
+button.pdf-shape { pointer-events: auto; cursor: pointer; }
+button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.pdf-shape.mark { border-color: #000; background: rgba(0, 0, 0, .55); } /* raw: a redaction's black, as it will be drawn on the page */
+.pdf-shape.match { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 25%, transparent); }
+.pdf-shape.draft { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.pdf-shape.field { border: 1px dashed var(--accent); }
+/* The Edit mode's pictures (EditMode.tsx): a faint outline under the
+   pointer, the selected one with a handle at each corner (a 16-pixel mark
+   in a 44-pixel target, for fingers), its pixels copied to where it is
+   dragged, and the field new text is typed in, where it will be. */
+.pdf-shape.hover { border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); pointer-events: none; }
+.pdf-shape.picture { border: 2px solid var(--accent); }
+.pdf-shape.picture.movable { scroll-margin: 28px; }
+.pdf-shape.picture.movable:focus { outline: none; }
+.pdf-shape.picture.movable:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.pdf-shape > .pdf-handle { position: absolute; width: 44px; height: 44px; padding: 0; touch-action: none; pointer-events: auto; }
+.pdf-handle::after { content: ""; position: absolute; left: 14px; top: 14px; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; background: var(--surface); border: 2px solid var(--accent); }
+.pdf-handle.nw { left: -23px; top: -23px; cursor: nwse-resize; }
+.pdf-handle.ne { right: -23px; top: -23px; cursor: nesw-resize; }
+.pdf-handle.sw { left: -23px; bottom: -23px; cursor: nesw-resize; }
+.pdf-handle.se { right: -23px; bottom: -23px; cursor: nwse-resize; }
+/* A small picture's corner targets stand outside it (overlapping it by
+   7 px), so its body can still be pressed to move it. */
+.pdf-shape.small > .pdf-handle.nw { left: -37px; top: -37px; }
+.pdf-shape.small > .pdf-handle.ne { right: -37px; top: -37px; }
+.pdf-shape.small > .pdf-handle.sw { left: -37px; bottom: -37px; }
+.pdf-shape.small > .pdf-handle.se { right: -37px; bottom: -37px; }
+.pdf-shape.small > .pdf-handle.nw::after { left: 28px; top: 28px; }
+.pdf-shape.small > .pdf-handle.ne::after { left: 0; top: 28px; }
+.pdf-shape.small > .pdf-handle.sw::after { left: 28px; top: 0; }
+.pdf-shape.small > .pdf-handle.se::after { left: 0; top: 0; }
+.pdf-shape.cropping { border: 1px dashed var(--accent); overflow: hidden; pointer-events: none; }
+.pdf-crop-keep { position: absolute; box-shadow: 0 0 0 100vmax var(--overlay); }
+.pdf-ghost { display: block; width: 100%; height: 100%; opacity: .85; pointer-events: none; }
+.pdf-shape.newtext { border: 1px dashed var(--accent); background: transparent; pointer-events: auto; overflow: visible; }
+.pdf-newtext { display: block; width: 100%; min-height: 1.2em; margin: 0; padding: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; line-height: 1.2; white-space: pre-wrap; overflow-wrap: break-word; }
+.pdf-newtext-sheet { width: 100%; font-size: var(--font-size-400); line-height: 1.4; resize: vertical; }
+
+.pdf-panel { flex: none; width: 340px; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); overflow: auto; }
+.pdf-panel-body { display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px; }
+.pdf-panel-body h3 { margin: 10px 0 0; font-size: var(--font-size-300); line-height: var(--line-height-300); font-weight: 600; }
+.pdf-panel-body section { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+/* The head stays while the panel scrolls; its shadow upward covers the
+   sliver of scrolled content a fractional scroll position (the sheet's
+   dvh height) left visible above it. */
+.pdf-panel-head { position: sticky; top: 0; z-index: 1; box-shadow: 0 -8px 0 var(--surface); display: flex; align-items: center; justify-content: space-between; margin: 0 -16px; padding: 8px 8px 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.pdf-panel-head h2 { margin: 0; font-size: var(--font-size-400); line-height: var(--line-height-400); font-weight: 600; }
+.pdf-row { display: flex; align-items: center; gap: 8px; }
+.pdf-row.wrap { flex-wrap: wrap; }
+/* The panels' fields as the design system's (Fluent 2's): a 32 px box
+   with a quiet edge and a darker bottom line that turns the accent on
+   focus (styles.css .field). */
+.pdf-input, .pdf-label input, .pdf-label textarea, .pdf-newtext-sheet {
+  min-height: var(--click); padding: 0 10px; border: 1px solid var(--border-strong); border-bottom-color: var(--border-max); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); font: inherit;
+}
+.pdf-input { flex: 1; min-width: 0; }
+.pdf-input:hover, .pdf-label input:hover, .pdf-label textarea:hover, .pdf-newtext-sheet:hover { border-color: var(--border-max); }
+.pdf-input:focus, .pdf-label input:focus, .pdf-label textarea:focus, .pdf-newtext-sheet:focus { outline: none; border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
+.pdf-label textarea, .pdf-newtext-sheet { padding: 6px 10px; }
+.pdf-input.narrow { flex: 0 0 5em; }
+.pdf-label { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-size-300); }
+.pdf-label select, .pdf-row select { max-width: 100%; color: var(--text); font: inherit; }
+.pdf-note { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--warn-soft); }
+.pdf-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.pdf-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 2px 6px; border-radius: var(--radius-sm); background: var(--surface-2); overflow-wrap: anywhere; }
+.pdf-list li > span:first-child { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.pdf-list .ok { color: var(--ok); white-space: nowrap; }
+.pdf-list .bad { color: var(--danger); white-space: nowrap; }
+.pdf-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.pdf-chips li { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border-radius: var(--radius-pill); background: var(--surface-3); }
+.pdf-chips button { display: inline-flex; border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 2px; }
+.pdf-actions-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+.pdf-actions-grid .btn { justify-content: flex-start; }
+.pdf-panel-body .actions.start { justify-content: flex-start; }
+.pdf-tab { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 12px 0; }
+
+.pdf-thumbs-drop { position: relative; }
+.pdf-thumbs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.pdf-thumb { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding: 6px; border: 2px solid transparent; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); cursor: pointer; font: inherit; }
+.pdf-thumb canvas { width: 100%; max-width: 120px; height: auto; background: var(--paper); box-shadow: var(--shadow-2); }
+.pdf-thumb.current { border-color: var(--border-dark); }
+.pdf-thumb.picked { border-color: var(--accent); background: var(--accent-soft); }
+
+
+.pdf-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pdf-compare figure { margin: 0; min-width: 0; }
+.pdf-compare figcaption { font-weight: 600; margin-bottom: 4px; }
+.pdf-cmp-page { position: relative; }
+.pdf-cmp-page canvas { display: block; max-width: 100%; height: auto; background: var(--paper); box-shadow: var(--shadow-2); }
+/* Wide on a computer; on a phone the sheet's full width (styles.css). */
+@media (min-width: 721px) { .dialog.dialog-full { width: min(1280px, calc(100vw - 24px)); } }
+.pdf-cmp-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.pdf-cmp-summary p { margin: 0; }
+.pdf-cmp-nav { justify-content: space-between; }
+/* The marks over a compared page (Compare.tsx): one drawing the size of
+   the page. Tints are one group at one opacity, so overlapping boxes never
+   stack into a solid block, and drawn in multiply so the text under them
+   stays black; outlines are hairlines. */
+.pdf-cmp-marks { position: absolute; left: 0; top: 0; width: 100%; height: auto; pointer-events: none; }
+.pdf-cmp-marks .tint { opacity: 0.16; mix-blend-mode: multiply; }
+.pdf-cmp-marks .line { fill: none; stroke-width: 1; vector-effect: non-scaling-stroke; opacity: 0.7; }
+.pdf-cmp-marks.old .tint { fill: var(--danger); }
+.pdf-cmp-marks.old .line { stroke: var(--danger); }
+.pdf-cmp-marks.new .tint { fill: var(--ok); }
+.pdf-cmp-marks.new .line { stroke: var(--ok); }
+.pdf-cmp-marks .look { fill: none; stroke: var(--warn); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.pdf-changes { margin: 12px 0 0; max-height: 34dvh; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.pdf-changes details { border-top: 1px solid var(--border); }
+.pdf-changes summary { cursor: pointer; padding: 8px 4px; min-height: 44px; display: flex; align-items: center; gap: 8px; font-weight: 600; box-sizing: border-box; }
+.pdf-changes ol { margin: 0 0 8px; padding-left: 20px; }
+.pdf-changes button { border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; padding: 4px 0; font: inherit; overflow-wrap: anywhere; }
+.pdf-changes button[aria-current] { color: var(--text); }
+.pdf-changes del { color: var(--danger); }
+.pdf-changes ins { color: var(--ok); text-decoration: none; }
+.chg { font-weight: 600; margin-right: 6px; }
+
+.pdf-home { display: flex; flex-direction: column; gap: 12px; max-width: 900px; }
+.pdf-home h2 { margin: 12px 0 0; font-size: var(--font-size-400); line-height: var(--line-height-400); font-weight: 600; }
+.pdf-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.pdf-tiles button { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer; text-align: left; font: inherit; }
+.pdf-tiles button:hover { background: var(--surface-2); }
+.pdf-tiles svg { color: var(--accent); }
+.pdf-recent { list-style: none; margin: 0; padding: 0; }
+.pdf-recent a { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 10px; padding: 8px; border-radius: var(--radius-sm); color: var(--text); text-decoration: none; }
+.pdf-recent a:hover { background: var(--surface-2); }
+.pdf-recent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The tools' lists (tools/kit.tsx): a tool's name opens its form below
+   it, one at a time; a running job's bar, time and Cancel. */
+.pdf-tool-item { display: flex; flex-direction: column; align-items: stretch; gap: 0; border-bottom: 1px solid var(--border); }
+.pdf-acc { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 4px; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--font-size-400); text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
+.pdf-acc > span { flex: 1; }
+.pdf-acc:hover { background: var(--surface-2); }
+.pdf-acc[aria-expanded="true"] { font-weight: 600; }
+.pdf-acc-body { padding: 4px 4px 16px; }
+.pdf-acc-body .pdf-label, .pdf-wide .pdf-label { align-self: stretch; }
+.pdf-label > .pdf-input { flex: none; width: 100%; }
+.pdf-label > .pdf-input.narrow { width: 6em; }
+.pdf-panel-body section > .pdf-list { align-self: stretch; }
+.pdf-job { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: var(--font-size-300); }
+.pdf-job-bar { position: relative; overflow: hidden; width: 80px; height: 4px; border-radius: var(--radius-xs); background: var(--surface-2); }
+.pdf-job-bar::after { content: ""; position: absolute; inset: 0; width: 40%; border-radius: var(--radius-xs); background: var(--accent); animation: pdf-job calc(var(--duration-slow) * 4) ease-in-out infinite; }
+@keyframes pdf-job { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .pdf-job-bar::after { animation: none; width: 100%; opacity: .5; } }
+.pdf-boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(9em, 1fr)); gap: 8px; align-self: stretch; }
+.pdf-colour { width: 52px; height: 36px; padding: 2px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); }
+.pdf-chosen { font-size: var(--font-size-300); overflow-wrap: anywhere; }
+/* Document (DocumentPanel.tsx): facts, the outline, the locked screen. */
+.pdf-facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: var(--font-size-300); }
+.pdf-facts dt { color: var(--muted); }
+.pdf-facts dd { margin: 0; overflow-wrap: anywhere; }
+.pdf-outline, .pdf-outline ul { list-style: none; margin: 0; padding: 0; align-self: stretch; }
+.pdf-outline ul { padding-left: 16px; }
+.pdf-outline-row { display: flex; align-items: center; gap: 4px; }
+.pdf-outline-title { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 4px 6px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
+.pdf-outline-title > span { overflow-wrap: anywhere; }
+.pdf-outline-title:hover { background: var(--surface-2); }
+.pdf-outline-acts { padding: 6px 0 10px 6px; }
+.pdf-locked { position: absolute; inset: 0; margin: auto; width: min(360px, calc(100% - 32px)); height: fit-content; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.pdf-locked h2 { margin: 0; font-size: var(--font-size-500); }
+.pdf-locked form { align-self: stretch; }
+
+@media (max-width: 720px) {
+  .pdf-acc, .pdf-outline-title { min-height: 44px; }
+  .pdf-bar .btn span, .pdf-link span, .pdf-verify span { display: none; }
+  .pdf-panel { position: fixed; left: 0; right: 0; bottom: var(--kb); padding-bottom: var(--safe-bottom); z-index: 40; width: auto; max-height: 62dvh; border-left: 0; border-top: 1px solid var(--border); border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-28); }
+  /* While a tool takes clicks or boxes on the page, the sheet keeps to
+     the bottom third so the page stays reachable (the pages end above
+     the sheet: Workspace measures it). */
+  .mode-field .pdf-panel, .mode-redact .pdf-panel, .mode-crop .pdf-panel { max-height: 34dvh; }
+  /* The Edit mode's sheet holds a picture's actions or new text's field
+     with its buttons, which must show whole. */
+  .mode-edit .pdf-panel { max-height: 40dvh; }
+  /* A block's own sheet (textedit/Sheet) stands in the Edit panel's place
+     while it is open. */
+  .pdf-ws.te-open .pdf-panel { display: none; }
+  .pdf-actions-grid .btn, .pdf-panel-body .actions .btn { min-height: 44px; }
+  .pdf-compare { grid-template-columns: 1fr; }
+  .pdf-recent a { grid-template-columns: auto 1fr; }
+  .pdf-recent a > .muted { display: none; }
+  .pdf-zoom { display: none; }
+}
+
+/* Fill & Sign (FillSign.tsx): the bar saying what the PDF asks for, the
+   guide through it (at the foot of the screen on phones, above the
+   on-screen keyboard), and the places over the pages. */
+.pdf-needs { display: flex; align-items: center; gap: 10px; padding: 8px 12px; margin: 0 8px 4px; border: 1px solid var(--border); border-radius: var(--radius, 8px);
+  background: var(--surface); color: var(--text); font-size: var(--font-size-300); flex-wrap: wrap; box-shadow: var(--shadow-2); }
+.pdf-needs > svg { color: var(--accent); }
+.pdf-needs > span { flex: 1; min-width: 12em; }
+.pdf-guide { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface); flex-wrap: wrap; }
+.pdf-guide .btn, .pdf-guide .icon-btn { min-height: 44px; min-width: 44px; }
+.pdf-guide-what { flex: 1; min-width: 8em; font-size: var(--font-size-300); color: var(--text); }
+.pdf-req { color: var(--danger); }
+.pdf-shape.place { border: 2px dashed var(--accent); background: transparent; pointer-events: auto; }
+.pdf-shape.placed { border: 1px solid var(--accent); background: transparent; pointer-events: auto; overflow: hidden; }
+.pdf-shape.movable { pointer-events: auto; touch-action: none; cursor: move; border-style: solid; overflow: visible; }
+.pdf-shape img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+.pdf-shape > span { display: block; font-size: var(--font-size-200); line-height: 1.2; padding: 1px 4px; color: var(--text); white-space: nowrap; overflow: hidden; pointer-events: none; }
+.pdf-shape > .pdf-place-label { position: absolute; left: -2px; bottom: 100%; padding: 1px 6px; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: var(--accent); color: var(--accent-text, #fff); font-size: var(--font-size-200); line-height: 1.4; font-weight: 600; }
+.pdf-shape > .pdf-resize { position: absolute; padding: 0; overflow: visible; right: -8px; bottom: -8px; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); touch-action: none; cursor: nwse-resize; pointer-events: auto; }
+.pdf-shape > .pdf-resize::before { content: ""; position: absolute; inset: -14px; }
+.annotationLayer .pdf-current { outline: 3px solid var(--accent); outline-offset: 1px; }
+.pdf-marks { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.pdf-mark { min-height: 64px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); cursor: pointer; }
+.pdf-mark img { max-width: 100%; max-height: 56px; display: block; margin: auto; }
+@media (max-width: 720px) {
+  .pdf-guide { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; border-top: 1px solid var(--border); border-bottom: 0;
+    padding: 6px 8px calc(6px + var(--safe-bottom)); border-top: 1px solid var(--border-dark); }
+  .pdf-guide .btn > span:not(.spinner) { display: none; }
+  .pdf-guide .btn.btn-primary > span { display: inline; }
+  .pdf-guide-what { order: -1; flex-basis: 100%; }
+}
+
+/* The Stamp tool (StampTool.tsx): its stamps in a row under the tools,
+   each drawn as it stamps; the stamp on the page before it is placed. */
+.pdf-stamps { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.pdf-stamp-choice { min-height: 36px; padding: 4px 10px; border: 2px solid currentColor; border-radius: var(--radius-sm); background: var(--surface); font: inherit; font-size: var(--font-size-300); font-weight: 600; text-transform: uppercase; letter-spacing: .02em; cursor: pointer; }
+.pdf-stamp-choice.ok { color: #1b7a3a; } /* raw: the stamp's ink, as the engine draws it */
+.pdf-stamp-choice.stop { color: #b3261e; } /* raw: the stamp's ink, as the engine draws it */
+.pdf-stamp-choice.note { color: #1d4f9a; } /* raw: the stamp's ink, as the engine draws it */
+.pdf-stamp-choice.picture { color: var(--text); text-transform: none; font-weight: 600; border-width: 1px; border-color: var(--border-dark); }
+.pdf-stamp-choice:hover { background: var(--surface-2); }
+.pdf-shape > .pdf-stamp-preview { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; box-sizing: border-box; padding: 0; border: 3px solid currentColor; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--paper) 60%, transparent); font-weight: 800; text-transform: uppercase; font-size: clamp(9px, 2.2vw, 22px); white-space: nowrap; overflow: hidden; } /* raw: the stamp as it will be drawn on the page, its heavy face scaled with the page */
+.pdf-stamp-preview.ok { color: #1b7a3a; } /* raw: the stamp's ink, as the engine draws it */
+.pdf-stamp-preview.stop { color: #b3261e; } /* raw: the stamp's ink, as the engine draws it */
+.pdf-stamp-preview.note { color: #1d4f9a; } /* raw: the stamp's ink, as the engine draws it */
+@media (max-width: 720px) {
+  .pdf-stamp-choice { min-height: 44px; }
+}

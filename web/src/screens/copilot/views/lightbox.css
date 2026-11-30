@@ -1,0 +1,13 @@
+/* The Copilot's picture viewer (Lightbox.tsx): the picture over the whole
+   screen on a dark ground, as Files' viewer (files.css .viewer), its bar
+   above. Loaded with the viewer's chunk. */
+.cp-lightbox { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; background: var(--media-bg); color: var(--on-colour);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+.cp-lightbox-bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; }
+.cp-lightbox-bar .cp-lightbox-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; padding-left: 6px; }
+.cp-lightbox .icon-btn { color: var(--on-colour); text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.cp-lightbox-stage { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; touch-action: pan-x pan-y pinch-zoom; overscroll-behavior: contain; }
+.cp-lightbox-stage img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; background: var(--surface); }
+.cp-lightbox .icon-btn:hover { background: var(--on-media-hover); }
+.cp-lightbox-stage.cp-lightbox-full { place-items: start; }
+.cp-lightbox-stage.cp-lightbox-full img { max-width: none; max-height: none; cursor: zoom-out; }

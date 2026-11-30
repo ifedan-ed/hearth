@@ -1,0 +1,150 @@
+# Browser tests
+
+Playwright against a real Hearth built from this checkout
+(scripts/e2e-server.sh) on throwaway Postgres and Valkey
+(`scripts/test.sh --keep` prints their settings). Build the web app first
+(`npm run build`): the server serves it from internal/web/dist.
+
+```sh
+eval "$(scripts/test.sh --keep)"     # from the repository's root
+cd web && npm run build
+E2E_PORT=18930 npx playwright test   # the everyday run
+```
+
+## What runs where
+
+| Project | Browser and size | Runs |
+| --- | --- | --- |
+| desktop | Chromium, 1440x900 | every spec but the mobile audit |
+| phone | Chromium (Pixel 7), 390x844 | every spec but the mobile audit |
+| iphone-15 | WebKit, iPhone 15 (393x659) | mobile.spec.ts, walkthrough.spec.ts |
+| iphone-se | WebKit, iPhone SE (375x667) | mobile.spec.ts, walkthrough.spec.ts |
+| iphone-320 | WebKit, first iPhone SE (320x568) | mobile.spec.ts, walkthrough.spec.ts |
+
+The whole audit (`npm run audit:mobile`, E2E_AUDIT=all) adds, for
+mobile.spec.ts only: iphone-landscape (WebKit, 667x375), pixel (Chromium,
+Pixel 7), pixel-landscape (Chromium, 844x390), ipad (WebKit, iPad Pro 11),
+chrome, safari and firefox (desktop, 1440x900). CI runs the everyday set.
+
+With `E2E_WEBKIT=1` two more projects run whichever specs are named on
+the command line on Safari's engine: desktop-webkit (1440x900) and
+iphone-webkit (iPhone 15). They are for changes to the shell, which every
+screen stands in (`E2E_WEBKIT=1 npx playwright test e2e/launcher.spec.ts
+e2e/shell.spec.ts --project=desktop-webkit --project=iphone-webkit`).
+Most specs were written for Chromium and have not all been made to pass
+there: see docs/todo.md, Tests.
+
+Install the browsers once: `npx playwright install chromium webkit
+firefox` (CI's Playwright image has them).
+
+## The mobile audit
+
+mobile.spec.ts walks every screen, dialog and menu with sample data and
+phone-audit.ts measures each against the phone rules (docs/design.md,
+"Phone"); a step it cannot reach is a fault too. Screenshots and the
+findings (findings-<project>.jsonl) go to MOBILE_SHOTS, by default
+screenshots/mobile/. Frames are measured from inside, never reached
+into from the page (phone-audit.spec.ts, on desktop and the iPhone,
+needs no server: `E2E_BASE_URL=https://host.test`). Mail needs the test mail server
+(scripts/mail-server.sh), the Copilot the stand-in model
+(E2E_COPILOT_STANDIN=1); without them those two areas skip.
+
+```sh
+E2E_PORT=18930 E2E_COPILOT_STANDIN=1 npm run audit:mobile
+```
+
+Against live, read-only apart from the temporary account's own sample
+data (no admin, mail or model steps; nothing mailed out):
+
+```sh
+E2E_BASE_URL=https://hearth.example.org MOBILE_LIVE_USER=<temporary account> \
+MOBILE_LIVE_PASSWORD=<its password> npx playwright test --project=iphone-15 --project=iphone-se mobile.spec
+```
+
+## Other settings
+
+- E2E_PORT: this run's port; every other test service's port is a free
+  one the config or its script picks (below).
+- MAIL_TEST_DOVECOT=1 with scripts/mail-server.sh: the IMAP tests.
+- E2E_LITELLM_KEY_FILE: the real model for Dictate's tests.
+- E2E_LANGUAGETOOL_URL: a throwaway LanguageTool for office-ai.spec's
+  Spelling and grammar, started by hand on 127.0.0.1 with the image of
+  deploy/languagetool, for example `docker run -d --name
+  hearth-test-languagetool-$E2E_PORT -p 127.0.0.1::8010 --memory 1536m -e
+  Java_Xmx=768m <that image>`, then `export
+  E2E_LANGUAGETOOL_URL=http://$(docker port hearth-test-languagetool-$E2E_PORT
+  8010/tcp)`.
+- E2E_OFFICE_PLUGINS (scripts/office-engines.sh): add-ins mounted over the
+  engine image's own, to test add-ins before an image carries them; fill
+  the folder with hearth-office's hearth/install-plugins.sh.
+- pdf/bin (scripts/build-pdf-engine.sh): the PDF and signing tests.
+
+## A complete local run
+
+The same run, sharded over GitHub's runners and done in about half an
+hour, is `scripts/gh-test.sh` (AGENTS.md, "Running tests on GitHub");
+scripts/ci/e2e-shard.sh is the steps below in one script.
+
+Without the parts below, the specs that need them skip (each says why).
+In this order, from the checkout's root, every heavy step through
+loadwait:
+
+```
+# 1. Builds (each also feeds the Go suite)
+(cd web && /usr/local/bin/loadwait npm ci)
+scripts/build-crypt.sh            # end-to-end encryption, before the web build
+scripts/build-onenote.sh          # the OneNote reader, embedded in the server
+scripts/build-pdf-text.sh         # the in-place PDF text editor, before the web build
+scripts/fetch-typst.sh            # Typst: typst.spec, signing records (signing, signing-legal)
+scripts/build-pdf-engine.sh       # PDF, signing, apps.spec's PDF entry
+scripts/build-image-engine.sh     # pictures.spec, thumbnails
+scripts/pdftools/build.sh         # the fidelity harness's quick part (Go suite)
+(cd web && /usr/local/bin/loadwait npm run build)
+
+# 2. Services, on your own E2E_PORT (one port for all of them)
+export E2E_PORT=18989
+MAIL_TEST_DOVECOT=1 MAIL_TEST_QDRANT=1 scripts/test.sh --keep > .work/env-e2e.sh
+. .work/env-e2e.sh                # Postgres, Valkey, MinIO, Vaultwarden, inbuxa, Dovecot, Qdrant
+export E2E_SMTP=$MAIL_TEST_DOVECOT_SMTP      # digest.spec sends a real preview
+
+# 3. Switches: the config picks free ports for these itself
+export E2E_COPILOT_STANDIN=1      # the stand-in model: copilot, copilot-speed
+export E2E_PDF_TSA=1              # a test timestamp authority: signing at B-LT
+export E2E_CLAMD=1                # a stand-in clamd: scanner.spec
+
+# 4. Public sample books for the speed tests (pdf.spec, reader.spec)
+mkdir -p .work/samples && cd .work/samples
+curl -fLO https://greenteapress.com/thinkpython2/thinkpython2.pdf
+curl -fL -o pdfref.pdf https://opensource.adobe.com/dc-acrobat-sdk-docs/pdfstandards/PDF32000_2008.pdf
+curl -fLO https://github.com/IDPF/epub3-samples/releases/download/20230704/moby-dick.epub
+cd ../.. && export E2E_PDF_SAMPLES=$PWD/.work/samples E2E_READER_SAMPLES=$PWD/.work/samples
+
+# 5. The run
+cd web && /usr/local/bin/loadwait npx playwright test
+```
+
+Separate runs, because they change the server's settings:
+
+- Office (office.spec): `E2E_OFFICE_DIR=$PWD/.work/office
+  scripts/office-engines.sh up` prints the settings to export (its
+  container and ports are this E2E_PORT's own; about 4 GB of memory at
+  most), then `npx playwright test office`, then `scripts/office-engines.sh
+  down`. Convert to PDF goes through the same engine (pdf.spec's convert
+  step, details-pane.spec's PDF section): run `npx playwright test pdf
+  details-pane` with it up; without it those steps are skipped. The
+  Go test of the real engine (TestConvertToPDFRealEngine) takes the same
+  settings as TEST_OFFICE_URL, TEST_OFFICE_JWT_SECRET and
+  TEST_OFFICE_RELAY, with no e2e server running on that relay.
+- The real model, through LiteLLM only (dictate, read aloud, search by
+  meaning in mail-more, the office assistant): `E2E_LITELLM_KEY_FILE`
+  names the key file; it replaces the stand-in, so the Copilot's specs
+  then skip. Run those specs on their own.
+- Photos' scroll test of a 100,000-photo library:
+  `E2E_PHOTOS_COUNT=100000 npx playwright test photos-bench`.
+
+What stays skipped in a complete run, by design: tests checked once at
+desktop width (or once on the phone), and the stand-in model's tests
+when the real model is used.
+
+Clean up: `docker rm -f` the containers .work/env-e2e.sh names on its
+"remove with" line.

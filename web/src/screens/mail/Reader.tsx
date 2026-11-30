@@ -1,0 +1,425 @@
+// The open conversation: its toolbar (archive, delete, junk, snooze,
+// move, print, star), the messages as cards (unread and the latest open,
+// the rest folded), and Reply, Reply all and Forward under them. Each
+// card has the sender's person card, attachments (open, download, save to
+// Files), an invitation's card, "Add to calendar", contact details from
+// the signature, and unsubscribe.
+import { warmComposer } from './composerCode'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { navigate } from '../../lib/router'
+import { PersonHover, lookupPerson } from '../../people/PersonCard'
+import { Icon, type IconName } from '../../ui/icons'
+import { ask, Button, IconButton } from '../../ui/ui'
+import { Link } from '../../lib/router'
+import { archive, canSnooze, isThreadFlagged, markJunk, markUnread, snooze, snoozeOf, snoozing, stepSelection, selectionPosition, toggleFlag, trash, unsnooze } from './core/actions'
+import { displayName, formatAddress } from './core/address'
+import { bodyTextOf, editDraft, replyTo } from './core/composer'
+import { checkKnown, known } from './core/contacts'
+import { fileSize, longDate, shortDate } from './core/format'
+import { eventHints, type EventHint } from './core/eventHints'
+import { blockSender, canFilter } from './core/filters'
+import { calendarPart } from './core/invitations'
+import { mailboxLabel, orderMailboxes } from './core/mailboxes'
+import { cancelScheduled, pendingSend } from './core/outgoing'
+import { printEmails } from './core/print'
+import { readSignature, type SignatureDetails } from './core/signature'
+import { account, client, handleError, refOf, splitRef, state, threadRefOf } from './core/state'
+import { closeThread, currentRole, findSimilar, loadBodies, mailboxById, moveThreads, refreshAccount, roleMailbox, setKeyword, threadEmails } from './core/store'
+import { showError, showSuccess } from './core/toast'
+import type { Email, EmailAddress, EmailBodyPart } from './core/types'
+import { unsubscribe, unsubscribeWay } from './core/unsubscribe'
+import { whenText } from './core/when'
+import { checkHints, saveToFiles, type HintPlace } from './core/api'
+import { Frame } from './Frame'
+import { Invitation } from './Invitation'
+import type { Layout } from './Mail'
+import { AccountDot, MailAvatar, MenuButton, WhenDialog } from './parts'
+import { FolderPicker } from './FilePicker'
+import '../../ui/shared.css'
+
+const EventDialog = lazy(() => import('./EventDialog'))
+const ContactDialog = lazy(() => import('./ContactDialog'))
+
+export function Reader({ layout }: { layout: Layout }) {
+  const threadRef = state.selectedThread
+  // Drafts are opened from Drafts, in the composer, not read here.
+  const all = threadRef ? threadEmails(threadRef) : []
+  const messages = all.some((m) => !m.keywords.$draft) ? all.filter((m) => !m.keywords.$draft) : all
+  const latest = messages.at(-1)
+  const acct = threadRef ? splitRef(threadRef).acct : ''
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  const scroller = useRef<HTMLDivElement>(null)
+
+  // A newly opened conversation: unread messages and the latest open.
+  useEffect(() => {
+    const open = new Set<string>()
+    for (const m of messages) if (!m.keywords.$seen) open.add(refOf(m))
+    if (latest) open.add(refOf(latest))
+    setExpanded(open)
+    void checkKnown(messages.flatMap((m) => m.from ?? []).map((a) => a.email))
+    scroller.current?.scrollTo({ top: 0 })
+    // Only when another conversation opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threadRef])
+
+  if (!threadRef || messages.length === 0) {
+    return (
+      <section className="mail-reader empty" aria-label="Conversation">
+        {state.threadLoading ? <span className="mail-spinner" /> : <div className="mail-empty"><Icon name="mail" size={34} /><p>No conversation selected</p></div>}
+      </section>
+    )
+  }
+  const subject = latest?.subject || messages[0]?.subject || '(no subject)'
+  const flagged = isThreadFlagged(threadRef)
+  const role = currentRole()
+  const position = selectionPosition()
+  const toggle = (ref: string) => {
+    const next = new Set(expanded)
+    if (next.has(ref)) next.delete(ref)
+    else next.add(ref)
+    setExpanded(next)
+  }
+  const allOpen = messages.length > 1 && messages.every((m) => expanded.has(refOf(m)))
+  const here = state.view?.kind === 'mailbox' ? state.view.mailboxId : null
+  const targets = orderMailboxes(account(acct)?.mailboxes ?? []).filter(({ mailbox }) => mailbox.id !== here)
+  const people = [...new Set(messages.flatMap((m) => [...(m.from ?? []), ...(m.to ?? []), ...(m.cc ?? [])]).map((a) => a.email.toLowerCase()))]
+    .filter((e) => !ownOf(acct).has(e))
+
+  const printThread = async () => {
+    await loadBodies(messages.map(refOf))
+    const all = threadEmails(threadRef)
+    printEmails(all, await cidsOf(all))
+  }
+
+  return (
+    <section className="mail-reader" aria-label="Conversation">
+      <header className="mail-reader-bar">
+        {layout === 'phone' && <IconButton icon="back" label="Back" onClick={closeThread} />}
+        <div className="mail-tools" role="toolbar" aria-label="Conversation">
+          {role !== 'archive' && <Tool icon="archive" label="Archive (e)" onClick={() => void archive(threadRef)} />}
+          <Tool icon="trash" label="Delete (#)" onClick={() => trash(threadRef)} />
+          {role !== 'junk' && <Tool icon="junk" label="Junk (!)" onClick={() => markJunk(threadRef)} />}
+          {canSnooze(role) && <Tool icon="snooze" label="Snooze (b)" onClick={() => { snoozing.thread = threadRef }} />}
+          <MenuButton icon="folderInput" label="Move to" align="left">
+            {(close) => targets.map(({ mailbox, depth }) => (
+              <button key={mailbox.id} type="button" role="menuitem" style={{ paddingLeft: 12 + depth * 14 }} onClick={() => { close(); void moveThreads([threadRef], mailbox.id) }}>{mailboxLabel(mailbox)}</button>
+            ))}
+          </MenuButton>
+          {layout !== 'phone' && <Tool icon="print" label="Print" onClick={() => void printThread()} />}
+          <span className="mail-tools-sep" />
+          <Tool icon="mail" label="Mark as unread (u)" onClick={() => { markUnread(threadRef); closeThread() }} />
+          <button type="button" className={`icon-btn${flagged ? ' on' : ''}`} aria-label="Star" title="Star (s)" aria-pressed={flagged} onClick={() => toggleFlag(threadRef)}>
+            <Icon name="star" size={19} filled={flagged} />
+          </button>
+          {people.length > 0 && <Tool icon="calendarDay" label="Schedule a meeting" onClick={() => navigate(`/calendar/new?${people.map((p) => `attendee=${encodeURIComponent(p)}`).join('&')}`)} />}
+        </div>
+        {layout !== 'phone' && position && (
+          <div className="mail-reader-nav">
+            <span className="muted">{position.index + 1} / {position.count}</span>
+            <IconButton icon="chevronUp" label="Previous (k)" disabled={position.index === 0} onClick={() => stepSelection(-1)} />
+            <IconButton icon="chevronDown" label="Next (j)" disabled={position.index >= position.count - 1} onClick={() => stepSelection(1)} />
+          </div>
+        )}
+      </header>
+      <div ref={scroller} className="mail-reader-scroll">
+        <div className="mail-reader-column">
+          <div className="mail-reader-heading">
+            <h2>{subject}</h2>
+            <div className="mail-reader-meta">
+              {/* The mailbox it arrived in, as a chip in that mailbox's colour. */}
+              {state.accounts.length > 1 && account(acct) && <span className="mail-reader-acct" title="Mailbox"><AccountDot colour={account(acct)!.colour} />{account(acct)!.username}</span>}
+              {messages.length > 1 && (
+                <button type="button" className="mail-link" onClick={() => setExpanded(allOpen ? new Set(latest ? [refOf(latest)] : []) : new Set(messages.map(refOf)))}>
+                  {allOpen ? 'Collapse' : `${messages.length} messages`}
+                </button>
+              )}
+            </div>
+          </div>
+          {messages.map((m) => <Card key={refOf(m)} email={m} expanded={expanded.has(refOf(m))} onToggle={() => toggle(refOf(m))} />)}
+          {latest && (
+            <div className="mail-reply-bar">
+              <Button icon="reply" onPointerDown={warmComposer} onClick={() => replyTo('reply', latest)}>Reply</Button>
+              <Button icon="replyAll" onPointerDown={warmComposer} onClick={() => replyTo('replyAll', latest)}>Reply all</Button>
+              <Button icon="forward" onPointerDown={warmComposer} onClick={() => replyTo('forward', latest)}>Forward</Button>
+            </div>
+          )}
+        </div>
+      </div>
+      <SnoozePicker />
+    </section>
+  )
+}
+
+function Tool({ icon, label, onClick }: { icon: IconName, label: string, onClick: () => void }) {
+  return <button type="button" className="icon-btn" aria-label={label.replace(/ \(.\)$/, '')} title={label} onClick={onClick}><Icon name={icon} size={19} /></button>
+}
+
+/** The snooze time picker, for the toolbar's alarm clock and "b". */
+function SnoozePicker() {
+  const thread = snoozing.thread
+  return <WhenDialog kind="snooze" open={!!thread} onClose={() => { snoozing.thread = null }} onPick={(at) => { if (thread) void snooze(thread, at) }} />
+}
+
+/** An account's own addresses, lower-case. */
+function ownOf(acct: string): Set<string> {
+  const a = account(acct)
+  return new Set([a?.username ?? '', ...(a?.identities ?? []).map((i) => i.email)].map((x) => x.toLowerCase()))
+}
+
+async function cidsOf(list: Email[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  for (const e of list) {
+    for (const p of e.attachments ?? []) {
+      if (!p.cid || !p.blobId) continue
+      try {
+        out[p.cid.replace(/^<|>$/g, '')] = await client(e.acct).blobObjectUrl(p.blobId, p.name ?? 'image', p.type)
+      } catch {
+        // A missing picture leaves a gap in the print.
+      }
+    }
+  }
+  return out
+}
+
+/** A sender or recipient, with their person card on hover. */
+function Who({ a, className }: { a: EmailAddress, className?: string }) {
+  const name = displayName(a)
+  return (
+    <PersonHover person={async () => (await lookupPerson(a.email)) ?? { name, email: a.email }}>
+      <span className={className} tabIndex={0}>{name}</span>
+    </PersonHover>
+  )
+}
+
+function Card({ email, expanded, onToggle }: { email: Email, expanded: boolean, onToggle: () => void }) {
+  const sender = email.from?.[0]
+  const own = ownOf(email.acct)
+  const recipients = [...(email.to ?? []), ...(email.cc ?? [])]
+  // Inline pictures show in the body; an invitation's unnamed calendar
+  // alternative is the card above, not a file.
+  const files = (email.attachments ?? []).filter((p) => (p.disposition !== 'inline' || !p.cid) && !(/^text\/calendar/i.test(p.type) && !p.name))
+  const flagged = !!email.keywords.$flagged
+  const fromMe = !!sender && own.has(sender.email.toLowerCase())
+  const isKnown = sender ? known.get(sender.email.toLowerCase()) : undefined
+  const [adding, setAdding] = useState<EventHint | null>(null)
+  const [contact, setContact] = useState<SignatureDetails | null>(null)
+  const body = useMemo(() => {
+    if (!email.bodyValues || calendarPart(email)) return null
+    const value = (parts: EmailBodyPart[] | undefined) => (parts ?? []).map((p) => (p.partId ? email.bodyValues?.[p.partId]?.value ?? '' : '')).join('\n')
+    const html = value(email.htmlBody?.filter((p) => p.type === 'text/html'))
+    const text = value(email.textBody?.filter((p) => p.type === 'text/plain')) || bodyTextOf(email)
+    return { html, text }
+  }, [email])
+  const hints = useMemo(() => (body ? eventHints(email.subject ?? '', body.html, body.text, new Date(email.receivedAt), Intl.DateTimeFormat().resolvedOptions().timeZone) : []), [email, body])
+  // Whether each suggestion is saved already, and the meeting link: asked
+  // again after one is saved here.
+  const [saved, setSaved] = useState(0)
+  const [checked, setChecked] = useState<{ found: (HintPlace | null)[], meeting: string } | null>(null)
+  useEffect(() => {
+    setChecked(null)
+    if (!hints.length || !body) return
+    let gone = false
+    checkHints(hints, `${body.text}\n${body.html}`).then((r) => { if (!gone) setChecked(r) }, () => undefined)
+    return () => { gone = true }
+  }, [hints, body, saved])
+  const signature = useMemo(() => (email.bodyValues && sender && !fromMe ? readSignature(bodyTextOf(email), sender) : null), [email, sender, fromMe])
+  const way = fromMe ? null : unsubscribeWay(email)
+  const unsubscribed = !!email.keywords.$unsubscribed
+  const canBlock = !fromMe && !!sender && canFilter(email.acct)
+
+  const doUnsubscribe = async () => {
+    if (!way || !(await ask(displayName(sender), 'Unsubscribe', false))) return
+    try { showSuccess(await unsubscribe(email, way)) } catch (e) { handleError(e, email.acct) }
+  }
+  const doBlock = async () => {
+    const address = sender?.email
+    if (!address || !(await ask(address, 'Block sender'))) return
+    try {
+      // The open conversation leaves the view at once, as with Junk.
+      if (!email.mailboxIds[roleMailbox(email.acct, 'junk')?.id ?? '']) markJunk(threadRefOf(email))
+      await blockSender(email.acct, address)
+      showSuccess(`Blocked ${address}`)
+    } catch (e) {
+      handleError(e, email.acct)
+    }
+  }
+  const toLine = recipients.map((a) => (own.has(a.email.toLowerCase()) ? 'me' : displayName(a))).join(', ')
+
+  return (
+    <article className={`mail-card${expanded ? ' open' : ''}${email.keywords.$seen ? '' : ' unread'}`}>
+      <header className="mail-card-head" onClick={onToggle}>
+        <MailAvatar address={sender} size={expanded ? 38 : 30} />
+        <div className="mail-card-who">
+          <div className="mail-card-line">
+            {sender ? <span onClick={(e) => expanded && e.stopPropagation()}><Who a={sender} className="mail-card-name" /></span> : <span className="mail-card-name">(unknown)</span>}
+            {expanded && sender && displayName(sender) !== sender.email && <span className="mail-card-addr muted">{sender.email}</span>}
+            {expanded && sender && !fromMe && isKnown === false && !signature && (
+              <button type="button" className="mail-chip" onClick={(e) => { e.stopPropagation(); setContact({ name: sender.name ?? '', phone: '', title: '', org: '', address: '', url: '' }) }}>
+                <Icon name="userPlus" size={14} />Save contact
+              </button>
+            )}
+            {expanded && signature && (
+              <button type="button" className="mail-chip" onClick={(e) => { e.stopPropagation(); setContact(signature) }}>
+                <Icon name="idCard" size={14} />{isKnown ? 'Update contact' : 'Contact details'}
+              </button>
+            )}
+            {expanded && way && (
+              <button type="button" className="mail-chip" disabled={unsubscribed} onClick={(e) => { e.stopPropagation(); void doUnsubscribe() }}>
+                <Icon name="mailMinus" size={14} />{unsubscribed ? 'Unsubscribed' : 'Unsubscribe'}
+              </button>
+            )}
+          </div>
+          {expanded
+            ? <div className="mail-card-to muted" title={recipients.map(formatAddress).join(', ')}>to {recipients.length ? recipients.map((a, i) => (
+              <span key={a.email + i}>{i > 0 && ', '}{own.has(a.email.toLowerCase()) ? 'me' : <span onClick={(e) => e.stopPropagation()}><Who a={a} /></span>}</span>
+            )) : toLine}</div>
+            : <div className="mail-card-preview muted">{email.preview}</div>}
+        </div>
+        <time className="mail-card-date muted" dateTime={email.receivedAt} title={longDate(email.receivedAt)}>{expanded ? longDate(email.receivedAt) : shortDate(email.receivedAt)}</time>
+        {expanded && (
+          <div className="mail-card-actions" onClick={(e) => e.stopPropagation()}>
+            <button type="button" className={`icon-btn${flagged ? ' on' : ''}`} aria-label="Star" title="Star" aria-pressed={flagged} onClick={() => void setKeyword([refOf(email)], '$flagged', !flagged)}><Icon name="star" size={18} filled={flagged} /></button>
+            <IconButton icon="reply" label="Reply" onPointerDown={warmComposer} onClick={() => replyTo('reply', email)} />
+            <MenuButton icon="more" label="More">
+              {(close) => (
+                <div onClick={close}>
+                  <button type="button" role="menuitem" onClick={() => replyTo('replyAll', email)}><Icon name="replyAll" size={17} />Reply all</button>
+                  <button type="button" role="menuitem" onClick={() => replyTo('forward', email)}><Icon name="forward" size={17} />Forward</button>
+                  <button type="button" role="menuitem" onClick={() => void setKeyword([refOf(email)], '$seen', false)}><Icon name="mail" size={17} />Mark as unread</button>
+                  <button type="button" role="menuitem" onClick={() => void findSimilar(refOf(email))}><Icon name="sparkles" size={17} />Similar messages</button>
+                  <button type="button" role="menuitem" onClick={async () => printEmails([email], await cidsOf([email]))}><Icon name="print" size={17} />Print</button>
+                  {way && !unsubscribed && <button type="button" role="menuitem" onClick={() => void doUnsubscribe()}><Icon name="mailMinus" size={17} />Unsubscribe</button>}
+                  {canBlock && <button type="button" role="menuitem" onClick={() => void doBlock()}><Icon name="ban" size={17} />Block sender</button>}
+                </div>
+              )}
+            </MenuButton>
+          </div>
+        )}
+      </header>
+      {expanded && (
+        <div className="mail-card-body">
+          {!email.bodyValues ? <div className="mail-card-loading"><span className="skeleton" /><span className="skeleton" /></div> : (
+            <>
+              <Status email={email} />
+              {calendarPart(email) && <Invitation email={email} />}
+              {hints.map((h, i) => {
+                const at = checked?.found[i]
+                const url = h.url || checked?.meeting || undefined
+                const deadline = h.kind === 'deadline'
+                return (
+                  <div key={i} className="mail-hint">
+                    <Icon name={deadline ? 'clock' : 'calendarPlus'} size={17} />
+                    <span className="mail-hint-text"><span>{deadline ? `Due ${hintLabel(h)}` : hintLabel(h)}</span> · {h.title}</span>
+                    <span className="mail-hint-actions">
+                      {url && !deadline && <a className="btn btn-secondary" href={url} target="_blank" rel="noopener noreferrer"><Icon name="video" size={17} /><span>Join</span></a>}
+                      {at
+                        ? <Link className="mail-hint-done" href={at.kind === 'task' ? '/tasks' : `/calendar/day/${at.day}`}><Icon name="check" size={16} />{at.kind === 'task' ? 'In your tasks' : 'In your calendar'}</Link>
+                        : <Button onClick={() => setAdding({ ...h, url })}>{deadline ? 'Remind me' : 'Add to calendar'}</Button>}
+                    </span>
+                  </div>
+                )
+              })}
+              <Frame email={email} />
+              {files.length > 0 && <div className="mail-files">{files.map((p) => <Attachment key={p.blobId ?? p.partId ?? ''} part={p} acct={email.acct} />)}</div>}
+            </>
+          )}
+        </div>
+      )}
+      <Suspense fallback={null}>
+        {adding && <EventDialog hint={adding} onClose={() => setAdding(null)} onSaved={() => setSaved((n) => n + 1)} />}
+        {contact && sender && <ContactDialog email={sender.email} details={contact} exists={!!isKnown} onClose={() => setContact(null)} />}
+      </Suspense>
+    </article>
+  )
+}
+
+/** "Thu, Mar 9, 03:00 PM"; the year too when it is not this one. */
+function hintLabel(h: EventHint): string {
+  const year = h.start.slice(0, 4) !== String(new Date().getFullYear()) ? { year: 'numeric' as const } : {}
+  const day = { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC', ...year } as const
+  if (h.allDay) return new Date(`${h.start}T12:00:00Z`).toLocaleDateString(undefined, day)
+  const d = new Date(`${h.start}:00Z`)
+  return `${d.toLocaleDateString(undefined, day)}, ${d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}`
+}
+
+/**
+ * A line above the body for mail Hearth holds: "Sends Mon 08:00" with
+ * Cancel send, "Snoozed until" with Unsnooze, "No reply yet".
+ */
+function Status({ email }: { email: Email }) {
+  const roles = Object.keys(email.mailboxIds).map((id) => mailboxById(email.acct, id)?.role)
+  const kind = roles.includes('scheduled') ? 'scheduled' : roles.includes('snoozed') ? 'snoozed' : email.keywords.$remind ? 'remind' : null
+  const [job, setJob] = useState<{ key: string, at: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const key = `${email.acct}:${email.id}:${kind}`
+  useEffect(() => {
+    let gone = false
+    setJob(null)
+    if (kind === 'scheduled') pendingSend(email.acct, email.id).then((j) => { if (!gone) setJob(j) }, () => undefined)
+    else if (kind === 'snoozed') snoozeOf(email.acct, email.id).then((j) => { if (!gone) setJob(j ? { key: j.key, at: j.at } : null) }, () => undefined)
+    return () => { gone = true }
+    // Keyed by a string: the email object is replaced on every refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  if (!kind) return null
+  const cancel = async () => {
+    setBusy(true)
+    try {
+      await cancelScheduled(email.acct, email.id)
+      await editDraft(email)
+      await refreshAccount(email.acct)
+    } catch (e) {
+      showError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className={`mail-status ${kind}`}>
+      <Icon name={kind === 'scheduled' ? 'scheduled' : kind === 'snoozed' ? 'snooze' : 'bell'} size={17} />
+      {kind === 'scheduled' && <><span>{job ? `Sends ${whenText(new Date(job.at))}` : 'Scheduled'}</span>{job && <Button kind="ghost" busy={busy} onClick={() => void cancel()}>Cancel send</Button>}</>}
+      {kind === 'snoozed' && <><span>{job ? `Snoozed until ${whenText(new Date(job.at))}` : 'Snoozed'}</span><Button kind="ghost" busy={busy} onClick={async () => {
+        setBusy(true)
+        await unsnooze(email.acct, job?.key ?? null, threadRefOf(email))
+        setBusy(false)
+      }}>Unsnooze</Button></>}
+      {kind === 'remind' && <span>No reply yet</span>}
+    </div>
+  )
+}
+
+function fileIcon(type: string): IconName {
+  if (type.startsWith('image/')) return 'image'
+  if (type === 'application/pdf') return 'pdf'
+  if (/sheet|excel|csv/.test(type)) return 'sheet'
+  if (/presentation|powerpoint/.test(type)) return 'slides'
+  if (/text|document|word/.test(type)) return 'doc'
+  return 'file'
+}
+
+/** A received attachment: open it, download it, or save it into Files. */
+function Attachment({ part, acct }: { part: EmailBodyPart, acct: string }) {
+  const [picking, setPicking] = useState(false)
+  const name = part.name || 'attachment'
+  if (!part.blobId) return null
+  const c = client(acct)
+  const save = async (folder: string) => {
+    try {
+      const path = await saveToFiles(acct, part.blobId!, name, folder)
+      showSuccess(`Saved to ${path}`)
+    } catch (e) {
+      handleError(e, acct)
+    }
+  }
+  return (
+    <div className="mail-file">
+      <a className="mail-file-open" href={c.downloadUrl(part.blobId, name, part.type, true)} target="_blank" rel="noopener noreferrer">
+        <Icon name={fileIcon(part.type)} size={22} />
+        <span className="mail-file-text"><span className="mail-file-name">{name}</span><span className="muted">{fileSize(part.size)}</span></span>
+      </a>
+      <a className="icon-btn" href={c.downloadUrl(part.blobId, name, part.type)} download={name} aria-label={`Download ${name}`} title="Download"><Icon name="download" size={18} /></a>
+      <IconButton icon="folderPlus" label="Save to Files" onClick={() => setPicking(true)} />
+      {picking && <FolderPicker title="Save to Files" action="Save here" onClose={() => setPicking(false)} onPick={(f) => { setPicking(false); void save(f) }} />}
+    </div>
+  )
+}

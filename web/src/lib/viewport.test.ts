@@ -1,0 +1,132 @@
+// The phone's keyboard and back gesture (lib/viewport.ts), with the visual
+// viewport and the pointer simulated: Playwright's WebKit has no on-screen
+// keyboard, so the keyboard inset is proven here.
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { installViewport, keyboardInset, useBackCloses } from './viewport'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+describe('keyboardInset', () => {
+  it('is what the visual viewport no longer shows at the bottom', () => {
+    expect(keyboardInset(844, { height: 844, offsetTop: 0, scale: 1 })).toBe(0)
+    // iOS: a 336 px keyboard, the page scrolled 40 px up under it.
+    expect(keyboardInset(844, { height: 468, offsetTop: 40, scale: 1 })).toBe(336)
+  })
+  it('is nothing while pinch-zoomed (the viewport is small for that reason)', () => {
+    expect(keyboardInset(844, { height: 400, offsetTop: 100, scale: 2 })).toBe(0)
+  })
+})
+
+describe('installViewport', () => {
+  it('writes --kb and brings the focused field above the keyboard', () => {
+    const listeners: Record<string, () => void> = {}
+    const vv = { height: 844, offsetTop: 0, scale: 1, addEventListener: (t: string, f: () => void) => { listeners[t] = f } }
+    vi.stubGlobal('visualViewport', vv)
+    vi.stubGlobal('innerHeight', 844)
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {} }))
+    installViewport()
+    const field = document.createElement('textarea')
+    document.body.append(field)
+    field.focus()
+    field.getBoundingClientRect = () => ({ top: 700, bottom: 740 }) as DOMRect
+    const seen = vi.fn()
+    field.scrollIntoView = seen
+    vv.height = 500
+    listeners.resize()
+    expect(document.documentElement.style.getPropertyValue('--kb')).toBe('344px')
+    expect(document.documentElement.style.getPropertyValue('--vv-top')).toBe('0px')
+    // Safari pans the page 40 px up: the keyboard is what is left below.
+    vv.offsetTop = 40
+    listeners.scroll()
+    expect(document.documentElement.style.getPropertyValue('--vv-top')).toBe('40px')
+    expect(document.documentElement.style.getPropertyValue('--vv-h')).toBe('500px')
+    expect(document.documentElement.style.getPropertyValue('--kb')).toBe('304px')
+    vv.offsetTop = 0
+    expect(seen).toHaveBeenCalledWith({ block: 'center' })
+    vv.height = 844
+    listeners.resize()
+    expect(document.documentElement.style.getPropertyValue('--kb')).toBe('0px')
+    field.remove()
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('useBackCloses', () => {
+  let host: HTMLDivElement
+  beforeEach(() => {
+    host = document.createElement('div')
+    document.body.append(host)
+    history.replaceState(null, '', '/files')
+  })
+  afterEach(() => {
+    host.remove()
+    vi.unstubAllGlobals()
+  })
+  const pointer = (coarse: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: coarse && q.includes('coarse') }))
+
+  function Overlay({ open, close }: { open: boolean; close: () => void }) {
+    useBackCloses(open, close)
+    return null
+  }
+
+  it('on a touch screen, an open overlay is closed by back', async () => {
+    pointer(true)
+    const close = vi.fn()
+    const root = createRoot(host)
+    await act(async () => root.render(createElement(Overlay, { open: true, close })))
+    expect(history.state?.overlay).toBeGreaterThan(0)
+    await act(async () => {
+      history.back()
+      await new Promise((r) => addEventListener('popstate', r, { once: true }))
+    })
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(history.state?.overlay).toBeUndefined()
+    root.unmount()
+  })
+
+  it('closed another way, its entry stays and the next back steps over it', async () => {
+    pointer(true)
+    history.replaceState({ page: 'files' }, '', '/files')
+    history.pushState(null, '', '/files/all/Docs')
+    const root = createRoot(host)
+    await act(async () => root.render(createElement(Overlay, { open: true, close: () => {} })))
+    const id = history.state?.overlay
+    await act(async () => root.render(createElement(Overlay, { open: false, close: () => {} })))
+    // Nothing stepped back on its own: a step now could undo what comes next.
+    expect(history.state?.overlay).toBe(id)
+    // One back lands under the left entry, closes nothing, and steps on.
+    await act(async () => {
+      history.back()
+      await new Promise((r) => addEventListener('popstate', r, { once: true }))
+      await new Promise((r) => addEventListener('popstate', r, { once: true }))
+    })
+    expect(location.pathname).toBe('/files')
+    root.unmount()
+  })
+
+  it('a close that goes elsewhere (a task panel to its list) replaces the entry back landed on', async () => {
+    pointer(true)
+    const { navigate } = await import('./router')
+    history.replaceState(null, '', '/tasks/t/1')
+    const root = createRoot(host)
+    await act(async () => root.render(createElement(Overlay, { open: true, close: () => navigate('/tasks') })))
+    const length = history.length
+    await act(async () => {
+      history.back()
+      await new Promise((r) => addEventListener('popstate', r, { once: true }))
+    })
+    expect(location.pathname).toBe('/tasks')
+    expect(history.length).toBe(length)
+    root.unmount()
+  })
+
+  it('with a mouse, history is left alone', async () => {
+    pointer(false)
+    const root = createRoot(host)
+    await act(async () => root.render(createElement(Overlay, { open: true, close: () => {} })))
+    expect(history.state).toBeNull()
+    root.unmount()
+  })
+})

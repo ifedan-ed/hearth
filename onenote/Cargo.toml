@@ -1,0 +1,46 @@
+# hearth-onenote: reads OneNote's own files (.one sections, .onepkg
+# packages, OneDrive's notebook folders) for Notes' importer
+# (internal/notes/importer, docs/decisions.md "OneNote's own files").
+#
+# A small program over msiemens' onenote_parser (onenote.rs, MPL-2.0),
+# pinned to one revision. It is built for WebAssembly (wasm32-wasip1) and
+# run by Hearth's Go server inside wazero, with no file system, no
+# network and capped memory and time: it reads the file on standard input
+# and writes what it found on standard output (src/main.rs says how).
+# scripts/build-onenote.sh and the Dockerfile's onenote stage build it.
+[package]
+name = "hearth-onenote"
+description = "Reads OneNote sections, packages and OneDrive notebooks into a plain structure for Hearth's Notes"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[[bin]]
+name = "hearth-onenote"
+path = "src/main.rs"
+
+[dependencies]
+# The parser at an exact revision (2026-10-19, v2.1.0 plus fixes). Its own
+# file-system access and its .onepkg reader are off: the packages are
+# unpacked here, with size caps (src/package.rs).
+onenote_parser = { git = "https://github.com/msiemens/onenote.rs", rev = "de3a64e8159c684b137ded89c3fef3c17272ec1d", default-features = false }
+# Microsoft cabinet archives (.onepkg is one), MIT.
+cab = "=0.6.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+typed-path = "0.12.3"
+bytes = "1.11"
+# The parser's dates (the same version as the parser's, through the lock).
+time = "0.3"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+# No debug info or symbol names: the .wasm is embedded in Hearth's binary.
+strip = true
+# A panic ends the run (a trap in WebAssembly); the Go side reports it as
+# a file that could not be read. The hook in main.rs writes its message
+# first.
+panic = "abort"

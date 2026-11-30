@@ -1,0 +1,32 @@
+// The header search's "In contents" results (modules/files.ts loads this
+// when the search box first asks, so none of it is on the first page):
+// the content index's word and title finders over everything it holds
+// (files, notes, events, tasks, contacts, space pages and rows), the
+// matched words marked; a PDF hit opens the PDF workspace at its page.
+// Mail is left to the header's own Mail results (modules/mail.ts), which
+// ask the mail servers and the index together: the same message is never
+// listed twice.
+import { api, type Schemas } from '../../api/client'
+import type { SearchResult } from '../../shell/modules'
+import { placeOf } from '../files/paths'
+import type { IconName } from '../../ui/icons'
+
+// Each kind of thing the index holds, by the icon of the app it opens in
+// (docs/plans/one-index.md); the hit's link comes from its own module.
+const icons: Record<string, IconName> = {
+  note: 'notes', mail: 'mail', event: 'calendar', task: 'checkSquare', contact: 'contacts', page: 'spaces', row: 'spaces',
+}
+
+export async function contents(term: string): Promise<SearchResult[]> {
+  if (term.length < 3) return []
+  const r = await api<Schemas['IndexResult']>('GET', `/index/search?q=${encodeURIComponent(term)}&limit=6&match=words&without=mail`)
+  return (r.hits ?? []).map((h) => {
+    const p = h.passages?.[0]
+    const href = h.mime === 'application/pdf' && p?.page ? `/pdf/${h.ref}?page=${p.page}` : h.link
+    return {
+      // A file shared with the person but not in their files says so.
+      href, title: h.title, sub: h.shared ? placeOf(h.path) : h.path.slice(0, h.path.lastIndexOf('/')) || '/', icon: icons[h.kind] ?? 'file',
+      snippet: p && { text: p.text, marks: (p.marks ?? []) as [number, number][] },
+    }
+  })
+}

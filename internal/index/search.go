@@ -1,0 +1,697 @@
+package index
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf16"
+
+	"hearth/internal/fault"
+	"hearth/internal/vectors"
+)
+
+// Searching: both finders at once, fused, checked, then the text read.
+//
+//  1. Filter: the person's areas now, from every source (filter.go).
+//  2. Rank, inside the filter: parts by their words (Postgres full text),
+//     documents by their titles, and parts by meaning (the query embedded,
+//     the nearest points in Qdrant). Each list is turned into an order of
+//     documents (a document's best part), and the orders are fused by
+//     reciprocal rank (k = 60), the words and titles as one side and the
+//     meaning as the other: a document found by both rises, one found well
+//     by one side stays in.
+//     Then the person's own signals lift what they work with (rank.go).
+//  3. Check: the best documents go to their source, which keeps only what
+//     the person may see now through the module's own read path.
+//  4. Read: only for the documents kept, their best passages, with the
+//     query's words marked. Counts are counted after the check, and no
+//     score leaves this package, so nothing reveals what lies outside the
+//     person's reach.
+
+// Query is one search.
+type Query struct {
+	Text string
+	// Kinds narrows to kinds of document ("file", "note", "mail",
+	// "event", "task", "contact", "page", "row"); empty: all.
+	Kinds []string
+	// After and Before narrow by the document's date (zero: no bound).
+	After, Before time.Time
+	// Folder narrows to one of the person's folders ("/Projects").
+	Folder string
+	// Person narrows to documents a person owns, wrote, sent, received
+	// or attends (a user name or an address, as the source wrote it).
+	Person string
+	// Scopes narrows to these scopes among the person's areas (the Mail
+	// screen's chosen mailboxes, "mail:7"); empty: every area.
+	Scopes []string
+	// Limit is the most documents returned (1 to 50; 0 is 10).
+	Limit int
+	// Match chooses the finders: MatchBoth (the default), MatchWords or
+	// MatchMeaning.
+	Match string
+}
+
+// Finders a query may choose.
+const (
+	MatchBoth    = "both"
+	MatchWords   = "words"
+	MatchMeaning = "meaning"
+)
+
+// Result is what a search found.
+type Result struct {
+	Hits []Hit `json:"hits"`
+	// Meaning says how the meaning finder went: "on", "off" (no model
+	// chosen, or the query chose words), or "unavailable" (the model or
+	// the vector store did not answer; the words alone were used).
+	Meaning string `json:"meaning" enum:"on,off,unavailable"`
+}
+
+// Hit is one document found.
+type Hit struct {
+	Doc  int64  `json:"doc"`
+	Kind string `json:"kind"`
+	Ref  string `json:"ref"`
+	// Cite is Shown.Cite, for the Copilot's numbered sources only.
+	Cite  string    `json:"-"`
+	Title string    `json:"title"`
+	Path  string    `json:"path"`
+	Link  string    `json:"link"`
+	Owner string    `json:"owner,omitempty"`
+	Date  time.Time `json:"date"`
+	Size  int64     `json:"size"`
+	Mime  string    `json:"mime"`
+	// Shared: shared with the person and not in their own files (Shown.Shared).
+	Shared bool `json:"shared,omitempty"`
+	// Words is the document's length in words, about.
+	Words    int       `json:"words"`
+	Passages []Passage `json:"passages"`
+}
+
+// Passage is a piece of a document where the match is.
+type Passage struct {
+	// N is the part's number (S2d's read takes it to start there).
+	N       int    `json:"n"`
+	Heading string `json:"heading,omitempty"`
+	// Page is the PDF page the passage is on (0: not paged).
+	Page int    `json:"page,omitempty"`
+	Text string `json:"text"`
+	// Marks are the matched words in Text, as [start, end) offsets in
+	// UTF-16 code units (as JavaScript counts a string).
+	Marks [][2]int `json:"marks"`
+}
+
+// rrfK is the reciprocal-rank constant: the usual 60, which keeps a
+// document ranked first by one finder from drowning one ranked well by
+// both.
+const rrfK = 60
+
+// legDepth is how many parts each finder ranks before fusion.
+const legDepth = 120
+
+// ErrEmptyQuery: nothing to search for.
+var ErrEmptyQuery = fault.New(400, "empty_query", "Type something to search for")
+
+// Search runs a query as the person.
+func (s *Service) Search(ctx context.Context, v Viewer, q Query) (Result, error) {
+	res := Result{Hits: []Hit{}, Meaning: "off"}
+	q.Text = strings.TrimSpace(q.Text)
+	if q.Text == "" {
+		return res, ErrEmptyQuery
+	}
+	if q.Limit <= 0 {
+		q.Limit = 10
+	}
+	q.Limit = min(q.Limit, 50)
+	if q.Match == "" {
+		q.Match = MatchBoth
+	}
+	if !s.Enabled(ctx) {
+		return res, nil
+	}
+	areas, err := s.areas(ctx, v, q)
+	if err != nil {
+		return res, err
+	}
+	f := newFilter(areas, q)
+	if f.empty() {
+		return res, nil
+	}
+
+	// The legs run side by side: the meaning leg's time is mostly the
+	// embedding call, the word leg's Postgres.
+	type leg struct {
+		parts []rankedPart
+		err   error
+	}
+	words, titles, meaning := make(chan leg, 1), make(chan leg, 1), make(chan leg, 1)
+	if q.Match != MatchMeaning {
+		go func() { p, err := s.wordParts(ctx, f, q.Text); words <- leg{p, err} }()
+		go func() { p, err := s.titleDocs(ctx, f, q.Text); titles <- leg{p, err} }()
+	} else {
+		words <- leg{}
+		titles <- leg{}
+	}
+	if q.Match != MatchWords {
+		go func() { p, err := s.meaningParts(ctx, f, q.Text); meaning <- leg{p, err} }()
+	} else {
+		meaning <- leg{}
+	}
+	w, t, m := <-words, <-titles, <-meaning
+	if w.err != nil {
+		return res, w.err
+	}
+	if t.err != nil {
+		return res, t.err
+	}
+	switch {
+	case errors.Is(m.err, errMeaningOff):
+		res.Meaning = "off"
+	case m.err != nil:
+		res.Meaning = "unavailable"
+		s.Log.WarnContext(ctx, "index: search by meaning unavailable; words only", "err", m.err)
+	case q.Match != MatchWords:
+		res.Meaning = "on"
+	}
+	if q.Match == MatchMeaning && m.err != nil {
+		return res, nil
+	}
+
+	order := fuse(w.parts, t.parts, m.parts)
+	// What the person works with rises among near-equals (rank.go).
+	order = s.personal(ctx, v.ID, order)
+	// Check a few more than asked: some may be dropped.
+	cands := order[:min(len(order), q.Limit*3)]
+	shown, err := s.check(ctx, v, cands)
+	if err != nil {
+		return res, err
+	}
+	var kept []fused
+	for _, c := range cands {
+		if _, ok := shown[c.doc]; ok {
+			kept = append(kept, c)
+			if len(kept) == q.Limit {
+				break
+			}
+		}
+	}
+	if len(kept) == 0 {
+		return res, nil
+	}
+	passages, err := s.passages(ctx, kept, q.Text)
+	if err != nil {
+		return res, err
+	}
+	for _, c := range kept {
+		sh := shown[c.doc]
+		ps := passages[c.doc]
+		cite := sh.Cite
+		if cite == "" {
+			cite = c.ref
+		}
+		res.Hits = append(res.Hits, Hit{Doc: c.doc, Kind: c.kind, Ref: c.ref, Cite: cite, Title: sh.Title, Path: sh.Path, Link: sh.Link,
+			Owner: sh.Owner, Date: sh.Date, Size: sh.Size, Mime: sh.Mime, Shared: sh.Shared, Words: ps.words, Passages: ps.list})
+	}
+	return res, nil
+}
+
+// areas are the person's readable areas across the sources, or the one
+// folder the query names.
+func (s *Service) areas(ctx context.Context, v Viewer, q Query) ([]Area, error) {
+	var out []Area
+	for _, src := range s.sources {
+		if !wantsAny(src.Kinds(), q.Kinds) {
+			continue
+		}
+		if q.Folder != "" {
+			a, err := src.Within(ctx, v, q.Folder)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, a)
+			continue
+		}
+		as, err := src.Areas(ctx, v)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range as {
+			// Only narrowing: a scope named that is not among the
+			// person's areas matches nothing.
+			if len(q.Scopes) == 0 || slices.Contains(q.Scopes, a.Scope) {
+				out = append(out, a)
+			}
+		}
+	}
+	return out, nil
+}
+
+func wantsAny(have, want []string) bool {
+	if len(want) == 0 {
+		return true
+	}
+	for _, h := range have {
+		for _, w := range want {
+			if h == w {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// check asks each document's source which of the candidates the person
+// may see.
+func (s *Service) check(ctx context.Context, v Viewer, cands []fused) (map[int64]Shown, error) {
+	bySource := map[Source][]Candidate{}
+	for _, c := range cands {
+		if src := s.byKind[c.kind]; src != nil {
+			bySource[src] = append(bySource[src], Candidate{ID: c.doc, Kind: c.kind, Ref: c.ref})
+		}
+	}
+	out := map[int64]Shown{}
+	for src, list := range bySource {
+		got, err := src.Check(ctx, v, list)
+		if err != nil {
+			return nil, err
+		}
+		for id, sh := range got {
+			out[id] = sh
+		}
+	}
+	return out, nil
+}
+
+// rankedPart is one finder's result: a document's part, best first. n is
+// -1 for a title match; named: the title holds every word of the query.
+type rankedPart struct {
+	doc       int64
+	kind, ref string
+	n         int
+	named     bool
+}
+
+// fused is a document in the fused order, with its best part in each
+// finder (-1: not found by it).
+type fused struct {
+	doc        int64
+	kind, ref  string
+	score      float64
+	wordN      int
+	meaningN   int
+	titleMatch bool
+	// named: its title holds every word of the query (fuse).
+	named bool
+}
+
+// namedBonus is what a document gains when its title holds every word
+// of the query: one more first-place vote. A search by a thing's name
+// ("Dock Road warehouse calibration summary Q3 2026") then puts that
+// thing above documents that share some of its words and lie near it in
+// meaning; with mail in the index, short messages about the same place
+// outranked the report itself by a hair, the two sides' ranks being
+// near-ties (docs/performance.md, "One index: the evaluation"). A query
+// no title holds whole (a question, a code inside a document) gains
+// nothing, so nothing else moves.
+const namedBonus = 1.0 / (rrfK + 1)
+
+// fuse turns each finder's parts into an order of documents and fuses
+// them by reciprocal rank, as two lists of equal weight: the words
+// (parts by their words and documents by their titles, first fused
+// between themselves) and the meaning. Three lists of equal weight gave
+// the word side two votes to meaning's one, and on the evaluation
+// corpus that pushed paraphrased questions' documents down (meaning
+// alone found 0.81 of them at 10, the three-way fusion 0.62).
+func fuse(words, titles, meaning []rankedPart) []fused {
+	byDoc := map[int64]*fused{}
+	get := func(p rankedPart) *fused {
+		f := byDoc[p.doc]
+		if f == nil {
+			f = &fused{doc: p.doc, kind: p.kind, ref: p.ref, wordN: -1, meaningN: -1}
+			byDoc[p.doc] = f
+		}
+		return f
+	}
+	// rrf gives each document of a list 1/(k + its rank), the list's
+	// documents in order of their first appearance.
+	rrf := func(list []rankedPart, score map[int64]float64, set func(f *fused, p rankedPart)) {
+		rank := 0
+		seen := map[int64]bool{}
+		for _, p := range list {
+			if seen[p.doc] {
+				continue
+			}
+			seen[p.doc] = true
+			rank++
+			score[p.doc] += 1 / float64(rrfK+rank)
+			set(get(p), p)
+		}
+	}
+	lexical := map[int64]float64{}
+	rrf(words, lexical, func(f *fused, p rankedPart) { f.wordN = p.n })
+	rrf(titles, lexical, func(f *fused, p rankedPart) { f.titleMatch, f.named = true, p.named })
+	byMeaning := map[int64]float64{}
+	rrf(meaning, byMeaning, func(f *fused, p rankedPart) { f.meaningN = p.n })
+	// The word side as one list, by its fused score.
+	lex := make([]*fused, 0, len(lexical))
+	for id := range lexical {
+		lex = append(lex, byDoc[id])
+	}
+	sort.Slice(lex, func(i, j int) bool {
+		if lexical[lex[i].doc] != lexical[lex[j].doc] {
+			return lexical[lex[i].doc] > lexical[lex[j].doc]
+		}
+		return lex[i].doc < lex[j].doc
+	})
+	for i, f := range lex {
+		f.score += 1 / float64(rrfK+i+1)
+	}
+	for id, sc := range byMeaning {
+		// byMeaning holds 1/(k+rank) already.
+		byDoc[id].score += sc
+	}
+	out := make([]fused, 0, len(byDoc))
+	for _, f := range byDoc {
+		if f.named {
+			// The thing asked for by its name: a first place's worth more.
+			f.score += namedBonus
+		}
+		out = append(out, *f)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].score != out[j].score {
+			return out[i].score > out[j].score
+		}
+		return out[i].doc < out[j].doc
+	})
+	return out
+}
+
+// wordQuery is the query's words for Postgres, any of them (the words
+// as plainto_tsquery reads them, stemmed, stop words dropped, joined by
+// "or"): the title finder's query and the passages' marks.
+const wordQuery = `replace(plainto_tsquery('english', $1)::text, ' & ', ' | ')::tsquery`
+
+// termsQuery is the word finder's query from wordTerms' lexemes ($1),
+// any of them, as they are (already stemmed).
+const termsQuery = `array_to_string(ARRAY(SELECT quote_literal(x) FROM unnest($1::text[]) x), ' | ')::tsquery`
+
+// wordParts ranks parts by their words (terms.go): each word's parts
+// found through the GIN index and their weights summed, reading only
+// the narrow rows (hash and number); the person's filter; then, for the
+// best few hundred alone, their words read to order equals by ts_rank.
+func (s *Service) wordParts(ctx context.Context, f filter, text string) ([]rankedPart, error) {
+	terms, err := s.wordTerms(ctx, text)
+	if err != nil || len(terms) == 0 {
+		return nil, err
+	}
+	lexemes, weights := make([]string, len(terms)), make([]float64, len(terms))
+	for i, t := range terms {
+		lexemes[i], weights[i] = t.lexeme, t.weight
+	}
+	cond, args := f.sql(3)
+	rows, err := s.Pool.Query(ctx, `
+		WITH m AS (
+			SELECT x.hash, x.n, sum(t.w) AS sc
+			FROM unnest($1::text[], $2::float8[]) AS t (l, w)
+			JOIN LATERAL (SELECT hash, n FROM index_parts WHERE tsv @@ quote_literal(t.l)::tsquery) x ON true
+			GROUP BY x.hash, x.n),
+		c AS (
+			SELECT d.id, d.kind, d.ref, m.hash, m.n, m.sc
+			FROM m JOIN index_docs d ON d.hash = m.hash
+			WHERE d.state = 'ready' AND `+cond+`
+			ORDER BY m.sc DESC LIMIT 600),
+		q AS (SELECT `+termsQuery+` AS tq)
+		SELECT c.id, c.kind, c.ref, c.n FROM c JOIN index_parts p ON p.hash = c.hash AND p.n = c.n, q
+		ORDER BY c.sc DESC, ts_rank(p.tsv, q.tq, 1) DESC, c.id, c.n
+		LIMIT `+itoa(legDepth), append([]any{lexemes, weights}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []rankedPart
+	for rows.Next() {
+		var p rankedPart
+		if err := rows.Scan(&p.doc, &p.kind, &p.ref, &p.n); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// titleDocs ranks documents by their titles (file names): the name
+// finder, so a search by a document's name needs no second tool.
+func (s *Service) titleDocs(ctx context.Context, f filter, text string) ([]rankedPart, error) {
+	cond, args := f.sql(2)
+	rows, err := s.Pool.Query(ctx, `
+		WITH q AS (SELECT `+wordQuery+` AS tq)
+		SELECT d.id, d.kind, d.ref, d.title_tsv @@ plainto_tsquery('english', $1) AS named
+		FROM q, index_docs d
+		WHERE d.state IN ('ready', 'waiting') AND numnode(q.tq) > 0 AND d.title_tsv @@ q.tq AND `+cond+`
+		ORDER BY ts_rank(d.title_tsv, q.tq, 1) DESC, d.doc_date DESC, d.id
+		LIMIT 40`, append([]any{text}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []rankedPart
+	for rows.Next() {
+		p := rankedPart{n: -1}
+		if err := rows.Scan(&p.doc, &p.kind, &p.ref, &p.named); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// errMeaningOff: no embedding model is chosen (or the server has no
+// vector store); not a failure.
+var errMeaningOff = errors.New("index: search by meaning is off")
+
+// meaningTimeout bounds the meaning leg: an embedding model that is slow
+// to answer must not hold the words' results back for long.
+const meaningTimeout = 4 * time.Second
+
+// meaningParts ranks parts by meaning: the query embedded, the nearest
+// points inside the filter at least as similar as the model's cutoff
+// (cutoff.go), each joined to its document row (which the filter is
+// applied to again, so a point whose row moved or went is never a
+// result).
+//
+// Qdrant is asked once per scope the person reads in, in one request
+// (filter.searches): the collection has a graph per scope and none
+// across them, so each search walks one scope's graph (or reads a small
+// scope's points exactly). The lists are merged by score; the best
+// legDepth parts across them are the leg's answer.
+func (s *Service) meaningParts(ctx context.Context, f filter, text string) ([]rankedPart, error) {
+	parts, _, err := s.meaningOf(ctx, f, text, nil)
+	return parts, err
+}
+
+// meaningOf is the meaning leg's work: the nearest parts inside the
+// filter to the query's text (embedded here) or, when vector is given,
+// to that vector (Similar), with each part's similarity beside it. The
+// similarities stay inside this package except through Meaning and
+// Similar, which give a person the scores of their own documents only.
+func (s *Service) meaningOf(ctx context.Context, f filter, text string, vector []float32) ([]rankedPart, []float64, error) {
+	emb, vec, err := s.meaning(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	if vec == nil {
+		return nil, nil, errMeaningOff
+	}
+	set, err := s.settings(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, meaningTimeout)
+	defer cancel()
+	if vector == nil {
+		vecs, err := emb.Embed(ctx, []string{text})
+		if err != nil {
+			return nil, nil, err
+		}
+		vector = vecs[0]
+	}
+	lists, err := vec.QueryBatch(ctx, vector, f.searches(legDepth, roundScore(set.EmbedMinScore)), []string{"doc", "n"})
+	if err != nil {
+		return nil, nil, err
+	}
+	hits := mergeHits(lists, legDepth)
+	if len(hits) == 0 {
+		return nil, nil, nil
+	}
+	ids := make([]int64, 0, len(hits))
+	for _, h := range hits {
+		if d, ok := h.Payload["doc"].(float64); ok {
+			ids = append(ids, int64(d))
+		}
+	}
+	cond, args := f.sql(3)
+	rows, err := s.Pool.Query(ctx, `SELECT d.id, d.kind, d.ref FROM index_docs d
+		WHERE d.id = ANY($1::bigint[]) AND d.state = 'ready' AND d.vec_model = $2 AND `+cond,
+		append([]any{ids, emb.Model()}, args...)...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	type info struct{ kind, ref string }
+	ok := map[int64]info{}
+	for rows.Next() {
+		var id int64
+		var in info
+		if err := rows.Scan(&id, &in.kind, &in.ref); err != nil {
+			return nil, nil, err
+		}
+		ok[id] = in
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	var out []rankedPart
+	var scores []float64
+	for _, h := range hits {
+		d, _ := h.Payload["doc"].(float64)
+		n, _ := h.Payload["n"].(float64)
+		if in, found := ok[int64(d)]; found {
+			out = append(out, rankedPart{doc: int64(d), kind: in.kind, ref: in.ref, n: int(n)})
+			scores = append(scores, h.Score)
+		}
+	}
+	return out, scores, nil
+}
+
+// mergeHits merges the per-scope lists into one, best first, each point
+// once (a single shared file can also lie in a shared folder's scope),
+// at most limit.
+func mergeHits(lists [][]vectors.Hit, limit int) []vectors.Hit {
+	seen := map[string]bool{}
+	var out []vectors.Hit
+	for _, l := range lists {
+		for _, h := range l {
+			if id := string(h.ID); !seen[id] {
+				seen[id] = true
+				out = append(out, h)
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Score > out[j].Score })
+	return out[:min(len(out), limit)]
+}
+
+// docPassages are one document's passages and length.
+type docPassages struct {
+	list  []Passage
+	words int
+}
+
+// Sentinels ts_headline puts around a matched word; they cannot occur in
+// stored text (the reader keeps valid text, and these are control
+// characters it never writes).
+const (
+	markOpen  = "\x02"
+	markClose = "\x03"
+)
+
+// passages reads the best passages of the documents kept: the word
+// finder's best part and the meaning finder's (one when they are the
+// same; the first part for a document found by its title alone), with
+// the query's words marked.
+func (s *Service) passages(ctx context.Context, kept []fused, text string) (map[int64]docPassages, error) {
+	var ids []int64
+	var ns []int32
+	for _, c := range kept {
+		parts := []int{}
+		for _, n := range []int{c.wordN, c.meaningN} {
+			if n >= 0 && (len(parts) == 0 || parts[0] != n) {
+				parts = append(parts, n)
+			}
+		}
+		if len(parts) == 0 {
+			parts = []int{0}
+		}
+		for _, n := range parts {
+			ids, ns = append(ids, c.doc), append(ns, int32(n))
+		}
+	}
+	rows, err := s.Pool.Query(ctx, `
+		WITH q AS (SELECT `+wordQuery+` AS tq)
+		SELECT x.id, x.n, p.heading,
+		       ts_headline('english', p.body, q.tq, 'StartSel=`+markOpen+`, StopSel=`+markClose+`, MaxWords=45, MinWords=20, MaxFragments=2, FragmentDelimiter=" … "'),
+		       t.chars
+		FROM q, unnest($2::bigint[], $3::int[]) WITH ORDINALITY AS x (id, n, o)
+		JOIN index_docs d ON d.id = x.id
+		JOIN index_parts p ON p.hash = d.hash AND p.n = x.n
+		JOIN index_texts t ON t.hash = d.hash
+		ORDER BY x.o`, text, ids, ns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]docPassages{}
+	for rows.Next() {
+		var (
+			id            int64
+			n             int32
+			heading, body string
+			chars         int32
+		)
+		if err := rows.Scan(&id, &n, &heading, &body, &chars); err != nil {
+			return nil, err
+		}
+		dp := out[id]
+		plain, marks := unmark(body)
+		dp.list = append(dp.list, Passage{N: int(n), Heading: heading, Page: pageOf(heading), Text: plain, Marks: marks})
+		dp.words = int(chars) / 6
+		out[id] = dp
+	}
+	return out, rows.Err()
+}
+
+// unmark takes ts_headline's sentinels out of a passage (trimmed of
+// surrounding space) and gives where they were, in UTF-16 code units, as
+// the web app's strings count them.
+func unmark(s string) (string, [][2]int) {
+	s = strings.TrimSpace(s)
+	var b strings.Builder
+	marks := [][2]int{}
+	start, units := -1, 0
+	for _, r := range s {
+		switch string(r) {
+		case markOpen:
+			start = units
+		case markClose:
+			if start >= 0 {
+				marks = append(marks, [2]int{start, units})
+				start = -1
+			}
+		default:
+			b.WriteRune(r)
+			units += utf16.RuneLen(r)
+		}
+	}
+	return b.String(), marks
+}
+
+// pageOf is the page number in a "Page 3" heading (the reader heads each
+// PDF page so), or 0.
+func pageOf(heading string) int {
+	rest, ok := strings.CutPrefix(heading, "Page ")
+	if !ok {
+		return 0
+	}
+	n := 0
+	for _, c := range rest {
+		if c < '0' || c > '9' {
+			return 0
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
+}

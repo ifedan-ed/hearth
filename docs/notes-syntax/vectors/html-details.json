@@ -1,0 +1,32 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "markdown",
+      "content": [
+        {
+          "type": "text",
+          "text": "\u003cdetails\u003e\n\u003csummary\u003eMore\u003c/summary\u003e"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "Inside."
+        }
+      ]
+    },
+    {
+      "type": "markdown",
+      "content": [
+        {
+          "type": "text",
+          "text": "\u003c/details\u003e"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,245 @@
+/* The sign-in designs' shared pieces (parts.tsx): the mark, the lockup,
+   fields, buttons, the error and the second step's code. Everything is
+   drawn from --sx-* properties, which each design's stylesheet sets on
+   its root (.sx), themselves made from the theme's tokens (--accent,
+   --text, --surface, --brand: styles.css and the theme stylesheet), so
+   an admin's colour, dark mode and the contrast themes follow.
+
+   light-dark() picks by the page's colour scheme, which the theme sets
+   on :root (styles.css), so each colour is written once for both.
+
+   Why this is not Nextcloud's page (docs/design.md): no text on a
+   picture or a tinted ground, no glass; solid neutral surfaces, the
+   primary colour as an accent. */
+
+.sx {
+  /* What a design may change. */
+  --sx-font: var(--font);
+  --sx-display: var(--sx-font);
+  --sx-ctl: 48px;
+  --sx-radius: 10px;
+  --sx-gap: 18px;
+  --sx-ink: var(--text);
+  --sx-ink-2: light-dark(#5c6470, #a3abb5);
+  --sx-surface: var(--surface);
+  --sx-field: light-dark(#ffffff, #1e1f22);
+  --sx-line: light-dark(#c9ced6, #45484e);
+  --sx-line-strong: light-dark(#8b929c, #7d838c);
+  --sx-primary: var(--accent);
+  --sx-primary-hover: var(--accent-hover);
+  --sx-primary-ink: var(--accent-text);
+  --sx-ring: color-mix(in srgb, var(--sx-primary) 30%, transparent);
+  --sx-danger: var(--danger);
+  --sx-danger-soft: light-dark(#fdecec, #3a1c1c);
+  font-family: var(--sx-font);
+  color: var(--sx-ink);
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  -webkit-tap-highlight-color: transparent;
+}
+.sx h1 { font-family: var(--sx-display); }
+
+/* ------------------------------------------------------------- mark -- */
+/* The flame takes the primary colour, lighter at the tip and deeper at
+   the foot; the heart is amber in every theme. */
+.sx-mark { display: block; flex: none; width: var(--sx-mark, 32px); height: var(--sx-mark, 32px); }
+.sx-mark-f0 { stop-color: color-mix(in oklab, var(--brand) 82%, #ffffff); }
+.sx-mark-f1 { stop-color: color-mix(in oklab, var(--brand) 86%, #000000); }
+.sx-mark-h0 { stop-color: #ffd166; }
+.sx-mark-h1 { stop-color: #ff8a1f; }
+.sx-lockup { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sx-lockup-row { display: inline-flex; align-items: center; gap: calc(var(--sx-mark, 32px) * .3); min-width: 0; }
+/* The wordmark: the instance's name, set tight; its size follows the
+   mark's so the two stay one lockup at any size. */
+.sx-wordmark { font-family: var(--sx-display); font-size: calc(var(--sx-mark, 32px) * .72); font-weight: 650; letter-spacing: -.022em; line-height: 1.1; overflow-wrap: anywhere; }
+.sx-logo { display: block; height: calc(var(--sx-mark, 32px) * 1.5); width: auto; max-width: min(280px, 100%); object-fit: contain; object-position: left center; }
+.sx-slogan { margin: 0; font-size: 1rem; line-height: 1.45; overflow-wrap: anywhere; }
+.sx-legal { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: .8125rem; }
+/* 44px targets: the links' boxes are taller than their text. */
+.sx-legal a { display: inline-flex; align-items: center; min-height: 44px; border-radius: 6px; text-underline-offset: 3px; }
+.sx-legal a:hover { text-decoration: underline; }
+
+/* A picture behind a design (ground.tsx): unseen until it has arrived,
+   then faded in, or simply there when the browser already had it. */
+.sx-picture { opacity: 0; }
+.sx-picture[data-state='loaded'] { opacity: 1; transition: opacity .7s ease-out; }
+.sx-picture[data-state='cached'] { opacity: 1; }
+
+/* A plate: a small solid surface for the few words that must stand over
+   a picture or a field of colour (the photographer, the legal links).
+   Nothing is ever written on the picture itself (Maintainer, 2026-11-25:
+   colour and pictures only where there is no content). */
+.sx-plate {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 18px; min-height: 44px; max-width: 100%; padding: 0 16px; border-radius: 12px;
+  background: var(--sx-surface); color: var(--sx-ink-2); font-size: .8125rem;
+  border: 1px solid light-dark(rgb(16 24 40 / 8%), rgb(255 255 255 / 10%)); box-shadow: 0 1px 2px rgb(0 0 0 / 10%), 0 8px 24px -8px rgb(0 0 0 / 28%);
+}
+.sx-plate:empty, .sx-plate:not(:has(a, p)) { display: none; }
+
+/* ------------------------------------------------------------ forms -- */
+.sx-form { display: flex; flex-direction: column; gap: var(--sx-gap); }
+.sx-field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.sx-field label { font-size: .875rem; font-weight: 550; letter-spacing: -.003em; color: var(--sx-ink); }
+.sx-box { position: relative; display: flex; }
+.sx-input {
+  width: 100%; min-width: 0; min-height: var(--sx-ctl); padding: 0 14px;
+  /* 16px: iOS Safari zooms the page on anything smaller (AGENTS.md, Phones). */
+  font-size: 16px; line-height: 1.25; color: var(--sx-ink);
+  background: var(--sx-field); border: 1px solid var(--sx-line); border-radius: var(--sx-radius);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
+  transition: border-color .15s, box-shadow .15s, background-color .15s;
+  appearance: none;
+}
+.sx-input:hover { border-color: var(--sx-line-strong); }
+.sx-input:focus, .sx-input:focus-visible { outline: none; border-color: var(--sx-primary); box-shadow: 0 0 0 1px var(--sx-primary), 0 0 0 4px var(--sx-ring); }
+.sx-input[aria-invalid='true'] { border-color: var(--sx-danger); }
+.sx-input[aria-invalid='true']:focus { box-shadow: 0 0 0 1px var(--sx-danger), 0 0 0 4px color-mix(in srgb, var(--sx-danger) 22%, transparent); }
+.sx-input:disabled { opacity: .55; cursor: not-allowed; }
+/* The browser's autofill tint would break the field's look in dark. */
+.sx-input:-webkit-autofill { -webkit-text-fill-color: var(--sx-ink); box-shadow: 0 0 0 100px var(--sx-field) inset, 0 1px 2px rgb(0 0 0 / 4%); caret-color: var(--sx-ink); }
+.sx-box:has(.sx-after) .sx-input { padding-right: calc(8px + var(--sx-after-w, 44px)); }
+.sx-after { position: absolute; right: 2px; top: 0; bottom: 0; display: flex; align-items: center; }
+/* Kept in the form for password managers, out of sight and out of the
+   tab order. */
+.sx-offstage { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; clip-path: inset(50%); }
+
+.sx-glyph { width: 20px; height: 20px; flex: none; }
+.sx-icon-btn {
+  display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer;
+  color: var(--sx-ink-2); border-radius: calc(var(--sx-radius) - 2px); transition: color .15s, background-color .15s;
+}
+.sx-icon-btn:hover, .sx-icon-btn[aria-pressed='true'] { color: var(--sx-ink); }
+.sx :focus-visible:not(.sx-input) { outline: 2px solid var(--sx-primary); outline-offset: 2px; }
+.sx .sx-input:focus-visible { outline: none; }
+
+.sx-btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: var(--sx-ctl); padding: 0 20px; border: 1px solid transparent; border-radius: var(--sx-radius);
+  font-size: 1rem; font-weight: 600; letter-spacing: -.005em; line-height: 1.2; cursor: pointer; user-select: none;
+  transition: background-color .15s, border-color .15s, box-shadow .15s, color .15s, scale .1s;
+}
+.sx-btn:active:not(:disabled) { scale: .985; }
+.sx-btn:disabled { cursor: not-allowed; }
+.sx-btn:disabled:not([aria-busy]) { opacity: .5; }
+.sx-btn-primary { background: var(--sx-primary); color: var(--sx-primary-ink); box-shadow: 0 1px 2px rgb(0 0 0 / 16%), inset 0 1px 0 rgb(255 255 255 / 14%); }
+.sx-btn-primary:hover:not(:disabled) { background: var(--sx-primary-hover); }
+.sx-btn-secondary { background: var(--sx-field); color: var(--sx-ink); border-color: var(--sx-line); box-shadow: 0 1px 2px rgb(0 0 0 / 4%); }
+.sx-btn-secondary:hover:not(:disabled) { border-color: var(--sx-line-strong); background: color-mix(in srgb, var(--sx-ink) 4%, var(--sx-field)); }
+/* Quiet: a text button for the other ways in and the way back. */
+.sx-btn-quiet { min-height: 44px; padding: 0 12px; background: none; color: var(--sx-link, var(--sx-primary)); font-weight: 550; font-size: .9375rem; }
+.sx-btn-quiet:hover:not(:disabled) { background: color-mix(in srgb, currentColor 9%, transparent); }
+/* Busy: a spinner stands where the label was, in the same box. The
+   label is made clear, not hidden, so the button keeps its name for a
+   screen reader while it works. */
+.sx-btn[aria-busy='true'] > * { opacity: 0; }
+.sx-btn[aria-busy='true']::after {
+  content: ''; position: absolute; inset: 0; margin: auto; width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 28%, transparent); border-top-color: currentColor;
+  animation: sx-spin .7s linear infinite;
+}
+/* The spinner turns even when motion is reduced (it is the only sign of
+   work), slowly. */
+@media (prefers-reduced-motion: reduce) { .sx-btn[aria-busy='true']::after { animation-duration: 1.6s !important; } }
+@keyframes sx-spin { to { rotate: 1turn; } }
+.sx-actions { display: flex; flex-direction: column; }
+
+.sx-error {
+  display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; border-radius: var(--sx-radius);
+  background: var(--sx-danger-soft); color: light-dark(#8f1010, #ffb4b4); font-size: .9375rem; line-height: 1.4; font-weight: 500;
+  animation: sx-nudge .28s ease-out;
+}
+.sx-error .sx-glyph { margin-top: 1px; color: var(--sx-danger); }
+/* The longest message (too many attempts, with its wait) breaks into
+   two even lines, never one word alone on the second. */
+.sx-error span { text-wrap: balance; }
+@keyframes sx-nudge { 0% { translate: -6px 0; } 55% { translate: 3px 0; } 100% { translate: 0 0; } }
+
+/* The other ways in (a passkey; an identity provider's rows would join
+   it): one under another. */
+.sx-ways-in { display: flex; flex-direction: column; gap: 10px; }
+.sx-ways-in .sx-btn { width: 100%; }
+
+.sx-or { display: flex; align-items: center; gap: 14px; color: var(--sx-ink-2); font-size: .8125rem; }
+.sx-or::before, .sx-or::after { content: ''; flex: 1; height: 1px; background: var(--sx-line); }
+
+/* The identifier-first second view: who is signing in, and the way back. */
+.sx-identity {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px; margin: -6px 0 -6px -10px; padding: 0 14px 0 10px;
+  border: 0; border-radius: 999px; background: none; color: var(--sx-ink); font-size: .9375rem; font-weight: 500; cursor: pointer;
+}
+.sx-identity span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx-identity:hover:not(:disabled) { background: color-mix(in srgb, var(--sx-ink) 7%, transparent); }
+.sx-identity .sx-glyph { width: 18px; height: 18px; color: var(--sx-ink-2); }
+
+/* The other ways through the second step, and Cancel. */
+.sx-ways { display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin-top: calc(var(--sx-gap) - 6px); padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--sx-line) 70%, transparent); }
+
+/* The authenticator's code: one field (so the keyboard's and the
+   system's code suggestions fill it), drawn as six places. The digits
+   are tabular, so each sits over its own bar: the pitch is a sixth of
+   the field, the letter-spacing the pitch less one digit. */
+.sx-code { container-type: inline-size; }
+.sx-code .sx-box { --pitch: calc(min(336px, 100cqw) / 6); width: calc(var(--pitch) * 6); margin: 2px auto 0; }
+.sx-code .sx-input {
+  min-height: 60px; padding: 0 0 6px calc((var(--pitch) - 1ch) / 2); border: 0; border-radius: 0; box-shadow: none; background-color: transparent;
+  font-size: 1.75rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: calc(var(--pitch) - 1ch);
+  background-image: repeating-linear-gradient(90deg, transparent 0 5px, var(--bar, var(--sx-line-strong)) 5px calc(var(--pitch) - 5px), transparent calc(var(--pitch) - 5px) var(--pitch));
+  background-size: 100% 2px; background-position: 0 100%; background-repeat: no-repeat;
+  /* The caret after the sixth digit stays inside the field. */
+  overflow: hidden; text-overflow: clip;
+}
+.sx-code .sx-input:focus, .sx-code .sx-input:focus-visible { --bar: var(--sx-primary); box-shadow: none; background-size: 100% 3px; }
+.sx-code .sx-input[aria-invalid='true'] { --bar: var(--sx-danger); }
+.sx-code label { text-align: center; }
+
+/* The contrast themes, and a system asking for more contrast: every
+   line at full strength, every surface with a full border and no
+   shadow to carry its edge. */
+:root[data-theme$='contrast'] .sx { --sx-line: var(--border-max); --sx-line-strong: var(--sx-ink); --sx-ink-2: var(--sx-ink); }
+:root[data-theme$='contrast'] .sx :is(.sx-card-box, .sx-card-aside, .sx-photo-card, .sx-plate, .sx-split-art) { border: 2px solid var(--border-max); box-shadow: none; }
+@media (prefers-contrast: more) {
+  .sx { --sx-line: var(--border-max); --sx-line-strong: var(--sx-ink); --sx-ink-2: var(--sx-ink); }
+  .sx :is(.sx-card-box, .sx-card-aside, .sx-photo-card, .sx-plate, .sx-split-art) { border: 2px solid var(--border-max); box-shadow: none; }
+}
+
+/* A mailed sign-in link opened on another device: the code to type where
+   the sign-in began, large and spaced for reading off one screen onto
+   another. */
+.sx-code-show {
+  margin: 0;
+  font: 600 clamp(28px, 9vw, 40px) / 1.2 var(--sx-display);
+  letter-spacing: 0.18em;
+  text-align: center;
+  color: var(--sx-ink);
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+}
+
+/* The two-factor setup step (setup.tsx): the authenticator's QR code on a
+   white plate (scanners need the contrast in dark mode too), its secret to
+   type instead, where a code went, and the backup codes shown once. */
+.sx-qr {
+  align-self: center;
+  padding: 8px;
+  background: #fff; /* raw: a QR code reads only dark on white */
+  border-radius: var(--radius-md);
+}
+.sx-secret, .sx-sent {
+  margin: 0;
+  text-align: center;
+  color: var(--sx-ink-2);
+  overflow-wrap: anywhere;
+}
+.sx-secret { font-family: var(--font-mono); letter-spacing: 0.04em; user-select: all; }
+.sx-backup-codes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--sx-ink);
+  user-select: all;
+}

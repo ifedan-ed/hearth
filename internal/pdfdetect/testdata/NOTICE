@@ -1,0 +1,19 @@
+Files in this folder, used by the detection corpus test
+(internal/pdfops/detect_corpus_test.go; the whole list with sources,
+licences, SHA-256 and the hand-made labels is corpus.json):
+
+cia-foia-cert-identity.pdf
+  US Central Intelligence Agency, FOIA Certification of Identity. A work of
+  the US federal government, in the public domain (17 U.S.C. 105).
+
+irs-2848.pdf
+  US Internal Revenue Service, Form 2848 (Rev. January 2021). A work of the
+  US federal government, in the public domain.
+
+hud-52517.pdf
+  US Department of Housing and Urban Development, Form HUD-52517, Request
+  for Tenancy Approval. A work of the US federal government, in the public
+  domain.
+
+Every other corpus file is downloaded by its pinned URL and checked
+against its SHA-256.

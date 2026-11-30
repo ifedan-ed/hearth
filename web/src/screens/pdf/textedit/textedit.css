@@ -1,0 +1,76 @@
+/* The in-place text editor (TextLayer.tsx): a layer over pdf.js's pages
+   in the scrolling element. Outlines sit outside a block's ink box, never
+   on its letters: a faint one under the pointer, a clear one around the
+   block being edited. Colours are the theme's tokens; the accent marks
+   only the outline, the selection and the caret's block. */
+.pdf-textlayer { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 31; pointer-events: none; }
+
+.pdf-te-outline { position: absolute; pointer-events: none; border-radius: var(--radius-sm); }
+.pdf-te-outline.hover { border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+.pdf-te-outline.edit { border: 2px solid var(--accent); }
+
+.pdf-te-page { position: absolute; overflow: visible; pointer-events: none; }
+.pdf-te-paper { fill: var(--paper); }
+.pdf-te-sel { fill: color-mix(in srgb, var(--accent) 28%, transparent); }
+.pdf-te-ime { stroke: currentColor; }
+.pdf-te-caret { stroke: #000; animation: pdf-te-blink 1.06s steps(1) infinite; } /* raw: the caret is drawn on the page in the text's black, blinking at the system caret's rate */
+@keyframes pdf-te-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pdf-te-caret { animation: none; } }
+
+/* The field that takes the keys: a real text field for input methods,
+   the clipboard and assistive technology, kept at the caret and unseen
+   (the page shows the text). */
+.pdf-te-input {
+  position: absolute; width: 2px; height: 1em; padding: 0; border: 0; margin: 0; resize: none; overflow: hidden;
+  opacity: 0; font-size: var(--font-size-400); line-height: 1; white-space: pre; color: transparent; background: transparent; caret-color: transparent;
+  pointer-events: none;
+}
+
+/* Bold and italic, in the workspace's toolbar while a block is open. */
+.pdf-te-bar { display: inline-flex; gap: 2px; padding-left: 6px; margin-left: 2px; border-left: 1px solid var(--border); }
+.pdf-te-tool { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); cursor: pointer; }
+.pdf-te-tool:hover:not(:disabled) { background: var(--surface-2); }
+.pdf-te-tool[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-soft-text); }
+.pdf-te-tool:disabled { opacity: .4; cursor: default; }
+
+/* Questions about the block (missing letters, a block grown into the text
+   below, a draft that cannot be drawn): in the strip under the toolbar
+   (Workspace's .pdf-te-strip), never over the page's text. */
+.pdf-te-strip:empty { display: none; }
+.pdf-te-strip { padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.pdf-te-note {
+  display: flex; flex-direction: column; gap: 6px; padding: 6px 10px;
+  border: 1px solid var(--border-dark); border-radius: var(--radius-sm, 8px); background: var(--surface); color: var(--text);
+  font-size: var(--font-size-300); pointer-events: auto;
+}
+.pdf-te-typed { margin: 0; max-height: 7.5em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; color: var(--text); }
+.pdf-te-typed mark { background: var(--accent-soft); color: var(--accent-soft-text); }
+.pdf-te-typed-caret { display: inline-block; width: 0; height: 1.1em; margin: 0 -1px; border-left: 2px solid var(--accent); vertical-align: text-bottom; }
+.pdf-te-note.urgent { border-color: var(--accent); }
+.pdf-te-q { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pdf-te-q span { flex: 1 1 auto; }
+.pdf-te-q button {
+  padding: 4px 10px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+}
+.pdf-te-q button:hover { background: var(--surface-2); }
+.pdf-te-q button:first-of-type { border-color: var(--accent); color: var(--accent); }
+
+/* The phone's sheet, above the keyboard. */
+.pdf-te-sheet {
+  position: fixed; left: 0; right: 0; z-index: 60; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px calc(12px + var(--safe-bottom));
+  border-top: 1px solid var(--border-dark); border-radius: var(--radius, 12px) var(--radius, 12px) 0 0; background: var(--surface); color: var(--text);
+  box-shadow: var(--shadow-28); pointer-events: auto;
+}
+.pdf-te-sheet-field {
+  width: 100%; min-height: 96px; max-height: 40dvh; padding: 10px; border: 1px solid var(--border-dark); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-400); line-height: 1.4; resize: none;
+}
+.pdf-te-sheet-field:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.pdf-te-sheet-notes { font-size: var(--font-size-300); }
+.pdf-te-sheet-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* The handles on the sides of the box a block is laid out in (drag one to
+   widen or narrow the box; TextLayer FrameHandles): a short bar in a 44 px
+   target, for fingers. */
+.pdf-te-handle { position: absolute; width: 44px; height: 44px; pointer-events: auto; cursor: ew-resize; touch-action: none; }
+.pdf-te-handle::after { content: ""; position: absolute; left: 18px; top: 12px; width: 8px; height: 20px; box-sizing: border-box; border-radius: var(--radius-sm); background: var(--surface); border: 2px solid var(--accent); }

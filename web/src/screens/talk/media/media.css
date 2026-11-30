@@ -1,0 +1,34 @@
+/* Talk's media: GIFs, sealed pictures and xkcd cards in messages, and the
+   picker's tabs, grids and list (media/Picker.tsx, on the emoji picker's
+   surface). Every picture's box is sized before it comes. */
+.talk-gif { margin: 0; display: inline-flex; flex-direction: column; gap: 2px; }
+.talk-gif img { display: block; border-radius: var(--radius-sm); background: var(--surface-3); object-fit: contain; max-width: 100%; height: auto; }
+.talk-gif figcaption, .talk-media-credit { font-size: var(--font-size-100); color: var(--muted); }
+.talk-pic { display: block; border-radius: var(--radius-sm); max-width: 100%; height: auto; object-fit: contain; }
+.talk-pic.loading { background: var(--surface-3); }
+.talk-pic.missing { display: grid; place-items: center; background: var(--surface-3); color: var(--muted); font-size: var(--font-size-200); }
+.talk-xkcd { margin: 0; display: flex; flex-direction: column; gap: 4px; max-width: 400px; }
+.talk-xkcd .talk-pic { background: var(--paper); }
+.talk-xkcd-title { font-weight: 600; }
+.talk-xkcd figcaption { font-style: italic; color: var(--text); }
+.talk-xkcd-credit { font-size: var(--font-size-100); }
+.talk-bubble a.talk-xkcd-credit { color: var(--muted); }
+
+.talk-media { width: 400px; }
+.talk-media-tabs { flex: none; }
+.talk-media-pack h3 { margin: 8px 4px 4px; font-size: var(--font-size-200); font-weight: 600; color: var(--muted); }
+.talk-media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 4px; }
+.talk-media-grid.stickers { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
+.talk-media-grid button { height: 100px; padding: 0; border: 0; border-radius: var(--radius-sm); background: var(--surface-2); cursor: pointer; overflow: hidden; }
+.talk-media-grid.stickers button { height: 76px; background: none; }
+.talk-media-grid button:hover, .talk-media-grid button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.talk-media-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.talk-media-grid.stickers img { object-fit: contain; }
+.talk-media-credit { margin: 0; text-align: right; }
+.talk-xkcd-list { list-style: none; margin: 0; padding: 0; }
+.talk-xkcd-list button { display: flex; gap: 12px; align-items: baseline; width: 100%; min-height: 44px; padding: 0 8px; border: 0; background: none; border-radius: var(--radius-sm); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.talk-xkcd-list button:hover, .talk-xkcd-list button:focus-visible { background: var(--surface-2); }
+.talk-xkcd-num { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 40px; }
+@media (max-width: 720px) {
+  .talk-media { width: auto; }
+}

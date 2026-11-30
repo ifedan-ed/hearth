@@ -1,0 +1,22 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "Budget meeting",
+          "marks": [
+            {
+              "type": "link",
+              "attrs": {
+                "href": "https://hearth.example/calendar/e/abc"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

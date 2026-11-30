@@ -1,0 +1,442 @@
+# Hearth's whole test suite on GitHub's runners, in parallel: the Go suite
+# in shards (scripts/ci/go-plan.py) and the browser suite in shards per
+# Playwright project, against the same test services, engines and
+# switches as a complete local run (web/e2e/README.md) or a dellrun job.
+# Runs on the public build copy (scripts/export/public-mirror.sh);
+# scripts/gh-test.sh exports a branch, starts this and prints the result.
+#
+#   push to main         the whole suite; never cancelled
+#   workflow_dispatch    a branch (scripts/gh-test.sh), the whole suite or
+#                        a part of it (the inputs); a newer run of the same
+#                        branch cancels the older one
+#
+# Order: plan (the shards) and the engines first; the web build when its
+# two WebAssembly parts are ready; the Go shards when the engines are; the
+# browser shards when the web build is; then one merged report. Every
+# engine is built once per change to its sources and restored from the
+# cache otherwise (scripts/ci/engines.sh).
+name: tests
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      go:
+        description: Run the Go suite
+        type: boolean
+        default: true
+      go_packages:
+        description: Only these Go packages (./internal/x ...; empty for all)
+        type: string
+        default: ""
+      e2e:
+        description: Run the browser suite
+        type: boolean
+        default: true
+      specs:
+        description: Only these specs (Playwright's filters; empty for all)
+        type: string
+        default: ""
+      webkit:
+        description: Also every spec on Safari's engine at both widths (E2E_WEBKIT=1, for shell changes)
+        type: boolean
+        default: false
+
+# A newer run of a branch makes the older one moot; on main every run
+# finishes, so each merge has its own result.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: auto
+  GOFLAGS: -buildvcs=false
+  # The browsers live here on every runner, so their cache restores to it.
+  PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.work/ms-playwright
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      go: ${{ steps.go.outputs.shards }}
+      e2e: ${{ steps.e2e.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Go shards
+        id: go
+        env:
+          RUN_GO: ${{ github.event_name == 'push' || inputs.go }}
+          PKGS: ${{ inputs.go_packages }}
+        run: |
+          if [ "$RUN_GO" != true ]; then echo 'shards=[]' >> "$GITHUB_OUTPUT"; exit 0; fi
+          # Five shards: internal/httpapi and internal/files, the two long
+          # poles, are split by test function across them.
+          read -ra pk <<< "$PKGS"
+          echo "shards=$(scripts/ci/go-plan.py --shards 5 --out .work/go-plan "${pk[@]}")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.go.outputs.shards != '[]'
+        with:
+          name: go-plan
+          path: .work/go-plan
+          retention-days: 3
+      - name: Browser shards
+        id: e2e
+        env:
+          RUN_E2E: ${{ github.event_name == 'push' || inputs.e2e }}
+          SPECS: ${{ inputs.specs }}
+          WEBKIT: ${{ inputs.webkit }}
+        run: |
+          # Shards per project, by how long each project's tests take (a
+          # whole run: desktop and phone 461 tests each, the iPhone 258 in
+          # WebKit, the other lanes about 135 together; many phone tests
+          # are desktop-only and skip). With the five Go shards about
+          # GitHub's 20 jobs at once for a free account; tune both here
+          # from a real run's job times. Fewer shards when only some specs
+          # run: their start-up (services, browsers) would outweigh the
+          # tests.
+          if [ "$RUN_E2E" != true ]; then echo 'matrix={"include":[]}' >> "$GITHUB_OUTPUT"; exit 0; fi
+          lanes="--project=ipad-webkit --project=desktop-webkit --project=desktop-firefox --project=phone-webkit --project=iphone-15 --project=iphone-se --project=iphone-320"
+          if [ -n "$SPECS" ]; then groups=("desktop:--project=desktop:2" "phone:--project=phone:1" "iphone:--project=iphone:1" "lanes:$lanes:1")
+          else groups=("desktop:--project=desktop:8" "phone:--project=phone:3" "iphone:--project=iphone:5" "lanes:$lanes:2"); fi
+          if [ "$WEBKIT" = true ]; then
+            n=8; [ -n "$SPECS" ] && n=2
+            groups+=("webkit-desktop:--project=desktop-webkit:$n" "webkit-iphone:--project=iphone-webkit:$n")
+          fi
+          python3 -I - "${groups[@]}" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, sys
+          inc = []
+          for g in sys.argv[1:]:
+              name, projects, n = g.split(":")
+              for i in range(1, int(n) + 1):
+                  inc.append({"group": name, "projects": projects, "shard": f"{i}/{n}", "id": f"{name}-{i}"})
+          print("matrix=" + json.dumps({"include": inc}))
+          PY
+
+  engines:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [pdf, pdftext, crypt, onenote, image, ocr]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key
+        id: key
+        run: |
+          echo "key=$(scripts/ci/engines.sh key ${{ matrix.engine }})" >> "$GITHUB_OUTPUT"
+          echo "path=$(scripts/ci/engines.sh path ${{ matrix.engine }})" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: ${{ steps.key.outputs.path }}
+          key: ${{ steps.key.outputs.key }}
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          scripts/ci/setup-runner.sh
+          scripts/ci/engines.sh build ${{ matrix.engine }}
+      # A tar, since artifacts drop file modes (scripts/ci/place-engines.sh).
+      - name: Pack
+        run: mkdir -p .work && tar -cf .work/engine-${{ matrix.engine }}.tar -C "${{ steps.key.outputs.path }}" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-${{ matrix.engine }}
+          path: .work/engine-${{ matrix.engine }}.tar
+          retention-days: 3
+          if-no-files-found: error
+
+  web:
+    # The web app built once (into internal/web/dist) for every browser
+    # shard, with the checks the image's build runs too.
+    needs: engines
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.2
+      - uses: actions/cache@v4
+        id: modules
+        with:
+          path: web/node_modules
+          key: node-modules-${{ hashFiles('web/package-lock.json') }}
+      - name: Install
+        if: steps.modules.outputs.cache-hit != 'true'
+        working-directory: web
+        run: npm ci --no-audit --no-fund --loglevel=error
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-crypt
+          path: .work/engines/engine-crypt
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-pdftext
+          path: .work/engines/engine-pdftext
+      - name: Engines in place
+        run: scripts/ci/place-engines.sh .work/engines
+      - name: Type check and build
+        working-directory: web
+        run: npm run build
+      - name: Bundle size budget
+        working-directory: web
+        run: npm run size -- --check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: internal/web/dist
+          retention-days: 3
+          if-no-files-found: error
+
+  web-checks:
+    # The web app's static rules and unit tests, beside the build rather
+    # than in it: the browser shards wait for the build only.
+    needs: web
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.2
+      - uses: actions/cache/restore@v4
+        with:
+          path: web/node_modules
+          key: node-modules-${{ hashFiles('web/package-lock.json') }}
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-crypt
+          path: .work/engines/engine-crypt
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-pdftext
+          path: .work/engines/engine-pdftext
+      - name: Engines in place
+        run: scripts/ci/place-engines.sh .work/engines
+      - name: Phone rules and tokens (static)
+        working-directory: web
+        run: npm run lint
+      - name: Unit tests
+        working-directory: web
+        run: npm test
+
+  checks:
+    # What the Go shards leave out: generated code is current, and vet
+    # over every package, once.
+    needs: [plan, engines]
+    if: needs.plan.outputs.go != '[]'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # The server embeds the OneNote reader; vet compiles it.
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-onenote
+          path: .work/engines/engine-onenote
+      - name: Engines in place
+        run: scripts/ci/place-engines.sh .work/engines
+      - name: Generated code is current
+        run: go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.27.0 diff
+      - name: go vet
+        run: go vet ./...
+
+  go:
+    needs: [plan, engines]
+    if: needs.plan.outputs.go != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.go) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Runner
+        run: scripts/ci/setup-runner.sh
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: engine-*
+          path: .work/engines
+      - name: Engines in place
+        run: scripts/ci/place-engines.sh .work/engines
+      - uses: actions/download-artifact@v4
+        with:
+          name: go-plan
+          path: .work/go-plan
+      - name: Typst, restic and the fidelity harness's tools
+        run: |
+          scripts/fetch-typst.sh
+          scripts/fetch-restic.sh
+          scripts/pdftools/build.sh
+      - name: Go tests (shard ${{ matrix.shard }})
+        run: |
+          cut -c1-200 .work/go-plan/plan-${{ matrix.shard }}.txt
+          TEST_PLAN=.work/go-plan/plan-${{ matrix.shard }}.txt scripts/test.sh
+
+  e2e:
+    needs: [plan, engines, web]
+    if: needs.plan.outputs.e2e != '{"include":[]}'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.e2e) }}
+    name: e2e (${{ matrix.id }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.2
+      - name: Runner
+        run: scripts/ci/setup-runner.sh
+      - uses: actions/cache/restore@v4
+        with:
+          path: web/node_modules
+          key: node-modules-${{ hashFiles('web/package-lock.json') }}
+          fail-on-cache-miss: true
+      - name: Browsers' version
+        id: pw
+        run: echo "version=$(node -p 'require("./web/node_modules/@playwright/test/package.json").version')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: browsers
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: playwright-${{ steps.pw.outputs.version }}
+      - name: Browsers
+        working-directory: web
+        run: |
+          if [ "${{ steps.browsers.outputs.cache-hit }}" = true ]; then npx playwright install-deps chromium webkit firefox
+          else npx playwright install --with-deps chromium webkit firefox; fi
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: engine-*
+          path: .work/engines
+      - name: Engines in place
+        run: scripts/ci/place-engines.sh .work/engines
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: internal/web/dist
+      - name: Typst and restic
+        run: |
+          scripts/fetch-typst.sh
+          scripts/fetch-restic.sh
+      - uses: actions/cache@v4
+        with:
+          path: .work/samples
+          key: samples-${{ hashFiles('scripts/ci/fetch-samples.sh') }}
+      - name: Sample books
+        run: scripts/ci/fetch-samples.sh .work/samples
+      - name: Browser tests (${{ matrix.id }})
+        env:
+          E2E_SAMPLES: ${{ github.workspace }}/.work/samples
+          E2E_WEBKIT: ${{ startsWith(matrix.group, 'webkit') && '1' || '' }}
+          PLAYWRIGHT_BLOB_FILE_NAME: report-${{ matrix.id }}.zip
+          SPECS: ${{ inputs.specs }}
+        run: |
+          read -ra specs <<< "$SPECS"
+          read -ra projects <<< "${{ matrix.projects }}"
+          scripts/ci/e2e-shard.sh "${projects[@]}" --shard=${{ matrix.shard }} "${specs[@]}"
+      # The shard's report for the merged one. Like every artifact here it
+      # is public: checked for private words first (only test data may be
+      # in it), and not uploaded if anything is found.
+      - name: Check the outputs
+        id: check
+        if: ${{ !cancelled() }}
+        env:
+          DENYLIST: ${{ secrets.PUBLIC_DENYLIST }}
+        run: |
+          paths=(web/blob-report)
+          [ -d web/test-results ] && paths+=(web/test-results)
+          scripts/ci/check-artifacts.py "${paths[@]}"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        with:
+          name: blob-${{ matrix.id }}
+          path: web/blob-report
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() && steps.check.outcome == 'success' }}
+        with:
+          name: failures-${{ matrix.id }}
+          path: web/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  report:
+    # One report of every browser shard: the HTML report (with the
+    # failures' screenshots and traces), and a JSON one that
+    # scripts/gh-test.sh reads to list the failing tests.
+    needs: e2e
+    if: ${{ !cancelled() && needs.e2e.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.2
+      - uses: actions/cache/restore@v4
+        with:
+          path: web/node_modules
+          key: node-modules-${{ hashFiles('web/package-lock.json') }}
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: blob-*
+          path: web/all-blob-reports
+          merge-multiple: true
+      - name: Merge
+        working-directory: web
+        run: |
+          PLAYWRIGHT_JSON_OUTPUT_NAME=report.json npx playwright merge-reports --reporter=html,json all-blob-reports
+          node -e '
+            const r = require("./report.json"); const s = r.stats;
+            const fails = [];
+            const walk = (suite, path) => {
+              for (const sp of suite.specs || []) for (const t of sp.tests) if (t.status === "unexpected")
+                fails.push(`${t.projectName}: ${sp.file}:${sp.line} ${[...path, sp.title].join(" > ")}`);
+              for (const c of suite.suites || []) walk(c, [...path, c.title]);
+            };
+            for (const su of r.suites) walk(su, []);
+            const out = [`Browser suite: ${s.expected} passed, ${s.unexpected} failed, ${s.flaky} flaky, ${s.skipped} skipped`, ...fails.map(f => "- " + f)];
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join("\n") + "\n");
+            require("fs").writeFileSync("e2e-summary.txt", out.join("\n") + "\n");
+            console.log(out.join("\n"));
+          '
+      - name: Check the report
+        env:
+          DENYLIST: ${{ secrets.PUBLIC_DENYLIST }}
+        run: scripts/ci/check-artifacts.py web/playwright-report web/report.json web/e2e-summary.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            web/playwright-report
+            web/report.json
+          retention-days: 14
+      # The pass and fail counts and the failing tests alone, small, for
+      # scripts/gh-test.sh.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-summary
+          path: web/e2e-summary.txt
+          retention-days: 14

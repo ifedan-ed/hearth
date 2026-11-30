@@ -1,0 +1,27 @@
+# The public-safety check: every push to the public build copy is scanned
+# over its whole history, all branches, for secrets (gitleaks, with the
+# repository's .gitleaks.toml) and for the owner's private words (a
+# regular expression kept in the secret PUBLIC_DENYLIST, so the list
+# itself is never public). A hit fails the run and names the commit and
+# file only. The export (scripts/export/public-mirror.sh, not in the
+# public copy) refuses the same words before anything is pushed; this is
+# the check after.
+name: public-check
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*'
+      - uses: ifedan-ed/app-release/actions/public-check@c0d6c1b0c9fb50b68ddaea68d2c4d3ed257bb06f
+        with:
+          denylist: ${{ secrets.PUBLIC_DENYLIST }}

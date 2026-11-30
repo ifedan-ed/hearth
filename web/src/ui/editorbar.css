@@ -1,0 +1,12 @@
+/* EditorBar (editorbar.tsx): a solid bar that stays on top while its page
+   scrolls; the title takes the room between the way out and the actions. */
+.editor-bar { display: flex; align-items: center; gap: 8px; min-height: 40px; position: sticky; top: 0; z-index: 2; padding: 6px 0;
+  background: var(--surface); }
+.editor-bar h1 { flex: 1; min-width: 0; margin: 0; font-size: var(--font-size-500); line-height: var(--line-height-500);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor-bar-gap { flex: 1; }
+/* On a phone the title is Body1 Strong, as Dialog's page bar. */
+@media (max-width: 720px) {
+  .editor-bar { min-height: 52px; padding: 4px 0; }
+  .editor-bar h1 { font-size: var(--font-size-400); line-height: var(--line-height-400); font-weight: 600; }
+}

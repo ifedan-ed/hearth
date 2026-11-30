@@ -1,0 +1,46 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "See "
+        },
+        {
+          "type": "text",
+          "text": "https://example.org/x",
+          "marks": [
+            {
+              "type": "link",
+              "attrs": {
+                "href": "https://example.org/x"
+              }
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": " and "
+        },
+        {
+          "type": "text",
+          "text": "www.example.org",
+          "marks": [
+            {
+              "type": "link",
+              "attrs": {
+                "href": "http://www.example.org"
+              }
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    }
+  ]
+}

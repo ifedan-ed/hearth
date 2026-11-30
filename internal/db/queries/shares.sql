@@ -1,0 +1,128 @@
+-- name: GetShare :one
+SELECT * FROM shares WHERE id = $1;
+
+-- name: GetShareByToken :one
+SELECT * FROM shares WHERE token = $1;
+
+-- Shares with the names of who they are with and of the item, for lists.
+-- name: SharesOfFile :many
+SELECT s.*, e.storage_key, e.path AS item_path, e.name AS item_name, e.is_dir,
+       coalesce(wu.username, '') AS with_username, coalesce(wu.display_name, '') AS with_user_display, coalesce(wu.kind, '') AS with_user_kind,
+       coalesce(g.name, '') AS with_group_name, coalesce(t.name, '') AS with_team_name,
+       o.username AS owner_username, o.display_name AS owner_display
+FROM shares s
+JOIN fs_entries e ON e.id = s.file_id
+JOIN users o ON o.id = s.owner_id
+LEFT JOIN users wu ON wu.id = s.with_user_id
+LEFT JOIN groups g ON g.id = s.with_group_id
+LEFT JOIN teams t ON t.id = s.with_team_id
+WHERE s.file_id = $1
+ORDER BY s.id;
+
+-- name: SharesByOwner :many
+SELECT s.*, e.storage_key, e.path AS item_path, e.name AS item_name, e.is_dir,
+       coalesce(wu.username, '') AS with_username, coalesce(wu.display_name, '') AS with_user_display, coalesce(wu.kind, '') AS with_user_kind,
+       coalesce(g.name, '') AS with_group_name, coalesce(t.name, '') AS with_team_name,
+       o.username AS owner_username, o.display_name AS owner_display
+FROM shares s
+JOIN fs_entries e ON e.id = s.file_id
+JOIN users o ON o.id = s.owner_id
+LEFT JOIN users wu ON wu.id = s.with_user_id
+LEFT JOIN groups g ON g.id = s.with_group_id
+LEFT JOIN teams t ON t.id = s.with_team_id
+WHERE s.owner_id = $1
+ORDER BY s.id DESC;
+
+-- name: ShareExists :one
+SELECT EXISTS (SELECT 1 FROM shares WHERE file_id = $1 AND share_type = $2
+  AND with_user_id IS NOT DISTINCT FROM sqlc.narg(with_user_id)::bigint
+  AND with_group_id IS NOT DISTINCT FROM sqlc.narg(with_group_id)::bigint
+  AND with_team_id IS NOT DISTINCT FROM sqlc.narg(with_team_id)::bigint
+  AND (share_type IN ('link') OR with_text = sqlc.arg(with_text)::text));
+
+-- name: UpdateShare :one
+UPDATE shares SET permissions = $2, password_hash = $3, expires_at = $4, download_limit = $5, hide_download = $6, label = $7, note = $8
+WHERE id = $1 RETURNING *;
+
+-- name: DeleteShare :exec
+DELETE FROM shares WHERE id = $1;
+
+-- Counts one full download; refuses (no row) once the limit is reached.
+-- name: CountDownload :one
+UPDATE shares SET download_count = download_count + 1
+WHERE id = $1 AND (download_limit IS NULL OR download_count < download_limit)
+RETURNING download_count;
+
+-- name: SetShareRemoteID :exec
+UPDATE shares SET remote_id = $2 WHERE id = $1;
+
+-- Who receives a share: the user, or the members of the group or team.
+-- name: ShareRecipients :many
+SELECT DISTINCT x.uid::bigint FROM (
+    SELECT s.with_user_id AS uid FROM shares s WHERE s.id = $1 AND s.with_user_id IS NOT NULL
+    UNION SELECT gm.user_id FROM shares s JOIN group_members gm ON gm.group_id = s.with_group_id WHERE s.id = $1
+    UNION SELECT tm.user_id FROM shares s JOIN team_members tm ON tm.team_id = s.with_team_id WHERE s.id = $1
+) x WHERE x.uid IS NOT NULL;
+
+-- The groups that match a search (for share autocomplete).
+-- name: SearchGroups :many
+SELECT id, name FROM groups WHERE lower(name) LIKE '%' || lower(sqlc.arg(q)::text) || '%' ORDER BY lower(name) LIMIT sqlc.arg(lim);
+
+-- name: SearchTeamsOfUser :many
+SELECT t.id, t.name FROM teams t JOIN team_members m ON m.team_id = t.id
+WHERE m.user_id = sqlc.arg(user_id)::bigint AND lower(t.name) LIKE '%' || lower(sqlc.arg(q)::text) || '%'
+ORDER BY lower(t.name) LIMIT sqlc.arg(lim);
+
+-- name: IsTeamMember :one
+SELECT EXISTS (SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2);
+
+-- ---------------------------------------------------- federated (OCM) --
+
+-- name: CreateRemoteShare :one
+INSERT INTO remote_shares (user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (remote_url, remote_share_id, user_id) DO UPDATE SET name = EXCLUDED.name, secret_enc = EXCLUDED.secret_enc
+RETURNING *;
+
+-- name: GetRemoteShare :one
+SELECT * FROM remote_shares WHERE id = $1;
+
+-- name: RemoteSharesOfUser :many
+SELECT * FROM remote_shares WHERE user_id = $1 ORDER BY id DESC;
+
+-- name: AcceptRemoteShare :exec
+UPDATE remote_shares SET accepted = true, mount_path = $2 WHERE id = $1;
+
+-- name: DeleteRemoteShare :exec
+DELETE FROM remote_shares WHERE id = $1;
+
+-- name: RemoteSharesByProvider :many
+SELECT * FROM remote_shares WHERE remote_share_id = $1;
+
+-- name: ExpiredShares :many
+SELECT * FROM shares WHERE expires_at IS NOT NULL AND expires_at <= now() ORDER BY expires_at LIMIT 500;
+
+-- The live shares of the folders above an entry, in the same storage (its
+-- paths are the folders' paths, "" excluded): what reaches the entry by
+-- inheritance, for "who has access and why". Each path is one probe of
+-- the (storage_key, path) key, then shares_file.
+-- name: SharesAbove :many
+SELECT s.*, e.storage_key, e.path AS item_path, e.name AS item_name, e.is_dir,
+       coalesce(wu.username, '') AS with_username, coalesce(wu.display_name, '') AS with_user_display, coalesce(wu.kind, '') AS with_user_kind,
+       coalesce(g.name, '') AS with_group_name, coalesce(t.name, '') AS with_team_name,
+       o.username AS owner_username, o.display_name AS owner_display
+FROM fs_entries e
+JOIN shares s ON s.file_id = e.id
+JOIN users o ON o.id = s.owner_id
+LEFT JOIN users wu ON wu.id = s.with_user_id
+LEFT JOIN groups g ON g.id = s.with_group_id
+LEFT JOIN teams t ON t.id = s.with_team_id
+WHERE e.storage_key = sqlc.arg(storage_key)::text AND e.path = ANY(sqlc.arg(paths)::text[])
+  AND (s.expires_at IS NULL OR s.expires_at > now())
+ORDER BY length(e.path), s.id;
+
+-- The groups and teams a person is in, for showing them only the access
+-- rows that concern them.
+-- name: MembershipsOf :many
+SELECT 'group'::text AS kind, gm.group_id AS id FROM group_members gm WHERE gm.user_id = sqlc.arg(user_id)::bigint
+UNION ALL SELECT 'team'::text, tm.team_id FROM team_members tm WHERE tm.user_id = sqlc.arg(user_id)::bigint;

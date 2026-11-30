@@ -1,0 +1,42 @@
+/* Dictate (ui/dictate/Dictate.tsx): the microphone button, the grey words
+   still being heard, and the mirror that draws them over a textarea. */
+.dictate { position: relative; display: inline-flex; }
+/* Listening: the microphone in the danger colour with a soft ring, as a
+   recording light. */
+.dictate-btn.on { color: var(--danger); background: var(--danger-soft); }
+.dictate-btn.on::after {
+  content: ''; position: absolute; inset: 4px; border-radius: 50%;
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 45%, transparent);
+  animation: dictate-pulse 1.6s ease-out infinite; /* raw: a loop's period */ pointer-events: none;
+}
+.dictate-btn { position: relative; }
+@keyframes dictate-pulse { to { box-shadow: 0 0 0 8px transparent; } }
+@media (prefers-reduced-motion: reduce) { .dictate-btn.on::after { animation: none; } }
+
+/* Words heard but not final: a light grey, as Word shows them. */
+.dictate-interim { color: color-mix(in srgb, var(--muted) 70%, var(--surface)); }
+
+/* A textarea's text is hidden while the mirror draws it with the grey
+   words in place; the cursor stays visible. */
+.dictate-hidden-text { color: transparent !important; caret-color: var(--text); }
+.dictate-hidden-text::placeholder { color: transparent; }
+.dictate-mirror {
+  position: absolute; z-index: 50; pointer-events: none; overflow: hidden;
+  color: var(--text); background: transparent; border-style: solid; border-color: transparent;
+  overflow-wrap: break-word; word-wrap: break-word;
+}
+
+/* The error, under the button, inside the window on a phone. */
+.dictate-error {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 60;
+  display: flex; align-items: flex-start; gap: 4px; width: max-content; max-width: min(320px, calc(100vw - 32px));
+  padding: 8px 4px 8px 12px; border-radius: var(--radius-sm); box-shadow: var(--shadow-8);
+  background: var(--surface); color: var(--danger); font-size: var(--font-size-300); line-height: 1.35;
+  border: 1px solid var(--danger-soft);
+}
+.dictate-error .icon-btn { width: 24px; height: 24px; color: var(--muted); }
+
+/* In a field's label row: the label on the left, the microphone on the
+   right, no taller than the label. */
+.field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
+.dictate-btn.small { width: 28px; height: 28px; margin: -4px 0; }

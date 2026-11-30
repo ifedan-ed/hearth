@@ -1,0 +1,166 @@
+/**
+ * Drafts and sending, for whichever account a message is sent from.
+ *
+ * A draft lives in the From account's Drafts folder and is replaced on
+ * each save (JMAP emails are immutable). Sending creates the message,
+ * submits it and moves it to Sent in one request; sending later leaves it
+ * in Scheduled for Hearth's scheduler.
+ */
+import * as nc from './api'
+import type { Identity, Invocation } from './types'
+import { toEmailCreate, type Draft } from './compose'
+import { account, client, connectedAccounts, splitRef } from './state'
+import { ensureRoleMailbox, forgetDraft, roleMailbox, setKeyword, setOrThrow } from './store'
+
+/** Every identity of every connected account, for the From menu. */
+export function allIdentities(): { acct: string, identity: Identity }[] {
+  return connectedAccounts().flatMap((a) => a.identities.map((identity) => ({ acct: a.id, identity })))
+}
+
+export function identityFor(acct: string, id: string | null): Identity | null {
+  const list = account(acct)?.identities ?? []
+  return list.find((i) => i.id === id) ?? list[0] ?? null
+}
+
+/** The account's own addresses, to leave out of reply-all. */
+export function ownAddresses(acct: string): string[] {
+  const a = account(acct)
+  return a ? [...a.identities.map((i) => i.email), a.username] : []
+}
+
+export async function upload(acct: string, file: Blob, type: string) {
+  return client(acct).upload(file, type)
+}
+
+/**
+ * Blobs belong to one account. When a forward or a draft moves to another
+ * From account, its attachments are copied over: downloaded from the old
+ * account and uploaded to the new one, in the browser.
+ */
+async function bringAttachments(draft: Draft) {
+  for (const a of draft.attachments) {
+    if (a.mode !== 'attach' || !a.blobId || !a.acct || a.acct === draft.account) continue
+    const source = client(a.acct)
+    const url = await source.blobObjectUrl(a.blobId, a.name, a.type)
+    const data = await (await fetch(url)).blob()
+    const uploaded = await upload(draft.account, data, a.type)
+    a.blobId = uploaded.blobId
+    a.acct = draft.account
+  }
+}
+
+/** Save or replace the server copy of a draft; returns where it now lives. */
+export async function saveDraft(draft: Draft): Promise<{ id: string, acct: string }> {
+  const identity = identityFor(draft.account, draft.identityId)
+  if (!identity) throw new Error('This mailbox has no sending identity.')
+  // A new mailbox may have no Drafts folder yet (a fresh IMAP account
+  // often has only an Inbox): it is made, as Archive is.
+  const drafts = { id: await ensureRoleMailbox(draft.account, 'drafts', 'Drafts') }
+  await bringAttachments(draft)
+  const sameAccount = draft.savedId && draft.savedAccount === draft.account
+  const r = await setOrThrow(draft.account, {
+    create: { d: toEmailCreate(draft, identity, drafts.id, { $draft: true }) },
+    ...(sameAccount ? { destroy: [draft.savedId] } : {}),
+  })
+  if (draft.savedId && draft.savedAccount && !sameAccount) {
+    // The From account changed: the old copy goes from the old account.
+    await setOrThrow(draft.savedAccount, { destroy: [draft.savedId] }).catch(() => undefined)
+  }
+  return { id: r.s.args.created.d.id as string, acct: draft.account }
+}
+
+export async function discardDraft(draft: Draft) {
+  if (draft.savedId && draft.savedAccount) {
+    await setOrThrow(draft.savedAccount, { destroy: [draft.savedId] })
+    forgetDraft(draft.savedAccount, draft.savedId)
+  }
+}
+
+/** What the sent message answers, to flag the original. */
+export interface Answering { ref: string, kind: 'reply' | 'forward' }
+
+export interface SentInfo { emailId: string, submissionId: string }
+
+/**
+ * Send in one request: create the message in Drafts, submit it, and on
+ * success move it to Sent and clear the draft flag (RFC 8621 7.5).
+ */
+export async function send(draft: Draft, answering: Answering | null): Promise<SentInfo> {
+  const acct = draft.account
+  const identity = identityFor(acct, draft.identityId)
+  if (!identity) throw new Error('This mailbox has no sending identity.')
+  const drafts = { id: await ensureRoleMailbox(acct, 'drafts', 'Drafts') }
+  const sent = { id: await ensureRoleMailbox(acct, 'sent', 'Sent') }
+  if (draft.to.length + draft.cc.length + draft.bcc.length === 0) throw new Error('Add a recipient.')
+  await bringAttachments(draft)
+  const c = client(acct)
+  const accountId = c.accountId
+  const sameAccount = draft.savedId && draft.savedAccount === acct
+  const calls: Invocation[] = [
+    ['Email/set', {
+      accountId,
+      create: { draft: toEmailCreate(draft, identity, drafts.id, { $draft: true }) },
+      ...(sameAccount ? { destroy: [draft.savedId] } : {}),
+    }, 'e'],
+    ['EmailSubmission/set', {
+      accountId,
+      create: { sub: { identityId: identity.id, emailId: '#draft' } },
+      onSuccessUpdateEmail: { '#sub': { [`mailboxIds/${drafts.id}`]: null, [`mailboxIds/${sent.id}`]: true, 'keywords/$draft': null } },
+    }, 's'],
+  ]
+  const r = await c.request(calls)
+  const notCreated = r.e.args.notCreated?.draft ?? r.s.args.notCreated?.sub
+  if (notCreated) throw new Error(notCreated.description || notCreated.type || 'The mail server did not accept the message.')
+  const info: SentInfo = { emailId: r.e.args.created.draft.id as string, submissionId: r.s.args.created.sub.id as string }
+  await afterSending(draft, answering)
+  return info
+}
+
+/** The old draft goes (from another account too); the original is flagged. */
+async function afterSending(draft: Draft, answering: Answering | null) {
+  if (draft.savedId && draft.savedAccount && draft.savedAccount !== draft.account) {
+    await setOrThrow(draft.savedAccount, { destroy: [draft.savedId] }).catch(() => undefined)
+  }
+  if (draft.savedId && draft.savedAccount) forgetDraft(draft.savedAccount, draft.savedId)
+  if (answering && account(splitRef(answering.ref).acct)?.connected) {
+    void setKeyword([answering.ref], answering.kind === 'forward' ? '$forwarded' : '$answered', true)
+  }
+}
+
+/**
+ * Send later: the message waits in Scheduled, and Hearth's scheduler
+ * submits it at its time (to the second, with every browser closed),
+ * then files it in Sent and sets the reminder after it, if asked.
+ */
+export async function sendLater(draft: Draft, answering: Answering | null, at: Date, remindAt: Date | null): Promise<{ emailId: string, key: string }> {
+  const acct = draft.account
+  const identity = identityFor(acct, draft.identityId)
+  if (!identity) throw new Error('This mailbox has no sending identity.')
+  if (draft.to.length + draft.cc.length + draft.bcc.length === 0) throw new Error('Add a recipient.')
+  await bringAttachments(draft)
+  const scheduled = await ensureRoleMailbox(acct, 'scheduled', 'Scheduled')
+  const sameAccount = draft.savedId && draft.savedAccount === acct
+  const r = await setOrThrow(acct, {
+    create: { d: toEmailCreate(draft, identity, scheduled, { $draft: true }) },
+    ...(sameAccount ? { destroy: [draft.savedId] } : {}),
+  })
+  const emailId = r.s.args.created.d.id as string
+  const key = await nc.addSendLater(acct, emailId, identity.id, at, remindAt, draft.subject)
+  await afterSending(draft, answering)
+  return { emailId, key }
+}
+
+/** Take back a scheduled message before it goes: the job removed, the message back in Drafts. */
+export async function cancelScheduled(acct: string, emailId: string) {
+  const drafts = { id: await ensureRoleMailbox(acct, 'drafts', 'Drafts') }
+  const scheduled = roleMailbox(acct, 'scheduled')
+  const job = (await nc.timedWork(acct)).find((j) => j.kind === 'send' && j.emailIds.includes(emailId))
+  if (!job || !(await nc.cancelTimed(acct, 'send', job.key))) throw new Error('It has already been sent.')
+  await setOrThrow(acct, { update: { [emailId]: { ...(scheduled ? { [`mailboxIds/${scheduled.id}`]: null } : {}), [`mailboxIds/${drafts.id}`]: true, 'keywords/$draft': true } } })
+}
+
+/** When a message in Scheduled goes out, if it is waiting. */
+export async function pendingSend(acct: string, emailId: string): Promise<{ key: string, at: string } | null> {
+  const job = (await nc.timedWork(acct)).find((j) => j.kind === 'send' && j.emailIds.includes(emailId))
+  return job ? { key: job.key, at: job.at } : null
+}

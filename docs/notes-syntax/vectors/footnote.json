@@ -1,0 +1,29 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "A claim."
+        },
+        {
+          "type": "markdownInline",
+          "attrs": {
+            "source": "[^1]"
+          }
+        }
+      ]
+    },
+    {
+      "type": "markdown",
+      "content": [
+        {
+          "type": "text",
+          "text": "[^1]: The source."
+        }
+      ]
+    }
+  ]
+}

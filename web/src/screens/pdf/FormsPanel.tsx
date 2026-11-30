@@ -1,0 +1,436 @@
+// Prepare form (docs/plans/prepare-form.md; Maintainer, 2026-11-29: "I still
+// don't understand how the form system works ... looks hard to deal
+// with"): the PDF workspace's form tool, made as Acrobat's Prepare a
+// form and Jotform's PDF editor are. A row of field kinds across the top
+// of the pages; a kind pressed, then a click on the page drops a field
+// of that kind at its usual size (a drag gives its box), in the file at
+// once and selected. A selected field moves and resizes by its handles,
+// nudges with the arrows, goes with Delete, and shows its properties in
+// a small popover beside it (on a phone, in the sheet). Find fields
+// proposes fields for a flat form; Preview tries the form in pdf.js's
+// own widgets; Send for signature hands it to Request signatures.
+//
+// While preparing, pdf.js's fill-in widgets are hidden (forms.css), so a
+// click never types into the field being placed; the fields are drawn
+// as boxes of their own (Overlay). Every change is an edit (add_field,
+// field_props, delete_field): one step of the toolbar's Undo each.
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { api } from '../../api/client'
+import { navigate } from '../../lib/router'
+import { Icon } from '../../ui/icons'
+import { Button, ErrorText, Field, ask } from '../../ui/ui'
+import { pdfApi, type PDFOp } from './api'
+import {
+  addOps, alignOps, choicesOf, deleteOps, duplicateOps, kindFromField, kindOf, kinds, moveOps, nameFor, nudged, placed, proposalOps, widgetsOf,
+  type Align, type FormField, type Kind, type Proposal,
+} from './form'
+import type { Shape } from './Overlay'
+import { scaleOf, visibleCentre, type Box } from './viewer'
+import { PanelHead, type PanelProps } from './Workspace'
+import './forms.css'
+
+// Selected is a field by name and which of its places (a radio button
+// of a group).
+type Selected = { name: string; widget: number }
+
+// Text sizes offered (0 is Auto: the text fits the field).
+const sizes = [0, 8, 9, 10, 11, 12, 14, 16, 18, 24]
+
+export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, setShapes, onClose, phone, find }: PanelProps) {
+  const [fields, setFields] = useState<FormField[] | null>(null)
+  const [kind, setKind] = useState<Kind | null>(null)
+  const [selected, setSelected] = useState<Selected[]>([])
+  // The box of a field being dragged or nudged, until its change is in.
+  const [moving, setMoving] = useState<{ sel: Selected; box: Box } | null>(null)
+  const movingRef = useRef(moving)
+  movingRef.current = moving
+  // A field being placed (its name is being read), shown at once.
+  const [pending, setPending] = useState<{ page: number; box: Box } | null>(null)
+  const [proposals, setProposals] = useState<Proposal[] | null>(null)
+  const [skipped, setSkipped] = useState<Set<number>>(new Set())
+  const [finding, setFinding] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  // Text sizes set in this visit (the engine lists none to read back).
+  const [sizeSet, setSizeSet] = useState<Record<string, number>>({})
+  const preparing = mode === 'field'
+  const viewer = surface.viewer
+
+  useEffect(() => { void setMode('field') }, [])
+  useEffect(() => {
+    let gone = false
+    pdfApi.fields(info.id).then((r) => { if (!gone) setFields(r.fields as unknown as FormField[]) }, setError)
+    return () => { gone = true }
+  }, [info.etag])
+  const byName = useMemo(() => new Map((fields ?? []).map((f) => [f.name, f])), [fields])
+  // A selection whose field is gone (deleted, or undone) is let go.
+  useEffect(() => {
+    if (!fields) return
+    setSelected((s) => s.filter((x) => { const f = byName.get(x.name); return !!f && x.widget < widgetsOf(f).length }))
+  }, [fields])
+
+  const pageSize = (n: number): [number, number] => {
+    const one = viewer.getPageView(n - 1)?.viewport.clone({ scale: 1 })
+    return one ? [one.width, one.height] : [Infinity, Infinity]
+  }
+  // change sends one edit: one step of Undo.
+  const change = async (ops: PDFOp[]) => {
+    if (!ops.length) return true
+    setError(null)
+    return edit(ops)
+  }
+
+  // Placing: a kind pressed, then a click (a point) or a drag (a box).
+  const place = async (k: Kind, page: number, at: Box) => {
+    if (!fields) return
+    const [w, h] = pageSize(page)
+    const box = placed(at, k, w, h)
+    setPending({ page, box })
+    setKind(null)
+    try {
+      let label = ''
+      try {
+        const r = await api<{ names: string[] }>('POST', `/pdf/${info.id}/form/labels`, { page, rects: [box] })
+        label = r.names[0] ?? ''
+      } catch { /* no label: the kind's word */ }
+      // A radio joins the selected radio's group.
+      const one = selected.length === 1 ? byName.get(selected[0].name) : undefined
+      const group = k === 'radio' && one?.type === 'radio' ? { name: one.name, values: one.export_values ?? [] } : undefined
+      const name = group ? group.name : nameFor(k, label, byName.keys())
+      if (await change(addOps(k, page, box, name, group))) {
+        setSelected([{ name, widget: group ? widgetsOf(one!).length : 0 }])
+      }
+    } finally {
+      setPending(null)
+    }
+  }
+  useEffect(() => {
+    if (!drawn || !preparing) return
+    if (kind) void place(kind, drawn.page, drawn.box)
+    else setSelected([])
+  }, [drawn])
+
+  // Escape lets the kind, then the selection, go.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !preparing) return
+      if (kind) setKind(null)
+      else setSelected([])
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [kind, preparing])
+
+  const commitMove = async (sel: Selected, box: Box) => {
+    const f = byName.get(sel.name)
+    if (!f) { setMoving(null); return }
+    const ok = await change(moveOps(f, sel.widget, box))
+    // A radio button put back is its group's last.
+    if (ok && widgetsOf(f).length > 1) setSelected([{ name: f.name, widget: widgetsOf(f).length - 1 }])
+    // Kept where it was put until the new version's fields come (below),
+    // so the box never jumps back meanwhile; a refused move goes back.
+    if (!ok) setMoving(null)
+  }
+  useEffect(() => { setMoving(null) }, [fields])
+  // remove deletes the selected places: a group's buttons highest first
+  // (so the numbers hold), a whole field once.
+  const remove = async (sel: Selected[]) => {
+    const whole = new Set<string>()
+    const ops: PDFOp[] = []
+    for (const s of [...sel].sort((a, b) => b.widget - a.widget)) {
+      const f = byName.get(s.name)
+      if (!f || whole.has(f.name)) continue
+      const o = deleteOps(f, s.widget)
+      if (!o[0].widget) whole.add(f.name)
+      ops.push(...o)
+    }
+    if (await change(ops)) setSelected([])
+  }
+  const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const nudgeKey = (sel: Selected, box: Box, page: number) => (e: ReactKeyboardEvent) => {
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault()
+      void remove(selected.length ? selected : [sel])
+      return
+    }
+    const step = e.shiftKey ? 10 : 1
+    const d: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }
+    const m = d[e.key]
+    if (!m) return
+    e.preventDefault()
+    const [w, h] = pageSize(page)
+    const cur = movingRef.current
+    const next = nudged(cur && cur.sel.name === sel.name && cur.sel.widget === sel.widget ? cur.box : box, m[0], m[1], w, h)
+    setMoving({ sel, box: next })
+    // Saved once the keys rest, as one step.
+    if (nudgeTimer.current) clearTimeout(nudgeTimer.current)
+    nudgeTimer.current = setTimeout(() => void commitMove(sel, next), 500)
+  }
+
+  const isSel = (name: string, i: number) => selected.some((s) => s.name === name && s.widget === i)
+  const pick = (name: string, i: number, shift: boolean) => {
+    setKind(null)
+    if (shift) setSelected((s) => (s.some((x) => x.name === name && x.widget === i) ? s.filter((x) => !(x.name === name && x.widget === i)) : [...s, { name, widget: i }]))
+    else setSelected([{ name, widget: i }])
+  }
+
+  // The fields over the pages while preparing; the proposals; the field
+  // being placed.
+  useEffect(() => {
+    if (!preparing) { setShapes([]); return }
+    const shapes: Shape[] = []
+    for (const f of fields ?? []) {
+      widgetsOf(f).forEach((w, i) => {
+        const mine = moving && moving.sel.name === f.name && moving.sel.widget === i
+        const box = mine ? moving.box : w.rect
+        const sel = isSel(f.name, i)
+        const inner: ReactNode[] = []
+        // Its name inside when the box is big enough on screen to hold it.
+        const k = scaleOf(viewer, w.page)
+        if ((box[2] - box[0]) * k > 48 && (box[3] - box[1]) * k >= 16) inner.push(<span key="n" className="pdf-field-name">{f.name}</span>)
+        // (Not while a kind is pressed: the page is for placing then.)
+        if (sel && selected.length === 1 && !phone && !mine && !kind) inner.push(<Popover key={`p:${f.name}`} {...propsFor(f)} />)
+        shapes.push({
+          key: `pf:${f.name}:${i}`, page: w.page, box, kind: 'field', label: f.name,
+          onClick: (e) => pick(f.name, i, e.shiftKey),
+          // Handles only while no kind is pressed: then a press on the
+          // page places, even beside the selected field.
+          ...(sel && !kind ? {
+            onMove: (b: Box) => setMoving({ sel: { name: f.name, widget: i }, box: b }),
+            onDone: () => { const m = movingRef.current; if (m) void commitMove(m.sel, m.box) },
+            corners: { keep: false },
+            onKey: nudgeKey({ name: f.name, widget: i }, w.rect, w.page),
+          } : {}),
+          children: inner.length ? <>{inner}</> : undefined,
+        })
+      })
+    }
+    proposals?.forEach((p, i) => shapes.push({
+      key: `pp:${i}`, page: p.page, box: p.rect, kind: skipped.has(i) ? 'skipped' : 'proposal', label: p.name || p.kind,
+      onClick: () => setSkipped((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n }),
+    }))
+    if (pending) shapes.push({ key: 'pf:new', page: pending.page, box: pending.box, kind: 'draft' })
+    setShapes(shapes)
+  }, [fields, selected, moving, proposals, skipped, pending, preparing, sizeSet, error, kind])
+  useEffect(() => () => setShapes([]), [])
+  // The selected field takes the keys (arrows, Delete).
+  useEffect(() => {
+    if (selected.length !== 1 || phone || !preparing) return
+    const s = selected[0]
+    const t = requestAnimationFrame(() => {
+      const el = document.querySelectorAll<HTMLElement>(`.pdf-overlay .pdf-shape.movable[aria-label="${CSS.escape(s.name)}"]`)[0]
+      if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(t)
+  }, [selected, fields])
+
+  // Find fields: proposals over the pages, each kept or left out by a click.
+  const findFields = async () => {
+    setFinding(true)
+    setError(null)
+    try {
+      const r = await api<{ fields: Proposal[] }>('POST', `/pdf/${info.id}/form/find`)
+      setProposals(r.fields)
+      setSkipped(new Set())
+      setSelected([])
+    } catch (e) {
+      setError(e)
+    } finally {
+      setFinding(false)
+    }
+  }
+  // Opened to make a form (Files, New, PDF form): fields are looked for
+  // at once when the PDF has none yet.
+  const asked = useRef(false)
+  useEffect(() => {
+    if (find && !asked.current && fields && fields.length === 0) {
+      asked.current = true
+      void findFields()
+    }
+  }, [fields])
+  const kept = (proposals ?? []).length - skipped.size
+  const addFound = async () => {
+    const keep = (proposals ?? []).filter((_, i) => !skipped.has(i))
+    if (await change(proposalOps(keep, byName.keys()))) { setProposals(null); setSkipped(new Set()) }
+  }
+
+  // What the properties form does (FieldProps, below).
+  const propsFor = (field: FormField) => ({
+    field, phone, size: sizeSet[field.name] ?? 0,
+    change,
+    rename: async (next: string) => {
+      if (byName.has(next)) { setError(new Error(`A field is already named ${next}`)); return false }
+      const ok = await change([{ op: 'field_props', field: field.name, name: next }])
+      if (ok) setSelected([{ name: next, widget: selected[0]?.widget ?? 0 }])
+      return ok
+    },
+    resize: async (v: number) => { if (await change([{ op: 'field_props', field: field.name, fontSize: v }])) setSizeSet((m) => ({ ...m, [field.name]: v })) },
+    duplicate: async () => {
+      const d = duplicateOps(field, byName.keys(), pageSize(field.page)[1])
+      if (await change(d.ops)) setSelected([{ name: d.name, widget: kindFromField(field) === 'radio' ? widgetsOf(field).length : 0 }])
+    },
+    remove: () => void remove(selected),
+  })
+
+  const one = selected.length === 1 ? byName.get(selected[0].name) : undefined
+  const several = selected.map((s) => byName.get(s.name)).filter((f): f is FormField => !!f)
+  const align = (how: Align) => void change(alignOps(several, how))
+  const strip = document.querySelector<HTMLElement>('.pdf-ws .pdf-te-strip')
+
+  // A kind pressed a second time puts its field in the middle of the page
+  // in view (no click on the page needed).
+  const pressKind = (k: Kind) => {
+    if (kind === k) {
+      const c = visibleCentre(viewer)
+      if (c) void place(k, c.page, [c.x, c.y, c.x, c.y])
+      return
+    }
+    setKind(k)
+  }
+
+  return (
+    <div className="pdf-panel-body">
+      <PanelHead title="Prepare form" onClose={onClose} />
+      {strip && createPortal(
+        <div className="pdf-form-bar" role="toolbar" aria-label="Form fields">
+          {preparing && kinds.map((k) => (
+            <button key={k.id} type="button" className="pdf-form-kind" aria-pressed={kind === k.id} title={k.label} onClick={() => pressKind(k.id)}>
+              <Icon name={k.icon} size={18} /><span>{k.label}</span>
+            </button>
+          ))}
+          <span className="pdf-form-gap" />
+          <button type="button" className="pdf-form-kind" aria-pressed={!preparing} onClick={() => { setKind(null); setSelected([]); void setMode(preparing ? 'select' : 'field') }}>
+            <Icon name="eye" size={18} /><span>Preview</span>
+          </button>
+        </div>, strip)}
+      <div className="stack">
+        {proposals ? (
+          <>
+            <h3>{proposals.length ? `${kept} of ${proposals.length} fields found` : 'No fields found'}</h3>
+            <div className="actions">
+              {proposals.length > 0 && <Button kind="primary" disabled={kept === 0} onClick={() => void addFound()}>Add fields</Button>}
+              <Button onClick={() => { setProposals(null); setSkipped(new Set()) }}>{proposals.length ? 'Discard' : 'Close'}</Button>
+            </div>
+          </>
+        ) : (
+          <Button icon="sparkles" busy={finding} onClick={() => void findFields()}>Find fields</Button>
+        )}
+        {several.length > 1 && preparing && (
+          <div className="actions" role="group" aria-label="Align">
+            <Button icon="alignLeft" onClick={() => align('left')}>Left</Button>
+            <Button icon="arrowUp" onClick={() => align('top')}>Top</Button>
+            <Button icon="resize" onClick={() => align('size')}>Same size</Button>
+            <Button icon="trash" onClick={() => void remove(selected)}>Delete</Button>
+          </div>
+        )}
+        {phone && one && preparing && <FieldProps key={one.name} {...propsFor(one)} />}
+        <ErrorText error={error} />
+      </div>
+      <h3>Fields ({fields?.length ?? '…'})</h3>
+      <ul className="pdf-list pdf-field-list">
+        {fields?.map((f) => (
+          <li key={f.name}>
+            <button type="button" aria-pressed={selected.some((s) => s.name === f.name)} onClick={(e) => {
+              if (!preparing) void setMode('field')
+              pick(f.name, 0, e.shiftKey)
+              const w = widgetsOf(f)[0]
+              if (w) viewer.scrollPageIntoView({ pageNumber: w.page, destArray: [null, { name: 'XYZ' }, w.rect[0], pageSize(w.page)[1] - w.rect[1] + 40, null] })
+            }}>
+              <span>{f.name}</span><span className="muted">{kindOf(kindFromField(f)).label}{f.required ? ', required' : ''}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="stack">
+        {!!fields?.some((f) => f.type === 'signature') && (
+          <Button icon="send" onClick={() => navigate(`/pdf/signing/new?file=${info.id}`)}>Send for signature</Button>
+        )}
+        {!!fields?.length && (
+          <Button onClick={async () => {
+            if (await ask('Flatten the form? Its values become part of the page and can no longer be changed.', 'Flatten', false)) {
+              await change([{ op: 'flatten' }])
+            }
+          }}>Flatten form</Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+type FieldPropsProps = {
+  field: FormField
+  phone: boolean
+  size: number
+  change: (ops: PDFOp[]) => Promise<boolean>
+  rename: (next: string) => Promise<boolean>
+  resize: (v: number) => Promise<void>
+  duplicate: () => Promise<void>
+  remove: () => void
+}
+
+// Popover is the selected field's properties beside it. Its keys and
+// presses stay its own: the field around it moves on a press and takes
+// the arrows and Delete.
+function Popover(p: FieldPropsProps) {
+  return (
+    <div className="pdf-field-pop" data-surface="popover" role="dialog" aria-label="Field properties" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}>
+      <FieldProps {...p} />
+    </div>
+  )
+}
+
+// FieldProps is a field's properties: its name (from its label),
+// required, a drop-down's choices, the text size; Duplicate and Delete.
+// The name and the choices are sent when they are left (or on Enter).
+function FieldProps({ field, phone, size, change, rename, resize, duplicate, remove }: FieldPropsProps) {
+  const k = kindFromField(field)
+  const [name, setName] = useState(field.name)
+  const [choices, setChoices] = useState(choicesOf(field).join('\n'))
+  // Shown at once; the file's own value comes back with the new version.
+  const [required, setRequired] = useState(!!field.required)
+  // The values follow the file's when a new version brings them (an
+  // undo, a change made elsewhere).
+  const listed = choicesOf(field).join('\n')
+  useEffect(() => { setRequired(!!field.required) }, [field.required])
+  useEffect(() => { setChoices(listed) }, [listed])
+  const commitName = async () => {
+    const next = name.replace(/\./g, ' ').replace(/\s+/g, ' ').trim()
+    if (!next || next === field.name || !(await rename(next))) setName(field.name)
+  }
+  const commitChoices = async () => {
+    const list = choices.split('\n').map((c) => c.trim()).filter(Boolean)
+    if (!list.length || list.join('\n') === choicesOf(field).join('\n')) return
+    await change([{ op: 'field_props', field: field.name, options: list }])
+  }
+  const id = `pdf-choices-${phone ? 'sheet' : 'pop'}`
+  return (
+    <div className="stack pdf-field-props">
+      <Field label="Name" value={name} maxLength={200} onChange={(e) => setName(e.target.value)} onBlur={() => void commitName()}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void commitName() } }} />
+      <label className="check-row"><input type="checkbox" checked={required}
+        onChange={(e) => {
+          const on = e.target.checked
+          setRequired(on)
+          void change([{ op: 'field_props', field: field.name, required: on }]).then((ok) => { if (!ok) setRequired(!on) })
+        }} /> Required</label>
+      {k === 'combo' && (
+        <div className="field">
+          <label htmlFor={id}>Choices</label>
+          <textarea id={id} rows={4} value={choices} onChange={(e) => setChoices(e.target.value)} onBlur={() => void commitChoices()} />
+        </div>
+      )}
+      {(k === 'text' || k === 'date' || k === 'datesigned' || k === 'combo') && (
+        <label className="pdf-label">Text size
+          <select value={size} onChange={(e) => void resize(Number(e.target.value))}>
+            {sizes.map((s) => <option key={s} value={s}>{s === 0 ? 'Auto' : `${s} pt`}</option>)}
+          </select>
+        </label>
+      )}
+      <div className="actions">
+        <Button icon="duplicate" onClick={() => void duplicate()}>Duplicate</Button>
+        <Button icon="trash" onClick={remove}>Delete</Button>
+      </div>
+    </div>
+  )
+}

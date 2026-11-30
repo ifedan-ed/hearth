@@ -1,0 +1,169 @@
+// End-to-end tests: every screen at desktop and phone width, against a real
+// hearth built from this checkout (scripts/e2e-server.sh) on throwaway
+// Postgres and Valkey. Screenshots of every screen go to screenshots/.
+import { execFileSync } from 'node:child_process'
+import { defineConfig, devices } from '@playwright/test'
+
+const port = Number(process.env.E2E_PORT ?? 18930)
+
+// freePort asks the kernel for a port nobody listens on. The helpers'
+// test servers sit a few ports apart (each its own E2E_PORT), so a port
+// picked by hand or derived from E2E_PORT lands on another helper's
+// server sooner or later: on 2026-11-25 a stand-in clamd given 18993 by
+// hand could not start, and the test server sent its virus checks to
+// another helper's Hearth. The config runs once, before the server and
+// the workers, which inherit what it sets in process.env.
+function freePort(): number {
+  const js = "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"
+  return Number(execFileSync(process.execPath, ['-e', js]).toString().trim())
+}
+
+// chosen sets a setting the config chooses itself. One given by hand is
+// refused, so each service has one way to be asked for (its switch). The
+// workers load this file again with the runner's settings inherited
+// (TEST_WORKER_INDEX is theirs): they keep what the runner chose.
+function chosen(name: string, value: () => string) {
+  if (process.env.TEST_WORKER_INDEX !== undefined) return
+  if (process.env[name]) throw new Error(`${name} is chosen by web/playwright.config.ts; set its switch instead (web/e2e/README.md)`)
+  process.env[name] = value()
+}
+// The stand-in model (E2E_COPILOT_STANDIN=1) on a free port, unless the
+// caller names one (scripts/eval-copilot.sh keeps its own).
+if (process.env.E2E_COPILOT_STANDIN && !process.env.E2E_STANDIN_PORT) process.env.E2E_STANDIN_PORT = String(freePort())
+// E2E_CLAMD=1: the stand-in clamd (scanner.spec.ts) and its control port.
+if (process.env.E2E_CLAMD) {
+  chosen('E2E_CLAMD_PORT', () => String(freePort()))
+  chosen('E2E_CLAMD_CONTROL_PORT', () => String(freePort()))
+}
+// E2E_PDF_TSA=1: the test timestamp authority (scripts/tsa), which
+// scripts/e2e-server.sh starts on E2E_PDF_TSA_PORT (signing.spec.ts then
+// signs at B-LT).
+if (process.env.E2E_PDF_TSA) {
+  chosen('E2E_PDF_TSA_PORT', () => String(freePort()))
+  chosen('E2E_PDF_TSA_URL', () => `http://127.0.0.1:${process.env.E2E_PDF_TSA_PORT}`)
+}
+// E2E_CALLS=1: a real LiveKit for Talk's calls (scripts/e2e-server.sh;
+// talk-calls.spec.ts): its signalling, ICE/TCP and UDP ports, and the
+// secret of its key pair, which the spec also signs an outsider's token
+// with.
+if (process.env.E2E_CALLS) {
+  for (const k of ['E2E_CALLS_PORT', 'E2E_CALLS_TCP_PORT', 'E2E_CALLS_UDP_PORT']) chosen(k, () => String(freePort()))
+  chosen('E2E_CALLS_SECRET', () => 'e2e-calls-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2))
+}
+process.env.E2E_ADMIN_PASSWORD ??= 'e2e-admin-' + Math.random().toString(36).slice(2)
+// The folder a backup may go to in the backups test (inside the run's
+// own test results, removed with them).
+process.env.E2E_BACKUP_ROOT ??= new URL('test-results/backups', import.meta.url).pathname
+// The server folder admins may mount in the external storage test.
+process.env.E2E_EXTERNAL ??= new URL('test-results/external', import.meta.url).pathname
+// The releases folder Get the apps reads (APP_RELEASES_DIR; app-releases.spec
+// writes made-up builds into it).
+process.env.E2E_APP_RELEASES ??= new URL('test-results/app-releases', import.meta.url).pathname
+
+// What the older engines' projects run: the short walk, or with
+// E2E_OLD_ENGINE=1 the PDF and reader specs whole.
+const oldEngineSpecs = process.env.E2E_OLD_ENGINE ? /[\\/](old-engine|pdf|reader|pdf-edit)\.spec\.ts$/ : /old-engine\.spec\.ts$/
+
+export default defineConfig({
+  testDir: 'e2e',
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
+  // One server, one database: the tests make their own accounts, but run
+  // one at a time so timings and the event stream are not shared.
+  fullyParallel: false,
+  workers: 1,
+  retries: 0,
+  reporter: [['list']],
+  outputDir: 'test-results',
+  use: {
+    // E2E_BASE_URL: a running Hearth (the live check of the mobile audit,
+    // with MOBILE_LIVE_USER); no test server is started then.
+    baseURL: process.env.E2E_BASE_URL ?? `http://localhost:${port}`,
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  // desktop and phone (Chromium) run every spec but the mobile audit.
+  // The iPhones (WebKit, as iOS Safari) run the mobile audit
+  // (e2e/mobile.spec.ts, docs/design.md "Phone") and the walkthrough's
+  // regression checks: iPhone 15, the 375 px iPhone SE, and the 320 px
+  // first iPhone SE as the narrowest phone still in use.
+  projects: [
+    { name: 'desktop', testIgnore: /(mobile|old-engine)\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    { name: 'phone', testIgnore: /(mobile|old-engine)\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
+    // Photos, PDF detection and form fields, the Copilot's chat, Typst
+    // documents, selecting by touch and the Connect a device page (the
+    // one press that gives a device the person's files) on an iPhone
+    // (WebKit, as iOS Safari): viewing must be flawless on phones
+    // (AGENTS.md, Phones).
+    { name: 'iphone', testMatch: /(search|photos(-bench)?|pdf-detect|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic)?|typst(-live)?|signing(-legal|-phone|-scripts)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-repair|archives|details-pane|backups|personal-backups|mail-mailboxes|reader(-aloud|-more|-library|-chrome|-lookup|-zoom)?|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs)?|home|sharing|guests|organisations|sso(-saml)?|mail-org|e2ee-links|mail-compose(-shots)?|pdf-edit|pdf-forms|tables|talk|link-upload|folder-upload)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+    // Editing PDF text in place, also in WebKit (Safari's engine) at both
+    // widths: text input, selection and input methods differ there. The
+    // sign-in designs on a desktop Safari too: every design, every state.
+    // The reader's canvas cap on an iPad's 2x screen (reader-speed.spec).
+    { name: 'ipad-webkit', testMatch: /(reader-speed|drop)\.spec\.ts/, use: { ...devices['iPad Pro 11'] } },
+    { name: 'desktop-webkit', testMatch: /(pdf-textedit(-draw)?|pdf-book|signin-designs)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+    // The PDF Edit mode's clicks in Firefox too (Maintainer edits there):
+    // pointer and focus events come in another order than in Chromium.
+    // (The long one-Edit-mode walk is left out until a picture added from
+    // the picker takes the focus in Firefox: docs/todo.md.)
+    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms)\.spec\.ts/, grepInvert: /one Edit mode: text, pictures/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    { name: 'phone-webkit', testMatch: /pdf-textedit\.spec\.ts/, use: { ...devices['iPhone 15'], viewport: { width: 390, height: 844 } } },
+    { name: 'iphone-15', testMatch: /(mobile|walkthrough)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+    { name: 'iphone-se', testMatch: /(mobile|walkthrough)\.spec\.ts/, use: { ...devices['iPhone SE (3rd gen)'] } },
+    { name: 'iphone-320', testMatch: /(mobile|walkthrough)\.spec\.ts/, use: { ...devices['iPhone SE'] } },
+    // Older engines (e2e/old-engine.ts; docs/design.md, "Browsers"): the
+    // built-ins newer than Hearth's targets taken away, so the PDF screens
+    // draw only through Hearth's fills (web/src/lib/compat), at desktop
+    // and phone width and on an iPhone. Every run: the short walk through
+    // the reader and the PDF workspace. E2E_OLD_ENGINE=1: also the PDF
+    // workspace's, the reader's and the PDF editor's whole specs.
+    ...['old-desktop', 'old-phone', 'old-iphone'].map((name) => ({
+      name,
+      testMatch: oldEngineSpecs,
+      use: name === 'old-desktop' ? { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } }
+        : name === 'old-phone' ? { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } }
+        : { ...devices['iPhone 15'] },
+    })),
+    // The same on a real Chromium 109 (E2E_OLD_CHROMIUM, the binary
+    // scripts/fetch-old-chromium.sh fetches): nothing taken away, the
+    // engine itself, at desktop and phone width.
+    ...(process.env.E2E_OLD_CHROMIUM ? [
+      { name: 'chrome-109', testMatch: oldEngineSpecs, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, launchOptions: { executablePath: process.env.E2E_OLD_CHROMIUM } } },
+      { name: 'chrome-109-phone', testMatch: oldEngineSpecs, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 }, launchOptions: { executablePath: process.env.E2E_OLD_CHROMIUM } } },
+    ] : []),
+    // The audit's other platforms, in the whole audit only (E2E_AUDIT=all,
+    // npm run audit:mobile): phones on their side (short windows), a
+    // tablet (touch at desktop widths), Android's Chrome, and the desktop
+    // engines (Chrome, Safari, Firefox: dvh, backdrop-filter, focus rings).
+    ...(process.env.E2E_AUDIT === 'all' ? [
+      { name: 'iphone-landscape', testMatch: /mobile\.spec\.ts/, use: { ...devices['iPhone SE (3rd gen) landscape'] } },
+      { name: 'pixel', testMatch: /mobile\.spec\.ts/, use: { ...devices['Pixel 7'] } },
+      // Chrome's engine at the everyday phone size the other specs use (390x844).
+      { name: 'phone-390', testMatch: /mobile\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
+      { name: 'pixel-landscape', testMatch: /mobile\.spec\.ts/, use: { ...devices['Pixel 7'], viewport: { width: 844, height: 390 } } },
+      { name: 'ipad', testMatch: /mobile\.spec\.ts/, use: { ...devices['iPad Pro 11'] } },
+      { name: 'chrome', testMatch: /mobile\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+      { name: 'safari', testMatch: /mobile\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+      { name: 'firefox', testMatch: /mobile\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    ] : []),
+    // Any spec on Safari's engine at both widths (E2E_WEBKIT=1, with the
+    // specs named on the command line): for changes to the shell, which
+    // every screen stands in.
+    ...(process.env.E2E_WEBKIT ? [
+      { name: 'desktop-webkit', testIgnore: /mobile\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+      { name: 'iphone-webkit', testIgnore: /mobile\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+    ] : []),
+  ],
+  webServer: process.env.E2E_BASE_URL ? undefined : {
+    command: '../scripts/e2e-server.sh',
+    url: `http://localhost:${port}/healthz`,
+    reuseExistingServer: false,
+    timeout: 180_000,
+    // Stop the server as a deploy does (SIGTERM, not Playwright's default
+    // SIGKILL), so it signs out of the test mail servers instead of
+    // leaving their sessions half-open.
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 20_000 },
+    stdout: 'pipe',
+    env: { E2E_PORT: String(port), E2E_ADMIN_PASSWORD: process.env.E2E_ADMIN_PASSWORD, E2E_EXTERNAL: process.env.E2E_EXTERNAL },
+  },
+})

@@ -1,0 +1,736 @@
+/* Hearth's shared look (docs/design.md): a solid header in the primary
+   colour; below it a quiet neutral page with the apps on solid surfaces
+   (navigation, content, sidebars, panels, cards, menus and dialogs), each
+   with a visible edge. The primary colour is an accent only: the header,
+   primary buttons, selection, links, focus and small marks, never a large
+   background behind content (AGENTS.md, "Surfaces"). The theme's
+   gradient or picture is drawn on the signed-out pages only.
+
+   One stylesheet holds the tokens and the shared pieces; each app's own
+   styles load with its code. These are the default theme: Theming
+   (internal/theming) derives the primary-colour tokens from the
+   instance's or the person's colour and sends them in a small stylesheet
+   only when they differ; its test pins the defaults below. */
+
+:root {
+  --brand: #0082c9;
+  --brand-text: #ffffff;
+  /* The signed-out pages' background: Hearth's soft gradient, made from
+     the primary colour (so it follows theming); an admin's colour or
+     picture replaces it (internal/theming). Never behind signed-in
+     content: the apps stand on --page-bg. */
+  --page:
+    radial-gradient(ellipse 60% 50% at 88% 82%, color-mix(in srgb, var(--brand) 45%, #ffffff) 0, transparent 70%),
+    radial-gradient(ellipse 45% 40% at 8% 70%, color-mix(in srgb, var(--brand) 62%, #ffffff) 0, transparent 70%),
+    radial-gradient(ellipse 50% 45% at 60% 35%, color-mix(in srgb, var(--brand) 85%, #ffffff) 0, transparent 70%),
+    linear-gradient(170deg, color-mix(in srgb, var(--brand) 82%, #000000) 0%, var(--brand) 45%, color-mix(in srgb, var(--brand) 80%, #ffffff) 100%);
+  --page-text: #ffffff;
+  /* How much the header and the signed-out background are darkened in
+     dark themes, so the primary colour stays recognisable but calm. */
+  --dim: 0;
+  /* Colour (docs/design-system.md, "Colour"): Fluent 2's alias tokens
+     under Hearth's names. Neutrals from Fluent's grey ramp: the page is
+     colorNeutralBackground3, content colorNeutralBackground1 (menus and
+     dialogs the same, lifted by their shadow), hover, selected and
+     pressed greys its Background1 states; edges colorNeutralStroke2,
+     dividers Stroke3, a field's or a box's line StrokeAccessible. */
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --page-bg: #f5f5f5;
+  --surface-2: #f5f5f5;
+  --surface-3: #ebebeb;
+  --border: #f0f0f0;
+  --border-dark: #e0e0e0;
+  --border-strong: #d1d1d1;
+  --border-max: #616161;
+  --text: #242424;
+  --muted: #616161;
+  /* The brand aliases: internal/theming derives them from the primary's
+     ramp (ramp.go) and pins these defaults. */
+  --accent: #006da9;
+  --accent-hover: #006095;
+  --accent-text: #ffffff;
+  --accent-soft: #e6f3fa;
+  --accent-soft-hover: #d1e9f5;
+  --accent-soft-text: #002a40;
+  /* Status: Fluent's colorStatus tokens (cranberry, green, orange); the
+     pale ones a step deeper than Fluent's Background1, so a badge shows
+     on white. */
+  --danger: #b10e1c;
+  --danger-soft: #f6d1d5;
+  --ok: #0e700e;
+  --ok-soft: #c9eac9;
+  --warn: #8a3707;
+  --warn-soft: #fee5d7;
+  --favourite: #a37200;
+  /* Over the page: the dimming behind a dialog or drawer
+     (colorBackgroundOverlay); text and marks over a picture or a
+     coloured fill, whatever the theme (Fluent's "static" white). */
+  --overlay: rgb(0 0 0 / 40%);
+  --on-colour: #ffffff;
+  /* Grounds that keep their colour in every theme: a page of a document
+     (paper), and the dark stage of a picture or video viewer with its
+     controls' hover. */
+  --paper: #ffffff;
+  /* A count on a bell or an app (Fluent's colorStatusDangerBackground3):
+     the same red in both themes, white on it. */
+  --danger-fill: #c50f1f;
+  --media-bg: #0a0a0a;
+  --on-media-hover: rgb(255 255 255 / 14%);
+  /* Focus: Fluent's colorStrokeFocus2 (the outer ring). */
+  --focus: #000000;
+  /* Elevation: Fluent's shadow ramp (an ambient and a key shadow; 2 for
+     a raised control, 4 a card, 8 a toast, 16 a menu or popover, 28 a
+     drawer, 64 a dialog). Their colours change with the theme. */
+  --shadow-ambient: rgb(0 0 0 / 12%);
+  --shadow-key: rgb(0 0 0 / 14%);
+  --shadow-2: 0 0 2px var(--shadow-ambient), 0 1px 2px var(--shadow-key);
+  --shadow-4: 0 0 2px var(--shadow-ambient), 0 2px 4px var(--shadow-key);
+  --shadow-8: 0 0 2px var(--shadow-ambient), 0 4px 8px var(--shadow-key);
+  --shadow-16: 0 0 2px var(--shadow-ambient), 0 8px 16px var(--shadow-key);
+  --shadow-28: 0 0 8px var(--shadow-ambient), 0 14px 28px var(--shadow-key);
+  --shadow-64: 0 0 8px var(--shadow-ambient), 0 32px 64px var(--shadow-key);
+  /* The old names, for the screens being rebuilt while the tokens
+     landed (PDF, the reader, Spaces: lint-tokens.mjs's waiting list);
+     they go with those screens' pass. */
+  --bg: var(--surface);
+  --shadow: var(--shadow-16);
+  --shadow-sm: var(--shadow-4);
+  /* Corners: Fluent's borderRadiusSmall, Medium (controls, rows), XLarge
+     (cards, menus, dialogs), 2XLarge (the app's frame, panels, sheets). */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+  /* Type: Fluent's ramp (fontSizeBase100 to Hero900), each size with its
+     line height; body text is 300 (Body1, 14/20). */
+  --font-size-100: 10px;
+  --font-size-200: 12px;
+  --font-size-300: 14px;
+  --font-size-400: 16px;
+  --font-size-500: 20px;
+  --font-size-600: 24px;
+  --font-size-700: 28px;
+  --font-size-800: 32px;
+  --line-height-200: 16px;
+  --line-height-300: 20px;
+  --line-height-400: 22px;
+  --line-height-500: 28px;
+  /* Motion: Fluent's durations and curves (easy-ease to move within the
+     page, decelerate to come in). */
+  --duration-faster: 100ms;
+  --duration-fast: 150ms;
+  --duration-normal: 200ms;
+  --duration-slow: 300ms;
+  --ease: cubic-bezier(0.33, 0, 0.67, 1);
+  --ease-out: cubic-bezier(0, 0, 0, 1);
+  /* Sizes: the header 52px (shell/header.css), controls and clickable
+     rows 32px (Fluent's medium size; 44px on touch screens, below), the
+     navigation 300px, the frame 8px from the window's edges. Spacing is
+     Fluent's 4px ramp, held by scripts/lint-tokens.mjs. */
+  --bar-inner: 52px;
+  --bar: calc(var(--bar-inner) + var(--safe-top));
+  --click: 32px;
+  --nav-w: 300px;
+  --sidebar-w: clamp(300px, 27vw, 500px);
+  --frame-gap: 8px;
+  --frame-h: calc(100 * var(--dvh) - var(--bar) - var(--frame-gap));
+  /* One vh that follows Safari's and Chrome's toolbars: 1dvh where the
+     engine has it, else 1vh. Heights are written calc(N * var(--dvh)),
+     never in plain vh (scripts/lint-mobile.mjs checks). */
+  --dvh: 1vh;
+  /* The notch, the rounded corners and the home bar (index.html asks for
+     the whole screen with viewport-fit=cover): bars, sheets and floating
+     buttons keep out of them with these. */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  /* The on-screen keyboard's height over the page (lib/viewport.ts sets
+     it from visualViewport), so fixed bars and sheets sit above it. */
+  --kb: 0px;
+  /* What the browser shows (lib/viewport.ts): where it begins (the pan
+     over the keyboard) and how tall it is, for a fixed layer that fills
+     exactly that. --vv-h is unset until the page's script has run. */
+  --vv-top: 0px;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, Oxygen-Sans, Cantarell, Ubuntu, 'Helvetica Neue', 'Noto Sans', 'Liberation Sans', Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+  color-scheme: light;
+}
+
+@supports (height: 1dvh) {
+  :root { --dvh: 1dvh; }
+}
+
+/* Dark: Nextcloud's dark theme values. Written twice (the system's
+   preference, and the person's own choice in Appearance) because CSS
+   cannot share one block. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='light-contrast']) {
+    --surface: #292929;
+    --surface-raised: #292929;
+    --page-bg: #141414;
+    --surface-2: #333333;
+    --surface-3: #3d3d3d;
+    --border: #3d3d3d;
+    --border-dark: #525252;
+    --border-strong: #666666;
+    --border-max: #adadad;
+    --text: #ffffff;
+    --muted: #adadad;
+    --accent: #2e99d3;
+    --accent-hover: #4da8da;
+    --accent-text: #000000;
+    --accent-soft: #002a40;
+    --accent-soft-hover: #003754;
+    --accent-soft-text: #d1e9f5;
+    --danger: #e37d80;
+    --danger-soft: #3b0509;
+    --ok: #54b054;
+    --ok-soft: #052505;
+    --warn: #faa06b;
+    --warn-soft: #4a1e04;
+    --favourite: #ffc100;
+    --overlay: rgb(0 0 0 / 50%);
+    --dim: .55;
+    --focus: #ffffff;
+    --shadow-ambient: rgb(0 0 0 / 24%);
+    --shadow-key: rgb(0 0 0 / 28%);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'], :root[data-theme='dark-contrast'] {
+  --surface: #292929;
+  --surface-raised: #292929;
+  --page-bg: #141414;
+  --surface-2: #333333;
+  --surface-3: #3d3d3d;
+  --border: #3d3d3d;
+  --border-dark: #525252;
+  --border-strong: #666666;
+  --border-max: #adadad;
+  --text: #ffffff;
+  --muted: #adadad;
+  --accent: #2e99d3;
+  --accent-hover: #4da8da;
+  --accent-text: #000000;
+  --accent-soft: #002a40;
+  --accent-soft-hover: #003754;
+  --accent-soft-text: #d1e9f5;
+  --danger: #e37d80;
+  --danger-soft: #3b0509;
+  --ok: #54b054;
+  --ok-soft: #052505;
+  --warn: #faa06b;
+  --warn-soft: #4a1e04;
+  --favourite: #ffc100;
+  --overlay: rgb(0 0 0 / 50%);
+  --dim: .55;
+  --focus: #ffffff;
+  --shadow-ambient: rgb(0 0 0 / 24%);
+  --shadow-key: rgb(0 0 0 / 28%);
+  color-scheme: dark;
+}
+
+/* High contrast (Appearance): Fluent's high-contrast theme in its own
+   colours (canvas, canvas text, the highlight for selection and focus),
+   for the light and dark grounds people choose between. */
+:root[data-theme='light-contrast'] {
+  --page-bg: #ffffff; --surface-2: #e6e6e6; --surface-3: #d6d6d6; --text: #000000; --muted: #242424;
+  --border: #4d4d4d; --border-dark: #242424; --border-strong: #242424; --border-max: #000000; --accent: #004e7a; --accent-hover: #003a5b;
+}
+:root[data-theme='dark-contrast'] {
+  --surface: #000000; --surface-raised: #000000; --page-bg: #000000; --surface-2: #242424; --surface-3: #333333; --text: #ffffff; --muted: #e0e0e0;
+  --border: #b3b3b3; --border-dark: #e0e0e0; --border-strong: #e0e0e0; --border-max: #ffffff; --accent: #1aebff; --accent-hover: #8ff5ff; --accent-soft: #00282c; --accent-soft-hover: #003a40; --accent-soft-text: #ffffff;
+}
+
+/* The dyslexia font (Appearance), fetched only when chosen. */
+:root[data-font='dyslexia'] { --font: 'OpenDyslexic', sans-serif; }
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  min-height: calc(100 * var(--dvh));
+  background: var(--page-bg);
+  color: var(--text);
+  font: var(--font-size-300)/var(--line-height-300) var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+/* Headings: Fluent's Subtitle1 (20/28) and Subtitle2 (16/22), semibold. */
+h1, h2, h3 { margin: 0; font-weight: 600; }
+h1 { font-size: var(--font-size-500); line-height: var(--line-height-500); }
+h2 { font-size: var(--font-size-400); line-height: var(--line-height-400); }
+a { color: inherit; text-decoration: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+code { font-family: var(--font-mono); font-size: 0.92em; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+.muted { color: var(--muted); }
+[hidden] { display: none !important; }
+svg.icon { flex: none; }
+::selection { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+* { scrollbar-color: var(--border-max) transparent; scrollbar-width: thin; }
+
+/* ---------------------------------------------------------- controls -- */
+/* Buttons as Fluent 2's (docs/design-system.md, "Buttons"): 32px (44px
+   on touch screens), 4px corners, a semibold label. Secondary, the
+   default, is a neutral outlined button; primary the accent, for the one
+   action a screen or dialog is for; subtle (ghost) only text; danger the
+   pale red, for an action that destroys. */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: var(--click); padding: 0 12px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); cursor: pointer;
+  font-weight: 600; white-space: nowrap; transition: background var(--duration-faster) var(--ease), border-color var(--duration-faster) var(--ease);
+}
+.btn:hover { background: var(--surface-2); border-color: var(--border-max); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn[aria-busy='true'] { cursor: progress; }
+.btn-primary { background: var(--accent); border-color: transparent; color: var(--accent-text); }
+.btn-primary:hover { background: var(--accent-hover); border-color: transparent; }
+.btn-danger { background: var(--danger-soft); border-color: transparent; color: var(--danger); }
+.btn-danger:hover { background: color-mix(in srgb, var(--danger) 18%, var(--danger-soft)); border-color: transparent; }
+.btn-ghost { background: transparent; border-color: transparent; color: var(--text); font-weight: 400; }
+.btn-ghost:hover { background: var(--surface-2); border-color: transparent; }
+.btn.wide { width: 100%; }
+.icon-btn {
+  display: inline-grid; place-items: center; width: var(--click); height: var(--click); flex: none;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); cursor: pointer;
+}
+.icon-btn:hover { background: var(--surface-2); }
+.icon-btn:disabled { opacity: .5; cursor: default; }
+
+/* Fields as Fluent 2's: the label above, a 32px box with a quiet edge and
+   a darker bottom line, which turns the accent (two pixels) on focus. */
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field label { font-size: var(--font-size-300); }
+.field input, select, .search-box, .search-field, .field textarea {
+  min-height: var(--click); padding: 0 10px; border: 1px solid var(--border-strong); border-bottom-color: var(--border-max); border-radius: var(--radius-sm);
+  background: var(--surface); width: 100%;
+}
+select { width: auto; padding-right: 28px; }
+.field input:hover, select:hover, .search-field:hover, .field textarea:hover { border-color: var(--border-max); }
+.field input:focus, select:focus, .search-field:focus-within, .field textarea:focus { outline: none; border-bottom-color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
+.field input:disabled { background: var(--surface-2); color: var(--muted); border-color: var(--border-dark); }
+.field input[aria-invalid='true'] { border-bottom-color: var(--danger); box-shadow: inset 0 -1px 0 var(--danger); }
+/* A password field's show button sits inside the box at its end
+   (PasswordField); it had no rule and fell under the box. */
+.field-secret-box { position: relative; display: flex; }
+.field-secret-box input { padding-right: var(--click); }
+.field-secret-box .icon-btn { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
+.field-error, .error-text { color: var(--danger); font-size: var(--font-size-300); }
+.error-text { background: var(--danger-soft); padding: 8px 12px; border-radius: var(--radius-sm); }
+.field-row { display: flex; align-items: flex-end; gap: 8px; }
+/* Fields side by side (Starts and Ends, Name and Email): as many columns
+   as fit at 15rem each, else stacked. 15rem holds a date-time input
+   (date, time and its picker button), which never shrinks below its
+   content, so in an ordinary dialog two of them stack instead of the
+   second running past the dialog's edge. A pair of wider fields sets
+   --pair-min (the event editor's date and time together). */
+.field-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--pair-min, 15rem)), 1fr)); gap: 12px; }
+.field-pair > * { min-width: 0; }
+.grow { flex: 1; min-width: 0; }
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.narrow { max-width: 440px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.inline-form { display: flex; align-items: flex-end; gap: 8px; }
+.inline-form .field { flex: 1; max-width: 360px; }
+.choice { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.choice legend { font-size: var(--font-size-300); padding: 0; margin-bottom: 6px; }
+.choice label { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; cursor: pointer; }
+.choice input { accent-color: var(--accent); width: 16px; height: 16px; }
+
+.badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--radius-pill); font-size: var(--font-size-200); font-weight: 500; background: var(--surface-3); color: var(--text); white-space: nowrap; }
+.badge-accent { background: var(--accent-soft); color: var(--accent-soft-text); }
+.badge-ok { background: var(--ok-soft); color: var(--ok); }
+.badge-warn { background: var(--warn-soft); color: var(--warn); }
+.badges { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+
+.avatar { display: inline-grid; place-items: center; border-radius: 50%; color: var(--on-colour); font-weight: 600; flex: none; letter-spacing: .02em; }
+
+
+/* A list's own search box (Contacts, Passwords): an icon and the input. */
+.search-field { flex: 1; display: flex; align-items: center; gap: 8px; width: auto; color: var(--muted); }
+.search-field input { border: 0; background: transparent; outline: none; width: 100%; min-height: calc(var(--click) - 2px); color: var(--text); font: inherit; }
+
+/* A switch as Fluent's: a 40x20 track, outlined and with a grey thumb
+   when off, filled with the accent and a light thumb when on. The outline
+   is an inset ring, as touch screens give the switch a clear border for
+   its 44px hit area (below). */
+.switch { position: relative; width: 40px; height: 20px; border-radius: var(--radius-pill); border: 0; background-color: transparent; box-shadow: inset 0 0 0 1px var(--border-max); cursor: pointer; flex: none; transition: background var(--duration-fast) var(--ease); }
+.switch span { position: absolute; top: 3px; left: 4px; width: 14px; height: 14px; border-radius: 50%; background: var(--border-max); transition: transform var(--duration-fast) var(--ease); }
+.switch[aria-checked='true'] { background-color: var(--accent); box-shadow: none; }
+.switch[aria-checked='true'] span { transform: translateX(18px); background: var(--accent-text); }
+.switch:disabled { opacity: .5; cursor: default; }
+
+.copy { display: flex; align-items: center; gap: 6px; background: var(--surface-2); border-radius: var(--radius-sm); padding: 4px 4px 4px 12px; }
+.copy code { flex: 1; overflow-wrap: anywhere; font-size: var(--font-size-400); }
+
+.loading { display: grid; place-items: center; padding: 40px; }
+.loading span { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--border-dark); border-top-color: var(--muted); animation: spin .8s linear infinite; } /* raw: a spinner's turn, a loop's period */
+@keyframes spin { to { transform: rotate(360deg); } }
+.skeleton { height: 64px; border-radius: var(--radius-sm); background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)); background-size: 200% 100%; animation: shimmer 1.2s infinite; } /* raw: a loop's period */
+@keyframes shimmer { to { background-position: -200% 0; } }
+
+/* ------------------------------------------------------------ dialog -- */
+.dialog { border: 1px solid var(--border-dark); padding: 0; border-radius: var(--radius); background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-64); width: min(460px, calc(100vw - 24px)); max-height: calc(100 * var(--dvh) - 24px - var(--kb)); overflow: auto; overscroll-behavior: contain; }
+.dialog-wide { width: min(620px, calc(100vw - 24px)); }
+.dialog::backdrop { background: var(--overlay); }
+/* Fluent's dialog: 24px in from its edges, the title Subtitle1. */
+.dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 16px 12px 8px 24px; }
+.dialog-head h2 { font-size: var(--font-size-500); line-height: var(--line-height-500); }
+.dialog-body { padding: 8px 24px 24px; }
+.dialog-body > p { margin-top: 0; }
+
+.toasts { position: fixed; top: calc(var(--bar) + 12px); right: max(16px, var(--safe-right)); display: flex; flex-direction: column; gap: 8px; z-index: 70; pointer-events: none; }
+.toast { background: var(--surface-raised); color: var(--text); padding: 12px 16px; border-radius: var(--radius); border: 1px solid var(--border-dark); box-shadow: var(--shadow-8); font-size: var(--font-size-300); }
+.toast.with-action { display: flex; align-items: center; gap: 16px; pointer-events: auto; }
+.toast.with-action button { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; padding: 4px 6px; border-radius: var(--radius-sm); }
+.toast.with-action button:hover { background: var(--accent-soft); }
+
+/* The signed-out pages have their own stylesheets (screens/signin). */
+.or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: var(--font-size-300); }
+.or::before, .or::after { content: ''; flex: 1; height: 1px; background: var(--border-dark); }
+
+/* The instance's name as a plain wordmark, or its logo when one is set. */
+.brand { display: inline-flex; align-items: center; font-weight: 600; font-size: var(--font-size-500); letter-spacing: .01em; }
+/* A definite height: an SVG logo with a viewBox and no width or height of
+   its own has no size but its ratio, and in the header's shrink-to-fit
+   row it came out 0 wide. object-fit keeps a wide logo's shape when the
+   width cap applies. */
+.brand img { display: block; height: 32px; width: auto; max-width: 160px; object-fit: contain; }
+.brand-small { font-size: var(--font-size-400); }
+
+/* ------------------------------------------------------------ header -- */
+/* The header, its search box and what its buttons open have their own
+   stylesheets: shell/header.css (loaded after this one, main.tsx) and
+   shell/menus.css (with the menus' code). */
+.only-phone { display: none; }
+.search-box { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.search-box input { border: 0; background: transparent; outline: none; min-height: calc(var(--click) - 2px); width: 100%; color: var(--text); }
+.search-box input::-webkit-search-cancel-button { display: none; }
+
+.pop-anchor { position: relative; }
+.popover { position: absolute; top: calc(100% + 4px); right: 0; z-index: 40; background: var(--surface-raised); border: 1px solid var(--border-dark); color: var(--text); border-radius: var(--radius); box-shadow: var(--shadow-16); }
+
+
+/* Search results, grouped by what they are. */
+.search-results { left: 0; right: 0; list-style: none; margin: 0; padding: 8px; max-height: calc(70 * var(--dvh)); overflow: auto; overscroll-behavior: contain; }
+.search-results ul { list-style: none; margin: 0; padding: 0; }
+.search-results li[role='option'], .search-results > li.muted { display: flex; align-items: center; gap: 12px; padding: 6px 10px; min-height: 44px; border-radius: var(--radius-sm); cursor: pointer; }
+.search-results .group { display: block; padding: 10px 10px 2px; font-weight: 600; font-size: var(--font-size-300); color: var(--text); }
+.search-results li[aria-selected='true'], .search-results li[role='option']:hover { background: var(--surface-2); }
+.search-results li[aria-selected='true'] { box-shadow: inset 3px 0 0 var(--accent); }
+.result-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.result-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result-text .muted { font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result-snippet { font-size: var(--font-size-300); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.result-snippet mark { background: var(--accent-soft); color: var(--accent-soft-text); border-radius: var(--radius-xs); font-weight: 600; }
+
+.mail-top { position: relative; }
+
+
+
+/* ------------------------------------------------------------- frame -- */
+/* An app's frame (ui/layout.tsx): rounded, 8px in from the window on the
+   grey page, edged by a 1px ring (a shadow, so it takes no room); the
+   navigation, the content and the sidebar inside it are solid surfaces
+   split by dividers. The page itself scrolls (long lists are windowed
+   against it); the navigation and the sidebar stay in place. */
+.app-frame { display: flex; margin: 0 var(--frame-gap) var(--frame-gap); min-height: var(--frame-h); border-radius: var(--radius-lg); overflow: clip; position: relative; background: var(--surface); box-shadow: 0 0 0 1px var(--border-dark); }
+.app-navigation {
+  flex: none; width: var(--nav-w); position: sticky; top: var(--bar); height: var(--frame-h); display: flex; flex-direction: column;
+  background: var(--surface); border-right: 1px solid var(--border); z-index: 10;
+}
+.app-frame.nav-closed .app-navigation { display: none; }
+.app-navigation-scrim { display: none; }
+.app-navigation-top { padding: 8px 8px 0; display: flex; flex-direction: column; gap: 8px; }
+.app-navigation-list { flex: 1; min-height: 0; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.app-navigation-footer { padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 2px; }
+.nav-title { font-size: var(--font-size-400); padding: 6px 8px 0; }
+.nav-new { width: 100%; }
+.nav-row { position: relative; display: flex; align-items: center; }
+.nav-item {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: var(--click); padding: 0 8px 0 10px;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; position: relative;
+}
+.nav-item:hover { background: var(--surface-2); }
+/* The open item as Fluent's navigation: a neutral selected grey with a
+   short accent bar, the name semibold. */
+.nav-item.active { background: var(--surface-3); color: var(--text); font-weight: 600; }
+.nav-item.active::before { content: ''; position: absolute; left: 0; top: 50%; height: 16px; margin-top: -8px; width: 3px; border-radius: var(--radius-pill); background: var(--accent); }
+.nav-item.dim { opacity: .55; }
+.nav-item:disabled { opacity: .5; cursor: default; }
+.nav-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-count { min-width: 22px; height: 20px; padding: 0 6px; border-radius: var(--radius-pill); background: var(--surface-3); color: var(--text); font-size: var(--font-size-200); font-weight: 600; display: grid; place-items: center; }
+.nav-item.active .nav-count { background: var(--surface); }
+.nav-row.with-actions .nav-item { padding-right: 40px; }
+.nav-actions { position: absolute; right: 2px; display: flex; opacity: 0; }
+.nav-row:hover .nav-actions, .nav-row:focus-within .nav-actions, .nav-row:has(.active) .nav-actions { opacity: 1; }
+.nav-row.with-actions:hover .nav-count, .nav-row.with-actions:focus-within .nav-count { visibility: hidden; }
+.nav-actions .icon-btn { width: 30px; height: 30px; }
+/* Touch screens have no hover: a row's actions always show. */
+@media (hover: none) {
+  .nav-actions { opacity: 1; }
+  .nav-row.with-actions .nav-count { visibility: hidden; }
+}
+.nav-caption { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin: 16px 0 2px; padding: 0 2px 0 10px; font-size: var(--font-size-400); font-weight: 600; color: var(--text); min-height: 30px; }
+.nav-caption .icon-btn { width: 30px; height: 30px; }
+.nav-toggle { flex: none; }
+
+.app-content { flex: 1; min-width: 0; background: var(--surface); display: flex; flex-direction: column; }
+.app-sidebar-slot { flex: none; position: sticky; top: var(--bar); height: var(--frame-h); width: var(--sidebar-w); background: var(--surface); border-left: 1px solid var(--border); overflow: auto; z-index: 12; }
+.app-sidebar-slot:empty { display: none; }
+.app-sidebar { display: flex; flex-direction: column; min-height: 100%; background: var(--surface); }
+.app-sidebar-head { display: flex; align-items: flex-start; gap: 10px; padding: 10px 6px 4px 12px; }
+.app-sidebar-figure { flex: none; display: grid; place-items: center; }
+.app-sidebar-titles { flex: 1; min-width: 0; padding-top: 2px; }
+.app-sidebar-titles h2 { font-size: var(--font-size-500); overflow-wrap: anywhere; }
+.app-sidebar-sub { margin: 2px 0 0; color: var(--muted); font-size: var(--font-size-300); }
+.app-sidebar-tabs { display: flex; gap: 2px; padding: 4px 8px 0; border-bottom: 1px solid var(--border); }
+/* Sized by their labels, not equal fifths: "Comments" was cut to "Comme…" at the default width. */
+.app-sidebar-tabs button { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px 8px; border: 0; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: none; color: var(--text); cursor: pointer; font-size: var(--font-size-300); position: relative; }
+.app-sidebar-tabs button:hover { background: var(--surface-2); }
+.app-sidebar-tabs button[aria-selected='true'] { font-weight: 600; }
+.app-sidebar-tabs button[aria-selected='true']::after { content: ''; position: absolute; left: 12%; right: 12%; bottom: 0; height: 3px; border-radius: var(--radius-pill); background: var(--accent); }
+.app-sidebar-tabs span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.app-sidebar-body { flex: 1; padding: 12px; display: flex; flex-direction: column; gap: 16px; }
+
+/* ------------------------------------------------------------- pages -- */
+/* A page inside a frame (settings, admin, teams): Nextcloud's settings
+   column, about 900px wide. Named app-page, not page: pdf.js gives each
+   of its PDF pages the class "page", and this column's max-width and
+   padding once shrank those drawings under their text and form layers. */
+.app-page { width: 100%; max-width: 960px; padding: 8px 24px 64px; }
+.page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 52px; margin: 0 0 12px -16px; }
+.app-frame.no-nav .page-head { margin-left: 0; }
+/* The title keeps room for a few words; when the actions do not fit beside
+   it they wrap to the next line (a long team name was squeezed to a letter
+   per line beside its buttons on a phone). */
+.page-head h1 { flex: 1 1 6em; min-width: 0; overflow-wrap: anywhere; font-size: var(--font-size-500); }
+.page-action { display: flex; gap: 8px; margin-left: auto; }
+.back { display: grid; place-items: center; width: var(--click); height: var(--click); border-radius: var(--radius-sm); }
+.back:hover { background: var(--surface-2); }
+.lead { margin-top: -4px; }
+.settings-body { padding-left: 0; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius); padding: 16px; }
+.card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.card-link { color: var(--accent); font-size: var(--font-size-300); font-weight: 600; }
+.plain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.plain-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; border-radius: var(--radius-sm); }
+.plain-list a { display: inline-flex; align-items: center; gap: 10px; }
+.plain-list a:hover { color: var(--accent); }
+
+/* A list of rows (users, teams, sessions): Nextcloud's list rows, no box. */
+.list { list-style: none; margin: 0; padding: 0; }
+.list > li { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 10px; border-bottom: 1px solid var(--border); min-height: 56px; border-radius: 0; }
+.list > li:hover { background: var(--surface-2); }
+.list.compact > li { min-height: 44px; padding: 4px 6px 4px 8px; }
+.list-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; border: 0; background: transparent; padding: 0; text-align: left; cursor: pointer; }
+span.list-main { cursor: default; }
+.list-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); flex: none; }
+.list-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.list-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-title { font-weight: 500; }
+.list-meta { font-size: var(--font-size-300); white-space: nowrap; }
+.empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 64px 16px; color: var(--muted); text-align: center; }
+.empty > svg { width: 48px; height: 48px; color: var(--muted); }
+.empty p { margin: 0; font-size: var(--font-size-400); font-weight: 600; color: var(--text); }
+.empty a:not(.btn) { color: var(--accent); }
+.danger-zone { border-top: 1px solid var(--border); padding-top: 16px; margin-top: 8px; display: flex; justify-content: flex-start; }
+
+.toolbar { display: flex; gap: 8px; align-items: center; }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; overflow-x: auto; }
+/* Fluent's tab list: the open tab semibold over a 3px rounded accent bar
+   inset from its edges; a grey bar on hover. */
+.tabs a, .tabs button { position: relative; padding: 10px 12px; color: var(--text); border: 0; background: none; cursor: pointer; white-space: nowrap; }
+.tabs a::after, .tabs button::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; border-radius: var(--radius-pill); }
+.tabs a:hover::after, .tabs button:hover::after { background: var(--border-strong); }
+.tabs a.active, .tabs button[aria-selected='true'] { font-weight: 600; }
+.tabs a.active::after, .tabs button[aria-selected='true']::after { background: var(--accent); }
+.section-title { font-size: var(--font-size-500); margin-bottom: 16px; }
+
+.check-row { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.check-row input { accent-color: var(--accent); width: 16px; height: 16px; }
+.field textarea { padding: 6px 10px; font: inherit; font-family: var(--font-mono); font-size: var(--font-size-300); resize: vertical; }
+.choice.block { display: flex; flex-direction: column; gap: 8px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* --------------------------------------------------------- side panel -- */
+/* A panel opened from the header (the Copilot, Shell.tsx): docked on the
+   right of a wide screen, the apps narrowing beside it; over the app on a
+   narrower one. */
+:root { --panel-w: clamp(360px, 30vw, 460px); }
+.side-panel { position: fixed; top: var(--bar); right: var(--frame-gap); bottom: var(--frame-gap); width: var(--panel-w); z-index: 20;
+  display: flex; flex-direction: column; background: var(--surface); color: var(--text); border-radius: var(--radius-lg); overflow: hidden; box-shadow: 0 0 0 1px var(--border-dark); }
+.shell.with-panel .shell-body { margin-right: calc(var(--panel-w) + var(--frame-gap)); }
+/* Minimised (something opened from it where it covered the app): kept
+   laid out, so its scroll stays, but unseen and out of reach. */
+.side-panel[data-minimised] { visibility: hidden; }
+
+/* ------------------------------------------------- narrow and phone -- */
+/* Below 1024px (Nextcloud's breakpoint) the navigation slides in over the
+   content and the sidebar covers the content. */
+@media (max-width: 1023px) {
+  .shell.with-panel .shell-body { margin-right: 0; }
+  .side-panel { inset: var(--bar) 0 0 auto; width: min(460px, 100vw); border-radius: 0; z-index: 27; box-shadow: var(--shadow-28); }
+  .app-frame.nav-closed .app-navigation { display: flex; }
+  .app-navigation { position: fixed; top: var(--bar); left: 0; bottom: 0; height: auto; width: min(var(--nav-w), 86vw); z-index: 25;
+    box-shadow: var(--shadow-28); transition: transform var(--duration-normal) var(--ease-out), visibility 0s; }
+  .app-frame.nav-closed .app-navigation { transform: translateX(-102%); visibility: hidden; transition: transform var(--duration-normal) var(--ease-out), visibility 0s var(--duration-normal); box-shadow: none; }
+  .app-navigation-scrim { display: block; position: fixed; inset: var(--bar) 0 0 0; z-index: 24; background: var(--overlay); }
+  .app-sidebar-slot { position: fixed; inset: var(--bar) 0 0 auto; width: min(500px, 100vw); height: auto; z-index: 26; box-shadow: var(--shadow-28); border-left: 0; }
+  .page-head { margin-left: -8px; }
+}
+
+/* In a native app's web view (lib/inApp.ts) the app draws the bar above
+   the page and keeps it out of the notch: no header, so no bar's height,
+   and the frame meets the view's edges with no ring, on the page's own
+   surface, as the app's native screens do. */
+:root[data-app='native'] { --bar-inner: 0px; --safe-top: 0px; --frame-gap: 0px; }
+:root[data-app='native'] .app-frame { border-radius: 0; margin: 0; box-shadow: none; }
+
+/* A phone: up to 720 px wide, or on its side (a touch screen under 500 px
+   tall). */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  :root { --frame-gap: 0px; }
+  .side-panel { inset: var(--bar) 0 0 0; width: auto; z-index: 29; }
+  /* A sidebar over the whole width keeps the 16 px gutters (docs/design.md, "Phone", rule 10). */
+  .app-sidebar-head { padding-left: 16px; }
+  .app-sidebar-body { padding-inline: 16px; }
+  .app-frame { border-radius: 0; margin: 0; }
+  .app-sidebar-slot { inset: var(--bar) 0 0 0; width: auto; z-index: 29; }
+  .only-phone { display: inline-flex; }
+  .hide-phone { display: none; }
+  .app-page { padding: 4px 16px 48px; }
+  .page-head { margin: 0 0 8px -4px; min-height: 48px; }
+  .cards { grid-template-columns: 1fr; }
+  .inline-form { flex-wrap: wrap; }
+  .inline-form .field { max-width: none; flex-basis: 100%; }
+  .inline-form .btn { width: 100%; }
+  .toolbar { flex-wrap: wrap; }
+  .toolbar .search-box { flex-basis: 100%; }
+  .toolbar .btn { width: 100%; }
+  .list > li { gap: 6px; padding-left: 8px; }
+  .list > li select { max-width: 110px; }
+}
+
+/* ------------------------------------------------------ touch screens -- */
+/* The phone rules (docs/design.md, "Phone"), one place for every screen.
+   Keyed on the pointer, not the width: a tablet is touched too, and a
+   narrow desktop window keeps its desktop density. Nothing here changes
+   a screen used with a mouse. */
+@media (pointer: coarse) {
+  /* 44px targets: Nextcloud's 34px rows and buttons grow to Apple's and
+     Google's minimum. min-height and min-width only ever enlarge (and do
+     nothing to a link inside a sentence, which is inline). */
+  :root { --click: 44px; }
+  /* None of these rules reach content laid out by someone else's
+     geometry: pdf.js's text and form layers, Excalidraw, the picture
+     editor's stage, and anything marked data-own-layout (the PDF
+     workspace's boxes over a page's lines). There a control's size and
+     place are the file's or the drawing's, and the page is pinch-zoomed
+     to touch it. The same list closes each rule below (keep them one),
+     inside :where() so a screen's own sizes still win as before. */
+  :where(:is(button, [role='button'], [role='tab'], [role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='option'], summary, a[href], label.check-row, .choice label):not(.pdf-shape):where(:not(:is(.annotationLayer, .textLayer, .excalidraw, .ed-stage, [data-own-layout]) *))) {
+    min-height: 44px; min-width: 44px;
+  }
+  /* A list box only grows taller: it is always wider than 44 px, and a
+     min-width would replace a flex item's own floor (its content), so in
+     a toolbar that does not wrap it shrank to 44 px and lost its text
+     (Notes' Style list did). */
+  :where(select:not(:is(.annotationLayer, .textLayer, .excalidraw, .ed-stage, [data-own-layout]) *)) { min-height: 44px; }
+  /* Fields: 44px tall whatever a screen set (their own rules are for the
+     mouse's density). */
+  :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='hidden'], [type='color'], [type='file']), select, textarea):where(:not(:is(.annotationLayer, .textLayer, .excalidraw, .ed-stage, [data-own-layout]) *)) { min-height: 44px !important; }
+  /* Checkboxes and radios: drawn 20px, touched 44px. A clear 13px border
+     is the hit area and a negative margin gives most of the room back (a
+     native box's few pixels of gap stay), so rows keep their layout; the
+     box is drawn in the accent. A screen's own size (18px in Files' rows,
+     1px for a box drawn by its label) still wins. */
+  :root :is(input[type='checkbox'], input[type='radio']):where(:not(:is(.annotationLayer, .textLayer, .excalidraw, .ed-stage, [data-own-layout]) *)) {
+    appearance: none; -webkit-appearance: none; flex: none; cursor: pointer; vertical-align: middle;
+    box-sizing: content-box; width: 20px; height: 20px; margin: -10px -8px; /* raw: the 44px hit area given back around a 20px box */
+    border: 13px solid transparent; border-radius: calc(var(--radius-lg) + var(--radius-xs)); background: var(--surface) content-box; box-shadow: inset 0 0 0 2px var(--border-max); /* raw: the drawn box's 2px corner, outside the clear 13px hit border */
+  }
+  /* :root as above, or the 16px corners above win and a radio looks like a checkbox. */
+  :root input[type='radio']:where(:not(:is(.annotationLayer, .textLayer, .excalidraw, .ed-stage, [data-own-layout]) *)) { border-radius: 50%; }
+  input[type='checkbox']:checked:where(:not(:is(.annotationLayer, .textLayer, .excalidraw, .ed-stage, [data-own-layout]) *)) {
+    box-shadow: none;
+    background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='white' d='M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z'/%3E%3C/svg%3E") center / 16px no-repeat content-box;
+  }
+  input[type='checkbox']:indeterminate:where(:not(:is(.annotationLayer, .textLayer, .excalidraw, .ed-stage, [data-own-layout]) *)) { box-shadow: none; background: var(--accent) linear-gradient(var(--on-colour), var(--on-colour)) center / 10px 2px no-repeat content-box; }
+  input[type='radio']:checked:where(:not(:is(.annotationLayer, .textLayer, .excalidraw, .ed-stage, [data-own-layout]) *)) { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 6px var(--surface); background: var(--accent) content-box; }
+  input[type='checkbox']:disabled, input[type='radio']:disabled { opacity: .5; cursor: default; }
+  input[type='checkbox']:focus-visible, input[type='radio']:focus-visible { outline: 2px solid var(--focus); outline-offset: -10px; }
+  /* A switch keeps its look; a clear border makes its hit area 44px. */
+  input[type='color'] { min-height: 44px; min-width: 44px; }
+  .switch { min-width: 0; min-height: 0; box-sizing: content-box; border: 12px solid transparent; background-clip: padding-box; margin: -12px; }
+
+  /* iOS Safari zooms the page when a field under 16px takes focus, and
+     the layout jumps. Every field is 16px or more here, third-party
+     editors included; --control-font lets a field ask for more (a title).
+     Fields in someone else's geometry (the list above: a PDF's form
+     fields, Excalidraw's text box) keep their own size. */
+  :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), select, textarea, [contenteditable]:not([contenteditable='false'])):where(:not(:is(.annotationLayer, .textLayer, .excalidraw, .ed-stage, [data-own-layout]) *)) {
+    font-size: max(16px, var(--control-font, 1em)) !important; /* raw: iOS zooms on a field under 16px */
+  }
+
+  /* No accidental text selection on controls; a soft tap colour in the
+     accent instead of the engine's grey box. */
+  :where(button, [role='button'], [role='tab'], [role='menuitem'], [role='option'], .btn, .icon-btn, .nav-item) { -webkit-user-select: none; user-select: none; }
+  html { -webkit-tap-highlight-color: color-mix(in srgb, var(--accent) 18%, transparent); }
+  .btn:active { background: var(--accent-soft-hover); }
+  .btn-primary:active { background: var(--accent-hover); }
+  .icon-btn:active, .btn-ghost:active, .nav-item:active, .rowmenu button:active { background: var(--surface-3); }
+  .nav-actions .icon-btn, .nav-caption .icon-btn { width: 44px; height: 44px; }
+  .search-box input { min-height: 44px; }
+  .field input, select, .search-box, .search-field { min-height: 44px; }
+  .check-row, .choice label { min-height: 44px; }
+}
+
+/* Fixed sheets that fill the screen on a phone stop above the keyboard and
+   the home bar; their own scrolling stays inside them. */
+@media (max-width: 1023px) {
+  .app-navigation, .app-sidebar-slot, .side-panel { bottom: var(--kb); padding-bottom: var(--safe-bottom); overscroll-behavior: contain; }
+  /* A short window (a phone on its side): the whole drawer scrolls when
+     its top and foot alone are taller than the window. */
+  .app-navigation { overflow-y: auto; }
+  .app-navigation { padding-left: var(--safe-left); width: min(calc(var(--nav-w) + var(--safe-left)), 86vw); }
+  /* The drawer's own button (New contact, New board) keeps the 16 px gutter. */
+  .app-navigation-top { padding-inline: 16px; }
+  .app-sidebar-slot, .side-panel { padding-right: var(--safe-right); }
+}
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  /* The frame meets the window's edges: the notch side in landscape keeps
+     its inset. */
+  .app-frame { padding: 0 var(--safe-right) 0 var(--safe-left); }
+}
+
+/* "Best on a computer" where editing is limited on a phone (ui.tsx,
+   PhoneNote): touch phones only. */
+.phone-note { display: none; }
+@media (pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .phone-note { display: inline-flex; align-items: center; flex: none; padding: 0 8px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--muted); font-size: var(--font-size-200); white-space: nowrap; }
+}
+
+/* Phones: a sidebar's tabs (five or six) never shrink below their names
+   or 44 px; when they do not fit the width, the row scrolls sideways
+   inside itself instead of cutting them. */
+@media (max-width: 720px) {
+  .app-sidebar-tabs { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .app-sidebar-tabs button { flex: 1 0 auto; min-width: 44px; }
+}
+
+/* Long words and addresses wrap instead of pushing the page sideways. */
+body { overflow-wrap: break-word; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0s !important; transition: none !important; }
+}

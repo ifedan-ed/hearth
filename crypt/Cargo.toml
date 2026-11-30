@@ -1,0 +1,23 @@
+# Hearth's crypto core: one Rust implementation of the file encryption
+# formats (docs/encryption.md), used by the browser (wasm), the phone app
+# (ffi, UniFFI) and, later, the desktop helper.
+[workspace]
+resolver = "3"
+members = ["core", "wasm", "ffi"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+panic = "abort"
+
+# Tests run Argon2id and many decryptions: optimise the dependencies even
+# in test builds, so the suite takes seconds, not minutes.
+[profile.dev.package."*"]
+opt-level = 3

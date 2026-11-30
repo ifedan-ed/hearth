@@ -1,0 +1,13 @@
+/* The "choose from Files" dialogs (pick.tsx). */
+.pick-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; margin-bottom: 8px; font-size: var(--font-size-300); }
+.pick-crumbs span { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); }
+.pick-crumbs button { border: 0; background: transparent; color: var(--accent); cursor: pointer; padding: 4px 6px; border-radius: var(--radius-sm); font: inherit; }
+.pick { list-style: none; margin: 0 0 16px; padding: 4px; height: min(380px, 50dvh); overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.pick-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); cursor: pointer; text-align: left; font: inherit; }
+.pick-row:hover { background: var(--surface-2); }
+.pick-row.chosen { background: var(--accent-soft); }
+li.pick-row { list-style: none; }
+.pick-slot { width: 24px; height: 24px; display: grid; place-items: center; color: var(--muted); flex: none; }
+.pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-order { min-width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-lg); background: var(--accent); color: var(--accent-text); font-size: var(--font-size-200); }
+.pick-empty { padding: 12px; }

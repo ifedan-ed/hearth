@@ -1,0 +1,1499 @@
+package pdfops
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"image/png"
+	"io"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"hearth/internal/fault"
+	"hearth/internal/files"
+	"hearth/internal/imageops"
+	"hearth/internal/pdfengine"
+)
+
+// Doc is a PDF as the workspace opens it.
+type PDFDoc struct {
+	ID      int64  `json:"id"`
+	Path    string `json:"path"`
+	Name    string `json:"name"`
+	Size    int64  `json:"size"`
+	ETag    string `json:"etag"`
+	CanEdit bool   `json:"canEdit"`
+	// CanCreate: new files (splits, exports) may be made next to it.
+	CanCreate bool `json:"canCreate"`
+	// Undo, after an Edit saved as an incremental update, is how to go
+	// back to the version before it (Service.Undo); absent when the edit
+	// had to rewrite the file in full.
+	Undo *PDFUndo `json:"undo,omitempty"`
+}
+
+// PDFUndo names the version before an edit by what it was: the first
+// Length bytes of the edited file, whose SHA-256 is Hash. An incremental
+// update only appends, so the older version is exactly that prefix and
+// undoing writes it back byte for byte.
+type PDFUndo struct {
+	Length int64  `json:"length"`
+	Hash   string `json:"hash" maxLength:"64"`
+}
+
+func (s *Service) doc(ctx context.Context, u files.User, n files.Node) PDFDoc {
+	d := PDFDoc{ID: n.ID, Path: n.Path, Name: n.Name, Size: n.Size, ETag: n.ETag, CanEdit: n.Perm.Has(files.PermUpdate)}
+	if dir, err := s.files.Stat(ctx, u, path.Dir(n.Path)); err == nil {
+		d.CanCreate = dir.Perm.Has(files.PermCreate)
+	}
+	return d
+}
+
+// Info is what the workspace shows about a PDF beyond its pages (which
+// the browser reads itself).
+type PDFInfo struct {
+	PDFDoc
+	Pages      int    `json:"pages"`
+	Editable   bool   `json:"editable"`
+	ReadOnly   string `json:"readOnlyReason,omitempty"`
+	Encrypted  bool   `json:"encrypted"`
+	Fields     int    `json:"fields"`
+	Signatures int    `json:"signatures"`
+	// Signed is how many of Signatures are signed (verify is offered).
+	Signed int  `json:"signed"`
+	OCR    bool `json:"ocr"`
+	// Converts: office files can be converted (Export offers more).
+	Converts bool `json:"converts"`
+	// Locked: the PDF needs a password to open. Nothing else is read;
+	// the workspace asks for the password to remove it (Unprotect).
+	Locked bool `json:"locked"`
+}
+
+// Open describes the PDF with id for u.
+func (s *Service) Open(ctx context.Context, u files.User, id int64) (PDFInfo, error) {
+	n, err := s.node(ctx, u, id, false)
+	if err != nil {
+		return PDFInfo{}, err
+	}
+	j, err := s.job()
+	if err != nil {
+		return PDFInfo{}, err
+	}
+	defer j.Close()
+	if err := s.stage(ctx, u, j, n, "in.pdf"); err != nil {
+		return PDFInfo{}, err
+	}
+	rep, err := run(ctx, j,
+		step("doc_open", map[string]any{"path": "in.pdf"}),
+		step("form_fields", map[string]any{"doc": 1}),
+		step("sign_list", map[string]any{"doc": 1}),
+		infoStep())
+	if err := passwordFault(err); err == ErrPassword {
+		return PDFInfo{PDFDoc: s.doc(ctx, u, n), Locked: true, Encrypted: true, Editable: true}, nil
+	} else if err != nil {
+		return PDFInfo{}, err
+	}
+	var opened struct {
+		Pages     int    `json:"pages"`
+		Editable  bool   `json:"editable"`
+		Encrypted bool   `json:"encrypted"`
+		Reason    string `json:"read_only_reason"`
+	}
+	var fields struct {
+		Count int `json:"count"`
+	}
+	var sigs struct {
+		Count  int `json:"count"`
+		Signed int `json:"signed"`
+	}
+	_ = rep.First(0, &opened)
+	_ = rep.First(1, &fields)
+	_ = rep.First(2, &sigs)
+	// A dynamic XFA form is shown, never changed (ErrDynamicXFA).
+	if xfaRefusal(rep, 3) != nil {
+		opened.Editable, opened.Reason = false, ErrDynamicXFA.Message
+	}
+	return PDFInfo{PDFDoc: s.doc(ctx, u, n), Pages: opened.Pages, Editable: opened.Editable, ReadOnly: opened.Reason, Encrypted: opened.Encrypted,
+		Fields: fields.Count, Signatures: sigs.Count, Signed: sigs.Signed, OCR: s.OCRReady(), Converts: s.Converts(ctx)}, nil
+}
+
+// Save stores content the browser made (pdf.js writes annotations,
+// comments and form values into the file) as the PDF's new version.
+func (s *Service) Save(ctx context.Context, u files.User, id int64, etag string, body io.Reader) (PDFDoc, error) {
+	n, err := s.editable(ctx, u, id, etag)
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	// Only a PDF replaces a PDF: the first bytes say so.
+	head := make([]byte, 5)
+	k, _ := io.ReadFull(body, head)
+	if string(head[:k]) != "%PDF-" {
+		return PDFDoc{}, ErrNotPDF
+	}
+	out, _, err := s.files.Write(ctx, u, n.Path, io.MultiReader(bytes.NewReader(head), io.LimitReader(body, MaxInput)), -1, files.WriteOptions{IfMatch: n.ETag})
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	return s.doc(ctx, u, out), nil
+}
+
+// Op is one change in an Edit: pages, text, pictures, form fields.
+// Page numbers are 1-based; rectangles are [x0, y0, x1, y1] in points
+// from the top-left corner of the page as displayed (rotation applied).
+type PDFOp struct {
+	// Op: rotate, delete, move, blank, insert, edit_block, replace, image,
+	// add_text, add_image, add_field, field_props and delete_field (Prepare
+	// form), note (a comment), stamp (a rubber stamp: Stamp, in Rect),
+	// flatten; and the page and document tools of
+	// more.go: watermark, header_footer, remove_marks, crop, reverse,
+	// set_info, bookmark, attach, detach, remove, turn (by any angle),
+	// fit (to a sheet).
+	Op      string    `json:"op" enum:"rotate,delete,move,blank,insert,edit_block,replace,image,add_text,add_image,add_field,field_props,delete_field,note,stamp,flatten,watermark,header_footer,remove_marks,crop,reverse,set_info,bookmark,attach,detach,remove,turn,fit"`
+	Pages   []int     `json:"pages,omitempty" maxItems:"10000"`
+	Degrees int       `json:"degrees,omitempty"`
+	To      int       `json:"to,omitempty"`
+	At      int       `json:"at,omitempty"`
+	Page    int       `json:"page,omitempty"`
+	Rect    []float64 `json:"rect,omitempty" maxItems:"4"`
+	Point   []float64 `json:"point,omitempty" maxItems:"2"`
+	// File is another file's id (insert: a PDF; image, add_image: a
+	// picture).
+	File int64 `json:"file,omitempty"`
+	// PNG (add_image, instead of File) is a picture made in the browser:
+	// a signature or initials from the person's saved ones or drawn
+	// there and then (Fill & Sign), at most 1 MB.
+	PNG []byte `json:"png,omitempty" maxLength:"1398102"`
+	// Paragraph (edit_block) is the block's number on the page, as the
+	// engine groups the page's text (pdf/text in the browser, text_paragraphs
+	// here: the same code on the same bytes).
+	Paragraph int `json:"paragraph,omitempty"`
+	// Before (edit_block) is the block's text as the editor showed it: if
+	// the paragraph with that number reads otherwise, the edit is refused
+	// rather than written into the wrong block.
+	Before string `json:"before,omitempty" maxLength:"20000"`
+	// Ranges (edit_block) are the runs the person made bold or italic: UTF-8
+	// byte ranges of Text and the page's face for each, as the editor's
+	// layout gave them.
+	Ranges []PDFTextRange `json:"ranges,omitempty" maxItems:"1024"`
+	Text   string         `json:"text,omitempty" maxLength:"20000"`
+	Find   string         `json:"find,omitempty" maxLength:"1000"`
+	Image  int            `json:"image,omitempty"`
+	// Action (image): move takes Rect, the picture's whole new box (a move,
+	// a resize, or both); crop takes Rect, the part to keep; remove_crop
+	// shows the whole picture again. (bookmark): add, rename, delete, move
+	// or page (more.go).
+	Action string  `json:"action,omitempty" enum:"move,crop,remove_crop,delete,replace,rotate_by,flip_horizontal,flip_vertical,add,rename,page,"`
+	Size   float64 `json:"size,omitempty"`
+	// Font, Bold, Italic, Color and Width (add_text) set the new text as
+	// the text near it on the page looks (the workspace picks them): one
+	// of the standard families, a colour as #rrggbb, and the width it
+	// wraps at in points (the engine's default is 200).
+	Font   string  `json:"font,omitempty" enum:"helvetica,times,courier,"`
+	Bold   bool    `json:"bold,omitempty"`
+	Italic bool    `json:"italic,omitempty"`
+	Color  string  `json:"color,omitempty" pattern:"^#[0-9a-fA-F]{6}$"`
+	Width  float64 `json:"width,omitempty" minimum:"0" maximum:"14400"`
+	// Width, DX and Align (edit_block) are the box the block is laid out
+	// in when the editor set it: a one-row block widened into the free
+	// room beside it so it stays one row, or a box dragged by its
+	// handles. Width and DX (its left edge's move) are in points; Align
+	// is how the text sits in it. The draft was laid out in the same box.
+	DX float64 `json:"dx,omitempty" minimum:"-14400" maximum:"14400"`
+	// Stamp (stamp) is which of the standard stamps, as Acrobat names
+	// them; it is drawn to fill Rect, the box the person placed it in.
+	Stamp string `json:"stamp,omitempty" enum:"approved,completed,confidential,draft,final,for comment,for public release,information only,not approved,not for public release,preliminary results,void,accepted,initial here,rejected,sign here,witness,"`
+	Align string `json:"align,omitempty" enum:"left,center,right,"`
+	Type  string `json:"type,omitempty" enum:"text,date,checkbox,radio,combo,list,signature,"`
+	// Size (add_text: the text's size; edit_block: the whole block set in
+	// this size, when the person shrank it to fit) is in points.
+	//
+	// Substitute (edit_block): the person agreed that characters the
+	// block's own fonts have no glyph for are drawn in a matching face.
+	// Without it such an edit is refused with missing_glyphs, so a face is
+	// never swapped behind their back.
+	Substitute bool     `json:"substitute,omitempty"`
+	Name       string   `json:"name,omitempty" maxLength:"200"`
+	Options    []string `json:"options,omitempty" maxItems:"200"`
+	// Field and Fields (field_props, delete_field) name the form fields
+	// changed, by their full names; field_props takes Fields to change
+	// several at once (only Required and FontSize then), Field for one,
+	// which may also be renamed (Name), moved or resized (Rect) and given
+	// choices (Options). Group (add_field, radio) is the radio group a
+	// new button joins (a new group otherwise), Export the button's value
+	// in it (each button of a group needs its own). Widget (delete_field)
+	// removes only that widget of the field (1-based: one radio button of
+	// a group), the field with its last. Required and FontSize
+	// (field_props) are set when given; a FontSize of 0 is Auto.
+	Field    string   `json:"field,omitempty" maxLength:"200"`
+	Fields   []string `json:"fields,omitempty" maxItems:"1000"`
+	Group    string   `json:"group,omitempty" maxLength:"200"`
+	Export   string   `json:"export,omitempty" maxLength:"200"`
+	Widget   int      `json:"widget,omitempty" minimum:"0"`
+	Required *bool    `json:"required,omitempty"`
+	FontSize *float64 `json:"fontSize,omitempty" minimum:"0" maximum:"200"`
+	// Margins (crop) are what to cut off each page: left, bottom, right
+	// and top in the page's own unrotated units, from its full size.
+	Margins []float64 `json:"margins,omitempty" minItems:"4" maxItems:"4"`
+	// Angle (turn) is how far the pages' content turns, clockwise, in
+	// degrees, any angle; Shrink scales it down so the whole turned page
+	// stays on it.
+	Angle  float64 `json:"angle,omitempty" minimum:"-360" maximum:"360"`
+	Shrink bool    `json:"shrink,omitempty"`
+	// Paper (fit) is the sheet the pages are fitted to; Fill covers the
+	// whole sheet instead of showing the whole page.
+	Paper string `json:"paper,omitempty" enum:"a4,letter,"`
+	Fill  bool   `json:"fill,omitempty"`
+	// Mark (watermark, header_footer) is what to draw on the pages.
+	Mark *PDFStamp `json:"mark,omitempty"`
+	// Path and Parent (bookmark) name bookmarks by their 1-based places
+	// from the top level ([2, 1]: the first under the second).
+	Path   []int `json:"path,omitempty" maxItems:"33"`
+	Parent []int `json:"parent,omitempty" maxItems:"33"`
+	// Categories (remove) are what to take out of the file; none is all
+	// of them (sanitize).
+	Categories []string `json:"categories,omitempty" maxItems:"9" enum:"metadata,attachments,comments,form-fields,hidden-text,hidden-layers,bookmarks,links-actions-scripts,private-data"`
+}
+
+// runLetters is the distinct letters of a styled run, in order, without
+// spaces: what a refusal names when the run would be set in a similar face.
+func runLetters(run string) string {
+	var b strings.Builder
+	for _, c := range run {
+		if unicode.IsSpace(c) || strings.ContainsRune(b.String(), c) {
+			continue
+		}
+		b.WriteRune(c)
+	}
+	return b.String()
+}
+
+// PDFTextRange is one styled run of an edit_block's text: in the page's
+// own face (FontResource), or, for a run whose face lacks letters and the
+// person agreed to a similar one, a standard family with weight and slant.
+type PDFTextRange struct {
+	Range        []int  `json:"range" minItems:"2" maxItems:"2"`
+	FontResource string `json:"font_resource,omitempty" maxLength:"200"`
+	Font         string `json:"font,omitempty" enum:"helvetica,times,courier,"`
+	Bold         bool   `json:"bold,omitempty"`
+	Italic       bool   `json:"italic,omitempty"`
+}
+
+// maxOps bounds one Edit.
+const maxOps = 200
+
+// Edit applies ops to the PDF in order, as one new version. etag is what
+// the person's page has: a file changed meanwhile is refused. On a signed
+// PDF a change other than comments makes the signatures invalid: it is
+// refused with breaks_signatures (saying how many) unless breakSignatures
+// says the person agreed, so the screen asks before anything is saved.
+func (s *Service) Edit(ctx context.Context, u files.User, id int64, etag string, ops []PDFOp, breakSignatures bool) (PDFDoc, error) {
+	if len(ops) == 0 || len(ops) > maxOps {
+		return PDFDoc{}, ErrNoChange
+	}
+	n, err := s.editable(ctx, u, id, etag)
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	j, err := s.job()
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	defer j.Close()
+	if err := s.stage(ctx, u, j, n, "in.pdf"); err != nil {
+		return PDFDoc{}, err
+	}
+	steps, checks, err := editSteps(ops, u.Username, func(i int, op PDFOp, kind stageKind) (string, error) {
+		if len(op.PNG) > 0 {
+			return stagePNG(j, i, op.PNG)
+		}
+		return s.stageOther(ctx, u, j, i, op.File, kind)
+	})
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	rep, err := run(ctx, j, steps...)
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	if err := xfaRefusal(rep, 2); err != nil {
+		return PDFDoc{}, err
+	}
+	if err := blockRefusal(rep, checks); err != nil {
+		return PDFDoc{}, err
+	}
+	if !breakSignatures && !onlyComments(ops) {
+		if err := signedRefusal(rep); err != nil {
+			return PDFDoc{}, err
+		}
+	}
+	undo, err := undoOf(j, "in.pdf", "out.pdf")
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	out, err := s.writeBack(ctx, u, j, "out.pdf", n)
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	d := s.doc(ctx, u, out)
+	d.Undo = undo
+	return d, nil
+}
+
+// undoOf is the way back from the edit that turned the job's file in
+// into out: in's length and hash when out begins with in byte for byte
+// (an incremental update), else nil.
+func undoOf(j *pdfengine.Job, in, out string) (*PDFUndo, error) {
+	before, err := j.ReadFile(in)
+	if err != nil {
+		return nil, err
+	}
+	f, err := j.Open(out)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	head := make([]byte, len(before))
+	if _, err := io.ReadFull(f, head); err != nil || !bytes.Equal(head, before) {
+		return nil, nil
+	}
+	sum := sha256.Sum256(before)
+	return &PDFUndo{Length: int64(len(before)), Hash: hex.EncodeToString(sum[:])}, nil
+}
+
+// ErrNoUndo refuses an undo whose version is no longer the start of the
+// file (it was changed in another way since, or rewritten in full).
+var ErrNoUndo = fault.Conflict("no_undo", "This change can no longer be undone here.")
+
+// Undo goes back to the version before an edit: the file's first
+// u.Length bytes, which must still hash to u.Hash. etag is the version
+// the page has, so an undo never goes back over someone else's change.
+// What it writes is a new version (the edited one is kept as a version
+// too), byte for byte the file as it was.
+func (s *Service) Undo(ctx context.Context, u files.User, id int64, etag string, back PDFUndo) (PDFDoc, error) {
+	n, err := s.editable(ctx, u, id, etag)
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	if back.Length <= 0 || back.Length >= n.Size {
+		return PDFDoc{}, ErrNoUndo
+	}
+	r, _, err := s.files.Read(ctx, u, n.Path, 0, back.Length)
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	data, err := io.ReadAll(io.LimitReader(r, back.Length))
+	r.Close()
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	sum := sha256.Sum256(data)
+	if int64(len(data)) != back.Length || hex.EncodeToString(sum[:]) != back.Hash {
+		return PDFDoc{}, ErrNoUndo
+	}
+	out, _, err := s.files.Write(ctx, u, n.Path, bytes.NewReader(data), back.Length, files.WriteOptions{IfMatch: n.ETag})
+	if err != nil {
+		return PDFDoc{}, err
+	}
+	return s.doc(ctx, u, out), nil
+}
+
+// Background draws page as the in-place text editor shows it behind a
+// block being edited: the page without that block's text (paragraph, as
+// text_paragraphs numbers it), as a PNG at dpi. Everything else on the
+// page, colours and rules and pictures under the text included, is
+// drawn as it is, so the draft's glyphs sit on exactly what the saved
+// page will show around them.
+func (s *Service) Background(ctx context.Context, u files.User, id int64, page, paragraph int, dpi float64) ([]byte, error) {
+	n, err := s.node(ctx, u, id, false)
+	if err != nil {
+		return nil, err
+	}
+	j, err := s.job()
+	if err != nil {
+		return nil, err
+	}
+	defer j.Close()
+	if err := s.stage(ctx, u, j, n, "in.pdf"); err != nil {
+		return nil, err
+	}
+	render := pdfengine.Step{Tool: "page_render", Args: map[string]any{"doc": 1, "page": page, "dpi": min(max(dpi, 36), 300), "hide_text_block": paragraph}, Out: "bg.png"}
+	if _, err := run(ctx, j, step("doc_open", map[string]any{"path": "in.pdf"}), render); err != nil {
+		return nil, err
+	}
+	return j.ReadFile("bg.png")
+}
+
+// otherFile copies into the job the other file change i names (a PDF, a
+// picture or, to attach, any file) and returns its name there. Edit's
+// copies through files.Service as the person; the fidelity harness's
+// from its corpus.
+type otherFile func(i int, op PDFOp, kind stageKind) (string, error)
+
+// stageKind is what kind of file a change brings into its job.
+type stageKind int
+
+const (
+	asPDF     stageKind = iota // pages to insert
+	asPicture                  // a picture to place, replace or watermark with
+	asAny                      // a file to attach
+)
+
+// editSteps are the engine steps of an Edit: open in.pdf, list its
+// signatures (step 2, for signedRefusal), describe it (step 3, for
+// xfaRefusal), each change in order (an edit_block after listings of its
+// page's lines and paragraphs and before one of its lines, for
+// blockRefusal and the block guard),
+// save out.pdf. author signs
+// comments (the person, never a name sent along).
+func editSteps(ops []PDFOp, author string, other otherFile) ([]pdfengine.Step, []blockCheck, error) {
+	steps := []pdfengine.Step{step("doc_open", map[string]any{"path": "in.pdf"}), step("sign_list", map[string]any{"doc": 1}), infoStep()}
+	var checks []blockCheck
+	for i, op := range ops {
+		st, err := opStep(i, op, author, other)
+		if err != nil {
+			return nil, nil, err
+		}
+		if op.Op == "crop" && len(op.Rect) == 4 && len(op.Pages) > 1 {
+			// The engine crops one page to a box at a time (a box is a place
+			// on one page; margins suit several).
+			for _, p := range op.Pages {
+				one := map[string]any{}
+				for k, v := range st.Args {
+					one[k] = v
+				}
+				one["pages"] = []int{p}
+				steps = append(steps, step(st.Tool, one))
+			}
+			continue
+		}
+		if op.Op != "edit_block" {
+			steps = append(steps, st)
+			continue
+		}
+		// The page's lines and paragraphs before the block's rewrite and
+		// its lines after, for the block guard (blockguard.go); the
+		// paragraph listing is also what the edit's number names.
+		lines := step("text_lines", map[string]any{"doc": 1, "page": op.Page})
+		paras := step("text_paragraphs", map[string]any{"doc": 1, "page": op.Page})
+		n := len(steps)
+		checks = append(checks, blockCheck{step: n + 1, paragraph: op.Paragraph, before: op.Before, text: op.Text,
+			guard: guardSteps{linesBefore: n, parasBefore: n + 1, linesAfter: n + 3}})
+		steps = append(steps, lines, paras, st, lines)
+	}
+	return append(steps, saveStep("out.pdf")), checks, nil
+}
+
+// blockCheck is where an edit_block's page was listed (step, 0-based)
+// and the block it expects there.
+type blockCheck struct {
+	step      int
+	paragraph int
+	before    string
+	text      string // the block's new text
+	guard     guardSteps
+}
+
+// letters is s without its spaces and hyphens.
+func letters(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || r == '-' || r == '\u00ad' {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// listedParagraph is one paragraph of text_paragraphs' answer.
+type listedParagraph struct {
+	Paragraph  int    `json:"paragraph"`
+	EditorText string `json:"editor_text"`
+}
+
+// ErrBlockMoved refuses an edit_block whose paragraph number no longer
+// names the block the person edited (the file changed under the editor).
+var ErrBlockMoved = fault.Conflict("block_moved", "This text changed meanwhile. Open the PDF again and edit it there.")
+
+// blockRefusal checks each edit_block's paragraph against the text the
+// editor showed, by its letters (the editor joins wrapped rows with a
+// space where the listing has a newline, and drops the hyphen of a word
+// broken at a row's end), then holds each rewrite to the block guard
+// (blockguard.go).
+func blockRefusal(rep *pdfengine.Report, checks []blockCheck) error {
+	for _, c := range checks {
+		var list struct {
+			Paragraphs []listedParagraph `json:"paragraphs"`
+		}
+		if err := rep.First(c.step, &list); err != nil {
+			return err
+		}
+		if c.before == "" {
+			continue
+		}
+		i := slices.IndexFunc(list.Paragraphs, func(p listedParagraph) bool { return p.Paragraph == c.paragraph })
+		if i < 0 || letters(list.Paragraphs[i].EditorText) != letters(c.before) {
+			return ErrBlockMoved
+		}
+	}
+	for _, c := range checks {
+		if err := guardBlock(rep, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// onlyComments says whether every change is a comment: an annotation
+// added in an incremental update, which signatures allow.
+func onlyComments(ops []PDFOp) bool {
+	for _, op := range ops {
+		if op.Op != "note" && op.Op != "stamp" {
+			return false
+		}
+	}
+	return true
+}
+
+// signedRefusal reads the sign_list answer of step 2 and refuses with
+// breaks_signatures when the document carries signatures.
+func signedRefusal(rep *pdfengine.Report) error {
+	var sigs struct {
+		Signed int `json:"signed"`
+	}
+	if err := rep.First(1, &sigs); err != nil || sigs.Signed == 0 {
+		return err
+	}
+	what := "its signature"
+	if sigs.Signed > 1 {
+		what = fmt.Sprintf("its %d signatures", sigs.Signed)
+	}
+	return fault.Conflict("breaks_signatures", "This PDF is signed. This change makes "+what+" invalid.")
+}
+
+// infoStep describes document 1 (doc_info), for xfaRefusal.
+func infoStep() pdfengine.Step { return step("doc_info", map[string]any{"doc": 1}) }
+
+// ErrDynamicXFA refuses changes to a dynamic XFA form: its pages are laid
+// out from the form by the viewer, and the engine writes them back as
+// page content on any save, which loses the form for viewers that read
+// XFA and blanks the page for those that do not.
+var ErrDynamicXFA = fault.Invalid("xfa_dynamic", "This is a dynamic XFA form: it can be read here, not changed.")
+
+// xfaRefusal reads the doc_info answer of step i and refuses a dynamic
+// XFA form.
+func xfaRefusal(rep *pdfengine.Report, i int) error {
+	var info struct {
+		XFA string `json:"xfa"`
+	}
+	if err := rep.First(i, &info); err != nil {
+		return err
+	}
+	if info.XFA == "dynamic" {
+		return ErrDynamicXFA
+	}
+	return nil
+}
+
+// saveStep saves document 1 to name as an incremental update: the
+// original's bytes stay as they are and only the changed objects are
+// appended. Pages the edit did not touch keep their content streams byte
+// for byte, existing signatures stay valid where the change is one they
+// allow, and nothing is recompressed or renumbered. (PdfCraft writes a
+// new file in full when the path differs from the one opened, as Save
+// As does; "full": false asks for Save. The engine still writes in full
+// where it must: redaction, and a file whose cross-reference table it
+// had to rebuild.)
+func saveStep(name string) pdfengine.Step {
+	return step("doc_save", map[string]any{"doc": 1, "path": name, "full": false})
+}
+
+// stageOther copies the file id (a PDF, a picture or any file) that
+// change i names into the job, as u, and returns its name there.
+func (s *Service) stageOther(ctx context.Context, u files.User, j *pdfengine.Job, i int, id int64, kind stageKind) (string, error) {
+	name := "file" + strconv.Itoa(i)
+	switch kind {
+	case asPicture:
+		return s.stagePicture(ctx, u, j, id, name)
+	case asAny:
+		on, err := s.node(ctx, u, id, true)
+		if err != nil {
+			return "", err
+		}
+		return name, s.stage(ctx, u, j, on, name)
+	}
+	on, err := s.node(ctx, u, id, false)
+	if err != nil {
+		return "", err
+	}
+	return name + ".pdf", s.stage(ctx, u, j, on, name+".pdf")
+}
+
+// opStep turns one Op into its engine step.
+func opStep(i int, op PDFOp, author string, other otherFile) (pdfengine.Step, error) {
+	bad := func(msg string) error { return fault.Invalid("bad_op", fmt.Sprintf("Change %d: %s", i+1, msg)) }
+	if len(op.Rect) != 0 && len(op.Rect) != 4 {
+		return pdfengine.Step{}, bad("a rectangle has four numbers")
+	}
+	needPage := func() error {
+		if op.Page < 1 {
+			return bad("which page?")
+		}
+		return nil
+	}
+	a := map[string]any{"doc": 1}
+	switch op.Op {
+	case "rotate":
+		if op.Degrees%90 != 0 || op.Degrees == 0 {
+			return pdfengine.Step{}, bad("pages turn by 90, 180 or 270 degrees")
+		}
+		a["degrees"] = op.Degrees
+		if len(op.Pages) > 0 {
+			a["pages"] = op.Pages
+		}
+		return step("page_rotate", a), nil
+	case "delete":
+		if len(op.Pages) == 0 {
+			return pdfengine.Step{}, bad("which pages?")
+		}
+		a["pages"] = op.Pages
+		return step("page_delete", a), nil
+	case "move":
+		if len(op.Pages) == 0 || op.To < 1 {
+			return pdfengine.Step{}, bad("which pages, and where to?")
+		}
+		a["pages"], a["to"] = op.Pages, op.To
+		return step("page_move", a), nil
+	case "blank":
+		if op.At < 1 {
+			return pdfengine.Step{}, bad("where?")
+		}
+		a["at"] = op.At
+		return step("page_insert_blank", a), nil
+	case "insert":
+		if op.At < 1 {
+			return pdfengine.Step{}, bad("where?")
+		}
+		name, err := other(i, op, asPDF)
+		if err != nil {
+			return pdfengine.Step{}, err
+		}
+		a["at"], a["path"] = op.At, name
+		if len(op.Pages) > 0 {
+			a["pages"] = op.Pages
+		}
+		return step("page_insert_file", a), nil
+	case "edit_block":
+		if err := needPage(); err != nil || op.Paragraph < 1 {
+			return pdfengine.Step{}, bad("which block?")
+		}
+		a["page"], a["paragraph"], a["text"], a["substitute"] = op.Page, op.Paragraph, op.Text, op.Substitute
+		if op.Size > 0 {
+			a["size"] = op.Size
+		}
+		if op.Width > 0 {
+			a["width"], a["dx"] = op.Width, op.DX
+			if op.Align != "" {
+				a["align"] = op.Align
+			}
+		}
+		if len(op.Ranges) > 0 {
+			ranges := make([]map[string]any, len(op.Ranges))
+			for k, r := range op.Ranges {
+				if len(r.Range) != 2 || r.Range[0] < 0 || r.Range[1] <= r.Range[0] || r.Range[1] > len(op.Text) || (r.FontResource == "") == (r.Font == "") {
+					return pdfengine.Step{}, bad("a styled run is outside the text or has no single face")
+				}
+				if r.Font != "" && !op.Substitute {
+					// A run set in a similar face (the editor sends one only when its
+					// own face lacks letters) that the person did not agree to: name
+					// the run's letters, as the engine's refusal names the missing ones.
+					return pdfengine.Step{}, fault.Conflict("missing_glyphs", "This text's font has no letters for some of “"+runLetters(op.Text[r.Range[0]:r.Range[1]])+"”")
+				}
+				ranges[k] = map[string]any{"range": r.Range}
+				if r.FontResource != "" {
+					ranges[k]["font_resource"] = r.FontResource
+				} else {
+					ranges[k]["font"], ranges[k]["bold"], ranges[k]["italic"] = r.Font, r.Bold, r.Italic
+				}
+			}
+			a["ranges"] = ranges
+		}
+		return step("text_edit", a), nil
+	case "replace":
+		if op.Find == "" {
+			return pdfengine.Step{}, bad("what to find?")
+		}
+		a["find"], a["replace"] = op.Find, op.Text
+		if len(op.Pages) > 0 {
+			a["pages"] = op.Pages
+		}
+		return step("text_replace", a), nil
+	case "image":
+		if err := needPage(); err != nil || op.Image < 1 || op.Action == "" {
+			return pdfengine.Step{}, bad("which picture, and what to do?")
+		}
+		a["page"], a["image"], a["action"] = op.Page, op.Image, op.Action
+		switch op.Action {
+		case "move", "crop":
+			if len(op.Rect) != 4 || op.Rect[2] <= op.Rect[0] || op.Rect[3] <= op.Rect[1] {
+				return pdfengine.Step{}, bad("where to?")
+			}
+			a["rect"] = op.Rect
+		case "replace":
+			name, err := other(i, op, asPicture)
+			if err != nil {
+				return pdfengine.Step{}, err
+			}
+			a["path"] = name
+		case "rotate_by":
+			a["degrees"] = op.Degrees
+		}
+		return step("image_edit", a), nil
+	case "add_text":
+		if err := needPage(); err != nil || len(op.Point) != 2 || strings.TrimSpace(op.Text) == "" {
+			return pdfengine.Step{}, bad("what text, and where?")
+		}
+		a["page"], a["at"], a["text"] = op.Page, op.Point, op.Text
+		if op.Size > 0 {
+			a["size"] = op.Size
+		}
+		if op.Font != "" {
+			a["font"] = op.Font
+		}
+		if op.Bold {
+			a["bold"] = true
+		}
+		if op.Italic {
+			a["italic"] = true
+		}
+		if op.Color != "" {
+			a["color"] = op.Color
+		}
+		if op.Width > 0 {
+			a["width"] = op.Width
+		}
+		return step("page_add_text", a), nil
+	case "add_image":
+		// Without Rect the engine places the picture in its own shape,
+		// centred, at its own size or smaller to fit the page (the Edit
+		// mode's Add a picture; the person moves it after).
+		if err := needPage(); err != nil {
+			return pdfengine.Step{}, bad("which picture, and where?")
+		}
+		name, err := other(i, op, asPicture)
+		if err != nil {
+			return pdfengine.Step{}, err
+		}
+		a["page"], a["path"] = op.Page, name
+		if len(op.Rect) == 4 {
+			a["rect"] = op.Rect
+		}
+		return step("page_add_image", a), nil
+	case "add_field":
+		if err := needPage(); err != nil || len(op.Rect) != 4 || op.Type == "" {
+			return pdfengine.Step{}, bad("what kind of field, and where?")
+		}
+		a["page"], a["rect"], a["type"] = op.Page, op.Rect, op.Type
+		if op.Name != "" {
+			a["name"] = op.Name
+		}
+		if len(op.Options) > 0 {
+			a["options"] = op.Options
+		}
+		if op.Type == "radio" {
+			if op.Group != "" {
+				a["group"] = op.Group
+			}
+			if op.Export != "" {
+				a["export"] = op.Export
+			}
+		}
+		return step("form_add_field", a), nil
+	case "field_props":
+		// One field (renamed, moved, given choices) or several at once
+		// (aligned by their own rects in separate ops, or made required).
+		switch {
+		case op.Field != "" && len(op.Fields) == 0:
+			a["field"] = op.Field
+			if op.Name != "" && op.Name != op.Field {
+				a["name"] = op.Name
+			}
+			if len(op.Rect) == 4 {
+				if op.Rect[2]-op.Rect[0] < 4 || op.Rect[3]-op.Rect[1] < 4 {
+					return pdfengine.Step{}, bad("a field must be at least 4 points each way")
+				}
+				a["rect"] = op.Rect
+			}
+			if op.Options != nil {
+				a["options"] = op.Options
+			}
+		case op.Field == "" && len(op.Fields) > 0:
+			if op.Name != "" || len(op.Rect) > 0 || op.Options != nil {
+				return pdfengine.Step{}, bad("several fields take only required and the text size")
+			}
+			a["fields"] = op.Fields
+		default:
+			return pdfengine.Step{}, bad("which field?")
+		}
+		if op.Required != nil {
+			a["required"] = *op.Required
+		}
+		if op.FontSize != nil {
+			a["font_size"] = *op.FontSize
+		}
+		if len(a) == 2 {
+			return pdfengine.Step{}, bad("what to change?")
+		}
+		return step("form_set_props", a), nil
+	case "delete_field":
+		if op.Field == "" {
+			return pdfengine.Step{}, bad("which field?")
+		}
+		a["field"] = op.Field
+		if op.Widget > 0 {
+			a["widget"] = op.Widget
+		}
+		return step("form_delete_field", a), nil
+	case "note":
+		if err := needPage(); err != nil || len(op.Point) != 2 || strings.TrimSpace(op.Text) == "" {
+			return pdfengine.Step{}, bad("what comment, and where?")
+		}
+		// The comment is signed with who made it, never a name sent along.
+		a["page"], a["type"], a["at"], a["contents"], a["author"] = op.Page, "note", op.Point, op.Text, author
+		return step("comment_add", a), nil
+	case "stamp":
+		if err := needPage(); err != nil || len(op.Rect) != 4 || op.Stamp == "" || op.Rect[2]-op.Rect[0] < 4 || op.Rect[3]-op.Rect[1] < 4 {
+			return pdfengine.Step{}, bad("which stamp, and where?")
+		}
+		// Signed with who placed it, as a comment is.
+		a["page"], a["type"], a["stamp"], a["rect"], a["author"] = op.Page, "stamp", op.Stamp, op.Rect, author
+		return step("comment_add", a), nil
+	case "flatten":
+		return step("doc_flatten", a), nil
+	}
+	if st, ok, err := moreStep(i, op, a, other, bad); ok {
+		return st, err
+	}
+	return pdfengine.Step{}, bad("unknown change " + strconv.Quote(op.Op))
+}
+
+// Paragraphs lists the text blocks of a page as the engine groups them
+// (text_paragraphs: number, text, rows, box, font, size): what an
+// edit_block's Paragraph and Before refer to.
+func (s *Service) Paragraphs(ctx context.Context, u files.User, id int64, page int) (json.RawMessage, error) {
+	return s.query(ctx, u, id, step("text_paragraphs", map[string]any{"doc": 1, "page": page}))
+}
+
+// Images lists the pictures on a page.
+func (s *Service) Images(ctx context.Context, u files.User, id int64, page int) (json.RawMessage, error) {
+	return s.query(ctx, u, id, step("page_images", map[string]any{"doc": 1, "page": page}))
+}
+
+// Fields lists the form fields.
+func (s *Service) Fields(ctx context.Context, u files.User, id int64) (json.RawMessage, error) {
+	return s.query(ctx, u, id, step("form_fields", map[string]any{"doc": 1}))
+}
+
+// query runs one read-only step on the PDF and returns its answer.
+func (s *Service) query(ctx context.Context, u files.User, id int64, st pdfengine.Step) (json.RawMessage, error) {
+	n, err := s.node(ctx, u, id, false)
+	if err != nil {
+		return nil, err
+	}
+	j, err := s.job()
+	if err != nil {
+		return nil, err
+	}
+	defer j.Close()
+	if err := s.stage(ctx, u, j, n, "in.pdf"); err != nil {
+		return nil, err
+	}
+	rep, err := run(ctx, j, step("doc_open", map[string]any{"path": "in.pdf"}), st)
+	if err != nil {
+		return nil, err
+	}
+	return rep.Steps[1].Result[0], nil
+}
+
+// Made is what a tool that makes new files returns.
+type PDFMade struct {
+	Files []files.Node `json:"files"`
+}
+
+// Extract copies pages into a new PDF next to the original.
+func (s *Service) Extract(ctx context.Context, u files.User, id int64, pages []int) (PDFMade, error) {
+	if len(pages) == 0 {
+		return PDFMade{}, ErrNoChange
+	}
+	n, err := s.node(ctx, u, id, false)
+	if err != nil {
+		return PDFMade{}, err
+	}
+	return s.makeFrom(ctx, u, n, func(j *pdfengine.Job) ([]string, error) {
+		return partsJob(ctx, j, [][]int{pages})
+	}, func(int) string { return base(n.Name) + " (pages " + pageList(pages) + ").pdf" })
+}
+
+// partsJob writes each part (pages of in.pdf, 1-based) as part1.pdf,
+// part2.pdf, ... and returns their names.
+//
+// A part is the document with the other pages deleted, written in full:
+// what belongs to the whole document stays (its information and XMP
+// metadata, tags, layers, attachments, the bookmarks and fields of the
+// kept pages), the kept pages' content streams are copied byte for byte,
+// and nothing of the deleted pages is left in the file. (PdfCraft's
+// page_extract builds a new document from the pages instead, which
+// loses the metadata and the structure tree.) One process does every
+// part: delete, save, undo, the next.
+func partsJob(ctx context.Context, j *pdfengine.Job, parts [][]int) ([]string, error) {
+	n, err := pageCount(ctx, j)
+	if err != nil {
+		return nil, err
+	}
+	return partSteps(ctx, j, n, parts)
+}
+
+// partSteps is partsJob for a document of n pages.
+func partSteps(ctx context.Context, j *pdfengine.Job, n int, parts [][]int) ([]string, error) {
+	steps := []pdfengine.Step{step("doc_open", map[string]any{"path": "in.pdf"})}
+	var names []string
+	for i, keep := range parts {
+		drop, err := otherPages(n, keep)
+		if err != nil {
+			return nil, err
+		}
+		name := "part" + strconv.Itoa(i+1) + ".pdf"
+		names = append(names, name)
+		if len(drop) > 0 {
+			steps = append(steps, step("page_delete", map[string]any{"doc": 1, "pages": drop}))
+		}
+		steps = append(steps, step("doc_save", map[string]any{"doc": 1, "path": name, "full": true}))
+		if len(drop) > 0 && i < len(parts)-1 {
+			steps = append(steps, step("edit_undo", map[string]any{"doc": 1}))
+		}
+	}
+	_, err := run(ctx, j, steps...)
+	return names, err
+}
+
+// otherPages are the pages of a document of n pages not in keep, checking
+// keep names pages it has.
+func otherPages(n int, keep []int) ([]int, error) {
+	kept := map[int]bool{}
+	for _, p := range keep {
+		if p < 1 || p > n {
+			return nil, fault.Invalid("bad_page", fmt.Sprintf("The PDF has no page %d", p))
+		}
+		kept[p] = true
+	}
+	var drop []int
+	for p := 1; p <= n; p++ {
+		if !kept[p] {
+			drop = append(drop, p)
+		}
+	}
+	return drop, nil
+}
+
+// Split is how a PDF is cut: Every N pages, Before the given pages, or
+// into the given Ranges ([[first, last], ...]).
+type PDFSplit struct {
+	Every  int      `json:"every,omitempty" minimum:"0"`
+	Before []int    `json:"before,omitempty" maxItems:"10000"`
+	Ranges [][2]int `json:"ranges,omitempty" maxItems:"1000"`
+}
+
+// SplitPDF cuts the PDF into new files next to it, "name (part n).pdf".
+func (s *Service) SplitPDF(ctx context.Context, u files.User, id int64, how PDFSplit) (PDFMade, error) {
+	n, err := s.node(ctx, u, id, false)
+	if err != nil {
+		return PDFMade{}, err
+	}
+	return s.makeFrom(ctx, u, n, func(j *pdfengine.Job) ([]string, error) { return splitJob(ctx, j, how) },
+		func(i int) string { return fmt.Sprintf("%s (part %d).pdf", base(n.Name), i+1) })
+}
+
+// splitJob cuts in.pdf into parts in the job (partsJob) and names them
+// in order.
+func splitJob(ctx context.Context, j *pdfengine.Job, how PDFSplit) ([]string, error) {
+	n, err := pageCount(ctx, j)
+	if err != nil {
+		return nil, err
+	}
+	parts, err := splitParts(n, how)
+	if err != nil {
+		return nil, err
+	}
+	return partSteps(ctx, j, n, parts)
+}
+
+// splitParts are the pages of each part of a document of n pages: the
+// given ranges, every N pages, or before the given pages.
+func splitParts(n int, how PDFSplit) ([][]int, error) {
+	var parts [][]int
+	switch {
+	case len(how.Ranges) > 0:
+		for _, r := range how.Ranges {
+			if r[0] < 1 || r[1] < r[0] {
+				return nil, fault.Invalid("bad_range", "A range runs from a page to a later one")
+			}
+			parts = append(parts, pageRange(r[0], r[1]))
+		}
+	case how.Every > 0 || len(how.Before) > 0:
+		cuts := []int{1}
+		if how.Every > 0 {
+			for p := 1 + how.Every; p <= n; p += how.Every {
+				cuts = append(cuts, p)
+			}
+		} else {
+			for _, p := range slices.Sorted(slices.Values(how.Before)) {
+				if p > cuts[len(cuts)-1] && p <= n {
+					cuts = append(cuts, p)
+				}
+			}
+		}
+		for i, c := range cuts {
+			last := n
+			if i+1 < len(cuts) {
+				last = cuts[i+1] - 1
+			}
+			parts = append(parts, pageRange(c, last))
+		}
+	default:
+		return nil, ErrNoChange
+	}
+	if len(parts) > maxParts {
+		return nil, fault.Invalid("too_many_parts", fmt.Sprintf("Split into at most %d files", maxParts))
+	}
+	return parts, nil
+}
+
+// maxParts bounds one split: every part is a file written.
+const maxParts = 1000
+
+// pageRange is the pages first to last.
+func pageRange(first, last int) []int {
+	var out []int
+	for p := first; p <= last; p++ {
+		out = append(out, p)
+	}
+	return out
+}
+
+// pageCount opens in.pdf and says how many pages it has (refusing a
+// dynamic XFA form, whose parts would lose their pages).
+func pageCount(ctx context.Context, j *pdfengine.Job) (int, error) {
+	rep, err := run(ctx, j, step("doc_open", map[string]any{"path": "in.pdf"}), infoStep())
+	if err != nil {
+		return 0, err
+	}
+	if err := xfaRefusal(rep, 1); err != nil {
+		return 0, err
+	}
+	var opened struct {
+		Pages int `json:"pages"`
+	}
+	return opened.Pages, rep.First(0, &opened)
+}
+
+// makeFrom stages n, lets work produce files in the job, and saves them as
+// new files next to n, named by name(i).
+func (s *Service) makeFrom(ctx context.Context, u files.User, n files.Node, work func(*pdfengine.Job) ([]string, error), name func(int) string) (PDFMade, error) {
+	j, err := s.job()
+	if err != nil {
+		return PDFMade{}, err
+	}
+	defer j.Close()
+	if err := s.stage(ctx, u, j, n, "in.pdf"); err != nil {
+		return PDFMade{}, err
+	}
+	outs, err := work(j)
+	if err != nil {
+		return PDFMade{}, err
+	}
+	made := PDFMade{Files: []files.Node{}}
+	for i, o := range outs {
+		f, err := s.writeNew(ctx, u, j, o, path.Dir(n.Path), name(i))
+		if err != nil {
+			return made, err
+		}
+		made.Files = append(made.Files, f)
+	}
+	return made, nil
+}
+
+// Merge joins PDFs in the order given into a new file in folder.
+func (s *Service) Merge(ctx context.Context, u files.User, ids []int64, folder, name string) (files.Node, error) {
+	if len(ids) < 2 || len(ids) > 100 {
+		return files.Node{}, fault.Invalid("merge_count", "Pick two to a hundred PDFs to merge")
+	}
+	if name = strings.TrimSpace(name); !validName(name) {
+		return files.Node{}, fault.Invalid("bad_name", "Give the merged PDF a name")
+	}
+	j, err := s.job()
+	if err != nil {
+		return files.Node{}, err
+	}
+	defer j.Close()
+	var paths []string
+	for i, id := range ids {
+		n, err := s.node(ctx, u, id, false)
+		if err != nil {
+			return files.Node{}, err
+		}
+		p := "in" + strconv.Itoa(i) + ".pdf"
+		if err := s.stage(ctx, u, j, n, p); err != nil {
+			return files.Node{}, err
+		}
+		paths = append(paths, p)
+	}
+	if _, err := run(ctx, j, mergeSteps(paths)...); err != nil {
+		return files.Node{}, err
+	}
+	return s.writeNew(ctx, u, j, "out.pdf", folder, pdfName(name))
+}
+
+// mergeSteps join the staged PDFs paths into out.pdf.
+func mergeSteps(paths []string) []pdfengine.Step {
+	return []pdfengine.Step{step("doc_combine", map[string]any{"paths": paths, "out": "out.pdf"})}
+}
+
+// Compressed is what Compress did.
+type PDFCompressed struct {
+	Before int64 `json:"before"`
+	After  int64 `json:"after"`
+	// Saved: the smaller file became the new version (a larger or equal
+	// result is not kept).
+	Saved bool   `json:"saved"`
+	Doc   PDFDoc `json:"doc"`
+}
+
+// Compress optimises the PDF (preset standard or mobile, which also lowers
+// picture resolution) and keeps the result when it is smaller.
+func (s *Service) Compress(ctx context.Context, u files.User, id int64, etag, preset string) (PDFCompressed, error) {
+	if preset != "mobile" {
+		preset = "standard"
+	}
+	n, err := s.editable(ctx, u, id, etag)
+	if err != nil {
+		return PDFCompressed{}, err
+	}
+	j, err := s.job()
+	if err != nil {
+		return PDFCompressed{}, err
+	}
+	defer j.Close()
+	if err := s.stage(ctx, u, j, n, "in.pdf"); err != nil {
+		return PDFCompressed{}, err
+	}
+	rep, err := run(ctx, j, compressSteps(preset)...)
+	if f, ok := fault.As(err); ok && strings.Contains(f.Message, "is signed") {
+		// Compressing writes the file anew, which no signature survives.
+		return PDFCompressed{}, fault.Conflict("signed", "A signed PDF cannot be made smaller: its signatures would become invalid.")
+	}
+	if err != nil {
+		return PDFCompressed{}, err
+	}
+	if err := xfaRefusal(rep, 1); err != nil {
+		return PDFCompressed{}, err
+	}
+	var r struct {
+		Before int64 `json:"bytes_before"`
+		After  int64 `json:"bytes_after"`
+	}
+	if err := rep.First(2, &r); err != nil {
+		return PDFCompressed{}, err
+	}
+	out := PDFCompressed{Before: n.Size, After: r.After, Doc: s.doc(ctx, u, n)}
+	if r.After <= 0 || r.After >= n.Size {
+		out.After = n.Size
+		return out, nil
+	}
+	saved, err := s.writeBack(ctx, u, j, "out.pdf", n)
+	if err != nil {
+		return PDFCompressed{}, err
+	}
+	out.Saved, out.Doc = true, s.doc(ctx, u, saved)
+	return out, nil
+}
+
+// compressSteps write an optimised copy of in.pdf to out.pdf.
+//
+// "standard" (Keep the quality) is lossless: pictures keep their
+// resolution and their encoding (PdfCraft's own standard preset would
+// resample colour pictures to 150 ppi and store them again as JPEG at
+// quality 60), so what shrinks is the file's structure: object streams,
+// unused objects, uncompressed streams, thumbnails. "mobile" (Smaller
+// pictures) is the declared lossy one: pictures to 96 ppi.
+func compressSteps(preset string) []pdfengine.Step {
+	a := map[string]any{"doc": 1, "path": "out.pdf", "preset": preset}
+	if preset == "standard" {
+		keep := map[string]any{"downsample": false, "compression": "retain"}
+		a["color"], a["gray"], a["mono"] = keep, keep, keep
+	}
+	return []pdfengine.Step{step("doc_open", map[string]any{"path": "in.pdf"}), infoStep(), step("doc_optimize", a)}
+}
+
+// ExportFormats are what Export writes, by extension.
+var ExportFormats = []string{"docx", "pptx", "rtf", "html", "md", "txt"}
+
+// Export writes the PDF as a Word, PowerPoint, RTF, HTML, Markdown or
+// plain text file next to it (plain text: the pages' text in reading
+// order, pages apart by a form feed).
+func (s *Service) Export(ctx context.Context, u files.User, id int64, format string) (files.Node, error) {
+	ok := false
+	for _, f := range ExportFormats {
+		ok = ok || f == format
+	}
+	if !ok {
+		return files.Node{}, fault.Invalid("bad_format", "Export to docx, pptx, rtf, html, md or txt")
+	}
+	n, err := s.node(ctx, u, id, false)
+	if err != nil {
+		return files.Node{}, err
+	}
+	made, err := s.makeFrom(ctx, u, n, func(j *pdfengine.Job) ([]string, error) {
+		tool := "doc_export_office"
+		if format == "txt" {
+			tool = "doc_export_text"
+		}
+		_, err := run(ctx, j, step("doc_open", map[string]any{"path": "in.pdf"}),
+			step(tool, map[string]any{"doc": 1, "path": "out." + format}))
+		return []string{"out." + format}, err
+	}, func(int) string { return base(n.Name) + "." + format })
+	if err != nil {
+		return files.Node{}, err
+	}
+	return made.Files[0], nil
+}
+
+// Comparison is doc_compare's answer as it comes (changes with their old
+// and new text, pages and boxes in points from the bottom-left, and the
+// regions that look different), plus what was compared.
+type PDFComparison struct {
+	Old string `json:"old"`
+	// OldTime is set when the older one is a kept version: when it was
+	// saved, for the browser to show in the person's own time zone.
+	OldTime *time.Time      `json:"oldTime,omitempty"`
+	New     string          `json:"new"`
+	Result  json.RawMessage `json:"result"`
+}
+
+// Compare compares the PDF (the newer) with an older one: another PDF
+// (other) or one of its own kept versions (version).
+func (s *Service) Compare(ctx context.Context, u files.User, id, other, version int64) (PDFComparison, error) {
+	n, err := s.node(ctx, u, id, false)
+	if err != nil {
+		return PDFComparison{}, err
+	}
+	j, err := s.job()
+	if err != nil {
+		return PDFComparison{}, err
+	}
+	defer j.Close()
+	if err := s.stage(ctx, u, j, n, "new.pdf"); err != nil {
+		return PDFComparison{}, err
+	}
+	var oldName string
+	var oldTime *time.Time
+	switch {
+	case version > 0:
+		_, v, r, err := s.files.ReadVersion(ctx, u, n.Path, version)
+		if err != nil {
+			return PDFComparison{}, err
+		}
+		err = j.Put("old.pdf", r, MaxInput)
+		r.Close()
+		if err != nil {
+			return PDFComparison{}, err
+		}
+		oldName, oldTime = "Earlier version", &v.MTime
+	case other > 0:
+		on, err := s.node(ctx, u, other, false)
+		if err != nil {
+			return PDFComparison{}, err
+		}
+		if err := s.stage(ctx, u, j, on, "old.pdf"); err != nil {
+			return PDFComparison{}, err
+		}
+		oldName = on.Name
+	default:
+		return PDFComparison{}, fault.Invalid("compare_what", "Pick a version or another PDF to compare with")
+	}
+	rep, err := run(ctx, j, step("doc_open", map[string]any{"path": "new.pdf"}), step("doc_open", map[string]any{"path": "old.pdf"}),
+		step("doc_compare", map[string]any{"doc": 1, "other": 2, "visual": true, "limit": 2000}))
+	if err != nil {
+		return PDFComparison{}, err
+	}
+	return PDFComparison{Old: oldName, OldTime: oldTime, New: n.Name, Result: rep.Steps[2].Result[0]}, nil
+}
+
+// NewPDF is a PDF to make: From blank (Pages pages), text (Text) or
+// images (the picture files Images, a page each).
+type NewPDF struct {
+	Folder string  `json:"folder" maxLength:"4096"`
+	Name   string  `json:"name" maxLength:"250"`
+	From   string  `json:"from" enum:"blank,text,images"`
+	Pages  int     `json:"pages,omitempty" minimum:"0" maximum:"1000"`
+	Text   string  `json:"text,omitempty" maxLength:"1000000"`
+	Images []int64 `json:"images,omitempty" maxItems:"500"`
+}
+
+// Create makes a new PDF in a folder.
+func (s *Service) Create(ctx context.Context, u files.User, in NewPDF) (files.Node, error) {
+	if !s.Enabled() {
+		return files.Node{}, pdfengine.ErrOff
+	}
+	name := strings.TrimSpace(in.Name)
+	if !validName(name) {
+		return files.Node{}, fault.Invalid("bad_name", "Give the PDF a name")
+	}
+	j, err := s.job()
+	if err != nil {
+		return files.Node{}, err
+	}
+	defer j.Close()
+	a := map[string]any{"from": in.From}
+	switch in.From {
+	case "blank":
+		a["pages"] = max(1, in.Pages)
+	case "text":
+		if strings.TrimSpace(in.Text) == "" {
+			return files.Node{}, fault.Invalid("no_text", "Type the text the PDF holds")
+		}
+		a["text"] = in.Text
+	case "images":
+		if len(in.Images) == 0 {
+			return files.Node{}, fault.Invalid("no_images", "Pick the pictures, a page each")
+		}
+		var paths []string
+		for i, id := range in.Images {
+			p, err := s.stagePicture(ctx, u, j, id, "img"+strconv.Itoa(i))
+			if err != nil {
+				return files.Node{}, err
+			}
+			paths = append(paths, p)
+		}
+		a["paths"] = paths
+	default:
+		return files.Node{}, fault.Invalid("bad_from", "A new PDF is blank, from text or from pictures")
+	}
+	if _, err := run(ctx, j, step("doc_create", a), step("doc_save", map[string]any{"doc": 1, "path": "out.pdf"})); err != nil {
+		return files.Node{}, err
+	}
+	return s.writeNew(ctx, u, j, "out.pdf", in.Folder, pdfName(name))
+}
+
+// pictureExts are the picture types the engine places on pages.
+var pictureExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".tif": true, ".tiff": true, ".gif": true, ".bmp": true}
+
+// convertedExts are picture types the picture engine turns into one the
+// PDF engine places: photos from phones (HEIC, HEIF) and the web's own
+// kinds (WebP, AVIF).
+var convertedExts = map[string]bool{".heic": true, ".heif": true, ".webp": true, ".avif": true}
+
+// stagePicture copies the picture file id into the job as name plus its
+// extension and returns that name. HEIC, WebP and AVIF pictures, and
+// JPEGs a camera stored turned (EXIF orientation), go through the
+// picture engine first, so the page shows them upright: as JPEG, or as
+// PNG when they have transparency.
+func (s *Service) stagePicture(ctx context.Context, u files.User, j *pdfengine.Job, id int64, name string) (string, error) {
+	n, err := s.node(ctx, u, id, true)
+	if err != nil {
+		return "", err
+	}
+	ext := strings.ToLower(path.Ext(n.Name))
+	native := pictureExts[ext]
+	if !native && !convertedExts[ext] {
+		return "", fault.Invalid("not_image", n.Name+" is not a picture a page can hold (PNG, JPEG, HEIC, WebP, AVIF, TIFF, GIF or BMP)")
+	}
+	if (ext == ".jpg" || ext == ".jpeg" || !native) && s.images.Enabled() {
+		r, _, err := s.files.Read(ctx, u, n.Path, 0, -1)
+		if err != nil {
+			return "", err
+		}
+		info, err := s.images.Info(ctx, io.LimitReader(r, MaxInput))
+		r.Close()
+		if err != nil {
+			return "", fault.Invalid("not_image", n.Name+" cannot be read as a picture")
+		}
+		if native && info.Orientation <= 1 {
+			return name + ext, s.stage(ctx, u, j, n, name+ext)
+		}
+		format, out := imageops.JPEG, ".jpg"
+		if info.Alpha {
+			format, out = imageops.PNG, ".png"
+		}
+		r, _, err = s.files.Read(ctx, u, n.Path, 0, -1)
+		if err != nil {
+			return "", err
+		}
+		defer r.Close()
+		res, err := s.images.Render(ctx, io.LimitReader(r, MaxInput), imageops.Recipe{Output: imageops.Output{Format: format, Quality: 92}}, nil, 0)
+		if err != nil {
+			return "", err
+		}
+		defer res.Close()
+		return name + out, j.Put(name+out, res.File, MaxInput)
+	}
+	if !native {
+		return "", fault.New(503, "images_off", n.Name+" needs the picture engine, which is not set up on this server")
+	}
+	return name + ext, s.stage(ctx, u, j, n, name+ext)
+}
+
+// maxPNG bounds a picture sent with a change (a signature).
+const maxPNG = 1 << 20
+
+// stagePNG puts a picture sent with change i into the job, once it is
+// checked to be a real PNG of sensible size: its bytes go into the PDF.
+func stagePNG(j *pdfengine.Job, i int, data []byte) (string, error) {
+	if len(data) > maxPNG {
+		return "", fault.Invalid("bad_picture", "The picture is larger than 1 MB")
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width < 8 || cfg.Height < 8 || cfg.Width > 4000 || cfg.Height > 4000 {
+		return "", fault.Invalid("bad_picture", "The picture is not a PNG of 8 to 4000 pixels a side")
+	}
+	name := "file" + strconv.Itoa(i) + ".png"
+	return name, j.PutBytes(name, data)
+}
+
+// Recent lists the PDFs u changed or opened most recently.
+func (s *Service) Recent(ctx context.Context, u files.User) ([]files.Node, error) {
+	nodes, err := s.files.Recent(ctx, u, 100)
+	if err != nil {
+		return nil, err
+	}
+	out := []files.Node{}
+	for _, n := range nodes {
+		if isPDF(n) && len(out) < 20 {
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}
+
+// pageList writes pages as "1-3, 7".
+func pageList(pages []int) string {
+	var b strings.Builder
+	for i := 0; i < len(pages); i++ {
+		k := i
+		for k+1 < len(pages) && pages[k+1] == pages[k]+1 {
+			k++
+		}
+		if b.Len() > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(strconv.Itoa(pages[i]))
+		if k > i {
+			b.WriteString("-" + strconv.Itoa(pages[k]))
+		}
+		i = k
+	}
+	return b.String()
+}

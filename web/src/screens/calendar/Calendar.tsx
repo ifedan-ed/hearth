@@ -1,0 +1,380 @@
+// Calendar: the frame (the calendars beside, the toolbar above) around the
+// day, week, month and agenda views, and everything they share: which
+// days are shown, the occurrences in them, the display time zone, moving
+// events, the editor, keyboard shortcuts and live updates. Loaded on first
+// visit, with its own styles.
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ApiError, type Boot } from '../../api/client'
+import { on, onCatchUp } from '../../lib/events'
+import { usePhone } from '../../lib/media'
+import { navigate, useSearch } from '../../lib/router'
+import { useUsable } from '../../lib/usable'
+import { Button, Dialog, IconButton, Loading, toast } from '../../ui/ui'
+import { AppFrame, NavToggle } from '../../ui/layout'
+import { Agenda } from './Agenda'
+import { capi, DECK_CALENDAR, deckDue, isCalendar, type Collection, type Ev, type Occ, type Scope } from './capi'
+import { MonthView } from './MonthView'
+import { Sidebar } from './Sidebar'
+import { TimeGrid } from './TimeGrid'
+import {
+  addDays, addMonths, browserZone, dayStart, format, formatDay, instantOf, parseDay, parseWall, startOfMonth, startOfWeek, today, validZone,
+  wallAt, wallString, weekStartFor, zoneOrDisplay,
+} from './tz'
+import './calendar.css'
+import '../../ui/shared.css'
+
+// The editor is the heaviest part; it loads when first opened.
+const Editor = lazy(() => import('./Editor'))
+
+export type View = 'day' | 'week' | 'month' | 'agenda'
+const views: { id: View; label: string; key: string }[] = [
+  { id: 'day', label: 'Day', key: 'd' },
+  { id: 'week', label: 'Week', key: 'w' },
+  { id: 'month', label: 'Month', key: 'm' },
+  { id: 'agenda', label: 'Agenda', key: 'a' },
+]
+
+// AGENDA_DAYS is how far the agenda looks ahead.
+export const AGENDA_DAYS = 31
+
+// What the editor is opened on: an existing occurrence, or a new event.
+export type Editing =
+  | { kind: 'open'; occ: Occ }
+  | { kind: 'new'; start: number; end: number; allDay: boolean; day?: string; endDay?: string; attendees?: string[] }
+
+// A move asked of the views: whole days and/or minutes, of the start
+// (moving) or the end only (resizing).
+export type Move = { days: number; minutes: number; resize: boolean }
+
+// Context the views share (passed down as one object).
+export type Ctx = {
+  tz: string
+  today: string
+  weekStart: number
+  colorOf: (o: Occ) => string
+  writable: (o: Occ) => boolean
+  open: (o: Occ) => void
+  create: (e: Extract<Editing, { kind: 'new' }>) => void
+  move: (o: Occ, m: Move) => void
+}
+
+const stored = (k: string) => {
+  try { return localStorage.getItem(k) } catch { return null }
+}
+const store = (k: string, v: string) => {
+  try { localStorage.setItem(k, v) } catch { /* private mode */ }
+}
+
+// parsePath reads /calendar/<view>/<day>.
+function parsePath(path: string, tz: string, phone: boolean): { view: View; day: string } {
+  const [, , v, d] = path.split('/')
+  const view = (views.some((x) => x.id === v) ? v : stored('hearth.calendar.view') ?? (phone ? 'day' : 'week')) as View
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(d ?? '') ? d : today(tz)
+  return { view: views.some((x) => x.id === view) ? view : 'week', day }
+}
+
+// rangeOf is the days a view shows: [first, first + count).
+export function rangeOf(view: View, day: string, weekStart: number): { first: string; count: number } {
+  switch (view) {
+    case 'day': return { first: day, count: 1 }
+    case 'week': return { first: startOfWeek(day, weekStart), count: 7 }
+    case 'month': return { first: startOfWeek(startOfMonth(day), weekStart), count: 42 }
+    default: return { first: day, count: AGENDA_DAYS }
+  }
+}
+
+export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
+  const hasDeck = boot.apps.some((a) => a.id === 'deck')
+  const phone = usePhone()
+  const [tz, setTz] = useState(browserZone())
+  const weekStart = useMemo(() => weekStartFor(), [])
+  const { view, day } = parsePath(path, tz, phone)
+  const [collections, setCollections] = useState<Collection[] | null>(null)
+  const [events, setEvents] = useState<Occ[] | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const [editing, setEditing] = useState<Editing | null>(null)
+  const [scopeAsk, setScopeAsk] = useState<{ verb: string; following: boolean; resolve: (s: Scope | null) => void } | null>(null)
+  const range = rangeOf(view, day, weekStart)
+  const from = dayStart(range.first, tz)
+  const to = dayStart(addDays(range.first, range.count), tz)
+  const todayDay = today(tz)
+
+  // /calendar/new?attendee=… (a person card's "Schedule a meeting"): a
+  // new event with them invited, then the usual view underneath.
+  useEffect(() => {
+    if (path.split('/')[2] !== 'new') return
+    const who = new URLSearchParams(location.search).getAll('attendee').filter(Boolean)
+    const w = wallAt(Date.now(), tz)
+    const s = instantOf({ ...w, h: Math.min(w.h + 1, 23), mi: 0, s: 0 }, tz)
+    setEditing({ kind: 'new', start: s, end: s + 3600_000, allDay: false, attendees: who })
+    navigate(`/calendar/${view}/${day}`, true)
+    // Only when arriving on that address.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path])
+
+  // The display zone: the person's setting, else the browser's.
+  useEffect(() => {
+    capi.timeZone().then((z) => { if (z && validZone(z)) setTz(z) }).catch(() => {})
+  }, [])
+
+  const loadCollections = useCallback(async () => {
+    try {
+      setCollections(await capi.collections())
+    } catch (e) {
+      setError(e)
+    }
+  }, [])
+  useEffect(() => { void loadCollections() }, [loadCollections])
+
+  // Occurrences for the days shown. The last ones stay on screen while
+  // the next load, so nothing jumps; a newer request cancels an older one.
+  const req = useRef<AbortController | null>(null)
+  const loadEvents = useCallback(async () => {
+    req.current?.abort()
+    const ac = new AbortController()
+    req.current = ac
+    try {
+      // Deck's due cards come too, when the person has Deck.
+      const [list, cards] = await Promise.all([capi.events(from, to, ac.signal), hasDeck ? deckDue(from, to, ac.signal) : []])
+      if (!ac.signal.aborted) {
+        setEvents([...list, ...cards])
+        setError(null)
+      }
+    } catch (e) {
+      if (!ac.signal.aborted && !(e instanceof DOMException)) setError(e)
+    }
+  }, [from, to, hasDeck])
+  useEffect(() => { void loadEvents() }, [loadEvents])
+  useUsable(events !== null && collections !== null)
+
+  // ?event=<calendar>/<uri>/<recurrence id> (a cited event, from the
+  // Copilot): that event opens once its day's events are in. Read on
+  // each new address (Calendar may already be open beside the panel);
+  // the address keeps it, so a reload or a copied link opens it again.
+  const wantedEvent = useRef<string | null>(null)
+  const search = useSearch()
+  const [eventTick, setEventTick] = useState(0)
+  useEffect(() => {
+    wantedEvent.current = new URLSearchParams(search).get('event')
+    setEventTick((n) => n + 1)
+  }, [search])
+  useEffect(() => {
+    const w = wantedEvent.current
+    if (!w || !events) return
+    const parts = w.split('/')
+    const cal = Number(parts.shift())
+    const rid = parts.pop() ?? ''
+    const uri = parts.join('/')
+    const occ = events.find((o) => o.calendarId === cal && o.uri === uri && (!rid || o.recurrenceId === rid))
+    // Not among these: the day's own load is still to come.
+    if (!occ) return
+    wantedEvent.current = null
+    setEditing({ kind: 'open', occ })
+  }, [events, eventTick])
+
+  // Live: a change anywhere (another tab, a phone, someone sharing) shows
+  // here within a moment.
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined
+    const later = (f: () => void) => {
+      clearTimeout(t)
+      t = setTimeout(f, 250)
+    }
+    const offs = [
+      on('pim.object', () => later(() => void loadEvents())),
+      on('pim.collection', () => later(() => { void loadCollections(); void loadEvents() })),
+      on('pim.inbox', () => later(() => void loadEvents())),
+      on('deck', () => later(() => void loadEvents())),
+      // The stream back after failing (a restart, a phone waking).
+      onCatchUp(() => later(() => { void loadCollections(); void loadEvents() })),
+    ]
+    return () => {
+      clearTimeout(t)
+      offs.forEach((f) => f())
+    }
+  }, [loadEvents, loadCollections])
+
+  const byId = useMemo(() => new Map((collections ?? []).map((c) => [c.id, c])), [collections])
+  const visible = useMemo(() => new Set([DECK_CALENDAR, ...(collections ?? []).filter((c) => isCalendar(c) && !c.hidden).map((c) => c.id)]), [collections])
+  const shown = useMemo(() => (events ?? []).filter((e) => visible.has(e.calendarId)), [events, visible])
+
+  const go = useCallback((v: View, d: string, replace = false) => {
+    store('hearth.calendar.view', v)
+    navigate(`/calendar/${v}/${d}`, replace)
+  }, [])
+  const step = useCallback((n: number) => {
+    switch (view) {
+      case 'day': return go(view, addDays(day, n))
+      case 'week': return go(view, addDays(day, 7 * n))
+      case 'month': return go(view, addMonths(day, n))
+      default: return go(view, addDays(day, AGENDA_DAYS * n))
+    }
+  }, [view, day, go])
+
+  // following: whether "This and following" is a choice (an answer to an
+  // invitation is for one occurrence or the series, never a split).
+  const askScope = (verb: string, following = true) => new Promise<Scope | null>((resolve) => setScopeAsk({ verb, following, resolve }))
+
+  // move shifts an occurrence: optimistic on screen, then saved; put back
+  // if the server refuses.
+  const move = useCallback(async (o: Occ, m: Move) => {
+    if (!m.days && !m.minutes) return
+    const scope: Scope | null = o.recurring ? await askScope('Move') : 'all'
+    if (!scope) return
+    const before = events
+    const shift = (t: number, days: number, minutes: number) => {
+      const w = wallAt(t, tz)
+      const d = parseDay(addDays(`${String(w.y).padStart(4, '0')}-${String(w.m).padStart(2, '0')}-${String(w.d).padStart(2, '0')}`, days))
+      return instantOf({ ...w, ...d, h: 0, mi: 0, s: 0 }, tz) + (w.h * 60 + w.mi + minutes) * 60_000
+    }
+    const ns = m.resize ? Date.parse(o.start) : shift(Date.parse(o.start), m.days, m.minutes)
+    let ne = shift(Date.parse(o.end), m.days, m.minutes)
+    if (ne <= ns) ne = ns + 15 * 60_000
+    const moved: Occ = { ...o, start: new Date(ns).toISOString(), end: new Date(ne).toISOString() }
+    if (o.allDay && o.day && o.endDay) {
+      moved.day = m.resize ? o.day : addDays(o.day, m.days)
+      moved.endDay = addDays(o.endDay, m.days)
+      if (moved.endDay <= moved.day) moved.endDay = addDays(moved.day, 1)
+    }
+    setEvents((xs) => xs?.map((x) => (x === o ? moved : x)) ?? null)
+    try {
+      const ev = await capi.event(o.calendarId, o.uri, o.recurrenceId)
+      const next: Ev = { ...ev }
+      if (ev.allDay) {
+        next.start = moved.day ?? addDays(ev.start, m.days)
+        next.end = moved.endDay ?? addDays(ev.end, m.days)
+      } else {
+        const sz = zoneOrDisplay(ev.timeZone, tz)
+        const ez = zoneOrDisplay(ev.endTimeZone || ev.timeZone, tz)
+        next.start = wallString(wallAt(ns, sz))
+        next.end = wallString(wallAt(ne, ez))
+      }
+      await capi.update(o.calendarId, o.uri, next, scope, o.recurrenceId, ev.etag)
+      void loadEvents()
+    } catch (e) {
+      setEvents(before)
+      toast(e instanceof ApiError ? e.message : 'Could not move the event')
+    }
+  }, [events, tz, loadEvents])
+
+  const ctx = useMemo(() => ({
+    tz, today: todayDay, weekStart,
+    colorOf: (o: Occ) => o.color || byId.get(o.calendarId)?.color || '#0082c9',
+    writable: (o: Occ) => !!byId.get(o.calendarId)?.writable && !o.private,
+    open: (o: Occ) => (o.calendarId === DECK_CALENDAR ? navigate('/deck/board/' + o.uri.split('-').slice(1).join('/card/')) : setEditing({ kind: 'open', occ: o })),
+    create: (e: Extract<Editing, { kind: 'new' }>) => setEditing(e),
+    move: (o: Occ, m: Move) => void move(o, m),
+  }), [tz, todayDay, weekStart, byId, move])
+
+  // newAt opens the editor on a new event at the next whole hour of a day.
+  const newEvent = useCallback(() => {
+    const now = Date.now()
+    const d = view === 'month' || view === 'agenda' ? (day === todayDay ? todayDay : day) : day
+    const w = wallAt(now, tz)
+    const h = d === todayDay ? Math.min(w.h + 1, 23) : 9
+    const s = instantOf({ ...parseWall(d), h, mi: 0, s: 0 }, tz)
+    setEditing({ kind: 'new', start: s, end: s + 3600_000, allDay: false })
+  }, [view, day, todayDay, tz])
+
+  // Keyboard shortcuts, as Nextcloud's calendar has them.
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || editing || scopeAsk) return
+      const t = e.target as HTMLElement
+      if (t.closest('input, textarea, select, [contenteditable], dialog')) return
+      const v = views.find((x) => x.key === e.key || (x.id === 'agenda' && e.key === 'l'))
+      if (v) { e.preventDefault(); go(v.id, day) }
+      else if (e.key === 't') { e.preventDefault(); go(view, todayDay) }
+      else if (e.key === 'ArrowLeft' || e.key === 'k' || e.key === 'p') { e.preventDefault(); step(-1) }
+      else if (e.key === 'ArrowRight' || e.key === 'j' || e.key === 'n') { e.preventDefault(); step(1) }
+      else if (e.key === 'c') { e.preventDefault(); newEvent() }
+    }
+    addEventListener('keydown', k)
+    return () => removeEventListener('keydown', k)
+  }, [view, day, todayDay, editing, scopeAsk, go, step, newEvent])
+
+  useEffect(() => {
+    document.title = 'Calendar - Hearth'
+  }, [])
+
+  const title = useMemo(() => {
+    const last = addDays(range.first, range.count - 1)
+    switch (view) {
+      case 'day': return formatDay(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+      case 'week': {
+        const sameMonth = range.first.slice(0, 7) === last.slice(0, 7)
+        return sameMonth ? formatDay(range.first, { month: 'long', year: 'numeric' })
+          : `${formatDay(range.first, { month: 'short' })} – ${formatDay(last, { month: 'short', year: 'numeric' })}`
+      }
+      case 'month': return formatDay(day, { month: 'long', year: 'numeric' })
+      default: return `${formatDay(range.first, { day: 'numeric', month: 'short' })} – ${formatDay(last, { day: 'numeric', month: 'short', year: 'numeric' })}`
+    }
+  }, [view, day, range.first, range.count])
+
+  const writableCals = (collections ?? []).filter((c) => isCalendar(c) && c.writable)
+
+  return (
+    <AppFrame className="cal" navigation={
+      <Sidebar boot={boot} collections={collections} setCollections={setCollections} reload={() => { void loadCollections(); void loadEvents() }}
+        tz={tz} day={day} range={range} todayDay={todayDay} weekStart={weekStart} onDay={(d) => go(view === 'agenda' ? 'day' : view, d)}
+        open={(o) => setEditing({ kind: 'open', occ: o })} />
+    }>
+      <div className="cal-main">
+        <div className="cal-bar">
+          <NavToggle />
+          <Button onClick={() => go(view, todayDay)} title="Today (t)">Today</Button>
+          <div className="cal-steps">
+            <IconButton icon="back" label="Previous" onClick={() => step(-1)} />
+            <IconButton icon="chevron" label="Next" onClick={() => step(1)} />
+          </div>
+          <h1 className="cal-title" aria-live="polite">{title}</h1>
+          <div className="segmented cal-views" role="tablist" aria-label="View">
+            {views.map((v) => (
+              <button key={v.id} role="tab" aria-selected={view === v.id} title={`${v.label} (${v.key})`} onClick={() => go(v.id, day)}>{v.label}</button>
+            ))}
+          </div>
+          <Button kind="primary" icon="plus" className="cal-new" onClick={newEvent} disabled={!writableCals.length} title="New event (c)" aria-label="New event">
+            <span className="label-text">New event</span>
+          </Button>
+        </div>
+        {error !== null && <div className="error-text cal-error" role="alert">{error instanceof ApiError ? error.message : 'Could not load the calendar'}</div>}
+        {events === null || collections === null ? <Loading /> : (
+          <>
+            {(view === 'day' || view === 'week') && <TimeGrid ctx={ctx} first={range.first} count={range.count} events={shown} phone={phone} />}
+            {view === 'month' && <MonthView ctx={ctx} first={range.first} month={day.slice(0, 7)} events={shown} phone={phone} onDay={(d) => go('day', d)} />}
+            {view === 'agenda' && <Agenda ctx={ctx} first={range.first} count={range.count} events={shown} />}
+          </>
+        )}
+        <p className="cal-zone muted">{zoneLabel(tz)}</p>
+      </div>
+      {editing && (
+        <Suspense fallback={null}>
+          <Editor editing={editing} tz={tz} me={boot.user?.email ?? ''} collections={collections ?? []} askScope={askScope}
+            close={(changed) => { setEditing(null); if (changed) void loadEvents() }} />
+        </Suspense>
+      )}
+      <ScopeDialog ask={scopeAsk} done={(s) => { scopeAsk?.resolve(s); setScopeAsk(null) }} />
+    </AppFrame>
+  )
+}
+
+// zoneLabel writes "Times in Europe/Berlin (GMT+1)".
+function zoneLabel(tz: string): string {
+  const off = format(Date.now(), tz, { timeZoneName: 'shortOffset' }).split(' ').pop()
+  return `Times in ${tz.replace(/_/g, ' ')} (${off})`
+}
+
+// ScopeDialog asks which occurrences of a series a change is for.
+function ScopeDialog({ ask, done }: { ask: { verb: string; following: boolean } | null; done: (s: Scope | null) => void }) {
+  return (
+    <Dialog open={ask !== null} title={`${ask?.verb ?? ''} a repeating event`} onClose={() => done(null)}>
+      <p>This event repeats. Which ones?</p>
+      <div className="scope-choices">
+        <Button onClick={() => done('this')} autoFocus>This event</Button>
+        {ask?.following !== false && <Button onClick={() => done('following')}>This and following</Button>}
+        <Button onClick={() => done('all')}>All events</Button>
+      </div>
+    </Dialog>
+  )
+}
+

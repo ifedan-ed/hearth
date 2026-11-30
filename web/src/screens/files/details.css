@@ -1,0 +1,74 @@
+/* A file's details pane (Details.tsx): the summary, then the sections as
+   full-width headers that open in place. Loaded with the pane, never on
+   the first page. Sizes that content loads into are fixed (the preview's
+   box), so nothing below jumps when it arrives. */
+
+/* The head (icon, name, Close) stays in view while the pane scrolls. */
+.app-sidebar:has(.details-pane) > .app-sidebar-head { position: sticky; top: 0; z-index: 2; background: var(--surface); padding-bottom: 8px; }
+.details-pane { display: flex; flex-direction: column; gap: 0; margin: -12px -12px 0; }
+
+/* ---- summary ---- */
+.dp-summary { display: flex; flex-direction: column; gap: 16px; padding: 4px 16px 16px; }
+.dp-preview { aspect-ratio: 16 / 10; display: grid; place-items: center; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.dp-preview img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.dp-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: var(--font-size-300); }
+.dp-facts dt { color: var(--muted); }
+.dp-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+/* ---- sections ---- */
+.dp-sections { border-top: 1px solid var(--border); }
+.dp-section { border-bottom: 1px solid var(--border); }
+.dp-head { margin: 0; font-size: var(--font-size-400); font-weight: 600; }
+.dp-head button {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 12px 0 16px;
+  border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+@media (hover: hover) { .dp-head button:hover { background: var(--surface-2); } }
+.dp-head button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.dp-label { flex: 1; min-width: 0; }
+.dp-count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 8px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--muted); font-size: var(--font-size-200); font-weight: 500; }
+.dp-head svg { flex: none; color: var(--muted); transition: transform var(--duration-fast) var(--ease-out); }
+.dp-head button[aria-expanded='true'] svg { transform: rotate(180deg); }
+.dp-body { display: flex; flex-direction: column; gap: 12px; padding: 0 16px 16px; }
+.dp-body[hidden] { display: none; }
+
+/* A field with its button on one line (a tag, a version's name). */
+.dp-inline { display: flex; align-items: center; gap: 6px; }
+.dp-field { flex: 1; min-width: 0; min-height: 36px; padding: 0 10px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+
+/* The activity and comments lists, with each person's picture. */
+.details-pane .feed li { align-items: flex-start; }
+.details-pane .feed .avatar { flex: none; margin-top: 1px; }
+
+/* ---- versions ---- */
+.dp-versions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.dp-version { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 6px 0; border-top: 1px solid var(--border); }
+.dp-version:first-child { border-top: 0; }
+.dp-version .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dp-version-when { font-size: var(--font-size-300); }
+.dp-version.current .dp-version-when { font-weight: 500; }
+.dp-version-label { align-self: flex-start; margin-top: 2px; }
+.dp-version .dp-inline { margin-top: 6px; }
+.dp-version-actions { display: flex; flex: none; }
+
+/* ---- comparing a version (a dialog) ---- */
+.dp-compare { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dp-compare-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: var(--font-size-300); }
+.dp-compare-arrow { color: var(--muted); }
+.dp-compare-counts { margin-left: auto; font-variant-numeric: tabular-nums; }
+.dp-compare-counts .added { color: var(--ok); }
+.dp-compare-counts .removed { color: var(--danger); }
+.dp-diff { border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: auto; max-height: calc(65 * var(--dvh)); font-size: var(--font-size-300); background: var(--surface); }
+.dp-diff-line { display: grid; grid-template-columns: 3.5em 3.5em 1.5em 1fr; min-width: max-content; }
+.dp-diff-line .n { color: var(--muted); text-align: right; padding-right: 8px; user-select: none; font-variant-numeric: tabular-nums; }
+.dp-diff-line .sign { text-align: center; user-select: none; }
+.dp-diff-line code { white-space: pre; padding-right: 12px; font-size: inherit; }
+.dp-diff-line.added { background: color-mix(in srgb, var(--ok) 14%, var(--surface)); }
+.dp-diff-line.removed { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); }
+.dp-diff-skip { padding: 4px 12px; color: var(--muted); background: var(--surface-2); font-size: var(--font-size-200); }
+
+/* ---- phones: a full-height sheet over the header ---- */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .app-sidebar-slot:has(.details-pane) { inset: 0 0 var(--kb) 0; z-index: 40; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); box-shadow: none; }
+  .dp-head button { min-height: 52px; }
+}

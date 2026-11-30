@@ -1,0 +1,34 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "Press "
+        },
+        {
+          "type": "markdownInline",
+          "attrs": {
+            "source": "\u003ckbd\u003e"
+          }
+        },
+        {
+          "type": "text",
+          "text": "Ctrl"
+        },
+        {
+          "type": "markdownInline",
+          "attrs": {
+            "source": "\u003c/kbd\u003e"
+          }
+        },
+        {
+          "type": "text",
+          "text": "."
+        }
+      ]
+    }
+  ]
+}

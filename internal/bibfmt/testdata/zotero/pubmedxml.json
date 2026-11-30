@@ -1,0 +1,147 @@
+[
+ {
+  "case": 1,
+  "input": "<?xml version=\"1.0\"?>\n<!DOCTYPE PubmedArticleSet PUBLIC \"-//NLM//DTD PubMedArticle, 1st January 2015//EN\" \"http://www.ncbi.nlm.nih.gov/corehtml/query/DTD/pubmed_150101.dtd\">\n<PubmedArticleSet>\n<PubmedBookArticle>\n    <BookDocument>\n        <PMID>20821847</PMID>\n        <ArticleIdList>\n            <ArticleId IdType=\"bookaccession\">NBK22</ArticleId>\n        </ArticleIdList>\n        <Book>\n            <Publisher>\n                <PublisherName>BIOS Scientific Publishers</PublisherName>\n                <PublisherLocation>Oxford</PublisherLocation>\n            </Publisher>\n            <BookTitle book=\"endocrin\">Endocrinology: An Integrated Approach</BookTitle>\n            <PubDate>\n                <Year>2001</Year>\n            </PubDate>\n            <AuthorList Type=\"authors\">\n                <Author>\n                    <LastName>Nussey</LastName>\n                    <ForeName>Stephen</ForeName>\n                    <Initials>S</Initials>\n                </Author>\n                <Author>\n                    <LastName>Whitehead</LastName>\n                    <ForeName>Saffron</ForeName>\n                    <Initials>S</Initials>\n                </Author>\n            </AuthorList>\n            <Isbn>1859962521</Isbn>\n        </Book>\n        <Language>eng</Language>\n        <Abstract>\n            <AbstractText>Endocrinology has been written to meet the requirements of today's trainee doctors and the demands of an increasing number of degree courses in health and biomedical sciences, and allied subjects. It is a truly integrated text using large numbers of real clinical cases to introduce the basic biochemistry, physiology and pathophysiology underlying endocrine disorders and also the principles of clinical diagnosis and treatment. The increasing importance of the molecular and genetic aspects of endocrinology in relation to clinical medicine is explained.</AbstractText>\n            <CopyrightInformation>Copyright © 2001, BIOS Scientific Publishers Limited</CopyrightInformation>\n        </Abstract>\n        <Sections>\n            <Section>\n                <SectionTitle book=\"endocrin\" part=\"A2\">Preface</SectionTitle>\n            </Section>\n            <Section>\n                <LocationLabel Type=\"chapter\">Chapter 1</LocationLabel>\n                <SectionTitle book=\"endocrin\" part=\"A3\">Principles of endocrinology</SectionTitle>\n            </Section>\n            <Section>\n                <LocationLabel Type=\"chapter\">Chapter 2</LocationLabel>\n                <SectionTitle book=\"endocrin\" part=\"A43\">The endocrine pancreas</SectionTitle>\n            </Section>\n            <Section>\n                <LocationLabel Type=\"chapter\">Chapter 3</LocationLabel>\n                <SectionTitle book=\"endocrin\" part=\"A235\">The thyroid gland</SectionTitle>\n            </Section>\n            <Section>\n                <LocationLabel Type=\"chapter\">Chapter 4</LocationLabel>\n                <SectionTitle book=\"endocrin\" part=\"A442\">The adrenal gland</SectionTitle>\n            </Section>\n            <Section>\n                <LocationLabel Type=\"chapter\">Chapter 5</LocationLabel>\n                <SectionTitle book=\"endocrin\" part=\"A742\">The parathyroid glands and vitamin D</SectionTitle>\n            </Section>\n            <Section>\n                <LocationLabel Type=\"chapter\">Chapter 6</LocationLabel>\n                <SectionTitle book=\"endocrin\" part=\"A972\">The gonad</SectionTitle>\n            </Section>\n            <Section>\n                <LocationLabel Type=\"chapter\">Chapter 7</LocationLabel>\n                <SectionTitle book=\"endocrin\" part=\"A1257\">The pituitary gland</SectionTitle>\n            </Section>\n            <Section>\n                <LocationLabel Type=\"chapter\">Chapter 8</LocationLabel>\n                <SectionTitle book=\"endocrin\" part=\"A1527\">Cardiovascular and renal endocrinology</SectionTitle>\n            </Section>\n        </Sections>\n    </BookDocument>\n    <PubmedBookData>\n        <History>\n            <PubMedPubDate PubStatus=\"pubmed\">\n                <Year>2010</Year>\n                <Month>9</Month>\n                <Day>8</Day>\n                <Hour>6</Hour>\n                <Minute>0</Minute>\n            </PubMedPubDate>\n            <PubMedPubDate PubStatus=\"medline\">\n                <Year>2010</Year>\n                <Month>9</Month>\n                <Day>8</Day>\n                <Hour>6</Hour>\n                <Minute>0</Minute>\n            </PubMedPubDate>\n            <PubMedPubDate PubStatus=\"entrez\">\n                <Year>2010</Year>\n                <Month>9</Month>\n                <Day>8</Day>\n                <Hour>6</Hour>\n                <Minute>0</Minute>\n            </PubMedPubDate>\n        </History>\n        <PublicationStatus>ppublish</PublicationStatus>\n        <ArticleIdList>\n            <ArticleId IdType=\"pubmed\">20821847</ArticleId>\n        </ArticleIdList>\n    </PubmedBookData>\n</PubmedBookArticle>\n\n</PubmedArticleSet>\n",
+  "items": [
+   {
+    "itemType": "book",
+    "title": "Endocrinology: An Integrated Approach",
+    "creators": [
+     {
+      "firstName": "Stephen",
+      "lastName": "Nussey",
+      "creatorType": "author"
+     },
+     {
+      "firstName": "Saffron",
+      "lastName": "Whitehead",
+      "creatorType": "author"
+     }
+    ],
+    "date": "2001",
+    "ISBN": "1859962521",
+    "abstractNote": "Endocrinology has been written to meet the requirements of today's trainee doctors and the demands of an increasing number of degree courses in health and biomedical sciences, and allied subjects. It is a truly integrated text using large numbers of real clinical cases to introduce the basic biochemistry, physiology and pathophysiology underlying endocrine disorders and also the principles of clinical diagnosis and treatment. The increasing importance of the molecular and genetic aspects of endocrinology in relation to clinical medicine is explained.",
+    "callNumber": "NBK22",
+    "extra": "PMID: 20821847",
+    "language": "eng",
+    "place": "Oxford",
+    "publisher": "BIOS Scientific Publishers",
+    "rights": "Copyright © 2001, BIOS Scientific Publishers Limited",
+    "url": "http://www.ncbi.nlm.nih.gov/books/NBK22/",
+    "attachments": [],
+    "tags": [],
+    "notes": []
+   }
+  ]
+ },
+ {
+  "case": 6,
+  "input": "<?xml version=\"1.0\"?>\n<!DOCTYPE PubmedArticleSet PUBLIC \"-//NLM//DTD PubMedArticle, 1st January 2015//EN\" \"http://www.ncbi.nlm.nih.gov/corehtml/query/DTD/pubmed_150101.dtd\">\n<PubmedArticleSet>\n<PubmedArticle>\n    <MedlineCitation Status=\"In-Process\" Owner=\"NLM\">\n        <PMID Version=\"1\">29292925</PMID>\n        <DateRevised>\n            <Year>2018</Year>\n            <Month>01</Month>\n            <Day>02</Day>\n        </DateRevised>\n        <Article PubModel=\"Electronic\">\n            <Journal>\n                <ISSN IssnType=\"Electronic\">1652-7518</ISSN>\n                <JournalIssue CitedMedium=\"Internet\">\n                    <Volume>114</Volume>\n                    <PubDate>\n                        <Year>2017</Year>\n                        <Month>Nov</Month>\n                        <Day>09</Day>\n                    </PubDate>\n                </JournalIssue>\n                <Title>Lakartidningen</Title>\n                <ISOAbbreviation>Lakartidningen</ISOAbbreviation>\n            </Journal>\n            <ArticleTitle/>\n            <ELocationID EIdType=\"pii\" ValidYN=\"Y\">EWLS</ELocationID>\n            <Abstract>\n                <AbstractText>Mental illness and terrorism There is little evidence supporting the concept of mental illness as a part of, or reason behind radicalization towards violent extremism and terrorism. There is weak evidence that lone gunmen, particularly those involved in school shootings, may suffer from mental illness to a larger degree than the general population, whereas organized terrorist groups such as jihadists and right-wing extremists seem to avoid mentally unstable individuals. Clinical use of the instruments developed for screening and risk assessment of individuals suspected of radicalization towards violent extremism will compromise the trust placed in the Swedish health care system by the citizens it is there to serve. The usage of empirically grounded risk assessment instruments should be restricted to forensic psychiatric clinics. Individuals at risk of radicalization towards violent extremism who present signs and symptoms of mental illness should be offered psychiatric treatment.</AbstractText>\n            </Abstract>\n            <AuthorList CompleteYN=\"Y\">\n                <Author ValidYN=\"Y\">\n                    <LastName>Köhler</LastName>\n                    <ForeName>Per</ForeName>\n                    <Initials>P</Initials>\n                    <AffiliationInfo>\n                        <Affiliation>n/a - Vuxenpsykiatrin Malmö Malmö, Sweden n/a - Vuxenpsykiatrin Malmö Malmö, Sweden.</Affiliation>\n                    </AffiliationInfo>\n                </Author>\n                <Author ValidYN=\"Y\">\n                    <LastName>Krona</LastName>\n                    <ForeName>Hedvig</ForeName>\n                    <Initials>H</Initials>\n                    <AffiliationInfo>\n                        <Affiliation>Lunds Universitet - Medicinska fakulteten Lund, Sweden Lunds Universitet - Medicinska fakulteten Lund, Sweden.</Affiliation>\n                    </AffiliationInfo>\n                </Author>\n                <Author ValidYN=\"Y\">\n                    <LastName>Josefsson</LastName>\n                    <ForeName>Johanna</ForeName>\n                    <Initials>J</Initials>\n                    <AffiliationInfo>\n                        <Affiliation>Psykiatri Skåne - Vuxenpsykiatriska kliniken Malmö Malmö, Sweden Psykiatri Skåne - Vuxenpsykiatriska kliniken Malmö Malmö, Sweden.</Affiliation>\n                    </AffiliationInfo>\n                </Author>\n            </AuthorList>\n            <Language>swe</Language>\n            <PublicationTypeList>\n                <PublicationType UI=\"D004740\">English Abstract</PublicationType>\n                <PublicationType UI=\"D016428\">Journal Article</PublicationType>\n            </PublicationTypeList>\n            <VernacularTitle>Psykisk ohälsa, radikalisering och terrorism - Inget säkert samband har kunnat påvisas.</VernacularTitle>\n            <ArticleDate DateType=\"Electronic\">\n                <Year>2017</Year>\n                <Month>11</Month>\n                <Day>09</Day>\n            </ArticleDate>\n        </Article>\n        <MedlineJournalInfo>\n            <Country>Sweden</Country>\n            <MedlineTA>Lakartidningen</MedlineTA>\n            <NlmUniqueID>0027707</NlmUniqueID>\n            <ISSNLinking>0023-7205</ISSNLinking>\n        </MedlineJournalInfo>\n    </MedlineCitation>\n</PubmedArticle>\n\n</PubmedArticleSet>\n",
+  "items": [
+   {
+    "itemType": "journalArticle",
+    "title": "Psykisk ohälsa, radikalisering och terrorism - Inget säkert samband har kunnat påvisas",
+    "creators": [
+     {
+      "firstName": "Per",
+      "lastName": "Köhler",
+      "creatorType": "author"
+     },
+     {
+      "firstName": "Hedvig",
+      "lastName": "Krona",
+      "creatorType": "author"
+     },
+     {
+      "firstName": "Johanna",
+      "lastName": "Josefsson",
+      "creatorType": "author"
+     }
+    ],
+    "date": "2017-11-09",
+    "ISSN": "1652-7518",
+    "PMID": "29292925",
+    "abstractNote": "Mental illness and terrorism There is little evidence supporting the concept of mental illness as a part of, or reason behind radicalization towards violent extremism and terrorism. There is weak evidence that lone gunmen, particularly those involved in school shootings, may suffer from mental illness to a larger degree than the general population, whereas organized terrorist groups such as jihadists and right-wing extremists seem to avoid mentally unstable individuals. Clinical use of the instruments developed for screening and risk assessment of individuals suspected of radicalization towards violent extremism will compromise the trust placed in the Swedish health care system by the citizens it is there to serve. The usage of empirically grounded risk assessment instruments should be restricted to forensic psychiatric clinics. Individuals at risk of radicalization towards violent extremism who present signs and symptoms of mental illness should be offered psychiatric treatment.",
+    "journalAbbreviation": "Lakartidningen",
+    "language": "swe",
+    "pages": "EWLS",
+    "publicationTitle": "Lakartidningen",
+    "volume": "114",
+    "attachments": [],
+    "tags": [],
+    "notes": []
+   }
+  ]
+ },
+ {
+  "case": 8,
+  "input": "<?xml version=\"1.0\" ?>\n<!DOCTYPE PubmedArticleSet PUBLIC \"-//NLM//DTD PubMedArticle, 1st January 2025//EN\" \"https://dtd.nlm.nih.gov/ncbi/pubmed/out/pubmed_250101.dtd\">\n<PubmedArticleSet>\n<PubmedArticle><MedlineCitation Status=\"PubMed-not-MEDLINE\" Owner=\"NLM\"><PMID Version=\"1\">36798302</PMID><DateRevised><Year>2023</Year><Month>07</Month><Day>21</Day></DateRevised><Article PubModel=\"Electronic\"><Journal><ISSN IssnType=\"Electronic\">2692-8205</ISSN><JournalIssue CitedMedium=\"Internet\"><PubDate><Year>2023</Year><Month>Feb</Month><Day>08</Day></PubDate></JournalIssue><Title>bioRxiv : the preprint server for biology</Title><ISOAbbreviation>bioRxiv</ISOAbbreviation></Journal><ArticleTitle>Dynamic mapping of proteome trafficking within and between living cells by TransitID.</ArticleTitle><ELocationID EIdType=\"pii\" ValidYN=\"Y\">2023.02.07.527548</ELocationID><ELocationID EIdType=\"doi\" ValidYN=\"Y\">10.1101/2023.02.07.527548</ELocationID><Abstract><AbstractText>The ability to map trafficking for thousands of endogenous proteins at once in living cells would reveal biology currently invisible to both microscopy and mass spectrometry. Here we report TransitID, a method for unbiased mapping of endogenous proteome trafficking with nanometer spatial resolution in living cells. Two proximity labeling (PL) enzymes, TurboID and APEX, are targeted to source and destination compartments, and PL with each enzyme is performed in tandem via sequential addition of their small-molecule substrates. Mass spectrometry identifies the proteins tagged by both enzymes. Using TransitID, we mapped proteome trafficking between cytosol and mitochondria, cytosol and nucleus, and nucleolus and stress granules, uncovering a role for stress granules in protecting the transcription factor JUN from oxidative stress. TransitID also identifies proteins that signal intercellularly between macrophages and cancer cells. TransitID introduces a powerful approach for distinguishing protein populations based on compartment or cell type of origin.</AbstractText></Abstract><AuthorList CompleteYN=\"Y\"><Author ValidYN=\"Y\"><LastName>Xu</LastName><ForeName>Wei Qin</ForeName><Initials>WQ</Initials></Author><Author ValidYN=\"Y\"><LastName>Cheah</LastName><ForeName>Joleen S</ForeName><Initials>JS</Initials></Author><Author ValidYN=\"Y\"><LastName>Xu</LastName><ForeName>Charles</ForeName><Initials>C</Initials></Author><Author ValidYN=\"Y\"><LastName>Messing</LastName><ForeName>James</ForeName><Initials>J</Initials></Author><Author ValidYN=\"Y\"><LastName>Freibaum</LastName><ForeName>Brian D</ForeName><Initials>BD</Initials></Author><Author ValidYN=\"Y\"><LastName>Boeynaems</LastName><ForeName>Steven</ForeName><Initials>S</Initials></Author><Author ValidYN=\"Y\"><LastName>Taylor</LastName><ForeName>J Paul</ForeName><Initials>JP</Initials></Author><Author ValidYN=\"Y\"><LastName>Udeshi</LastName><ForeName>Namrata D</ForeName><Initials>ND</Initials></Author><Author ValidYN=\"Y\"><LastName>Carr</LastName><ForeName>Steven A</ForeName><Initials>SA</Initials></Author><Author ValidYN=\"Y\"><LastName>Ting</LastName><ForeName>Alice Y</ForeName><Initials>AY</Initials></Author></AuthorList><Language>eng</Language><PublicationTypeList><PublicationType UI=\"D000076942\">Preprint</PublicationType><PublicationType UI=\"D016428\">Journal Article</PublicationType></PublicationTypeList><ArticleDate DateType=\"Electronic\"><Year>2023</Year><Month>02</Month><Day>08</Day></ArticleDate></Article><MedlineJournalInfo><Country>United States</Country><MedlineTA>bioRxiv</MedlineTA><NlmUniqueID>101680187</NlmUniqueID><ISSNLinking>2692-8205</ISSNLinking></MedlineJournalInfo><CommentsCorrectionsList><CommentsCorrections RefType=\"UpdateIn\"><RefSource>Cell. 2023 Jul 20;186(15):3307-3324.e30. doi: 10.1016/j.cell.2023.05.044.</RefSource><PMID Version=\"1\">37385249</PMID></CommentsCorrections></CommentsCorrectionsList></MedlineCitation><PubmedData><History><PubMedPubDate PubStatus=\"entrez\"><Year>2023</Year><Month>2</Month><Day>17</Day><Hour>2</Hour><Minute>6</Minute></PubMedPubDate><PubMedPubDate PubStatus=\"pubmed\"><Year>2023</Year><Month>2</Month><Day>18</Day><Hour>6</Hour><Minute>0</Minute></PubMedPubDate><PubMedPubDate PubStatus=\"medline\"><Year>2023</Year><Month>2</Month><Day>18</Day><Hour>6</Hour><Minute>1</Minute></PubMedPubDate><PubMedPubDate PubStatus=\"pmc-release\"><Year>2023</Year><Month>2</Month><Day>16</Day></PubMedPubDate></History><PublicationStatus>epublish</PublicationStatus><ArticleIdList><ArticleId IdType=\"pubmed\">36798302</ArticleId><ArticleId IdType=\"pmc\">PMC9934598</ArticleId><ArticleId IdType=\"doi\">10.1101/2023.02.07.527548</ArticleId><ArticleId IdType=\"pii\">2023.02.07.527548</ArticleId></ArticleIdList></PubmedData></PubmedArticle></PubmedArticleSet>",
+  "items": [
+   {
+    "itemType": "preprint",
+    "title": "Dynamic mapping of proteome trafficking within and between living cells by TransitID",
+    "creators": [
+     {
+      "firstName": "Wei Qin",
+      "lastName": "Xu",
+      "creatorType": "author"
+     },
+     {
+      "firstName": "Joleen S.",
+      "lastName": "Cheah",
+      "creatorType": "author"
+     },
+     {
+      "firstName": "Charles",
+      "lastName": "Xu",
+      "creatorType": "author"
+     },
+     {
+      "firstName": "James",
+      "lastName": "Messing",
+      "creatorType": "author"
+     },
+     {
+      "firstName": "Brian D.",
+      "lastName": "Freibaum",
+      "creatorType": "author"
+     },
+     {
+      "firstName": "Steven",
+      "lastName": "Boeynaems",
+      "creatorType": "author"
+     },
+     {
+      "firstName": "J. Paul",
+      "lastName": "Taylor",
+      "creatorType": "author"
+     },
+     {
+      "firstName": "Namrata D.",
+      "lastName": "Udeshi",
+      "creatorType": "author"
+     },
+     {
+      "firstName": "Steven A.",
+      "lastName": "Carr",
+      "creatorType": "author"
+     },
+     {
+      "firstName": "Alice Y.",
+      "lastName": "Ting",
+      "creatorType": "author"
+     }
+    ],
+    "date": "2023-02-08",
+    "DOI": "10.1101/2023.02.07.527548",
+    "abstractNote": "The ability to map trafficking for thousands of endogenous proteins at once in living cells would reveal biology currently invisible to both microscopy and mass spectrometry. Here we report TransitID, a method for unbiased mapping of endogenous proteome trafficking with nanometer spatial resolution in living cells. Two proximity labeling (PL) enzymes, TurboID and APEX, are targeted to source and destination compartments, and PL with each enzyme is performed in tandem via sequential addition of their small-molecule substrates. Mass spectrometry identifies the proteins tagged by both enzymes. Using TransitID, we mapped proteome trafficking between cytosol and mitochondria, cytosol and nucleus, and nucleolus and stress granules, uncovering a role for stress granules in protecting the transcription factor JUN from oxidative stress. TransitID also identifies proteins that signal intercellularly between macrophages and cancer cells. TransitID introduces a powerful approach for distinguishing protein populations based on compartment or cell type of origin.",
+    "archiveID": "2023.02.07.527548",
+    "language": "eng",
+    "repository": "bioRxiv: The Preprint Server for Biology",
+    "attachments": [],
+    "tags": [],
+    "notes": []
+   }
+  ]
+ }
+]

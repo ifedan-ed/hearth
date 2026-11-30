@@ -1,0 +1,25 @@
+{
+  "type": "doc",
+  "content": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "markdownInline",
+          "attrs": {
+            "source": "[ref][]"
+          }
+        }
+      ]
+    },
+    {
+      "type": "markdown",
+      "content": [
+        {
+          "type": "text",
+          "text": "[ref]: https://example.org"
+        }
+      ]
+    }
+  ]
+}

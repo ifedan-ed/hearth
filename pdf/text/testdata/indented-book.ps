@@ -1,0 +1,60 @@
+%!PS-Adobe-3.0
+%%Title: A copyright page and a preface set as a publisher sets them
+%%BoundingBox: 0 0 550 740
+%%EndComments
+% Made for the in-place editor's tests (Hearth): paragraphs told apart only by
+% an indented first row, ragged at 8 pt on the left half (a copyright page),
+% justified in a column on the right (a preface), with a short paragraph of
+% two rows whose second row ends early. Fonts are embedded by pdfwrite as
+% bare CFF subsets (Type1C), as in a publisher's file.
+<< /PageSize [550 740] >> setpagedevice
+/F { findfont exch scalefont setfont } def
+% rag: x y leading [rows] -- each row shown from x, rows going down.
+/rag { /rows exch def /lead exch def /y exch def /x exch def
+  rows { x y moveto show /y y lead sub def } forall } def
+% just: x y leading width [rows] -- each row but the last stretched to width
+% at its spaces (widthshow), the first row indented by 8.5 pt.
+/just { /rows exch def /w exch def /lead exch def /y exch def /x exch def
+  /n rows length def
+  0 1 n 1 sub { /i exch def /s rows i get def
+    /x0 i 0 eq { x 8.5 add } { x } ifelse def
+    /room i 0 eq { w 8.5 sub } { w } ifelse def
+    /spaces 0 def s { 32 eq { /spaces spaces 1 add def } if } forall
+    x0 y moveto
+    i n 1 sub lt spaces 0 gt and
+      { room s stringwidth pop sub spaces div 0 32 s widthshow } { s show } ifelse
+    /y y lead sub def } for } def
+
+8 /P052-Roman F
+40 680 10 [
+  (The right of the authors to be identified as authors of this)
+  (work has been asserted by them in accordance with the law.)
+] rag
+48.5 660 10 [
+  (No part of this publication may be reproduced or transmitted)
+] rag
+40 650 10 [
+  (in any form or by any means, electronic or mechanical,)
+  (including photocopying, recording, or any information storage)
+  (and retrieval system, without permission from the publisher.)
+] rag
+48.5 620 10 [
+  (This book and the contributions in it are protected under)
+] rag
+40 610 10 [
+  (copyright \(other than as noted\).)
+] rag
+
+9 /P052-Roman F
+290 680 10.5 210 [
+  (We would like to thank our editors for the ideas)
+  (and inspiration they brought to the book, and all)
+  (our contributors, both to this and earlier editions,)
+  (without whom this book could not be produced.)
+  (Thanks also to our families.)
+] just
+290 622 10.5 210 [
+  (We welcome any comments about the book.)
+] just
+showpage
+%%EOF
