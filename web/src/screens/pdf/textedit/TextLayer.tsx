@@ -20,9 +20,14 @@
 // outside the block's ink box (the glyphs' full reach, from the engine),
 // never on its letters.
 //
-// On phones a tap opens the block's text in a sheet at the bottom (./Sheet)
-// instead; the draft still shows on the page above it. A finger acts on a
-// tap, never as it touches down: a swipe that scrolls opens nothing.
+// On touch screens it is the same editing, in place (Maintainer, 2026-11-30:
+// "can edit be directly and smoother?"): a tap opens the block where it
+// is, the keyboard comes up at once (the field is always there, unseen,
+// and takes the focus inside the tap, which is the only way iOS opens the
+// keyboard), the view zooms in once when the text is too small to edit and
+// keeps the line being edited above the keyboard, and a slim bar on the
+// keyboard holds Cancel, Bold, Italic and Done (.pdf-te-touchbar). A finger acts on
+// a tap, never as it touches down: a swipe that scrolls opens nothing.
 //
 // The layer is the Edit mode's text part (Workspace): a press over no
 // block goes to the workspace (onMiss), which selects a picture there or
@@ -31,12 +36,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom'
 import type { PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs'
 import { Icon } from '../../../ui/icons'
+import { keyboardInset } from '../../../lib/viewport'
 import { EngineBroke, type Engine } from './engine'
 import {
   caretAt, centredRows, draggedFrame, drawable, inRegular, offsetAt, paragraphAt, restyle, rowEdge, rows, runs, runsInto, selectionQuads, singleRow, styleOf, union,
   vertical, widened, wordAt, type Box, type Draft, type Frame, type Style, type TextBlock, type TextLine, type Variants,
 } from './model'
-import { EditSheet } from './Sheet'
 import './textedit.css'
 
 // What the workspace gives the layer.
@@ -49,7 +54,8 @@ export type TextLayerProps = {
   url: string
   id: number
   etag: string
-  // phone: edit in the sheet rather than on the page.
+  // phone: a touch screen (the bar on the keyboard instead of the toolbar's styles; the
+  // keyboard and the view kept in step, above).
   phone: boolean
   // save writes one block (Workspace: the server's edit_block, an undo
   // step); it resolves true when saved, or the server's words when it
@@ -63,8 +69,9 @@ export type TextLayerProps = {
   finisher: { current: (() => Promise<boolean>) | null }
   // onEditing says when a block opens and when editing it ends (the
   // workspace puts away what else was selected; the phone's workspace
-  // makes room for the sheet).
-  onEditing: (open: boolean) => void
+  // makes room for the bar on the keyboard), and whether the open block
+  // has changes to save (the workspace's Save saves them).
+  onEditing: (open: boolean, changed: boolean) => void
   // onMiss is told about the pointer where it is over no block (the Edit
   // mode's pictures and new text take it there): press false as it
   // moves (null over a block), true for a press with no block open.
@@ -172,6 +179,16 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   }, [engine, url])
   blocksOut.current = blocksOf
 
+  // On a touch screen the blocks of the pages in view are read ahead, so a
+  // tap knows at once whether it is on text and can give the field the
+  // focus inside the tap (grab, below): read only when it came, it was
+  // too late for iOS to open the keyboard.
+  useEffect(() => {
+    if (!phone) return
+    const n = viewer.currentPageNumber
+    for (const p of [n, n + 1, n - 1]) if (p >= 1 && p <= viewer.pagesCount) void blocksOf(p).catch(() => {})
+  }, [phone, tick, blocksOf])
+
   // place is where page n sits in the layer, and how many CSS pixels a
   // point is: from the page element as drawn, never assumed.
   const place = useCallback((page: number): Place | null => {
@@ -248,6 +265,59 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerup', up)
     el.addEventListener('pointercancel', up)
+  }
+
+  // Touch screens (phone): the field, the keyboard and the view.
+  //
+  // spot places the unseen field at a point of the screen (client
+  // pixels), kept inside the part the keyboard leaves: the browser then
+  // never pans the whole page to show it (iOS does, for a field under the
+  // keyboard), and its input method and selection handles appear by the
+  // text. Before the keyboard is up, its top is guessed at a third of the
+  // window down.
+  const spot = (x: number, y: number) => {
+    const t = input.current
+    const l = layer.current
+    if (!t || !l) return
+    const sr = scroll.getBoundingClientRect()
+    const vv = visualViewport
+    const shown = vv && keyboardInset(innerHeight, vv) > 0 ? vv.offsetTop + vv.height - 96 : sr.top + innerHeight / 3
+    const lr = l.getBoundingClientRect()
+    t.style.left = `${Math.min(Math.max(x, sr.left + 4), sr.right - 8) - lr.left}px`
+    t.style.top = `${Math.min(Math.max(y, sr.top + 4), Math.max(sr.top + 4, shown)) - lr.top}px`
+  }
+  // grab gives the field the focus where a tap landed, inside the tap.
+  // grabs counts them: a save that ends after a newer tap on text leaves
+  // the keyboard up for it (letGo's since).
+  const grabs = useRef(0)
+  const grab = (x: number, y: number) => {
+    const t = input.current
+    if (!phone || !t) return
+    grabs.current++
+    spot(x, y)
+    if (document.activeElement !== t) t.focus({ preventScroll: true })
+  }
+  // letGo takes the focus away again (the keyboard goes down), unless a
+  // tap on text came after since (grabs then).
+  const letGo = (since = grabs.current) => {
+    const t = input.current
+    if (phone && t && document.activeElement === t && grabs.current === since) t.blur()
+  }
+  // zoomTo zooms in on a block whose letters are too small to edit with
+  // a finger (under 12 px on screen): to about 15 px, no wider than the
+  // view, with the block at the view's left and a little below its top.
+  // Once, as the block opens; never out again by itself.
+  const zoomTo = (page: number, b: TextBlock) => {
+    const pl = place(page)
+    const size = Math.max(...b.lines.map((l) => l.size), 1)
+    if (!pl || size * pl.k >= 12 || !pageUpright(page)) return
+    const width = Math.max(1, b.ink[2] - b.ink[0])
+    const k = Math.min(15 / size, (scroll.clientWidth - 24) / width)
+    if (k < pl.k * 1.15) return
+    const one = viewer.getPageView(page - 1)?.viewport.clone({ scale: 1 })
+    if (!one) return
+    const [ux, uy] = one.convertToPdfPoint(Math.max(0, b.ink[0] - 12 / k), Math.max(0, b.ink[1] - 64 / k))
+    viewer.scrollPageIntoView({ pageNumber: page, destArray: [null, { name: 'XYZ' }, ux, uy, (viewer.currentScale * k) / pl.k] })
   }
 
   // A press made while the engine was loading: the block there opens with
@@ -373,6 +443,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       return
     }
     setFailure(null)
+    if (phone) zoomTo(page, started.block)
     last.current = { page, index: b.index }
     const e: Editing = { opened: ++openings.current, page, block: started.block, variants: started.variants, text: started.block.text, styles: Array(started.block.text.length).fill(null),
       draft: null, laid: '', substitute: false, overlap: false, background: null, saving: false }
@@ -392,13 +463,17 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
 
   // A block just opened: its field takes the focus and the caret, once it
   // is on the page.
+  // On a touch screen the one field stays and takes the block's text here
+  // (it usually has the focus already, from the tap).
   const focusAt = useRef<[number, number] | null>(null)
   useLayoutEffect(() => {
     const at = focusAt.current
-    if (!at || phone || !input.current) return
+    const t = input.current
+    if (!at || !t || !editRef.current) return
     focusAt.current = null
-    input.current.focus({ preventScroll: true })
-    input.current.setSelectionRange(at[0], at[1])
+    if (phone) t.value = editRef.current.text
+    if (document.activeElement !== t) t.focus({ preventScroll: true })
+    t.setSelectionRange(at[0], at[1])
   })
 
   // finish saves the block being edited (if it changed) and ends editing.
@@ -445,11 +520,12 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   }
 
   finisher.current = finish
-  // The workspace hears when a block opens and when it closes.
+  // The workspace hears when a block opens and when it closes, and whether
+  // it has changes to save.
   const open = !!edit
-  useEffect(() => { onEditing(open) }, [open])
-  // Leaving the page with a changed block asks first, as unsaved drawings do.
   const pending = !!edit && dirtyOf(edit) && !edit.saving
+  useEffect(() => { onEditing(open, pending) }, [open, pending])
+  // Leaving the page with a changed block asks first, as unsaved drawings do.
   useEffect(() => {
     if (!pending) return
     const warn = (ev: BeforeUnloadEvent) => ev.preventDefault()
@@ -536,7 +612,12 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       // page's own, no focus leaving the field), decided before waiting
       // for anything.
       if (!phone) ev.preventDefault()
-      const bs = blocks.get(at.page) ?? (await blocksOf(at.page))
+      // A tap on text (or on a page whose blocks are still being read)
+      // gives the field the focus now, inside the tap: iOS opens the
+      // keyboard for no focus given later.
+      const known = blocks.get(at.page)
+      if (phone && (!known || blockAt(at.page, at.p, known))) grab(ev.clientX, ev.clientY)
+      const bs = known ?? (await blocksOf(at.page))
       const b = blockAt(at.page, at.p, bs)
       if (e && !e.saving && at.page === e.page && b?.index === e.block.index) {
         // In the block being edited: caret, word, paragraph, or drag.
@@ -566,12 +647,20 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
         presses(ev)
         await begin(at.page, b, [offsetAt(b.lines, at.p), offsetAt(b.lines, at.p)])
         drag.current = phone ? null : { anchor: offsetAt(b.lines, at.p) }
+        if (!editRef.current) letGo()
         return
       }
       // Off the block being edited: it is saved, and that is all this
-      // press does. Off every block: the Edit mode's.
-      if (e && !e.saving) void finish()
-      else onMiss(at, true)
+      // press does (the keyboard goes once it is). Off every block: the
+      // Edit mode's.
+      if (e && !e.saving) {
+        const since = grabs.current
+        void finish().then((ok) => { if (ok) letGo(since) })
+      }
+      else {
+        if (!editRef.current) letGo()
+        onMiss(at, true)
+      }
     }
     const seen = (ev: PointerEvent) => { lastDown.current = ev.pointerType }
     const up = () => { drag.current = null }
@@ -723,7 +812,9 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   const failPlace = failure ? place(failure.page) : null
   const hoverPlace = hover && (!edit || hover.page !== edit.page || hover.index !== edit.block.index) ? place(hover.page) : null
   const hoverBlock = hover ? blocks.get(hover.page)?.find((b) => b.index === hover.index) : undefined
-  const caret = edit && !phone && sel[0] === sel[1] ? caretAt(lines, sel[0]) : null
+  const caret = edit && sel[0] === sel[1] ? caretAt(lines, sel[0]) : null
+  // The selection's moving end, which the field follows on a touch screen.
+  const head = phone && edit ? caretAt(lines, sel[1]) : caret
   const running = edit ? others(edit) : []
   const missing = edit?.draft?.missing && !edit.substitute ? edit.draft.missing : ''
   const plain = missing ? edit?.draft?.plain ?? '' : ''
@@ -733,12 +824,11 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   const said = notice ?? (unseen ? 'This text cannot be shown while editing' : null)
   const sizes = useMemo(() => new Set(edit?.block.lines.map((l) => l.size.toFixed(2))), [edit?.block])
   // Where the caret is, for the field (input methods put their window there).
-  const fieldAt = caret && editPlace ? { left: editPlace.left + caret.at[0] * editPlace.k, top: editPlace.top + (caret.at[1] - caret.line.ascent) * editPlace.k } : null
+  const fieldAt = head && editPlace ? { left: editPlace.left + head.at[0] * editPlace.k, top: editPlace.top + (head.at[1] - head.line.ascent) * editPlace.k } : null
   // The box the outline goes around: the block's ink and the draft's.
   const outline = edit ? (edit.draft ? union(edit.block.ink, edit.draft.ink) : edit.block.ink) : null
-  // Whether the strip has something to say (on a computer; the phone's
-  // sheet holds its own).
-  const noting = !!edit && !phone && (!!missing || running.length > 0 || said === 'nofit' || (!!said && said !== 'missing' && said !== 'overlap'))
+  // Whether the strip has something to say.
+  const noting = !!edit && (!!missing || running.length > 0 || said === 'nofit' || (!!said && said !== 'missing' && said !== 'overlap'))
   // The strip pushes the pages down as it opens and up as it closes; the
   // pages' scroll follows by the same amount, so nothing under the
   // pointer or the caret moves on screen.
@@ -751,12 +841,104 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
     }
   })
 
-  // The field follows the caret into view.
+  // The field follows the caret (on a touch screen, inside what the
+  // keyboard leaves: spot).
   useLayoutEffect(() => {
     if (!fieldAt || !input.current) return
+    if (phone) {
+      const lr = layer.current!.getBoundingClientRect()
+      spot(lr.left + fieldAt.left, lr.top + fieldAt.top)
+      return
+    }
     input.current.style.left = `${fieldAt.left}px`
     input.current.style.top = `${fieldAt.top}px`
   })
+
+  // On a touch screen the line being edited stays in view: below the
+  // tools and above the bar on the keyboard, as the block opens (and is
+  // zoomed to), the keyboard comes or goes, the caret moves and the draft
+  // grows a row. Only the pages' own scroll moves, at most once a frame.
+  // Nothing else moves it: scrolling, pinching and panning to look
+  // elsewhere stay the person's (no listener on the pages' scroll, none
+  // on a zoomed view's panning).
+  const touchBar = useRef<HTMLDivElement>(null)
+  const shown = useRef({ lines, sel })
+  shown.current = { lines, sel }
+  const frame = useRef(0)
+  const showLine = () => {
+    if (frame.current) return
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0
+      const e = editRef.current
+      const c = e && !e.saving ? caretAt(shown.current.lines, shown.current.sel[1]) : null
+      const pl = e && place(e.page)
+      const l = layer.current
+      if (!c || !pl || !l) return
+      const lr = l.getBoundingClientRect()
+      const ys = [c.line.ascent, c.line.descent].map((d) => lr.top + pl.top + (c.at[1] + c.line.up[1] * d) * pl.k)
+      const x = lr.left + pl.left + c.at[0] * pl.k
+      const sr = scroll.getBoundingClientRect()
+      const vv = visualViewport
+      const top = Math.max(sr.top, vv?.offsetTop ?? 0) + 12
+      const bottom = Math.min(sr.bottom, touchBar.current?.getBoundingClientRect().top ?? Infinity, vv ? vv.offsetTop + vv.height : innerHeight) - 12
+      if (Math.max(...ys) > bottom) scroll.scrollTop += Math.max(...ys) - bottom
+      else if (Math.min(...ys) < top) scroll.scrollTop -= top - Math.min(...ys)
+      if (x > sr.right - 12) scroll.scrollLeft += x - sr.right + 12
+      else if (x < sr.left + 12) scroll.scrollLeft -= sr.left + 12 - x
+    })
+  }
+  const showLineNow = useRef(showLine)
+  showLineNow.current = showLine
+  // The keyboard is up (the bar then needs no room for the home indicator).
+  const [keys, setKeys] = useState(false)
+  useEffect(() => {
+    if (!phone || !open) return
+    const vv = visualViewport
+    let was = -1
+    const seen = () => {
+      const kb = vv ? keyboardInset(innerHeight, vv) : 0
+      if (kb === was) return
+      was = kb
+      setKeys(kb > 0)
+      showLineNow.current()
+    }
+    seen()
+    vv?.addEventListener('resize', seen)
+    vv?.addEventListener('scroll', seen)
+    const ro = new ResizeObserver(() => showLineNow.current())
+    ro.observe(scroll)
+    return () => {
+      vv?.removeEventListener('resize', seen)
+      vv?.removeEventListener('scroll', seen)
+      ro.disconnect()
+      cancelAnimationFrame(frame.current)
+      frame.current = 0
+    }
+  }, [phone, open, scroll])
+  useEffect(() => { if (phone && open) showLine() }, [phone, open, edit?.opened, sel[0], sel[1], edit?.draft])
+
+  // The block's Bold and Italic: in the workspace's toolbar on a computer,
+  // in the bar on the keyboard on a touch screen.
+  const styleButtons = edit && (
+    <>
+      {(['bold', 'italic'] as const).map((what) => {
+        const now = styleOf(edit.styles, lines, sel[0])
+        const label = what === 'bold' ? 'Bold' : 'Italic'
+        return (
+          <button key={what} type="button" className="pdf-te-tool" aria-label={label} title={label} aria-pressed={now[what]}
+            disabled={sel[0] === sel[1] || !faceFor(edit.variants, { ...now, [what]: !now[what] })}
+            onPointerDown={(e) => e.preventDefault()} onClick={() => toggle(what)}><Icon name={what} size={18} /></button>
+        )
+      })}
+    </>
+  )
+  // Cancel puts the block back as it was; Done saves it. Both let the
+  // keyboard go.
+  const cancel = () => { setEdit(null); setNotice(null); void engine.end(); letGo() }
+  const done = () => {
+    const since = grabs.current
+    void finish().then((ok) => { if (ok) letGo(since) })
+  }
 
   return (
     <div ref={layer} className="pdf-textlayer">
@@ -770,7 +952,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
           <svg className="pdf-te-page" style={{ left: editPlace.left, top: editPlace.top, width: editPlace.width, height: editPlace.height }}
             viewBox={`0 0 ${editPlace.w} ${editPlace.h}`} aria-hidden="true">
             {dirty && edit.draft && drawable(edit.draft) && <Draw edit={edit} place={editPlace} box={outline} />}
-            {!phone && selectionQuads(lines, sel[0], sel[1]).map((q, i) => <polygon key={i} className="pdf-te-sel" points={q.map((p) => p.join(',')).join(' ')} />)}
+            {selectionQuads(lines, sel[0], sel[1]).map((q, i) => <polygon key={i} className="pdf-te-sel" points={q.map((p) => p.join(',')).join(' ')} />)}
             {composing && selectionQuads(lines, composing[0], composing[1]).map((q, i) => <line key={i} className="pdf-te-ime" x1={q[3][0]} y1={q[3][1]} x2={q[2][0]} y2={q[2][1]} style={{ strokeWidth: 1 / editPlace.k }} />)}
             {caret && !edit.saving && <line className="pdf-te-caret" x1={caret.at[0] + caret.line.up[0] * caret.line.descent} y1={caret.at[1] + caret.line.up[1] * caret.line.descent}
               x2={caret.at[0] + caret.line.up[0] * caret.line.ascent} y2={caret.at[1] + caret.line.up[1] * caret.line.ascent} style={{ strokeWidth: 1.5 / editPlace.k }} />}
@@ -780,15 +962,8 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
             <FrameHandles place={editPlace} block={edit.block} frame={edit.frame} box={outline} onDrag={dragSide} />
           )}
           {!phone && !edit.saving && toolbar && createPortal(
-            <div className="pdf-te-bar" role="group" aria-label="Text style">
-              <button type="button" className="pdf-te-tool" aria-label="Bold" title="Bold" aria-pressed={styleOf(edit.styles, lines, sel[0]).bold}
-                disabled={sel[0] === sel[1] || !faceFor(edit.variants, { ...styleOf(edit.styles, lines, sel[0]), bold: !styleOf(edit.styles, lines, sel[0]).bold })}
-                onPointerDown={(e) => e.preventDefault()} onClick={() => toggle('bold')}><Icon name="bold" size={18} /></button>
-              <button type="button" className="pdf-te-tool" aria-label="Italic" title="Italic" aria-pressed={styleOf(edit.styles, lines, sel[0]).italic}
-                disabled={sel[0] === sel[1] || !faceFor(edit.variants, { ...styleOf(edit.styles, lines, sel[0]), italic: !styleOf(edit.styles, lines, sel[0]).italic })}
-                onPointerDown={(e) => e.preventDefault()} onClick={() => toggle('italic')}><Icon name="italic" size={18} /></button>
-            </div>, toolbar)}
-          {!phone && strip && noting && createPortal(
+            <div className="pdf-te-bar" role="group" aria-label="Text style">{styleButtons}</div>, toolbar)}
+          {strip && noting && createPortal(
             <div className={`pdf-te-note${notice === 'missing' || notice === 'overlap' ? ' urgent' : ''}`} role="status">
               <Notes missing={missing} plain={plain} running={running.length > 0 && !edit.overlap && edit.size === undefined} canShrink={sizes.size === 1}
                 notice={said} onSimilar={() => { setEdit({ ...edit, substitute: true }); setNotice(null) }} onRegular={regular}
@@ -803,23 +978,23 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
           block before this one was just saved) the page is not there, and
           a field inside it was taken down with the focus (Maintainer,
           2026-11-29: the first click edited, but typing went nowhere). */}
-      {edit && !phone && (
-        <textarea ref={input} className="pdf-te-input" aria-label={`Text on page ${edit.page}`} aria-multiline="true" spellCheck={false}
-          autoCapitalize="off" autoComplete="off" wrap="off" defaultValue={edit.block.text} key={edit.opened}
-          readOnly={edit.saving}
+      {/* On a touch screen the field is always there (and its text set as
+          a block opens), so a tap can give it the focus at once. */}
+      {(edit || phone) && (
+        <textarea ref={input} className="pdf-te-input" aria-label={`Text on page ${edit?.page ?? viewer.currentPageNumber}`} aria-multiline="true" spellCheck={false}
+          autoCapitalize="off" autoComplete="off" wrap="off" defaultValue={phone ? '' : edit!.block.text} key={phone ? 'touch' : edit!.opened}
+          readOnly={!!edit?.saving} tabIndex={edit ? undefined : -1} data-own-keyboard=""
           onChange={(ev) => changed(ev.target.value)} onKeyDown={onKey}
           onCompositionStart={() => { const t = input.current!; setComposing([t.selectionStart, t.selectionEnd]) }}
           onCompositionUpdate={() => { const t = input.current!; setComposing((c) => (c ? [c[0], t.selectionEnd] : c)) }}
           onCompositionEnd={() => setComposing(null)} />
       )}
-      {edit && phone && (
-        <EditSheet text={edit.text} at={sel[0]} saving={edit.saving} missing={missing} plain={plain} onRegular={regular} running={running.length > 0 && !edit.overlap && edit.size === undefined}
-          canShrink={sizes.size === 1} notice={said} page={edit.page}
-          onChange={changed} onSimilar={() => { setEdit({ ...edit, substitute: true }); setNotice(null) }}
-          onRemove={() => changed([...edit.text].filter((c) => !missing.includes(c)).join(''))}
-          onShrink={() => void shrink()} onKeep={() => { setEdit({ ...edit, overlap: true }); setNotice(null) }}
-          onCancel={() => { setEdit(null); setNotice(null); void engine.end() }} onDone={() => void finish()} />
-      )}
+      {edit && phone && createPortal(
+        <div ref={touchBar} className={`pdf-te-touchbar${keys ? ' keys' : ''}`} role="toolbar" aria-label={`Text on page ${edit.page}`} data-surface="toolbar">
+          <button type="button" className="btn btn-ghost" disabled={edit.saving} onPointerDown={(e) => e.preventDefault()} onClick={cancel}><span>Cancel</span></button>
+          <span className="pdf-te-touchbar-styles">{styleButtons}</span>
+          <button type="button" className="btn btn-primary" disabled={edit.saving} aria-busy={edit.saving} onPointerDown={(e) => e.preventDefault()} onClick={done}><span>Done</span></button>
+        </div>, document.body)}
     </div>
   )
 }
@@ -937,7 +1112,7 @@ function Typed({ text, sel }: { text: string; sel: [number, number] }) {
 
 // Notes are the questions asked at the block: letters its fonts lack,
 // and a block grown into the text below it.
-export function Notes({ missing, plain, running, canShrink, notice, onSimilar, onRegular, onRemove, onShrink, onKeep }: {
+function Notes({ missing, plain, running, canShrink, notice, onSimilar, onRegular, onRemove, onShrink, onKeep }: {
   missing: string; plain: string; running: boolean; canShrink: boolean; notice: string | null
   onSimilar: () => void; onRegular: () => void; onRemove: () => void; onShrink: () => void; onKeep: () => void
 }) {

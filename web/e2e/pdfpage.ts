@@ -29,7 +29,22 @@ export async function settle(page: Page, n: number) {
   }, { timeout: 30_000, intervals: [300] }).toBe(true)
 }
 
-export const tool = (page: Page, label: string) => page.getByRole('toolbar', { name: 'PDF tools' }).getByRole('button', { name: label, exact: true }).click()
+// The drawing tools, under Annotate in the phone's row.
+const annotations = ['Highlight', 'Draw', 'Text box', 'Stamp', 'Comment']
+
+// toolButton is a button of the workspace's tools by its label: in the
+// row, or (on a phone, PhoneTools) under Annotate or More, which it opens.
+export async function toolButton(page: Page, label: string) {
+  const bar = page.getByRole('toolbar', { name: 'PDF tools' })
+  const b = bar.getByRole('button', { name: label, exact: true })
+  const more = bar.getByRole('button', { name: 'More', exact: true })
+  if (!(await more.isVisible()) || (await b.isVisible())) return b
+  await bar.getByRole('button', { name: annotations.includes(label) ? 'Annotate' : 'More', exact: true }).click()
+  await expect(b).toBeVisible()
+  return b
+}
+
+export const tool = async (page: Page, label: string) => (await toolButton(page, label)).click()
 
 // keep stores page n's canvas pixels in the page under name. Like
 // differs, it settles again when the canvas was swapped in between.
@@ -158,6 +173,10 @@ export async function pointIn(page: Page, n: number, r: Rect, fx: number, fy: nu
 
 // editor is the field of the block being edited.
 export const editor = (page: Page) => page.locator('textarea.pdf-te-input')
+
+// touchBar is the bar on the keyboard while a block of page n is edited
+// on a touch screen (Cancel, Bold, Italic, Done).
+export const touchBar = (page: Page, n = 1) => page.getByRole('toolbar', { name: `Text on page ${n}` })
 
 // session is a person's API client, for set-up and checks.
 export async function session(baseURL: string, login: string) {

@@ -87,9 +87,11 @@ export function installViewport() {
     if (kb === last) return
     last = kb
     document.documentElement.style.setProperty('--kb', `${kb}px`)
-    // The keyboard just came up: the focused field may be under it.
+    // The keyboard just came up: the focused field may be under it. (Not
+    // a field that keeps itself in view, data-own-keyboard: the PDF
+    // editor's, unseen, whose line the editor shows itself.)
     const el = document.activeElement
-    if (kb > 0 && el instanceof HTMLElement && el.matches('input, textarea, select, [contenteditable]')) {
+    if (kb > 0 && el instanceof HTMLElement && el.matches('input, textarea, select, [contenteditable]') && !el.matches('[data-own-keyboard]')) {
       const r = el.getBoundingClientRect()
       if (r.bottom > vv.offsetTop + vv.height || r.top < vv.offsetTop) el.scrollIntoView({ block: 'center' })
     }

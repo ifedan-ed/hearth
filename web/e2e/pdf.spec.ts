@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, request, test, type Page, type TestInfo } from '@playwright/test'
 import { isPhone, makeUser, password, shot, section, signIn, signedIn, unique, watchPolicy, placeShare } from './helpers'
 import { oldEngine } from './old-engine'
+import { editor, toolButton, touchBar } from './pdfpage'
 
 // In the old-* projects, as an older engine (e2e/old-engine.ts).
 oldEngine(test)
@@ -65,7 +66,7 @@ async function open(page: Page, id: number) {
 }
 
 // tool presses a toolbar button.
-const tool = (page: Page, label: string) => page.getByRole('toolbar', { name: 'PDF tools' }).getByRole('button', { name: label, exact: true }).click()
+const tool = async (page: Page, label: string) => (await toolButton(page, label)).click()
 
 // drag draws a box on a page, as fractions of the page's size.
 async function drag(page: Page, n: number, from: [number, number], to: [number, number]) {
@@ -114,11 +115,15 @@ test('opens from Files; search, zoom and pages', async ({ page, baseURL }, info)
   await expect(page.locator('.pdf-panel')).toContainText(/\d+ of \d+/)
   await shot(page, info, 'pdf-search')
   await tool(page, 'Search')
-  const before = await page.locator('.pdf-zoom').textContent().catch(() => '')
-  await page.getByRole('button', { name: 'Zoom in' }).click()
-  if (!isPhone(info)) await expect(page.locator('.pdf-zoom')).not.toHaveText(before ?? '')
+  // (On a phone the zoom is under More.)
+  if (isPhone(info)) await tool(page, 'More')
+  const before = await page.locator('.pdf-zoom').textContent()
+  await tool(page, 'Zoom in')
+  await expect(page.locator('.pdf-zoom')).not.toHaveText(before ?? '')
   await tool(page, 'Pages')
   await page.getByRole('button', { name: 'Page 3', exact: true }).click()
+  // (On a phone the page number is under More.)
+  if (isPhone(info)) await tool(page, 'More')
   await expect(page.getByLabel('Page', { exact: true })).toHaveValue('3')
   await shot(page, info, 'pdf-pages')
 })
@@ -209,11 +214,10 @@ test('edits text, adds text and form fields, flattens', async ({ page, baseURL }
   await expect(page.locator('.pdf-textlayer')).toBeAttached({ timeout: 30_000 })
   await page.mouse.click(pg.x + (dear.rect[0] + 4) * k, pg.y + (dear.rect[1] + 4) * k)
   if (isPhone(info)) {
-    // On a phone the block's text opens in the sheet.
-    const sheet = page.getByRole('dialog', { name: 'Text on page 1' })
-    const field = sheet.getByRole('textbox', { name: 'Text' })
-    await field.fill((await field.inputValue()).replace('Ada', 'Grace'))
-    await sheet.getByRole('button', { name: 'Done' }).click()
+    // On a phone the same, in place, with the bar on the keyboard.
+    await expect(editor(page)).toBeFocused()
+    await editor(page).fill((await editor(page).inputValue()).replace('Ada', 'Grace'))
+    await touchBar(page).getByRole('button', { name: 'Done' }).click()
   } else {
     await expect(page.locator('textarea.pdf-te-input')).toBeFocused()
     await page.keyboard.press('Home')

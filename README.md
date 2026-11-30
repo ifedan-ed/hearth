@@ -762,6 +762,10 @@ PDFs one worked on lately and the tools that start without a document.
 
 - View: pages drawn as they scroll into view, search with every match
   marked, zoom, page numbers, thumbnails.
+- On a phone the tools are one row that fits the screen: Select, Edit
+  text, Annotate (highlight, draw, text box, stamp, comment), Sign and
+  Pages, with Save; the rest is under More. In the Hearth app the app's
+  own bar shows the file's name, so the page has no title row.
 - Comment and mark up: highlight, draw, text boxes, picture stamps and
   comments; fill in forms on the page. Save writes them into the file as
   its next version; the earlier one stays in the version history.
@@ -806,8 +810,12 @@ PDFs one worked on lately and the tools that start without a document.
   colours and spacing; letters its font lacks are asked about at the
   paragraph. Each paragraph is saved when one leaves it, as an update to
   the file, after a check that nothing outside it moved and that it reads
-  back as typed; a save that fails the check changes nothing. On phones a tap opens the paragraph's text in a sheet at the
-  bottom.
+  back as typed; a save that fails the check changes nothing. Phones
+  edit the same way, in place: a tap opens the paragraph where it is,
+  with the keyboard; text too small to edit with a finger is zoomed in
+  to, the line being edited stays above the keyboard, and a slim bar on
+  the keyboard has Cancel, Bold, Italic and Done. Save saves an open
+  paragraph's changes too.
 - Pictures: a selected picture is moved by dragging it and resized from
   any of its four corners (mouse, finger or pen; the arrow keys move it
   too), cropped with its own handles, turned, flipped, replaced (the new

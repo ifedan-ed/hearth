@@ -186,7 +186,7 @@ test('a form from a blank page: every kind placed, named, moved, aligned, undone
   await panel.getByRole('button', { name: /^Full name 2/ }).click()
   await props.getByRole('button', { name: 'Delete' }).click()
   await expect.poll(async () => (await fields(id)).some((x) => x.name === 'Full name 2'), { timeout: 30_000 }).toBe(false)
-  await page.getByRole('toolbar', { name: 'PDF tools' }).getByRole('button', { name: 'Undo' }).click()
+  await tool(page, 'Undo')
   await expect.poll(async () => (await fields(id)).some((x) => x.name === 'Full name 2'), { timeout: 30_000 }).toBe(true)
 
   // Preview: pdf.js's own widgets; typing into Full name fills it.
