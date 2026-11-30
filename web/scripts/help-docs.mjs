@@ -5,9 +5,11 @@
 //
 //   virtual:hearth-help        the contents: each part's pages in order,
 //                              and loaders for a page and a part's search
-//   .../page/<part>/<slug>     one page: its title, its Markdown and its
+//   .../page/help-<part>-<slug> one page (the name is the chunk's:
+//                              help-user-notes, never a bare "notes"
+//                              beside the Notes screen's chunk): its title, its Markdown and its
 //                              pictures as built asset addresses
-//   .../search/<part>          one part's sections as plain text
+//   .../search/help-search-<part> one part's sections as plain text
 //
 // Each page and each part's search is a chunk of its own, fetched when
 // it is opened: a person who opens Help loads the contents and one page,
@@ -42,7 +44,7 @@ export function helpDocs() {
       if (!id.startsWith(R)) return null
       const rest = id.slice(R.length)
       if (rest === '') return contents(read())
-      const page = /^\/page\/(\w+)\/([a-z0-9-]+)$/.exec(rest)
+      const page = /^\/page\/help-(\w+)-([a-z0-9-]+)$/.exec(rest)
       if (page) {
         const [, part, slugName] = page
         const found = slugName === 'index' ? partOf(part)?.index : partOf(part)?.pages.find((p) => p.slug === slugName)
@@ -50,7 +52,7 @@ export function helpDocs() {
         this.addWatchFile(found.file)
         return pageModule(found)
       }
-      const search = /^\/search\/(\w+)$/.exec(rest)
+      const search = /^\/search\/help-search-(\w+)$/.exec(rest)
       if (search) {
         const part = partOf(search[1])
         return `export default ${JSON.stringify(part.pages.filter((p) => p.md !== null).flatMap((p) => sections(p.md).map((s) => ({ slug: p.slug, page: p.title, ...s }))))}`
@@ -66,7 +68,7 @@ function contents(manual) {
   for (const part of manual) {
     for (const p of [part.index, ...part.pages]) {
       if (p.md === null) continue
-      loaders.push(`${JSON.stringify(`${part.id}/${p.slug}`)}: () => import(${JSON.stringify(`${ID}/page/${part.id}/${p.slug}`)})`)
+      loaders.push(`${JSON.stringify(`${part.id}/${p.slug}`)}: () => import(${JSON.stringify(`${ID}/page/help-${part.id}-${p.slug}`)})`)
     }
   }
   const parts = manual.map((part) => ({
@@ -78,7 +80,7 @@ function contents(manual) {
     `export const parts = ${JSON.stringify(parts)}`,
     `const pages = {${loaders.join(',')}}`,
     `export const loadPage = (part, slug) => (pages[part + '/' + slug] ? pages[part + '/' + slug]().then((m) => m.default) : Promise.resolve(null))`,
-    `const searches = {${manual.map((p) => `${JSON.stringify(p.id)}: () => import(${JSON.stringify(`${ID}/search/${p.id}`)})`).join(',')}}`,
+    `const searches = {${manual.map((p) => `${JSON.stringify(p.id)}: () => import(${JSON.stringify(`${ID}/search/help-search-${p.id}`)})`).join(',')}}`,
     `export const loadSearch = (part) => searches[part]().then((m) => m.default)`,
   ].join('\n')
 }
