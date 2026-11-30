@@ -156,6 +156,33 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+  images:
+    # The S3 test server's image, built from MinIO's source (its images and
+    # binaries are no longer published: scripts/ci/minio-image.sh), once
+    # per release and then restored from the cache.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Key
+        id: key
+        run: |
+          release=$(grep -o 'minio/minio:RELEASE\.[0-9TZ-]*' scripts/test.sh | head -1 | cut -d: -f2)
+          echo "key=minio-$release-$(sha256sum scripts/ci/minio-image.sh | cut -c1-12)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: .work/minio.tar
+          key: ${{ steps.key.outputs.key }}
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: mkdir -p .work && scripts/ci/minio-image.sh build .work/minio.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-minio
+          path: .work/minio.tar
+          retention-days: 3
+          if-no-files-found: error
+
   web:
     # The web app built once (into internal/web/dist) for every browser
     # shard, with the checks the image's build runs too.
@@ -254,7 +281,7 @@ jobs:
         run: go vet ./...
 
   go:
-    needs: [plan, engines]
+    needs: [plan, engines, images]
     if: needs.plan.outputs.go != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -277,6 +304,12 @@ jobs:
         run: scripts/ci/place-engines.sh .work/engines
       - uses: actions/download-artifact@v4
         with:
+          name: image-minio
+          path: .work/images
+      - name: The S3 test server's image
+        run: scripts/ci/minio-image.sh load .work/images/minio.tar
+      - uses: actions/download-artifact@v4
+        with:
           name: go-plan
           path: .work/go-plan
       - name: Typst, restic and the fidelity harness's tools
@@ -290,7 +323,7 @@ jobs:
           TEST_PLAN=.work/go-plan/plan-${{ matrix.shard }}.txt scripts/test.sh
 
   e2e:
-    needs: [plan, engines, web]
+    needs: [plan, engines, images, web]
     if: needs.plan.outputs.e2e != '{"include":[]}'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -332,6 +365,12 @@ jobs:
           path: .work/engines
       - name: Engines in place
         run: scripts/ci/place-engines.sh .work/engines
+      - uses: actions/download-artifact@v4
+        with:
+          name: image-minio
+          path: .work/images
+      - name: The S3 test server's image
+        run: scripts/ci/minio-image.sh load .work/images/minio.tar
       - uses: actions/download-artifact@v4
         with:
           name: web-dist
