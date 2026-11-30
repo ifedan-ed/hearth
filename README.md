@@ -95,6 +95,10 @@ How it fits together ([architecture](docs/architecture.md)):
   identity systems (LDAP and Active Directory) can be added as modules,
   and emailed codes, magic links, recovery and new-device mail on
   Hearth's own sign-in ([the plan](docs/identity.md)).
+- Help in the account menu: the user guide and, for admins, the
+  administration guide (docs/manual), with search across the pages a
+  person may read; each page loads when opened, nothing on the first
+  page.
 - Admin: create, disable, enable and delete users (deleting removes their
   files, versions, previews, trash, shares and sessions too), reset
   passwords and two-factor, make admins, groups, the audit log.
@@ -589,6 +593,16 @@ not been reviewed by an outside party yet.
 - One order per chat, a message sent twice stored once, messages written
   offline sent on reconnect, read state shared by all of a person's
   devices.
+- Threads: reply in a thread from any message, or start one with a title
+  from the composer's + menu; replies open in a panel beside the chat (a
+  page on a phone) and never count as the chat's unread. The Threads view
+  at the top of the chat list lists the threads you are in with their
+  unread replies, and a burst of replies brings one notification.
+- Send later: the send button's menu sends a message later today,
+  tomorrow at 9:00, on Monday or at a time you choose, in your own time
+  zone (Settings). It is sealed on your device when you write it and sent
+  by the server at that time, also after a restart. Scheduled messages
+  can be edited, sent now or deleted.
 - Reactions: any emoji on a message, from a quick row or the full emoji
   picker, shown live to everyone in the chat and taken back with a second
   press; sealed like messages, and never counted as unread.
@@ -1353,7 +1367,9 @@ back, the versions and sharing.
   reaches it only through Hearth, and nothing is kept.
 - Speech input (Home tab): Dictate in the editor, recorded and recognised
   on Hearth's page with the person's Dictate settings; the words go in at
-  the cursor.
+  the cursor. Closing its panel (the ✕, or Escape in it) stops at once:
+  the microphone is let go and words still being recognised are dropped.
+  Every add-in panel closes the same way.
 - Photo Editor (Plugins tab): crop, rotate and adjust a picture in the
   document, in the browser. Citations and Zotero are under References
   below.
@@ -2917,7 +2933,7 @@ with the master key. Names with characters SMB and OneDrive refuse
 typed.
 
 `scripts/test-external.sh` tests every kind against a real server in a
-container (SFTP, Samba, FTP, WebDAV, Nextcloud, MinIO). Google Drive,
+container (SFTP, Samba, FTP, WebDAV, Nextcloud, and S3 on Silo, the maintained fork of MinIO). Google Drive,
 OneDrive and Dropbox are tested against fake copies of their APIs only.
 
 ## Security in the browser
@@ -3043,7 +3059,7 @@ the file store and the event stream all answer.
 ```
 scripts/test.sh                  go vet, the sqlc check, every Go test (race detector on;
                                  TEST_NO_RACE=1 leaves it off, for speed budgets),
-                                 against throwaway Postgres, Valkey, MinIO and Qdrant containers
+                                 against throwaway Postgres, Valkey, S3 (Silo) and Qdrant containers
                                  (Postgres on deploy/postgres/postgresql.conf, as live;
                                  INDEX_BENCH=1: the content search's speed budget on
                                  100 000 parts instead of 10 000; TEST_PLAN=FILE: only the
@@ -3058,6 +3074,14 @@ scripts/export/public-mirror.sh  the public build copy of a branch (github.com/i
                                  a filtered snapshot, checked for private words, model names,
                                  large files and secrets (gitleaks), pushed as a fast-forward
                                  only (--push); scripts/gh-test.sh runs it
+npm run docs:check (in web/)     the manual against the code: every setting in internal/config
+                                 in the configuration reference with its default and nothing
+                                 more, links and anchors between pages, every picture shown and
+                                 present, the voice (no bold); part of npm run lint and CI
+npm run docs:site (in web/)      the manual as a static site (.work/docs-site, or a folder given)
+DESIGN_SHOTS=docs npx playwright test docs-shots --project=desktop
+                                 the manual's screenshots from sample data (screenshots/docs);
+                                 node scripts/docs-images.mjs copies them to docs/manual/images
 scripts/dbscale/run.sh           the hot queries' p50/p95 on a filled test Postgres (README,
                                  "Database")
 scripts/test-media.sh            previews, virus scan and mail against a real clamd and mailpit
@@ -3157,7 +3181,7 @@ scripts/test-signing-legal.sh    signed PDFs at every level checked by pyHanko a
                                  containers without network; reports in docs/signing-legal-reports
 scripts/test-external.sh         the external storage backends against real SFTP, SMB, FTP,
                                  WebDAV, Nextcloud and S3 servers (NO_NEXTCLOUD=1 skips Nextcloud)
-scripts/test-backup.sh           the backups against real Postgres, Valkey, MinIO, SFTP and WebDAV:
+scripts/test-backup.sh           the backups against real Postgres, Valkey, S3 (Silo), SFTP and WebDAV:
                                  whole-server, person and folder restores compared by checksum and
                                  row counts, the restore test, personal backups plain and age-
                                  encrypted (opened with the age program), resume, permissions
@@ -3759,6 +3783,10 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
 
 ## Documents
 
+- [The manual](docs/manual/README.md): the [user guide](docs/manual/user/index.md)
+  and the [administration guide](docs/manual/admin/index.md), with the
+  [configuration reference](docs/manual/admin/configuration.md); the same
+  pages are in Hearth under Help
 - [Roadmap](docs/roadmap.md): phases, what each delivers, when it is done
 - [Left to do](docs/todo.md): everything still open, by area
 - [Files](docs/files.md), [Spaces](docs/spaces.md),

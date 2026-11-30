@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The backup tests (internal/backup and its packages) against everything
 # they restore to and copy to, in throwaway containers (tmpfs, random
-# passwords, 127.0.0.1 only), removed on exit: Postgres, Valkey, MinIO (an
-# S3 target), SFTP (OpenSSH) and WebDAV (rclone). restic is fetched at the
+# passwords, 127.0.0.1 only), removed on exit: Postgres, Valkey, Silo (an
+# S3 target: MinIO's maintained fork), SFTP (OpenSSH) and WebDAV (rclone). restic is fetched at the
 # image's version first (scripts/fetch-restic.sh).
 #
 #   scripts/test-backup.sh                 every backup test
@@ -25,7 +25,7 @@ docker run -d --name "${names[0]}" -e POSTGRES_PASSWORD="$pass" -e POSTGRES_DB=h
   --tmpfs /var/lib/postgresql postgres:18.6-alpine >/dev/null
 docker run -d --name "${names[1]}" -p 127.0.0.1::6379 valkey/valkey:9.1.2-alpine >/dev/null
 docker run -d --name "${names[2]}" -p 127.0.0.1::9000 -e MINIO_ROOT_USER=hearthtest -e MINIO_ROOT_PASSWORD="$pass" \
-  --tmpfs /data minio/minio:RELEASE.2025-09-07T16-13-09Z server /data >/dev/null
+  --tmpfs /data pgsty/silo:RELEASE.2026-11-12T00-00-00Z server /data >/dev/null
 docker run -d --name "${names[3]}" -p 127.0.0.1::22 \
   atmoz/sftp:alpine@sha256:c5fb9e4beb8b7054a4c0b65c5e11df47cc20da95ad6002e88aecff62bab06372 "tester:$pass:::upload" >/dev/null
 docker run -d --name "${names[4]}" -p 127.0.0.1::8080 --tmpfs /data \

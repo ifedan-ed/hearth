@@ -9,8 +9,8 @@ const W = 120
 const H = 32
 
 export function Sparkline({ values, label, max, tone = 'accent' }: {
-  // values, oldest first; fewer than two draw an empty box of the same
-  // size, so a card does not jump when the second point comes.
+  // values, oldest first; with fewer than two there is no line, and
+  // nothing is drawn (an empty box reads as a broken chart).
   values: number[]
   // label names the line for screen readers ("Processors, last hour").
   label: string
@@ -19,17 +19,14 @@ export function Sparkline({ values, label, max, tone = 'accent' }: {
   max?: number
   tone?: 'accent' | 'warn'
 }) {
+  if (values.length < 2) return null
   const top = Math.max(max ?? 0, ...values, 1e-9)
-  const step = values.length > 1 ? W / (values.length - 1) : 0
+  const step = W / (values.length - 1)
   const pts = values.map((v, i) => `${(i * step).toFixed(1)},${(H - 1 - (Math.max(0, v) / top) * (H - 2)).toFixed(1)}`)
   return (
     <svg className={`sparkline sparkline-${tone}`} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={label}>
-      {pts.length > 1 && (
-        <>
-          <polygon className="sparkline-area" points={`0,${H} ${pts.join(' ')} ${W},${H}`} />
-          <polyline className="sparkline-line" points={pts.join(' ')} vectorEffect="non-scaling-stroke" />
-        </>
-      )}
+      <polygon className="sparkline-area" points={`0,${H} ${pts.join(' ')} ${W},${H}`} />
+      <polyline className="sparkline-line" points={pts.join(' ')} vectorEffect="non-scaling-stroke" />
     </svg>
   )
 }

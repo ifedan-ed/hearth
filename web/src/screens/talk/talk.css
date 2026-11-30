@@ -54,7 +54,7 @@
 .talk-msg.first { margin-top: 10px; }
 .talk-msg.mine { align-items: flex-end; }
 .talk-msg-name { font-size: var(--font-size-200); font-weight: 600; color: var(--muted); margin: 0 12px 2px; }
-.talk-bubble { max-width: min(640px, 82%); padding: 6px 12px; border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid var(--border); color: var(--text); overflow-wrap: anywhere; line-height: 1.4; }
+.talk-bubble { max-width: 100%; padding: 6px 12px; border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid var(--border); color: var(--text); overflow-wrap: anywhere; line-height: 1.4; }
 /* One's own messages: Fluent's soft brand fill (colorBrandBackground2,
    --accent-soft: brand160 in light, brand20 in dark), as Teams draws
    them; others' stay neutral. */
@@ -108,14 +108,19 @@
   .talk-list-col { border-right: 0; }
   .talk-list { padding: 0 4px 24px; }
   .talk-messages-inner { padding: 6px 10px 10px; }
-  .talk-bubble { max-width: 88%; }
   .talk-room-head { padding: 6px 8px; gap: 8px; }
 }
 
 /* Reactions: the button that adds one is drawn beside the bubble of the
    message under the mouse or in focus, and on a touch screen of the one
    tapped (no hover there); the given reactions sit under the bubble. */
-.talk-msg-line { display: flex; align-items: center; gap: 4px; max-width: 100%; }
+/* The line (bubble and its buttons) is held to a share of the chat's
+   width, never the bubble to a share of the line: the line's width comes
+   from its content, so a percentage there grew and shrank with the hover
+   buttons and squeezed short messages (the time under "Hi"). */
+.talk-msg-line { display: flex; align-items: center; gap: 4px; max-width: min(720px, 88%); }
+.talk-msg-line > :not(.talk-bubble) { flex: none; }
+@media (max-width: 720px) { .talk-msg-line { max-width: 96%; } }
 .talk-msg.mine .talk-msg-line { flex-direction: row-reverse; }
 .talk-msg-line .talk-bubble { min-width: 0; }
 .talk-react-btn { color: var(--muted); }
@@ -176,3 +181,24 @@
 .talk-join h1 { margin: 8px 0 0; font-size: var(--font-size-500); }
 .talk-join-desc { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .talk-join-back { align-self: flex-start; }
+
+/* Threads in the chat (thread.tsx has the panel): the list's Threads row,
+   a root's title and its replies' chip; send later: the send button's
+   menu beside it and the bar of scheduled messages over the composer. */
+.talk-threads-row { height: 48px; margin: 0 8px 4px; gap: 12px; color: var(--muted); }
+.talk-threads-row .talk-row-name { color: var(--text); }
+.talk-msg-title { display: block; font-weight: 600; margin-bottom: 2px; }
+.talk-thread-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin: 4px 8px 0; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-pill);
+  background: var(--surface); color: var(--accent); font: inherit; font-size: var(--font-size-200); font-weight: 600; cursor: pointer; }
+.talk-thread-chip:hover { background: var(--surface-2); }
+.talk-thread-at { color: var(--muted); font-weight: 400; }
+.talk-thread-chip .talk-unread { min-width: 18px; height: 18px; }
+@media (pointer: coarse) { .talk-thread-chip { min-height: 44px; } }
+.talk-send-group { display: inline-flex; align-items: center; }
+.talk-send-group .talk-send-more { width: 28px; }
+.talk-send-more:not(:disabled) { color: var(--accent); }
+@media (pointer: coarse) { .talk-send-group .talk-send-more { width: 36px; } }
+.talk-scheduled-bar { display: flex; align-items: center; gap: 6px; margin: 0 16px 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface-2); color: var(--text); font: inherit; font-size: var(--font-size-300); cursor: pointer; align-self: flex-start; }
+.talk-scheduled-bar:hover { background: var(--surface-3); }
+@media (pointer: coarse) { .talk-scheduled-bar { min-height: 44px; } }

@@ -365,3 +365,54 @@ func TestMountNaming(t *testing.T) {
 		}
 	}
 }
+
+// TestMountPlacedOnce: two tables of one person built at once (a request
+// and the jobs process both finding a new mount) place it once, at its
+// name. Before placeMount read the mount's own record in its hold, the
+// second went on to "Name (2)" and recorded it there, so a write to the
+// first name answered 404 (TestTalkFileChatFollowsAccess, "space access
+// taken", 2026-11-30). Shown failing with that read taken out: about
+// half the rounds put the share at "Name (2)".
+func TestMountPlacedOnce(t *testing.T) {
+	rounds := 30
+	if n, err := strconv.Atoi(os.Getenv("FILES_RACE_ROUNDS")); err == nil && n > 0 {
+		rounds = n
+	}
+	e := newMountEnv(t)
+	ada, carol := e.user("ada"), e.user("carol")
+	for i := range rounds {
+		name := "Place" + strconv.Itoa(i)
+		if _, err := e.svc.Mkdir(e.ctx, carol, "/"+name); err != nil {
+			t.Fatal(err)
+		}
+		id, _ := e.share(carol, "/"+name, ada)
+		// Placed when first seen, as shares made before step S6 are.
+		if _, err := e.pool.Exec(e.ctx, `UPDATE shares SET auto_place = true WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+		e.svc.Invalidate(ada.ID)
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		for j := range 2 {
+			wg.Add(1)
+			go func() { defer wg.Done(); _, errs[j] = e.svc.SyncMounts(context.Background(), ada, false) }()
+		}
+		wg.Wait()
+		for _, err := range errs {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		var point string
+		if err := e.pool.QueryRow(e.ctx, `SELECT path FROM share_mounts WHERE share_id = $1 AND user_id = $2`, id, ada.ID).Scan(&point); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Trim(point, "/") != name {
+			t.Fatalf("round %d: the share is at %q, not %q", i, point, name)
+		}
+		e.svc.Invalidate(ada.ID)
+		if _, err := e.svc.Stat(e.ctx, ada, "/"+name); err != nil {
+			t.Fatalf("round %d: %v", i, err)
+		}
+	}
+}

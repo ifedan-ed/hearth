@@ -170,6 +170,7 @@ func (s *Server) registerTalk() {
 
 	s.registerTalkConversations(need)
 	s.registerTalkCalls(need)
+	s.registerTalkThreads(need)
 
 	register(s, huma.Operation{OperationID: "talk-rooms", Method: http.MethodGet, Path: "/talk/rooms", Tags: tags,
 		Summary: "The person's Talk state, rooms, the room keys their device lacks and the requests it can answer"}, Browser,
@@ -308,7 +309,7 @@ func (s *Server) registerTalk() {
 			if before == 0 {
 				before = 1 << 62
 			}
-			p, err := s.talk.Messages(ctx, in.Room, before, in.After, in.Limit)
+			p, err := s.talk.Messages(ctx, principal(ctx).User.ID, in.Room, before, in.After, in.Limit)
 			return &talkPageOutput{Body: p}, err
 		})
 
