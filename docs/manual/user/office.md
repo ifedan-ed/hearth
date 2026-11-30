@@ -1,0 +1,177 @@
+# Office
+
+Word documents, Excel spreadsheets and PowerPoint presentations open in
+Hearth Office, the editor built into Hearth. It reads and writes the
+Microsoft formats (.docx, .xlsx, .pptx and the older .doc, .xls, .ppt)
+and the OpenDocument formats (.odt, .ods, .odp). Several people can
+edit the same file at once.
+
+Office is set up by your administrator. If documents open only as a
+preview, or New document is missing from Files, Office is not on for
+you.
+
+## Opening a document
+
+Select the file in [Files](files.md). It opens full screen under
+Hearth's header, with a slim bar above the editor:
+
+- Back to files on the left;
+- on the right, Versions (the file's earlier versions), Share, and Chat
+  when your organisation uses [Talk](talk.md).
+
+When a document opens for reading only, the bar has Edit. Select it to
+start editing. A file shared with you read only stays read only.
+
+Hearth Office writes the file back to Files each time you select Save
+in the editor, and when the last person editing closes the file. Each save is a new version in Files, so you can always
+go back.
+
+While a document is open in the editor, the sync apps and WebDAV
+clients see it as locked, so no one overwrites your work from another
+app.
+
+## Making a new document
+
+1. In Files, go to the folder where the document belongs.
+2. Select New, then New document, New spreadsheet or New presentation.
+3. Type a name. Under Template, keep Blank or choose one of your
+   organisation's templates.
+4. Select Create. The new file opens in the editor.
+
+New files use the format your administrator chose: Office Open XML
+(.docx, .xlsx, .pptx) or OpenDocument (.odt, .ods, .odp).
+
+## Editing together
+
+Everyone who can change a file can open and edit it at the same time,
+and each person sees the others' changes as they are made.
+
+Someone with a public link that allows editing types their name once,
+selects Open, and edits under that name.
+
+## Converting to PDF
+
+1. Select the file in Files and open its details.
+2. Open the PDF section and select Convert to PDF.
+
+The PDF is saved next to the original. Every sheet of a workbook is
+printed, each within its print area. You can also convert from the PDF
+app, under Convert to PDF. See [PDF](pdf.md) for what you can do with
+the result.
+
+## Repairing a damaged file
+
+If a document, spreadsheet or presentation does not open, or opens
+with parts missing, Hearth can make a repaired copy.
+
+1. In Files, select the file.
+2. Select Repair a copy in the selection bar. When the editor reports
+   that a file does not open, its bar offers Repair a copy too.
+
+The copy is saved beside the original as "name (repaired).docx" (or
+.xlsx, .pptx), with a list of anything it could not keep, such as "1
+picture missing". The original is not changed. If nothing was wrong,
+Hearth says "No damage found".
+
+## Tools inside the editor
+
+- Spelling and grammar, on the Review tab, when your administrator has
+  set it up. The text is checked on your organisation's own server and
+  not kept.
+- Thesaurus, on the Review tab and in the right-click menu.
+- Speech input, on the Home tab: dictate, and the words go in at the
+  cursor. It uses your [Dictate settings](settings.md).
+- Photo Editor, on the Plugins tab: crop, rotate and adjust a picture in
+  the document.
+- Citations and Zotero, for references in a document. Add your Zotero
+  key in Settings, Office.
+
+### AI Tools
+
+When your administrator has turned on the assistant for Office, the
+editor has an AI Tools tab. It opens a chat beside the document, which
+knows the document's text as it is now, and quick actions such as
+summarise, rewrite, simplify, proofread, translate and key points.
+
+Every answer is shown to you first. Nothing goes into the document until
+you accept it, and in a text document it goes in as a tracked change.
+The model list starts on the model you chose in the
+[Copilot](copilot.md) settings.
+
+## Your Office settings
+
+Go to Settings, then Office:
+
+- Interface: Tabbed or Compact toolbars.
+- Theme: As Hearth, Light or Dark.
+- Zotero API key, for the editor's Zotero add-in. It is kept sealed and
+  given only to your own editor.
+
+## Office on a phone
+
+Documents, spreadsheets and presentations open in the phone editor, full
+screen under a slim bar with the way back. A document opens for reading
+first; tap the pencil to edit. Spreadsheets and presentations open ready
+to edit. Formatting is under the A with a pencil in the editor's top
+bar.
+
+Reading and small changes work well on a phone. Larger edits are easier
+on a computer.
+
+## Secure view
+
+Your organisation can open some documents in secure view: they carry a
+watermark with your name and the time, and download, printing and
+copying text out are turned off. This may apply to all documents, to
+ones you can only read, to shared ones or to public links.
+
+## Other documents
+
+### Markdown files
+
+Files ending in .md or .markdown open formatted, as on code hosting
+sites: headings, lists, task lists, tables, code, quotes, links and
+pictures.
+
+1. Select Edit. The text appears with a live preview beside it. On a
+   phone, switch between Write and Preview.
+2. Select Save, or press Ctrl+S (Cmd+S on a Mac). The old content is
+   kept as a version.
+
+If someone changed the file while you were editing, nothing is
+overwritten: you choose to keep both (yours is saved beside it), replace
+theirs, or discard yours.
+
+Pictures stored beside the file show in the preview. Pictures from other
+websites are shown as links instead, so opening a file never tells
+another site who read it. Files up to 2 MB open in the browser.
+
+Export saves the file as a PDF on a clean A4 page, or downloads it, when
+your server has Typst set up.
+
+### Typst documents
+
+Typst is a language for writing documents as text and setting them as
+pages. Files ending in .typ open as their pages.
+
+To start one, select New in Files, then New Typst document, and choose
+Blank, Letter, Report or CV.
+
+- Select Edit to see the source beside a live preview. On a phone,
+  switch between Write and Preview. Errors are underlined in the source
+  and listed below it; click one to go to its line.
+- Click in the pages to find the matching source.
+- Outline lists the headings; Fonts lists the fonts you can use; Add a
+  file puts a picture or other file into the document's folder.
+- Several people can edit at once. There is no Save: Hearth writes the
+  file a moment after you stop typing, and the bar says Saved, Saving or
+  Offline. Edits made offline are sent when you are back online.
+- Cite searches your References library and PubMed and inserts the
+  citation. The first time, choose a library or collection
+  and a citation style.
+- Export: Save PDF beside it, Download PDF, Download PNG, Download SVG,
+  or Download HTML (experimental).
+
+Packages from Typst Universe (`#import "@preview/..."`) work when your
+administrator has turned them on. Fonts you put in the document's
+folder are used too.

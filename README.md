@@ -95,6 +95,10 @@ How it fits together ([architecture](docs/architecture.md)):
   identity systems (LDAP and Active Directory) can be added as modules,
   and emailed codes, magic links, recovery and new-device mail on
   Hearth's own sign-in ([the plan](docs/identity.md)).
+- Help in the account menu: the user guide and, for admins, the
+  administration guide (docs/manual), with search across the pages a
+  person may read; each page loads when opened, nothing on the first
+  page.
 - Admin: create, disable, enable and delete users (deleting removes their
   files, versions, previews, trash, shares and sessions too), reset
   passwords and two-factor, make admins, groups, the audit log.
@@ -1353,7 +1357,9 @@ back, the versions and sharing.
   reaches it only through Hearth, and nothing is kept.
 - Speech input (Home tab): Dictate in the editor, recorded and recognised
   on Hearth's page with the person's Dictate settings; the words go in at
-  the cursor.
+  the cursor. Closing its panel (the ✕, or Escape in it) stops at once:
+  the microphone is let go and words still being recognised are dropped.
+  Every add-in panel closes the same way.
 - Photo Editor (Plugins tab): crop, rotate and adjust a picture in the
   document, in the browser. Citations and Zotero are under References
   below.
@@ -3026,6 +3032,14 @@ scripts/export/public-mirror.sh  the public build copy of a branch (github.com/i
                                  a filtered snapshot, checked for private words, model names,
                                  large files and secrets (gitleaks), pushed as a fast-forward
                                  only (--push); scripts/gh-test.sh runs it
+npm run docs:check (in web/)     the manual against the code: every setting in internal/config
+                                 in the configuration reference with its default and nothing
+                                 more, links and anchors between pages, every picture shown and
+                                 present, the voice (no bold); part of npm run lint and CI
+npm run docs:site (in web/)      the manual as a static site (.work/docs-site, or a folder given)
+DESIGN_SHOTS=docs npx playwright test docs-shots --project=desktop
+                                 the manual's screenshots from sample data (screenshots/docs);
+                                 node scripts/docs-images.mjs copies them to docs/manual/images
 scripts/dbscale/run.sh           the hot queries' p50/p95 on a filled test Postgres (README,
                                  "Database")
 scripts/test-media.sh            previews, virus scan and mail against a real clamd and mailpit
@@ -3727,6 +3741,10 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
 
 ## Documents
 
+- [The manual](docs/manual/README.md): the [user guide](docs/manual/user/index.md)
+  and the [administration guide](docs/manual/admin/index.md), with the
+  [configuration reference](docs/manual/admin/configuration.md); the same
+  pages are in Hearth under Help
 - [Roadmap](docs/roadmap.md): phases, what each delivers, when it is done
 - [Left to do](docs/todo.md): everything still open, by area
 - [Files](docs/files.md), [Spaces](docs/spaces.md),

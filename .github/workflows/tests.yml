@@ -230,7 +230,7 @@ jobs:
           path: .work/engines/engine-pdftext
       - name: Engines in place
         run: scripts/ci/place-engines.sh .work/engines
-      - name: Phone rules and tokens (static)
+      - name: Phone rules, tokens and the manual (static)
         working-directory: web
         run: npm run lint
       - name: Unit tests

@@ -1,0 +1,170 @@
+# Passwords
+
+Passwords is a password manager: logins, cards, identities and secure
+notes in a vault that only you can open. It works with Bitwarden's apps
+and browser extensions too, so the same vault fills in passwords on your
+phone and in your browser.
+
+The vault is encrypted and decrypted in your browser. Hearth's server
+passes the encrypted items along and never sees them in the clear.
+
+Passwords is in the launcher when your administrator has set it up.
+
+## Setting up your vault
+
+The first time you open Passwords, it asks you to set up the vault.
+
+1. Choose a Vault password and type it again under Repeat the vault
+   password. Make it long and different from your Hearth password.
+2. Leave Unlock with Hearth's sign-in ticked if you want the vault to
+   open without the vault password while you are signed in to Hearth.
+3. Select Create vault.
+
+Keep the vault password somewhere safe. Bitwarden's apps always ask for
+it, and if you turn off Unlock with Hearth's sign-in it is the only way
+in: an administrator cannot reset it for you.
+
+### Unlocking and locking
+
+When the vault is locked, Passwords shows Unlock with Hearth's sign-in
+(if it is on) and Unlock with vault password.
+
+The vault locks again when you select Lock at the foot of the
+navigation, when you close or reload the tab, and after the time without
+use set in Passwords settings, Lock after.
+
+Unlock with Hearth's sign-in keeps the vault key sealed on the server
+with Hearth's own key, so whoever runs the server could open such a
+vault. If that matters to you, turn it off in Passwords settings,
+Unlocking, and use the vault password alone.
+
+## Adding items
+
+1. Select New item and choose Login, Secure note, Card or Identity.
+2. Give it a Name and fill in its fields. For a login: User name,
+   Password, Websites (with Add website) and, if the site uses one, an
+   Authenticator key (TOTP).
+3. Add a Folder, tick Favourite, write Notes, and add Custom fields
+   (Text, Hidden or Yes or no) with Add field.
+4. Select Save.
+
+Next to the password field, Generate a password fills in a new one.
+
+Each time a login's password changes, the old one goes into its Password
+history (the last five are kept).
+
+### One-time codes
+
+When a login has an Authenticator key, Passwords shows its One-time code
+with a countdown, ready to copy. The key can be the secret itself, an
+otpauth:// address from a QR code, or a Steam key.
+
+### Copying
+
+Each field has a copy button. Passwords and hidden fields stay as dots
+until you show them. Copied values are cleared from the clipboard after
+the time set in Passwords settings, Clear copied values.
+
+### Attachments
+
+Open an item and select Attach a file to keep a file with it, such as a
+recovery document. Attachments are encrypted like the rest of the item.
+
+## Finding items
+
+The navigation has All items, Favourites, the Types (Logins, Secure
+notes, Cards, Identities), your Folders, the Organisations you belong
+to, and Trash. Search the vault above the list finds items as you type.
+While the vault is unlocked, Hearth's search box in the header finds
+them too.
+
+Folders nest by name: a folder called "Bank/Cards" appears inside
+"Bank". To make one, select the plus next to Folders.
+
+Deleted items go to Trash, where Restore brings one back and Delete for
+good removes it.
+
+## The generator
+
+Select Generator in the navigation, or the generator next to a password
+field.
+
+- Password: choose the Length, Digits at least, Special at least, and
+  Avoid look-alikes (letters such as l and 1).
+- Passphrase: choose the number of Words, the Separator, and whether to
+  Capitalise and Include a number.
+
+Select Generate again for another, Copy to copy it, or Use to put it in
+the password field.
+
+## Sharing through an organisation
+
+To share passwords with others, make an organisation and put the shared
+items in its collections.
+
+1. Select the plus next to Organisations, give it a Name and the name of
+   the First collection, and select Create.
+2. Open the organisation, select Add people, find people (or a Whole
+   team) and select Add. Only people who have set up their vault can be
+   added; others show as Waiting.
+3. For each member choose a Role (Owner, Admin, Manager or User) and
+   the Collections they may use, with Can edit, Can view, or Can view,
+   not passwords.
+4. To share an item, open it and choose Move to organisation, then pick
+   the collection.
+
+Members see the organisation's items in their vault. Leave organisation
+takes you out of it; its owner can Delete organisation.
+
+## Bitwarden's apps
+
+You can use the official Bitwarden apps for phones and computers, and
+Bitwarden's browser extensions, with your Hearth vault.
+
+1. In Passwords settings, look under Bitwarden apps for the Server and
+   your Sign-in name.
+2. In the Bitwarden app, choose to sign in to a self-hosted server and
+   paste the Server address.
+3. Sign in with the Sign-in name and your vault password.
+
+If two-step login is on (below), the app also asks for a code from your
+authenticator app or your security key.
+
+## Two-factor for the vault
+
+Passwords settings, Two-factor, has two separate choices. Both are off
+until you turn them on.
+
+- Require two-factor to unlock with Hearth's sign-in: the vault opens
+  with your Hearth sign-in only if that sign-in used two-factor. This
+  needs two-factor on your Hearth account first (Settings, Two-factor
+  and passkeys).
+- Two-step login in Bitwarden apps: Bitwarden's apps ask for a second
+  step after the vault password. Use an Authenticator app, Security keys
+  (up to five, passkeys too), or both.
+
+When you turn two-step login on, Passwords shows a Recovery code once.
+Write it down: it lets you into Bitwarden's apps if you lose your second
+factor.
+
+To add a security key, select Add a key. Passwords opens a tab on the
+vault's own address, because Bitwarden's apps check the key there;
+follow the steps in that tab, then return.
+
+## Importing and exporting
+
+In Passwords settings:
+
+- Import reads exports from Nextcloud Passwords (JSON without a
+  password, or CSV) and from Bitwarden (JSON, password-protected JSON,
+  JSON encrypted for the same account, or CSV). Choose the file, give
+  its password if it has one, and select Import.
+- Export writes your vault in Bitwarden's JSON format, With a password
+  or Not encrypted. A file that is not encrypted holds every password in
+  plain text: delete it as soon as you have used it.
+
+## Changing the vault password
+
+In Passwords settings, select Change vault password, type the Current
+vault password and the new one twice, and save. Bitwarden's apps ask for
+the new password the next time they unlock.
