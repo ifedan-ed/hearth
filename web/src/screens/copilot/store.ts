@@ -28,6 +28,11 @@ import type { OpenedFile } from '../../shell/modules'
 // OLDER is how many more come each time the person reaches the top.
 export const FIRST = 10
 export const OLDER = 20
+// After a dropped stream, a turn still running on the server is read
+// again every WAIT ms, for at most DROPPED_FOR ms (a turn's rounds stop
+// starting after two minutes on the server; its wrap-up follows).
+const WAIT = 1500
+const DROPPED_FOR = 180_000
 
 /** State is everything a conversation's screen draws. */
 export type State = {
@@ -232,6 +237,19 @@ export class ChatStore {
     return this.stream(`/copilot/chats/${this.id}/regenerate`, { message: turn.key, ...(model ? { model } : {}) }, live)
   }
 
+  /**
+   * cont goes on with an answer that ended before it had finished (at
+   * the step limit, its time, stopped, cut off or failed): the server
+   * carries the run on from what it stored, under the same turn.
+   */
+  cont(index: number): Promise<string> {
+    const turn = this.s.thread.turns[index]
+    const run = turn?.meta?.run
+    if (!turn || !run || !this.id) return Promise.resolve('')
+    const live: Live = { cut: index, done: false, error: '', turn }
+    return this.stream(`/copilot/chats/${this.id}/runs/${run}/continue`, {}, live)
+  }
+
   /** decide confirms or declines a proposed action; the turn goes on. */
   decide(index: number, action: number, yes: boolean): Promise<string> {
     const turn = this.s.thread.turns[index]
@@ -264,6 +282,12 @@ export class ChatStore {
       if (e.type === 'done' && e.repeat) return
       this.set({ live: withEvent(this.s.live ?? live, e) }, e.type !== 'text' && e.type !== 'reasoning')
     }
+    // dropped: the stream failed after the server took the turn (Safari
+    // drops a long stream: the phone locked, the network changed). The
+    // server keeps going or has finished, and stores everything, so the
+    // saved chat is what is shown, with no error unless it cannot be
+    // read either.
+    let dropped = ''
     try {
       await streamTurn(path, body, on, ctl.signal)
     } catch (e) {
@@ -275,31 +299,39 @@ export class ChatStore {
         this.set({ live: null, error: why, thread: { ...this.s.thread, busy: false } })
         return why
       }
-      this.set({ live: this.s.live && { ...this.s.live, done: true, error: why, reveal: undefined } })
+      dropped = why
+      this.set({ live: this.s.live && { ...this.s.live, done: true, reveal: undefined } })
     } finally {
       if (this.abort === ctl) this.abort = null
     }
-    if (n === this.opened) await this.finish(live.cut)
+    if (n === this.opened) await this.finish(live.cut, dropped)
     return ''
   }
 
   // finish replaces the live turn with the settled one from the server
   // (its ids, versions and runs), keeping the live one on screen until it
-  // arrives, so nothing flickers.
-  private async finish(cut: number) {
+  // arrives, so nothing flickers. After a dropped stream (dropped: why)
+  // the turn may still be running on the server: the chat is read again
+  // every WAIT ms while it is busy, for up to DROPPED_FOR ms, and the
+  // drop's reason is shown only if the chat cannot be read at all.
+  private async finish(cut: number, dropped = '') {
     const id = this.id
     const n = this.opened
     if (!id) {
-      this.set({ live: null, thread: { ...this.s.thread, busy: false } })
+      this.set({ live: null, error: dropped, thread: { ...this.s.thread, busy: false } })
       return
     }
     try {
-      const tail = await capi.chat(id, { turns: 1 })
+      let tail = await capi.chat(id, { turns: 1 })
+      for (let waited = 0; dropped && tail.busy && waited < DROPPED_FOR && n === this.opened; waited += WAIT) {
+        await new Promise((r) => setTimeout(r, WAIT))
+        tail = await capi.chat(id, { turns: 1 })
+      }
       if (n !== this.opened) return
       const error = this.s.live?.error ?? ''
       this.set({ thread: settle(this.s.thread, cut, tail), live: null, error })
     } catch (e) {
-      if (n === this.opened) this.set({ live: this.s.live && { ...this.s.live, done: true, reveal: undefined }, thread: { ...this.s.thread, busy: false }, error: message(e, 'The chat could not be updated') })
+      if (n === this.opened) this.set({ live: this.s.live && { ...this.s.live, done: true, reveal: undefined }, thread: { ...this.s.thread, busy: false }, error: dropped || message(e, 'The chat could not be updated') })
     }
   }
 

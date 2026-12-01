@@ -56,7 +56,8 @@ func Load(s Settings, c *corpus.Corpus) error {
 	if err != nil {
 		return err
 	}
-	if err := teamFolders(admin, ada, ben); err != nil {
+	libs, err := teamFolders(ada, ben)
+	if err != nil {
 		return err
 	}
 	s.Log("accounts, teams and team folders made")
@@ -68,11 +69,11 @@ func Load(s Settings, c *corpus.Corpus) error {
 	// Files, by the person who puts them there: Ada her own and the
 	// Finance folder's, Ben his own and the Executive folder's.
 	for _, job := range []struct {
-		who    *Client
-		owner  string
-		prefix string
-	}{{ada, corpus.Ada, ""}, {ada, corpus.TeamFinance, "/Finance"}, {ben, corpus.Ben, ""}, {ben, corpus.TeamExecutive, "/Executive"}} {
-		n, err := upload(job.who, job.prefix, byOwner[job.owner])
+		who   *Client
+		owner string
+		lib   string
+	}{{ada, corpus.Ada, ""}, {ada, corpus.TeamFinance, libs["Finance"]}, {ben, corpus.Ben, ""}, {ben, corpus.TeamExecutive, libs["Executive"]}} {
+		n, err := upload(job.who, job.lib, byOwner[job.owner])
 		if err != nil {
 			return err
 		}
@@ -119,8 +120,11 @@ func account(admin *Client, s Settings, user, name, email string) (*Client, erro
 }
 
 // teamFolders: the Finance team (Ada and Ben) and the Executive team
-// (Ben alone), each with its team folder.
-func teamFolders(admin, ada, ben *Client) error {
+// (Ben alone), each with its space's library (team folders became
+// spaces' libraries on 2026-11-28): the address each team's files go to,
+// by team name ("/api/v1/spaces/ID/libraries/LIB").
+func teamFolders(ada, ben *Client) (map[string]string, error) {
+	out := map[string]string{}
 	for _, t := range []struct {
 		name    string
 		members []*Client
@@ -133,27 +137,41 @@ func teamFolders(admin, ada, ben *Client) error {
 		// The team's maker is its owner; Ben makes both, then adds Ada
 		// to Finance.
 		if err := ben.JSON("POST", "/api/v1/teams", map[string]string{"name": t.name}, &team); err != nil {
-			return err
+			return nil, err
 		}
 		for _, m := range t.members {
 			if m == ben {
 				continue
 			}
 			if err := ben.JSON("PUT", fmt.Sprintf("/api/v1/teams/%d/members/%d", team.Team.ID, m.ID), map[string]string{"role": "member"}, nil); err != nil {
-				return err
+				return nil, err
 			}
 		}
-		if err := admin.JSON("POST", "/api/v1/admin/team-folders", map[string]any{"name": t.name, "quota": -1,
-			"access": []map[string]any{{"teamId": team.Team.ID, "permissions": 31}}}, nil); err != nil {
-			return err
+		var space struct {
+			ID int64 `json:"id"`
 		}
+		if err := ben.JSON("GET", fmt.Sprintf("/api/v1/space-of-team/%d", team.Team.ID), nil, &space); err != nil {
+			return nil, err
+		}
+		var contents struct {
+			Libraries []struct {
+				ID int64 `json:"id"`
+			} `json:"libraries"`
+		}
+		if err := ben.JSON("GET", fmt.Sprintf("/api/v1/spaces/%d/contents", space.ID), nil, &contents); err != nil {
+			return nil, err
+		}
+		if len(contents.Libraries) == 0 {
+			return nil, fmt.Errorf("load: the %s space has no library", t.name)
+		}
+		out[t.name] = fmt.Sprintf("/api/v1/spaces/%d/libraries/%d", space.ID, contents.Libraries[0].ID)
 	}
-	return nil
+	return out, nil
 }
 
-// upload puts files in under prefix (a team folder's place in the
-// tree), making their folders first, eight at a time.
-func upload(c *Client, prefix string, docs []*corpus.Doc) (int, error) {
+// upload puts files in, making their folders first, eight at a time:
+// the person's own files, or a space's library (lib: its API address).
+func upload(c *Client, lib string, docs []*corpus.Doc) (int, error) {
 	dirs := map[string]bool{}
 	var files []*corpus.Doc
 	for _, d := range docs {
@@ -161,7 +179,7 @@ func upload(c *Client, prefix string, docs []*corpus.Doc) (int, error) {
 			continue
 		}
 		files = append(files, d)
-		for dir := path.Dir(path.Join("/", prefix, d.Path)); dir != "/" && dir != prefix; dir = path.Dir(dir) {
+		for dir := path.Dir(path.Join("/", d.Path)); dir != "/"; dir = path.Dir(dir) {
 			dirs[dir] = true
 		}
 	}
@@ -170,8 +188,12 @@ func upload(c *Client, prefix string, docs []*corpus.Doc) (int, error) {
 		list = append(list, d)
 	}
 	sort.Strings(list) // parents before children
+	mkdir, put := "/api/v1/files/folder", "/api/v1/files/content"
+	if lib != "" {
+		mkdir, put = lib+"/folders", lib+"/content"
+	}
 	for _, d := range list {
-		_, err := c.Do("POST", "/api/v1/files/folder", "application/json", strings.NewReader(fmt.Sprintf(`{"path":%q}`, d)))
+		_, err := c.Do("POST", mkdir, "application/json", strings.NewReader(fmt.Sprintf(`{"path":%q}`, d)))
 		var e *Error
 		if err != nil && !(errors.As(err, &e) && e.Status == 409) {
 			return 0, err
@@ -186,8 +208,8 @@ func upload(c *Client, prefix string, docs []*corpus.Doc) (int, error) {
 		slots <- struct{}{}
 		go func() {
 			defer func() { <-slots; wg.Done() }()
-			p := path.Join("/", prefix, d.Path)
-			if _, err := c.Do("PUT", "/api/v1/files/content?path="+q(p), "application/octet-stream", bytes.NewReader(d.Bytes())); err != nil {
+			p := path.Join("/", d.Path)
+			if _, err := c.Do("PUT", put+"?path="+q(p), "application/octet-stream", bytes.NewReader(d.Bytes())); err != nil {
 				mu.Lock()
 				first = errors.Join(first, err)
 				mu.Unlock()

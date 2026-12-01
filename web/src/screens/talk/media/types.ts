@@ -13,5 +13,34 @@ export type Pic = { id: number; key: string; mime: string; w: number; h: number;
 // Xkcd is a comic card's words (its picture is the message's pic).
 export type Xkcd = { num: number; title: string; alt: string }
 
+// FileRef is a file sealed into the chat (a document, a video, a picture
+// too large to show inline): the room's attachment, its key, and what the
+// sender's device measured (w and h for a video).
+export type FileRef = { id: number; key: string; mime: string; name: string; size: number; w?: number; h?: number }
+
+// Voice is a voice message: a sealed attachment of recorded sound, its
+// length in seconds and its loudness in 48 steps (0 to 255, base64), for
+// the waveform drawn before it is fetched.
+export type Voice = { id: number; key: string; mime: string; dur: number; wave: string }
+
+// Card is a rich link to something in Hearth (a file shared from Files,
+// a new document, a whiteboard, a Notes page, a task, an event, a Deck
+// card, a conversation): what it is, how it is called and where it opens.
+// file: the file's id when it is one (the details' Files list it).
+// path and by: the file's place in its owner's Files, and who that is (a
+// whiteboard opens in its editor for them; anyone else views it).
+export type Card = { kind: CardKind; title: string; sub?: string; url: string; file?: number; mime?: string; path?: string; by?: number }
+export type CardKind = 'file' | 'document' | 'sketch' | 'note' | 'task' | 'event' | 'deck' | 'talk' | 'link'
+
 // Rich is a message's media: one of them.
-export type Rich = { gif?: Gif; pic?: Pic; xkcd?: Xkcd; sticker?: boolean }
+export type Rich = { gif?: Gif; pic?: Pic; xkcd?: Xkcd; sticker?: boolean; file?: FileRef; voice?: Voice; card?: Card }
+
+// mediaKind is the chat details' section a message with this media is
+// listed in (talk_media), or none.
+export function mediaKind(r: Rich): 'media' | 'file' | 'voice' | undefined {
+  if (r.voice) return 'voice'
+  if (r.pic && !r.sticker && !r.xkcd) return 'media'
+  if (r.file) return /^(image|video)\//.test(r.file.mime) ? 'media' : 'file'
+  if (r.card && (r.card.kind === 'file' || r.card.kind === 'document' || r.card.kind === 'sketch')) return 'file'
+  return undefined
+}

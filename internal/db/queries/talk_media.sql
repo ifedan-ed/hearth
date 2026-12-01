@@ -56,3 +56,18 @@ SELECT num, title, alt, img, published FROM xkcd_comics WHERE num = $1;
 SELECT num, title, alt, img, published FROM xkcd_comics
 WHERE words @@ websearch_to_tsquery('english', @words::text)
 ORDER BY ts_rank(words, websearch_to_tsquery('english', @words::text)) DESC, num DESC LIMIT 20;
+
+-- A message just sent that carries media, a file or a voice message, as
+-- its sender's device says (talk_media).
+-- Only the sender's own written message.
+-- name: TalkMarkMedia :exec
+INSERT INTO talk_media (room_id, seq, kind)
+SELECT m.room_id, m.seq, @kind FROM talk_messages m WHERE m.room_id = @room_id AND m.seq = @seq AND m.sender_id = @sender_id AND m.kind = 1
+ON CONFLICT DO NOTHING;
+
+-- The messages of one of the details' sections, newest first, before a
+-- sequence number: one index range.
+-- name: TalkMediaMessages :many
+SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at FROM talk_media d
+JOIN talk_messages m ON m.room_id = d.room_id AND m.seq = d.seq
+WHERE d.room_id = @room_id AND d.kind = @kind AND d.seq < @before ORDER BY d.seq DESC LIMIT @lim;

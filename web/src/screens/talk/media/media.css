@@ -32,3 +32,37 @@
 @media (max-width: 720px) {
   .talk-media { width: auto; }
 }
+
+/* Files, cards, videos and voice messages in a message (Rich.tsx,
+   Voice.tsx): a card is a neutral raised row inside the bubble. */
+.talk-file, .talk-card { display: flex; align-items: center; gap: 10px; width: 280px; max-width: 100%; min-height: 52px; padding: 8px 10px; box-sizing: border-box;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.talk-file:hover, .talk-card:hover { background: var(--surface-2); }
+.talk-file-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.talk-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.talk-file-sub { font-size: var(--font-size-200); color: var(--muted); }
+.talk-video { display: block; max-width: 100%; height: auto; border-radius: var(--radius-sm); background: var(--surface-3); }
+.talk-voice { display: flex; align-items: center; gap: 8px; width: 280px; max-width: 100%; }
+.talk-voice.loading { height: 40px; }
+.talk-wave { flex: 1; display: flex; align-items: center; gap: 1px; height: 28px; min-width: 0; overflow: hidden; }
+.talk-wave span { flex: 1; min-width: 1px; border-radius: var(--radius-xs); background: var(--border-dark); }
+.talk-wave span.on { background: var(--accent); }
+.talk-voice-time { font-size: var(--font-size-200); color: var(--muted); font-variant-numeric: tabular-nums; min-width: 32px; }
+.talk-voice-speed { min-width: 40px; min-height: 28px; padding: 0 6px; border: 1px solid var(--border-dark); border-radius: var(--radius-pill); background: var(--surface);
+  color: var(--text); font: inherit; font-size: var(--font-size-200); font-weight: 600; cursor: pointer; }
+@media (pointer: coarse) { .talk-voice-speed { min-height: 44px; min-width: 44px; } }
+
+/* The chat details' Media, Files and Voice messages (Sections.tsx). */
+.talk-details-section { border-top: 1px solid var(--border); }
+.talk-details-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 0 4px; border: 0; background: none;
+  color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.talk-details-body { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; }
+.talk-media-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.talk-media-tiles.all { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.talk-media-tile { aspect-ratio: 1; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-3); display: grid; place-items: center; }
+.talk-media-tile .talk-pic { width: 100%; height: 100%; object-fit: cover; }
+.talk-media-tile .talk-file { width: 100%; height: 100%; flex-direction: column; justify-content: center; border: 0; }
+.talk-media-tile .talk-file-sub { display: none; }
+.talk-details-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.talk-details-list li { display: flex; flex-direction: column; gap: 2px; }
+.talk-details-when { font-size: var(--font-size-200); color: var(--muted); }

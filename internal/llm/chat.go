@@ -101,7 +101,16 @@ type Request struct {
 	// for a call that must answer at once (a presentation's slides), ""
 	// to leave the model as it is set.
 	Effort string
+	// ToolChoice is sent as tool_choice when set: ToolsNone keeps the
+	// tools declared (the request's beginning stays the same bytes, so
+	// the providers' prompt caches still hit) while the model may only
+	// answer in words.
+	ToolChoice string
 }
+
+// ToolsNone is the ToolChoice of a call that must answer without calling
+// any tool (the Copilot's wrap-up at a turn's limit).
+const ToolsNone = "none"
 
 // ReasoningOff is the Effort of a call made without reasoning.
 const ReasoningOff = "none"
@@ -235,6 +244,9 @@ func encodeChat(r Request) ([]byte, error) {
 			tools[i].Function.Name, tools[i].Function.Description, tools[i].Function.Parameters = t.Name, t.Description, t.Parameters
 		}
 		body["tools"] = tools
+		if r.ToolChoice != "" {
+			body["tool_choice"] = r.ToolChoice
+		}
 	}
 	out, err := json.Marshal(body)
 	if err != nil {

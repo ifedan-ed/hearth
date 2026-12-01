@@ -2756,6 +2756,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/copilot/chats/{id}/runs/{run}/continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Go on with an answer that ended before it had finished (at a limit, stopped or failed; the last of its branch) and stream the rest of the turn */
+        post: operations["copilot-continue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/copilot/chats/{id}/runs/{run}/save": {
         parameters: {
             query?: never;
@@ -11972,6 +11989,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/rooms/{room}/favourite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put a chat among the person's favourites (listed first) or take it out */
+        put: operations["talk-favourite"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/rooms/{room}/keys/{user}": {
         parameters: {
             query?: never;
@@ -11983,6 +12017,40 @@ export interface paths {
         put?: never;
         /** Give a pending member every room key generation, wrapped for them */
         post: operations["talk-answer-keys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/make-picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a picture from words with the person's image model, for their device to seal into the chat (nothing stored) */
+        post: operations["talk-make-picture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The sealed messages of one of the chat details' sections (media, files, voice messages), newest first */
+        get: operations["talk-media-page"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -12174,6 +12242,23 @@ export interface paths {
         put?: never;
         /** Tell the room the person is typing */
         post: operations["talk-typing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A document's headings, for a link to one of them */
+        get: operations["talk-sections"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -15691,6 +15776,11 @@ export interface components {
             /** @enum {string} */
             meaning: "on" | "off" | "unavailable";
         };
+        IndexSection: {
+            heading: string;
+            /** Format: int64 */
+            n: number;
+        };
         IndexSettings: {
             embedModel: string;
             enabled: boolean;
@@ -18983,6 +19073,8 @@ export interface components {
             tokensOut: number;
             /** Format: int64 */
             tookMs?: number;
+            /** @enum {string} */
+            unfinished?: "steps" | "time" | "context";
         };
         RunPart: {
             /** Format: int64 */
@@ -20373,6 +20465,9 @@ export interface components {
         TalkDetails: {
             members: components["schemas"]["TalkMember"][];
         };
+        TalkFavouriteInputBody: {
+            on: boolean;
+        };
         TalkGenKey: {
             /** Format: int32 */
             gen: number;
@@ -20442,6 +20537,10 @@ export interface components {
             requests: components["schemas"]["TalkKeyRequest"][];
             rooms: components["schemas"]["TalkRoomView"][];
             signers: components["schemas"]["TalkSigner"][];
+        };
+        TalkMakePictureInputBody: {
+            /** @description What the picture shows */
+            prompt: string;
         };
         TalkMe: {
             newKeysSealedCopy: boolean;
@@ -20554,6 +20653,14 @@ export interface components {
         TalkPeopleKeysOutputBody: {
             keys: components["schemas"]["TalkPublicKey"][];
         };
+        TalkPictureOutputBody: {
+            data: string;
+            /** Format: int64 */
+            height: number;
+            mime: string;
+            /** Format: int64 */
+            width: number;
+        };
         TalkPresenceInputBody: {
             away: boolean;
         };
@@ -20606,6 +20713,7 @@ export interface components {
             call?: components["schemas"]["TalkCall"];
             copilot: boolean;
             description?: string;
+            favourite: boolean;
             /** Format: int64 */
             file?: number;
             /** Format: int32 */
@@ -20626,6 +20734,8 @@ export interface components {
             name: string;
             open: components["schemas"]["TalkOpenness"];
             peer?: components["schemas"]["TalkPeer"];
+            /** Format: int64 */
+            peerRead?: number;
             /** Format: int64 */
             picture?: number;
             /** Format: int64 */
@@ -20675,6 +20785,11 @@ export interface components {
             scheduled: components["schemas"]["TalkScheduled"][];
             signers: components["schemas"]["TalkSigner"][];
         };
+        TalkSectionsOutputBody: {
+            sections: components["schemas"]["IndexSection"][];
+            /** @enum {string} */
+            state: "ready" | "waiting" | "skipped" | "failed" | "none";
+        };
         TalkSelfOutputBody: {
             /** Format: int64 */
             id: number;
@@ -20684,6 +20799,11 @@ export interface components {
             body: string;
             /** @description A new room key generation made with this message */
             generation?: components["schemas"]["TalkNewGeneration"];
+            /**
+             * @description The chat details' section that lists this message (it carries pictures or videos, a file, a voice message)
+             * @enum {string}
+             */
+            media?: "media" | "file" | "voice";
         };
         TalkSent: {
             again: boolean;
@@ -27578,6 +27698,38 @@ export interface operations {
                 "application/json": components["schemas"]["CopilotRegenerateInputBody"];
             };
         };
+        responses: {
+            /** @description Server-sent events, one JSON TurnEvent per data line */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["TurnEvent"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "copilot-continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                run: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Server-sent events, one JSON TurnEvent per data line */
             200: {
@@ -48797,6 +48949,39 @@ export interface operations {
             };
         };
     };
+    "talk-favourite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkFavouriteInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "talk-answer-keys": {
         parameters: {
             query?: never;
@@ -48819,6 +49004,77 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-make-picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkMakePictureInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkPictureOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-media-page": {
+        parameters: {
+            query?: {
+                kind?: "media" | "file" | "voice";
+                /** @description Messages before this sequence number; 0 for the newest */
+                before?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkPage"];
+                };
             };
             /** @description Error */
             default: {
@@ -49306,6 +49562,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-sections": {
+        parameters: {
+            query?: {
+                file?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkSectionsOutputBody"];
+                };
             };
             /** @description Error */
             default: {
