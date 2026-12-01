@@ -648,7 +648,6 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
             {m.thread && m.thread.replies > 0 && onThread && (
               <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} onPointerEnter={loadThread} onFocus={loadThread} onClick={() => onThread(m.seq)}>
                 <Icon name="comment" size={16} />{m.thread.replies === 1 ? '1 reply' : `${m.thread.replies} replies`}
-                <span className="talk-thread-at">{shortTime(m.thread.lastAt)}</span>
                 {m.thread.unread > 0 && <span className="talk-unread" aria-label={`${m.thread.unread} unread`}>{m.thread.unread}</span>}
               </button>
             )}

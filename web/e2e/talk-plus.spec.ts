@@ -4,9 +4,10 @@
 // device (sealed on it), a file shared from Files and a new text
 // document as cards, the chat details' Media and Files; the smart picker
 // from "/" (a conversation's card); a voice message recorded with
-// Chromium's stand-in microphone and played back with its speed
-// (Chromium projects: WebKit in Playwright has no stand-in microphone).
+// Chromium's stand-in microphone and played back with its speed, and on
+// WebKit as an iPhone records it (AAC in MP4).
 // Screenshots tp1-tp8.
+import { readFileSync } from 'node:fs'
 import { chromium, expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
 import { dropFiles, dropTree, holdDrag, stopDrag } from './drop'
 import { isPhone, makeUser, password, shot, signIn, signedIn, unique, uploadFile, watchPolicy } from './helpers'
@@ -194,7 +195,7 @@ test('talk: the smart picker from "/"', async ({ browser, baseURL }, info) => {
 })
 
 test('talk: a voice message, recorded, sent and played', async ({ browser, baseURL }, info) => {
-  test.skip(info.project.name === 'iphone', 'WebKit in Playwright has no stand-in microphone')
+  test.skip(info.project.name === 'iphone', 'the WebKit test below')
   test.setTimeout(150_000)
   void browser
   // Chromium with its stand-in microphone (a beep), as talk-calls.spec.
@@ -213,4 +214,55 @@ test('talk: a voice message, recorded, sent and played', async ({ browser, baseU
   await shot(ben.page, info, 'tp8-voice')
   for (const p of [ada, ben]) await p.ctx.close()
   await chrome.close()
+})
+
+// A voice message as an iPhone makes it. WebKit in Playwright has a mock
+// microphone (a tone) but no MediaRecorder at all, so the recorder alone
+// is stood in, behaving as Safari's: it records only audio/mp4 and hands
+// back real AAC in MP4 (fixtures/voice-aac.m4a, two seconds of 440 Hz).
+// Everything else is WebKit's own: the microphone, the AudioContext the
+// waveform is measured with, sealing, and playing the AAC back.
+test('talk: a voice message on WebKit, recorded as AAC in MP4 and played', async ({ browser, baseURL }, info) => {
+  test.skip(info.project.name !== 'iphone', 'WebKit')
+  test.setTimeout(150_000)
+  const aac = readFileSync(new URL('./fixtures/voice-aac.m4a', import.meta.url)).toString('base64')
+  const { ada, ben } = await pair(browser, baseURL!, info, 'vw', true)
+  await ada.page.evaluate((b64) => {
+    if (typeof (window as { MediaRecorder?: unknown }).MediaRecorder !== 'undefined') return
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    class SafariRecorder extends EventTarget {
+      static isTypeSupported(t: string) { return t.startsWith('audio/mp4') }
+      mimeType = 'audio/mp4'
+      state = 'inactive'
+      ondataavailable: ((e: { data: Blob }) => void) | null = null
+      onstop: (() => void) | null = null
+      constructor(public stream: MediaStream, opts?: { mimeType?: string }) {
+        super()
+        if (opts?.mimeType && !SafariRecorder.isTypeSupported(opts.mimeType)) throw new DOMException('type', 'NotSupportedError')
+      }
+      start() { this.state = 'recording' }
+      stop() {
+        this.state = 'inactive'
+        this.ondataavailable?.({ data: new Blob([bytes], { type: 'audio/mp4' }) })
+        this.onstop?.()
+      }
+    }
+    ;(window as unknown as { MediaRecorder: unknown }).MediaRecorder = SafariRecorder
+  }, aac)
+  // The microphone shows now the composer is drawn again with a recorder.
+  await ada.page.getByRole('textbox', { name: 'Message' }).fill('x')
+  await ada.page.getByRole('textbox', { name: 'Message' }).fill('')
+  await ada.page.getByRole('button', { name: 'Record voice message' }).click()
+  await expect(ada.page.getByRole('timer')).toHaveText(/0:0[2-9]/, { timeout: 10_000 })
+  await ada.page.getByRole('button', { name: 'Send voice message' }).click()
+  const voice = ben.page.getByRole('group', { name: 'Voice message' })
+  await expect(voice).toBeVisible()
+  // The waveform was measured from the microphone, not silence.
+  const tall = await voice.locator('.talk-wave span').evaluateAll((bars) => bars.filter((b) => parseFloat((b as HTMLElement).style.height) > 12).length)
+  expect(tall).toBeGreaterThan(10)
+  await voice.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect(voice.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  await expect(voice.getByRole('timer').or(voice.locator('.talk-voice-time'))).not.toHaveText('Not available')
+  await shot(ben.page, info, 'tp9-voice-webkit')
+  for (const p of [ada, ben]) await p.ctx.close()
 })

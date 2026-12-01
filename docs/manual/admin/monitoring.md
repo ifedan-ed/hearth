@@ -2,6 +2,45 @@
 
 Hearth gives you several ways to watch it:
 
+Hearth gives you a page of the server's state in Administration, health
+checks for your orchestrator, Prometheus metrics, JSON logs without
+personal content, optional error reports, a list of background jobs, and
+a weekly summary by mail.
+
+## Administration, System
+
+Administration, System shows how the server and Hearth are doing now,
+with small lines for the last hour. The page reads its figures again
+every 10 seconds while it is open, and not at all once you leave it or
+switch to another tab.
+
+- Server: the load over 1, 5 and 15 minutes, the processors in use,
+  memory and swap, and the disk that holds the files (local storage
+  only).
+- One card per Hearth process (web and jobs when you run them apart):
+  how long it has been up, its build, its processors and memory against
+  its container's limits, the Go runtime's memory and goroutines, its
+  network traffic, and, for the process that answers people, the
+  requests and server errors in the last hour.
+- Database: its size, connections against `max_connections`, the
+  statements that take over 250 ms on average (needs
+  `pg_stat_statements`, which the repository's Postgres settings load),
+  the search index's tables, and Valkey's memory.
+- Background work: the lanes with work waiting or running. Jobs opens
+  Administration, Jobs.
+- Services: each service Hearth uses and you have set up (Office, the
+  virus scanner, LiteLLM, Qdrant, Vaultwarden, LanguageTool, LiveKit and
+  the mail server), Answering or Not answering with the reason. Each is
+  asked at most every 30 seconds.
+- People: accounts active in the last 5 minutes, 24 hours and 7 days,
+  and the accounts, files, storage, shares and links.
+
+Each process samples itself every 10 seconds into Valkey and keeps one
+point a minute for the last hour, so the page shows the jobs container
+too. For anything older, set
+[`GRAFANA_DASHBOARD_URL`](configuration.md#grafana_dashboard_url) and the
+page links to your dashboard.
+
 - health checks for your orchestrator or load balancer;
 - Prometheus metrics;
 - JSON logs without personal content;
@@ -143,7 +182,7 @@ week says "Nothing needs your attention." It lists:
 - personal storage or a library at 90% of its quota or more, and the
   file store's disk with less than 10% free (local storage only);
 - engines that do not answer (Office, the virus scanner, LiteLLM, Qdrant,
-  Vaultwarden), asked twice 15 seconds apart;
+  Vaultwarden, LanguageTool, LiveKit), asked twice 15 seconds apart;
 - 25 or more errors logged in the week, with the most frequent.
 
 Then a few figures per area: people and sign-ins, storage and links,

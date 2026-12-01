@@ -11,8 +11,10 @@ package httpapi
 import (
 	"context"
 	"hearth/internal/appreleases"
+	"hearth/internal/mail"
 	"hearth/internal/orgpolicy"
 	"hearth/internal/sso"
+	"hearth/internal/sysinfo"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -106,6 +108,10 @@ type Server struct {
 	lt       *translate.Client
 	copilot  *copilot.Service
 	digest   *digest.Service
+	// system is Administration, System; mailer Hearth's own outgoing
+	// mail (nil: off), for Administration, Mail server.
+	system   *sysinfo.Service
+	mailer   *mail.Mailer
 	backup   *backup.Service
 	personal *personal.Service
 	// profileSigner signs the contacts and calendars profile (nil: no
@@ -215,16 +221,20 @@ type Deps struct {
 	PDF       *pdfengine.Engine
 	// Watermarks draws the sharing policy's watermarks (nil in tests
 	// that need none).
-	Watermarks     *watermark.Service
-	Signing        *signing.Service
-	PDFTools       *pdfops.Service
-	Pictures       *pictures.Service
-	PDFNeeds       *pdfneeds.Service
-	Documents      *docpdf.Service
-	TypstPackages  *typstpkg.Service
-	TypstLive      *typstlive.Service
-	Copilot        *copilot.Service
-	Digest         *digest.Service
+	Watermarks    *watermark.Service
+	Signing       *signing.Service
+	PDFTools      *pdfops.Service
+	Pictures      *pictures.Service
+	PDFNeeds      *pdfneeds.Service
+	Documents     *docpdf.Service
+	TypstPackages *typstpkg.Service
+	TypstLive     *typstlive.Service
+	Copilot       *copilot.Service
+	Digest        *digest.Service
+	// System is Administration, System (internal/sysinfo).
+	System *sysinfo.Service
+	// Mailer is Hearth's outgoing mail (nil: MAIL_* not set).
+	Mailer         *mail.Mailer
 	Backup         *backup.Service
 	PersonalBackup *personal.Service
 	Passwords      *passwords.Service
@@ -268,7 +278,7 @@ type Deps struct {
 
 // New builds the API on mux.
 func New(mux *http.ServeMux, d Deps) *Server {
-	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, copilot: d.Copilot, digest: d.Digest, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, photos: d.Photos, content: d.Content, signals: d.Signals, reads: d.ReadAudit, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, tables: d.Tables, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
+	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, photos: d.Photos, content: d.Content, signals: d.Signals, reads: d.ReadAudit, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, tables: d.Tables, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
 		hub: d.Hub, scanner: d.ScanWatch, errors: d.ClientErrors, log: d.Log, cookieName: CookieName(d.Config),
 		feed: d.Feed, draining: d.Draining}
 	s.releases = appreleases.New(d.Config.AppReleasesDir)
@@ -335,6 +345,7 @@ func New(mux *http.ServeMux, d Deps) *Server {
 	s.registerCopilot()
 	s.registerNotes()
 	s.registerDigest()
+	s.registerSystem()
 	s.registerBackup()
 	s.registerPersonalBackup()
 	s.registerScanner()
@@ -378,6 +389,8 @@ var renamed = map[reflect.Type]string{
 	// Generic names in their own package, named for it in the API.
 	reflect.TypeFor[passwords.State]():    "PasswordsState",
 	reflect.TypeFor[passwords.Settings](): "PasswordsSettings",
+	reflect.TypeFor[mail.Settings]():      "MailServerSettings",
+	reflect.TypeFor[mail.Answer]():        "MailTestAnswer",
 }
 
 // schemaName names the API's schemas as Huma does, except the renamed.
@@ -418,6 +431,11 @@ func schemaName(t reflect.Type, hint string) string {
 	// So are the content index's (Result, Hit, Status, Settings...).
 	if (t.PkgPath() == "hearth/internal/index" || t.PkgPath() == "hearth/internal/index/filesrc") && t.Name() != "" {
 		return "Index" + huma.DefaultSchemaNamer(t, hint)
+	}
+	// Administration, System's (Overview, Process, Machine, Point, ...)
+	// likewise, named for System.
+	if t.PkgPath() == "hearth/internal/sysinfo" && t.Name() != "" {
+		return "System" + huma.DefaultSchemaNamer(t, hint)
 	}
 	return huma.DefaultSchemaNamer(t, hint)
 }

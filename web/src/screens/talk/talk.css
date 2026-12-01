@@ -309,7 +309,6 @@
 .talk-thread-chip { display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; min-height: 28px; margin: 6px 0 0; padding: 4px 0 0; border: 0;
   border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); background: none; color: var(--accent); font: inherit; font-size: var(--font-size-200); font-weight: 600; cursor: pointer; text-align: left; } /* raw: a hairline in the bubble's own text colour */
 .talk-thread-chip:hover { text-decoration: underline; }
-.talk-thread-at { color: var(--muted); font-weight: 400; }
 .talk-thread-chip .talk-unread { min-width: 18px; height: 18px; }
 @media (pointer: coarse) { .talk-thread-chip { min-height: 36px; } }
 

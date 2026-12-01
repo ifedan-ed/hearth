@@ -34,17 +34,24 @@ export default function VoicePlayer({ room, v }: { room: number; v: Voice }) {
   const toggle = async () => {
     try {
       if (!audio.current) {
-        const a = new Audio(await openSealed(room, v))
+        // The element is made and loaded within the tap itself, before
+        // the wait for the sealed file: iPhone Safari lets a page play
+        // sound only from an element a tap has touched, and the tap may
+        // no longer count once the file has been fetched and opened.
+        const a = new Audio()
+        a.load()
         a.playbackRate = SPEEDS[speed]
         a.ontimeupdate = () => setAt(a.currentTime)
         a.onended = () => (setPlaying(false), setAt(0))
         a.onpause = () => setPlaying(false)
         a.onplay = () => setPlaying(true)
         audio.current = a
+        a.src = await openSealed(room, v)
       }
       if (audio.current.paused) await audio.current.play()
       else audio.current.pause()
     } catch {
+      audio.current = null
       setFailed(true)
     }
   }

@@ -51,7 +51,13 @@ export function Recorder({ room, thread = 0, onDone }: { room: number; thread?: 
         if (!live) return stream.getTracks().forEach((t) => t.stop())
         const type = recordType()
         const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined)
+        // A browser may make an AudioContext suspended when it is not
+        // made in a tap (this runs after the microphone's prompt, as
+        // iPhone Safari's autoplay rule has it), and a suspended one
+        // measures silence, a flat waveform; a page recording the
+        // microphone may start it.
         const ctx = new AudioContext()
+        void ctx.resume()
         const an = ctx.createAnalyser()
         an.fftSize = 512
         ctx.createMediaStreamSource(stream).connect(an)

@@ -64,6 +64,14 @@ Default: empty (no metrics).
 Where Prometheus scrapes `/metrics`, for example `:9090`. Never publish
 this address; keep it on an internal network ([Monitoring](monitoring.md)).
 
+### GRAFANA_DASHBOARD_URL
+
+Default: empty (no link).
+
+The address of a Grafana dashboard that watches this Hearth, for
+example `https://grafana.example.org/d/hearth`. Administration, System
+links to it for anything older than the last hour ([Monitoring](monitoring.md#administration-system)).
+
 ### TRUSTED_PROXIES
 
 Default: empty.

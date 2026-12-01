@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"time"
@@ -112,25 +113,39 @@ func clean(s string) error {
 
 // Send delivers one message.
 func (m *Mailer) Send(ctx context.Context, msg Message) error {
+	body, to, err := m.prepare(msg)
+	if err != nil {
+		return err
+	}
+	_, err = m.deliverTimed(ctx, to, body)
+	return err
+}
+
+// prepare checks msg and writes it: the bytes and the recipient's bare
+// address. Its errors are the caller's (mail off, a bad address or
+// header), never the server's.
+func (m *Mailer) prepare(msg Message) (body []byte, rcpt string, err error) {
 	if m == nil {
-		return ErrOff
+		return nil, "", ErrOff
 	}
 	for _, v := range []string{msg.To, msg.Subject, msg.ReplyTo} {
 		if err := clean(v); err != nil {
-			return err
+			return nil, "", err
 		}
 	}
 	to, err := mail.ParseAddress(msg.To)
 	if err != nil {
-		return fmt.Errorf("mail: recipient: %w", err)
+		return nil, "", fmt.Errorf("mail: recipient: %w", err)
 	}
-	body, err := m.build(msg, to)
-	if err != nil {
-		return err
-	}
+	body, err = m.build(msg, to)
+	return body, to.Address, err
+}
+
+// deliverTimed is deliver within the mailer's Timeout.
+func (m *Mailer) deliverTimed(ctx context.Context, rcpt string, body []byte) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, m.cfg.Timeout)
 	defer cancel()
-	return m.deliver(ctx, to.Address, body)
+	return m.deliver(ctx, rcpt, body)
 }
 
 // build writes the message from Hearth's own sender.
@@ -239,9 +254,10 @@ func writeBase64(b *bytes.Buffer, data []byte) {
 	b.WriteString(enc + "\r\n")
 }
 
-// deliver opens the connection in the configured TLS mode and hands the
-// message over.
-func (m *Mailer) deliver(ctx context.Context, rcpt string, body []byte) error {
+// dial connects in the configured TLS mode and greets the server, with
+// STARTTLS taken when that is the mode: the client is ready to sign in.
+// The connection closes when ctx ends.
+func (m *Mailer) dial(ctx context.Context) (*smtp.Client, error) {
 	addr := net.JoinHostPort(m.cfg.Host, strconv.Itoa(m.cfg.Port))
 	tlsConf := m.cfg.tlsConfig
 	if tlsConf == nil {
@@ -256,54 +272,104 @@ func (m *Mailer) deliver(ctx context.Context, rcpt string, body []byte) error {
 		conn, err = d.DialContext(ctx, "tcp", addr)
 	}
 	if err != nil {
-		return fmt.Errorf("mail: %w", err)
+		return nil, fmt.Errorf("mail: %w", err)
 	}
 	if dl, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(dl)
 	}
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	defer stop()
+	// The connection's own deadline covers the rest; ctx's end closes it
+	// sooner when the caller gives up.
+	context.AfterFunc(ctx, func() { conn.Close() })
 	c, err := smtp.NewClient(conn, m.cfg.Host)
 	if err != nil {
 		conn.Close()
-		return fmt.Errorf("mail: %w", err)
+		return nil, fmt.Errorf("mail: %w", err)
 	}
-	defer c.Close()
 	if err := c.Hello(helloName(m.cfg.From)); err != nil {
-		return fmt.Errorf("mail: %w", err)
+		c.Close()
+		return nil, fmt.Errorf("mail: %w", err)
 	}
 	if m.cfg.TLS == TLSStartTLS {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return errors.New("mail: the server does not offer STARTTLS")
+			c.Close()
+			return nil, errors.New("mail: the server does not offer STARTTLS")
 		}
 		if err := c.StartTLS(tlsConf); err != nil {
-			return fmt.Errorf("mail: starttls: %w", err)
+			c.Close()
+			return nil, fmt.Errorf("mail: starttls: %w", err)
 		}
 	}
+	return c, nil
+}
+
+// deliver opens the connection in the configured TLS mode and hands the
+// message over. reply is the server's answer to the message's end ("250
+// 2.0.0 Ok: queued as 4F2B1"); a refusal at any step comes back in the
+// error with the server's own code and words (*textproto.Error inside).
+func (m *Mailer) deliver(ctx context.Context, rcpt string, body []byte) (reply string, err error) {
+	c, err := m.dial(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer c.Close()
 	if m.cfg.Username != "" {
 		// net/smtp refuses PLAIN over an unencrypted link except to
 		// localhost, which is the right rule.
 		if err := c.Auth(smtp.PlainAuth("", m.cfg.Username, m.cfg.Password, m.cfg.Host)); err != nil {
-			return fmt.Errorf("mail: auth: %w", err)
+			return "", fmt.Errorf("mail: auth: %w", err)
 		}
 	}
 	if err := c.Mail(m.cfg.From); err != nil {
-		return fmt.Errorf("mail: from: %w", err)
+		return "", fmt.Errorf("mail: from: %w", err)
 	}
 	if err := c.Rcpt(rcpt); err != nil {
-		return fmt.Errorf("mail: rcpt: %w", err)
+		return "", fmt.Errorf("mail: rcpt: %w", err)
 	}
-	w, err := c.Data()
-	if err != nil {
-		return fmt.Errorf("mail: data: %w", err)
+	// DATA through the connection's own text protocol rather than
+	// c.Data, whose writer drops the server's last answer: that answer
+	// (often with the server's queue id) is what Administration, Mail
+	// server's test shows.
+	if _, err := answer(c.Text, "DATA", 354); err != nil {
+		return "", fmt.Errorf("mail: data: %w", err)
 	}
+	w := c.Text.DotWriter()
 	if _, err := w.Write(body); err != nil {
-		return fmt.Errorf("mail: data: %w", err)
+		return "", fmt.Errorf("mail: data: %w", err)
 	}
 	if err := w.Close(); err != nil {
-		return fmt.Errorf("mail: data: %w", err)
+		return "", fmt.Errorf("mail: data: %w", err)
 	}
-	return c.Quit()
+	// The answer to the message's end belongs to the DATA command's turn
+	// in the connection's sequence, as net/smtp's own writer reads it.
+	reply, err = answer(c.Text, "", 250)
+	if err != nil {
+		return "", fmt.Errorf("mail: data: %w", err)
+	}
+	// The message is the server's now; a failed QUIT changes nothing.
+	_ = c.Quit()
+	return reply, nil
+}
+
+// answer sends cmd (none when ""), reads the server's answer, which must
+// carry the code want, and gives it back as one line ("250 2.0.0 Ok").
+// It keeps the connection's request and response sequence the way
+// net/smtp's own commands do, so later commands (QUIT) still take their
+// turn.
+func answer(t *textproto.Conn, cmd string, want int) (string, error) {
+	var id uint
+	if cmd != "" {
+		var err error
+		if id, err = t.Cmd("%s", cmd); err != nil {
+			return "", err
+		}
+		t.StartResponse(id)
+		defer t.EndResponse(id)
+	}
+	code, msg, err := t.ReadResponse(want)
+	if err != nil {
+		return "", err
+	}
+	return strconv.Itoa(code) + " " + strings.ReplaceAll(msg, "\n", " "), nil
 }
 
 // helloName is the name given in EHLO: the sender's domain.

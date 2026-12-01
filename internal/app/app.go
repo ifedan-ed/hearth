@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"hearth/internal/orgpolicy"
 	"hearth/internal/sso"
+	"hearth/internal/sysinfo"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -253,6 +254,11 @@ type App struct {
 	ScanWatch *scan.Watch
 	// Digest is the weekly summary for admins (internal/digest).
 	Digest *digest.Service
+	// System is Administration, System (internal/sysinfo): every role
+	// samples itself with System.Run.
+	System *sysinfo.Service
+	// Mailer is Hearth's own outgoing mail (nil: MAIL_* not set).
+	Mailer *mail.Mailer
 	// Passwords is the vault accounts on Hearth's Vaultwarden
 	// (internal/passwords); nil when VAULTWARDEN_* is not set.
 	Passwords *passwords.Service
@@ -394,6 +400,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	}
 	m := cfg.Mail
 	mailer := mail.New(mail.Config{Host: m.Host, Port: m.Port, Username: m.Username, Password: m.Password, TLS: m.TLS, From: m.From, FromName: m.FromName})
+	a.Mailer = mailer
 	sh = shares.New(shares.Deps{Pool: a.Pool, Files: a.Files, Notes: a.notes, Hasher: a.hasher, Tries: thr, Box: box,
 		Mailer: mailer, Guests: a.Users,
 		Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey,
@@ -793,6 +800,20 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 			return "Hearth", "#0070ad"
 		}})
 	a.Digest.Register()
+	// Administration, System: the weekly summary's engines with Talk's
+	// LiveKit and the mail server, probed while the page is open.
+	services := append(a.engines(), digest.Engine{Name: "Mail server", Link: "/admin/mail-server", Check: func(ctx context.Context) error {
+		if !mailer.Enabled() {
+			return digest.ErrNotInUse
+		}
+		return mailer.Ping(ctx)
+	}})
+	storageDir := ""
+	if cfg.Storage.Kind == "local" {
+		storageDir = cfg.Storage.Dir
+	}
+	a.System = sysinfo.New(sysinfo.Deps{Pool: a.Pool, KV: a.KV, Jobs: a.Jobs, Role: string(cfg.Role), Release: observe.Release(), Requests: observe.RequestTotals,
+		StorageDir: storageDir, Services: services, Grafana: cfg.GrafanaDashboard, Log: a.Log})
 	a.openBackup(box)
 	a.Stats = stats.New(a.Pool, a.Log, observe.Release())
 	return a, nil
@@ -814,7 +835,17 @@ func (a *App) digestChecks() digest.Checks {
 	if cfg.Storage.Kind == "local" {
 		c.StorageDir = cfg.Storage.Dir
 	}
-	c.Engines = append(c.Engines, digest.Engine{Name: "Office", Link: "/admin/office", Check: func(ctx context.Context) error {
+	c.Engines = a.engines()
+	return c
+}
+
+// engines are the services Hearth relies on that this deploy has set up
+// (one left out is not checked, not reported missing): the weekly
+// summary asks them, and Administration, System shows them.
+func (a *App) engines() []digest.Engine {
+	cfg := a.Config
+	var out []digest.Engine
+	out = append(out, digest.Engine{Name: "Office", Link: "/admin/office", Check: func(ctx context.Context) error {
 		err := a.Office.Probe(ctx)
 		if errors.Is(err, office.ErrOff) || errors.Is(err, office.ErrNotSetUp) {
 			return digest.ErrNotInUse
@@ -822,21 +853,25 @@ func (a *App) digestChecks() digest.Checks {
 		return err
 	}})
 	if cfg.Scan.Address != "" {
-		c.Engines = append(c.Engines, digest.Engine{Name: "The virus scanner (ClamAV)", Link: "/admin/scan", Check: scan.New(cfg.Scan.Address, cfg.Scan.Timeout).Ping})
+		out = append(out, digest.Engine{Name: "The virus scanner (ClamAV)", Link: "/admin/scan", Check: scan.New(cfg.Scan.Address, cfg.Scan.Timeout).Ping})
 	}
 	if cfg.LiteLLM.URL != "" {
-		c.Engines = append(c.Engines, digest.Engine{Name: "LiteLLM, the model proxy", Check: digest.HTTPCheck(nil, strings.TrimRight(cfg.LiteLLM.URL, "/")+"/health/liveliness")})
+		out = append(out, digest.Engine{Name: "LiteLLM, the model proxy", Check: digest.HTTPCheck(nil, strings.TrimRight(cfg.LiteLLM.URL, "/")+"/health/liveliness")})
 	}
 	if cfg.Qdrant.Enabled() {
-		c.Engines = append(c.Engines, digest.Engine{Name: "Qdrant, the vector store of search by meaning", Check: digest.HTTPCheck(nil, cfg.Qdrant.URL+"/readyz")})
+		out = append(out, digest.Engine{Name: "Qdrant, the vector store of search by meaning", Check: digest.HTTPCheck(nil, cfg.Qdrant.URL+"/readyz")})
 	}
 	if cfg.Passwords.Enabled() {
-		c.Engines = append(c.Engines, digest.Engine{Name: "Vaultwarden, Passwords' server", Check: digest.HTTPCheck(nil, cfg.Passwords.URL+"/alive")})
+		out = append(out, digest.Engine{Name: "Vaultwarden, Passwords' server", Check: digest.HTTPCheck(nil, cfg.Passwords.URL+"/alive")})
 	}
 	if u := cfg.Office.LanguageToolURL; u != "" {
-		c.Engines = append(c.Engines, digest.Engine{Name: "LanguageTool, the Office editor's spelling and grammar checker", Check: digest.HTTPCheck(nil, strings.TrimRight(u, "/")+"/v2/languages")})
+		out = append(out, digest.Engine{Name: "LanguageTool, the Office editor's spelling and grammar checker", Check: digest.HTTPCheck(nil, strings.TrimRight(u, "/")+"/v2/languages")})
 	}
-	return c
+	if c := cfg.Talk.Calls; cfg.Talk.Enabled && c.APIURL != "" {
+		// LiveKit's own server answers its root with 200 "OK".
+		out = append(out, digest.Engine{Name: "LiveKit, Talk's calls", Link: "/admin/talk", Check: digest.HTTPCheck(nil, c.APIURL+"/")})
+	}
+	return out
 }
 
 // openStorage opens the configured file store and proves it answers.
@@ -885,7 +920,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 	}
 	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, MailProv: a.MailProv, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
 		Spaces: a.Spaces, Tables: a.Tables, Archives: a.Archives, Links: a.Links, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
-		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
+		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
 		Feed: a.Feed, Draining: a.draining.Load})
 	page, err := web.New(webFiles, func(r *http.Request) web.Page {
 		b := api.BootFor(r)

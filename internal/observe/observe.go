@@ -24,6 +24,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	dto "github.com/prometheus/client_model/go"
 
 	"hearth/internal/reqctx"
 	"hearth/internal/tally"
@@ -251,4 +252,44 @@ func MetricsServer(ctx context.Context, addr string, log *slog.Logger) {
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Error("metrics server stopped", "err", err)
 	}
+}
+
+// RequestTotals is this process's requests answered and, of them, the
+// answers with a 5xx status, since it started (health checks left out): the sums of
+// hearth_http_requests_total, read from the counters themselves so the
+// request path carries nothing more for them. Administration, System
+// (internal/sysinfo) takes it every 10 s and turns two readings into a
+// rate; it walks every route's series once, a few hundred at most
+// (route templates are a bounded set).
+func RequestTotals() (all, errors uint64) {
+	ch := make(chan prometheus.Metric, 64)
+	go func() {
+		requests.Collect(ch)
+		close(ch)
+	}()
+	var m dto.Metric
+	for c := range ch {
+		m.Reset()
+		if c.Write(&m) != nil || m.Counter == nil {
+			continue
+		}
+		n := uint64(m.Counter.GetValue())
+		server, health := false, false
+		for _, l := range m.Label {
+			switch l.GetName() {
+			case "status":
+				server = strings.HasPrefix(l.GetValue(), "5")
+			case "route":
+				health = l.GetValue() == "/healthz" || l.GetValue() == "/readyz"
+			}
+		}
+		if health {
+			continue // Docker's checks every 30 s are nobody's requests
+		}
+		all += n
+		if server {
+			errors += n
+		}
+	}
+	return all, errors
 }

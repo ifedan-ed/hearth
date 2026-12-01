@@ -4,10 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"io"
-	"os"
 	"runtime"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +13,7 @@ import (
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
+	"hearth/internal/procfs"
 )
 
 // The background hashing (docs/sync-api.md 18.2): files written before
@@ -200,13 +198,8 @@ func (p *paced) Read(b []byte) (int, error) {
 // server, whose load stays above that). The byte rate keeps it light
 // below that. Unknown (no /proc): not busy.
 func Busy() bool {
-	raw, err := os.ReadFile("/proc/loadavg")
-	if err != nil {
-		return false
-	}
-	first, _, _ := strings.Cut(string(raw), " ")
-	load, err := strconv.ParseFloat(first, 64)
-	return err == nil && load >= 4*float64(runtime.NumCPU())
+	load, err := procfs.ReadLoad(procfs.Proc)
+	return err == nil && load[0] >= 4*float64(runtime.NumCPU())
 }
 
 // UnhashedCount is how many files of the primary store have no hash yet:

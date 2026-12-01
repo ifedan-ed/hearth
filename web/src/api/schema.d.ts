@@ -781,6 +781,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/mail-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The outgoing mail's settings (read-only: set at deploy) */
+        get: operations["admin-mail-server"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail-server/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a test message and give the mail server's answer */
+        post: operations["admin-mail-server-test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/mail/provisioning": {
         parameters: {
             query?: never;
@@ -1319,6 +1353,23 @@ export interface paths {
         get: operations["admin-sso"];
         /** Save the organisation's identity provider */
         put: operations["admin-sso-save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/system": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The server and Hearth now and over the last hour */
+        get: operations["admin-system"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -16560,6 +16611,22 @@ export interface components {
             remindAt?: string;
             subject?: string;
         };
+        MailServerOutputBody: {
+            configured: boolean;
+            settings: components["schemas"]["MailServerSettings"];
+            to: string;
+        };
+        MailServerSettings: {
+            from: string;
+            fromName: string;
+            host: string;
+            password: boolean;
+            /** Format: int64 */
+            port: number;
+            /** @enum {string} */
+            tls: "tls" | "starttls" | "none";
+            username: string;
+        };
         MailSignatureBody: {
             /** Format: int64 */
             account: number;
@@ -16582,6 +16649,18 @@ export interface components {
             subject?: string;
             /** Format: date-time */
             until: string;
+        };
+        MailTestAnswer: {
+            /** Format: int64 */
+            code?: number;
+            error?: string;
+            /** Format: int64 */
+            millis: number;
+            reply?: string;
+            sent: boolean;
+        };
+        MailTestInputBody: {
+            to: string;
         };
         MailTimedOutputBody: {
             timed: components["schemas"]["Timed"][];
@@ -20380,6 +20459,148 @@ export interface components {
             mountsChanged: boolean;
             mountsTag: string;
         };
+        SystemCheck: {
+            error?: string;
+            link?: string;
+            name: string;
+            /** @enum {string} */
+            state: "ok" | "down" | "off";
+        };
+        SystemDatabase: {
+            /** Format: int64 */
+            connections: number;
+            /** Format: int64 */
+            indexBytes: number;
+            /** Format: int64 */
+            indexDocs: number;
+            /** Format: int64 */
+            maxConnections: number;
+            /** Format: int64 */
+            size: number;
+            /** Format: int64 */
+            slow: number;
+        };
+        SystemDisk: {
+            /** Format: int64 */
+            free: number;
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            used: number;
+        };
+        SystemMachine: {
+            /** Format: int64 */
+            cores: number;
+            /** Format: double */
+            cpu: number;
+            load: number[];
+            /** Format: int64 */
+            memory: number;
+            /** Format: int64 */
+            memoryTotal: number;
+            /** Format: int64 */
+            swap: number;
+            /** Format: int64 */
+            swapTotal: number;
+        };
+        SystemOverview: {
+            /** Format: date-time */
+            at: string;
+            database: components["schemas"]["SystemDatabase"];
+            disk?: components["schemas"]["SystemDisk"];
+            /** Format: int64 */
+            errors: number;
+            grafana: string;
+            lanes: components["schemas"]["LaneState"][];
+            machine?: components["schemas"]["SystemMachine"];
+            people: components["schemas"]["SystemPeople"];
+            processes: components["schemas"]["SystemProcessView"][];
+            /** Format: int64 */
+            requests: number;
+            services: components["schemas"]["SystemCheck"][];
+            totals: components["schemas"]["SystemTotals"];
+            valkey: components["schemas"]["SystemValkey"];
+        };
+        SystemPeople: {
+            /** Format: int64 */
+            day: number;
+            /** Format: int64 */
+            now: number;
+            /** Format: int64 */
+            week: number;
+        };
+        SystemPoint: {
+            /** Format: double */
+            cpu: number;
+            /** Format: int64 */
+            errors: number;
+            /** Format: double */
+            load: number;
+            /** Format: int64 */
+            memory: number;
+            /** Format: double */
+            netIn: number;
+            /** Format: double */
+            netOut: number;
+            /** Format: int64 */
+            requests: number;
+            /** Format: int64 */
+            t: number;
+        };
+        SystemProcess: {
+            /** Format: date-time */
+            at: string;
+            /** Format: double */
+            cores: number;
+            /** Format: double */
+            cpu: number;
+            go: string;
+            /** Format: int64 */
+            goHeap: number;
+            /** Format: int64 */
+            goMemory: number;
+            /** Format: int64 */
+            goroutines: number;
+            host: string;
+            machine: components["schemas"]["SystemMachine"];
+            /** Format: int64 */
+            memory: number;
+            /** Format: int64 */
+            memoryLimit: number;
+            /** Format: double */
+            netIn: number;
+            /** Format: double */
+            netOut: number;
+            release: string;
+            role: string;
+            serves: boolean;
+            /** Format: date-time */
+            started: string;
+            /** Format: int64 */
+            swap: number;
+        };
+        SystemProcessView: {
+            history: components["schemas"]["SystemPoint"][];
+            sample: components["schemas"]["SystemProcess"];
+        };
+        SystemTotals: {
+            /** Format: int64 */
+            accounts: number;
+            /** Format: int64 */
+            files: number;
+            /** Format: int64 */
+            links: number;
+            /** Format: int64 */
+            shares: number;
+            /** Format: int64 */
+            storageBytes: number;
+        };
+        SystemValkey: {
+            /** Format: int64 */
+            max: number;
+            /** Format: int64 */
+            used: number;
+        };
         TOCEntry: {
             /** Format: int64 */
             chapter: number;
@@ -23360,6 +23581,68 @@ export interface operations {
             };
         };
     };
+    "admin-mail-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailServerOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-server-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailTestInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailTestAnswer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "admin-mail-provisioning": {
         parameters: {
             query?: never;
@@ -24656,6 +24939,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProviderSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-system": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemOverview"];
                 };
             };
             /** @description Error */

@@ -1,0 +1,28 @@
+/* Administration, System (System.tsx): cards of figures, each a name,
+   its value and its last hour under them. Figures in tabular numerals so
+   a refresh does not shift them. */
+.sys-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
+.sys-cards { align-items: start; }
+.sys-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sys-card .card-head { margin-bottom: 4px; }
+.sys-title { font-size: var(--font-size-400); font-weight: 600; margin: 0; }
+.sys-row { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); align-items: baseline; gap: 2px 12px; padding: 6px 0; border-top: 1px solid var(--border); }
+.sys-card .card-head + .sys-row { border-top: 0; }
+.sys-label { color: var(--muted); }
+.sys-value { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sys-line { grid-column: 1 / -1; }
+.sys-list li { gap: 12px; min-height: 40px; border-top: 1px solid var(--border); border-radius: 0; }
+.sys-list li:first-child { border-top: 0; }
+.sys-list .sys-value { margin-left: auto; }
+.sys-service-name { display: flex; flex-direction: column; min-width: 0; }
+.sys-error { overflow-wrap: anywhere; }
+/* A phone: one card a row, full width (the shared grid's 300 px minimum
+   would overflow a 320 px screen with the page's gutters). */
+@media (max-width: 720px) { .sys-cards { grid-template-columns: minmax(0, 1fr); } }
+
+/* Administration, Mail server (MailServer.tsx): each setting with the
+   variable that sets it under its value, and the test's answer as the
+   server said it. */
+.mail-var { display: block; color: var(--muted); font-size: var(--font-size-200); overflow-wrap: anywhere; }
+.mail-answer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.mail-reply { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
