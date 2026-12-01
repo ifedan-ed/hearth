@@ -20,7 +20,8 @@ import (
 // account whose sync adapters speak DAV (native-dav-account-create
 // answers the password itself), on Apple's systems a configuration
 // profile downloaded once from a one-time link (native-dav-profile, then
-// native-dav-profile-download). The app reads the password's state and
+// native-dav-profile-download), signed by the profile signer when there
+// is one (profilesigning.go). The app reads the password's state and
 // revokes it with the other two operations.
 
 // davPath is where Hearth's DAV tree is served (internal/caldav).
@@ -157,7 +158,8 @@ func (s *Server) registerDavAccounts() {
 		Summary: "The contacts and calendars profile (opened by Safari or the Mac app)",
 		Description: "A good token answers the profile (application/x-apple-aspen-config, an attachment, never cached) and is spent. " +
 			"A token that is unknown, used or expired, or whose app password was revoked, answers 404 with a short page for the browser " +
-			"(This link has expired) and no detail. Unsigned.",
+			"(This link has expired) and no detail. " +
+			"Signed (CMS signed-data, the same media type) when the profile signer signs now (Administration, Profile signing); unsigned otherwise.",
 		Responses: map[string]*huma.Response{"200": {Description: "The profile", Content: map[string]*huma.MediaType{mobileconfig.MediaType: {}}}}}, Public,
 		func(ctx context.Context, in *davProfileDownloadInput) (*davProfileDownloadOutput, error) {
 			p, err := s.auth.TakeDavProfile(ctx, clientOf(ctx), in.Token, func(uid, apID int64) (bool, error) {
@@ -189,11 +191,11 @@ func (s *Server) registerDavAccounts() {
 				return nil, err
 			}
 			return &davProfileDownloadOutput{Status: http.StatusOK, ContentType: mobileconfig.MediaType, ContentDisposition: `attachment; filename="` + davProfileFile + `"`,
-				CacheControl: "no-store", Body: body}, nil
+				CacheControl: "no-store", Body: s.signProfile(ctx, body)}, nil
 		})
 
 	register(s, huma.Operation{OperationID: "native-dav-account", Method: http.MethodGet, Path: "/native/dav-accounts/{id}", Tags: tags,
-		Summary: "One of the person's app passwords, as Settings shows it",
+		Summary:     "One of the person's app passwords, as Settings shows it",
 		Description: "404 not_found when it is gone (revoked on the web, say)." + appOnly}, AppSession,
 		func(ctx context.Context, in *idPath) (*davAccountOutput, error) {
 			ap, err := s.auth.GetAppPassword(ctx, principal(ctx).User.ID, in.ID)

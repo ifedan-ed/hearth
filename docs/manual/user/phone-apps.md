@@ -128,6 +128,9 @@ app password made only for this, never your account password.
 2. Select Add. Safari opens and downloads a configuration profile.
 3. Open the iPhone's Settings app. Select Profile Downloaded near the
    top, then Install, and enter your device passcode.
+   The install screen shows Verified with your server's name when your
+   administrator has profile signing set up, and Unsigned otherwise.
+   Both install the same accounts.
 4. Back in Hearth, the screen changes from Downloaded to Added once the
    iPhone has signed in with the new password.
 

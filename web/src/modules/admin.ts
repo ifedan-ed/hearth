@@ -23,6 +23,9 @@ export const admin: HearthModule = {
     { id: 'groups', title: 'Groups', icon: 'users', order: 20, component: lazyNamed(sections, 'Groups') },
     // Hearth's own native app builds (internal/appreleases).
     { id: 'apps', title: 'Get the apps', icon: 'device', order: 45, component: lazyNamed(() => import('../screens/admin/Apps'), 'Apps') },
+    // Which certificate signs the contacts and calendars profile the
+    // native apps install (the profile signer, cmd/hearth-signer).
+    { id: 'profile-signing', title: 'Profile signing', icon: 'key', order: 46, component: lazyNamed(() => import('../screens/admin/ProfileSigning'), 'ProfileSigning') },
     { id: 'jobs', title: 'Jobs', icon: 'clock', order: 50, component: lazyNamed(sections, 'Jobs') },
     { id: 'audit', title: 'Audit log', icon: 'list', order: 60, component: lazyNamed(sections, 'Audit') },
     { id: 'digest', title: 'Weekly summary', icon: 'mail', order: 65, component: lazyNamed(() => import('../screens/admin/Digest'), 'Digest') },

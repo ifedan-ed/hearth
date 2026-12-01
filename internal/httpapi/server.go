@@ -65,6 +65,7 @@ import (
 	"hearth/internal/scim"
 	"hearth/internal/shares"
 	"hearth/internal/signals"
+	"hearth/internal/signerclient"
 	"hearth/internal/signing"
 	"hearth/internal/spaces"
 	"hearth/internal/tables"
@@ -107,6 +108,9 @@ type Server struct {
 	digest   *digest.Service
 	backup   *backup.Service
 	personal *personal.Service
+	// profileSigner signs the contacts and calendars profile (nil: no
+	// signer; the profile is served unsigned).
+	profileSigner *signerclient.Client
 	// passwords is nil when Vaultwarden is not set up.
 	passwords *passwords.Service
 	// talk is Hearth's chat; nil with TALK off.
@@ -202,6 +206,8 @@ type Deps struct {
 	Office   *office.Service
 	// Proofing is the LanguageTool client (nil: not set up).
 	Proofing *proofing.Client
+	// ProfileSigner is the profile signer's client (nil: not set up).
+	ProfileSigner *signerclient.Client
 	// Dict is Look up's dictionaries; Translate its LibreTranslate
 	// client (nil: phrases are not translated).
 	Dict      *dict.Service
@@ -262,7 +268,7 @@ type Deps struct {
 
 // New builds the API on mux.
 func New(mux *http.ServeMux, d Deps) *Server {
-	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, copilot: d.Copilot, digest: d.Digest, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, photos: d.Photos, content: d.Content, signals: d.Signals, reads: d.ReadAudit, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, tables: d.Tables, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
+	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, copilot: d.Copilot, digest: d.Digest, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, photos: d.Photos, content: d.Content, signals: d.Signals, reads: d.ReadAudit, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, tables: d.Tables, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
 		hub: d.Hub, scanner: d.ScanWatch, errors: d.ClientErrors, log: d.Log, cookieName: CookieName(d.Config),
 		feed: d.Feed, draining: d.Draining}
 	s.releases = appreleases.New(d.Config.AppReleasesDir)
@@ -278,6 +284,7 @@ func New(mux *http.ServeMux, d Deps) *Server {
 	s.registerNativeApps()
 	s.registerAppReleases()
 	s.registerDavAccounts()
+	s.registerProfileSigning()
 	s.registerSettings()
 	s.registerTeams()
 	s.registerAdmin()

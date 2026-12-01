@@ -753,6 +753,22 @@ Default: empty (no assistant in the editor).
 The key Hearth Office presents to Hearth's assistant gateway, at least
 32 characters. It must match the key in the engine's assistant settings.
 
+### SIGNER_URL
+
+Default: empty (profiles are not signed).
+
+The address of the profile signer, hearth-signer, on a network shared
+with Hearth's web process only, such as `http://hearth-signer:8090`. Set
+it together with SIGNER_SECRET_FILE. See
+[Signing the contacts and calendars profile](apps.md#signing-the-contacts-and-calendars-profile).
+
+### SIGNER_SECRET_FILE
+
+Default: empty.
+
+A file holding the secret Hearth and the profile signer share, 32
+characters or more. The signer reads the same file.
+
 ### LANGUAGETOOL_URL
 
 Default: empty (no spelling and grammar check).
