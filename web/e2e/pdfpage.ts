@@ -29,7 +29,22 @@ export async function settle(page: Page, n: number) {
   }, { timeout: 30_000, intervals: [300] }).toBe(true)
 }
 
-export const tool = (page: Page, label: string) => page.getByRole('toolbar', { name: 'PDF tools' }).getByRole('button', { name: label, exact: true }).click()
+// The drawing tools, under Annotate in the phone's row.
+const annotations = ['Highlight', 'Draw', 'Text box', 'Stamp', 'Comment']
+
+// toolButton is a button of the workspace's tools by its label: in the
+// row, or (on a phone, PhoneTools) under Annotate or More, which it opens.
+export async function toolButton(page: Page, label: string) {
+  const bar = page.getByRole('toolbar', { name: 'PDF tools' })
+  const b = bar.getByRole('button', { name: label, exact: true })
+  const more = bar.getByRole('button', { name: 'More', exact: true })
+  if (!(await more.isVisible()) || (await b.isVisible())) return b
+  await bar.getByRole('button', { name: annotations.includes(label) ? 'Annotate' : 'More', exact: true }).click()
+  await expect(b).toBeVisible()
+  return b
+}
+
+export const tool = async (page: Page, label: string) => (await toolButton(page, label)).click()
 
 // keep stores page n's canvas pixels in the page under name. Like
 // differs, it settles again when the canvas was swapped in between.
@@ -104,14 +119,31 @@ export async function waitForChange(page: Page, n: number, name: string, pageWid
   }, { timeout: 60_000, intervals: [500] }).toBe(true)
 }
 
+// inView scrolls the pages so a point of page n (fractions of its size)
+// is in the middle of the view, when it is not in view already: a phone
+// keeps the zoom it had after a block was edited.
+export async function inView(page: Page, n: number, x: number, y: number) {
+  await page.evaluate(([n, x, y]) => {
+    const scroller = document.querySelector('.pdf-scroll') as HTMLElement
+    const r = (document.querySelector(`.page[data-page-number="${n}"]`) as HTMLElement).getBoundingClientRect()
+    const v = scroller.getBoundingClientRect()
+    const px = r.left + r.width * x
+    const py = r.top + r.height * y
+    if (px < v.left + 8 || px > v.right - 8) scroller.scrollLeft += px - (v.left + v.width / 2)
+    if (py < v.top + 8 || py > v.bottom - 8) scroller.scrollTop += py - (v.top + v.height / 2)
+  }, [n, x, y] as const)
+}
+
 // clickAt clicks a point of page n, as fractions of its size.
 export async function clickAt(page: Page, n: number, x: number, y: number) {
+  await inView(page, n, x, y)
   const pg = page.locator(`.page[data-page-number="${n}"]`)
   const b = (await pg.boundingBox())!
   await page.mouse.click(b.x + b.width * x, b.y + b.height * y)
 }
 
 export async function drag(page: Page, n: number, from: [number, number], to: [number, number]) {
+  await inView(page, n, (from[0] + to[0]) / 2, (from[1] + to[1]) / 2)
   const b = (await page.locator(`.page[data-page-number="${n}"]`).boundingBox())!
   await page.mouse.move(b.x + b.width * from[0], b.y + b.height * from[1])
   await page.mouse.down()
@@ -158,6 +190,10 @@ export async function pointIn(page: Page, n: number, r: Rect, fx: number, fy: nu
 
 // editor is the field of the block being edited.
 export const editor = (page: Page) => page.locator('textarea.pdf-te-input')
+
+// touchBar is the bar on the keyboard while a block of page n is edited
+// on a touch screen (Cancel, Bold, Italic, Done).
+export const touchBar = (page: Page, n = 1) => page.getByRole('toolbar', { name: `Text on page ${n}` })
 
 // session is a person's API client, for set-up and checks.
 export async function session(baseURL: string, login: string) {

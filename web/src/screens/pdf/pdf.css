@@ -227,6 +227,36 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
   .pdf-zoom { display: none; }
 }
 
+/* The phone's one row of tools (PhoneTools.tsx): it always fits, the
+   tools sharing the room; Save is the row's primary action (only its
+   icon under 390 px), and More's and Annotate's menus open
+   under the row. */
+/* The row stands above its menus' scrim, so a tool in it is one press
+   with a menu open (the press closes the menu too). */
+.pdf-tools-phone { gap: 0; padding: 2px 16px 2px 4px; overflow: visible; z-index: 41; }
+.pdf-tools-phone > .pdf-tool, .pdf-tools-phone > .pdf-save { position: relative; z-index: 40; }
+.pdf-tools-phone > .pdf-save-icon { flex: none; width: 44px; margin-left: 4px; background: var(--accent); color: var(--accent-text); }
+.pdf-tools-phone > .pdf-save-icon:hover { background: var(--accent-hover); }
+.pdf-tools-phone > .pdf-save-icon:disabled { opacity: .45; cursor: default; }
+.pdf-tools-phone .pdf-tool { flex: 1 1 0; width: auto; min-width: 44px; max-width: 56px; }
+.pdf-tools-phone .pdf-spacer { flex: 1 1 0; min-width: 0; }
+.pdf-tools-phone .pdf-save { flex: none; min-height: 44px; margin-left: 4px; }
+.pdf-tools-phone .pdf-badge { flex: none; margin: 0 4px; }
+@media (max-width: 389px) { .pdf-tools-phone { padding-right: 4px; } }
+.pdf-pop {
+  position: absolute; left: 4px; right: 4px; top: 100%; z-index: 41; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 4px;
+  max-height: calc(100 * var(--dvh) - var(--kb) - 160px); overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--surface-raised); box-shadow: var(--shadow-16);
+}
+.pdf-pop-item { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pdf-pop-item:hover { background: var(--surface-2); }
+.pdf-pop-item[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-soft-text); }
+.pdf-pop-item:disabled { opacity: .45; cursor: default; }
+.pdf-pop-extra { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; padding: 2px 6px 6px; border-bottom: 1px solid var(--border); margin-bottom: 2px; }
+.pdf-pop-extra .pdf-zoom { display: inline; }
+.pdf-pop-extra .pdf-pageno { margin-right: auto; }
+.pdf-pagechip { position: absolute; left: 8px; bottom: 8px; z-index: 2; padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); color: var(--muted); font-size: var(--font-size-200); pointer-events: none; }
+
 /* Fill & Sign (FillSign.tsx): the bar saying what the PDF asks for, the
    guide through it (at the foot of the screen on phones, above the
    on-screen keyboard), and the places over the pages. */

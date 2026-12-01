@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, request, test, type Page } from '@playwright/test'
 import { makeUser, password, signIn, signedIn, unique } from './helpers'
+import { tool } from './pdfpage'
 
 const fx = (n: string) => readFileSync(fileURLToPath(new URL(`fixtures/${n}`, import.meta.url)))
 test.setTimeout(180_000)
@@ -83,7 +84,7 @@ test('a PDF\'s form fields sit on their places at every zoom', async ({ page, ba
   await page.goto(`/pdf/${id}`)
   await expect(page.locator('.page[data-page-number="1"] .annotationLayer section').first()).toBeAttached({ timeout: 30_000 })
   const zoom = async (label?: string) => {
-    if (label) await page.getByRole('button', { name: label }).click()
+    if (label) await tool(page, label)
     await page.waitForTimeout(800)
     await expect(page.locator('.page[data-page-number="1"] .annotationLayer section').first()).toBeAttached()
   }

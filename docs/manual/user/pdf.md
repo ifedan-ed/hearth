@@ -35,7 +35,13 @@ Across the top of the workspace are:
 - The page number with the page count, Zoom out, the zoom level and Zoom
   in, and Undo and Redo once you have made a change.
 
-On a phone, the panels open as sheets from the bottom of the screen.
+On a phone the tools fit in one row: Select and fill in, Edit text and
+pictures, Annotate (Highlight, Draw, Text box, Stamp and Comment), Sign,
+Pages, More and Save. More holds the other panels, Undo and Redo, the
+page number and zoom, Read and Download. The page you are on and the
+page count show in the corner of the pages. Panels open as sheets from
+the bottom of the screen. In the Hearth app, the app's own bar shows the
+file's name.
 
 ### Moving around and zooming
 
@@ -110,8 +116,12 @@ fit or keep it as it is.
 > asks whether to use a similar font for it or to change the text. It
 > never swaps the font without asking.
 
-On a phone, tapping a paragraph opens its text in a sheet at the bottom
-of the screen.
+On a phone you edit the same way, on the page. Tap a paragraph and the
+keyboard opens with the cursor where you tapped. Small text is zoomed in
+so you can work with it, and the line you are editing stays above the
+keyboard. The bar on the keyboard has Cancel, Bold, Italic and Done:
+Done saves the paragraph, Cancel puts it back as it was. Double-tap a
+word to select it.
 
 ### Moving and changing pictures
 
