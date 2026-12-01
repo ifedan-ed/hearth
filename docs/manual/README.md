@@ -22,15 +22,27 @@ built as a static site (`npm run docs:site` in `web/`).
 
 ## Style
 
-- Plain, direct sentences, in the second person for people using Hearth.
-- Short paragraphs; numbered steps for tasks.
-- Screen names exactly as Hearth shows them, in plain text: no bold, and
-  quotes only where a name would otherwise be unclear.
-- No marketing words, no "in this section" openings, no closing
-  summaries, no names of assistants or models.
-- Only what Hearth does today. Anything not released is said so in one
-  plain sentence.
-- Example hosts and sample data only (`hearth.example.org`, Contoso).
+The manual follows the Nextcloud manuals' way of writing (Maintainer,
+2026-12-01), without their bold:
+
+- Each page opens with one or two sentences on what the feature is, then
+  the main screenshot.
+- Sections are tasks, in sentence case: "Uploading files", "Sharing a
+  folder", "Configuring OpenID Connect".
+- One action is one plain sentence; three or more in a row are a
+  numbered list. Paths use " > ": Administration > Security.
+- Screen names exactly as Hearth shows them, in plain text: no bold, no
+  italics, quotes only where a name would otherwise be unclear.
+- Notes and warnings are quotes that start with their label:
+  `> Note: ...` for a condition or a tip, `> Warning: ...` for a
+  consequence. Help and the site draw them as boxes.
+- Commands follow a one-line lead-in ending in a colon; placeholders in
+  angle brackets.
+- Second person, neutral and direct; no marketing words, no "in this
+  section", no closing summaries, no names of assistants or models.
+- Only what Hearth does today; anything not released is said so in one
+  plain sentence. Example hosts and sample data only
+  (`hearth.example.org`, Contoso).
 
 ## The check
 

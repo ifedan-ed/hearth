@@ -1,53 +1,61 @@
 # PDF
 
-PDFs open in the PDF workspace: you can read them, comment on them, fill
-in forms, edit text and pictures, rearrange pages, sign them and ask
-others to sign. Every change is saved into the file as a new version, so
-the earlier one stays in the file's version history.
+PDFs open in the PDF workspace. You can:
+
+- read and search them, and comment on them;
+- fill in forms, and make new ones;
+- edit their text and pictures, and rearrange their pages;
+- sign them, and ask others to sign;
+- recognise the text of scanned pages.
+
+Every change is saved into the file as a new version, so the earlier one
+stays in the file's version history.
 
 To open a PDF, select it in [Files](files.md). The PDF app in the
 launcher (under Tools) lists the PDFs you worked on recently and the
 tools that start without a document: New PDF, Merge, Convert to PDF and
 Signing.
 
-If you can only read a PDF (it was shared with you read only, or it is a
-signed or dynamic form), the bar shows Read only. You can still view,
-search and export it.
+> Note: If you can only read a PDF (it was shared with you read only, or
+> it is a signed or dynamic form), the bar shows Read only. You can still
+> view, search and export it.
 
-![The PDF workspace with the page thumbnails panel open](../images/pdf-workspace.png)
+![The PDF workspace with the page thumbnails panel open.](../images/pdf-workspace.png)
 
 ## The workspace
 
-Across the top:
+Across the top of the workspace are:
 
-- Back to files, the file's name, and on the right Read (opens the PDF
-  in the [Reader](reader.md)), Sign, Save and Download.
-- The toolbar. Its first group says what a click on a page does: Select
+- Back to files, the file's name, and on the right Read (opens the PDF in
+  the [Reader](reader.md)), Sign, Save and Download.
+- The toolbar. Its first group sets what a click on a page does: Select
   and fill in, Highlight, Draw, Text box, Stamp and Comment. The second
   group opens a panel on the right: Pages, Search, Edit text and
   pictures, Prepare form, Redact, Document and More tools.
-- The page number with the page count, Zoom out, the zoom level and
-  Zoom in, and Undo and Redo once you have made a change.
+- The page number with the page count, Zoom out, the zoom level and Zoom
+  in, and Undo and Redo once you have made a change.
 
-On a phone the panels open as sheets from the bottom of the screen.
+On a phone, the panels open as sheets from the bottom of the screen.
 
 ### Moving around and zooming
 
 - Scroll through the pages, or type a page number into the box and press
   Enter.
-- Select Zoom in or Zoom out. Ctrl and the mouse wheel (Cmd on a Mac),
-  or a pinch on a trackpad or touch screen, zoom too.
-- Open Search, type a word and select Find. Every match is marked;
-  Previous and Next move between them.
+- Click Zoom in or Zoom out. Ctrl and the mouse wheel (Cmd on a Mac), or
+  a pinch on a trackpad or touch screen, zoom too.
 
-## Comments and markup
+### Searching a PDF
+
+Open Search, type a word and click Find. Every match is marked; Previous
+and Next move between them.
+
+## Adding comments and markup
 
 1. Choose a tool in the toolbar: Highlight, Draw, Text box, Stamp or
    Comment.
 2. Use it on the page. For Comment, click where the comment belongs,
-   type it, and select Comment.
-3. Select Save. Your markup is written into the file as its next
-   version.
+   type it, and click Comment.
+3. Click Save. Your markup is written into the file as its next version.
 
 Stamp offers Approved, Draft, Confidential and the other standard
 stamps, or a picture from Files. Place it, then drag its corners to size
@@ -56,7 +64,7 @@ it.
 Select and fill in goes back to the normal pointer. With it you can also
 type into a form's fields on the page.
 
-## Pages
+## Working with pages
 
 Open Pages to see the thumbnails. Click a page to pick it; Shift-click
 picks a run of pages, so one action can apply to several.
@@ -84,26 +92,28 @@ takes back each change.
 
 ## Editing text and pictures
 
-Select Edit text and pictures to start editing. There is one Edit mode:
+Click Edit text and pictures to start editing. There is one Edit mode:
 
 - Click text to edit it. The caret goes where you click, and you type as
   in a word processor. Bold and italic work where the document has those
   fonts. The text rewraps inside its paragraph, and the paragraph grows
   or shrinks downward; nothing else on the page moves.
 - Click a picture to select it.
-- Click an empty spot to add new text there, in the font, size and
-  colour of the text nearest to it.
+- Click an empty spot to add new text there, in the font, size and colour
+  of the text nearest to it.
 
-Each paragraph is saved when you leave it. If the new text would run
-into the text below, Hearth says so above the pages and offers to shrink
-it to fit or keep it as it is. If you type a letter the paragraph's font
-does not have, Hearth asks whether to use a similar font for it or to
-change the text. It never swaps the font without asking.
+Each paragraph is saved when you leave it. If the new text would run into
+the text below, Hearth says so above the pages and offers to shrink it to
+fit or keep it as it is.
+
+> Note: If you type a letter the paragraph's font does not have, Hearth
+> asks whether to use a similar font for it or to change the text. It
+> never swaps the font without asking.
 
 On a phone, tapping a paragraph opens its text in a sheet at the bottom
 of the screen.
 
-### Pictures
+### Moving and changing pictures
 
 With a picture selected, drag it to move it, or drag a corner to resize
 it. The arrow keys move it too. The Edit panel then offers:
@@ -115,37 +125,38 @@ it. The arrow keys move it too. The Edit panel then offers:
 
 Add a picture places a new picture on the page, ready to move.
 
-### Find and replace
+### Finding and replacing text
 
 In the Edit panel, under Find and replace, type the words in Find and
-their replacement in Replace with, then select Replace all.
+their replacement in Replace with, then click Replace all.
 
-Scanned pages have no text to edit until their text has been recognised
-(see [Recognising text](#recognising-text-ocr)). A click on a full-page
-scan adds new text.
+> Note: Scanned pages have no text to edit until their text has been
+> recognised (see [Recognising text](#recognising-text-ocr)). A click on a
+> full-page scan adds new text.
 
-## Signed PDFs
+## Changing a signed PDF
 
 A PDF that already carries signatures shows how many in the toolbar.
-Select it for Verify signatures or Request signatures.
+Click it for Verify signatures or Request signatures.
 
-A change that would make the signatures invalid (editing text or
-pictures, changing pages or fields, recognising text) asks first, in a
-dialog titled "Signed PDF". It is saved only if you select Change
-anyway. Comments and filling in a form do not break signatures that
-allow them.
+> Warning: Editing text or pictures, changing pages or fields, or
+> recognising text makes existing signatures invalid. Hearth asks first,
+> in a dialog titled "Signed PDF", and saves only if you click Change
+> anyway.
+
+Comments and filling in a form do not break signatures that allow them.
 
 ## Filling in forms
 
 A PDF that asks for something says so in a bar above the pages, for
 example "This document has 3 fields to fill and 1 place to sign".
 
-1. Select Fill & Sign.
+1. Click Fill & Sign.
 2. Hearth goes through the fields, required ones first, then in reading
-   order. Fill each one, then select Next. Previous goes back.
+   order. Fill each one, then click Next. Previous goes back.
 3. At a place to sign, choose a saved signature or initials, or draw one
    there. Dates start as today, names as yours.
-4. Select Done. Hearth saves the values and places what you signed.
+4. Click Done. Hearth saves the values and places what you signed.
 
 Every place Hearth suggests can be moved, resized or skipped with Skip
 this place. Hearth finds places to sign in form fields and signature
@@ -157,74 +168,79 @@ them.
 
 Prepare form turns a PDF into a fillable form.
 
-![Prepare form with the row of field kinds across the page](../images/pdf-prepare-form.png)
-
-1. Open the PDF and select Prepare form.
+1. Open the PDF and click Prepare form.
 2. Choose a kind from the row across the page: Text, Date, Check box,
    Radio, Drop-down, Signature, Initials or Date signed.
 3. Click where the field goes, or drag its box.
-4. Select the field to change it: move it, resize it from its handles
-   (or with the arrow keys), Duplicate it, align it with others (Left,
-   Top, Same size), make it required, give a drop-down its Choices, or
-   set its text size.
-5. Select Save.
+4. Select the field to change it: move it, resize it from its handles (or
+   with the arrow keys), Duplicate it, align it with others (Left, Top,
+   Same size), make it required, give a drop-down its Choices, or set its
+   text size.
+5. Click Save.
 
-Fields are named from the label printed beside them. Find fields
-proposes fields for the blanks of a printed form (lines, boxes, check
-boxes, signature lines); keep the ones you want. Preview lets you try
-the form. Flatten form turns the filled fields into ordinary page
-content. Send for signature takes the form to Request signatures.
+![Prepare form with the row of field kinds across the page.](../images/pdf-prepare-form.png)
 
-To start a new form, go to Files, select New, then New PDF form, and
+Fields are named from the label printed beside them.
+
+- Find fields proposes fields for the blanks of a printed form (lines,
+  boxes, check boxes, signature lines); keep the ones you want.
+- Preview lets you try the form.
+- Flatten form turns the filled fields into ordinary page content.
+- Send for signature takes the form to Request signatures.
+
+To start a new form, go to Files, click New, then New PDF form, and
 choose Blank page or From a PDF or document.
 
-## Redacting
+## Redacting a PDF
 
 Redaction removes text and pictures from the file rather than covering
-them. The result is a new file, "name (redacted).pdf"; the original and
-its versions are left as they were.
+them. The result is a new file, "name (redacted).pdf".
 
-1. Select Redact.
+1. Click Redact.
 2. Mark what to remove:
    - draw boxes on the pages;
-   - under Words and phrases, type each word or phrase and select Add;
+   - under Words and phrases, type each word or phrase and click Add;
    - under Patterns, tick the kinds to find, such as email addresses,
      phone numbers, dates, card numbers, IBANs or US social security
      numbers.
-3. Select Show matches to see how many of each were found and on which
+3. Click Show matches to see how many of each were found and on which
    pages.
 4. Tick Also remove hidden information to remove the metadata,
    bookmarks, attachments and hidden text too.
-5. Select Redact into a new file.
+5. Click Redact into a new file.
 
 Hearth reads the saved file back and lists each check under "Checked in
-the saved file". If anything readable is left, nothing is saved. Select
-Open the redacted file to see it.
+the saved file". Click Open the redacted file to see it.
+
+> Note: If anything readable is left in the saved file, nothing is
+> saved. The original and its versions are left as they were.
 
 ## Recognising text (OCR)
 
-Scanned pages are pictures of text. Recognise text reads them, so you
-can search the PDF and select its text; the pictures stay as they were.
+Scanned pages are pictures of text. Recognise text reads them, so you can
+search the PDF and select its text; the pictures stay as they were.
 
-1. Select More tools, then Recognise text.
+1. Click More tools, then Recognise text.
 2. Tick Also pages that already have text if you want those read again.
-3. Select Recognise text.
+3. Click Recognise text.
 
 Hearth shows how many words it read on how many pages. Columns are read
-in order. Recognition works for English. If Recognise text is not in
-More tools, your administrator has not set it up.
+in order. Recognition works for English.
 
-## Document details
+> Note: If Recognise text is not in More tools, your administrator has
+> not set it up.
+
+## Editing the document details
 
 Document shows and edits the file's Properties (title, author, subject
 and keywords), its Bookmarks and its Attachments.
 
 - Bookmarks: Add makes one for the page in view. Rename, Move up, Move
   down, Under the one above, Out one level and Delete arrange them.
-- Attachments: Attach adds a file from your files. Each attachment can
-  be saved to Files or deleted.
+- Attachments: Attach adds a file from your files. Each attachment can be
+  saved to Files or deleted.
 
-## More tools
+## Using More tools
 
 More tools holds the jobs that change or copy the whole file. A job that
 takes a while shows how long it has been working and can be cancelled.
@@ -242,63 +258,72 @@ takes a while shows how long it has been working and can be cancelled.
   password as its new version.
 - Make smaller: Keep the quality, or Smaller pictures, for phones. The
   result is kept only when it is smaller.
-- Recognise text: see [above](#recognising-text-ocr).
+- Recognise text: see [Recognising text](#recognising-text-ocr).
 - Export: to Word, PowerPoint, RTF, HTML, Markdown or plain text, saved
   next to the PDF.
 - Pages to pictures: PNG, JPEG or WebP at 72, 150 or 300 dpi. One page
   gives one picture; more come as a zip.
-- Print layout: 2, 4, 6, 9 or 16 pages to a sheet, or a booklet, on A4
-  or Letter, as a new PDF.
-- Remove comments and hidden data: each kind (metadata, attachments,
-  form fields, hidden text and layers, bookmarks, links and scripts) is
-  listed with its count, so you can choose what to remove.
+- Print layout: 2, 4, 6, 9 or 16 pages to a sheet, or a booklet, on A4 or
+  Letter, as a new PDF.
+- Remove comments and hidden data: each kind (metadata, attachments, form
+  fields, hidden text and layers, bookmarks, links and scripts) is listed
+  with its count, so you can choose what to remove.
 - Repair: writes a damaged PDF anew from what can still be read.
 - Compare: choose an older version, or With another PDF. The pages show
   side by side with the changed words marked, and the changes are listed
   by page.
 
+### Opening a PDF with a password
+
 A PDF with a password opens to a page titled "This PDF has a password".
-Type the password to open it; Hearth saves it without the password as
-its new version.
+Type the password to open it.
 
-## New PDFs, merging and converting
+> Note: Hearth then saves the PDF without the password as its new
+> version.
 
-In Files, select New, then New PDF, and choose Blank pages, From text,
-or From pictures, a page each. Photos taken sideways are put upright.
+## Creating, merging and converting PDFs
 
-To merge, open the PDF app and select Merge. Add PDFs, put them in
-order, name the new file, and select Merge.
+To create a PDF, in Files click New, then New PDF, and choose Blank
+pages, From text, or From pictures, a page each. Photos taken sideways
+are put upright.
 
-To convert a document, spreadsheet or presentation to PDF, select the
-file in Files, open the PDF section of its details, and select Convert
-to PDF. You can also start from Convert to PDF in the PDF app. Every
-sheet of a workbook is printed, each within its print area. Converting
-needs [Office](office.md) to be set up on your server.
+To merge PDFs:
+
+1. Open the PDF app and click Merge.
+2. Add PDFs and put them in order.
+3. Name the new file and click Merge.
+
+To convert a document, spreadsheet or presentation, select the file in
+Files, open the PDF section of its details, and click Convert to PDF. You
+can also start from Convert to PDF in the PDF app. Every sheet of a
+workbook is printed, each within its print area.
+
+> Note: Converting needs [Office](office.md) to be set up on your server.
 
 ## Signing a PDF yourself
 
-![Sign a PDF: where, your signature and the certificate](../images/pdf-sign-yourself.png)
-
-1. Open the PDF and select Sign in the bar, or go to the PDF app, then
-   Signing, then Sign a PDF.
+1. Open the PDF and click Sign in the bar, or go to the PDF app, then
+   Signing > Sign a PDF.
 2. Under 1. Where, click on the page where your signature goes.
-3. Under 2. Your signature, choose a saved signature, or select New
+3. Under 2. Your signature, choose a saved signature, or click New
    signature to make one.
 4. Under 3. Certificate, choose My own certificate, My certificate from
    Hearth, or None: the picture only. With a certificate you can add a
    reason.
 5. Tick Save as a copy to keep the original as it is. Otherwise the
    signed file replaces it, and the original stays as a version.
-6. Select Sign.
+6. Click Sign.
 
-A signature with a certificate is a digital signature (PAdES): anyone
-can check later that the file has not changed since you signed it. The
+![Sign a PDF: where, your signature and the certificate.](../images/pdf-sign-yourself.png)
+
+A signature with a certificate is a digital signature (PAdES): anyone can
+check later that the file has not changed since you signed it. The
 picture only is like signing a printed page.
 
-### Your signatures
+### Managing your signatures
 
-Go to the PDF app, then Signing, then My signatures. Select New
-signature and choose how to make it:
+Go to the PDF app, then Signing > My signatures. Click New signature and
+choose how to make it:
 
 - Draw: with a finger, pen or mouse.
 - Type: your name in one of the script faces.
@@ -308,23 +333,23 @@ signature and choose how to make it:
 You can keep several. One signature and one set of initials are your
 defaults.
 
-### Certificates
+### Managing certificates
 
 Certificates (in Signing) holds the certificate your signatures use:
 
-- Your own certificate: upload a .p12 or .pfx file and type its
-  password. Office uses the same one.
-- A certificate from Hearth: select Get a certificate. Such a
-  certificate is trusted only where your organisation's Hearth authority
-  certificate is installed; Download its certificate gets that file.
+- Your own certificate: upload a .p12 or .pfx file and type its password.
+  Office uses the same one.
+- A certificate from Hearth: click Get a certificate.
+
+> Note: A certificate from Hearth is trusted only where your
+> organisation's Hearth authority certificate is installed. Download its
+> certificate gets that file.
 
 ## Asking others to sign
 
-![Request signatures: the signers on the left, the fields on the pages](../images/pdf-request.png)
-
-1. In the PDF app, go to Signing, then Request signatures, and pick the
-   file. From a form you are preparing, Send for signature takes you to
-   the same place.
+1. In the PDF app, go to Signing > Request signatures, and pick the file.
+   From a form you are preparing, Send for signature takes you to the
+   same place.
 2. For each signer, tick Has a Hearth account and type their username,
    or type their name and email. Add a signer adds more (up to 20).
 3. Choose each signer's Identity check:
@@ -338,9 +363,11 @@ Certificates (in Signing) holds the certificate your signatures use:
    how often reminders go out.
 6. Under Fields, choose who a field is For and which Field (Signature,
    Initials, Date, Name or Text), then click on the page to place it.
-   Drag a placed field to move it; select it to give it to another
-   signer or Remove it.
-7. Select Send. It is available once every signer has a signature field.
+   Drag a placed field to move it; select it to give it to another signer
+   or Remove it.
+7. Click Send. It is available once every signer has a signature field.
+
+![Request signatures: the signers on the left, the fields on the pages.](../images/pdf-request.png)
 
 Hearth places fields for you where the document has places to sign,
 date, initial or print a name. When the document names as many parties
@@ -351,30 +378,30 @@ Each signer gets a private link by email. Before they see the document,
 they pass their identity check, then read the disclosure your
 organisation sets and choose Agree, Decline, or Ask for paper instead.
 They sign by drawing, typing or uploading a signature, see it in place,
-and select Sign. Signing works on a phone too.
+and click Sign. Signing works on a phone too.
 
 ### Following a request
 
-Signing, then Sent lists your requests. Open one to see each signer's
-state and the audit trail: every step with its time, network address and
+Signing > Sent lists your requests. Open one to see each signer's state
+and the audit trail: every step with its time, network address and
 browser. Remind sends a reminder now; Cancel request ends it.
 
 When everyone has signed, Hearth saves the signed PDF and a signing
-certificate (a PDF naming every signer, how they were identified and
-when they signed, with the whole trail attached) next to the original,
-and emails both to every signer and to you.
+certificate next to the original, and emails both to every signer and to
+you. The signing certificate is a PDF naming every signer, how they were
+identified and when they signed, with the whole trail attached.
 
-Requests waiting for you are under Signing, then To sign, and in Files
-under Needs my signature. PDFs in Files that need your signature or have
-fields to fill carry a small mark.
+Requests waiting for you are under Signing > To sign, and in Files under
+Needs my signature. PDFs in Files that need your signature or have fields
+to fill carry a small mark.
 
 ### Checking signatures
 
-Signing, then Verify, checks every signature in a PDF: that the file is
+Signing > Verify checks every signature in a PDF: that the file is
 unchanged since signing, who signed with which certificate, when, and
 what changed afterwards. It also checks a signing certificate's trail.
 The Signatures section of a PDF's details in Files has the same check.
 
-How far Hearth's signatures meet legal requirements depends on where
-you are. Ask your organisation before relying on them for a contract
-that must meet a particular standard.
+> Note: How far Hearth's signatures meet legal requirements depends on
+> where you are. Ask your organisation before relying on them for a
+> contract that must meet a particular standard.

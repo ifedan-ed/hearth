@@ -7,9 +7,18 @@ the virus scanner, search by meaning, calls, the password vault) is an
 optional service beside it.
 
 These steps use Docker Compose on one Linux server. For Kubernetes, see
-[Kubernetes](#kubernetes) at the end.
+[Installing on Kubernetes](#installing-on-kubernetes) at the end.
 
-## Requirements
+This page covers:
+
+- the requirements;
+- building the image and preparing the folder;
+- the compose file and starting Hearth;
+- configuring a reverse proxy (Caddy, Traefik or nginx);
+- updating Hearth;
+- installing on Kubernetes.
+
+## Checking the requirements
 
 For Hearth with the core services only, start with:
 
@@ -32,8 +41,8 @@ Each optional service adds to that:
 | Vaultwarden | Passwords | 256 MB |
 | LiveKit | calls in Talk | 1 GB |
 
-Hearth is tested with Postgres 18 and Valkey 9. Postgres needs the
-`pg_trgm` extension available (it is part of the standard images).
+> Note: Hearth is tested with Postgres 18 and Valkey 9. Postgres needs
+> the `pg_trgm` extension available (it is part of the standard images).
 
 ## Building the image
 
@@ -83,8 +92,7 @@ layout:
    it.
 
 2. Make the master key. It seals secrets in the database (two-factor
-   secrets, external storage passwords, encryption keys). Keep a copy
-   somewhere safe: without it those secrets cannot be read again.
+   secrets, external storage passwords, encryption keys).
 
    ```sh
    mkdir -p secrets data/files data/sync-lineage
@@ -99,12 +107,16 @@ layout:
    sudo chmod 700 data/sync-lineage
    ```
 
-`data/sync-lineage` must stay out of your backups and must never be
-restored. Hearth uses it to notice that the database was put back from
-a backup, and then tells every sync app to compare its folders again
-([Backups and restore](backups.md)).
+> Warning: Keep a copy of the master key somewhere safe, apart from the
+> server. Without it the secrets it seals cannot be read again
+> ([Encryption and the master key](encryption.md)).
 
-## The compose file
+> Warning: `data/sync-lineage` must stay out of your backups and must
+> never be restored. Hearth uses it to notice that the database was put
+> back from a backup, and then tells every sync app to compare its
+> folders again ([Backups and restore](backups.md)).
+
+## Writing the compose file
 
 This is a working starting point with Hearth, its Postgres and its
 Valkey. Replace `hearth.example.org` with your address.
@@ -209,9 +221,10 @@ VALKEY_PASSWORD=<openssl rand -hex 32>
 ```
 
 Every other setting is described in the
-[configuration reference](configuration.md). A wrong value stops Hearth
-at start with every mistake listed at once, so you can fix them in one
-go.
+[configuration reference](configuration.md).
+
+> Note: A wrong value stops Hearth at start with every mistake listed at
+> once, so you can fix them in one go.
 
 ## Starting Hearth
 
@@ -234,7 +247,8 @@ go.
    work.
 
 3. Make the first administrator. The password is read from standard
-   input so it never appears in the process list or your shell history:
+   input, so it never appears in the process list or your shell history.
+   Run:
 
    ```sh
    docker compose exec -T hearth /hearth user create \
@@ -282,7 +296,7 @@ two lists of settings the same. The jobs container serves only
 `/healthz` and `/readyz` on its `LISTEN` address and needs no port on
 the host.
 
-## The reverse proxy
+## Configuring the reverse proxy
 
 Hearth listens on plain HTTP and expects a proxy in front for HTTPS.
 Whatever proxy you use, it must:
@@ -301,7 +315,7 @@ When the proxy runs on the Docker host, its connections come from the
 gateway of the Docker network Hearth is on (`172.31.184.1` in the
 example). If the container is on several networks, list every gateway.
 
-### Caddy
+### Configuring Caddy
 
 ```
 hearth.example.org {
@@ -313,7 +327,7 @@ hearth.example.org {
 Caddy gets the certificate, flushes the event stream as it comes and
 sets `X-Forwarded-For` itself.
 
-### Traefik
+### Configuring Traefik
 
 With Traefik in Docker, label the `hearth` service and put it on
 Traefik's network (then list that network's gateway, or Traefik's
@@ -345,7 +359,7 @@ entryPoints:
         idleTimeout: 3600s
 ```
 
-### nginx
+### Configuring nginx
 
 ```nginx
 server {
@@ -381,11 +395,11 @@ server {
 }
 ```
 
-Set `X-Forwarded-For` to `$remote_addr`, not
-`$proxy_add_x_forwarded_for`: the second keeps whatever the client sent,
-and a client could then choose the address Hearth records.
+> Warning: Set `X-Forwarded-For` to `$remote_addr`, not
+> `$proxy_add_x_forwarded_for`: the second keeps whatever the client
+> sent, and a client could then choose the address Hearth records.
 
-### The other services' addresses
+### Adding the other services' addresses
 
 Hearth Office, Vaultwarden and LiveKit each need an address of their
 own, through the same proxy:
@@ -397,9 +411,9 @@ own, through the same proxy:
 | LiveKit | `calls.example.org` | WebSockets for signalling; media on its own UDP and TCP ports, not through the proxy |
 
 Their set-up is described in [Office](office.md), [Passwords](passwords.md)
-and [Calls](calls.md).
+and [Talk and calls](calls.md).
 
-## Updating
+## Updating Hearth
 
 1. Read the release notes for settings that are new or required.
 2. Pull the new source and build the image again (same command as
@@ -422,15 +436,17 @@ and [Calls](calls.md).
 5. Check `/readyz` again.
 
 When something is wrong, go back to the previous image tag and restore
-the dump. Hearth never migrates a database back down, so an older Hearth
-should not run on a database a newer one has migrated. [Upgrades and
-migrations](upgrades.md) has the details.
+the dump. [Upgrades, migrations and imports](upgrades.md) has the
+details.
+
+> Warning: Hearth never migrates a database back down, so an older
+> Hearth should not run on a database a newer one has migrated.
 
 A running Hearth stops gracefully: on SIGTERM it reports itself not
 ready, ends the event streams (browsers reconnect by themselves) and
 gives uploads in flight `SHUTDOWN_SECONDS` (30 by default) to finish.
 
-## Kubernetes
+## Installing on Kubernetes
 
 A Helm chart is in `deploy/kubernetes/hearth`. Pods keep nothing of their
 own: sessions and live events are in Valkey, metadata in Postgres and
@@ -445,9 +461,6 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
 - Postgres's `max_connections` must cover every pod's pool during a
   rolling update: (most replicas + 2) x (`DATABASE_MAX_CONNS` + 5) + 5.
   The chart sets `DATABASE_MAX_CONNS` to 10, so six pods need 125.
-- Do not put pgbouncer in transaction mode in front of Hearth. It holds
-  advisory locks and listens for notifications on its own connections,
-  which transaction pooling breaks.
 - `SYNC_LINEAGE_DIR` needs a ReadWriteMany volume of your own
   (`syncLineage.claimName`), shared by every pod and the migration Job
   and kept out of backups.
@@ -455,3 +468,7 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
   (`secrets.existingSecret`); the master key and the S3 secret key are
   mounted as files.
 - The ingress is set up for nginx with buffering off and no body limit.
+
+> Warning: Do not put pgbouncer in transaction mode in front of Hearth.
+> It holds advisory locks and listens for notifications on its own
+> connections, which transaction pooling breaks.

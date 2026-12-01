@@ -5,7 +5,15 @@ the server stores only sealed bytes. Voice and video calls in Talk run
 through a LiveKit server of your own, with media encrypted end to end
 under a key kept in the chat.
 
-Talk's encryption has not been reviewed by an outside party yet.
+This page covers:
+
+- turning Talk on;
+- GIFs and stickers;
+- installing LiveKit for calls, with TURN and the firewall;
+- checking that calls work.
+
+> Warning: Talk's encryption has not been reviewed by an outside party
+> yet.
 
 ## Turning Talk on
 
@@ -26,24 +34,31 @@ sealed copy of their key:
 - `false`: messages can be opened only on devices that already hold the
   key or get it from another of the person's devices.
 
-`true` suits most organisations: people never lose their messages. Pick
-`false` only if you want the server to be unable to open anyone's
-messages under any circumstances, and accept that people who lose all
-their devices lose their history.
+`true` suits most organisations: people never lose their messages.
 
-In Administration, Talk you can turn on GIFs and stickers from GIPHY and
-upload sticker packs (Sticker packs, New pack, Add). The GIPHY switch
-stays off until `GIPHY_API_KEY` is set to a key from GIPHY's developer
-site. The browser then searches GIPHY directly, as GIPHY requires, so
-the key is given to signed-in browsers and the page allows GIPHY's
-addresses.
+> Warning: With `false`, the server can never open anyone's messages,
+> and people who lose all their devices lose their history.
 
-## Calls
+## Enabling GIFs and stickers
 
-Calls need a LiveKit server. Without the four `CALLS_LIVEKIT_*`
-settings Talk works, but has no call button.
+In Administration > Talk you can turn on GIFs and stickers from GIPHY and
+upload sticker packs (Sticker packs, New pack, Add).
 
-### The LiveKit container
+The GIPHY switch stays off until `GIPHY_API_KEY` is set to a key from
+GIPHY's developer site.
+
+> Note: The browser searches GIPHY directly, as GIPHY requires, so the
+> key is given to signed-in browsers and the page allows GIPHY's
+> addresses.
+
+## Setting up calls
+
+Calls need a LiveKit server.
+
+> Note: Without the four `CALLS_LIVEKIT_*` settings Talk works, but has
+> no call button.
+
+### Installing the LiveKit container
 
 LiveKit handles media directly over UDP, so run it on the host's network:
 
@@ -96,7 +111,9 @@ room:
 - The webhook goes to Hearth's own port on the host. Hearth checks each
   webhook's signature with the secret.
 
-### Hearth's settings
+### Configuring Hearth for calls
+
+On the Hearth containers, set all four of these, or none:
 
 ```yaml
 CALLS_LIVEKIT_URL: wss://calls.example.org
@@ -104,8 +121,6 @@ CALLS_LIVEKIT_API_URL: https://calls.example.org
 CALLS_LIVEKIT_KEY: hearth-calls
 CALLS_LIVEKIT_SECRET: ${CALLS_LIVEKIT_SECRET}
 ```
-
-Set all four or none.
 
 | Setting | Meaning |
 | --- | --- |
@@ -118,10 +133,10 @@ Hearth adds the LiveKit address to the page's allowed connections and
 allows the camera, microphone and screen sharing on its pages only when
 calls are set up.
 
-### The proxy
+### Configuring the proxy
 
 Give LiveKit its signalling address through the same proxy as Hearth,
-with WebSockets passed through:
+with WebSockets passed through. With Caddy:
 
 ```
 calls.example.org {
@@ -129,19 +144,24 @@ calls.example.org {
 }
 ```
 
-### TURN for strict networks
+### Configuring TURN for strict networks
 
 Some office and hotel networks allow nothing but HTTPS on port 443.
-LiveKit's TURN server can carry the media over TLS on 443 for them. It
-needs its own name (`calls-turn.example.org`) and a certificate for it in
-`data/livekit-turn` (`crt.pem` and `key.pem`). Either give LiveKit port
-443 on a second address, or let your proxy pass TLS for that name through
-untouched to LiveKit's `tls_port`. With Caddy this needs the layer 4
-module; with nginx, the `stream` module with `ssl_preread`. If the proxy
-sends the PROXY protocol header to LiveKit, add `proxy_protocol: true`
-under `turn`, so LiveKit sees the real client addresses.
+LiveKit's TURN server can carry the media over TLS on 443 for them.
 
-### The firewall
+1. Give TURN its own name, such as `calls-turn.example.org`.
+2. Put a certificate for it in `data/livekit-turn` (`crt.pem` and
+   `key.pem`).
+3. Either give LiveKit port 443 on a second address, or let your proxy
+   pass TLS for that name through untouched to LiveKit's `tls_port`.
+   With Caddy this needs the layer 4 module; with nginx, the `stream`
+   module with `ssl_preread`.
+
+> Note: If the proxy sends the PROXY protocol header to LiveKit, add
+> `proxy_protocol: true` under `turn`, so LiveKit sees the real client
+> addresses.
+
+### Opening the firewall
 
 Open these to the internet:
 
@@ -154,11 +174,13 @@ Open these to the internet:
 
 Use the ranges from your `livekit.yaml` if you changed them.
 
-### Checking calls
+## Checking calls
 
 Start a call between two accounts on two networks, for example a computer
-on your office network and a phone on mobile data. If the call connects
-on the same network but not across networks, the UDP ports or `node_ip`
-are wrong. If it fails only on strict networks, TURN is not reachable.
+on your office network and a phone on mobile data.
 
-Restarting LiveKit ends the calls under way. It keeps no state.
+- If the call connects on the same network but not across networks, the
+  UDP ports or `node_ip` are wrong.
+- If it fails only on strict networks, TURN is not reachable.
+
+> Note: Restarting LiveKit ends the calls under way. It keeps no state.

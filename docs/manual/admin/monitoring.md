@@ -1,17 +1,22 @@
 # Monitoring
 
-Hearth gives you health checks for your orchestrator, Prometheus metrics,
-JSON logs without personal content, optional error reports, a list of
-background jobs, and a weekly summary by mail.
+Hearth gives you several ways to watch it:
 
-## Health checks
+- health checks for your orchestrator or load balancer;
+- Prometheus metrics;
+- JSON logs without personal content;
+- optional error reports;
+- a list of background jobs in Administration;
+- a weekly summary by mail.
+
+## Using the health checks
 
 | Address | Answers 200 when |
 | --- | --- |
 | `/healthz` | the process runs |
 | `/readyz` | Postgres, Valkey, the file store and the event stream all answer |
 
-Use `/readyz` for load balancers and after a deploy, `/healthz` for
+Use `/readyz` for load balancers and after a deploy, and `/healthz` for
 "restart if dead" checks. The image's own check is `hearth healthcheck`,
 which exits 0 when `/healthz` answers:
 
@@ -24,12 +29,14 @@ While Hearth shuts down, `/readyz` answers 503 so the load balancer stops
 sending new requests. A jobs container (`HEARTH_ROLE=jobs`) serves only
 these two addresses.
 
-## Metrics
+## Collecting metrics
 
 Set `METRICS_LISTEN` to serve Prometheus metrics at `/metrics` on a
-separate address, for example `:9090`. Never expose it publicly: put it
-on a network only Prometheus reaches. Scrape both the web and the jobs
+separate address, for example `:9090`. Scrape both the web and the jobs
 containers.
+
+> Warning: Never expose the metrics address publicly. Put it on a
+> network only Prometheus reaches.
 
 The main metrics:
 
@@ -51,7 +58,9 @@ Labels are always bounded sets (a route template, a kind, a state),
 never an id, a path or a person. Use the Postgres and Valkey exporters of
 your choice for those services.
 
-Worth an alert:
+### Setting alerts
+
+These are worth an alert:
 
 - `/readyz` failing for more than a minute;
 - `hearth_virus_scanner_up` at 0 for more than a few minutes;
@@ -59,7 +68,7 @@ Worth an alert:
   work is falling behind);
 - a rising rate of 5xx in `hearth_http_requests_total`.
 
-## Logs
+## Reading the logs
 
 Hearth writes JSON lines to standard output. Collect them with whatever
 you use for Docker logs.
@@ -73,19 +82,20 @@ you use for Docker logs.
 - One line per finished job, with warnings for retries and errors for
   failures.
 
-Logs never carry personal content. File and folder names, paths,
-logins, mail addresses, subjects, searches and texts are replaced by a
-pseudonym (`~` and eight hex digits, the same within one process's
-lines, so you can still follow one file through the log). Tokens and
-secrets become `[redacted]`. The Postgres settings in the repository log
-slow statements without their values.
+> Note: Logs never carry personal content. File and folder names, paths,
+> logins, mail addresses, subjects, searches and texts are replaced by a
+> pseudonym (`~` and eight hex digits, the same within one process's
+> lines, so you can still follow one file through the log). Tokens and
+> secrets become `[redacted]`. The Postgres settings in the repository
+> log slow statements without their values.
 
 `LOG_LEVEL` sets the level: `debug`, `info` (the default), `warn` or
 `error`.
 
-## Error reports
+## Sending error reports
 
-Hearth can send errors to a Sentry-compatible service such as GlitchTip:
+Hearth can send errors to a Sentry-compatible service such as GlitchTip.
+To turn it on, set:
 
 ```yaml
 ERROR_REPORTS_SERVER_DSN: https://key@errors.example.org/1
@@ -96,10 +106,10 @@ ERROR_REPORTS_ENVIRONMENT: production
 The server's and the web app's errors go to separate projects. They are
 scrubbed the same way as the logs.
 
-## Administration, Jobs
+## Viewing background jobs
 
 Background work (indexing, previews made ahead, text recognition,
-imports, backups, timed jobs) runs as jobs. Administration, Jobs lists
+imports, backups, timed jobs) runs as jobs. Administration > Jobs lists
 them, filtered by All, Waiting, Running, Failed and Done, with a count on
 each.
 
@@ -115,11 +125,12 @@ Background lanes wait while the server's memory or processors are busy
 `JOBS_PAUSE_CPU_PERCENT`, 90). Heavy work runs faster in the night
 window, `JOBS_NIGHT_HOURS` (01:00-07:00 by default) in `JOBS_TIME_ZONE`.
 
-## The weekly summary
+## Receiving the weekly summary
 
-Once a week Hearth mails its administrators a short summary. It needs
-outgoing mail (`MAIL_*`, see [the configuration
-reference](configuration.md#mail_smtp_host)).
+Once a week Hearth mails its administrators a short summary.
+
+> Note: The weekly summary needs outgoing mail (`MAIL_*`, see [the
+> configuration reference](configuration.md#mail_smtp_host)).
 
 At the top, "Needs your attention" lists real problems only; a quiet
 week says "Nothing needs your attention." It lists:
@@ -140,12 +151,21 @@ sharing and spaces, calendar and notes, Copilot use (counts only, never
 what was asked), and the system (versions running, uptime, database size,
 slowest routes).
 
-In Administration, Weekly summary you choose whether it is sent, the day
+### Configuring the weekly summary
+
+In Administration > Weekly summary you choose whether it is sent, the day
 and hour (Monday 08:00 by default), the time zone, and who gets it: all
 administrators with an email address, or a list of addresses. Send a
 preview now mails the last seven days to your own address at once.
 
+To send a preview from the command line, run:
+
 ```sh
 docker compose exec -T hearth /hearth digest preview --to admin@example.org
+```
+
+To show the summary's settings, recipients and next time, run:
+
+```sh
 docker compose exec -T hearth /hearth digest show
 ```

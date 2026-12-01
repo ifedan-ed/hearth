@@ -45,7 +45,7 @@ async function send(scope: Page | ReturnType<Page['locator']>, text: string, inf
 // phone, nothing hover-only) and presses one.
 async function action(page: Page, info: TestInfo, text: string, name: string) {
   const msg = page.locator('.talk-messages .talk-msg').filter({ hasText: text })
-  if (isPhone(info)) await msg.locator('.talk-bubble').click()
+  if (isPhone(info)) await msg.locator('.talk-bubble').click({ position: { x: 12, y: 10 } })
   else await msg.locator('.talk-bubble').hover()
   await msg.getByRole('button', { name }).click()
 }

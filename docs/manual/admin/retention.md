@@ -5,7 +5,7 @@ legal hold keeps everything of a person, or of a space, until you release
 it. Both stop deletion for good; neither stops people from working
 normally.
 
-## The usual rules
+## Default retention
 
 Without any policy:
 
@@ -16,12 +16,15 @@ Without any policy:
   they age: one per 2 seconds in the first 10 seconds, one per 10 seconds
   in the first minute, one per minute in the first hour, one per hour in
   the first day, one per day in the first month and one per week after
-  that. Versions someone has named are never thinned.
+  that.
+
+> Note: Versions someone has named are never thinned.
 
 ## Keeping deleted files longer
 
-A [security policy](security-policies.md#keep-deleted-files) can set Keep
-deleted files (days) for everyone or a group. For the people covered:
+A [security policy](security-policies.md#keeping-deleted-files) can set
+Keep deleted files (days) for everyone or a group. For the people
+covered:
 
 - their deleted files cannot be removed for good, by them or by the daily
   clean-up, until that many days after they were deleted;
@@ -31,10 +34,10 @@ deleted files (days) for everyone or a group. For the people covered:
 When several policies cover someone, the longest number of days applies.
 Trying to empty the trash early is refused for the items still kept.
 
-## Spaces' libraries
+## Setting retention for a space's libraries
 
-A space's libraries follow the space's own rules, set by its owners in
-the library's settings (Library settings in the space):
+A space's libraries follow the space's own rules, set by its owners under
+Library settings in the space:
 
 - Retention (days): deleted files are kept, and versions not thinned, for
   that long.
@@ -43,16 +46,17 @@ the library's settings (Library settings in the space):
 ## Legal holds
 
 Use a legal hold when you must preserve a person's data, for example for
-a dispute or an investigation.
+a dispute or an investigation. Holds are managed under Administration >
+Legal holds.
 
-![Administration, Legal holds with one person on hold](../images/admin-holds.png)
+![Administration, Legal holds with one person on hold.](../images/admin-holds.png)
 
-### Putting a person on hold
+### Placing a legal hold on people
 
-1. Go to Administration, Legal holds.
+1. Go to Administration > Legal holds.
 2. Under Put a hold on, type the person's name or username and choose
    them.
-3. Type a Reason (it is shown in the list and kept in the audit log).
+3. Type a Reason. It is shown in the list and kept in the audit log.
 4. Select Put on hold and confirm your password.
 
 While the hold is on, nothing of the person's is deleted for good:
@@ -64,23 +68,25 @@ While the hold is on, nothing of the person's is deleted for good:
   for every mailbox they have connected. Moving mail to the trash still
   works. Their Hearth Mail mailbox made by Hearth also gets a hold on the
   mail server itself, which then holds it for every mail program; the
-  list says "Mail held" once it is in place. Mailboxes on other servers
-  are held only for what goes through Hearth;
+  list says "Mail held" once it is in place;
 - Talk: their deletions of messages are refused, so every message they
   sent stays.
 
 People on hold go on using Hearth as usual.
 
-### Putting a space on hold
+> Note: Mailboxes on other servers are held only for what goes through
+> Hearth.
+
+### Placing a legal hold on a space
 
 1. Under Spaces on the same page, select Hold a space.
 2. Choose the space, type a Reason and select Put on hold.
 
-While a space is held, its libraries' trash and versions are kept, and the
-space, its libraries and its team cannot be deleted. People can still
+While a space is held, its libraries' trash and versions are kept, and
+the space, its libraries and its team cannot be deleted. People can still
 move files to the trash.
 
-### Releasing a hold
+### Releasing a legal hold
 
 Select Release next to the person or space and confirm. The usual rules
 apply again from then on.
@@ -95,6 +101,7 @@ are recorded in the [audit log](audit.md).
   set it per group.
 - Talk keeps no deleted messages to expire: a deletion is a marker, and a
   held person's deletions are refused.
-- Data you remove from the server's disk or database by hand is outside
-  Hearth's control. Keep the backups ([Backups and restore](backups.md))
-  at least as long as your longest retention.
+
+> Warning: Data you remove from the server's disk or database by hand is
+> outside Hearth's control. Keep the backups ([Backups and
+> restore](backups.md)) at least as long as your longest retention.

@@ -5,13 +5,16 @@ read: their files, what is shared with them, spaces' libraries and
 pages, Notes, tables, mail, calendar events, tasks and contacts. The
 header's search and the Copilot both use it.
 
-The index has two finders. Word search runs in Postgres and needs
-nothing extra. Search by meaning finds the same thing said in other
-words; it needs an embedding model through LiteLLM and a Qdrant vector
-store. Text recognition reads scans and pictures so their words can be
-found too.
+The index has two finders:
 
-## What is indexed, and what is not
+- Word search runs in Postgres and needs nothing extra.
+- Search by meaning finds the same thing said in other words. It needs
+  an embedding model through LiteLLM and a Qdrant vector store.
+
+Text recognition reads scans and pictures so their words can be found
+too.
+
+## What is indexed
 
 - Word, Excel, PowerPoint, OpenDocument, PDF, HTML, text, Markdown and
   code files are read on the server. PDFs are read page by page. Office
@@ -32,9 +35,11 @@ Changes are indexed a few seconds after a save. Files that existed
 before the index was turned on are read by a backfill that pauses while
 the server is busy and goes faster at night (`JOBS_NIGHT_HOURS`).
 
-## Administration, Search index
+## Configuring the search index
 
-![Administration, Search index](../images/admin-search-index.png)
+Go to Administration > Search index.
+
+![Administration, Search index.](../images/admin-search-index.png)
 
 - Search contents: the index on or off.
 - Search by meaning: Off, or an embedding model LiteLLM offers. The
@@ -55,9 +60,9 @@ the server is busy and goes faster at night (`JOBS_NIGHT_HOURS`).
 - Read every file again: reads every file again. Unchanged files keep
   their text, so it is cheap where little changed.
 
-Select Save after changing a setting.
+Click Save after changing a setting.
 
-## Search by meaning
+## Enabling search by meaning
 
 1. Run Qdrant beside Hearth, with an API key:
 
@@ -84,19 +89,19 @@ Select Save after changing a setting.
    QDRANT_API_KEY_FILE: /run/hearth/qdrant-key
    ```
 
-3. Set up LiteLLM ([Copilot](copilot.md)) with at least one embedding
-   model.
-4. In Administration, Search index, choose the model under Search by
-   meaning and select Save.
+3. Set up LiteLLM ([Copilot and models](copilot.md)) with at least one
+   embedding model.
+4. In Administration > Search index, choose the model under Search by
+   meaning and click Save.
 
-Qdrant's data can be rebuilt from Hearth's database, so it need not be
-in the backup. After a change of model, everything is embedded again in
-the background.
+> Note: Qdrant's data can be rebuilt from Hearth's database, so it need
+> not be in the backup. After a change of model, everything is embedded
+> again in the background.
 
-## Text recognition
+## Enabling text recognition
 
-Text recognition (OCR) reads the words in scans and pictures. The
-image ships the helper and its models:
+Text recognition (OCR) reads the words in scans and pictures. The image
+ships the helper and its models. To turn it on, set:
 
 ```yaml
 OCR_HELPER: /usr/local/bin/hearth-ocr
@@ -114,6 +119,11 @@ priority, a few a minute by day and faster at night, and never while the
 server is busy. The words are added to the index; the file itself is not
 changed.
 
+> Note: Without `OCR_HELPER`, scans are not read and Recognise text is
+> not offered.
+
+### Limiting Recognise text
+
 Recognise text in the PDF workspace is the other use: it writes a text
 layer into a PDF when someone asks, at once. These settings limit it:
 
@@ -124,25 +134,25 @@ layer into a PDF when someone asks, at once. These settings limit it:
 | `OCR_TIMEOUT_SECONDS` | 300 | one reading's time limit |
 | `OCR_MEMORY_MB` | 2048 | one reading's memory limit; a page takes about 1 GB with the small model, 0.5 GB with the tiny one |
 
-Without `OCR_HELPER`, scans are not read and Recognise text is not
-offered.
+## Managing the index from the command line
 
-## Commands
+To show the settings, the counts and the queue, run:
 
 ```sh
 docker compose exec -T hearth /hearth index show
 ```
 
-shows the settings, the counts and the queue.
+To change the settings, run `hearth index set` with the flags you want
+to change, for example:
 
 ```sh
-docker compose exec -T hearth /hearth index set --on --embed-model NAME
+docker compose exec -T hearth /hearth index set --on --embed-model <model>
 ```
 
-changes the settings from the command line. A flag you leave out keeps
-its value:
+A flag you leave out keeps its value:
 
 - `--on` or `--off`: the index on or off;
-- `--embed-model NAME` (as LiteLLM names it), with `--min-score X` to set
-  the least similarity yourself, or `--no-embed` for word search only;
+- `--embed-model <model>` (as LiteLLM names it), with `--min-score X` to
+  set the least similarity yourself, or `--no-embed` for word search
+  only;
 - `--rate-day N` and `--rate-night N`: the backlog's pace.

@@ -3,7 +3,16 @@
 Hearth sends uploaded files to a ClamAV daemon (clamd) of your own and
 acts on its verdict. Files never leave your server for the scan.
 
-## The ClamAV container
+This page covers:
+
+- installing the ClamAV container;
+- choosing when files are scanned;
+- watching the scanner and handling findings;
+- what people see.
+
+## Installing the ClamAV container
+
+Add ClamAV to the compose file:
 
 ```yaml
   hearth-clamav:
@@ -43,7 +52,9 @@ start script that restarts the container when clamd or freshclam stops.
   limits, instead of answering that it is clean.
 - `FRESHCLAM_CHECKS 4` looks for new signatures four times a day.
 
-On the Hearth containers:
+### Connecting Hearth to ClamAV
+
+On the Hearth containers, set:
 
 ```yaml
 CLAMAV_ADDRESS: hearth-clamav:3310
@@ -57,33 +68,34 @@ CLAMAV_RETRY_SECONDS: "60"
 | `CLAMAV_TIMEOUT_SECONDS` | 120 | how long clamd may stay silent during one scan, not a limit on the whole file; raise it (to 300, say) for bulk imports of large files |
 | `CLAMAV_RETRY_SECONDS` | 60 | before accepting: how long an upload waits for clamd when it does not answer (a reload or restart) before it is refused; 0 refuses at once. Also how long clamd may be silent before admins are told |
 
-## Choosing the mode
+## Choosing when files are scanned
 
-Go to Administration, Virus scan.
+Go to Administration > Virus scan.
 
-![Administration, Virus scan](../images/admin-virus-scan.png)
+![Administration, Virus scan.](../images/admin-virus-scan.png)
 
 Under Scan uploads, choose:
 
-- In the background (the default). An upload is accepted and usable at
+- In the background (the default): an upload is accepted and usable at
   once, and checked within seconds by a background job. If a virus is
   found, the file stays where it is; its owner and the administrators
   are notified, and Files marks it "Virus found" for everyone who sees
   it.
-- Before accepting. An upload is answered only after the verdict, and
-  an infected file is refused. Uploads take a little longer. If clamd
-  does not answer within `CLAMAV_RETRY_SECONDS`, uploads are refused,
-  never stored unscanned.
-- Off. Nothing is scanned.
+- Before accepting: an upload is answered only after the verdict, and
+  an infected file is refused. Uploads take a little longer.
+- Off: nothing is scanned.
 
 Largest file to scan (100 MB by default) sets the size above which files
-are not sent to clamd. In every mode, pictures, videos and sound
-recognised by their content (not their name), and contents scanned
-before (copies, re-uploads, restored versions) are skipped.
+are not sent to clamd. Click Save.
 
-Select Save.
+> Note: In every mode, pictures, videos and sound recognised by their
+> content (not their name), and contents scanned before (copies,
+> re-uploads, restored versions) are skipped.
 
-## The scanner's state
+> Warning: Before accepting, if clamd does not answer within
+> `CLAMAV_RETRY_SECONDS`, uploads are refused, never stored unscanned.
+
+## Watching the scanner
 
 The page shows the scanner's Status (Answering, or Not answering with
 what that means for uploads), its Signatures, how long it has been
@@ -100,7 +112,7 @@ When the signatures change, contents seen in the last week are scanned
 again at once, and everything else on a rolling monthly schedule, at low
 priority.
 
-## Viruses found
+## Handling viruses found
 
 Viruses found lists each finding with the file's name, its owner, its
 path and the signature. A finding in an old version of a file says so.
@@ -116,6 +128,7 @@ A file's owner can also delete a marked file from its details in Files.
 ## What people see
 
 In the background mode, people see nothing until a virus is found; then
-the owner gets a notification and the file carries the mark. Before
-accepting, an infected upload fails with "The file was refused: it
-contains a virus", and the file is not stored.
+the owner gets a notification and the file carries the mark.
+
+Before accepting, an infected upload fails with "The file was refused:
+it contains a virus", and the file is not stored.

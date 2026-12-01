@@ -1,12 +1,14 @@
 # User guide
 
-Hearth keeps your files, mail, calendar, contacts, notes and documents
-in one place, on a server your organisation runs. This manual describes
-each part as you see it in the web app, then the phone and desktop apps.
+This guide explains how to use Hearth: your files, mail, calendar,
+contacts, notes and documents, kept in one place on a server your
+organisation runs. Each page covers one part of Hearth as you see it in
+the web app; the last pages cover the phone and desktop apps, your
+settings, and privacy.
 
-Some parts appear only when your organisation has set them up. If an
-app described here is missing from your launcher, ask your
-administrator.
+> Note: Some parts appear only when your organisation has set them up. If
+> an app described here is missing from your launcher, ask your
+> administrator.
 
 1. [Getting started](getting-started.md): signing in, two-factor sign-in, passkeys and finding your way around.
 2. [Home](home.md): the first page after signing in.
@@ -29,7 +31,7 @@ administrator.
 19. [Talk](talk.md): chat and calls.
 20. [Photos](photos.md): your photo library.
 21. [Passwords](passwords.md): the password manager.
-22. [Phone apps](phone-apps.md): Hearth on iPhone, iPad and Android, and your phone's own contacts and calendar.
+22. [Phone apps](phone-apps.md): Hearth on iPhone, iPad and Android, scanning, and your phone's own contacts and calendar.
 23. [Desktop sync](desktop-sync.md): keeping a folder on your computer in step with Hearth.
 24. [Settings](settings.md): every section of your settings.
 25. [Privacy and security](privacy.md): what Hearth keeps, your devices, and what administrators can see.

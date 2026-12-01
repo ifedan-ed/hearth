@@ -657,6 +657,42 @@ func (q *Queries) IndexFeedsLagging(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const indexFilesOfType = `-- name: IndexFilesOfType :many
+SELECT id FROM fs_entries
+WHERE NOT is_dir AND mime = $1 AND id > $2
+ORDER BY id LIMIT $3
+`
+
+type IndexFilesOfTypeParams struct {
+	Mime  string
+	After int64
+	Lim   int32
+}
+
+// Files of one type, in pages, for `hearth index queue --type` (a kind
+// of file the index has just learned to read, such as EPUB books, which
+// the feeds' cursors are past). A one-off from the command line, never
+// on a request's path.
+func (q *Queries) IndexFilesOfType(ctx context.Context, arg IndexFilesOfTypeParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, indexFilesOfType, arg.Mime, arg.After, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const indexFilesUnder = `-- name: IndexFilesUnder :many
 SELECT id FROM fs_entries
 WHERE storage_key = $1 AND NOT is_dir AND starts_with(path, $2::text) AND id > $3

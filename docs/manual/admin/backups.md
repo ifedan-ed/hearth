@@ -2,18 +2,24 @@
 
 Hearth can back itself up. It uses restic, so every backup is encrypted,
 deduplicated and compressed, and a plain restic can open the repository
-without Hearth. You set it up in Administration, Backups. If you already
-back up the server another way, you can leave this off and follow
-[Backing up by hand](#backing-up-by-hand) instead, or run both: two
-independent copies are better than one.
+without Hearth. You set it up in Administration > Backups.
 
-People can also copy their own files to storage of their own, in
-Settings, Backups. That is described at the end of this page.
+If you already back up the server another way, you can leave Hearth's
+backup off and follow [Backing up by hand](#backing-up-by-hand) instead,
+or run both: two independent copies are better than one.
+
+This page covers:
+
+- turning backups on and choosing where they go;
+- the schedule and how long backups are kept;
+- keeping a copy of the master key and the restore kit;
+- checking backups and restoring files or a whole server;
+- personal backups, which people set up for themselves.
 
 ## Turning backups on
 
 The server's backup needs two settings. The image ships restic, so on a
-standard install:
+standard install set:
 
 ```yaml
 BACKUP_RESTIC: /usr/local/bin/restic
@@ -21,16 +27,17 @@ BACKUP_WORK_DIR: /data/backup-work
 ```
 
 `BACKUP_WORK_DIR` holds restic's cache and a restore's staging area. Put
-it on disk, for example a named volume, not in memory. Without
-`BACKUP_RESTIC`, Administration, Backups says "Backups are off on this
-server (BACKUP_RESTIC)."
+it on disk, for example a named volume, not in memory.
+
+> Note: Without `BACKUP_RESTIC`, Administration > Backups says "Backups
+> are off on this server (BACKUP_RESTIC)."
 
 Other settings you may want:
 
 - `BACKUP_LOCAL_ROOTS`: folders on the server a backup may be written to,
   comma-separated. Empty offers no local folder.
-- `BACKUP_VAULTWARDEN_DIR`: the Vaultwarden data folder, mounted read
-  only, so the password vaults are in the backup too
+- `BACKUP_VAULTWARDEN_DIR`: the Vaultwarden data folder, mounted
+  read-only, so the password vaults are in the backup too
   ([Passwords](passwords.md)).
 - `BACKUP_THREADS`: processors restic may use (2 by default, 1 to 16).
 - `BACKUP_TEST_DATABASE_URL`: an empty database for the weekly restore
@@ -42,11 +49,11 @@ Other settings you may want:
 See the [configuration reference](configuration.md#backup_restic) for
 every value.
 
-![Administration, Backups](../images/admin-backups.png)
+![Administration, Backups.](../images/admin-backups.png)
 
-## Where the backup goes
+## Choosing where the backup goes
 
-1. Go to Administration, Backups.
+1. Go to Administration > Backups.
 2. Under Where, choose a Kind:
    - Folder on this server: a folder inside one of `BACKUP_LOCAL_ROOTS`.
    - S3-compatible (MinIO and others): endpoint, bucket, access key and
@@ -58,14 +65,14 @@ every value.
    - SFTP: host, username, a password or a private key, and the host key
      fingerprint (SHA256). Hearth refuses a server whose key does not
      match.
-3. Select Save, then Check. Check makes the repositories if they do not
+3. Click Save, then Check. Check makes the repositories if they do not
    exist yet and opens them.
 
 The target's passwords and keys are stored sealed with the master key.
 
-## When, and how long backups are kept
+## Setting the schedule and how long backups are kept
 
-Under When:
+Under When, set:
 
 - Every night: the switch and the time the backup starts.
 - Keep: how many daily, weekly, monthly and yearly backups to keep (7,
@@ -75,14 +82,14 @@ Under When:
 - Weekly restore test: the switch, the day and the hour.
 - Upload limit (KiB/s, 0 none): a ceiling on the backup's upload speed.
 
-Select Save. The line under the form shows the time zone the times are
+Click Save. The line under the form shows the time zone the times are
 read in.
 
 Backups, restore tests and restores run as background jobs, one at a
 time across all Hearth containers, at the lowest processor and disk
 priority.
 
-## What is in each backup
+## What each backup contains
 
 The section In each backup lists every part with what it holds and what
 is left out. Each module declares its own part, so a new module's data
@@ -98,15 +105,15 @@ is backed up without any change on your side.
 - Vaultwarden's folder, when `BACKUP_VAULTWARDEN_DIR` is set, copied
   consistently while it runs.
 
-The master key is never in the backup. See [The master key
-copy](#the-master-key-copy).
+> Note: The master key is never in the backup. See [Keeping a copy of
+> the master key](#keeping-a-copy-of-the-master-key).
 
-## The master key copy
+## Keeping a copy of the master key
 
 Files encrypted at rest cannot be read without the master key, and a
 backup that held the key next to the data would protect nothing. Hearth
-can keep a copy of the key encrypted to an [age](https://age-encryption.org)
-key that only you hold:
+can keep a copy of the key encrypted to an
+[age](https://age-encryption.org) key that only you hold.
 
 1. On a computer you trust, make an age key pair:
 
@@ -117,9 +124,8 @@ key that only you hold:
    The file holds the private identity. The line starting `age1` is the
    public key.
 
-2. Paste the public key into Master key copy: age public key and select
+2. Paste the public key into Master key copy: age public key and click
    Save.
-
 3. Keep `age-identity.txt` offline, away from the server and away from
    the restore kit.
 
@@ -127,14 +133,18 @@ The copy goes into a second repository beside the first, with its own
 password. Even someone who has the backup and its restore kit cannot
 open files encrypted at rest without your age identity.
 
-## The restore kit
+## Downloading the restore kit
 
-Select Restore kit to download `hearth-restore-kit.json`. It says where
+Click Restore kit to download `hearth-restore-kit.json`. It says where
 the backup is and holds the target's secrets and the repositories'
 passwords: everything needed to read the backup, except the age
-identity. Download it once after setting up the target (and again after
-changing it), and keep it offline, for example printed or on a USB stick
-in a safe.
+identity.
+
+Download it once after setting up the target, and again after changing
+it.
+
+> Warning: Anyone with the restore kit can read the backup. Keep it
+> offline, for example printed or on a USB stick in a safe.
 
 ## Checking that backups work
 
@@ -158,17 +168,18 @@ Administrators get a notification when a backup or a restore test fails.
 
 ## Restoring files for one person
 
-1. Select Restore files.
+1. Click Restore files.
 2. Choose the Backup (the date of the run).
 3. Under Files of, choose whose files or which library to restore from.
 4. Browse to a folder or file, or stay at All to restore everything.
 5. Under Into the files of, choose the person who receives the copy.
-6. Select Restore all, or Restore followed by the name you picked.
+6. Click Restore all, or Restore followed by the name you picked.
 
 The files arrive in a new folder named "Restored" with the date and the
 source, in that person's files. Nothing already there is overwritten.
-Folders encrypted end to end are not in the restore: only their owner's
-keys can open them.
+
+> Note: Folders encrypted end to end are not in the restore: only their
+> owner's keys can open them.
 
 ## Restoring a whole server
 
@@ -176,14 +187,14 @@ You need the restore kit, your age identity, a new server with Hearth
 installed (the same or a newer version), an empty database and an empty
 file store. `restore-server` works with local storage (`STORAGE=local`).
 
-1. Install Hearth as in [Installing](install.md), with the same settings
-   as the old server, but do not create any users.
-2. Make a new, empty `SYNC_LINEAGE_DIR` folder. Never copy the old one.
 The commands below run in a one-off container of the Hearth image, so
 the kit and the identity must be inside it: mount the folder that holds
 them, for example with `-v $PWD/restore:/restore:ro`, and give the paths
 under `/restore`.
 
+1. Install Hearth as in [Installing and updating](install.md), with the
+   same settings as the old server, but do not create any users.
+2. Make a new, empty `SYNC_LINEAGE_DIR` folder. Never copy the old one.
 3. Get the master key back from its copy:
 
    ```sh
@@ -192,7 +203,7 @@ under `/restore`.
    ```
 
    `--out` must not exist yet. Write it where `MASTER_KEY_FILE` points
-   (mount a writable folder for this step), then make it read only.
+   (mount a writable folder for this step), then make it read-only.
 
 4. Restore everything:
 
@@ -208,11 +219,12 @@ under `/restore`.
 
 5. Start Hearth and check `/readyz`.
 
-`restore-server` refuses to run when a folder it writes into contains
-`SYNC_LINEAGE_DIR`. That folder must not match the restored database:
-Hearth uses the difference to tell every sync app that the server went
-back in time, and the apps then compare their folders instead of
-deleting files that the restored database does not know about.
+> Note: `restore-server` refuses to run when a folder it writes into
+> contains `SYNC_LINEAGE_DIR`. That folder must not match the restored
+> database: Hearth uses the difference to tell every sync app that the
+> server went back in time, and the apps then compare their folders
+> instead of deleting files that the restored database does not know
+> about.
 
 ## Backing up by hand
 
@@ -226,8 +238,13 @@ the containers' data consistent with each other:
 - the `.env` file and the secrets, with the master key kept apart from
   the rest.
 
-Leave out `SYNC_LINEAGE_DIR`. After restoring a database by hand, run this
-before Hearth serves anyone:
+Leave out `SYNC_LINEAGE_DIR`.
+
+> Warning: After restoring a database by hand, run `hearth sync
+> new-epoch` before Hearth serves anyone. Otherwise the sync apps trust
+> what they knew and may delete files.
+
+To start a new sync epoch, run:
 
 ```sh
 docker compose exec -T hearth /hearth sync new-epoch
@@ -236,7 +253,7 @@ docker compose exec -T hearth /hearth sync new-epoch
 Every sync app then lists its folders again rather than trusting what
 it knew.
 
-## Commands
+## Using the backup commands
 
 | Command | What it does |
 | --- | --- |
@@ -248,9 +265,9 @@ it knew.
 | `hearth backup audit-anchors --kit F [--run ID]` | the audit log's daily anchors kept with a run, to compare with the database ([Audit log](audit.md)) |
 | `hearth backup restore-server --kit F [--run ID] [--vaultwarden-dir D] [--skip PART,...]` | a whole backup into an empty server |
 
-## Personal backups
+## Setting limits for personal backups
 
-In Settings, Backups, each person can copy their own files, or chosen
+In Settings > Backups, each person can copy their own files, or chosen
 folders, to storage of their own: S3 and compatible services, WebDAV,
 Nextcloud, SFTP, Google Drive or OneDrive.
 
@@ -262,8 +279,8 @@ Nextcloud, SFTP, Google Drive or OneDrive.
   external storage. Folders encrypted end to end are left out.
 - Runs copy only what changed since the last run.
 
-You set two limits for everyone under Personal backups on the
-Administration, Backups page: Hours (the window personal backups run in,
+You set two limits for everyone under Personal backups in
+Administration > Backups: Hours (the window personal backups run in,
 01:00-07:00 by default) and Bandwidth (KiB/s). Back up now in a
 person's settings runs at once. A person is notified after three failed
 runs in a row.

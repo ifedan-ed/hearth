@@ -9,7 +9,16 @@ Hearth makes each person's vault account for them, and disables or
 deletes it with their Hearth account. Nobody signs up on Vaultwarden
 directly.
 
-## The Vaultwarden container
+This page covers:
+
+- installing the Vaultwarden container;
+- creating the admin token and connecting Hearth;
+- configuring the proxy;
+- what the server can see, and backups.
+
+## Installing the Vaultwarden container
+
+Add Vaultwarden to the compose file:
 
 ```yaml
   hearth-vaultwarden:
@@ -47,10 +56,11 @@ connector pages Bitwarden's apps use for security keys, and Hearth's
 page for adding a security key. `HEARTH_URL` is Hearth's https address,
 without a trailing slash.
 
-Sign-ups, invitations, mail and Sends are off on purpose: Hearth makes
-the accounts, and Vaultwarden's mail would stop Hearth from making them.
+> Note: Sign-ups, invitations, mail and Sends are off on purpose: Hearth
+> makes the accounts, and Vaultwarden's mail would stop Hearth from
+> making them.
 
-## The admin token
+## Creating the admin token
 
 Hearth uses Vaultwarden's admin interface to make and remove accounts.
 
@@ -69,14 +79,18 @@ Hearth uses Vaultwarden's admin interface to make and remove accounts.
    Paste the token when asked and save the line it prints (starting
    `$argon2id$`) as `secrets/vaultwarden-admin-token-hash`.
 
-3. Give Hearth the plain token and the addresses:
+3. Give Hearth the plain token and the addresses, as described next.
 
-   ```yaml
-   VAULTWARDEN_URL: http://hearth-vaultwarden
-   VAULTWARDEN_ADMIN_TOKEN_FILE: /run/hearth/vaultwarden-admin-token
-   VAULTWARDEN_EMAIL_DOMAIN: vault.example.org
-   VAULTWARDEN_PUBLIC_URL: https://vault.example.org
-   ```
+## Connecting Hearth to Vaultwarden
+
+On the Hearth containers, set:
+
+```yaml
+VAULTWARDEN_URL: http://hearth-vaultwarden
+VAULTWARDEN_ADMIN_TOKEN_FILE: /run/hearth/vaultwarden-admin-token
+VAULTWARDEN_EMAIL_DOMAIN: vault.example.org
+VAULTWARDEN_PUBLIC_URL: https://vault.example.org
+```
 
 | Setting | Meaning |
 | --- | --- |
@@ -85,12 +99,13 @@ Hearth uses Vaultwarden's admin interface to make and remove accounts.
 | `VAULTWARDEN_EMAIL_DOMAIN` | vault sign-in names are `<username>@<this domain>`; no mail is sent to them, so it need not receive mail |
 | `VAULTWARDEN_PUBLIC_URL` | where Bitwarden's apps reach the same server (https); shown in people's Passwords settings. Empty: Passwords works only inside Hearth |
 
-The first three go together; Passwords is off without them.
+> Note: The first three settings go together; Passwords is off without
+> them.
 
-## The proxy
+## Configuring the proxy
 
 Only Bitwarden's apps need Vaultwarden's own address. Refuse its admin
-page from outside, since only Hearth uses it:
+page from outside, since only Hearth uses it. With Caddy:
 
 ```
 vault.example.org {
@@ -111,14 +126,16 @@ scheme. Hearth's server passes encrypted values between the browser and
 Vaultwarden and never sees an item in the clear.
 
 People can choose Unlock with Hearth's sign-in (on by default), which
-keeps their vault key sealed with Hearth's master key. Whoever controls
-the server and the master key could then open those vaults. People who
-turn it off rely on their vault password alone, and a forgotten vault
-password then means a lost vault.
+keeps their vault key sealed with Hearth's master key.
 
-## Backups
+> Warning: Whoever controls the server and the master key could open
+> the vaults of people who use Unlock with Hearth's sign-in. People who
+> turn it off rely on their vault password alone, and a forgotten vault
+> password then means a lost vault.
+
+## Backing up the vaults
 
 Vaultwarden keeps every vault in its data folder (SQLite). Mount that
-folder read only into the Hearth containers and set
+folder read-only into the Hearth containers and set
 `BACKUP_VAULTWARDEN_DIR`, and Hearth's backup copies it consistently
-while it runs ([Backups](backups.md)).
+while it runs ([Backups and restore](backups.md)).

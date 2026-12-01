@@ -2,16 +2,26 @@
 
 Word, Excel and PowerPoint files, and their OpenDocument equivalents,
 open in Hearth Office: an office engine that runs as a container of its
-own next to Hearth. Browsers load the editor from the engine's address.
-The engine never receives documents from the browser: it fetches and
-saves them through Hearth's server, which checks every request
-against the person's access at that moment. Hearth Office also turns
-office files into PDF for the PDF tools (Convert to PDF).
+own next to Hearth. Hearth Office also turns office files into PDF for
+the PDF tools (Convert to PDF).
 
-Without Hearth Office, office files can still be stored, shared and
-downloaded, but not edited.
+Browsers load the editor from the engine's address. The engine never
+receives documents from the browser: it fetches and saves them through
+Hearth's server, which checks every request against the person's access
+at that moment.
 
-## The engine container
+> Note: Without Hearth Office, office files can still be stored, shared
+> and downloaded, but not edited.
+
+This page covers:
+
+- installing the engine container;
+- connecting Hearth to the engine;
+- the settings in Administration > Office;
+- fonts, and spelling and grammar;
+- updating the engine.
+
+## Installing the engine container
 
 Add the engine to the compose file. The image is published by digest;
 use the one named in `deploy/office/Dockerfile` of the Hearth version
@@ -48,7 +58,7 @@ document's first open after an update does not wait for a new
 conversion. The engine keeps no other state; it is not part of the
 backup.
 
-On the Hearth containers:
+On the Hearth containers, set:
 
 ```yaml
       OFFICE_SHARED_DIR: /data/office
@@ -63,12 +73,16 @@ On the Hearth containers:
   to the container user, 65532.
 - `OFFICE_JWT_SECRET` is the engine's `JWT_SECRET`, the same value, at
   least 32 characters (`openssl rand -hex 32`). Hearth signs Convert to
-  PDF's requests with it. Without it, Office still edits but does not
-  convert to PDF.
+  PDF's requests with it.
+
+> Note: Without `OFFICE_JWT_SECRET`, Office still edits but does not
+> convert to PDF.
+
+### Configuring the proxy for the engine
 
 Give the engine its own address through your proxy, such as
 `office.example.org`, with WebSockets passed through (co-editing uses
-them) and framing allowed only by Hearth:
+them) and framing allowed only by Hearth. With Caddy:
 
 ```
 office.example.org {
@@ -82,7 +96,7 @@ office.example.org {
 
 Hearth needs three addresses: the engine's for browsers, the engine's for
 Hearth's server, and Hearth's own for the engine. Set them once after the
-first start:
+first start. To set the addresses and turn Office on, run:
 
 ```sh
 docker compose exec -T hearth /hearth office set \
@@ -94,14 +108,20 @@ docker compose exec -T hearth /hearth office set \
 
 `--wopi-allow` lists the networks the engine's requests may come from:
 the Docker network both containers are on. Requests from anywhere else
-are refused. The command also turns Office on.
+are refused.
 
-`hearth office show` prints whether Office is on, the addresses and
-whether the engine answers.
+To check whether Office is on, the addresses and whether the engine
+answers, run:
 
-## Administration, Office
+```sh
+docker compose exec -T hearth /hearth office show
+```
 
-![Administration, Office](../images/admin-office.png)
+## Configuring Office in Administration
+
+Go to Administration > Office.
+
+![Administration, Office.](../images/admin-office.png)
 
 - Office: on or off for everyone.
 - Hearth Office: address for browsers, Hearth Office: address for
@@ -116,22 +136,25 @@ whether the engine answers.
   (All documents, Read only, Shared with someone, Public links, Links
   that hide download, chosen groups or tags). In secure view the engine
   refuses printing, downloading and copying out, and draws the
-  watermark. The watermark deters; a technical visitor could remove it
-  from their own screen.
+  watermark.
 - Prepare the editor in the background: on by default. While Files lists
   office documents, the browser fetches the editor when the page is
   idle, so the first open is as fast as a later one. It is never done on
   a phone, on mobile data or with data saver on.
 - Templates: upload documents people can start from in Files' New menu.
-- Fonts: upload extra fonts. Hearth Office picks them up when it
-  restarts (`docker compose restart hearth-office`).
+- Fonts: upload extra fonts.
+
+> Note: The secure view watermark deters; a technical visitor could
+> remove it from their own screen.
+
+### Enabling the editor's assistant
 
 The editor's assistant (AI Tools in the editor) is switched on in
-Administration, Copilot, with the Copilot ([Copilot](copilot.md)). The
-engine needs a key to reach it:
+Administration > Copilot, with the Copilot ([Copilot and
+models](copilot.md)). The engine needs a key to reach it. On the Hearth
+containers, set:
 
 ```yaml
-# on the Hearth containers
       OFFICE_ENGINE_KEY: ${OFFICE_ENGINE_KEY}
 ```
 
@@ -141,7 +164,7 @@ in its AI settings (`aiSettings` in its `NODE_CONFIG`, provider address
 `http://hearth:8080/api/v1/office/ai`); `deploy/docker-compose.yml` in the
 repository has the complete block. Empty: no assistant in the editor.
 
-## Fonts
+## Adding fonts
 
 Documents look right only when the fonts they name are there.
 
@@ -151,12 +174,20 @@ Documents look right only when the fonts they name are there.
   Verdana, Courier New and the rest) may not be passed on, so they are
   not in the image. If your licence allows it, put them in
   `data/office/corefonts` and mount that folder into the engine at
-  `/usr/share/fonts/truetype/msttcorefonts` (read only). Point
+  `/usr/share/fonts/truetype/msttcorefonts` (read-only). Point
   `PDF_SERVER_FONTS_DIR` at the same folder on the Hearth containers, so
-  the PDF editor can use them too ([configuration](configuration.md#pdf_server_fonts_dir)).
-- Any other font: upload it in Administration, Office, Fonts.
+  the PDF editor can use them too
+  ([configuration](configuration.md#pdf_server_fonts_dir)).
+- Any other font: upload it in Administration > Office, Fonts.
 
-## Spelling and grammar
+Hearth Office picks up uploaded fonts when it restarts. To restart it,
+run:
+
+```sh
+docker compose restart hearth-office
+```
+
+## Enabling spelling and grammar
 
 The editor's spelling and grammar check (Review tab) uses a LanguageTool
 server of your own. It needs no internet access: put it on an internal
@@ -189,7 +220,10 @@ kept.
 
 ## Updating the engine
 
-Take the digest from the new Hearth version's `deploy/office/Dockerfile`,
-change it in your compose file, and run `docker compose up -d
-hearth-office`. People with a document open lose their connection while
-the engine restarts, so do it at a quiet time.
+1. Take the digest from the new Hearth version's
+   `deploy/office/Dockerfile`.
+2. Change it in your compose file.
+3. Run `docker compose up -d hearth-office`.
+
+> Note: People with a document open lose their connection while the
+> engine restarts. Update at a quiet time.

@@ -3,16 +3,20 @@
 Photos shows the pictures and videos you keep in Files as one timeline,
 newest first, by the day each was taken. Photos are ordinary files:
 Photos reads them where they are and never copies or moves them, so
-whatever you do in Files shows here and the other way round.
+what you do in Files shows in Photos, and the other way round.
 
 Photos appears in the launcher, under Media, once you have a Photos
 folder in Files or have opened Photos once.
 
-## The timeline
+The navigation has the timeline, Favourites, Videos, Archive, Hidden and
+Trash.
+
+## Browsing the timeline
 
 Photos shows your Photos folder in Files, and any other folder you add
-(see [Choosing folders](#choosing-folders)). Each picture is placed by
-the date and time it was taken, in the time zone where it was taken.
+(see [Choosing which folders Photos shows](#choosing-which-folders-photos-shows)).
+Each picture is placed by the date and time it was taken, in the time
+zone where it was taken.
 
 Scroll to move through time, or drag the scrubber of years and months
 down the side to jump. Blurred previews show first and sharpen as the
@@ -23,9 +27,7 @@ Some photos carry a mark:
 - LIVE: a Live Photo, the still picture and its short video together.
 - RAW: a RAW file and the JPEG beside it, shown as one photo.
 
-Each pair is deleted and restored together.
-
-The navigation also has Favourites, Videos, Archive, Hidden and Trash.
+Each such pair is deleted and restored together.
 
 ## Viewing a photo
 
@@ -41,35 +43,48 @@ Select a photo to open it.
 The viewer's buttons add the photo to favourites, archive or hide it,
 download it, or delete it.
 
-## Favourites, Archive and Hidden
+## Marking favourites
 
-- Add to favourites marks a photo. Favourites are the same as in Files.
-- Archive takes a photo out of the timeline; the file stays where it
-  is. It is listed under Archive, where Unarchive puts it back.
-- Hide moves a photo to Hidden. Opening Hidden asks for your password
-  again if you have not confirmed it recently. Unhide returns it to the
-  timeline.
+Select Add to favourites to mark a photo. Favourites are the same as in
+Files.
+
+## Archiving a photo
+
+Select Archive to take a photo out of the timeline. The file stays where
+it is. Archived photos are listed under Archive, where Unarchive puts
+them back.
+
+## Hiding a photo
+
+Select Hide to move a photo to Hidden. Unhide returns it to the
+timeline.
+
+> Note: Opening Hidden asks for your password again if you have not
+> confirmed it recently.
 
 ## Selecting several photos
 
-Select a photo's round mark to start selecting (on a phone, press and
-hold a photo), then select more. The check next to a day's heading
-selects the whole day, and holding Shift selects a range. The bar that appears has
-Add to favourites, Archive, Hide, Download and Delete.
+Select a photo's round mark to start selecting, or press and hold a
+photo on a phone, then select more. The check next to a day's heading
+selects the whole day, and holding Shift selects a range.
 
-## Uploading
+The bar that appears has Add to favourites, Archive, Hide, Download and
+Delete.
+
+## Uploading photos
 
 Select Upload to add pictures and videos from your device. They go into
 your Photos folder in Files.
 
-## Deleting and Trash
+## Deleting and restoring photos
 
-Delete moves photos to the trash in Files. Trash in Photos shows them
-as pictures: select them and choose Put back, or Delete for good.
-Photos in the trash are removed for good after the time your
-organisation keeps deleted files.
+Delete moves photos to the trash in Files. Trash in Photos shows them as
+pictures: select them and choose Put back, or Delete for good.
 
-## Choosing folders
+> Note: Photos in the trash are removed for good after the time your
+> organisation keeps deleted files.
+
+## Choosing which folders Photos shows
 
 1. Open Photos settings.
 2. Under Library, select Add a folder.
@@ -77,19 +92,21 @@ organisation keeps deleted files.
    with you or external storage.
 
 Each folder in the list has Rescan, to look for changes at once, and
-Stop showing, which takes it out of Photos and leaves the files where
-they are. A folder that has gone shows "Not found".
-
-End-to-end encrypted folders are never read by Photos; they show as
-Encrypted in the list ([Encrypted folders](encrypted-folders.md)).
+Stop showing, which takes the folder out of Photos and leaves the files
+where they are. A folder that has gone shows "Not found".
 
 Photos keeps up with changes made in Files by itself. Changes made
-outside Hearth (for example on external storage) are found overnight,
+outside Hearth, for example on external storage, are found overnight,
 or at once with Rescan.
 
-## Privacy
+> Note: Photos never reads end-to-end encrypted folders. They show as
+> Encrypted in the list ([Encrypted folders](encrypted-folders.md)).
+
+## Privacy settings
 
 When your administrator offers them, Photos settings has Face
 recognition and Places and map under Privacy, so you can decide whether
-they are used for your photos. Not released yet: the people and map
-views these switches are for.
+they are used for your photos.
+
+> Note: Not released yet: the people and map views these switches are
+> for.

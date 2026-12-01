@@ -2,21 +2,25 @@
 
 Tables holds lists of records in a grid, like a spreadsheet where each
 column has a kind: tasks, issues, contacts, events, an inventory. You
-can filter, sort and group the rows, keep views of them, and share a
-table with others.
+can:
+
+- filter, sort and group the rows;
+- keep views of them;
+- import and export them;
+- share a table with others.
 
 Your own tables are in the Tables app. A [space](spaces.md)'s lists work
 the same way.
 
-![A table with a filter, grouping and the summary row](../images/tables-grid.png)
+![A table with a filter, grouping and the summary row.](../images/tables-grid.png)
 
-## Making a table
+## Creating a table
 
 1. Open Tables from the launcher.
-2. Select New.
+2. Click New.
 3. Type a name, and under Start from choose Blank, Tasks, Issues,
    Contacts, Events or Links.
-4. Select Create.
+4. Click Create.
 
 Tables lists the tables you can reach, the most recently changed first.
 
@@ -33,26 +37,28 @@ Tables lists the tables you can reach, the most recently changed first.
 The header row and the first column stay in place as you scroll. Even a
 table with tens of thousands of rows scrolls straight to any of them.
 
-### A row's record
+### Opening a row's record
 
 Select a row to open its record in the side pane, with every column.
 Changes are saved as you make them. History shows who changed what.
 
-## Columns
+## Adding columns
 
-Select the plus at the end of the header, or Add column in the table
-menu, and choose a kind:
+Click the plus at the end of the header, or Add column in the table menu,
+and choose a kind:
 
 Single line of text, Multiple lines of text, Number, Currency, Yes/No,
 Date, Date and time, Choice, Multiple choice, Person, Lookup, Hyperlink,
 Email, Phone, Rating or Calculated.
 
+A Calculated column works out its value from other columns with a
+formula. A Lookup column shows information from a row in another list.
+
+### Changing a column
+
 Drag the edge of a column's header to widen it. A column's own menu has
 Sort A to Z, Sort Z to A, Filter by this, Summary, Group by this, Move
 left, Move right, Hide, Edit column and Delete column.
-
-A Calculated column works out its value from other columns with a
-formula. A Lookup column shows information from a row in another list.
 
 ## Filtering, sorting and grouping
 
@@ -67,7 +73,7 @@ formula. A Lookup column shows information from a row in another list.
 
 Changes apply at once, and the view shows Changed until you keep them.
 
-## Views
+## Saving views
 
 A view is a saved set of filters, sorts, grouping, summaries and shown
 columns. The views are tabs above the grid.
@@ -79,44 +85,48 @@ columns. The views are tabs above the grid.
 - Undo the view's changes goes back to the view as it was saved.
 - Delete view removes the current view.
 
-Anyone who can read a table can keep views of their own.
+> Note: Anyone who can read a table can keep views of their own.
 
 ## Sharing a table
 
-Select Share. Add people, groups or teams, or everyone, and give each
-Can view, Can edit or Can manage. Only someone with Can manage can share
-the table further.
+Click Share. Add people, groups or teams, or everyone, and give each Can
+view, Can edit or Can manage.
 
-## Importing
+> Note: Only someone with Can manage can share the table further.
 
-To make a new table from a file, select Import on the Tables page. To
-add rows to an existing table, choose Import rows in its table menu.
+## Importing rows
+
+To make a new table from a file, click Import on the Tables page. To add
+rows to an existing table, choose Import rows in its table menu.
 
 1. Pick a CSV, TSV or Excel (.xlsx) file.
 2. Hearth shows the first rows, with each column's kind guessed from all
    its values. Change a column's name or kind, or Skip it. When you add
    rows to a table, columns are matched by name.
-3. Select Import. The import runs in the background with its progress;
+3. Click Import. The import runs in the background with its progress;
    Cancel import stops it, and nothing it wrote is kept.
 
-Rows that do not fit are left out and listed with the reason. Select
+Rows that do not fit are left out and listed with the reason. Click
 Download rows left out to fix them in a spreadsheet and import them
-again. Up to 200,000 rows and 500 columns can be imported at once.
+again.
 
-## Exporting
+> Note: Up to 200,000 rows and 500 columns can be imported at once.
+
+## Exporting a table
 
 In the table menu, choose Export to CSV or Export to Excel. The file has
 what the grid shows: its filters, sort and columns, whether the view is
 saved or not. In the Excel file, numbers stay numbers and dates stay
 dates.
 
-## Deleting
+## Deleting rows and tables
 
-Select rows (Ctrl or Shift with a click on a computer) and use Delete in
-the bar that appears. Delete table, in the table menu, removes the whole
-table.
+Select rows (Ctrl or Shift with a click on a computer) and click Delete
+in the bar that appears.
 
-## Tables on a phone
+Delete table, in the table menu, removes the whole table.
+
+## Using Tables on a phone
 
 Rows are shown as cards. Tap one to open its record as a full screen.
 Filter and Sort are buttons at the top; Select lets you pick rows to

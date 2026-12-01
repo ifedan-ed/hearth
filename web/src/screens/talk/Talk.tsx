@@ -463,11 +463,64 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
             name={m.bot || m.notice ? askedBy(m) : room.kind !== 'direct' ? names.get(m.sender) ?? '' : ''} onRetry={() => void send(room.id, m.text)}
             reacts={m.seq ? reacts.get(m.seq) : undefined} me={me} room={room.id} active={active === m.seq} setActive={setActive} onMore={onMore}
             call={m.notice === 'call' ? calls.get(m.seq) : undefined} onThread={onThread} onQuote={onQuote} avatar={avatars}
-            read={m.sender === me && !!m.seq && peerRead >= m.seq} />
+            read={m.sender === me && !!m.seq && peerRead >= m.seq} from={room.kind === 'direct' && m.sender !== me ? roomName(room) : undefined} />
         ))}
       </div>
     </div>
   )
+}
+
+// SWIPE is how far a message is pulled to the right to reply quoting it.
+const SWIPE = 64
+
+// useSwipeReply lets a touch pull a message to the right, as phones' chat
+// apps do: it follows the finger (a transform set on the element, no
+// redraw per move), shows the reply mark once far enough, and on release
+// there answers by quoting it. A mostly vertical move is the list's
+// scroll and is left alone.
+function useSwipeReply(onReply?: () => void) {
+  const ref = useRef<HTMLDivElement>(null)
+  const start = useRef<{ x: number; y: number; on: boolean | null } | null>(null)
+  const [ready, setReady] = useState(false)
+  // Following the finger with no easing; the way back eases (talk.css).
+  const set = (dx: number) => {
+    const el = ref.current
+    if (!el) return
+    el.style.transition = dx ? 'none' : ''
+    el.style.transform = dx ? `translateX(${dx}px)` : ''
+  }
+  const handlers = onReply ? {
+    onTouchStart: (e: React.TouchEvent) => {
+      const t = e.touches[0]
+      start.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, on: null } : null
+    },
+    onTouchMove: (e: React.TouchEvent) => {
+      const st = start.current
+      if (!st) return
+      const t = e.touches[0]
+      const dx = t.clientX - st.x
+      const dy = t.clientY - st.y
+      if (st.on === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) st.on = dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.5
+      if (!st.on) return
+      const pull = Math.min(Math.max(dx, 0), SWIPE * 1.4)
+      set(pull)
+      if ((pull >= SWIPE) !== ready) setReady(pull >= SWIPE)
+    },
+    onTouchEnd: () => {
+      const st = start.current
+      start.current = null
+      if (!st?.on) return
+      set(0)
+      if (ready) onReply()
+      setReady(false)
+    },
+    onTouchCancel: () => {
+      start.current = null
+      set(0)
+      setReady(false)
+    },
+  } : {}
+  return { ref, handlers, ready }
 }
 
 // picOnly: a message that is only a picture (no words), which a run of
@@ -535,10 +588,12 @@ export function useNames(room: Room): Map<number, string> {
 // avatar, in a group); grid: pictures sent right after this one, drawn
 // with it; read: the other person of a direct chat has read it; onQuote:
 // a reply quoting it is offered.
-export const MessageRow = memo(function MessageRow({ m, mine, first, last = true, day, name, onRetry, reacts, me, room, active, setActive, onMore, call, onThread, onQuote, avatar, read, grid }: {
+export const MessageRow = memo(function MessageRow({ m, mine, first, last = true, day, name, onRetry, reacts, me, room, active, setActive, onMore, call, onThread, onQuote, avatar, read, grid, from }: {
   m: Msg; mine: boolean; first: boolean; last?: boolean; day: string | null; name: string; onRetry: () => void
   reacts?: Reaction[]; me: number; room: number; active: boolean; setActive: (seq: number) => void; onMore: (seq: number, at: DOMRect) => void
   call?: Call; onThread?: (root: number) => void; onQuote?: (q: Quote) => void; avatar?: boolean; read?: boolean; grid?: Msg[]
+  // from: the writer's name where the row shows none (a direct chat's), for a quote.
+  from?: string
 }) {
   const time = new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   const canReact = !!m.seq && !m.pending && m.ok
@@ -547,6 +602,9 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   // fifty draws fifty fewer buttons. The message itself takes the focus,
   // so the keyboard reaches it.
   const [hot, setHot] = useState(false)
+  // Swiping a message to the right on a touch screen replies quoting it.
+  const quoteIt = () => onQuote?.({ seq: m.seq, from: mine ? 'You' : name || from || 'Message', text: plainText(m.text || (m.rich ? 'Attachment' : '')).slice(0, 140) })
+  const swipe = useSwipeReply(canReact && !!onQuote && m.bot !== 'copilot' ? quoteIt : undefined)
   if (m.notice) {
     // A line about the room: who let the Copilot in or sent it out.
     const who = name === 'you' ? 'You' : name
@@ -571,7 +629,8 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
         onFocus={() => setHot(true)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setHot(false)}>
         {bot ? <div className="talk-msg-name"><Icon name="sparkles" size={14} />Copilot<span className="talk-asked">{`asked by ${name}`}</span></div>
           : first && !mine && name && <div className="talk-msg-name">{name}</div>}
-        <div className="talk-msg-line">
+        <div className="talk-msg-line" ref={swipe.ref} {...swipe.handlers}>
+          {swipe.ready && <span className="talk-swipe-mark" aria-hidden><Icon name="reply" size={18} /></span>}
           {showAvatar && last && <span className="talk-msg-av" aria-hidden><Avatar name={name || '?'} size={28} /></span>}
           <div className={`talk-bubble${grid ? ' talk-bubble-grid' : ''}`} onClick={(e) => canReact && !(e.target as Element).closest('a,button') && matchMedia('(pointer: coarse)').matches && setActive(active ? 0 : m.seq)}>
             {m.title && <strong className="talk-msg-title">{m.title}</strong>}
@@ -586,6 +645,13 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
               </span>
             ) : m.rich && <Suspense fallback={<span className="talk-pic loading" />}><Rich room={room} rich={m.rich} /></Suspense>}
             {m.ok ? m.text && <MessageText text={m.text} /> : <span className="talk-unreadable">This message could not be opened</span>}
+            {m.thread && m.thread.replies > 0 && onThread && (
+              <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} onPointerEnter={loadThread} onFocus={loadThread} onClick={() => onThread(m.seq)}>
+                <Icon name="comment" size={16} />{m.thread.replies === 1 ? '1 reply' : `${m.thread.replies} replies`}
+                <span className="talk-thread-at">{shortTime(m.thread.lastAt)}</span>
+                {m.thread.unread > 0 && <span className="talk-unread" aria-label={`${m.thread.unread} unread`}>{m.thread.unread}</span>}
+              </button>
+            )}
             <span className="talk-msg-meta">
               {m.failed ? <><span className="talk-failed" title={m.failed}>Not sent</span>{!bot && <button className="talk-retry" onClick={onRetry}>Retry</button>}</>
                 : m.pending ? (bot && !m.text ? 'Writing' : 'Sending') : <>{time}{mine && !bot && <span className={`talk-tick${read ? ' read' : ''}`} aria-label={read ? 'Read' : 'Sent'}><Icon name={read ? 'checkAll' : 'check'} size={14} /></span>}</>}
@@ -596,7 +662,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
               <IconButton icon="react" label="React" className="icon-btn talk-react-btn" onPointerEnter={loadPicker} onFocus={loadPicker}
                 onClick={(e) => (setActive(0), onMore(m.seq, e.currentTarget.getBoundingClientRect()))} />
               {onQuote && !bot && <IconButton icon="reply" label="Reply" className="icon-btn talk-react-btn"
-                onClick={() => (setActive(0), onQuote({ seq: m.seq, from: mine ? 'You' : name || 'Message', text: plainText(m.text || (m.rich ? 'Attachment' : '')).slice(0, 140) }))} />}
+                onClick={() => (setActive(0), quoteIt())} />}
               {onThread && !bot && <IconButton icon="comment" label="Reply in thread" className="icon-btn talk-react-btn"
                 onPointerEnter={loadThread} onFocus={loadThread} onClick={() => (setActive(0), onThread(m.seq))} />}
             </span>
@@ -613,13 +679,6 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
               )
             })}
           </div>
-        )}
-        {m.thread && m.thread.replies > 0 && onThread && (
-          <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} onPointerEnter={loadThread} onFocus={loadThread} onClick={() => onThread(m.seq)}>
-            <Icon name="comment" size={16} />{m.thread.replies === 1 ? '1 reply' : `${m.thread.replies} replies`}
-            <span className="talk-thread-at">{shortTime(m.thread.lastAt)}</span>
-            {m.thread.unread > 0 && <span className="talk-unread" aria-label={`${m.thread.unread} unread`}>{m.thread.unread}</span>}
-          </button>
         )}
       </div>
     </>

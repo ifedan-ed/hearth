@@ -168,7 +168,7 @@
 .talk-compose-box textarea::placeholder { color: var(--muted); }
 .talk-round { flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--accent-text); }
 .talk-round:hover:not(:disabled) { background: var(--accent-hover); }
-.talk-round:disabled { opacity: 1; background: var(--surface-3); color: var(--muted); }
+.talk-round:disabled { opacity: 1; background: var(--accent); color: var(--accent-text); cursor: default; }
 .talk-quote-bar { display: flex; align-items: center; gap: 8px; max-width: 912px; width: 100%; margin: 0 auto; box-sizing: border-box; }
 .talk-quote-bar .talk-quote { margin: 0; flex: 1; cursor: default; background: var(--surface); }
 
@@ -229,6 +229,12 @@
    bar floating over the bubble's top corner, so nothing moves. */
 .talk-msg-line { display: flex; align-items: center; gap: 4px; max-width: min(680px, 86%); position: relative; }
 .talk-msg-line > :not(.talk-bubble) { flex: none; }
+/* Swiping to reply: the line follows the finger (only across, the list
+   keeps its vertical scroll), and the reply mark shows at its left once
+   it is far enough. */
+@media (pointer: coarse) { .talk-msg-line { touch-action: pan-y pinch-zoom; transition: transform var(--duration-fast) var(--ease-out); } }
+.talk-swipe-mark { position: absolute; left: -40px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface); color: var(--accent); box-shadow: var(--shadow-4); }
 @media (max-width: 720px) { .talk-msg-line { max-width: 92%; } }
 .talk-msg-actions { position: absolute; bottom: calc(100% - 4px); right: 8px; z-index: 2; display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border-dark); border-radius: var(--radius);
   background: var(--surface-raised); box-shadow: var(--shadow-4); }
@@ -300,12 +306,12 @@
 .talk-threads-row { height: 48px; margin: 0 8px 4px; gap: 12px; color: var(--muted); }
 .talk-threads-row .talk-row-name { color: var(--text); }
 .talk-msg-title { display: block; font-weight: 600; margin-bottom: 2px; }
-.talk-thread-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; margin: 4px 6px 0; padding: 0 8px; border: 0; border-radius: var(--radius-pill);
-  background: none; color: var(--accent); font: inherit; font-size: var(--font-size-200); font-weight: 600; cursor: pointer; }
-.talk-thread-chip:hover { background: var(--surface-2); }
+.talk-thread-chip { display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; min-height: 28px; margin: 6px 0 0; padding: 4px 0 0; border: 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); background: none; color: var(--accent); font: inherit; font-size: var(--font-size-200); font-weight: 600; cursor: pointer; text-align: left; } /* raw: a hairline in the bubble's own text colour */
+.talk-thread-chip:hover { text-decoration: underline; }
 .talk-thread-at { color: var(--muted); font-weight: 400; }
 .talk-thread-chip .talk-unread { min-width: 18px; height: 18px; }
-@media (pointer: coarse) { .talk-thread-chip { min-height: 44px; } }
+@media (pointer: coarse) { .talk-thread-chip { min-height: 36px; } }
 
 /* Recording a voice message (voice.tsx) in the composer's place. */
 .talk-recorder { display: flex; align-items: center; gap: 10px; padding: 8px 12px calc(10px + var(--safe-bottom)); border-top: 1px solid var(--border); background: var(--surface); min-height: 56px; box-sizing: border-box; }

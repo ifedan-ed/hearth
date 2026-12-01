@@ -8441,6 +8441,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reader/library/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find words in the text of your books and PDFs, with the places they are */
+        get: operations["reader-library-search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reader/library/shelves": {
         parameters: {
             query?: never;
@@ -16200,6 +16217,15 @@ export interface components {
             showInFiles?: boolean;
             title: string;
         };
+        LibraryHit: {
+            /** Format: int64 */
+            file: number;
+            /** @enum {string} */
+            kind: "pdf" | "epub";
+            path: string;
+            places: components["schemas"]["Found"][];
+            title: string;
+        };
         LibraryInFiles: {
             /** Format: int64 */
             id: number;
@@ -16227,6 +16253,11 @@ export interface components {
              * @description Bytes; -1 for no limit
              */
             quota: number;
+        };
+        LibrarySearch: {
+            hits: components["schemas"]["LibraryHit"][];
+            /** @enum {string} */
+            state: "ready" | "off";
         };
         Link: {
             title: string;
@@ -40537,6 +40568,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReaderToNotesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "reader-library-search": {
+        parameters: {
+            query?: {
+                /** @description The words to find */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibrarySearch"];
                 };
             };
             /** @description Error */

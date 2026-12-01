@@ -1,15 +1,23 @@
 # Calendar
 
-Calendar keeps your events, invitations and the calendars others share
-with you. The same calendars appear on your phone and in desktop
-calendar apps, and changes made in one place show everywhere.
+Calendar keeps your events, your invitations and the calendars other
+people share with you. The same calendars appear on your phone and in
+desktop calendar apps, and a change made in one place shows everywhere.
 
-![Calendar in the week view](../images/calendar-week.png)
+This page covers:
 
-## Moving around
+- moving around the calendar and keyboard shortcuts;
+- making, sharing, publishing and subscribing to calendars;
+- making events, inviting people and answering invitations;
+- booking pages and date polls;
+- using your calendars in other apps.
+
+![Calendar in the week view.](../images/calendar-week.png)
+
+## Moving around the calendar
 
 Choose Day, Week, Month or Agenda at the top. Today returns to the
-current day; the arrows step to the next and previous day, week or
+current day, and the arrows step to the next and previous day, week or
 month. The small month in the navigation jumps to any day.
 
 | Key | Action |
@@ -20,22 +28,28 @@ month. The small month in the navigation jumps to any day.
 | arrows, or j, k, n, p | Next and previous |
 | c | New event |
 
-Times are shown in your time zone. Hearth uses your device's zone
-unless you pick another in Settings, Time zone ([Settings](settings.md)).
+Times are shown in your time zone. Hearth uses your device's zone unless
+you pick another in Settings > Time zone ([Settings](settings.md)).
 
-## Calendars
+## Showing and hiding calendars
 
 The navigation lists your Calendars, the ones Shared with you, and your
 Subscriptions. Tick or untick a calendar to show or hide its events.
 
-- To make a calendar, select the plus next to Calendars, give it a name
-  and a colour, and select Create.
-- To change one, select Actions (the three dots) next to it. The menu
-  has Edit, Share, Publish, Import, Export and Delete. For a calendar
-  someone shared with you, Delete reads Leave. Changing the name or
-  colour of a shared calendar changes only how you see it.
+## Creating a calendar
 
-### Sharing a calendar
+Select the plus next to Calendars, give the calendar a name and a
+colour, and select Create.
+
+## Changing or deleting a calendar
+
+Select Actions (the three dots) next to a calendar. The menu has Edit,
+Share, Publish, Import, Export and Delete.
+
+For a calendar someone shared with you, Delete reads Leave. Changing the
+name or colour of a shared calendar changes only how you see it.
+
+## Sharing a calendar
 
 1. Select Actions next to the calendar, then Share.
 2. Under Share with a person, group or team, type a name and pick the
@@ -44,87 +58,97 @@ Subscriptions. Tick or untick a calendar to show or hide its events.
 
 The calendar then appears under Shared with you for them.
 
-### Publishing a calendar
+## Publishing a calendar
 
 Publishing gives a calendar a public address. Anyone with the address
-can see the events but not change them.
+can see its events but not change them.
 
 1. Select Actions next to the calendar, then Publish.
 2. Select Publish. Hearth shows two addresses: Web page, to read in a
    browser, and Subscription (.ics), for calendar apps.
 3. Copy the one you need and send it.
 
-Select Stop publishing in the same dialog to end both addresses.
+To end both addresses, select Stop publishing in the same dialog.
 
-### Subscribing to a calendar
+> Warning: Anyone who has a published address can read every event in
+> the calendar.
 
-To follow a calendar from elsewhere, such as public holidays or a
-team's schedule:
+## Subscribing to a calendar
+
+You can follow a calendar from elsewhere, such as public holidays or a
+team's schedule.
 
 1. Select the plus next to Subscriptions.
-2. Paste the Web address (it starts with webcal:// or https://).
+2. Paste the Web address. It starts with webcal:// or https://.
 3. Give it a Name and a Colour, and choose how often to Refresh, from
    Every 15 minutes to Once a week.
 4. Select Subscribe.
 
-Subscribed events are read only. Open one and select Copy to my
-calendar to keep your own copy.
+Subscribed events are read only. To keep your own copy of one, open it
+and select Copy to my calendar.
 
-### Importing and exporting
+## Importing and exporting events
 
-Select Import at the foot of the navigation (or Import in a calendar's
-Actions), choose an .ics file and the calendar to put the events Into.
-Export in a calendar's Actions downloads it as one .ics file.
+To import, select Import at the foot of the navigation, or Import in a
+calendar's Actions. Choose an .ics file and the calendar to put the
+events Into.
 
-## Events
+To export, select Export in a calendar's Actions. Hearth downloads the
+calendar as one .ics file.
 
-### Making an event
+## Creating an event
 
-1. Select New event (or press c), or drag across the time grid to
-   choose the time.
+1. Select New event, or press c. You can also drag across the time grid
+   to choose the time.
 2. Type a Title.
 3. Set Starts and Ends, or tick All day.
 4. Add a Location and a Description if you want.
-5. Choose the Calendar it goes in.
+5. Choose the Calendar the event goes in.
 6. Select Save.
 
-On a phone the editor opens as a page with Close, the title and Save at
-the top. If you close it with changes not saved, Hearth asks first.
+![The event editor.](../images/calendar-event-editor.png)
 
-![The event editor](../images/calendar-event-editor.png)
+On a phone, the editor opens as a page with Close, the title and Save at
+the top.
 
-### Repeating events
+> Note: If you close the editor with changes that are not saved, Hearth
+> asks first.
+
+### Repeating an event
 
 Under Repeat, choose how often the event repeats, Every how many days,
 weeks, months or years, and on which days. Under Ends, choose Never, On
 a date or After a number of times.
 
 When you change or delete a repeating event, Hearth asks "This event
-repeats. Which ones?": This event, This and following, or All events.
+repeats. Which ones?". Choose This event, This and following, or All
+events.
 
-### Reminders
+### Adding a reminder
 
 Under Reminders, select Add a reminder… and choose when. Each reminder
-is a Notification in Hearth (and on your phone), or an Email.
+is a Notification in Hearth and on your phone, or an Email.
 
-### Time zones
+### Choosing a time zone
 
 Events are saved in your time zone unless you choose another under Time
 zone. "Floating (the same clock time everywhere)" keeps an event at the
 same clock time wherever you are, for things like a daily alarm.
 
-### Show as
+### Showing yourself as busy or free
 
 Show as sets whether the event makes you Busy or Free for people who
 look at your free time.
 
-### Moving an event
+## Moving an event
 
 Drag an event to another time or day, or drag its lower edge to change
 its length. On a touch screen, press and hold the event before you drag
-it. To move it to another calendar, open it and change Calendar.
+it.
 
-## Inviting people
+To move an event to another calendar, open it and change Calendar.
+
+## Inviting people to an event
 
 1. In the event editor, type names or addresses under Attendees ("Name
    or email"). People in your organisation and your contacts are
@@ -133,33 +157,33 @@ it. To move it to another calendar, open it and change Calendar.
    for everyone:" lists the times that suit all of them.
 3. Select Save.
 
-People with an account on Hearth get the invitation in their calendar.
+People with a Hearth account get the invitation in their calendar.
 Everyone else gets an email with the event attached and links to
 accept, answer maybe or decline. When you change the event, they get an
-update; when you remove someone or delete the event, they get a
+update. When you remove someone or delete the event, they get a
 cancellation. Answers come back to you and show next to each attendee.
 
 Rooms and other resources set up in your organisation answer by
 themselves: they accept when they are free and decline a clash.
 
-## Answering invitations
+## Answering an invitation
 
-Invitations waiting for your answer are listed under Invitations at the
-top of the navigation. Open one: the bar at the top says who invited
-you, with Accept, Maybe and Decline. For a repeating event you can answer for one
-occurrence or for the whole series.
+Invitations that wait for your answer are listed under Invitations at
+the top of the navigation. Open one: the bar at the top says who invited
+you, with Accept, Maybe and Decline. For a repeating event, you can
+answer for one occurrence or for the whole series.
 
 Invitations that arrive by email can also be answered from the card in
-Mail ([Mail](mail.md#invitations-and-dates-in-mail)).
+Mail ([Mail](mail.md#answering-invitations)).
 
-## Booking pages and polls
+## Booking pages and date polls
 
-Appointments, in the launcher, holds booking pages and date polls.
-Neither needs an account on the other side.
+Appointments, in the launcher, holds booking pages and date polls. The
+people who book or vote do not need an account.
 
-![Appointments with a booking page and its bookings](../images/calendar-appointments.png)
+![Appointments with a booking page and its bookings.](../images/calendar-appointments.png)
 
-### Booking pages
+### Creating a booking page
 
 A booking page lets people pick a free time with you, as with Calendly
 or Microsoft Bookings.
@@ -172,22 +196,29 @@ or Microsoft Bookings.
 4. Under Calendars, choose which calendars count as busy (Busy from) and
    where new bookings go (Bookings go to).
 5. Set your Weekly hours, and under Dates any days with other hours.
-6. Under Limits, set Buffer before and Buffer after, Minimum notice,
-   Most a day, Days ahead and Start times every.
+6. Under Limits, set Buffer before, Buffer after, Minimum notice, Most a
+   day, Days ahead and Start times every.
 7. Add Questions to ask the person booking, and a Reminder.
 8. Turn on Taking bookings and select Save.
+9. Copy the Link and share it.
 
-Copy the Link and share it. The page shows times in the visitor's own
-time zone. They get a confirmation email with the event attached and
-links to change the time or cancel, and a reminder before the meeting.
+The page shows times in the visitor's own time zone. Visitors get a
+confirmation email with the event attached and links to change the time
+or cancel, and a reminder before the meeting.
+
+### Managing bookings
 
 Each booking is an event in your calendar with the visitor as an
 attendee. Moving or deleting it in Calendar moves or cancels the
-booking. Coming bookings are listed under Bookings, where Cancel booking
-cancels one. If two people try to take the last free time at once, one
-gets it and the other is told it is taken.
+booking.
 
-### Date polls
+Coming bookings are listed under Bookings, where Cancel booking cancels
+one.
+
+> Note: If two people try to take the last free time at once, one gets
+> it and the other is told it is taken.
+
+### Creating a date poll
 
 1. Under Polls, select New poll.
 2. Give it a Name, a Location and a Description.
@@ -196,13 +227,15 @@ gets it and the other is told it is taken.
 
 People answer yes, maybe or no with their name, and can change their
 answers later. Open the poll to see everyone's answers under People.
-When you have a time, select Schedule next to it and choose a calendar:
-Hearth makes the event and invites everyone who gave an email address.
 
-## Calendars in other apps
+When you have chosen a time, select Schedule next to it and choose a
+calendar. Hearth makes the event and invites everyone who gave an email
+address.
 
-Your calendars work in the calendar apps of phones and computers
-(Apple Calendar, Thunderbird, DAVx5 on Android and others). The phone
+## Using your calendars in other apps
+
+Your calendars work in the calendar apps of phones and computers, such
+as Apple Calendar, Thunderbird and DAVx5 on Android. The Hearth phone
 apps set this up for you; [Phone apps](phone-apps.md) has the steps.
 
 For any other app, use:
@@ -210,5 +243,8 @@ For any other app, use:
 - Server: `https://hearth.example.org` (your Hearth address). Apps that
   want the full address use `https://hearth.example.org/remote.php/dav/`.
 - User name: your Hearth username.
-- Password: an app password from Settings, App passwords, not your
-  account password.
+- Password: an app password from Settings > App passwords.
+
+> Note: Use an app password, not your account password. Each device
+> gets its own, and you can revoke one without signing out anywhere
+> else.

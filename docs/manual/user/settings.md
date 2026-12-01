@@ -1,22 +1,26 @@
 # Settings
 
 Settings holds everything that is yours to choose: your profile, how
-Hearth looks, how you sign in, and the choices of each app. Open it from
-the gear in the header, or from your picture and then Manage account.
+Hearth looks, how you sign in, and the choices of each app.
 
-![Settings with its list of sections and the Profile section open](../images/settings.png)
+> Note: Some sections appear only when your organisation has set up the
+> app they belong to, and guests see fewer of them.
 
-The sections are listed on the left (on a phone, as a list you open one
-at a time). The search field in the header also finds sections by name:
-type "sessions" and select the result.
+## Opening your settings
 
-Some sections appear only when your organisation has set up the app
-they belong to, and guests see fewer of them.
+Select the gear in the header, or select your picture and then Manage
+account. The sections are listed on the left; on a phone they are a list
+you open one at a time.
+
+![Settings with its list of sections and the Profile section open.](../images/settings.png)
+
+The search field in the header also finds sections by name: type
+"sessions" and select the result.
 
 ## Account
 
-An overview of your account, the same as Home's Overview layout:
-Storage, Activity, Sharing, Devices, Calendar, Tasks and Teams. See
+An overview of your account, the same as Home's Overview layout: Storage,
+Activity, Sharing, Devices, Calendar, Tasks and Teams. See
 [Home](home.md).
 
 ## Profile
@@ -25,10 +29,9 @@ Your username is shown but cannot be changed. You can change:
 
 - Display name: the name others see beside your files, messages and
   comments.
-- Email: where Hearth sends invitations, notifications and sign-in
-  codes.
+- Email: where Hearth sends invitations, notifications and sign-in codes.
 
-Select Save.
+Select Save to keep your changes.
 
 ## Password
 
@@ -36,19 +39,19 @@ See [Changing your password](getting-started.md#changing-your-password).
 
 ## Appearance
 
-![Settings, Appearance with the themes and the app order](../images/settings-appearance.png)
+![Settings, Appearance with the themes and the app order.](../images/settings-appearance.png)
 
-- Theme: System (follows your device), Light, Dark, High contrast or
-  Dark high contrast. The account menu has a quicker switch between
-  System, Light and Dark.
+- Theme: System (follows your device), Light, Dark, High contrast or Dark
+  high contrast. The account menu has a quicker switch between System,
+  Light and Dark.
 - Dyslexia font: shows Hearth's text in a typeface made for readers with
   dyslexia.
 - Home layout: Files first, Overview or Today. "The instance's" keeps the
   layout your organisation chose.
-- Apps: the order of the apps in the launcher, and which ones are
-  shown. Drag an app by its handle (or use the arrow keys on it) to move
-  it, and use the switch beside it to show or hide it. Reset puts back
-  your organisation's order.
+- Apps: the order of the apps in the launcher, and which ones are shown.
+  Drag an app by its handle (or use the arrow keys on it) to move it, and
+  use the switch beside it to show or hide it. Reset puts back your
+  organisation's order.
 - Primary colour: when your organisation allows it, your own accent
   colour. Use the instance's goes back to your organisation's colour.
 
@@ -56,14 +59,14 @@ Changes take effect at once.
 
 ## Talk
 
-What others see of you in Talk:
+These settings control what others see of you in Talk:
 
 - Online status: whether others see that you are online.
 - Last seen: whether others see when you were last online.
 - Typing: whether others see that you are typing.
 - Require two-factor to open messages: shown when you use two-factor
-  sign-in. When on, your Talk messages open only after a sign-in with
-  your second step.
+  authentication. When it is on, your Talk messages open only after a
+  sign-in with your second step.
 
 See [Talk](talk.md).
 
@@ -73,12 +76,12 @@ See [Talk](talk.md).
 - Speech model: the model that turns your speech into text. Default uses
   your organisation's choice.
 
-If the section says "Dictate is not set up on this server", your
-organisation has not turned it on.
+> Note: If the section says "Dictate is not set up on this server", your
+> organisation has not turned it on.
 
 ## Office
 
-How the Office editor looks for you:
+These settings control how the Office editor looks for you:
 
 - Interface: Tabbed or Compact toolbars.
 - Theme: As Hearth (follows your Hearth theme), Light or Dark.
@@ -103,16 +106,16 @@ See [Office](office.md).
   "Calendar, contacts and tasks" and Notes. Switch one off and the
   Copilot neither searches nor reads it.
 
-Some of these appear only when your organisation allows them. See
-[Copilot](copilot.md).
+> Note: Some of these appear only when your organisation allows them.
+
+See [Copilot](copilot.md).
 
 ## References
 
 NCBI API key: your own key for PubMed searches, used by the references
 tools and the Copilot. With a key, PubMed answers up to 10 requests a
-second instead of 3. Select Set or
-Replace to enter it, Remove to delete it. Without one, your
-organisation's key (if any) is used.
+second instead of 3. Select Set or Replace to enter it, and Remove to
+delete it. Without one, your organisation's key (if any) is used.
 
 ## Reader
 
@@ -125,28 +128,34 @@ looking up words while you read. See [Reader](reader.md).
 
 ## Two-factor and passkeys
 
-See [Two-factor sign-in](getting-started.md#two-factor-sign-in) and
-[Passkeys](getting-started.md#passkeys).
+See [Setting up two-factor authentication](getting-started.md#setting-up-two-factor-authentication)
+and [Using passkeys](getting-started.md#using-passkeys).
 
 ## Encryption
 
 Your encryption keys for end-to-end encrypted folders and links: setting
-them up, your passphrase and recovery key, and the fingerprint others
-can compare with yours. It also has All my files, at rest, which keeps
-every file of yours encrypted on the server's disk. See
+them up, your passphrase and recovery key, and the fingerprint others can
+compare with yours. It also has All my files, at rest, which keeps every
+file of yours encrypted on the server's disk. See
 [Encrypted folders](encrypted-folders.md).
 
 ## App passwords
 
 An app password lets one app or device into your account without your
 real password: the Nextcloud apps, calendar and contacts apps, a file
-manager over WebDAV, or a script. Each device should have its own, so
-you can revoke one without touching the others.
+manager over WebDAV, or a script. Give each device its own, so you can
+revoke one without touching the others.
 
-1. Type a Device name, such as "Laptop", and select Create.
-2. The dialog shows the Username and the App password. Copy them into
-   the app now: the password is not shown again.
-3. Select Done.
+To create an app password:
+
+1. Go to Settings > App passwords.
+2. Type a Device name, such as "Laptop", and select Create.
+3. The dialog shows the Username and the App password. Copy them into
+   the app now.
+4. Select Done.
+
+> Note: The password is shown only once. If you lose it, create a new
+> one.
 
 The list shows when and from where each app password was last used.
 Select Revoke to stop one; that device is signed out at once.
@@ -154,7 +163,8 @@ Select Revoke to stop one; that device is signed out at once.
 ## Devices
 
 The devices connected to your account for sync. Select Remove to
-disconnect one. See [Desktop sync](desktop-sync.md#seeing-and-removing-devices).
+disconnect one. See
+[Seeing and removing devices](desktop-sync.md#seeing-and-removing-devices).
 
 ## Notes
 
@@ -170,7 +180,7 @@ See [Notes](notes.md).
 
 Every browser and app signed in to your account, with its address and
 when it was last used. See [Signing out](getting-started.md#signing-out)
-and [A lost or stolen device](privacy.md#a-lost-or-stolen-device).
+and [Wiping a lost or stolen device](privacy.md#wiping-a-lost-or-stolen-device).
 
 ## Files
 
@@ -179,28 +189,32 @@ files. Select Change and pick a folder.
 
 ## External storage
 
-Folders from elsewhere that you mount into your own Files: S3, a Windows
-share (SMB), SFTP, FTP, WebDAV, another Nextcloud or Hearth, Google
-Drive, OneDrive or Dropbox, as your organisation allows.
+You can mount folders from elsewhere into your own Files: S3, a Windows
+share (SMB), SFTP, FTP, WebDAV, another Nextcloud or Hearth, Google Drive,
+OneDrive or Dropbox, as your organisation allows.
 
-1. Select Add storage.
+To add external storage:
+
+1. Go to Settings > External storage and select Add storage.
 2. Choose the Kind and fill in what it asks for (an address, a username
    and password, or a key). Give it a Folder name.
 3. Select Save, or Save and connect for Google Drive, OneDrive and
    Dropbox, which then ask you to sign in there.
 
-The folder appears in Files. Check tests the connection; Remove takes
-the folder out of Hearth and leaves its files where they are. Passwords
-and keys are stored sealed on the server.
+The folder appears in Files. Check tests the connection. Remove takes the
+folder out of Hearth and leaves its files where they are.
+
+> Note: Passwords and keys for external storage are stored sealed on the
+> server.
 
 ## Search
 
 - Mail: whether your mail is searched. Switching it off takes your mail
   out of the search index at once.
-- Personal ranking: among results that match equally well, what you
-  work with comes first (documents you opened, edited or shared lately,
-  and those from people you mail, meet or share with). Only your own
-  searches use it. Clear forgets it.
+- Personal ranking: among results that match equally well, what you work
+  with comes first (documents you opened, edited or shared lately, and
+  those from people you mail, meet or share with). Only your own searches
+  use it. Clear forgets it.
 - Folders kept out of search: type a folder of your own under "Folder to
   keep out of search" and select Keep out. Its contents are then not
   found by search or by the Copilot. Search again puts it back.
@@ -209,18 +223,20 @@ See [Search](search.md).
 
 ## Backups
 
-Your own copies of your files, sent every night to storage of your own
-choosing (the same kinds as external storage).
+You can send your own copies of your files every night to storage of your
+own choosing (the same kinds as external storage).
 
-1. Select Add backup.
+To add a backup:
+
+1. Go to Settings > Backups and select Add backup.
 2. Give it a Name, choose the Kind and fill in where it goes.
-3. Under Folders, pick the folders to copy; with none, all your files
-   are copied.
+3. Under Folders, pick the folders to copy. With none, all your files are
+   copied.
 4. Optionally:
    - Encrypt to age public key: paste an age public key, and the copies
      are encrypted so only its private key can read them.
    - Remove copies of deleted files: deletes a copy when you delete the
-     file in Hearth. Off, copies stay.
+     file in Hearth. When this is off, copies stay.
 5. Select Save (or Save and connect).
 
 Each backup shows its last run. Back up now starts one at once, Check
@@ -230,8 +246,8 @@ where they are). Every night switches the nightly run off and on.
 ## Time zone
 
 The time zone your calendar shows times in, and that reminders and
-all-day events follow. "This device's" follows the computer or phone
-you are using. Select Save after changing it.
+all-day events follow. "This device's" follows the computer or phone you
+are using. Select Save after changing it.
 
 ## About
 

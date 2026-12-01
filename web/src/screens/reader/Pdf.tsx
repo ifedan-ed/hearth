@@ -48,13 +48,16 @@ import { clampZoom, fits, GAP, keepCount, layout, MAX_ZOOM, MIN_ZOOM, near, PAD,
 import type { Box } from './order'
 import { useProgress } from './progress'
 import { caretAt, markedWords, showFound, wordsPattern } from './text'
-import type { From, PdfEntry, ReadSource, Segment, Selected, ViewHandle } from './view'
+import type { Found, From, PdfEntry, ReadSource, Segment, Selected, ViewHandle } from './view'
 import { attachZoom, columnAt, type Jump, type Pt } from './zoom'
 
 // JOBS is how many pages are drawn at once.
 const JOBS = 2
 // BUDGET is the drawn pixels kept in all: three pages at the cap.
 const BUDGET = 3 * MAX_PIXELS
+// MAX_LOCAL is the most places a search in the browser lists, as the
+// server's (internal/reader find.go MaxFound).
+const MAX_LOCAL = 500
 // SETTLE is how long after the last zoom step pages are drawn again.
 const SETTLE = 200
 // A page that cannot be drawn whole at full sharpness is drawn whole at
@@ -288,6 +291,8 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
   const needs = (i: number) => {
     if (jobs.current.has(i)) return false
     const d = drawn.current.get(i)
+    // Hidden: the words are all a page needs (draw, textOnly).
+    if (document.hidden) return !d?.text
     if (!d?.canvas || !d.text) return true
     if (darkRef.current && !d.kept) return true
     return !settling.current && Math.abs(d.at - target(i)) > 1e-3
@@ -371,7 +376,12 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
       // light is drawn once more.
       const dark = darkRef.current
       const places = () => page.imageCoordinates as ArrayLike<number> | null
-      if (!d.canvas || Math.abs(d.at - at) > 1e-3 || (dark && !d.kept && !places())) {
+      // The screen locked or the tab hidden (read aloud goes on): pdf.js
+      // draws in animation frames, which do not come then, and nobody
+      // would see it, so only the text layer is made; the drawing follows
+      // when the page is seen again (needs, and the visibility listener).
+      const textOnly = document.hidden
+      if (!textOnly && (!d.canvas || Math.abs(d.at - at) > 1e-3 || (dark && !d.kept && !places()))) {
         const canvas = document.createElement('canvas')
         canvas.width = Math.floor(vp1.width * at)
         canvas.height = Math.floor(vp1.height * at)
@@ -396,7 +406,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
         // Sharp whole again (zoomed out): no detail is needed over it.
         if (at >= sharp(i) * 0.98) dropDetail(d)
       }
-      if (darkRef.current && !d.kept && d.canvas) d.kept = keepPictures(d.canvas, places(), layers)
+      if (!textOnly && darkRef.current && !d.kept && d.canvas) d.kept = keepPictures(d.canvas, places(), layers)
       if (!d.text) {
         const text = document.createElement('div')
         text.className = 'textLayer'
@@ -496,7 +506,9 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
       }
     }
     for (const n of want) {
-      if (jobs.current.size >= JOBS) break
+      // Pages read aloud waits on start at once: in the background the
+      // pages being drawn can wait for frames that do not come.
+      if (jobs.current.size >= JOBS && !waiting.current.has(n)) break
       if (needs(n)) draw(n)
     }
     letGo(wanted)
@@ -609,6 +621,14 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lay, pages])
   useEffect(() => () => clearTimeout(settleTimer.current), [])
+
+  // Seen again (the screen unlocked, the tab back): pages that read aloud
+  // had only the words of are drawn now.
+  useEffect(() => {
+    const seen = () => { if (!document.hidden) scheduleRef.current() }
+    document.addEventListener('visibilitychange', seen)
+    return () => document.removeEventListener('visibilitychange', seen)
+  }, [])
 
   // The factor shown, told to the screen (its percent and buttons).
   useEffect(() => { onShown?.(shown) }, [shown, onShown])
@@ -822,6 +842,34 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
     return offset < 0 ? null : { page, offset }
   }
 
+  // findLocal searches the PDF's pages in order through pdf.js (its
+  // worker reads each page's text), for a PDF the index has not read: the
+  // places found so far are told every tenth of a second, the first as
+  // soon as there is one, then all at the end. At most MAX_LOCAL places.
+  const findLocal = async (words: string, signal: AbortSignal, onFound: (found: Found[], done: boolean) => void) => {
+    const re = wordsPattern(words)
+    if (!doc || !re) return onFound([], true)
+    const every = new RegExp(re.source, 'giu')
+    const out: Found[] = []
+    let told = 0
+    for (let n = 1; n <= doc.numPages && out.length < MAX_LOCAL; n++) {
+      if (signal.aborted) return
+      const content = await (await doc.getPage(n)).getTextContent()
+      const text = content.items.map((it) => ('str' in it ? it.str + (it.hasEOL ? '\n' : ' ') : '')).join('')
+      for (const m of text.matchAll(every)) {
+        const from = Math.max(0, m.index - 60)
+        const snippet = text.slice(from, m.index + m[0].length + 60).replace(/\s/g, ' ')
+        out.push({ chapter: 0, page: n, offset: m.index, length: m[0].length, text: snippet, marks: [[m.index - from, m.index - from + m[0].length]] })
+        if (out.length >= MAX_LOCAL) break
+      }
+      if (out.length && (!told || performance.now() - told > 100)) {
+        told = performance.now()
+        onFound(out.slice(), false)
+      }
+    }
+    if (!signal.aborted) onFound(out, true)
+  }
+
   useImperativeHandle(ref, (): ViewHandle => ({
     goToMark: (m) => {
       const a = m.anchor as PdfAnchor
@@ -875,6 +923,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
       }
     },
     scroller: () => scroller.current,
+    findLocal: (words, signal, onFound) => void findLocal(words, signal, onFound),
   }))
 
   return (

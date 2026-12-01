@@ -9,29 +9,29 @@ Every page is also an ordinary Markdown file in your Files, under
 Notebooks, so the sync apps copy your notes to your computer and any
 Markdown editor can open them.
 
-![Notes with notebooks, sections, pages and a page open](../images/notes.png)
+![Notes with notebooks, sections, pages and a page open.](../images/notes.png)
 
-## Notebooks, sections and pages
+## Creating notebooks, sections and pages
 
-The navigation lists your notebooks under Notebooks, with their
-sections. The middle column lists the pages of the section you are in.
+The navigation lists your notebooks under Notebooks, with their sections.
+The middle column lists the pages of the section you are in.
 
-1. Select New notebook (the plus beside Notebooks), type a name and
-   select Create.
-2. Open the notebook's menu and select New section.
-3. Select the section, then New page above its list of pages.
+1. Click New notebook (the plus beside Notebooks), type a name and click
+   Create.
+2. Open the notebook's menu and click New section.
+3. Select the section, then click New page above its list of pages.
 
 A notebook's menu also has Rename, Colour, Share and Show in Files. A
 section's menu has New page, Rename, Colour and Delete.
 
-Pages are saved as you type. Search pages, above the list, finds pages
-by their words.
+Pages are saved as you type. Search pages, above the list, finds pages by
+their words.
 
 ## Writing on a page
 
-Type the title at the top, then the page. The toolbar has Undo and
-Redo; Bold, Italic, Underline, Strikethrough and Highlight; headings;
-Bulleted list, Numbered list and To-do list; Quote, Code and Table; and:
+Type the title at the top, then the page. The toolbar has Undo and Redo;
+Bold, Italic, Underline, Strikethrough and Highlight; headings; Bulleted
+list, Numbered list and To-do list; Quote, Code and Table; and:
 
 - Link to a page: a link to another page in your notes. That page then
   shows yours under "Linked from".
@@ -40,19 +40,21 @@ Bulleted list, Numbered list and To-do list; Quote, Code and Table; and:
 - Ink (draw with a pen): a drawing area on the page.
 - Sketch: a drawing in Excalidraw, kept on the page as a picture.
 
-The usual keys work: Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Z and Ctrl+Shift+Z
-(Cmd on a Mac). When your organisation has Dictate, its button in the
-toolbar turns speech into text at the cursor.
+The usual keys work: Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Z and Ctrl+Shift+Z (Cmd
+on a Mac).
+
+> Note: When your organisation has Dictate, its button in the toolbar
+> turns speech into text at the cursor.
 
 ### Drawing with a pen
 
-On a tablet with a pen, write on the page: the pen draws at any
-time, with its pressure, and its eraser end erases. With a mouse or a
-finger, select Draw first; it reads Drawing while it is on.
+On a tablet with a pen, write on the page: the pen draws at any time,
+with its pressure, and its eraser end erases. With a mouse or a finger,
+click Draw first; it reads Drawing while it is on.
 
-Choose Pen, Highlighter or Eraser, and a Colour. A drawing keeps its
-size beside the text at any window width. Make the drawing taller adds
-room; Remove the drawing deletes it.
+Choose Pen, Highlighter or Eraser, and a Colour. A drawing keeps its size
+beside the text at any window width. Make the drawing taller adds room;
+Remove the drawing deletes it.
 
 ## Organising pages
 
@@ -78,22 +80,24 @@ appears.
 Anyone who can edit the page and has it open sees your typing at once,
 and you see theirs, with who else is on the page.
 
-To share a notebook, open its menu and select Share. Sharing a notebook
-is sharing its folder: it appears in the other person's Notes, read
-only or editable as you chose. See [Sharing](sharing.md).
+## Sharing a notebook
+
+Open the notebook's menu and click Share. Sharing a notebook is sharing
+its folder: it appears in the other person's Notes, read only or editable
+as you chose. See [Sharing](sharing.md).
 
 ## Clipping from the web
 
-1. Go to Settings, then Notes.
+1. Go to Settings > Notes.
 2. Under Web clipper, drag Clip to Hearth to your browser's bookmarks
    bar.
-3. On any web page, select the bookmark. It clips your selection, or the
+3. On any web page, click the bookmark. It clips your selection, or the
    page's main text when nothing is selected, with its pictures.
-4. Choose the Section and select Save to Notes.
+4. Choose the Section and click Save to Notes.
 
 ## Importing notes
 
-Select Import notes in the navigation, choose where the notes come From,
+Click Import notes in the navigation, choose where the notes come From,
 and pick the file:
 
 - Joplin (.jex);
@@ -112,8 +116,10 @@ imported and what was not, under Not imported.
 From OneNote, sections keep their order and colours, and pages their
 order and dates. Text keeps its formatting, lists, to-do boxes, tags and
 tables. Pictures and attached files come along, and pen drawings become
-ink you can go on drawing on. Password-protected sections cannot be
-read: remove the password in OneNote first.
+ink you can go on drawing on.
+
+> Note: Password-protected OneNote sections cannot be read. Remove the
+> password in OneNote first.
 
 ## Notes as files
 
@@ -126,5 +132,5 @@ _resources folder. This means:
 - a page changed outside Notes shows the change the next time you open
   it.
 
-Notes are not end-to-end encrypted, so search and the
-[Copilot](copilot.md) can read them, with your permissions.
+> Note: Notes are not end-to-end encrypted, so search and the
+> [Copilot](copilot.md) can read them, with your permissions.

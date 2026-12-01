@@ -12,11 +12,11 @@ There are two kinds:
 - Spaces for an intranet or a department: readable by everyone, or by
   the people, groups and teams you choose.
 
-Spaces appears in the launcher once you are in a space. Someone who can
-only read a space open to everyone reaches it from its links and from
-news on Home.
+![A space's home page with its navigation.](../images/spaces-home.png)
 
-![A space's home page with its navigation](../images/spaces-home.png)
+> Note: Spaces appears in the launcher once you are in a space. Someone
+> who can only read a space open to everyone reaches it from its links
+> and from news on Home.
 
 ## Finding your spaces
 
@@ -28,19 +28,21 @@ Inside a space, the navigation has Home, its libraries, Pages, News,
 Wiki, its lists and forms, Members, and for managers Contents and
 Settings. All spaces takes you back to the list.
 
-## Making a space
+## Creating a space
 
-1. In Spaces, select New space.
+1. In Spaces, click New space.
 2. Type a Name and, if you like, a Description.
 3. Under Design, choose Topic, Showcase or Blank. The design sets out
    the first home page; you can change it later.
 4. Tick Everyone may read it (not guests) for an intranet-style space.
    Leave it off to choose readers yourself.
-5. Select Create.
+5. Click Create.
 
-You manage the space you made. Guests cannot make spaces.
+You manage the space you made.
 
-## Members and access
+> Note: Guests cannot make spaces.
+
+## Managing members and access
 
 Members lists who is in and their role:
 
@@ -48,11 +50,11 @@ Members lists who is in and their role:
 - Can edit: also change files, pages and items.
 - Can manage: also change members, settings and permissions.
 
-Managers select Manage access to add people, groups, teams or everyone,
+Managers click Manage access to add people, groups, teams or everyone,
 and to change roles. Libraries, lists, pages and even single list items
 use the space's permissions unless they are given their own.
 
-## Settings
+## Changing a space's settings
 
 Managers open Settings in the space's navigation:
 
@@ -63,18 +65,20 @@ Managers open Settings in the space's navigation:
   published.
 - Hub: This space is a hub, or Joined hub to join another hub. Spaces
   that join a hub show its links, and the hub's news gathers theirs.
-- Navigation: links shown in the space's navigation. Select Add link,
+- Navigation: links shown in the space's navigation. Click Add link,
   type a title and an address, and order them with the arrows.
 
-Select Save. Delete space is offered only for spaces that do not belong
-to a team.
+Click Save.
+
+> Note: Delete space is offered only for spaces that do not belong to a
+> team.
 
 ## Adding libraries, pages and lists
 
 Managers open Contents and choose New page, New library or New list.
 Editors can make pages.
 
-## Document libraries
+## Working with document libraries
 
 A library is a folder with extra features. It uses the same storage as
 your files: versions, trash, previews, sharing and the virus scan all
@@ -95,36 +99,40 @@ In a library you can:
 
 Library settings, for managers, include Retention (days), which keeps
 deleted files and old versions for that long, and New and changed items
-need approval. With approval on, readers see the last approved version
-of each file, and the library shows in Files only to its editors.
+need approval.
 
-## Pages and news
+> Note: With approval on, readers see the last approved version of each
+> file, and the library shows in Files only to its editors.
 
-1. Select New page under Pages (or New news post under News).
-2. Give it a title and select Add a block to add text, a picture from
+## Writing pages and news
+
+1. Click New page under Pages (or New news post under News).
+2. Give it a title and click Add a block to add text, a picture from
    one of the space's libraries, quick links, an embed, a library, a
    list, news, people, or a calendar's next events.
 3. Arrange blocks in full width, two-thirds or one-third columns.
-4. Select Save as draft to keep working. Only editors see drafts.
-5. Select Publish to make it visible to readers. When the space needs
+4. Click Save as draft to keep working. Only editors see drafts.
+5. Click Publish to make it visible to readers. When the space needs
    approval, the button is Submit for approval, and the page waits for a
    manager.
 
-Version history lists every saved version; open one and select Restore
+Version history lists every saved version; open one and click Restore
 this version to bring it back. Make home page turns a page into the
 space's front page. Without a home page, the front page lists what is
 in the space.
 
-Embeds show only pages from sites your administrator allows.
+> Note: Embeds show only pages from sites your administrator allows.
 
-## The wiki
+## Using the wiki
 
-Wiki pages form a tree. Select New wiki page, choose where it goes
-(Top level or under another page) and write in Markdown. Link to another
-wiki page by its title in double brackets, such as `[[Onboarding]]`.
-Linked from lists the pages that link to the one you are reading.
+Wiki pages form a tree. Click New wiki page, choose where it goes (Top
+level or under another page) and write in Markdown.
 
-## Lists and forms
+Link to another wiki page by its title in double brackets, such as
+`[[Onboarding]]`. Linked from lists the pages that link to the one you
+are reading.
+
+## Using lists and forms
 
 A list is a table kept in the space, with columns of many kinds: text,
 notes, numbers, currency, yes or no, dates, choices, people, lookups,
@@ -138,7 +146,7 @@ may read, or Items people may edit, to Only their own so that each
 person sees or changes only their own answers. The Thank-you message is
 shown after someone sends the form.
 
-## Approvals
+## Requesting approvals
 
 Approvals collects everything waiting for a decision: pages, files and
 list items under approval, and sign-offs.
@@ -148,9 +156,9 @@ To ask for a sign-off on a file or item:
 1. Choose Request sign-off.
 2. Pick the Approvers, set a Due date and write a Message.
 3. Choose who decides: Any one approver, or Everyone.
-4. Select Send.
+4. Click Send.
 
-Approvers see it under Waiting for you and select Approve or Reject,
+Approvers see it under Waiting for you and click Approve or Reject,
 with a comment if they like. Reminders go out on the due date.
 
 ## Searching a space

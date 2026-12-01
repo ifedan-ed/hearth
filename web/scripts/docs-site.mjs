@@ -49,6 +49,14 @@ function render(md) {
       html({ text }) {
         return esc(text)
       },
+      // Notes and warnings, as the Nextcloud manuals set them: a quote
+      // that starts "Note:" or "Warning:" becomes a labelled box.
+      blockquote({ tokens }) {
+        const body = this.parser.parse(tokens)
+        const kind = /^<p>(Note|Warning|Tip):/.exec(body)?.[1]
+        if (!kind) return `<blockquote>${body}</blockquote>\n`
+        return `<aside class="callout ${kind.toLowerCase()}"><p class="callout-label">${kind}</p>${body.replace(/^<p>(Note|Warning|Tip):\s*/, '<p>')}</aside>\n`
+      },
     },
   })
   return marked.parse(md)
@@ -126,8 +134,8 @@ writeFileSync(join(out, 'favicon.svg'), mark.replace('class="mark" ', 'xmlns="ht
 
 // Hearth's tokens (web/src/styles.css): the same greys, the brand blue,
 // Segoe UI or the system's font, 4 px spacing, the dark theme's values.
-writeFileSync(join(out, 'style.css'), `:root{--brand:#0082c9;--accent:#006da9;--page:#f5f5f5;--surface:#fff;--surface-2:#f5f5f5;--text:#242424;--muted:#616161;--border:#e0e0e0;--code:#f0f0f0;--mark:#fff4ce;--top:56px;--safe-l:env(safe-area-inset-left);--safe-r:env(safe-area-inset-right)}
-@media (prefers-color-scheme:dark){:root{--accent:#2e99d3;--page:#141414;--surface:#1f1f1f;--surface-2:#292929;--text:#fff;--muted:#adadad;--border:#3d3d3d;--code:#2b2b2b;--mark:#5c4a00}}
+writeFileSync(join(out, 'style.css'), `:root{--brand:#0082c9;--accent:#006da9;--page:#f5f5f5;--surface:#fff;--surface-2:#f5f5f5;--text:#242424;--muted:#616161;--border:#e0e0e0;--code:#f0f0f0;--mark:#fff4ce;--danger:#c50f1f;--top:56px;--safe-l:env(safe-area-inset-left);--safe-r:env(safe-area-inset-right)}
+@media (prefers-color-scheme:dark){:root{--accent:#2e99d3;--page:#141414;--surface:#1f1f1f;--surface-2:#292929;--text:#fff;--muted:#adadad;--border:#3d3d3d;--code:#2b2b2b;--mark:#5c4a00;--danger:#f1707b}}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%;scroll-padding-top:calc(var(--top) + 12px)}
 body{margin:0;background:var(--page);color:var(--text);font:16px/1.6 "Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,"Helvetica Neue",sans-serif}
 a{color:var(--accent)}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -149,6 +157,8 @@ table{border-collapse:collapse;display:block;overflow-x:auto;margin:12px 0;font-
 .lead{font-size:18px;color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:16px;margin-top:24px}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:4px 20px 16px}.card h2{margin-top:16px;font-size:20px}.card h2 a{color:var(--text);text-decoration:none}.card ul{padding-left:18px}
 .results{list-style:none;padding:0}.results li{margin:0 0 20px}.results a{font-weight:600}.results small{display:block;color:var(--muted)}.results p{margin:2px 0 0;color:var(--muted);font-size:15px}mark{background:var(--mark);color:inherit}
+blockquote{margin:12px 0;padding:4px 16px;border-left:3px solid var(--border);color:var(--muted)}
+.callout{margin:16px 0;padding:8px 16px;border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:4px;background:var(--surface)}.callout p{margin:4px 0}.callout-label{font-weight:600;font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--accent)}.callout.warning{border-left-color:var(--danger)}.callout.warning .callout-label{color:var(--danger)}
 @media (max-width:860px){.toc-btn{display:inline-flex;align-items:center;justify-content:center}.brand .muted{display:none}
 nav{display:none;position:fixed;left:0;right:0;top:var(--top);width:auto;height:calc(100dvh - var(--top));z-index:3;border-right:0;padding-bottom:calc(32px + env(safe-area-inset-bottom))}nav.open{display:block}
 main{padding:16px max(16px,var(--safe-r)) 64px max(16px,var(--safe-l))}h1{font-size:28px}h2{font-size:22px}#q{width:auto;flex:1;min-width:0}}

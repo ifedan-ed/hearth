@@ -1,10 +1,12 @@
 # Administration guide
 
-This guide is for the people who install and run Hearth: setting up the
-server and its services, managing accounts and sign-in, choosing the
-organisation's policies, and keeping the data safe. Most day-to-day work
-is done under Administration in the account menu; the rest is settings
-in the server's environment and the `hearth` command.
+This guide is for the people who install and run Hearth. It covers
+setting up the server and its services, managing accounts and sign-in,
+choosing the organisation's policies, and keeping the data safe.
+
+Most day-to-day work is done under Administration, which you open from
+the account menu. The rest is settings in the server's environment and
+the `hearth` command, run inside the container.
 
 1. [Installing and updating](install.md): requirements, building the image, Docker Compose, the reverse proxy.
 2. [Configuration reference](configuration.md): every setting, with its default.

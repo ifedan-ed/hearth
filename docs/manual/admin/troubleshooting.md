@@ -1,8 +1,11 @@
 # Troubleshooting
 
-Start with three things: the container's log (`docker compose logs
-hearth --tail 200`), the answer of `/readyz`, and Administration, Jobs.
-Most problems show in one of them.
+This page lists common problems with a Hearth server and how to solve
+them. Start with three things; most problems show in one of them:
+
+- the container's log: `docker compose logs hearth --tail 200`;
+- the answer of `/readyz`;
+- Administration > Jobs.
 
 ## Hearth does not start
 
@@ -15,7 +18,7 @@ PUBLIC_URL must be https (http only for localhost)
 MASTER_KEY_FILE: cannot read /run/hearth/master.key: permission denied
 ```
 
-Common ones:
+Common messages:
 
 | Message | What to do |
 | --- | --- |
@@ -31,13 +34,17 @@ Common ones:
 | `TYPST_FONTS: the bundled fonts' folder, required with TYPST_ENGINE` | set both, or neither |
 | `... the jail program is found beside Hearth's binary ...` | the engines need `hearth-jail` next to `/hearth`; use the image as built, do not copy the binary out alone |
 
-Settings that come in groups (`MAIL_*`, `LITELLM_*`, `QDRANT_*`,
-`CALLS_LIVEKIT_*`, `VAULTWARDEN_*`, the APNs settings) are all or
-nothing: one of them set makes the others required.
+> Note: Settings that come in groups (`MAIL_*`, `LITELLM_*`, `QDRANT_*`,
+> `CALLS_LIVEKIT_*`, `VAULTWARDEN_*`, the APNs settings) are all or
+> nothing: one of them set makes the others required.
 
 With Docker Compose, a compose file that names a variable missing from
-`.env` with `${X:?...}` stops before Hearth runs at all. `docker compose
-config` shows the problem.
+`.env` with `${X:?...}` stops before Hearth runs at all. To see the
+problem, run:
+
+```sh
+docker compose config
+```
 
 ## /readyz says "not ready"
 
@@ -67,11 +74,13 @@ the proxy connects from.
    docker network inspect $(docker inspect hearth -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}') -f '{{.Name}} {{range .IPAM.Config}}{{.Gateway}}{{end}}'
    ```
 
-2. List all of them in `TRUSTED_PROXIES`, comma-separated, and restart.
+2. List all of them in `TRUSTED_PROXIES`, comma-separated.
+3. Restart Hearth.
 
-A network added to the container later needs its gateway added too.
-This also matters for the sign-in limit: without it every visitor shares
-one network count, and one person's wrong passwords slow everyone down.
+> Note: A network added to the container later needs its gateway added
+> too. This also matters for the sign-in limit: without it every visitor
+> shares one network count, and one person's wrong passwords slow
+> everyone down.
 
 ## Mail does not go out
 
@@ -87,12 +96,12 @@ Invitations, guests' codes and the weekly summary need outgoing mail.
   and DMARC records with your mail provider, and that `MAIL_FROM` is an
   address the SMTP server may send as.
 
-Invitations are never mailed to placeholder addresses or to an address
-that already has an account.
+> Note: Invitations are never mailed to placeholder addresses or to an
+> address that already has an account.
 
 ## Office documents do not open
 
-Look at Administration, Office, or run `hearth office show`.
+Look at Administration > Office, or run `hearth office show`.
 
 - "The engine's discovery could not be read": Hearth cannot reach the
   engine at Hearth Office: address for Hearth's server. Check that the
@@ -111,7 +120,7 @@ Look at Administration, Office, or run `hearth office show`.
 
 ## The virus scanner is not answering
 
-Administration, Virus scan shows Not answering, and admins get a notice.
+Administration > Virus scan shows Not answering, and admins get a notice.
 
 - During a signature reload (about half a minute) or a restart (about
   40 seconds) this is normal; it clears by itself.
@@ -134,16 +143,22 @@ the restored database no longer knows. Nothing is deleted on either side
 by this.
 
 Hearth notices by comparing the database with the value in
-`SYNC_LINEAGE_DIR`. If you restored the database by hand and also copied
-an old `SYNC_LINEAGE_DIR` back, Hearth cannot tell: run `hearth sync new-epoch`
-yourself, and never back up or restore that folder.
+`SYNC_LINEAGE_DIR`.
 
-`hearth sync status` shows the sync feed's storages and the files still
-waiting for a content hash.
+> Warning: If you restored the database by hand and also copied an old
+> `SYNC_LINEAGE_DIR` back, Hearth cannot tell. Run `hearth sync
+> new-epoch` yourself, and never back up or restore that folder.
+
+To see the sync feed's storages and the files still waiting for a
+content hash, run:
+
+```sh
+docker compose exec -T hearth /hearth sync status
+```
 
 ## Background work is slow or stuck
 
-Administration, Jobs shows what is waiting, running and failed.
+Administration > Jobs shows what is waiting, running and failed.
 
 - Jobs waiting for a long time while the server is busy: background
   lanes wait while memory is above `JOBS_PAUSE_MEMORY_PERCENT` (80) or
@@ -152,20 +167,31 @@ Administration, Jobs shows what is waiting, running and failed.
 - A failed job shows its last error. Retry runs it again once the cause
   is fixed.
 - Search shows nothing for new files: the index follows changes within
-  seconds; check Administration, Search index for Not indexed and the
+  seconds; check Administration > Search index for Not indexed and the
   reason.
 
 ## People cannot sign in
 
 - "Too many tries. Try again later.": the waits after wrong passwords.
   They end by themselves; an administrator can reset a person's password
-  or two-factor in Administration, Users.
+  or two-factor in Administration > Users.
 - Everyone is refused at once: check `TRUSTED_PROXIES` (above), since
   without it all visitors share one network's count
   (`SIGNIN_FAILURES_PER_IP`, 300 wrong tries in `SIGNIN_WINDOW_MINUTES`).
 - Passkeys fail after a change of address: passkeys belong to the
   address in `PUBLIC_URL`. A new address needs new passkeys.
 - Sign-in through the organisation fails: see [Sign-in](signin.md).
+
+## The Copilot stops before answering
+
+The Copilot always gives an answer, even when a question takes all of
+its steps or its time; Continue under the answer carries it on
+([Copilot and AI features](copilot.md#how-the-copilot-answers-long-questions)).
+If people see no answer at all:
+
+- check that LiteLLM answers and that the default model is listed in
+  Administration > Copilot;
+- check the log for the request's `rid` (below).
 
 ## Finding one request
 

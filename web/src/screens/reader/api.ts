@@ -61,6 +61,8 @@ export const readerApi = {
   shelve: (shelf: number, file: number, on: boolean) => api(on ? 'PUT' : 'DELETE', `/reader/library/shelves/${shelf}/files/${file}`),
   deleteMark: (id: number, mark: number) => api('DELETE', `${base(id)}/marks/${mark}`),
   find: (id: number, q: string) => api<Search>('GET', `${base(id)}/find?q=${encodeURIComponent(q)}`),
+  // librarySearch finds words in the text of one's books and PDFs (internal/reader search.go).
+  librarySearch: (q: string, signal?: AbortSignal) => api<Schemas['LibrarySearch']>('GET', `/reader/library/search?q=${encodeURIComponent(q)}`, undefined, { signal }),
   settings: () => api<ReaderSettings>('GET', '/me/reader'),
   saveSettings: (s: ReaderSettings) =>
     api<ReaderSettings>('PUT', '/me/reader', { model: s.model, voice: s.voice, speed: s.speed, theme: s.theme, fontSize: s.fontSize, width: s.width,

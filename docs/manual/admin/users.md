@@ -1,48 +1,51 @@
 # Users and groups
 
-Accounts, groups and invitations are managed under Administration, which
+You manage accounts, groups and invitations under Administration, which
 you open from the account menu (your picture in the header). Every change
-here is recorded in the [audit log](audit.md).
+you make here is recorded in the [audit log](audit.md).
 
-Hearth asks for your password again before admin actions and security
-changes ("Confirm your password"). The confirmation lasts 30 minutes by
-default (`CONFIRM_MINUTES`). If you signed in through your organisation's
-provider and have no Hearth password, the dialog offers "Confirm with"
-and the provider's name instead.
-
-## Kinds of account
+Hearth has four kinds of account:
 
 - Members are the people of your organisation. They have their own
   files, mail, calendar and the rest, and can share.
-- Admins are members with access to Administration.
+- Admins are members who can open Administration.
 - Group admins are members who may invite people into the groups they
   manage. They see Administration with the Invitations section only.
 - Guests are people from outside. They sign in with a code mailed to
   their address, never a password, see only what is shared with them,
   and cannot share on, sync or use the Copilot.
 
-A guest is made when someone shares with an outside address, or by an
-admin (below). A guest who has not signed in for 180 days is switched
-off, and whoever shared with them is told (`GUEST_IDLE_DAYS`; 0 turns
-this off).
+> Note: Hearth asks for your password again before admin actions and
+> security changes ("Confirm your password"). The confirmation lasts 30
+> minutes by default (`CONFIRM_MINUTES`). If you signed in through your
+> organisation's provider and have no Hearth password, the dialog offers
+> "Confirm with" and the provider's name instead.
 
 ## Inviting people
 
-An invitation is the usual way to add someone: they choose their own
-username and password, so you never have to pass a password on.
+An invitation is the usual way to add someone. The person chooses their
+own username and password, so you never have to pass a password on.
 
-![Administration, Invitations with the Invite dialog open](../images/admin-invite.png)
-
-1. Go to Administration, Invitations, and select Invite.
+1. Go to Administration > Invitations and select Invite.
 2. Type the person's email address and, if you like, their name.
 3. Tick the groups they should join.
-4. Under Valid for, choose 1, 3, 7, 14 or 30 days (7 is the default).
+4. Under Valid for, choose 1, 3, 7, 14 or 30 days. The default is 7.
 5. Select Send.
+
+![The Invite dialog in Administration, Invitations.](../images/admin-invite.png)
 
 The person receives a mail with a link that works once. When they open
 it, they choose a username and a password and arrive signed in. If a
 security policy requires two-factor sign-in for them, they set it up
 straight away, with no grace period.
+
+If Mailboxes are switched on, the new member also gets a Hearth Mail
+mailbox when they accept ([Mailboxes and mail](mailboxes.md#creating-a-mailbox-for-every-new-member)).
+
+> Note: A group admin can invite only into their own groups, and each
+> invitation must name at least one of them.
+
+### Resending or revoking an invitation
 
 Open invitations are listed with their groups and when they end. Use the
 row's menu to:
@@ -51,30 +54,26 @@ row's menu to:
   The old link stops working.
 - Revoke: withdraw the invitation.
 
-A few rules keep invitations safe:
+### What invitations refuse
 
-- Inviting needs outgoing mail ([Mailboxes and mail](mailboxes.md#outgoing-mail)).
+- Inviting needs outgoing mail ([Mailboxes and mail](mailboxes.md#configuring-outgoing-mail)).
   Without it, Hearth refuses with "Sending mail is not set up".
 - An address that already has an account is refused, and nothing is
   mailed to it.
 - Addresses that cannot receive mail (placeholders such as
   `user@example.com`) are refused.
-- The link's secret is after `#` in the address, so it never reaches
-  server or proxy logs. Hearth keeps only a hash of it.
 - Every link that cannot be used reads the same to the visitor: "This
   invitation can no longer be used".
 
-A group admin can invite only into their own groups, and each invitation
-must name at least one of them.
-
-If Mailboxes are switched on, the new member also gets a Hearth Mail
-mailbox when they accept ([Mailboxes and mail](mailboxes.md)).
+The link's secret is after `#` in the address, so it never reaches
+server or proxy logs. Hearth keeps only a hash of it.
 
 ## Creating an account by hand
 
-Use this when the person cannot receive mail, or for service accounts.
+Create an account by hand when the person cannot receive mail, or for a
+service account.
 
-1. Go to Administration, Users, and select New user.
+1. Go to Administration > Users and select New user.
 2. Type a username (letters, digits and `. _ @ -`, starting with a letter
    or digit), and optionally a display name and an email address.
 3. A strong password is filled in for you. Select the key button for a
@@ -82,70 +81,81 @@ Use this when the person cannot receive mail, or for service accounts.
 4. Under Account, choose Member or Guest. For a member, tick Admin to make
    them an administrator.
 5. Tick their groups and select Create.
-6. Copy the username and password from the "User created" dialog and pass
-   them on safely. Select Done.
+6. Copy the username and password from the "User created" dialog, pass
+   them on safely, and select Done.
 
-The same can be done on the server. The password is read from standard
-input:
+To create an account from the command line, run (the password is read
+from standard input):
 
 ```sh
-docker compose exec -T hearth /hearth user create --username jsmith \
-  --email jsmith@example.org --display-name "Jane Smith" < password.txt
+docker compose exec -T hearth /hearth user create --username <username> \
+  --email <address> --display-name "<name>" < password.txt
 ```
 
 Add `--admin` for an administrator or `--guest` for a guest.
 
-## Changing an account
+## Adding guests
 
-Go to Administration, Users. Type in Search users to find someone by
-name, username or address. Each row shows badges: Admin, Guest,
-Disabled and 2FA (two-factor sign-in set up), and when the person last
-signed in. Select a person to open their dialog.
+A guest account is made when someone shares with an outside address, or
+when you create one with Account set to Guest (above).
 
-![A user's dialog in Administration, Users](../images/admin-user.png)
+A guest who has not signed in for 180 days is switched off, and whoever
+shared with them is told. `GUEST_IDLE_DAYS` sets the number of days; 0
+turns this off.
 
-### Disabling and enabling
+## Managing an account
+
+Go to Administration > Users. Type in Search users to find someone by
+name, username or address. Each row shows when the person last signed in
+and their badges: Admin, Guest, Disabled and 2FA (two-factor sign-in set
+up). Select a person to open their dialog.
+
+![A user's dialog in Administration, Users.](../images/admin-user.png)
+
+### Disabling and enabling an account
 
 Turn on Disabled to stop someone signing in by any means. Their sessions
-and sync devices end at once, but nothing of theirs is deleted. Turn it
-off again to let them back in. You cannot disable yourself or the last
-admin.
+and sync devices end at once, but nothing of theirs is deleted. Turn
+Disabled off again to let them back in.
 
-An account linked to your organisation's provider can also be disabled
-by the provider ([Sign-in](signin.md#ending-access)).
+> Note: You cannot disable yourself or the last admin. An account linked
+> to your organisation's provider can also be disabled by the provider
+> ([Sign-in](signin.md#ending-access)).
 
-### Admin rights
+### Granting admin rights
 
 Turn Admin on or off. Guests cannot be admins.
 
-### Groups
+### Changing groups
 
-Tick or untick the groups the person belongs to. Groups that follow your
-provider's claims are set again at their next sign-in
-([Sign-in](signin.md#groups-from-the-provider)).
+Tick or untick the groups the person belongs to.
 
-### Quota
+> Note: Groups that follow your provider's claims are set again at the
+> person's next sign-in ([Sign-in](signin.md#mapping-groups-from-the-provider)).
+
+### Setting a quota
 
 Type a limit in GB next to Quota and select Save. Leave the field empty
-for no limit. The line shows how much the person uses now. A quota covers
-the person's own files; a space's libraries have quotas of their own
-(see [Spaces](#spaces) below).
+for no limit. The line shows how much the person uses now.
+
+A quota covers the person's own files. A space's libraries have quotas of
+their own ([Managing spaces](#managing-spaces)).
 
 ### Resetting a password
 
 1. Next to Password, select Reset. A new random password is shown.
 2. Copy it and select Set password.
-3. Pass it on safely. The person can change it in Settings, Password.
+3. Pass it on safely. The person can change it in Settings > Password.
 
-### Resetting two-factor
+### Resetting two-factor authentication
 
 When someone has lost every second factor, select Reset next to
 Two-factor and confirm. Their authenticator app, passkeys and backup
 codes are removed. If a policy requires two-factor for them, their next
 sign-in goes straight to the setup step, with no grace period.
 
-This is the only way back for a person who lost their second factor.
-Check who is asking before you do it.
+> Warning: This is the only way back for a person who lost their second
+> factor. Check who is asking before you do it.
 
 ### Wiping a lost device
 
@@ -158,51 +168,56 @@ stolen. Hearth then:
   its old sign-in deletes Hearth's data on the device before anything
   else.
 
-A device that never comes online again is protected only by its own
-encryption and screen lock. People can do the same for themselves under
-Settings, Sessions, "Wipe all my devices".
+People can do the same for themselves under Settings > Sessions, with
+Wipe all my devices.
+
+> Note: A device that never comes online again is protected only by its
+> own encryption and screen lock.
 
 ### Deleting an account
 
 Select Delete user and confirm. This removes the account with its files,
-versions, previews, trash, shares and sessions. It cannot be undone.
+versions, previews, trash, shares and sessions.
+
+> Warning: Deleting an account cannot be undone.
 
 - You cannot delete yourself, or the last admin.
-- An account under a [legal hold](retention.md#legal-holds) cannot be
-  deleted until the hold is released.
+- An account under a [legal hold](retention.md#placing-a-legal-hold-on-people)
+  cannot be deleted until the hold is released.
 - If Mailboxes are on, the person's Hearth Mail mailbox is locked at once
   and deleted after the number of days set there.
 
-On the server:
+To delete an account from the command line, run:
 
 ```sh
-docker compose exec hearth /hearth user delete --username jsmith
+docker compose exec hearth /hearth user delete --username <username>
 ```
 
-## Groups
+## Managing groups
 
 Groups collect people for sharing, security policies, invitations and
 mapping from your organisation's directory.
 
-1. Go to Administration, Groups.
-2. Type a Group name and select Create.
+To create a group, go to Administration > Groups, type a Group name and
+select Create.
 
-Add people to a group from their user dialog (above), from an invitation,
-or through your directory ([SCIM](signin.md#provisioning-with-scim)).
+You add people to a group from their user dialog (above), from an
+invitation, or through your directory
+([SCIM](signin.md#provisioning-accounts-with-scim)).
 
 Select a group to open it. There you can:
 
-- rename it (type the new name and select Rename);
+- rename it: type the new name and select Rename;
 - see its members, and turn on Group admin for the people who may invite
   into it;
 - delete it with Delete group. The people stay; only the group goes.
 
-Groups are an admin's tool. People also make teams of their own in
-Hearth; those are separate from groups.
+> Note: Groups are an admin's tool. People also make teams of their own
+> in Hearth; those are separate from groups.
 
-## Spaces
+## Managing spaces
 
-Administration, Spaces lists every space with its managers and its
+Administration > Spaces lists every space with its managers and its
 libraries' size and quota. Open a space to set its libraries' quotas, add
 a manager (for a space whose managers have left), or delete a space that
 belongs to no team.

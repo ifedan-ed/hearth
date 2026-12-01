@@ -641,8 +641,9 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// The content index: files and Notes pages, words in Postgres and
 	// meaning in Qdrant through the admin's embedding model. PDFs are
 	// read where they live, page by page (preview.Paged), whatever their
-	// size.
-	ixDeps := index.Deps{Pool: a.Pool, Jobs: a.Jobs, Log: a.Log, Reader: index.GoReader{X: extract.New(gen).WithPages(extract.BookPages).WithStream(preview.Paged{G: gen})},
+	// size; EPUB books through the reader's own text of them (so Library's
+	// search finds words inside books).
+	ixDeps := index.Deps{Pool: a.Pool, Jobs: a.Jobs, Log: a.Log, Reader: index.GoReader{X: extract.New(gen).WithPages(extract.BookPages).WithStream(preview.Paged{G: gen}).WithEPUB(reader.BookText)},
 		LiteLLMURL: cfg.LiteLLM.URL, LiteLLMKey: cfg.LiteLLM.Key, QdrantURL: cfg.Qdrant.URL, QdrantKey: cfg.Qdrant.Key, Night: night}
 	// Scans and pictures are read in the background on the engines'
 	// background copies: their own slot, the idle priority.

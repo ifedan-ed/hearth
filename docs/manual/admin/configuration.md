@@ -1,9 +1,18 @@
 # Configuration reference
 
 Hearth reads its settings from environment variables once, when it
-starts. A wrong or missing value stops it with every mistake listed at
-once, never a quiet fallback. Change a setting by editing `.env` or the
-compose file, then recreate the containers (`docker compose up -d`).
+starts. This page lists every setting, grouped by area, with its default
+and what it does.
+
+To change a setting, edit `.env` or the compose file, then recreate the
+containers:
+
+```sh
+docker compose up -d
+```
+
+> Note: A wrong or missing value stops Hearth with every mistake listed
+> at once, never a quiet fallback.
 
 Settings that end in `_FILE` name a file that holds a secret, so the
 secret itself is never in the environment that every child process and
@@ -14,11 +23,13 @@ operator sets on the server, and the ones in Administration, which an
 admin changes in the web app without a restart. Each chapter of this
 guide says which is which.
 
-This page is checked against the code: every setting Hearth reads is
-listed here with its default, and nothing is listed that Hearth no
-longer reads.
+> Note: This page is checked against the code: every setting Hearth
+> reads is listed here with its default, and nothing is listed that
+> Hearth no longer reads.
 
 ## The server
+
+The address, the ports, the proxy and the master key.
 
 ### PUBLIC_URL
 
@@ -44,7 +55,7 @@ What this process of `hearth serve` does: `web` (the web app, the API,
 sync and the live events, no background jobs), `jobs` (every background
 job and timed job, and the mail indexer) or `all` (both). A server where
 background work should never slow people down runs one `web` and one
-`jobs` container of the same image ([Installing](install.md#running-background-work-apart)).
+`jobs` container of the same image ([Installing and updating](install.md#running-background-work-apart)).
 
 ### METRICS_LISTEN
 
@@ -104,6 +115,8 @@ Serve the web app from this folder instead. For working on the web app
 only.
 
 ## Database and Valkey
+
+Where Hearth keeps its records, its sessions and its live events.
 
 ### DATABASE_URL
 
@@ -197,9 +210,11 @@ Default: empty (none).
 
 Server folders, comma-separated, inside which admins may mount external
 storage of the kind "Server folder". See
-[Storage](storage.md#external-storage).
+[Storage](storage.md#adding-external-storage).
 
 ## Files and sync
+
+Trash, versions, the sync apps, guests and sharing with other servers.
 
 ### TRASH_DAYS
 
@@ -277,6 +292,8 @@ show, such as `www.youtube.com`. Each name also allows the names below
 it.
 
 ## Sessions and sign-in
+
+How long sign-ins last and how wrong passwords are held back.
 
 ### SESSION_IDLE_HOURS
 
@@ -529,6 +546,8 @@ trusted time and cannot be validated in the long term.
 
 ## Text recognition
 
+Reading scans and pictures ([Search and text recognition](search.md#enabling-text-recognition)).
+
 ### OCR_HELPER
 
 Default: empty (no text recognition).
@@ -584,6 +603,8 @@ When the container's processor use is at or above this share of its
 quota, pages are read with the tiny model.
 
 ## Pictures and video
+
+Thumbnails, picture editing and video poster frames.
 
 ### IMAGE_ENGINE
 
@@ -779,7 +800,7 @@ Hearth with it.
 
 ## Copilot and search
 
-See [Copilot and models](copilot.md) and [Search and text
+See [Copilot and AI features](copilot.md) and [Search and text
 recognition](search.md).
 
 ### LITELLM_URL
@@ -811,6 +832,8 @@ Required with `QDRANT_URL`.
 A file holding Qdrant's API key.
 
 ## Reader and references
+
+Translation in the Reader's Look up, and PubMed and Crossref for References.
 
 ### LIBRETRANSLATE_URL
 
@@ -849,7 +872,7 @@ Crossref's faster pool.
 
 ## Talk and calls
 
-See [Calls](calls.md).
+See [Talk and calls](calls.md).
 
 ### TALK
 
@@ -936,6 +959,8 @@ an https address. It is shown in the Passwords settings.
 
 ## Photos
 
+The Photos app and its face recognition and places.
+
 ### PHOTOS
 
 Default: `on`.
@@ -970,7 +995,7 @@ The same, during the night window (`JOBS_NIGHT_HOURS`).
 
 ## Phone and desktop apps
 
-See [The apps page](apps.md).
+See [Native apps and push notifications](apps.md).
 
 ### PUSH_APNS_KEY_FILE
 
@@ -1031,6 +1056,8 @@ the updater's signed manifests and the builds), mounted read-only. They
 are offered on Administration, Get the apps, and to the apps' updaters.
 
 ## Background jobs
+
+When background work waits for the server to be less busy.
 
 ### JOBS_PAUSE_MEMORY_PERCENT
 
@@ -1106,6 +1133,8 @@ CREATEDB right.
 
 ## Error reports
 
+Sending errors to a Sentry-compatible service ([Monitoring](monitoring.md#sending-error-reports)).
+
 ### ERROR_REPORTS_SERVER_DSN
 
 Default: empty (off).
@@ -1129,7 +1158,10 @@ The environment name attached to reports.
 
 These let Hearth reach private and loopback addresses, which it refuses
 in normal use so that nobody can make the server fetch from your
-internal network. Use them only for tests on one machine.
+internal network.
+
+> Warning: Use these switches only for tests on one machine. On a real
+> server they let people make Hearth fetch from your internal network.
 
 ### FILES_LINK_ALLOW_PRIVATE
 

@@ -1,15 +1,15 @@
 # Regulated use
 
-Organisations that handle health records, client files or other
-protected data often work under rules such as HIPAA in the United
-States, the GDPR and national health-data laws in Europe, or Nigeria's
-NDPA. This page sets out which controls Hearth gives you and what your
-organisation still has to do itself.
+Organisations that handle health records, client files or other protected
+data often work under rules such as HIPAA in the United States, the GDPR
+and national health-data laws in Europe, or Nigeria's NDPA. This page
+lists the controls Hearth gives you and what your organisation still has
+to do itself.
 
-It is not legal advice. Your compliance officer or lawyer decides what
-your rules require.
+> Note: This page is not legal advice. Your compliance officer or lawyer
+> decides what your rules require.
 
-## No software is certified
+## Understanding certification
 
 No law certifies software, and no software is "HIPAA certified".
 Compliance is a property of how your organisation runs a system: the
@@ -23,13 +23,13 @@ organisation makes them part of a compliant practice.
 
 - Two-factor sign-in required for everyone or chosen groups, with a
   grace period you set, by authenticator app or passkey
-  ([Security policies](security-policies.md#two-factor-required)).
+  ([Security policies](security-policies.md#requiring-two-factor-authentication)).
 - Sign-out after a period without use and a longest session, with phone
   apps locking behind the device's own unlock instead
-  ([Signing out](security-policies.md#signing-out)).
-- Sign-in through your organisation's identity provider, optionally as the
-  only way in, with access ending when the provider disables someone, and
-  accounts kept in step with your directory through SCIM
+  ([Signing people out](security-policies.md#signing-people-out)).
+- Sign-in through your organisation's identity provider, optionally as
+  the only way in, with access ending when the provider disables someone,
+  and accounts kept in step with your directory through SCIM
   ([Sign-in](signin.md)).
 - Growing waits after wrong passwords and codes, per account, per device
   and per network.
@@ -38,25 +38,26 @@ organisation makes them part of a compliant practice.
 
 ### Encryption
 
-- Connections over HTTPS only (Hearth refuses a plain http address other
-  than localhost).
+- Connections over HTTPS only. Hearth refuses a plain http address other
+  than localhost.
 - Secrets in the database (two-factor secrets, mailbox and storage
   passwords, keys) sealed with the master key.
 - End-to-end encrypted folders and links, which the server cannot read,
   by each person's choice, by default or required for chosen groups
-  ([Encryption](encryption.md), [New
-  folders](security-policies.md#new-folders)). They have no previews,
-  search, Copilot or Office.
+  ([Encryption](encryption.md), [Encrypting new
+  folders](security-policies.md#encrypting-new-folders)). They have no
+  previews, search, Copilot or Office.
 - Talk's messages and calls are end-to-end encrypted.
 - Encrypted backups ([Backups and restore](backups.md)).
 
 ### Sharing
 
 - Public links off, or only with a password and an end date; no guests;
-  no sharing with other servers ([Sharing](security-policies.md#sharing)).
+  no sharing with other servers
+  ([Restricting sharing](security-policies.md#restricting-sharing)).
 - Watermarks with the viewer's name and the time on PDFs and pictures
   seen through links or opened view only
-  ([Watermarks](security-policies.md#watermarks)).
+  ([Adding watermarks](security-policies.md#adding-watermarks)).
 
 ### Records
 
@@ -74,26 +75,26 @@ organisation makes them part of a compliant practice.
 
 - Deleted files and versions kept for a minimum number of days per group,
   and in spaces' libraries for their own retention days.
-- Legal holds on people and spaces that stop every deletion for good,
-  in Files, Mail and Talk ([Retention and legal holds](retention.md)).
+- Legal holds on people and spaces that stop every deletion for good, in
+  Files, Mail and Talk ([Retention and legal holds](retention.md)).
 
 ### The Copilot
 
 - The Copilot off for chosen groups, limited to models you choose,
   without web search, or kept out of mail, files, calendar or notes
-  ([Copilot](security-policies.md#copilot)).
+  ([Restricting the Copilot](security-policies.md#restricting-the-copilot)).
 - Every model call goes through your own LiteLLM, so you decide which
   provider sees what ([Copilot and LiteLLM](copilot.md)).
 
 ### The regulated preset
 
-Administration, Security, Regulated preset sets the strict values of most
-of the above for everyone in one step, and lists what it set
-([The regulated preset](security-policies.md#the-regulated-preset)).
+Administration > Security, Regulated preset sets the strict values of
+most of the above for everyone in one step, and lists what it set
+([Applying the regulated preset](security-policies.md#applying-the-regulated-preset)).
 
 ## What your organisation must do
 
-### Agreements
+### Signing agreements
 
 Every company that stores or processes protected data for you must sign
 an agreement with you: a business associate agreement (BAA) under HIPAA,
@@ -105,24 +106,25 @@ include:
 - an outside mail relay, if Hearth's mail goes through one;
 - every model provider the Copilot or the Office assistant uses.
 
-Many hosting companies do not sign BAAs. A HIPAA deployment runs on a
-host that does, or on your own hardware. For the Copilot, point LiteLLM
-at a provider that signs one, run a model on your own hardware, or switch
-the Copilot off for the people who handle protected data.
+> Warning: Many hosting companies do not sign BAAs. A HIPAA deployment
+> runs on a host that does, or on your own hardware. For the Copilot,
+> point LiteLLM at a provider that signs one, run a model on your own
+> hardware, or switch the Copilot off for the people who handle protected
+> data.
 
 Sending mail through your own Hearth Mail, with no outside relay, avoids
 one such company. It needs a clean server address with matching reverse
 DNS, outbound port 25 open at your host, and SPF, DKIM and DMARC for your
-domain ([Mailboxes and mail](mailboxes.md#outgoing-mail)).
+domain ([Mailboxes and mail](mailboxes.md#configuring-outgoing-mail)).
 
-### A risk assessment
+### Assessing the risks
 
 Write down what protected data you keep in Hearth, where it is stored,
-who can reach it, and what could go wrong, and keep it up to date. HIPAA's
-Security Rule requires one; the GDPR asks for a data protection impact
-assessment for many kinds of processing.
+who can reach it, and what could go wrong, and keep it up to date.
+HIPAA's Security Rule requires one; the GDPR asks for a data protection
+impact assessment for many kinds of processing.
 
-### People and policies
+### Setting people and policies
 
 - Decide who gets an account, which groups they join, and how accounts
   end when people leave. With SCIM, your directory does most of this.
@@ -136,29 +138,30 @@ assessment for many kinds of processing.
 - Decide whether to audit reads, and tell your staff. It is personal data
   about them.
 
-### Devices
+### Securing devices
 
 Require screen locks and disk encryption on the phones and computers that
-reach Hearth, and keep their systems up to date. Hearth can wipe its own
-data from its apps, but a device that never connects again is protected
-only by its own lock and encryption.
+reach Hearth, and keep their systems up to date.
 
-### The server
+> Note: Hearth can wipe its own data from its apps, but a device that
+> never connects again is protected only by its own lock and encryption.
+
+### Securing the server
 
 - Encrypt the server's disks (LUKS, or your provider's encryption).
 - Keep the operating system, Docker and Hearth updated
   ([Upgrades](upgrades.md)).
 - Limit and log who can reach the server's shell, the database and the
   master key.
-- Keep the master key and the backup's restore kit offline, apart from the
-  server.
+- Keep the master key and the backup's restore kit offline, apart from
+  the server.
 - Run the backups, keep them encrypted, and test a restore regularly.
   Hearth's own backup runs a restore test each week
   ([Backups and restore](backups.md)).
 - Watch the server and the audit log ([Monitoring](monitoring.md)), and
   run `hearth audit verify` on a schedule.
 
-### Using the controls
+### Switching the controls on
 
 The controls only help when they are switched on. At the least, for the
 people who handle protected data: require two-factor sign-in, set a

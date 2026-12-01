@@ -5,34 +5,28 @@ files, mail, calendar, contacts, tasks, notes and spaces. It sees only
 what you can see yourself, and it never sends, changes or deletes
 anything until you confirm.
 
-The Copilot is there only when your organisation has set it up and
-switched it on. Guests do not have it.
+> Note: The Copilot is there only when your organisation has set it up
+> and switched it on. Guests do not have it.
 
 ## Opening the Copilot
 
-- As a panel beside any app: select Copilot (the sparkles) in the
-  header. Select Open full screen to move the chat to its own page.
+You can open the Copilot in two ways:
+
+- As a panel beside any app: click Copilot (the sparkles) in the header.
+  Click Open full screen to move the chat to its own page.
 - As an app: choose Copilot in the launcher. The full page has your chat
   history on the left.
 
-![The Copilot panel beside Files, with an answer citing two files](../images/copilot-panel.png)
+![The Copilot panel beside Files, with an answer citing two files.](../images/copilot-panel.png)
 
-## Asking
+## Asking a question
 
 1. Type in Ask the Copilot.
 2. Press Enter to send. Shift+Enter starts a new line. On a phone, Enter
    is a new line and the Send button sends.
 
-The answer is written as it comes, already formatted. Select Stop (or
+The answer is written as it comes, already formatted. Click Stop (or
 press Esc) to end it early; what was written so far is kept.
-
-A question that needs a long search is still answered: after 16 steps,
-or two minutes of searching, the Copilot answers from what it found and
-says what it did not find and where it looked. Under such an answer, and
-under one that was stopped or cut off by a lost connection, select
-Continue to carry it on from where it stopped; what was already found is
-not searched again. If the connection drops while an answer is written,
-the chat shows what the server saved once it can reach it again.
 
 General questions are answered from the model's own knowledge. Your own
 files, mail and the rest are used only when the question is about them,
@@ -40,38 +34,60 @@ for example "my files", "this folder", a file you name or attach, or
 "this" for the document you have open. In the panel, "this folder" means
 the folder open in Files.
 
-### Sources
+## Continuing an answer
+
+The Copilot always answers. When a question takes all of its steps (16),
+two minutes of searching, or more reading than fits, it answers from
+what it found, cites it, and says what it did not find and where it
+looked.
+
+Under such an answer, and under one that was stopped, cut off by a lost
+connection or failed, click Continue to carry it on from where it
+stopped. What was already found is not searched again.
+
+> Note: A lost connection does not lose an answer. If the connection drops
+> while an answer is written, for example when a phone locks, the chat
+> shows what the server saved once it can reach it again, finished or
+> with Continue.
+
+## Checking the sources
 
 When an answer uses your things or the web, it cites them with numbers
 in the text. The row under the answer, such as "6 sources", opens a
-numbered list: each source's kind, title and where it is. Select a
-number or a source to open it at the passage cited: a PDF or book at the
-page, a message, event or note in its app, a web page in a new tab. A
-file's row ends in Show, which opens Files with the file selected.
+numbered list: each source's kind, title and where it is.
+
+Click a number or a source to open it at the passage cited: a PDF or book
+at the page, a message, event or note in its app, a web page in a new
+tab. A file's row ends in Show, which opens Files with the file selected.
 
 On a computer, point at a number to preview its source.
 
-### What it did
+## Seeing what the Copilot did
 
 One quiet line above the answer says what the Copilot did on the way,
-such as "Searched files, read 4 documents · 12 s". Select it to see every
-step. In Settings, Copilot, Show steps can be Collapsed (the default),
-Expanded or Hidden.
+such as "Searched files, read 4 documents · 12 s". While an answer is
+written, the line shows the step under way. Click it to see the full list
+of thoughts and steps. A step that failed is listed there, not in the
+line, unless the whole answer failed.
+
+To choose how the steps appear, go to Settings > Copilot and set Show
+steps to Collapsed (the default), Expanded or Hidden.
 
 ## Attaching files
 
-Select Attach files to add pictures or documents from Files or from
-your device, or paste or drop them onto the chat. Files from your device
-are kept in a "Copilot uploads" folder in your files. Pictures go only to
-models that can see pictures; the composer tells you before sending if
-the chosen one cannot.
+Click Attach files to add pictures or documents from Files or from your
+device, or paste or drop them onto the chat. Files from your device are
+kept in a "Copilot uploads" folder in your files.
 
 Long documents and books are read in parts. You can ask about a whole
 book or a long PDF ("summarise chapter 12 of ...") by naming it,
 attaching it, or asking from beside it in the reader or the PDF
 workspace.
 
-## Letting it do things
+> Note: Pictures go only to models that can see pictures. The composer
+> tells you before sending if the chosen one cannot.
+
+## Letting the Copilot do things
 
 The Copilot can prepare actions for you: a mail draft or a reply, an
 event or an invitation answer, a task, a contact, a note page, a new or
@@ -80,16 +96,18 @@ in a PDF form, sending a PDF for signing, writing a space page or list
 item, changing a Deck card, and more.
 
 Each one appears as a card that shows exactly what will happen, with
-every recipient and the whole message for mail. Select Confirm to do it,
+every recipient and the whole message for mail. Click Confirm to do it,
 as you, or Decline. Recipients who are not in your contacts are pointed
-out. If someone else changed the same thing in the meantime, the action
-is refused rather than written over their change.
+out.
 
-## Documents, slides and pictures
+> Note: If someone else changed the same thing in the meantime, the
+> action is refused rather than written over their change.
+
+## Making documents, slides and pictures
 
 - Presentations: ask "make a presentation about ...". The outline
   appears within seconds, then each slide. Ask for changes in the chat
-  ("make slide 4 a timeline", "take out slide 6"). Select Save to Files,
+  ("make slide 4 a timeline", "take out slide 6"). Click Save to Files,
   then Open in Office, or Download.
 - Reports: "write a report on ..." makes a Word document with numbered
   headings, tables, figures and references.
@@ -102,7 +120,7 @@ is refused rather than written over their change.
   confirm. If your organisation chose an image model and you turn on
   Make pictures, it can also make pictures from a description.
 
-Select a picture in a chat to see it larger, download it, or save it to
+Click a picture in a chat to see it larger, download it, or save it to
 Files.
 
 ### Saving an answer
@@ -111,15 +129,16 @@ Under an answer, Save as saves it with its sources as Markdown, PDF,
 Word document, PowerPoint or Excel at the top of your files. Copy answer
 copies the text with its numbered sources.
 
-## The web and research papers
+## Searching the web and research papers
 
 When your organisation has turned on web search, the Copilot searches
 the web for things that change, such as news and prices, and cites each
 page with its link. A page you name is read even with web search off.
-It can also search PubMed and open full texts of research papers. You
-can switch web search off for yourself in Settings, Copilot.
+It can also search PubMed and open full texts of research papers.
 
-## Answers, versions and models
+You can switch web search off for yourself in Settings > Copilot.
+
+## Editing questions and choosing models
 
 Each question has Copy question and Edit. Each answer has Copy answer,
 Answer again, Answer with another model and Branch from here (your next
@@ -147,7 +166,7 @@ Read aloud under an answer plays it in your chosen voice.
 | Alt+C | Copy the last answer |
 | ? | List the shortcuts |
 
-## Your chats
+## Managing your chats
 
 Chats are kept. In the history, each chat's menu has Rename, Pin, Move
 to folder, Archive, Share link and Delete (with Undo). Search chats
@@ -156,9 +175,9 @@ looks through your own questions and answers.
 Share link makes a link that anyone signed in to your Hearth can read.
 Nobody else can continue the chat. Choose Stop sharing to end it.
 
-## Settings
+## Changing your Copilot settings
 
-Go to Settings, then Copilot:
+Go to Settings > Copilot:
 
 - Model: the model used by default.
 - Make pictures, and the Image model it uses, when your organisation
@@ -178,5 +197,5 @@ Each change applies from your next question.
 - Anything you cannot open yourself.
 - The areas you switched off under Uses.
 
-Answers from a model can be wrong. Check the cited sources before you
-rely on an answer.
+> Warning: Answers from a model can be wrong. Check the cited sources
+> before you rely on an answer.

@@ -608,6 +608,8 @@ not been reviewed by an outside party yet.
   each put in as a card.
 - The chat's details list its Media (a grid, Show all media), Files and
   Voice messages, opened on your device.
+- Replies quoting a message (Reply on a message, or a swipe to the right
+  on a phone), favourites listed first, and Find in chat.
 - Reactions: any emoji on a message, from a quick row or the full emoji
   picker, shown live to everyone in the chat and taken back with a second
   press; sealed like messages, and never counted as unread.
@@ -694,6 +696,14 @@ A reading view for EPUB books and PDFs, at /reader/<file id>.
   title and author, how far one is and how many highlights; All, Books
   and PDFs narrow it, and so do one's own shelves (Shelves makes them). A
   PDF's cover is its first page.
+- Library's search: the list narrows as one types (title, author, file
+  name, shelf), and In the text lists where the words are inside one's
+  books and PDFs (the content index, which reads EPUB books chapter by
+  chapter as well as PDFs page by page); a place opens the reader there
+  with the words marked.
+- A highlight opened from Highlights opens its book or PDF at it and
+  flashes it once; Library and Highlights ready the reader while they
+  sit idle, so opening one starts at once.
 - Links to a place: /reader/<id>?page=N (a PDF), ?chapter=N with
   &fragment=<id> (a book), ?q=<words> marks words there, ?mark=<id> opens
   at a highlight. Following a link does not move one's saved place until
@@ -705,8 +715,11 @@ A reading view for EPUB books and PDFs, at /reader/<file id>.
   and the percentage.
 - Find: words or a quoted phrase in the book or PDF being read, every
   place listed in order with the words around it; a result goes there
-  and marks the words. Searched on the server (a PDF through the
-  content index, once it has read the file; every page is read).
+  and marks the words, and the find bar keeps the count with previous
+  and next over the page. Searched on the server (a PDF through the
+  content index, once it has read the file; every page is read); a PDF
+  not read yet is searched in the browser, page by page, the first
+  places shown as they are found.
 - Highlights in five colours, as a highlight, an underline or a
   strike-through, and notes on them: select text and the selection bar
   offers the colours, the style, Note, Look up, Copy and Read from here. They are one's own, kept in Hearth's database and never
@@ -750,7 +763,9 @@ A reading view for EPUB books and PDFs, at /reader/<file id>.
   drawn sharp over the rest, so a page at 400 % is as crisp as at 100 %.
   The same in the native apps' web views.
 - Read aloud: from the first sentence on screen, sentence by sentence,
-  the sentence being read marked on the page, with pause, skip, stop and
+  going on with the screen locked or the app in the background, with the
+  book and its controls on the lock screen and headphones (the system's
+  media player); the sentence being read marked on the page, with pause, skip, stop and
   speed. While it reads, a click or tap on any sentence reads from
   there; Read from here on a selection starts from that sentence.
   Multi-column PDFs are read column by column, whatever order the file
@@ -2782,6 +2797,13 @@ way. The server also gives them:
   session cookie and answers 303 to `next` (a path of this space). A
   ticket works once within 60 seconds; a refused one lands on the
   sign-in page. The web view's session ends with the app's sign-in.
+- Web screens in the app's frame: the web view's user agent ends with
+  `HearthApp/<version>`, so the page leaves out its own header, and the
+  app sets the CSS variable `--app-bottom-inset` on the page to the
+  height of whatever it draws over the page's foot (the iPhone's tab
+  bar and home indicator, Android's gesture bar). The page's last
+  content and its foot bars (sheets, toasts, composers, the selection
+  bar) keep above it. Back in the app's bar walks the page's history.
 - Versions: every `/api/v1` answer carries `X-Hearth-API: 1`. The apps
   send `X-Hearth-App: <ios|ipados|macos|android>/<build>`; a build below
   its NATIVE_MIN_BUILD_* is answered 426 `app_update_required`, and
@@ -3051,6 +3073,8 @@ hearth index set [--on|--off] [--embed-model NAME [--min-score X]|--no-embed] [-
                                  similarity unless --min-score is given); prints the
                                  index's state
 hearth index show                the content index's settings, counts and queue
+hearth index queue --type MIME   queues every file of a type for reading (once, when the
+                                 index learns a new kind: application/epub+zip)
 hearth digest preview --to ADDRESS
                                  the weekly summary for admins, sent to one address now
 hearth digest show               the weekly summary's settings, recipients and next time

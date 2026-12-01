@@ -227,3 +227,4 @@ export function firstShown(map: TextMap, y: number, x?: number): number {
   }
   return map.starts[lo] + Math.min(a, Math.max(0, t.data.length - 1))
 }
+
