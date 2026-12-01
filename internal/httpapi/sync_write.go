@@ -137,13 +137,7 @@ func (s *Server) syncRefusal(ctx context.Context, u files.User, err error) error
 		return err
 	}
 	ref, has := files.RefusedOf(err)
-	details := map[string]any{}
-	var entryID string
-	if has && ref.Entry != nil {
-		if loc, ok, serr := s.feed.Shape(ctx, u, *ref.Entry); serr == nil && ok {
-			details["entry"], entryID = loc.Entry, loc.Entry.ID
-		}
-	}
+	details, entryID := s.refusedEntry(ctx, u, ref)
 	switch {
 	case errors.Is(err, files.ErrPrecondition):
 		if has && ref.Failed == files.FailedIfNoneMatch {
@@ -169,6 +163,42 @@ func (s *Server) syncRefusal(ctx context.Context, u files.User, err error) error
 		return f.With(details)
 	}
 	return err
+}
+
+// refusedEntry is the details of a refusal that names an entry
+// (files.Refused.Entry), in the one shape both this API and the web API
+// give them (8.4): "entry", the entry as the feed shapes it, when u may
+// read it; empty when it names none or u may not (as when someone writes
+// into a folder of theirs that a mount of another person's sits in). id
+// is that entry's id, "" when absent. A failure to shape it leaves it
+// out: the refusal itself is what the caller must hear.
+func (s *Server) refusedEntry(ctx context.Context, u files.User, ref files.Refused) (details map[string]any, id string) {
+	details = map[string]any{}
+	if ref.Entry != nil {
+		if loc, ok, err := s.feed.Shape(ctx, u, *ref.Entry); err == nil && ok {
+			details["entry"], id = loc.Entry, loc.Entry.ID
+		}
+	}
+	return details, id
+}
+
+// webRefusal gives a refusal of internal/files that names an entry the
+// sync API's details (refusedEntry) on a door of the web API, in place of
+// files.Refused's own, which keep the entry out of JSON: a restore from
+// the trash refused for a mount's name says which mount (docs/sync-api.md
+// section 4). The condition that failed, when one did, stays as
+// files.Refused gives it. Any other error passes unchanged.
+func (s *Server) webRefusal(ctx context.Context, u files.User, err error) error {
+	f, ok := fault.As(err)
+	ref, has := files.RefusedOf(err)
+	if !ok || !has {
+		return err
+	}
+	details, _ := s.refusedEntry(ctx, u, ref)
+	if ref.Failed != "" {
+		details["failed"] = ref.Failed
+	}
+	return f.With(details)
 }
 
 // syncEntryAnswer is every write's success (section 9): the entry, and
