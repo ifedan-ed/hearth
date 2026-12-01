@@ -30,7 +30,7 @@ import { api, ApiError, type Schemas } from '../../api/client'
 import { on } from '../../lib/events'
 import { takePrf } from '../../lib/prf'
 import { call, csrf, TalkCryptError } from './crypt'
-import type { Rich } from './media/types'
+import { mediaKind, type Rich } from './media/types'
 import type { Opened, Payload } from './worker'
 
 type RoomView = Schemas['TalkRoomView']
@@ -67,6 +67,8 @@ export type Msg = {
   ref?: number
   thread?: Thread
   title?: string
+  // reply: the message this one quotes (its number, writer and words).
+  reply?: { seq: number; from: string; text: string }
 }
 
 // Thread is what a root shows of its thread.
@@ -166,8 +168,9 @@ function toMsg(w: { seq: number; sender: number; at: string; kind: number; threa
   if (o?.ref) m.ref = o.ref
   if (w.thread) m.thread = w.thread
   if (p?.title) m.title = p.title
+  if (p?.reply && typeof p.reply.seq === 'number') m.reply = { seq: p.reply.seq, from: String(p.reply.from ?? ''), text: String(p.reply.text ?? '') }
   if (p?.bot === 'copilot') m.bot = 'copilot'
-  if (p && (p.gif || p.pic)) m.rich = { gif: p.gif, pic: p.pic, xkcd: p.xkcd, sticker: p.sticker }
+  if (p && (p.gif || p.pic || p.file || p.voice || p.card)) m.rich = richOf(p)
   if (w.kind === KIND_NOTICE && p?.notice) {
     m.notice = p.notice
     m.on = p.on === true
@@ -175,6 +178,9 @@ function toMsg(w: { seq: number; sender: number; at: string; kind: number; threa
   }
   return m
 }
+
+// richOf is what of a payload is media.
+export const richOf = (p: Rich): Rich => ({ gif: p.gif, pic: p.pic, xkcd: p.xkcd, sticker: p.sticker, file: p.file, voice: p.voice, card: p.card })
 
 // Opened messages as a room takes them: the written ones to list, the
 // reactions to fold, and the range of sequence numbers they cover.
@@ -615,10 +621,10 @@ export const ready = () => startPromise ?? Promise.resolve()
 
 // send seals text into a room and sends it; it shows at once (the same
 // frame as Enter) and stays in the outbox until the server takes it.
-export async function send(id: number, text: string, extra: { bot?: string; for?: number; title?: string } & Rich = {}, given?: string, thread = 0) {
+export async function send(id: number, text: string, extra: { bot?: string; for?: number; title?: string; reply?: Msg['reply'] } & Rich = {}, given?: string, thread = 0) {
   await startPromise
   const room = state.rooms.find((r) => r.id === id)
-  const rich: Rich | undefined = extra.gif || extra.pic ? { gif: extra.gif, pic: extra.pic, xkcd: extra.xkcd, sticker: extra.sticker } : undefined
+  const rich: Rich | undefined = extra.gif || extra.pic || extra.file || extra.voice || extra.card ? richOf(extra) : undefined
   if (!room || (!text.trim() && !rich)) return
   // A room whose key generation must be made first (new, or someone left):
   // the generation is made before sealing, with the message.
@@ -629,15 +635,15 @@ export async function send(id: number, text: string, extra: { bot?: string; for?
   const client = given ?? newClient()
   const rs = roomState(id)
   const shown: Msg = { seq: 0, sender: state.me, at, kind: 1, client, text, ok: true, pending: true, ...(extra.bot ? { bot: extra.bot } : {}), ...(rich ? { rich } : {}),
-    ...(extra.title ? { title: extra.title } : {}), ...(thread ? { ref: thread } : {}) }
+    ...(extra.title ? { title: extra.title } : {}), ...(extra.reply ? { reply: extra.reply } : {}), ...(thread ? { ref: thread } : {}) }
   if (thread) setThread(id, thread, { messages: [...threadState(id, thread).messages.filter((m) => m.client !== client), shown] })
   else setRoom(id, { messages: rs.messages.some((m) => m.client === client) ? rs.messages.map((m) => (m.client === client ? shown : m)) : [...rs.messages, shown] })
   let sent: number | undefined
   try {
     const generation = gen !== room.gen ? await makeGeneration(id, gen) : undefined
     const sealed = await call('seal', { room: id, gen, kind: 1, ref: thread, payload: { v: 1, text, ...extra }, client })
-    await call('outboxPut', { client, room: id, body: sealed.body, at: Date.now() })
-    sent = await deliver(id, client, sealed.body, generation, thread)
+    await call('outboxPut', { client, room: id, body: sealed.body, at: Date.now(), media: rich && mediaKind(rich) })
+    sent = await deliver(id, client, sealed.body, generation, thread, rich && mediaKind(rich))
   } catch (e) {
     fail(id, client, e, thread)
   }
@@ -653,6 +659,9 @@ export function lineOf(p: Payload | undefined): string {
   if (!p) return ''
   if (p.text) return p.text
   if (p.xkcd) return `xkcd: ${p.xkcd.title}`
+  if (p.voice) return 'Voice message'
+  if (p.card) return p.card.title
+  if (p.file) return p.file.name
   if (p.gif) return p.gif.kind === 'sticker' ? 'Sticker' : 'GIF'
   return p.pic ? (p.sticker ? 'Sticker' : 'Picture') : ''
 }
@@ -716,9 +725,9 @@ export async function makeGeneration(id: number, gen: number) {
 
 // deliver posts a sealed message; on success it is numbered (unless the
 // event did it first) and leaves the outbox.
-async function deliver(id: number, client: string, body: string, generation?: unknown, thread = 0): Promise<number | undefined> {
+async function deliver(id: number, client: string, body: string, generation?: unknown, thread = 0, media?: string): Promise<number | undefined> {
   try {
-    const sent = await api<Schemas['TalkSent']>('POST', `/talk/rooms/${id}/messages`, { body, ...(generation ? { generation } : {}) })
+    const sent = await api<Schemas['TalkSent']>('POST', `/talk/rooms/${id}/messages`, { body, ...(generation ? { generation } : {}), ...(media ? { media } : {}) })
     await call('outboxDelete', { client })
     const list = thread ? threadState(id, thread).messages : roomState(id).messages
     const pending = list.find((m) => m.pending && m.client === client)
@@ -779,7 +788,7 @@ async function flushOutbox() {
         }
         setRoom(it.room, { messages: [...rs.messages, { ...toMsg({ seq: 0, sender: state.me, at: new Date(it.at).toISOString(), kind: 1 }, o), client: it.client, pending: true }] })
       }
-      await deliver(it.room, it.client, it.body).catch((e) => fail(it.room, it.client, e))
+      await deliver(it.room, it.client, it.body, undefined, 0, it.media).catch((e) => fail(it.room, it.client, e))
     }
   } finally {
     flushing = false
@@ -877,7 +886,11 @@ function onTyping(ev: TalkEvent) {
 }
 
 function onRead(ev: TalkEvent) {
-  if (ev.user !== state.me) return
+  // The other person of a direct chat read on: the quiet read mark.
+  if (ev.user !== state.me) {
+    setState({ rooms: state.rooms.map((r) => (r.id === ev.room && r.kind === 'direct' && r.peer?.user === ev.user ? { ...r, peerRead: Math.max(r.peerRead ?? 0, ev.seq!) } : r)) })
+    return
+  }
   // n: the written messages read; the rest of msgs is unread.
   setState({ rooms: state.rooms.map((r) => (r.id === ev.room ? { ...r, readSeq: Math.max(r.readSeq, ev.seq!), unread: Math.max(0, r.msgs - (ev.n ?? 0)) } : r)) })
 }

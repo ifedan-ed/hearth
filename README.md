@@ -603,6 +603,21 @@ not been reviewed by an outside party yet.
   zone (Settings). It is sealed on your device when you write it and sent
   by the server at that time, also after a restart. Scheduled messages
   can be edited, sent now or deleted.
+- The composer's + menu: upload from the device (sealed on it, up to 25
+  MB each; larger files go to your Talk folder in Files and are shared),
+  share from Files (an ordinary share with the chat's members, shown as a
+  card), a new document, spreadsheet, presentation or text document and
+  a new whiteboard (made in Files under Talk/<chat>, shared with the chat
+  and opened), Create a thread and the smart picker.
+- Voice messages: the microphone in the composer records one, sealed like
+  any file, with its waveform and a playback speed of 1x, 1.5x or 2x.
+- The smart picker ("/" in an empty composer, or the + menu): GIFs and
+  stickers, an AI picture from the admins' image model (under the
+  organisation's AI policy), a link to a section of an office document,
+  files, Talk conversations, Notes pages, Deck cards and Spaces' pages,
+  each put in as a card.
+- The chat's details list its Media (a grid, Show all media), Files and
+  Voice messages, opened on your device.
 - Reactions: any emoji on a message, from a quick row or the full emoji
   picker, shown live to everyone in the chat and taken back with a second
   press; sealed like messages, and never counted as unread.
@@ -1061,6 +1076,16 @@ may use it: set up, switched on in Administration, and not for guests.
   the sources as a numbered list with their addresses. A file's row
   ends in Show, which opens Files at its folder with the file selected;
   a cited event opens on its day with the event open.
+- The Copilot always answers. When a question takes all of its steps
+  (16), two minutes of searching, or more reading than fits, it answers
+  from what it found, cites it, and says what it did not find and where
+  it looked. Under such an answer, and under one that was stopped, cut
+  off by a lost connection or failed, Continue carries it on from where
+  it stopped without searching again. Long searches stay quick: what it
+  has already read goes back to the model in brief.
+- A connection lost while an answer is written (a phone locking, a
+  change of network) does not lose the answer: the chat shows what the
+  server saved, finished or with Continue.
 - What the Copilot did on the way to an answer (its thoughts, the
   searches and reads) is one quiet line above it, such as "Searched
   PubMed, read 4 papers · 12 s", which opens into the full list of
@@ -3393,6 +3418,10 @@ it into a throwaway Hearth and scores an arm (`--arm 1` to `5`,
 `--reranker`, `--answers` for the real model with `EVAL_MODEL` and
 `EVAL_LITELLM_KEY_FILE`, `--slice 200 --check` for the CI slice);
 `go run ./scripts/copilot-eval report FILE...` prints and compares runs.
+`scripts/eval-copilot.sh --arm 6 --answers --hard --label L` asks the hard
+cases instead (an answer that is nowhere, one spread over mail and the
+calendar, a very long reply thread, a question naming no place), their
+few made-up messages and events added to the corpus.
 `scripts/eval-copilot-general.sh LABEL` asks the general-questions set on
 live with a temporary account (`MODELS=all`, the default, runs every chat
 model the admins allow): 40 general questions with nothing, a folder, a

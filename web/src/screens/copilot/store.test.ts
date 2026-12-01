@@ -1,13 +1,17 @@
 // The store against a stand-in API: windows, sends of each kind (and
 // what each sends), words of one frame drawn in one go, the reveal's
 // pace (a word or more a frame, all at once on a step or the end), a
-// refused question given back, stop.
+// refused question given back, stop; a stream dropped after the server
+// took the turn (the saved chat shown, read again while it is busy; the
+// reason only when it cannot be read), and Continue.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Chat, ChatItem, TurnEvent } from './capi'
 
 const calls: { path: string; body: Record<string, unknown> }[] = []
 let events: TurnEvent[] = []
 let refuse: Error | null = null
+// drop: thrown after the events, as a stream the network cut.
+let drop: Error | null = null
 const windows: Record<string, Chat> = {}
 
 function chat(ids: number[], more = false): Chat {
@@ -28,6 +32,7 @@ vi.mock('./capi', () => ({
     calls.push({ path, body })
     if (refuse) throw refuse
     for (const e of events) on(e)
+    if (drop) throw drop
   }),
 }))
 
@@ -48,6 +53,8 @@ beforeEach(() => {
   calls.length = 0
   events = []
   refuse = null
+  drop = null
+  vi.mocked(capi.chat).mockClear()
   for (const k of Object.keys(windows)) delete windows[k]
   vi.stubGlobal('crypto', { randomUUID: () => 'key-1' })
 })
@@ -162,6 +169,49 @@ describe('the chat store', () => {
     expect(s.state.live).toBeNull()
     expect(s.state.thread.turns.length).toBe(1)
     expect(s.state.error).toBe('The chat is answering')
+  })
+
+  it('shows the saved answer when the stream drops after the turn was taken', async () => {
+    windows[`${FIRST}:0`] = chat([1])
+    const { s } = made()
+    await s.open(7)
+    events = [{ type: 'run', run: { id: 20, prompt: 2, model: 'standin', state: 'running', steps: 0, tokensIn: 0, tokensOut: 0 } }, { type: 'text', text: 'Half an ' }]
+    drop = new TypeError('Load failed')
+    windows['1:0'] = chat([2])
+    // Still answering on the server at first: read again until it ends.
+    vi.mocked(capi.chat).mockImplementationOnce(async () => ({ ...chat([2]), busy: true }))
+    vi.useFakeTimers()
+    try {
+      const p = s.send({ text: 'q2' })
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(await p).toBe('')
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(s.state.error).toBe('')
+    expect(s.state.live).toBeNull()
+    expect(s.state.thread.turns.map((t) => t.key)).toEqual([1, 2])
+    expect(vi.mocked(capi.chat).mock.calls.length).toBe(3)
+  })
+
+  it('says why a dropped stream failed only when the chat cannot be read either', async () => {
+    windows[`${FIRST}:0`] = chat([1])
+    const { s } = made()
+    await s.open(7)
+    events = [{ type: 'run', run: { id: 20, prompt: 2, model: 'standin', state: 'running', steps: 0, tokensIn: 0, tokensOut: 0 } }]
+    drop = new TypeError('Load failed')
+    vi.mocked(capi.chat).mockImplementationOnce(async () => { throw new TypeError('Load failed') })
+    expect(await s.send({ text: 'q2' })).toBe('')
+    expect(s.state.error).toBe('The Copilot could not be reached')
+  })
+
+  it('continues the answer of a turn', async () => {
+    windows[`${FIRST}:0`] = chat([1, 2])
+    windows['1:0'] = chat([2])
+    const { s } = made()
+    await s.open(7)
+    await s.cont(1)
+    expect(calls[0]).toEqual({ path: '/copilot/chats/7/runs/20/continue', body: {} })
   })
 
   it('stops through the server, from any tab', async () => {

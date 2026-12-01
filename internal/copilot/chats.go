@@ -122,6 +122,11 @@ type RunInfo struct {
 	// (Error says why).
 	State string `json:"state" enum:"running,waiting,done,stopped,failed"`
 	Error string `json:"error,omitempty"`
+	// Unfinished (done only): it answered from what it had found when it
+	// reached the turn's step limit, its time or the context budget, and
+	// can be continued (POST .../runs/{run}/continue), as a stopped or
+	// failed run can; absent when it finished.
+	Unfinished string `json:"unfinished,omitempty" enum:"steps,time,context"`
 	// FirstMs and TookMs: ms from the send to its first word and to its
 	// end.
 	FirstMs int `json:"firstMs,omitempty"`
@@ -405,6 +410,15 @@ func (s *Service) view(ctx context.Context, r store.CopilotChat, owner bool, v V
 	return c, nil
 }
 
+// joinCut is an answer cut off and the words that carried it on: joined
+// with a space unless either side brings one.
+func joinCut(cut, rest string) string {
+	if cut == "" || strings.TrimRight(cut, " \n\t") != cut || strings.TrimLeft(rest, " \n\t") != rest {
+		return cut + rest
+	}
+	return cut + " " + rest
+}
+
 // runItems are one run's answers, steps and actions as drawn; started
 // is when the run began, for each step's At.
 func (s *Service) runItems(run int64, started time.Time, msgs []store.CopilotMessage, byCall map[string]store.CopilotAction) []ChatItem {
@@ -415,13 +429,26 @@ func (s *Service) runItems(run int64, started time.Time, msgs []store.CopilotMes
 			results[m.ToolCallID] = m
 		}
 	}
+	// cut: the last item is an answer the stop cut off, which the next
+	// answer of the run carries on (Continue): drawn as one answer.
+	cut := false
 	for _, m := range msgs {
 		if m.Role != "assistant" {
 			continue
 		}
+		merge := cut && m.Content != ""
+		cut = false
+		if merge {
+			prev := &out[len(out)-1]
+			prev.Text = joinCut(prev.Text, m.Content)
+			prev.Reasoning += m.Reasoning
+			cut = m.Note == noteCut
+			m.Content, m.Reasoning = "", ""
+		}
 		// The reasoning before a tool call is kept too: a chat read back
 		// shows what was shown while it was written (folded "Thought").
 		if m.Content != "" || m.Reasoning != "" {
+			cut = m.Note == noteCut && m.Content != ""
 			it := ChatItem{Kind: "answer", ID: idStr(m.ID), Text: m.Content, Reasoning: m.Reasoning, Model: m.Model, Run: run}
 			if m.FirstMs != nil {
 				it.FirstMs = int(*m.FirstMs)
@@ -453,7 +480,7 @@ func (s *Service) runItems(run int64, started time.Time, msgs []store.CopilotMes
 // runInfo is a run as listed. A run still marked running in a chat no
 // turn holds broke off (its server stopped): it shows as stopped.
 func runInfo(r store.CopilotTreeRow, busy bool) RunInfo {
-	ri := RunInfo{ID: r.ID, Prompt: r.PromptID, Model: r.Model, State: r.State, Error: r.Error, Steps: int(r.Steps),
+	ri := RunInfo{ID: r.ID, Prompt: r.PromptID, Model: r.Model, State: r.State, Error: r.Error, Unfinished: r.Unfinished, Steps: int(r.Steps),
 		TokensIn: int(r.TokensIn), TokensOut: int(r.TokensOut), Cost: r.Cost, CreatedAt: r.CreatedAt}
 	if r.FirstMs != nil {
 		ri.FirstMs = int(*r.FirstMs)

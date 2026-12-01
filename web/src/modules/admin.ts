@@ -11,8 +11,9 @@ export const admin: HearthModule = {
   visible: (u) => u.isAdmin || u.groupAdmin,
   screen: lazyNamed(() => import('../shell/Sections'), 'AdminScreen'),
   admin: [
-    // How the server and Hearth are doing (internal/sysinfo).
-    { id: 'system', title: 'System', icon: 'activity', order: 5, component: lazyNamed(() => import('../screens/admin/System'), 'System') },
+    // How the server and Hearth are doing (internal/sysinfo); after Users,
+    // which stays the section Administration opens on.
+    { id: 'system', title: 'System', icon: 'activity', order: 12, component: lazyNamed(() => import('../screens/admin/System'), 'System') },
     { id: 'users', title: 'Users', icon: 'user', order: 10, component: lazyNamed(sections, 'UsersSection') },
     { id: 'invites', title: 'Invitations', icon: 'mail', order: 15, groupAdmins: true, component: lazyNamed(sections, 'Invites') },
     { id: 'security', title: 'Security', icon: 'shield', order: 25, component: lazyNamed(sections, 'Security') },

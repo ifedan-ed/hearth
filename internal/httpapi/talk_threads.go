@@ -3,10 +3,12 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"hearth/internal/index"
 	"hearth/internal/talk"
 )
 
@@ -69,8 +71,69 @@ type talkScheduleEditInput struct {
 	}
 }
 
+type talkMediaInput struct {
+	Room   int64  `path:"room"`
+	Kind   string `query:"kind" enum:"media,file,voice"`
+	Before int64  `query:"before" minimum:"0" doc:"Messages before this sequence number; 0 for the newest"`
+	Limit  int    `query:"limit" minimum:"1" maximum:"200" default:"60"`
+}
+
+type talkSectionsInput struct {
+	File int64 `query:"file" minimum:"1"`
+}
+
+type talkSectionsOutput struct {
+	Body struct {
+		State    string          `json:"state" enum:"ready,waiting,skipped,failed,none"`
+		Sections []index.Section `json:"sections"`
+	}
+}
+
+type talkFavouriteInput struct {
+	Room int64 `path:"room"`
+	Body struct {
+		On bool `json:"on"`
+	}
+}
+
 func (s *Server) registerTalkThreads(need func() error) {
 	tags := []string{"talk"}
+
+	register(s, huma.Operation{OperationID: "talk-favourite", Method: http.MethodPut, Path: "/talk/rooms/{room}/favourite", Tags: tags,
+		Summary: "Put a chat among the person's favourites (listed first) or take it out"}, TalkRoom,
+		func(ctx context.Context, in *talkFavouriteInput) (*empty, error) {
+			return nil, s.talk.SetFavourite(ctx, talkPerson(principal(ctx)), in.Room, in.Body.On)
+		})
+
+	// The smart picker's "Link to office document section": a document's
+	// headings from the content index, as the person (the index's source
+	// checks they may read it).
+	register(s, huma.Operation{OperationID: "talk-sections", Method: http.MethodGet, Path: "/talk/sections", Tags: tags,
+		Summary: "A document's headings, for a link to one of them"}, Browser,
+		func(ctx context.Context, in *talkSectionsInput) (*talkSectionsOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			out := &talkSectionsOutput{}
+			if s.content == nil {
+				out.Body.State, out.Body.Sections = "none", []index.Section{}
+				return out, nil
+			}
+			in2, secs, err := s.content.Sections(ctx, viewer(principal(ctx)), "file", strconv.FormatInt(in.File, 10), 300)
+			out.Body.State, out.Body.Sections = in2.State, secs
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-media-page", Method: http.MethodGet, Path: "/talk/rooms/{room}/media", Tags: tags,
+		Summary: "The sealed messages of one of the chat details' sections (media, files, voice messages), newest first"}, TalkRoom,
+		func(ctx context.Context, in *talkMediaInput) (*talkPageOutput, error) {
+			before := in.Before
+			if before == 0 {
+				before = 1 << 62
+			}
+			p, err := s.talk.MediaPage(ctx, in.Room, in.Kind, before, in.Limit)
+			return &talkPageOutput{Body: p}, err
+		})
 
 	register(s, huma.Operation{OperationID: "talk-thread", Method: http.MethodGet, Path: "/talk/rooms/{room}/threads/{root}", Tags: tags,
 		Summary: "A thread: its root, the replies and the reactions on them, oldest first, with their senders' keys"}, TalkRoom,

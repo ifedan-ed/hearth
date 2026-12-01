@@ -467,6 +467,7 @@ func TestCopilotAccessMatrix(t *testing.T) {
 		{"DELETE", "/copilot/chats/" + id, nil},
 		{"POST", "/copilot/chats/" + id + "/regenerate", map[string]any{"message": c.Turns[0].Message}},
 		{"POST", "/copilot/chats/" + id + "/actions/1", map[string]any{"run": true}},
+		{"POST", "/copilot/chats/" + id + "/runs/" + itoa(c.Turns[0].Run) + "/continue", nil},
 		{"POST", "/copilot/chats/" + id + "/runs/" + itoa(c.Turns[0].Run) + "/save", map[string]any{"format": "md"}},
 		{"PATCH", "/copilot/folders/" + folder, map[string]any{"name": "x"}},
 		{"DELETE", "/copilot/folders/" + folder, nil},

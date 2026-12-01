@@ -507,6 +507,8 @@ func (s *Service) Voice(ctx context.Context, userID int64) (model, voice string,
 
 // turnConfig is what a person's turn runs with.
 type turnConfig struct {
+	// policy is the organisation's AI policy the turn runs under (O8).
+	policy orgpolicy.AI
 	// model is the person's (or the admins') model; titleModel names new
 	// chats ("": by their first words).
 	model, titleModel string
@@ -634,6 +636,7 @@ func (s *Service) turnSettings(ctx context.Context, p Person, key string) (turnC
 		return turnConfig{}, err
 	}
 	pol := orgpolicy.AI{CopilotOff: row.PolicyOff, Models: pmodels, NoWebSearch: row.PolicyNoWeb, OffAreas: row.PolicyAreas}
+	c.policy = pol
 	if err := c.underPolicy(pol); err != nil {
 		return turnConfig{}, err
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -36,11 +35,12 @@ import (
 // some.
 
 const (
-	// maxSteps bounds the model calls of one turn: a model that keeps
-	// calling tools is stopped and says so. 16, not 10 (Maintainer,
-	// 2026-11-28): with reasoning on, 14 of 108 evaluation questions hit
-	// 10 steps while still finding what they needed; simple turns take
-	// one or two steps, so the higher bound costs them nothing.
+	// maxSteps bounds the model calls of one turn: the last one is the
+	// wrap-up (wrapup.go), which answers from what was found without
+	// calling tools. 16, not 10 (Maintainer, 2026-11-28): with reasoning on,
+	// 14 of 108 evaluation questions hit 10 steps while still finding what
+	// they needed; simple turns take one or two steps, so the higher bound
+	// costs them nothing.
 	maxSteps = 16
 	// holdFor is how long a turn holds its chat; a turn that crashed
 	// frees it after this.
@@ -428,7 +428,7 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 		return err
 	}
 	if waiting > 0 {
-		s.finish(bg, tn.run, "waiting", "", runTotals{}, start)
+		s.finish(bg, tn.run, "waiting", "", "", runTotals{}, start)
 		emit(TurnEvent{Type: "done", Waiting: true})
 		return nil
 	}
@@ -487,9 +487,11 @@ func (t *runTotals) add(m llm.ModelInfo, u llm.Usage) {
 	}
 }
 
-// finish records how a run (or this part of it, after a decision) ended.
-func (s *Service) finish(ctx context.Context, run int64, state, reason string, t runTotals, start time.Time) RunInfo {
-	arg := store.FinishCopilotRunParams{ID: run, State: state, Error: reason, TookMs: int32(s.now().Sub(start).Milliseconds()),
+// finish records how a run (or this part of it, after a decision) ended;
+// unfinished says why it answered before it had finished looking ("":
+// it finished).
+func (s *Service) finish(ctx context.Context, run int64, state, reason, unfinished string, t runTotals, start time.Time) RunInfo {
+	arg := store.FinishCopilotRunParams{ID: run, State: state, Error: reason, Unfinished: unfinished, TookMs: int32(s.now().Sub(start).Milliseconds()),
 		Steps: int32(t.steps), TokensIn: int32(t.in), TokensOut: int32(t.out)}
 	if t.first > 0 {
 		arg.FirstMs = new(int32(t.first))
@@ -500,7 +502,7 @@ func (s *Service) finish(ctx context.Context, run int64, state, reason string, t
 	if err := s.q.FinishCopilotRun(ctx, arg); err != nil {
 		s.log.ErrorContext(ctx, "copilot: finish run", "run", run, "err", err)
 	}
-	ri := RunInfo{ID: run, State: state, Error: reason, FirstMs: t.first, TookMs: int(arg.TookMs), Steps: t.steps, TokensIn: t.in, TokensOut: t.out}
+	ri := RunInfo{ID: run, State: state, Error: reason, Unfinished: unfinished, FirstMs: t.first, TookMs: int(arg.TookMs), Steps: t.steps, TokensIn: t.in, TokensOut: t.out}
 	if t.priced {
 		ri.Cost = &t.cost
 	}
@@ -510,8 +512,10 @@ func (s *Service) finish(ctx context.Context, run int64, state, reason string, t
 
 // loop asks the model, runs the tools it calls and asks again, until it
 // answers or proposes an action. The run can be stopped (Stop, or the
-// request going away): what was written so far is kept and the run is
-// marked stopped.
+// request going away): what was written so far is kept, marked as cut
+// off, and the run is marked stopped. The turn's last allowed call, a
+// call after its time or one over the context budget is the wrap-up
+// (wrapup.go): an answer from what was found, never nothing.
 func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) error {
 	ctx, untrack := s.stops.track(ctx, tn.run)
 	defer untrack()
@@ -525,7 +529,7 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 	bg := context.WithoutCancel(ctx)
 	var totals runTotals
 	end := func(state, reason string, waiting bool) {
-		ri := s.finish(bg, tn.run, state, reason, totals, start)
+		ri := s.finish(bg, tn.run, state, reason, "", totals, start)
 		ri.Prompt, ri.Model = tn.prompt, tn.model.Name
 		emit(TurnEvent{Type: "done", FirstMs: totals.first, Waiting: waiting, Run: &ri})
 	}
@@ -538,7 +542,10 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 	}
 	h := &historian{s: s, p: tn.p, model: tn.model.Name, vision: tn.model.Vision, known: tn.model.Vision}
 	pics := chatPictures{s: s, chat: tn.chatID, user: tn.p.ID}
-	for range maxSteps {
+	// silent: the model ended after its tools without a word (some models
+	// do); it is asked once to answer from the results (wrapEmpty).
+	silent := false
+	for call := 0; ; call++ {
 		rows, err := s.q.CopilotPath(ctx, tn.run)
 		if err != nil {
 			return s.broke(bg, ctx, tn, totals, start, err, end)
@@ -559,6 +566,17 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 		}
 		system := s.system(ctx, tn.p, tn.page, offer.Actions, attached) + documentRule(tn.document) + books
 		msgs = append([]llm.Message{{Role: llm.RoleSystem, Content: system}}, msgs...)
+		req := llm.Request{Model: tn.model.Name, Messages: msgs, Tools: offer.Tools}
+		// The wrap-up keeps the tools declared (the same request
+		// beginning, so the prompt cache holds) and may not call them.
+		wrap := wrapReason(call, s.now().Sub(start), h.results)
+		if wrap == "" && silent {
+			wrap = wrapEmpty
+		}
+		if wrap != "" {
+			req.Messages = append(req.Messages, llm.Message{Role: llm.RoleUser, Content: wrapUpText(wrap)})
+			req.ToolChoice = llm.ToolsNone
+		}
 		var firstAt time.Time
 		var partial, thought strings.Builder
 		mark := func() {
@@ -570,7 +588,7 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 				}
 			}
 		}
-		resp, err := s.llm.Chat(ctx, llm.Request{Model: tn.model.Name, Messages: msgs, Tools: offer.Tools}, llm.Stream{
+		resp, err := s.llm.Chat(ctx, req, llm.Stream{
 			Reasoning: func(t string) { mark(); thought.WriteString(t); emit(TurnEvent{Type: "reasoning", Text: t}) },
 			Text:      func(t string) { mark(); partial.WriteString(t); emit(TurnEvent{Type: "text", Text: t}) },
 		})
@@ -579,10 +597,12 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 		}
 		if err != nil {
 			if ctx.Err() != nil {
-				// Stopped: what was written is kept, as written.
+				// Stopped: what was written is kept, as written, marked
+				// cut off so Continue carries it on.
 				if partial.Len() > 0 || thought.Len() > 0 {
 					if _, err := s.q.AddCopilotMessage(bg, store.AddCopilotMessageParams{ChatID: tn.chatID, RunID: &tn.run, Role: "assistant",
-						Content: partial.String(), Reasoning: thought.String(), ToolCalls: []byte("[]"), Model: tn.model.Name, FirstMs: firstMs(totals.first)}); err != nil {
+						Content: partial.String(), Reasoning: thought.String(), ToolCalls: []byte("[]"), Model: tn.model.Name, Note: noteCut,
+						FirstMs: firstMs(totals.first)}); err != nil {
 						return err
 					}
 				}
@@ -593,6 +613,13 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 		}
 		s.price(bg, &tn.model)
 		totals.add(tn.model, resp.Usage)
+		if wrap != "" {
+			return s.wrapped(bg, tn, rows, resp, wrap, totals, start, emit)
+		}
+		if len(resp.Message.ToolCalls) == 0 && strings.TrimSpace(resp.Message.Content) == "" && call > 0 && !silent {
+			silent = true // not stored: the next call asks for the answer
+			continue
+		}
 		calls := make([]storedCall, len(resp.Message.ToolCalls))
 		for i, tc := range resp.Message.ToolCalls {
 			calls[i] = storedCall(tc)
@@ -618,14 +645,31 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 			end("waiting", "", true)
 			return nil
 		}
-		start = s.now()
 	}
-	msg := fmt.Sprintf("I stopped after %d steps without an answer. Ask again, more narrowly.", maxSteps)
-	if _, err := s.q.AddCopilotMessage(bg, store.AddCopilotMessageParams{ChatID: tn.chatID, RunID: &tn.run, Role: "assistant", Content: msg, ToolCalls: []byte("[]"), Model: tn.model.Name}); err != nil {
+}
+
+// wrapped stores the wrap-up's answer and ends the run as done but
+// unfinished (why: reason), so the chat offers to go on; after a silent
+// end (wrapEmpty) it is simply done. Tool calls the
+// model made anyway are dropped; an empty answer gets Hearth's own line
+// naming where the turn looked (lookedIn), streamed like the model's.
+func (s *Service) wrapped(bg context.Context, tn turn, rows []store.CopilotPathRow, resp llm.Response, reason string, totals runTotals, start time.Time, emit Emit) error {
+	text := resp.Message.Content
+	if strings.TrimSpace(text) == "" {
+		text = s.lookedIn(rows)
+		emit(TurnEvent{Type: "text", Text: text})
+	}
+	unfinished := reason
+	if reason == wrapEmpty {
+		unfinished = "" // it had finished looking
+	}
+	if _, err := s.q.AddCopilotMessage(bg, store.AddCopilotMessageParams{ChatID: tn.chatID, RunID: &tn.run, Role: "assistant", Content: text,
+		Reasoning: resp.Message.Reasoning, ToolCalls: []byte("[]"), Model: tn.model.Name, Note: unfinished, FirstMs: firstMs(totals.first)}); err != nil {
 		return err
 	}
-	emit(TurnEvent{Type: "text", Text: msg})
-	end("done", "", false)
+	ri := s.finish(bg, tn.run, "done", "", unfinished, totals, start)
+	ri.Prompt, ri.Model = tn.prompt, tn.model.Name
+	emit(TurnEvent{Type: "done", FirstMs: totals.first, Run: &ri})
 	return nil
 }
 
@@ -655,7 +699,7 @@ func (s *Service) broke(bg, ctx context.Context, tn turn, t runTotals, start tim
 		end("stopped", "", false)
 		return nil
 	}
-	s.finish(bg, tn.run, "failed", "Hearth could not go on with this answer", t, start)
+	s.finish(bg, tn.run, "failed", "Hearth could not go on with this answer", "", t, start)
 	return err
 }
 
@@ -672,7 +716,7 @@ func (s *Service) failed(bg, ctx context.Context, tn turn, t runTotals, start ti
 		end("failed", reason, false)
 		return nil
 	}
-	s.finish(bg, tn.run, "failed", "The model could not be reached", t, start)
+	s.finish(bg, tn.run, "failed", "The model could not be reached", "", t, start)
 	return err
 }
 
@@ -680,8 +724,10 @@ func (s *Service) failed(bg, ctx context.Context, tn turn, t runTotals, start ti
 // stored for the person to decide; the reads run together through the
 // runner (side by side, each under its own time limit), each step line
 // updated as its call ends. Every call gets its result stored, a
-// failure's too, since the model's next request must answer every call.
-// waiting: an action waits for the person.
+// failure's too, since the model's next request must answer every call;
+// a step stopped part way stores the results that had come, and the
+// calls cut short read as such (historian.go). waiting: an action waits
+// for the person.
 func (s *Service) step(ctx context.Context, tn turn, cites *citations, pics tool.Pictures, calls []storedCall, emit Emit) (bool, error) {
 	results := make([]*tool.Outcome, len(calls))
 	waiting := false
@@ -742,24 +788,37 @@ func (s *Service) step(ctx context.Context, tn turn, cites *citations, pics tool
 			st.State, st.Note, st.View = o.State, o.Note, o.View
 			emit(TurnEvent{Type: "step", Step: &st})
 		})
+		for j, o := range outs {
+			if o.State != "" {
+				results[readAt[j]] = &o
+			}
+		}
 		if err != nil {
+			// Stopped part way: what the calls that finished found is
+			// kept, so going on (Continue) does not search it again; the
+			// rest read as cut short (historian.go).
+			if err := s.store(context.WithoutCancel(ctx), tn, calls, results); err != nil {
+				s.log.ErrorContext(ctx, "copilot: keep a stopped step's results", "run", tn.run, "err", err)
+			}
 			return false, err
 		}
-		for j, o := range outs {
-			results[readAt[j]] = &o
-		}
 	}
-	bg := context.WithoutCancel(ctx)
+	return waiting, s.store(context.WithoutCancel(ctx), tn, calls, results)
+}
+
+// store keeps a step's results, each under its call (nil: none, an
+// action waiting or a call cut short).
+func (s *Service) store(bg context.Context, tn turn, calls []storedCall, results []*tool.Outcome) error {
 	for i, r := range results {
 		if r == nil {
-			continue // an action waiting
+			continue
 		}
 		if _, err := s.q.AddCopilotMessage(bg, store.AddCopilotMessageParams{ChatID: tn.chatID, RunID: &tn.run, Role: "tool", Content: r.Text, ToolCalls: []byte("[]"),
 			ToolCallID: calls[i].ID, ToolName: calls[i].Name, Note: r.Note, View: r.View, Pictures: r.Pictures}); err != nil {
-			return false, err
+			return err
 		}
 	}
-	return waiting, nil
+	return nil
 }
 
 func nonZero(n int64) *int64 {
