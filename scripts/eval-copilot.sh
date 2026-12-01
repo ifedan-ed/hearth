@@ -17,6 +17,12 @@
 #                  proxy that records tokens, time and cost
 #   --slice N      only a slice of N documents and a third of the questions,
 #                  without mail (CI; no Dovecot is started)
+#   --hard         the hard cases instead (corpus/hard.go: an answer that is
+#                  nowhere, one spread over mail and the calendar, a very
+#                  long thread, a question naming no place), their few
+#                  messages and events added to the corpus; with --answers.
+#                  The results go to results/<date>-hard-<label>.json
+#                  (--label, default run).
 #   --check        fail when the run scores under
 #                  docs/bench/copilot-eval/thresholds.json
 #   --general      the general-questions set instead (scripts/copilot-eval/
@@ -45,7 +51,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 
-arm=1 reranker=none mode=retrieval slice=0 check=false general=false label=run
+arm=1 reranker=none mode=retrieval slice=0 check=false general=false hard=false label=run
 while [ $# -gt 0 ]; do
   case "$1" in
     --general) general=true mode=answers arm=3 slice=-1 ;;
@@ -55,6 +61,7 @@ while [ $# -gt 0 ]; do
     --answers) mode=answers ;;
     --slice) slice=$2; shift ;;
     --check) check=true ;;
+    --hard) hard=true ;;
     *) echo "eval-copilot.sh: unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -148,17 +155,20 @@ if $general; then
 fi
 wait=()
 [ "$arm" -ge 2 ] && wait=(-wait-index)
-"$ev" load -url "http://localhost:$port" -admin-password "$E2E_ADMIN_PASSWORD" -password "$pw" -imap "$imap" -slice "$slice" "${wait[@]}"
+hardflag=()
+$hard && hardflag=(-hard)
+"$ev" load -url "http://localhost:$port" -admin-password "$E2E_ADMIN_PASSWORD" -password "$pw" -imap "$imap" -slice "$slice" "${wait[@]}" "${hardflag[@]}"
 
 if [ "$slice" = 0 ]; then
   mkdir -p docs/bench/copilot-eval/results
   tag=
   [ "$embed" = standin-embed ] && tag=-standin
   out=docs/bench/copilot-eval/results/$(date +%F)-arm$arm-$reranker-$mode$tag.json
+  $hard && out=docs/bench/copilot-eval/results/$(date +%F)-hard-$label.json
 else
   out=$work/slice.json
 fi
-args=(-url "http://localhost:$port" -password "$pw" -arm "$arm" -reranker "$reranker" -embed "$embed" -slice "$slice" -out "$out")
+args=(-url "http://localhost:$port" -password "$pw" -arm "$arm" -reranker "$reranker" -embed "$embed" -slice "$slice" -out "$out" "${hardflag[@]}")
 [ "$mode" = answers ] && args+=(-model "$EVAL_MODEL" -proxy-log "$work/proxy.log")
 "$ev" "$mode" "${args[@]}"
 echo "results: $out"

@@ -9,11 +9,13 @@ import { ago } from '../../lib/format'
 import { Link, match, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import type { ScreenProps } from '../../shell/modules'
+import { DropOverlay, useFileDrop } from '../../ui/dropzone'
 import { Icon } from '../../ui/icons'
+import { captureDrop } from '../files/dropcapture'
 import { AppFrame } from '../../ui/layout'
-import { Avatar, Badge, Button, Empty, ErrorText, IconButton, Loading } from '../../ui/ui'
+import { Avatar, Badge, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { useScrollWindow } from '../../ui/scrollwindow'
-import { asksCopilot, closeRoom, older, open, openRoom, react, send, typing, useRoomMessages, useTalk, wire, type Call, type Msg, type Reaction, type Room } from './store'
+import { asksCopilot, closeRoom, older, open, openRoom, react, refresh, send, typing, useRoomMessages, useTalk, wire, type Call, type Msg, type Reaction, type Room } from './store'
 import { MessageText, plainText } from './text'
 import './talk.css'
 
@@ -56,9 +58,15 @@ const ThreadsView = lazy(() => loadThread().then((m) => ({ default: m.ThreadsVie
 const loadLater = () => import('./later-ui')
 const SendLater = lazy(() => loadLater().then((m) => ({ default: m.SendLater })))
 const ScheduledPanel = lazy(() => loadLater().then((m) => ({ default: m.ScheduledPanel })))
+// Recording a voice message (voice.tsx): fetched when the microphone is
+// first pointed at or pressed.
+const loadVoice = () => import('./voice')
+const Recorder = lazy(() => loadVoice().then((m) => ({ default: m.Recorder })))
 // The composer's + menu (plus.tsx): what can be put into the chat.
 const loadPlus = () => import('./plus')
 const PlusMenu = lazy(() => loadPlus().then((m) => ({ default: m.PlusMenu })))
+// The smart picker ("/" in an empty composer, or the + menu).
+const SmartPicker = lazy(() => import('./picker'))
 
 // Picking: the picker is open for the composer or for a message's
 // reaction; media: the GIFs, stickers and xkcd picker (with /xkcd's words).
@@ -110,7 +118,7 @@ export default function Talk({ boot, path }: ScreenProps) {
             : link ? <Suspense fallback={<Loading />}>{st.status === 'ready' ? <JoinLink token={link} /> : <Loading />}</Suspense>
             : roomId && room ? <RoomPane key={roomId} room={room} me={user.id} copilot={boot.copilot && !guest} calls={st.calls} /> : roomId && st.status === 'ready' ? (
               <Empty icon="chat" text="This chat is not there" />
-            ) : roomId ? <Loading /> : <div className="talk-none"><Icon name="chat" size={48} /></div>}
+            ) : roomId ? <Loading /> : <div className="talk-none"><span className="talk-none-mark"><Icon name="chat" size={40} /></span></div>}
         </section>
       </div>
       {(menu || making) && <Suspense fallback={null}><Making menu={menu} making={making} guest={guest} closeMenu={() => setMenu(null)} onMake={setMaking} /></Suspense>}
@@ -135,12 +143,15 @@ function RoomList({ rooms, status, error, selected, threads, onNew }: {
   const win = useScrollWindow(box, shown.length, ROW)
   return (
     <>
+      <div className="talk-list-title">
+        <h2>Chats</h2>
+        <IconButton icon="plus" label="New" aria-haspopup="menu" onPointerEnter={loadPanels} onFocus={loadPanels} onClick={onNew} />
+      </div>
       <div className="talk-list-head">
         <div className="search-field">
           <Icon name="search" size={18} />
           <input type="search" placeholder="Search chats" aria-label="Search chats" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <IconButton icon="plus" label="New" aria-haspopup="menu" onPointerEnter={loadPanels} onFocus={loadPanels} onClick={onNew} />
       </div>
       <Link href="/talk/threads" className={`talk-row talk-threads-row${threads ? ' active' : ''}${threadUnread ? ' unread' : ''}`} aria-current={threads ? 'page' : undefined}
         onPointerEnter={loadThread} onFocus={loadThread}>
@@ -149,7 +160,7 @@ function RoomList({ rooms, status, error, selected, threads, onNew }: {
         {threadUnread > 0 && <span className="talk-unread" aria-label={`${threadUnread} unread`}>{threadUnread > 99 ? '99+' : threadUnread}</span>}
       </Link>
       {status === 'error' && <div className="talk-list-error"><ErrorText error={new Error(error)} /><Button onClick={() => location.reload()}>Try again</Button></div>}
-      {(status === 'opening' || status === 'idle') && !rooms.length ? <Loading /> : shown.length === 0 && status === 'ready' ? (
+      {(status === 'opening' || status === 'idle') && !rooms.length ? <ListSkeleton /> : shown.length === 0 && status === 'ready' ? (
         <div className="talk-list-empty"><Empty icon="chat" text={q ? 'No chat matches' : 'No chats yet'}>{!q && <Button kind="primary" icon="plus" aria-haspopup="menu" onClick={onNew}>New</Button>}</Empty></div>
       ) : (
         <div ref={box} className="talk-list" role="list" aria-label="Chats">
@@ -159,6 +170,21 @@ function RoomList({ rooms, status, error, selected, threads, onNew }: {
         </div>
       )}
     </>
+  )
+}
+
+// ListSkeleton stands for the list while it first loads: rows of the
+// same size, so nothing moves when the chats come.
+function ListSkeleton() {
+  return (
+    <div className="talk-list" aria-busy="true" aria-label="Loading">
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <div key={i} className="talk-row talk-row-skeleton" aria-hidden>
+          <span className="talk-sk talk-sk-av" />
+          <span className="talk-row-text"><span className="talk-sk talk-sk-line" /><span className="talk-sk talk-sk-line short" /></span>
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -173,6 +199,7 @@ const RoomRow = memo(function RoomRow({ r, active }: { r: Room; active: boolean 
       <span className="talk-row-text">
         <span className="talk-row-top">
           <span className="talk-row-name">{name}</span>
+          {r.favourite && <Icon name="starFilled" size={14} />}
           {r.last && <time className="talk-row-time" dateTime={r.lastAt}>{shortTime(r.lastAt)}</time>}
         </span>
         <span className="talk-row-bottom">
@@ -205,6 +232,15 @@ export function RoomAvatar({ r, size, link }: { r: Pick<Room, 'id' | 'kind' | 'p
 // yet who came by its link.
 export const pictureUrl = (room: number, stamp: number, link?: string) =>
   `/api/v1/talk/pictures/${room}?v=${stamp}${link ? `&link=${link}` : ''}`
+
+// sendFiles sends files from the device into a chat (dropped or pasted),
+// one after another, as Upload from device does.
+function sendFiles(room: number, files: File[], thread = 0) {
+  if (!files.length) return
+  void import('./attach').then(async (a) => {
+    for (const f of files) await a.sendDeviceFile(room, f, thread).catch((e: Error) => toast(e.message || 'Not sent'))
+  })
+}
 
 // clearField empties the composer after its text went another way (sent
 // later), as a send does.
@@ -242,6 +278,14 @@ function presenceLine(r: Room): string {
 export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; me: number; copilot: boolean; embedded?: boolean; calls?: boolean }) {
   const msgs = useRoomMessages(room.id)
   const [details, setDetails] = useState(false)
+  // Finding words among the messages loaded (they are opened here only).
+  const [finding, setFinding] = useState<string | null>(null)
+  // The message a reply quotes, shown over the composer until sent.
+  const [quote, setQuote] = useState<Quote | null>(null)
+  const onQuote = useCallback((q: Quote) => {
+    setQuote(q)
+    requestAnimationFrame(() => composer.current?.focus())
+  }, [])
   // The thread open beside the chat (?thread=<root>), or a new one.
   const search = useSearch()
   const linked = Number(new URLSearchParams(search).get('thread')) || 0
@@ -259,6 +303,8 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
   const [plus, setPlus] = useState<DOMRect | null>(null)
   const [later, setLater] = useState<{ anchor: DOMRect; text: string } | null>(null)
   const [scheduled, setScheduled] = useState(false)
+  const [picker, setPicker] = useState(false)
+  const gifs = () => composer.current && setMedia({ anchor: composer.current.getBoundingClientRect(), tab: 'gifs' })
   const [picking, setPicking] = useState<Picking | null>(null)
   const [media, setMedia] = useState<Media | null>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
@@ -268,34 +314,59 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
     void openRoom(room.id)
     return () => closeRoom(room.id)
   }, [room.id])
+  // Files dropped on the chat or pasted into the composer go as Upload
+  // from device does (attach.ts, fetched then); a folder cannot.
+  const zone = useFileDrop((dt) => {
+    const dropped = captureDrop(dt)
+    if (dropped.some((d) => d.entry?.isDirectory)) toast('Folders cannot be attached')
+    sendFiles(room.id, dropped.flatMap((d) => (d.entry?.isDirectory || !d.file ? [] : [d.file])))
+  }, room.kind !== 'file')
   return (
-    <div className="talk-room">
+    <div className="talk-room" {...zone.area}>
+      {zone.over !== null && <DropOverlay text="Attach" />}
       {!embedded && <header className="talk-room-head">
-        <span className="only-phone"><IconButton icon="back" label="Back to chats" onClick={() => navigate('/talk')} /></span>
-        <RoomAvatar r={room} size={36} />
-        <div className="talk-room-title">
-          <h1>{roomName(room)}</h1>
-          <span className="talk-room-sub">{presenceLine(room)}</span>
+        <span className="only-phone"><IconButton icon="chevronLeft" label="Back to chats" className="icon-btn talk-back" onClick={() => navigate('/talk')} /></span>
+        {/* The name opens the details too, as a phone's chat apps do (the
+            info button is the keyboard's way). */}
+        <div className="talk-room-who" onPointerEnter={loadPanels} onClick={() => setDetails(true)}>
+          <RoomAvatar r={room} size={40} />
+          <span className="talk-room-title">
+            <h1>{roomName(room)}</h1>
+            <span className="talk-room-sub">{presenceLine(room)}</span>
+          </span>
         </div>
         {room.copilot && <span className="talk-copilot-mark" title="Copilot is in this chat"><Badge tone="accent"><Icon name="sparkles" size={14} />Copilot</Badge></span>}
-        {calls && room.kind !== 'self' && !room.call && <>
-          <IconButton icon="phone" label="Call" onPointerEnter={loadCall} onFocus={loadCall} onClick={() => void loadCall().then((c) => c.startCall(room.id, false))} />
+        {calls && room.kind !== 'self' && !room.call && <span className="talk-call-pill">
           <IconButton icon="video" label="Video call" onPointerEnter={loadCall} onFocus={loadCall} onClick={() => void loadCall().then((c) => c.startCall(room.id, true))} />
-        </>}
+          <IconButton icon="phone" label="Call" onPointerEnter={loadCall} onFocus={loadCall} onClick={() => void loadCall().then((c) => c.startCall(room.id, false))} />
+        </span>}
+        <IconButton icon="search" label="Find in chat" aria-pressed={finding !== null} className="icon-btn hide-phone" onClick={() => setFinding(finding === null ? '' : null)} />
+        <IconButton icon={room.favourite ? 'starFilled' : 'star'} label={room.favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={room.favourite}
+          className={`icon-btn hide-phone talk-fav${room.favourite ? ' on' : ''}`} onClick={() => void setFavourite(room.id, !room.favourite)} />
         <IconButton icon="info" label="Chat details" aria-pressed={details} onPointerEnter={loadPanels} onFocus={loadPanels} onClick={() => setDetails(!details)} />
       </header>}
+      {finding !== null && (
+        <div className="talk-find">
+          <div className="search-field">
+            <Icon name="search" size={18} />
+            <input type="search" autoFocus placeholder="Find in chat" aria-label="Find in chat" value={finding} onChange={(e) => setFinding(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && setFinding(null)} />
+          </div>
+        </div>
+      )}
       {calls && room.call && <Suspense fallback={null}><CallStrip room={room} me={me} /></Suspense>}
       <Messages room={room} me={me} msgs={msgs.messages} calls={msgs.calls} reacts={msgs.reacts} more={msgs.more} loading={msgs.loading} onMore={onMore}
-        onThread={room.kind === 'file' ? undefined : openThreadAt} />
+        onThread={room.kind === 'file' ? undefined : openThreadAt} onQuote={onQuote} find={finding ?? ''} />
       {room.waiting && <div className="talk-waiting" role="status">Waiting for a member to share the keys</div>}
       {room.scheduled > 0 && (
         <button type="button" className="talk-scheduled-bar" onPointerEnter={loadLater} onFocus={loadLater} onClick={() => setScheduled(true)}>
           <Icon name="scheduled" size={16} />{room.scheduled === 1 ? '1 scheduled message' : `${room.scheduled} scheduled messages`}
         </button>
       )}
-      <Composer room={room} field={composer} onEmoji={(anchor) => setPicking({ anchor })} onMedia={setMedia} copilot={copilot}
-        onPlus={room.kind === 'file' ? undefined : setPlus} onLater={(anchor, text) => setLater({ anchor, text })} />
-      {plus && <Suspense fallback={null}><PlusMenu anchor={plus} room={room} onClose={() => setPlus(null)} onThread={() => setMaking(true)} /></Suspense>}
+      <Composer room={room} field={composer} onEmoji={(anchor) => setPicking({ anchor })} onMedia={setMedia} copilot={copilot} quote={quote} onQuoteDone={() => setQuote(null)}
+        onPlus={room.kind === 'file' ? undefined : setPlus} onLater={(anchor, text) => setLater({ anchor, text })} onPicker={room.kind === 'file' ? undefined : () => setPicker(true)} />
+      {plus && <Suspense fallback={null}><PlusMenu anchor={plus} room={room} onClose={() => setPlus(null)} onThread={() => setMaking(true)} onGifs={gifs} /></Suspense>}
+      {picker && <Suspense fallback={null}><SmartPicker room={room} onClose={() => setPicker(false)} onGifs={gifs} /></Suspense>}
       {later && (
         <Suspense fallback={null}>
           <SendLater anchor={later.anchor} room={room} text={later.text} onClose={() => setLater(null)}
@@ -327,9 +398,9 @@ const GROUP_GAP = 5 * 60_000
 // an older page added above moves nothing; each row's size is kept by the
 // browser once drawn (content-visibility), so long histories scroll at
 // full speed.
-function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThread }: {
+function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThread, onQuote, find }: {
   room: Room; me: number; msgs: Msg[]; calls: Map<number, Call>; reacts: Map<number, Reaction[]>; more: boolean; loading: boolean; onMore: (seq: number, at: DOMRect) => void
-  onThread?: (root: number) => void
+  onThread?: (root: number) => void; onQuote: (q: Quote) => void; find: string
 }) {
   // On a touch screen a tap on a message shows its reaction button (no
   // hover there); one message at a time.
@@ -348,18 +419,35 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
   useLayoutEffect(() => {
     if (last && last.sender === me && box.current) box.current.scrollTop = 0
   }, [last, me])
+  // Runs of one sender's messages (first: the run's first, last: its
+  // last, which carries the avatar), days apart, and pictures sent one
+  // after another in one run drawn as one grid (on the first's row).
   const rows = useMemo(() => {
-    const out: Array<{ m: Msg; first: boolean; day: string | null }> = []
+    const out: Array<{ m: Msg; first: boolean; last: boolean; day: string | null; grid?: Msg[] }> = []
+    const words = find.trim().toLowerCase()
     let prev: Msg | undefined
     for (const m of msgs) {
+      if (words && !(m.text.toLowerCase().includes(words) || m.rich?.file?.name.toLowerCase().includes(words) || m.rich?.card?.title.toLowerCase().includes(words))) continue
       const d = new Date(m.at)
-      const day = !prev || new Date(prev.at).toDateString() !== d.toDateString() ? d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) : null
-      const first = !!day || !prev || prev.sender !== m.sender || d.getTime() - new Date(prev.at).getTime() > GROUP_GAP
-      out.push({ m, first, day })
+      const day = !prev || new Date(prev.at).toDateString() !== d.toDateString() ? dayLabel(d) : null
+      const first = !!day || !prev || prev.sender !== m.sender || !!prev.notice || d.getTime() - new Date(prev.at).getTime() > GROUP_GAP
+      const before = out[out.length - 1]
+      if (!first && before && picOnly(m) && picOnly(before.m) && !before.m.pending && !m.pending) {
+        before.grid = [...(before.grid ?? []), m]
+        prev = m
+        continue
+      }
+      if (before && first) before.last = true
+      out.push({ m, first, last: false, day })
       prev = m
     }
+    if (out.length) out[out.length - 1].last = true
     return out
-  }, [msgs])
+  }, [msgs, find])
+  // Others' messages carry their avatar in a group (not in a direct chat,
+  // where the header says who).
+  const avatars = room.kind !== 'direct' && room.kind !== 'self'
+  const peerRead = room.kind === 'direct' ? room.peerRead ?? 0 : 0
   const names = useNames(room)
   // Who asked the Copilot for an answer (its message is sent by their
   // device), as its line says.
@@ -367,16 +455,57 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
   return (
     <div ref={box} className="talk-messages" role="log" aria-label="Messages" aria-live="polite">
       <div className="talk-messages-inner">
-        <div ref={top} className="talk-top">{loading && <Loading />}</div>
-        {rows.map(({ m, first, day }) => (
-          <MessageRow key={m.pending || !m.seq ? `c${m.client}` : `s${m.seq}`} m={m} mine={m.sender === me} first={first} day={day}
+        <div ref={top} className="talk-top">{loading && msgs.length > 0 && <Loading />}</div>
+        {loading && !msgs.length && <MessagesSkeleton />}
+        {!loading && !msgs.length && !find && <div className="talk-start"><RoomAvatar r={room} size={64} /><strong>{roomName(room)}</strong></div>}
+        {rows.map(({ m, first, last, day, grid }) => (
+          <MessageRow key={m.pending || !m.seq ? `c${m.client}` : `s${m.seq}`} m={m} mine={m.sender === me} first={first} last={last} day={day} grid={grid}
             name={m.bot || m.notice ? askedBy(m) : room.kind !== 'direct' ? names.get(m.sender) ?? '' : ''} onRetry={() => void send(room.id, m.text)}
             reacts={m.seq ? reacts.get(m.seq) : undefined} me={me} room={room.id} active={active === m.seq} setActive={setActive} onMore={onMore}
-            call={m.notice === 'call' ? calls.get(m.seq) : undefined} onThread={onThread} />
+            call={m.notice === 'call' ? calls.get(m.seq) : undefined} onThread={onThread} onQuote={onQuote} avatar={avatars}
+            read={m.sender === me && !!m.seq && peerRead >= m.seq} />
         ))}
       </div>
     </div>
   )
+}
+
+// picOnly: a message that is only a picture (no words), which a run of
+// them draws as one grid.
+const picOnly = (m: Msg) => !!m.rich?.pic && !m.rich.sticker && !m.rich.xkcd && !m.text && !m.reply && !m.thread
+
+// dayLabel is a day separator's words: Today, Yesterday, a weekday this
+// week, the date before.
+function dayLabel(d: Date): string {
+  const now = new Date()
+  const days = Math.round((new Date(now.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86_400_000)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  if (days < 7) return d.toLocaleDateString([], { weekday: 'long' })
+  return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })
+}
+
+// MessagesSkeleton stands for a chat's first page while it loads.
+function MessagesSkeleton() {
+  return (
+    <div className="talk-msg-skeleton" aria-busy="true" aria-label="Loading">
+      {[60, 40, 72, 30, 55].map((w, i) => <span key={i} className={`talk-sk talk-sk-bubble${i % 2 ? ' mine' : ''}`} style={{ width: `${w}%` }} />)}
+    </div>
+  )
+}
+
+// Quote is the message a reply quotes: its number, who wrote it and the
+// start of its words (all sealed inside the reply).
+export type Quote = { seq: number; from: string; text: string }
+
+// setFavourite puts the chat among one's favourites (listed first).
+async function setFavourite(id: number, on: boolean) {
+  try {
+    await api('PUT', `/talk/rooms/${id}/favourite`, { on })
+    await refresh()
+  } catch (e) {
+    toast(e instanceof Error ? e.message : 'Not saved')
+  }
 }
 
 // useNames gives the display names of a group's members, for the names
@@ -402,10 +531,14 @@ export function useNames(room: Room): Map<number, string> {
 // aside, its props are values or stable functions).
 // onThread: replying in a thread from this message is offered (the
 // chat's own messages, never inside a thread).
-export const MessageRow = memo(function MessageRow({ m, mine, first, day, name, onRetry, reacts, me, room, active, setActive, onMore, call, onThread }: {
-  m: Msg; mine: boolean; first: boolean; day: string | null; name: string; onRetry: () => void
+// last: the run's last message, which carries the sender's avatar (with
+// avatar, in a group); grid: pictures sent right after this one, drawn
+// with it; read: the other person of a direct chat has read it; onQuote:
+// a reply quoting it is offered.
+export const MessageRow = memo(function MessageRow({ m, mine, first, last = true, day, name, onRetry, reacts, me, room, active, setActive, onMore, call, onThread, onQuote, avatar, read, grid }: {
+  m: Msg; mine: boolean; first: boolean; last?: boolean; day: string | null; name: string; onRetry: () => void
   reacts?: Reaction[]; me: number; room: number; active: boolean; setActive: (seq: number) => void; onMore: (seq: number, at: DOMRect) => void
-  call?: Call; onThread?: (root: number) => void
+  call?: Call; onThread?: (root: number) => void; onQuote?: (q: Quote) => void; avatar?: boolean; read?: boolean; grid?: Msg[]
 }) {
   const time = new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   const canReact = !!m.seq && !m.pending && m.ok
@@ -425,6 +558,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, day, name, 
       </>
     )
   }
+  const showAvatar = !!avatar && !mine && m.bot !== 'copilot'
   // The Copilot's answer stands on the left, named as the Copilot's and
   // asked by whoever's device sent it.
   const bot = m.bot === 'copilot'
@@ -432,33 +566,42 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, day, name, 
   return (
     <>
       {day && <div className="talk-day" role="separator"><span>{day}</span></div>}
-      <div className={`talk-msg${side ? ' mine' : ''}${first || bot ? ' first' : ''}${m.pending ? ' pending' : ''}${active ? ' active' : ''}${bot ? ' bot' : ''}`} data-seq={m.seq || undefined}
+      <div className={`talk-msg${side ? ' mine' : ''}${first || bot ? ' first' : ''}${last ? ' last' : ''}${m.pending ? ' pending' : ''}${active ? ' active' : ''}${bot ? ' bot' : ''}${showAvatar ? ' with-av' : ''}`} data-seq={m.seq || undefined}
         tabIndex={canReact ? 0 : undefined} onPointerEnter={(e) => e.pointerType === 'mouse' && setHot(true)} onPointerLeave={() => setHot(false)}
         onFocus={() => setHot(true)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setHot(false)}>
         {bot ? <div className="talk-msg-name"><Icon name="sparkles" size={14} />Copilot<span className="talk-asked">{`asked by ${name}`}</span></div>
           : first && !mine && name && <div className="talk-msg-name">{name}</div>}
         <div className="talk-msg-line">
-          <div className="talk-bubble" onClick={(e) => canReact && !(e.target as Element).closest('a,button') && matchMedia('(pointer: coarse)').matches && setActive(active ? 0 : m.seq)}>
+          {showAvatar && last && <span className="talk-msg-av" aria-hidden><Avatar name={name || '?'} size={28} /></span>}
+          <div className={`talk-bubble${grid ? ' talk-bubble-grid' : ''}`} onClick={(e) => canReact && !(e.target as Element).closest('a,button') && matchMedia('(pointer: coarse)').matches && setActive(active ? 0 : m.seq)}>
             {m.title && <strong className="talk-msg-title">{m.title}</strong>}
-            {m.rich && <Suspense fallback={<span className="talk-pic loading" />}><Rich room={room} rich={m.rich} /></Suspense>}
+            {m.reply && (
+              <button type="button" className="talk-quote" onClick={() => document.querySelector(`.talk-messages [data-seq="${m.reply!.seq}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>
+                <span className="talk-quote-from">{m.reply.from}</span><span className="talk-quote-text">{m.reply.text}</span>
+              </button>
+            )}
+            {grid ? (
+              <span className={`talk-grid n${Math.min(grid.length + 1, 4)}`}>
+                {[m, ...grid].map((g) => <Suspense key={g.seq || g.client} fallback={<span className="talk-pic loading" />}><Rich room={room} rich={g.rich!} /></Suspense>)}
+              </span>
+            ) : m.rich && <Suspense fallback={<span className="talk-pic loading" />}><Rich room={room} rich={m.rich} /></Suspense>}
             {m.ok ? m.text && <MessageText text={m.text} /> : <span className="talk-unreadable">This message could not be opened</span>}
             <span className="talk-msg-meta">
               {m.failed ? <><span className="talk-failed" title={m.failed}>Not sent</span>{!bot && <button className="talk-retry" onClick={onRetry}>Retry</button>}</>
-                : m.pending ? (bot && !m.text ? 'Writing' : 'Sending') : time}
+                : m.pending ? (bot && !m.text ? 'Writing' : 'Sending') : <>{time}{mine && !bot && <span className={`talk-tick${read ? ' read' : ''}`} aria-label={read ? 'Read' : 'Sent'}><Icon name={read ? 'checkAll' : 'check'} size={14} /></span>}</>}
             </span>
           </div>
-          {canReact && (hot || active) && <IconButton icon="react" label="React" className="icon-btn talk-react-btn" onPointerEnter={loadPicker} onFocus={loadPicker}
-            onClick={(e) => (setActive(0), onMore(m.seq, e.currentTarget.getBoundingClientRect()))} />}
-          {canReact && onThread && !bot && (hot || active) && <IconButton icon="comment" label="Reply in thread" className="icon-btn talk-react-btn"
-            onPointerEnter={loadThread} onFocus={loadThread} onClick={() => (setActive(0), onThread(m.seq))} />}
+          {canReact && (hot || active) && (
+            <span className="talk-msg-actions" role="toolbar" aria-label="Message actions">
+              <IconButton icon="react" label="React" className="icon-btn talk-react-btn" onPointerEnter={loadPicker} onFocus={loadPicker}
+                onClick={(e) => (setActive(0), onMore(m.seq, e.currentTarget.getBoundingClientRect()))} />
+              {onQuote && !bot && <IconButton icon="reply" label="Reply" className="icon-btn talk-react-btn"
+                onClick={() => (setActive(0), onQuote({ seq: m.seq, from: mine ? 'You' : name || 'Message', text: plainText(m.text || (m.rich ? 'Attachment' : '')).slice(0, 140) }))} />}
+              {onThread && !bot && <IconButton icon="comment" label="Reply in thread" className="icon-btn talk-react-btn"
+                onPointerEnter={loadThread} onFocus={loadThread} onClick={() => (setActive(0), onThread(m.seq))} />}
+            </span>
+          )}
         </div>
-        {m.thread && m.thread.replies > 0 && onThread && (
-          <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} onPointerEnter={loadThread} onFocus={loadThread} onClick={() => onThread(m.seq)}>
-            <Icon name="comment" size={16} />{m.thread.replies === 1 ? '1 reply' : `${m.thread.replies} replies`}
-            <span className="talk-thread-at">{shortTime(m.thread.lastAt)}</span>
-            {m.thread.unread > 0 && <span className="talk-unread" aria-label={`${m.thread.unread} unread`}>{m.thread.unread}</span>}
-          </button>
-        )}
         {reacts && (
           <div className="talk-reacts" role="group" aria-label="Reactions">
             {reacts.map((r) => {
@@ -471,6 +614,13 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, day, name, 
             })}
           </div>
         )}
+        {m.thread && m.thread.replies > 0 && onThread && (
+          <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} onPointerEnter={loadThread} onFocus={loadThread} onClick={() => onThread(m.seq)}>
+            <Icon name="comment" size={16} />{m.thread.replies === 1 ? '1 reply' : `${m.thread.replies} replies`}
+            <span className="talk-thread-at">{shortTime(m.thread.lastAt)}</span>
+            {m.thread.unread > 0 && <span className="talk-unread" aria-label={`${m.thread.unread} unread`}>{m.thread.unread}</span>}
+          </button>
+        )}
       </div>
     </>
   )
@@ -482,11 +632,13 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, day, name, 
 // thread: the composer of a thread's panel (its messages are replies);
 // onPlus opens the + menu, onLater the send button's menu with the text
 // written.
-export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread = 0, onPlus, onLater }: {
+export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread = 0, onPlus, onLater, onPicker, quote, onQuoteDone }: {
   room: Room; field: RefObject<HTMLTextAreaElement | null>; onEmoji: (at: DOMRect) => void; onMedia?: (m: Media) => void; copilot: boolean
-  thread?: number; onPlus?: (at: DOMRect) => void; onLater?: (at: DOMRect, text: string) => void
+  thread?: number; onPlus?: (at: DOMRect) => void; onLater?: (at: DOMRect, text: string) => void; onPicker?: () => void
+  quote?: Quote | null; onQuoteDone?: () => void
 }) {
   const [has, setHas] = useState(false)
+  const [recording, setRecording] = useState(false)
   // A state worth saying: "@Copilot" in a chat the Copilot is not in
   // sends nothing (not even to the Copilot) and keeps the text.
   const [note, setNote] = useState('')
@@ -518,7 +670,8 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
     el.value = ''
     setHas(false)
     grow()
-    void send(room.id, text, {}, undefined, thread)
+    void send(room.id, text, quote ? { reply: quote } : {}, undefined, thread)
+    onQuoteDone?.()
   }
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // On a computer Enter sends and Shift+Enter is a new line; on a touch
@@ -528,25 +681,49 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
       submit()
     }
   }
+  if (recording) return <Suspense fallback={null}><Recorder room={room.id} thread={thread} onDone={() => setRecording(false)} /></Suspense>
   return (
     <>
     {note && <div className="talk-note" role="status">{note}</div>}
     <form className="talk-composer" onSubmit={(e) => (e.preventDefault(), submit())}>
-      {onPlus && <IconButton icon="plus" label="Add" type="button" aria-haspopup="menu" onPointerEnter={loadPlus} onFocus={loadPlus} onClick={(e) => onPlus(e.currentTarget.getBoundingClientRect())} />}
-      <IconButton icon="emoji" label="Emoji" type="button" onPointerEnter={loadPicker} onFocus={loadPicker} onClick={(e) => onEmoji(e.currentTarget.getBoundingClientRect())} />
-      {onMedia && <IconButton icon="gif" label="GIFs and stickers" type="button" onPointerEnter={loadMedia} onFocus={loadMedia} onClick={(e) => onMedia({ anchor: e.currentTarget.getBoundingClientRect(), tab: 'gifs' })} />}
-      <textarea ref={ref} rows={1} aria-label="Message" placeholder={room.kind === 'file' ? 'Message' : `Message ${roomName(room)}`} onKeyDown={onKey}
+      {quote && (
+        <div className="talk-quote-bar">
+          <span className="talk-quote"><span className="talk-quote-from">{quote.from}</span><span className="talk-quote-text">{quote.text}</span></span>
+          <IconButton icon="x" label="Cancel reply" type="button" onClick={onQuoteDone} />
+        </div>
+      )}
+      <div className="talk-compose-row">
+      {onPlus && <IconButton icon="plus" label="Add" type="button" aria-haspopup="menu" className="icon-btn talk-plus" onPointerEnter={loadPlus} onFocus={loadPlus} onClick={(e) => onPlus(e.currentTarget.getBoundingClientRect())} />}
+      <div className="talk-compose-box">
+      <textarea ref={ref} rows={1} aria-label="Message" placeholder={thread ? 'Reply' : 'Message'} onKeyDown={onKey}
+        onPaste={(e) => {
+          // Files on the clipboard (a screenshot, files copied) are sent.
+          const files = Array.from(e.clipboardData.files)
+          if (!files.length || room.kind === 'file') return
+          e.preventDefault()
+          sendFiles(room.id, files, thread)
+        }}
         onInput={(e) => {
+          // "/" alone opens the smart picker.
+          if (onPicker && e.currentTarget.value === '/') {
+            e.currentTarget.value = ''
+            onPicker()
+            return
+          }
           const v = !!e.currentTarget.value.trim()
           if (v !== has) setHas(v)
           if (v) typing(room.id)
           grow()
         }} />
-      <span className="talk-send-group">
-        <IconButton icon="send" label="Send" type="submit" disabled={!has} className="icon-btn talk-send" />
-        {onLater && <IconButton icon="chevronDown" label="Send later" type="button" aria-haspopup="menu" disabled={!has} className="icon-btn talk-send-more"
+        {onLater && has && <IconButton icon="sendLater" label="Send later" type="button" aria-haspopup="menu" className="icon-btn talk-send-more"
           onPointerEnter={loadLater} onFocus={loadLater} onClick={(e) => ref.current && onLater(e.currentTarget.getBoundingClientRect(), ref.current.value)} />}
-      </span>
+        <IconButton icon="emoji" label="Emoji" type="button" onPointerEnter={loadPicker} onFocus={loadPicker} onClick={(e) => onEmoji(e.currentTarget.getBoundingClientRect())} />
+        {onMedia && <IconButton icon="gif" label="GIFs and stickers" type="button" onPointerEnter={loadMedia} onFocus={loadMedia} onClick={(e) => onMedia({ anchor: e.currentTarget.getBoundingClientRect(), tab: 'gifs' })} />}
+      </div>
+      {!has && room.kind !== 'file' && typeof MediaRecorder !== 'undefined' ? (
+        <IconButton icon="mic" label="Record voice message" type="button" className="icon-btn talk-round" onPointerEnter={loadVoice} onFocus={loadVoice} onClick={() => setRecording(true)} />
+      ) : <IconButton icon="send" label="Send" type="submit" disabled={!has} className="icon-btn talk-round talk-send" />}
+      </div>
     </form>
     </>
   )

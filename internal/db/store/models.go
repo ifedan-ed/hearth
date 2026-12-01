@@ -383,6 +383,7 @@ type CopilotRun struct {
 	Cost       *float64
 	CreatedAt  time.Time
 	FinishedAt *time.Time
+	Unfinished string
 }
 
 type CopilotSource struct {
@@ -2286,13 +2287,20 @@ type TalkKeyRequest struct {
 	CreatedAt time.Time
 }
 
+type TalkMedium struct {
+	RoomID int64
+	Seq    int64
+	Kind   string
+}
+
 type TalkMember struct {
-	RoomID   int64
-	UserID   int64
-	Role     string
-	ReadSeq  int64
-	JoinedAt time.Time
-	ReadMsgs int64
+	RoomID    int64
+	UserID    int64
+	Role      string
+	ReadSeq   int64
+	JoinedAt  time.Time
+	ReadMsgs  int64
+	Favourite bool
 }
 
 type TalkMessage struct {

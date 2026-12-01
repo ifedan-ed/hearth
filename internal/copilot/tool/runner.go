@@ -96,14 +96,20 @@ func NewRunner(slots int, log *slog.Logger) *Runner {
 // alone, one after another. done is told of each outcome as it comes
 // (from several goroutines: the caller serialises what it does). The
 // outcomes come back in the calls' order; when ctx ends (the person
-// stopped) Read returns at once with its error, leaving the calls still
-// running to wind down on their own.
+// stopped, or the connection went away) Read returns at once with its
+// error and the outcomes of the calls that had finished (State "done",
+// or failed on their own), so the turn keeps what they found; a call cut
+// short or never started has no State.
 func (r *Runner) Read(ctx context.Context, step []Pending, lim Limiter, done func(i int, o Outcome)) ([]Outcome, error) {
 	out := make([]Outcome, len(step))
 	finish := func(i int) {
-		out[i] = r.read(ctx, step[i], lim)
+		o := r.read(ctx, step[i], lim)
+		if ctx.Err() != nil && o.Note == noteStopped {
+			return // cut short: no outcome
+		}
+		out[i] = o
 		if done != nil && ctx.Err() == nil {
-			done(i, out[i])
+			done(i, o)
 		}
 	}
 	var wg sync.WaitGroup
@@ -134,7 +140,7 @@ func (r *Runner) Read(ctx context.Context, step []Pending, lim Limiter, done fun
 		finish(i)
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return out, err
 	}
 	return out, nil
 }
@@ -251,7 +257,7 @@ func (r *Runner) done(ctx context.Context, t *Tool, res Result) Outcome {
 func (r *Runner) failure(ctx context.Context, t *Tool, err error) (Outcome, string) {
 	switch {
 	case errors.Is(err, errCancelled):
-		return Outcome{State: "failed", Text: "Could not: the person stopped this.", Note: "stopped"}, resultCancelled
+		return Outcome{State: "failed", Text: "Could not: the person stopped this.", Note: noteStopped}, resultCancelled
 	case errors.Is(err, errTimedOut):
 		return Outcome{State: "failed", Text: fmt.Sprintf("Could not: this took longer than %v and was left out.", t.Timeout), Note: "took too long"}, resultTimeout
 	}
@@ -276,6 +282,9 @@ func (r *Runner) record(ctx context.Context, t *Tool, result string, start time.
 		r.log.DebugContext(ctx, "copilot: tool", "tool", t.Name, "ms", d.Milliseconds(), "result", result)
 	}
 }
+
+// noteStopped is the note of a call the stop cut short.
+const noteStopped = "stopped"
 
 var (
 	errTimedOut  = errors.New("copilot: tool timed out")

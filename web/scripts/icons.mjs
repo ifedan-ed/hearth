@@ -251,6 +251,8 @@ const icons = {
   // Talk: the emoji picker, a reaction added to a message, GIFs.
   emoji: 'mdiEmoticonOutline',
   react: 'mdiEmoticonPlusOutline',
+  // Talk: a message read by the other person of a direct chat.
+  checkAll: 'mdiCheckAll',
   gif: 'mdiFileGifBox',
 }
 

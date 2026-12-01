@@ -113,3 +113,38 @@ func pageWithin(part, heading, passage string, marks [][2]int) int {
 // pageLine is how the text of a paged document starts each page
 // (internal/extract).
 var pageLine = regexp.MustCompile(`--- Page (\d+) ---`)
+
+// Section is one heading of a document, at the part it starts.
+type Section struct {
+	N       int    `json:"n"`
+	Heading string `json:"heading"`
+}
+
+// Sections lists a document's headings in its order, as the person (the
+// source checks they may read it first): what Talk's smart picker offers
+// to link to. One statement over the document's own parts.
+func (s *Service) Sections(ctx context.Context, v Viewer, kind, ref string, limit int) (Inside, []Section, error) {
+	limit = min(max(limit, 1), 500)
+	d, state, err := s.shownDoc(ctx, v, kind, ref)
+	if err != nil || state != "" {
+		return Inside{State: state, Reason: d.Reason, Passages: []Passage{}}, []Section{}, err
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT min(p.n), p.heading FROM index_parts p
+		WHERE p.hash = $1 AND p.heading <> ''
+		GROUP BY p.heading ORDER BY min(p.n) LIMIT $2`, d.Hash, limit)
+	if err != nil {
+		return Inside{}, nil, err
+	}
+	defer rows.Close()
+	out := []Section{}
+	for rows.Next() {
+		var n int32
+		var h string
+		if err := rows.Scan(&n, &h); err != nil {
+			return Inside{}, nil, err
+		}
+		out = append(out, Section{N: int(n), Heading: h})
+	}
+	return Inside{State: "ready", Passages: []Passage{}}, out, rows.Err()
+}

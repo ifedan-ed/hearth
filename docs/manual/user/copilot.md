@@ -26,6 +26,14 @@ switched it on. Guests do not have it.
 The answer is written as it comes, already formatted. Select Stop (or
 press Esc) to end it early; what was written so far is kept.
 
+A question that needs a long search is still answered: after 16 steps,
+or two minutes of searching, the Copilot answers from what it found and
+says what it did not find and where it looked. Under such an answer, and
+under one that was stopped or cut off by a lost connection, select
+Continue to carry it on from where it stopped; what was already found is
+not searched again. If the connection drops while an answer is written,
+the chat shows what the server saved once it can reach it again.
+
 General questions are answered from the model's own knowledge. Your own
 files, mail and the rest are used only when the question is about them,
 for example "my files", "this folder", a file you name or attach, or
