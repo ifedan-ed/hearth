@@ -10,6 +10,7 @@ import { useUsable } from '../../lib/usable'
 import { Button, Empty, ErrorText, Loading, Page } from '../../ui/ui'
 import { COLORS, readerApi, type Color, type HubMark } from './api'
 import { Export } from './Export'
+import { warmReader } from './warm'
 
 export default function Highlights() {
   const [q, setQ] = useState('')
@@ -38,6 +39,10 @@ export default function Highlights() {
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, color])
+
+  // The reader readied for the kinds listed, so a tap opens at once.
+  const kinds = [...new Set((marks ?? []).map((m) => m.kind))].sort().join(',')
+  useEffect(() => (kinds ? warmReader(kinds.split(',')) : undefined), [kinds])
 
   const filters = (
     <div className="reader-hub-filters">

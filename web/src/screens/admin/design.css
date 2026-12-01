@@ -18,3 +18,5 @@
 .ds-form { max-width: 440px; }
 .ds-start { align-self: flex-start; }
 .ds-drop { position: relative; height: 128px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+/* Sparklines: two at a card's width. */
+.ds-sparks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; max-width: 640px; }

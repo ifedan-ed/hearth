@@ -16,8 +16,8 @@ import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useS
 import { Link } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { Markdown } from '../../ui/markdown'
-import { IconButton, Loading, toast } from '../../ui/ui'
-import { capi, type ChatAttachment, type ChatItem, type ChatSource } from './capi'
+import { Button, IconButton, Loading, toast } from '../../ui/ui'
+import { capi, type ChatAttachment, type ChatItem, type ChatSource, type RunInfo } from './capi'
 import { code, math } from './Rich'
 import { useStore, type ChatStore } from './store'
 import { external } from './reveal'
@@ -38,6 +38,8 @@ export type TurnActions = {
   // saveAs: the answer's "Save as" menu at the button (SaveAs.tsx).
   saveAs: (run: number, anchor: HTMLElement) => void
   decide: (key: number, action: number, yes: boolean) => void
+  // cont: go on with an answer that ended before it had finished.
+  cont: (key: number) => void
 }
 
 type ThreadProps = {
@@ -226,10 +228,19 @@ const TurnView = memo(function TurnView({ turn, sources, actions, live, last, ma
       {thinking && <div className="cp-thinking" aria-label="Thinking"><span /><span /><span /></div>}
       {!live && run?.state === 'stopped' && <p className="cp-run-note">Stopped</p>}
       {!live && run?.state === 'failed' && run.error && <p className="cp-run-note cp-run-failed">{run.error}</p>}
+      {!live && last && actions && run && unfinished(run) && (
+        <div className="cp-continue"><Button onClick={() => actions.cont(turn.key)}>Continue</Button></div>
+      )}
       {!live && turn.meta && <AnswerTools turn={turn} text={answer} copy={copy} actions={actions} last={last} more={<StepsMenu turn={turn} />} />}
     </section>
   )
 }, (a, b) => a.turn === b.turn && a.actions === b.actions && a.live === b.live && a.last === b.last && a.marked === b.marked && (a.sources === b.sources || !cites(b.turn)))
+
+// unfinished: the answer ended before it had finished (at a limit, stopped
+// or failed), so it can be continued from what the server stored.
+function unfinished(r: RunInfo): boolean {
+  return r.state === 'stopped' || r.state === 'failed' || !!r.unfinished
+}
 
 // Named for web/e2e/copilot-speed.spec.ts, which reads which components a
 // commit drew in the minified build (function names do not survive it).

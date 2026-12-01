@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { isPhone, shot, watchPolicy } from './helpers'
-import { canvasOf, differs, editor, keep, open, person, pointIn, settle, showLine, startText, tool, waitForChange, type Para, type Rect } from './pdfpage'
+import { canvasOf, differs, editor, keep, open, person, pointIn, settle, showLine, startText, tool, touchBar, waitForChange, type Para, type Rect } from './pdfpage'
 
 const fx = (n: string) => readFileSync(fileURLToPath(new URL(`fixtures/${n}`, import.meta.url)))
 test.setTimeout(180_000)
@@ -236,7 +236,7 @@ test('a letter the block\'s font lacks is asked about at the block', async ({ pa
   await expect.poll(async () => (await s.paragraphs(id)).map((p) => p.text).join('\n'), { timeout: 30_000 }).toContain('Žižek')
 })
 
-test('phone: a block edited in the sheet applies and nothing breaks', async ({ page, baseURL }, info) => {
+test('phone: a block edited in place applies and nothing breaks', async ({ page, baseURL }, info) => {
   test.skip(!isPhone(info), 'the phone check')
   const s = await person(page, info, baseURL!, 'fidphone')
   const id = await s.upload('/two-columns.pdf', fx('two-columns.pdf'))
@@ -248,9 +248,9 @@ test('phone: a block edited in the sheet applies and nothing breaks', async ({ p
   await startText(page)
   const at = await pointIn(page, 1, target.rect, 0.5, 0.2, A4)
   await page.mouse.click(at.x, at.y)
-  const sheet = page.getByRole('dialog', { name: 'Text on page 1' })
-  await sheet.getByRole('textbox', { name: 'Text' }).fill(text)
-  await sheet.getByRole('button', { name: 'Done' }).click()
+  await expect(editor(page)).toBeFocused()
+  await editor(page).fill(text)
+  await touchBar(page).getByRole('button', { name: 'Done' }).click()
   await expect.poll(async () => (await s.paragraphs(id)).map((p) => p.text), { timeout: 30_000 }).toContain(text)
   await expect(page.locator(canvasOf(1)).first()).toBeVisible()
   await shot(page, info, 'pdf-fidelity-phone')

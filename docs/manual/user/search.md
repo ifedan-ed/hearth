@@ -1,0 +1,73 @@
+# Search
+
+The search box in the header looks through everything you can open:
+file and folder names, the words inside files and notes, mail, spaces,
+people and teams, Deck cards, references, passwords and settings. It
+finds only what you are allowed to see at that moment.
+
+## Searching
+
+1. Click Search in the header, or press `/` from anywhere. On a phone,
+   tap the magnifying glass.
+2. Start typing. Results appear as you type, grouped by what they are:
+   Mail, Files, In contents, Notes, Teams and people, Deck, References,
+   Spaces, Passwords and Settings.
+3. Use the arrow keys and Enter, or click a result, to open it in its
+   app.
+
+![Search results grouped by kind.](../images/search-results.png)
+
+Under In contents, each result shows a passage with the words you typed
+marked. A PDF opens at the page of that passage.
+
+Calendar events, tasks and contacts are found by their words too: an
+event by its title, place, description or attendees, a contact by name,
+organisation, address, phone number or note.
+
+## What is searched
+
+- Your files, files shared with you, and the libraries and published
+  pages of the spaces you can read.
+- Word, Excel, PowerPoint, OpenDocument, PDF, HTML, text, Markdown and
+  code files. Scans and pictures are read by text recognition in the
+  background, so their words become searchable some time after upload.
+- Your mail, unless you switch that off.
+
+New and changed files are searchable a few seconds after they are saved.
+Very large office files and the far end of very large text files may
+not be read.
+
+Some things are never searched by their contents:
+
+- end-to-end encrypted folders (Hearth cannot read them);
+- external storage;
+- drafts and changes waiting for approval in spaces.
+
+> Note: The header's search matches the words you type. The
+> [Copilot](copilot.md) also searches by meaning, so it can find the same
+> thing said in other words.
+
+## How results are ordered
+
+Among results that match equally well, the documents you opened, edited
+or shared lately, and those from people you work with, come first. This
+ranking is yours alone: only your own searches use it, and nobody can
+list it.
+
+> Note: Your administrator can switch personal ranking off for everyone.
+
+## Changing your search settings
+
+Go to Settings > Search:
+
+- Mail: whether your mail is searched.
+- Personal ranking: click Clear to forget what Hearth learned about the
+  files and people you use.
+- Folders kept out of search: type a folder of your own files, such as
+  `/Private`, and click Keep out. Click Search again next to a folder to
+  include it again.
+
+## Searching within an app
+
+Some apps have a search box of their own for what they hold, such as
+Mail and each space. See each app's page.

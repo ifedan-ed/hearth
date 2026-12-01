@@ -55,19 +55,24 @@
 .pdf-te-q button:hover { background: var(--surface-2); }
 .pdf-te-q button:first-of-type { border-color: var(--accent); color: var(--accent); }
 
-/* The phone's sheet, above the keyboard. */
-.pdf-te-sheet {
-  position: fixed; left: 0; right: 0; z-index: 60; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px calc(12px + var(--safe-bottom));
-  border-top: 1px solid var(--border-dark); border-radius: var(--radius, 12px) var(--radius, 12px) 0 0; background: var(--surface); color: var(--text);
-  box-shadow: var(--shadow-28); pointer-events: auto;
+/* Touch screens: the slim bar on the keyboard (TextLayer, TouchBar):
+   Cancel, Bold and Italic, Done. On the keyboard's top edge (--kb), with
+   room for the home indicator only while the keyboard is down. */
+.pdf-te-touchbar {
+  position: fixed; left: 0; right: 0; bottom: var(--kb); z-index: 60; display: flex; align-items: center; gap: 8px;
+  padding: 4px 16px calc(4px + var(--safe-bottom)); border-top: 1px solid var(--border-dark); background: var(--surface); color: var(--text);
+  box-shadow: var(--shadow-8); pointer-events: auto;
 }
-.pdf-te-sheet-field {
-  width: 100%; min-height: 96px; max-height: 40dvh; padding: 10px; border: 1px solid var(--border-dark); border-radius: var(--radius);
-  background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-400); line-height: 1.4; resize: none;
-}
-.pdf-te-sheet-field:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-.pdf-te-sheet-notes { font-size: var(--font-size-300); }
-.pdf-te-sheet-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.pdf-te-touchbar.keys { padding-bottom: 4px; }
+.pdf-te-touchbar .btn { min-height: 44px; }
+.pdf-te-touchbar-styles { flex: 1; display: flex; justify-content: center; gap: 4px; }
+.pdf-te-touchbar .pdf-te-tool { width: 44px; height: 44px; }
+
+/* Editing with a finger: a double tap selects a word rather than zooming
+   (pinch-zoom stays), and a long press makes no selection of the page's
+   own text, so the browser's handles never fight the editor's. */
+.mode-edit .pdf-scroll { touch-action: manipulation; }
+.mode-edit .pdf-scroll .textLayer { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 
 /* The handles on the sides of the box a block is laid out in (drag one to
    widen or narrow the box; TextLayer FrameHandles): a short bar in a 44 px

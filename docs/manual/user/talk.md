@@ -1,0 +1,220 @@
+# Talk
+
+Talk is chat and calls between the people in your organisation. You can
+have direct chats, groups, open conversations that anyone can join, and
+voice and video calls. Messages are encrypted on your device before they
+are sent, so the server stores only sealed messages it cannot read.
+
+This page covers:
+
+- starting chats and conversations;
+- writing messages, replies, threads and voice messages;
+- sharing files and sending messages later;
+- calls;
+- a file's chat and the Copilot in a chat;
+- encryption and your devices.
+
+> Note: Talk is in the launcher only when your administrator has turned
+> it on.
+
+Talk looks like a phone's chat app: messages from the same person are
+grouped in bubbles with their picture, the time and read marks sit
+inside each bubble, and reactions show as small pills under it.
+
+## Starting a chat
+
+Select New above the chat list and choose:
+
+- New chat: a direct chat with one person, or a group with several. Find
+  people by name, add them and select Create. A group can have a name.
+- New conversation: a conversation with a name, a description and a
+  picture. It can start with nobody else in it; add people later, or let
+  people find it (see below).
+- Browse conversations: the open conversations you may join. Select Join
+  on one to take part.
+- Note to self: a chat with only you in it, for notes, links and
+  pictures.
+
+To narrow the list to the chats that match, type in Search chats above
+it.
+
+## Opening a conversation to others
+
+In a conversation's Chat details, Who can find it decides who sees it in
+Browse conversations: Invited people only, Everyone in the organisation,
+or A team.
+
+To give a conversation an address that any signed-in member can join
+by, select Make a link under Link. New link replaces the address, and
+Remove link ends it.
+
+People who join a conversation read its history from before they joined.
+
+## Writing a message
+
+Type in the message field and press Enter, or select Send.
+
+Each message shows "Sending" until it has left your device. If one says
+"Not sent", select Retry. Messages written while you are offline are
+sent when you are back online.
+
+- Emoji opens the emoji picker, with the emoji you used recently first.
+- GIFs and stickers opens GIPHY's GIFs and stickers, when your
+  administrator has turned them on, and any sticker packs your
+  organisation added. Its xkcd tab finds a comic by number or words.
+  Typing `/xkcd` and a number or words in the message does the same.
+
+Everyone in a chat sees when you are typing, and whether you are Online,
+Away, or when you were last seen. You can turn each of these off in
+Settings > Talk.
+
+## Replying to a message
+
+Select Reply on a message to quote it in your answer. Select Cancel
+reply to write without the quote.
+
+## Reacting to a message
+
+Select React on a message and pick an emoji from the quick row or the
+full emoji picker. Everyone in the chat sees the reaction at once.
+Select the same reaction again to take it back.
+
+## Replying in a thread
+
+To answer one message without filling the chat, select Reply in thread
+on it. The thread opens in a panel beside the chat, or as a page on a
+phone.
+
+To start a thread with a title, select Add (the plus) in the composer,
+then Create a thread.
+
+Replies in a thread do not count towards the chat's unread messages.
+Threads, at the top of the chat list, lists every thread you are in with
+its unread replies. A burst of replies brings one notification, not one
+per message.
+
+## Sharing files and documents
+
+Select Add (the plus) in the composer:
+
+- Upload from device: sends a file from your device. The file is sealed
+  on your device like a message. Files up to 25 MB are sent in the chat;
+  a larger file is put in your Talk folder in Files and shared with the
+  chat.
+- Share from Files: shares one of your files with the chat's members,
+  shown as a card.
+- New document, New spreadsheet, New presentation, New text document or
+  New whiteboard: makes the file in Files under Talk, in a folder named
+  after the chat, shares it with the chat and opens it.
+- Create a thread, and Smart picker (see below).
+
+### Using the smart picker
+
+Type / in an empty message field, or select Smart picker in the Add
+menu. The picker puts a card in your message for a GIF or sticker, a
+picture made by the Copilot (when your organisation allows it), a
+section of an office document, a file, a Talk conversation, a Notes
+page, a Deck card or a page in Spaces.
+
+## Recording a voice message
+
+1. Select Record voice message (the microphone) in the composer.
+2. Speak. Select Cancel recording to throw the recording away.
+3. Select Send voice message.
+
+A voice message shows its waveform. Playback speed switches between 1x,
+1.5x and 2x.
+
+## Sending a message later
+
+1. Write the message.
+2. Select Send later, next to Send.
+3. Choose Later today, Tomorrow, Monday, or Custom time.
+
+The message is sealed on your device when you write it, and the server
+sends it at that time, even when every browser is closed. Times follow
+your time zone in Settings.
+
+To manage waiting messages, open Scheduled messages in the chat. There
+you can Edit, Change time, Send now or Delete each one.
+
+## Making a call
+
+Select Call for a voice call, or Video call, in the chat's header.
+
+The others' Hearth rings on whatever screen they have open, with a
+browser notification when the tab is in the background and a
+notification under the bell. They select Answer or Decline.
+
+During a call you can:
+
+- Mute and Unmute, Turn camera off and Turn camera on;
+- Switch camera on a phone;
+- Share screen from a computer, and Stop sharing;
+- Raise hand and Lower hand;
+- choose the microphone, camera and speaker under Devices;
+- switch between Speaker view and Grid view;
+- Minimise the call, to keep it in a corner while you read other chats
+  or use other apps, and Open the call to bring it back;
+- Leave.
+
+A call in progress shows in its chat, with who is in it and a Join
+button. Every call leaves a line in the chat: answered and for how long,
+or missed.
+
+The sound and pictures of a call are encrypted end to end. If someone is
+taken out of the chat during a call, they leave the call too, and the
+others carry on under a new key.
+
+## Seeing a chat's media and files
+
+Open Chat details from the chat's header. Media shows the pictures and
+videos sent in the chat as a grid (Show all media for the rest), Files
+lists the files, and Voice messages the recordings. They are opened on
+your device.
+
+## Chatting about a file
+
+Every file in Files can have its own chat. Select Chat in the file's
+menu or its details, or in the bar of the Office editor. The chat is
+listed in Talk under the file's name.
+
+Anyone who can read the file can join its chat.
+
+> Note: Someone who loses access to the file leaves its chat. Messages
+> written after that are sealed under a key they never get.
+
+## Asking the Copilot in a chat
+
+The Copilot stays out of chats unless someone lets it in. In a direct
+chat, either person can turn it on in Chat details > Copilot. In a
+group, the owner can. The chat's header then shows everyone that the
+Copilot is in the chat.
+
+Type `@Copilot` followed by a question, or "summarise", and the answer
+appears in the chat.
+
+> Note: Only your device opens the recent messages, up to 50, and hands
+> them over for that one question. Nothing is kept. In a chat the
+> Copilot is not in, `@Copilot` sends nothing anywhere.
+
+## Encryption and your devices
+
+There are no keys or recovery phrases to manage. When you sign in on a
+new device, your earlier messages open there too: by default Hearth
+keeps a sealed copy of your key that your sign-in unlocks.
+
+If your account has two-factor sign-in, you can turn on Require
+two-factor to open messages in Settings > Talk.
+
+Someone added to a group before they first opened Talk gets the keys
+from the next member whose device is online. Until then, their chat
+says "Waiting for a member to share the keys".
+
+> Note: The encryption has not yet been reviewed by an outside party.
+
+## Managing members and leaving a chat
+
+Open Chat details from the chat's header to see the Members, rename a
+group, change a conversation's picture or description, Add people, or
+Leave. A group's owner can remove members with Remove.

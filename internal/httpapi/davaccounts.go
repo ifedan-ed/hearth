@@ -20,7 +20,8 @@ import (
 // account whose sync adapters speak DAV (native-dav-account-create
 // answers the password itself), on Apple's systems a configuration
 // profile downloaded once from a one-time link (native-dav-profile, then
-// native-dav-profile-download). The app reads the password's state and
+// native-dav-profile-download), signed by the profile signer when there
+// is one (profilesigning.go). The app reads the password's state and
 // revokes it with the other two operations.
 
 // davPath is where Hearth's DAV tree is served (internal/caldav).
@@ -56,8 +57,12 @@ type davProfileDownloadInput struct {
 	Token string `path:"token" maxLength:"64" doc:"The one-time token from native-dav-profile"`
 }
 
+// davProfileDownloadOutput is the profile, or for a link that opens
+// nothing the expired page (Status 404).
 type davProfileDownloadOutput struct {
+	Status             int
 	ContentType        string `header:"Content-Type"`
+	CSP                string `header:"Content-Security-Policy"`
 	ContentDisposition string `header:"Content-Disposition"`
 	CacheControl       string `header:"Cache-Control"`
 	Body               []byte
@@ -70,6 +75,30 @@ type davAccountOutput struct {
 		CreatedAt  time.Time  `json:"createdAt"`
 		LastUsedAt *time.Time `json:"lastUsedAt" nullable:"true" doc:"When a client last used it; null: never"`
 	}
+}
+
+// davProfileExpired is what Safari shows for a profile link that opens
+// nothing (used, expired, revoked or never made): a page that says what to
+// do, not the API's JSON. It says nothing about which of those it was.
+const davProfileExpired = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Link expired</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+font:16px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif;background:#f5f5f5;color:#242424}
+main{max-width:22rem;margin:1rem;padding:2rem;border:1px solid #e0e0e0;border-radius:12px;background:#fff;text-align:center}
+h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:0;color:#616161}
+@media (prefers-color-scheme:dark){body{background:#141414;color:#fff}main{background:#1f1f1f;border-color:#3d3d3d}p{color:#adadad}}
+</style></head>
+<body><main><h1>This link has expired</h1><p>Open Hearth and tap Add again.</p></main></body></html>
+`
+
+// davProfileExpiredPage answers a link that opens nothing.
+func davProfileExpiredPage() *davProfileDownloadOutput {
+	return &davProfileDownloadOutput{Status: http.StatusNotFound, ContentType: "text/html; charset=utf-8",
+		CSP: "default-src 'none'; style-src 'unsafe-inline'", CacheControl: "no-store", Body: []byte(davProfileExpired)}
 }
 
 // davAccount makes the app password for the device's system accounts.
@@ -128,7 +157,9 @@ func (s *Server) registerDavAccounts() {
 	register(s, huma.Operation{OperationID: "native-dav-profile-download", Method: http.MethodGet, Path: "/native/dav-profile/{token}", Tags: tags,
 		Summary: "The contacts and calendars profile (opened by Safari or the Mac app)",
 		Description: "A good token answers the profile (application/x-apple-aspen-config, an attachment, never cached) and is spent. " +
-			"A token that is unknown, used or expired, or whose app password was revoked, answers 404 with no detail. Unsigned.",
+			"A token that is unknown, used or expired, or whose app password was revoked, answers 404 with a short page for the browser " +
+			"(This link has expired) and no detail. " +
+			"Signed (CMS signed-data, the same media type) when the profile signer signs now (Administration, Profile signing); unsigned otherwise.",
 		Responses: map[string]*huma.Response{"200": {Description: "The profile", Content: map[string]*huma.MediaType{mobileconfig.MediaType: {}}}}}, Public,
 		func(ctx context.Context, in *davProfileDownloadInput) (*davProfileDownloadOutput, error) {
 			p, err := s.auth.TakeDavProfile(ctx, clientOf(ctx), in.Token, func(uid, apID int64) (bool, error) {
@@ -138,12 +169,15 @@ func (s *Server) registerDavAccounts() {
 				}
 				return err == nil, err
 			})
+			if errors.Is(err, fault.NotFound) {
+				return davProfileExpiredPage(), nil
+			}
 			if err != nil {
 				return nil, err
 			}
 			u, err := s.users.Get(ctx, p.UserID)
 			if errors.Is(err, fault.NotFound) || (err == nil && u.Disabled) {
-				return nil, fault.NotFound
+				return davProfileExpiredPage(), nil
 			}
 			if err != nil {
 				return nil, err
@@ -156,12 +190,12 @@ func (s *Server) registerDavAccounts() {
 			if err != nil {
 				return nil, err
 			}
-			return &davProfileDownloadOutput{ContentType: mobileconfig.MediaType, ContentDisposition: `attachment; filename="` + davProfileFile + `"`,
-				CacheControl: "no-store", Body: body}, nil
+			return &davProfileDownloadOutput{Status: http.StatusOK, ContentType: mobileconfig.MediaType, ContentDisposition: `attachment; filename="` + davProfileFile + `"`,
+				CacheControl: "no-store", Body: s.signProfile(ctx, body)}, nil
 		})
 
 	register(s, huma.Operation{OperationID: "native-dav-account", Method: http.MethodGet, Path: "/native/dav-accounts/{id}", Tags: tags,
-		Summary: "One of the person's app passwords, as Settings shows it",
+		Summary:     "One of the person's app passwords, as Settings shows it",
 		Description: "404 not_found when it is gone (revoked on the web, say)." + appOnly}, AppSession,
 		func(ctx context.Context, in *idPath) (*davAccountOutput, error) {
 			ap, err := s.auth.GetAppPassword(ctx, principal(ctx).User.ID, in.ID)

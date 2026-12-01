@@ -5,6 +5,14 @@
 // showSpeaking). Nothing is kept: each piece's audio is let go when read.
 // jump starts from another sentence (a tap, Read from here) without
 // leaving the player: a sentence already fetched plays at once.
+//
+// It goes on with the screen locked or the app in the background: one
+// audio element plays every piece (a phone lets the element that is
+// playing go on), the next pieces are fetched ahead, and the system's
+// player (the lock screen, headphones, the control centre) shows the
+// book and controls it through the Media Session, as a podcast app's
+// does. A PDF's pages are read for their words alone meanwhile
+// (Pdf.tsx, textOnly), since nothing is drawn while the screen is off.
 import { useEffect, useRef, useState } from 'react'
 import { speak } from './api'
 import { showSpeaking } from './text'
@@ -15,7 +23,11 @@ export type AloudState = 'idle' | 'loading' | 'playing' | 'paused'
 // AHEAD is how many pieces are fetched before they are needed.
 const AHEAD = 2
 
-export function useAloud(speed: number, scroller: () => HTMLElement | null) {
+// Playing is what the system's player shows: the book's title and author,
+// and its cover.
+export type Playing = { title: string; artist?: string; cover?: string }
+
+export function useAloud(speed: number, scroller: () => HTMLElement | null, playing?: Playing) {
   const [state, setState] = useState<AloudState>('idle')
   const [error, setError] = useState<unknown>(null)
   const audio = useRef<HTMLAudioElement | null>(null)
@@ -38,6 +50,35 @@ export function useAloud(speed: number, scroller: () => HTMLElement | null) {
   useEffect(() => {
     if (audio.current) audio.current.playbackRate = speed
   }, [speed])
+
+  // The system's player: what is read, its state, and its buttons (play,
+  // pause, the previous and next sentence, stop), set while reading.
+  const controls = useRef({ pause: () => {}, resume: () => {}, skip: (_by: number) => {}, stop: () => {} })
+  useEffect(() => {
+    const ms = 'mediaSession' in navigator ? navigator.mediaSession : null
+    if (!ms || state === 'idle') return
+    if (playing && typeof MediaMetadata === 'function') {
+      ms.metadata = new MediaMetadata({ title: playing.title, artist: playing.artist ?? '', artwork: playing.cover ? [{ src: playing.cover }] : [] })
+    }
+    const handlers: [MediaSessionAction, MediaSessionActionHandler][] = [
+      ['play', () => controls.current.resume()],
+      ['pause', () => controls.current.pause()],
+      ['previoustrack', () => controls.current.skip(-1)],
+      ['nexttrack', () => controls.current.skip(1)],
+      ['stop', () => controls.current.stop()],
+    ]
+    for (const [a, h] of handlers) {
+      try { ms.setActionHandler(a, h) } catch { /* an action this browser lacks */ }
+    }
+    return () => {
+      for (const [a] of handlers) {
+        try { ms.setActionHandler(a, null) } catch { /* as above */ }
+      }
+    }
+  }, [state === 'idle', playing?.title, playing?.artist, playing?.cover])
+  useEffect(() => {
+    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = state === 'playing' || state === 'loading' ? 'playing' : state === 'paused' ? 'paused' : 'none'
+  }, [state])
 
   // fetchPiece starts fetching piece i's audio (once).
   const fetchPiece = (i: number): Promise<string> | undefined => {
@@ -189,6 +230,8 @@ export function useAloud(speed: number, scroller: () => HTMLElement | null) {
 
   // Leaving the screen stops reading.
   useEffect(() => () => stop(), [])
+
+  controls.current = { pause, resume, skip, stop }
 
   return { state, error, start, jump, pause, resume, stop, skip }
 }

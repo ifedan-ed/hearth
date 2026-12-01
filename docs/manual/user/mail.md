@@ -1,0 +1,294 @@
+# Mail
+
+Mail shows the mail of every mailbox you connect to Hearth. You can
+connect your organisation's own mailbox, Gmail, Outlook and Microsoft
+365, or any other mail server that speaks IMAP. Your mail stays on those
+servers. Hearth keeps only what it needs to reach each mailbox, and the
+passwords it keeps never reach your browser.
+
+This page covers:
+
+- adding and removing mailboxes;
+- reading, writing and scheduling mail;
+- signatures, invitations and searching;
+- out of office replies, rules and blocked senders.
+
+![Mail with the folders, the conversation list and an open message.](../images/mail-inbox.png)
+
+> Note: The Hearth phone and desktop apps do not include Mail. On a
+> phone or tablet, read your mail in Hearth in the browser, or in the
+> device's own mail app through ActiveSync when your organisation's mail
+> server offers it.
+
+## Your Hearth Mail address
+
+If your organisation gives you a Hearth Mail address, it is already
+connected. It is listed first under Mailboxes, and new mail is sent from
+it unless you choose another address. Only an administrator can remove
+it.
+
+Signing in to Hearth does not open any other mail by itself. Each
+mailbox you add signs in on its own.
+
+## Adding a mailbox
+
+1. In Mail, select Add mailbox at the end of the Mailboxes list. If you
+   have no mailbox yet, Mail opens on the Add a mailbox page instead.
+2. Type your email address, or the mail server's address, and select
+   Continue. Hearth finds out how that server signs in.
+3. Sign in the way the next page offers:
+   - Sign in with Google, Sign in with Microsoft, or Sign in with the
+     server's name. You sign in on the provider's own page and come
+     back to Hearth.
+   - A user name and a password or app password.
+   - For servers that use them, tick API token and paste the token
+     instead of a password.
+4. For an IMAP mailbox, check the incoming (IMAP) and outgoing (SMTP)
+   servers. Hearth fills them in when it can find them. If it cannot,
+   type the Server, Port and Security for each, as your provider
+   describes them.
+5. Select Add mailbox.
+
+![Adding a mailbox: the address step.](../images/mail-add-mailbox.png)
+
+> Note: Many providers, Gmail and iCloud among them, need an app
+> password that you make in your account settings there. Your usual
+> password does not work.
+
+> Note: Your organisation can allow only certain mailboxes. Hearth then
+> refuses the others when you add them. A mailbox added before such a
+> rule shows "Switched off" and stops syncing; nothing is deleted on its
+> server.
+
+## Switching between mailboxes
+
+With more than one mailbox, All mailboxes shows them together: one
+Inbox, one Sent and so on, each message marked with its mailbox's
+colour. Select a single mailbox to see only its folders, including the
+folders you made yourself.
+
+On a phone, the mailboxes are in a sheet behind the picture in Mail's
+header.
+
+A mailbox that needs attention says so under its name: "Signed out",
+with a Sign in button, or "Not reachable" when its server does not
+answer. The other mailboxes keep working.
+
+To change a mailbox's colour, go to Mail settings and select the dot
+next to the mailbox.
+
+## Removing a mailbox
+
+1. Select Mail settings at the foot of the navigation.
+2. Under Mailboxes, select the bin next to the mailbox.
+3. Confirm with Remove mailbox.
+
+The mailbox is disconnected from Hearth. Its mail stays on its server.
+
+## Reading mail
+
+Mail arrives by itself, so there is nothing to refresh. The unread count
+also shows in the launcher on every screen.
+
+Select a conversation to read it. The toolbar above the message has
+Archive, Delete, Junk, Snooze, Mark as unread, Move to and More. More
+holds Print, Save to Files, Block sender, Unsubscribe (when the sender
+offers it), Schedule a meeting and Similar messages.
+
+### Acting on several conversations
+
+Select several conversations: hold Ctrl or Shift on a computer, or press
+and hold on a phone. The bar that appears marks them read or unread,
+stars, archives, deletes or moves them to Junk.
+
+### Snoozing a conversation
+
+Select Snooze and pick a time, such as Tomorrow or Next week, or a date
+and time of your own. The conversation leaves the Inbox, waits in
+Snoozed, and comes back to the Inbox at that time.
+
+To bring it back early, open it from Snoozed and select Unsnooze.
+
+### Saving attachments
+
+Each attachment has Download and Save to Files. Save to Files puts a
+copy in a folder you choose in your Files, without downloading it to
+your device first.
+
+### Keyboard shortcuts
+
+Press ? in Mail for the full list.
+
+| Key | Action |
+| --- | --- |
+| c | New message |
+| / | Search |
+| j, k | Next and previous conversation |
+| r, a, f | Reply, Reply all, Forward |
+| e | Archive |
+| # | Delete |
+| ! | Junk |
+| b | Snooze |
+| s | Star |
+| u, Shift+i | Mark unread, mark read |
+| Ctrl+Enter | Send |
+| Esc | Close |
+
+## Writing a message
+
+1. Select New message, or press c.
+2. Fill in To. Names and addresses are suggested from your contacts.
+   Select Cc Bcc to add those lines.
+3. Type a Subject and the message.
+4. Select Send, or press Ctrl+Enter.
+
+For five seconds after you send, a notice offers Undo. Undo reopens the
+message as it was.
+
+![The composer with the formatting toolbar.](../images/mail-composer.png)
+
+The composer opens in a corner of the window. Use Full window to give it
+the whole window, or Open in a new window to keep writing while you read
+other mail.
+
+Drafts save themselves as you type, and the line at the foot says "Draft
+saved". Select Discard to throw a draft away.
+
+### Choosing the sender
+
+A reply is sent from the address the message was sent to. A new message
+is sent from the selected mailbox, or from your Hearth Mail address when
+All mailboxes is selected. Use From to pick another address.
+
+### Formatting a message
+
+The toolbar has fonts and sizes, bold, italic, underline and
+strikethrough, text and highlight colours, alignment, headings, bullets
+and numbering, quotes, links, tables and pictures.
+
+Paste or drop a picture into the text, or add one from Files, and drag
+its handle to resize it. Text pasted from Word or Google Docs keeps its
+headings, lists and tables.
+
+To change the font and size that new messages start with, go to Mail
+settings > Writing.
+
+### Attaching files
+
+- Attach files (the paper clip) adds files from your device.
+- Attach from Files (the folder) adds files from your Hearth files
+  without downloading them first.
+
+Files larger than the limit your administrator set are marked "Too big ·
+send as link". Hearth then sends a share link to the file instead of the
+file itself. You can also choose Send as link for a smaller file. A link
+sent this way works like any other share link ([Sharing](sharing.md)).
+
+> Note: The limit is 10 MB unless your administrator changed it.
+
+## Sending a message later
+
+Select Send later (the clock next to Send) and pick a time. The message
+waits in Scheduled and goes out at that time, even when every browser is
+closed.
+
+To change a scheduled message, open it in Scheduled and select Cancel
+send. It becomes a draft again and opens in the composer.
+
+## Getting a reminder when nobody replies
+
+Turn on Remind me if no reply (the bell in the composer) and choose a
+time. If nobody answers by then, the conversation comes back to your
+Inbox. Conversations waiting for an answer show "No reply yet".
+
+## Adding a signature
+
+Each address you send from can have its own signature.
+
+1. Go to Mail settings and, under Writing, select Edit next to
+   Signatures.
+2. Pick the address, then write the signature. It can have formatting
+   and a picture.
+3. Choose where it goes: New messages, Replies and forwards, or both,
+   and whether it sits Above the quoted message or Below the quoted
+   message in replies.
+4. Select Save.
+
+When you change From in the composer, the signature changes with it.
+
+## Answering invitations
+
+A meeting invitation shows as a card above the message, with the time,
+the place, the people invited and any clash with your calendar.
+
+- Select Accept, Maybe or Decline. The event goes into your Hearth
+  calendar, and your answer goes back to the organiser from your
+  mailbox.
+- When the organiser changes the meeting, the card says "Updated
+  invitation" and offers Update calendar.
+- A cancelled meeting offers Remove from calendar.
+
+## Adding dates from mail to your calendar
+
+Other mail can mention a booking or an appointment. Hearth then offers
+Add to calendar, and Join for a video meeting link. Once the event is in
+your calendar, the button reads "In your calendar".
+
+A deadline in a message, such as "due by Friday", can become a task or a
+reminder with In your tasks or Remind me.
+
+## Searching mail
+
+Type in Search mail above the conversation list and press Enter. Hearth
+asks each mailbox's server and shows what matches the words.
+
+If your organisation has search by meaning set up and it is on for you,
+messages about the same thing are found even when they use other words.
+Those are marked "Found by meaning".
+
+To list mail on the same subject as a message, select Similar messages
+in its More menu.
+
+Mail also appears in Hearth's search box in the header
+([Search](search.md)).
+
+> Note: To keep your mail out of search by meaning, turn off Search by
+> meaning in Mail settings, or turn off the search of your mail in
+> Settings > Search.
+
+## Mail settings
+
+Select Mail settings at the foot of Mail's navigation.
+
+- Mailboxes: colours, signing in again, Out of office and Rules where
+  the server offers them, and removing a mailbox.
+- Writing: signatures, and the default font and size.
+- Notifications: Desktop notifications for new mail. Your browser asks
+  for permission the first time.
+- Email links: Use Hearth makes Hearth open the mailto: links you click
+  in your browser.
+- Search by meaning: on or off for your mail, with each mailbox's
+  progress.
+
+## Setting an out of office reply
+
+1. In Mail settings, select Out of office next to the mailbox.
+2. Turn on Out of office.
+3. Choose the First day and Last day, or leave them empty.
+4. Type a Subject and the Message.
+5. Select Save.
+
+## Sorting mail with rules
+
+Select Rules next to a mailbox in Mail settings. A rule looks at From,
+To or Cc, Subject or Mailing list, and moves the mail that matches to a
+folder.
+
+Tick Mark read to mark that mail as read as well. Leave Also the Inbox
+now ticked to apply a new rule to the mail already in the Inbox.
+
+## Blocking a sender
+
+Select Block sender in a message's More menu. The sender is added to the
+mailbox's Blocked senders, listed on the Rules page, where Unblock takes
+them off the list.

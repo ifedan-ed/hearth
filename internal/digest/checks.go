@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"hearth/internal/db/store"
+	"hearth/internal/procfs"
 	"hearth/internal/stats"
 )
 
@@ -79,7 +80,7 @@ type Checks struct {
 	// StorageDir is the local file store, whose disk must not fill; ""
 	// for S3, which has no disk of Hearth's to fill.
 	StorageDir string
-	// Statfs reads a disk's size and free space (statfs.go).
+	// Statfs reads a disk's size and free space (procfs.ReadDisk).
 	Statfs func(dir string) (total, free uint64, err error)
 	// RetryAfter is the wait before an engine that did not answer is
 	// asked again; only twice silent counts (default 15 s).
@@ -96,7 +97,7 @@ func (c *Checks) defaults() {
 		c.Timeout = 10 * time.Second
 	}
 	if c.Statfs == nil {
-		c.Statfs = statfs
+		c.Statfs = procfs.ReadDisk
 	}
 }
 

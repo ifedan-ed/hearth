@@ -2,28 +2,39 @@
 // The server searches (internal/reader find.go: a book's chapters, a
 // PDF's pages through the content index), so nothing is fetched to the
 // browser but the results: every place, in order, with the words around
-// it. A result goes there and shows the words on the page.
+// it. A result goes there and shows the words on the page; the screen
+// keeps the list, for the find bar's previous and next (FindBar.tsx).
+//
+// A PDF whose text the index has not read yet (just uploaded, or the
+// index switched off) is searched in the browser instead, page by page
+// through pdf.js (whose worker reads the pages, off the page's own
+// thread): the first places show as soon as the first pages are read.
 import { useEffect, useRef, useState } from 'react'
 import { ErrorText, Loading } from '../../ui/ui'
 import { readerApi, type Search } from './api'
 import { showFound } from './text'
+import { marked } from './found'
 import type { Found } from './view'
 
 type Props = {
   id: number
   epub: boolean
   chapters: string[]
-  onPick: (f: Found) => void
+  // onPick opens place i of the places found.
+  onPick: (found: Found[], i: number, more: boolean) => void
+  // local searches the PDF in the browser (Pdf.tsx findLocal), telling
+  // each batch of places found as the pages are read.
+  local?: (words: string, signal: AbortSignal, onFound: (found: Found[], done: boolean) => void) => void
 }
 
 // WAIT is how long after the last key a search starts.
-const WAIT = 300
+const WAIT = 150
 
 // last keeps each file's last search while the panel is closed (on a
 // phone it closes on each pick), so it opens again as it was.
 const last = new Map<number, { q: string; s: Search }>()
 
-export default function Find({ id, epub, chapters, onPick }: Props) {
+export default function Find({ id, epub, chapters, onPick, local }: Props) {
   const [q, setQ] = useState(() => last.get(id)?.q ?? '')
   const [result, setResult] = useState<{ q: string; s: Search } | null>(() => last.get(id) ?? null)
   const [error, setError] = useState<unknown>(null)
@@ -48,17 +59,37 @@ export default function Find({ id, epub, chapters, onPick }: Props) {
       return
     }
     const n = ++asked.current
+    const ctl = new AbortController()
+    const keep = (s: Search) => {
+      if (n !== asked.current) return
+      setResult({ q: words, s })
+      last.set(id, { q: words, s })
+      setError(null)
+    }
     const t = window.setTimeout(() => {
       setBusy(true)
       readerApi.find(id, words).then((s) => {
+        // Not indexed yet: the browser reads the PDF's pages itself.
+        if (s.state !== 'ready' && !epub && local) {
+          local(words, ctl.signal, (found, done) => {
+            keep({ found, more: false, state: done ? 'ready' : 'reading' })
+            if (done && n === asked.current) setBusy(false)
+          })
+          return
+        }
+        keep(s)
+        if (n === asked.current) setBusy(false)
+      }, (e) => {
         if (n !== asked.current) return
-        setResult({ q: words, s })
-        last.set(id, { q: words, s })
-        setError(null)
-      }, (e) => n === asked.current && setError(e)).finally(() => n === asked.current && setBusy(false))
+        setError(e)
+        setBusy(false)
+      })
     }, WAIT)
-    return () => clearTimeout(t)
-  }, [id, q])
+    return () => {
+      clearTimeout(t)
+      ctl.abort()
+    }
+  }, [id, q, epub, local])
 
   const where = (f: Found) => (epub ? chapters[f.chapter] || `Part ${f.chapter + 1}` : `Page ${f.page}`)
   const s = result?.s
@@ -70,16 +101,16 @@ export default function Find({ id, epub, chapters, onPick }: Props) {
       </form>
       <ErrorText error={error} />
       {busy && !s && <Loading />}
-      {s && s.state !== 'ready' && <p className="muted">{notReady(s)}</p>}
-      {s && s.state === 'ready' && (
+      {s && s.state !== 'ready' && s.state !== 'reading' && <p className="muted">{notReady(s)}</p>}
+      {s && (s.state === 'ready' || s.state === 'reading') && (
         <>
           <p className="muted reader-find-count" role="status">
-            {s.found.length === 0 ? 'Not found' : `${s.found.length}${s.more ? '+' : ''} ${s.found.length === 1 ? 'place' : 'places'}`}
+            {s.found.length === 0 ? (s.state === 'reading' ? 'Searching' : 'Not found') : `${s.found.length}${s.more || s.state === 'reading' ? '+' : ''} ${s.found.length === 1 ? 'place' : 'places'}`}
           </p>
           <ol className="reader-found">
             {s.found.map((f, i) => (
               <li key={i}>
-                <button onClick={() => onPick(f)}>
+                <button onClick={() => onPick(s.found, i, s.more)}>
                   <span className="reader-mark-where">{where(f)}</span>
                   <span className="reader-found-text">{marked(f)}</span>
                 </button>
@@ -101,17 +132,4 @@ function notReady(s: Search): string {
     case 'failed': return 'This PDF\'s text could not be read'
     default: return 'Searching inside files is off on this server'
   }
-}
-
-// marked is a result's text with its matched words in <mark>.
-function marked(f: Found) {
-  const out: React.ReactNode[] = []
-  let at = 0
-  for (const [a, b] of f.marks ?? []) {
-    if (a > at) out.push(f.text.slice(at, a))
-    out.push(<mark key={a}>{f.text.slice(a, b)}</mark>)
-    at = b
-  }
-  out.push(f.text.slice(at))
-  return out
 }

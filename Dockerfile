@@ -219,6 +219,8 @@ COPY web/ ./
 # The Typst preview's fonts and the new document's templates.
 COPY typst/fonts/ ../typst/fonts/
 COPY typst/templates/ ../typst/templates/
+# The manual, which the build packs into Help (scripts/help-docs.mjs).
+COPY docs/manual/ ../docs/manual/
 COPY --from=crypt /pkg/ src/crypt/pkg/
 COPY --from=pdftext /pkg/ src/screens/pdf/textedit/pkg/
 RUN mkdir -p ../internal/web/dist && npm run build && npm run size -- --check >/dev/null
