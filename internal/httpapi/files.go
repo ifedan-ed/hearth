@@ -799,7 +799,7 @@ func (s *Server) registerFiles() {
 			u := fuser(principal(ctx))
 			n, err := s.files.RestoreTrash(ctx, u, in.ID)
 			if err != nil {
-				return nil, err
+				return nil, s.webRefusal(ctx, u, err)
 			}
 			it, err := s.item(ctx, u, n)
 			return &itemOutput{Body: it}, err

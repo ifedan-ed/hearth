@@ -177,7 +177,9 @@ How it fits together ([architecture](docs/architecture.md)):
   the notch, the home indicator and the keyboard kept clear, and back
   closing menus and dialogs first.
 - Files: one tree per person made of their own files, their spaces'
-  libraries, what others share with them and external storage; versions, trash, quotas,
+  libraries, what others share with them and external storage; versions,
+  trash (an item restored onto a name that is taken comes back as
+  "Notes (restored 2026-11-29 14.05).txt", the minute in UTC), quotas,
   locks, favourites, tags, comments, recent files, search by name, an
   activity feed, live updates (the open folder catches up after the
   connection drops, a restart or a phone waking), a virus scan on upload

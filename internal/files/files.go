@@ -199,6 +199,9 @@ type Service struct {
 	// beyond Backend (hold.go); sections makes their holds.
 	store    primaryOps
 	sections *section.Sections
+	// clock stands in for time.Now in the tests that need a known instant
+	// (the restored name's minute); nil outside them (now).
+	clock func() time.Time
 	// crashAt is the crash tests' hook between two steps of an operation
 	// (hold.go); nil outside them.
 	crashAt func(point string)
@@ -281,6 +284,14 @@ func New(d Deps) *Service {
 	return &Service{pool: d.Pool, primary: d.Primary, hub: d.Hub, log: d.Log, scanner: d.Scanner, external: d.External, remote: d.Remote,
 		locks: d.Locks, opt: d.Options, keyring: d.Keyring, mounts: map[int64]cachedMounts{}, extBackends: map[int64]storage.Backend{},
 		counting: make(chan struct{}, 2), store: ops, sections: section.New(d.Pool, holds, d.Log), sessions: newSessions(), cuts: newCuts()}
+}
+
+// now is the present instant: time.Now, or the tests' clock.
+func (s *Service) now() time.Time {
+	if s.clock != nil {
+		return s.clock()
+	}
+	return time.Now()
 }
 
 // Locks is the lock manager (WebDAV LOCK), shared with internal/webdav.
