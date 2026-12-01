@@ -119,14 +119,31 @@ export async function waitForChange(page: Page, n: number, name: string, pageWid
   }, { timeout: 60_000, intervals: [500] }).toBe(true)
 }
 
+// inView scrolls the pages so a point of page n (fractions of its size)
+// is in the middle of the view, when it is not in view already: a phone
+// keeps the zoom it had after a block was edited.
+export async function inView(page: Page, n: number, x: number, y: number) {
+  await page.evaluate(([n, x, y]) => {
+    const scroller = document.querySelector('.pdf-scroll') as HTMLElement
+    const r = (document.querySelector(`.page[data-page-number="${n}"]`) as HTMLElement).getBoundingClientRect()
+    const v = scroller.getBoundingClientRect()
+    const px = r.left + r.width * x
+    const py = r.top + r.height * y
+    if (px < v.left + 8 || px > v.right - 8) scroller.scrollLeft += px - (v.left + v.width / 2)
+    if (py < v.top + 8 || py > v.bottom - 8) scroller.scrollTop += py - (v.top + v.height / 2)
+  }, [n, x, y] as const)
+}
+
 // clickAt clicks a point of page n, as fractions of its size.
 export async function clickAt(page: Page, n: number, x: number, y: number) {
+  await inView(page, n, x, y)
   const pg = page.locator(`.page[data-page-number="${n}"]`)
   const b = (await pg.boundingBox())!
   await page.mouse.click(b.x + b.width * x, b.y + b.height * y)
 }
 
 export async function drag(page: Page, n: number, from: [number, number], to: [number, number]) {
+  await inView(page, n, (from[0] + to[0]) / 2, (from[1] + to[1]) / 2)
   const b = (await page.locator(`.page[data-page-number="${n}"]`).boundingBox())!
   await page.mouse.move(b.x + b.width * from[0], b.y + b.height * from[1])
   await page.mouse.down()

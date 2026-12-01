@@ -84,14 +84,17 @@ async function at(page: Page, r: Rect | number[], fx = 0.5, fy = 0.5): Promise<P
 async function reveal(page: Page, r: Rect | number[]) {
   // (A new version's pages are drawn again first.)
   await settle(page, 1)
-  await page.evaluate(([y0, y1, w]) => {
+  // Across too: a phone stays zoomed in after editing small text.
+  await page.evaluate(([x0, y0, x1, y1, w]) => {
     const scroller = document.querySelector('.pdf-scroll') as HTMLElement
     const pg = document.querySelector('.page[data-page-number="1"]') as HTMLElement
     const k = pg.getBoundingClientRect().width / w
     const top = pg.getBoundingClientRect().top + y0 * k
+    const left = pg.getBoundingClientRect().left + x0 * k
     const view = scroller.getBoundingClientRect()
     scroller.scrollTop += top - view.top - Math.max(8, (view.height - (y1 - y0) * k) / 2)
-  }, [r[1], r[3], A4] as const)
+    scroller.scrollLeft += left - view.left - Math.max(8, (view.width - (x1 - x0) * k) / 2)
+  }, [r[0], r[1], r[2], r[3], A4] as const)
   await page.waitForTimeout(150)
 }
 

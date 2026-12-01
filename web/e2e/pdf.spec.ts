@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, request, test, type Page, type TestInfo } from '@playwright/test'
 import { isPhone, makeUser, password, shot, section, signIn, signedIn, unique, watchPolicy, placeShare } from './helpers'
 import { oldEngine } from './old-engine'
-import { editor, toolButton, touchBar } from './pdfpage'
+import { editor, inView, toolButton, touchBar } from './pdfpage'
 
 // In the old-* projects, as an older engine (e2e/old-engine.ts).
 oldEngine(test)
@@ -71,7 +71,15 @@ const tool = async (page: Page, label: string) => (await toolButton(page, label)
 // drag draws a box on a page, as fractions of the page's size.
 async function drag(page: Page, n: number, from: [number, number], to: [number, number]) {
   const p = page.locator(`.page[data-page-number="${n}"]`)
+  // The whole page across the view (a phone keeps the zoom it had after a
+  // block was edited), so the box is drawn where it is meant to be.
+  const wide = async () => (await p.boundingBox())!.width > (await page.locator('.pdf-scroll').boundingBox())!.width
+  let zoomed = false
+  for (let i = 0; i < 8 && await wide(); i++) { await tool(page, 'Zoom out'); zoomed = true }
+  // (Zoom is under More on a phone: closed again.)
+  if (zoomed && await page.getByRole('group', { name: 'More' }).isVisible()) await tool(page, 'More')
   await p.scrollIntoViewIfNeeded()
+  await inView(page, n, (from[0] + to[0]) / 2, (from[1] + to[1]) / 2)
   const b = (await p.boundingBox())!
   await page.mouse.move(b.x + b.width * from[0], b.y + b.height * from[1])
   await page.mouse.down()
@@ -85,6 +93,7 @@ async function clickAt(page: Page, n: number, x: number, y: number) {
   // After a save the file is drawn again: wait for its page.
   const pg = page.locator(`.page[data-page-number="${n}"]`)
   await expect(pg).toBeVisible()
+  await inView(page, n, x, y)
   const b = (await pg.boundingBox())!
   await page.mouse.click(b.x + b.width * x, b.y + b.height * y)
 }
