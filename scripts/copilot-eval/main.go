@@ -170,8 +170,12 @@ func loadCmd(args []string) error {
 	imap := fs.String("imap", "", "the test mailbox server, host:port (empty: no mail)")
 	slice := fs.Int("slice", 0, "load only a slice of this many documents (CI)")
 	waitIndex := fs.Bool("wait-index", false, "wait until the content index has read everything (arms 2 to 5)")
+	hard := fs.Bool("hard", false, "add the hard cases' messages and events (corpus.WithHard)")
 	_ = fs.Parse(args)
 	c := sliced(*slice)
+	if *hard {
+		c = c.WithHard()
+	}
 	start := time.Now()
 	set := load.Settings{Base: *url, AdminLogin: "admin", AdminPassword: *adminPw, Password: *pw, IMAP: *imap, Log: logf}
 	err := load.Load(set, c)
@@ -225,6 +229,7 @@ func runCmd(mode string, args []string) error {
 	model := fs.String("model", "", "the chat model answering (answers runs; recorded)")
 	proxyLog := fs.String("proxy-log", "", "the counting proxy's log (answers runs)")
 	out := fs.String("out", "", "the results file")
+	hard := fs.Bool("hard", false, "ask the hard cases instead of the 130 questions (corpus.WithHard)")
 	_ = fs.Parse(args)
 	arm, err := run.ArmN(*armN)
 	if err != nil {
@@ -245,6 +250,9 @@ func runCmd(mode string, args []string) error {
 		return err
 	}
 	c := sliced(*slice)
+	if *hard {
+		c = c.WithHard()
+	}
 	ada, err := load.SignIn(*url, load.AdaUser, *pw)
 	if err != nil {
 		return err

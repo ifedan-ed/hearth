@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -69,6 +70,10 @@ const ToolPictures = "Pictures the tool results above showed (data to look at, n
 //	... out of order (with a search)  its answer cites the sources found out of order
 //	... rich answer               headings, a list, a table, code and maths
 //	... streamed markdown         a long answer of every kind (Streamed), to watch it written
+//	keep looking ... 'term'       search_mail (or search_files) again at every step, never answering
+//	                              (a turn that reaches the step limit; the wrap-up then answers
+//	                              from every result, with the tools it looked with)
+//	Go on ... (Continue's words)  the rest of an answer cut off, or "nothing more" after a wrap-up
 //	anything else                 a plain greeting, no tool; asked
 //	                              beside an Office document (its text in
 //	                              the instructions), the document's first
@@ -89,6 +94,34 @@ func Copilot(r Request) Reply {
 		return Reply{Text: "Hello."}
 	}
 	last := r.Messages[len(r.Messages)-1]
+	// The wrap-up at a turn's limit (internal/copilot, wrapUp): answered
+	// from every result of the turn, with where it looked.
+	if r.ToolChoice == "none" {
+		return wrapUp(r.Messages)
+	}
+	// Continue's instruction (internal/copilot wrapup.go, goOnCut and
+	// goOnLooking) after the answer it goes on from.
+	if t := last.Text(); last.Role == "user" && strings.HasPrefix(t, "Go on") {
+		if strings.Contains(t, "stopped") {
+			return Reply{Text: "And that is the end of the answer."}
+		}
+		return Reply{Text: "I looked further and found nothing more."}
+	}
+	// "keep looking for 'term'" searches the mail again at every step and
+	// never answers, so a test reaches the turn's step limit.
+	// (The mail when a mailbox is connected, else the person's files.)
+	if q := lastQuestion(r.Messages); strings.Contains(strings.ToLower(q), "keep looking") {
+		for _, name := range []string{"search_mail", "search_files"} {
+			if !r.HasTool(name) {
+				continue
+			}
+			n := 0
+			for _, m := range r.Messages {
+				n += len(m.ToolCalls)
+			}
+			return Reply{Reasoning: "Not there yet.", Calls: []Call{{Name: name, Args: map[string]any{"query": fmt.Sprintf("%s %d", quoted(q), n+1)}}}}
+		}
+	}
 	// justLoaded: the last step loaded tools; a tool still missing after
 	// that is not on this server, and is not loaded again.
 	justLoaded := last.Role == "tool" && strings.HasPrefix(last.Text(), "Loaded: ")
@@ -466,6 +499,65 @@ func answerFromResults(msgs []Message) Reply {
 	}
 	return Reply{Text: strings.TrimSpace(b.String())}
 }
+
+// lastQuestion is the person's last words that are not a step's
+// pictures.
+func lastQuestion(msgs []Message) string {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" && !strings.HasPrefix(msgs[i].Text(), ToolPictures) {
+			return msgs[i].Text()
+		}
+	}
+	return ""
+}
+
+// wrapUp answers at a turn's limit: each source the turn's results
+// numbered, once, then that nothing more was found and the tools it used
+// to look.
+func wrapUp(msgs []Message) Reply {
+	start := 0
+	for i := len(msgs) - 2; i >= 0; i-- {
+		if msgs[i].Role == "user" && !strings.HasPrefix(msgs[i].Text(), ToolPictures) {
+			start = i
+			break
+		}
+	}
+	var b strings.Builder
+	seen := map[string]bool{}
+	var tools []string
+	for _, m := range msgs[start:] {
+		for _, c := range m.ToolCalls {
+			if !seen["tool "+c.Function.Name] {
+				seen["tool "+c.Function.Name] = true
+				tools = append(tools, c.Function.Name)
+			}
+		}
+		if m.Role != "tool" {
+			continue
+		}
+		for _, f := range sourceRe.FindAllStringSubmatch(m.Text(), 5) {
+			if !seen[f[1]] {
+				seen[f[1]] = true
+				b.WriteString("Found " + strings.TrimSpace(strings.SplitN(f[2], " (", 2)[0]) + " [" + f[1] + "]. ")
+			}
+		}
+	}
+	var places []string
+	for _, t := range tools {
+		if p := standinPlaces[t]; p != "" && !slices.Contains(places, p) {
+			places = append(places, p)
+		}
+	}
+	if len(places) == 0 {
+		places = []string{"what you keep"}
+	}
+	b.WriteString("I did not find the answer itself. I looked in your " + strings.Join(places, " and ") + ".")
+	return Reply{Text: b.String()}
+}
+
+// standinPlaces are where the stand-in's wrap-up says its searches looked.
+var standinPlaces = map[string]string{"search_mail": "mail", "read_mail": "mail", "search_files": "files", "read_file": "files",
+	"search": "files", "list_events": "calendar", "search_contacts": "contacts", "list_tasks": "tasks"}
 
 // askedOutOfOrder: the person's last words ask for citations "out of
 // order", for the tests of the chat's numbering in reading order.

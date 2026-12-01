@@ -143,14 +143,23 @@ export default function Workspace({ path }: ScreenProps) {
   const [fillShapes, setFillShapes] = useState<Shape[]>([])
   // The page to show first: ?page=N (a search hit's page), else the first.
   const restore = useRef(Math.max(1, Number(new URLSearchParams(location.search).get('page')) || 1))
+  // The zoom and scroll a change was made at, for its new version
+  // (pagesinit), and keepView, which notes them.
+  const kept = useRef<{ scale: number; top: number; left: number } | null>(null)
+  const keepView = () => {
+    const v = box.current
+    if (!surface || !v) return
+    restore.current = surface.viewer.currentPageNumber
+    kept.current = { scale: surface.viewer.currentScale, top: v.scrollTop, left: v.scrollLeft }
+  }
   // Touch screens and phone-wide windows: the panels are sheets at the
   // foot and text is edited with the bar on the keyboard (TextLayer).
   const phone = useMemo(() => matchMedia('(max-width: 720px), (pointer: coarse)').matches, [])
-  // Phone-wide: the one-row toolbar (PhoneTools); under 375 px its Save is
+  // Phone-wide: the one-row toolbar (PhoneTools); under 390 px its Save is
   // an icon tool (a button with words keeps a 16 px gutter, which the row
   // has no room for there).
   const narrow = usePhone()
-  const tiny = useMedia('(max-width: 374px)')
+  const tiny = useMedia('(max-width: 389px)')
 
   // The pdf.js viewer, made once for this screen.
   useEffect(() => {
@@ -159,8 +168,20 @@ export default function Workspace({ path }: ScreenProps) {
     s.bus.on('pagechanging', (e: { pageNumber: number }) => setPage(e.pageNumber))
     s.bus.on('scalechanging', (e: { scale: number }) => { setZoom(e.scale); setTick((t) => t + 1) })
     s.bus.on('pagesinit', () => {
-      s.viewer.currentScaleValue = innerWidth < 720 ? 'page-width' : 'auto'
-      s.viewer.currentPageNumber = Math.min(restore.current, s.viewer.pagesCount)
+      // A new version of the file being worked on comes back at the zoom
+      // and the scroll it was left at (a saved paragraph used to throw a
+      // zoomed phone back to the page's width and its top); a first
+      // opening fits the window and goes to its page.
+      const v = kept.current
+      kept.current = null
+      if (v) {
+        s.viewer.currentScale = v.scale
+        s.viewer.container.scrollTop = v.top
+        s.viewer.container.scrollLeft = v.left
+      } else {
+        s.viewer.currentScaleValue = innerWidth < 720 ? 'page-width' : 'auto'
+        s.viewer.currentPageNumber = Math.min(restore.current, s.viewer.pagesCount)
+      }
       setTick((t) => t + 1)
     })
     s.bus.on('pagerendered', () => setTick((t) => t + 1))
@@ -280,7 +301,7 @@ export default function Workspace({ path }: ScreenProps) {
         const d = await fn(latest.current, agreed)
         latest.current = d.etag
         const n = ++changes.current
-        restore.current = surface?.viewer.currentPageNumber ?? 1
+        keepView()
         setInfo((cur) => (cur ? { ...cur, ...d } : cur))
         // The full description, unless another change came first.
         void pdfApi.open(id).then((fresh) => { if (n === changes.current) setInfo(fresh) }, () => {})
@@ -395,7 +416,7 @@ export default function Workspace({ path }: ScreenProps) {
     setSaving(true)
     try {
       const data = await doc.saveDocument()
-      restore.current = surface?.viewer.currentPageNumber ?? 1
+      keepView()
       const d = await pdfApi.save(id, latest.current ?? info.etag, data)
       latest.current = d.etag
       // pdf.js writes the file anew: nothing before it can be undone.

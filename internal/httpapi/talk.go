@@ -135,6 +135,7 @@ type talkSendInput struct {
 	Body struct {
 		Body       []byte              `json:"body" maxLength:"88000" doc:"The sealed message (HRTM)"`
 		Generation *talk.NewGeneration `json:"generation,omitempty" doc:"A new room key generation made with this message"`
+		Media      string              `json:"media,omitempty" enum:"media,file,voice" doc:"The chat details' section that lists this message (it carries pictures or videos, a file, a voice message)"`
 	}
 }
 
@@ -316,7 +317,11 @@ func (s *Server) registerTalk() {
 	register(s, huma.Operation{OperationID: "talk-send", Method: http.MethodPost, Path: "/talk/rooms/{room}/messages", Tags: tags,
 		Summary: "Send a sealed message (a resend with the same client id is stored once)"}, TalkRoom,
 		func(ctx context.Context, in *talkSendInput) (*talkSentOutput, error) {
-			sent, err := s.talk.Send(ctx, talkPerson(principal(ctx)), in.Room, in.Body.Body, in.Body.Generation)
+			p := talkPerson(principal(ctx))
+			sent, err := s.talk.Send(ctx, p, in.Room, in.Body.Body, in.Body.Generation)
+			if err == nil && in.Body.Media != "" {
+				err = s.talk.MarkMedia(ctx, p, in.Room, sent.Seq, in.Body.Media)
+			}
 			return &talkSentOutput{Body: sent}, err
 		})
 

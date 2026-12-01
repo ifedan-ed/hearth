@@ -360,6 +360,72 @@ func (q *Queries) ContinueCopilotChat(ctx context.Context, arg ContinueCopilotCh
 	return i, err
 }
 
+const continueCopilotRun = `-- name: ContinueCopilotRun :one
+WITH c AS (
+    UPDATE copilot_chats ch SET busy_until = $1, updated_at = now(), leaf_run = $2::bigint
+    WHERE ch.id = $3 AND ch.user_id = $4 AND (ch.busy_until IS NULL OR ch.busy_until < now())
+      AND EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = $2::bigint AND x.chat_id = ch.id
+          AND (x.state IN ('stopped', 'failed', 'running') OR (x.state = 'done' AND x.unfinished <> '')))
+      AND NOT EXISTS (SELECT 1 FROM copilot_messages q WHERE q.chat_id = ch.id AND q.parent_run = $2::bigint)
+    RETURNING ch.id, ch.user_id, ch.title, ch.share_token, ch.busy_until, ch.created_at, ch.updated_at, ch.folder_id, ch.pinned, ch.archived, ch.leaf_run, ch.title_auto
+), r AS (
+    UPDATE copilot_runs x SET state = 'running', unfinished = '', error = '', finished_at = NULL FROM c WHERE x.id = $2::bigint RETURNING x.id
+)
+SELECT c.id, c.user_id, c.title, c.share_token, c.busy_until, c.created_at, c.updated_at, c.folder_id, c.pinned, c.archived, c.leaf_run, c.title_auto FROM c, r
+`
+
+type ContinueCopilotRunParams struct {
+	BusyUntil *time.Time
+	Run       int64
+	ID        int64
+	UserID    int64
+}
+
+type ContinueCopilotRunRow struct {
+	ID         int64
+	UserID     int64
+	Title      string
+	ShareToken *string
+	BusyUntil  *time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	FolderID   *int64
+	Pinned     bool
+	Archived   bool
+	LeafRun    *int64
+	TitleAuto  bool
+}
+
+// A run that ended early goes on from its stored messages (Continue,
+// docs/plans/copilot-always-answers.md): the hold, the run shown and
+// running again. Only a run no question follows yet, that stopped, failed,
+// answered at a limit (unfinished) or broke off running (its hold ran
+// out); never one waiting for the person's decision.
+func (q *Queries) ContinueCopilotRun(ctx context.Context, arg ContinueCopilotRunParams) (ContinueCopilotRunRow, error) {
+	row := q.db.QueryRow(ctx, continueCopilotRun,
+		arg.BusyUntil,
+		arg.Run,
+		arg.ID,
+		arg.UserID,
+	)
+	var i ContinueCopilotRunRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Title,
+		&i.ShareToken,
+		&i.BusyUntil,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.FolderID,
+		&i.Pinned,
+		&i.Archived,
+		&i.LeafRun,
+		&i.TitleAuto,
+	)
+	return i, err
+}
+
 const copilotFolderWithin = `-- name: CopilotFolderWithin :one
 WITH RECURSIVE up AS (
     SELECT f.id, f.parent_id FROM copilot_folders f WHERE f.id = $2::bigint
@@ -439,7 +505,7 @@ WITH RECURSIVE path AS (
     SELECT pr.id, pr.prompt_id, path.depth + 1
     FROM path JOIN copilot_messages q ON q.id = path.prompt JOIN copilot_runs pr ON pr.id = q.parent_run
 )
-SELECT m.id, m.run_id, m.role, m.content, m.reasoning, m.tool_calls, m.tool_call_id, m.tool_name, m.pictures,
+SELECT m.id, m.run_id, m.role, m.content, m.reasoning, m.tool_calls, m.tool_call_id, m.tool_name, m.note, m.pictures,
        path.depth::int AS depth,
        (SELECT count(*) FROM copilot_attachments a WHERE a.message_id = m.id)::int AS attached
 FROM path JOIN copilot_messages m ON m.id = path.prompt OR m.run_id = path.run
@@ -455,6 +521,7 @@ type CopilotPathRow struct {
 	ToolCalls  []byte
 	ToolCallID string
 	ToolName   string
+	Note       string
 	Pictures   []int64
 	Depth      int32
 	Attached   int32
@@ -483,6 +550,7 @@ func (q *Queries) CopilotPath(ctx context.Context, run int64) ([]CopilotPathRow,
 			&i.ToolCalls,
 			&i.ToolCallID,
 			&i.ToolName,
+			&i.Note,
 			&i.Pictures,
 			&i.Depth,
 			&i.Attached,
@@ -698,7 +766,7 @@ func (q *Queries) CopilotSnippets(ctx context.Context, arg CopilotSnippetsParams
 }
 
 const copilotTree = `-- name: CopilotTree :many
-SELECT r.id, r.prompt_id, q.parent_run, r.model, r.state, r.error, r.first_ms, r.took_ms, r.steps,
+SELECT r.id, r.prompt_id, q.parent_run, r.model, r.state, r.error, r.unfinished, r.first_ms, r.took_ms, r.steps,
        r.tokens_in, r.tokens_out, r.cost, r.created_at
 FROM copilot_runs r JOIN copilot_messages q ON q.id = r.prompt_id
 WHERE r.chat_id = $1
@@ -706,19 +774,20 @@ ORDER BY r.id
 `
 
 type CopilotTreeRow struct {
-	ID        int64
-	PromptID  int64
-	ParentRun *int64
-	Model     string
-	State     string
-	Error     string
-	FirstMs   *int32
-	TookMs    *int32
-	Steps     int32
-	TokensIn  int32
-	TokensOut int32
-	Cost      *float64
-	CreatedAt time.Time
+	ID         int64
+	PromptID   int64
+	ParentRun  *int64
+	Model      string
+	State      string
+	Error      string
+	Unfinished string
+	FirstMs    *int32
+	TookMs     *int32
+	Steps      int32
+	TokensIn   int32
+	TokensOut  int32
+	Cost       *float64
+	CreatedAt  time.Time
 }
 
 // A chat's shape, without any text: every run with the question it
@@ -740,6 +809,7 @@ func (q *Queries) CopilotTree(ctx context.Context, chatID int64) ([]CopilotTreeR
 			&i.Model,
 			&i.State,
 			&i.Error,
+			&i.Unfinished,
 			&i.FirstMs,
 			&i.TookMs,
 			&i.Steps,
@@ -940,23 +1010,24 @@ func (q *Queries) FinishCopilotPresentation(ctx context.Context, arg FinishCopil
 }
 
 const finishCopilotRun = `-- name: FinishCopilotRun :exec
-UPDATE copilot_runs SET state = $1, error = $2, first_ms = coalesce(first_ms, $3), took_ms = coalesce(took_ms, 0) + $4::int,
-    steps = steps + $5, tokens_in = tokens_in + $6, tokens_out = tokens_out + $7,
-    cost = CASE WHEN $8::double precision IS NULL THEN cost ELSE coalesce(cost, 0) + $8::double precision END,
+UPDATE copilot_runs SET state = $1, error = $2, unfinished = $3, first_ms = coalesce(first_ms, $4), took_ms = coalesce(took_ms, 0) + $5::int,
+    steps = steps + $6, tokens_in = tokens_in + $7, tokens_out = tokens_out + $8,
+    cost = CASE WHEN $9::double precision IS NULL THEN cost ELSE coalesce(cost, 0) + $9::double precision END,
     finished_at = now()
-WHERE id = $9
+WHERE id = $10
 `
 
 type FinishCopilotRunParams struct {
-	State     string
-	Error     string
-	FirstMs   *int32
-	TookMs    int32
-	Steps     int32
-	TokensIn  int32
-	TokensOut int32
-	Cost      *float64
-	ID        int64
+	State      string
+	Error      string
+	Unfinished string
+	FirstMs    *int32
+	TookMs     int32
+	Steps      int32
+	TokensIn   int32
+	TokensOut  int32
+	Cost       *float64
+	ID         int64
 }
 
 // A run's figures once it ends (or stops to wait for the person).
@@ -964,6 +1035,7 @@ func (q *Queries) FinishCopilotRun(ctx context.Context, arg FinishCopilotRunPara
 	_, err := q.db.Exec(ctx, finishCopilotRun,
 		arg.State,
 		arg.Error,
+		arg.Unfinished,
 		arg.FirstMs,
 		arg.TookMs,
 		arg.Steps,
@@ -1117,7 +1189,7 @@ func (q *Queries) GetCopilotPresentation(ctx context.Context, id int64) (Copilot
 }
 
 const getCopilotRun = `-- name: GetCopilotRun :one
-SELECT id, chat_id, prompt_id, model, state, error, first_ms, took_ms, steps, tokens_in, tokens_out, cost, created_at, finished_at FROM copilot_runs WHERE id = $1
+SELECT id, chat_id, prompt_id, model, state, error, first_ms, took_ms, steps, tokens_in, tokens_out, cost, created_at, finished_at, unfinished FROM copilot_runs WHERE id = $1
 `
 
 func (q *Queries) GetCopilotRun(ctx context.Context, id int64) (CopilotRun, error) {
@@ -1138,6 +1210,7 @@ func (q *Queries) GetCopilotRun(ctx context.Context, id int64) (CopilotRun, erro
 		&i.Cost,
 		&i.CreatedAt,
 		&i.FinishedAt,
+		&i.Unfinished,
 	)
 	return i, err
 }

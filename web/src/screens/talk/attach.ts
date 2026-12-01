@@ -1,0 +1,139 @@
+// Putting things into a chat from the + menu (docs/plans/talk.md, section
+// 4b): files from the device, sealed on it into the room (Hearth's sealed
+// stream under a fresh key that travels inside the message, as stickers
+// are), and files of Files, shared with the chat's members as an ordinary
+// Hearth share (Can view) and shown as a card. A file too large to seal
+// into the chat goes to the person's Talk folder in Files and is shared
+// the same way. New documents and whiteboards are made in that folder
+// (Talk/<chat>), shared and shown as cards. Its own chunk, fetched from
+// the + menu.
+import { api, csrfToken, type Schemas } from '../../api/client'
+import { call } from './crypt'
+import type { Card, FileRef, Pic } from './media/types'
+import { me, roomOf, send } from './store'
+import { roomName } from './Talk'
+
+// MAX_SEALED is the largest file sealed into a chat (the server keeps 26
+// MiB sealed: internal/talk MaxAttachment); larger ones go through Files.
+export const MAX_SEALED = 25 << 20
+
+type FileItem = Schemas['FileItem']
+
+// seal seals bytes into the room: the attachment's id and its key.
+async function seal(room: number, bytes: Uint8Array) {
+  return call('sealFile', { room, bytes, csrf: csrfToken() })
+}
+
+// pictureSize measures a picture the browser can draw (its shown box is
+// reserved from it before it opens); 0 x 0 when it cannot.
+async function pictureSize(f: Blob): Promise<{ w: number; h: number }> {
+  try {
+    const b = await createImageBitmap(f)
+    const out = { w: b.width, h: b.height }
+    b.close()
+    return out
+  } catch {
+    return { w: 0, h: 0 }
+  }
+}
+
+// videoSize measures a video's frame, for its box.
+function videoSize(f: Blob): Promise<{ w: number; h: number }> {
+  return new Promise((resolve) => {
+    const v = document.createElement('video')
+    const url = URL.createObjectURL(f)
+    const done = (w: number, h: number) => (URL.revokeObjectURL(url), resolve({ w, h }))
+    v.preload = 'metadata'
+    v.onloadedmetadata = () => done(v.videoWidth, v.videoHeight)
+    v.onerror = () => done(0, 0)
+    v.src = url
+  })
+}
+
+// sendDeviceFile sends one file from the device: sealed into the chat,
+// or, larger than MAX_SEALED, through Files.
+export async function sendDeviceFile(room: number, f: File, thread = 0) {
+  if (f.size > MAX_SEALED) {
+    const item = await uploadToTalkFolder(room, f)
+    await shareIntoChat(room, item, thread)
+    return
+  }
+  const bytes = new Uint8Array(await f.arrayBuffer())
+  const mime = f.type || 'application/octet-stream'
+  const { id, key } = await seal(room, bytes)
+  bytes.fill(0)
+  if (/^image\/(png|jpeg|gif|webp|avif)$/.test(mime)) {
+    const { w, h } = await pictureSize(f)
+    if (w && h) {
+      const pic: Pic = { id, key, mime, w, h, name: f.name }
+      await send(room, '', { pic }, undefined, thread)
+      return
+    }
+  }
+  const file: FileRef = { id, key, mime, name: f.name, size: f.size }
+  if (mime.startsWith('video/')) Object.assign(file, await videoSize(f))
+  await send(room, '', { file }, undefined, thread)
+}
+
+// talkFolder is the person's folder for a chat's files, made if missing:
+// /Talk/<chat's name>.
+export async function talkFolder(room: number): Promise<string> {
+  const r = roomOf(room)
+  const name = (r ? roomName(r) : `Chat ${room}`).replace(/[/\\]/g, '-').trim() || `Chat ${room}`
+  for (const path of ['/Talk', `/Talk/${name}`]) {
+    await api('POST', '/files/folder', { path }).catch((e: { status?: number }) => {
+      if (e.status !== 409) throw e
+    })
+  }
+  return `/Talk/${name}`
+}
+
+// uploadToTalkFolder puts a file into the chat's Talk folder (a free name
+// if one is taken).
+export async function uploadToTalkFolder(room: number, f: File): Promise<FileItem> {
+  const dir = await talkFolder(room)
+  const dot = f.name.lastIndexOf('.')
+  const stem = dot > 0 ? f.name.slice(0, dot) : f.name
+  const ext = dot > 0 ? f.name.slice(dot) : ''
+  for (let n = 1; n < 100; n++) {
+    const path = `${dir}/${n === 1 ? f.name : `${stem} (${n})${ext}`}`
+    const res = await fetch(`/api/v1/files/content?overwrite=false&path=${encodeURIComponent(path)}`, {
+      method: 'PUT', credentials: 'same-origin', body: f, headers: { 'X-CSRF-Token': csrfToken() },
+    })
+    if (res.status === 409) continue
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.message || 'The file was not uploaded')
+    return data as FileItem
+  }
+  throw new Error('No free name in the chat\'s folder')
+}
+
+// shareWithMembers shares a file of the person's with every member of the
+// chat but them (Can view), as Files' own share; a member who has one
+// already keeps it.
+export async function shareWithMembers(room: number, path: string) {
+  const d = await api<Schemas['TalkDetails']>('GET', `/talk/rooms/${room}`)
+  const others = d.members.filter((m) => m.user !== me())
+  await Promise.all(others.map((m) => api('POST', '/shares', { path, type: 'user', withId: m.user, permissions: 1 }).catch(() => {})))
+}
+
+// kindOf is how a card of this file opens.
+function cardKind(item: FileItem): Card['kind'] {
+  if (/\.excalidraw\.png$/i.test(item.name)) return 'sketch'
+  if (/\.(docx|odt|xlsx|ods|pptx|odp|md|txt)$/i.test(item.name)) return 'document'
+  return 'file'
+}
+
+// shareIntoChat shares a file with the chat's members and sends its card.
+export async function shareIntoChat(room: number, item: FileItem, thread = 0) {
+  await shareWithMembers(room, item.path)
+  const card: Card = { kind: cardKind(item), title: item.name, sub: fileSize(item.size), url: `/files/id/${item.id}`, file: item.id, mime: item.mime, path: item.path, by: me() }
+  await send(room, '', { card }, undefined, thread)
+}
+
+// fileSize is a size for people.
+export function fileSize(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
+  return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`
+}

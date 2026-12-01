@@ -1673,7 +1673,7 @@ SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, 
        coalesce(lm.seq, 0)::bigint AS last_msg_seq, coalesce(lm.sender_id, 0)::bigint AS last_sender, lm.body AS last_body,
        coalesce(lm.created_at, r.created_at) AS last_msg_at,
        coalesce(p.id, 0)::bigint AS peer_id, coalesce(p.username, '')::text AS peer_username,
-       coalesce(p.display_name, '')::text AS peer_display_name,
+       coalesce(p.display_name, '')::text AS peer_display_name, coalesce(p.read_seq, 0)::bigint AS peer_read, m.favourite,
        (r.gen > 0 AND NOT EXISTS (SELECT 1 FROM talk_room_keys k WHERE k.room_id = r.id AND k.gen = r.gen AND k.user_id = m.user_id))::boolean AS waiting,
        (SELECT coalesce(sum(t.replies - tw.read_replies), 0) FROM talk_thread_members tw
         JOIN talk_threads t ON t.room_id = tw.room_id AND t.root_seq = tw.root_seq
@@ -1686,11 +1686,11 @@ LEFT JOIN LATERAL (
     WHERE x.room_id = r.id AND x.kind = 1 AND x.ref = 0 ORDER BY x.seq DESC LIMIT 1
 ) lm ON true
 LEFT JOIN LATERAL (
-    SELECT u.id, u.username, u.display_name FROM talk_members o JOIN users u ON u.id = o.user_id
+    SELECT u.id, u.username, u.display_name, o.read_seq FROM talk_members o JOIN users u ON u.id = o.user_id
     WHERE r.kind = 'direct' AND o.room_id = r.id AND o.user_id <> m.user_id LIMIT 1
 ) p ON true
 WHERE m.user_id = $1
-ORDER BY r.last_at DESC, r.id DESC
+ORDER BY m.favourite DESC, r.last_at DESC, r.id DESC
 `
 
 type TalkRoomListRow struct {
@@ -1720,6 +1720,8 @@ type TalkRoomListRow struct {
 	PeerID          int64
 	PeerUsername    string
 	PeerDisplayName string
+	PeerRead        int64
+	Favourite       bool
 	Waiting         bool
 	ThreadUnread    int64
 	Scheduled       int64
@@ -1765,6 +1767,8 @@ func (q *Queries) TalkRoomList(ctx context.Context, userID int64) ([]TalkRoomLis
 			&i.PeerID,
 			&i.PeerUsername,
 			&i.PeerDisplayName,
+			&i.PeerRead,
+			&i.Favourite,
 			&i.Waiting,
 			&i.ThreadUnread,
 			&i.Scheduled,
@@ -2016,6 +2020,25 @@ type TalkSetCopilotParams struct {
 func (q *Queries) TalkSetCopilot(ctx context.Context, arg TalkSetCopilotParams) error {
 	_, err := q.db.Exec(ctx, talkSetCopilot, arg.ID, arg.Copilot)
 	return err
+}
+
+const talkSetFavourite = `-- name: TalkSetFavourite :execrows
+UPDATE talk_members SET favourite = $3 WHERE room_id = $1 AND user_id = $2
+`
+
+type TalkSetFavouriteParams struct {
+	RoomID    int64
+	UserID    int64
+	Favourite bool
+}
+
+// A room among the person's favourites (listed first), or not.
+func (q *Queries) TalkSetFavourite(ctx context.Context, arg TalkSetFavouriteParams) (int64, error) {
+	result, err := q.db.Exec(ctx, talkSetFavourite, arg.RoomID, arg.UserID, arg.Favourite)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const talkSetGeneration = `-- name: TalkSetGeneration :exec

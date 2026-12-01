@@ -115,12 +115,12 @@ func (s *Service) XkcdPicture(ctx context.Context, num int32) (string, []byte, e
 	if res.StatusCode != http.StatusOK {
 		return "", nil, ErrNoComic
 	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, MaxAttachment/2+1))
+	b, err := io.ReadAll(io.LimitReader(res.Body, maxComic+1))
 	if err != nil {
 		return "", nil, err
 	}
 	mime := stickerMime(b)
-	if mime == "" || len(b) > MaxAttachment/2 {
+	if mime == "" || len(b) > maxComic {
 		return "", nil, ErrNoComic
 	}
 	return mime, b, nil
@@ -226,3 +226,6 @@ func (s *Service) keepComic(ctx context.Context, st *store.Queries, c xkcdJSON) 
 
 // UseXkcd points the service at another xkcd (tests: a stand-in server).
 func (s *Service) UseXkcd(x XkcdSpace) { s.d.Xkcd = x }
+
+// maxComic is the largest xkcd picture fetched (xkcd's are far smaller).
+const maxComic = 4 << 20
