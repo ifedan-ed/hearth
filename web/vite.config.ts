@@ -9,7 +9,6 @@ import { build as bundle } from 'rolldown'
 import { patchWorker } from './scripts/pdfjs-worker-patches.mjs'
 import { pagePatchFor, patchPage } from './scripts/pdfjs-page-patches.mjs'
 import { buildTarget } from './scripts/compat-list.mjs'
-import { helpDocs } from './scripts/help-docs.mjs'
 
 const out = '../internal/web/dist'
 const pdfjsVersion = JSON.parse(readFileSync('node_modules/pdfjs-dist/package.json', 'utf8')).version as string
@@ -41,8 +40,6 @@ export default defineConfig({
   define: { __PDFJS_DATA__: JSON.stringify(`/assets/pdfjs-${pdfjsVersion}/`), __TYPST_FONTS__: JSON.stringify('/' + typstFonts) },
   plugins: [
     react(),
-    // The manual, packed for Help (screens/help).
-    helpDocs(),
     {
       // emptyOutDir removes the placeholder go:embed needs; put it back.
       name: 'keep-embed-placeholder',

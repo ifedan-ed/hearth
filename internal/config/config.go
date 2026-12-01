@@ -71,8 +71,6 @@ type Config struct {
 	LiteLLM   LiteLLM
 	Qdrant    Qdrant
 	Push      Push
-	// ProfileSigner is the profile signer (cmd/hearth-signer).
-	ProfileSigner ProfileSigner
 	// NativeMinBuilds: NATIVE_MIN_BUILD_IOS (the iPhone and iPad app),
 	// NATIVE_MIN_BUILD_MACOS and NATIVE_MIN_BUILD_ANDROID, the oldest
 	// build of each native app the API still serves (default 0: any). An
@@ -85,21 +83,21 @@ type Config struct {
 	// the builds). Served from Administration, Get the apps, and to the
 	// apps' updaters. Empty: no releases are served. An absolute path.
 	AppReleasesDir string
-	Federation     Federation
-	Spaces         Spaces
-	Office         Office
-	PDF            PDF
-	OCR            OCR
-	Images         Images
-	Typst          Typst
-	Notes          Notes
-	Literature     Literature
-	Translate      Translate
-	Passwords      Passwords
-	Talk           Talk
-	Jobs           Jobs
-	Photos         Photos
-	Backup         Backup
+	Federation      Federation
+	Spaces          Spaces
+	Office          Office
+	PDF             PDF
+	OCR             OCR
+	Images          Images
+	Typst           Typst
+	Notes           Notes
+	Literature      Literature
+	Translate       Translate
+	Passwords       Passwords
+	Talk            Talk
+	Jobs            Jobs
+	Photos          Photos
+	Backup          Backup
 
 	// MIGRATE_ON_START: apply database migrations when serving starts
 	// (default true). Set false where a separate step runs `hearth migrate`
@@ -680,19 +678,6 @@ type Qdrant struct {
 // Enabled says whether a vector store is set up.
 func (q Qdrant) Enabled() bool { return q.URL != "" }
 
-// ProfileSigner is Hearth's profile signer (cmd/hearth-signer,
-// internal/signer), a service of its own that holds the key which signs
-// the native apps' contacts and calendars profile, so Hearth never does.
-// Both or neither: without it the profile is served unsigned.
-type ProfileSigner struct {
-	// SIGNER_URL: the signer's address on an internal network, e.g.
-	// http://hearth-signer:8090.
-	URL string
-	// SIGNER_SECRET_FILE: the secret shared with the signer (32
-	// characters or more).
-	Secret string
-}
-
 // Push is sending notifications to the phone app (internal/push), per
 // platform and all or nothing for each: a platform with none of its
 // settings is off (said once in the log at start); one half set fails at
@@ -791,7 +776,6 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	c.Mailboxes = r.mailboxes()
 	c.LiteLLM = r.litellm()
 	c.Qdrant = r.qdrant()
-	c.ProfileSigner = r.profileSigner()
 	c.Push = r.push()
 	c.NativeMinBuilds = nativeapp.MinBuilds{
 		IOS:     r.int("NATIVE_MIN_BUILD_IOS", 0, 0, 1<<31-1),
@@ -1120,21 +1104,6 @@ func (r *reader) qdrant() Qdrant {
 		return Qdrant{}
 	}
 	return Qdrant{URL: strings.TrimRight(r.required("QDRANT_URL"), "/"), Key: r.secretFile("QDRANT_API_KEY_FILE")}
-}
-
-// profileSigner reads the signer's address and secret: both or neither.
-func (r *reader) profileSigner() ProfileSigner {
-	if r.str("SIGNER_URL", "") == "" && r.str("SIGNER_SECRET_FILE", "") == "" {
-		return ProfileSigner{}
-	}
-	p := ProfileSigner{URL: strings.TrimRight(r.required("SIGNER_URL"), "/"), Secret: r.secretFile("SIGNER_SECRET_FILE")}
-	if p.URL != "" && !strings.HasPrefix(p.URL, "http://") && !strings.HasPrefix(p.URL, "https://") {
-		r.fail("SIGNER_URL: %q is not an http or https address", p.URL)
-	}
-	if p.Secret != "" && len(p.Secret) < 32 {
-		r.fail("SIGNER_SECRET_FILE: the secret is shorter than 32 characters")
-	}
-	return p
 }
 
 // push reads the phone push settings: each platform all or nothing.

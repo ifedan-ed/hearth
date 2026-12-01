@@ -23,8 +23,6 @@ import type { Engine } from './textedit/engine'
 import type { BlockSave } from './textedit/TextLayer'
 import type { TextBlock } from './textedit/model'
 import { reveal, useEditMode, type EditMode } from './EditMode'
-import { PhoneTools, type PhoneItem } from './PhoneTools'
-import { useMedia, usePhone } from '../../lib/media'
 import './pdf.css'
 
 const PagesPanel = lazy(() => import('./PagesPanel'))
@@ -129,11 +127,8 @@ export default function Workspace({ path }: ScreenProps) {
   const setDrag = (d: typeof drag) => { dragNow.current = d; setDragState(d) }
   const [comment, setComment] = useState<{ page: number; point: [number, number] } | null>(null)
   const [engine, setEngine] = useState<Engine | null>(null)
-  // A block is open in the text layer (on a touch screen its bar is on
-  // the keyboard), and whether it has changes to save.
+  // A block is open in the text layer (on a phone its sheet is up).
   const [textOpen, setTextOpen] = useState(false)
-  const [textChanged, setTextChanged] = useState(false)
-  const textOpenNow = useRef(false)
   // Changes to undo and redo, newest last.
   const [undos, setUndos] = useState<Step[]>([])
   const [redos, setRedos] = useState<Step[]>([])
@@ -143,23 +138,8 @@ export default function Workspace({ path }: ScreenProps) {
   const [fillShapes, setFillShapes] = useState<Shape[]>([])
   // The page to show first: ?page=N (a search hit's page), else the first.
   const restore = useRef(Math.max(1, Number(new URLSearchParams(location.search).get('page')) || 1))
-  // The zoom and scroll a change was made at, for its new version
-  // (pagesinit), and keepView, which notes them.
-  const kept = useRef<{ scale: number; top: number; left: number } | null>(null)
-  const keepView = () => {
-    const v = box.current
-    if (!surface || !v) return
-    restore.current = surface.viewer.currentPageNumber
-    kept.current = { scale: surface.viewer.currentScale, top: v.scrollTop, left: v.scrollLeft }
-  }
-  // Touch screens and phone-wide windows: the panels are sheets at the
-  // foot and text is edited with the bar on the keyboard (TextLayer).
+  // Phones edit text in a sheet (textedit/Sheet.tsx) rather than on the page.
   const phone = useMemo(() => matchMedia('(max-width: 720px), (pointer: coarse)').matches, [])
-  // Phone-wide: the one-row toolbar (PhoneTools); under 390 px its Save is
-  // an icon tool (a button with words keeps a 16 px gutter, which the row
-  // has no room for there).
-  const narrow = usePhone()
-  const tiny = useMedia('(max-width: 389px)')
 
   // The pdf.js viewer, made once for this screen.
   useEffect(() => {
@@ -168,20 +148,8 @@ export default function Workspace({ path }: ScreenProps) {
     s.bus.on('pagechanging', (e: { pageNumber: number }) => setPage(e.pageNumber))
     s.bus.on('scalechanging', (e: { scale: number }) => { setZoom(e.scale); setTick((t) => t + 1) })
     s.bus.on('pagesinit', () => {
-      // A new version of the file being worked on comes back at the zoom
-      // and the scroll it was left at (a saved paragraph used to throw a
-      // zoomed phone back to the page's width and its top); a first
-      // opening fits the window and goes to its page.
-      const v = kept.current
-      kept.current = null
-      if (v) {
-        s.viewer.currentScale = v.scale
-        s.viewer.container.scrollTop = v.top
-        s.viewer.container.scrollLeft = v.left
-      } else {
-        s.viewer.currentScaleValue = innerWidth < 720 ? 'page-width' : 'auto'
-        s.viewer.currentPageNumber = Math.min(restore.current, s.viewer.pagesCount)
-      }
+      s.viewer.currentScaleValue = innerWidth < 720 ? 'page-width' : 'auto'
+      s.viewer.currentPageNumber = Math.min(restore.current, s.viewer.pagesCount)
       setTick((t) => t + 1)
     })
     s.bus.on('pagerendered', () => setTick((t) => t + 1))
@@ -301,7 +269,7 @@ export default function Workspace({ path }: ScreenProps) {
         const d = await fn(latest.current, agreed)
         latest.current = d.etag
         const n = ++changes.current
-        keepView()
+        restore.current = surface?.viewer.currentPageNumber ?? 1
         setInfo((cur) => (cur ? { ...cur, ...d } : cur))
         // The full description, unless another change came first.
         void pdfApi.open(id).then((fresh) => { if (n === changes.current) setInfo(fresh) }, () => {})
@@ -410,13 +378,10 @@ export default function Workspace({ path }: ScreenProps) {
   // quiet: no toast (Fill & Sign says Saved once, after its own change).
   const save = async (quiet = false): Promise<void> => {
     if (!doc || !info) return
-    // A block open with changes is saved first (its own server step).
-    if (textChanged && finishText.current && !(await finishText.current())) return
-    if (!dirty) return
     setSaving(true)
     try {
       const data = await doc.saveDocument()
-      keepView()
+      restore.current = surface?.viewer.currentPageNumber ?? 1
       const d = await pdfApi.save(id, latest.current ?? info.etag, data)
       latest.current = d.etag
       // pdf.js writes the file anew: nothing before it can be undone.
@@ -512,7 +477,7 @@ export default function Workspace({ path }: ScreenProps) {
       if (st) st.style.marginBottom = ''
       return
     }
-    const sheets = [...document.querySelectorAll<HTMLElement>('.pdf-ws .pdf-panel, .pdf-te-touchbar')]
+    const sheets = [...document.querySelectorAll<HTMLElement>('.pdf-ws .pdf-panel, .pdf-te-sheet')]
     const measure = () => {
       const bottom = (st.parentElement ?? st).getBoundingClientRect().bottom
       let covered = 0
@@ -583,117 +548,60 @@ export default function Workspace({ path }: ScreenProps) {
     { id: 'tools', icon: 'more', label: 'More tools' },
   ]
 
-  // A drawing tool chosen again (Stamp) starts over; any other is the mode.
-  const pickTool = (m: Mode) => { if (m === 'stamp' && mode === 'stamp') stamp.reset(); else void setMode(m) }
-  const canUndo = undos.length > 0 && undos[undos.length - 1].after === info?.etag && !busy
-  const canRedo = redos.length > 0 && !busy
-  // Save is on when there is something to save: what pdf.js's editors and
-  // the form hold, or a text block open with changes (Save saves it).
-  const saveButton = info && canEdit && (narrow && tiny
-    ? <button type="button" className="pdf-tool pdf-save-icon" aria-label="Save" title="Save" aria-busy={saving || busy} disabled={(!dirty && !textChanged) || saving || busy} onClick={() => void save()}><Icon name="save" size={20} /></button>
-    : <Button kind="primary" icon="save" className="pdf-save" busy={saving || (narrow && busy)} disabled={!dirty && !textChanged} aria-label="Save" onClick={() => void save()}>Save</Button>
-  )
-  const badges = (
-    <>
-      {info && (!info.canEdit || !info.editable) && <span className="pdf-badge" title={info.readOnlyReason}>Read only</span>}
-      {busy && !narrow && <span className="pdf-badge">Working…</span>}
-    </>
-  )
-  const pageAndZoom = (
-    <>
-      <div className="pdf-pageno">
-        <input aria-label="Page" inputMode="numeric" value={page} onChange={(e) => go(Number(e.target.value))} />
-        <span>of {pages}</span>
-      </div>
-      <IconButton icon="zoomOut" label="Zoom out" onClick={() => zoomBy(1 / 1.2)} />
-      <span className="pdf-zoom">{Math.round(zoom * 100)}%</span>
-      <IconButton icon="zoomIn" label="Zoom in" onClick={() => zoomBy(1.2)} />
-    </>
-  )
-  // The phone's row (PhoneTools): Select, Edit text, Annotate, Sign and
-  // Pages; the rest under More.
-  const panelItem = (id: Panel): PhoneItem => {
-    const t = editTools.find((x) => x.id === id)!
-    return { label: t.label, icon: t.icon, pressed: panel === id, run: () => void toggle(id) }
-  }
-  const phoneBefore: PhoneItem[] = [
-    { label: tools[0].label, icon: tools[0].icon, pressed: mode === 'select', run: () => pickTool('select') },
-    ...(canEdit ? [panelItem('edit')] : []),
-  ]
-  const phoneAnnotate: PhoneItem[] = canEdit ? tools.slice(1).map((t) => ({ label: t.label, icon: t.icon, pressed: mode === t.id, run: () => pickTool(t.id) })) : []
-  const phoneAfter: PhoneItem[] = [
-    { label: 'Sign', icon: 'signature', run: () => navigate(`/pdf/signing/sign?file=${id}`) },
-    panelItem('pages'),
-  ]
-  const phoneMore: PhoneItem[] = [
-    ...(canEdit && (undos.length > 0 || redos.length > 0) ? [
-      { label: 'Undo', icon: 'undo' as IconName, disabled: !canUndo, run: () => void undo() },
-      { label: 'Redo', icon: 'redo' as IconName, disabled: !canRedo, run: () => void redo() },
-    ] : []),
-    ...editTools.filter((t) => t.id !== 'edit' && t.id !== 'pages' && (!t.edit || canEdit)).map((t) => panelItem(t.id)),
-    { label: 'Read', icon: 'read', run: () => navigate(`/reader/${id}`) },
-    ...(info ? [{ label: 'Download', icon: 'download' as IconName, run: () => download(urls.content(info.path, true)) }] : []),
-    ...(info && (info.signed ?? 0) > 0 ? [
-      { label: 'Verify signatures', icon: 'certificate' as IconName, run: () => navigate(`/pdf/signing/verify?file=${id}`) },
-      { label: 'Request signatures', icon: 'signature' as IconName, run: () => navigate(`/pdf/signing/new?file=${id}`) },
-    ] : []),
-  ]
-
   return (
     <main className={`app-frame no-nav pdf-ws mode-${mode}${panel ? ' with-panel' : ''}${textOpen ? ' te-open' : ''}${editMode.hovering ? ' on-picture' : ''}`}>
       <div className="app-content pdf-content">
-        {/* The name and the way back. In the native app its own bar has both
-            (lib/inApp), so on a phone there is no row of them at all. */}
-        {!(narrow && inApp) && (
-          <div className="pdf-bar">
-            {!inApp && <IconButton icon="back" label="Back to files" onClick={back} />}
-            {!inApp && <span className="pdf-name" title={info?.name}>{info?.name ?? ''}</span>}
-            {!narrow && badges}
-            <span className="pdf-spacer" />
-            {!narrow && info && <a className="btn btn-ghost pdf-link" aria-label="Read" title="Read" href={`/reader/${id}`} onClick={(e) => { e.preventDefault(); navigate(`/reader/${id}`) }}><Icon name="read" size={20} /><span>Read</span></a>}
-            {!narrow && info && <a className="btn btn-ghost pdf-link" aria-label="Sign" title="Sign" href={`/pdf/signing/sign?file=${id}`} onClick={(e) => { e.preventDefault(); navigate(`/pdf/signing/sign?file=${id}`) }}><Icon name="signature" size={20} /><span>Sign</span></a>}
-            {!narrow && saveButton}
-            {!narrow && info && <IconButton icon="download" label="Download" onClick={() => download(urls.content(info.path, true))} />}
+        <div className="pdf-bar">
+          {!inApp && <IconButton icon="back" label="Back to files" onClick={back} />}
+          <span className="pdf-name" title={info?.name}>{info?.name ?? ''}</span>
+          {info && (!info.canEdit || !info.editable) && <span className="pdf-badge" title={info.readOnlyReason}>Read only</span>}
+          {busy && <span className="pdf-badge">Working…</span>}
+          <span className="pdf-spacer" />
+          {info && <a className="btn btn-ghost pdf-link" aria-label="Read" title="Read" href={`/reader/${id}`} onClick={(e) => { e.preventDefault(); navigate(`/reader/${id}`) }}><Icon name="read" size={20} /><span>Read</span></a>}
+          {info && <a className="btn btn-ghost pdf-link" aria-label="Sign" title="Sign" href={`/pdf/signing/sign?file=${id}`} onClick={(e) => { e.preventDefault(); navigate(`/pdf/signing/sign?file=${id}`) }}><Icon name="signature" size={20} /><span>Sign</span></a>}
+          {info && canEdit && <Button kind="primary" icon="save" busy={saving} disabled={!dirty} aria-label="Save" onClick={() => void save()}>Save</Button>}
+          {info && <IconButton icon="download" label="Download" onClick={() => download(urls.content(info.path, true))} />}
+        </div>
+        <div className="pdf-tools" role="toolbar" aria-label="PDF tools">
+          {tools.filter((t) => canEdit || t.id === 'select').map((t) => (
+            <button key={t.id} type="button" className="pdf-tool" aria-pressed={mode === t.id} title={t.label} aria-label={t.label}
+              onClick={() => { if (t.id === 'stamp' && mode === 'stamp') stamp.reset(); else void setMode(t.id) }}>
+              <Icon name={t.icon} size={20} />
+            </button>
+          ))}
+          <span className="pdf-sep" />
+          {editTools.filter((t) => !t.edit || canEdit).map((t) => (
+            <button key={t.id} type="button" className="pdf-tool" aria-pressed={panel === t.id} title={t.label} aria-label={t.label} onClick={() => void toggle(t.id)}>
+              <Icon name={t.icon} size={20} />
+            </button>
+          ))}
+          <span className="pdf-sep" />
+          <div className="pdf-pageno">
+            <input aria-label="Page" inputMode="numeric" value={page} onChange={(e) => go(Number(e.target.value))} />
+            <span>of {pages}</span>
           </div>
-        )}
-        {narrow ? (
-          <PhoneTools before={phoneBefore} annotate={phoneAnnotate} after={phoneAfter} more={phoneMore} moreExtra={pageAndZoom}
-            end={<>{badges}{saveButton}</>} />
-        ) : (
-          <div className="pdf-tools" role="toolbar" aria-label="PDF tools">
-            {tools.filter((t) => canEdit || t.id === 'select').map((t) => (
-              <button key={t.id} type="button" className="pdf-tool" aria-pressed={mode === t.id} title={t.label} aria-label={t.label} onClick={() => pickTool(t.id)}>
-                <Icon name={t.icon} size={20} />
-              </button>
-            ))}
-            <span className="pdf-sep" />
-            {editTools.filter((t) => !t.edit || canEdit).map((t) => (
-              <button key={t.id} type="button" className="pdf-tool" aria-pressed={panel === t.id} title={t.label} aria-label={t.label} onClick={() => void toggle(t.id)}>
-                <Icon name={t.icon} size={20} />
-              </button>
-            ))}
-            <span className="pdf-sep" />
-            {pageAndZoom}
-            {canEdit && (undos.length > 0 || redos.length > 0) && (
-              <>
-                <span className="pdf-sep" />
-                <IconButton icon="undo" label="Undo" disabled={!canUndo} onClick={() => void undo()} />
-                <IconButton icon="redo" label="Redo" disabled={!canRedo} onClick={() => void redo()} />
-              </>
-            )}
-            {info && (info.signed ?? 0) > 0 && (
-              <button type="button" className="btn btn-ghost pdf-verify" aria-label="Signatures" onClick={() => setMore(!more)} aria-expanded={more}>
-                <Icon name="certificate" size={20} /><span>{info.signed} signature{info.signed === 1 ? '' : 's'}</span>
-              </button>
-            )}
-            {more && info && (
-              <div className="pdf-menu" role="menu">
-                <button role="menuitem" onClick={() => navigate(`/pdf/signing/verify?file=${id}`)}>Verify signatures</button>
-                <button role="menuitem" onClick={() => navigate(`/pdf/signing/new?file=${id}`)}>Request signatures</button>
-              </div>
-            )}
-          </div>
-        )}
+          <IconButton icon="zoomOut" label="Zoom out" onClick={() => zoomBy(1 / 1.2)} />
+          <span className="pdf-zoom">{Math.round(zoom * 100)}%</span>
+          <IconButton icon="zoomIn" label="Zoom in" onClick={() => zoomBy(1.2)} />
+          {canEdit && (undos.length > 0 || redos.length > 0) && (
+            <>
+              <span className="pdf-sep" />
+              <IconButton icon="undo" label="Undo" disabled={(undos.length === 0 || undos[undos.length - 1].after !== info?.etag) || busy} onClick={() => void undo()} />
+              <IconButton icon="redo" label="Redo" disabled={redos.length === 0 || busy} onClick={() => void redo()} />
+            </>
+          )}
+          {info && (info.signed ?? 0) > 0 && (
+            <button type="button" className="btn btn-ghost pdf-verify" aria-label="Signatures" onClick={() => setMore(!more)} aria-expanded={more}>
+              <Icon name="certificate" size={20} /><span>{info.signed} signature{info.signed === 1 ? '' : 's'}</span>
+            </button>
+          )}
+          {more && info && (
+            <div className="pdf-menu" role="menu">
+              <button role="menuitem" onClick={() => navigate(`/pdf/signing/verify?file=${id}`)}>Verify signatures</button>
+              <button role="menuitem" onClick={() => navigate(`/pdf/signing/new?file=${id}`)}>Request signatures</button>
+            </div>
+          )}
+        </div>
         {stamp.ui}
         {/* (Not while preparing a form: its fields are being made.) */}
         {needs && surface && panel !== 'forms' && (needs.counts.fill > 0 || needs.counts.sign > 0) && (
@@ -715,19 +623,10 @@ export default function Workspace({ path }: ScreenProps) {
                 <TextLayer viewer={surface.viewer} scroll={box.current} engine={engine} id={id} etag={info.etag}
                   url={urls.content(info.path) + '&v=' + encodeURIComponent(info.etag)} phone={phone} save={saveBlock} tick={tick} finisher={finishText}
                   blocksOf={blocksOf} firstPress={firstPress} onMiss={(at, press) => void editMode.miss(at, press)}
-                  onEditing={(open, changed) => {
-                    setTextChanged(changed)
-                    if (open === textOpenNow.current) return
-                    textOpenNow.current = open
-                    setTextOpen(open)
-                    editMode.editing(open)
-                  }} />
+                  onEditing={(open) => { setTextOpen(open); editMode.editing(open) }} />
               </Suspense>
             )}
           </div>
-          {/* On a phone the page number is under More; the page in view
-              and the count stay on the pages' corner. */}
-          {narrow && pages > 0 && <div className="pdf-pageno pdf-pagechip">{page} of {pages}</div>}
           {!doc && !error && !info?.locked && <div className="pdf-loading"><Loading /></div>}
           {info?.locked && (
             <Suspense fallback={<Loading />}>

@@ -46,7 +46,6 @@
 .cp-arrows .icon-btn:disabled { opacity: .35; }
 .cp-model { font-size: var(--font-size-200); margin-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-run-note { margin: 0; color: var(--muted); font-size: var(--font-size-300); }
-.cp-continue { display: flex; }
 .cp-run-failed { color: var(--danger); }
 .cp-answer { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .cp-md { line-height: 1.65; }

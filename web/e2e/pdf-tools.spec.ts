@@ -67,7 +67,7 @@ test('marks on the pages: watermark, header and footer, page numbers', async ({ 
   await shot(page, info.project.name, 'watermark-done')
   expect(await textOf(s, id)).toContain('DRAFT')
   // The toolbar's Undo takes it back.
-  await tool(page, 'Undo')
+  await page.getByRole('button', { name: 'Undo' }).click()
   await expect.poll(async () => (await textOf(s, id)).includes('DRAFT'), { timeout: 30_000 }).toBe(false)
 
   panel = await openTool(page, 'Page numbers')
@@ -108,7 +108,7 @@ test('pages: crop by margins, reverse, blank pages', async ({ page, baseURL }, i
   await expect(panel.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-pressed', 'true')
   await shot(page, info.project.name, 'blank-picked')
   await panel.getByRole('button', { name: 'Delete' }).click()
-  await expect(page.locator('.pdf-pageno')).toContainText('of 2', { timeout: 30_000 })
+  await expect(page.locator('.pdf-pageno span')).toHaveText('of 2', { timeout: 30_000 })
 
   await panel.getByRole('button', { name: 'Reverse' }).click()
   await expect.poll(async () => { const t = await textOf(s, id); return t.indexOf('Gamma') < t.indexOf('Alpha') }, { timeout: 30_000 }).toBe(true)
@@ -149,8 +149,6 @@ test('pages: turned by any angle, fitted to paper', async ({ page, baseURL }, in
   await panel.getByRole('button', { name: 'Turn all pages' }).click()
   // Saved as a new version; the page keeps its size and its words.
   await expect.poll(etag, { timeout: 30_000 }).not.toBe(tag)
-  // (The new version's page drawn first: none for a moment on a slow runner.)
-  await expect.poll(shape).toBeGreaterThan(0)
   expect(Math.abs((await shape()) - before)).toBeLessThan(0.01)
   expect(await textOf(s, id)).toContain('gamma')
   await settle(page, 1)

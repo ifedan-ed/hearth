@@ -557,9 +557,9 @@ fn an_indented_paragraph_keeps_its_indent_and_its_column() {
 fn a_centred_name_stays_one_row_in_a_wider_box() {
     let e = open("certificate.pdf");
     let blocks = e.blocks(0).unwrap();
-    let name = find(&blocks, "Ngozi Okafor");
+    let name = find(&blocks, "Chi Ogunleye");
     let s = e.session(0, name.index).unwrap();
-    let longer = "Ngozichukwu Amaka Okafor";
+    let longer = "Chimamanda Ikenna Ogunleye";
     let rows = |d: &crate::Draft| {
         let mut ys: Vec<i64> = d.lines.iter().map(|l| (l.stops[0][1] * 10.0).round() as i64).collect();
         ys.dedup();

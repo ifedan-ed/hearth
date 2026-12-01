@@ -383,7 +383,6 @@ type CopilotRun struct {
 	Cost       *float64
 	CreatedAt  time.Time
 	FinishedAt *time.Time
-	Unfinished string
 }
 
 type CopilotSource struct {
@@ -2287,20 +2286,13 @@ type TalkKeyRequest struct {
 	CreatedAt time.Time
 }
 
-type TalkMedium struct {
-	RoomID int64
-	Seq    int64
-	Kind   string
-}
-
 type TalkMember struct {
-	RoomID    int64
-	UserID    int64
-	Role      string
-	ReadSeq   int64
-	JoinedAt  time.Time
-	ReadMsgs  int64
-	Favourite bool
+	RoomID   int64
+	UserID   int64
+	Role     string
+	ReadSeq  int64
+	JoinedAt time.Time
+	ReadMsgs int64
 }
 
 type TalkMessage struct {
@@ -2360,20 +2352,6 @@ type TalkRoomPicture struct {
 	Data   []byte
 }
 
-type TalkScheduled struct {
-	ID        int64
-	RoomID    int64
-	SenderID  int64
-	ClientID  []byte
-	Ref       int64
-	Gen       int32
-	Body      []byte
-	SendAt    time.Time
-	Stale     bool
-	CreatedAt time.Time
-	UpdatedAt time.Time
-}
-
 type TalkSetting struct {
 	One       bool
 	Gifs      bool
@@ -2396,22 +2374,6 @@ type TalkStickerPack struct {
 	Name      string
 	CreatedBy *int64
 	CreatedAt time.Time
-}
-
-type TalkThread struct {
-	RoomID  int64
-	RootSeq int64
-	Replies int64
-	LastSeq int64
-	LastAt  time.Time
-}
-
-type TalkThreadMember struct {
-	RoomID          int64
-	RootSeq         int64
-	UserID          int64
-	ReadReplies     int64
-	NotifiedReplies int64
 }
 
 type TalkUnlockWrap struct {

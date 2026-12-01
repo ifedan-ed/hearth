@@ -4,7 +4,7 @@
 // conversations and a conversation link's page. Their own chunk, fetched
 // when one of them is first opened (or its button pointed at): nothing
 // here is on screen when a chat first draws.
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
@@ -14,10 +14,6 @@ import { ask, Avatar, Button, Copy, Dialog, Empty, ErrorText, Loading, Switch, t
 import { addMembers, join, leave, noteToSelf, setAbout, setAccess, setPicture, startConversation } from './members'
 import { sendNotice, startChat, type Room } from './store'
 import { RoomAvatar, roomName, type MakingWhat } from './Talk'
-
-// Media, Files and Voice messages: a chunk of their own, with the media
-// drawing they share.
-const MediaSections = lazy(() => import('./media/Sections'))
 
 type Person = Schemas['Person']
 type Openness = Schemas['TalkOpenness']
@@ -176,7 +172,6 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
             ))}
           </ul>
         )}
-        <Suspense fallback={<Loading />}><MediaSections room={room.id} /></Suspense>
         {room.kind === 'group' && (
           <div className="actions">
             <Button icon="plus" onClick={() => setAdding(true)}>Add people</Button>

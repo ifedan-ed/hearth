@@ -79,7 +79,6 @@ export function Conversation({ store, page, empty, autoFocus, field, children }:
       text.current?.focus()
     },
     decide: (key, action, yes) => void store.decide(index(key), action, yes),
-    cont: (key) => void store.cont(index(key)),
     saveAs: (run, anchor) => setSaving({ run, anchor }),
   }), [store, index, page, text])
 

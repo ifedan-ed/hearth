@@ -107,27 +107,9 @@ WITH c AS (
 )
 SELECT c.* FROM c, r;
 
--- A run that ended early goes on from its stored messages (Continue,
--- docs/plans/copilot-always-answers.md): the hold, the run shown and
--- running again. Only a run no question follows yet, that stopped, failed,
--- answered at a limit (unfinished) or broke off running (its hold ran
--- out); never one waiting for the person's decision.
--- name: ContinueCopilotRun :one
-WITH c AS (
-    UPDATE copilot_chats ch SET busy_until = @busy_until, updated_at = now(), leaf_run = @run::bigint
-    WHERE ch.id = @id AND ch.user_id = @user_id AND (ch.busy_until IS NULL OR ch.busy_until < now())
-      AND EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = @run::bigint AND x.chat_id = ch.id
-          AND (x.state IN ('stopped', 'failed', 'running') OR (x.state = 'done' AND x.unfinished <> '')))
-      AND NOT EXISTS (SELECT 1 FROM copilot_messages q WHERE q.chat_id = ch.id AND q.parent_run = @run::bigint)
-    RETURNING ch.*
-), r AS (
-    UPDATE copilot_runs x SET state = 'running', unfinished = '', error = '', finished_at = NULL FROM c WHERE x.id = @run::bigint RETURNING x.id
-)
-SELECT c.* FROM c, r;
-
 -- A run's figures once it ends (or stops to wait for the person).
 -- name: FinishCopilotRun :exec
-UPDATE copilot_runs SET state = @state, error = @error, unfinished = @unfinished, first_ms = coalesce(first_ms, sqlc.narg(first_ms)), took_ms = coalesce(took_ms, 0) + @took_ms::int,
+UPDATE copilot_runs SET state = @state, error = @error, first_ms = coalesce(first_ms, sqlc.narg(first_ms)), took_ms = coalesce(took_ms, 0) + @took_ms::int,
     steps = steps + @steps, tokens_in = tokens_in + @tokens_in, tokens_out = tokens_out + @tokens_out,
     cost = CASE WHEN sqlc.narg(cost)::double precision IS NULL THEN cost ELSE coalesce(cost, 0) + sqlc.narg(cost)::double precision END,
     finished_at = now()
@@ -149,7 +131,7 @@ WITH RECURSIVE path AS (
     SELECT pr.id, pr.prompt_id, path.depth + 1
     FROM path JOIN copilot_messages q ON q.id = path.prompt JOIN copilot_runs pr ON pr.id = q.parent_run
 )
-SELECT m.id, m.run_id, m.role, m.content, m.reasoning, m.tool_calls, m.tool_call_id, m.tool_name, m.note, m.pictures,
+SELECT m.id, m.run_id, m.role, m.content, m.reasoning, m.tool_calls, m.tool_call_id, m.tool_name, m.pictures,
        path.depth::int AS depth,
        (SELECT count(*) FROM copilot_attachments a WHERE a.message_id = m.id)::int AS attached
 FROM path JOIN copilot_messages m ON m.id = path.prompt OR m.run_id = path.run
@@ -159,7 +141,7 @@ ORDER BY path.depth DESC, m.run_id IS NOT NULL, m.id;
 -- answers and the run that question follows. Small rows; the tree, the
 -- branch shown and the versions of each question are worked out from it.
 -- name: CopilotTree :many
-SELECT r.id, r.prompt_id, q.parent_run, r.model, r.state, r.error, r.unfinished, r.first_ms, r.took_ms, r.steps,
+SELECT r.id, r.prompt_id, q.parent_run, r.model, r.state, r.error, r.first_ms, r.took_ms, r.steps,
        r.tokens_in, r.tokens_out, r.cost, r.created_at
 FROM copilot_runs r JOIN copilot_messages q ON q.id = r.prompt_id
 WHERE r.chat_id = $1

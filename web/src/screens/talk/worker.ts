@@ -36,7 +36,7 @@ export type Sealedmsg = { room: number; seq: number; sender: number; gen: number
 // payload: what the sender's device sealed (docs/talk-format.md,
 // "Messages"); fields a reader does not know are kept and ignored.
 export type Opened = { seq: number; room: number; ok: boolean; kind: number; ref: number; client: string; payload?: Payload }
-export type Payload = { v?: number; text?: string; emoji?: string; on?: boolean; bot?: string; for?: number; notice?: string; video?: boolean; n?: number; title?: string; reply?: { seq: number; from: string; text: string } } & Rich
+export type Payload = { v?: number; text?: string; emoji?: string; on?: boolean; bot?: string; for?: number; notice?: string; video?: boolean; n?: number } & Rich
 
 let ring: WasmTalk | null = null
 let device: Device | null = null
@@ -391,14 +391,14 @@ const calls = {
 
   // The outbox: sealed messages not yet taken by the server, kept so a
   // reload or a lost connection sends them later.
-  async outboxPut(a: { client: string; room: number; body: string; at: number; media?: string }) {
+  async outboxPut(a: { client: string; room: number; body: string; at: number }) {
     await req((await store('outbox', 'readwrite')).put(a, a.client))
   },
   async outboxDelete(a: { client: string }) {
     await req((await store('outbox', 'readwrite')).delete(a.client))
   },
   async outboxAll() {
-    return (await all<{ client: string; room: number; body: string; at: number; media?: string }>('outbox')).map(([, v]) => v)
+    return (await all<{ client: string; room: number; body: string; at: number }>('outbox')).map(([, v]) => v)
   },
 
   async wipe() {

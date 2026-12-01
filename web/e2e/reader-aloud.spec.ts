@@ -10,7 +10,6 @@ import { expect, test, type Page, type Request, type TestInfo } from '@playwrigh
 import { adminPassword, gotoSettings, isPhone, makeUser, password, shot, signIn, signedIn, unique, uploadFile } from './helpers'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { bookPages, makePdf } from './pdfgen'
 
 test.skip(!process.env.E2E_COPILOT_STANDIN, 'needs the stand-in model (E2E_COPILOT_STANDIN=1)')
 
@@ -229,58 +228,4 @@ test('the admins\' default voice is a list too', async ({ page }, info) => {
   await expect(voice.locator('option')).toHaveCount(54)
   await expect(page.getByRole('button', { name: 'Play sample' })).toBeVisible()
   await shot(page, info, 'aloud-20-admin')
-})
-
-// silence is a short WAV of silence (8 kHz, mono, 16 bits): the speech
-// stood in for, so a run reads many sentences quickly.
-function silence(ms: number): Buffer {
-  const n = Math.round(8 * ms)
-  const b = Buffer.alloc(44 + n * 2)
-  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVE', 8); b.write('fmt ', 12)
-  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24)
-  b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40)
-  return b
-}
-
-// In the background: with the tab hidden (as with a phone's screen
-// locked), reading goes on across the pages, a page it reaches is read
-// for its words without being drawn, and drawn when seen again; the
-// system's player (the lock screen) shows the book and its state.
-test('read aloud goes on in the background, with the system\'s player', async ({ page, baseURL }, info) => {
-  test.setTimeout(180_000)
-  const name = await reader(page, info, 'rb')
-  const id = await uploadFile(baseURL!, name, '/six.pdf', makePdf(bookPages(6, 2)))
-  const asked: string[] = []
-  await page.route('**/api/v1/reader/speech', async (r) => {
-    asked.push((r.request().postDataJSON() as { text: string }).text)
-    await r.fulfill({ body: silence(150), contentType: 'audio/wav' })
-  })
-  await signIn(page, name, password)
-  await signedIn(page)
-  await page.goto(`/reader/${id}`)
-  await expect(page.locator('.rpdf-page[data-page="1"] .textLayer span').first()).toBeAttached()
-  if (await page.getByRole('button', { name: 'Read aloud' }).count()) await page.getByRole('button', { name: 'Read aloud' }).click()
-  else { await page.getByRole('button', { name: 'More', exact: true }).click(); await page.getByRole('menuitem', { name: 'Read aloud' }).click() }
-  await expect(page.getByRole('group', { name: 'Read aloud' })).toBeVisible()
-  await expect.poll(() => page.evaluate(() => navigator.mediaSession?.playbackState)).toBe('playing')
-  expect(await page.evaluate(() => navigator.mediaSession?.metadata?.title)).toBeTruthy()
-
-  // Hidden, as with the screen locked.
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'hidden', { value: true, configurable: true })
-    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
-    document.dispatchEvent(new Event('visibilitychange'))
-  })
-  await expect.poll(() => asked.some((t) => t.startsWith('Page 6,')), { timeout: 120_000 }).toBe(true)
-  // The last page was read for its words, not drawn.
-  const last = page.locator('.rpdf-page[data-page="6"]')
-  await expect(last.locator('.textLayer')).toBeAttached()
-  expect(await last.locator('canvas').count()).toBe(0)
-  // Seen again: drawn.
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'hidden', { value: false, configurable: true })
-    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
-    document.dispatchEvent(new Event('visibilitychange'))
-  })
-  await expect(last.locator('canvas').first()).toBeAttached({ timeout: 15_000 })
 })

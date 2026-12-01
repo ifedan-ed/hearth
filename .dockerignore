@@ -6,7 +6,6 @@ web/screenshots
 internal/web/dist
 deploy
 docs
-!docs/manual
 **/*_test.go
 crypt/target
 crypt/fuzz

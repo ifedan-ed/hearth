@@ -34,7 +34,7 @@ set -euo pipefail
 port=${E2E_PORT:-18930}
 name=${E2E_OFFICE_NAME:-hearth-e2e-office-$port}
 net=$name
-image=${HEARTH_OFFICE_IMAGE:-ghcr.io/ifedan-ed/hearth-office@sha256:046f51ae26f6f6692b609839f5dba5378613795c4355b90fc21097fc498db32c}
+image=${HEARTH_OFFICE_IMAGE:-ghcr.io/ifedan-ed/hearth-office@sha256:02023ac24b2a44821a958cd7019a921eb7b3ed7ff54188b0b3f66eab7773ec26}
 dir=${E2E_OFFICE_DIR:?set E2E_OFFICE_DIR to a work folder}
 case "${1:-}" in
 up)

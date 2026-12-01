@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Test the external storage backends against real servers in throwaway
 # containers (random passwords, tmpfs, 127.0.0.1 only), removed on exit:
-# SFTP, SMB (Samba), FTP, WebDAV (rclone), Nextcloud and S3 (Silo, MinIO's maintained fork). The cloud drives
+# SFTP, SMB (Samba), FTP, WebDAV (rclone), Nextcloud and S3 (MinIO). The cloud drives
 # (Google Drive, OneDrive, Dropbox) run against fake APIs in the tests
 # themselves; nothing here talks to the real services.
 #
@@ -42,9 +42,9 @@ run hearth-ext-ftp-$id -p 127.0.0.1::21 -p "127.0.0.1:$ftp_pasv-$((ftp_pasv + 9)
 # WebDAV: rclone serving a folder.
 run hearth-ext-dav-$id -p 127.0.0.1::8080 --tmpfs /data rclone/rclone:1.68.2@sha256:74c51b8817e5431bd6d7ed27cb2a50d8ee78d77f6807b72a41ef6f898845942b \
   serve webdav /data --addr :8080 --user tester --pass "$pass"
-# S3: Silo (MinIO's maintained fork), so the whole storage suite runs here too.
+# S3: MinIO, so the whole storage suite runs here too.
 run hearth-ext-s3-$id -p 127.0.0.1::9000 -e MINIO_ROOT_USER=tester -e MINIO_ROOT_PASSWORD="$pass" --tmpfs /data \
-  pgsty/silo:RELEASE.2026-11-12T00-00-00Z server /data
+  minio/minio:RELEASE.2025-09-07T16-13-09Z server /data
 # Nextcloud: the real server, SQLite, installed at start.
 if [ -z "${NO_NEXTCLOUD:-}" ]; then
   run hearth-ext-nc-$id -p 127.0.0.1::80 -e SQLITE_DATABASE=nc -e NEXTCLOUD_ADMIN_USER=tester \

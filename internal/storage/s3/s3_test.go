@@ -14,12 +14,12 @@ import (
 )
 
 // testConfig reads the throwaway store from the environment
-// (scripts/test-storage.sh, or CI's S3 service, Silo). Each call gets a fresh
+// (scripts/test-storage.sh, or CI's MinIO service). Each call gets a fresh
 // random prefix, so subtests never see each other's objects.
 func testConfig(t *testing.T) Config {
 	endpoint := os.Getenv("TEST_S3_ENDPOINT")
 	if endpoint == "" {
-		t.Skip("TEST_S3_ENDPOINT not set: run scripts/test.sh (S3 tests need a real S3 server)")
+		t.Skip("TEST_S3_ENDPOINT not set: run scripts/test.sh (S3 tests need a real MinIO)")
 	}
 	var buf [6]byte
 	rand.Read(buf[:])
@@ -68,7 +68,7 @@ func newBackend(t *testing.T) storage.Backend {
 	return b
 }
 
-// TestContract runs the shared storage contract against a real S3 server (Silo).
+// TestContract runs the shared storage contract against a real MinIO.
 func TestContract(t *testing.T) { storagetest.Run(t, newBackend) }
 
 // TestCheck: the readiness check sees a missing bucket.

@@ -103,8 +103,8 @@ func openStream(t *testing.T, c *client) (<-chan string, func()) {
 	return lines, func() { res.Body.Close() }
 }
 
-// waitFor reads lines until one contains want, and gives it.
-func waitFor(t *testing.T, lines <-chan string, want string) string {
+// waitFor reads lines until one contains want.
+func waitFor(t *testing.T, lines <-chan string, want string) {
 	t.Helper()
 	deadline := time.After(5 * time.Second)
 	for {
@@ -114,7 +114,7 @@ func waitFor(t *testing.T, lines <-chan string, want string) string {
 				t.Fatalf("stream ended before %q", want)
 			}
 			if strings.Contains(l, want) {
-				return l
+				return
 			}
 		case <-deadline:
 			t.Fatalf("no %q on the stream", want)

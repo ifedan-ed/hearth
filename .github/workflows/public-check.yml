@@ -10,9 +10,6 @@ name: public-check
 
 on:
   push:
-  # By hand too: the copy's very first push (the branch and its workflows
-  # arriving together) started no run.
-  workflow_dispatch:
 
 permissions:
   contents: read

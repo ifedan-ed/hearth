@@ -1,182 +1,84 @@
-/* Talk: the chats beside the open one; on a phone one of them fills the
-   screen. One calm look throughout (docs/design.md, "Talk"): solid
-   neutral surfaces, the accent only for selection, unread counts, one's
-   own bubbles (its soft fill) and the send button; bubbles with a
-   generous radius, a run of one sender's messages tightly stacked with
-   the avatar on its last, times inside the bubble, reactions as small
-   pills under it, the actions floating over its corner so nothing moves
-   on hover. */
+/* Talk: the chats beside the open one. On a phone one of them fills the
+   screen. Solid neutral surfaces throughout; the accent marks the
+   selection and unread counts, and its soft fill one's own messages. */
 
 .talk-body { display: grid; grid-template-columns: 340px minmax(0, 1fr); height: var(--frame-h); }
 
-/* ---------------------------------------------------------------- list */
-.talk-list-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--border-dark); background: var(--surface); }
-.talk-list-title { display: flex; align-items: center; gap: 8px; padding: 12px 12px 4px 20px; }
-.talk-list-title h2 { flex: 1; margin: 0; font-size: var(--font-size-500); line-height: var(--line-height-500); font-weight: 600; }
-.talk-list-head { display: flex; gap: 8px; align-items: center; padding: 4px 16px 8px; }
-.talk-list-head .search-field, .talk-find .search-field { flex: 1; border: 0; border-radius: var(--radius-pill); background: var(--surface-2); padding: 0 12px; min-height: 36px; }
-.talk-list-head .search-field:focus-within, .talk-find .search-field:focus-within { box-shadow: inset 0 0 0 1px var(--border-strong); }
+/* The list column. */
+.talk-list-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--border); }
+.talk-list-head { display: flex; gap: 6px; align-items: center; padding: 8px 16px 6px; }
+.talk-list-head .search-field { flex: 1; }
 .talk-list { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 24px; overscroll-behavior: contain; }
 .talk-list-empty, .talk-list-error { padding: 12px; }
 .talk-list-error { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-.talk-row { display: flex; align-items: center; gap: 12px; height: 68px; box-sizing: border-box; padding: 0 12px; border-radius: var(--radius); color: var(--text); text-decoration: none; position: relative;
-  transition: background var(--duration-faster) var(--ease); }
+.talk-row { display: flex; align-items: center; gap: 12px; height: 68px; box-sizing: border-box; padding: 0 10px; border-radius: var(--radius-sm); color: var(--text); text-decoration: none; position: relative; }
 .talk-row:hover { background: var(--surface-2); }
 .talk-row.active { background: var(--accent-soft); }
-.talk-row.active:hover { background: var(--accent-soft-hover); }
+.talk-row.active::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: var(--radius-xs); background: var(--accent); }
 .talk-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.talk-row-top, .talk-row-bottom { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.talk-row-top .icon { flex: none; color: var(--favourite); }
-.talk-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-300); font-weight: 600; }
+.talk-row-top, .talk-row-bottom { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.talk-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.talk-row.unread .talk-row-name { font-weight: 600; }
 .talk-row-time { flex: none; font-size: var(--font-size-200); color: var(--muted); }
 .talk-row.unread .talk-row-time { color: var(--accent); font-weight: 600; }
 .talk-row-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--font-size-300); min-height: 1.2em; }
-.talk-row.unread .talk-row-line { color: var(--text); font-weight: 600; }
-.talk-row-line.typing { color: var(--accent); font-style: italic; }
-.talk-unread { flex: none; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-text);
-  font-size: var(--font-size-200); font-weight: 600; display: inline-grid; place-items: center; }
-
-/* Skeletons: rows and bubbles of the real sizes while the first answer
-   comes. */
-.talk-sk { display: block; border-radius: var(--radius-pill); background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)); background-size: 200% 100%;
-  animation: shimmer calc(var(--duration-slow) * 4) infinite; }
-@media (prefers-reduced-motion: reduce) { .talk-sk { animation: none; } }
-.talk-sk-av { flex: none; width: 44px; height: 44px; border-radius: 50%; }
-.talk-sk-line { height: 12px; width: 70%; }
-.talk-sk-line.short { width: 45%; margin-top: 6px; }
-.talk-row-skeleton:hover { background: none; }
-.talk-msg-skeleton { display: flex; flex-direction: column; gap: 12px; padding: 16px 0; }
-.talk-sk-bubble { height: 36px; border-radius: var(--radius-lg); max-width: 420px; }
-.talk-sk-bubble.mine { align-self: flex-end; }
+.talk-row.unread .talk-row-line { color: var(--text); }
+.talk-row-line.typing { color: var(--accent); }
+.talk-unread { flex: none; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-text); font-size: var(--font-size-200); font-weight: 600; display: inline-grid; place-items: center; }
 
 .talk-avatar { position: relative; flex: none; display: inline-flex; }
-.talk-group-avatar { display: grid; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent-soft-text); }
-.talk-presence { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--surface); box-sizing: content-box; }
+.talk-group-avatar { display: grid; place-items: center; border-radius: 50%; background: var(--surface-3); color: var(--muted); }
+.talk-presence { position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--surface); box-sizing: content-box; }
 .talk-presence.online { background: var(--ok); }
 .talk-presence.away { background: var(--warn); }
 
-/* ---------------------------------------------------------------- room */
-.talk-room-col { min-width: 0; min-height: 0; display: flex; flex-direction: column;
-  background: var(--talk-wall); }
-/* The wall behind the bubbles: a quiet neutral a step darker than the
-   page, so one's own tinted bubbles and others' plain ones both stand
-   off it, in both themes. */
-.talk, .app-sidebar:has(.talk-thread) { --talk-wall: color-mix(in srgb, var(--text) 4%, var(--page-bg)); } /* raw: the wall, a shade off the page towards the text: a little darker in light, lighter but still under the bubbles in dark */
-.talk-none { flex: 1; display: grid; place-items: center; }
-.talk-none-mark { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--border-strong); border: 1px solid var(--border-dark); }
-.talk-room { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
-.talk-room-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--border-dark); min-height: 60px; box-sizing: border-box; background: var(--surface); }
-.talk-room-who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; cursor: pointer; }
-.talk-call-pill { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border-dark); border-radius: var(--radius-pill); background: var(--surface); }
-.talk-call-pill .icon-btn { border-radius: var(--radius-pill); }
-.talk-back { border-radius: 50%; }
+/* The open chat. */
+.talk-room-col { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
+.talk-none { flex: 1; display: grid; place-items: center; color: var(--border-dark); }
+.talk-room { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.talk-room-head { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border); min-height: 56px; box-sizing: border-box; }
 .talk-room-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.talk-room-title h1 { margin: 0; font-size: var(--font-size-400); line-height: var(--line-height-400); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-room-title h1 { margin: 0; font-size: var(--font-size-400); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .talk-room-sub { font-size: var(--font-size-200); color: var(--muted); min-height: 1.1em; }
-.talk-fav.on { color: var(--favourite); }
-.talk-find { padding: 8px 16px; border-bottom: 1px solid var(--border-dark); background: var(--surface); }
-.talk-find .search-field { max-width: 480px; }
 
 /* The messages scroll from the foot (column-reverse), so the newest stay
    in view and older pages added above move nothing. */
 .talk-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; overscroll-behavior: contain; }
-.talk-messages-inner { display: flex; flex-direction: column; padding: 8px 24px 16px; max-width: 960px; width: 100%; box-sizing: border-box; margin: 0 auto; }
+.talk-messages-inner { display: flex; flex-direction: column; padding: 8px 16px 12px; max-width: 920px; width: 100%; box-sizing: border-box; margin: 0 auto; }
 .talk-top { min-height: 8px; display: grid; place-items: center; }
-.talk-start { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 48px 0 24px; color: var(--muted); }
-.talk-start strong { color: var(--text); font-size: var(--font-size-400); }
-.talk-day { display: flex; align-items: center; gap: 12px; margin: 20px 0 8px; }
-.talk-day::before, .talk-day::after { content: ''; flex: 1; height: 1px; background: var(--border-dark); }
-.talk-day span { font-size: var(--font-size-200); font-weight: 600; color: var(--muted); }
+.talk-day { display: flex; justify-content: center; margin: 12px 0 6px; }
+.talk-day span { font-size: var(--font-size-200); color: var(--muted); padding: 2px 10px; border-radius: var(--radius-pill); background: var(--surface-2); }
 
-/* A message: its name over the run's first, its avatar beside the run's
-   last (groups), its bubble keeping its size while off screen. */
-.talk-msg { display: flex; flex-direction: column; align-items: flex-start; margin-top: 2px; position: relative; content-visibility: auto; contain-intrinsic-size: auto 44px; }
-.talk-msg.first { margin-top: 12px; }
-/* The row in use shows its floating actions over its top edge: its paint
-   is not held to its own box then. */
-.talk-msg:hover, .talk-msg:focus-within, .talk-msg.active { content-visibility: visible; z-index: 2; }
-.talk-msg.mine { align-items: flex-end; padding-right: 8px; }
-/* Room for the tail inside the row: content-visibility paints nothing
-   outside a row's box. */
-.talk-msg:not(.mine):not(.with-av) { padding-left: 8px; }
-.talk-msg.with-av { padding-left: 36px; }
-.talk-msg-av { position: absolute; left: -36px; bottom: 0; }
-.talk-msg-name { font-size: var(--font-size-200); font-weight: 600; color: var(--muted); margin: 0 12px 4px; }
-.talk-bubble { max-width: 100%; padding: 8px 12px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid transparent; color: var(--text); overflow-wrap: anywhere;
-  line-height: var(--line-height-300); font-size: var(--font-size-300); box-shadow: 0 1px 1px var(--shadow-ambient); }
-/* One's own: Fluent's soft brand fill (colorBrandBackground2), as Teams
-   draws them; others on the plain surface. */
-.talk-msg.mine .talk-bubble { background: var(--accent-soft); border-color: transparent; color: var(--accent-soft-text); box-shadow: none; }
-.talk-msg.mine .talk-msg-meta { color: var(--accent-soft-text); opacity: .75; }
-/* The run's last bubble has a tail at its bottom outer corner, in the
-   bubble's own colour; the others in the run stack with smaller inner
-   corners. */
-.talk-msg.last:not(.bot) .talk-bubble { position: relative; }
-.talk-msg.last:not(.mine):not(.bot) .talk-bubble { border-bottom-left-radius: 0; }
-.talk-msg.last.mine .talk-bubble { border-bottom-right-radius: 0; }
-.talk-msg.last:not(.bot) .talk-bubble::after { content: ''; position: absolute; bottom: -1px; width: 10px; height: 12px; background: inherit; }
-.talk-msg.last:not(.mine):not(.bot) .talk-bubble::after { left: -8px; clip-path: polygon(100% 0, 100% 100%, 0 100%); border-bottom-left-radius: var(--radius-sm); }
-.talk-msg.last.mine .talk-bubble::after { right: -8px; clip-path: polygon(0 0, 100% 100%, 0 100%); }
-.talk-msg:not(.first):not(.mine) .talk-bubble { border-top-left-radius: var(--radius-sm); }
-.talk-msg:not(.last):not(.mine) .talk-bubble { border-bottom-left-radius: var(--radius-sm); }
-.talk-msg.mine:not(.first) .talk-bubble { border-top-right-radius: var(--radius-sm); }
-.talk-msg.mine:not(.last) .talk-bubble { border-bottom-right-radius: var(--radius-sm); }
+/* A message row keeps its drawn size while off screen. */
+.talk-msg { display: flex; flex-direction: column; align-items: flex-start; margin-top: 2px; content-visibility: auto; contain-intrinsic-size: auto 44px; }
+.talk-msg.first { margin-top: 10px; }
+.talk-msg.mine { align-items: flex-end; }
+.talk-msg-name { font-size: var(--font-size-200); font-weight: 600; color: var(--muted); margin: 0 12px 2px; }
+.talk-bubble { max-width: min(640px, 82%); padding: 6px 12px; border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid var(--border); color: var(--text); overflow-wrap: anywhere; line-height: 1.4; }
+/* One's own messages: Fluent's soft brand fill (colorBrandBackground2,
+   --accent-soft: brand160 in light, brand20 in dark), as Teams draws
+   them; others' stay neutral. */
+.talk-msg.mine .talk-bubble { background: var(--accent-soft); border-color: transparent; color: var(--accent-soft-text); }
+.talk-msg.mine .talk-msg-meta { color: var(--accent-soft-text); }
+.talk-msg.first:not(.mine) .talk-bubble { border-top-left-radius: var(--radius-sm); }
+.talk-msg.first.mine .talk-bubble { border-top-right-radius: var(--radius-sm); }
 .talk-msg.pending .talk-bubble { opacity: .7; }
 .talk-bubble a { color: var(--accent); }
-.talk-msg.mine .talk-bubble a { color: inherit; text-decoration: underline; }
 .talk-bubble code { font-size: .9em; padding: 1px 4px; border-radius: var(--radius-sm); background: var(--surface-3); }
 .talk-bubble pre { margin: 4px 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-3); overflow-x: auto; white-space: pre; }
 .talk-bubble pre code { padding: 0; background: none; }
-.talk-msg-meta { float: right; margin: 6px 0 -4px 12px; font-size: var(--font-size-100); line-height: var(--line-height-200); color: var(--muted); display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
-.talk-tick { display: inline-flex; }
-.talk-tick.read { color: var(--accent); }
-.talk-msg.mine .talk-tick.read { color: var(--accent); opacity: 1; }
+.talk-msg-meta { float: right; margin: 6px 0 -2px 12px; font-size: var(--font-size-100); color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
 .talk-unreadable { color: var(--muted); font-style: italic; }
 .talk-failed { color: var(--danger); font-weight: 600; }
 .talk-retry { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
-/* A quoted message (a reply), in the bubble and over the composer. */
-.talk-quote { display: flex; flex-direction: column; gap: 2px; width: 100%; box-sizing: border-box; margin: 0 0 6px; padding: 4px 10px; border: 0; border-left: 3px solid var(--accent);
-  border-radius: var(--radius-sm); background: color-mix(in srgb, var(--surface-3) 70%, transparent); color: inherit; font: inherit; text-align: left; cursor: pointer; } /* raw: a quote's tint over either bubble */
-.talk-quote-from { font-size: var(--font-size-200); font-weight: 600; color: var(--accent); }
-.talk-quote-text { font-size: var(--font-size-200); color: var(--muted); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-/* A picture or a file fills its bubble, the time under it. */
-.talk-bubble:has(> img.talk-pic, > .talk-pic, > .talk-file, > .talk-card, > video) { padding: 4px 4px 6px; }
-.talk-bubble:has(> img.talk-pic, > .talk-pic, > .talk-file, > .talk-card, > video) .talk-msg-meta { margin-right: 6px; }
-.talk-bubble > img.talk-pic { border-radius: var(--radius); }
-/* Pictures sent one after another, as one grid. */
-.talk-bubble-grid { padding: 4px; }
-.talk-grid { display: grid; gap: 2px; grid-template-columns: repeat(2, minmax(0, 140px)); border-radius: var(--radius); overflow: hidden; }
-.talk-grid .talk-pic { width: 100%; height: 140px; object-fit: cover; border-radius: 0; }
-.talk-grid.n2 .talk-pic, .talk-grid.n3 .talk-pic { height: 180px; }
 
 .talk-waiting { margin: 0 16px 6px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--text); font-size: var(--font-size-300); }
 
-/* The composer: + at the left, one rounded field (the words, Send later
-   once there are words, emoji and GIFs inside it), and the round button
-   at the right: the microphone, or send once there are words; clear of
-   the phone's keyboard and home bar. */
-.talk-composer { display: flex; flex-direction: column; gap: 6px; padding: 8px 16px calc(12px + var(--safe-bottom)); background: transparent; }
-.talk-compose-row { display: flex; align-items: flex-end; gap: 6px; max-width: 912px; width: 100%; margin: 0 auto; }
-.talk-compose-row > .talk-plus { flex: none; width: 40px; height: 40px; color: var(--text); }
-.talk-compose-box { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 0; padding: 2px 4px 2px 12px; border: 1px solid var(--border-dark);
-  border-radius: 20px; background: var(--surface); transition: border-color var(--duration-faster) var(--ease); } /* raw: half the field's 40px, a pill that stays one as it grows */
-.talk-compose-box:focus-within { border-color: var(--border-strong); }
-.talk-compose-box .icon-btn { color: var(--muted); flex: none; }
-.talk-compose-box textarea { flex: 1; min-width: 0; min-height: 34px; max-height: 200px; box-sizing: border-box; padding: 6px 4px; border: 0; background: none; color: var(--text); font: inherit;
-  font-size: var(--font-size-300); line-height: var(--line-height-400); resize: none; overflow-y: auto; }
-.talk-compose-box textarea:focus, .talk-compose-box textarea:focus-visible { outline: none; box-shadow: none; }
-.talk-compose-box textarea::placeholder { color: var(--muted); }
-.talk-round { flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--accent-text); }
-.talk-round:hover:not(:disabled) { background: var(--accent-hover); }
-.talk-round:disabled { opacity: 1; background: var(--accent); color: var(--accent-text); cursor: default; }
-.talk-quote-bar { display: flex; align-items: center; gap: 8px; max-width: 912px; width: 100%; margin: 0 auto; box-sizing: border-box; }
-.talk-quote-bar .talk-quote { margin: 0; flex: 1; cursor: default; background: var(--surface); }
-
-/* The bar of scheduled messages over the composer. */
-.talk-scheduled-bar { display: inline-flex; align-items: center; gap: 6px; margin: 0 auto 4px; min-height: 32px; padding: 0 12px; border: 1px solid var(--border-dark); border-radius: var(--radius-pill);
-  background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-200); font-weight: 600; cursor: pointer; align-self: center; }
-.talk-scheduled-bar:hover { background: var(--surface-2); }
-@media (pointer: coarse) { .talk-scheduled-bar { min-height: 44px; } }
+/* The composer stays clear of the phone's keyboard and home bar. */
+.talk-composer { display: flex; align-items: flex-end; gap: 8px; padding: 8px 12px calc(10px + var(--safe-bottom)); border-top: 1px solid var(--border); background: var(--surface); }
+.talk-composer textarea { flex: 1; min-height: 40px; max-height: 200px; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--border-dark); border-radius: var(--radius-lg); background: var(--surface); color: var(--text); font: inherit; line-height: 1.35; resize: none; overflow-y: auto; }
+.talk-composer textarea:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 18%, transparent); }
+.talk-send:not(:disabled) { color: var(--accent); }
 
 /* The details sidebar. */
 .talk-details-h { margin: 8px 0 0; font-size: var(--font-size-200); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
@@ -205,55 +107,30 @@
   .talk:not(.has-room) .talk-room-col { display: none; }
   .talk-list-col { border-right: 0; }
   .talk-list { padding: 0 4px 24px; }
-  .talk-list-title { padding: 8px 8px 4px 16px; }
-  .talk-messages-inner { padding: 6px 12px 10px; }
-  .talk-room-head { padding: 6px 8px; gap: 8px; min-height: 56px; }
-  .talk-composer { padding: 6px 8px calc(8px + var(--safe-bottom)); }
-  .talk-compose-box textarea { font-size: var(--font-size-400); }
-  .talk-composer { padding: 6px 8px calc(8px + max(0px, var(--safe-bottom) - var(--kb))); }
-  .talk-compose-row > .talk-plus, .talk-round { width: 44px; height: 44px; }
-  /* An open chat is the whole screen, as a phone's chat apps: Hearth's bar
-     gives way to the chat's own header (Back, who, calls), and the layer
-     fills what is seen above the keyboard (--kb, --vv-top: lib/viewport.ts),
-     so the keyboard pushes the composer up rather than panning the page
-     under it. */
-  body:has(.app-frame.talk.has-room) .topbar { display: none; }
-  .app-frame.talk.has-room { position: fixed; z-index: 1; left: 0; right: 0; top: var(--vv-top); height: calc(100 * var(--dvh) - var(--kb)); min-height: 0;
-    margin: 0; border-radius: 0; padding: 0 var(--safe-right) 0 var(--safe-left); }
-  .app-frame.talk.has-room .talk-body { height: 100%; }
-  .talk-room-head { padding-top: calc(6px + var(--safe-top)); border-bottom-color: var(--border); }
-  .talk-room-who { gap: 10px; }
+  .talk-messages-inner { padding: 6px 10px 10px; }
+  .talk-bubble { max-width: 88%; }
+  .talk-room-head { padding: 6px 8px; gap: 8px; }
 }
 
-/* The actions of the message under the mouse, in focus or tapped: a small
-   bar floating over the bubble's top corner, so nothing moves. */
-.talk-msg-line { display: flex; align-items: center; gap: 4px; max-width: min(680px, 86%); position: relative; }
-.talk-msg-line > :not(.talk-bubble) { flex: none; }
-/* Swiping to reply: the line follows the finger (only across, the list
-   keeps its vertical scroll), and the reply mark shows at its left once
-   it is far enough. */
-@media (pointer: coarse) { .talk-msg-line { touch-action: pan-y pinch-zoom; transition: transform var(--duration-fast) var(--ease-out); } }
-.talk-swipe-mark { position: absolute; left: -40px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--surface); color: var(--accent); box-shadow: var(--shadow-4); }
-@media (max-width: 720px) { .talk-msg-line { max-width: 92%; } }
-.talk-msg-actions { position: absolute; bottom: calc(100% - 4px); right: 8px; z-index: 2; display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border-dark); border-radius: var(--radius);
-  background: var(--surface-raised); box-shadow: var(--shadow-4); }
-.talk-msg.mine .talk-msg-actions { right: auto; left: 8px; }
-.talk-msg-actions .icon-btn { color: var(--muted); }
+/* Reactions: the button that adds one is drawn beside the bubble of the
+   message under the mouse or in focus, and on a touch screen of the one
+   tapped (no hover there); the given reactions sit under the bubble. */
+.talk-msg-line { display: flex; align-items: center; gap: 4px; max-width: 100%; }
+.talk-msg.mine .talk-msg-line { flex-direction: row-reverse; }
+.talk-msg-line .talk-bubble { min-width: 0; }
+.talk-react-btn { color: var(--muted); }
 .talk-msg:focus { outline: none; }
 .talk-msg:focus-visible .talk-bubble { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (pointer: coarse) {
   .talk-react-btn { width: 44px; height: 44px; }
-  .talk-msg-actions { bottom: calc(100% - 2px); }
 }
-.talk-reacts { display: flex; flex-wrap: wrap; gap: 4px; margin: -6px 10px 0; position: relative; z-index: 1; }
-.talk-msg.with-av .talk-reacts { margin-left: 10px; }
-.talk-react { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 8px; border: 1px solid var(--border-dark); border-radius: var(--radius-pill);
-  background: var(--surface-raised); color: var(--text); font: inherit; font-size: var(--font-size-200); font-weight: 600; cursor: pointer; box-shadow: var(--shadow-2); }
+.talk-reacts { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 8px 0; }
+.talk-react { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 8px; border: 1px solid var(--border-dark); border-radius: var(--radius-pill);
+  background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-200); font-weight: 600; cursor: pointer; }
 .talk-react:hover { background: var(--surface-2); }
 .talk-react[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-soft-text); }
-.talk-react-e { font-size: var(--font-size-300); line-height: 1; }
-@media (pointer: coarse) { .talk-react { min-height: 32px; } }
+.talk-react-e { font-size: var(--font-size-400); line-height: 1; }
+@media (pointer: coarse) { .talk-react { min-height: 36px; } }
 
 /* The Copilot in a room: its mark in the header, its answers (on the
    left, named as the Copilot's and who asked), the room's lines about it
@@ -299,34 +176,3 @@
 .talk-join h1 { margin: 8px 0 0; font-size: var(--font-size-500); }
 .talk-join-desc { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .talk-join-back { align-self: flex-start; }
-
-/* Threads in the chat (thread.tsx has the panel): the list's Threads row,
-   a root's title and its replies' chip; send later: the send button's
-   menu beside it and the bar of scheduled messages over the composer. */
-.talk-threads-row { height: 48px; margin: 0 8px 4px; gap: 12px; color: var(--muted); }
-.talk-threads-row .talk-row-name { color: var(--text); }
-.talk-msg-title { display: block; font-weight: 600; margin-bottom: 2px; }
-.talk-thread-chip { display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; min-height: 28px; margin: 6px 0 0; padding: 4px 0 0; border: 0;
-  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); background: none; color: var(--accent); font: inherit; font-size: var(--font-size-200); font-weight: 600; cursor: pointer; text-align: left; } /* raw: a hairline in the bubble's own text colour */
-.talk-thread-chip:hover { text-decoration: underline; }
-.talk-thread-at { color: var(--muted); font-weight: 400; }
-.talk-thread-chip .talk-unread { min-width: 18px; height: 18px; }
-@media (pointer: coarse) { .talk-thread-chip { min-height: 36px; } }
-
-/* Recording a voice message (voice.tsx) in the composer's place. */
-.talk-recorder { display: flex; align-items: center; gap: 10px; padding: 8px 12px calc(10px + var(--safe-bottom)); border-top: 1px solid var(--border); background: var(--surface); min-height: 56px; box-sizing: border-box; }
-.talk-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: talk-rec calc(var(--duration-slow) * 4) ease-in-out infinite; }
-@keyframes talk-rec { 50% { opacity: .3; } }
-@media (prefers-reduced-motion: reduce) { .talk-rec-dot { animation: none; } }
-.talk-rec-level { flex: 1; height: 6px; border-radius: var(--radius-pill); background: var(--surface-3); overflow: hidden; }
-.talk-rec-level span { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform var(--duration-faster) linear; }
-
-/* The smart picker (picker.tsx): its providers and results as rows. */
-.talk-picker-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 360px; overflow: auto; }
-.talk-picker-list button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--radius-sm);
-  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.talk-picker-list button:hover, .talk-picker-list button:focus-visible { background: var(--surface-2); }
-.talk-picker-text { display: flex; flex-direction: column; min-width: 0; }
-.talk-picker-text .muted { font-size: var(--font-size-200); color: var(--muted); }
-.talk-picker-prompt { min-height: 80px; padding: 8px 12px; border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; resize: vertical; }
-.talk-picker-made { display: block; max-width: 100%; height: auto; border-radius: var(--radius-sm); }

@@ -4,12 +4,9 @@
 // person's settings, exactly as every other microphone in Hearth; the
 // add-in only types what comes back. 'listen' streams the grey words
 // (interim) and each piece's final words (final) and ends after 'stop'
-// once the last piece's words are in (or when the microphone fails). A
-// cancel (the add-in's panel closed, the editor closed) stops at once:
-// the microphone is let go and the words still being recognised are
-// dropped (Dictation.cancel), so nothing is typed after a close. 'join' is
-// how final words meet the text before the cursor (a space, a capital),
-// as everywhere.
+// once the last piece's words are in (or when the microphone fails; a
+// cancel, the editor closing, stops at once); 'join' is how final words
+// meet the text before the cursor (a space, a capital), as everywhere.
 import { Dictation } from '../../../ui/dictate/engine'
 import { joinText } from '../../../ui/dictate/join'
 import { str, unknownOp, type Handler } from './handler'
@@ -32,15 +29,10 @@ export const handle: Handler = async (op, args, io) => {
             else resolve(null)
           },
         })
-        // One microphone: a run still going is let go first.
-        current?.cancel()
+        current?.stop()
         current = d
-        io.signal.addEventListener('abort', () => d.cancel(), { once: true })
-        d.start().then(() => io.part({ listening: true }), (e: unknown) => {
-          // No microphone (refused, missing): this run is over.
-          if (current === d) current = null
-          reject(e instanceof Error ? e : new Error(String(e)))
-        })
+        io.signal.addEventListener('abort', () => d.stop(), { once: true })
+        d.start().then(() => io.part({ listening: true }), (e: unknown) => reject(e instanceof Error ? e : new Error(String(e))))
       })
     case 'stop':
       current?.stop()

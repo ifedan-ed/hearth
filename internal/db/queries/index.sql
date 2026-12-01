@@ -371,12 +371,3 @@ ORDER BY r.id LIMIT sqlc.arg(lim);
 -- Documents of table rows that are gone (deleted, or their table was).
 SELECT d.ref FROM index_docs d
 WHERE d.kind = 'row' AND NOT EXISTS (SELECT 1 FROM tbl_rows r WHERE r.id = d.ref::bigint);
-
--- name: IndexFilesOfType :many
--- Files of one type, in pages, for `hearth index queue --type` (a kind
--- of file the index has just learned to read, such as EPUB books, which
--- the feeds' cursors are past). A one-off from the command line, never
--- on a request's path.
-SELECT id FROM fs_entries
-WHERE NOT is_dir AND mime = sqlc.arg(mime) AND id > sqlc.arg(after)
-ORDER BY id LIMIT sqlc.arg(lim);

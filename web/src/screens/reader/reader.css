@@ -345,18 +345,3 @@ mark.rmark.has-note.s-underline { text-decoration-style: solid; }
 .reader-lookup-state div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
 .reader-lookup-state dt { color: var(--muted); }
 .reader-lookup-state dd { margin: 0; }
-
-/* A highlight opened from Library flashes twice (flash.ts): a ring in
-   the accent around its words, over any reading theme. */
-.reader-flash { animation: reader-flash var(--duration-slow) var(--ease) 0s 4 alternate; }
-@keyframes reader-flash { to { box-shadow: 0 0 0 3px var(--accent); } }
-
-/* Library's search (LibrarySearch.tsx): the field over the shelves, and
-   the places found in the books' text under the list. */
-.library-search { max-width: 900px; margin-bottom: 12px; }
-.library-search input { width: 100%; }
-.library-intext { max-width: 900px; margin-top: 16px; }
-
-/* The find bar (FindBar.tsx): over the page's top right, under the bar. */
-.reader-findbar { position: absolute; top: 64px; right: 12px; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 2px 2px 2px 12px; background: var(--surface-raised); border: 1px solid var(--border-dark); border-radius: var(--radius); box-shadow: var(--shadow-8); }
-.reader-findbar-count { font-size: var(--font-size-300); font-variant-numeric: tabular-nums; margin-right: 4px; }

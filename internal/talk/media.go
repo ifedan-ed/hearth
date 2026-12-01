@@ -28,7 +28,7 @@ import (
 // Limits: a sticker as uploaded, a sealed attachment.
 const (
 	MaxSticker    = 1 << 20
-	MaxAttachment = 26 << 20
+	MaxAttachment = 8 << 20
 )
 
 var (
@@ -195,43 +195,4 @@ func (s *Service) Attachment(ctx context.Context, room, id int64) ([]byte, error
 		return nil, ErrNoUpload
 	}
 	return b, err
-}
-
-// MediaKinds are the chat details' sections a message can be listed in
-// (talk_media): pictures and videos, files, voice messages.
-var MediaKinds = map[string]bool{"media": true, "file": true, "voice": true}
-
-// MarkMedia lists the sender's own message just sent in one of the
-// details' sections, as their device says it carries something of that
-// kind; the server cannot see what.
-func (s *Service) MarkMedia(ctx context.Context, p Person, room, seq int64, kind string) error {
-	if !MediaKinds[kind] {
-		return ErrBadMessage
-	}
-	return store.New(s.d.Pool).TalkMarkMedia(ctx, store.TalkMarkMediaParams{Kind: kind, RoomID: room, Seq: seq, SenderID: p.ID})
-}
-
-// MediaPage gives the messages of one of the details' sections before a
-// sequence number, newest first, with their senders' keys.
-func (s *Service) MediaPage(ctx context.Context, room int64, kind string, before int64, limit int) (Page, error) {
-	if !MediaKinds[kind] {
-		return Page{}, ErrBadMessage
-	}
-	rows, err := store.New(s.d.Pool).TalkMediaMessages(ctx, store.TalkMediaMessagesParams{RoomID: room, Kind: kind, Before: before, Lim: int32(limit + 1)})
-	if err != nil {
-		return Page{}, err
-	}
-	out := Page{Messages: []Message{}}
-	want := map[[2]int64]bool{}
-	for i, r := range rows {
-		if i == limit {
-			out.More = true
-			break
-		}
-		out.Messages = append(out.Messages, Message{Room: room, Seq: r.Seq, Sender: r.SenderID, Kind: r.Kind, Ref: r.Ref, Gen: r.Gen, At: r.CreatedAt, Body: r.Body})
-		h := HeadOf(r.Body)
-		want[[2]int64{h.Sender, int64(h.SenderPgen)}] = true
-	}
-	out.Signers, err = s.signers(ctx, want)
-	return out, err
 }

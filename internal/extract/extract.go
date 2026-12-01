@@ -36,16 +36,9 @@ type PDF interface {
 	PDFText(ctx context.Context, data []byte, maxPages int) ([]string, error)
 }
 
-// EPUB reads an EPUB book's text (internal/reader BookText, given by the
-// caller so this package needs no reader of its own): its chapters in
-// order, each headed "--- Chapter N ---".
-type EPUB func(data []byte) (string, error)
-
 // Extractor reads files' text.
 type Extractor struct {
 	pdf PDF
-	// epub reads books; nil leaves them unsupported.
-	epub EPUB
 	// MaxPages bounds the pages of a PDF read.
 	maxPages int
 	// stream reads PDFs page by page from where they live (stream.go);
@@ -64,9 +57,6 @@ func New(pdf PDF) *Extractor { return &Extractor{pdf: pdf, maxPages: 200} }
 // bound against a file that claims millions.
 const BookPages = 20000
 
-// WithEPUB is the same extractor reading EPUB books through epub.
-func (x *Extractor) WithEPUB(epub EPUB) *Extractor { c := *x; c.epub = epub; return &c }
-
 // WithPages is the same extractor reading up to n pages of a PDF.
 func (x *Extractor) WithPages(n int) *Extractor { c := *x; c.maxPages = n; return &c }
 
@@ -79,7 +69,7 @@ func (x *Extractor) Supported(name, mime string) bool {
 // (so its first part can be read alone, without the rest of the file).
 func (x *Extractor) Plain(name, mime string) bool { return x.kind(name, mime) == "text" }
 
-// kind is how a file is read: text, html, docx, xlsx, pptx, odf, epub, pdf, or
+// kind is how a file is read: text, html, docx, xlsx, pptx, odf, pdf, or
 // "" when it has no text.
 func (x *Extractor) kind(name, mime string) string {
 	ext := strings.ToLower(strings.TrimPrefix(path.Ext(name), "."))
@@ -97,11 +87,6 @@ func (x *Extractor) kind(name, mime string) string {
 			return ""
 		}
 		return "pdf"
-	case "epub":
-		if x.epub == nil {
-			return ""
-		}
-		return "epub"
 	case "html", "htm", "xhtml":
 		return "html"
 	case "txt", "text", "md", "markdown", "mdx", "rst", "adoc", "org", "csv", "tsv", "json", "jsonl", "xml", "yaml", "yml",
@@ -159,8 +144,6 @@ func (x *Extractor) Read(ctx context.Context, name, mime string, data []byte) (D
 		out, err = pptx(data)
 	case "odf":
 		out, err = odf(data)
-	case "epub":
-		out, err = x.epub(data)
 	case "pdf":
 		pages, err = x.pdf.PDFText(ctx, data, x.maxPages)
 		var b strings.Builder

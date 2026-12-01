@@ -973,64 +973,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/profile-signing": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Which certificate signs the contacts and calendars profile
-         * @description From the profile signer. configured false: no signer is set up and profiles go out unsigned; reachable false: it did not answer (profiles go out unsigned until it does).
-         */
-        get: operations["admin-profile-signing"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/profile-signing/certificate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Upload a certificate to sign with (kept by the signer only)
-         * @description A .p12 or .pfx file with its password, or PEM. The signer keeps it; Hearth passes it on and keeps no copy. It becomes the mode.
-         */
-        put: operations["admin-profile-signing-upload"];
-        post?: never;
-        /** Remove the uploaded certificate (the server's certificate signs again if it was the mode) */
-        delete: operations["admin-profile-signing-remove"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/profile-signing/mode": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Choose what signs: the server's certificate, the uploaded one, or nothing */
-        put: operations["admin-profile-signing-mode"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/reader": {
         parameters: {
             query?: never;
@@ -2808,23 +2750,6 @@ export interface paths {
         put?: never;
         /** Answer a question again (beside its other answers; with another model if named) and stream the turn */
         post: operations["copilot-regenerate"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/copilot/chats/{id}/runs/{run}/continue": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Go on with an answer that ended before it had finished (at a limit, stopped or failed; the last of its branch) and stream the rest of the turn */
-        post: operations["copilot-continue"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6201,7 +6126,7 @@ export interface paths {
         };
         /**
          * The contacts and calendars profile (opened by Safari or the Mac app)
-         * @description A good token answers the profile (application/x-apple-aspen-config, an attachment, never cached) and is spent. A token that is unknown, used or expired, or whose app password was revoked, answers 404 with a short page for the browser (This link has expired) and no detail. Signed (CMS signed-data, the same media type) when the profile signer signs now (Administration, Profile signing); unsigned otherwise.
+         * @description A good token answers the profile (application/x-apple-aspen-config, an attachment, never cached) and is spent. A token that is unknown, used or expired, or whose app password was revoked, answers 404 with no detail. Unsigned.
          */
         get: operations["native-dav-profile-download"];
         put?: never;
@@ -8435,23 +8360,6 @@ export interface paths {
         put?: never;
         /** Your highlights as a new page in Notes */
         post: operations["reader-export-notes"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/reader/library/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Find words in the text of your books and PDFs, with the places they are */
-        get: operations["reader-library-search"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -12064,23 +11972,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/talk/rooms/{room}/favourite": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Put a chat among the person's favourites (listed first) or take it out */
-        put: operations["talk-favourite"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/talk/rooms/{room}/keys/{user}": {
         parameters: {
             query?: never;
@@ -12092,40 +11983,6 @@ export interface paths {
         put?: never;
         /** Give a pending member every room key generation, wrapped for them */
         post: operations["talk-answer-keys"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/talk/rooms/{room}/make-picture": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Make a picture from words with the person's image model, for their device to seal into the chat (nothing stored) */
-        post: operations["talk-make-picture"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/talk/rooms/{room}/media": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The sealed messages of one of the chat details' sections (media, files, voice messages), newest first */
-        get: operations["talk-media-page"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -12219,93 +12076,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/talk/rooms/{room}/scheduled": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The person's messages to send later in a room, soonest first */
-        get: operations["talk-scheduled"];
-        put?: never;
-        /** Keep a sealed message to send later */
-        post: operations["talk-schedule"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/talk/rooms/{room}/scheduled/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Change one of the person's messages to send later: its text (sealed again) or its time */
-        put: operations["talk-schedule-edit"];
-        post?: never;
-        /** Delete one of the person's messages to send later */
-        delete: operations["talk-schedule-delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/talk/rooms/{room}/scheduled/{id}/send": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Send one of the person's messages to send later now */
-        post: operations["talk-schedule-now"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/talk/rooms/{room}/threads/{root}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** A thread: its root, the replies and the reactions on them, oldest first, with their senders' keys */
-        get: operations["talk-thread"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/talk/rooms/{room}/threads/{root}/read": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Mark a thread the person is in as read */
-        put: operations["talk-thread-read"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/talk/rooms/{room}/typing": {
         parameters: {
             query?: never;
@@ -12317,23 +12087,6 @@ export interface paths {
         put?: never;
         /** Tell the room the person is typing */
         post: operations["talk-typing"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/talk/sections": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** A document's headings, for a link to one of them */
-        get: operations["talk-sections"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -12400,23 +12153,6 @@ export interface paths {
         };
         /** The person's teams, to open a conversation to */
         get: operations["talk-teams"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/talk/threads": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The threads the person is in, the most recent reply first, with unread counts */
-        get: operations["talk-my-threads"];
         put?: never;
         post?: never;
         delete?: never;
@@ -15851,11 +15587,6 @@ export interface components {
             /** @enum {string} */
             meaning: "on" | "off" | "unavailable";
         };
-        IndexSection: {
-            heading: string;
-            /** Format: int64 */
-            n: number;
-        };
         IndexSettings: {
             embedModel: string;
             enabled: boolean;
@@ -16217,15 +15948,6 @@ export interface components {
             showInFiles?: boolean;
             title: string;
         };
-        LibraryHit: {
-            /** Format: int64 */
-            file: number;
-            /** @enum {string} */
-            kind: "pdf" | "epub";
-            path: string;
-            places: components["schemas"]["Found"][];
-            title: string;
-        };
         LibraryInFiles: {
             /** Format: int64 */
             id: number;
@@ -16253,11 +15975,6 @@ export interface components {
              * @description Bytes; -1 for no limit
              */
             quota: number;
-        };
-        LibrarySearch: {
-            hits: components["schemas"]["LibraryHit"][];
-            /** @enum {string} */
-            state: "ready" | "off";
         };
         Link: {
             title: string;
@@ -18192,34 +17909,6 @@ export interface components {
             displayName?: string;
             email?: string;
         };
-        ProfileSigningModeInputBody: {
-            /** @enum {string} */
-            mode: "domain" | "uploaded" | "off";
-        };
-        ProfileSigningOutputBody: {
-            /**
-             * @description What signs the next profile; empty: it goes out unsigned
-             * @enum {string}
-             */
-            active?: "domain" | "uploaded";
-            /** @description A signer is set up (SIGNER_URL) */
-            configured: boolean;
-            domain?: components["schemas"]["SignerCertificate"];
-            /**
-             * @description The admins' choice
-             * @enum {string}
-             */
-            mode?: "domain" | "uploaded" | "off";
-            /** @description It answered just now */
-            reachable: boolean;
-            uploaded?: components["schemas"]["SignerCertificate"];
-        };
-        ProfileSigningUploadInputBody: {
-            /** @description The file's bytes, base64 */
-            file: string;
-            /** @description Opens a .p12 or .pfx file */
-            password?: string;
-        };
         Progress: {
             /** Format: date-time */
             openedAt: string;
@@ -19190,8 +18879,6 @@ export interface components {
             tokensOut: number;
             /** Format: int64 */
             tookMs?: number;
-            /** @enum {string} */
-            unfinished?: "steps" | "time" | "context";
         };
         RunPart: {
             /** Format: int64 */
@@ -19624,19 +19311,6 @@ export interface components {
             fileId: number;
             level: string;
             path: string;
-        };
-        SignerCertificate: {
-            issuer?: string;
-            /** Format: date-time */
-            notAfter?: string;
-            present: boolean;
-            /** @description Why a present certificate is not usable, or why the server's could not be read */
-            problem?: string;
-            subject?: string;
-            /** @description Its chain reaches a root in the public trust list (an Apple distribution certificate's does not: Apple's devices trust it themselves) */
-            trusted: boolean;
-            /** @description It signs: the server's must be publicly trusted for this domain; an uploaded one within its dates */
-            usable: boolean;
         };
         SignerInput: {
             initials?: string;
@@ -20595,9 +20269,6 @@ export interface components {
         TalkDetails: {
             members: components["schemas"]["TalkMember"][];
         };
-        TalkFavouriteInputBody: {
-            on: boolean;
-        };
         TalkGenKey: {
             /** Format: int32 */
             gen: number;
@@ -20668,10 +20339,6 @@ export interface components {
             rooms: components["schemas"]["TalkRoomView"][];
             signers: components["schemas"]["TalkSigner"][];
         };
-        TalkMakePictureInputBody: {
-            /** @description What the picture shows */
-            prompt: string;
-        };
         TalkMe: {
             newKeysSealedCopy: boolean;
             /** Format: int32 */
@@ -20715,22 +20382,6 @@ export interface components {
             sender: number;
             /** Format: int64 */
             seq: number;
-            thread?: components["schemas"]["TalkThreadInfo"];
-        };
-        TalkMyThread: {
-            /** Format: date-time */
-            lastAt: string;
-            /** Format: int64 */
-            replies: number;
-            /** Format: int64 */
-            room: number;
-            root: components["schemas"]["TalkMessage"];
-            /** Format: int64 */
-            unread: number;
-        };
-        TalkMyThreadsOutputBody: {
-            signers: components["schemas"]["TalkSigner"][];
-            threads: components["schemas"]["TalkMyThread"][];
         };
         TalkNewGeneration: {
             commitment: string;
@@ -20782,14 +20433,6 @@ export interface components {
         };
         TalkPeopleKeysOutputBody: {
             keys: components["schemas"]["TalkPublicKey"][];
-        };
-        TalkPictureOutputBody: {
-            data: string;
-            /** Format: int64 */
-            height: number;
-            mime: string;
-            /** Format: int64 */
-            width: number;
         };
         TalkPresenceInputBody: {
             away: boolean;
@@ -20843,7 +20486,6 @@ export interface components {
             call?: components["schemas"]["TalkCall"];
             copilot: boolean;
             description?: string;
-            favourite: boolean;
             /** Format: int64 */
             file?: number;
             /** Format: int32 */
@@ -20865,60 +20507,14 @@ export interface components {
             open: components["schemas"]["TalkOpenness"];
             peer?: components["schemas"]["TalkPeer"];
             /** Format: int64 */
-            peerRead?: number;
-            /** Format: int64 */
             picture?: number;
             /** Format: int64 */
             readSeq: number;
             role: string;
             rotate: boolean;
             /** Format: int64 */
-            scheduled: number;
-            /** Format: int64 */
-            scheduledStale: number;
-            /** Format: int64 */
-            threadUnread: number;
-            /** Format: int64 */
             unread: number;
             waiting: boolean;
-        };
-        TalkScheduleEditInputBody: {
-            /**
-             * Format: date-time
-             * @description A new time
-             */
-            at?: string;
-            /** @description The message sealed again (a new text, or the room's new keys) */
-            body?: string;
-            generation?: components["schemas"]["TalkNewGeneration"];
-        };
-        TalkScheduleInputBody: {
-            /**
-             * Format: date-time
-             * @description When to send it
-             */
-            at: string;
-            /** @description The sealed message (HRTM), written now */
-            body: string;
-            /** @description The room's next key generation, made with it */
-            generation?: components["schemas"]["TalkNewGeneration"];
-        };
-        TalkScheduled: {
-            /** Format: date-time */
-            at: string;
-            /** Format: int64 */
-            id: number;
-            message: components["schemas"]["TalkMessage"];
-            stale: boolean;
-        };
-        TalkScheduledListOutputBody: {
-            scheduled: components["schemas"]["TalkScheduled"][];
-            signers: components["schemas"]["TalkSigner"][];
-        };
-        TalkSectionsOutputBody: {
-            sections: components["schemas"]["IndexSection"][];
-            /** @enum {string} */
-            state: "ready" | "waiting" | "skipped" | "failed" | "none";
         };
         TalkSelfOutputBody: {
             /** Format: int64 */
@@ -20929,11 +20525,6 @@ export interface components {
             body: string;
             /** @description A new room key generation made with this message */
             generation?: components["schemas"]["TalkNewGeneration"];
-            /**
-             * @description The chat details' section that lists this message (it carries pictures or videos, a file, a voice message)
-             * @enum {string}
-             */
-            media?: "media" | "file" | "voice";
         };
         TalkSent: {
             again: boolean;
@@ -20973,24 +20564,6 @@ export interface components {
         };
         TalkTeamsOutputBody: {
             teams: components["schemas"]["TalkTeam"][];
-        };
-        TalkThreadInfo: {
-            /** Format: date-time */
-            lastAt: string;
-            /** Format: int64 */
-            replies: number;
-            /** Format: int64 */
-            unread: number;
-        };
-        TalkThreadPage: {
-            in: boolean;
-            messages: components["schemas"]["TalkMessage"][];
-            more: boolean;
-            /** Format: int64 */
-            replies: number;
-            signers: components["schemas"]["TalkSigner"][];
-            /** Format: int64 */
-            unread: number;
         };
         TalkUnlocked: {
             identities: components["schemas"]["TalkIdentity"][];
@@ -23838,130 +23411,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "admin-profile-signing": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProfileSigningOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "admin-profile-signing-upload": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProfileSigningUploadInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProfileSigningOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "admin-profile-signing-remove": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProfileSigningOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "admin-profile-signing-mode": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProfileSigningModeInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProfileSigningOutputBody"];
-                };
             };
             /** @description Error */
             default: {
@@ -27952,38 +27401,6 @@ export interface operations {
                 "application/json": components["schemas"]["CopilotRegenerateInputBody"];
             };
         };
-        responses: {
-            /** @description Server-sent events, one JSON TurnEvent per data line */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": components["schemas"]["TurnEvent"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "copilot-continue": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-                run: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
         responses: {
             /** @description Server-sent events, one JSON TurnEvent per data line */
             200: {
@@ -35691,7 +35108,6 @@ export interface operations {
                 headers: {
                     "Cache-Control"?: string;
                     "Content-Disposition"?: string;
-                    "Content-Security-Policy"?: string;
                     "Content-Type"?: string;
                     [name: string]: unknown;
                 };
@@ -40568,38 +39984,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReaderToNotesOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "reader-library-search": {
-        parameters: {
-            query?: {
-                /** @description The words to find */
-                q?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LibrarySearch"];
                 };
             };
             /** @description Error */
@@ -49235,39 +48619,6 @@ export interface operations {
             };
         };
     };
-    "talk-favourite": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                room: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TalkFavouriteInputBody"];
-            };
-        };
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     "talk-answer-keys": {
         parameters: {
             query?: never;
@@ -49290,77 +48641,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "talk-make-picture": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                room: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TalkMakePictureInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TalkPictureOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "talk-media-page": {
-        parameters: {
-            query?: {
-                kind?: "media" | "file" | "voice";
-                /** @description Messages before this sequence number; 0 for the newest */
-                before?: number;
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                room: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TalkPage"];
-                };
             };
             /** @description Error */
             default: {
@@ -49601,236 +48881,6 @@ export interface operations {
             };
         };
     };
-    "talk-scheduled": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                room: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TalkScheduledListOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "talk-schedule": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                room: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TalkScheduleInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TalkScheduled"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "talk-schedule-edit": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                room: number;
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TalkScheduleEditInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TalkScheduled"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "talk-schedule-delete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                room: number;
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "talk-schedule-now": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                room: number;
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TalkSent"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "talk-thread": {
-        parameters: {
-            query?: {
-                /** @description Messages after this sequence number; 0 from the root */
-                after?: number;
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                room: number;
-                root: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TalkThreadPage"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "talk-thread-read": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                room: number;
-                root: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     "talk-typing": {
         parameters: {
             query?: never;
@@ -49848,37 +48898,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "talk-sections": {
-        parameters: {
-            query?: {
-                file?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TalkSectionsOutputBody"];
-                };
             };
             /** @description Error */
             default: {
@@ -49998,35 +49017,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TalkTeamsOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "talk-my-threads": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TalkMyThreadsOutputBody"];
                 };
             };
             /** @description Error */

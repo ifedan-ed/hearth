@@ -535,28 +535,3 @@ func Link(p string) string {
 	}
 	return "/files/all/" + strings.Join(parts, "/")
 }
-
-// QueueType queues every file of one type for indexing (`hearth index
-// queue --type`): a kind of file the index has just learned to read (EPUB
-// books) is past the feeds' cursors, so the backfill never sees the files
-// already there. In the backlog (index.Later), a thousand at a time; it
-// returns how many were queued.
-func (s *Source) QueueType(ctx context.Context, mime string) (int, error) {
-	var after int64
-	total := 0
-	for {
-		ids, err := s.q.IndexFilesOfType(ctx, store.IndexFilesOfTypeParams{Mime: mime, After: after, Lim: 1000})
-		if err != nil || len(ids) == 0 {
-			return total, err
-		}
-		refs := make([]index.Ref, len(ids))
-		for i, id := range ids {
-			refs[i] = index.Ref{Kind: KindFile, Ref: strconv.FormatInt(id, 10)}
-		}
-		if err := s.x.Queue(ctx, refs, index.Later); err != nil {
-			return total, err
-		}
-		total += len(ids)
-		after = ids[len(ids)-1]
-	}
-}

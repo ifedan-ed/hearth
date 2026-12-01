@@ -14,7 +14,7 @@
   #v(1.2cm)
   Awarded to
   #v(0.4cm)
-  #text(size: 24pt, weight: "bold")[Ngozi Okafor]
+  #text(size: 24pt, weight: "bold")[Chi Ogunleye]
   #v(0.4cm)
   for a year of work in the community beds.
 ]

@@ -36,3 +36,7 @@ mimalloc = { version = "0.1", default-features = false }
 # Timestamps (RFC 3161) and revocation lists over HTTP(S): rustls with the
 # Mozilla roots built in, so the static binary needs no system files.
 ureq = { version = "3.5", default-features = false, features = ["rustls", "gzip"] }
+
+[dev-dependencies]
+# The dynamic XFA form the signing refusal is tested with (sign.rs).
+pdfcraft-xfa = { workspace = true }

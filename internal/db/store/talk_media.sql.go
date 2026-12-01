@@ -7,7 +7,6 @@ package store
 
 import (
 	"context"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -93,90 +92,6 @@ func (q *Queries) TalkDeleteSticker(ctx context.Context, id int64) (int64, error
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const talkMarkMedia = `-- name: TalkMarkMedia :exec
-INSERT INTO talk_media (room_id, seq, kind)
-SELECT m.room_id, m.seq, $1 FROM talk_messages m WHERE m.room_id = $2 AND m.seq = $3 AND m.sender_id = $4 AND m.kind = 1
-ON CONFLICT DO NOTHING
-`
-
-type TalkMarkMediaParams struct {
-	Kind     string
-	RoomID   int64
-	Seq      int64
-	SenderID int64
-}
-
-// A message just sent that carries media, a file or a voice message, as
-// its sender's device says (talk_media).
-// Only the sender's own written message.
-func (q *Queries) TalkMarkMedia(ctx context.Context, arg TalkMarkMediaParams) error {
-	_, err := q.db.Exec(ctx, talkMarkMedia,
-		arg.Kind,
-		arg.RoomID,
-		arg.Seq,
-		arg.SenderID,
-	)
-	return err
-}
-
-const talkMediaMessages = `-- name: TalkMediaMessages :many
-SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at FROM talk_media d
-JOIN talk_messages m ON m.room_id = d.room_id AND m.seq = d.seq
-WHERE d.room_id = $1 AND d.kind = $2 AND d.seq < $3 ORDER BY d.seq DESC LIMIT $4
-`
-
-type TalkMediaMessagesParams struct {
-	RoomID int64
-	Kind   string
-	Before int64
-	Lim    int32
-}
-
-type TalkMediaMessagesRow struct {
-	Seq       int64
-	SenderID  int64
-	Kind      int16
-	Ref       int64
-	Gen       int32
-	Body      []byte
-	CreatedAt time.Time
-}
-
-// The messages of one of the details' sections, newest first, before a
-// sequence number: one index range.
-func (q *Queries) TalkMediaMessages(ctx context.Context, arg TalkMediaMessagesParams) ([]TalkMediaMessagesRow, error) {
-	rows, err := q.db.Query(ctx, talkMediaMessages,
-		arg.RoomID,
-		arg.Kind,
-		arg.Before,
-		arg.Lim,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TalkMediaMessagesRow{}
-	for rows.Next() {
-		var i TalkMediaMessagesRow
-		if err := rows.Scan(
-			&i.Seq,
-			&i.SenderID,
-			&i.Kind,
-			&i.Ref,
-			&i.Gen,
-			&i.Body,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const talkPutAttachment = `-- name: TalkPutAttachment :one

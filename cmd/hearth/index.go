@@ -9,18 +9,13 @@ import (
 	"hearth/internal/index"
 )
 
-const indexUsage = "usage: hearth index set [--on|--off] [--embed-model NAME [--min-score X]|--no-embed] [--rate-day N] [--rate-night N]\n       hearth index show\n       hearth index queue --type MIME"
+const indexUsage = "usage: hearth index set [--on|--off] [--embed-model NAME [--min-score X]|--no-embed] [--rate-day N] [--rate-night N]\n       hearth index show"
 
 // indexCommand sets the content index's settings from the command line
 // (a new deploy, a test server, the evaluation) or shows them with the
 // index's state. Admins change them later in Administration, Search
-// index. A flag left out keeps the setting as it is. `queue --type`
-// queues every file of a type for reading (a kind the index has just
-// learned to read, such as EPUB books, application/epub+zip).
+// index. A flag left out keeps the setting as it is.
 func indexCommand(args []string) error {
-	if len(args) > 0 && args[0] == "queue" {
-		return indexQueue(args[1:])
-	}
 	if len(args) == 0 || (args[0] != "set" && args[0] != "show") {
 		return errors.New(indexUsage)
 	}
@@ -97,28 +92,5 @@ func indexCommand(args []string) error {
 	if st.MeaningError != "" {
 		fmt.Println("meaning:", st.MeaningError)
 	}
-	return nil
-}
-
-// indexQueue queues every file of one type in the index's backlog.
-func indexQueue(args []string) error {
-	fl := flag.NewFlagSet("index queue", flag.ContinueOnError)
-	mime := fl.String("type", "", "the files' type, such as application/epub+zip")
-	if err := fl.Parse(args); err != nil || fl.NArg() > 0 || *mime == "" {
-		return errors.New(indexUsage)
-	}
-	ctx := context.Background()
-	a, err := openApp(ctx)
-	if a != nil {
-		defer a.Close()
-	}
-	if err != nil {
-		return err
-	}
-	n, err := a.ContentFiles.QueueType(ctx, *mime)
-	if err != nil {
-		return err
-	}
-	fmt.Printf("queued %d files of type %s\n", n, *mime)
 	return nil
 }

@@ -595,15 +595,6 @@ span.list-main { cursor: default; }
    surface, as the app's native screens do. */
 :root[data-app='native'] { --bar-inner: 0px; --safe-top: 0px; --frame-gap: 0px; }
 :root[data-app='native'] .app-frame { border-radius: 0; margin: 0; box-shadow: none; }
-/* The app's own bar floats over the page's foot (the iPhone's tab bar and
-   home indicator; Android's gesture bar under a screen opened over the
-   pill), and the app sets --app-bottom-inset to its height (hearth-native,
-   WebPage). Whatever keeps clear of the home indicator through
-   --safe-bottom (sheets, the selection bar, toasts, composers, menus)
-   keeps clear of the bar too, and the page's content ends above it, so
-   the last row can always be scrolled into view. */
-:root[data-app='native'] { --app-bottom-inset: 0px; --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--app-bottom-inset)); }
-:root[data-app='native'] .app-content { padding-bottom: var(--app-bottom-inset); }
 
 /* A phone: up to 720 px wide, or on its side (a touch screen under 500 px
    tall). */

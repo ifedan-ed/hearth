@@ -174,34 +174,6 @@ func TestLiteLLM(t *testing.T) {
 	}
 }
 
-// The profile signer: both settings or neither, an http address and a
-// secret long enough.
-func TestProfileSigner(t *testing.T) {
-	m := base()
-	c, err := load(env(m), files(key))
-	if err != nil || c.ProfileSigner != (ProfileSigner{}) {
-		t.Fatalf("unset: %+v %v", c.ProfileSigner, err)
-	}
-	sec := map[string]string{"/k": key["/k"], "/s": strings.Repeat("s", 40) + "\n", "/short": "abc"}
-	m["SIGNER_URL"], m["SIGNER_SECRET_FILE"] = "http://hearth-signer:8090/", "/s"
-	if c, err = load(env(m), files(sec)); err != nil || c.ProfileSigner.URL != "http://hearth-signer:8090" || c.ProfileSigner.Secret != strings.Repeat("s", 40) {
-		t.Fatalf("set: %+v %v", c.ProfileSigner, err)
-	}
-	for name, change := range map[string]func(map[string]string){
-		"no secret":    func(m map[string]string) { delete(m, "SIGNER_SECRET_FILE") },
-		"no address":   func(m map[string]string) { delete(m, "SIGNER_URL") },
-		"short secret": func(m map[string]string) { m["SIGNER_SECRET_FILE"] = "/short" },
-		"not http":     func(m map[string]string) { m["SIGNER_URL"] = "hearth-signer:8090" },
-	} {
-		mm := base()
-		mm["SIGNER_URL"], mm["SIGNER_SECRET_FILE"] = "http://hearth-signer:8090", "/s"
-		change(mm)
-		if _, err := load(env(mm), files(sec)); err == nil || !strings.Contains(err.Error(), "SIGNER_") {
-			t.Fatalf("%s: %v", name, err)
-		}
-	}
-}
-
 // Bitwarden's apps reach Vaultwarden at an https address; http only on
 // localhost (the tests' Vaultwarden, where the browser adds security keys).
 func TestVaultwardenPublicURL(t *testing.T) {

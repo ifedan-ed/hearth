@@ -19,7 +19,6 @@ package talk
 import (
 	"context"
 	"log/slog"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/valkey-io/valkey-go"
@@ -58,16 +57,7 @@ type Deps struct {
 	// Notify puts a ringing call under the people's bell (and on their
 	// phones); internal/notifications.
 	Notify Notifier
-	// Jobs runs what is due later: messages sent later (scheduled.go) and
-	// the word to a thread's people (threads.go).
-	Jobs Jobs
-	Log  *slog.Logger
-}
-
-// Jobs is what Talk asks of the jobs runner (internal/jobs).
-type Jobs interface {
-	Enqueue(ctx context.Context, kind, key string, payload any, runAt time.Time) (int64, error)
-	Cancel(ctx context.Context, kind, key string) (bool, error)
+	Log    *slog.Logger
 }
 
 // Notifier is what Talk asks of Hearth's notifications.
@@ -119,13 +109,6 @@ var (
 	ErrBadMembers   = fault.Invalid("talk_bad_members", "Choose people to chat with")
 	ErrBadName      = fault.Invalid("talk_bad_name", "Name the chat (at most 200 characters)")
 	ErrCopilotOff   = fault.New(403, "talk_copilot_off", "Copilot is off in this chat")
-	// ErrNoThread: the message named as a thread's root is not a written
-	// message of the chat.
-	ErrNoThread = fault.New(404, "talk_no_thread", "That thread is not there")
-	// ErrBadTime: a message to send later needs a time within a year.
-	ErrBadTime = fault.Invalid("talk_bad_time", "Choose a time within a year")
-	// ErrNoScheduled: not one of the person's messages to send later.
-	ErrNoScheduled = fault.New(404, "talk_no_scheduled", "That message is not there")
 )
 
 // event is the data of a "talk" event; T says which kind.
@@ -154,12 +137,6 @@ type event struct {
 	Ring     bool  `json:"ring,omitempty"`
 	Rekey    bool  `json:"rekey,omitempty"`
 	Declined int64 `json:"declined,omitempty"`
-	// Replies and Following: with a reply in a thread, the thread's
-	// replies now and who is in it (threads.go).
-	Replies   int64   `json:"replies,omitempty"`
-	Following []int64 `json:"following,omitempty"`
-	// Root: a thread's root (t "thread_read": the person read it).
-	Root int64 `json:"root,omitempty"`
 }
 
 // publish sends one Talk event to people, logging a failure: the stream

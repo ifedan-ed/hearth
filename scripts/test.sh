@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the Go checks and tests against throwaway Postgres, Valkey, S3 (Silo) and
+# Run the Go checks and tests against throwaway Postgres, Valkey, MinIO and
 # Qdrant containers (tmpfs, random passwords), removed afterwards. Never a live
 # service. CI runs the same tests with service containers instead
 # (.forgejo/workflows/ci.yml).
@@ -47,11 +47,8 @@ docker run -d --name "$pg" -e POSTGRES_PASSWORD="$pass" -e POSTGRES_DB=hearth -p
   postgres:18.6-alpine postgres -c config_file=/etc/postgresql/postgresql.conf \
   -c shared_buffers=128MB -c max_connections=200 >/dev/null
 docker run -d --name "$kv" -p 127.0.0.1::6379 valkey/valkey:9.1.2-alpine >/dev/null
-# S3: Silo, the maintained fork of MinIO's server (MinIO's own is archived,
-# with no images and no security fixes; docs/decisions.md, "The S3 test
-# server: Silo"). Same settings, health check and API as MinIO.
 docker run -d --name "$s3" -p 127.0.0.1::9000 -e MINIO_ROOT_USER=hearthtest -e MINIO_ROOT_PASSWORD="$pass" \
-  --tmpfs /data pgsty/silo:RELEASE.2026-11-12T00-00-00Z server /data >/dev/null
+  --tmpfs /data minio/minio:RELEASE.2025-09-07T16-13-09Z server /data >/dev/null
 # Passwords' Vaultwarden, as deploy/docker-compose.yml runs it (sign-ups,
 # invitations and mail off; only the WebAuthn connector pages and Hearth's
 # key page served), with a plain admin token (the live one keeps only its

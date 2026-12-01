@@ -33,45 +33,11 @@ type talkAskInput struct {
 	}
 }
 
-type talkMakePictureInput struct {
-	Room int64 `path:"room"`
-	Body struct {
-		Prompt string `json:"prompt" maxLength:"8000" doc:"What the picture shows"`
-	}
-}
-
-type talkPictureOutput struct {
-	Body struct {
-		Data   []byte `json:"data"`
-		Mime   string `json:"mime"`
-		Width  int    `json:"width"`
-		Height int    `json:"height"`
-	}
-}
-
 func (s *Server) registerTalkCopilot() {
 	tags := []string{"talk"}
 	event := s.api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[copilot.TurnEvent](), true, "")
 	stream := map[string]*huma.Response{"200": {Description: "Server-sent events, one JSON TurnEvent per data line",
 		Content: map[string]*huma.MediaType{"text/event-stream": {Schema: event}}}}
-
-	// A picture for the smart picker's AI image: made by the person's image
-	// model under the organisation's AI policy and handed back to the
-	// device, which seals it into the chat; nothing kept.
-	register(s, huma.Operation{OperationID: "talk-make-picture", Method: http.MethodPost, Path: "/talk/rooms/{room}/make-picture", Tags: tags,
-		Summary: "Make a picture from words with the person's image model, for their device to seal into the chat (nothing stored)"}, TalkRoomMember,
-		func(ctx context.Context, in *talkMakePictureInput) (*talkPictureOutput, error) {
-			if s.copilot == nil {
-				return nil, copilot.ErrOff
-			}
-			pic, err := s.copilot.MakePicture(ctx, cuser(principal(ctx)), in.Body.Prompt)
-			if err != nil {
-				return nil, err
-			}
-			out := &talkPictureOutput{}
-			out.Body.Data, out.Body.Mime, out.Body.Width, out.Body.Height = pic.Data, pic.Mime, pic.Width, pic.Height
-			return out, nil
-		})
 
 	register(s, huma.Operation{OperationID: "talk-copilot", Method: http.MethodPut, Path: "/talk/rooms/{room}/copilot", Tags: tags,
 		Summary: "Let the Copilot into a chat or send it out (a direct chat: either person; a group: its owner)"}, TalkRoomMember,

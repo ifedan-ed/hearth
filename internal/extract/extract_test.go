@@ -141,20 +141,3 @@ func TestTextFormats(t *testing.T) {
 		}
 	}
 }
-
-// TestEPUB: a book is read through the EPUB reader it was given (the
-// reader's own text of it), and is not supported without one.
-func TestEPUB(t *testing.T) {
-	x := New(nil)
-	if x.Supported("a.epub", "application/epub+zip") {
-		t.Error("an EPUB with no reader")
-	}
-	x = x.WithEPUB(func(data []byte) (string, error) { return "--- Chapter 1 ---\nIt was " + string(data) + ".\n", nil })
-	if !x.Supported("a.epub", "application/epub+zip") {
-		t.Fatal("an EPUB with a reader")
-	}
-	d, err := x.Read(context.Background(), "a.epub", "application/epub+zip", []byte("dark"))
-	if err != nil || !strings.Contains(d.Text, "--- Chapter 1 ---") || !strings.Contains(d.Text, "It was dark.") {
-		t.Errorf("read: %q %v", d.Text, err)
-	}
-}

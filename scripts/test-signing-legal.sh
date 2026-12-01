@@ -3,7 +3,7 @@
 # (docs/signing-legal.md, "The validators' verdicts"):
 #
 #  1. a throwaway Hearth makes the documents (TestSigningLegalArtefacts,
-#     through scripts/test.sh: its own Postgres, Valkey and S3): one
+#     through scripts/test.sh: its own Postgres, Valkey and MinIO): one
 #     signer and two in order, every identity check, at B-T, B-LT and
 #     B-LTA, an archive timestamp renewed, each with its signing
 #     certificate, and the two trust anchors (the throwaway Hearth's

@@ -95,10 +95,6 @@ How it fits together ([architecture](docs/architecture.md)):
   identity systems (LDAP and Active Directory) can be added as modules,
   and emailed codes, magic links, recovery and new-device mail on
   Hearth's own sign-in ([the plan](docs/identity.md)).
-- Help in the account menu: the user guide and, for admins, the
-  administration guide (docs/manual), with search across the pages a
-  person may read; each page loads when opened, nothing on the first
-  page.
 - Admin: create, disable, enable and delete users (deleting removes their
   files, versions, previews, trash, shares and sessions too), reset
   passwords and two-factor, make admins, groups, the audit log.
@@ -583,33 +579,6 @@ not been reviewed by an outside party yet.
 - One order per chat, a message sent twice stored once, messages written
   offline sent on reconnect, read state shared by all of a person's
   devices.
-- Threads: reply in a thread from any message, or start one with a title
-  from the composer's + menu; replies open in a panel beside the chat (a
-  page on a phone) and never count as the chat's unread. The Threads view
-  at the top of the chat list lists the threads you are in with their
-  unread replies, and a burst of replies brings one notification.
-- Send later: the send button's menu sends a message later today,
-  tomorrow at 9:00, on Monday or at a time you choose, in your own time
-  zone (Settings). It is sealed on your device when you write it and sent
-  by the server at that time, also after a restart. Scheduled messages
-  can be edited, sent now or deleted.
-- The composer's + menu: upload from the device (sealed on it, up to 25
-  MB each; larger files go to your Talk folder in Files and are shared),
-  share from Files (an ordinary share with the chat's members, shown as a
-  card), a new document, spreadsheet, presentation or text document and
-  a new whiteboard (made in Files under Talk/<chat>, shared with the chat
-  and opened), Create a thread and the smart picker.
-- Voice messages: the microphone in the composer records one, sealed like
-  any file, with its waveform and a playback speed of 1x, 1.5x or 2x.
-- The smart picker ("/" in an empty composer, or the + menu): GIFs and
-  stickers, an AI picture from the admins' image model (under the
-  organisation's AI policy), a link to a section of an office document,
-  files, Talk conversations, Notes pages, Deck cards and Spaces' pages,
-  each put in as a card.
-- The chat's details list its Media (a grid, Show all media), Files and
-  Voice messages, opened on your device.
-- Replies quoting a message (Reply on a message, or a swipe to the right
-  on a phone), favourites listed first, and Find in chat.
 - Reactions: any emoji on a message, from a quick row or the full emoji
   picker, shown live to everyone in the chat and taken back with a second
   press; sealed like messages, and never counted as unread.
@@ -696,14 +665,6 @@ A reading view for EPUB books and PDFs, at /reader/<file id>.
   title and author, how far one is and how many highlights; All, Books
   and PDFs narrow it, and so do one's own shelves (Shelves makes them). A
   PDF's cover is its first page.
-- Library's search: the list narrows as one types (title, author, file
-  name, shelf), and In the text lists where the words are inside one's
-  books and PDFs (the content index, which reads EPUB books chapter by
-  chapter as well as PDFs page by page); a place opens the reader there
-  with the words marked.
-- A highlight opened from Highlights opens its book or PDF at it and
-  flashes it once; Library and Highlights ready the reader while they
-  sit idle, so opening one starts at once.
 - Links to a place: /reader/<id>?page=N (a PDF), ?chapter=N with
   &fragment=<id> (a book), ?q=<words> marks words there, ?mark=<id> opens
   at a highlight. Following a link does not move one's saved place until
@@ -715,11 +676,8 @@ A reading view for EPUB books and PDFs, at /reader/<file id>.
   and the percentage.
 - Find: words or a quoted phrase in the book or PDF being read, every
   place listed in order with the words around it; a result goes there
-  and marks the words, and the find bar keeps the count with previous
-  and next over the page. Searched on the server (a PDF through the
-  content index, once it has read the file; every page is read); a PDF
-  not read yet is searched in the browser, page by page, the first
-  places shown as they are found.
+  and marks the words. Searched on the server (a PDF through the
+  content index, once it has read the file; every page is read).
 - Highlights in five colours, as a highlight, an underline or a
   strike-through, and notes on them: select text and the selection bar
   offers the colours, the style, Note, Look up, Copy and Read from here. They are one's own, kept in Hearth's database and never
@@ -763,9 +721,7 @@ A reading view for EPUB books and PDFs, at /reader/<file id>.
   drawn sharp over the rest, so a page at 400 % is as crisp as at 100 %.
   The same in the native apps' web views.
 - Read aloud: from the first sentence on screen, sentence by sentence,
-  going on with the screen locked or the app in the background, with the
-  book and its controls on the lock screen and headphones (the system's
-  media player); the sentence being read marked on the page, with pause, skip, stop and
+  the sentence being read marked on the page, with pause, skip, stop and
   speed. While it reads, a click or tap on any sentence reads from
   there; Read from here on a selection starts from that sentence.
   Multi-column PDFs are read column by column, whatever order the file
@@ -806,10 +762,6 @@ PDFs one worked on lately and the tools that start without a document.
 
 - View: pages drawn as they scroll into view, search with every match
   marked, zoom, page numbers, thumbnails.
-- On a phone the tools are one row that fits the screen: Select, Edit
-  text, Annotate (highlight, draw, text box, stamp, comment), Sign and
-  Pages, with Save; the rest is under More. In the Hearth app the app's
-  own bar shows the file's name, so the page has no title row.
 - Comment and mark up: highlight, draw, text boxes, picture stamps and
   comments; fill in forms on the page. Save writes them into the file as
   its next version; the earlier one stays in the version history.
@@ -854,12 +806,8 @@ PDFs one worked on lately and the tools that start without a document.
   colours and spacing; letters its font lacks are asked about at the
   paragraph. Each paragraph is saved when one leaves it, as an update to
   the file, after a check that nothing outside it moved and that it reads
-  back as typed; a save that fails the check changes nothing. Phones
-  edit the same way, in place: a tap opens the paragraph where it is,
-  with the keyboard; text too small to edit with a finger is zoomed in
-  to, the line being edited stays above the keyboard, and a slim bar on
-  the keyboard has Cancel, Bold, Italic and Done. Save saves an open
-  paragraph's changes too.
+  back as typed; a save that fails the check changes nothing. On phones a tap opens the paragraph's text in a sheet at the
+  bottom.
 - Pictures: a selected picture is moved by dragging it and resized from
   any of its four corners (mouse, finger or pen; the arrow keys move it
   too), cropped with its own handles, turned, flipped, replaced (the new
@@ -1089,16 +1037,6 @@ may use it: set up, switched on in Administration, and not for guests.
   the sources as a numbered list with their addresses. A file's row
   ends in Show, which opens Files at its folder with the file selected;
   a cited event opens on its day with the event open.
-- The Copilot always answers. When a question takes all of its steps
-  (16), two minutes of searching, or more reading than fits, it answers
-  from what it found, cites it, and says what it did not find and where
-  it looked. Under such an answer, and under one that was stopped, cut
-  off by a lost connection or failed, Continue carries it on from where
-  it stopped without searching again. Long searches stay quick: what it
-  has already read goes back to the model in brief.
-- A connection lost while an answer is written (a phone locking, a
-  change of network) does not lose the answer: the chat shows what the
-  server saved, finished or with Continue.
 - What the Copilot did on the way to an answer (its thoughts, the
   searches and reads) is one quiet line above it, such as "Searched
   PubMed, read 4 papers · 12 s", which opens into the full list of
@@ -1405,9 +1343,7 @@ back, the versions and sharing.
   reaches it only through Hearth, and nothing is kept.
 - Speech input (Home tab): Dictate in the editor, recorded and recognised
   on Hearth's page with the person's Dictate settings; the words go in at
-  the cursor. Closing its panel (the ✕, or Escape in it) stops at once:
-  the microphone is let go and words still being recognised are dropped.
-  Every add-in panel closes the same way.
+  the cursor.
 - Photo Editor (Plugins tab): crop, rotate and adjust a picture in the
   document, in the browser. Citations and Zotero are under References
   below.
@@ -2150,75 +2086,6 @@ server address alone, with your username and an app password:
   that lasts ten minutes, on Android as a system account with no other
   app needed. Revoking that app password (in the app or in Settings)
   disconnects them.
-- The profile is signed when the server runs the profile signer (below),
-  so iOS and macOS show it as Verified with the server's name instead of
-  Unsigned.
-
-### Signing the contacts and calendars profile
-
-A small service of its own, hearth-signer (cmd/hearth-signer), holds the
-signing key; Hearth never does. Hearth sends it each profile over an
-internal network with a shared secret, and it signs only a profile that
-sets up Contacts and Calendar accounts for this server over TLS: nothing
-else (no certificates, device management, VPN, Wi-Fi or restrictions),
-at most 64 KB, a few a second at most, each signing a line in its log.
-
-Which certificate signs is chosen in Administration, Profile signing:
-
-- Server certificate (the default): the TLS certificate of Hearth's own
-  domain, read from the reverse proxy's storage, read-only, and read
-  again within a minute of a renewal. Anyone with a public certificate
-  (Let's Encrypt) gets this with no Apple account: iOS shows the profile
-  as Verified, with the domain's name.
-- Uploaded certificate: a .p12 or .pfx file with its password, or PEM
-  (an Apple distribution certificate, say, or another code-signing
-  certificate). It is kept only in the signer. iOS shows it as Verified
-  if its chain reaches a root the device trusts.
-- Unsigned: as without a signer.
-
-When the chosen certificate cannot sign (no public certificate, as on a
-home network with a self-signed one; expired; another name) or there is
-no signer, the profile goes out unsigned, as before, and installs the same
-accounts; iOS then shows Unsigned on its install screen, and the app says
-nothing more about it.
-
-Running the signer (deploy/docker-compose.yml, service hearth-signer, as
-an example): build it with `docker build -f deploy/signer/Dockerfile .`,
-put it on a network shared with Hearth's web process only, give both the
-same secret file (32 characters or more), and point it at the
-certificate:
-
-| Setting | Meaning |
-| --- | --- |
-| SIGNER_DOMAIN | Hearth's host name (required); the certificate must name it, and the profile's accounts must point at it |
-| SIGNER_SECRET_FILE | The shared secret (required) |
-| SIGNER_STATE_DIR | Where the choice and an uploaded certificate are kept (required; a volume of its own) |
-| SIGNER_LISTEN | Where it listens (default :8090) |
-| SIGNER_CERT_FILE and SIGNER_KEY_FILE | The certificate chain and key as PEM files |
-| SIGNER_CADDY_DIR | Caddy's data directory; the signer finds certificates/<issuer>/<domain>/<domain>.crt and .key there |
-| SIGNER_TRAEFIK_ACME | Traefik's acme.json |
-
-Set one of the last three, or none (then only an uploaded certificate
-signs). Where each proxy keeps the files, to mount read-only:
-
-- Caddy: its data directory, /data in the official image
-  (/root/.local/share/caddy when Caddy runs as root on the host,
-  /var/lib/caddy/.local/share/caddy for the Debian package):
-  SIGNER_CADDY_DIR. Caddy keeps the key readable by its own user only,
-  so either run the signer as that user or, better, copy the domain's
-  .crt and .key into a folder the signer's user owns after each renewal
-  and use SIGNER_CERT_FILE and SIGNER_KEY_FILE (this server does: a path
-  unit on Caddy's file copies it into deploy/data/signer-cert).
-- Traefik: the acme.json its certificate resolver writes
-  (certificatesResolvers.<name>.acme.storage, often /letsencrypt/acme.json):
-  SIGNER_TRAEFIK_ACME.
-- nginx or Apache with certbot: /etc/letsencrypt/live/<domain>/fullchain.pem
-  and privkey.pem. Those two are links into /etc/letsencrypt/archive, so
-  mount /etc/letsencrypt whole, read-only, and set SIGNER_CERT_FILE and
-  SIGNER_KEY_FILE to the live paths.
-
-Hearth's settings: SIGNER_URL and SIGNER_SECRET_FILE, in the web process
-only (Settings, below).
 
 ## Invitations, reminders and subscriptions
 
@@ -2304,7 +2171,6 @@ occurrence or for the whole series.
 
 ```
 cmd/hearth            the one binary: serve, migrate, openapi, user create and delete, healthcheck
-cmd/hearth-signer     the profile signer, a service of its own (internal/signer)
 internal/app          wiring: connects the services and builds the HTTP handler
 internal/config       every setting, read from the environment
 internal/db           Postgres: migrations (goose), queries (sqlc), store (generated)
@@ -2312,8 +2178,6 @@ internal/auth         sign-in, two-factor, passkeys, app passwords, sessions
   password            argon2id, and Nextcloud's hash formats
   totp, session, throttle
 internal/mobileconfig the Apple configuration profile for the system's contacts and calendars
-internal/signer       the profile signer (cmd/hearth-signer): checks and signs that profile; api the wire contract
-internal/signerclient Hearth's side of the signer
 internal/users        accounts and groups
 internal/teams        teams
 internal/notifications, internal/events (live stream over Valkey pub/sub)
@@ -2805,13 +2669,6 @@ way. The server also gives them:
   session cookie and answers 303 to `next` (a path of this space). A
   ticket works once within 60 seconds; a refused one lands on the
   sign-in page. The web view's session ends with the app's sign-in.
-- Web screens in the app's frame: the web view's user agent ends with
-  `HearthApp/<version>`, so the page leaves out its own header, and the
-  app sets the CSS variable `--app-bottom-inset` on the page to the
-  height of whatever it draws over the page's foot (the iPhone's tab
-  bar and home indicator, Android's gesture bar). The page's last
-  content and its foot bars (sheets, toasts, composers, the selection
-  bar) keep above it. Back in the app's bar walks the page's history.
 - Versions: every `/api/v1` answer carries `X-Hearth-API: 1`. The apps
   send `X-Hearth-App: <ios|ipados|macos|android>/<build>`; a build below
   its NATIVE_MIN_BUILD_* is answered 426 `app_update_required`, and
@@ -2932,7 +2789,6 @@ every mistake named.
 | OFFICE_ENGINE_KEY | empty (off) | The key the office engine presents to Hearth's assistant gateway (its aiSettings provider key), at least 32 characters; empty: no assistant |
 | OFFICE_SHARED_DIR | empty | The folder shared with the Hearth Office container: Hearth writes the editor's colour themes and the extra fonts there |
 | LIBRETRANSLATE_URL | empty (off) | The LibreTranslate server the reader's Look up translates phrases with, asked by Hearth server to server (live: http://libretranslate:5000 on the network site_translate); without it phrases are not translated and single words come from the dictionaries only |
-| SIGNER_URL, SIGNER_SECRET_FILE | empty (off) | The profile signer (hearth-signer), both or neither: it signs the native apps' contacts and calendars profile ("Signing the contacts and calendars profile"); the secret is 32 characters or more. Without it the profile is served unsigned |
 | LANGUAGETOOL_URL | empty (off) | Hearth's own LanguageTool server (deploy/languagetool), which checks spelling and grammar for the Office editor's add-in through Hearth |
 | OFFICE_JWT_SECRET | empty (Hearth Office does not convert to PDF) | Hearth Office's JWT secret (the engine's JWT_SECRET, the same value), at least 32 characters: signs Convert to PDF's requests to the engine |
 | PDF_ENGINE | empty (PDF tools off) | The PDF engine, hearth-pdf; the image ships /usr/local/bin/hearth-pdf |
@@ -3019,7 +2875,7 @@ with the master key. Names with characters SMB and OneDrive refuse
 typed.
 
 `scripts/test-external.sh` tests every kind against a real server in a
-container (SFTP, Samba, FTP, WebDAV, Nextcloud, and S3 on Silo, the maintained fork of MinIO). Google Drive,
+container (SFTP, Samba, FTP, WebDAV, Nextcloud, MinIO). Google Drive,
 OneDrive and Dropbox are tested against fake copies of their APIs only.
 
 ## Security in the browser
@@ -3081,8 +2937,6 @@ hearth index set [--on|--off] [--embed-model NAME [--min-score X]|--no-embed] [-
                                  similarity unless --min-score is given); prints the
                                  index's state
 hearth index show                the content index's settings, counts and queue
-hearth index queue --type MIME   queues every file of a type for reading (once, when the
-                                 index learns a new kind: application/epub+zip)
 hearth digest preview --to ADDRESS
                                  the weekly summary for admins, sent to one address now
 hearth digest show               the weekly summary's settings, recipients and next time
@@ -3147,7 +3001,7 @@ the file store and the event stream all answer.
 ```
 scripts/test.sh                  go vet, the sqlc check, every Go test (race detector on;
                                  TEST_NO_RACE=1 leaves it off, for speed budgets),
-                                 against throwaway Postgres, Valkey, S3 (Silo) and Qdrant containers
+                                 against throwaway Postgres, Valkey, MinIO and Qdrant containers
                                  (Postgres on deploy/postgres/postgresql.conf, as live;
                                  INDEX_BENCH=1: the content search's speed budget on
                                  100 000 parts instead of 10 000; TEST_PLAN=FILE: only the
@@ -3162,14 +3016,6 @@ scripts/export/public-mirror.sh  the public build copy of a branch (github.com/i
                                  a filtered snapshot, checked for private words, model names,
                                  large files and secrets (gitleaks), pushed as a fast-forward
                                  only (--push); scripts/gh-test.sh runs it
-npm run docs:check (in web/)     the manual against the code: every setting in internal/config
-                                 in the configuration reference with its default and nothing
-                                 more, links and anchors between pages, every picture shown and
-                                 present, the voice (no bold); part of npm run lint and CI
-npm run docs:site (in web/)      the manual as a static site (.work/docs-site, or a folder given)
-DESIGN_SHOTS=docs npx playwright test docs-shots --project=desktop
-                                 the manual's screenshots from sample data (screenshots/docs);
-                                 node scripts/docs-images.mjs copies them to docs/manual/images
 scripts/dbscale/run.sh           the hot queries' p50/p95 on a filled test Postgres (README,
                                  "Database")
 scripts/test-media.sh            previews, virus scan and mail against a real clamd and mailpit
@@ -3269,7 +3115,7 @@ scripts/test-signing-legal.sh    signed PDFs at every level checked by pyHanko a
                                  containers without network; reports in docs/signing-legal-reports
 scripts/test-external.sh         the external storage backends against real SFTP, SMB, FTP,
                                  WebDAV, Nextcloud and S3 servers (NO_NEXTCLOUD=1 skips Nextcloud)
-scripts/test-backup.sh           the backups against real Postgres, Valkey, S3 (Silo), SFTP and WebDAV:
+scripts/test-backup.sh           the backups against real Postgres, Valkey, MinIO, SFTP and WebDAV:
                                  whole-server, person and folder restores compared by checksum and
                                  row counts, the restore test, personal backups plain and age-
                                  encrypted (opened with the age program), resume, permissions
@@ -3481,10 +3327,6 @@ it into a throwaway Hearth and scores an arm (`--arm 1` to `5`,
 `--reranker`, `--answers` for the real model with `EVAL_MODEL` and
 `EVAL_LITELLM_KEY_FILE`, `--slice 200 --check` for the CI slice);
 `go run ./scripts/copilot-eval report FILE...` prints and compares runs.
-`scripts/eval-copilot.sh --arm 6 --answers --hard --label L` asks the hard
-cases instead (an answer that is nowhere, one spread over mail and the
-calendar, a very long reply thread, a question naming no place), their
-few made-up messages and events added to the corpus.
 `scripts/eval-copilot-general.sh LABEL` asks the general-questions set on
 live with a temporary account (`MODELS=all`, the default, runs every chat
 model the admins allow): 40 general questions with nothing, a folder, a
@@ -3769,7 +3611,7 @@ builds the image at a commit, dumps the database, releases and checks
 the PDF engine at pdf/ENGINE_REV from the engine's checkout on the server
 (the build context pdfcraft-git); a plain `docker build --ssh
 default=<key> .` fetches that commit from Forgejo instead. The parts are `server`,
-`office`, `languagetool`, `vault`, `scan`, `calls`, `signer`, `settings` and `database` (only
+`office`, `languagetool`, `vault`, `scan`, `calls`, `settings` and `database` (only
 when named: it restarts Postgres); `-e parts=server`
 (or a comma-separated list) deploys only those. The office engine is the
 part `office`: deploy/office/Dockerfile names its published image by
@@ -3785,13 +3627,7 @@ network `proofing` with Hearth only), and Vaultwarden the part `vault`
 host's network, signalling on 127.0.0.1:7895 behind Caddy at
 calls.example, media on UDP 50700-50800 and TCP 7896, TURN over TLS
 through 443 at calls-turn.example; no state; a recreate ends the calls
-under way). The profile signer is the part `signer` (deploy/signer/Dockerfile,
-built from the repository's root; on the internal network `signing` with
-Hearth's web only; its secret secrets/signer-secret from SOPS, owned by
-the signer's user 65533 and readable by Hearth's group 65532; the
-certificate a copy of Caddy's for hearth.example in
-data/signer-cert, made by ops-ansible's caddy role on every renewal; its
-state in the volume signer-state, not backed up). Vaultwarden, unlike the engines, keeps state, every
+under way). Vaultwarden, unlike the engines, keeps state, every
 vault, in deploy/data/vaultwarden (SQLite), which Hearth's backup holds.
 Its sign-ups, invitations, mail and own web vault are off: Hearth makes
 the accounts (and deletes or disables one with its Hearth account), and
@@ -3881,10 +3717,6 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
 
 ## Documents
 
-- [The manual](docs/manual/README.md): the [user guide](docs/manual/user/index.md)
-  and the [administration guide](docs/manual/admin/index.md), with the
-  [configuration reference](docs/manual/admin/configuration.md); the same
-  pages are in Hearth under Help
 - [Roadmap](docs/roadmap.md): phases, what each delivers, when it is done
 - [Left to do](docs/todo.md): everything still open, by area
 - [Files](docs/files.md), [Spaces](docs/spaces.md),

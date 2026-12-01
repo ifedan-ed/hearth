@@ -35,10 +35,6 @@ type historian struct {
 	// shown are the files tools showed as pictures, by file id, once
 	// read: their data: address ("" when no longer readable) and name.
 	shown map[int64]shownPicture
-	// results is the size of the current turn's tool results as the last
-	// history sent them (characters, after shortening): the loop's
-	// context budget (wrapup.go).
-	results int
 }
 
 // shownPicture is a file a tool showed the model, as read for this turn
@@ -64,12 +60,8 @@ func (h *historian) seeing(ctx context.Context) bool {
 
 // history is the stored branch as the model reads it. Earlier turns' tool
 // results are shortened and their reasoning dropped (the model already
-// answered from them); the current turn's are shortened too, oldest
-// first, once they pass freshBudget (shorten); a call whose result is
-// missing (a turn that broke off) gets one saying so, as the API requires
-// an answer to every call, and one the stop cut short says to call it
-// again. An answer the run is to go on from (a wrap-up, one cut off) is
-// followed by the instruction to go on (goOn), when the run goes on.
+// answered from them); a call whose result is missing (a turn that broke
+// off) gets one saying so, as the API requires an answer to every call.
 // When the whole is too long, earlier turns' attached documents are
 // shortened first, then the oldest turns go; the question being answered
 // is always sent whole. attached: some question carries files (the
@@ -90,8 +82,6 @@ func (h *historian) history(ctx context.Context, rows []store.CopilotPathRow, ci
 			answered[r.ToolCallID] = true
 		}
 	}
-	short, calls := shorten(rows, lastUser)
-	h.results = 0
 	sent := h.picturesSent()
 	toolPics, err := h.toolPictures(ctx, rows, lastUser)
 	if err != nil {
@@ -151,25 +141,13 @@ func (h *historian) history(ctx context.Context, rows []store.CopilotPathRow, ci
 			out = append(out, m)
 			for _, c := range m.ToolCalls {
 				if !answered[c.ID] {
-					out = append(out, llm.Message{Role: llm.RoleTool, ToolCallID: c.ID, Content: interrupted})
+					out = append(out, llm.Message{Role: llm.RoleTool, ToolCallID: c.ID, Content: "(no result: this step was interrupted)"})
 				}
-			}
-			// The run went on from this answer (or goes on now: it is
-			// the last row): the instruction it went on with.
-			if g := goOn(r.Note); g != "" && (i == len(rows)-1 || sameRun(rows[i+1].RunID, r.RunID)) {
-				out = append(out, llm.Message{Role: llm.RoleUser, Content: g})
 			}
 		case "tool":
 			content := r.Content
-			switch {
-			case !current:
+			if !current {
 				content = tool.Clip(content, oldResult)
-			case short[i]:
-				c := calls[r.ToolCallID]
-				content = shortened(content, c.Name, c.Args)
-			}
-			if current {
-				h.results += len(content)
 			}
 			for _, id := range r.Pictures {
 				if toolPics[id] {
@@ -221,70 +199,6 @@ func (h *historian) history(ctx context.Context, rows []store.CopilotPathRow, ci
 		turns = turns[1:]
 	}
 	return out, attached, nil
-}
-
-// interrupted is the result of a call that has none stored: the stop
-// (the person's, or the connection going away) or a crash cut it short.
-const interrupted = "(no result: this step was cut short; call it again if you need it)"
-
-// sameRun says whether two rows' runs are the same run.
-func sameRun(a, b *int64) bool { return a != nil && b != nil && *a == *b }
-
-// shorten picks the current turn's tool results (by row index) to send
-// shortened: none while their total is within freshBudget; past it the
-// oldest, one by one, until it fits, never the newest round's (the
-// results the model has not read yet). As results only accumulate, a
-// result once shortened stays shortened, so the requests' common
-// beginning (the providers' prompt cache) changes only where one was. It
-// also returns the turn's calls by id, for the shortened results' line
-// on calling again.
-func shorten(rows []store.CopilotPathRow, lastUser int) (map[int]bool, map[string]storedCall) {
-	if lastUser < 0 {
-		return nil, nil
-	}
-	newest := lastUser // the newest round's results come after this row
-	total := 0
-	var calls map[string]storedCall
-	for i := lastUser + 1; i < len(rows); i++ {
-		switch r := rows[i]; r.Role {
-		case "assistant":
-			if cs := callsOf(r.ToolCalls); len(cs) > 0 {
-				newest = i
-				if calls == nil {
-					calls = map[string]storedCall{}
-				}
-				for _, c := range cs {
-					calls[c.ID] = c
-				}
-			}
-		case "tool":
-			total += len(r.Content)
-		}
-	}
-	if total <= freshBudget {
-		return nil, calls
-	}
-	short := map[int]bool{}
-	for i := lastUser + 1; i < newest && total > freshBudget; i++ {
-		r := rows[i]
-		if r.Role != "tool" || len(r.Content) <= shortResult+200 {
-			continue
-		}
-		short[i] = true
-		c := calls[r.ToolCallID]
-		total -= len(r.Content) - len(shortened(r.Content, c.Name, c.Args))
-	}
-	return short, calls
-}
-
-// shortened is a tool result the model read earlier in this turn, sent
-// again in brief: its beginning, and the call that gives the whole.
-func shortened(content, name, args string) string {
-	if name == "" {
-		name = "the same tool"
-	}
-	return tool.Clip(content, shortResult) + "\n(Shortened: you read this earlier in this answer. For all of it, call " + name +
-		" again with " + tool.OneLine(args, 300) + ".)"
 }
 
 // load reads the attachments of the branch's questions that have any,

@@ -1,9 +1,0 @@
-/* Administration, Profile signing (ProfileSigning.tsx). A problem the
-   signer reports takes a line of its own under its row's status; long
-   names wrap instead of running out of the row. */
-.profile-signing .field-value { min-width: 0; overflow-wrap: anywhere; text-align: right; }
-.profile-signing-problem { flex-basis: 100%; overflow-wrap: anywhere; font-size: var(--font-size-200); }
-.profile-signing-file { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-.profile-signing .setting > input[type="password"] { min-width: 0; flex: 1 1 12em; max-width: 20em; }
-/* At least 16px on phones (AGENTS.md, "Phones"). */
-@media (max-width: 720px) { .profile-signing select { font-size: var(--font-size-400); } }

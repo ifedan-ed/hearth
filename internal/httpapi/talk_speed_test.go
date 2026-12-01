@@ -101,7 +101,7 @@ func TestTalkSpeedBudgets(t *testing.T) {
 	for i := range 100 {
 		before := int64(n) - int64(i)*5000%int64(n)
 		t0 := time.Now()
-		if _, err := e.app.Talk.Messages(ctx, a.p.User, big, before, -1, 50); err != nil {
+		if _, err := e.app.Talk.Messages(ctx, big, before, -1, 50); err != nil {
 			t.Fatal(err)
 		}
 		pages = append(pages, time.Since(t0))

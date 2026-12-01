@@ -80,12 +80,10 @@ jobs:
           PKGS: ${{ inputs.go_packages }}
         run: |
           if [ "$RUN_GO" != true ]; then echo 'shards=[]' >> "$GITHUB_OUTPUT"; exit 0; fi
-          # Six shards of about 15 minutes, from the packages' measured
-          # times (scripts/ci/go-times.json; 82 minutes in all on
-          # 2026-11-30); internal/httpapi, internal/notes/doc and
-          # internal/files, the long poles, are split by test function.
+          # Five shards: internal/httpapi and internal/files, the two long
+          # poles, are split by test function across them.
           read -ra pk <<< "$PKGS"
-          echo "shards=$(scripts/ci/go-plan.py --shards 6 --out .work/go-plan "${pk[@]}")" >> "$GITHUB_OUTPUT"
+          echo "shards=$(scripts/ci/go-plan.py --shards 5 --out .work/go-plan "${pk[@]}")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: steps.go.outputs.shards != '[]'
         with:
@@ -99,19 +97,18 @@ jobs:
           SPECS: ${{ inputs.specs }}
           WEBKIT: ${{ inputs.webkit }}
         run: |
-          # Shards per project, by how long each project's tests took on
-          # GitHub (run 46353554997, the tests alone, without the 2 to 3
-          # minutes each job spends on setup): desktop 68 minutes, phone 51,
-          # the iPhone 40, the other lanes 38. About 13 minutes of tests a
-          # shard, so with the six Go shards a run is one wave of about 16
-          # minute jobs within GitHub's 20 at once for a free account; tune
-          # both from a newer run's job times. Fewer shards when only some
-          # specs run: their start-up (services, browsers) would outweigh
-          # the tests.
+          # Shards per project, by how long each project's tests take (a
+          # whole run: desktop and phone 461 tests each, the iPhone 258 in
+          # WebKit, the other lanes about 135 together; many phone tests
+          # are desktop-only and skip). With the five Go shards about
+          # GitHub's 20 jobs at once for a free account; tune both here
+          # from a real run's job times. Fewer shards when only some specs
+          # run: their start-up (services, browsers) would outweigh the
+          # tests.
           if [ "$RUN_E2E" != true ]; then echo 'matrix={"include":[]}' >> "$GITHUB_OUTPUT"; exit 0; fi
           lanes="--project=ipad-webkit --project=desktop-webkit --project=desktop-firefox --project=phone-webkit --project=iphone-15 --project=iphone-se --project=iphone-320"
           if [ -n "$SPECS" ]; then groups=("desktop:--project=desktop:2" "phone:--project=phone:1" "iphone:--project=iphone:1" "lanes:$lanes:1")
-          else groups=("desktop:--project=desktop:5" "phone:--project=phone:4" "iphone:--project=iphone:3" "lanes:$lanes:3"); fi
+          else groups=("desktop:--project=desktop:8" "phone:--project=phone:3" "iphone:--project=iphone:5" "lanes:$lanes:2"); fi
           if [ "$WEBKIT" = true ]; then
             n=8; [ -n "$SPECS" ] && n=2
             groups+=("webkit-desktop:--project=desktop-webkit:$n" "webkit-iphone:--project=iphone-webkit:$n")
@@ -194,16 +191,12 @@ jobs:
       - name: Bundle size budget
         working-directory: web
         run: npm run size -- --check
-      # With its hidden .vite/manifest.json: the server reads it for the
-      # preload links of the lazily loaded parts (internal/web), and
-      # without it home.spec's preload test failed on every lane.
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist
           path: internal/web/dist
           retention-days: 3
           if-no-files-found: error
-          include-hidden-files: true
 
   web-checks:
     # The web app's static rules and unit tests, beside the build rather
@@ -230,7 +223,7 @@ jobs:
           path: .work/engines/engine-pdftext
       - name: Engines in place
         run: scripts/ci/place-engines.sh .work/engines
-      - name: Phone rules, tokens and the manual (static)
+      - name: Phone rules and tokens (static)
         working-directory: web
         run: npm run lint
       - name: Unit tests

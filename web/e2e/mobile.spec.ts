@@ -869,22 +869,6 @@ test('talk, references, devices, a deck board', async ({ page, baseURL }, info) 
     await page.getByRole('button', { name: 'New', exact: true }).first().click()
     await page.getByRole('menuitem', { name: 'New chat' }).click()
   }, 'New chat')
-  // A chat open: the whole screen with its own header and the composer
-  // (Note to self, a message in it), and the + menu.
-  await w.part('talk room', async () => {
-    await page.goto('/talk')
-    await page.getByRole('button', { name: 'New', exact: true }).first().click()
-    await page.getByRole('menuitem', { name: 'Note to self' }).click()
-    await page.getByRole('heading', { name: 'Note to self', level: 1 }).waitFor()
-    await page.getByRole('textbox', { name: 'Message' }).fill('Buy milk')
-    await page.getByRole('button', { name: 'Send', exact: true }).click()
-    await page.locator('.talk-msg').filter({ hasText: 'Buy milk' }).waitFor()
-    await w.step('talk-room')
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Smart picker' }).waitFor()
-    await w.step('talk-plus-menu')
-    await page.keyboard.press('Escape')
-  })
   await w.part('references', async () => {
     await page.goto('/references')
     await page.waitForTimeout(800)

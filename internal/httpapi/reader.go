@@ -117,12 +117,6 @@ type readerFindInput struct {
 
 type readerFindOutput struct{ Body reader.Search }
 
-type readerLibrarySearchInput struct {
-	Q string `query:"q" minLength:"1" maxLength:"200" doc:"The words to find"`
-}
-
-type readerLibrarySearchOutput struct{ Body reader.LibrarySearch }
-
 type readerBookmarkInput struct {
 	ID   int64 `path:"id"`
 	Body reader.NewBookmark
@@ -280,13 +274,6 @@ func (s *Server) registerReader() {
 		Summary: "Remove a bookmark"}, Browser,
 		func(ctx context.Context, in *readerMarkInput) (*empty, error) {
 			return &empty{}, s.reader.DeleteBookmark(ctx, fuser(principal(ctx)), in.ID, in.N)
-		})
-
-	register(s, huma.Operation{OperationID: "reader-library-search", Method: http.MethodGet, Path: "/reader/library/search", Tags: tags,
-		Summary: "Find words in the text of your books and PDFs, with the places they are"}, Browser,
-		func(ctx context.Context, in *readerLibrarySearchInput) (*readerLibrarySearchOutput, error) {
-			found, err := s.reader.SearchLibrary(ctx, fuser(principal(ctx)), in.Q)
-			return &readerLibrarySearchOutput{Body: found}, err
 		})
 
 	register(s, huma.Operation{OperationID: "reader-hub", Method: http.MethodGet, Path: "/reader/library/highlights", Tags: tags,

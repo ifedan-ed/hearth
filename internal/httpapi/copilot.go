@@ -289,11 +289,6 @@ type copilotDecideInput struct {
 	}
 }
 
-type copilotContinueInput struct {
-	ID  int64 `path:"id"`
-	Run int64 `path:"run"`
-}
-
 type copilotFoldersOutput struct {
 	Body struct {
 		Folders []copilot.ChatFolder `json:"folders"`
@@ -879,14 +874,6 @@ func (s *Server) registerCopilot() {
 			p := cuser(principal(ctx))
 			return s.copilotStream(func(ctx context.Context, emit copilot.Emit) error {
 				return s.copilot.Decide(ctx, p, in.ID, in.Action, in.Body.Run, emit)
-			}), nil
-		})
-	register(s, huma.Operation{OperationID: "copilot-continue", Method: http.MethodPost, Path: "/copilot/chats/{id}/runs/{run}/continue", Tags: tags, Responses: stream,
-		Summary: "Go on with an answer that ended before it had finished (at a limit, stopped or failed; the last of its branch) and stream the rest of the turn"}, CopilotChat,
-		func(ctx context.Context, in *copilotContinueInput) (*huma.StreamResponse, error) {
-			p := cuser(principal(ctx))
-			return s.copilotStream(func(ctx context.Context, emit copilot.Emit) error {
-				return s.copilot.Continue(ctx, p, in.ID, in.Run, emit)
 			}), nil
 		})
 }

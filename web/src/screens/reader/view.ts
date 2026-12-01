@@ -49,7 +49,4 @@ export type ViewHandle = {
   place: () => { position: EpubPosition | PdfPosition; percent: number; label: string } | null
   // goToPlace goes to a kept place.
   goToPlace: (p: EpubPosition | PdfPosition) => void
-  // findLocal searches the file in the browser, telling each batch of
-  // places as it goes (a PDF the index has not read yet; Find.tsx).
-  findLocal?: (words: string, signal: AbortSignal, onFound: (found: Found[], done: boolean) => void) => void
 }

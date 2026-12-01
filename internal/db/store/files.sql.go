@@ -1434,24 +1434,6 @@ func (q *Queries) MountNameHeld(ctx context.Context, arg MountNameHeldParams) (b
 	return held, err
 }
 
-const mountPointOf = `-- name: MountPointOf :one
-SELECT coalesce((SELECT path FROM mount_points WHERE user_id = $1 AND storage_key = $2), '')::text
-`
-
-type MountPointOfParams struct {
-	UserID     int64
-	StorageKey string
-}
-
-// Where one mount of a person is recorded now (inside the hold that
-// places it: another table built at once may have placed it meanwhile).
-func (q *Queries) MountPointOf(ctx context.Context, arg MountPointOfParams) (string, error) {
-	row := q.db.QueryRow(ctx, mountPointOf, arg.UserID, arg.StorageKey)
-	var column_1 string
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const mountPointsOfUser = `-- name: MountPointsOfUser :many
 SELECT storage_key, path FROM mount_points WHERE user_id = $1
 `
@@ -1788,17 +1770,6 @@ func (q *Queries) RecentFiles(ctx context.Context, arg RecentFilesParams) ([]FsE
 	return items, nil
 }
 
-const remoteMountOf = `-- name: RemoteMountOf :one
-SELECT coalesce((SELECT mount_path FROM remote_shares WHERE id = $1), '')::text
-`
-
-func (q *Queries) RemoteMountOf(ctx context.Context, id int64) (string, error) {
-	row := q.db.QueryRow(ctx, remoteMountOf, id)
-	var column_1 string
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const removeFavourite = `-- name: RemoveFavourite :exec
 DELETE FROM favourites WHERE user_id = $1 AND file_id = $2
 `
@@ -2109,22 +2080,6 @@ func (q *Queries) ShareAudience(ctx context.Context, ids []int64) ([]int64, erro
 		return nil, err
 	}
 	return items, nil
-}
-
-const shareMountOf = `-- name: ShareMountOf :one
-SELECT coalesce((SELECT path FROM share_mounts WHERE share_id = $1 AND user_id = $2 AND NOT hidden), '')::text
-`
-
-type ShareMountOfParams struct {
-	ShareID int64
-	UserID  int64
-}
-
-func (q *Queries) ShareMountOf(ctx context.Context, arg ShareMountOfParams) (string, error) {
-	row := q.db.QueryRow(ctx, shareMountOf, arg.ShareID, arg.UserID)
-	var column_1 string
-	err := row.Scan(&column_1)
-	return column_1, err
 }
 
 const sharesForUser = `-- name: SharesForUser :many

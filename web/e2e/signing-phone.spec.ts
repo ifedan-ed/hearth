@@ -7,7 +7,7 @@
 // control a finger can hit. Pictures of each go to PDF_EDIT_SHOTS.
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { open, person, tool } from './pdfpage'
+import { open, person } from './pdfpage'
 
 test.setTimeout(180_000)
 const shots = process.env.PDF_EDIT_SHOTS ?? 'screenshots/signing-phone'
@@ -75,10 +75,12 @@ test('signing on a phone: the document first, the steps in a bar', async ({ page
   // The PDF tools' panels.
   await open(page, id)
   for (const [label, name] of [['Pages', 'sp-9-pages'], ['Search', 'sp-10-search'], ['Prepare form', 'sp-11-forms'], ['More tools', 'sp-12-tools']] as const) {
-    await tool(page, label)
+    const t = page.getByRole('toolbar', { name: 'PDF tools' }).getByRole('button', { name: label, exact: true })
+    if (!(await t.count())) continue
+    await t.click()
     await page.waitForTimeout(800)
     await look(page, info, name)
     await fits(page)
-    await tool(page, label)
+    await t.click()
   }
 })

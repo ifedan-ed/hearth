@@ -62,10 +62,6 @@ type Request struct {
 			Name string `json:"name"`
 		} `json:"function"`
 	} `json:"tools"`
-	// ToolChoice is "none" for a call that may only answer in words (the
-	// Copilot's wrap-up at a turn's limit): the stand-in then calls no
-	// tool, whatever its script says, as a model keeps to it.
-	ToolChoice string `json:"tool_choice"`
 }
 
 // Message is one message of a request. Its content is a text, or a list
@@ -380,11 +376,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.requests = append(s.requests, req)
 		s.mu.Unlock()
-		rep := s.Script(req)
-		if req.ToolChoice == "none" {
-			rep.Calls = nil
-		}
-		s.answer(w, r, rep)
+		s.answer(w, r, s.Script(req))
 	default:
 		http.NotFound(w, r)
 	}

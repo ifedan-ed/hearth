@@ -37,9 +37,6 @@ type Query struct {
 	// Kinds narrows to kinds of document ("file", "note", "mail",
 	// "event", "task", "contact", "page", "row"); empty: all.
 	Kinds []string
-	// Mimes narrows to documents of these types ("application/pdf"):
-	// Library's search reads books and PDFs only; empty: all.
-	Mimes []string
 	// After and Before narrow by the document's date (zero: no bound).
 	After, Before time.Time
 	// Folder narrows to one of the person's folders ("/Projects").

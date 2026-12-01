@@ -4237,6 +4237,7 @@ dependencies = [
  "pdfcraft-platform",
  "pdfcraft-render",
  "pdfcraft-sign",
+ "pdfcraft-xfa",
  "serde_json",
  "ureq",
 ]
@@ -6620,6 +6621,7 @@ name = "pdfcraft-redact"
 version = "0.22.0"
 dependencies = [
  "aho-corasick",
+ "craft-pdf",
  "craft-xml",
  "pdfcraft-annot",
  "pdfcraft-content",

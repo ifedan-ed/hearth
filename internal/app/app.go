@@ -94,7 +94,6 @@ import (
 	"hearth/internal/secretbox"
 	"hearth/internal/shares"
 	"hearth/internal/signals"
-	"hearth/internal/signerclient"
 	"hearth/internal/signing"
 	"hearth/internal/spaces"
 	"hearth/internal/stats"
@@ -641,9 +640,8 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// The content index: files and Notes pages, words in Postgres and
 	// meaning in Qdrant through the admin's embedding model. PDFs are
 	// read where they live, page by page (preview.Paged), whatever their
-	// size; EPUB books through the reader's own text of them (so Library's
-	// search finds words inside books).
-	ixDeps := index.Deps{Pool: a.Pool, Jobs: a.Jobs, Log: a.Log, Reader: index.GoReader{X: extract.New(gen).WithPages(extract.BookPages).WithStream(preview.Paged{G: gen}).WithEPUB(reader.BookText)},
+	// size.
+	ixDeps := index.Deps{Pool: a.Pool, Jobs: a.Jobs, Log: a.Log, Reader: index.GoReader{X: extract.New(gen).WithPages(extract.BookPages).WithStream(preview.Paged{G: gen})},
 		LiteLLMURL: cfg.LiteLLM.URL, LiteLLMKey: cfg.LiteLLM.Key, QdrantURL: cfg.Qdrant.URL, QdrantKey: cfg.Qdrant.Key, Night: night}
 	// Scans and pictures are read in the background on the engines'
 	// background copies: their own slot, the idle priority.
@@ -778,10 +776,9 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	})
 	if cfg.Talk.Enabled {
 		a.Talk = talk.New(talk.Deps{Pool: a.Pool, KV: a.KV, Box: box, Hub: a.Hub, SealedCopyDefault: cfg.Talk.SealedCopyDefault,
-			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Jobs: a.Jobs, Log: a.Log})
+			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Log: a.Log})
 		// A file's chat keeps only those who can read the file.
 		fileaccess.New(a.Pool, a.Talk, a.Files, a.Jobs, a.Log).Register()
-		a.registerTalkJobs()
 	}
 	// The weekly summary for admins, through the same mail as invitations,
 	// with its checks on what this deploy has set up.
@@ -885,7 +882,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 	}
 	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, MailProv: a.MailProv, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
 		Spaces: a.Spaces, Tables: a.Tables, Archives: a.Archives, Links: a.Links, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
-		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
+		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
 		Feed: a.Feed, Draining: a.draining.Load})
 	page, err := web.New(webFiles, func(r *http.Request) web.Page {
 		b := api.BootFor(r)
@@ -1027,40 +1024,6 @@ func (a *App) HealthHandler() http.Handler {
 	return mux
 }
 
-// registerTalkJobs gives the scheduler Talk's kinds. Called where Talk is
-// made: registerJobs runs before it (a check of a.Talk there never held,
-// so xkcd's daily refresh was never registered).
-func (a *App) registerTalkJobs() {
-	// xkcd's comics for Talk's /xkcd, refreshed daily from xkcd.com's own
-	// JSON (internal/talk xkcd.go): the first run fetches the whole list at
-	// four comics a second, newest first, and a run cut short by its
-	// timeout is carried on the next day.
-	a.Jobs.Register(jobs.Kind{Name: "talk.xkcd", Every: 24 * time.Hour, Timeout: 30 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
-		return a.Talk.XkcdRefresh(ctx)
-	}})
-	// Messages sent later: each released at its time by its own keyed
-	// job, and a sweep each minute for one whose job was lost; the word
-	// to a thread's people a little after a burst of replies
-	// (internal/talk scheduled.go, threads.go).
-	a.Jobs.Register(jobs.Kind{Name: talk.ReleaseKind, Timeout: time.Minute, Handler: a.Talk.ReleaseJob})
-	a.Jobs.Register(jobs.Kind{Name: talk.ReleaseDueKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
-		n, err := a.Talk.ReleaseDue(ctx)
-		if n > 0 {
-			a.Log.InfoContext(ctx, "talk: late messages released by the sweep", "messages", n)
-		}
-		return err
-	}})
-	a.Jobs.Register(jobs.Kind{Name: talk.ThreadNotifyKind, Timeout: time.Minute, Handler: func(ctx context.Context, raw json.RawMessage) error {
-		var p struct {
-			Key string `json:"key"`
-		}
-		if err := json.Unmarshal(raw, &p); err != nil {
-			return jobs.Permanent(err)
-		}
-		return a.Talk.NotifyThread(ctx, p.Key)
-	}})
-}
-
 // registerJobs gives the scheduler its kinds: the files' housekeeping,
 // each recurring and aligned to its period. Other packages add theirs
 // (share expiry, mail snooze) the same way.
@@ -1084,6 +1047,15 @@ func (a *App) registerJobs() {
 				a.Log.InfoContext(ctx, "typst packages: index fetched", "versions", n)
 			}
 			return err
+		}})
+	}
+	// xkcd's comics for Talk's /xkcd, refreshed daily from xkcd.com's own
+	// JSON (internal/talk xkcd.go): the first run fetches the whole list at
+	// four comics a second, newest first, and a run cut short by its
+	// timeout is carried on the next day.
+	if a.Talk != nil {
+		a.Jobs.Register(jobs.Kind{Name: "talk.xkcd", Every: 24 * time.Hour, Timeout: 30 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+			return a.Talk.XkcdRefresh(ctx)
 		}})
 	}
 	a.Jobs.Register(jobs.Kind{Name: "files.trash_expiry", Every: time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error {

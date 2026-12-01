@@ -389,18 +389,6 @@ type RoomView struct {
 	Picture     int64    `json:"picture,omitempty"`
 	// Call is the call going on in the room, if any (calls.go).
 	Call *Call `json:"call,omitempty"`
-	// ThreadUnread: replies the person has not read in the room's threads
-	// they are in (threads.go); Scheduled and ScheduledStale: their
-	// messages to send later here, and how many of them wait to be sealed
-	// again (scheduled.go).
-	// Favourite: among the person's favourites, listed first; PeerRead:
-	// in a direct chat, how far the other person has read (the quiet
-	// "read" mark under one's own messages).
-	Favourite bool  `json:"favourite"`
-	PeerRead  int64 `json:"peerRead,omitempty"`
-	ThreadUnread   int64 `json:"threadUnread"`
-	Scheduled      int64 `json:"scheduled"`
-	ScheduledStale int64 `json:"scheduledStale"`
 }
 
 // RoomKey is one of the person's wraps, with its generation's record.
@@ -460,9 +448,7 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 	var peers []int64
 	for i, r := range rows {
 		v := RoomView{ID: r.ID, Kind: r.Kind, Name: r.Name, Gen: r.Gen, Rotate: r.Rotate, LastSeq: r.LastSeq, LastAt: r.LastAt,
-			Members: r.Members, ReadSeq: r.ReadSeq, Msgs: r.Msgs, Unread: max(0, r.Msgs-r.ReadMsgs), Role: r.Role, Waiting: r.Waiting, Copilot: r.Copilot,
-			ThreadUnread: max(0, r.ThreadUnread), Scheduled: r.Scheduled, ScheduledStale: r.ScheduledStale,
-			Favourite: r.Favourite, PeerRead: r.PeerRead}
+			Members: r.Members, ReadSeq: r.ReadSeq, Msgs: r.Msgs, Unread: max(0, r.Msgs-r.ReadMsgs), Role: r.Role, Waiting: r.Waiting, Copilot: r.Copilot}
 		if r.FileID != nil {
 			v.File = *r.FileID
 		}
@@ -520,18 +506,4 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 		}
 	}
 	return out, nil
-}
-
-// SetFavourite puts a room among the person's favourites (listed first)
-// or takes it out, and tells their other tabs.
-func (s *Service) SetFavourite(ctx context.Context, p Person, room int64, on bool) error {
-	n, err := store.New(s.d.Pool).TalkSetFavourite(ctx, store.TalkSetFavouriteParams{RoomID: room, UserID: p.ID, Favourite: on})
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return ErrNoRoom
-	}
-	s.publish(ctx, []int64{p.ID}, event{T: "room", Room: room})
-	return nil
 }

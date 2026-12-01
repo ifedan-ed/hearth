@@ -23,9 +23,6 @@ export type DictationHooks = {
   ended(): void
 }
 
-/** How long the audio context may take to start before Dictate says so. */
-const RESUME_MS = 5000
-
 /** What shows grey while a piece is spoken and nothing is back yet. */
 export const HEARING = '…'
 
@@ -42,9 +39,9 @@ export function micError(e: unknown): string {
 }
 
 /**
- * Dictation is one run of the microphone, from start() to stop(),
- * cancel() or an error. Build it in a click handler: browsers allow audio
- * to start only from one.
+ * Dictation is one run of the microphone, from start() to stop() or an
+ * error. Build it in a click handler: browsers allow audio to start only
+ * from one.
  */
 export class Dictation {
   private readonly ctx: AudioContext
@@ -59,9 +56,6 @@ export class Dictation {
   private queue: Promise<void> = Promise.resolve()
   private live = true
   private failed = false
-  /** Set by cancel(): nothing more is handed over, and the requests out
-   * are stopped through this. */
-  private readonly aborts = new AbortController()
 
   constructor(private readonly hooks: DictationHooks) {
     // Made here, in the click, so the browser lets it run.
@@ -79,47 +73,17 @@ export class Dictation {
       void this.ctx.close()
       throw new Error(micError(e))
     }
-    try {
-      await this.connect(this.stream)
-    } catch (e) {
-      // The microphone is never left on after a start that failed.
-      this.live = false
+    if (!this.live) {
       this.release()
-      throw e instanceof Error ? e : new Error(String(e))
+      return
     }
-  }
-
-  /** connect runs the microphone's sound into the capture worklet. Stopped
-   * or cancelled while a step was waited for, it lets go of what there is
-   * and goes no further. */
-  private async connect(stream: MediaStream) {
-    if (!this.live) return this.release()
     await this.ctx.audioWorklet.addModule(new URL('./capture.worklet.js', import.meta.url))
-    if (!this.live) return this.release()
-    if (this.ctx.state === 'suspended') await this.resumed()
-    if (!this.live) return this.release()
+    if (this.ctx.state === 'suspended') await this.ctx.resume()
     this.resampler = new Resampler(this.ctx.sampleRate)
-    const source = this.ctx.createMediaStreamSource(stream)
+    const source = this.ctx.createMediaStreamSource(this.stream)
     this.node = new AudioWorkletNode(this.ctx, 'hearth-capture')
     this.node.port.onmessage = (m: MessageEvent<Float32Array>) => this.heard(m.data)
     source.connect(this.node)
-  }
-
-  /** resumed waits for the audio context to run. A browser that will not
-   * start audio here (no sound device, or no press on this page that it
-   * counts: Office's press is in the editor's frame) keeps the promise
-   * waiting for ever, and Dictate sat at "starting" with the microphone
-   * on; after RESUME_MS it is an error the person sees instead. */
-  private async resumed() {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('The browser did not start recording. Click the page, then try again.')), RESUME_MS)
-    })
-    try {
-      await Promise.race([this.ctx.resume(), late])
-    } finally {
-      clearTimeout(timer)
-    }
   }
 
   /** stop ends listening; the piece being spoken is still sent, and
@@ -130,21 +94,6 @@ export class Dictation {
     for (const e of this.segmenter.flush()) this.handle(e)
     this.release()
     void this.queue.then(() => this.hooks.ended())
-  }
-
-  /** cancel ends at once: the microphone is let go, the pieces not yet
-   * recognised are dropped (their requests stopped), no more words are
-   * handed over, and ended() comes now. For a close, where the person no
-   * longer wants the words still on their way. */
-  cancel() {
-    if (this.aborts.signal.aborted) return
-    this.aborts.abort()
-    const wasRunning = this.live && !this.failed
-    this.live = false
-    this.release()
-    this.pieces.clear()
-    // After stop() or an error, ended() is (or was) the queue's to call.
-    if (wasRunning) this.hooks.ended()
   }
 
   private release() {
@@ -190,7 +139,6 @@ export class Dictation {
         const answer = this.transcribe(e.samples)
         this.queue = this.queue.then(async () => {
           const text = await answer.catch((err: unknown) => this.fail(err))
-          if (this.aborts.signal.aborted) return
           this.pieces.delete(e.id)
           if (text !== null && !this.failed) this.hooks.final(text, e.quietMs + performance.now() - sent)
           this.show()
@@ -206,7 +154,6 @@ export class Dictation {
     if (this.interimBusy) return
     this.interimBusy = true
     this.transcribe(samples).then((text) => {
-      if (this.aborts.signal.aborted) return
       const piece = this.pieces.get(id)
       if (piece && text) {
         piece.text = text
@@ -216,7 +163,7 @@ export class Dictation {
   }
 
   private async transcribe(samples: Float32Array): Promise<string> {
-    const out = await api<Schemas['Transcript']>('POST', '/dictate/transcribe', undefined, { raw: wav(samples), type: 'audio/wav', signal: this.aborts.signal })
+    const out = await api<Schemas['Transcript']>('POST', '/dictate/transcribe', undefined, { raw: wav(samples), type: 'audio/wav' })
     return out.text
   }
 
@@ -230,7 +177,7 @@ export class Dictation {
 
   /** fail stops everything on the first error and says why, once. */
   private fail(err: unknown): null {
-    if (this.failed || this.aborts.signal.aborted) return null
+    if (this.failed) return null
     this.failed = true
     this.live = false
     this.release()

@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { isPhone } from './helpers'
-import { open, panelOverlaps as overlaps, person, tool } from './pdfpage'
+import { open, panelOverlaps as overlaps, person } from './pdfpage'
 
 const fx = (n: string) => readFileSync(fileURLToPath(new URL(`fixtures/${n}`, import.meta.url)))
 test.setTimeout(180_000)
@@ -29,8 +29,9 @@ for (const scheme of ['light', 'dark'] as const) {
     const s = await person(page, info, baseURL!, `panels${scheme}`)
     const id = await s.upload('/abstract.pdf', fx('abstract.pdf'))
     await open(page, id)
+    const tools = page.getByRole('toolbar', { name: 'PDF tools' })
     for (const label of panels) {
-      await tool(page, label)
+      await tools.getByRole('button', { name: label, exact: true }).click()
       const panel = page.locator('aside.pdf-panel')
       await expect(panel).toBeVisible()
       // The panel's code loads when it opens.

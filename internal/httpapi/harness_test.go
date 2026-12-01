@@ -33,9 +33,6 @@ type env struct {
 	srv *httptest.Server
 	// base is the public address requests go to.
 	base string
-	// cfg is what the app was opened with (a second instance on the same
-	// database: a restart).
-	cfg *config.Config
 }
 
 var page = fstest.MapFS{"index.html": {Data: []byte(`<html data-theme="system"><head><link rel="icon" href="/favicon.svg" type="image/svg+xml" /><!--hearth:boot--></head><body><div id="root"></div></body></html>`)}}
@@ -88,7 +85,7 @@ func newEnv(t *testing.T, tweak ...func(*config.Config)) *env {
 	for n, _ := a.Hub.Subscribers(ctx); n == 0; n, _ = a.Hub.Subscribers(ctx) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	return &env{t: t, app: a, srv: srv, base: u.String(), cfg: cfg}
+	return &env{t: t, app: a, srv: srv, base: u.String()}
 }
 
 const pw = "correct horse battery"

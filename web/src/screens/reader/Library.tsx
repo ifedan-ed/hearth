@@ -6,7 +6,7 @@
 // arrives here by being opened in the reader; taking one out keeps its
 // highlights for next time. /files/library/highlights is the highlights
 // hub (Highlights.tsx), a view of its own.
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useData } from '../../lib/data'
 import { ago } from '../../lib/format'
 import { Link, navigate } from '../../lib/router'
@@ -17,8 +17,6 @@ import { Button, Dialog, Empty, ErrorText, IconButton, Loading, Page, ask, useAc
 import { urls } from '../files/fapi'
 import { parent, routeOf } from '../files/paths'
 import { readerApi, type LibraryItem, type Shelf } from './api'
-import { InText, matches } from './LibrarySearch'
-import { warmReader } from './warm'
 import './reader.css'
 import '../../ui/shared.css'
 
@@ -46,15 +44,10 @@ function Library() {
     await reload()
   })
   const all = data?.[0].items ?? []
-  // The reader readied for the kinds listed, so a tap opens at once.
-  const listed = [...new Set(all.map((it) => it.kind))].sort().join(',')
-  useEffect(() => (listed ? warmReader(listed.split(',')) : undefined), [listed])
   const shelves = data?.[1].shelves ?? []
-  // Search: the list narrowed as one types; Continue reading steps aside.
-  const [q, setQ] = useState('')
-  const items = all.filter((it) => (filter === 'all' || it.kind === filter) && (!shelf || it.shelves.includes(shelf)) && matches(it, q, shelves))
+  const items = all.filter((it) => (filter === 'all' || it.kind === filter) && (!shelf || it.shelves.includes(shelf)))
   // Continue reading: what one read on in last, unfinished.
-  const going = filter === 'all' && !shelf && !q.trim()
+  const going = filter === 'all' && !shelf
     ? [...all].filter((it) => it.readAt && !it.readAt.startsWith('0001') && it.percent < 99.5).sort((a, b) => b.readAt.localeCompare(a.readAt)).slice(0, CONTINUE)
     : []
   const kinds = (
@@ -68,11 +61,6 @@ function Library() {
     <Page title="Library" action={kinds}>
       <ErrorText error={error || forget.error} />
       {!data && !error && <Loading />}
-      {data && all.length > 0 && (
-        <form role="search" className="library-search" onSubmit={(e) => e.preventDefault()}>
-          <input type="search" aria-label="Find in Library" placeholder="Find" value={q} onChange={(e) => setQ(e.target.value)} enterKeyHint="search" maxLength={200} />
-        </form>
-      )}
       {data && (
         // The shelves as a row of pills, only when there are shelves (All
         // shelves, then each); then, at the end, Shelves (make, rename,
@@ -92,7 +80,7 @@ function Library() {
           </span>
         </div>
       )}
-      {data && items.length === 0 && !q.trim() && (
+      {data && items.length === 0 && (
         <Empty icon="book" text={shelf ? 'Nothing on this shelf' : filter === 'pdf' ? 'No PDFs read yet' : filter === 'epub' ? 'No books read yet' : 'Nothing read yet'}>
           {!shelf && <p className="muted">Open an EPUB book or a PDF from <Link href="/files">Files</Link> to read it here.</p>}
         </Empty>
@@ -140,8 +128,6 @@ function Library() {
           </ul>
         </>
       )}
-      {data && q.trim() && items.length === 0 && <p className="muted">No titles found</p>}
-      {data && q.trim() && <InText q={q} />}
       {shelving && <ShelveDialog item={shelving} shelves={shelves} onClose={() => setShelving(null)} onChanged={() => void reload()} />}
       {managing && <ShelvesDialog shelves={shelves} onClose={() => setManaging(false)} onChanged={() => void reload()} />}
     </Page>

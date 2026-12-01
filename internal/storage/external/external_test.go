@@ -166,7 +166,7 @@ func TestOpenRealServers(t *testing.T) {
 				t.Fatal(err)
 			}
 			if kind == "s3" {
-				// A fresh S3 server has no bucket yet.
+				// A fresh MinIO has no bucket yet.
 				mc := b.(interface{ Client() *minio.Client }).Client()
 				bucket := c.Params["bucket"]
 				if ok, err := mc.BucketExists(ctx, bucket); err == nil && !ok {

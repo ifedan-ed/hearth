@@ -9,7 +9,7 @@
 // reading without taking selecting away (a drag or a long press still
 // selects, and a highlight still opens).
 import { inApp } from '../../lib/inApp'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useDark } from '../../lib/dark'
 import { useMedia } from '../../lib/media'
 import { navigate } from '../../lib/router'
@@ -18,7 +18,6 @@ import { AppFrame, AppSidebar } from '../../ui/layout'
 import { Icon } from '../../ui/icons'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { Button, Dialog, ErrorText, IconButton, Loading, ask, toast, useAction } from '../../ui/ui'
-import { urls } from '../files/fapi'
 import { parent, routeOf } from '../files/paths'
 import { useAloud } from './aloud'
 import { COLORS, langOf, readerApi, STYLES, type Bookmark, type Color, type EpubAnchor, type Mark, type Opened, type PdfAnchor, type ReaderSettings, type Style } from './api'
@@ -26,9 +25,7 @@ import { Display } from './Display'
 import { Export } from './Export'
 import { asZoom, clampZoom, stepZoom, type Zoom } from './layout'
 import { SelectionBar, STYLE_LOOK } from './SelectionBar'
-import { FindBar } from './FindBar'
-import { flashWhenSeen } from './flash'
-import type { Entry, Found, From, PdfEntry, Selected, ViewHandle } from './view'
+import type { Entry, From, PdfEntry, Selected, ViewHandle } from './view'
 import { ZoomControl } from './Zoom'
 import './reader.css'
 import '../../ui/shared.css'
@@ -59,8 +56,6 @@ function Reading({ id }: { id: number }) {
   const [marks, setMarks] = useState<Mark[]>([])
   const [error, setError] = useState<unknown>(null)
   const [panel, setPanel] = useState<'' | 'toc' | 'marks' | 'find'>('')
-  // The places a search found and the one open (the find bar's).
-  const [hits, setHits] = useState<{ found: Found[]; at: number; more: boolean } | null>(null)
   // The More menu, open at a point under its button.
   const [more, setMore] = useState<{ x: number; y: number } | null>(null)
   // A narrow phone: Find and Read aloud go into More, so the bar keeps
@@ -105,15 +100,8 @@ function Reading({ id }: { id: number }) {
   useEffect(() => {
     if (opened) document.title = `${opened.title} - Hearth`
   }, [opened])
-  // A highlight opened from Library flashes once when it is on screen.
-  const flashing = (opened as Linked | null)?.mark
-  useEffect(() => {
-    if (flashing) return flashWhenSeen(flashing, () => view.current?.scroller() ?? null)
-  }, [flashing])
 
-  // The system's player shows the book (the lock screen, headphones).
-  const playing = useMemo(() => (opened ? { title: opened.title, artist: (opened as { author?: string }).author, cover: urls.preview(opened.file.path, 512) + '&v=' + opened.file.etag } : undefined), [opened])
-  const aloud = useAloud(settings?.speed ?? 1, () => view.current?.scroller() ?? null, playing)
+  const aloud = useAloud(settings?.speed ?? 1, () => view.current?.scroller() ?? null)
   const onSelect = useCallback((s: Selected | null) => setSelected(s), [])
   // Told every frame one scrolls; the bar changes only when what it shows
   // does, so scrolling renders nothing else.
@@ -143,13 +131,6 @@ function Reading({ id }: { id: number }) {
   // whole life (the views are memoised), which asks for what is current.
   const tapRef = useRef<((from: From) => void) | undefined>(undefined)
   const onTap = useCallback((from: From) => tapRef.current?.(from), [])
-  // Find's search in the browser, for a PDF the index has not read yet:
-  // the view's own (one function for Find's whole life).
-  const findLocal = useCallback((words: string, signal: AbortSignal, onFound: (found: Found[], done: boolean) => void) => {
-    const run = view.current?.findLocal
-    if (run) run(words, signal, onFound)
-    else onFound([], true)
-  }, [])
 
   const saveSettings = async (patch: Partial<ReaderSettings>) => {
     if (!settings) return
@@ -284,19 +265,6 @@ function Reading({ id }: { id: number }) {
           <span style={{ width: `${where.percent}%` }} />
         </div>
         {more && <RowMenu at={more} close={() => setMore(null)} actions={moreActions} />}
-        {hits && panel !== 'find' && hits.found.length > 1 && (
-          <FindBar at={hits.at} of={hits.found.length} more={hits.more}
-            onStep={(d) => {
-              const at = hits.at + d
-              setHits({ ...hits, at })
-              view.current?.goToFound(hits.found[at])
-            }}
-            onClose={() => {
-              setHits(null)
-              // The found words' marks go with it (text.ts showFound).
-              ;(CSS as unknown as { highlights?: Map<string, unknown> }).highlights?.delete('reader-found')
-            }} />
-        )}
         <Suspense fallback={<Loading />}>
           {epub ? <Epub {...props} key={settings.flow} flow={settings.flow === 'pages' ? 'pages' : 'scroll'} reading={reading} /> : <Pdf {...props} zoom={zoom} onZoom={onZoom} onShown={setShown} aloud={settings.speech} onContents={setOutline} dark={theme === 'dark'} />}
         </Suspense>
@@ -329,8 +297,8 @@ function Reading({ id }: { id: number }) {
       {panel && (
         <AppSidebar title={PANELS[panel]} label={PANELS[panel]} onClose={() => setPanel('')}>
           {panel === 'find'
-            ? <Suspense fallback={<Loading />}><Find id={id} epub={epub} chapters={(opened.chapters ?? []).map((c) => c.title)} local={findLocal}
-              onPick={(found, at, more) => { setHits({ found, at, more }); view.current?.goToFound(found[at]); if (matchMedia('(max-width: 1023px)').matches) setPanel('') }} /></Suspense>
+            ? <Suspense fallback={<Loading />}><Find id={id} epub={epub} chapters={(opened.chapters ?? []).map((c) => c.title)}
+              onPick={(f) => { view.current?.goToFound(f); if (matchMedia('(max-width: 1023px)').matches) setPanel('') }} /></Suspense>
             : panel === 'toc'
             ? <Contents entries={epub ? opened.toc ?? [] : outline} onPick={(e) => { view.current?.goToEntry(e); if (matchMedia('(max-width: 1023px)').matches) setPanel('') }} />
             : <>
@@ -388,10 +356,9 @@ function lastStyle(): Style {
   }
 }
 
-// Opened is a file as opened, with where a link asked for (link), the
-// words it asked to show (words) and the highlight it opened at (mark),
-// which flashes once on screen.
-type Linked = Opened & { link?: boolean; words?: string; mark?: number }
+// Opened is a file as opened, with where a link asked for (link) and the
+// words it asked to show (words).
+type Linked = Opened & { link?: boolean; words?: string }
 
 // linked is a file opened by a link to a place in it: at one of one's
 // highlights (?mark=<id>), a PDF's page (?page=N), or a book's chapter
@@ -412,7 +379,7 @@ function linked(o: Opened, q: URLSearchParams): Linked {
     position = { chapter: Math.floor(Number(q.get('chapter'))), at: 0, ...(q.get('fragment') ? { fragment: q.get('fragment') } : {}) }
   }
   if (!position && !words) return o
-  return { ...o, ...(position ? { progress: { ...o.progress, position }, link: true } : {}), words, mark: m?.id }
+  return { ...o, ...(position ? { progress: { ...o.progress, position }, link: true } : {}), words }
 }
 
 // samePlace says whether a bookmark is the place on screen: the same

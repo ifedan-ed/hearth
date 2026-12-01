@@ -58,7 +58,7 @@ async function ink(page: Page, box: { x: number; y: number; width: number; heigh
 
 for (const dpr of [1, 2, 3]) {
   test(`a typed letter leaves the block's text drawn, in place, at three zooms (device pixel ratio ${dpr})`, async ({ browser, baseURL }, info) => {
-    test.skip(isPhone(info), 'desktop editing; phones: pdf-textedit.spec.ts')
+    test.skip(isPhone(info), 'desktop editing; the phone edits in a sheet (pdf-textedit.spec.ts)')
     const context = await browser.newContext({ ...info.project.use, deviceScaleFactor: dpr, baseURL })
     const page = await context.newPage()
     const errors: string[] = []
