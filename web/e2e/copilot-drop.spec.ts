@@ -109,6 +109,9 @@ test('a dropped stream shows the saved answer; the step limit answers with Conti
   await expect(turn.getByText('I did not find the answer itself.')).toBeVisible({ timeout: 60_000 })
   await expect(page.getByText('The Copilot could not be reached')).toHaveCount(0)
   await expect(page.locator('.cp-error')).toHaveCount(0)
+  // Where it looked, in plain words: never a tool's name.
+  await expect(turn.getByText(/I looked in your (mail|files)/)).toBeVisible()
+  await expect(turn.getByText(/search_mail|search_files/)).toHaveCount(0)
   await expect(turn.getByRole('button', { name: 'Continue' })).toBeVisible()
   await shot(page, info, 'cd01-limit-answered')
 

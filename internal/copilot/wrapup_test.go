@@ -214,7 +214,8 @@ func TestWrapUpWithNothingWritten(t *testing.T) {
 		return llmtest.Reply{Calls: []llmtest.Call{{Name: "find", Args: map[string]any{"query": "appointment"}}}}
 	}
 	got := e.send(t, "Find the appointment")
-	if got.text != "I could not find an answer to this. I looked here: Running find." || got.done.Run.Unfinished != unfinishedSteps {
+	// (The test's own tool has no place to name.)
+	if got.text != "I could not find an answer to this." || got.done.Run.Unfinished != unfinishedSteps {
 		t.Fatalf("answer %q, run %+v", got.text, got.done.Run)
 	}
 }
@@ -484,5 +485,29 @@ func TestWrapUpRealModels(t *testing.T) {
 				t.Errorf("%s: run %+v, answer %q", model, d, got.text)
 			}
 		})
+	}
+}
+
+// TestLookedInPlainWords: Hearth's own wrap-up names places, never tools.
+func TestLookedInPlainWords(t *testing.T) {
+	for _, c := range []struct {
+		calls [][2]string // tool name, area
+		want  string
+	}{
+		{nil, "I could not find an answer to this."},
+		{[][2]string{{"search_mail", "mail"}}, "I could not find an answer to this. I looked in your mail."},
+		{[][2]string{{"search_mail", "mail"}, {"read_mail", "mail"}, {"search_files", "files"}, {"list_events", "pim"}},
+			"I could not find an answer to this. I looked in your mail, files and calendar."},
+		{[][2]string{{"search_contacts", "pim"}, {"list_tasks", "pim"}, {"web_search", "web"}, {"pubmed_search", "literature"}},
+			"I could not find an answer to this. I looked in your contacts and tasks, on the web and in PubMed."},
+		{[][2]string{{"draw_figure", "figures"}}, "I could not find an answer to this."},
+	} {
+		var own, outside []string
+		for _, call := range c.calls {
+			own, outside = addPlace(own, outside, call[0], call[1])
+		}
+		if got := lookedInText(own, outside); got != c.want {
+			t.Errorf("%v: %q, want %q", c.calls, got, c.want)
+		}
 	}
 }

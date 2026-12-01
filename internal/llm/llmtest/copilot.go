@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -541,9 +542,22 @@ func wrapUp(msgs []Message) Reply {
 			}
 		}
 	}
-	b.WriteString("I did not find the answer itself. I looked with " + strings.Join(tools, ", ") + ".")
+	var places []string
+	for _, t := range tools {
+		if p := standinPlaces[t]; p != "" && !slices.Contains(places, p) {
+			places = append(places, p)
+		}
+	}
+	if len(places) == 0 {
+		places = []string{"what you keep"}
+	}
+	b.WriteString("I did not find the answer itself. I looked in your " + strings.Join(places, " and ") + ".")
 	return Reply{Text: b.String()}
 }
+
+// standinPlaces are where the stand-in's wrap-up says its searches looked.
+var standinPlaces = map[string]string{"search_mail": "mail", "read_mail": "mail", "search_files": "files", "read_file": "files",
+	"search": "files", "list_events": "calendar", "search_contacts": "contacts", "list_tasks": "tasks"}
 
 // askedOutOfOrder: the person's last words ask for citations "out of
 // order", for the tests of the chat's numbering in reading order.

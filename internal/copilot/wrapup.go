@@ -2,7 +2,6 @@ package copilot
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"hearth/internal/copilot/tool"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/llm"
@@ -123,30 +121,83 @@ func goOn(note string) string {
 
 // lookedIn is the wrap-up written by Hearth when the model's is empty (it
 // called tools anyway, which are dropped, or wrote nothing): the places
-// the turn looked, from its steps' labels, so the person still learns
-// where it looked. Never "ask again" alone.
+// the turn looked, in plain words ("I looked in your mail, files and
+// calendar, and on the web."), from each called tool's area, so the
+// person still learns where it looked. Never "ask again" alone, and
+// never a tool's name.
 func (s *Service) lookedIn(rows []store.CopilotPathRow) string {
-	var seen []string
+	var own, outside []string
 	for _, r := range rows[lastUserAt(rows)+1:] {
 		for _, c := range callsOf(r.ToolCalls) {
-			label := c.Name
-			if t, ok := s.tools.Get(c.Name); ok {
-				var a tool.Args
-				_ = json.Unmarshal([]byte(c.Args), &a)
-				label = t.Label(a)
+			t, ok := s.tools.Get(c.Name)
+			if !ok {
+				continue
 			}
-			if !slices.Contains(seen, label) {
-				seen = append(seen, label)
-			}
+			own, outside = addPlace(own, outside, c.Name, t.Access.Area)
 		}
 	}
-	if len(seen) == 0 {
-		return "I could not find an answer to this."
+	return lookedInText(own, outside)
+}
+
+// addPlace adds where a tool looks to the places of the person's own or
+// those outside, once each, in the order first looked.
+func addPlace(own, outside []string, name, area string) ([]string, []string) {
+	place, out := placeOf(name, area)
+	switch {
+	case place == "":
+	case out && !slices.Contains(outside, place):
+		outside = append(outside, place)
+	case !out && !slices.Contains(own, place):
+		own = append(own, place)
 	}
-	if len(seen) > 12 {
-		seen = append(seen[:12], "and more")
+	return own, outside
+}
+
+// placeOf is where a tool looks, as the person would say it: a place of
+// their own ("mail", read as "your mail") or one outside (out: "on the
+// web"); "" for a tool that looks nowhere worth naming (a figure, a
+// picture). The calendar module's tools are told apart by name, since
+// one area holds events, contacts and tasks.
+func placeOf(name, area string) (place string, out bool) {
+	switch area {
+	case "pim":
+		switch {
+		case strings.Contains(name, "contact"):
+			return "contacts", false
+		case strings.Contains(name, "task"):
+			return "tasks", false
+		}
+		return "calendar", false
+	case "web":
+		return "on the web", true
+	case "literature":
+		return "in PubMed", true
 	}
-	return "I could not find an answer to this. I looked here: " + strings.Join(seen, "; ") + "."
+	return map[string]string{"mail": "mail", "files": "files", "notes": "notes", "deck": "Deck boards", "spaces": "spaces",
+		"references": "references", "pdf": "files", "index": "files, mail and the rest of what you keep"}[area], false
+}
+
+// lookedInText is the sentence: the person's own places after "your",
+// then the places outside.
+func lookedInText(own, outside []string) string {
+	const none = "I could not find an answer to this."
+	var parts []string
+	if len(own) > 0 {
+		parts = append(parts, "in your "+andList(own))
+	}
+	parts = append(parts, outside...)
+	if len(parts) == 0 {
+		return none
+	}
+	return none + " I looked " + andList(parts) + "."
+}
+
+// andList joins words as a sentence does: "a", "a and b", "a, b and c".
+func andList(w []string) string {
+	if len(w) == 1 {
+		return w[0]
+	}
+	return strings.Join(w[:len(w)-1], ", ") + " and " + w[len(w)-1]
 }
 
 // lastUserAt is the index of the branch's last question (-1: none).
