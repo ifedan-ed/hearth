@@ -343,7 +343,8 @@ func TestContinueAfterAStop(t *testing.T) {
 	if got.done.Run == nil || got.done.Run.State != "stopped" {
 		t.Fatalf("done %+v", got.done.Run)
 	}
-	e.stand.Delay = 0
+	// (The stand-in's pace stays as it is: the stopped answer's handler
+	// may still be reading it, a data race under -race.)
 	e.stand.Script = func(r llmtest.Request) llmtest.Reply {
 		m := r.Messages
 		if m[len(m)-1].Text() == goOnCut && m[len(m)-2].Role == "assistant" && strings.HasPrefix(m[len(m)-2].Text(), "word ") {
