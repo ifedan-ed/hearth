@@ -43,8 +43,8 @@ test('Help: from the account menu, the user guide, links, search; no admin guide
   await expect(page.getByRole('heading', { level: 1, name: 'Files' })).toBeVisible()
 
   // A link to a heading lands on it.
-  await page.goto('/help/user/getting-started#passkeys')
-  await expect(page.locator('#user-content-passkeys')).toBeInViewport()
+  await page.goto('/help/user/getting-started#using-passkeys')
+  await expect(page.locator('#user-content-using-passkeys')).toBeInViewport()
 
   // The admin guide is not there for someone who is not an admin.
   await page.goto('/help/admin/install')

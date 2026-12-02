@@ -22,11 +22,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"hearth/internal/copilot/tool"
 	"hearth/internal/extract"
 	"hearth/internal/fault"
 	filesvc "hearth/internal/files"
+	"hearth/internal/htmlpage"
 )
 
 // Deps is what the modules work with. Sharing may be empty (share_file
@@ -238,8 +240,8 @@ func (m module) read() *tool.Tool {
 		Name:  "read_file",
 		Title: "Read a file",
 		Description: "Read the text of one of the person's files: documents (Word, OpenDocument), spreadsheets, presentations, PDF, text and Markdown. " +
-			"Long files come in parts; ask for the next part when needed.",
-		Params: `{"type":"object","properties":{"path":{"type":"string"},"part":{"type":"integer","minimum":1,"description":"Which part, from 1"}},"required":["path"]}`,
+			"Long files come in parts; ask for the next part when needed. source: true reads markup as written (to edit HTML).",
+		Params: `{"type":"object","properties":{"path":{"type":"string"},"part":{"type":"integer","minimum":1,"description":"Which part, from 1"},"source":{"type":"boolean"}},"required":["path"]}`,
 		Access: access, Cites: []string{"file"}, Parallel: true,
 		// Extracting a large PDF or spreadsheet takes a while.
 		Timeout: time.Minute, MaxResult: partSize + 1000,
@@ -247,7 +249,11 @@ func (m module) read() *tool.Tool {
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
 			p := cleanPath(c.Args.Str("path"))
 			part := max(int(c.Args.Num("part")), 1)
-			n, text, err := m.text(ctx, c.Person, p)
+			read := m.text
+			if c.Args.Bool("source") {
+				read = m.source
+			}
+			n, text, err := read(ctx, c.Person, p)
 			if err != nil {
 				return tool.Result{}, err
 			}
@@ -282,20 +288,23 @@ func (m module) create() *tool.Tool {
 		Name:        "create_file",
 		Title:       "Write a new file",
 		Kind:        tool.Action,
-		Description: "Write a new text or Markdown file in the person's files. It never replaces an existing file.",
+		Description: "Write a new text file of any kind in the person's files (Markdown, text, HTML, code, CSV, JSON, SVG). It never replaces an existing file.",
 		Params:      `{"type":"object","properties":{"path":{"type":"string","description":"Where, with the name, e.g. /Notes/Plan.md"},"content":{"type":"string"}},"required":["path","content"]}`,
-		Access:      tool.Access{Area: "files", Check: "files.Service as the person: create permission on the folder; never over an existing file (If-None-Match); end-to-end folders refused"},
+		Access:      tool.Access{Area: "files", Check: "files.Service as the person: create permission on the folder; never over an existing file (If-None-Match); end-to-end folders refused; text only (UTF-8), an SVG cleaned by svgsafe"},
 		Cites:       []string{"file"},
-		// A Markdown file's text is shown formatted; a .txt file's as
-		// written (its field is "Content").
+		// A Markdown file's text is shown formatted; any other file's
+		// as written (its field is "Content").
 		MarkdownFields: []string{"Text"},
 		Timeout:        time.Minute, MaxResult: 2000,
 		Label: func(a tool.Args) string { return "Writing " + path.Base(cleanPath(a.Str("path"))) },
 		Propose: func(ctx context.Context, c *tool.Call) (tool.Proposal, error) {
 			p := cleanPath(c.Args.Str("path"))
-			ext := strings.ToLower(path.Ext(p))
-			if p == "/" || (ext != ".md" && ext != ".txt") {
-				return tool.Proposal{}, tool.Refuse("the path must name a .md or .txt file")
+			if p == "/" {
+				return tool.Proposal{}, tool.Refuse("the path must name the new file, e.g. /Notes/Plan.md")
+			}
+			content, rep, err := asText(path.Base(p), c.Args.Raw("content"))
+			if err != nil {
+				return tool.Proposal{}, err
 			}
 			if _, err := m.Files.Stat(ctx, c.Person.Files, p); err == nil {
 				return tool.Proposal{}, tool.Refuse(p + " exists already; choose another name")
@@ -311,16 +320,22 @@ func (m module) create() *tool.Tool {
 				return tool.Proposal{}, err
 			}
 			c.Args["path"] = p
-			label := "Content"
-			if ext == ".md" {
-				label = "Text"
+			fields := []tool.ActionField{{Label: "Folder", Value: path.Dir(p)}, {Label: "Name", Value: path.Base(p)}}
+			if htmlpage.Is(p) {
+				fields = append(fields, tool.ActionField{Label: "Opens as", Value: "a page in Files, sandboxed: its script runs, with no network and no access to Hearth"})
 			}
-			return tool.Proposal{Summary: "Create the file " + path.Base(p), Fields: []tool.ActionField{
-				{Label: "Folder", Value: path.Dir(p)}, {Label: "Name", Value: path.Base(p)}, {Label: label, Value: tool.Clip(c.Args.Raw("content"), 4000)}}}, nil
+			if rep.Changed() {
+				fields = append(fields, tool.ActionField{Label: "Removed", Value: strings.Join(rep.Removed, ", ")})
+			}
+			fields = append(fields, tool.ActionField{Label: contentLabel(p), Value: tool.Clip(content, 4000)})
+			return tool.Proposal{Summary: "Create the file " + path.Base(p), Fields: fields}, nil
 		},
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
 			p := c.Args.Str("path")
-			content := c.Args.Raw("content")
+			content, _, err := asText(path.Base(p), c.Args.Raw("content"))
+			if err != nil {
+				return tool.Result{}, err
+			}
 			n, _, err := m.Files.Write(ctx, c.Person.Files, p, strings.NewReader(content), int64(len(content)), filesvc.WriteOptions{IfNoneMatch: "*"})
 			if err != nil {
 				return tool.Result{}, err
@@ -459,6 +474,41 @@ func (m module) text(ctx context.Context, p tool.Person, fp string) (filesvc.Nod
 		d.Text += fmt.Sprintf("\n\n(Only the first %d pages were read here; the PDF may have more. The books tools search and read every page.)", d.Pages)
 	}
 	return n, d.Text, nil
+}
+
+// source is a text file's own text, as written: an HTML page's markup
+// rather than the words it shows (text), so an edit can find what it
+// changes. Only what create_file may write is read so (textfile.go).
+func (m module) source(ctx context.Context, p tool.Person, fp string) (filesvc.Node, string, error) {
+	if err := m.readable(ctx, p.Files, fp); err != nil {
+		return filesvc.Node{}, "", err
+	}
+	n, err := m.Files.Stat(ctx, p.Files, fp)
+	if err != nil {
+		return filesvc.Node{}, "", err
+	}
+	if n.IsDir {
+		return n, "", tool.Refuse(fp + " is a folder; list it instead")
+	}
+	if err := textKind(n.Name); err != nil {
+		return n, "", tool.Refuse(n.Name + " is not a text file; read it without source")
+	}
+	if n.Size > maxText {
+		return n, "", tool.Refuse(n.Name + " is too large to read as written (" + size(n.Size) + "); read it without source")
+	}
+	rc, n, err := m.Files.Read(ctx, p.Files, fp, 0, -1)
+	if err != nil {
+		return filesvc.Node{}, "", err
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(io.LimitReader(rc, maxText))
+	if err != nil {
+		return n, "", err
+	}
+	if !utf8.Valid(data) {
+		return n, "", tool.Refuse(n.Name + " is not UTF-8 text; read it without source")
+	}
+	return n, string(data), nil
 }
 
 // ReadText is a file's text and its numbered source line, read as the

@@ -19,6 +19,8 @@ import (
 
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/htmlpage"
+	"hearth/internal/versiondiff"
 )
 
 // The Files API: everything the web app does with files, over
@@ -251,7 +253,12 @@ type uploadFinish struct {
 type contentInput struct {
 	Path     string `query:"path" maxLength:"4096"`
 	Download bool   `query:"download"`
-	Range    string `header:"Range"`
+	// Page asks for an HTML file as a page to show: served with
+	// htmlpage's policy (an origin of its own, its script allowed, no
+	// network) for Files' page frame, instead of the policy that runs
+	// nothing.
+	Page  bool   `query:"page" doc:"An HTML file as a sandboxed page (Files' page view)"`
+	Range string `header:"Range"`
 }
 
 type zipInput struct {
@@ -276,6 +283,46 @@ type versionsOutput struct {
 	Body struct {
 		Versions []files.Version `json:"versions"`
 	}
+}
+
+// compareVersion reads a kept version and the current file (each at most
+// versiondiff.MaxInput, refused past it before anything is compared) and
+// compares them in the terms of the file's kind.
+func (s *Server) compareVersion(ctx context.Context, u files.User, p string, vid int64) (versiondiff.Comparison, error) {
+	n, _, vr, err := s.files.ReadVersion(ctx, u, p, vid)
+	if err != nil {
+		return versiondiff.Comparison{}, err
+	}
+	defer vr.Close()
+	if !s.compare.Supported(n.Name, n.Mime) {
+		return versiondiff.Comparison{}, versiondiff.ErrUnsupported
+	}
+	before, err := readCapped(vr, versiondiff.MaxInput)
+	if err != nil {
+		return versiondiff.Comparison{}, err
+	}
+	cr, _, err := s.files.Read(ctx, u, p, 0, -1)
+	if err != nil {
+		return versiondiff.Comparison{}, err
+	}
+	defer cr.Close()
+	after, err := readCapped(cr, versiondiff.MaxInput)
+	if err != nil {
+		return versiondiff.Comparison{}, err
+	}
+	return s.compare.Compare(ctx, n.Name, n.Mime, before, after)
+}
+
+// readCapped reads r whole, or refuses it as too large past max bytes.
+func readCapped(r io.Reader, max int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > max {
+		return nil, versiondiff.ErrTooLarge
+	}
+	return b, nil
 }
 
 type versionPath struct {
@@ -654,6 +701,11 @@ func (s *Server) registerFiles() {
 				// run as a page of this space.
 				hctx.SetHeader("Cache-Control", "private, no-cache")
 				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
+				if in.Page && !in.Download && htmlpage.Is(n.Name) {
+					for k, v := range htmlpage.Headers {
+						hctx.SetHeader(k, v)
+					}
+				}
 				if partial {
 					hctx.SetHeader("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, start+length-1, n.Size))
 					hctx.SetStatus(http.StatusPartialContent)
@@ -840,6 +892,11 @@ func (s *Server) registerFiles() {
 				hctx.SetStatus(http.StatusOK)
 				_, _ = io.Copy(hctx.BodyWriter(), r)
 			}}, nil
+		})
+	register(s, reg(huma.Operation{OperationID: "version-compare", Method: http.MethodGet, Path: "/files/versions/{vid}/compare", Summary: "What changed from a version to the current file"}), Device,
+		func(ctx context.Context, in *versionPath) (*body[versiondiff.Comparison], error) {
+			r, err := s.compareVersion(ctx, fuser(principal(ctx)), in.Path, in.VID)
+			return &body[versiondiff.Comparison]{Body: r}, err
 		})
 	register(s, reg(huma.Operation{OperationID: "version-restore", Method: http.MethodPost, Path: "/files/versions/{vid}/restore", Summary: "Make a version current"}), Device,
 		func(ctx context.Context, in *versionRestore) (*itemOutput, error) {

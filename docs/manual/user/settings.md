@@ -98,8 +98,9 @@ See [Office](office.md).
   for which model draws them.
 - Web search: whether the Copilot may search the web for things that
   change, such as news and prices.
-- Show steps: how the steps the Copilot took are shown above an answer:
-  Collapsed, Expanded or Hidden.
+- Show steps: how the steps the Copilot took are shown: Summary (one
+  line while it works, and Summary under the answer), Listed (above each
+  answer) or Hidden.
 - Read answers aloud and Voice: the voice for answers read aloud. "My
   Reader voice" uses the voice you chose for the reader.
 - Uses: which parts of your account the Copilot may read: Mail, Files,

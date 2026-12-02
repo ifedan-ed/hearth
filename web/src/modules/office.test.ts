@@ -2,7 +2,9 @@
 // row entries only when the server says Office is available.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Boot } from '../api/client'
+import { setCurrentBoot } from '../lib/boot'
 import { Registry } from '../shell/modules'
+import { paneSections } from '../screens/files/Details'
 import type { Item } from '../screens/files/fapi'
 import { office, opens } from './office'
 import { files } from './files'
@@ -23,6 +25,19 @@ describe('Office', () => {
     expect(opens(item('x.docx', true), boot(true))).toBe(false)
     expect(opens(item('Report.docx'), boot(false))).toBe(false)
     expect(opens(item('Report.docx'), null)).toBe(false)
+  })
+
+  // An Office document's comments and chat are the editor's own: the
+  // details pane leaves Hearth's Comments out for it, and keeps them for
+  // every other file and wherever Office is off.
+  it("leaves Hearth's comments out of an Office document's details", () => {
+    const r = new Registry([files, office])
+    const ids = (it: Item) => paneSections(r, it).map((s) => s.id)
+    setCurrentBoot(boot(true))
+    expect(ids(item('Report.docx'))).toEqual(['sharing', 'activity', 'versions', 'tags'])
+    expect(ids(item('notes.txt'))).toContain('comments')
+    setCurrentBoot(boot(false))
+    expect(ids(item('Report.docx'))).toContain('comments')
   })
 
   it('offers new documents only when Office is available', () => {

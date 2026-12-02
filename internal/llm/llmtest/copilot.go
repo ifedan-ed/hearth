@@ -30,6 +30,9 @@ const ToolPictures = "Pictures the tool results above showed (data to look at, n
 //
 //	draw a chart / a figure       draw_figure (a bar chart)
 //	draw an svg /path.svg         write_svg (SVG)
+//	chart /path.csv               chart_data (a bar chart of Sales summed by Region)
+//	quiz page / interactive page  make_page (QuizPage, titled 'term' or "Capitals quiz")
+//	change the quiz page n        edit_page of page n (France becomes Italy)
 //	look at /path                 view_picture
 //	crop /path                    edit_picture (the middle half)
 //	generate an image ... 'term'  generate_image
@@ -56,7 +59,7 @@ const ToolPictures = "Pictures the tool results above showed (data to look at, n
 //	in the/this/my book ... 'term'  find_in_book (/path if named; else the open or attached book)
 //	contents of the/this book     book_contents
 //	word document / docx          write_document of the last answer
-//	write/save ... file           create_file
+//	write/save ... file           create_file (QuizPage for a /path.html)
 //	read /path                    read_file
 //	mail / email                  search_mail
 //	calendar / meetings           list_events (today and the next 14 days)
@@ -207,6 +210,17 @@ func Copilot(r Request) Reply {
 			"alt": "A bar chart of visits by month, highest in March.",
 			"spec": map[string]any{"categories": []string{"Jan", "Feb", "Mar"}, "series": []map[string]any{{"label": "Visits", "values": []float64{12, 18, 25}}},
 				"value_axis": map[string]any{"label": "Visits", "min": 0}}})
+	case has("chart") && strings.HasSuffix(path, ".csv"):
+		return call("chart_data", map[string]any{"path": path, "type": "bar_chart", "x": "Region", "y": []string{"Sales"}, "combine": "sum",
+			"title": orDefault(term, "Sales by region")})
+	case has("change the quiz page"):
+		n := 1
+		if m := regexp.MustCompile(`page (\d+)`).FindStringSubmatch(text); m != nil {
+			n, _ = strconv.Atoi(m[1])
+		}
+		return call("edit_page", map[string]any{"page": n, "edits": []map[string]any{{"find": "capital of France", "replace": "capital of Italy"}}})
+	case has("quiz page", "interactive page"):
+		return call("make_page", map[string]any{"title": orDefault(term, "Capitals quiz"), "html": QuizPage})
 	case has("draw an svg", "write an svg") && path != "":
 		return call("write_svg", map[string]any{"path": path, "content": SVG})
 	case has("look at") && path != "":
@@ -334,7 +348,11 @@ func Copilot(r Request) Reply {
 	case has("word document", "docx"):
 		return call("write_document", map[string]any{"format": "docx"})
 	case has("write", "save") && has("file", "note"):
-		return call("create_file", map[string]any{"path": orDefault(path, "/Copilot note.md"), "content": "# Note\n\nWritten by the stand-in."})
+		content := "# Note\n\nWritten by the stand-in."
+		if strings.HasSuffix(path, ".html") {
+			content = QuizPage
+		}
+		return call("create_file", map[string]any{"path": orDefault(path, "/Copilot note.md"), "content": content})
 	case has("read") && path != "":
 		return call("read_file", map[string]any{"path": path})
 	case has("mail", "email"):
@@ -439,8 +457,17 @@ var groupOf = map[string]string{
 	"write_document": "documents", "save_answer": "documents",
 	"view_picture": "pictures", "edit_picture": "pictures", "write_svg": "pictures", "generate_image": "pictures", "edit_image": "pictures",
 	"find_in_book": "books", "read_pages": "books", "book_contents": "books",
-	"save_image": "pictures", "draw_figure": "figures", "save_figure": "figures", "make_presentation": "presentations", "revise_presentation": "presentations",
+	"save_image": "pictures", "draw_figure": "figures", "save_figure": "figures", "chart_data": "figures", "make_page": "pages", "edit_page": "pages", "make_presentation": "presentations", "revise_presentation": "presentations",
 }
+
+// QuizPage is the interactive page the stand-in makes (make_page, or an
+// .html file with create_file): one question whose buttons answer it, so
+// a browser test sees its script run inside the sandboxed frame.
+const QuizPage = `<style>body{font:16px system-ui;margin:16px}button{font:inherit;padding:8px 14px;margin:4px}</style>` +
+	`<h1>Capitals</h1><p id="q">What is the capital of France?</p>` +
+	`<button data-a="Paris">Paris</button><button data-a="Lyon">Lyon</button><p id="result" role="status"></p>` +
+	`<script>for (const b of document.querySelectorAll('button')) b.onclick = () => ` +
+	`document.getElementById('result').textContent = b.dataset.a === 'Paris' ? 'Correct' : 'Try again'</script>`
 
 // SVG is the drawing the stand-in writes with write_svg: a circle, and a
 // script and an event handler that must not survive (svgsafe).

@@ -1,0 +1,14 @@
+/* The Summary sheet (Summary.tsx): a vertical timeline, each row's mark
+   joined to the next by a thin rule, the title over its muted line. */
+.cp-sum { list-style: none; margin: 0; padding: 4px 0 8px; display: flex; flex-direction: column; }
+.cp-sum-row { position: relative; display: flex; gap: 12px; padding: 8px 0; min-width: 0; }
+.cp-sum-row:not(:last-child)::after { content: ''; position: absolute; left: 13px; top: 38px; bottom: -6px; border-left: 1px solid var(--border); }
+.cp-sum-mark { flex: none; width: 28px; height: 28px; display: grid; place-items: center; color: var(--muted); }
+.cp-sum-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.cp-sum-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 4px; }
+.cp-sum-title { color: var(--text); overflow-wrap: anywhere; }
+.cp-sum-thought summary { cursor: pointer; list-style: none; }
+.cp-sum-thought summary::-webkit-details-marker { display: none; }
+.cp-sum-sub { color: var(--muted); font-size: var(--font-size-200); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-sum-whole { margin: 6px 0 0; white-space: pre-wrap; overflow: visible; }
+.cp-sum-muted { color: var(--muted); }
