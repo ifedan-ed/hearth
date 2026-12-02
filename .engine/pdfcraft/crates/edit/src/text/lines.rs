@@ -1,9 +1,7 @@
 use std::sync::Arc;
 
 use super::fallback::{adopt_source_font, continues_font, same_paint};
-use super::interp::{
-    Carry, Clip, GlyphBox, Origin, Pen, Shown, TextState, Ts, clip_shows, clip_within, direction, interpret, region, to_frame, union,
-};
+use super::interp::{Carry, Clip, GlyphBox, Origin, Pen, Shown, TextState, Ts, clip_shows, clip_within, direction, interpret, region, to_frame, union};
 use super::{DecodeBudget, Dict, Document, EditError, HashMap, Matrix, Object, Op, Pieces, Stream, TextLine, parse, serialize_ops};
 
 impl TextLine {
@@ -143,13 +141,6 @@ pub(crate) fn dropped_side_effects(ops: &[Op], i: usize, keep: bool, split_at: O
     ops.get(i).map(show_side_effects).unwrap_or_default()
 }
 
-/// A number operand written exactly as it is (an integer when it is one): unlike
-/// [`pdfcraft_content::num`], which rounds to four decimals for new drawing, this keeps a matrix
-/// the original's later operators depend on as the original had it.
-pub(crate) fn exact_num(v: f64) -> Object {
-    if v.fract() == 0.0 && v.abs() < 1e15 { Object::Int(v as i64) } else { Object::Real(v) }
-}
-
 /// For a paragraph or region rewrite that splits a text object: what reopens it after the
 /// rewritten paragraph, so the text after it starts where it did. `tlm` and `tm` are the line and
 /// text matrices where the paragraph began, and `size` and `scale` the font size (`Tf`) and
@@ -158,13 +149,8 @@ pub(crate) fn exact_num(v: f64) -> Object {
 /// advanced the pen beyond it (ISO 32000-2 §9.4.4), so a numeric `TJ` then moves the text matrix
 /// alone by that advance. Only an advance along a horizontal baseline is expressible that way;
 /// one that isn't (a vertical run's, or one at a zero size) leaves the pen at the line matrix.
-///
-/// The numbers are written exactly, never rounded: every later `Td`, `TD` and `T*` of the text
-/// object moves from this line matrix, so a scale of 0.998087 written as 0.9981 moved all the
-/// text after an edited line by up to a few thousandths of a point, enough for a renderer that
-/// snaps glyphs to whole pixels to draw some of them a pixel over (the CIA form's heading).
 pub(crate) fn reopen_text_object(tlm: [f64; 6], tm: [f64; 6], size: Option<f64>, scale: f64) -> Vec<Op> {
-    let n = exact_num;
+    let n = pdfcraft_content::num;
     let mut out = vec![Op::new("BT", vec![]), Op::new("Tm", tlm.iter().map(|v| n(*v)).collect())];
     // tm = [1 0 0 1 tx ty] x tlm: solve for the advance (tx, ty) in text space.
     let (dx, dy) = (tm[4] - tlm[4], tm[5] - tlm[5]);

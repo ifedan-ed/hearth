@@ -1,12 +1,14 @@
 // Uploads from a link as this tab knows them (internal/linkupload): the
 // ones started here and any the event stream announces ("files.link"),
 // kept in one small store that the link dialog and Files' transfers panel
-// both read. Nothing is asked of the server until a dialog or the panel
-// is shown with uploads to follow: then, after the stream reconnects
-// (onCatchUp), the list is read once to catch what was missed.
+// both read. The store follows the stream once either is shown; nothing
+// is asked of the server until there are uploads to follow: then, after
+// the stream reconnects (onCatchUp), the list is read once to catch what
+// was missed.
 import { useEffect, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { on, onCatchUp } from '../../lib/events'
+import { ask } from '../../ui/ui'
 
 export type LinkUpload = Schemas['LinkUpload']
 
@@ -49,16 +51,31 @@ export async function cancelLink(id: number) {
   put(await api<LinkUpload>('POST', `/files/links/${id}/cancel`))
 }
 
+/** stopDownload asks, then cancels the job on the server (what it
+ *  received is removed); false when the person said no. The link dialog
+ *  and Files' transfers panel both stop through it, never without the
+ *  question. */
+export async function stopDownload(u: LinkUpload): Promise<boolean> {
+  if (!(await ask(`Stop downloading ${linkName(u)}?`, 'Stop download', true, 'Keep downloading'))) return false
+  await cancelLink(u.id)
+  return true
+}
+
 /** Forget the ended uploads (the panel's Close). */
 export function clearLinks() {
   for (const [id, u] of uploads) if (!active(u)) uploads.delete(id)
   listeners.forEach((l) => l())
 }
 
-/** The uploads this tab follows, oldest first, redrawn as they change. */
+/** The uploads this tab follows, oldest first, redrawn as they change.
+ *  Shown anywhere (Files' transfers panel), it follows the stream too: a
+ *  download started before this page was opened (another tab, a reload,
+ *  a phone) appears with its next progress event, Stop included, and no
+ *  request is made for it. */
 export function useLinkUploads(): LinkUpload[] {
   const [, redraw] = useState(0)
   useEffect(() => {
+    listen()
     const l = () => redraw((n) => n + 1)
     listeners.add(l)
     return () => { listeners.delete(l) }

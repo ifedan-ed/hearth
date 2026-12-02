@@ -107,19 +107,15 @@ impl TextState {
     }
 
     /// Operators that set this state (inside a text object).
-    /// The numbers are the ones read from the page, written exactly ([`super::lines::exact_num`]):
-    /// the text after a rewritten paragraph is set with them again and must land where it was.
     pub(crate) fn ops(&self) -> Vec<Op> {
-        let n = super::lines::exact_num;
+        let n = pdfcraft_content::num;
         let mut v = Vec::new();
         if let Some((f, size)) = &self.font {
             v.push(Op::new("Tf", vec![Object::name(f), n(*size)]));
         }
         v.push(Op::new("Tc", vec![n(self.char_spacing)]));
         v.push(Op::new("Tw", vec![n(self.word_spacing)]));
-        // The scale is kept as a fraction, so the percentage is rounded back (99.8285, 100): a
-        // ten-thousandth of a percent moves nothing visibly.
-        v.push(Op::new("Tz", vec![pdfcraft_content::num(self.scale * 100.0)]));
+        v.push(Op::new("Tz", vec![n(self.scale * 100.0)]));
         v.push(Op::new("TL", vec![n(self.leading)]));
         v.push(Op::new("Ts", vec![n(self.rise)]));
         v.extend(self.fill.iter().cloned());

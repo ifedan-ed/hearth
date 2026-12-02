@@ -285,11 +285,14 @@ export function Loading() {
 }
 
 // ask opens a yes/no question in the app's own dialog (never the
-// browser's) and resolves with the answer. <Asker /> draws it.
-type Question = { text: string; action: string; danger: boolean; resolve: (yes: boolean) => void }
+// browser's) and resolves with the answer. <Asker /> draws it. no names
+// the button that answers no ("Cancel" unless given): where "Cancel"
+// could be read as the action itself (stopping a download), it says what
+// no keeps ("Keep downloading").
+type Question = { text: string; action: string; danger: boolean; no: string; resolve: (yes: boolean) => void }
 let showQuestion: (q: Question) => void = () => {}
-export function ask(text: string, action: string, danger = true): Promise<boolean> {
-  return new Promise((resolve) => showQuestion({ text, action, danger, resolve }))
+export function ask(text: string, action: string, danger = true, no = 'Cancel'): Promise<boolean> {
+  return new Promise((resolve) => showQuestion({ text, action, danger, no, resolve }))
 }
 
 export function Asker() {
@@ -305,7 +308,7 @@ export function Asker() {
     <Dialog open={q !== null} title={q?.action ?? ''} onClose={() => answer(false)}>
       <p>{q?.text}</p>
       <div className="actions">
-        <Button onClick={() => answer(false)}>Cancel</Button>
+        <Button onClick={() => answer(false)}>{q?.no ?? 'Cancel'}</Button>
         <Button kind={q?.danger ? 'danger' : 'primary'} onClick={() => answer(true)} autoFocus>{q?.action}</Button>
       </div>
     </Dialog>

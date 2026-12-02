@@ -27,7 +27,7 @@ import type { Captured, DirHandle } from './dropcapture'
 import { filesApi, type Item } from './fapi'
 import { join, parent, size, uniqueName } from './paths'
 import { uploadFile } from './upload'
-import { cancelLink, clearLinks, linkActive, linkName, useLinkUploads } from './links'
+import { clearLinks, linkActive, linkName, stopDownload, useLinkUploads } from './links'
 import { Bar, stateWords } from './linkrow'
 import { archivesApi } from './archives/api'
 import { active as archiveActive, forget as forgetArchives, type ArchiveJob } from './archives/jobs'
@@ -492,7 +492,7 @@ export function UploadPanel({ version, jobs, batches, cancel, cancelBatch, retry
             <span className="uname" title={u.url}>{linkName(u)}</span>
             <span className="muted ustate">
               {u.state === 'done' ? <Icon name="check" size={16} /> : stateWords(u)}
-              {(u.state === 'queued' || u.state === 'running') && <IconButton icon="x" label={`Stop ${linkName(u)}`} onClick={() => void cancelLink(u.id)} />}
+              {(u.state === 'queued' || u.state === 'running') && <IconButton icon="x" label={`Stop download ${linkName(u)}`} onClick={() => void stopDownload(u).catch(() => {})} />}
             </span>
             <Bar u={u} className="ubar" />
           </li>

@@ -2,11 +2,13 @@ package httpapi_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -261,6 +263,27 @@ func TestUploadFolder(t *testing.T) {
 	if f := must(t, c.do("PUT", "/api/v1/me/upload-folder", map[string]any{"path": "/"}), 200).body; f["path"] != "/" {
 		t.Fatalf("back to the top: %v", f)
 	}
+
+	// Home's answer carries it for the layouts with Upload (it shows
+	// beside the button), and not for Today, which has none.
+	homeFolder := func(layout string) any {
+		return must(t, c.do("GET", "/api/v1/home?layout="+layout, nil), 200).body["uploadFolder"]
+	}
+	if f, _ := homeFolder("files").(map[string]any); f["path"] != "/" {
+		t.Fatalf("Home, the top: %v", f)
+	}
+	if _, err := e.app.Files.Mkdir(ctx, fu, "/Docs"); err != nil {
+		t.Fatal(err)
+	}
+	must(t, c.do("PUT", "/api/v1/me/upload-folder", map[string]any{"path": "/Docs"}), 200)
+	for _, l := range []string{"files", "overview"} {
+		if f, _ := homeFolder(l).(map[string]any); f["path"] != "/Docs" {
+			t.Fatalf("Home %s: %v", l, f)
+		}
+	}
+	if f := homeFolder("today"); f != nil {
+		t.Fatalf("Today has no Upload: %v", f)
+	}
 }
 
 // TestLinkUploadRefusesPrivate: on a deployment's settings the server
@@ -283,5 +306,90 @@ func TestLinkUploadRefusesPrivate(t *testing.T) {
 	u := must(t, c.do("GET", "/api/v1/files/links", nil), 200).body["uploads"].([]any)[0].(map[string]any)
 	if u["state"] != "failed" || u["error"] != "That address is not on the open internet" {
 		t.Fatalf("by name: %v", u)
+	}
+}
+
+// TestLinkUploadRunsApart: starting an upload answers at once and fetches
+// nothing (the link's server sees no request until the job runs); a run
+// stopped as a deploy stops it hands the job back with the upload still
+// running and no file, and the next run downloads it from the start; a
+// run that outlasts the job's bound ends failed with its reason (not
+// retried for hours) and a notification.
+func TestLinkUploadRunsApart(t *testing.T) {
+	e := linksEnv(t)
+	var gets atomic.Int32
+	hold := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := gets.Add(1)
+		w.Header().Set("Content-Length", "8192")
+		_, _ = w.Write(make([]byte, 4096))
+		w.(http.Flusher).Flush()
+		if n == 1 || r.URL.Path == "/stalls.bin" {
+			// The first fetch (and every fetch of /stalls.bin) waits.
+			select {
+			case <-hold:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		_, _ = w.Write(make([]byte, 4096))
+	}))
+	t.Cleanup(func() { close(hold); srv.Close() })
+	ada := e.user("ada", false, "user")
+	c := e.client()
+	must(t, c.signin("ada", pw), 200)
+	fu := files.User{ID: ada.ID, Username: "ada"}
+	ctx := context.Background()
+
+	began := time.Now()
+	id := int64(must(t, c.do("POST", "/api/v1/files/links", map[string]any{"url": srv.URL + "/data.bin", "folder": "/"}), 201).body["id"].(float64))
+	if took := time.Since(began); took > 2*time.Second {
+		t.Fatalf("starting took %v", took)
+	}
+	if n := gets.Load(); n != 0 {
+		t.Fatalf("the request fetched the link (%d requests)", n)
+	}
+
+	// A deploy's stop: the job's context ends while the body waits.
+	stop, cancel := context.WithCancel(ctx)
+	ran := make(chan error, 1)
+	go func() { ran <- e.app.Links.Run(stop, id) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for e.dbCount(`SELECT count(*) FROM link_uploads WHERE id = $1 AND received > 0`, id) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the download never reported progress")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+	if err := <-ran; !errors.Is(err, context.Canceled) {
+		t.Fatalf("a stopped run must hand its job back: %v", err)
+	}
+	if n := e.dbCount(`SELECT count(*) FROM link_uploads WHERE id = $1 AND state = 'running'`, id); n != 1 {
+		t.Fatal("the upload did not stay running for the next instance")
+	}
+	if _, err := e.app.Files.Stat(ctx, fu, "/data.bin"); err == nil {
+		t.Fatal("a stopped run left a file")
+	}
+	if err := e.app.Links.Run(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if b := e.readFile(fu, "/data.bin"); len(b) != 8192 {
+		t.Fatalf("after the restart: %d bytes", len(b))
+	}
+
+	// Over the job's bound.
+	id = int64(must(t, c.do("POST", "/api/v1/files/links", map[string]any{"url": srv.URL + "/stalls.bin", "folder": "/"}), 201).body["id"].(float64))
+	short, cancel2 := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel2()
+	if err := e.app.Links.Run(short, id); err != nil {
+		t.Fatalf("a run over its bound must end, not be retried: %v", err)
+	}
+	u := must(t, c.do("GET", "/api/v1/files/links", nil), 200).body["uploads"].([]any)[0].(map[string]any)
+	if u["state"] != "failed" || u["error"] != "The download took longer than 3 hours" {
+		t.Fatalf("over the bound: %v", u)
+	}
+	if _, err := e.app.Files.Stat(ctx, fu, "/stalls.bin"); err == nil {
+		t.Fatal("a run over its bound left a file")
 	}
 }

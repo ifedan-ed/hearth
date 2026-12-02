@@ -7,7 +7,6 @@ old builds it still accepts, and sends push notifications.
 This page covers:
 
 - the Get the apps page and the releases folder;
-- problem reports sent from the apps;
 - signing the contacts and calendars profile;
 - refusing old builds;
 - how long the apps stay signed in;
@@ -65,19 +64,6 @@ Write a new `index.json` beside the old one and rename it into place;
 Hearth reads it again when it changes.
 
 > Note: Without `APP_RELEASES_DIR`, the page shows no builds.
-
-## Reading problem reports
-
-When something fails in an app, the person can send a problem report
-from the app. It holds what they wrote and what the app adds: the kind
-of error and its code, never a file's name or content.
-
-Administration > Problem reports lists the reports, newest first, with
-who sent each, when, and the app's platform, version, build and device.
-
-- Delete removes a report once it is dealt with.
-
-> Note: Hearth deletes reports after 30 days.
 
 ## Signing the contacts and calendars profile
 

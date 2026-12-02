@@ -243,8 +243,7 @@ fn text_with_cyrillic_is_set_in_a_subset_of_the_bundled_face() {
     let latin: String = (0..120).map(|i| format!("Row {i}\n")).collect();
     let cyrillic: String = (0..120).map(|i| format!("Ред {i}\n")).collect();
     let latin_rows: Vec<usize> = page_contents(&from_text("t", &latin, LETTER, 11.0).unwrap()).iter().map(|c| c.matches("Tj T*").count()).collect();
-    let cyrillic_rows: Vec<usize> =
-        page_contents(&from_text("t", &cyrillic, LETTER, 11.0).unwrap()).iter().map(|c| c.matches(" Tm").count()).collect();
+    let cyrillic_rows: Vec<usize> = page_contents(&from_text("t", &cyrillic, LETTER, 11.0).unwrap()).iter().map(|c| c.matches(" Tm").count()).collect();
     assert_eq!(cyrillic_rows, latin_rows);
 }
 

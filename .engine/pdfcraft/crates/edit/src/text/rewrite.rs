@@ -341,10 +341,7 @@ fn missing_block_glyphs(original: &Document, page: usize, block: usize, text: &s
         }
         let mut trial = original.clone();
         let probe = format!("{shown}{c}");
-        if rewrite_block_with_limit(&mut trial, page, block, Some(&probe), &probe_style, MAX_TYPE3_GLYPHS)
-            .map(|e| e.substituted.is_some())
-            .unwrap_or(true)
-        {
+        if rewrite_block_with_limit(&mut trial, page, block, Some(&probe), &probe_style, MAX_TYPE3_GLYPHS).map(|e| e.substituted.is_some()).unwrap_or(true) {
             missing.push(c);
         }
     }
@@ -918,9 +915,7 @@ impl LineWriter<'_> {
         if justify && !last && interior > 0 && self.scale.abs() > 1e-6 {
             // A row the page's own justification set tighter than natural spaces (see
             // `squeezed_space`) is narrowed back to the edge; otherwise spaces only widen.
-            Some(if self.paragraph_ends { free } else { free.max(0.0) } / self.k / self.scale / interior as f64)
-                .filter(|tw| tw.is_finite())
-                .unwrap_or(0.0)
+            Some(if self.paragraph_ends { free } else { free.max(0.0) } / self.k / self.scale / interior as f64).filter(|tw| tw.is_finite()).unwrap_or(0.0)
         } else {
             0.0
         }
