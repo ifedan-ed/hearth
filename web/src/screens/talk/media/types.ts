@@ -27,8 +27,10 @@ export type Voice = { id: number; key: string; mime: string; dur: number; wave: 
 // a new document, a whiteboard, a Notes page, a task, an event, a Deck
 // card, a conversation): what it is, how it is called and where it opens.
 // file: the file's id when it is one (the details' Files list it).
-// path and by: the file's place in its owner's Files, and who that is (a
-// whiteboard opens in its editor for them; anyone else views it).
+// path and by: the file's place in its owner's Files, and who that is. A
+// member opens the file by its id, which finds its place in their own
+// Files (opening.tsx); a whiteboard opens in its editor for anyone who may
+// change it.
 export type Card = { kind: CardKind; title: string; sub?: string; url: string; file?: number; mime?: string; path?: string; by?: number }
 export type CardKind = 'file' | 'document' | 'sketch' | 'note' | 'task' | 'event' | 'deck' | 'talk' | 'link'
 

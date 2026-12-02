@@ -177,6 +177,9 @@
   background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-200); font-weight: 600; cursor: pointer; align-self: center; }
 .talk-scheduled-bar:hover { background: var(--surface-2); }
 @media (pointer: coarse) { .talk-scheduled-bar { min-height: 44px; } }
+/* An AI picture being made while the picker is minimised: the same chip,
+   with a small turning mark while it is made. */
+.talk-chip-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border-dark); border-top-color: var(--accent); animation: spin .8s linear infinite; } /* raw: a spinner's turn, a loop's period */
 
 /* The details sidebar. */
 .talk-details-h { margin: 8px 0 0; font-size: var(--font-size-200); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
@@ -232,7 +235,10 @@
 /* Swiping to reply: the line follows the finger (only across, the list
    keeps its vertical scroll), and the reply mark shows at its left once
    it is far enough. */
-@media (pointer: coarse) { .talk-msg-line { touch-action: pan-y pinch-zoom; transition: transform var(--duration-fast) var(--ease-out); } }
+/* Holding a message on a touch screen shows its actions (Copy among them),
+   so the hold neither selects words nor opens iOS's callout. */
+@media (pointer: coarse) { .talk-msg-line { touch-action: pan-y pinch-zoom; transition: transform var(--duration-fast) var(--ease-out);
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } }
 .talk-swipe-mark { position: absolute; left: -40px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
   background: var(--surface); color: var(--accent); box-shadow: var(--shadow-4); }
 @media (max-width: 720px) { .talk-msg-line { max-width: 92%; } }
@@ -277,9 +283,14 @@
 .talk-call-count { margin-left: 4px; font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .talk-note { margin: 0 16px 4px; font-size: var(--font-size-300); color: var(--muted); }
 
-/* A file's chat inside its details pane: the room at a fixed height, its
-   composer at the foot of the section. */
-.talk-file-chat { display: flex; flex-direction: column; height: min(520px, calc(60 * var(--dvh))); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+/* A file's chat inside its details pane: as tall as its messages, in the
+   pane's one scroll like Comments and Tags (no box of its own scrolling
+   inside the pane, no height kept empty), its composer under the last
+   message. */
+.talk-file-chat { display: flex; flex-direction: column; }
+.talk-file-chat .talk-room, .talk-file-chat .talk-messages { flex: none; min-height: 0; overflow: visible; }
+.talk-file-chat .talk-messages-inner { padding: 0; }
+.talk-file-chat .talk-composer { padding: 8px 0 0; }
 
 /* Conversations (panels.tsx): pictures, the description, Browse, a link's
    page. */

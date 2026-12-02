@@ -13,6 +13,10 @@
 // rewrite of most of a very long file, where a line-by-line pairing
 // would cost too much, is shown as the old block removed and the new one
 // added, which is still true, just coarser.
+//
+// Diff is the same pairing over any items, not only lines: a version
+// compared with the current file (internal/versiondiff) pairs a
+// document's paragraphs with it, then the words of a changed paragraph.
 package textdiff
 
 import (
@@ -24,10 +28,11 @@ import (
 // 4 million cells is about 16 MB and a few milliseconds.
 const maxCells = 4_000_000
 
-// op is one line of the difference.
-type op struct {
-	kind byte // ' ', '-' or '+'
-	text string
+// Op is one item of the difference: Kind ' ' (in both), '-' (only in
+// the first) or '+' (only in the second).
+type Op struct {
+	Kind byte
+	Text string
 }
 
 // Unified is the difference from a to b with context lines around each
@@ -36,14 +41,13 @@ func Unified(a, b string, context int) string {
 	if a == b {
 		return ""
 	}
-	x, y := lines(a), lines(b)
-	return format(ops(x, y), context)
+	return format(Diff(lines(a), lines(b)), context)
 }
 
 // Counts are the lines removed and added from a to b.
 func Counts(a, b string) (removed, added int) {
-	for _, o := range ops(lines(a), lines(b)) {
-		switch o.kind {
+	for _, o := range Diff(lines(a), lines(b)) {
+		switch o.Kind {
 		case '-':
 			removed++
 		case '+':
@@ -62,9 +66,11 @@ func lines(s string) []string {
 	return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
 }
 
-// ops pairs the lines of x and y: the common start and end as they are,
-// the middle by its longest common subsequence.
-func ops(x, y []string) []op {
+// Diff pairs the items of x and y in order: the common start and end as
+// they are, the middle by its longest common subsequence (or, past
+// maxCells pairs, removed whole and added whole). Removals come before
+// the additions they sit beside.
+func Diff(x, y []string) []Op {
 	pre := 0
 	for pre < len(x) && pre < len(y) && x[pre] == y[pre] {
 		pre++
@@ -73,27 +79,27 @@ func ops(x, y []string) []op {
 	for suf < len(x)-pre && suf < len(y)-pre && x[len(x)-1-suf] == y[len(y)-1-suf] {
 		suf++
 	}
-	var out []op
+	var out []Op
 	for _, l := range x[:pre] {
-		out = append(out, op{' ', l})
+		out = append(out, Op{' ', l})
 	}
 	out = append(out, middle(x[pre:len(x)-suf], y[pre:len(y)-suf])...)
 	for _, l := range x[len(x)-suf:] {
-		out = append(out, op{' ', l})
+		out = append(out, Op{' ', l})
 	}
 	return out
 }
 
 // middle is the part that differs: paired by the longest common
 // subsequence when small enough, else removed whole and added whole.
-func middle(x, y []string) []op {
-	var out []op
+func middle(x, y []string) []Op {
+	var out []Op
 	if len(x)*len(y) > maxCells {
 		for _, l := range x {
-			out = append(out, op{'-', l})
+			out = append(out, Op{'-', l})
 		}
 		for _, l := range y {
-			out = append(out, op{'+', l})
+			out = append(out, Op{'+', l})
 		}
 		return out
 	}
@@ -114,58 +120,58 @@ func middle(x, y []string) []op {
 	for i < len(x) && j < len(y) {
 		switch {
 		case x[i] == y[j]:
-			out = append(out, op{' ', x[i]})
+			out = append(out, Op{' ', x[i]})
 			i++
 			j++
 		case lcs[(i+1)*w+j] >= lcs[i*w+j+1]:
-			out = append(out, op{'-', x[i]})
+			out = append(out, Op{'-', x[i]})
 			i++
 		default:
-			out = append(out, op{'+', y[j]})
+			out = append(out, Op{'+', y[j]})
 			j++
 		}
 	}
 	for ; i < len(x); i++ {
-		out = append(out, op{'-', x[i]})
+		out = append(out, Op{'-', x[i]})
 	}
 	for ; j < len(y); j++ {
-		out = append(out, op{'+', y[j]})
+		out = append(out, Op{'+', y[j]})
 	}
 	return out
 }
 
 // format writes the changes in hunks, each with up to context unchanged
 // lines before and after; hunks closer than twice that are joined.
-func format(all []op, context int) string {
+func format(all []Op, context int) string {
 	var b strings.Builder
 	n := len(all)
 	// Line numbers in a and b at each op.
 	ai, bi := make([]int, n+1), make([]int, n+1)
 	for k, o := range all {
 		ai[k+1], bi[k+1] = ai[k], bi[k]
-		if o.kind != '+' {
+		if o.Kind != '+' {
 			ai[k+1]++
 		}
-		if o.kind != '-' {
+		if o.Kind != '-' {
 			bi[k+1]++
 		}
 	}
 	for k := 0; k < n; {
-		if all[k].kind == ' ' {
+		if all[k].Kind == ' ' {
 			k++
 			continue
 		}
 		start := max(k-context, 0)
 		end := k
 		for end < n {
-			if all[end].kind != ' ' {
+			if all[end].Kind != ' ' {
 				end++
 				continue
 			}
 			// A run of unchanged lines: does another change follow
 			// within twice the context?
 			run := end
-			for run < n && all[run].kind == ' ' {
+			for run < n && all[run].Kind == ' ' {
 				run++
 			}
 			if run < n && run-end <= 2*context {
@@ -177,8 +183,8 @@ func format(all []op, context int) string {
 		}
 		fmt.Fprintf(&b, "@@ -%d,%d +%d,%d @@\n", ai[start]+1, ai[end]-ai[start], bi[start]+1, bi[end]-bi[start])
 		for _, o := range all[start:end] {
-			b.WriteByte(o.kind)
-			b.WriteString(o.text)
+			b.WriteByte(o.Kind)
+			b.WriteString(o.Text)
 			b.WriteByte('\n')
 		}
 		k = end

@@ -152,6 +152,11 @@ func TestFilesAPI(t *testing.T) {
 	if _, b := c.raw("GET", "/api/v1/files/versions/"+itoa(vid)+"/content?path="+q("/Docs/hello.txt"), nil, nil); string(b) != "hello world" {
 		t.Fatalf("version content %q", b)
 	}
+	// Compared with the current file: one line edited, its words marked.
+	cmp := must(t, c.do("GET", "/api/v1/files/versions/"+itoa(vid)+"/compare?path="+q("/Docs/hello.txt"), nil), 200)
+	if cmp.body["kind"] != "lines" || cmp.body["changed"].(float64) != 1 || !strings.Contains(string(cmp.raw), `{"kind":"added","text":"again"}`) {
+		t.Fatalf("compare: %s", cmp.raw)
+	}
 	must(t, c.do("PATCH", "/api/v1/files/versions/"+itoa(vid), map[string]string{"path": "/Docs/hello.txt", "label": "first"}), 204)
 	must(t, c.do("POST", "/api/v1/files/versions/"+itoa(vid)+"/restore", map[string]string{"path": "/Docs/hello.txt"}), 200)
 	if _, b := c.raw("GET", "/api/v1/files/content?path="+q("/Docs/hello.txt"), nil, nil); string(b) != "hello world" {

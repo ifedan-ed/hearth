@@ -516,6 +516,11 @@ test('talk: a file\'s chat follows who can read the file', async ({ browser, bas
   await chat.getByRole('textbox', { name: 'Message' }).fill('Before')
   await chat.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(chat.locator('.talk-msg.mine').filter({ hasText: 'Before' })).not.toHaveClass(/pending/)
+  // In the pane's one scroll, as Comments and Tags: no scroller of its
+  // own and no height kept empty (it was a fixed 520 px box).
+  expect(await chat.locator('.talk-messages').evaluate((e) => getComputedStyle(e).overflowY)).toBe('visible')
+  expect((await chat.locator('.talk-file-chat').boundingBox())!.height).toBeLessThan(300)
+  await shot(ada.page, info, 't21b-file-chat-in-pane')
   const benChat = await chatOf(benP.page)
   await expect(benChat.locator('.talk-msg').filter({ hasText: 'Before' })).toBeVisible({ timeout: 20_000 })
   await shot(benP.page, info, 't22-file-chat-shared')

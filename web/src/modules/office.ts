@@ -17,8 +17,11 @@ const repairDialog = () => import('../screens/office/Repair')
 const early = () => import('../screens/office/early')
 const primer = () => import('../screens/office/prime')
 
-// repairable: the kinds the server repairs (internal/officerepair).
-const repairable = /\.(docx|docm|dotx|dotm|xlsx|xlsm|xltx|xltm|pptx|pptm|potx|potm|ppsx|ppsm|odt|ott|ods|ots|odp|otp)$/i
+// repairable: the kinds the server repairs (internal/officerepair):
+// Word, Excel and PowerPoint's documents and templates, plain and with
+// macros (docx, docm, dotx, dotm, xlsx, ..., ppsm), and OpenDocument's
+// (odt, ott, ods, ots, odp, otp). Written short: it is on the first page.
+const repairable = /\.((doc|dot|xls|xlt|ppt|pot|pps)[xm]|o[dt][tsp])$/i
 
 // on: Office is available to the person.
 const on = (b: Boot) => !!b.office?.enabled
@@ -53,7 +56,9 @@ export const office: HearthModule = {
     // Before the viewer (order 100): an office file opens in the editor.
     // prepare: the engine's connection and the open request start when the
     // button goes down, or at the open for the editor kept ready
-    // (screens/office/early.ts).
+    // (screens/office/early.ts). Comments and chat are the editor's own,
+    // inside the document: the details pane leaves out Hearth's for the
+    // files this opens (screens/files/Details.tsx, paneSections).
     openWith: [{ id: 'office', order: 50, accepts: (it) => opens(it), component: lazyNamed(() => import('../screens/office/Open'), 'OpenInOffice'),
       prepare: (it, when) => void early().then((m) => m.startFile(it.id, it.name, currentBoot()?.office?.origin, when)) }],
     // A listing with office documents: the editor is prepared in the

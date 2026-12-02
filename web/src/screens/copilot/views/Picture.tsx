@@ -7,14 +7,15 @@
 // version; the page's theme picks one. Its size is known before it loads
 // (the attributes give the box its shape), so the chat does not jump, and
 // it is never drawn larger than it is. Pressed, it opens in the picture
-// viewer (Lightbox.tsx).
+// viewer (Lightbox.tsx). A figure delivered into Files links its file
+// under it.
 import { isDark } from '../../../lib/dark'
 import type { ToolStep } from '../capi'
 import type { StepViewProps } from './registry'
 import './picture.css'
 
 /** PictureView is the data the server sends (tools/pictures, View). */
-export type PictureView = { key: string; kind: 'figure' | 'generated'; title: string; alt?: string; width: number; height: number; id: number }
+export type PictureView = { key: string; kind: 'figure' | 'generated'; title: string; alt?: string; width: number; height: number; id: number; file?: number; path?: string }
 
 /** pictureSrc is where a picture is fetched, in the version for the page's theme. */
 export function pictureSrc(v: PictureView, dark = isDark()): string {
@@ -46,6 +47,8 @@ export default function Picture({ step }: StepViewProps) {
       </a>
       {/* A figure draws its own title; a made picture is named by its prompt. */}
       {v.kind !== 'figure' && <figcaption>{v.title}</figcaption>}
+      {/* A figure delivered as a file (tools/pictures deliverFigure). */}
+      {v.file && !shared() && <a className="cp-picture-file" href={`/files/id/${v.file}`}>{v.path}</a>}
     </figure>
   )
 }

@@ -68,6 +68,14 @@ Everyone in a chat sees when you are typing, and whether you are Online,
 Away, or when you were last seen. You can turn each of these off in
 Settings > Talk.
 
+## A message's actions
+
+Point at a message, select it, or on a phone touch and hold it, to show
+its actions: React, Reply, Reply in thread and Copy. They are there on
+everyone's messages, not only your own. Copy puts the message's words on
+the clipboard; on a phone, holding a message shows these actions rather
+than selecting text. With a mouse, a right click shows them too.
+
 ## Replying to a message
 
 Select Reply on a message to quote it in your answer. Select Cancel
@@ -105,7 +113,14 @@ Select Add (the plus) in the composer:
   shown as a card.
 - New document, New spreadsheet, New presentation, New text document or
   New whiteboard: makes the file in Files under Talk, in a folder named
-  after the chat, shares it with the chat and opens it.
+  after the chat, shares it with everyone in the chat so they can edit it,
+  and opens it over the chat. Closing it, or Back in a document, brings
+  you back to the chat. The file belongs to the chat's conversation: it
+  gets no chat of its own.
+
+Selecting a file's card in the chat opens it over the chat the same way,
+for anyone in the chat. A whiteboard opens in the drawing editor for
+everyone who may change it; Done saves it and returns to the chat.
 - Create a thread, and Smart picker (see below).
 
 ### Using the smart picker
@@ -115,6 +130,12 @@ menu. The picker puts a card in your message for a GIF or sticker, a
 picture made by the Copilot (when your organisation allows it), a
 section of an office document, a file, a Talk conversation, a Notes
 page, a Deck card or a page in Spaces.
+
+A picture made by the Copilot can take a while. Select Minimise to keep
+using the chat while it is made: a small Making picture button above
+the message field shows it is still going, and becomes Picture ready
+when it is done. Select it to see the picture and send it, or make it
+again. Cancel stops it.
 
 ## Recording a voice message
 
@@ -176,8 +197,11 @@ your device.
 ## Chatting about a file
 
 Every file in Files can have its own chat. Select Chat in the file's
-menu or its details, or in the bar of the Office editor. The chat is
-listed in Talk under the file's name.
+menu or its details. The chat is listed in Talk under the file's name.
+
+Documents, spreadsheets and presentations that open in
+[Office](office.md) use the editor's own chat and comments instead,
+inside the document.
 
 Anyone who can read the file can join its chat.
 

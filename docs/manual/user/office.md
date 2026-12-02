@@ -20,8 +20,7 @@ Select the file in [Files](files.md). It opens full screen under
 Hearth's header, with a slim bar above the editor:
 
 - Back to files, on the left;
-- Versions (the file's earlier versions), Share, and Chat when your
-  organisation uses [Talk](talk.md), on the right.
+- Versions (the file's earlier versions) and Share, on the right.
 
 When a document opens for reading only, the bar has Edit. Click Edit to
 start editing. A file shared with you read only stays read only.
@@ -54,6 +53,25 @@ Each person sees the others' changes as they are made.
 
 Someone with a public link that allows editing types their name once,
 clicks Open, and edits under that name.
+
+## Comments and chat
+
+Comments and chat about a document live in the editor itself: comment
+on the text from the editor's Comments, and talk with the people editing
+it in the editor's Chat. Everyone in the document sees them as they are
+written, and comments stay in the file when it is downloaded. Hearth's
+own comments and file chat are not offered for Office documents, so
+everything said about a document is in one place.
+
+## Comparing with an earlier version
+
+1. Select Versions in the bar.
+2. Next to a version, click Compare with current.
+
+A document or presentation shows the paragraphs that changed, with
+removed words struck through and added words underlined, under the slide
+they are on. A spreadsheet shows the cells that changed, with their
+values and formulas before and after.
 
 ## Converting a document to PDF
 

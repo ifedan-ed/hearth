@@ -3108,6 +3108,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/copilot/pages/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An interactive page the Copilot made in a chat, sandboxed */
+        get: operations["copilot-page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/copilot/pages/{key}/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save a page of one of your chats at the top of your files */
+        post: operations["copilot-page-save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/copilot/pictures/{key}": {
         parameters: {
             query?: never;
@@ -4747,6 +4781,23 @@ export interface paths {
         head?: never;
         /** Name a version (named ones are kept) */
         patch: operations["version-label"];
+        trace?: never;
+    };
+    "/files/versions/{vid}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What changed from a version to the current file */
+        get: operations["version-compare"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/files/versions/{vid}/content": {
@@ -13924,6 +13975,16 @@ export interface components {
             origin?: string;
             prime: boolean;
         };
+        CellChange: {
+            after?: string;
+            afterFormula?: string;
+            before?: string;
+            beforeFormula?: string;
+            /** @enum {string} */
+            kind: "added" | "removed" | "changed";
+            ref: string;
+            sheet: string;
+        };
         Cert: {
             issuer: string;
             /** Format: date-time */
@@ -14229,6 +14290,24 @@ export interface components {
         };
         CommentsOutputBody: {
             comments: components["schemas"]["Comment"][];
+        };
+        Comparison: {
+            /** Format: int64 */
+            added: number;
+            cells: components["schemas"]["CellChange"][];
+            /** Format: int64 */
+            changed: number;
+            cut: boolean;
+            hunks: components["schemas"]["DiffHunk"][];
+            /**
+             * @description lines: text and code; document: a redline of paragraphs; cells: a spreadsheet's changed cells
+             * @enum {string}
+             */
+            kind: "lines" | "document" | "cells";
+            /** Format: int64 */
+            removed: number;
+            /** Format: int64 */
+            tail: number;
         };
         CompressRequest: {
             /** @description The zip's name (.zip is added when missing) */
@@ -15071,6 +15150,27 @@ export interface components {
             sha256: string;
             source: string;
             version: string;
+        };
+        DiffHunk: {
+            lines: components["schemas"]["DiffLine"][];
+            /** Format: int64 */
+            skipped: number;
+        };
+        DiffLine: {
+            /** Format: int64 */
+            a?: number;
+            /** Format: int64 */
+            b?: number;
+            /** @enum {string} */
+            kind: "same" | "added" | "removed" | "changed";
+            parts?: components["schemas"]["DiffPart"][];
+            section?: string;
+            text?: string;
+        };
+        DiffPart: {
+            /** @enum {string} */
+            kind: "same" | "added" | "removed";
+            text: string;
         };
         DigestPreviewOutputBody: {
             sentTo: string;
@@ -28893,6 +28993,71 @@ export interface operations {
             };
         };
     };
+    "copilot-page": {
+        parameters: {
+            query?: {
+                /** @description Sent as a download, named after the page */
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "copilot-page-save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopilotSavedOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "copilot-picture": {
         parameters: {
             query?: {
@@ -31927,6 +32092,8 @@ export interface operations {
             query?: {
                 path?: string;
                 download?: boolean;
+                /** @description An HTML file as a sandboxed page (Files' page view) */
+                page?: boolean;
             };
             header?: {
                 Range?: string;
@@ -32697,6 +32864,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "version-compare": {
+        parameters: {
+            query?: {
+                path?: string;
+            };
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comparison"];
+                };
             };
             /** @description Error */
             default: {
