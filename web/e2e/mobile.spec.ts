@@ -765,7 +765,6 @@ test('notes, teams, spaces', async ({ page, baseURL }, info) => {
     const ink = page.locator('.note-ink').last()
     await expect(ink.locator('.ink-canvas')).toHaveClass(/tool-/, { timeout: 15_000 })
     await ink.getByRole('button', { name: 'Draw', exact: true }).click()
-    await ink.scrollIntoViewIfNeeded()
     await w.step('notes-ink')
   })
   await w.dialog('notes-import', async () => {
