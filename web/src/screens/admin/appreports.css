@@ -1,0 +1,12 @@
+/* Administration, Problem reports (AppReports.tsx): each report is a list
+   row (who, the app, when, Delete) with its text under it, full width, in
+   monospace with its lines kept and long ones wrapped. */
+.app-reports > li { flex-wrap: wrap; padding-top: 8px; padding-bottom: 12px; }
+.app-reports > li:hover { background: transparent; }
+.app-reports .list-text > .muted { white-space: normal; }
+.app-report-text {
+  flex-basis: 100%; margin: 0; padding: 8px 12px; max-height: 320px; overflow: auto;
+  background: var(--surface-2); border-radius: var(--radius-sm);
+  font: var(--font-size-200)/var(--line-height-200) var(--font-mono);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}

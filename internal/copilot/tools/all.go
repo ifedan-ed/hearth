@@ -131,6 +131,6 @@ func All(d Deps) []tool.Module {
 		pictures.Figures(gd),
 		presentations.Module(presentations.Deps{Files: d.Files, Extract: d.Extract}),
 		books.Module(books.Deps{Files: d.Files, Reader: d.Reader, Index: d.Index, PDF: d.PDFPages}),
-		pages.Module(),
+		pages.Module(pages.Deps{Files: d.Files}),
 	}
 }

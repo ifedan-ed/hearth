@@ -1191,7 +1191,7 @@ func (q *Queries) GetCopilotFolder(ctx context.Context, arg GetCopilotFolderPara
 }
 
 const getCopilotPage = `-- name: GetCopilotPage :one
-SELECT id, key, title, html FROM copilot_pages WHERE id = $1 AND chat_id = $2 AND user_id = $3
+SELECT id, key, title, html, file_id, file_etag FROM copilot_pages WHERE id = $1 AND chat_id = $2 AND user_id = $3
 `
 
 type GetCopilotPageParams struct {
@@ -1201,10 +1201,12 @@ type GetCopilotPageParams struct {
 }
 
 type GetCopilotPageRow struct {
-	ID    int64
-	Key   string
-	Title string
-	Html  string
+	ID       int64
+	Key      string
+	Title    string
+	Html     string
+	FileID   *int64
+	FileEtag string
 }
 
 // One of a chat's pages, for a tool of that chat's owner.
@@ -1216,6 +1218,8 @@ func (q *Queries) GetCopilotPage(ctx context.Context, arg GetCopilotPageParams) 
 		&i.Key,
 		&i.Title,
 		&i.Html,
+		&i.FileID,
+		&i.FileEtag,
 	)
 	return i, err
 }
@@ -1897,6 +1901,28 @@ func (q *Queries) SetCopilotLeaf(ctx context.Context, arg SetCopilotLeafParams) 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setCopilotPageFile = `-- name: SetCopilotPageFile :exec
+UPDATE copilot_pages SET file_id = $1, file_etag = $2 WHERE id = $3 AND user_id = $4
+`
+
+type SetCopilotPageFileParams struct {
+	FileID   *int64
+	FileEtag string
+	ID       int64
+	UserID   int64
+}
+
+// The file a page was delivered as.
+func (q *Queries) SetCopilotPageFile(ctx context.Context, arg SetCopilotPageFileParams) error {
+	_, err := q.db.Exec(ctx, setCopilotPageFile,
+		arg.FileID,
+		arg.FileEtag,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
 }
 
 const setCopilotPresentationRequest = `-- name: SetCopilotPresentationRequest :exec

@@ -64,14 +64,22 @@ On a computer, point at a number to preview its source.
 
 ## Seeing what the Copilot did
 
-One quiet line above the answer says what the Copilot did on the way,
-such as "Searched files, read 4 documents · 12 s". While an answer is
-written, the line shows the step under way. Click it to see the full list
-of thoughts and steps. A step that failed is listed there, not in the
-line, unless the whole answer failed.
+While the Copilot works, one line under your question shows what it is
+doing, such as "Searching the web for train times". When the answer is
+ready, it takes the place of that line.
+
+To see the steps the Copilot took:
+
+1. Click the line while it works, or Summary under the answer.
+2. The Summary lists each step, such as "Searched the web" with what was
+   searched, and each thought.
+
+Things it made, such as a chart or a page, appear as one card in the
+chat and are saved as new files in the Copilot folder of your files, or
+in the folder you named.
 
 To choose how the steps appear, go to Settings > Copilot and set Show
-steps to Collapsed (the default), Expanded or Hidden.
+steps to Summary (the default), Listed (above each answer) or Hidden.
 
 ## Attaching files
 
@@ -115,9 +123,11 @@ out.
 - Infographics: "make an infographic of ..." makes a poster you can save
   as a PNG.
 - Figures: charts, flowcharts, timelines and concept maps are drawn in
-  the chat and saved to Files after you confirm.
+  the chat and saved as SVG files in your Copilot folder. Ask for a PNG
+  or another folder, and confirm.
 - Charts from your data: "chart sales by region from /Reports/sales.csv"
-  draws a chart from a CSV or TSV file. The numbers are read from the
+  draws a chart from a CSV or TSV file and saves it in your Copilot
+  folder. The numbers are read from the
   file itself; rows with the same category can be summed, averaged or
   counted.
 - Interactive pages: "make a quiz on ...", "make a loan calculator" or
@@ -198,7 +208,7 @@ Go to Settings > Copilot:
 - Make pictures, and the Image model it uses, when your organisation
   offers one.
 - Web search: on or off for you.
-- Show steps: Collapsed, Expanded or Hidden.
+- Show steps: Summary, Listed or Hidden.
 - Read answers aloud and Voice: the voice for Read aloud.
 - Uses: whether the Copilot may use your Mail, Files, Calendar, contacts
   and tasks, and Notes. Each is on until you switch it off.

@@ -1,10 +1,11 @@
 // An interactive page the Copilot made (make_page, edit_page), in the
 // chat: the card under the step's line, with the page working in a
 // sandboxed frame (PageFrame, files/Viewer.tsx; the server serves it with
-// internal/htmlpage's policy), and Open (the page alone, in a tab: the
-// same policy holds there), Save to Files (the press is the person's
-// yes; a chat shared by link shows the page to others, never saves it
-// into their files) and Download. Its own chunk, loaded when a chat first
+// internal/htmlpage's policy), and Show in Files (it was delivered as a
+// file, tools/pages), Open (the page alone, in a tab: the same policy
+// holds there) and Download. A page kept in the chat only (the person
+// keeps the Copilot out of Files) has Save to Files instead; a chat
+// shared by link shows the page to others, never saves it for them. Its own chunk, loaded when a chat first
 // shows a page.
 import { useState } from 'react'
 import { api } from '../../../api/client'
@@ -15,7 +16,7 @@ import './presentation.css'
 import './page.css'
 
 /** PageView is the data the server sends (tools/pages View). */
-type PageView = { id: number; key: string; title: string; size: number }
+type PageView = { id: number; key: string; title: string; size: number; file?: number; path?: string }
 
 /** shared: the chat is someone else's, shown by its link. */
 function shared(): boolean {
@@ -26,7 +27,7 @@ export default function Page({ step }: StepViewProps) {
   const v = (step as ToolStep & { view: PageView }).view
   const src = `/api/v1/copilot/pages/${encodeURIComponent(v.key)}`
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState<{ id: number; path: string } | null>(null)
+  const [saved, setSaved] = useState<{ id: number; path: string } | null>(v.file ? { id: v.file, path: v.path ?? '' } : null)
   const [err, setErr] = useState('')
   const save = async () => {
     setSaving(true)
@@ -43,6 +44,7 @@ export default function Page({ step }: StepViewProps) {
     <section className="cp-deck cp-page" data-surface="card" aria-label={`Page: ${v.title}`}>
       <header className="cp-deck-head">
         <h3 className="cp-deck-title">{v.title}</h3>
+        {saved?.path && <p className="cp-deck-line">{saved.path}</p>}
       </header>
       <PageFrame src={src} title={v.title} className="cp-page-frame" />
       <div className="cp-deck-actions">

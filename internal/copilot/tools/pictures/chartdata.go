@@ -125,10 +125,14 @@ func (m module) chartData() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
+			v, saved, err := m.deliverFigure(ctx, c, p, f)
+			if err != nil {
+				return tool.Result{}, err
+			}
 			return tool.Result{
-				Text: fmt.Sprintf("Drew picture %d, %q, from %s, shown to the person beside your answer (do not repeat it as text). %s "+
-					"To save it to their files, call save_figure with picture %d.", p.ID, f.Title, line, ch.summary, p.ID),
-				Note: "drawn", View: pictureView(p, f.Alt)}, nil
+				Text: fmt.Sprintf("Drew picture %d, %q, from %s, shown to the person beside your answer (do not repeat it as text). %s %s",
+					p.ID, f.Title, line, ch.summary, saved),
+				Note: "drawn", View: v}, nil
 		},
 	}
 }

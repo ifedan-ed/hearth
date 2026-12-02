@@ -2,25 +2,37 @@
 // make_page writes an HTML page (a quiz, flashcards, a calculator, a
 // simulation, a chart to play with) that the chat shows beside the
 // answer, working, in a sandboxed frame; edit_page changes one as a new
-// page. A page is kept with the chat (tool.Pages), never in the person's
-// files until they press Save to Files on it, and runs with no network
-// and no access to Hearth (internal/htmlpage): it touches none of the
-// person's data, so making one asks nothing.
-//
-// To put an .html file straight into the person's files, create_file
-// writes it (confirmed, as every file is); Files then shows it the same
-// sandboxed way.
+// page. A page is kept with the chat (tool.Pages) and delivered as a new
+// file in the person's Copilot folder, or the folder they named
+// (files.Deliver: never over a file of theirs, so nothing asks first;
+// Maintainer, 2026-12-02: "a deliverable lands in its proper place as a
+// file"); an edit is the file's next version while nobody changed it
+// meanwhile, else a new file. It runs with no network and no access to
+// Hearth (internal/htmlpage), in the chat and in Files alike.
 package pages
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"hearth/internal/copilot/tool"
+	filestool "hearth/internal/copilot/tools/files"
+	"hearth/internal/copilot/tools/pictures"
+	filesvc "hearth/internal/files"
 	"hearth/internal/htmlpage"
 )
+
+// Deps is what the pages module writes with: Files delivers pages (nil
+// keeps them in the chat only).
+type Deps struct {
+	Files *filesvc.Service
+}
+
+// module holds the services for the tools' functions.
+type module struct{ Deps }
 
 // access is what both tools touch: nothing of the person's.
 var access = tool.Access{Area: "pages", Check: "none of the person's data: the page is kept with the person's chat and served sandboxed (htmlpage.Policy: its own origin, no network)"}
@@ -32,11 +44,15 @@ type View struct {
 	Title string `json:"title"`
 	// Size is the page's length in bytes, shown on the card.
 	Size int `json:"size"`
+	// File is the file it was delivered as (0: none) and Path where.
+	File int64  `json:"file,omitempty"`
+	Path string `json:"path,omitempty"`
 }
 
 // Module is the pages module.
-func Module() tool.Module {
-	return tool.Module{Name: "pages", Tools: []*tool.Tool{makePage(), editPage()},
+func Module(d Deps) tool.Module {
+	m := module{d}
+	return tool.Module{Name: "pages", Tools: []*tool.Tool{m.makePage(), m.editPage()},
 		OnDemand: &tool.OnDemand{Summary: "interactive HTML pages shown working: quizzes, calculators, simulations, games",
 			Hints: []string{"html", "interactive", "quiz", "quizzes", "flashcards", "calculator", "simulation", "simulator", "widget", "game", "webpage"}}}
 }
@@ -46,13 +62,13 @@ func Module() tool.Module {
 const rules = "The page runs sandboxed: inline script and style only, no network, no storage, no files from outside " +
 	"(pictures and fonts as data: URLs, charts as inline SVG or canvas). Make it work on a phone and in light and dark."
 
-func makePage() *tool.Tool {
+func (m module) makePage() *tool.Tool {
 	return &tool.Tool{
 		Name:  "make_page",
 		Title: "Make a page",
 		Description: "Make an interactive HTML page shown working beside your answer (a quiz, flashcards, a calculator, a simulation, a game, an interactive chart). " +
-			rules + " html is a whole document or the body's content.",
-		Params:  `{"type":"object","properties":{"title":{"type":"string"},"html":{"type":"string"}},"required":["title","html"]}`,
+			rules + " html is a whole document or the body's content. It is saved in the person's Copilot folder, or folder if they named one.",
+		Params:  `{"type":"object","properties":{"title":{"type":"string"},"html":{"type":"string"},"folder":{"type":"string"}},"required":["title","html"]}`,
 		Access:  access,
 		Timeout: 20 * time.Second, MaxResult: 2000,
 		Label: func(a tool.Args) string { return "Making " + tool.OneLine(a.Str("title"), 60) },
@@ -61,12 +77,12 @@ func makePage() *tool.Tool {
 			if title == "" {
 				return tool.Result{}, tool.Refuse("the page needs a title")
 			}
-			return keep(ctx, c, title, c.Args.Raw("html"), 0)
+			return m.keep(ctx, c, title, c.Args.Raw("html"), tool.Page{})
 		},
 	}
 }
 
-func editPage() *tool.Tool {
+func (m module) editPage() *tool.Tool {
 	return &tool.Tool{
 		Name:  "edit_page",
 		Title: "Change a page",
@@ -95,14 +111,16 @@ func editPage() *tool.Tool {
 			if now == old.HTML && title == old.Title {
 				return tool.Result{}, tool.Refuse("the change changes nothing")
 			}
-			return keep(ctx, c, title, now, old.ID)
+			return m.keep(ctx, c, title, now, old)
 		},
 	}
 }
 
-// keep checks a page, makes it a whole document and keeps it with the
-// chat; the result tells the model its number and the card its key.
-func keep(ctx context.Context, c *tool.Call, title, html string, from int64) (tool.Result, error) {
+// keep checks a page, makes it a whole document, keeps it with the chat
+// and delivers it as a file (from: the page it was changed from, whose
+// file it becomes the next version of); the result tells the model its
+// number and the card its key and file.
+func (m module) keep(ctx context.Context, c *tool.Call, title, html string, from tool.Page) (tool.Result, error) {
 	if c.Pages == nil {
 		return tool.Result{}, tool.Refuse("pages are made in a chat")
 	}
@@ -110,16 +128,65 @@ func keep(ctx context.Context, c *tool.Call, title, html string, from int64) (to
 		return tool.Result{}, tool.Refuse(err.Error())
 	}
 	doc := htmlpage.Document(title, html)
-	p, err := c.Pages.Keep(ctx, tool.Page{Title: title, HTML: doc, From: from})
+	p, err := c.Pages.Keep(ctx, tool.Page{Title: title, HTML: doc, From: from.ID})
 	if err != nil {
 		return tool.Result{}, err
 	}
+	view := View{ID: p.ID, Key: p.Key, Title: title, Size: len(doc)}
+	where, err := m.deliver(ctx, c, p.ID, title, doc, from)
+	switch {
+	case errors.Is(err, filestool.ErrNotDelivered):
+		where = delivered{text: "It stays in this chat (the person keeps the Copilot out of their files)."}
+	case err != nil:
+		return tool.Result{}, err
+	default:
+		view.File, view.Path = where.id, where.path
+	}
 	verb := "Made"
-	if from != 0 {
-		verb = fmt.Sprintf("Changed page %d into", from)
+	if from.ID != 0 {
+		verb = fmt.Sprintf("Changed page %d into", from.ID)
 	}
 	return tool.Result{
-		Text: fmt.Sprintf("%s page %d, %q, shown working to the person beside your answer (do not repeat its code). "+
-			"To change it, call edit_page with page %d; the person saves it to their files from the page itself.", verb, p.ID, title, p.ID),
-		Note: "made", View: View{ID: p.ID, Key: p.Key, Title: title, Size: len(doc)}}, nil
+		Text: fmt.Sprintf("%s page %d, %q, shown working to the person beside your answer (do not repeat its code). %s "+
+			"To change it, call edit_page with page %d.", verb, p.ID, title, where.text, p.ID),
+		Note: "made", View: view}, nil
+}
+
+// delivered is where a page was written, and what the model is told.
+type delivered struct {
+	id   int64
+	path string
+	text string
+}
+
+// deliver writes the page as a file: an edit as the next version of the
+// file its page was written to, while that file is as it was written;
+// anything else (a new page, the file changed or gone) as a new file.
+func (m module) deliver(ctx context.Context, c *tool.Call, id int64, title, doc string, from tool.Page) (delivered, error) {
+	if m.Files == nil || c.Settings[tool.PersonOff("files")] != "" {
+		return delivered{}, filestool.ErrNotDelivered
+	}
+	if from.File != 0 && from.FileETag != "" {
+		if p, _, err := m.Files.PathOfID(ctx, c.Person.Files, from.File); err == nil {
+			n, _, err := m.Files.Write(ctx, c.Person.Files, p, strings.NewReader(doc), int64(len(doc)), filesvc.WriteOptions{IfMatch: from.FileETag})
+			if err == nil {
+				if err := c.Pages.Delivered(ctx, id, n.ID, n.ETag); err != nil {
+					return delivered{}, err
+				}
+				return delivered{n.ID, n.Path, "Saved over its file " + n.Path + " (the old page stays a version)."}, nil
+			}
+		}
+	}
+	n, err := filestool.Deliver(ctx, m.Files, c, c.Args.Str("folder"), pictures.TitleName(title, "Page")+".html", []byte(doc))
+	if err != nil {
+		return delivered{}, err
+	}
+	if err := c.Pages.Delivered(ctx, id, n.ID, n.ETag); err != nil {
+		return delivered{}, err
+	}
+	text := "Saved as " + n.Path + "."
+	if from.File != 0 {
+		text = "Saved as a new file, " + n.Path + ", as the earlier one was changed or moved meanwhile."
+	}
+	return delivered{n.ID, n.Path, text}, nil
 }

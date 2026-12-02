@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"io"
 	"strings"
 	"testing"
 
@@ -10,11 +11,13 @@ import (
 )
 
 // The Copilot's pages, any text file and charts from a table
-// (docs/plans/copilot-parity.md): a page is kept with the chat and served
-// only sandboxed, to its person or while the chat is shared; it reaches
-// Files only by Save; an HTML file is written after the yes like any
-// file, and Files serves it as a page only when asked, with the same
-// policy; a chart's numbers come from the table itself.
+// (docs/plans/copilot-parity.md): a page is kept with the chat, served
+// only sandboxed, to its person or while the chat is shared, and
+// delivered as a new file in the Copilot folder (an edit its next
+// version); an HTML file at a path the person names is written after the
+// yes like any file, and Files serves it as a page only when asked, with
+// the same policy; a chart's numbers come from the table itself, and the
+// chart is delivered too.
 
 // TestCopilotPages: make_page and edit_page, the page's route and its
 // policy, who may see and save it.
@@ -50,13 +53,16 @@ func TestCopilotPages(t *testing.T) {
 	must(t, al.do("PUT", "/api/v1/copilot/chats/"+itoa(chat)+"/share", map[string]any{"on": false}), 200)
 	must(t, bo.do("GET", "/api/v1/copilot/pages/"+key, nil), 404)
 
-	// Nothing is in Files until Save; then a new file under its title.
+	// Delivered: a new file in the Copilot folder, which was made for it.
 	fu := files.User{ID: alID, Username: "alice"}
-	if _, err := e.app.Files.Stat(ctx, fu, "/Capitals quiz.html"); err == nil {
-		t.Fatal("in Files before Save")
+	n, err := e.app.Files.Stat(ctx, fu, "/Copilot/Capitals quiz.html")
+	if err != nil || n.Size == 0 || v["path"] != "/Copilot/Capitals quiz.html" || int64(v["file"].(float64)) != n.ID {
+		t.Fatalf("delivered: %v %v", v, err)
 	}
+	// Save to Files still writes a copy at the top (a page kept in the
+	// chat only, for a person who keeps the Copilot out of Files).
 	must(t, al.do("POST", "/api/v1/copilot/pages/"+key+"/save", nil), 201)
-	if n, err := e.app.Files.Stat(ctx, fu, "/Capitals quiz.html"); err != nil || n.Size == 0 {
+	if _, err := e.app.Files.Stat(ctx, fu, "/Capitals quiz.html"); err != nil {
 		t.Fatalf("saved: %v", err)
 	}
 
@@ -71,6 +77,19 @@ func TestCopilotPages(t *testing.T) {
 	}
 	if got := must(t, al.do("GET", "/api/v1/copilot/pages/"+key, nil), 200); !strings.Contains(string(got.raw), "capital of France") {
 		t.Fatal("the old page changed")
+	}
+	// The edit is the delivered file's next version, not another file.
+	if int64(v2["file"].(float64)) != n.ID {
+		t.Fatalf("edit delivered as %v, not file %d", v2, n.ID)
+	}
+	rc, _, err := e.app.Files.Read(ctx, fu, "/Copilot/Capitals quiz.html", 0, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(rc)
+	rc.Close()
+	if !strings.Contains(string(body), "capital of Italy") {
+		t.Fatalf("file after the edit: %.200s", body)
 	}
 	// Bob's chat has no page of that number; a page needing the network is refused.
 	if bt := bo.ask(0, call("edit_page", map[string]any{"page": id, "html": "<p>x</p>"})); !strings.Contains(e.toolResults(bt.chat()), "there is no page") {
@@ -135,7 +154,7 @@ func TestCopilotChartData(t *testing.T) {
 	tr := al.ask(0, "chart /sales.csv")
 	chat := tr.chat()
 	v := stepView(t, tr, "chart_data")
-	if v["kind"] != "figure" {
+	if v["kind"] != "figure" || v["path"] != "/Copilot/Sales by region.svg" {
 		t.Fatalf("view %v", v)
 	}
 	if got := must(t, al.do("GET", "/api/v1/copilot/pictures/"+v["key"].(string), nil), 200); !strings.Contains(string(got.raw), "<svg") {

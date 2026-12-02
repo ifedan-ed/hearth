@@ -3,6 +3,7 @@ package pictures
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"path"
@@ -13,6 +14,7 @@ import (
 	figures "github.com/ifedan-ed/figures-go"
 
 	"hearth/internal/copilot/tool"
+	filestool "hearth/internal/copilot/tools/files"
 	hfigures "hearth/internal/figures"
 	filesvc "hearth/internal/files"
 	"hearth/internal/imageops"
@@ -126,12 +128,34 @@ func (m module) draw() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
+			v, saved, err := m.deliverFigure(ctx, c, p, f)
+			if err != nil {
+				return tool.Result{}, err
+			}
 			return tool.Result{
-				Text: fmt.Sprintf("Drew picture %d, %q, shown to the person beside your answer (do not repeat it as text or markup). "+
-					"To save it to their files, call save_figure with picture %d.", p.ID, f.Title, p.ID),
-				Note: "drawn", View: pictureView(p, f.Alt)}, nil
+				Text: fmt.Sprintf("Drew picture %d, %q, shown to the person beside your answer (do not repeat it as text or markup). %s", p.ID, f.Title, saved),
+				Note: "drawn", View: v}, nil
 		},
 	}
+}
+
+// deliverFigure writes a figure, as drawn for light pages, as a new SVG
+// in the person's Copilot folder (Maintainer, 2026-12-02: a chart is a
+// deliverable that lands in Files; files.Deliver writes only new files,
+// so nothing asks first). Its view carries the file; the text tells the
+// model where, and that save_figure makes a PNG or a copy elsewhere.
+func (m module) deliverFigure(ctx context.Context, c *tool.Call, p tool.Picture, f *figures.Figure) (View, string, error) {
+	v := pictureView(p, f.Alt)
+	more := fmt.Sprintf("For a PNG, a dark version or another folder, call save_figure with picture %d.", p.ID)
+	n, err := filestool.Deliver(ctx, m.Files, c, "", TitleName(f.Title, "Figure")+".svg", p.Data)
+	if errors.Is(err, filestool.ErrNotDelivered) {
+		return v, "It stays in this chat. " + more, nil
+	}
+	if err != nil {
+		return v, "", err
+	}
+	v.File, v.Path = n.ID, n.Path
+	return v, "Saved as " + n.Path + ". " + more, nil
 }
 
 // render draws a figure from draw_figure's arguments (raw, of type kind)
@@ -163,6 +187,7 @@ func (m module) render(ctx context.Context, c *tool.Call, raw []byte, kind strin
 	}
 	p, err := c.Pictures.Keep(ctx, tool.Picture{Kind: tool.PictureFigure, Mime: "image/svg+xml", Width: int(math.Round(f.Width)),
 		Height: int(math.Round(f.Height)), Data: light, Dark: dark, Title: f.Title})
+	p.Data = light
 	return p, f, err
 }
 

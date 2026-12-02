@@ -588,10 +588,22 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 				}
 			}
 		}
-		resp, err := s.llm.Chat(ctx, req, llm.Stream{
+		stream := llm.Stream{
 			Reasoning: func(t string) { mark(); thought.WriteString(t); emit(TurnEvent{Type: "reasoning", Text: t}) },
 			Text:      func(t string) { mark(); partial.WriteString(t); emit(TurnEvent{Type: "text", Text: t}) },
-		})
+		}
+		resp, err := s.llm.Chat(ctx, req, stream)
+		// A busy or briefly failing model is asked again, the same model
+		// with the same request (never another model: no hidden
+		// fallbacks), while nothing of its answer has come yet (Maintainer,
+		// 2026-12-02: "No need for errors").
+		for try := 0; err != nil && try < len(retryWaits) && transient(err) && partial.Len() == 0 && thought.Len() == 0 && ctx.Err() == nil; try++ {
+			select {
+			case <-ctx.Done():
+			case <-time.After(retryWaits[try]):
+				resp, err = s.llm.Chat(ctx, req, stream)
+			}
+		}
 		if !firstAt.IsZero() && totals.first == 0 {
 			totals.first = int(firstAt.Sub(start).Milliseconds())
 		}
@@ -703,6 +715,39 @@ func (s *Service) broke(bg, ctx context.Context, tn turn, t runTotals, start tim
 	return err
 }
 
+// retryWaits are the pauses before asking a busy model again.
+var retryWaits = []time.Duration{time.Second, 3 * time.Second}
+
+// transient says whether a model call may work if asked again: the model
+// busy (429), its server failing for a moment (500 to 504), or the
+// connection dropped before an answer.
+func transient(err error) bool {
+	var me *llm.Error
+	if errors.As(err, &me) {
+		return me.Status == 429 || (me.Status >= 500 && me.Status <= 504)
+	}
+	return true
+}
+
+// modelTrouble is what the person reads when the model could not answer,
+// in plain words by its kind: never the provider's own message, which is
+// in the log (the reason, for admins).
+func modelTrouble(status int) string {
+	switch {
+	case status == 401 || status == 403:
+		return "The model refused Hearth's key. An admin can check it in Administration, Copilot, or you can choose another model."
+	case status == 402:
+		return "The model's account has run out of credit. An admin can add credit, or you can choose another model."
+	case status == 404 || status == 400:
+		return "This model cannot answer this chat. Choose another model and ask again."
+	case status == 413:
+		return "This chat is too long for the model. Start a new chat, or choose a model that reads more."
+	case status == 429:
+		return "The model is busy. Ask again in a moment, or choose another model."
+	}
+	return "The model could not answer just now. Ask again, or choose another model."
+}
+
 // failed reports a model failure in the stream (the person sees the
 // reason) rather than as an error answer, which the stream has already
 // started past, and records it on the run, so the chat shows it when
@@ -711,7 +756,7 @@ func (s *Service) failed(bg, ctx context.Context, tn turn, t runTotals, start ti
 	var me *llm.Error
 	if errors.As(err, &me) {
 		s.log.WarnContext(ctx, "copilot: model failed", "status", me.Status, "reason", me.Reason)
-		reason := "The model failed: " + me.Reason
+		reason := modelTrouble(me.Status)
 		emit(TurnEvent{Type: "error", Error: reason})
 		end("failed", reason, false)
 		return nil

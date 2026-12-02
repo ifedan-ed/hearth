@@ -17,8 +17,8 @@ import (
 
 // Pages the Copilot makes in a chat (make_page, edit_page: a quiz, a
 // calculator, a simulation) are kept with the chat in copilot_pages, as
-// pictures are (pictures.go): nothing reaches Files before the person
-// saves one. The chat's view shows a page by its key in a sandboxed
+// pictures are (pictures.go), and each is delivered as a file too
+// (tools/pages, files.Deliver). The chat's view shows a page by its key in a sandboxed
 // frame (internal/httpapi copilot_pages.go); the bytes are served only
 // with the policy that makes the page an origin of its own with no
 // network, so its script can never act as the person.
@@ -53,7 +53,16 @@ func (c chatPages) Get(ctx context.Context, id int64) (tool.Page, error) {
 	if err != nil {
 		return tool.Page{}, err
 	}
-	return tool.Page{ID: r.ID, Key: r.Key, Title: r.Title, HTML: r.Html}, nil
+	p := tool.Page{ID: r.ID, Key: r.Key, Title: r.Title, HTML: r.Html, FileETag: r.FileEtag}
+	if r.FileID != nil {
+		p.File = *r.FileID
+	}
+	return p, nil
+}
+
+// Delivered records the file a page of this chat was written to.
+func (c chatPages) Delivered(ctx context.Context, id, file int64, etag string) error {
+	return c.s.q.SetCopilotPageFile(ctx, store.SetCopilotPageFileParams{ID: id, UserID: c.user, FileID: &file, FileEtag: etag})
 }
 
 // Page is a page the Copilot made, by its key, for the chat's owner or,

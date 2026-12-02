@@ -156,6 +156,10 @@ type Page struct {
 	// HTML is the whole document; Keep's answer leaves it out.
 	HTML string
 	From int64
+	// File and FileETag: the file it was delivered as and the version
+	// written (0: none, the person keeps the Copilot out of Files).
+	File     int64
+	FileETag string
 }
 
 // Pages keeps the pages a chat's tools make, for its person, as Pictures
@@ -164,6 +168,8 @@ type Page struct {
 type Pages interface {
 	Keep(ctx context.Context, p Page) (Page, error)
 	Get(ctx context.Context, id int64) (Page, error)
+	// Delivered records the file a page was written to.
+	Delivered(ctx context.Context, id, file int64, etag string) error
 }
 
 // Presentations starts presentations in a chat (the Copilot implements it

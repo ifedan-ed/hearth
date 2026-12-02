@@ -3,10 +3,11 @@
 // working in the chat's sandboxed frame (its script runs; the person's
 // session, Hearth's API and the network are out of its reach), saved to
 // Files; an HTML file written after the yes and shown working in Files,
-// its source a press away; a chart drawn from a CSV. At desktop and
-// phone width (and the iPhone with E2E_WEBKIT). Screenshots pg0-pg5.
+// its source a press away; a chart drawn from a CSV; pages and charts
+// delivered into the Copilot folder, and the workings only in the
+// Summary. At desktop, phone and iPhone. Screenshots pg0-pg8.
 import { expect, test, type Frame, type Page } from '@playwright/test'
-import { api, makeUser, openCopilot, password, sendChat, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { api, closeSteps, makeUser, openCopilot, openSteps, password, sendChat, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 test.skip(!process.env.E2E_COPILOT_STANDIN, 'the stand-in model only (E2E_COPILOT_STANDIN=1)')
 
@@ -86,9 +87,16 @@ test('copilot: an interactive page, an HTML file and a chart from a table', asyn
   await card.scrollIntoViewIfNeeded()
   await shot(page, info, 'pg0-copilot-page')
 
-  // Saved to Files by the card's button, then shown there.
-  await card.getByRole('button', { name: 'Save to Files' }).click()
+  // Delivered as a file in the Copilot folder: the card links it.
   await expect(card.getByRole('link', { name: 'Show in Files' })).toBeVisible()
+  await expect(card.getByText('/Copilot/Capitals quiz.html')).toBeVisible()
+  // No workings in the chat: no step lines, no thoughts; the Summary
+  // under the answer lists them.
+  await expect(log.locator('.cp-step, .cp-activity-head:not(.cp-details)')).toHaveCount(0)
+  const sheet = await openSteps(log)
+  await expect(sheet.locator('.cp-sum-row[data-tool="make_page"]')).toContainText('Made a page')
+  await shot(page, info, 'pg6-copilot-summary')
+  await closeSteps(sheet)
 
   // An HTML file: proposed with what it will be, written after the yes.
   await ask(page, 'save the file /Quiz.html')
@@ -111,6 +119,23 @@ test('copilot: an interactive page, an HTML file and a chart from a table', asyn
   await free(page)
   await shot(page, info, 'pg2-copilot-chart-data')
   await noSidewaysScroll(page)
+
+  // While it works: one live line (dots, the step, a chevron) that
+  // opens the Summary as it goes; never step lines or thoughts.
+  await ask(page, "keep looking 'zebra'")
+  const live = log.locator('.cp-live')
+  await expect(live).toBeVisible({ timeout: 30_000 })
+  await expect(log.locator('.cp-step')).toHaveCount(0)
+  await shot(page, info, 'pg7-copilot-live-line')
+  await live.click()
+  const liveSheet = page.getByRole('dialog', { name: 'Summary' })
+  await expect(liveSheet.locator('.cp-sum-row').first()).toBeVisible()
+  await shot(page, info, 'pg8-copilot-live-summary')
+  await closeSteps(liveSheet)
+  await free(page)
+
+  // The chart was delivered too.
+  await expect(log.locator('.cp-picture-file').last()).toHaveText('/Copilot/Sales by region.svg')
 
   // Files shows an HTML file working, sandboxed, and its source.
   await page.goto('/files/all')

@@ -41,7 +41,10 @@ fn doc(pages: usize) -> Document {
     objs.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec());
     objs.push(b"<< >>".to_vec());
     for i in 0..pages {
-        objs.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents {} 0 R /Resources << /Font << /F1 3 0 R >> >> >>", 6 + 2 * i).into_bytes());
+        objs.push(
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents {} 0 R /Resources << /Font << /F1 3 0 R >> >> >>", 6 + 2 * i)
+                .into_bytes(),
+        );
         let mut stream = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
         stream.extend_from_slice(content);
         stream.extend_from_slice(b"\nendstream");

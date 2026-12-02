@@ -14,3 +14,5 @@
 /* A drawing that opens in the viewer (Lightbox.tsx). */
 .cp-picture-open { all: unset; display: block; cursor: zoom-in; }
 .cp-picture-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cp-picture .cp-picture-file { line-height: var(--line-height-300); font-size: var(--font-size-300); color: var(--muted); overflow-wrap: anywhere; }
+.cp-picture .cp-picture-file:hover { color: var(--text); }

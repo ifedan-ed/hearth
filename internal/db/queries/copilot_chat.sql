@@ -407,7 +407,11 @@ RETURNING id, key, title;
 
 -- One of a chat's pages, for a tool of that chat's owner.
 -- name: GetCopilotPage :one
-SELECT id, key, title, html FROM copilot_pages WHERE id = @id AND chat_id = @chat_id AND user_id = @user_id;
+SELECT id, key, title, html, file_id, file_etag FROM copilot_pages WHERE id = @id AND chat_id = @chat_id AND user_id = @user_id;
+
+-- The file a page was delivered as.
+-- name: SetCopilotPageFile :exec
+UPDATE copilot_pages SET file_id = @file_id, file_etag = @file_etag WHERE id = @id AND user_id = @user_id;
 
 -- A page by its key, for its owner, or for anyone signed in while its
 -- chat is shared by link (as a picture is).
