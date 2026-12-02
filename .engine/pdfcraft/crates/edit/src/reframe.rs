@@ -376,17 +376,17 @@ fn moved_annotation(doc: &mut Document, d: &Dict, m: Affine) -> Result<Dict, Edi
     };
     // The points a viewer redraws the annotation from move with the page.
     for key in [&b"QuadPoints"[..], b"Vertices", b"L", b"CL"] {
-        if let Some(v) = d.get(key).map(|v| doc.resolve(v))
-            && let Some(arr) = v.as_array()
-        {
-            d.set(key.to_vec(), Object::Array(points(doc, arr, m)));
+        if let Some(v) = d.get(key).map(|v| doc.resolve(v)) {
+            if let Some(arr) = v.as_array() {
+                d.set(key.to_vec(), Object::Array(points(doc, arr, m)));
+            }
         }
     }
-    if let Some(ink) = d.get(b"InkList").map(|v| doc.resolve(v))
-        && let Some(paths) = ink.as_array()
-    {
-        let moved = paths.iter().map(|p| doc.resolve(p).as_array().map_or_else(|| p.clone(), |a| Object::Array(points(doc, a, m)))).collect();
-        d.set(b"InkList".to_vec(), Object::Array(moved));
+    if let Some(ink) = d.get(b"InkList").map(|v| doc.resolve(v)) {
+        if let Some(paths) = ink.as_array() {
+            let moved = paths.iter().map(|p| doc.resolve(p).as_array().map_or_else(|| p.clone(), |a| Object::Array(points(doc, a, m)))).collect();
+            d.set(b"InkList".to_vec(), Object::Array(moved));
+        }
     }
     if turns(m) && !upright && !fixed_size {
         turn_appearances(doc, &mut d, rect, m)?;
@@ -398,7 +398,7 @@ fn moved_annotation(doc: &mut Document, d: &Dict, m: Affine) -> Result<Dict, Edi
 /// Pairs of numbers moved by `m`; anything that is not a number pair is kept.
 fn points(doc: &Document, arr: &[Object], m: Affine) -> Vec<Object> {
     let nums: Vec<Option<f64>> = arr.iter().map(|o| doc.resolve(o).as_f64()).collect();
-    if !arr.len().is_multiple_of(2) || nums.iter().any(Option::is_none) {
+    if arr.len() % 2 != 0 || nums.iter().any(Option::is_none) {
         return arr.to_vec();
     }
     nums.chunks(2)
@@ -539,10 +539,10 @@ fn map_destinations(doc: &mut Document, maps: &HashMap<ObjRef, (Affine, [f64; 4]
             }
         }
     }
-    if let Some(open) = catalog.get(b"OpenAction").cloned()
-        && let Some(v) = fix(doc, &open, maps, &mut seen)?
-    {
-        doc.update_dict(root, |c| c.set(b"OpenAction".to_vec(), v))?;
+    if let Some(open) = catalog.get(b"OpenAction").cloned() {
+        if let Some(v) = fix(doc, &open, maps, &mut seen)? {
+            doc.update_dict(root, |c| c.set(b"OpenAction".to_vec(), v))?;
+        }
     }
     // Named destinations: the PDF 1.1 dictionary and the name tree.
     if let Some(dests) = catalog.get(b"Dests").cloned() {
@@ -556,19 +556,13 @@ fn map_destinations(doc: &mut Document, maps: &HashMap<ObjRef, (Affine, [f64; 4]
 }
 
 /// Fix the `/Dest` and `/A` of an indirect dictionary (an outline item, an annotation).
-fn fix_holder(
-    doc: &mut Document,
-    r: ObjRef,
-    d: &Dict,
-    maps: &HashMap<ObjRef, (Affine, [f64; 4])>,
-    seen: &mut HashSet<ObjRef>,
-) -> Result<(), EditError> {
+fn fix_holder(doc: &mut Document, r: ObjRef, d: &Dict, maps: &HashMap<ObjRef, (Affine, [f64; 4])>, seen: &mut HashSet<ObjRef>) -> Result<(), EditError> {
     let mut changes = Vec::new();
     for key in [&b"Dest"[..], b"A"] {
-        if let Some(v) = d.get(key).cloned()
-            && let Some(new) = fix(doc, &v, maps, seen)?
-        {
-            changes.push((key, new));
+        if let Some(v) = d.get(key).cloned() {
+            if let Some(new) = fix(doc, &v, maps, seen)? {
+                changes.push((key, new));
+            }
         }
     }
     if !changes.is_empty() {
@@ -655,12 +649,7 @@ fn fix(doc: &mut Document, v: &Object, maps: &HashMap<ObjRef, (Affine, [f64; 4])
     fix_direct(doc, v, maps, seen)
 }
 
-fn fix_direct(
-    doc: &mut Document,
-    v: &Object,
-    maps: &HashMap<ObjRef, (Affine, [f64; 4])>,
-    seen: &mut HashSet<ObjRef>,
-) -> Result<Option<Object>, EditError> {
+fn fix_direct(doc: &mut Document, v: &Object, maps: &HashMap<ObjRef, (Affine, [f64; 4])>, seen: &mut HashSet<ObjRef>) -> Result<Option<Object>, EditError> {
     match v {
         Object::Array(a) => Ok(map_dest(doc, a, maps).map(Object::Array)),
         // A destination dictionary, or a GoTo action: its `/D`.

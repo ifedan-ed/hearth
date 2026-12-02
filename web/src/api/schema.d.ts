@@ -21,40 +21,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/app-reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The native apps' problem reports, newest first */
-        get: operations["admin-app-reports"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/app-reports/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete a problem report */
-        delete: operations["admin-app-report-delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/archives": {
         parameters: {
             query?: never;
@@ -1922,26 +1888,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/apps/native/reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Send a problem report from the app
-         * @description The native app's own session only. The whole request may be at most 64 KiB (413 too_large beyond). Admins read reports under Administration, Problem reports; they are deleted after 30 days.
-         */
-        post: operations["apps-native-report"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/auth/confirm": {
         parameters: {
             query?: never;
@@ -3102,6 +3048,40 @@ export interface paths {
         get: operations["copilot-models"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/copilot/pages/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An interactive page the Copilot made in a chat, sandboxed */
+        get: operations["copilot-page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/copilot/pages/{key}/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save a page of one of your chats at the top of your files */
+        post: operations["copilot-page-save"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13267,54 +13247,6 @@ export interface components {
             lastUsedIp: string;
             name: string;
         };
-        AppReport: {
-            /**
-             * Format: date-time
-             * @description When it was sent
-             */
-            at: string;
-            /** Format: int64 */
-            build: number;
-            device: string;
-            displayName: string;
-            /** Format: int64 */
-            id: number;
-            platform: string;
-            text: string;
-            /** Format: int64 */
-            userId: number;
-            username: string;
-            version: string;
-        };
-        AppReportInputBody: {
-            /**
-             * Format: int64
-             * @description The app's build number
-             */
-            build: number;
-            /** @description The device's kind (iPhone, iPad, Mac, a phone's model), never its name */
-            device: string;
-            /**
-             * @description The app's platform
-             * @enum {string}
-             */
-            platform: "ios" | "android" | "macos";
-            /** @description The report: the person's words and the app's error kinds and codes, never file names */
-            text: string;
-            /** @description The app's version, as its About shows it */
-            version: string;
-        };
-        AppReportOutputBody: {
-            /**
-             * Format: int64
-             * @description The stored report's id
-             */
-            id: number;
-        };
-        AppReportsOutputBody: {
-            /** @description Newest first; kept 30 days */
-            reports: components["schemas"]["AppReport"][];
-        };
         Approval: {
             /** Format: int64 */
             containerId?: number;
@@ -21950,64 +21882,6 @@ export interface operations {
             };
         };
     };
-    "admin-app-reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AppReportsOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "admin-app-report-delete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     "admin-archive-settings": {
         parameters: {
             query?: never;
@@ -26327,39 +26201,6 @@ export interface operations {
             };
         };
     };
-    "apps-native-report": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppReportInputBody"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AppReportOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     "confirm-password": {
         parameters: {
             query?: never;
@@ -28880,6 +28721,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CopilotModelsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "copilot-page": {
+        parameters: {
+            query?: {
+                /** @description Sent as a download, named after the page */
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "copilot-page-save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopilotSavedOutputBody"];
                 };
             };
             /** @description Error */
@@ -31927,6 +31833,8 @@ export interface operations {
             query?: {
                 path?: string;
                 download?: boolean;
+                /** @description An HTML file as a sandboxed page (Files' page view) */
+                page?: boolean;
             };
             header?: {
                 Range?: string;

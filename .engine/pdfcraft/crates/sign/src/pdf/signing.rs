@@ -613,8 +613,7 @@ fn appearance(doc: &mut Document, rect: [f64; 4], turn: i64, name: &str, cert: &
             None => helvetica_width(s, sz),
         }
     };
-    let wrap_text =
-        |s: &str, sz: f64, max_w: f64| -> Vec<String> { if writer.is_some() { wrap_with(s, sz, max_w, measure) } else { wrap(s, sz, max_w) } };
+    let wrap_text = |s: &str, sz: f64, max_w: f64| -> Vec<String> { if writer.is_some() { wrap_with(s, sz, max_w, measure) } else { wrap(s, sz, max_w) } };
     // One row at (x, y) in a column `col` wide: Helvetica's literal, or the shaped glyphs in the
     // direction of the paragraph it was wrapped from (`rtl`), a right-to-left row ending at the
     // column's right edge.

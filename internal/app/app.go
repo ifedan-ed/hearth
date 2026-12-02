@@ -25,7 +25,6 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"hearth/internal/appointments"
-	"hearth/internal/appreports"
 	"hearth/internal/archives"
 	"hearth/internal/atrest"
 	"hearth/internal/auth"
@@ -235,8 +234,6 @@ type App struct {
 	// ReadAudit is the organisation's audit of reads (O6): gathered in
 	// memory, written every few seconds by ReadAudit.Run.
 	ReadAudit *readaudit.Service
-	// AppReports is the native apps' problem reports (internal/appreports).
-	AppReports *appreports.Service
 	// SCIM is the directory's provisioning (O10).
 	SCIM *scim.Service
 	// ContentMail is the content index's mail source (internal/index/
@@ -681,8 +678,6 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Signals.RegisterJobs(a.Jobs)
 	a.ReadAudit = readaudit.New(a.Pool, a.Log, a.Auth.Sessions().CachedPolicyVersion)
 	a.ReadAudit.RegisterJobs(a.Jobs)
-	a.AppReports = appreports.New(a.Pool)
-	a.AppReports.RegisterJobs(a.Jobs)
 	a.SCIM = scim.New(a.Pool, a.Users)
 	a.Files.AddWatcher(savedFiles{a.Signals})
 	a.Shares.OnShared(shared(a.Signals))
@@ -923,7 +918,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		webErrs = we
 		a.cleanup = append(a.cleanup, we.Flush)
 	}
-	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, MailProv: a.MailProv, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
+	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, MailProv: a.MailProv, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
 		Spaces: a.Spaces, Tables: a.Tables, Archives: a.Archives, Links: a.Links, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
 		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
 		Feed: a.Feed, Draining: a.draining.Load})

@@ -397,3 +397,20 @@ DELETE FROM copilot_presentation_art WHERE presentation_id = @presentation_id AN
 -- chat shared by link shows its pictures to others, never saves them
 -- into their files from it).
 SELECT mime, data, title FROM copilot_pictures WHERE key = @key AND user_id = @user_id::bigint;
+
+-- Pages the Copilot made in a chat (copilot_pages).
+
+-- name: AddCopilotPage :one
+INSERT INTO copilot_pages (chat_id, user_id, key, title, html, from_id)
+SELECT c.id, c.user_id, @key, @title, @html, sqlc.narg(from_id) FROM copilot_chats c WHERE c.id = @chat_id AND c.user_id = @user_id
+RETURNING id, key, title;
+
+-- One of a chat's pages, for a tool of that chat's owner.
+-- name: GetCopilotPage :one
+SELECT id, key, title, html FROM copilot_pages WHERE id = @id AND chat_id = @chat_id AND user_id = @user_id;
+
+-- A page by its key, for its owner, or for anyone signed in while its
+-- chat is shared by link (as a picture is).
+-- name: CopilotPageByKey :one
+SELECT p.title, p.html, (p.user_id = @viewer::bigint)::boolean AS mine FROM copilot_pages p JOIN copilot_chats c ON c.id = p.chat_id
+WHERE p.key = @key AND (p.user_id = @viewer::bigint OR c.share_token IS NOT NULL);

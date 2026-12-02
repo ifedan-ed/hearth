@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
@@ -47,12 +48,8 @@ func (s *Service) RestoreVersion(ctx context.Context, u User, p string, vid int6
 	return d.Node, nil
 }
 
-// RestoreTrash puts a deleted item back where it was, or under its
-// restored name "<stem> (restored YYYY-MM-DD HH.MM)<ext>" (the minute in
-// UTC) when the place is taken; the folder above made again if it went.
-// A restored name that is taken too, or a folder above that would come
-// back under a mount's name, is refused ErrExists, the latter carrying
-// the mount's root.
+// RestoreTrash puts a deleted item back where it was (" (restored)" added
+// when the place is taken; the folder above made again if it went).
 func (s *Service) RestoreTrash(ctx context.Context, u User, id int64) (Node, error) {
 	it, m, err := s.trashItem(ctx, u, id)
 	if err != nil {
@@ -70,10 +67,7 @@ func (s *Service) RestoreTrash(ctx context.Context, u User, id int64) (Node, err
 			ext = it.Name[i:]
 		}
 	}
-	// The minute is in UTC, never the process's zone (docs/sync-api.md
-	// section 4, changelog (s)): a client or a person comparing it with a
-	// UTC time reads the same minute whatever TZ the container was given.
-	other := joinPath(storage.Parent(it.OriginalPath), strings.TrimSuffix(it.Name, ext)+" (restored "+s.now().UTC().Format("2006-01-02 15.04")+")"+ext)
+	other := joinPath(storage.Parent(it.OriginalPath), strings.TrimSuffix(it.Name, ext)+" (restored "+time.Now().Format("2006-01-02 15.04")+")"+ext)
 	var e store.FsEntry
 	var target string
 	set := section.Set{Excl: []section.Place{place(m.key, it.OriginalPath), place(m.key, other), place(trashKey(it.ID), "")}}

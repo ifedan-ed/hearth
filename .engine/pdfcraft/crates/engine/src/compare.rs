@@ -283,8 +283,13 @@ impl crate::Document {
                 let forms_unread = reading.truncated;
                 let row_rects = reading.row_rects;
                 // Every upright row of the page, to measure each block's text column by.
-                let all_rows: Vec<[f64; 4]> =
-                    reading.blocks.iter().zip(&row_rects).filter(|(b, _)| b.rotation.abs() < 0.1).flat_map(|(_, r)| r.iter().copied()).collect();
+                let all_rows: Vec<[f64; 4]> = reading
+                    .blocks
+                    .iter()
+                    .zip(&row_rects)
+                    .filter(|(b, _)| b.rotation.abs() < 0.1)
+                    .flat_map(|(_, r)| r.iter().copied())
+                    .collect();
                 let blocks = reading
                     .blocks
                     .into_iter()
@@ -440,7 +445,7 @@ fn reading_pieces(editor_text: &str, rows: &[[f64; 4]], column: f64) -> Option<V
     // The block's row step inside a paragraph: its narrowest step down.
     let tight = (0..rows.len() - 1).map(step).fold(f64::INFINITY, f64::min);
     // Rows that overlap or share a band give no step to measure by: nothing is cut.
-    if tight.is_nan() || tight <= 0.0 {
+    if !(tight > 0.0) {
         return None;
     }
     // Where a new paragraph starts: after a short row whose step down is wider than that by a
@@ -448,8 +453,8 @@ fn reading_pieces(editor_text: &str, rows: &[[f64; 4]], column: f64) -> Option<V
     // two fifths (a gap no line spacing makes).
     let mut starts = vec![0usize];
     if rows.len() > 2 {
-        for (i, row) in rows.iter().enumerate().take(rows.len() - 1) {
-            if (short(row) && step(i) > tight * (1.0 + 1.0 / 7.0)) || step(i) > tight * 1.4 {
+        for i in 0..rows.len() - 1 {
+            if (short(&rows[i]) && step(i) > tight * (1.0 + 1.0 / 7.0)) || step(i) > tight * 1.4 {
                 starts.push(i + 1);
             }
         }

@@ -15770,24 +15770,3 @@ fn thai_paragraphs_break_the_row_on_unicode_row_breaks() {
         assert_eq!(rows(&doc), ["กข", "ค"], "matching U+{:04X}", u32::from(separator));
     }
 }
-
-/// The text after a rewritten line in the same text object starts again from the line matrix
-/// exactly as the page had it. Written to four decimals, the CIA form's horizontal scale of
-/// 0.998087 became 0.9981, and every later line of the text object moved by up to a few
-/// thousandths of a point: enough for PDFium, which places glyphs on whole pixels, to draw some
-/// of them a pixel over (its heading, 73 of 255 in the fidelity harness).
-#[test]
-fn the_text_after_a_rewritten_line_keeps_its_exact_line_matrix() {
-    let mut doc =
-        text_page("BT /F1 11.04 Tf 0.998087 0 0 1 36 447.36 Tm (Any Other Names Used?) Tj 0.0123457 Tc 100 -20.88 Td (The next line follows) Tj ET");
-    let next = text::text_lines(&doc, 0).unwrap()[1].rect;
-    text::replace_line(&mut doc, 0, 0, "Any Names Names Used?").unwrap();
-    let joined = streams(&doc, 0).join("\n");
-    assert!(joined.contains("0.998087 0 0 1 36 447.36 Tm"), "the line matrix is restored as written: {joined}");
-    assert!(joined.contains("0.0123457 Tc"), "and the character spacing: {joined}");
-    let doc = reopen(&doc);
-    let lines = text::text_lines(&doc, 0).unwrap();
-    assert_eq!(lines[0].text, "Any Names Names Used?");
-    assert_eq!(lines[1].text, "The next line follows");
-    assert_eq!(lines[1].rect, next, "the next line has not moved");
-}

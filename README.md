@@ -177,15 +177,15 @@ How it fits together ([architecture](docs/architecture.md)):
   the notch, the home indicator and the keyboard kept clear, and back
   closing menus and dialogs first.
 - Files: one tree per person made of their own files, their spaces'
-  libraries, what others share with them and external storage; versions,
-  trash (an item restored onto a name that is taken comes back as
-  "Notes (restored 2026-11-29 14.05).txt", the minute in UTC), quotas,
+  libraries, what others share with them and external storage; versions, trash, quotas,
   locks, favourites, tags, comments, recent files, search by name, an
   activity feed, live updates (the open folder catches up after the
   connection drops, a restart or a phone waking), a virus scan on upload
   (see Virus scan);
   Markdown files shown formatted and edited in the browser (see Markdown
-  files); pictures and SVG viewed and edited (see Pictures and SVG). The
+  files); pictures and SVG viewed and edited (see Pictures and SVG); web
+  pages (.html) shown working in a sandboxed frame (an origin of their
+  own, no network), Source a press away. The
   New menu is where things are made: upload files or a folder, a new
   folder, text file (.txt), Markdown file (.md), document, spreadsheet,
   presentation, Typst document or PDF; each is named, then opens, and
@@ -1142,7 +1142,8 @@ may use it: set up, switched on in Administration, and not for guests.
   the book's table of contents. Each passage is cited by its page or
   chapter and opens there. EPUB books are read the same way.
 - Actions are proposed, never done unasked: a draft in your Drafts folder,
-  an event, a task, a new text or Markdown file, a folder's files read for
+  an event, a task, a new text file of any kind (Markdown, HTML, CSS,
+  code in any language, CSV, JSON, SVG, LaTeX), a folder's files read for
   a summary; sending, replying to and forwarding mail (with attachments
   from Files), moving, archiving, trashing, marking and flagging mail;
   editing a text file (the changes shown line by line, the old text kept
@@ -1225,6 +1226,14 @@ may use it: set up, switched on in Administration, and not for guests.
 - Figures: charts, plots, flowcharts, timelines, tables, concept maps and
   more, drawn in the chat for light and dark pages and saved to Files as
   SVG or PNG after a Confirm.
+- Charts from your data: a bar, line, area or scatter chart from a CSV or
+  TSV file, its numbers read from the file (rows with the same category
+  summed, averaged or counted; the largest few), never retyped.
+- Interactive pages: quizzes, flashcards, calculators, simulations and
+  games written as HTML and shown working in the chat; changed in the
+  chat (each change a new page), saved to Files, opened alone or
+  downloaded. A page runs sandboxed: an origin of its own, no network,
+  no storage, no reach into Hearth or your account.
 - Image model: when an admin chooses one, the Copilot makes pictures from
   a description and changes pictures (yours or ones it made); they are
   shown in the chat and saved to Files only after a Confirm.
@@ -2886,17 +2895,6 @@ way. The server also gives them:
   HMAC good for 15 minutes and for that one build. Installs need Hearth
   on https. These addresses stay open to an app below its minimum
   build, so it can update.
-- Problem reports (Administration): the native apps send a person's
-  problem report to the server: `POST /api/v1/apps/native/reports`
-  (the app's own session only) with `{"platform":
-  "ios"|"android"|"macos", "version", "build", "device", "text"}`, at
-  most 64 KiB in all (413 `too_large` beyond), answered 201 `{"id"}`.
-  The text carries the person's words and the app's error kinds and
-  codes, never file names. Admins see them newest first (who, when,
-  platform, version, build, device and the text) and delete them
-  (`GET /api/v1/admin/app-reports`, `DELETE
-  /api/v1/admin/app-reports/{id}`); a daily job deletes those older
-  than 30 days.
 
 ## Adding a module
 

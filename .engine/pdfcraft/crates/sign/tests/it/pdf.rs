@@ -1054,9 +1054,7 @@ fn embedding_ltv_evidence_adds_a_dss_and_keeps_signatures_valid() {
     let vri = dss_dict.get(b"VRI").map(|v| doc.resolve(v)).and_then(|v| v.as_dict().cloned()).unwrap();
     let entry = vri.iter().next().and_then(|(_, e)| e.as_dict().cloned()).unwrap();
     for (vri_key, dss_key) in [(&b"Cert"[..], &b"Certs"[..]), (b"OCSP", b"OCSPs"), (b"CRL", b"CRLs")] {
-        // Direct arrays repeating the store's references (Hearth patch 0002: pyHanko cannot
-        // read an indirect one).
-        assert!(matches!(entry.get(vri_key), Some(pdfcraft_cos::Object::Array(_))));
+        assert!(matches!(entry.get(vri_key), Some(pdfcraft_cos::Object::Ref(_))));
         assert_eq!(entry.get(vri_key), dss_dict.get(dss_key));
     }
     // The earlier signature still validates; the DSS counts as a permitted change.
@@ -2531,13 +2529,43 @@ fn a_windows_store_identity_signs_with_its_issuers() {
     assert_eq!(signature.signer.as_deref(), Some(signer.as_str()));
 }
 
-/// A document timestamp held by a signature field, as Documenso and every validator expect it.
-/// The engine's own document timestamp is one since it is written as the value of an invisible
-/// signature field (`DocumentTimestamp1`, Hearth patch 0010). This fixture used to add such a
-/// field by hand around the stamp; with the engine adding its own, two fields then held the same
-/// timestamp and it was listed twice.
+/// Documenso-style: an AcroForm signature field `Timestamp_1` whose `/V` is the document
+/// timestamp dictionary (`/Type /DocTimeStamp`, `/SubFilter /ETSI.RFC3161`).
 fn fixture_timestamped_in_a_field(tsa: &TestTsa) -> Vec<u8> {
-    pdfcraft_sign::timestamp_document(&open(&fixture()), tsa, "D:20261006120000Z").unwrap()
+    let mut value_num = 0;
+    let base = edit_after(&fixture(), |doc| {
+        let field = doc.add(Object::Null);
+        // `timestamp_document` adds its dictionary next.
+        value_num = field.num + 1;
+        let at = |num| Object::Ref(pdfcraft_cos::ObjRef { num, generation: 0 });
+        let mut widget = pdfcraft_cos::Dict::new();
+        for (k, v) in [
+            ("Type", Object::name("Annot")),
+            ("Subtype", Object::name("Widget")),
+            ("FT", Object::name("Sig")),
+            ("T", Object::String(PdfString::text("Timestamp_1"))),
+            ("Rect", Object::Array(vec![Object::Int(0), Object::Int(0), Object::Int(0), Object::Int(0)])),
+            ("P", at(3)),
+            ("F", Object::Int(132)),
+            ("V", at(value_num)),
+        ] {
+            widget.set(k.as_bytes().to_vec(), v);
+        }
+        doc.set(field, Object::Dict(widget));
+        let root = doc.root().unwrap();
+        doc.update_dict(root, |c| {
+            if let Some(Object::Dict(form)) = c.get_mut(b"AcroForm")
+                && let Some(Object::Array(fields)) = form.get_mut(b"Fields")
+            {
+                fields.push(Object::Ref(field));
+            }
+        })
+        .unwrap();
+    });
+    let stamped = pdfcraft_sign::timestamp_document(&open(&base), tsa, "D:20261006120000Z").unwrap();
+    let held = open(&stamped).get(pdfcraft_cos::ObjRef { num: value_num, generation: 0 });
+    assert_eq!(held.as_dict().and_then(|d| d.name(b"Type")), Some(&b"DocTimeStamp"[..]), "the field holds the timestamp");
+    stamped
 }
 
 #[test]
@@ -2549,7 +2577,7 @@ fn a_document_timestamp_held_by_a_signature_field_is_checked_as_a_timestamp() {
     let stamps: Vec<_> = all.iter().filter(|s| s.signed).collect();
     assert_eq!(stamps.len(), 1, "listed once, not as field and as standalone: {:?}", all.iter().map(|s| &s.field).collect::<Vec<_>>());
     let s = stamps[0];
-    assert_eq!(s.field, "DocumentTimestamp1");
+    assert_eq!(s.field, "Timestamp_1");
     assert!(s.doc_timestamp && s.timestamp);
     assert_eq!(s.sub_filter.as_deref(), Some("ETSI.RFC3161"));
     assert_eq!(s.timestamp_time, Some(tsa.time));

@@ -144,6 +144,28 @@ type Pictures interface {
 	Get(ctx context.Context, id int64) (Picture, error)
 }
 
+// Page is an HTML page the Copilot made in a chat (make_page, edit_page):
+// a quiz, a calculator, a simulation. It is kept with the chat, never in
+// Files before the person saves it, and shown only in a sandboxed frame
+// (no network, an origin of its own). From is the page an edit was made
+// from (0: none).
+type Page struct {
+	ID    int64
+	Key   string
+	Title string
+	// HTML is the whole document; Keep's answer leaves it out.
+	HTML string
+	From int64
+}
+
+// Pages keeps the pages a chat's tools make, for its person, as Pictures
+// keeps pictures: Keep stores one (an edit is a new page) and Get is one
+// of this chat's by id.
+type Pages interface {
+	Keep(ctx context.Context, p Page) (Page, error)
+	Get(ctx context.Context, id int64) (Page, error)
+}
+
 // Presentations starts presentations in a chat (the Copilot implements it
 // per chat, as it does Pictures): Start keeps the request with the chat,
 // starts the job that makes the presentation, and gives back its key.
@@ -237,6 +259,9 @@ type Call struct {
 	// Pictures keeps and finds the pictures of this chat (nil where a
 	// call has no chat, as in some tests).
 	Pictures Pictures
+	// Pages keeps and finds the HTML pages of this chat (nil where a call
+	// has no chat).
+	Pages Pages
 	// Presentations starts presentations in this chat (nil where a call
 	// has no chat).
 	Presentations Presentations

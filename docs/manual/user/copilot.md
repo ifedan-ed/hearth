@@ -91,7 +91,8 @@ workspace.
 
 The Copilot can prepare actions for you: a mail draft or a reply, an
 event or an invitation answer, a task, a contact, a note page, a new or
-changed text file, renaming, moving, sharing or deleting files, filling
+changed text file of any kind (Markdown, plain text, HTML, CSS, code in
+any language, CSV, JSON, SVG, LaTeX), renaming, moving, sharing or deleting files, filling
 in a PDF form, sending a PDF for signing, writing a space page or list
 item, changing a Deck card, and more.
 
@@ -115,6 +116,15 @@ out.
   as a PNG.
 - Figures: charts, flowcharts, timelines and concept maps are drawn in
   the chat and saved to Files after you confirm.
+- Charts from your data: "chart sales by region from /Reports/sales.csv"
+  draws a chart from a CSV or TSV file. The numbers are read from the
+  file itself; rows with the same category can be summed, averaged or
+  counted.
+- Interactive pages: "make a quiz on ...", "make a loan calculator" or
+  "make a simulation of ..." makes a page that works in the chat. Ask
+  for changes in the chat; each change is a new page and the earlier one
+  stays. Click Save to Files to keep it, Open to see it on its own, or
+  Download.
 - Pictures: with a model that sees pictures, the Copilot can look at a
   picture in your files and crop, resize, rotate or adjust it after you
   confirm. If your organisation chose an image model and you turn on
@@ -122,6 +132,11 @@ out.
 
 Click a picture in a chat to see it larger, download it, or save it to
 Files.
+
+> Note: A page made by the Copilot, like an HTML file in Files, runs on
+> its own, apart from Hearth: it cannot see your files, your account or
+> anything else in Hearth, and it cannot reach the internet. Pictures
+> and fonts it needs are part of the page.
 
 ### Saving an answer
 

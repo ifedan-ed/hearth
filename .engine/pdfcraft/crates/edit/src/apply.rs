@@ -226,8 +226,7 @@ fn add_watermark_in_place(doc: &mut Document, pages: &[usize], wm: &Watermark, r
     }
     let opacity = wm.opacity.clamp(0.0, 1.0);
     let lines: Vec<&str> = text.lines().collect();
-    let thai =
-        if wm.source.is_none() && !by_faces { MarkText::new(doc, &page_list(doc), pages, lines.iter().copied())? } else { MarkText::default() };
+    let thai = if wm.source.is_none() && !by_faces { MarkText::new(doc, &page_list(doc), pages, lines.iter().copied())? } else { MarkText::default() };
     // Every page draws the same lines: shaped once, shown on each.
     let mut faces = by_faces.then(|| crate::faces::PageText::new(doc, &page_list(doc), pages, text.chars().count()));
     let shaped = match faces.as_mut() {
@@ -258,7 +257,17 @@ fn add_watermark_in_place(doc: &mut Document, pages: &[usize], wm: &Watermark, r
         let (cx, cy) = (w / 2.0 + wm.offset[0], h / 2.0 + wm.offset[1]);
         let mut content = begin(MarkKind::Watermark, "Watermark", page.view_matrix(doc)).into_bytes();
         content.extend(
-            format!("/PCGS{} gs\n{} {} {} {} {} {} cm\nBT\n", (opacity * 100.0).round() as i64, n(c), n(s), n(-s), n(c), n(cx), n(cy),).bytes(),
+            format!(
+                "/PCGS{} gs\n{} {} {} {} {} {} cm\nBT\n",
+                (opacity * 100.0).round() as i64,
+                n(c),
+                n(s),
+                n(-s),
+                n(c),
+                n(cx),
+                n(cy),
+            )
+            .bytes(),
         );
         // Text from the installed faces names its own fonts line by line.
         if faces.is_none() {
@@ -358,8 +367,11 @@ pub fn remove_marks(doc: &mut Document, pages: &[usize], kind: MarkKind) -> Resu
         let before = list.len();
         // The installed faces' fonts the removed marks drew with: taken off the page below when
         // nothing left on it uses them, so updating a mark doesn't pile up subsets.
-        let mut dropped: std::collections::BTreeSet<Vec<u8>> =
-            list.iter().filter(|o| stream_tag(doc, o).as_deref() == Some(kind.tag())).flat_map(|o| crate::faces::unicode_fonts_in(doc, o)).collect();
+        let mut dropped: std::collections::BTreeSet<Vec<u8>> = list
+            .iter()
+            .filter(|o| stream_tag(doc, o).as_deref() == Some(kind.tag()))
+            .flat_map(|o| crate::faces::unicode_fonts_in(doc, o))
+            .collect();
         let mut kept: Vec<Object> = list.into_iter().filter(|o| stream_tag(doc, o).as_deref() != Some(kind.tag())).collect();
         for o in &kept {
             for name in crate::faces::unicode_fonts_in(doc, o) {

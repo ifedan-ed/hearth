@@ -404,7 +404,7 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 	}
 	state, text, note, link := "declined", "The person declined; nothing was done.", "declined", ""
 	if yes {
-		state, text, note, link, err = s.runAction(ctx, p, run.Model, cfg.lim, cfg.tools, cites, chatPictures{s: s, chat: chat.ID, user: p.ID}, a)
+		state, text, note, link, err = s.runAction(ctx, p, run.Model, cfg.lim, cfg.tools, cites, chatPictures{s: s, chat: chat.ID, user: p.ID}, chatPages{s: s, chat: chat.ID, user: p.ID}, a)
 		if err != nil {
 			return err
 		}
@@ -439,7 +439,7 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 // (which makes its proposal again first, then counts the deployment's
 // limit): its state, the text for the model, the note and link for the
 // person.
-func (s *Service) runAction(ctx context.Context, p Person, model string, lim tool.Limiter, settings map[string]string, cites *citations, pics tool.Pictures, a store.CopilotAction) (state, text, note, link string, err error) {
+func (s *Service) runAction(ctx context.Context, p Person, model string, lim tool.Limiter, settings map[string]string, cites *citations, pics tool.Pictures, pages tool.Pages, a store.CopilotAction) (state, text, note, link string, err error) {
 	t, ok := s.tools.Offered(a.Tool, settings)
 	if !ok || t.Kind != tool.Action {
 		return "failed", "Could not: that action is not offered any more.", "not offered", "", nil
@@ -449,7 +449,7 @@ func (s *Service) runAction(ctx context.Context, p Person, model string, lim too
 		return "", "", "", "", err
 	}
 	o, err := s.run.Act(ctx, tool.Pending{Tool: t, Call: &tool.Call{Person: p, Args: args, Model: model, Settings: settings, Sources: cites,
-		Chat: turnChat{s: s, run: *a.RunID, cites: cites}, Pictures: pics}}, lim)
+		Chat: turnChat{s: s, run: *a.RunID, cites: cites}, Pictures: pics, Pages: pages}}, lim)
 	if err != nil {
 		return "", "", "", "", err
 	}
@@ -751,7 +751,7 @@ func (s *Service) step(ctx context.Context, tn turn, cites *citations, pics tool
 			args = tool.Args{}
 		}
 		p := tool.Pending{Tool: t, Call: &tool.Call{Person: tn.p, Args: args, Model: tn.model.Name, Settings: tn.settings, Sources: cites,
-			Chat: turnChat{s: s, run: tn.run, cites: cites}, Pictures: pics, Open: defaultBook(tn.open, tn.attached),
+			Chat: turnChat{s: s, run: tn.run, cites: cites}, Pictures: pics, Pages: chatPages{s: s, chat: tn.chatID, user: tn.p.ID}, Open: defaultBook(tn.open, tn.attached),
 			Presentations: chatPresentations{s: s, chat: tn.chatID, user: tn.p.ID, model: tn.model.Name, author: tn.p.Name,
 				imageModel: tn.settings[SettingImageModel], question: tn.question}}}
 		if t.Kind == tool.Action {

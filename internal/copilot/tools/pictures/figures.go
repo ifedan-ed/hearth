@@ -71,9 +71,9 @@ func guide(kind string) string { return hfigures.Guide(kind) }
 // Figures is the figures module.
 func Figures(d Deps) tool.Module {
 	m := module{d}
-	return tool.Module{Name: "figures", Tools: []*tool.Tool{m.draw(), m.saveFigure(), m.figureGuide()},
+	return tool.Module{Name: "figures", Tools: []*tool.Tool{m.draw(), m.saveFigure(), m.figureGuide(), m.chartData()},
 		OnDemand: &tool.OnDemand{Summary: "draw charts, plots and diagrams; save them",
-			Hints: []string{"chart", "charts", "graph", "plot", "diagram", "flowchart", "timeline", "figure", "draw", "visualise", "visualize"}}}
+			Hints: []string{"chart", "charts", "graph", "plot", "diagram", "flowchart", "timeline", "figure", "draw", "visualise", "visualize", "csv"}}}
 }
 
 func (m module) figureGuide() *tool.Tool {
@@ -122,32 +122,7 @@ func (m module) draw() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			f, err := figures.Render(raw)
-			if err != nil {
-				if r, ok := err.(*figures.Refusal); ok {
-					// The type's own rules come with the refusal, so the
-					// model can correct the call without another round.
-					msg := r.Error()
-					if g := guide(c.Args.Str("type")); g != "" {
-						msg += "\n\nExpected:\n" + g
-					}
-					return tool.Result{}, tool.Refuse(msg)
-				}
-				return tool.Result{}, err
-			}
-			if f.Form != "svg" {
-				return tool.Result{}, tool.Refuse("this figure is not drawn here")
-			}
-			light, _, err := svgsafe.Clean([]byte(f.SVG))
-			if err != nil {
-				return tool.Result{}, err
-			}
-			dark, _, err := svgsafe.Clean([]byte(f.SVGDark))
-			if err != nil {
-				return tool.Result{}, err
-			}
-			p, err := c.Pictures.Keep(ctx, tool.Picture{Kind: tool.PictureFigure, Mime: "image/svg+xml", Width: int(math.Round(f.Width)),
-				Height: int(math.Round(f.Height)), Data: light, Dark: dark, Title: f.Title})
+			p, f, err := m.render(ctx, c, raw, c.Args.Str("type"))
 			if err != nil {
 				return tool.Result{}, err
 			}
@@ -157,6 +132,38 @@ func (m module) draw() *tool.Tool {
 				Note: "drawn", View: pictureView(p, f.Alt)}, nil
 		},
 	}
+}
+
+// render draws a figure from draw_figure's arguments (raw, of type kind)
+// through figures-go, cleans both versions with svgsafe and keeps them
+// with the chat. A refusal carries the type's rules, so the model can
+// correct the call without another round.
+func (m module) render(ctx context.Context, c *tool.Call, raw []byte, kind string) (tool.Picture, *figures.Figure, error) {
+	f, err := figures.Render(raw)
+	if err != nil {
+		if r, ok := err.(*figures.Refusal); ok {
+			msg := r.Error()
+			if g := guide(kind); g != "" {
+				msg += "\n\nExpected:\n" + g
+			}
+			return tool.Picture{}, nil, tool.Refuse(msg)
+		}
+		return tool.Picture{}, nil, err
+	}
+	if f.Form != "svg" {
+		return tool.Picture{}, nil, tool.Refuse("this figure is not drawn here")
+	}
+	light, _, err := svgsafe.Clean([]byte(f.SVG))
+	if err != nil {
+		return tool.Picture{}, nil, err
+	}
+	dark, _, err := svgsafe.Clean([]byte(f.SVGDark))
+	if err != nil {
+		return tool.Picture{}, nil, err
+	}
+	p, err := c.Pictures.Keep(ctx, tool.Picture{Kind: tool.PictureFigure, Mime: "image/svg+xml", Width: int(math.Round(f.Width)),
+		Height: int(math.Round(f.Height)), Data: light, Dark: dark, Title: f.Title})
+	return p, f, err
 }
 
 func (m module) saveFigure() *tool.Tool {

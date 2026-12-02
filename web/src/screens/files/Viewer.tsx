@@ -1,7 +1,9 @@
 // The viewer: images (next and previous through the folder's images,
 // zoom), video and audio (the browser's own players, streamed with Range),
-// text (plain), PDF (pdf.js, loaded only when a PDF is opened); anything
-// else is offered as a download.
+// text (plain), PDF (pdf.js, loaded only when a PDF is opened), an HTML
+// page working in a sandboxed frame (PageFrame, below; its own origin, no
+// network), with its source a press away; anything else is offered as a
+// download.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Icon } from '../../ui/icons'
 import { Button, IconButton, Loading } from '../../ui/ui'
@@ -12,9 +14,14 @@ import { kindOf, size, TEXT_MAX } from './paths'
 const PdfView = lazy(() => import('./PdfView'))
 
 
+/** isPage: an HTML file Files shows working (never one encrypted end to end). */
+function isPage(it: Item): boolean {
+  return !it.isDir && !it.crypt && /\.(html?|xhtml)$/i.test(it.name)
+}
+
 export function viewable(it: Item): boolean {
   const k = kindOf(it.mime, it.isDir)
-  return k === 'image' || k === 'video' || k === 'audio' || k === 'pdf' || ((k === 'text' || k === 'code' || it.mime === 'text/csv') && it.size <= TEXT_MAX)
+  return k === 'image' || k === 'video' || k === 'audio' || k === 'pdf' || isPage(it) || ((k === 'text' || k === 'code' || it.mime === 'text/csv') && it.size <= TEXT_MAX)
 }
 
 export function Viewer({ item, items, onOpen, onClose, onDetails }: {
@@ -27,6 +34,10 @@ export function Viewer({ item, items, onOpen, onClose, onDetails }: {
   const prev = at > 0 ? ring[at - 1] : null
   const next = at >= 0 && at < ring.length - 1 ? ring[at + 1] : null
   const [zoom, setZoom] = useState(false)
+  // An HTML page opens working; Source shows its text. A file encrypted
+  // end to end is only its text (the server cannot serve it as a page).
+  const page = isPage(item)
+  const [source, setSource] = useState(false)
   useEffect(() => setZoom(false), [item.id])
   // Mounted means open: a phone's back gesture closes it.
   useBackCloses(true, onClose)
@@ -50,6 +61,7 @@ export function Viewer({ item, items, onOpen, onClose, onDetails }: {
         <IconButton icon="x" label="Close" onClick={onClose} />
         <span className="vname">{item.name}</span>
         {kind === 'image' && <IconButton icon={zoom ? 'zoomOut' : 'zoomIn'} label={zoom ? 'Fit' : 'Actual size'} onClick={() => setZoom(!zoom)} />}
+        {page && <IconButton icon={source ? 'eye' : 'code'} label={source ? 'Page' : 'Source'} onClick={() => setSource(!source)} />}
         {/* The details sidebar sits under the viewer: close it to show them. */}
         <IconButton icon="info" label="Details" onClick={() => { onClose(); onDetails(item) }} />
         <IconButton icon="download" label="Download" onClick={() => download(urls.content(item.path, true))} />
@@ -60,7 +72,8 @@ export function Viewer({ item, items, onOpen, onClose, onDetails }: {
         )}
         {kind === 'video' && <video key={item.id} src={urls.content(item.path)} controls autoPlay playsInline />}
         {kind === 'audio' && <audio key={item.id} src={urls.content(item.path)} controls autoPlay />}
-        {(kind === 'text' || kind === 'code' || item.mime === 'text/csv') && item.size <= TEXT_MAX && <TextView item={item} />}
+        {page && !source && <PageFrame key={item.id} src={urls.content(item.path) + '&page=true&v=' + encodeURIComponent(item.etag)} title={item.name} className="viewer-page" />}
+        {(!page || source) && (kind === 'text' || kind === 'code' || item.mime === 'text/csv') && item.size <= TEXT_MAX && <TextView item={item} />}
         {kind === 'pdf' && <Suspense fallback={<Loading />}><PdfView key={item.id} url={urls.content(item.path)} /></Suspense>}
         {!viewable(item) && (
           <div className="viewer-none">
@@ -87,4 +100,27 @@ function TextView({ item }: { item: Item }) {
   }, [item.path, item.etag])
   if (text === null) return <Loading />
   return <pre className="viewer-text">{text}</pre>
+}
+
+// PageFrame (the Copilot's page card uses it too) shows an HTML page
+// that is not Hearth's own (a page the Copilot made, an .html file in
+// Files) working: its script runs, but in
+// a frame with an origin of its own and no network. The server sends the
+// page with htmlpage's policy (internal/htmlpage), whose sandbox makes it
+// an opaque origin wherever it opens; the frame's sandbox attribute is
+// the same list, a second lock, and never includes allow-same-origin
+// (with it, the page could reach the person's session). It lives here,
+// not in a module of its own, and its look is each screen's (files.css,
+// the Copilot's page.css): a shared chunk and stylesheet would add their
+// names to the first page's lists, which have no room for them
+// (web/size-budget.json).
+
+/** SANDBOX is the frame's sandbox list: internal/htmlpage Policy's. */
+export const SANDBOX = 'allow-scripts allow-forms allow-modals'
+
+export function PageFrame({ src, title, className }: { src: string; title: string; className: string }) {
+  return (
+    <iframe className={className} src={src} title={title} sandbox={SANDBOX}
+      referrerPolicy="no-referrer" loading="lazy" allow="" />
+  )
 }
