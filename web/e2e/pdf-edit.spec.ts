@@ -506,16 +506,17 @@ test('the side handles leave the text clear and follow the pointer', async ({ pa
   const left = page.locator('.pdf-te-handle.left')
   const right = page.locator('.pdf-te-handle.right')
   await expect(right).toBeVisible({ timeout: 30_000 })
-  // The bars are the marks' 8 px from 18 px into their 44 px targets
-  // (textedit.css); the line's sides are its box on the page.
-  const lb = (await left.boundingBox())!
-  const rb = (await right.boundingBox())!
-  const start = await at(page, line.rect, 0, 0.5)
-  const end = await at(page, line.rect, 1, 0.5)
-  expect(lb.x + 26, 'the left bar ends before the first letter').toBeLessThanOrEqual(start.x + 0.5)
-  expect(rb.x + 18, 'the right bar starts after the last letter').toBeGreaterThanOrEqual(end.x - 0.5)
   await info.attach('handles', { body: await page.screenshot(), contentType: 'image/png' })
   await page.screenshot({ path: `${shots}/${info.project.name}-23-handles.png` })
+  // The bars are the marks' 8 px from 18 px into their 44 px targets
+  // (textedit.css). The text's ink is the edit outline less its gap and
+  // border (4 + 2 px, TextLayer's Outline and textedit.css), whatever the
+  // page's size and zoom.
+  const lb = (await left.boundingBox())!
+  const rb = (await right.boundingBox())!
+  const ol = (await page.locator('.pdf-te-outline.edit').boundingBox())!
+  expect(lb.x + 26, 'the left bar ends before the first letter').toBeLessThanOrEqual(ol.x + 6 + 0.5)
+  expect(rb.x + 18, 'the right bar starts after the last letter').toBeGreaterThanOrEqual(ol.x + ol.width - 6 - 0.5)
   // Narrower by 40 px: the right handle ends 40 px further left.
   await dragBy(page, info, center(rb), -40, 0)
   await expect.poll(async () => (await right.boundingBox())!.x < rb.x - 30).toBe(true)
