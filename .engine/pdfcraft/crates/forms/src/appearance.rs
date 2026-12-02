@@ -797,27 +797,27 @@ pub(crate) fn thai_refusal(doc: &Document, f: &Field, text: &str) -> Option<Stri
     if f.widgets.iter().all(held) { None } else { shaped_text::thai_refusal(text) }
 }
 
+/// The value a text field or combo box shows after its Format event (a date, a number, a
+/// percentage), when it has one and a single value; `None` when the stored value is shown as is.
+fn formatted_value(doc: &Document, f: &Field, wd: &Dict, values: &[String]) -> Option<Vec<String>> {
+    let [value] = values else { return None };
+    if !matches!(f.kind, FieldKind::Text | FieldKind::Combo) || f.actions.format == crate::af::Format::None {
+        return None;
+    }
+    let shown = f.actions.format_value(value);
+    // Month and weekday names in the date language that no font here can draw ("окт." in
+    // Helvetica) are drawn in English rather than as `?` (#5303).
+    let dated = matches!(f.actions.format, crate::af::Format::Date(_) | crate::af::Format::Time(_));
+    Some(vec![if !dated || draws(doc, f, wd, &shown) { shown } else { f.actions.format_value_in(value, &crate::af::ENGLISH_DATE_NAMES) }])
+}
+
 /// [`field_appearance_drawn`], and whether the text drawn is cut off by the box.
 fn field_appearance_fit(doc: &Document, f: &Field, w: &Widget, values: &[String], format: bool) -> (Stream, Option<char>, Option<Overflow>) {
     let wobj = doc.get(w.obj);
     let wd = wobj.as_dict().cloned().unwrap_or_default();
     // The Format event: what is shown, not what is stored.
-    let formatted: Vec<String>;
-    let values = if format
-        && matches!(f.kind, crate::FieldKind::Text | crate::FieldKind::Combo)
-        && values.len() == 1
-        && f.actions.format != crate::af::Format::None
-    {
-        let shown = f.actions.format_value(&values[0]);
-        // Month and weekday names in the date language that no font here can draw ("окт." in
-        // Helvetica) are drawn in English rather than as `?` (#5303).
-        let english = || f.actions.format_value_in(&values[0], &crate::af::ENGLISH_DATE_NAMES);
-        let dated = matches!(f.actions.format, crate::af::Format::Date(_) | crate::af::Format::Time(_));
-        formatted = vec![if !dated || draws(doc, f, &wd, &shown) { shown } else { english() }];
-        &formatted[..]
-    } else {
-        values
-    };
+    let formatted = if format { formatted_value(doc, f, &wd, values) } else { None };
+    let values = formatted.as_deref().unwrap_or(values);
     let (page_w, page_h) = ((w.rect[2] - w.rect[0]).max(1.0), (w.rect[3] - w.rect[1]).max(1.0));
     let place = placement(mk_rotation(doc, &wd), page_w, page_h);
     let (width, height) = (place.layout_w, place.layout_h);
@@ -1058,7 +1058,15 @@ fn draw_lines(
 /// The advance of `text` at `size` as the field draws it: shaped by `unicode` in the value's
 /// direction (`rtl`; `None`, a list box's option, in its own), or in `enc` with Thai and the
 /// bundled Inter's letters beside it.
-fn measure(unicode: Option<&std::cell::RefCell<UnicodeWriter<'static>>>, rtl: Option<bool>, text: &str, size: f64, enc: &FontText, thai: bool, latin: bool) -> f64 {
+fn measure(
+    unicode: Option<&std::cell::RefCell<UnicodeWriter<'static>>>,
+    rtl: Option<bool>,
+    text: &str,
+    size: f64,
+    enc: &FontText,
+    thai: bool,
+    latin: bool,
+) -> f64 {
     match unicode {
         Some(u) => u.borrow_mut().shape_in(text, rtl).map_or(0.0, |l| l.advance * size),
         None if thai || latin => shaped_text::fallback_width(text, size, thai, latin, |s, size| enc.width(s, size)),
@@ -1072,7 +1080,14 @@ fn measure(unicode: Option<&std::cell::RefCell<UnicodeWriter<'static>>>, rtl: Op
 /// installed (pdfcraft_fonts::unicode_text: shaped, embedded as subsets, copyable) instead of as
 /// `?`, when those faces have all of it. Text fields (comb fields too), combo boxes, and list
 /// boxes, whose options are what they show: one that needs the faces draws them all from them.
-fn unicode_writer(f: &Field, text: &str, enc: &FontText, thai: bool, latin: bool, font_name: &str) -> Option<std::cell::RefCell<UnicodeWriter<'static>>> {
+fn unicode_writer(
+    f: &Field,
+    text: &str,
+    enc: &FontText,
+    thai: bool,
+    latin: bool,
+    font_name: &str,
+) -> Option<std::cell::RefCell<UnicodeWriter<'static>>> {
     let texts: Vec<&str> = match f.kind {
         FieldKind::Text | FieldKind::Combo => vec![text],
         FieldKind::List => f.options.iter().map(|(_, display)| display.as_str()).collect(),

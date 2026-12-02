@@ -425,9 +425,12 @@ function inDocument({ allowed, frameOf, largeTypeAllowed }: { allowed: string[];
       for (const r of rects) {
         const x = r.left + Math.min(r.width / 2, 12), y = r.top + r.height / 2
         if (x < 0 || y < 0 || x > vw || y > vh) continue
-        // Scrolled out of its own box (a list under its footer): not drawn there.
+        // Scrolled out of its own box (a list under its footer), or past
+        // the text's own clip (a snippet held to two lines by
+        // line-clamp keeps the later lines' boxes below it, hidden): not
+        // drawn there. The text's own box counts, not only its parents'.
         let clipped = false
-        for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        for (let a: Element | null = el; a && a !== document.body; a = a.parentElement) {
           if (getComputedStyle(a).overflowY === 'visible' && getComputedStyle(a).overflowX === 'visible') continue
           const ar = a.getBoundingClientRect()
           if (x < ar.left || x > ar.right || y < ar.top || y > ar.bottom) { clipped = true; break }

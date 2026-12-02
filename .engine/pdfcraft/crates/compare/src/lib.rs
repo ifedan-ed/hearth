@@ -236,7 +236,12 @@ fn rects(words: &[&Word]) -> (Vec<[f64; 4]>, Vec<usize>) {
         let r = w.rect;
         let same_page = pages.last() == Some(&w.page);
         match out.last_mut() {
-            Some(l) if same_page && (l[1] - r[1]).abs() < (r[3] - r[1]).max(1.0) * 0.5 && r[0] - l[2] < (r[3] - r[1]).max(4.0) * 2.0 && r[0] >= l[0] - 1.0 => {
+            Some(l)
+                if same_page
+                    && (l[1] - r[1]).abs() < (r[3] - r[1]).max(1.0) * 0.5
+                    && r[0] - l[2] < (r[3] - r[1]).max(4.0) * 2.0
+                    && r[0] >= l[0] - 1.0 =>
+            {
                 l[0] = l[0].min(r[0]);
                 l[1] = l[1].min(r[1]);
                 l[2] = l[2].max(r[2]);
@@ -380,8 +385,14 @@ mod tests {
     fn words_on_the_same_line_of_two_pages_are_not_one_rectangle() {
         // The last word of page 1 and the first of page 2 at the same height, the second
         // further right: they were merged into one box drawn on the first page.
-        let old = vec![Word { text: "a".into(), page: 0, rect: [10.0, 700.0, 20.0, 710.0] }, Word { text: "b".into(), page: 1, rect: [30.0, 700.0, 40.0, 710.0] }];
-        let new = vec![Word { text: "x".into(), page: 0, rect: [10.0, 700.0, 20.0, 710.0] }, Word { text: "y".into(), page: 1, rect: [30.0, 700.0, 40.0, 710.0] }];
+        let old = vec![
+            Word { text: "a".into(), page: 0, rect: [10.0, 700.0, 20.0, 710.0] },
+            Word { text: "b".into(), page: 1, rect: [30.0, 700.0, 40.0, 710.0] },
+        ];
+        let new = vec![
+            Word { text: "x".into(), page: 0, rect: [10.0, 700.0, 20.0, 710.0] },
+            Word { text: "y".into(), page: 1, rect: [30.0, 700.0, 40.0, 710.0] },
+        ];
         let c = compare(&old, &new);
         assert_eq!(c.changes[0].new.rect_pages, [0, 1]);
     }
