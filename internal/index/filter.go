@@ -29,6 +29,19 @@ type filter struct {
 	after     *time.Time
 	before    *time.Time
 	person    string
+	// depth is how many parts each finder ranks before fusion: legDepth,
+	// or pagedDepth for a search paged through (Query.Paged); see legs().
+	depth int
+}
+
+// legs is the filter's depth: how many parts a finder ranks (legDepth
+// when the filter was built without a query, as the tests' and
+// Similar's are).
+func (f filter) legs() int {
+	if f.depth == 0 {
+		return legDepth
+	}
+	return f.depth
 }
 
 // newFilter builds the filter from the person's areas and the query's
@@ -51,6 +64,10 @@ func newFilter(areas []Area, q Query) filter {
 	}
 	if !q.Before.IsZero() {
 		f.before = &q.Before
+	}
+	f.depth = legDepth
+	if q.Paged {
+		f.depth = pagedDepth
 	}
 	return f
 }

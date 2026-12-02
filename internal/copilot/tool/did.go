@@ -17,7 +17,7 @@ import "strings"
 
 // pastTense is the past tense of the verbs tool titles begin with.
 var pastTense = map[string]string{
-	"add": "added", "answer": "answered", "cancel": "cancelled", "chart": "charted", "change": "changed", "complete": "completed",
+	"add": "added", "answer": "answered", "cancel": "cancelled", "change": "changed", "complete": "completed",
 	"copy": "copied", "delete": "deleted", "draw": "drew", "edit": "edited", "fill": "filled", "forward": "forwarded",
 	"invite": "invited", "list": "listed", "load": "loaded", "look": "looked", "make": "made", "move": "moved",
 	"read": "read", "redraw": "redrew", "rename": "renamed", "reply": "replied", "save": "saved", "search": "searched",

@@ -19,7 +19,6 @@
 // handler changed, and a list of thousands has one set of listeners.
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject } from 'react'
 import { useBackCloses } from '../../lib/viewport'
-import { HOLD_MS, SLOP } from '../hold'
 import * as M from './model'
 
 export type ListSource<K> = M.ListSource<K>
@@ -49,6 +48,11 @@ export type SelectionOptions<K> = {
   keys?: (e: KeyboardEvent, focus: number) => boolean | void
 }
 
+// How long a press must be held, and how far the finger may wander, before
+// it selects: Android's long press is 400-500 ms with 8 dp of slop; iOS's
+// about 500 ms and 10 pt.
+const HOLD_MS = 500
+const SLOP = 10
 
 // What the last pointer was, for the whole page: a tap while selecting
 // toggles, a click with a mouse opens. Shared, because every list sees the

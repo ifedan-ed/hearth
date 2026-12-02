@@ -9,7 +9,7 @@
 // The time from Enter to the first word of the answer on the screen is
 // printed. Screenshots p0-px.
 import { expect, request, test, type Page } from '@playwright/test'
-import { adminPassword, allowLarge, api, closeSteps, gotoSettings, isPhone, makeUser, nav, openApp, openCopilot, openSources, openSteps, password, sendChat, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { adminPassword, allowLarge, api, gotoSettings, isPhone, makeUser, nav, openApp, openCopilot, openSources, openSteps, password, sendChat, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 const standIn = !!process.env.E2E_COPILOT_STANDIN
 const real = !!process.env.E2E_COPILOT_MODEL && !standIn
@@ -59,10 +59,9 @@ test('copilot: answers from files with a source, then reads the history', async 
   const ms = await turn.firstWord()
   console.log(`[${info.project.name}] first word on screen after ${ms} ms (${real ? process.env.E2E_COPILOT_MODEL : 'stand-in'})`)
   const log = page.getByRole('log')
-  // The steps are in the Summary under the answer (the folds' own test is below).
-  const sheet = await openSteps(log)
-  await expect(sheet.locator('.cp-step-done').first()).toBeVisible()
-  await closeSteps(sheet)
+  // The steps are one line until opened (the folds' own test is below).
+  await openSteps(log)
+  await expect(log.locator('.cp-step-done').first()).toBeVisible()
   // The answer cites the file: a number in the text, and the numbered
   // list under the answer, opened from its row, its row the source's
   // number, title, kind and place.
@@ -75,8 +74,7 @@ test('copilot: answers from files with a source, then reads the history', async 
   const n = (await cite.textContent())!
   await expect(source).toHaveText(new RegExp(`^${n}\\s*Quarterly report\\.txt\\s*File`))
   await expect(page).toHaveURL(/\/copilot\/c\/\d+$/)
-  // Its thought is not in the chat, only in the Summary under the answer.
-  if (!real) await expect(log.locator('.cp-details').first()).toHaveText('Summary')
+  if (!real) await expect(log.locator('summary', { hasText: 'Thought' }).first()).toBeVisible()
   await shot(page, info, 'p1-copilot-answer')
   // On a computer the number previews its source and marks its row;
   // on a touch screen nothing is hover-only (the list says the same).
@@ -112,8 +110,8 @@ test('copilot: answers from files with a source, then reads the history', async 
   // A second question continues the same chat.
   if (!real) {
     await (await ask(page, 'What is on my calendar?')).firstWord()
-    // The step is said in the Summary's title, under the answer.
-    await expect(page.getByRole('log').locator('.cp-details').last()).toHaveAttribute('title', /^Looked at the calendar/)
+    // The step is said in the answer's one line of activity.
+    await expect(page.getByRole('log').locator('.cp-activity-head').last()).toHaveText(/^Looked at the calendar/)
   }
   await shot(page, info, 'p2-copilot-history')
   expect(policy).toEqual([])
@@ -373,17 +371,15 @@ test('copilot: a chat shared by link, and the settings', async ({ page, browser,
 })
 
 // What stands above and under an answer, folded (Maintainer, 2026-11-29: the
-// steps filled the screen and the sources list took a lot of room;
-// 2026-12-02: no workings in the chat at all): the thoughts and tool
-// steps are in a Summary sheet opened from under the answer, a failed
-// step not listed; while the answer is written, one live line, never the
-// list growing; the
+// steps filled the screen and the sources list took a lot of room): the
+// thoughts and tool steps are one quiet line ("Searched files · 1 s")
+// that opens into the list, with a failed step only in the list; while
+// the answer is written, one live line, never the list growing; the
 // sources one row ("2 sources") that opens into the numbered list. Each
 // answer keeps what the person opened or shut, in this browser. Settings,
-// Copilot, Show steps: Summary (the default: the answer alone, the steps
-// in a sheet from Summary under it), Listed (the list from the start),
-// or hidden (the answer alone; the steps from its ⋯ menu).
-test('copilot: steps in a summary and sources folded under one line', async ({ page, baseURL }, info) => {
+// Copilot, Show steps: collapsed, expanded (the list from the start), or
+// hidden (the answer alone; the steps from its ⋯ menu).
+test('copilot: steps and sources folded under one line each', async ({ page, baseURL }, info) => {
   test.skip(!standIn, 'the stand-in makes a step fail on request')
   test.setTimeout(120_000)
   const policy = watchPolicy(page)
@@ -402,12 +398,11 @@ test('copilot: steps in a summary and sources folded under one line', async ({ p
   await expect(page.locator('.cp-composer').getByRole('button', { name: 'Send', exact: true })).toBeVisible({ timeout: 30_000 })
   expect(await page.evaluate(() => (window as unknown as { stepLines: number }).stepLines), 'step lines while written').toBe(0)
   const turn = log.locator('.cp-turn').last()
-  // Summary (the default): no workings in the chat, one quiet Summary
-  // under the answer whose title says what was done.
-  await expect(turn.locator('.cp-activity')).toHaveCount(0)
+  const head = turn.locator('.cp-activity-head')
+  // Collapsed: the line says what was done, not what failed.
+  await expect(head).toHaveAttribute('aria-expanded', 'false')
+  await expect(head).toHaveText(/^Searched files( · \d+ s)?$/)
   await expect(turn.locator('.cp-step')).toHaveCount(0)
-  await expect(turn.locator('.cp-details')).toHaveText('Summary')
-  await expect(turn.locator('.cp-details')).toHaveAttribute('title', /^Searched files( · \d+ s)?$/)
   const row = turn.locator('.cp-sources-row')
   await expect(row).toHaveText(/^1 source$/)
   await expect(row).toHaveAttribute('aria-expanded', 'false')
@@ -415,21 +410,22 @@ test('copilot: steps in a summary and sources folded under one line', async ({ p
   // The number in the text opens nothing of the list: it is a link to the source.
   await expect(turn.getByRole('link', { name: /^Source 1: Quarterly report\.txt$/ })).toBeVisible()
   await shot(page, info, 'p40-copilot-folded')
-  // The Summary: the step that worked and the thought; the failed one is
-  // not listed (the Copilot was told and went on).
-  const sheet = await openSteps(turn)
-  await expect(sheet.locator('.cp-sum-row[data-tool="search_files"]')).toHaveClass(/cp-step-done/)
-  await expect(sheet.locator('.cp-sum-row[data-tool="read_file"]')).toHaveCount(0)
-  await expect(sheet.locator('.cp-sum-thought')).not.toHaveCount(0)
-  await shot(page, info, 'p41-copilot-summary')
-  await closeSteps(sheet)
+  // Opened: every step, the failed one too, and the thought.
+  await openSteps(turn)
+  await expect(turn.locator('.cp-step[data-tool="search_files"]')).toHaveClass(/cp-step-done/)
+  await expect(turn.locator('.cp-step[data-tool="read_file"]')).toHaveClass(/cp-step-failed/)
+  await expect(turn.locator('summary', { hasText: 'Thought' })).toBeVisible()
   await openSources(turn)
   await expect(turn.getByRole('list', { name: 'Sources' }).locator('.cp-src')).toHaveText([/^1\s*Quarterly report\.txt/])
-  // The sources' fold is remembered for this answer.
+  await shot(page, info, 'p41-copilot-unfolded')
+  // Remembered for this answer.
   await page.reload()
+  await expect(log.locator('.cp-turn').last().locator('.cp-activity-head')).toHaveAttribute('aria-expanded', 'true')
   await expect(log.locator('.cp-turn').last().locator('.cp-sources-row')).toHaveAttribute('aria-expanded', 'true')
+  await log.locator('.cp-turn').last().locator('.cp-activity-head').click()
   await log.locator('.cp-turn').last().locator('.cp-sources-row').click()
   await page.reload()
+  await expect(log.locator('.cp-turn').last().locator('.cp-activity-head')).toHaveAttribute('aria-expanded', 'false')
   await expect(log.locator('.cp-turn').last().locator('.cp-sources-row')).toHaveAttribute('aria-expanded', 'false')
   const chat = page.url()
 
@@ -446,9 +442,11 @@ test('copilot: steps in a summary and sources folded under one line', async ({ p
   const second = log.locator('.cp-turn').last()
   await expect(second.locator('.cp-activity-head')).toHaveAttribute('aria-expanded', 'true')
   await expect(second.locator('.cp-step[data-tool="search_files"]')).toHaveClass(/cp-step-done/)
+  // The first answer keeps what the person chose for it.
+  await expect(log.locator('.cp-turn').first().locator('.cp-activity-head')).toHaveAttribute('aria-expanded', 'false')
   await shot(page, info, 'p42-copilot-steps-expanded')
   // Opened by hand here, it is still hidden once steps are.
-  await log.locator('.cp-turn').first().locator('.cp-activity-head').click()
+  await openSteps(log.locator('.cp-turn').first())
 
   // Hidden: the answers alone; the ⋯ menu shows an answer's steps.
   await steps('hidden')
@@ -591,13 +589,11 @@ test('copilot: tool steps and the confirmation card, light and dark', async ({ p
       await panel.getByRole('button', { name: 'New chat' }).click()
       // A read: the generic step line, done, with its note.
       await (await ask(page, "Find my 'report'", panel)).firstWord()
-      await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible()
-      const sheet = await openSteps(panel.locator('.cp-turn').last())
-      const step = sheet.locator('.cp-sum-row[data-tool="search_files"]')
+      await openSteps(panel)
+      const step = panel.locator('.cp-step[data-tool="search_files"]')
       await expect(step).toHaveClass(/cp-step-done/)
-      await expect(step).toContainText('Searched files')
-      await expect(step).toContainText('Searching files for report · 1 found')
-      await closeSteps(sheet)
+      await expect(step).toContainText('Searching files for report')
+      await expect(step).toContainText('1 found')
       // An action: the one confirmation card, every field shown. Asked
       // once the first answer has ended (Send is back): while an answer
       // is written Enter sends nothing, as for a person, and a question
@@ -617,25 +613,18 @@ test('copilot: tool steps and the confirmation card, light and dark', async ({ p
       await expect(panel.getByText('All right, I left it as it was.')).toBeVisible()
       await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible()
     }
-    // A limit set by the admins: the second search of the day is refused
-    // to the model, which answers without it; the person sees no error,
-    // and the refused step is not in the Summary (Maintainer, 2026-12-02).
+    // A limit set by the admins: the second search of the day is refused,
+    // shown as a failed step with the reason.
     await admin.call('PUT', '/admin/copilot/limits', { limits: { search_files: 1 } })
     await (await ask(page, "Find my 'report'", panel)).firstWord()
-    // The Summary is under an answer once it is written.
-    await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible()
-    let sheet = await openSteps(panel.locator('.cp-turn').last())
-    await expect(sheet.locator('.cp-sum-row[data-tool="search_files"]').last()).toHaveClass(/cp-step-done/)
-    await closeSteps(sheet)
+    await openSteps(panel)
+    await expect(panel.locator('.cp-step[data-tool="search_files"]').last()).toHaveClass(/cp-step-done/)
     await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible()
     await (await ask(page, "Find my 'report'", panel)).firstWord()
-    await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible()
-    await expect(panel.getByText(/allows 1 of these a day/)).toHaveCount(0)
-    if (await panel.locator('.cp-turn').last().locator('.cp-details').count()) {
-      sheet = await openSteps(panel.locator('.cp-turn').last())
-      await expect(sheet.locator('.cp-step-failed')).toHaveCount(0)
-      await closeSteps(sheet)
-    }
+    await openSteps(panel)
+    const refused = panel.locator('.cp-step[data-tool="search_files"]').last()
+    await expect(refused).toHaveClass(/cp-step-failed/)
+    await expect(refused).toContainText("this server allows 1 of these a day per person, and today's are used")
     await shot(page, info, 'p10-copilot-limit-dark')
   } finally {
     await admin.call('PUT', '/admin/copilot/limits', { limits: {} })

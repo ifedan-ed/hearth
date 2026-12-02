@@ -2,13 +2,9 @@
 // in the office engine, full screen inside Hearth's frame (the header
 // stays), with a slim bar for the way back, the name, and Hearth's own
 // sharing and versions panels, which the editor's Share and Version
-// history entries open too. Opened from somewhere else (?from=, a document
-// made in a Talk chat: lib/from.ts), Back returns there; from a chat, the
-// bar has no Chat button, since the document's conversation is that chat
-// and a file chat of its own would be a second one.
+// history entries open too.
 import { inApp } from '../../lib/inApp'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { chatOf, fromOf } from '../../lib/from'
 import { navigate } from '../../lib/router'
 import type { ScreenProps } from '../../shell/modules'
 import { AppFrame } from '../../ui/layout'
@@ -29,8 +25,6 @@ const RepairDialog = lazy(() => import('./Repair').then((m) => ({ default: m.Rep
 export default function Editor({ path }: ScreenProps) {
   const id = Number(path.split('/')[2])
   const [view, setView] = useState(() => new URLSearchParams(location.search).get('view') === '1')
-  // Read once: Edit (editNow) takes the query off the address.
-  const [from] = useState(() => fromOf(location.search))
   const [session, setSession] = useState<OfficeSession | null>(null)
   // The editor kept ready while the person was in Files, when it was kept
   // ready for this document (standby.ts); taken as the session arrives.
@@ -70,8 +64,7 @@ export default function Editor({ path }: ScreenProps) {
     if (name) document.title = `${name} - Hearth`
   }, [name])
 
-  const back = () => navigate(from ?? (session ? routeOf(parent(session.path)) : '/files'))
-  const fromChat = chatOf(from) !== null
+  const back = () => navigate(session ? routeOf(parent(session.path)) : '/files')
   const details = async (section: string) => {
     if (!session) return
     try {
@@ -93,14 +86,14 @@ export default function Editor({ path }: ScreenProps) {
       <div className="office-content">
         <div className="office-bar">
           {/* In a native app the app's own bar has the way back (lib/inApp.ts). */}
-          {!inApp && <IconButton icon="back" label={fromChat ? 'Back to chat' : from ? 'Back' : 'Back to files'} onClick={back} />}
+          {!inApp && <IconButton icon="back" label="Back to files" onClick={back} />}
           <span className="office-name" title={name}>{name}</span>
           {session?.mode === 'view' && <span className="office-badge">{session.secure ? 'Secure view' : 'Read only'}</span>}
           {session?.mode === 'edit' && <PhoneNote />}
           <span className="office-spacer" />
           {failed && <Button kind="primary" icon="repair" onClick={() => setRepairing(true)}>Repair a copy</Button>}
           {session?.mode === 'view' && session.canEdit && <Button kind="primary" icon="pencil" onClick={editNow}>Edit</Button>}
-          {session && !fromChat && currentBoot()?.apps.some((a) => a.id === 'talk') && <IconButton icon="chat" label="Chat" onClick={() => void details('chat')} />}
+          {session && currentBoot()?.apps.some((a) => a.id === 'talk') && <IconButton icon="chat" label="Chat" onClick={() => void details('chat')} />}
           {session && <IconButton icon="restore" label="Versions" onClick={() => void details('versions')} />}
           {session && <IconButton icon="share" label="Share" onClick={() => void details('sharing')} />}
         </div>

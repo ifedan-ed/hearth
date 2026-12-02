@@ -346,6 +346,16 @@ test('shell: dashboard, menus, search, notifications', async ({ page, baseURL },
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
   })
+  await w.part('search page', async () => {
+    // The search page: All, then one group (its tabs scroll in their row).
+    await page.goto('/search?q=report')
+    await page.waitForTimeout(1200)
+    await w.step('search-page', { focus: false })
+    await page.goto('/search?q=report&group=files')
+    await page.waitForTimeout(800)
+    await w.step('search-group', { focus: false })
+    await page.goto('/')
+  })
   await w.dialog('dashboard-customize', async () => { await page.getByRole('button', { name: 'Customize' }).click() }, 'Customize')
   w.done()
 })

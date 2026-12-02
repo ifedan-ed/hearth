@@ -14,14 +14,9 @@ export const views = new ViewRegistry()
 views.proposals.add('edit_file', () => import('./FileDiff'))
 views.proposals.add('edit_space_page', () => import('./FileDiff'))
 views.proposals.add('write_svg', () => import('./SvgDrawing'))
-// Each loader is one chunk, shared by the tools it lists.
-const picture = () => import('./Picture')
+views.steps.add('draw_figure', () => import('./Picture'))
+views.steps.add('generate_image', () => import('./Picture'))
+views.steps.add('edit_image', () => import('./Picture'))
+// Presentations, reports and infographics: one chunk, one loader (Made.tsx).
 const made = () => import('./Made')
-const page = () => import('./Page')
-for (const [load, tools] of [
-  [picture, ['draw_figure', 'generate_image', 'edit_image', 'chart_data']],
-  // Presentations, reports and infographics (Made.tsx).
-  [made, ['make_presentation', 'revise_presentation', 'make_report', 'make_infographic']],
-  // Interactive pages (make_page, edit_page).
-  [page, ['make_page', 'edit_page']],
-] as const) for (const t of tools) views.steps.add(t, load)
+for (const tool of ['make_presentation', 'revise_presentation', 'make_report', 'make_infographic']) views.steps.add(tool, made)

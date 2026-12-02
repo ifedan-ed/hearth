@@ -177,9 +177,6 @@
   background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-200); font-weight: 600; cursor: pointer; align-self: center; }
 .talk-scheduled-bar:hover { background: var(--surface-2); }
 @media (pointer: coarse) { .talk-scheduled-bar { min-height: 44px; } }
-/* An AI picture being made while the picker is minimised: the same chip,
-   with a small turning mark while it is made. */
-.talk-chip-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border-dark); border-top-color: var(--accent); animation: spin .8s linear infinite; } /* raw: a spinner's turn, a loop's period */
 
 /* The details sidebar. */
 .talk-details-h { margin: 8px 0 0; font-size: var(--font-size-200); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
@@ -235,10 +232,7 @@
 /* Swiping to reply: the line follows the finger (only across, the list
    keeps its vertical scroll), and the reply mark shows at its left once
    it is far enough. */
-/* Holding a message on a touch screen shows its actions (Copy among them),
-   so the hold neither selects words nor opens iOS's callout. */
-@media (pointer: coarse) { .talk-msg-line { touch-action: pan-y pinch-zoom; transition: transform var(--duration-fast) var(--ease-out);
-  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } }
+@media (pointer: coarse) { .talk-msg-line { touch-action: pan-y pinch-zoom; transition: transform var(--duration-fast) var(--ease-out); } }
 .talk-swipe-mark { position: absolute; left: -40px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
   background: var(--surface); color: var(--accent); box-shadow: var(--shadow-4); }
 @media (max-width: 720px) { .talk-msg-line { max-width: 92%; } }

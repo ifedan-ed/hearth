@@ -24,6 +24,7 @@ import (
 	"hearth/internal/fault"
 	"hearth/internal/notifications"
 	"hearth/internal/orgpolicy"
+	"hearth/internal/searchpage"
 )
 
 // Kinds of account.
@@ -363,21 +364,31 @@ type Person struct {
 // SearchPeople finds accounts by name to share with or add to a team. An
 // exact email finds its owner; otherwise emails are not searched, so the
 // directory does not hand out addresses. Guests show up only for their
-// exact username or email.
+// exact username or email. The first page of SearchPeoplePage.
 func (s *Service) SearchPeople(ctx context.Context, query string, limit int32) ([]Person, error) {
+	out, _, _, err := s.SearchPeoplePage(ctx, query, int(limit), 0)
+	return out, err
+}
+
+// SearchPeoplePage is one page of SearchPeople from place at in its order
+// (by username, then id), where the next page starts and whether there is
+// one: the header's Teams and people group pages through the directory.
+func (s *Service) SearchPeoplePage(ctx context.Context, query string, limit, at int) ([]Person, int, bool, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
-		return []Person{}, nil
+		return []Person{}, 0, false, nil
 	}
-	rows, err := store.New(s.pool).SearchPeople(ctx, store.SearchPeopleParams{Q: query, Lim: limit})
+	rows, next, more, err := searchpage.Page(at, limit, func(off, n int) ([]store.SearchPeopleRow, error) {
+		return store.New(s.pool).SearchPeople(ctx, store.SearchPeopleParams{Q: query, Off: int32(off), Lim: int32(n)})
+	}, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, false, err
 	}
 	out := make([]Person, len(rows))
 	for i, r := range rows {
 		out[i] = Person{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, Guest: r.Kind == KindGuest}
 	}
-	return out, nil
+	return out, next, more, nil
 }
 
 // UpdateProfile changes a person's own display name and email.

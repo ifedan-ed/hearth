@@ -55,6 +55,15 @@ type Query struct {
 	// Match chooses the finders: MatchBoth (the default), MatchWords or
 	// MatchMeaning.
 	Match string
+	// Offset is the place in the fused order the page starts at (a
+	// Result's End from the page before; 0: the first page).
+	Offset int
+	// Paged: the search is paged through (the search's group view), so
+	// each finder ranks pagedDepth parts, not legDepth, and every page of
+	// it ranks the same lists: the order a page's Offset points into is
+	// the order of the pages before it. The header's few hits leave it
+	// off and cost what they did.
+	Paged bool
 }
 
 // Finders a query may choose.
@@ -71,6 +80,10 @@ type Result struct {
 	// chosen, or the query chose words), or "unavailable" (the model or
 	// the vector store did not answer; the words alone were used).
 	Meaning string `json:"meaning" enum:"on,off,unavailable"`
+	// More: a hit the person may see follows this page; End is the place
+	// in the fused order the next page starts at (its Query.Offset).
+	More bool `json:"-"`
+	End  int  `json:"-"`
 }
 
 // Hit is one document found.
@@ -114,6 +127,19 @@ const rrfK = 60
 
 // legDepth is how many parts each finder ranks before fusion.
 const legDepth = 120
+
+// pagedDepth is legDepth for a search paged through (Query.Paged): a
+// few hundred documents deep, which is as far as a ranked order is worth
+// reading; the order is the same for every page, since each page ranks
+// the same lists again. The fused order is cut, never the person's view
+// of it: what is past it is past the last page.
+const pagedDepth = 400
+
+// checkRounds bounds how many chunks of candidates one page of a paged
+// search checks with their sources when the checks drop many (each chunk
+// three times the page): the page then ends early, with More and End
+// where it stopped.
+const checkRounds = 3
 
 // ErrEmptyQuery: nothing to search for.
 var ErrEmptyQuery = fault.New(400, "empty_query", "Type something to search for")
@@ -186,20 +212,42 @@ func (s *Service) Search(ctx context.Context, v Viewer, q Query) (Result, error)
 	order := fuse(w.parts, t.parts, m.parts)
 	// What the person works with rises among near-equals (rank.go).
 	order = s.personal(ctx, v.ID, order)
-	// Check a few more than asked: some may be dropped.
-	cands := order[:min(len(order), q.Limit*3)]
-	shown, err := s.check(ctx, v, cands)
-	if err != nil {
-		return res, err
-	}
+	// From the page's place, check a few more than asked (some may be
+	// dropped), until the page is full and one more hit says another page
+	// follows. A chunk at a time, and one chunk only unless paged: the
+	// header's few hits check what they always did.
+	pos := min(q.Offset, len(order))
+	shown := map[int64]Shown{}
 	var kept []fused
-	for _, c := range cands {
-		if _, ok := shown[c.doc]; ok {
-			kept = append(kept, c)
-			if len(kept) == q.Limit {
-				break
-			}
+	res.End = len(order)
+	rounds := 1
+	if q.Paged {
+		rounds = checkRounds
+	}
+check:
+	for round := 0; round < rounds && pos < len(order); round++ {
+		cands := order[pos:min(len(order), pos+q.Limit*3)]
+		got, err := s.check(ctx, v, cands)
+		if err != nil {
+			return res, err
 		}
+		for i, c := range cands {
+			if _, ok := got[c.doc]; !ok {
+				continue
+			}
+			if len(kept) == q.Limit {
+				res.More, res.End = true, pos+i
+				break check
+			}
+			kept = append(kept, c)
+			shown[c.doc] = got[c.doc]
+		}
+		pos += len(cands)
+		res.End = pos
+	}
+	if !res.More && pos < len(order) {
+		// Chunks ran out with candidates left: a next page goes on there.
+		res.More = true
 	}
 	if len(kept) == 0 {
 		return res, nil
@@ -426,11 +474,11 @@ func (s *Service) wordParts(ctx context.Context, f filter, text string) ([]ranke
 			SELECT d.id, d.kind, d.ref, m.hash, m.n, m.sc
 			FROM m JOIN index_docs d ON d.hash = m.hash
 			WHERE d.state = 'ready' AND `+cond+`
-			ORDER BY m.sc DESC LIMIT 600),
+			ORDER BY m.sc DESC LIMIT `+itoa(5*f.legs())+`),
 		q AS (SELECT `+termsQuery+` AS tq)
 		SELECT c.id, c.kind, c.ref, c.n FROM c JOIN index_parts p ON p.hash = c.hash AND p.n = c.n, q
 		ORDER BY c.sc DESC, ts_rank(p.tsv, q.tq, 1) DESC, c.id, c.n
-		LIMIT `+itoa(legDepth), append([]any{lexemes, weights}, args...)...)
+		LIMIT `+itoa(f.legs()), append([]any{lexemes, weights}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -456,7 +504,7 @@ func (s *Service) titleDocs(ctx context.Context, f filter, text string) ([]ranke
 		FROM q, index_docs d
 		WHERE d.state IN ('ready', 'waiting') AND numnode(q.tq) > 0 AND d.title_tsv @@ q.tq AND `+cond+`
 		ORDER BY ts_rank(d.title_tsv, q.tq, 1) DESC, d.doc_date DESC, d.id
-		LIMIT 40`, append([]any{text}, args...)...)
+		LIMIT `+itoa(f.legs()/3), append([]any{text}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -522,11 +570,11 @@ func (s *Service) meaningOf(ctx context.Context, f filter, text string, vector [
 		}
 		vector = vecs[0]
 	}
-	lists, err := vec.QueryBatch(ctx, vector, f.searches(legDepth, roundScore(set.EmbedMinScore)), []string{"doc", "n"})
+	lists, err := vec.QueryBatch(ctx, vector, f.searches(f.legs(), roundScore(set.EmbedMinScore)), []string{"doc", "n"})
 	if err != nil {
 		return nil, nil, err
 	}
-	hits := mergeHits(lists, legDepth)
+	hits := mergeHits(lists, f.legs())
 	if len(hits) == 0 {
 		return nil, nil, nil
 	}

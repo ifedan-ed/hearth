@@ -34,15 +34,39 @@ type FoundMail struct {
 // rrfK is the reciprocal rank fusion constant (Cormack et al., 2009).
 const rrfK = 60
 
-// SearchMail searches every connected mailbox of the person.
+// pagedDepth is how deep each mailbox's lists are read for a search paged
+// through (the search's Mail group): every page reads the same lists
+// again, so the fused order its offsets point into stays the same, and a
+// conversation is never listed twice or skipped. A few hundred is as far
+// as a ranked list of mail is worth reading.
+const pagedDepth = 150
+
+// SearchMail searches every connected mailbox of the person: the first
+// page of SearchMailPage, as the Copilot's mail tool reads it.
 func (s *Service) SearchMail(ctx context.Context, u User, q string, limit int) ([]FoundMail, error) {
+	out, _, _, err := s.SearchMailPage(ctx, u, q, limit, 0, false)
+	return out, err
+}
+
+// SearchMailPage is one page of the fused order from place at: the
+// conversations found, where the next page starts and whether there is
+// one. Unpaged (the header's few), each list is read one deeper than the
+// page, which is all it takes to know whether more follow; paged, each is
+// read pagedDepth deep for every page alike. A mail server's search has no
+// cursor that survives fusion with the others, so paging is by place in
+// the fused order, and only to that depth.
+func (s *Service) SearchMailPage(ctx context.Context, u User, q string, limit, at int, paged bool) ([]FoundMail, int, bool, error) {
 	q = strings.TrimSpace(q)
 	if q == "" {
-		return []FoundMail{}, nil
+		return []FoundMail{}, 0, false, nil
 	}
 	accts, err := s.Accounts(ctx, u)
 	if err != nil {
-		return nil, err
+		return nil, 0, false, err
+	}
+	depth := limit + 1
+	if paged {
+		depth = max(pagedDepth, at+limit+1)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -61,7 +85,7 @@ func (s *Service) SearchMail(ctx context.Context, u User, q string, limit int) (
 		go func(i int, a MailAccount) {
 			defer wg.Done()
 			p := part{acct: a, emails: map[string]jmap.Email{}}
-			if err := s.searchOne(ctx, a, q, limit, &p.text, &p.subject, p.emails); err != nil {
+			if err := s.searchOne(ctx, a, q, depth, &p.text, &p.subject, p.emails); err != nil {
 				s.log.DebugContext(ctx, "mail search: account failed", "account", a.ID, "err", err)
 			}
 			parts[i] = p
@@ -74,7 +98,7 @@ func (s *Service) SearchMail(ctx context.Context, u User, q string, limit int) (
 			for _, a := range accts {
 				ids = append(ids, a.ID)
 			}
-			meaning, _ = s.index.Search(ctx, u.ID, q, ids, limit)
+			meaning, _ = s.index.Search(ctx, u.ID, q, ids, depth)
 		}
 	}
 	wg.Wait()
@@ -134,9 +158,16 @@ func (s *Service) SearchMail(ctx context.Context, u User, q string, limit int) (
 			keys = append(keys, k)
 		}
 	}
-	sort.SliceStable(keys, func(i, j int) bool { return score[keys[i]] > score[keys[j]] })
+	// Equal scores keep the key's order, so every page sorts alike.
+	sort.Slice(keys, func(i, j int) bool {
+		if score[keys[i]] != score[keys[j]] {
+			return score[keys[i]] > score[keys[j]]
+		}
+		return keys[i] < keys[j]
+	})
 	out := []FoundMail{}
 	threads := map[string]bool{}
+	skip := at
 	for _, k := range keys {
 		e := byKey[k]
 		acct, _, _ := strings.Cut(k, ":")
@@ -145,6 +176,14 @@ func (s *Service) SearchMail(ctx context.Context, u User, q string, limit int) (
 			continue
 		}
 		threads[tk] = true
+		if skip > 0 {
+			skip--
+			continue
+		}
+		if len(out) == limit {
+			// One more conversation after the page: there is a next one.
+			return out, at + limit, true, nil
+		}
 		id, _ := strconv.ParseInt(acct, 10, 64)
 		f := FoundMail{Account: id, EmailID: e.ID, ThreadID: e.ThreadID, Subject: e.Subject, ReceivedAt: e.ReceivedAt, Preview: e.Preview,
 			Meaning: via[k][1] && !via[k][0]}
@@ -153,11 +192,8 @@ func (s *Service) SearchMail(ctx context.Context, u User, q string, limit int) (
 			f.From = &from
 		}
 		out = append(out, f)
-		if len(out) >= limit {
-			break
-		}
 	}
-	return out, nil
+	return out, at + len(out), false, nil
 }
 
 var rowProps = []string{"id", "threadId", "mailboxIds", "subject", "from", "receivedAt", "preview"}

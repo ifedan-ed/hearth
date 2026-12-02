@@ -98,10 +98,9 @@ func TestTheTools(t *testing.T) {
 		"deck_actions.change_card",
 		"documents.write_document", "documents.save_answer",
 		"pictures.view_picture", "pictures.edit_picture", "pictures.write_svg", "pictures.generate_image", "pictures.edit_image",
-		"pictures.save_image", "figures.draw_figure", "figures.save_figure", "figures.figure_guide", "figures.chart_data",
+		"pictures.save_image", "figures.draw_figure", "figures.save_figure", "figures.figure_guide",
 		"presentations.make_presentation", "presentations.revise_presentation", "presentations.make_report", "presentations.make_infographic",
 		"books.find_in_book", "books.read_pages", "books.book_contents",
-		"pages.make_page", "pages.edit_page",
 		"copilot.load_tools",
 	}
 	if !slices.Equal(got, want) {
@@ -139,8 +138,7 @@ func TestCitedKindsAreKnown(t *testing.T) {
 // the sharing service, nor the calendar actions without scheduling, nor
 // Notes' and the PDF tools without theirs, nor the picture tools without
 // Files, the picture engine or the model proxy; Files' and the calendars'
-// reads are always offered, and so are draw_figure, figure_guide and the
-// pages tools, which need nothing.
+// reads are always offered, and so are draw_figure and figure_guide, which need nothing.
 func TestOfferedWithoutTheirService(t *testing.T) {
 	reg, err := tool.NewRegistry(tools.All(tools.Deps{})...)
 	if err != nil {
@@ -149,7 +147,7 @@ func TestOfferedWithoutTheirService(t *testing.T) {
 	for _, tl := range reg.All() {
 		_, offered := reg.Offered(tl.Name, nil)
 		group := reg.Group(tl.Name)
-		want := group == "files" || group == "pim" || group == "copilot" || group == "file_actions" && tl.Name != "share_file" || tl.Name == "draw_figure" || tl.Name == "figure_guide" || group == "pages"
+		want := group == "files" || group == "pim" || group == "copilot" || group == "file_actions" && tl.Name != "share_file" || tl.Name == "draw_figure" || tl.Name == "figure_guide"
 		if offered != want {
 			t.Errorf("%s offered %v without its service", tl.Name, offered)
 		}
@@ -185,7 +183,7 @@ func TestPlainTurnsKeepTheirTools(t *testing.T) {
 	loader := size([]llm.Tool{last})
 	all := reg.Offer(map[string]bool{"mail_actions": true, "file_actions": true, "web": true, "literature": true, "pim_actions": true,
 		"notes_actions": true, "pdf_actions": true,
-		"spaces_actions": true, "deck_actions": true, "documents": true, "pictures": true, "figures": true, "books": true, "pages": true}, map[string]string{"web_search": "x", "image_model": "x"})
+		"spaces_actions": true, "deck_actions": true, "documents": true, "pictures": true, "figures": true, "books": true}, map[string]string{"web_search": "x", "image_model": "x"})
 	t.Logf("plain turn: %d characters of tools (load_tools %d); with every group: %d", size(plain.Tools), loader, size(all.Tools))
 	groups := strings.Count(last.Description, ": ")
 	if loader > 220+110*groups {

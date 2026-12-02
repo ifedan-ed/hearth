@@ -28,6 +28,7 @@ import (
 	"hearth/internal/index/mailsrc"
 	"hearth/internal/jmap"
 	"hearth/internal/mailapp"
+	"hearth/internal/searchpage"
 	"hearth/internal/vectors"
 )
 
@@ -339,13 +340,17 @@ type mailUnsubscribeInput struct {
 }
 
 type mailSearchInput struct {
-	Q     string `query:"q" maxLength:"500"`
-	Limit int    `query:"limit" minimum:"1" maximum:"50" default:"8"`
+	Q      string `query:"q" maxLength:"500"`
+	Limit  int    `query:"limit" minimum:"1" maximum:"50" default:"8"`
+	Paged  bool   `query:"paged" doc:"Paged through (the search's Mail group): every page reads the same, deeper lists"`
+	Cursor string `query:"cursor" maxLength:"200" doc:"The next page of a paged search: the answer's next, as it was"`
 }
 
 type mailSearchOutput struct {
 	Body struct {
 		Results []mailapp.FoundMail `json:"results"`
+		// Next asks for the page after this one (absent: the last).
+		Next string `json:"next,omitempty"`
 	}
 }
 
@@ -758,9 +763,14 @@ func (s *Server) registerMail() {
 	register(s, reg(huma.Operation{OperationID: "mail-search", Method: http.MethodGet, Path: "/mail/search",
 		Summary: "Mail in every mailbox, by words and by meaning (the top bar's search)"}), Member,
 		func(ctx context.Context, in *mailSearchInput) (*mailSearchOutput, error) {
-			list, err := s.mail.SearchMail(ctx, muser(principal(ctx)), in.Q, in.Limit)
+			at, err := searchpage.At(in.Cursor)
+			if err != nil {
+				return nil, err
+			}
+			// A cursor is only ever a paged search's.
+			list, end, more, err := s.mail.SearchMailPage(ctx, muser(principal(ctx)), in.Q, in.Limit, at, in.Paged || in.Cursor != "")
 			out := &mailSearchOutput{}
-			out.Body.Results = list
+			out.Body.Results, out.Body.Next = list, searchpage.Next(end, more)
 			return out, err
 		})
 

@@ -143,15 +143,16 @@ ORDER BY i.created_at DESC, i.id DESC;
 
 -- name: RefSearch :many
 -- Records matching words across the person's libraries, best first (the
--- header's search, the editor's search).
+-- header's search and its References group, the editor's search), a page
+-- of the order at a time: the id ends it, so no record comes twice.
 SELECT i.id, i.library_id, l.uid, i.key, i.csl, i.title, i.authors, i.year, i.container, i.doi, i.pmid,
        ts_rank(i.search, websearch_to_tsquery('english', sqlc.arg(query)::text))::real AS rank
 FROM ref_items i JOIN ref_libraries l ON l.id = i.library_id
 WHERE i.library_id = ANY(sqlc.arg(libraries)::bigint[]) AND i.deleted_at IS NULL
   AND (i.search @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
        OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
-ORDER BY rank DESC, i.year DESC NULLS LAST
-LIMIT sqlc.arg(max)::int;
+ORDER BY rank DESC, i.year DESC NULLS LAST, i.id DESC
+LIMIT sqlc.arg(max)::int OFFSET sqlc.arg(off)::int;
 
 -- name: RefDuplicateKeys :many
 -- Every record's duplicate keys, for finding duplicate groups in a library.

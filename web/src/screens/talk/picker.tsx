@@ -16,7 +16,6 @@ import { Icon, type IconName } from '../../ui/icons'
 import { Button, Dialog, Empty, ErrorText, Loading, toast, useAction } from '../../ui/ui'
 import { shareIntoChat, shareWithMembers } from './attach'
 import { call } from './crypt'
-import { drop, make, usePicture, watch } from './making'
 import type { Card } from './media/types'
 import { send, useTalk, type Room } from './store'
 import { RoomAvatar, roomName } from './Talk'
@@ -31,19 +30,17 @@ type Provider = { id: string; name: string; icon: IconName; search?: SearchProvi
 // The card kinds of the registry's providers, by provider id.
 const cardKinds: Record<string, Card['kind']> = { notes: 'note', deck: 'deck', spaces: 'link', files: 'file' }
 const searched = ['notes', 'deck', 'spaces']
-const IMAGE: Provider = { id: 'image', name: 'AI image', icon: 'sparkles' }
 
-// start: open at a provider (the chat's picture chip opens AI image).
-export default function SmartPicker({ room, thread = 0, onClose, onGifs, start }: { room: Room; thread?: number; onClose: () => void; onGifs?: () => void; start?: 'image' }) {
+export default function SmartPicker({ room, thread = 0, onClose, onGifs }: { room: Room; thread?: number; onClose: () => void; onGifs?: () => void }) {
   const registry = useRegistry()
   const boot = currentBoot()
   const [q, setQ] = useState('')
-  const [open, setOpen] = useState<Provider | null>(start === 'image' ? IMAGE : null)
+  const [open, setOpen] = useState<Provider | null>(null)
   const providers = useMemo((): Provider[] => {
     const found = boot ? registry.search(boot).filter((p) => searched.includes(p.id)) : []
     return [
       ...(onGifs ? [{ id: 'gifs', name: 'GIFs and stickers', icon: 'gif' as IconName }] : []),
-      ...(boot?.copilot ? [IMAGE] : []),
+      ...(boot?.copilot ? [{ id: 'image', name: 'AI image', icon: 'sparkles' as IconName }] : []),
       { id: 'section', name: 'Link to office document section', icon: 'doc' },
       { id: 'files', name: 'Files', icon: 'files' },
       { id: 'talk', name: 'Talk conversations', icon: 'chat' },
@@ -109,7 +106,7 @@ function Search({ provider, onPick }: { provider: SearchProvider; onPick: (r: Se
     setFound(null)
     const ctx = { user: boot.user, apps: boot.apps.map((a) => a.id), registry }
     const t = setTimeout(() => {
-      void Promise.resolve(provider.local ? provider.local(term, ctx) : provider.remote?.(term, ctx) ?? []).then((r) => live && setFound(r)).catch(() => live && setFound([]))
+      void Promise.resolve(provider.local ? provider.local(term, ctx) : provider.remote?.(term, ctx, { limit: provider.few ?? 8 }).then((p) => p.items) ?? []).then((r) => live && setFound(r)).catch(() => live && setFound([]))
     }, 250)
     return () => {
       live = false
@@ -152,38 +149,33 @@ function Conversations({ onPick }: { onPick: (r: Room) => void }) {
   )
 }
 
-// MakePicture makes a picture from words and seals it into the chat. The
-// picture is made by the chat's job (making.ts), not by this form: Minimise
-// (or closing the dialog) leaves it being made, the chat's chip opens it
-// again, and Cancel stops it.
+// MakePicture makes a picture from words and seals it into the chat.
 function MakePicture({ room, thread, onDone }: { room: Room; thread: number; onDone: () => void }) {
-  const job = usePicture(room.id)
-  const [prompt, setPrompt] = useState(job?.prompt ?? '')
-  useEffect(() => watch(room.id), [room.id])
-  const busy = job?.state === 'making'
-  const made = job?.state === 'made' ? job.made : undefined
+  const [prompt, setPrompt] = useState('')
+  const [made, setMade] = useState<{ bytes: Uint8Array; mime: string; w: number; h: number; url: string } | null>(null)
+  useEffect(() => () => {
+    if (made) URL.revokeObjectURL(made.url)
+  }, [made])
+  const make = useAction(async () => {
+    const r = await api<{ data: string; mime: string; width: number; height: number }>('POST', `/talk/rooms/${room.id}/make-picture`, { prompt })
+    const bytes = Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0))
+    setMade({ bytes, mime: r.mime, w: r.width, h: r.height, url: URL.createObjectURL(new Blob([bytes], { type: r.mime })) })
+  })
   const put = useAction(async () => {
-    if (!job || !made) return
+    if (!made) return
     const { id, key } = await call('sealFile', { room: room.id, bytes: made.bytes, csrf: csrfToken() })
-    await send(room.id, '', { pic: { id, key, mime: made.mime, w: made.w, h: made.h, name: job.prompt.slice(0, 100) } }, undefined, job.thread)
-    drop(room.id)
+    await send(room.id, '', { pic: { id, key, mime: made.mime, w: made.w, h: made.h, name: prompt.slice(0, 100) } }, undefined, thread)
     onDone()
   })
   return (
-    <form className="stack" onSubmit={(e) => (e.preventDefault(), make(room.id, thread, prompt, () => toast('Picture ready')))}>
+    <form className="stack" onSubmit={(e) => (e.preventDefault(), void make.run())}>
       <textarea className="talk-picker-prompt" aria-label="Describe the picture" placeholder="Describe the picture" rows={3} maxLength={2000} autoFocus
-        value={prompt} onChange={(e) => setPrompt(e.target.value)} readOnly={busy} />
-      {made && <img className="talk-picker-made" src={made.url} alt={job!.prompt} width={made.w} height={made.h} />}
-      {busy && <div className="talk-picker-making" role="status"><Loading /></div>}
-      <ErrorText error={(job?.state === 'failed' ? job.error : null) ?? put.error} />
+        value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+      {made && <img className="talk-picker-made" src={made.url} alt={prompt} width={made.w} height={made.h} />}
+      <ErrorText error={make.error ?? put.error} />
       <div className="actions">
-        {busy ? <>
-          <Button type="button" onClick={() => (drop(room.id), onDone())}>Cancel</Button>
-          <Button kind="primary" type="button" icon="minimize" onClick={onDone}>Minimise</Button>
-        </> : <>
-          <Button type="submit" disabled={!prompt.trim()}>{made ? 'Make again' : 'Make'}</Button>
-          {made && <Button kind="primary" type="button" busy={put.busy} onClick={() => void put.run()}>Send</Button>}
-        </>}
+        <Button type="submit" busy={make.busy} disabled={!prompt.trim()}>{made ? 'Make again' : 'Make'}</Button>
+        {made && <Button kind="primary" type="button" busy={put.busy} onClick={() => void put.run()}>Send</Button>}
       </div>
     </form>
   )

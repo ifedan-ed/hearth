@@ -404,7 +404,7 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 	}
 	state, text, note, link := "declined", "The person declined; nothing was done.", "declined", ""
 	if yes {
-		state, text, note, link, err = s.runAction(ctx, p, run.Model, cfg.lim, cfg.tools, cites, chatPictures{s: s, chat: chat.ID, user: p.ID}, chatPages{s: s, chat: chat.ID, user: p.ID}, a)
+		state, text, note, link, err = s.runAction(ctx, p, run.Model, cfg.lim, cfg.tools, cites, chatPictures{s: s, chat: chat.ID, user: p.ID}, a)
 		if err != nil {
 			return err
 		}
@@ -439,7 +439,7 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 // (which makes its proposal again first, then counts the deployment's
 // limit): its state, the text for the model, the note and link for the
 // person.
-func (s *Service) runAction(ctx context.Context, p Person, model string, lim tool.Limiter, settings map[string]string, cites *citations, pics tool.Pictures, pages tool.Pages, a store.CopilotAction) (state, text, note, link string, err error) {
+func (s *Service) runAction(ctx context.Context, p Person, model string, lim tool.Limiter, settings map[string]string, cites *citations, pics tool.Pictures, a store.CopilotAction) (state, text, note, link string, err error) {
 	t, ok := s.tools.Offered(a.Tool, settings)
 	if !ok || t.Kind != tool.Action {
 		return "failed", "Could not: that action is not offered any more.", "not offered", "", nil
@@ -449,7 +449,7 @@ func (s *Service) runAction(ctx context.Context, p Person, model string, lim too
 		return "", "", "", "", err
 	}
 	o, err := s.run.Act(ctx, tool.Pending{Tool: t, Call: &tool.Call{Person: p, Args: args, Model: model, Settings: settings, Sources: cites,
-		Chat: turnChat{s: s, run: *a.RunID, cites: cites}, Pictures: pics, Pages: pages}}, lim)
+		Chat: turnChat{s: s, run: *a.RunID, cites: cites}, Pictures: pics}}, lim)
 	if err != nil {
 		return "", "", "", "", err
 	}
@@ -588,22 +588,10 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 				}
 			}
 		}
-		stream := llm.Stream{
+		resp, err := s.llm.Chat(ctx, req, llm.Stream{
 			Reasoning: func(t string) { mark(); thought.WriteString(t); emit(TurnEvent{Type: "reasoning", Text: t}) },
 			Text:      func(t string) { mark(); partial.WriteString(t); emit(TurnEvent{Type: "text", Text: t}) },
-		}
-		resp, err := s.llm.Chat(ctx, req, stream)
-		// A busy or briefly failing model is asked again, the same model
-		// with the same request (never another model: no hidden
-		// fallbacks), while nothing of its answer has come yet (Maintainer,
-		// 2026-12-02: "No need for errors").
-		for try := 0; err != nil && try < len(retryWaits) && transient(err) && partial.Len() == 0 && thought.Len() == 0 && ctx.Err() == nil; try++ {
-			select {
-			case <-ctx.Done():
-			case <-time.After(retryWaits[try]):
-				resp, err = s.llm.Chat(ctx, req, stream)
-			}
-		}
+		})
 		if !firstAt.IsZero() && totals.first == 0 {
 			totals.first = int(firstAt.Sub(start).Milliseconds())
 		}
@@ -715,39 +703,6 @@ func (s *Service) broke(bg, ctx context.Context, tn turn, t runTotals, start tim
 	return err
 }
 
-// retryWaits are the pauses before asking a busy model again.
-var retryWaits = []time.Duration{time.Second, 3 * time.Second}
-
-// transient says whether a model call may work if asked again: the model
-// busy (429), its server failing for a moment (500 to 504), or the
-// connection dropped before an answer.
-func transient(err error) bool {
-	var me *llm.Error
-	if errors.As(err, &me) {
-		return me.Status == 429 || (me.Status >= 500 && me.Status <= 504)
-	}
-	return true
-}
-
-// modelTrouble is what the person reads when the model could not answer,
-// in plain words by its kind: never the provider's own message, which is
-// in the log (the reason, for admins).
-func modelTrouble(status int) string {
-	switch {
-	case status == 401 || status == 403:
-		return "The model refused Hearth's key. An admin can check it in Administration, Copilot, or you can choose another model."
-	case status == 402:
-		return "The model's account has run out of credit. An admin can add credit, or you can choose another model."
-	case status == 404 || status == 400:
-		return "This model cannot answer this chat. Choose another model and ask again."
-	case status == 413:
-		return "This chat is too long for the model. Start a new chat, or choose a model that reads more."
-	case status == 429:
-		return "The model is busy. Ask again in a moment, or choose another model."
-	}
-	return "The model could not answer just now. Ask again, or choose another model."
-}
-
 // failed reports a model failure in the stream (the person sees the
 // reason) rather than as an error answer, which the stream has already
 // started past, and records it on the run, so the chat shows it when
@@ -756,7 +711,7 @@ func (s *Service) failed(bg, ctx context.Context, tn turn, t runTotals, start ti
 	var me *llm.Error
 	if errors.As(err, &me) {
 		s.log.WarnContext(ctx, "copilot: model failed", "status", me.Status, "reason", me.Reason)
-		reason := modelTrouble(me.Status)
+		reason := "The model failed: " + me.Reason
 		emit(TurnEvent{Type: "error", Error: reason})
 		end("failed", reason, false)
 		return nil
@@ -796,7 +751,7 @@ func (s *Service) step(ctx context.Context, tn turn, cites *citations, pics tool
 			args = tool.Args{}
 		}
 		p := tool.Pending{Tool: t, Call: &tool.Call{Person: tn.p, Args: args, Model: tn.model.Name, Settings: tn.settings, Sources: cites,
-			Chat: turnChat{s: s, run: tn.run, cites: cites}, Pictures: pics, Pages: chatPages{s: s, chat: tn.chatID, user: tn.p.ID}, Open: defaultBook(tn.open, tn.attached),
+			Chat: turnChat{s: s, run: tn.run, cites: cites}, Pictures: pics, Open: defaultBook(tn.open, tn.attached),
 			Presentations: chatPresentations{s: s, chat: tn.chatID, user: tn.p.ID, model: tn.model.Name, author: tn.p.Name,
 				imageModel: tn.settings[SettingImageModel], question: tn.question}}}
 		if t.Kind == tool.Action {

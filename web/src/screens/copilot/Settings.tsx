@@ -79,8 +79,8 @@ export function Personal() {
       <label className="setting">
         <span className="setting-label"><strong>Show steps</strong></span>
         <select value={d.steps} onChange={(e) => run({ steps: e.target.value as Change['steps'] })}>
-          <option value="collapsed">Summary</option>
-          <option value="expanded">Listed</option>
+          <option value="collapsed">Collapsed</option>
+          <option value="expanded">Expanded</option>
           <option value="hidden">Hidden</option>
         </select>
       </label>

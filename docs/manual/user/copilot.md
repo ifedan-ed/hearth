@@ -64,22 +64,14 @@ On a computer, point at a number to preview its source.
 
 ## Seeing what the Copilot did
 
-While the Copilot works, one line under your question shows what it is
-doing, such as "Searching the web for train times". When the answer is
-ready, it takes the place of that line.
-
-To see the steps the Copilot took:
-
-1. Click the line while it works, or Summary under the answer.
-2. The Summary lists each step, such as "Searched the web" with what was
-   searched, and each thought.
-
-Things it made, such as a chart or a page, appear as one card in the
-chat and are saved as new files in the Copilot folder of your files, or
-in the folder you named.
+One quiet line above the answer says what the Copilot did on the way,
+such as "Searched files, read 4 documents · 12 s". While an answer is
+written, the line shows the step under way. Click it to see the full list
+of thoughts and steps. A step that failed is listed there, not in the
+line, unless the whole answer failed.
 
 To choose how the steps appear, go to Settings > Copilot and set Show
-steps to Summary (the default), Listed (above each answer) or Hidden.
+steps to Collapsed (the default), Expanded or Hidden.
 
 ## Attaching files
 
@@ -99,8 +91,7 @@ workspace.
 
 The Copilot can prepare actions for you: a mail draft or a reply, an
 event or an invitation answer, a task, a contact, a note page, a new or
-changed text file of any kind (Markdown, plain text, HTML, CSS, code in
-any language, CSV, JSON, SVG, LaTeX), renaming, moving, sharing or deleting files, filling
+changed text file, renaming, moving, sharing or deleting files, filling
 in a PDF form, sending a PDF for signing, writing a space page or list
 item, changing a Deck card, and more.
 
@@ -123,18 +114,7 @@ out.
 - Infographics: "make an infographic of ..." makes a poster you can save
   as a PNG.
 - Figures: charts, flowcharts, timelines and concept maps are drawn in
-  the chat and saved as SVG files in your Copilot folder. Ask for a PNG
-  or another folder, and confirm.
-- Charts from your data: "chart sales by region from /Reports/sales.csv"
-  draws a chart from a CSV or TSV file and saves it in your Copilot
-  folder. The numbers are read from the
-  file itself; rows with the same category can be summed, averaged or
-  counted.
-- Interactive pages: "make a quiz on ...", "make a loan calculator" or
-  "make a simulation of ..." makes a page that works in the chat. Ask
-  for changes in the chat; each change is a new page and the earlier one
-  stays. Click Save to Files to keep it, Open to see it on its own, or
-  Download.
+  the chat and saved to Files after you confirm.
 - Pictures: with a model that sees pictures, the Copilot can look at a
   picture in your files and crop, resize, rotate or adjust it after you
   confirm. If your organisation chose an image model and you turn on
@@ -142,11 +122,6 @@ out.
 
 Click a picture in a chat to see it larger, download it, or save it to
 Files.
-
-> Note: A page made by the Copilot, like an HTML file in Files, runs on
-> its own, apart from Hearth: it cannot see your files, your account or
-> anything else in Hearth, and it cannot reach the internet. Pictures
-> and fonts it needs are part of the page.
 
 ### Saving an answer
 
@@ -208,7 +183,7 @@ Go to Settings > Copilot:
 - Make pictures, and the Image model it uses, when your organisation
   offers one.
 - Web search: on or off for you.
-- Show steps: Summary, Listed or Hidden.
+- Show steps: Collapsed, Expanded or Hidden.
 - Read answers aloud and Voice: the voice for Read aloud.
 - Uses: whether the Copilot may use your Mail, Files, Calendar, contacts
   and tasks, and Notes. Each is on until you switch it off.

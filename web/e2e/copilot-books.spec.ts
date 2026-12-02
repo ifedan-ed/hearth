@@ -4,7 +4,7 @@
 // the page, linked to the reader at that page. Runs with the stand-in
 // model (E2E_COPILOT_STANDIN=1); skipped without it. Screenshots b1-b2.
 import { expect, request, test, type Page } from '@playwright/test'
-import { closeSteps, makeUser, openSources, openSteps, password, sendChat, shot, signIn, signedIn, unique } from './helpers'
+import { makeUser, openSources, openSteps, password, sendChat, shot, signIn, signedIn, unique } from './helpers'
 
 test.skip(!process.env.E2E_COPILOT_STANDIN, 'the stand-in model answers by rules (E2E_COPILOT_STANDIN)')
 
@@ -60,9 +60,8 @@ test('copilot: a book open in the reader, searched on every page and cited by pa
   const cite = log.getByRole('link', { name: /^Source \d+: Page 377 · Long book\.pdf$/ }).first()
   await expect(cite).toBeVisible({ timeout: 60_000 })
   await expect(cite).toHaveAttribute('href', `/reader/${id}?page=377`)
-  const sheet = await openSteps(log)
-  await expect(sheet.locator('.cp-step-done', { hasText: 'Searching the book for zebrafish' })).toBeVisible()
-  await closeSteps(sheet)
+  await openSteps(log)
+  await expect(log.locator('.cp-step-done', { hasText: 'Searching the book for zebrafish' })).toBeVisible()
   // Its row in the numbered list under the answer names it a page.
   await openSources(log)
   // The row's own link (Show, the folder icon after it, goes to the

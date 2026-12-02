@@ -17,11 +17,6 @@ import { AppFrame } from '../../ui/layout'
 import { Avatar, Badge, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { useScrollWindow } from '../../ui/scrollwindow'
 import { asksCopilot, closeRoom, older, open, openRoom, react, refresh, send, typing, useRoomMessages, useTalk, wire, type Call, type Msg, type Reaction, type Room } from './store'
-import { useHold, useSwipeReply } from './gestures'
-import { usePicture } from './making'
-import { OpenCard } from './openctx'
-import type { Opening } from './opening'
-import type { Card } from './media/types'
 import { MessageText, plainText } from './text'
 import './talk.css'
 
@@ -73,8 +68,6 @@ const loadPlus = () => import('./plus')
 const PlusMenu = lazy(() => loadPlus().then((m) => ({ default: m.PlusMenu })))
 // The smart picker ("/" in an empty composer, or the + menu).
 const SmartPicker = lazy(() => import('./picker'))
-// A card's file or a file made in the chat, opened over the chat.
-const Opened = lazy(() => import('./opening'))
 
 // Picking: the picker is open for the composer or for a message's
 // reaction; media: the GIFs, stickers and xkcd picker (with /xkcd's words).
@@ -250,17 +243,6 @@ function sendFiles(room: number, files: File[], thread = 0) {
   })
 }
 
-// copyText puts a message's words on the clipboard, as written (a phone's
-// hold shows the actions rather than selecting text, so this is its Copy).
-async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    toast('Copied')
-  } catch {
-    toast('Not copied')
-  }
-}
-
 // clearField empties the composer after its text went another way (sent
 // later), as a send does.
 export function clearField(el: HTMLTextAreaElement) {
@@ -318,19 +300,11 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
     setMaking(false)
     if (linked) navigate(`/talk/r/${room.id}`)
   }
-  // What a card or the + menu opened over the chat (opening.tsx); drawn
-  // here, outside every message (openctx.ts says why).
-  const [opened, setOpened] = useState<Opening | null>(null)
-  const openCard = useCallback((card: Card) => setOpened({ card }), [])
-  const closeOpened = useCallback(() => setOpened(null), [])
   // The + menu and the send button's menu, by where they were opened.
   const [plus, setPlus] = useState<DOMRect | null>(null)
   const [later, setLater] = useState<{ anchor: DOMRect; text: string } | null>(null)
   const [scheduled, setScheduled] = useState(false)
-  // The smart picker: open, or open at AI image (the picture chip).
-  const [picker, setPicker] = useState<boolean | 'image'>(false)
-  // An AI picture being made for this chat (making.ts), shown as a chip.
-  const picture = usePicture(room.id)
+  const [picker, setPicker] = useState(false)
   const gifs = () => composer.current && setMedia({ anchor: composer.current.getBoundingClientRect(), tab: 'gifs' })
   const [picking, setPicking] = useState<Picking | null>(null)
   const [media, setMedia] = useState<Media | null>(null)
@@ -349,7 +323,6 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
     sendFiles(room.id, dropped.flatMap((d) => (d.entry?.isDirectory || !d.file ? [] : [d.file])))
   }, room.kind !== 'file')
   return (
-    <OpenCard.Provider value={openCard}>
     <div className="talk-room" {...zone.area}>
       {zone.over !== null && <DropOverlay text="Attach" />}
       {!embedded && <header className="talk-room-head">
@@ -391,16 +364,10 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
           <Icon name="scheduled" size={16} />{room.scheduled === 1 ? '1 scheduled message' : `${room.scheduled} scheduled messages`}
         </button>
       )}
-      {picture && (
-        <button type="button" className="talk-scheduled-bar talk-picture-chip" onClick={() => setPicker('image')}>
-          {picture.state === 'making' ? <span className="talk-chip-spin" aria-hidden /> : <Icon name="sparkles" size={16} />}
-          {picture.state === 'making' ? 'Making picture' : picture.state === 'made' ? 'Picture ready' : 'Picture not made'}
-        </button>
-      )}
       <Composer room={room} field={composer} onEmoji={(anchor) => setPicking({ anchor })} onMedia={setMedia} copilot={copilot} quote={quote} onQuoteDone={() => setQuote(null)}
         onPlus={room.kind === 'file' ? undefined : setPlus} onLater={(anchor, text) => setLater({ anchor, text })} onPicker={room.kind === 'file' ? undefined : () => setPicker(true)} />
-      {plus && <Suspense fallback={null}><PlusMenu anchor={plus} room={room} onClose={() => setPlus(null)} onOpen={setOpened} onThread={() => setMaking(true)} onGifs={gifs} /></Suspense>}
-      {picker && <Suspense fallback={null}><SmartPicker room={room} start={picker === 'image' ? 'image' : undefined} onClose={() => setPicker(false)} onGifs={gifs} /></Suspense>}
+      {plus && <Suspense fallback={null}><PlusMenu anchor={plus} room={room} onClose={() => setPlus(null)} onThread={() => setMaking(true)} onGifs={gifs} /></Suspense>}
+      {picker && <Suspense fallback={null}><SmartPicker room={room} onClose={() => setPicker(false)} onGifs={gifs} /></Suspense>}
       {later && (
         <Suspense fallback={null}>
           <SendLater anchor={later.anchor} room={room} text={later.text} onClose={() => setLater(null)}
@@ -421,9 +388,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         </Suspense>
       )}
       {details && <Suspense fallback={null}><Details room={room} me={me} copilot={copilot} onClose={() => setDetails(false)} /></Suspense>}
-      {opened && <Suspense fallback={null}><Opened what={opened} room={room.id} onClose={closeOpened} /></Suspense>}
     </div>
-    </OpenCard.Provider>
   )
 }
 
@@ -504,6 +469,59 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
       </div>
     </div>
   )
+}
+
+// SWIPE is how far a message is pulled to the right to reply quoting it.
+const SWIPE = 64
+
+// useSwipeReply lets a touch pull a message to the right, as phones' chat
+// apps do: it follows the finger (a transform set on the element, no
+// redraw per move), shows the reply mark once far enough, and on release
+// there answers by quoting it. A mostly vertical move is the list's
+// scroll and is left alone.
+function useSwipeReply(onReply?: () => void) {
+  const ref = useRef<HTMLDivElement>(null)
+  const start = useRef<{ x: number; y: number; on: boolean | null } | null>(null)
+  const [ready, setReady] = useState(false)
+  // Following the finger with no easing; the way back eases (talk.css).
+  const set = (dx: number) => {
+    const el = ref.current
+    if (!el) return
+    el.style.transition = dx ? 'none' : ''
+    el.style.transform = dx ? `translateX(${dx}px)` : ''
+  }
+  const handlers = onReply ? {
+    onTouchStart: (e: React.TouchEvent) => {
+      const t = e.touches[0]
+      start.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, on: null } : null
+    },
+    onTouchMove: (e: React.TouchEvent) => {
+      const st = start.current
+      if (!st) return
+      const t = e.touches[0]
+      const dx = t.clientX - st.x
+      const dy = t.clientY - st.y
+      if (st.on === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) st.on = dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.5
+      if (!st.on) return
+      const pull = Math.min(Math.max(dx, 0), SWIPE * 1.4)
+      set(pull)
+      if ((pull >= SWIPE) !== ready) setReady(pull >= SWIPE)
+    },
+    onTouchEnd: () => {
+      const st = start.current
+      start.current = null
+      if (!st?.on) return
+      set(0)
+      if (ready) onReply()
+      setReady(false)
+    },
+    onTouchCancel: () => {
+      start.current = null
+      set(0)
+      setReady(false)
+    },
+  } : {}
+  return { ref, handlers, ready }
 }
 
 // picOnly: a message that is only a picture (no words), which a run of
@@ -588,9 +606,6 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   // Swiping a message to the right on a touch screen replies quoting it.
   const quoteIt = () => onQuote?.({ seq: m.seq, from: mine ? 'You' : name || from || 'Message', text: plainText(m.text || (m.rich ? 'Attachment' : '')).slice(0, 140) })
   const swipe = useSwipeReply(canReact && !!onQuote && m.bot !== 'copilot' ? quoteIt : undefined)
-  // Holding a message (a right click with a mouse) shows its actions, on
-  // anyone's message, as a tap does.
-  const hold = useHold(canReact ? () => setActive(m.seq) : undefined)
   if (m.notice) {
     // A line about the room: who let the Copilot in or sent it out.
     const who = name === 'you' ? 'You' : name
@@ -615,7 +630,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
         onFocus={() => setHot(true)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setHot(false)}>
         {bot ? <div className="talk-msg-name"><Icon name="sparkles" size={14} />Copilot<span className="talk-asked">{`asked by ${name}`}</span></div>
           : first && !mine && name && <div className="talk-msg-name">{name}</div>}
-        <div className="talk-msg-line" ref={swipe.ref} {...swipe.handlers} {...hold}>
+        <div className="talk-msg-line" ref={swipe.ref} {...swipe.handlers}>
           {swipe.ready && <span className="talk-swipe-mark" aria-hidden><Icon name="reply" size={18} /></span>}
           {showAvatar && last && <span className="talk-msg-av" aria-hidden><Avatar name={name || '?'} size={28} /></span>}
           <div className={`talk-bubble${grid ? ' talk-bubble-grid' : ''}`} onClick={(e) => canReact && !(e.target as Element).closest('a,button') && matchMedia('(pointer: coarse)').matches && setActive(active ? 0 : m.seq)}>
@@ -650,7 +665,6 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
                 onClick={() => (setActive(0), quoteIt())} />}
               {onThread && !bot && <IconButton icon="comment" label="Reply in thread" className="icon-btn talk-react-btn"
                 onPointerEnter={loadThread} onFocus={loadThread} onClick={() => (setActive(0), onThread(m.seq))} />}
-              {m.ok && m.text && <IconButton icon="copy" label="Copy" className="icon-btn talk-react-btn" onClick={() => (setActive(0), void copyText(m.text))} />}
             </span>
           )}
         </div>

@@ -2,26 +2,20 @@
 // section 4): the libraries of every space one is in, for viewers as well
 // as editors, each opening its folder in Files (where it syncs as any
 // folder at the top does). A row's button opens the space itself. Loaded
-// only when the view is opened: the navigation costs no request. In no
-// space yet, people who may make one (not guests) get New space here; the
-// menu is read again after, so the new space's app opens at once (Spaces
-// is in the menu only for people in a space).
-import { lazy, Suspense, useEffect, useState } from 'react'
-import { api, type Boot, type Schemas } from '../../api/client'
+// only when the view is opened: the navigation costs no request.
+import { useEffect } from 'react'
+import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
-import { Button, Empty, ErrorText, IconButton, Loading } from '../../ui/ui'
+import { Empty, ErrorText, IconButton, Loading } from '../../ui/ui'
 import { routeOf } from './paths'
-
-const NewSpace = lazy(() => import('../spaces/NewSpace'))
 
 const roleName: Record<string, string> = { read: 'Can view', edit: 'Can edit', full: 'Can manage' }
 
-export function SpacesView({ canCreate, setBoot }: { canCreate: boolean; setBoot: (b: Boot) => void }) {
-  const [creating, setCreating] = useState(false)
+export function SpacesView() {
   useEffect(() => {
     document.title = 'Spaces - Hearth'
   }, [])
@@ -30,11 +24,7 @@ export function SpacesView({ canCreate, setBoot }: { canCreate: boolean; setBoot
   let body
   if (error) body = <ErrorText error={error} />
   else if (!data) body = <Loading />
-  else if (!data.spaces.length) body = (
-    <Empty icon="spaces" text="No spaces yet">
-      {canCreate && <Button kind="primary" icon="plus" onClick={() => setCreating(true)}>New space</Button>}
-    </Empty>
-  )
+  else if (!data.spaces.length) body = <Empty icon="spaces" text="No spaces" />
   else body = (
     <ul className="shared-list" aria-label="Spaces">
       {data.spaces.flatMap(({ space, libraries }) => libraries.map((l) => {
@@ -58,16 +48,6 @@ export function SpacesView({ canCreate, setBoot }: { canCreate: boolean; setBoot
     <div className="files-main shared-view spaces-view">
       <div className="files-head"><NavToggle /><div className="crumbs"><span aria-current="page">Spaces</span></div></div>
       {body}
-      {creating && (
-        <Suspense fallback={null}>
-          <NewSpace open onClose={() => setCreating(false)} onMade={(sp) => {
-            void api<Boot>('GET', '/auth/me').then((b) => {
-              setBoot(b)
-              navigate(`/spaces/${sp.slug}`)
-            })
-          }} />
-        </Suspense>
-      )}
     </div>
   )
 }

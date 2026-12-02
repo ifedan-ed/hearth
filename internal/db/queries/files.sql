@@ -180,12 +180,25 @@ UPDATE fs_entries SET parent_id = $2, name = $3, mtime = $4, etag = $5 WHERE id 
 -- name: SumChildren :one
 SELECT coalesce(sum(size), 0)::bigint FROM fs_entries WHERE parent_id = $1;
 
--- Search by name in the storages (and parts of storages) one can open.
--- name: SearchNames :many
-SELECT * FROM fs_entries
-WHERE storage_key = ANY(sqlc.arg(keys)::text[]) AND path <> ''
-  AND lower(name) LIKE '%' || lower(sqlc.arg(q)::text) || '%'
-ORDER BY (lower(name) = lower(sqlc.arg(q)::text)) DESC, mtime DESC
+-- Search by name a page at a time (the header's Files results and its
+-- Files group): the mounts' storages and roots as two arrays, pairwise
+-- (root '' is the whole storage), so a shared folder's storage is read
+-- only inside that folder and a page is full without reading more rows
+-- than it shows. The order (an exact name first, then the newest, then
+-- the id) has a unique key; the next page starts after the last row of
+-- the one before (keyset), never at an offset. pattern is the typed text
+-- escaped for LIKE, name the typed text itself; exact is the order's
+-- first key as Postgres computed it (the next page's cursor keeps it, so
+-- Go never redoes lower() under the column's collation).
+-- name: SearchNamesPage :many
+SELECT sqlc.embed(e), lower(e.name) = lower(sqlc.arg(name)::text) AS exact FROM fs_entries e
+WHERE e.storage_key = ANY(sqlc.arg(keys)::text[]) AND e.path <> ''
+  AND lower(e.name) LIKE '%' || lower(sqlc.arg(pattern)::text) || '%'
+  AND EXISTS (SELECT 1 FROM (SELECT unnest(sqlc.arg(keys)::text[]) AS k, unnest(sqlc.arg(roots)::text[]) AS r) m
+              WHERE m.k = e.storage_key AND (m.r = '' OR e.path = m.r OR starts_with(e.path, m.r || '/')))
+  AND (NOT sqlc.arg(after)::bool
+       OR (lower(e.name) = lower(sqlc.arg(name)::text), e.mtime, e.id) < (sqlc.arg(after_exact)::bool, sqlc.arg(after_mtime)::timestamptz, sqlc.arg(after_id)::bigint))
+ORDER BY lower(e.name) = lower(sqlc.arg(name)::text) DESC, e.mtime DESC, e.id DESC
 LIMIT sqlc.arg(lim);
 
 -- The newest files of these storages: the newest lim of each, through

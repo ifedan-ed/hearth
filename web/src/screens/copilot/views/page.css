@@ -1,5 +1,0 @@
-/* A page in the chat (Page.tsx): the presentation card's look, the page's
-   frame as wide as the card and tall enough to use, never taller than a
-   phone's screen allows with the card's buttons under it. */
-.cp-page { max-width: min(100%, 760px); }
-.cp-page-frame { display: block; width: 100%; height: min(520px, 62dvh); border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--paper); }

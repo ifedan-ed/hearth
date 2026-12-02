@@ -209,9 +209,6 @@ type View struct {
 	Height int    `json:"height"`
 	// ID is its number in the chat, as the model names it.
 	ID int64 `json:"id"`
-	// File is the file a figure was delivered as (0: none) and Path where.
-	File int64  `json:"file,omitempty"`
-	Path string `json:"path,omitempty"`
 }
 
 func pictureView(p tool.Picture, alt string) View {

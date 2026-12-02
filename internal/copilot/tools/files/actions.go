@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"hearth/internal/copilot/tool"
 	filesvc "hearth/internal/files"
@@ -35,6 +34,16 @@ type Sharing struct {
 	Shares *shares.Service
 	Users  *users.Service
 }
+
+// editable are the kinds of file the Copilot edits as text: an edit
+// writes the whole text back, which is right only for plain-text kinds
+// (an Office file or a PDF is a container and is edited in its editor).
+var editable = []string{".md", ".markdown", ".txt", ".csv", ".tsv", ".json", ".yaml", ".yml", ".toml", ".ini", ".xml", ".html", ".htm", ".css",
+	".js", ".ts", ".tsx", ".jsx", ".go", ".py", ".rs", ".java", ".c", ".h", ".cpp", ".sh", ".sql", ".tex", ".bib", ".typ", ".log", ".org", ".rst", ".svg"}
+
+// maxEdit is the largest file edited as text (2 MB): the old and the new
+// text are both held, and the difference is worked out, in memory.
+const maxEdit = 2 << 20
 
 // maxShownDiff bounds the difference shown on the card; the edit itself
 // is never cut.
@@ -124,7 +133,7 @@ func (m module) edit() *tool.Tool {
 		Name:  "edit_file",
 		Title: "Edit a file",
 		Kind:  tool.Action,
-		Description: "Change a text file of the person's (Markdown, text, HTML, CSV, code, SVG): either edits (each find occurs once and is replaced) " +
+		Description: "Change a text file of the person's (Markdown, text, CSV, code): either edits (each find occurs once and is replaced) " +
 			"or the whole new content. The previous text stays as a version.",
 		Params: `{"type":"object","properties":{"path":{"type":"string"},` + tool.EditsParam + `,"content":{"type":"string"}},"required":["path"]}`,
 		Access: tool.Access{Area: "files", Check: "files.Service as the person: write permission on the file; written only over the version shown (If-Match); end-to-end folders refused"},
@@ -179,16 +188,13 @@ func (m module) edited(ctx context.Context, c *tool.Call) (filesvc.Node, string,
 	if err != nil {
 		return n, "", "", err
 	}
-	if n.IsDir {
-		return n, "", "", tool.Refuse(n.Name + " is a folder")
-	}
-	if err := textKind(n.Name); err != nil {
-		return n, "", "", err
+	if n.IsDir || !slices.Contains(editable, strings.ToLower(path.Ext(n.Name))) {
+		return n, "", "", tool.Refuse(n.Name + " is not a text file the Copilot edits (Markdown, text, CSV, code); Office files and PDFs are edited in their editors")
 	}
 	if !n.Perm.Has(filesvc.PermUpdate) {
 		return n, "", "", tool.Refuse("you may not change " + n.Name)
 	}
-	if n.Size > maxText {
+	if n.Size > maxEdit {
 		return n, "", "", tool.Refuse(n.Name + " is too large to edit here (" + size(n.Size) + ")")
 	}
 	if seen := c.Args.Str("etag"); seen != "" && seen != n.ETag {
@@ -198,23 +204,14 @@ func (m module) edited(ctx context.Context, c *tool.Call) (filesvc.Node, string,
 	if err != nil {
 		return n, "", "", err
 	}
-	data, err := io.ReadAll(io.LimitReader(rc, maxText+1))
+	data, err := io.ReadAll(io.LimitReader(rc, maxEdit+1))
 	rc.Close()
 	if err != nil {
 		return n, "", "", err
 	}
 	old := string(data)
-	if !utf8.ValidString(old) || strings.ContainsRune(old, 0) {
-		return n, "", "", tool.Refuse(n.Name + " is not a text file (its bytes are not UTF-8 text); it is edited in its own editor")
-	}
 	now, err := tool.EditText(old, c.Args, "content", "the file")
 	if err != nil {
-		return n, "", "", err
-	}
-	// The new text passes the same check a new file does (an SVG is
-	// cleaned by svgsafe), so an edit cannot write what create_file
-	// would refuse.
-	if now, _, err = asText(n.Name, now); err != nil {
 		return n, "", "", err
 	}
 	if now == old {

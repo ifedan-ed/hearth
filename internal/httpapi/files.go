@@ -19,7 +19,7 @@ import (
 
 	"hearth/internal/fault"
 	"hearth/internal/files"
-	"hearth/internal/htmlpage"
+	"hearth/internal/searchpage"
 )
 
 // The Files API: everything the web app does with files, over
@@ -252,12 +252,7 @@ type uploadFinish struct {
 type contentInput struct {
 	Path     string `query:"path" maxLength:"4096"`
 	Download bool   `query:"download"`
-	// Page asks for an HTML file as a page to show: served with
-	// htmlpage's policy (an origin of its own, its script allowed, no
-	// network) for Files' page frame, instead of the policy that runs
-	// nothing.
-	Page  bool   `query:"page" doc:"An HTML file as a sandboxed page (Files' page view)"`
-	Range string `header:"Range"`
+	Range    string `header:"Range"`
 }
 
 type zipInput struct {
@@ -362,8 +357,18 @@ type commentDelete struct {
 }
 
 type searchFilesInput struct {
-	Q     string `query:"q" maxLength:"200"`
-	Limit int32  `query:"limit" minimum:"1" maximum:"200" default:"50"`
+	Q      string `query:"q" maxLength:"200"`
+	Limit  int32  `query:"limit" minimum:"1" maximum:"200" default:"50"`
+	Cursor string `query:"cursor" maxLength:"200" doc:"The next page: the answer's next, as it was"`
+}
+
+// searchFilesOutput is a page of a search by name; next (absent on the
+// last page) asks for the page after it.
+type searchFilesOutput struct {
+	Body struct {
+		Items []FileItem `json:"items"`
+		Next  string     `json:"next,omitempty"`
+	}
 }
 
 type activityInput struct {
@@ -660,11 +665,6 @@ func (s *Server) registerFiles() {
 				// run as a page of this space.
 				hctx.SetHeader("Cache-Control", "private, no-cache")
 				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
-				if in.Page && !in.Download && htmlpage.Is(n.Name) {
-					for k, v := range htmlpage.Headers {
-						hctx.SetHeader(k, v)
-					}
-				}
 				if partial {
 					hctx.SetHeader("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, start+length-1, n.Size))
 					hctx.SetStatus(http.StatusPartialContent)
@@ -928,9 +928,26 @@ func (s *Server) registerFiles() {
 			return s.itemsOut(ctx, u)(s.files.Recent(ctx, u, in.Limit))
 		})
 	register(s, reg(huma.Operation{OperationID: "files-search", Method: http.MethodGet, Path: "/files/search", Summary: "Find files and folders by name"}), Device,
-		func(ctx context.Context, in *searchFilesInput) (*itemsOutput, error) {
+		func(ctx context.Context, in *searchFilesInput) (*searchFilesOutput, error) {
 			u := fuser(principal(ctx))
-			return s.itemsOut(ctx, u)(s.files.Search(ctx, u, in.Q, in.Limit))
+			var after *files.NameCursor
+			if ok, err := searchpage.Decode(in.Cursor, &after); err != nil {
+				return nil, err
+			} else if ok && after == nil {
+				return nil, searchpage.ErrCursor
+			}
+			nodes, next, err := s.files.SearchPage(ctx, u, in.Q, in.Limit, after)
+			if err != nil {
+				return nil, err
+			}
+			out := &searchFilesOutput{}
+			if out.Body.Items, err = s.items(ctx, u, nodes); err != nil {
+				return nil, err
+			}
+			if next != nil {
+				out.Body.Next = searchpage.Encode(next)
+			}
+			return out, nil
 		})
 	register(s, reg(huma.Operation{OperationID: "activity", Method: http.MethodGet, Path: "/activity", Summary: "The activity feed, newest first"}), Device,
 		func(ctx context.Context, in *activityInput) (*activityOutput, error) {
