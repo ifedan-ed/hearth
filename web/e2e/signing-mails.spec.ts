@@ -8,7 +8,7 @@
 // beside the plain-text mail it replaces. Pictures in
 // screenshots/signing-mails.
 import { expect, test, type Page } from '@playwright/test'
-import { adminPassword, api, shot, signIn, signedIn } from './helpers'
+import { adminPassword, api, shot, signIn, signedIn, watchPolicy } from './helpers'
 
 const shots = 'screenshots/signing-mails'
 const kinds = ['invite', 'reminder', 'completed', 'declined', 'cancelled', 'expired', 'owner_completed', 'owner_declined', 'paper']
@@ -83,16 +83,20 @@ test('each signing mail, light and dark, at a computer\'s and a phone\'s width, 
 })
 
 test('Mail wording: a subject and heading changed, previewed as sent, saved, set back', async ({ page }, info) => {
+  const refused = watchPolicy(page)
   await signIn(page, 'admin', adminPassword())
   await signedIn(page)
   await page.goto('/admin/signing')
   await page.getByRole('combobox', { name: /^Mail\b/ }).selectOption('invite')
   const frame = page.frameLocator('iframe[title="Mail preview"]')
-  await expect(frame.getByText('Review and sign').first()).toBeVisible({ timeout: 30_000 })
+  await expect(frame.getByRole('link', { name: 'Review and sign' })).toBeVisible({ timeout: 30_000 })
   await page.getByLabel('Subject').fill('Signature needed: {document}')
   await page.getByLabel('Heading').fill('{sender} needs your signature, {signer}')
   await expect(page.locator('.sign-mail-subject')).toContainText('Signature needed: Service agreement')
   await expect(frame.getByRole('heading', { name: 'Alex Morgan needs your signature, Sam Okafor' })).toBeVisible()
+  // The mail as sent, its own layout kept: the button is a cell of the
+  // theme's colour.
+  expect(await frame.getByRole('link', { name: 'Review and sign' }).evaluate((a) => getComputedStyle(a.parentElement!).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
   await page.locator('.sign-mail-preview').scrollIntoViewIfNeeded()
   await shot(page, info, 'sm01-mail-wording')
   // A placeholder not on the list is named, and the save refused.
@@ -109,4 +113,5 @@ test('Mail wording: a subject and heading changed, previewed as sent, saved, set
   await page.getByLabel('Heading').fill('')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Saved')).toBeVisible()
+  expect(refused).toEqual([])
 })

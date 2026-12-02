@@ -399,6 +399,15 @@ func TestSigningArchiveRenewalRetentionHold(t *testing.T) {
 		t.Fatalf("preview: %s", p.raw)
 	}
 	must(t, oc.do("POST", "/api/v1/admin/signing/mail-preview", map[string]any{"kind": "invite", "wording": map[string]any{"subject": "", "heading": ""}}), 403)
+	// The preview's page: the mail's HTML under a policy of its own.
+	res, body := ac.raw("GET", "/api/v1/admin/signing/mail-preview?kind=invite&heading="+q("{sender} needs you"), nil, nil)
+	if res.StatusCode != 200 || !strings.Contains(string(body), "Alex Morgan needs you") || !strings.Contains(res.Header.Get("Content-Security-Policy"), "default-src 'none'") ||
+		!strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") {
+		t.Fatalf("preview page: %d %s %s", res.StatusCode, res.Header, body)
+	}
+	if res, _ := oc.raw("GET", "/api/v1/admin/signing/mail-preview?kind=invite", nil, nil); res.StatusCode != 403 {
+		t.Fatalf("preview page for a non-admin: %d", res.StatusCode)
+	}
 
 	// A legal hold keeps it past its time and from deletion.
 	must(t, oc.do("PUT", fmt.Sprintf("/api/v1/signing/requests/%d/hold", id), map[string]any{"hold": true}), 200)
