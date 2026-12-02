@@ -49,7 +49,7 @@
 .hm-once-x:hover { background: var(--surface-2); color: var(--text); }
 /* The upload folder, where uploads go when none is chosen for once: the
    same pill as a button that opens the folder picker. */
-.hm-dest { min-width: 0; padding: 0 12px; color: var(--text); font: inherit; font-size: var(--font-size-300); cursor: pointer; }
+.hm-dest { min-width: 44px; padding: 0 12px; color: var(--text); font: inherit; font-size: var(--font-size-300); cursor: pointer; }
 .hm-dest svg { flex: none; color: var(--muted); }
 .hm-dest:hover { background: var(--surface-2); }
 .hm-dest.gone, .hm-dest.gone svg { color: var(--danger); }
