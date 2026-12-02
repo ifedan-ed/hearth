@@ -35,6 +35,14 @@ Hearth's viewer, Markdown files open formatted, and Word, Excel and
 PowerPoint files open in Office when your organisation has it. A file
 Hearth cannot show is offered as a download.
 
+A web page (an .html file) opens working: its buttons, forms and
+animations run. Click Source to see its text, and Page to go back.
+
+> Note: A web page opened in Files runs apart from Hearth. It cannot see
+> your files or your account, and it cannot reach the internet, so a
+> page that loads pictures or scripts from the web shows without them.
+> A page in a folder encrypted end to end opens as text.
+
 ## Creating folders and files
 
 1. Click New.

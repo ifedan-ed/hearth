@@ -3,6 +3,7 @@ package pictures
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"path"
@@ -13,6 +14,7 @@ import (
 	figures "github.com/ifedan-ed/figures-go"
 
 	"hearth/internal/copilot/tool"
+	filestool "hearth/internal/copilot/tools/files"
 	hfigures "hearth/internal/figures"
 	filesvc "hearth/internal/files"
 	"hearth/internal/imageops"
@@ -71,9 +73,9 @@ func guide(kind string) string { return hfigures.Guide(kind) }
 // Figures is the figures module.
 func Figures(d Deps) tool.Module {
 	m := module{d}
-	return tool.Module{Name: "figures", Tools: []*tool.Tool{m.draw(), m.saveFigure(), m.figureGuide()},
+	return tool.Module{Name: "figures", Tools: []*tool.Tool{m.draw(), m.saveFigure(), m.figureGuide(), m.chartData()},
 		OnDemand: &tool.OnDemand{Summary: "draw charts, plots and diagrams; save them",
-			Hints: []string{"chart", "charts", "graph", "plot", "diagram", "flowchart", "timeline", "figure", "draw", "visualise", "visualize"}}}
+			Hints: []string{"chart", "charts", "graph", "plot", "diagram", "flowchart", "timeline", "figure", "draw", "visualise", "visualize", "csv"}}}
 }
 
 func (m module) figureGuide() *tool.Tool {
@@ -122,41 +124,71 @@ func (m module) draw() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			f, err := figures.Render(raw)
-			if err != nil {
-				if r, ok := err.(*figures.Refusal); ok {
-					// The type's own rules come with the refusal, so the
-					// model can correct the call without another round.
-					msg := r.Error()
-					if g := guide(c.Args.Str("type")); g != "" {
-						msg += "\n\nExpected:\n" + g
-					}
-					return tool.Result{}, tool.Refuse(msg)
-				}
-				return tool.Result{}, err
-			}
-			if f.Form != "svg" {
-				return tool.Result{}, tool.Refuse("this figure is not drawn here")
-			}
-			light, _, err := svgsafe.Clean([]byte(f.SVG))
+			p, f, err := m.render(ctx, c, raw, c.Args.Str("type"))
 			if err != nil {
 				return tool.Result{}, err
 			}
-			dark, _, err := svgsafe.Clean([]byte(f.SVGDark))
-			if err != nil {
-				return tool.Result{}, err
-			}
-			p, err := c.Pictures.Keep(ctx, tool.Picture{Kind: tool.PictureFigure, Mime: "image/svg+xml", Width: int(math.Round(f.Width)),
-				Height: int(math.Round(f.Height)), Data: light, Dark: dark, Title: f.Title})
+			v, saved, err := m.deliverFigure(ctx, c, p, f)
 			if err != nil {
 				return tool.Result{}, err
 			}
 			return tool.Result{
-				Text: fmt.Sprintf("Drew picture %d, %q, shown to the person beside your answer (do not repeat it as text or markup). "+
-					"To save it to their files, call save_figure with picture %d.", p.ID, f.Title, p.ID),
-				Note: "drawn", View: pictureView(p, f.Alt)}, nil
+				Text: fmt.Sprintf("Drew picture %d, %q, shown to the person beside your answer (do not repeat it as text or markup). %s", p.ID, f.Title, saved),
+				Note: "drawn", View: v}, nil
 		},
 	}
+}
+
+// deliverFigure writes a figure, as drawn for light pages, as a new SVG
+// in the person's Copilot folder (Maintainer, 2026-12-02: a chart is a
+// deliverable that lands in Files; files.Deliver writes only new files,
+// so nothing asks first). Its view carries the file; the text tells the
+// model where, and that save_figure makes a PNG or a copy elsewhere.
+func (m module) deliverFigure(ctx context.Context, c *tool.Call, p tool.Picture, f *figures.Figure) (View, string, error) {
+	v := pictureView(p, f.Alt)
+	more := fmt.Sprintf("For a PNG, a dark version or another folder, call save_figure with picture %d.", p.ID)
+	n, err := filestool.Deliver(ctx, m.Files, c, "", TitleName(f.Title, "Figure")+".svg", p.Data)
+	if errors.Is(err, filestool.ErrNotDelivered) {
+		return v, "It stays in this chat. " + more, nil
+	}
+	if err != nil {
+		return v, "", err
+	}
+	v.File, v.Path = n.ID, n.Path
+	return v, "Saved as " + n.Path + ". " + more, nil
+}
+
+// render draws a figure from draw_figure's arguments (raw, of type kind)
+// through figures-go, cleans both versions with svgsafe and keeps them
+// with the chat. A refusal carries the type's rules, so the model can
+// correct the call without another round.
+func (m module) render(ctx context.Context, c *tool.Call, raw []byte, kind string) (tool.Picture, *figures.Figure, error) {
+	f, err := figures.Render(raw)
+	if err != nil {
+		if r, ok := err.(*figures.Refusal); ok {
+			msg := r.Error()
+			if g := guide(kind); g != "" {
+				msg += "\n\nExpected:\n" + g
+			}
+			return tool.Picture{}, nil, tool.Refuse(msg)
+		}
+		return tool.Picture{}, nil, err
+	}
+	if f.Form != "svg" {
+		return tool.Picture{}, nil, tool.Refuse("this figure is not drawn here")
+	}
+	light, _, err := svgsafe.Clean([]byte(f.SVG))
+	if err != nil {
+		return tool.Picture{}, nil, err
+	}
+	dark, _, err := svgsafe.Clean([]byte(f.SVGDark))
+	if err != nil {
+		return tool.Picture{}, nil, err
+	}
+	p, err := c.Pictures.Keep(ctx, tool.Picture{Kind: tool.PictureFigure, Mime: "image/svg+xml", Width: int(math.Round(f.Width)),
+		Height: int(math.Round(f.Height)), Data: light, Dark: dark, Title: f.Title})
+	p.Data = light
+	return p, f, err
 }
 
 func (m module) saveFigure() *tool.Tool {

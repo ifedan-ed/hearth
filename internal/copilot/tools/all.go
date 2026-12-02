@@ -20,6 +20,7 @@ import (
 	"hearth/internal/copilot/tools/literature"
 	"hearth/internal/copilot/tools/mail"
 	"hearth/internal/copilot/tools/notes"
+	"hearth/internal/copilot/tools/pages"
 	"hearth/internal/copilot/tools/pdf"
 	"hearth/internal/copilot/tools/pictures"
 	"hearth/internal/copilot/tools/pim"
@@ -130,5 +131,6 @@ func All(d Deps) []tool.Module {
 		pictures.Figures(gd),
 		presentations.Module(presentations.Deps{Files: d.Files, Extract: d.Extract}),
 		books.Module(books.Deps{Files: d.Files, Reader: d.Reader, Index: d.Index, PDF: d.PDFPages}),
+		pages.Module(pages.Deps{Files: d.Files}),
 	}
 }

@@ -3108,6 +3108,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/copilot/pages/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An interactive page the Copilot made in a chat, sandboxed */
+        get: operations["copilot-page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/copilot/pages/{key}/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save a page of one of your chats at the top of your files */
+        post: operations["copilot-page-save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/copilot/pictures/{key}": {
         parameters: {
             query?: never;
@@ -28893,6 +28927,71 @@ export interface operations {
             };
         };
     };
+    "copilot-page": {
+        parameters: {
+            query?: {
+                /** @description Sent as a download, named after the page */
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "copilot-page-save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopilotSavedOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "copilot-picture": {
         parameters: {
             query?: {
@@ -31927,6 +32026,8 @@ export interface operations {
             query?: {
                 path?: string;
                 download?: boolean;
+                /** @description An HTML file as a sandboxed page (Files' page view) */
+                page?: boolean;
             };
             header?: {
                 Range?: string;

@@ -116,6 +116,43 @@ func (q *Queries) AddCopilotMessage(ctx context.Context, arg AddCopilotMessagePa
 	return i, err
 }
 
+const addCopilotPage = `-- name: AddCopilotPage :one
+
+INSERT INTO copilot_pages (chat_id, user_id, key, title, html, from_id)
+SELECT c.id, c.user_id, $1, $2, $3, $4 FROM copilot_chats c WHERE c.id = $5 AND c.user_id = $6
+RETURNING id, key, title
+`
+
+type AddCopilotPageParams struct {
+	Key    string
+	Title  string
+	Html   string
+	FromID *int64
+	ChatID int64
+	UserID int64
+}
+
+type AddCopilotPageRow struct {
+	ID    int64
+	Key   string
+	Title string
+}
+
+// Pages the Copilot made in a chat (copilot_pages).
+func (q *Queries) AddCopilotPage(ctx context.Context, arg AddCopilotPageParams) (AddCopilotPageRow, error) {
+	row := q.db.QueryRow(ctx, addCopilotPage,
+		arg.Key,
+		arg.Title,
+		arg.Html,
+		arg.FromID,
+		arg.ChatID,
+		arg.UserID,
+	)
+	var i AddCopilotPageRow
+	err := row.Scan(&i.ID, &i.Key, &i.Title)
+	return i, err
+}
+
 const addCopilotPicture = `-- name: AddCopilotPicture :one
 
 INSERT INTO copilot_pictures (chat_id, user_id, key, kind, mime, width, height, data, data_dark, title, file_id, file_etag)
@@ -496,6 +533,31 @@ func (q *Queries) CopilotOwns(ctx context.Context, arg CopilotOwnsParams) (bool,
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const copilotPageByKey = `-- name: CopilotPageByKey :one
+SELECT p.title, p.html, (p.user_id = $1::bigint)::boolean AS mine FROM copilot_pages p JOIN copilot_chats c ON c.id = p.chat_id
+WHERE p.key = $2 AND (p.user_id = $1::bigint OR c.share_token IS NOT NULL)
+`
+
+type CopilotPageByKeyParams struct {
+	Viewer int64
+	Key    string
+}
+
+type CopilotPageByKeyRow struct {
+	Title string
+	Html  string
+	Mine  bool
+}
+
+// A page by its key, for its owner, or for anyone signed in while its
+// chat is shared by link (as a picture is).
+func (q *Queries) CopilotPageByKey(ctx context.Context, arg CopilotPageByKeyParams) (CopilotPageByKeyRow, error) {
+	row := q.db.QueryRow(ctx, copilotPageByKey, arg.Viewer, arg.Key)
+	var i CopilotPageByKeyRow
+	err := row.Scan(&i.Title, &i.Html, &i.Mine)
+	return i, err
 }
 
 const copilotPath = `-- name: CopilotPath :many
@@ -1124,6 +1186,40 @@ func (q *Queries) GetCopilotFolder(ctx context.Context, arg GetCopilotFolderPara
 		&i.Position,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getCopilotPage = `-- name: GetCopilotPage :one
+SELECT id, key, title, html, file_id, file_etag FROM copilot_pages WHERE id = $1 AND chat_id = $2 AND user_id = $3
+`
+
+type GetCopilotPageParams struct {
+	ID     int64
+	ChatID int64
+	UserID int64
+}
+
+type GetCopilotPageRow struct {
+	ID       int64
+	Key      string
+	Title    string
+	Html     string
+	FileID   *int64
+	FileEtag string
+}
+
+// One of a chat's pages, for a tool of that chat's owner.
+func (q *Queries) GetCopilotPage(ctx context.Context, arg GetCopilotPageParams) (GetCopilotPageRow, error) {
+	row := q.db.QueryRow(ctx, getCopilotPage, arg.ID, arg.ChatID, arg.UserID)
+	var i GetCopilotPageRow
+	err := row.Scan(
+		&i.ID,
+		&i.Key,
+		&i.Title,
+		&i.Html,
+		&i.FileID,
+		&i.FileEtag,
 	)
 	return i, err
 }
@@ -1805,6 +1901,28 @@ func (q *Queries) SetCopilotLeaf(ctx context.Context, arg SetCopilotLeafParams) 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setCopilotPageFile = `-- name: SetCopilotPageFile :exec
+UPDATE copilot_pages SET file_id = $1, file_etag = $2 WHERE id = $3 AND user_id = $4
+`
+
+type SetCopilotPageFileParams struct {
+	FileID   *int64
+	FileEtag string
+	ID       int64
+	UserID   int64
+}
+
+// The file a page was delivered as.
+func (q *Queries) SetCopilotPageFile(ctx context.Context, arg SetCopilotPageFileParams) error {
+	_, err := q.db.Exec(ctx, setCopilotPageFile,
+		arg.FileID,
+		arg.FileEtag,
+		arg.ID,
+		arg.UserID,
+	)
+	return err
 }
 
 const setCopilotPresentationRequest = `-- name: SetCopilotPresentationRequest :exec
