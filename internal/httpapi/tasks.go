@@ -6,10 +6,14 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"hearth/internal/fault"
 	"hearth/internal/pim"
+	"hearth/internal/quickadd"
 )
 
 type taskListsOutput struct {
@@ -68,12 +72,110 @@ type taskDeleteInput struct {
 	Children bool   `query:"children" doc:"Delete its subtasks too (else they move up a level)"`
 }
 
+type taskSectionsInput struct {
+	List int64 `path:"list"`
+	Body struct {
+		Sections []string `json:"sections" maxItems:"200"`
+		Renamed  []struct {
+			From string `json:"from" maxLength:"100"`
+			To   string `json:"to" maxLength:"100"`
+		} `json:"renamed,omitempty" maxItems:"200"`
+	}
+}
+
 type taskMoveInput struct {
 	List int64  `path:"list"`
 	URI  string `path:"uri" maxLength:"255"`
 	Body struct {
 		To int64 `json:"to"`
 	}
+}
+
+// quickInput is a line typed into quick add, read for its highlights or
+// to make the task.
+type quickInput struct {
+	Body struct {
+		Text string `json:"text" maxLength:"1000"`
+		// List is where the task goes unless the line names one (#list).
+		List int64 `json:"list"`
+		// Zone is the zone the person sees times in (the browser's): "9am"
+		// is nine there.
+		Zone string `json:"zone" maxLength:"64"`
+		// Task carries what the screen adds by itself (the open view's
+		// section, a parent, the order); what the line says wins.
+		Task pim.TaskEdit `json:"task,omitempty"`
+	}
+}
+
+// quickRead is a line read: what it would make and where its parts are.
+type quickRead struct {
+	Title    string          `json:"title"`
+	List     int64           `json:"list"`
+	Due      string          `json:"due,omitempty" doc:"2026-12-03 for a day, else an RFC 3339 time"`
+	RRule    string          `json:"rrule,omitempty"`
+	Priority *int            `json:"priority,omitempty" doc:"Only when typed (p1-p4, !!!, !!, !)"`
+	Section  string          `json:"section,omitempty"`
+	Labels   []string        `json:"labels,omitempty"`
+	Spans    []quickadd.Span `json:"spans"`
+}
+
+type quickReadOutput struct{ Body quickRead }
+
+// readQuick reads a quick-add line for a person: #list against the lists
+// they may write to, /section against the sections of the list it lands
+// in, dates in the zone they gave.
+func (s *Server) readQuick(ctx context.Context, u pim.User, text string, listID int64, zoneName string) (quickRead, pim.Collection, quickadd.Result, error) {
+	zone := pim.LoadZone(zoneName)
+	if zone == nil {
+		return quickRead{}, pim.Collection{}, quickadd.Result{}, fault.Invalid("zone", "Not a time zone this server knows")
+	}
+	lists, err := s.pim.TaskLists(ctx, u)
+	if err != nil {
+		return quickRead{}, pim.Collection{}, quickadd.Result{}, err
+	}
+	var target pim.Collection
+	names := quickadd.Names{}
+	for _, l := range lists {
+		if l.ID == listID {
+			target = l
+		}
+		if l.Writable {
+			names.Lists = append(names.Lists, l.Name)
+		}
+	}
+	if target.ID == 0 {
+		return quickRead{}, pim.Collection{}, quickadd.Result{}, pim.ErrNotFound
+	}
+	now := time.Now().In(zone)
+	names.Sections = target.Sections
+	r := quickadd.Parse(text, now, names)
+	if r.List != "" && !strings.EqualFold(r.List, target.Name) {
+		for _, l := range lists {
+			if l.Writable && l.Name == r.List {
+				target = l
+				break
+			}
+		}
+		// The sections are the named list's: read once more with them.
+		names.Sections = target.Sections
+		r = quickadd.Parse(text, now, names)
+	}
+	out := quickRead{Title: r.Title, List: target.ID, RRule: r.RRule, Section: r.Section, Labels: r.Labels, Spans: r.Spans}
+	if r.HasDue {
+		out.Due = dueText(r)
+	}
+	if r.HasPriority {
+		out.Priority = &r.Priority
+	}
+	return out, target, r, nil
+}
+
+// dueText writes a reading's due as the tasks API takes it.
+func dueText(r quickadd.Result) string {
+	if r.AllDay {
+		return r.Due.Format("2006-01-02")
+	}
+	return r.Due.UTC().Format(time.RFC3339)
 }
 
 func (s *Server) registerTasks() {
@@ -119,6 +221,68 @@ func (s *Server) registerTasks() {
 			}
 			t, err := s.pim.CreateTask(ctx, u, l, in.Body.Task)
 			return &taskOutput{Body: t}, err
+		})
+
+	register(s, huma.Operation{OperationID: "task-parse", Method: http.MethodPost, Path: "/tasks/parse", Tags: tags,
+		Summary: "Read a quick-add line: the task it makes and where its dates, list, section, labels and priority are"}, Device,
+		func(ctx context.Context, in *quickInput) (*quickReadOutput, error) {
+			out, _, _, err := s.readQuick(ctx, puser(principal(ctx)), in.Body.Text, in.Body.List, in.Body.Zone)
+			return &quickReadOutput{Body: out}, err
+		})
+
+	register(s, huma.Operation{OperationID: "task-quick", Method: http.MethodPost, Path: "/tasks/quick", Tags: tags,
+		Summary: "Add a task from a quick-add line (\"Call the bank tomorrow 9am #Errands p1\")", DefaultStatus: 201}, Device,
+		func(ctx context.Context, in *quickInput) (*taskOutput, error) {
+			u := puser(principal(ctx))
+			read, target, r, err := s.readQuick(ctx, u, in.Body.Text, in.Body.List, in.Body.Zone)
+			if err != nil {
+				return nil, err
+			}
+			e := in.Body.Task
+			e.Summary = &read.Title
+			e.Zone = in.Body.Zone
+			if target.ID != in.Body.List {
+				// Another list: the screen's section and parent were this one's.
+				e.Section, e.Parent, e.Order = nil, nil, nil
+			}
+			if r.HasDue {
+				due := read.Due
+				e.Due = &due
+			}
+			if r.RRule != "" {
+				e.RRule = &read.RRule
+			}
+			if r.HasPriority {
+				e.Priority = &r.Priority
+			}
+			if r.Section != "" {
+				e.Section = &read.Section
+			}
+			if len(r.Labels) > 0 {
+				labels := append([]string(nil), r.Labels...)
+				if e.Categories != nil {
+					labels = append(*e.Categories, labels...)
+				}
+				e.Categories = &labels
+			}
+			t, err := s.pim.CreateTask(ctx, u, target, e)
+			return &taskOutput{Body: t}, err
+		})
+
+	register(s, huma.Operation{OperationID: "task-sections", Method: http.MethodPut, Path: "/tasks/lists/{list}/sections", Tags: tags,
+		Summary: "Set a list's sections in order; renamed ones carry their tasks, removed ones let theirs go"}, Device,
+		func(ctx context.Context, in *taskSectionsInput) (*collectionOutput, error) {
+			u := puser(principal(ctx))
+			l, err := s.pim.Collection(ctx, u, in.List)
+			if err != nil {
+				return nil, err
+			}
+			renames := map[string]string{}
+			for _, r := range in.Body.Renamed {
+				renames[r.From] = r.To
+			}
+			c, err := s.pim.SetSections(ctx, u, l, in.Body.Sections, renames)
+			return &collectionOutput{Body: c}, err
 		})
 
 	register(s, huma.Operation{OperationID: "task", Method: http.MethodGet, Path: "/tasks/{list}/{uri}", Tags: tags,

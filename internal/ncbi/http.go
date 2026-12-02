@@ -68,8 +68,7 @@ func cacheKey(u string) string {
 }
 
 // get sends the call (through the cache, the limiter, and retries when
-// the service asks to slow down or an answer is cut off) and returns the
-// answer's body.
+// the service asks to slow down) and returns the answer's body.
 func (c *Client) get(ctx context.Context, k call) ([]byte, error) {
 	key := cacheKey(k.url)
 	if k.cacheFor > 0 && c.cache != nil {
@@ -135,13 +134,7 @@ func (c *Client) once(ctx context.Context, k call) ([]byte, time.Duration, error
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, 0, ctx.Err()
-		}
-		// The connection dropped mid-answer (NCBI's servers do now and
-		// then): every call is a GET, so it is asked again after a short
-		// pause, as for "slow down"; given up as busy after the retries.
-		return nil, -1, &Error{Service: k.service, Status: resp.StatusCode, Message: "the answer was cut off"}
+		return nil, 0, &Error{Service: k.service, Status: resp.StatusCode, Message: "the answer was cut off"}
 	}
 	if len(body) > maxAnswer {
 		return nil, 0, &Error{Service: k.service, Status: resp.StatusCode, Message: "the answer is too large"}

@@ -12633,6 +12633,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/lists/{list}/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set a list's sections in order; renamed ones carry their tasks, removed ones let theirs go */
+        put: operations["task-sections"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read a quick-add line: the task it makes and where its dates, list, section, labels and priority are */
+        post: operations["task-parse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/quick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a task from a quick-add line ("Call the bank tomorrow 9am #Errands p1") */
+        post: operations["task-quick"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{list}/{uri}": {
         parameters: {
             query?: never;
@@ -14119,6 +14170,7 @@ export interface components {
             refreshSeconds?: number;
             /** Format: date-time */
             refreshedAt?: string;
+            sections: string[];
             sourceUrl?: string;
             /** Format: int64 */
             syncToken: number;
@@ -16240,6 +16292,10 @@ export interface components {
         InvitesOutputBody: {
             groups: components["schemas"]["Group"][];
             invites: components["schemas"]["Invite"][];
+        };
+        Item: {
+            from: string;
+            to: string;
         };
         ItemCreateInputBody: {
             data: {
@@ -18670,6 +18726,29 @@ export interface components {
             region?: string;
             specs: string;
         };
+        QuickInputBody: {
+            /** Format: int64 */
+            list: number;
+            task?: components["schemas"]["TaskEdit"];
+            text: string;
+            zone: string;
+        };
+        QuickRead: {
+            /** @description 2026-12-03 for a day, else an RFC 3339 time */
+            due?: string;
+            labels?: string[];
+            /** Format: int64 */
+            list: number;
+            /**
+             * Format: int64
+             * @description Only when typed (p1-p4, !!!, !!, !)
+             */
+            priority?: number;
+            rrule?: string;
+            section?: string;
+            spans: components["schemas"]["Span"][];
+            title: string;
+        };
         Quota: {
             /** Format: int64 */
             limit: number;
@@ -20025,6 +20104,13 @@ export interface components {
             approvals: number;
             spaces: components["schemas"]["Space"][];
         };
+        Span: {
+            /** Format: int64 */
+            end: number;
+            kind: string;
+            /** Format: int64 */
+            start: number;
+        };
         SpeechModel: {
             name: string;
             voices: components["schemas"]["Voice"][];
@@ -21347,6 +21433,7 @@ export interface components {
             };
         };
         Task: {
+            alarms?: components["schemas"]["Alarm"][];
             categories: string[];
             /** Format: date-time */
             completed?: string;
@@ -21367,6 +21454,7 @@ export interface components {
             /** Format: int64 */
             priority: number;
             rrule?: string;
+            section?: string;
             start?: string;
             status: string;
             summary: string;
@@ -21385,6 +21473,8 @@ export interface components {
             task: components["schemas"]["TaskEdit"];
         };
         TaskEdit: {
+            /** @description The reminders; an empty list removes them */
+            alarms?: components["schemas"]["Alarm"][];
             categories?: string[];
             description?: string;
             /** @description "" removes it */
@@ -21399,11 +21489,15 @@ export interface components {
             priority?: number;
             /** @description "" stops it repeating */
             rrule?: string;
+            /** @description A section of its list; "" for none */
+            section?: string;
             /** @description "" removes it */
             start?: string;
             /** @enum {string} */
             status?: "NEEDS-ACTION" | "IN-PROCESS" | "COMPLETED" | "CANCELLED";
             summary?: string;
+            /** @description IANA zone timed dates are written in; empty for UTC */
+            zone?: string;
         };
         TaskListsOutputBody: {
             lists: components["schemas"]["Collection"][];
@@ -21411,6 +21505,10 @@ export interface components {
         TaskMoveInputBody: {
             /** Format: int64 */
             to: number;
+        };
+        TaskSectionsInputBody: {
+            renamed?: components["schemas"]["Item"][];
+            sections: string[];
         };
         TaskUpdateInputBody: {
             /** @description The version you edited; empty to overwrite */
@@ -50747,6 +50845,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskListsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "task-sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                list: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskSectionsInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "task-parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuickInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuickRead"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "task-quick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuickInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
                 };
             };
             /** @description Error */
