@@ -1,6 +1,8 @@
 // The Spaces home, as SharePoint's start page: one's spaces, and the news
 // from every space one can read, newest first. Members (not guests) make
-// communication spaces here; team spaces come with their teams.
+// communication spaces here; team spaces come with their teams. With no
+// space yet, New space stands in the empty state itself (one button, not a
+// second one in the header), so the first step is where the eye lands.
 import { useState, type FormEvent } from 'react'
 import { api, type User } from '../../api/client'
 import { useData } from '../../lib/data'
@@ -14,10 +16,13 @@ export default function SpacesHome({ user, spaces, reload }: { user: User; space
   const news = useData(() => api<{ news: NewsItem[] }>('GET', '/spaces/news?scope=all&limit=12'))
   const [creating, setCreating] = useState(false)
   useUsable(spaces !== null)
+  const canCreate = user.kind !== 'guest'
+  const create = <Button kind="primary" icon="plus" onClick={() => setCreating(true)}>New space</Button>
+  const none = spaces !== null && spaces.length === 0
   return (
-    <Page title="Spaces" action={user.kind !== 'guest' && <Button kind="primary" icon="plus" onClick={() => setCreating(true)}>New space</Button>}>
-      {spaces === null ? <Loading /> : spaces.length === 0 ? (
-        <Empty icon="spaces" text="No spaces yet" />
+    <Page title="Spaces" action={canCreate && !none && create}>
+      {spaces === null ? <Loading /> : none ? (
+        <Empty icon="spaces" text="No spaces yet">{canCreate && create}</Empty>
       ) : (
         <>
           <h2 className="space-section">Your spaces</h2>

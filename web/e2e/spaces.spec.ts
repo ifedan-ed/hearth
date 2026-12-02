@@ -182,3 +182,26 @@ test('spaces: menu, home, hub, settings, access, sections, members, contents, se
   await oa.dispose()
   await ma.dispose()
 })
+
+// Someone in no space yet: the empty Spaces home offers New space in the
+// empty state itself, once (not again in the header), and it makes one.
+test('spaces: the empty home offers New space', async ({ page, baseURL }, info) => {
+  const fresh = unique(info, 'se')
+  await makeUser(baseURL!, fresh, { displayName: 'Esme Empty' })
+  await signIn(page, fresh, password)
+  await signedIn(page)
+  await page.goto('/spaces')
+  const empty = page.locator('.empty', { hasText: 'No spaces yet' })
+  await expect(empty).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New space' })).toHaveCount(1)
+  await shot(page, info, 'spaces-00-empty')
+  await empty.getByRole('button', { name: 'New space' }).click()
+  const d = page.getByRole('dialog', { name: 'New space' })
+  await d.getByLabel('Name').fill(`First ${fresh}`)
+  await d.getByRole('button', { name: 'Create' }).click()
+  await expect(page.getByRole('heading', { name: `First ${fresh}`, level: 1 })).toBeVisible()
+  // Back on the home, the space is listed and New space is in the header.
+  await page.goto('/spaces')
+  await expect(page.locator('.space-card', { hasText: `First ${fresh}` })).toBeVisible()
+  await expect(page.locator('.page-action').getByRole('button', { name: 'New space' })).toBeVisible()
+})
