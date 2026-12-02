@@ -20,13 +20,13 @@ var (
 const refInsertItem = `-- name: RefInsertItem :batchone
 
 INSERT INTO ref_items (library_id, key, csl, extra, tags, type, title, authors, year, container,
-    doi, pmid, pmcid, title_key, first_author, search, created_by)
+    doi, pmid, pmcid, isbn, title_key, first_author, search, created_by)
 VALUES ($1, $2, $3, $4, $5, $6,
     $7, $8, $9, $10, $11, $12,
-    $13, $14, $15,
-    setweight(to_tsvector('english', $16::text), 'A') || setweight(to_tsvector('english', $17::text), 'B') ||
-    setweight(to_tsvector('english', $18::text), 'C') || setweight(to_tsvector('english', $19::text), 'D'),
-    $20)
+    $13, $14::text[], $15, $16,
+    setweight(to_tsvector('english', $17::text), 'A') || setweight(to_tsvector('english', $18::text), 'B') ||
+    setweight(to_tsvector('english', $19::text), 'C') || setweight(to_tsvector('english', $20::text), 'D'),
+    $21)
 RETURNING id, created_at, updated_at
 `
 
@@ -50,6 +50,7 @@ type RefInsertItemParams struct {
 	Doi         *string
 	Pmid        *string
 	Pmcid       *string
+	Isbn        []string
 	TitleKey    string
 	FirstAuthor string
 	WA          string
@@ -85,6 +86,7 @@ func (q *Queries) RefInsertItem(ctx context.Context, arg []RefInsertItemParams) 
 			a.Doi,
 			a.Pmid,
 			a.Pmcid,
+			a.Isbn,
 			a.TitleKey,
 			a.FirstAuthor,
 			a.WA,

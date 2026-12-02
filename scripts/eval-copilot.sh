@@ -136,6 +136,12 @@ if [ "$mode" = answers ]; then
 else
   export E2E_COPILOT_STANDIN=1 E2E_STANDIN_PORT=$(freeport)
 fi
+# The throwaway server indexes its corpus whatever the rest of this shared
+# server is doing: its backlog would otherwise wait while the machine's
+# memory is at 80 % (JOBS_PAUSE_MEMORY_PERCENT), which on a busy day is
+# for hours (2026-12-02: arm 6 never finished, 412 index jobs held). The
+# whole run already waits for room through loadwait.
+export JOBS_PAUSE_MEMORY_PERCENT=100 JOBS_PAUSE_CPU_PERCENT=100
 scripts/e2e-server.sh >"$work/server.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 1 600); do

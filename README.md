@@ -276,11 +276,12 @@ How it fits together ([architecture](docs/architecture.md)):
   downloads, a label and a note; upload-only drop folders; links sent by
   mail.
 - A details pane for every file and folder: the preview and facts, then
-  Sharing, Activity, Versions (compare a version with the current one:
+  Sharing, Chat (the file's own conversation in Talk), Activity, Versions (compare a version with the current one:
   the changed lines of a text file, a redline of a document or
   presentation, the changed cells of a spreadsheet, a PDF's pages side by
   side; restore; name a version to
-  keep it), Comments (Office documents use the editor's own), Tags and the
+  keep it), Comments (Office documents use the editor's own comments and
+  chat instead of Comments and Chat), Tags and the
   sections other apps add, each opening in place. An internal link
   (/files/id/<id>) shows a file in its folder for anyone who can reach
   it (their files, a space's library, a share): scrolled to, selected and
@@ -298,8 +299,12 @@ How it fits together ([architecture](docs/architecture.md)):
 - Contacts: address books with groups, photos, birthdays, addresses and
   notes; search by name, email or phone; vCard import (2.1, 3.0, 4.0) and
   export; finding and merging duplicates; sharing address books.
-- Tasks: lists, subtasks, due dates, importance, repeating tasks, tags and
-  notes; Today, Important and Planned views; sharing lists.
+- Tasks: lists with sections, subtasks, due dates and times, priorities
+  1 to 4, repeating tasks, reminders, labels and notes; Today (with what
+  is overdue), Upcoming by day, Important and All views; sharing lists.
+  Quick add reads a line as it is typed: "Call the bank tomorrow 9am
+  #Errands /Phone @money p1" or "Water the plants every day", with the
+  words it understood marked.
 - A launcher behind the header's nine dots, or Ctrl+K: find an app or a
   file by typing, the apps opened last, the apps as tiles and recent
   files with the folder each is in. New things are made in Files' New menu. Each person can reorder and
@@ -1234,15 +1239,17 @@ may use it: set up, switched on in Administration, and not for guests.
   cleaned of scripts, links and outside references, and shown as
   pictures.
 - Figures: charts, plots, flowcharts, timelines, tables, concept maps and
-  more, drawn in the chat for light and dark pages and saved to Files as
-  SVG or PNG after a Confirm.
+  more, drawn in the chat for light and dark pages and saved as a new SVG
+  in the Copilot folder; a PNG, a dark version or a copy in another
+  folder after a Confirm.
 - Charts from your data: a bar, line, area or scatter chart from a CSV or
   TSV file, its numbers read from the file (rows with the same category
   summed, averaged or counted; the largest few), never retyped.
 - Interactive pages: quizzes, flashcards, calculators, simulations and
-  games written as HTML and shown working in the chat; changed in the
-  chat (each change a new page), saved to Files, opened alone or
-  downloaded. A page runs sandboxed: an origin of its own, no network,
+  games written as HTML and shown working in the chat, and saved as an
+  HTML file in the Copilot folder (or the folder named); changed in the
+  chat (each change saved over that file, the earlier page kept as a
+  version and in the chat), shown in Files, opened alone or downloaded. A page runs sandboxed: an origin of its own, no network,
   no storage, no reach into Hearth or your account.
 - Image model: when an admin chooses one, the Copilot makes pictures from
   a description and changes pictures (yours or ones it made); they are
@@ -1573,10 +1580,16 @@ Notebooks, sections and pages, as OneNote has them, in the Notes app.
   highlight, lists, to-do lists, quotes, code, tables, links), pictures
   and files pasted or dropped in, stylus ink and sketches.
 - Ink is drawn on the page: a pen draws at any time, with its pressure
-  (its eraser end erases); a mouse or finger draws once Draw is on. Pen,
-  highlighter, eraser and five colours. A drawing keeps its size beside
-  the text at any window width, and is scaled down only where it does
-  not fit.
+  (its eraser end erases); a mouse or finger draws once Draw is on.
+  Once a pen has been used, a resting hand or finger never draws: it
+  scrolls the page. Smooth strokes from the pen's pressure, drawn at the
+  screen's rate on long pages.
+- Ink tools: pen and highlighter in five colours and three widths, an
+  eraser for whole strokes or only the part under it, a lasso to select,
+  move and delete strokes, undo and redo. Drawings are kept as vector
+  strokes with their points and pressure. A drawing keeps its size
+  beside the text at any window width, and is scaled down only where it
+  does not fit.
 - Full width, in the page's menu, lets the page fill a wide window
   instead of a sheet of readable width.
 - Sketches open in Excalidraw over the page and are kept as a picture
@@ -1915,18 +1928,36 @@ own alternative to Zotero.
 - Your own library, and a library for each of your teams, shared with
   the team: its owner and admins add, edit and delete; members add and
   edit; guests in the team read and cite.
-- Collections for projects, nested as deep as you like, each with its
-  own notes; tags; Markdown notes on every reference.
+- Collections as folders, as in Zotero: nested as deep as you like, a
+  tree that folds, each with its own notes; Show items from
+  subcollections; Unfiled for references in no collection; collections
+  moved from their menu or by dragging, and references dragged onto a
+  collection. Tags; Markdown notes on every reference.
+- Search the library, the collection you are in, or collections you
+  choose.
 - Add papers by pasting PMIDs, PMCIDs and DOIs in bulk (looked up at
   PubMed and Crossref), by importing a file (RIS, BibTeX, BibLaTeX, CSL
-  JSON, Zotero RDF, EndNote XML, PubMed XML, MEDLINE .nbib, or a .zip of
-  a Zotero export with its files), or by hand.
+  JSON, Zotero RDF, EndNote XML, Refer/EndNote .enw, PubMed XML,
+  MEDLINE .nbib, Web of Science, Zotero or Scopus CSV, or a .zip of a
+  Zotero export with its files), or by hand.
 - Search PubMed from References, with years, publication types and free
-  full text as filters; papers already in a library are marked, and one
-  or many are added with their full records (abstract, MeSH headings).
-- Papers already in a library are not added twice (the same DOI or
-  PMID, or the same title, year and first author); Duplicates lists the
-  ones that are there, and the extra copies go to the trash with Undo.
+  full text as filters; a result's abstract shows when you point at its
+  title, or under it with Abstract; papers already in a library are
+  marked, and one or many are added, to a library and a collection, with
+  their full records (abstract, MeSH headings).
+- Duplicates: the same DOI, PMID or ISBN (books), or the same title,
+  year and first author, unless the two carry different DOIs or PMIDs;
+  similar ones (a year apart, or one copy without authors) listed apart.
+  For the whole library or one collection. Merge keeps the best of each
+  field (the full author list, the full date, the abstract, the full
+  journal title, every identifier), with a choice for each field that
+  differs, and joins tags, collections, notes and files; the other copies
+  go to the trash, and citations of them still find the kept reference.
+  Not duplicates keeps two references apart for good.
+- An import or paste never adds a paper twice and never drops one
+  unseen: the result lists each paper already in the library and the
+  reference it matched, and puts it into the collection you imported
+  into; or the copies are imported to merge later.
 - PDFs are linked from Files, not copied, and open in the PDF workspace;
   in a team's library a file shows only to the people Files lets see it.
 - Search over titles, authors, journals, abstracts, tags, notes, DOIs
@@ -2562,9 +2593,17 @@ web app, phones and desktop apps (CardDAV, CalDAV) see one set of data.
 - Duplicates are cards with the same email address, the same phone number
   (its last nine digits), or nearly the same name. Merging keeps every
   distinct field on the card chosen and deletes the others.
-- Task lists are calendars that hold tasks. A subtask is a task with
-  RELATED-TO pointing at its parent. Completing a repeating task moves it
-  to its next date.
+- Task lists are calendars that hold tasks, so iPhone Reminders,
+  Thunderbird and DAVx5 sync them. A subtask is a task with RELATED-TO
+  pointing at its parent; priority is PRIORITY 1, 5 or 9 as Apple writes
+  it; a due time keeps its time zone; a repeat is an RRULE; a reminder is
+  a VALARM, delivered as a notification and to your phone. A section is
+  X-HEARTH-SECTION, kept even when a phone writes the task back without
+  it. Editing a task in Hearth leaves every other property on it as it
+  was.
+- Completing a repeating task moves it to its next date that has not
+  passed, keeping its wall-clock time across summer time; a reminder set
+  for a moment moves with it.
 
 ## Importing from Nextcloud
 
@@ -3446,7 +3485,9 @@ damaged and oversized files and holds it to its memory, time and output
 caps; internal/httpapi/notes_test.go
 calls every Notes operation as the owner, as readers and editors of a
 shared notebook and as a stranger, and imports each sample through the
-API. web/e2e/notes.spec.ts draws ink with a pen's pointer events,
+API. web/e2e/notes.spec.ts draws ink with a pen's pointer events
+(web/e2e/notes-ink.spec.ts: palm rejection, the erasers, the lasso, undo
+and a 2,000-stroke drawing, also on the iPhone),
 sketches in Excalidraw, co-edits as two people, clips with the
 bookmarklet and imports, at both widths; web/e2e/notes-onenote.spec.ts
 imports OneNote notebooks, sections and OneDrive downloads in the browser
