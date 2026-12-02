@@ -894,8 +894,8 @@ PDFs one worked on lately and the tools that start without a document.
   deleted; Add a picture places one in its own shape, ready to move. The
   picture's own data is never stored again: moving, resizing and
   cropping change only where and how much of it is drawn.
-- Edit more: find and replace across the document. Scanned pages have no
-  text to edit until their text is recognised; a full-page scan is the
+- Search finds words across the document in the browser; text is changed
+  where it is clicked. Scanned pages have no text to edit until their text is recognised; a full-page scan is the
   page itself, so a click on it adds text.
 - Prepare form: a row of field kinds across the page (text, date, check
   box, radio, drop-down, signature, initials, date signed); choose one
@@ -904,7 +904,12 @@ PDFs one worked on lately and the tools that start without a document.
   arrow keys, duplicated, aligned, made required, given choices and a
   text size in a small popover. Find fields proposes the blanks of a
   printed form (lines, boxes, check boxes, signature lines) to keep or
-  leave out. Preview tries the form; Send for signature hands it to
+  leave out. Rules for a text field (any text, a number with decimals
+  and a range, a date in a chosen format and range, an email address, a
+  pattern; most characters, most words; required) are written into the
+  PDF as Acrobat's own format and validation scripts and MaxLen, so other
+  readers enforce them too; Hearth's filler keeps to them while typing
+  and Save refuses a wrong value. Preview tries the form; Send for signature hands it to
   Request signatures. New PDF form in Files starts one from a blank page
   or from a PDF or document.
 - Fill & Sign: a PDF that asks for something says so in a bar ("This
@@ -1517,6 +1522,13 @@ Verify).
   (the owner can also copy it). Each signature is made with a certificate
   issued for that signer, so the file says who signed, and later
   signatures never break earlier ones.
+- Signing mails: the request, reminders, completed, declined, cancelled
+  and expired notices to signers, and completed, declined and on-paper
+  notices to the sender, in one template in the server's colours: who
+  asks, the document, the sender's message, the date to sign by, one
+  button, a plain-text part, and a dark palette for mail programs that
+  use one. Admins change each mail's subject and heading with fixed
+  placeholders and see a preview (Administration, Signing).
 - Identity checks, chosen per signer: the link alone, a six-digit code
   sent by email (10 minutes, once; this browser then counts as the
   signer's), or signing in to Hearth as that account (how it signed in is

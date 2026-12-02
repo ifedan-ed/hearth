@@ -2,23 +2,20 @@
 // While it is open, a click on the page's text edits it in place
 // (textedit/), on a picture selects it (moved and resized by its
 // handles), on an empty spot adds text there (EditMode.tsx). The panel
-// holds what a click cannot: Add a picture, the selected picture's
-// actions, and find and replace across the document. On a phone it is
-// the sheet at the foot of the screen, and new text is typed here.
+// holds what a click cannot: Add a picture and the selected picture's
+// actions. On a phone it is the sheet at the foot of the screen, and new
+// text is typed here. (Find and replace across the document is gone:
+// docs/decisions.md, 2026-12-02, "No find and replace on the server".)
 import { useEffect, useRef, useState } from 'react'
-import { Button, ErrorText, Field } from '../../ui/ui'
+import { Button } from '../../ui/ui'
 import { PickFiles } from '../files/pick'
-import { folderOf, pdfApi } from './api'
+import { folderOf } from './api'
 import type { EditMode, NewText } from './EditMode'
 import { isPicture } from './Pick'
 import { cssFamily } from './pictures'
 import { PanelHead, type PanelProps } from './Workspace'
 
-export default function EditPanel({ info, page, mode, setMode, apply, editMode, onClose }: PanelProps) {
-  const [find, setFind] = useState('')
-  const [replace, setReplace] = useState('')
-  const [error, setError] = useState<unknown>(null)
-  const [busy, setBusy] = useState(false)
+export default function EditPanel({ info, page, mode, setMode, editMode, onClose }: PanelProps) {
   // Which file picker is open: a picture to add, or one to replace with.
   const [picking, setPicking] = useState<'add' | 'replace' | null>(null)
   useEffect(() => {
@@ -57,19 +54,6 @@ export default function EditPanel({ info, page, mode, setMode, apply, editMode, 
           <Button icon="image" onClick={() => setPicking('add')}>Add a picture</Button>
         </div>
       )}
-      <h3>Find and replace</h3>
-      <form className="stack" onSubmit={async (e) => {
-        e.preventDefault()
-        setBusy(true)
-        setError(null)
-        await apply((etag, agreed) => pdfApi.edit(info.id, etag, [{ op: 'replace', find, text: replace }], agreed)).catch(setError)
-        setBusy(false)
-      }}>
-        <Field label="Find" value={find} onChange={(e) => setFind(e.target.value)} />
-        <Field label="Replace with" value={replace} onChange={(e) => setReplace(e.target.value)} />
-        <ErrorText error={error} />
-        <Button kind="primary" type="submit" busy={busy} disabled={!find}>Replace all</Button>
-      </form>
       {picking && (
         <PickFiles title={picking === 'add' ? 'Picture to add' : 'Replace with'} action={picking === 'add' ? 'Add' : 'Replace'} accept={isPicture}
           start={folderOf(info.path)} onClose={() => setPicking(null)}

@@ -169,8 +169,32 @@ func TestPDFWorkspaceTools(t *testing.T) {
 	if !strings.Contains(string(paras.raw), "Signed in Lagos.") {
 		t.Fatalf("paragraphs: %s", paras.raw)
 	}
+	var listed struct {
+		Paragraphs []struct {
+			Paragraph  int    `json:"paragraph"`
+			EditorText string `json:"editor_text"`
+		} `json:"paragraphs"`
+	}
+	if err := json.Unmarshal(paras.raw, &listed); err != nil {
+		t.Fatal(err)
+	}
+	k := slices.IndexFunc(listed.Paragraphs, func(p struct {
+		Paragraph  int    `json:"paragraph"`
+		EditorText string `json:"editor_text"`
+	}) bool {
+		return strings.Contains(p.EditorText, "Lagos")
+	})
+	if k < 0 {
+		t.Fatalf("paragraphs: %s", paras.raw)
+	}
+	lagosPara := listed.Paragraphs[k]
+	// Find and replace across the document is gone (it held an engine slot
+	// for minutes on a long PDF): the op is refused.
+	must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", id), map[string]any{"etag": etag2, "ops": []map[string]any{
+		{"op": "replace", "find": "Lagos", "text": "Abuja"}}}), 422)
 	r = must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", id), map[string]any{"etag": etag2, "ops": []map[string]any{
-		{"op": "replace", "find": "Lagos", "text": "Abuja"},
+		{"op": "edit_block", "page": 1, "paragraph": lagosPara.Paragraph, "before": lagosPara.EditorText,
+			"text": strings.ReplaceAll(lagosPara.EditorText, "Lagos", "Abuja")},
 		{"op": "add_text", "page": 1, "point": []float64{72, 300}, "text": "Added note", "size": 12},
 		{"op": "add_field", "page": 1, "type": "text", "rect": []float64{72, 400, 300, 420}, "name": "Reviewer"},
 	}}), 200)

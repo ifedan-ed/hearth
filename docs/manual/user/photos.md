@@ -40,8 +40,8 @@ Select a photo to open it.
 - Details shows the date and time with its zone, the file and its
   folder, the size, and the camera, lens and exposure.
 
-The viewer's buttons add the photo to favourites, archive or hide it,
-download it, or delete it.
+The viewer's buttons are Add to favourites, Details, Download and
+Delete. Archive and Hide are at the foot of Details.
 
 ## Marking favourites
 
@@ -50,13 +50,15 @@ Files.
 
 ## Archiving a photo
 
-Select Archive to take a photo out of the timeline. The file stays where
+Select Archive (in a photo's Details, or in the bar when photos are
+selected) to take a photo out of the timeline. The file stays where
 it is. Archived photos are listed under Archive, where Unarchive puts
 them back.
 
 ## Hiding a photo
 
-Select Hide to move a photo to Hidden. Unhide returns it to the
+Select Hide (in a photo's Details, or in the bar when photos are
+selected) to move a photo to Hidden. Unhide returns it to the
 timeline.
 
 > Note: Opening Hidden asks for your password again if you have not

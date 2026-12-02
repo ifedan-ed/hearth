@@ -2,14 +2,20 @@
 // signing electronically, archive timestamps, how long Hearth keeps its
 // records of signing requests, and a remote signing service (a QTSP,
 // through the Cloud Signature Consortium API) with a check of what it
-// offers (internal/signing/settings.go).
-import { useEffect, useState, type FormEvent } from 'react'
+// offers (internal/signing/settings.go); and the wording of the signing
+// mails, previewed as sent (MailWording.tsx).
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { Badge, Button, ErrorText, Loading, toast, useAction } from '../../ui/ui'
 import '../settings/settings.css'
 import { sapi, type SigningSettings } from './sapi'
 import './signing.css'
+
+// Mail wording (with the mail reader's frame code it previews in) loads
+// with its section, so the first page's list of what this screen needs
+// stays as it was.
+const MailWording = lazy(() => import('./MailWording').then((m) => ({ default: m.MailWording })))
 
 type Form = SigningSettings['settings']
 
@@ -69,6 +75,10 @@ export function SigningAdmin() {
       <Period label="Completed requests" value={form.keepCompletedDays} onChange={(d) => set({ keepCompletedDays: d })} />
       <Period label="Declined, cancelled or expired" value={form.keepClosedDays} onChange={(d) => set({ keepClosedDays: d })} />
       <Period label="Identity evidence" value={form.keepEvidenceDays} onChange={(d) => set({ keepEvidenceDays: d })} />
+      <h3>Mail wording</h3>
+      <Suspense fallback={<Loading />}>
+        <MailWording mails={data.mails} placeholders={data.placeholders} value={form.mailWording ?? {}} onChange={(mailWording) => set({ mailWording })} />
+      </Suspense>
       <h3>Remote signing service</h3>
       <label className="setting">
         <span className="setting-label"><strong>CSC API address</strong></span>
