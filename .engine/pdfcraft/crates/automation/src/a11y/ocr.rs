@@ -651,6 +651,24 @@ fn shared_file_names(targets: &[std::path::PathBuf]) -> Vec<String> {
     groups.into_values().filter(|(count, _)| *count > 1).flat_map(|(_, spellings)| spellings).collect()
 }
 
+#[cfg(test)]
+mod shared_output_name_tests {
+    use super::*;
+
+    #[test]
+    fn shared_output_names_follow_the_default_filesystem() {
+        let targets = |names: &[&str]| -> Vec<std::path::PathBuf> { names.iter().map(|n| std::path::Path::new("out").join(n)).collect() };
+        // A spelling that repeats is one shared name, listed once.
+        assert_eq!(shared_file_names(&targets(&["a.pdf", "b.pdf", "a.pdf"])), vec!["a.pdf".to_string()]);
+        assert!(shared_file_names(&targets(&["a.pdf", "b.pdf"])).is_empty());
+        // Case is ignored on Windows and macOS only; a trailing dot is ignored on Windows only.
+        let case = shared_file_names(&targets(&["scan.pdf", "Scan.PDF"]));
+        let dot = shared_file_names(&targets(&["scan.pdf", "scan.pdf."]));
+        assert_eq!(case.len(), if cfg!(any(windows, target_os = "macos")) { 2 } else { 0 }, "{case:?}");
+        assert_eq!(dot.len(), if cfg!(windows) { 2 } else { 0 }, "{dot:?}");
+    }
+}
+
 /// A picture's side in pixels, 1 to 100000.
 fn pixels(p: &Args, key: &str) -> Result<u32> {
     u32::try_from(p.int(key)?).ok().filter(|v| (1..=100_000).contains(v)).ok_or_else(|| Args::wrong(key, "a size in pixels"))
@@ -682,22 +700,4 @@ fn read_word(v: &Value) -> Result<pdfcraft_engine::ocr::ReadWord> {
     }
     let confidence = w.opt_num("conf")?.map(|c| (c * 100.0) as f32);
     Ok(pdfcraft_engine::ocr::ReadWord { text, quad: [[n[0], n[1]], [n[2], n[3]], [n[4], n[5]], [n[6], n[7]]], confidence })
-}
-
-#[cfg(test)]
-mod shared_output_name_tests {
-    use super::*;
-
-    #[test]
-    fn shared_output_names_follow_the_default_filesystem() {
-        let targets = |names: &[&str]| -> Vec<std::path::PathBuf> { names.iter().map(|n| std::path::Path::new("out").join(n)).collect() };
-        // A spelling that repeats is one shared name, listed once.
-        assert_eq!(shared_file_names(&targets(&["a.pdf", "b.pdf", "a.pdf"])), vec!["a.pdf".to_string()]);
-        assert!(shared_file_names(&targets(&["a.pdf", "b.pdf"])).is_empty());
-        // Case is ignored on Windows and macOS only; a trailing dot is ignored on Windows only.
-        let case = shared_file_names(&targets(&["scan.pdf", "Scan.PDF"]));
-        let dot = shared_file_names(&targets(&["scan.pdf", "scan.pdf."]));
-        assert_eq!(case.len(), if cfg!(any(windows, target_os = "macos")) { 2 } else { 0 }, "{case:?}");
-        assert_eq!(dot.len(), if cfg!(windows) { 2 } else { 0 }, "{dot:?}");
-    }
 }

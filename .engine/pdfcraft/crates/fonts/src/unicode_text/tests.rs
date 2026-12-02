@@ -183,7 +183,7 @@ fn mixed_scripts_and_numbers_keep_their_order() {
     assert!(line.rtl);
     let drawn = copied(&line);
     // Left to right on the page: the Latin word, the number, then the Arabic (read from the right).
-    assert!(drawn.starts_with("Smith 123") || drawn.starts_with("Smith"), "{drawn}");
+    assert!(drawn.starts_with("Smith 123") || drawn.starts_with("Smith") , "{drawn}");
     assert!(drawn.contains("123"), "digits stay in order: {drawn}");
     let faces: std::collections::BTreeSet<usize> = line.glyphs.iter().map(|g| g.face).collect();
     assert_eq!(faces, [0, 1].into(), "Inter and IBM Plex Sans Arabic");

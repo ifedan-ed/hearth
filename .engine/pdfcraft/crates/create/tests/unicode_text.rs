@@ -64,20 +64,9 @@ fn every_script_is_set_from_the_faces_as_subsets() {
     let doc = Document::open(Arc::new(bytes)).unwrap();
     let fonts: Vec<String> = doc
         .scan_objects()
-        .filter_map(|(_, o)| {
-            o.as_dict()
-                .filter(|d| d.name(b"Subtype") == Some(&b"Type0"[..]))
-                .and_then(|d| d.name(b"BaseFont").map(|b| String::from_utf8_lossy(b).into_owned()))
-        })
+        .filter_map(|(_, o)| o.as_dict().filter(|d| d.name(b"Subtype") == Some(&b"Type0"[..])).and_then(|d| d.name(b"BaseFont").map(|b| String::from_utf8_lossy(b).into_owned())))
         .collect();
-    for face in [
-        "Inter-Regular",
-        "IBMPlexSansArabic-Regular",
-        "NotoSansHebrew-Regular",
-        "NotoSansDevanagari-Regular",
-        "NotoSansCJKsc-Regular",
-        "NotoEmoji-Regular",
-    ] {
+    for face in ["Inter-Regular", "IBMPlexSansArabic-Regular", "NotoSansHebrew-Regular", "NotoSansDevanagari-Regular", "NotoSansCJKsc-Regular", "NotoEmoji-Regular"] {
         assert!(fonts.iter().any(|f| f.ends_with(&format!("+{face}"))), "{face}: {fonts:?}");
     }
     let c = &contents(&doc)[0];
@@ -103,8 +92,7 @@ fn chinese_wraps_between_characters_and_shares_its_font_across_pages() {
     let rows: usize = pages.iter().map(|c| starts(c).len()).sum();
     // 5,600 characters of 12 points in 468-point rows: about 39 a row.
     assert!(rows > 100, "{rows} rows");
-    let programs =
-        doc.scan_objects().filter(|(_, o)| matches!(o.as_ref(), Object::Stream(s) if s.dict.name(b"Subtype") == Some(&b"CIDFontType0C"[..]))).count();
+    let programs = doc.scan_objects().filter(|(_, o)| matches!(o.as_ref(), Object::Stream(s) if s.dict.name(b"Subtype") == Some(&b"CIDFontType0C"[..]))).count();
     assert_eq!(programs, 1, "one CJK subset for every page");
 }
 

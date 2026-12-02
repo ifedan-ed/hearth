@@ -2186,14 +2186,11 @@ fn a_composite_truetype_without_to_unicode_reads_by_glyph_names() {
     cid.set(b"Subtype".to_vec(), Object::name("CIDFontType2"));
     cid.set(b"FontDescriptor".to_vec(), Object::Dict(descriptor));
     cid.set(b"CIDToGIDMap".to_vec(), Object::Ref(map));
-    let composite = font(
-        &mut doc,
-        vec![
-            ("Subtype", Object::name("Type0")),
-            ("Encoding", Object::name("Identity-H")),
-            ("DescendantFonts", Object::Array(vec![Object::Dict(cid)])),
-        ],
-    );
+    let composite = font(&mut doc, vec![
+        ("Subtype", Object::name("Type0")),
+        ("Encoding", Object::name("Identity-H")),
+        ("DescendantFonts", Object::Array(vec![Object::Dict(cid)])),
+    ]);
     let m = Metrics::from_dict(&doc, &composite);
     assert_eq!(m.text_of(1).as_deref(), Some("A"));
     assert_eq!(m.text_of(2).as_deref(), Some("Ä"));
@@ -2225,10 +2222,11 @@ fn a_one_byte_composite_truetype_without_names_reads_its_codes() {
     cid.set(b"Subtype".to_vec(), Object::name("CIDFontType2"));
     cid.set(b"FontDescriptor".to_vec(), Object::Dict(descriptor));
     cid.set(b"CIDToGIDMap".to_vec(), Object::Ref(map));
-    let composite = font(
-        &mut doc,
-        vec![("Subtype", Object::name("Type0")), ("Encoding", Object::Ref(cmap)), ("DescendantFonts", Object::Array(vec![Object::Dict(cid)]))],
-    );
+    let composite = font(&mut doc, vec![
+        ("Subtype", Object::name("Type0")),
+        ("Encoding", Object::Ref(cmap)),
+        ("DescendantFonts", Object::Array(vec![Object::Dict(cid)])),
+    ]);
     let m = Metrics::from_dict(&doc, &composite);
     assert_eq!(m.decode(b"Dear Doctor"), "Dear Doctor");
     assert_eq!(m.text_of(0x92).as_deref(), Some("\u{2019}"), "Windows' right quote");

@@ -8,63 +8,17 @@
 // WebKit as an iPhone records it (AAC in MP4).
 // Screenshots tp1-tp8.
 import { readFileSync } from 'node:fs'
-import { chromium, expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
+import { chromium, expect, test } from '@playwright/test'
 import { dropFiles, dropTree, holdDrag, stopDrag } from './drop'
-import { isPhone, makeUser, password, shot, signIn, signedIn, unique, uploadFile, watchPolicy } from './helpers'
+import { isPhone, shot, uploadFile } from './helpers'
+import { pair as makePair, plus } from './talkpair'
+
+// pair: Ada and Ben in a chat (talkpair.ts); mic gives both the microphone.
+const pair = (browser: Parameters<typeof makePair>[0], baseURL: string, info: Parameters<typeof makePair>[2], tag: string, mic = false) =>
+  makePair(browser, baseURL, info, tag, mic ? { permissions: ['microphone'] } : {})
 
 // A 1 x 1 PNG.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
-
-async function person(browser: Browser, info: TestInfo, login: string, mic = false) {
-  const ctx = await browser.newContext({ ...info.project.use, ...(mic ? { permissions: ['microphone'] } : {}) })
-  const page = await ctx.newPage()
-  page.on('pageerror', (e) => console.log(`[${login}] ${e.message}`))
-  watchPolicy(page)
-  await signIn(page, login, password)
-  await signedIn(page)
-  return { ctx, page }
-}
-
-async function openTalk(page: Page) {
-  await page.goto('/talk')
-  await expect(page.getByRole('list', { name: 'Chats' }).or(page.getByText('No chats yet'))).toBeVisible()
-}
-
-async function startWith(page: Page, login: string, name: string) {
-  await page.getByRole('button', { name: 'New', exact: true }).first().click()
-  await page.getByRole('menuitem', { name: 'New chat' }).click()
-  const dlg = page.getByRole('dialog', { name: 'New chat' })
-  await dlg.getByLabel('Find people').fill(login)
-  await dlg.getByRole('option').filter({ hasText: name }).getByRole('button').click()
-  await dlg.getByRole('button', { name: 'Start' }).click()
-  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
-}
-
-async function plus(page: Page, item: string) {
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
-  await page.getByRole('menuitem', { name: item }).click()
-}
-
-async function pair(browser: Browser, baseURL: string, info: TestInfo, tag: string, mic = false) {
-  const a = unique(info, `${tag}a`)
-  const b = unique(info, `${tag}b`)
-  const adaName = `Ada ${a}`
-  const benName = `Ben ${b}`
-  await makeUser(baseURL, a, { displayName: adaName })
-  await makeUser(baseURL, b, { displayName: benName })
-  const ada = await person(browser, info, a, mic)
-  const ben = await person(browser, info, b, mic)
-  await openTalk(ben.page)
-  await openTalk(ada.page)
-  await startWith(ada.page, b, benName)
-  const box = ada.page.getByRole('textbox', { name: 'Message' })
-  await box.fill('Hi')
-  if (isPhone(info)) await ada.page.getByRole('button', { name: 'Send', exact: true }).click()
-  else await box.press('Enter')
-  await ben.page.getByRole('listitem').filter({ hasText: adaName }).click()
-  await expect(ben.page.locator('.talk-msg').filter({ hasText: 'Hi' })).toBeVisible()
-  return { a, b, ada, ben, adaName, benName }
-}
 
 test('talk: the + menu, files and documents in the chat, the details\' media', async ({ browser, baseURL }, info) => {
   test.setTimeout(240_000)
@@ -96,12 +50,17 @@ test('talk: the + menu, files and documents in the chat, the details\' media', a
   await expect(shared).toBeVisible()
   await shot(ben.page, info, 'tp4-shared-card')
 
-  // A new text document, made in Ada's Talk folder, shared and opened.
+  // A new text document, made in Ada's Talk folder, shared and opened
+  // over the chat; closing it is back in the chat.
   await plus(ada.page, 'New text document')
   const nd = ada.page.getByRole('dialog', { name: 'New Markdown file' })
   await nd.getByLabel('Name').fill('Minutes')
   await nd.getByRole('button', { name: 'Create' }).click()
-  await expect(ada.page).toHaveURL(/\/files\//)
+  const minutes = ada.page.getByRole('dialog', { name: 'Minutes.md' })
+  await expect(minutes).toBeVisible()
+  await expect(ada.page).toHaveURL(/\/talk\/r\/\d+$/)
+  await minutes.getByRole('button', { name: 'Close' }).click()
+  await expect(minutes).toBeHidden()
   await expect(ben.page.locator('.talk-card').filter({ hasText: 'Minutes.md' })).toBeVisible()
 
   // The details: Media has the picture, Files the file, the card and the document.
@@ -115,7 +74,8 @@ test('talk: the + menu, files and documents in the chat, the details\' media', a
   await shared.first().scrollIntoViewIfNeeded().catch(() => {})
   await details.getByRole('button', { name: 'Close sidebar' }).click()
   await shared.click()
-  await expect(ben.page).toHaveURL(/\/files\//)
+  await expect(ben.page.getByRole('dialog', { name: 'Report.txt' })).toBeVisible()
+  await expect(ben.page).toHaveURL(/\/talk\/r\/\d+$/)
   for (const p of [ada, ben]) await p.ctx.close()
 })
 

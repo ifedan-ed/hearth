@@ -7,13 +7,12 @@ import { lazy, memo, Suspense, useEffect, useState } from 'react'
 import { navigate } from '../../../lib/router'
 import { Icon, type IconName } from '../../../ui/icons'
 import { call } from '../crypt'
-import { me } from '../store'
+import { useOpenCard } from '../openctx'
 import type { Card, FileRef, Gif, Pic, Rich as RichT } from './types'
 import './media.css'
 
-// The voice player and a whiteboard's editor: chunks of their own.
+// The voice player: a chunk of its own.
 const VoicePlayer = lazy(() => import('./Voice'))
-const SketchOpen = lazy(() => import('./SketchOpen'))
 
 // GIPHY's media hosts: a GIF is drawn only from there, so a member cannot
 // make the others' browsers load an address of their choosing (the page's
@@ -123,24 +122,22 @@ const cardIcons: Record<Card['kind'], IconName> = {
   file: 'file', document: 'doc', sketch: 'sketch', note: 'notes', task: 'checkSquare', event: 'calendar', deck: 'deck', talk: 'chat', link: 'link',
 }
 
-// CardView is a link to something in Hearth; a press opens it there (a
-// whiteboard opens in its editor here).
+// CardView is a link to something in Hearth; a press opens it over the
+// chat (openctx.ts: a file in its editor or viewer, a whiteboard in the
+// sketch editor) or, outside a chat, at its address.
 export function CardView({ c }: { c: Card }) {
-  const [sketch, setSketch] = useState(false)
+  const openCard = useOpenCard()
   const icon = c.kind === 'file' || c.kind === 'document' ? fileIcon(c.mime ?? '', c.title) : cardIcons[c.kind]
   const open = () => {
-    if (c.kind === 'sketch' && c.path && c.by === me()) setSketch(true)
+    if (openCard) openCard(c)
     else if (/^\/(?!\/)/.test(c.url)) navigate(c.url)
   }
   return (
-    <>
-      <button type="button" className="talk-card" onClick={open}>
-        <Icon name={icon} size={28} />
-        <span className="talk-file-text"><span className="talk-file-name">{c.title}</span>{c.sub && <span className="talk-file-sub">{c.sub}</span>}</span>
-        <Icon name="chevron" size={18} />
-      </button>
-      {sketch && c.path && <Suspense fallback={null}><SketchOpen path={c.path} title={c.title} onClose={() => setSketch(false)} /></Suspense>}
-    </>
+    <button type="button" className="talk-card" onClick={open}>
+      <Icon name={icon} size={28} />
+      <span className="talk-file-text"><span className="talk-file-name">{c.title}</span>{c.sub && <span className="talk-file-sub">{c.sub}</span>}</span>
+      <Icon name="chevron" size={18} />
+    </button>
   )
 }
 

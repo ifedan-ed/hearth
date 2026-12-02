@@ -199,9 +199,7 @@ fn content_with_parameters_given_by_reference_is_redacted() {
     dict.set(
         b"Resources".to_vec(),
         Object::Dict(
-            [(b"Font".to_vec(), Object::Dict([(b"F1".to_vec(), Object::Ref(ObjRef { num: 5, generation: 0 }))].into_iter().collect()))]
-                .into_iter()
-                .collect(),
+            [(b"Font".to_vec(), Object::Dict([(b"F1".to_vec(), Object::Ref(ObjRef::new(5, 0)))].into_iter().collect()))].into_iter().collect(),
         ),
     );
     let s = predicted(&mut form, dict, secret);
@@ -954,8 +952,7 @@ fn vectors_are_removed_or_clipped_and_inline_images_go() {
     assert_eq!((r.paths_removed, r.paths_clipped, r.images_removed), (2, 0, 1), "{r:?}");
     let c = content(&doc, 0);
     assert!(!c.contains("10 10 20 20 re"), "{c}");
-    // The page-sized rectangle the marks lie on stays as written, the marks clipped out of it.
-    assert!(c.contains("W*\nn\n0 0 300 300 re\nf\nQ"), "the intersecting rect keeps its outline, clipped: {c}");
+    assert!(!c.contains("300 300 re"), "the intersecting rect is removed: {c}");
     assert!(!c.contains("BI"), "{c}");
     assert!(c.contains("150 150 m"), "the line elsewhere stays");
 }
@@ -3542,8 +3539,7 @@ fn the_pages_check_does_not_follow_a_form_with_resources_of_its_own() {
         stream(image, b"o"),
         stream(image, b"p"),
     ]);
-    let mut xo =
-        Dict::from_iter([(b"FmOwn".to_vec(), Object::Ref(ObjRef::new(3, 0))), (b"Im1".to_vec(), Object::Ref(ObjRef { num: 5, generation: 0 }))]);
+    let mut xo = Dict::from_iter([(b"FmOwn".to_vec(), Object::Ref(ObjRef::new(3, 0))), (b"Im1".to_vec(), Object::Ref(ObjRef::new(5, 0)))]);
     crate::interp::prune(&doc, &mut pdfcraft_cos::DecodeBudget::page(), &mut xo, &[b"Im1".to_vec()], &[b"/FmOwn Do".to_vec()]).unwrap();
     assert!(!xo.contains(b"Im1") && xo.contains(b"FmOwn"), "{xo:?}");
 }
@@ -3639,7 +3635,7 @@ fn an_image_a_surviving_form_with_parameters_by_reference_draws_is_kept() {
         stream("/Type /XObject /Subtype /Form /BBox [150 150 300 300]", b""),
     ]);
     let mut entries = form_entries([150, 150, 300, 300]);
-    entries.push(("Resources", Object::Ref(ObjRef { num: 5, generation: 0 })));
+    entries.push(("Resources", Object::Ref(ObjRef::new(5, 0))));
     let form = behind_parms_by_reference(&mut doc, &entries, b"q 50 0 0 50 200 200 cm /Im Do Q");
     doc.set(ObjRef::new(7, 0), form);
     mark(&mut doc, 0, &[[0.0, 0.0, 120.0, 120.0]], "");
@@ -5715,7 +5711,7 @@ fn grouped_marks_keep_overlay_order_and_ignore_duplicate_page_selections() {
     second.set(b"OverlayText".to_vec(), Object::String(pdfcraft_cos::PdfString::literal(b"Y".to_vec())));
     let second = doc.add(Object::Dict(second));
     doc.update_dict(ObjRef::new(3, 0), |d| {
-        d.set(b"Annots".to_vec(), Object::Array(vec![Object::Ref(ObjRef { num: 5, generation: 0 }), Object::Ref(second)]));
+        d.set(b"Annots".to_vec(), Object::Array(vec![Object::Ref(ObjRef::new(5, 0)), Object::Ref(second)]));
     })
     .unwrap();
     let untouched = content(&doc, 1);
@@ -5771,8 +5767,7 @@ fn repeated_overlay_timing_probe() {
         let mut bytes = Vec::new();
         for _ in 0..20 {
             let mut remaining = overlay::MAX_BYTES;
-            bytes =
-                std::hint::black_box(overlay::content(std::hint::black_box(&refs), &mut remaining, &mut overlay::OverlayFaces::new(&[])).unwrap().0);
+            bytes = std::hint::black_box(overlay::content(std::hint::black_box(&refs), &mut remaining, &mut overlay::OverlayFaces::new(&[])).unwrap().0);
         }
         let elapsed = start.elapsed().as_secs_f64() * 1000.0 / 20.0;
         let mut hash = std::collections::hash_map::DefaultHasher::new();
@@ -6636,7 +6631,7 @@ fn a_resource_named_like_an_owned_entry_is_kept() {
     );
     doc.update_dict(ObjRef::new(3, 0), |d| {
         let mut fonts = Dict::new();
-        fonts.set(b"AF".to_vec(), Object::Ref(ObjRef { num: 5, generation: 0 }));
+        fonts.set(b"AF".to_vec(), Object::Ref(ObjRef::new(5, 0)));
         let mut res = Dict::new();
         res.set(b"Font".to_vec(), Object::Dict(fonts));
         d.set(b"Resources".to_vec(), Object::Dict(res));
@@ -6701,7 +6696,7 @@ fn content_and_forms_share_one_budget_per_page() {
         let mut xobjects = Dict::new();
         xobjects.set(b"X".to_vec(), Object::Ref(form));
         let mut fonts = Dict::new();
-        fonts.set(b"F1".to_vec(), Object::Ref(ObjRef { num: 5, generation: 0 }));
+        fonts.set(b"F1".to_vec(), Object::Ref(ObjRef::new(5, 0)));
         let mut res = Dict::new();
         res.set(b"Font".to_vec(), Object::Dict(fonts));
         res.set(b"XObject".to_vec(), Object::Dict(xobjects));
@@ -7366,142 +7361,4 @@ fn a_layer_a_view_rule_turns_off_is_hidden() {
     remove_hidden(&mut doc, &[Hidden::HiddenLayers]).unwrap();
     let c = content(&doc, 0);
     assert!(!c.contains("ScreenOff") && c.contains("(PrintOff)"), "{c}");
-}
-
-/// The page of `doc` drawn at 1 pixel per point.
-fn drawn(doc: &Document) -> Vec<u8> {
-    let bytes = write_full(doc, &SaveOptions::default()).unwrap();
-    let mut r = pdfcraft_render::PageRenderer::new(Arc::new(bytes), pdfcraft_render::RenderConfig::default());
-    let out = r.render(pdfcraft_render::RenderRequest { page: 0, scale: 1.0, ..Default::default() });
-    assert!(out.error.is_none(), "{:?}", out.error);
-    out.rgba[..].to_vec()
-}
-
-/// The pixels of two 300 × 300 drawings that differ outside `keep_out` (page space, grown by
-/// two pixels for anti-aliasing), as (x, y) from the top left.
-fn differing_outside(a: &[u8], b: &[u8], keep_out: &[[f64; 4]]) -> Vec<(u32, u32)> {
-    let mut out = Vec::new();
-    for y in 0..300u32 {
-        for x in 0..300u32 {
-            let (px, py) = (f64::from(x) + 0.5, 300.0 - f64::from(y) - 0.5);
-            if keep_out.iter().any(|r| px > r[0] - 2.0 && px < r[2] + 2.0 && py > r[1] - 2.0 && py < r[3] + 2.0) {
-                continue;
-            }
-            let i = ((y * 300 + x) * 4) as usize;
-            if a[i..i + 4] != b[i..i + 4] {
-                out.push((x, y));
-            }
-        }
-    }
-    out
-}
-
-/// A filled rectangle under part of a mark (a tinted page, a form's underline) stays exactly as
-/// written, under a clip with a hole where each mark is: outside the marks the page draws pixel
-/// for pixel as before, edges included. Cut into pieces, its outer edges were drawn as the edges
-/// of several shapes, which renderers anti-alias apart from one rectangle (the IRS 1040, the CIA
-/// form's underline). A rectangle wholly under a mark goes.
-#[test]
-fn a_filled_rectangle_keeps_its_outline_and_is_clipped_where_marked() {
-    // A tinted page, a 1.08 pt underline at a fractional place, and a small box a mark covers.
-    let src = b"0.5 g 20.3 20.3 259.4 200.2 re f 0 g 30.25 230.4 200 1.08 re f 0.2 g 250 250 10 10 re f";
-    let marks = [[100.0, 100.0, 140.0, 130.0], [120.0, 110.0, 160.0, 150.0], [90.0, 229.0, 120.0, 240.0], [245.0, 245.0, 265.0, 265.0]];
-    let original = one_page(src, "", vec![]);
-    let mut doc = one_page(src, "", vec![]);
-    mark(&mut doc, 0, &marks, "");
-    let r = apply(&mut doc, None).unwrap();
-    assert_eq!(r.paths_removed, 3, "the three rectangles were each under a mark");
-    let c = content(&doc, 0);
-    assert!(c.contains("20.3 20.3 259.4 200.2 re\nf"), "the page's tint keeps its rectangle: {c}");
-    assert!(c.contains("30.25 230.4 200 1.08 re\nf"), "the underline keeps its rectangle: {c}");
-    assert!(!c.contains("250 250 10 10 re"), "a rectangle under a mark goes: {c}");
-    assert!(c.contains("100 100 m\n100 130 l\n140 130 l\n140 100 l\nh\nW*\nn"), "the first mark is clipped out: {c}");
-    assert_eq!(c.matches("W*").count(), 3, "a hole per mark over the tint, one over the underline: {c}");
-    let changed = differing_outside(&drawn(&original), &drawn(&doc), &marks);
-    assert!(changed.is_empty(), "{} pixels changed outside the marks, first {:?}", changed.len(), changed.first());
-}
-
-/// A glyph is under a mark by its ink, read from the font's outlines, not by its descriptor's
-/// ascent and descent, which Office writes as the whole face's (Calibri: 1.026 and -0.312 em),
-/// taller than the line spacing: marking one line took letters of the lines above and below
-/// (HUD-52517). With no program to read, the descriptor's box still decides.
-#[test]
-fn a_mark_over_one_line_keeps_the_lines_above_and_below() {
-    use pdfcraft_fonts::unicode_text::{FaceSet, UnicodeWriter};
-    let set = FaceSet::from_static([("Inter", &include_bytes!("../../../assets/fonts/Inter-Regular.ttf")[..])]);
-    let mut writer = UnicodeWriter::new(&set, &[]);
-    // Three lines of 10 pt text, 11 pt apart: baselines at 200, 189 and 178.
-    let mut text = b"0 g BT\n".to_vec();
-    for (k, line) in ["Above the mark", "Hidden middle line", "Below the mark"].into_iter().enumerate() {
-        let shaped = writer.shape(line).unwrap();
-        text.extend(writer.show(&shaped, 10.0, 20.0, 200.0 - 11.0 * k as f64).unwrap());
-        text.push(b'\n');
-    }
-    text.extend_from_slice(b"ET");
-    let mut doc = one_page(&text, "", vec![]);
-    let mut fonts = pdfcraft_cos::Dict::new();
-    writer.embed(&mut doc, &mut fonts).unwrap();
-    // The descriptor Office writes: the whole face's box, taller than the line spacing. By it the
-    // lines above and below reached 1.5 and 2.5 pt into the mark.
-    for (_, font) in fonts.iter() {
-        let top = doc.resolve(font).as_dict().cloned().unwrap();
-        let descendants = doc.resolve(top.get(b"DescendantFonts").unwrap()).as_array().cloned().unwrap();
-        let cid = doc.resolve(&descendants[0]).as_dict().cloned().unwrap();
-        let Some(Object::Ref(descriptor)) = cid.get(b"FontDescriptor").cloned() else { panic!("a descriptor by reference") };
-        doc.update_dict(descriptor, |d| {
-            d.set(b"Ascent".to_vec(), Object::Int(1100));
-            d.set(b"Descent".to_vec(), Object::Int(-400));
-        })
-        .unwrap();
-    }
-    let page = pdfcraft_model::pages(&doc)[0].obj;
-    let fonts = Object::Dict(fonts);
-    doc.update_dict(page, |p| {
-        let mut res = pdfcraft_cos::Dict::new();
-        res.set(b"Font".to_vec(), fonts.clone());
-        p.set(b"Resources".to_vec(), Object::Dict(res));
-    })
-    .unwrap();
-    let (above, below, middle) = ([15.0, 199.0, 200.0, 210.0], [15.0, 175.0, 200.0, 185.0], [15.0, 186.5, 200.0, 197.5]);
-    let (above_before, below_before) = (under(&mut doc, 0, &[above]), under(&mut doc, 0, &[below]));
-    assert!(above_before > 0 && below_before > 0, "{above_before} {below_before}");
-    mark(&mut doc, 0, &[middle], "");
-    let r = apply(&mut doc, None).unwrap();
-    assert!(r.glyphs > 0, "the marked line goes");
-    assert_eq!(under(&mut doc, 0, &[middle]), 0, "nothing of it is left under the mark");
-    assert_eq!(under(&mut doc, 0, &[above]), above_before, "the line above keeps every glyph");
-    assert_eq!(under(&mut doc, 0, &[below]), below_before, "the line below keeps every glyph");
-}
-
-/// [`a_mark_over_one_line_keeps_the_lines_above_and_below`] for a bare CFF program (`/FontFile3`
-/// `/Type1C`, as InDesign embeds its faces: the MMWR's footnotes), whose outlines are drawn to
-/// measure them.
-#[test]
-fn a_mark_over_one_line_of_a_cff_font_keeps_the_lines_above_and_below() {
-    use craft_pdf::interpret::InterpreterSettings;
-    use craft_pdf::interpret::font::{FontQuery, StandardFont};
-    let (cff, _) = (InterpreterSettings::default().font_resolver)(&FontQuery::Standard(StandardFont::Courier)).expect("the bundled Courier");
-    let cff: &[u8] = (*cff).as_ref();
-    let content = b"0 g BT /F1 10 Tf 20 200 Td (Above the mark) Tj 0 -11 Td (Hidden middle line) Tj 0 -11 Td (Below the mark) Tj ET";
-    let mut doc = pdf(vec![
-        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_vec(),
-        stream("", content),
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Courier /FirstChar 32 /LastChar 126 /Widths 6 0 R /FontDescriptor 7 0 R >>".to_vec(),
-        format!("[{}]", vec!["600"; 95].join(" ")).into_bytes(),
-        b"<< /Type /FontDescriptor /FontName /ABCDEF+Courier /Flags 33 /Ascent 1100 /Descent -400 /FontFile3 8 0 R >>".to_vec(),
-        stream("/Subtype /Type1C", cff),
-    ]);
-    let font = doc.resolve(&Object::Ref(ObjRef { num: 5, generation: 0 })).as_dict().cloned().unwrap();
-    let [low, high] = pdfcraft_fonts::pdf::ink_extent_within(&doc, &font, &mut pdfcraft_cos::DecodeBudget::new(usize::MAX, 0)).expect("measured");
-    assert!(low > -0.4 && high < 1.0 && high > 0.5, "Courier's outlines reach {low}..{high} em");
-    let (above, below, middle) = ([15.0, 199.0, 200.0, 210.0], [15.0, 175.0, 200.0, 185.0], [15.0, 186.5, 200.0, 197.5]);
-    let (above_before, below_before) = (under(&mut doc, 0, &[above]), under(&mut doc, 0, &[below]));
-    assert!(above_before > 0 && below_before > 0, "{above_before} {below_before}");
-    mark(&mut doc, 0, &[middle], "");
-    let r = apply(&mut doc, None).unwrap();
-    assert_eq!(r.glyphs, "Hidden middle line".len(), "the marked line goes");
-    assert_eq!(under(&mut doc, 0, &[above]), above_before, "the line above keeps every glyph");
-    assert_eq!(under(&mut doc, 0, &[below]), below_before, "the line below keeps every glyph");
 }

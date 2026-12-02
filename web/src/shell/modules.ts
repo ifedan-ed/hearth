@@ -123,7 +123,10 @@ export type NewFileEntry = {
   dialog?: Lazy<NewFileDialogProps>
   visible?: (b: Boot) => boolean
 }
-export type OpenWithProps = { item: Item; items: Item[]; onOpen: (it: Item) => void; onClose: () => void; onDetails: (it: Item) => void }
+// from: where the file was opened from when that is not Files (a Talk
+// chat); an opener that leaves for an address of its own (Office) returns
+// there, one drawn over the page just calls onClose.
+export type OpenWithProps = { item: Item; items: Item[]; onOpen: (it: Item) => void; onClose: () => void; onDetails: (it: Item) => void; from?: string }
 export type OpenWith = { id: string; order: number; accepts: (it: Item) => boolean; component: Lazy<OpenWithProps>; prepare?: (it: Item, when: 'press' | 'open') => void }
 export type FileListed = { id: string; accepts: (it: Item) => boolean; run: (items: Item[]) => void }
 export type DetailSectionProps = { item: Item; onChanged: () => void }

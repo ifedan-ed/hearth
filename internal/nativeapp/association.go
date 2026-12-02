@@ -20,10 +20,9 @@ import (
 // installed they go to it, otherwise to the website. Included: public
 // links (/s/<token>), Files, its folders and files and the reader
 // (/files/..., the old /reader addresses), Talk's rooms (/talk/r/<id>),
-// the calendar (/calendar/<view>/<day>), and the app's own sign-in link
-// (/app/signin/code, from a sign-in begun in the app). Mail is not
-// among them: the native apps have no Mail, so its links (/mail,
-// /mail?open=...) stay in the browser.
+// mail (/mail?open=...), the calendar (/calendar/<view>/<day>), and the
+// app's own sign-in link (/app/signin/code, from a sign-in begun in
+// the app).
 //
 // Excluded, and named first because Apple reads the components in order
 // and the first match decides: the API, WebDAV and Nextcloud's
@@ -52,6 +51,8 @@ var linkPaths = []map[string]any{
 	{"/": "/reader/*", "comment": "the reader's old addresses"},
 	{"/": "/talk", "comment": "Talk"},
 	{"/": "/talk/*", "comment": "a Talk room"},
+	{"/": "/mail", "comment": "Mail, and a message (?open=)"},
+	{"/": "/mail/*", "comment": "Mail's views"},
 	{"/": "/calendar", "comment": "Calendar"},
 	{"/": "/calendar/*", "comment": "a day or an event in Calendar"},
 	{"/": "/app/signin/*", "comment": "a sign-in link of a sign-in begun in the app"},

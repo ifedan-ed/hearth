@@ -151,10 +151,7 @@ impl Automation {
             None => (0..self.doc(a)?.info.pages.len()).collect(),
         };
         let how = if tool == "page_turn" {
-            Reframe::Turn {
-                degrees: a.opt_num("degrees")?.ok_or_else(|| ToolError::InvalidArgs("degrees is required".into()))?,
-                shrink: a.opt_bool("shrink")?.unwrap_or(false),
-            }
+            Reframe::Turn { degrees: a.opt_num("degrees")?.ok_or_else(|| ToolError::InvalidArgs("degrees is required".into()))?, shrink: a.opt_bool("shrink")?.unwrap_or(false) }
         } else {
             let (width, height) = match (a.opt_str("paper")?, a.opt_num("width")?, a.opt_num("height")?) {
                 (Some("a4"), None, None) => (595.276, 841.89),
