@@ -1144,13 +1144,17 @@ mod tests {
 
     #[test]
     fn text_applying_would_refuse_is_caught_in_the_dialog() {
+        // Since text in any script is drawn from the installed faces (Hearth patch 0014), only
+        // text they can't draw is refused; with no face for it, the standard fonts decide.
+        let faces_draw = |t: &str| pdfcraft_fonts::unicode_text::UnicodeWriter::new(pdfcraft_fonts::unicode_text::faces(), &[]).check(t).is_ok();
+        let refused = |t: &str, c: char| if faces_draw(t) { None } else { Some(c) };
         let mut d = MarksDraft::default();
         d.hf.text[5] = "Страница <<1>> из <<n>> / Page <<1>> of <<n>>".into();
-        assert_eq!(undrawable(MarkKind::HeaderFooter, &d), Some('С'), "#2013: refused before OK, not after");
+        assert_eq!(undrawable(MarkKind::HeaderFooter, &d), refused(&d.hf.text[5], 'С'), "#2013: refused before OK, not after");
         d.hf.text[5] = "Page <<1>> of <<n>> — café".into();
         assert_eq!(undrawable(MarkKind::HeaderFooter, &d), None);
         d.wm.text = "ΑΠΟΡΡΗΤΟ".into();
-        assert_eq!(undrawable(MarkKind::Watermark, &d), Some('Α'));
+        assert_eq!(undrawable(MarkKind::Watermark, &d), refused(&d.wm.text, 'Α'));
         d.use_file = true;
         assert_eq!(undrawable(MarkKind::Watermark, &d), None, "a picture watermark draws no text");
         assert_eq!(undrawable(MarkKind::Background, &d), None);

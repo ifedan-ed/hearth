@@ -215,7 +215,8 @@ fn comb_fields_and_list_boxes_draw_other_scripts() {
         assert!(bases.contains(&face.to_string()), "{face}: {bases:?}");
     }
     // Western options and fields are drawn in Helvetica as before.
-    let mut western = form_with(&[("city".into(), "/FT /Ch /Opt [(Lagos) (Abuja)]".into()), ("code".into(), "/FT /Tx /Ff 16777216 /MaxLen 4".into())]);
+    let mut western =
+        form_with(&[("city".into(), "/FT /Ch /Opt [(Lagos) (Abuja)]".into()), ("code".into(), "/FT /Tx /Ff 16777216 /MaxLen 4".into())]);
     set_value(&mut western, "city", &FieldValue::Choice(vec!["Abuja".into()])).unwrap();
     set_value(&mut western, "code", &FieldValue::Text("AB12".into())).unwrap();
     assert_eq!(appearance(&western, "city").1, ["Helvetica"]);
