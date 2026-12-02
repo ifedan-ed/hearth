@@ -429,7 +429,10 @@ pub fn reading_blocks_checked(doc: &Document, page: usize) -> Result<ReadingBloc
             b.rows
                 .iter()
                 .filter_map(|row| {
-                    row.iter().filter_map(|i| lines.get(*i)).map(|l| l.rect).reduce(|a, r| [a[0].min(r[0]), a[1].min(r[1]), a[2].max(r[2]), a[3].max(r[3])])
+                    row.iter()
+                        .filter_map(|i| lines.get(*i))
+                        .map(|l| l.rect)
+                        .reduce(|a, r| [a[0].min(r[0]), a[1].min(r[1]), a[2].max(r[2]), a[3].max(r[3])])
                 })
                 .collect()
         })

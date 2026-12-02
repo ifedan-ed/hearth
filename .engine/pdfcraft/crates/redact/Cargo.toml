@@ -35,3 +35,7 @@ pdfcraft-testkit = { workspace = true }
 # The redacted page is rendered in `tests::a_page_whose_pruned_pattern_is_still_selected_renders`:
 # layer 3 from layer 4, a dev dependency only.
 pdfcraft-render = { workspace = true }
+# The renderer's bundled bare CFF face (its Courier stand-in), embedded as a Type1C program in
+# `tests::a_mark_over_one_line_of_a_cff_font_keeps_the_lines_above_and_below`; already built
+# with these features for pdfcraft-render.
+craft-pdf = { workspace = true, features = ["raster"] }
