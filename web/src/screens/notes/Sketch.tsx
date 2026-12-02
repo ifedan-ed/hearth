@@ -43,9 +43,12 @@ type Props = {
   path?: string
   create?: (png: Blob) => Promise<string>
   onClose: () => void
+  // title: the whiteboard's name for its bar (a chat's whiteboard is a
+  // file of its own); "Sketch" when absent.
+  title?: string
 }
 
-export default function SketchEditor({ path: start, create, onClose }: Props) {
+export default function SketchEditor({ path: start, create, onClose, title }: Props) {
   const [path, setPath] = useState(start)
   const pathRef = useRef(start)
   const apiRef = useRef<API | null>(null)
@@ -116,7 +119,7 @@ export default function SketchEditor({ path: start, create, onClose }: Props) {
   return (
     <div className="sketch-overlay" role="dialog" aria-modal="true" aria-label="Sketch">
       <div className="sketch-bar">
-        <strong>Sketch</strong>
+        <strong className="sketch-title">{title ? title.replace(/\.excalidraw\.png$/i, '') : 'Sketch'}</strong>
         <span className="grow" />
         <Button kind="primary" onClick={() => void close()}>Done</Button>
       </div>

@@ -5,7 +5,7 @@
 // long the pane and each section take to open. Desktop, phone and the
 // iPhone (WebKit).
 import { expect, request, test, type Page, type TestInfo } from '@playwright/test'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isPhone, makeUser, openDetails, password, section, shot, signIn, signedIn, unique } from './helpers'
 
@@ -218,4 +218,30 @@ test('the details pane: open times and pictures', async ({ page, baseURL }, info
     await page.waitForTimeout(300)
     await page.screenshot({ path: `${SHOTS}/${info.project.name}-${scheme}-closed.png` })
   }
+})
+
+// A PDF's version compared with now goes through the PDF engine's own
+// comparison (the PDF workspace's Compare view), not a text redline.
+test('a PDF version compared with the current file, side by side', async ({ page, baseURL }, info) => {
+  test.skip(!existsSync(join(import.meta.dirname, '../../pdf/bin/hearth-pdf')), 'needs the PDF engine (pdf/bin)')
+  const who = unique(info, 'dpp')
+  await makeUser(baseURL!, who)
+  const ctx = await request.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL! } })
+  const csrf = (await (await ctx.post('/api/v1/auth/signin', { data: { login: who, password } })).json()).csrf as string
+  const h = { 'X-CSRF-Token': csrf }
+  for (const f of ['abstract.pdf', 'doc.pdf']) {
+    await ctx.put('/api/v1/files/content?path=%2Fpaper.pdf', { data: readFileSync(join(import.meta.dirname, 'fixtures', f)), headers: h })
+  }
+  const vs = (await (await ctx.get('/api/v1/files/versions?path=%2Fpaper.pdf')).json()).versions as { id: number }[]
+  await ctx.patch(`/api/v1/files/versions/${vs[0].id}`, { data: { path: '/paper.pdf', label: 'Abstract' }, headers: h })
+  await ctx.dispose()
+  await signIn(page, who, password)
+  await signedIn(page)
+  await page.goto('/files')
+  const details = await openDetails(page, 'paper.pdf')
+  const versions = await section(details, 'Versions')
+  await versions.locator('li').filter({ hasText: 'Abstract' }).getByRole('button', { name: 'Compare with current' }).click()
+  const dialog = page.getByRole('dialog', { name: /→ paper\.pdf/ })
+  await expect(dialog).toBeVisible({ timeout: 60_000 })
+  await shot(page, info, 'details-pane-pdf-compare')
 })

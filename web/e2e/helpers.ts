@@ -160,15 +160,24 @@ export async function sendChat(page: Page, scope: Locator = page.locator('.cp-co
   else await page.keyboard.press('Enter')
 }
 
-// openSteps opens the activity above an answer (its thoughts and tool
-// steps, folded to one line by default) and openSources the sources
-// under it (one row by default); scope is the turn or answer, or the
-// thread for its last one. Each does nothing when already open.
-export async function openSteps(scope: Locator) {
-  const head = scope.locator('.cp-activity-head').last()
-  await expect(head).toBeVisible({ timeout: 30_000 })
-  if (await head.getAttribute('aria-expanded') !== 'true') await head.click()
-  await expect(head).toHaveAttribute('aria-expanded', 'true')
+// openSteps opens the Summary of an answer's steps (its thoughts and
+// tool steps; Summary under the answer, the person's default "Show
+// steps") and gives the sheet, whose rows are .cp-sum-row with the step's
+// state as cp-step-<state> and its tool as data-tool; failed steps are
+// not listed. scope is the turn, or the thread for its last one. Close it
+// with closeSteps before going on in the chat.
+export async function openSteps(scope: Locator): Promise<Locator> {
+  const button = scope.locator('.cp-details').last()
+  await expect(button).toBeVisible({ timeout: 30_000 })
+  await button.click()
+  const sheet = scope.page().getByRole('dialog', { name: 'Summary' })
+  await expect(sheet).toBeVisible()
+  return sheet
+}
+
+export async function closeSteps(sheet: Locator) {
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(sheet).toBeHidden()
 }
 
 export async function openSources(scope: Locator) {
