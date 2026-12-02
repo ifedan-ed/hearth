@@ -1230,7 +1230,8 @@ impl Metrics {
     /// stand-in face that has no glyph for it either, and the edit failed (2026-11-26, two
     /// textbooks typeset in InDesign). Never CID 0, `.notdef`, which no character is written with.
     fn shows(&self, code: u32, c: char) -> bool {
-        self.unicode.text(code).is_some_and(|t| t.chars().eq(std::iter::once(c))) && (self.has_glyph(code) || (draws_nothing(c) && !(self.composite && self.cid(code) == 0)))
+        self.unicode.text(code).is_some_and(|t| t.chars().eq(std::iter::once(c)))
+            && (self.has_glyph(code) || (draws_nothing(c) && !(self.composite && self.cid(code) == 0)))
     }
 
     /// The bytes that show `text` in this font, or `None` if some character has no code or
@@ -2134,3 +2135,6 @@ mod encoding_tests {
 mod thai;
 use thai::composite_glyph_maps;
 pub use thai::{ExistingThaiRun, LegacyThaiFont, recovered_thai_map};
+
+mod ink;
+pub use ink::ink_extent_within;

@@ -223,7 +223,11 @@ pub(crate) fn space_of(doc: &Document, operand: &Object, cs_res: &Dict, depth: u
                     };
                     let alt = a.get(2).map(|b| space_of(doc, b, cs_res, depth + 1)).unwrap_or(Space::Gray);
                     // One input: a Separation, or a DeviceN of one colorant.
-                    let transform = a.get(3).map(|f| doc.resolve(f)).and_then(|f| Tint::read(doc, &f)).filter(|t| inputs == 1 || matches!(t, Tint::Exponential { .. }));
+                    let transform = a
+                        .get(3)
+                        .map(|f| doc.resolve(f))
+                        .and_then(|f| Tint::read(doc, &f))
+                        .filter(|t| inputs == 1 || matches!(t, Tint::Exponential { .. }));
                     Space::Tint { inputs, alt: Box::new(alt), transform }
                 }
                 b"Pattern" => Space::Pattern,

@@ -70,9 +70,15 @@ fn read_only_output_folder_publishes_nothing() {
     std::fs::create_dir(&out).unwrap();
     set_mode(&out, 0o555);
     let _restore = RestoreMode(out.clone());
-    // A root process ignores the mode bits, and then the assertions below would
-    // pass without testing the refusal. Fail loudly instead of skipping.
-    assert!(std::fs::write(out.join("probe"), b"").is_err(), "run as a non-root user: the read-only output folder accepted a new file");
+    // A root process (or one with CAP_DAC_OVERRIDE, as in a root container) ignores the
+    // mode bits: nothing can be refused, and the assertions below would test nothing. The
+    // test then says why and stops; it runs in full as any other user.
+    if std::fs::write(out.join("probe"), b"").is_ok() {
+        eprintln!(
+            "read_only_output_folder_publishes_nothing skipped: this process may write into a read-only folder (it runs as root), so the refusal can't happen; run as a non-root user"
+        );
+        return;
+    }
     let mut auto = Automation::new().with_root(dir.path()).unwrap();
     let report = result(&mut auto, json!({"paths":["input"],"steps":["optimize"],"out_dir":"out","recursive":false}));
     assert_eq!(report["completed"], 0, "{report}");
