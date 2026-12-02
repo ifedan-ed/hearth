@@ -450,9 +450,16 @@ export async function openRoom(id: number) {
     const page = await api<Schemas['TalkPage']>('GET', `/talk/rooms/${id}/messages?limit=50`)
     const b = await openPage(page)
     b.msgs.reverse()
-    const pending = roomState(id).messages.filter((m) => m.pending)
+    const now = roomState(id)
+    const pending = now.messages.filter((m) => m.pending)
+    // Messages that came by the event stream while the page was fetched
+    // and opened, newer than its newest, stay: replaced by the page, a
+    // message posted just after the page was read was lost from the room
+    // until it was opened again (a person's own "turned Copilot on" line,
+    // talk.spec on GitHub: the room reloads when the list brings keys).
+    const newer = now.messages.filter((m) => !m.pending && m.seq > b.max)
     given.delete(id)
-    setRoom(id, { messages: [...b.msgs, ...pending], reacts: fold(id, b.reactions, new Map()), minSeq: b.min, maxSeq: b.max,
+    setRoom(id, { messages: [...b.msgs, ...newer, ...pending], reacts: fold(id, b.reactions, new Map()), minSeq: b.min, maxSeq: Math.max(b.max, now.maxSeq),
       more: page.more, loading: false, error: undefined })
     void callsOf(id, b.msgs)
     markRead(id)
@@ -626,9 +633,6 @@ export async function send(id: number, text: string, extra: { bot?: string; for?
   const room = state.rooms.find((r) => r.id === id)
   const rich: Rich | undefined = extra.gif || extra.pic || extra.file || extra.voice || extra.card ? richOf(extra) : undefined
   if (!room || (!text.trim() && !rich)) return
-  // A room whose key generation must be made first (new, or someone left):
-  // the generation is made before sealing, with the message.
-  const gen = room.gen < 1 || room.rotate ? room.gen + 1 : room.gen
   const at = new Date().toISOString()
   // given: the client id of a message already shown (the Copilot's
   // answer being written), which this send takes over.
@@ -638,19 +642,47 @@ export async function send(id: number, text: string, extra: { bot?: string; for?
     ...(extra.title ? { title: extra.title } : {}), ...(extra.reply ? { reply: extra.reply } : {}), ...(thread ? { ref: thread } : {}) }
   if (thread) setThread(id, thread, { messages: [...threadState(id, thread).messages.filter((m) => m.client !== client), shown] })
   else setRoom(id, { messages: rs.messages.some((m) => m.client === client) ? rs.messages.map((m) => (m.client === client ? shown : m)) : [...rs.messages, shown] })
-  let sent: number | undefined
-  try {
-    const generation = gen !== room.gen ? await makeGeneration(id, gen) : undefined
-    const sealed = await call('seal', { room: id, gen, kind: 1, ref: thread, payload: { v: 1, text, ...extra }, client })
-    await call('outboxPut', { client, room: id, body: sealed.body, at: Date.now(), media: rich && mediaKind(rich) })
-    sent = await deliver(id, client, sealed.body, generation, thread, rich && mediaKind(rich))
-  } catch (e) {
-    fail(id, client, e, thread)
-  }
+  // Shown at once above; sealed and posted after the room's sends before
+  // it (inOrder), so the server numbers them in the order they were
+  // written.
+  const sent = await inOrder(id, async () => {
+    try {
+      // A room whose key generation must be made first (new, or someone
+      // left): the generation is made before sealing, with the message.
+      // Read in turn, so two first messages never make a generation each.
+      const now = state.rooms.find((r) => r.id === id) ?? room
+      const gen = now.gen < 1 || now.rotate ? now.gen + 1 : now.gen
+      const generation = gen !== now.gen ? await makeGeneration(id, gen) : undefined
+      const sealed = await call('seal', { room: id, gen, kind: 1, ref: thread, payload: { v: 1, text, ...extra }, client })
+      await call('outboxPut', { client, room: id, body: sealed.body, at: Date.now(), media: rich && mediaKind(rich) })
+      return await deliver(id, client, sealed.body, generation, thread, rich && mediaKind(rich))
+    } catch (e) {
+      fail(id, client, e, thread)
+      return undefined
+    }
+  })
   // "@Copilot ..." in a room the Copilot is in: the answer is asked for
   // once the question is in the room (bot.ts, its own chunk).
   if (sent && !extra.bot && room.copilot && asksCopilot(text)) void import('./bot').then((b) => b.answer(id, text, sent!))
   return sent
+}
+
+// sending holds each room's last send still going. A person's messages
+// went out side by side before: each sealed and posted on its own, so
+// two written quickly could be numbered by the server in the other order
+// (the room then showed message 9 after 10; talk.spec's speed test, on
+// GitHub). Each send now starts when the one before it in the room has
+// been posted (or has failed), as the outbox flushes after a reload.
+const sending = new Map<number, Promise<unknown>>()
+
+// inOrder runs work after the room's earlier sends, and returns its result.
+function inOrder<T>(id: number, work: () => Promise<T>): Promise<T> {
+  const done = (sending.get(id) ?? Promise.resolve()).then(work)
+  const tail = done.catch(() => {})
+  sending.set(id, tail)
+  // The map keeps no finished room.
+  void tail.then(() => { if (sending.get(id) === tail) sending.delete(id) })
+  return done
 }
 
 // lineOf is a message as one line of the chat list: its text, or what it
@@ -751,7 +783,9 @@ async function deliver(id: number, client: string, body: string, generation?: un
       const old = (thread ? threadState(id, thread) : roomState(id)).messages.find((m) => m.client === client)
       if (thread) setThread(id, thread, { messages: threadState(id, thread).messages.filter((m) => m.client !== client) })
       else setRoom(id, { messages: roomState(id).messages.filter((m) => m.client !== client) })
-      if (old && (old.text || old.rich)) await send(id, old.text, { ...(old.bot ? { bot: old.bot } : {}), ...(old.title ? { title: old.title } : {}), ...old.rich }, undefined, thread)
+      // Sent again after this one's turn (inOrder): awaited here, it would
+      // wait for itself.
+      if (old && (old.text || old.rich)) void send(id, old.text, { ...(old.bot ? { bot: old.bot } : {}), ...(old.title ? { title: old.title } : {}), ...old.rich }, undefined, thread)
       return
     }
     if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
@@ -1018,9 +1052,12 @@ export const callKey = (room: number, seq: number, client?: string) => call('cal
 // in the room's current generation; nothing when the next message must
 // make a new one first.
 export async function sendNotice(id: number, payload: Record<string, unknown>) {
-  const room = state.rooms.find((r) => r.id === id)
-  if (!room || room.gen < 1 || room.rotate) return
-  const sealed = await call('seal', { room: id, gen: room.gen, kind: KIND_NOTICE, ref: 0, payload: { v: 1, ...payload } })
-  await call('outboxPut', { client: sealed.client, room: id, body: sealed.body, at: Date.now() })
-  await deliver(id, sealed.client, sealed.body)
+  // After the room's messages written before it (inOrder).
+  await inOrder(id, async () => {
+    const room = state.rooms.find((r) => r.id === id)
+    if (!room || room.gen < 1 || room.rotate) return
+    const sealed = await call('seal', { room: id, gen: room.gen, kind: KIND_NOTICE, ref: 0, payload: { v: 1, ...payload } })
+    await call('outboxPut', { client: sealed.client, room: id, body: sealed.body, at: Date.now() })
+    await deliver(id, sealed.client, sealed.body)
+  })
 }

@@ -3,7 +3,8 @@
 // scripts, what they import, and its stylesheets), the Copilot's chunks
 // (its panel and its screen, each alone and with what its first use
 // fetches that the first page did not already have) and Notes' (its
-// shared code, its screen, the sketch editor, its settings and opener).
+// shared code, its screen, the sketch and ink editors, its settings and
+// opener).
 //
 //   npm run size            print them
 //   npm run size -- --check also fail when one is over its ceiling in
@@ -76,9 +77,10 @@ const panel = chunk('Panel'), screen = chunk('Copilot')
 // Notes (docs/notes-v2.md B6): the code shared by its registration's
 // widget and its screens (napi and the widget's styles, loaded on the
 // first app screen), its screen, and what loads only on first use: a
-// sketch's editor (Excalidraw), the settings section, the opener Files
-// uses.
-const notesShared = chunk('notes'), notesScreen = chunk('NotesScreen'), notesSketch = chunk('Sketch')
+// sketch's editor (Excalidraw), the ink editor (the pen's tools, loaded
+// when a page that can be edited is idle), the settings section, the
+// opener Files uses.
+const notesShared = chunk('notes'), notesScreen = chunk('NotesScreen'), notesSketch = chunk('Sketch'), notesInk = chunk('InkEditor')
 const notesSettings = chunk('Settings', 'Clip to Hearth'), notesOpener = chunk('OpenPage')
 // Typst (docs/performance.md, "Typst documents"): what a .typ file or
 // the New dialog loads (one entry: the screen, the dialog and its
@@ -141,6 +143,8 @@ const figures = {
   notesScreenFirstUse: notesScreen.firstUse,
   notesSketch: notesSketch.own,
   notesSketchFirstUse: notesSketch.firstUse,
+  notesInk: notesInk.own,
+  notesInkCss: cssOf('InkEditor'),
   notesSettings: notesSettings.own,
   notesOpener: notesOpener.own,
   referencesScreen: refs.own,

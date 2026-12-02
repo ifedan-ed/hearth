@@ -159,6 +159,46 @@ describe('the chat store', () => {
     expect(s.state.live).toBeNull()
   })
 
+  it('draws nothing for words that arrive while the reveal waits', async () => {
+    // A word arriving is not drawn by itself: it is buffered, and only
+    // the reveal's frames draw. Drawing on each arrival as well made a
+    // commit a frame that showed nothing new (488 to 523 commits for a
+    // 400-word answer on GitHub, copilot-speed.spec.ts).
+    windows[`${FIRST}:0`] = chat([1])
+    windows['1:0'] = chat([2])
+    const { s, flush, drawn } = made()
+    await s.open(7)
+    await (await import('./stream')).loadStream()
+    let push: (w: string) => void = () => {}
+    let end = () => {}
+    const { streamTurn } = await import('./capi')
+    vi.mocked(streamTurn).mockImplementationOnce(async (_p, _b, on) => {
+      on({ type: 'run', run: { id: 20, prompt: 2, model: 'standin', state: 'running', steps: 0, tokensIn: 0, tokensOut: 0, createdAt: '' } })
+      push = (w) => on({ type: 'text', text: w })
+      await new Promise<void>((r) => { end = r })
+      on({ type: 'done' })
+    })
+    const p = s.send({ text: 'q' })
+    await Promise.resolve()
+    const { revealed } = await import('./stream')
+    const shown = () => revealed(s.state.live!).items.filter((it) => it.kind === 'answer').map((it) => it.text).join('|')
+    push('One ')
+    flush()
+    expect(shown()).toBe('One ')
+    // The next word comes within GAP of the first: buffered, not drawn.
+    const n = drawn()
+    push('two ')
+    flush()
+    expect(shown()).toBe('One ')
+    expect(drawn()).toBe(n)
+    // Its frame after GAP reveals it, in one commit.
+    flush()
+    expect(shown()).toBe('One two ')
+    expect(drawn()).toBe(n + 1)
+    end()
+    await p
+  })
+
   it('gives a refused question back and leaves the thread as it was', async () => {
     windows[`${FIRST}:0`] = chat([1])
     const { s } = made()
