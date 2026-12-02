@@ -43,15 +43,14 @@ test('time to a usable screen', async ({ page, baseURL }, info) => {
   expect(home.usableMs).toBeLessThan(1500)
   expect(cold.usableMs).toBeLessThan(1500)
   // Signed in, Home needs the page (its data comes in the page), its
-  // script (with the bundler's runtime) and style, and the layout's own
-  // chunk and styles: 8 on Files first, 9 on Overview (docs/performance.md,
-  // "Home's three layouts").
+  // script (with the bundler's runtime) and style, the layout's own chunk
+  // and styles, the layouts' shared chunk and styles, and the small
+  // helpers chunk ("common": Home takes dropped files with its
+  // lib/filedrop.ts): 9 (docs/performance.md, "Home's three layouts").
   expect(home.requests).toBeLessThanOrEqual(9)
   // After it: the header's menus, fetched at idle, and nothing else: their
-  // script and style, and the small helpers chunk ("common") they share
-  // with most screens when the screen did not load it already (Files
-  // first does not; Overview does). Before and after together, Home asks
-  // for no more than it did when its widgets needed that chunk: 9 and 2.
+  // script and style, and "common" when the screen did not load it
+  // already (Home does). Before and after together, no more than 11.
   expect(home.later.filter((p) => !/^\/assets\/(menus|common)-[\w-]+\.(js|css)$/.test(p))).toEqual([])
   expect(home.requests + home.later.length).toBeLessThanOrEqual(11)
 })

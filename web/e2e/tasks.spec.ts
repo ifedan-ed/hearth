@@ -155,7 +155,7 @@ test('tasks: quick add, sections, reminders, Today and Upcoming', async ({ page,
   await panel.getByLabel('Add a subtask').press('Enter')
   await expect(panel.getByRole('button', { name: 'Find the account number' })).toBeVisible()
   await panel.getByLabel('Add a reminder').selectOption({ label: '15 minutes before' })
-  await expect(panel.getByText('15 minutes before')).toBeVisible()
+  await expect(panel.locator('.chip', { hasText: '15 minutes before' })).toBeVisible()
   await shot(page, info, 't2-task-reminder')
   await panel.getByRole('button', { name: 'Close' }).click()
   await expect(bank.getByText('0 of 1')).toBeVisible()

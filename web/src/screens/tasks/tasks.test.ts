@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { matches, birthdayText } from '../contacts/capi'
-import { dueLabel, overdue, priorityLevel, tree, type Task } from './tapi'
+import { repeatText } from './QuickAdd'
+import { alarmLabel, dayKey, groupRows, momentTrigger, priorityName, sectionsOf, dueLabel, overdue, priorityLevel, tree, type Task } from './tapi'
 
 const t = (uid: string, extra: Partial<Task> = {}): Task => ({ list: 1, uri: uid + '.ics', etag: 'e', uid, summary: uid, status: 'NEEDS-ACTION', priority: 0, percent: 0, categories: [], ...extra })
 
@@ -35,6 +36,27 @@ describe('task dates', () => {
   })
   it('groups importance', () => {
     expect([1, 4, 5, 6, 9, 0].map(priorityLevel)).toEqual(['high', 'high', 'medium', 'low', 'low', ''])
+  })
+})
+
+describe('Todoist parts', () => {
+  it('groups rows by day or section, subtasks with their parent', () => {
+    const rows = tree([t('a', { section: 'Phone', order: 1 }), t('b', { parent: 'a' }), t('c', { order: 2 }), t('d', { section: 'Shop', order: 3 })], 'manual', false)
+    const g = groupRows(rows, (x) => x.section ?? '', ['', 'Shop', 'Phone'])
+    expect([...g].map(([k, r]) => `${k}:${r.map((n) => n.task.uid).join('')}`)).toEqual([':c', 'Shop:d', 'Phone:ab'])
+    expect(dayKey(t('x', { due: '2026-12-05' }))).toBe('2026-12-05')
+  })
+  it('lists sections in the list order, then those only tasks name', () => {
+    expect(sectionsOf(['B', 'A'], [t('x', { section: 'C' }), t('y', { section: 'A' })])).toEqual(['B', 'A', 'C'])
+  })
+  it('says repeats, reminders and priorities in words', () => {
+    expect(repeatText('FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR')).toBe('Every weekday')
+    expect(repeatText('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR')).toBe('Every 2 weeks on Mon, Fri')
+    expect(repeatText('FREQ=MONTHLY;BYMONTHDAY=15')).toBe('Every month on day 15')
+    expect(alarmLabel({ action: 'DISPLAY', trigger: '-PT15M', relatedEnd: true })).toBe('15 minutes before')
+    expect(alarmLabel({ action: 'DISPLAY', trigger: 'PT0S', relatedEnd: true })).toBe('At due time')
+    expect(momentTrigger('2026-12-03T09:00')).toMatch(/^20261203T\d{6}Z$/)
+    expect([1, 5, 9, 0].map(priorityName)).toEqual(['Priority 1', 'Priority 2', 'Priority 3', 'Priority 4'])
   })
 })
 

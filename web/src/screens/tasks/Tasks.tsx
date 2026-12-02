@@ -493,7 +493,7 @@ export default function Tasks({ path }: { path: string }) {
 
         {target?.writable !== false && target && (
           <QuickAdd list={target.id} inputRef={inputRef} listName={(id) => listOf(id)?.name ?? ''} onAdd={(text, read) => void add(text, read)}
-            placeholder={view.kind === 'list' ? 'Add a task: tomorrow 9am, every mon, /section, p1' : `Add a task to ${target.name}`} />
+            placeholder={view.kind === 'list' ? 'Add a task' : `Add a task to ${target.name}`} />
         )}
         <ErrorText error={error} />
         {tasks === null ? <Loading /> : rows.length === 0 && !(view.kind === 'list' && listOf(view.id) && allSections(listOf(view.id)!).length) ? (
