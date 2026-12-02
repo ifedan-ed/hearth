@@ -163,7 +163,7 @@ export function Dialog({ open, title, onClose, children, wide, page, action, gua
     // Only this dialog's own close and cancel: React passes a nested
     // dialog's events up to its parents, which must stay open. Escape is
     // held back from the browser so that the guard decides.
-    <dialog ref={ref} className={`dialog${wide === 'full' ? ' dialog-wide dialog-full' : wide ? ' dialog-wide' : ''}${page ? ' dialog-page' : ''}`} data-surface="dialog" onClose={(e) => { if (e.target === e.currentTarget) onClose() }}
+    <dialog ref={ref} className={`dialog${wide === 'full' ? ' dialog-wide dialog-full' : wide ? ' dialog-wide' : ''}${page ? ' dialog-page' : ''}`} data-surface="dialog" onClose={(e) => { if (e.target === e.currentTarget && !e.currentTarget.open) onClose() }}
       onCancel={(e) => { console.log('DBG cancel', title, 'cancelable', e.nativeEvent.cancelable, 'self', e.target === e.currentTarget); if (e.target === e.currentTarget) { e.preventDefault(); tryClose() } }} aria-labelledby={titleId}>
       {open && (
         <>
