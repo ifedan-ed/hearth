@@ -72,7 +72,7 @@ pub(crate) fn table(t: &Table) -> craft_wordmodel::Table {
                 let span = c.span.max(1);
                 let w: f32 = widths.iter().skip(column).take(span).sum();
                 let mut p = Paragraph::new();
-                push_text(&mut p, &c.text, chr(c.size, c.bold, c.italic, c.color, ""));
+                push_text(&mut p, &c.text, chr(c.size, c.bold, c.italic, c.color, &c.font));
                 cells.push(craft_wordmodel::Cell {
                     props: CellProps { width: Some(w), span: span as u32, ..CellProps::default() },
                     blocks: vec![craft_wordmodel::para_block(p)],

@@ -65,7 +65,8 @@ function danglingLinks(parts: Map<string, Buffer>) {
 async function exportAs(page: Page, s: Awaited<ReturnType<typeof person>>, format: string) {
   const panel = page.locator('aside.pdf-panel')
   await panel.getByLabel('Format').selectOption(format)
-  await panel.getByRole('button', { name: 'Export', exact: true }).click()
+  // The form's own button (the tool's heading is a button named Export too).
+  await panel.locator('form').getByRole('button', { name: 'Export', exact: true }).click()
   await expect(panel.locator('[role=status]').filter({ hasText: `Made export.${format}` }).first()).toBeVisible({ timeout: 90_000 })
   return s.raw(`/export.${format}`)
 }
@@ -95,6 +96,9 @@ test('a PDF exported to Word, PowerPoint, RTF and a web page opens and keeps its
   expect(tables, 'Word: one table').toHaveLength(1)
   const rows = [...tables[0].matchAll(/<w:tr[ >][\s\S]*?<\/w:tr>/g)].map((r) => [...r[0].matchAll(/<w:tc>[\s\S]*?<\/w:tc>/g)].map((c) => xmlText(c[0])))
   expect(rows, 'Word: the table row by row').toEqual([TABLE.slice(0, 3), TABLE.slice(3, 6), TABLE.slice(6, 9), TABLE.slice(9, 12)])
+  // Each cell in the face its column was measured for (in the body's
+  // wider sans, "Apples" broke as "Apple|s").
+  expect((tables[0].match(/w:ascii="Libertinus Serif"/g) ?? []).length, 'Word: every cell in its font').toBe(12)
   expect(doc, 'Word: the picture drawn').toMatch(/<w:drawing>[\s\S]*?r:embed="[^"]+"/)
   expect([...docx.keys()].filter((n) => /^word\/media\/.+\.(png|jpe?g)$/.test(n)), 'Word: the picture in the file').toHaveLength(1)
   const wordFonts = [...new Set([...doc.matchAll(/w:ascii="([^"]+)"/g)].map((m) => m[1]))]

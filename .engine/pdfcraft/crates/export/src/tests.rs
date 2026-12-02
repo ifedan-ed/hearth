@@ -136,7 +136,7 @@ fn word_does_not_invent_borders_for_aligned_invoice_fields() {
 
 #[test]
 fn word_table_cell_widths_follow_the_columns_they_span() {
-    let cell = |text: &str, span| Cell { text: text.into(), size: 11.0, bold: false, italic: false, color: [0.0; 3], span };
+    let cell = |text: &str, span| Cell { text: text.into(), size: 11.0, bold: false, italic: false, color: [0.0; 3], span, font: String::new() };
     let table = Table {
         rect: [0.0, 0.0, 300.0, 100.0],
         cols: vec![0.0, 50.0, 150.0],
@@ -1792,4 +1792,18 @@ fn a_run_keeps_its_font_family_in_word() {
     }
     let xml = part(&docx(&[p], "Letter"), "word/document.xml");
     assert!(xml.contains("w:ascii=\"Georgia\""), "{xml}");
+}
+
+/// A table's cells keep their font's family in Word and RTF, as paragraphs do: the column was
+/// measured in that face, and the body style's wider sans broke words inside their cells.
+#[test]
+fn a_table_cell_keeps_its_font_family() {
+    let mut p = table_page();
+    for b in &mut p.blocks {
+        b.font = "SYOWPY+LibertinusSerif-Regular-Identity-H".into();
+    }
+    let xml = part(&docx(&[p.clone()], "Invoice"), "word/document.xml");
+    let table = xml.split("<w:tbl>").nth(1).and_then(|t| t.split("</w:tbl>").next()).expect("a table");
+    assert!(table.contains("w:ascii=\"Libertinus Serif\""), "{table}");
+    assert!(rtf(&[p]).contains("Libertinus Serif;"), "the RTF font table names it too");
 }
