@@ -5,7 +5,7 @@
 // Files; an HTML file written after the yes and shown working in Files,
 // its source a press away; a chart drawn from a CSV; pages and charts
 // delivered into the Copilot folder, and the workings only in the
-// Summary. At desktop, phone and iPhone. Screenshots pg0-pg8.
+// Summary. At desktop, phone and iPhone. Screenshots pg0-pg9.
 import { expect, test, type Frame, type Page } from '@playwright/test'
 import { api, closeSteps, makeUser, openCopilot, openSteps, password, sendChat, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 
@@ -133,6 +133,18 @@ test('copilot: an interactive page, an HTML file and a chart from a table', asyn
   await shot(page, info, 'pg8-copilot-live-summary')
   await closeSteps(liveSheet)
   await free(page)
+
+  // Words the model writes before a tool call are working: in the
+  // Summary, never in the answer.
+  await ask(page, "look first 'report'")
+  await free(page)
+  await expect(log.getByText("I'll look in your files first.")).toHaveCount(0)
+  const working = await openSteps(log.locator('.cp-turn').last())
+  // The thought's row holds the words: its first line, the rest a press away.
+  await working.locator('.cp-sum-thought summary').first().click()
+  await expect(working.getByText("I'll look in your files first.")).toBeVisible()
+  await shot(page, info, 'pg9-copilot-working-in-summary')
+  await closeSteps(working)
 
   // The chart was delivered too.
   await expect(log.locator('.cp-picture-file').last()).toHaveText('/Copilot/Sales by region.svg')

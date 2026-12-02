@@ -29,8 +29,11 @@ switch to another tab.
   statements that take over 250 ms on average (needs
   `pg_stat_statements`, which the repository's Postgres settings load),
   the search index's tables, and Valkey's memory.
-- Background work: the lanes with work waiting or running. Jobs opens
-  Administration > Jobs.
+- Background work: the lanes with work waiting or running. A lane marked
+  Paused, such as "Paused: memory 82 %", is holding its backlog while the
+  server is busy (JOBS_PAUSE_MEMORY_PERCENT and JOBS_PAUSE_CPU_PERCENT);
+  what people have just saved still runs. Jobs opens Administration >
+  Jobs.
 - Services: each service Hearth uses and you have set up (Office, the
   virus scanner, LiteLLM, Qdrant, Vaultwarden, LanguageTool, LiveKit and
   the mail server), Answering or Not answering with the reason. Each is

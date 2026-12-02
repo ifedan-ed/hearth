@@ -44,15 +44,19 @@ function Row({ it }: { it: ChatItem }) {
       </li>
     )
   }
-  const first = (it.reasoning ?? '').trim().split('\n')[0]
+  // Its first line is the row; the rest, if any, a press away.
+  const [first, ...more] = (it.reasoning ?? '').trim().split('\n')
+  const rest = more.join('\n').trim()
   return (
     <li className="cp-sum-row cp-sum-thought">
       <span className="cp-sum-mark"><span className="cp-sum-dot" /></span>
       <span className="cp-sum-text">
-        <details>
-          <summary className="cp-sum-title">{first || 'Thought'}</summary>
-          <p className="cp-sum-sub cp-sum-whole">{it.reasoning}</p>
-        </details>
+        {rest ? (
+          <details>
+            <summary className="cp-sum-title">{first || 'Thought'}</summary>
+            <p className="cp-sum-sub cp-sum-whole">{rest}</p>
+          </details>
+        ) : <span className="cp-sum-title">{first || 'Thought'}</span>}
       </span>
     </li>
   )

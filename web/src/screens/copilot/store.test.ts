@@ -146,13 +146,15 @@ describe('the chat store', () => {
     expect(drawn()).toBe(n)
     flush()
     expect(shown()).toBe('One two ')
-    // A step shows all that came before it at once.
+    // A step makes the words before it working (the Summary's, never
+    // the answer: thread.ts asWorking), at once.
     go()
     await Promise.resolve()
     await Promise.resolve()
-    expect(shown().startsWith('One two three |')).toBe(true)
+    expect(shown().startsWith('|')).toBe(true)
+    expect(s.state.live!.turn.items[0].reasoning).toBe('One two three ')
     flush()
-    expect(shown()).toBe('One two three |Four ')
+    expect(shown()).toBe('|Four ')
     // The end shows everything at once.
     go()
     await p
