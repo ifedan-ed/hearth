@@ -595,16 +595,18 @@ test('copilot: tool steps and the confirmation card, light and dark', async ({ p
       await panel.getByRole('button', { name: 'New chat' }).click()
       // A read: the generic step line, done, with its note.
       await (await ask(page, "Find my 'report'", panel)).firstWord()
+      // The answer ended (Send is back) before its steps are opened: while
+      // it is written the thread follows its end, so the line under the
+      // tap can move between Playwright's aim and the tap, which then
+      // misses (the steps stayed folded once on GitHub's iPhone).
+      await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible()
       await openSteps(panel)
       const step = panel.locator('.cp-step[data-tool="search_files"]')
       await expect(step).toHaveClass(/cp-step-done/)
       await expect(step).toContainText('Searching files for report')
       await expect(step).toContainText('1 found')
-      // An action: the one confirmation card, every field shown. Asked
-      // once the first answer has ended (Send is back): while an answer
-      // is written Enter sends nothing, as for a person, and a question
-      // typed during the first answer's last words was never sent.
-      await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible()
+      // An action: the one confirmation card, every field shown (ask
+      // waits for the composer to be free).
       await ask(page, "add a task 'Water the plants'", panel)
       const card = panel.getByRole('group', { name: 'Add the task "Water the plants"' })
       await expect(card).toHaveAttribute('data-tool', 'create_task')
