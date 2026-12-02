@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyInk, erasedBy, fromSVG, merge, newInkWidth, toInk, toSVG, type Ink } from './ink'
+import { dark, emptyInk, fromSVG, merge, newInkWidth, toInk, toSVG, type Ink } from './ink'
 import { fileURL, resolvePath, toB64, fromB64 } from './napi'
 import { bookmarklet } from './Clip'
 
@@ -48,13 +48,13 @@ describe('ink files', () => {
   it('merge both people\'s strokes, minus the erased', () => {
     const file: Ink = { ...emptyInk(), strokes: [stroke('a'), stroke('theirs')] }
     const mine: Ink = { ...emptyInk(), h: 500, strokes: [stroke('b')] }
-    const m = merge(file, mine, new Set(['a']))
+    const m = merge(file, mine, new Set(['b']), new Set(['a']))
     expect(m.strokes.map((s) => s.id).sort()).toEqual(['b', 'theirs'])
     expect(m.h).toBe(500)
   })
-  it('erase what the eraser touches', () => {
-    const ink: Ink = { ...emptyInk(), strokes: [stroke('a'), stroke('far', 400)] }
-    expect(erasedBy(ink, 30, 20, 8)).toEqual(['a'])
+  it('draw black and near-black ink light on a dark page, colours as they are', () => {
+    expect(['#1d1d1f', '#000000', '#202020'].map(dark)).toEqual([true, true, true])
+    expect(['#0070ad', '#c90000', '#ffd400', 'red'].map(dark)).toEqual([false, false, false, false])
   })
 })
 

@@ -759,6 +759,14 @@ test('notes, teams, spaces', async ({ page, baseURL }, info) => {
     await page.keyboard.type('A line typed on a phone, with a long word: Donaudampfschifffahrtsgesellschaftskapitän.')
     await fits(w, 'notes-page', page.locator('.note-sheet, .ProseMirror').first())
     await w.step('notes-page')
+    // A drawing, in Draw with the pen's tools out (the ink editor).
+    await page.keyboard.press('Enter')
+    await page.getByRole('button', { name: 'Ink (draw with a pen)' }).click()
+    const ink = page.locator('.note-ink').last()
+    await expect(ink.locator('.ink-canvas')).toHaveClass(/tool-/, { timeout: 15_000 })
+    await ink.getByRole('button', { name: 'Draw', exact: true }).click()
+    await ink.scrollIntoViewIfNeeded()
+    await w.step('notes-ink')
   })
   await w.dialog('notes-import', async () => {
     await page.goto('/notes')
