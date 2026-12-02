@@ -146,6 +146,9 @@ test('the calendar', async ({ page, baseURL }, info) => {
   const asked = page.getByRole('dialog', { name: 'Discard' })
   await expect(asked).toBeVisible()
   await asked.getByRole('button', { name: 'Cancel' }).click()
+  // The question gone first: a key or back pressed while it still closes
+  // went to it, not to the editor (GitHub, run 46915010940).
+  await expect(asked).toBeHidden()
   await expect(fresh.getByLabel('Title')).toHaveValue('Half typed')
   await leave()
   await asked.getByRole('button', { name: 'Discard' }).click()
