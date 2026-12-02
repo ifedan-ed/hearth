@@ -30,7 +30,8 @@ Settings. All spaces takes you back to the list.
 
 ## Creating a space
 
-1. In Spaces, click New space.
+1. In Spaces, click New space. In no space yet, open Files, choose
+   Spaces and click New space there.
 2. Type a Name and, if you like, a Description.
 3. Under Design, choose Topic, Showcase or Blank. The design sets out
    the first home page; you can change it later.
