@@ -143,6 +143,11 @@ pub fn font_family(base_font: &str) -> Vec<String> {
         _ => base_font,
     };
     let name = name.split_once(',').map_or(name, |(family, _)| family);
+    // A composite (Type 0) font's /BaseFont is its CIDFont's name, a hyphen and its CMap's
+    // (PDF 32000-1, 9.7.6.1): `LibertinusSerif-Regular-Identity-H`, as Typst, Skia and many
+    // others write it. The CMap is the font's encoding, not part of its name; left on, Word and
+    // RTF named the family "Libertinus Serif Regular Identity H", which no system has.
+    let name = name.strip_suffix("-Identity-H").or_else(|| name.strip_suffix("-Identity-V")).unwrap_or(name);
     let family = match name.rsplit_once('-') {
         Some((family, style)) if STYLE_WORDS.iter().any(|w| style.starts_with(w)) => family,
         _ => name,
@@ -348,6 +353,13 @@ mod tests {
         assert_eq!(f("Segoe-UI-Bold"), ["Segoe UI", "Segoe-UI"], "the style is the last part");
         assert_eq!(f("SimSun"), ["Sim Sun", "SimSun"], "the name as spelt is tried too");
         assert_eq!(f("abcdef+Foo"), ["abcdefFoo"], "a lower-case prefix is not a subset tag");
+        assert_eq!(
+            f("SYOWPY+LibertinusSerif-Regular-Identity-H"),
+            ["Libertinus Serif", "LibertinusSerif"],
+            "a composite font's CMap is not its name"
+        );
+        assert_eq!(f("ABCDEF+NotoSansCJK-Bold-Identity-V"), ["Noto Sans CJK", "NotoSansCJK"]);
+        assert_eq!(f("Identity-H"), ["Identity H", "Identity-H"], "a name that is only a CMap's stays as it is");
         assert!(f("").is_empty());
         assert!(f("+'\"\\;").is_empty());
         assert!(f(&"Ab".repeat(10_000)).iter().all(|f| f.chars().count() <= MAX_FAMILY_CHARS * 2));

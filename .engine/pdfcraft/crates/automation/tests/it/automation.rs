@@ -10137,6 +10137,11 @@ fn exporting_to_word_html_and_rtf() {
     assert!(md.contains("Page 1") && md.contains("Page 3") && md.matches("\n---\n").count() == 2, "{md}");
     assert_eq!(ok(&mut a, "doc_export_office", json!({ "doc": doc, "path": "b.markdown" }))["format"], "md");
     assert!(a.call("doc_export_office", &json!({ "doc": doc, "path": "a.xyz" })).is_err());
+    // A PDF with no /Title of its own is titled by its file's name, or by the title a caller
+    // gives (Hearth opens a copy named in.pdf, and gives the person's name for the file).
+    assert!(html.contains("<title>a</title>"), "{html}");
+    ok(&mut a, "doc_export_office", json!({ "doc": doc, "path": "named.html", "title": "Orchard report" }));
+    assert!(std::fs::read_to_string(dir.join("named.html")).unwrap().contains("<title>Orchard report</title>"));
 }
 
 /// #3120: a PDF whose pages draw "Head", then a chain of `depths[page]` nested forms whose

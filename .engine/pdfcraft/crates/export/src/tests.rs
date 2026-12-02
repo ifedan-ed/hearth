@@ -1350,7 +1350,8 @@ named in the schedule, <em>Blue Finch Studio</em>, who agree as follows to rent 
     let md = markdown(std::slice::from_ref(&p));
     assert_eq!(md.trim().split("\n\n").count(), 2, "{md}");
     assert!(md.contains("of 4 Quay Street, and the tenant named in the schedule, "), "{md}");
-    // On a slide the last of the paragraphs set largest is the title; the sentence is one paragraph.
+    // On a slide, with nothing set larger than the body there is no title (the bold name stays
+    // in its sentence); the sentence is one paragraph.
     let s = part(&pptx(std::slice::from_ref(&p), "Lease"), "ppt/slides/slide1.xml");
     let slide: Vec<String> =
         s.split("<a:p>").skip(1).map(|p| p.split("<a:t>").skip(1).filter_map(|t| t.split_once("</a:t>").map(|(t, _)| t)).collect()).collect();

@@ -1261,8 +1261,14 @@ func (s *Service) Export(ctx context.Context, u files.User, id int64, format str
 		if format == "txt" {
 			tool = "doc_export_text"
 		}
-		_, err := run(ctx, j, step("doc_open", map[string]any{"path": "in.pdf"}),
-			step(tool, map[string]any{"doc": 1, "path": "out." + format}))
+		args := map[string]any{"doc": 1, "path": "out." + format}
+		if tool == "doc_export_office" {
+			// The document's title when the PDF names none: the person's
+			// name for the file, not the working copy's "in" (Word's and
+			// PowerPoint's properties, the web page's <title>).
+			args["title"] = base(n.Name)
+		}
+		_, err := run(ctx, j, step("doc_open", map[string]any{"path": "in.pdf"}), step(tool, args))
 		return []string{"out." + format}, err
 	}, func(int) string { return base(n.Name) + "." + format })
 	if err != nil {

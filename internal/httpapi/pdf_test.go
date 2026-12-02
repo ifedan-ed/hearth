@@ -1,9 +1,11 @@
 package httpapi_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -245,8 +247,14 @@ func TestPDFWorkspaceTools(t *testing.T) {
 
 	// Export to Word: a .docx (a zip) next to it.
 	r = must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/export", id), map[string]any{"format": "docx"}), 200)
-	if r.body["name"] != "Contract.docx" || !bytes.HasPrefix(download(t, c, r.body["path"].(string)), []byte("PK")) {
+	docx := download(t, c, r.body["path"].(string))
+	if r.body["name"] != "Contract.docx" || !bytes.HasPrefix(docx, []byte("PK")) {
 		t.Fatalf("export: %s", r.raw)
+	}
+	// Titled by the file's name (the PDF names no title), not by the
+	// engine's working copy "in.pdf".
+	if core := zipPart(t, docx, "docProps/core.xml"); !strings.Contains(core, "<dc:title>Contract</dc:title>") {
+		t.Fatalf("export title: %s", core)
 	}
 
 	// Compare with the version before the replace: Lagos became Abuja.
@@ -365,4 +373,23 @@ func TestPDFPermissions(t *testing.T) {
 	if r := ml.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", mine), map[string]any{"etag": mi.body["etag"], "ops": []map[string]any{{"op": "insert", "at": 1, "file": id}}}); r.status != 404 {
 		t.Fatalf("mal inserted dan's pages: %d %s", r.status, r.raw)
 	}
+}
+
+// zipPart is one part of a zip (a Word or PowerPoint file) as text.
+func zipPart(t *testing.T, b []byte, name string) string {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := zr.Open(name)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	defer f.Close()
+	part, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(part)
 }

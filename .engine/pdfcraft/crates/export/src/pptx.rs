@@ -13,6 +13,10 @@ use craft_pptx::{
     style::PictureFill,
 };
 
+/// How much larger than the body text a block must be set to be a slide's title: a level-two
+/// heading's ratio (layout::level).
+const TITLE_SIZE: f64 = 1.25;
+
 /// Items on a slide in reading order.
 enum SlideBodyItem<'a> {
     /// A paragraph's runs (at least one).
@@ -145,12 +149,19 @@ pub fn pptx(pages: &[Page], title: &str) -> Vec<u8> {
 
     for (slide_idx, p) in pages.iter().enumerate() {
         let (tables, consumed) = crate::tables(&p.blocks, &p.rules);
+        // The slide's title: its largest block set larger than the body text (TITLE_SIZE), the
+        // first of equals. A page of body text alone has none: taking its largest block
+        // regardless made a line of body text the title, and `max_by` took the last of equal
+        // sizes, so a two-column page's slide began with its right column's last line. Bold at
+        // the body's size does not count: it is as often a name inside a sentence as a heading.
         let title_idx = p
             .blocks
             .iter()
             .enumerate()
-            .filter(|(i, b)| !consumed.get(*i).copied().unwrap_or(false) && !b.text.trim().is_empty())
-            .max_by(|(_, a), (_, b)| a.size.total_cmp(&b.size))
+            .filter(|(i, b)| {
+                !consumed.get(*i).copied().unwrap_or(false) && !b.text.trim().is_empty() && b.text.len() < 200 && b.size >= body * TITLE_SIZE
+            })
+            .max_by(|(ia, a), (ib, b)| a.size.total_cmp(&b.size).then(ib.cmp(ia)))
             .map(|(i, _)| i);
 
         let mut parts: Vec<([f64; 4], f64, SlideBodyItem)> = Vec::new();

@@ -494,3 +494,53 @@ fn pptx_bounds_distinct_pictures_and_reuses_media_across_slides() {
     assert!(rels.contains("Target=\"../media/image1.png\""));
     assert!(part(&bytes, "ppt/slides/_rels/slide1.xml.rels").contains("../media/image1000.png"));
 }
+
+/// A page of body text alone (two columns of one size) has no title: its slide is its
+/// paragraphs in reading order, the left column before the right. Before, the largest block was
+/// the title whatever it was, and of equal sizes the last, so the slide began with the right
+/// column's last line.
+#[test]
+fn pptx_body_text_alone_makes_no_title() {
+    let block = |text: &str, rect: [f64; 4]| Block {
+        text: text.into(),
+        rect,
+        size: 11.0,
+        bold: false,
+        italic: false,
+        color: [0.0; 3],
+        rotation: 0.0,
+        space_around: [false; 2],
+        font: String::new(),
+        last_row: None,
+    };
+    let page = Page {
+        width: 595.0,
+        height: 842.0,
+        blocks: vec![
+            block("Alpha opens the left column.", [62.0, 700.0, 280.0, 760.0]),
+            block("Bravo ends the left column.", [62.0, 640.0, 280.0, 690.0]),
+            block("Delta opens the right column.", [315.0, 700.0, 533.0, 760.0]),
+            block("Foxtrot ends the right column.", [315.0, 640.0, 533.0, 690.0]),
+        ],
+        images: Vec::new(),
+        background: None,
+        rules: Vec::new(),
+    };
+    let slide = part(&pptx(&[page], "Columns"), "ppt/slides/slide1.xml");
+    assert!(!slide.contains("name=\"Title"), "no title shape: {slide}");
+    let at = |s: &str| slide.find(s).unwrap_or_else(|| panic!("{s} missing: {slide}"));
+    assert!(at("Alpha") < at("Bravo") && at("Bravo") < at("Delta") && at("Delta") < at("Foxtrot"), "reading order: {slide}");
+}
+
+/// Of two headings the same size, the first on the page is the title.
+#[test]
+fn pptx_title_is_the_first_of_equal_headings() {
+    let mut p = sample_page();
+    let mut second = p.blocks[0].clone();
+    second.text = "A second heading".into();
+    second.rect = [72.0, 250.0, 500.0, 290.0];
+    p.blocks.push(second);
+    let slide = part(&pptx(&[p], "Deck"), "ppt/slides/slide1.xml");
+    let title = slide.split("name=\"Title 2\"").nth(1).and_then(|s| s.split("</p:sp>").next()).expect("a title shape");
+    assert!(title.contains("Q3 Business Update"), "{title}");
+}

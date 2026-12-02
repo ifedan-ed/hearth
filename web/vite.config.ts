@@ -171,10 +171,7 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'first', tags: ['$initial'] },
-            // With them, taking dropped files (lib/filedrop.ts, the hook
-            // without its overlay): Home draws with it, and a chunk of its
-            // own was a request more before Home was usable (speed.spec).
-            { name: 'common', test: /src[\\/]lib[\\/](data|format|filedrop)\.ts$/ },
+            { name: 'common', test: /src[\\/]lib[\\/](data|format)\.ts$/ },
             // The built-ins older browsers lack, a chunk of its own that
             // the screens needing it import first (src/lib/compat).
             { name: 'compat', test: /src[\\/]lib[\\/]compat[\\/]/ },

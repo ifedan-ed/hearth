@@ -925,8 +925,9 @@ PDFs one worked on lately and the tools that start without a document.
   permissions password). A PDF with a password opens to a password
   field that removes it, as its new version. Restrictions are lifted
   only with the permissions password.
-- Export to Word, PowerPoint, RTF, HTML, Markdown or plain text, next to
-  the PDF; pages to pictures (PNG, JPEG or WebP at 72, 150 or 300 dpi:
+- Export to Word, PowerPoint (a slide a page), RTF, HTML, Markdown or
+  plain text, next to the PDF: text in reading order (columns one after
+  the other), tables as tables, pictures, fonts by name; pages to pictures (PNG, JPEG or WebP at 72, 150 or 300 dpi:
   one page as the picture, more as a zip); print layouts as a new PDF
   (2, 4, 6, 9 or 16 pages to a sheet, or a booklet, on A4 or Letter).
 - Remove comments and hidden data (metadata, attachments, form fields,

@@ -79,22 +79,10 @@ test('a Yoruba signer signs a PDF themselves', async ({ page, baseURL }, info) =
 
   await page.goto(`/pdf/signing/sign?file=${id}`)
   await expect(page.getByRole('heading', { name: 'Adehun.pdf' })).toBeVisible()
-  // On a phone the document comes first and the signing steps are folded
-  // into the bar at the bottom: opened to make the signature, closed to
-  // place it on the page, opened again for the reason (as signing.spec).
-  const phone = page.viewportSize()!.width < 1024
-  const bar = page.locator('.sign-self-bar')
-  const steps = page.getByRole('complementary', { name: 'Signing' })
-  if (phone) await bar.getByRole('button', { expanded: false }).click()
   await page.getByRole('button', { name: 'New signature' }).click()
   await draw(page)
   await page.getByRole('dialog', { name: 'Add a signature' }).getByRole('button', { name: 'Use this' }).click()
-  if (phone) await steps.getByRole('button', { name: 'Close' }).click()
   await clickPage(page, 1, 0.55, 0.8)
-  if (phone) {
-    await expect(bar.getByText('Page 1')).toBeVisible()
-    await bar.getByRole('button', { expanded: false }).click()
-  }
   await page.getByLabel('Reason (optional)').fill('Mo fọwọ́ sí i')
   await page.getByRole('button', { name: 'Sign', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Signatures in Adehun.pdf' })).toBeVisible({ timeout: 60_000 })

@@ -269,8 +269,10 @@ takes a while shows how long it has been working and can be cancelled.
 - Make smaller: Keep the quality, or Smaller pictures, for phones. The
   result is kept only when it is smaller.
 - Recognise text: see [Recognising text](#recognising-text-ocr).
-- Export: to Word, PowerPoint, RTF, HTML, Markdown or plain text, saved
-  next to the PDF.
+- Export: to Word, PowerPoint (a slide a page), RTF, HTML, Markdown or
+  plain text, saved next to the PDF. Text keeps its reading order (a
+  page in columns reads one column after the other), tables stay
+  tables and pictures come along (not in Markdown or plain text).
 - Pages to pictures: PNG, JPEG or WebP at 72, 150 or 300 dpi. One page
   gives one picture; more come as a zip.
 - Print layout: 2, 4, 6, 9 or 16 pages to a sheet, or a booklet, on A4 or
