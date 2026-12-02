@@ -56,6 +56,22 @@ SELECT DISTINCT u.id FROM acl_grants g JOIN users u ON (
 WHERE g.scope_id = $1 AND g.level >= sqlc.arg(min_level)::smallint AND u.disabled_at IS NULL
 ORDER BY u.id LIMIT 200;
 
+-- The people a scope gives a level to, each once with the strongest level
+-- any of their grants gives (by name, group, team or a team's owners and
+-- admins; "everyone" is not a list of people), by name: who is in a space,
+-- for its Members screen. Capped, as a long list is read by its search.
+-- name: ScopePeople :many
+SELECT u.id, u.username, COALESCE(NULLIF(u.display_name, ''), u.username)::text AS name, max(g.level)::smallint AS level
+FROM acl_grants g JOIN users u ON (
+       (g.kind = 'user' AND u.id = g.principal_id)
+    OR (g.kind = 'group' AND u.id IN (SELECT user_id FROM group_members WHERE group_id = g.principal_id))
+    OR (g.kind = 'team' AND u.id IN (SELECT user_id FROM team_members WHERE team_id = g.principal_id))
+    OR (g.kind = 'team_admins' AND u.id IN (SELECT user_id FROM team_members WHERE team_id = g.principal_id AND role IN ('owner', 'admin'))))
+WHERE g.scope_id = $1 AND u.disabled_at IS NULL
+GROUP BY u.id, u.username, u.display_name
+ORDER BY max(g.level) DESC, lower(COALESCE(NULLIF(u.display_name, ''), u.username))
+LIMIT 500;
+
 -- name: PrincipalExists :one
 SELECT CASE sqlc.arg(kind)::text
     WHEN 'user' THEN EXISTS (SELECT 1 FROM users WHERE id = sqlc.arg(id)::bigint AND disabled_at IS NULL)

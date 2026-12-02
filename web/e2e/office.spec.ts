@@ -2,7 +2,7 @@
 // Hearth Office from the pinned image): a new document from Files' New
 // menu, edited and saved (a version kept), two accounts co-editing, a
 // read-only share, public links read only and editable, and the settings
-// screens. Skipped without the engine (E2E_OFFICE_URL).
+// screens (office-versions.spec: a document's details). Skipped without the engine (E2E_OFFICE_URL).
 import { expect, test, type Frame, type Page } from '@playwright/test'
 import { adminPassword, makeUser, openNew, password, shot, signIn, signedIn, unique, placeShare, watchPolicy } from './helpers'
 import { canvasHash, dismiss, docText, editor, loaded, session, setOffice, type, until } from './office-helpers'
@@ -322,27 +322,4 @@ test('Files keeps an editor ready, and a document opens and saves in it', async 
   await expect(page.locator('.office-stage[data-standby]')).toHaveCount(1)
   await editor(page)
   await api.ctx.dispose()
-})
-
-// The bar's Chat button: the document's own Talk room in Hearth's details
-// pane beside the editor (Talk's FileChat; decisions.md, "A file's chat").
-test('Chat beside a document opens its own chat', async ({ page, baseURL }, info) => {
-  const who = unique(info, 'ofc')
-  await makeUser(baseURL!, who, { displayName: 'Chad Chat' })
-  const api = await session(baseURL!, who)
-  const doc = await api.json('POST', '/office/new', { folder: '/', kind: 'document', name: 'Talked' })
-  await signIn(page, who, password)
-  await signedIn(page)
-  await page.goto(`/office/${doc.id}`)
-  await loaded(page)
-  await page.getByRole('button', { name: 'Chat', exact: true }).click()
-  const pane = page.getByRole('complementary', { name: 'Details' })
-  const chat = pane.getByRole('region', { name: 'Chat' })
-  await chat.getByRole('textbox', { name: 'Message' }).fill('About the second paragraph')
-  await chat.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(chat.locator('.talk-msg.mine').filter({ hasText: 'About the second paragraph' })).not.toHaveClass(/pending/)
-  await shot(page, info, 'office-chat')
-  // The same chat is in Talk, under the document's name.
-  await page.goto('/talk')
-  await expect(page.getByRole('listitem').filter({ hasText: 'Talked.docx' })).toContainText('About the second paragraph')
 })

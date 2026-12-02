@@ -276,8 +276,11 @@ How it fits together ([architecture](docs/architecture.md)):
   downloads, a label and a note; upload-only drop folders; links sent by
   mail.
 - A details pane for every file and folder: the preview and facts, then
-  Sharing, Activity, Versions (compare a text version with the current
-  one, restore, name a version to keep it), Comments, Tags and the
+  Sharing, Activity, Versions (compare a version with the current one:
+  the changed lines of a text file, a redline of a document or
+  presentation, the changed cells of a spreadsheet, a PDF's pages side by
+  side; restore; name a version to
+  keep it), Comments (Office documents use the editor's own), Tags and the
   sections other apps add, each opening in place. An internal link
   (/files/id/<id>) shows a file in its folder for anyone who can reach
   it (their files, a space's library, a share): scrolled to, selected and
@@ -640,9 +643,9 @@ not been reviewed by an outside party yet.
 - xkcd: "/xkcd" with a number or words (title, alt text, transcript), or
   the picker's xkcd tab, posts the comic as a card with its picture, alt
   text and a link; the index is refreshed daily from xkcd.com.
-- A file's own chat: Chat in a file's row menu or details (Files) and in
-  the Office editor's bar opens that file's room, sealed like any chat
-  and listed in Talk under the file's name; anyone who can read the file
+- A file's own chat: Chat in a file's row menu or details (Files; Office
+  documents use the editor's own chat and comments) opens that file's
+  room, sealed like any chat and listed in Talk under the file's name; anyone who can read the file
   can join it, and reads its history once a member's device shares the
   keys. Membership follows the file: whoever can no longer read it (the
   share taken back or expired, out of the team, group or team folder,

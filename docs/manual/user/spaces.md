@@ -45,7 +45,8 @@ You manage the space you made.
 
 ## Managing members and access
 
-Members lists who is in and their role:
+Members lists the people in the space, each with their role, and under
+Access through the teams and groups that let them in:
 
 - Can view: read pages, open files and lists.
 - Can edit: also change files, pages and items.
@@ -76,8 +77,9 @@ Click Save.
 
 ## Adding libraries, pages and lists
 
-Managers open Contents and choose New page, New library or New list.
-Editors can make pages.
+Open Contents, click New and choose Page, News post, Wiki page,
+Document library or List. Editors can make pages; libraries and lists
+are for managers.
 
 ## Working with document libraries
 
@@ -96,7 +98,9 @@ In a library you can:
   view);
 - Check out a file so nobody else changes it while you work, then Check
   in with a comment, or Discard check-out;
-- set Alert me to No alerts, Alert me at once or Daily summary.
+- click the bell beside the library's name and choose Alert me at
+  once, Daily summary or No alerts. The bell is filled while an alert is
+  on. Lists have the same bell.
 
 Library settings, for managers, include Retention (days), which keeps
 deleted files and old versions for that long, and New and changed items
@@ -165,5 +169,5 @@ with a comment if they like. Reminders go out on the due date.
 ## Searching a space
 
 The search box in a space looks through its pages, list items and file
-names. The header's search also finds published pages and list items in
+names. On a phone, tap the magnifier beside the space's name. The header's search also finds published pages and list items in
 every space you can read.

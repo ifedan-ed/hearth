@@ -66,6 +66,29 @@
 .dp-diff-line.added { background: color-mix(in srgb, var(--ok) 14%, var(--surface)); }
 .dp-diff-line.removed { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); }
 .dp-diff-skip { padding: 4px 12px; color: var(--muted); background: var(--surface-2); font-size: var(--font-size-200); }
+/* Words changed inside an edited line, a paragraph or a cell: removed
+   struck through, added underlined, as a redline reads in print too. */
+.dp-compare del { text-decoration: line-through; background: color-mix(in srgb, var(--danger) 18%, transparent); color: inherit; }
+.dp-compare ins { text-decoration: underline; background: color-mix(in srgb, var(--ok) 18%, transparent); color: inherit; }
+.dp-diff-line.removed del, .dp-diff-line.added ins { border-radius: var(--radius-xs); }
+
+/* A document's redline: paragraphs as they read, unchanged ones quiet. */
+.dp-redline { display: flex; flex-direction: column; gap: 8px; max-height: calc(65 * var(--dvh)); overflow: auto; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); line-height: var(--line-height-400); overflow-wrap: anywhere; }
+.dp-redline .dp-diff-skip { margin: 0; border-radius: var(--radius-xs); }
+.dp-redline-section { margin: 8px 0 0; font-size: var(--font-size-200); font-weight: 600; color: var(--muted); }
+.dp-redline-section:first-child { margin-top: 0; }
+.dp-redline-p { margin: 0; }
+.dp-redline-p.same { color: var(--muted); }
+
+/* A spreadsheet's changed cells: a table per sheet. */
+.dp-cells { display: flex; flex-direction: column; gap: 16px; max-height: calc(65 * var(--dvh)); overflow: auto; }
+.dp-cells-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-300); font-variant-numeric: tabular-nums; }
+.dp-cells-table caption { text-align: left; font-weight: 600; padding-bottom: 4px; }
+.dp-cells-table th, .dp-cells-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.dp-cells-table thead th { color: var(--muted); font-weight: 500; }
+.dp-cells-table tr > :first-child { white-space: nowrap; width: 1%; }
+.dp-cells-table tbody th { font-weight: 500; }
+.dp-cell-formula { display: block; color: var(--muted); font-size: var(--font-size-200); font-family: var(--font-mono); }
 
 /* ---- phones: a full-height sheet over the header ---- */
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {

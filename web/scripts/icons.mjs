@@ -35,6 +35,8 @@ const icons = {
   restore: 'mdiRestore',
   repair: 'mdiWrenchOutline',
   starFilled: 'mdiStar',
+  // Spaces' alert button when an alert is on.
+  bellFilled: 'mdiBell',
   // The navigation's toggle and the copy button: inside app screens.
   panel: 'mdiDockLeft',
   copy: 'mdiContentCopy',

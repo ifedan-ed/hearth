@@ -773,7 +773,7 @@ test('notes, teams, spaces', async ({ page, baseURL }, info) => {
     await page.waitForTimeout(600)
     await w.step('teams-team')
   })
-  for (const sub of ['', '/pages', '/news', '/wiki', '/members', '/contents', '/settings', '/search?q=plan']) {
+  for (const sub of ['', '/pages', '/news', '/wiki', '/members', '/contents', '/settings', '/search', '/search?q=plan']) {
     await w.part(`space ${sub || 'home'}`, async () => {
       await page.goto(`/spaces/${s.space}${sub}`)
       await page.waitForTimeout(800)

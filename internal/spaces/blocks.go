@@ -186,16 +186,45 @@ func plainText(c Content) string {
 
 var mdMarks = regexp.MustCompile("(?m)^\\s{0,3}(#{1,6}|>|[-*+]|\\d+\\.)\\s+|[*_`~]|!?\\[([^\\]]*)\\]\\([^)]*\\)|\\[\\[|\\]\\]")
 
+// blockMark is a Markdown line's block mark (a heading, quote, list item).
+var blockMark = regexp.MustCompile(`^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+`)
+
 // teaser is the start of a page's text without Markdown's marks, for news
-// cards and search results.
+// cards and search results. Blocks (headings, list items, paragraphs) are
+// joined with " · " where the one before ends without a stop, so a list
+// reads "Plant sale: Chi · Tours: Ben", not "Plant sale: Chi Tours: Ben";
+// lines wrapped inside a paragraph are joined with a space.
 func teaser(md string, n int) string {
-	t := mdMarks.ReplaceAllStringFunc(md, func(m string) string {
-		if i := strings.Index(m, "]("); i > 0 {
-			return strings.TrimPrefix(strings.TrimPrefix(m[:i], "!"), "[")
+	var b strings.Builder
+	block, prevBlock := false, false // this line, and the one before, stand alone
+	for _, line := range strings.Split(md, "\n") {
+		if strings.TrimSpace(line) == "" {
+			block = true
+			continue
 		}
-		return ""
-	})
-	t = strings.Join(strings.Fields(t), " ")
+		marked := blockMark.MatchString(line)
+		t := mdMarks.ReplaceAllStringFunc(line, func(m string) string {
+			if i := strings.Index(m, "]("); i > 0 {
+				return strings.TrimPrefix(strings.TrimPrefix(m[:i], "!"), "[")
+			}
+			return ""
+		})
+		t = strings.Join(strings.Fields(t), " ")
+		if t == "" {
+			continue
+		}
+		if b.Len() > 0 {
+			prev := b.String()
+			if (block || marked || prevBlock) && !strings.ContainsAny(prev[len(prev)-1:], ".!?:;,") {
+				b.WriteString(" · ")
+			} else {
+				b.WriteByte(' ')
+			}
+		}
+		b.WriteString(t)
+		block, prevBlock = false, marked
+	}
+	t := b.String()
 	if r := []rune(t); len(r) > n {
 		return strings.TrimSpace(string(r[:n])) + "…"
 	}
