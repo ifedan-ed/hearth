@@ -1,8 +1,9 @@
 // Temporary: Tasks' header drawn at each width, for a look.
 import { test } from '@playwright/test'
 import { makeUser, password, signIn, signedIn, unique } from './helpers'
-test('tasks header shots', async ({ page, baseURL }, info) => {
-  const name = unique(info, 'ts')
+for (const vp of [null, { width: 1440, height: 900 }, { width: 390, height: 844 }]) test(`tasks header shots ${vp?.width ?? 'device'}`, async ({ page, baseURL }, info) => {
+  if (vp) await page.setViewportSize(vp)
+  const name = unique(info, 'ts' + (vp?.width ?? ''))
   await makeUser(baseURL!, name)
   await signIn(page, name, password)
   await signedIn(page)

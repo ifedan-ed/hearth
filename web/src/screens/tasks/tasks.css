@@ -6,11 +6,12 @@
 .tmain { min-width: 0; padding: 8px 8px 80px; display: flex; flex-direction: column; gap: 10px; }
 .thead { display: flex; align-items: center; gap: 8px; min-height: 40px; }
 /* The view's name on one line, cut short with an ellipsis rather than
-   broken over two; the sort menu gives way too, so at 320 px the header
-   keeps inside the 16 px gutters (the phone audit's gutter rule: the
-   menu's longest option once pushed it 2 px past the edge). */
+   broken over two, and the sort menu giving way first (three times the
+   share), so at 320 px the header keeps inside the 16 px gutters (the
+   phone audit's gutter rule: the menu's longest option once pushed it
+   2 px past the edge) and the name stays readable. */
 .thead h1 { font-size: var(--font-size-500); margin: 0 0 0 4px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.thead select { min-height: 34px; min-width: 0; flex: 0 1 auto; }
+.thead select { min-height: 34px; min-width: 0; flex: 0 3 auto; }
 .tadd { display: flex; align-items: center; gap: 10px; padding: 0 8px 0 12px; min-height: 36px; background: var(--surface); border: 1px solid var(--border-max); border-radius: var(--radius-sm); color: var(--text); }
 .tadd:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .tadd input { flex: 1; border: 0; background: transparent; outline: none; min-height: 34px; font: inherit; color: var(--text); }
