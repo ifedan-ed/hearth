@@ -12,12 +12,13 @@
 .note-ink:hover .ink-ed, .ink-ed.drawing, .note-ink.selected .ink-ed { outline-color: var(--border-dark); }
 .ink-tools { display: flex; align-items: center; gap: 4px; padding: 2px 4px; opacity: 0; transition: opacity var(--duration-fast); flex-wrap: wrap; }
 .note-ink:hover .ink-tools, .ink-ed.drawing .ink-tools, .note-ink:focus-within .ink-tools, .note-ink.selected .ink-tools { opacity: 1; }
-/* Touch screens: the ink tools always show (no hover to bring them out),
-   and Draw is a 44 px target like every control there. */
+/* Touch screens: the ink tools always show (no hover to bring them out). */
 @media (hover: none) { .ink-tools { opacity: 1; } }
-@media (pointer: coarse) { .ink-btn { min-height: 44px; } }
 .ink-btn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border-dark); background: var(--surface); color: var(--text); border-radius: var(--radius-pill); padding: 2px 10px; min-height: 30px; font: inherit; font-size: var(--font-size-300); cursor: pointer; white-space: nowrap; }
 .ink-btn.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+/* On touch screens Draw and the eraser's choices are 44 px targets, like
+   every control there (after .ink-btn, whose 30 px it overrides). */
+@media (pointer: coarse) { .ink-btn { min-height: 44px; } }
 
 /* A finger scrolls over a drawing; in Draw the drawing takes every touch
    (the editor scrolls for a finger once a pen has been used), except

@@ -764,7 +764,10 @@ test('notes, teams, spaces', async ({ page, baseURL }, info) => {
     await page.getByRole('button', { name: 'Ink (draw with a pen)' }).click()
     const ink = page.locator('.note-ink').last()
     await expect(ink.locator('.ink-canvas')).toHaveClass(/tool-/, { timeout: 15_000 })
-    await ink.getByRole('button', { name: 'Draw', exact: true }).click()
+    // Pressed in the page, as a finger does: Playwright's click scrolls
+    // every box up to the page itself first, which a tap never does.
+    await ink.getByRole('button', { name: 'Draw', exact: true }).evaluate((b: HTMLButtonElement) => b.click())
+    await expect(ink.getByRole('button', { name: 'Drawing', exact: true })).toBeVisible()
     await w.step('notes-ink')
   })
   await w.dialog('notes-import', async () => {
