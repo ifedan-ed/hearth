@@ -7,8 +7,7 @@
 // the blank pages (picked, for a look before Delete).
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Button, Dialog, ErrorText, Field, Loading, toast } from '../../ui/ui'
-import { useFileDrop } from '../../lib/filedrop'
-import { DropOverlay } from '../../ui/dropzone'
+import { DropOverlay, useFileDrop } from '../../ui/dropzone'
 import { filesApi } from '../files/fapi'
 import { join, uniqueName } from '../files/paths'
 import { uploadFile } from '../files/upload'
