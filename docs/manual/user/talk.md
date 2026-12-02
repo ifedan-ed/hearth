@@ -176,8 +176,11 @@ your device.
 ## Chatting about a file
 
 Every file in Files can have its own chat. Select Chat in the file's
-menu or its details, or in the bar of the Office editor. The chat is
-listed in Talk under the file's name.
+menu or its details. The chat is listed in Talk under the file's name.
+
+Documents, spreadsheets and presentations that open in
+[Office](office.md) use the editor's own chat and comments instead,
+inside the document.
 
 Anyone who can read the file can join its chat.
 

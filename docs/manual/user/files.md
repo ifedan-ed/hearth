@@ -219,7 +219,9 @@ default).
 In the Versions section:
 
 - Restore version makes that version the current one.
-- Compare with current shows the lines that changed (text files).
+- Compare with current shows what changed since that version: the
+  lines of a text file, the words added and removed in a document or
+  PDF (by slide or page), or the cells of a spreadsheet.
 - More for this version has Download, and Name version. A version with a
   name is kept when older ones are thinned out.
 

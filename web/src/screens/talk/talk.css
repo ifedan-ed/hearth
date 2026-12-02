@@ -277,9 +277,14 @@
 .talk-call-count { margin-left: 4px; font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .talk-note { margin: 0 16px 4px; font-size: var(--font-size-300); color: var(--muted); }
 
-/* A file's chat inside its details pane: the room at a fixed height, its
-   composer at the foot of the section. */
-.talk-file-chat { display: flex; flex-direction: column; height: min(520px, calc(60 * var(--dvh))); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+/* A file's chat inside its details pane: as tall as its messages, in the
+   pane's one scroll like Comments and Tags (no box of its own scrolling
+   inside the pane, no height kept empty), its composer under the last
+   message. */
+.talk-file-chat { display: flex; flex-direction: column; }
+.talk-file-chat .talk-room, .talk-file-chat .talk-messages { flex: none; min-height: 0; overflow: visible; }
+.talk-file-chat .talk-messages-inner { padding: 0; }
+.talk-file-chat .talk-composer { padding: 8px 0 0; }
 
 /* Conversations (panels.tsx): pictures, the description, Browse, a link's
    page. */

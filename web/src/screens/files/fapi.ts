@@ -33,6 +33,9 @@ export const filesApi = {
   versions: (p: string) => api<Schemas['VersionsOutputBody']>('GET', `/files/versions?path=${enc(p)}`),
   restoreVersion: (p: string, vid: number) => api<Item>('POST', `/files/versions/${vid}/restore`, { path: p }),
   labelVersion: (p: string, vid: number, label: string) => api('PATCH', `/files/versions/${vid}`, { path: p, label }),
+  // What changed from a version to the current file, read on the server
+  // (internal/versiondiff).
+  compareVersion: (p: string, vid: number) => api<Schemas['Comparison']>('GET', `/files/versions/${vid}/compare?path=${enc(p)}`),
   comments: (p: string) => api<Schemas['CommentsOutputBody']>('GET', `/files/comments?path=${enc(p)}`),
   addComment: (p: string, body: string) => api<Schemas['Comment']>('POST', '/files/comments', { path: p, body }),
   editComment: (p: string, id: number, body: string) => api('PATCH', `/files/comments/${id}`, { path: p, body }),

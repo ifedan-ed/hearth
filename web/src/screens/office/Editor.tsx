@@ -2,7 +2,9 @@
 // in the office engine, full screen inside Hearth's frame (the header
 // stays), with a slim bar for the way back, the name, and Hearth's own
 // sharing and versions panels, which the editor's Share and Version
-// history entries open too.
+// history entries open too. Comments and chat are the editor's own, in
+// the document: the details pane leaves Hearth's out for Office files
+// (modules/office.ts, conversation).
 import { inApp } from '../../lib/inApp'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { navigate } from '../../lib/router'
@@ -93,7 +95,6 @@ export default function Editor({ path }: ScreenProps) {
           <span className="office-spacer" />
           {failed && <Button kind="primary" icon="repair" onClick={() => setRepairing(true)}>Repair a copy</Button>}
           {session?.mode === 'view' && session.canEdit && <Button kind="primary" icon="pencil" onClick={editNow}>Edit</Button>}
-          {session && currentBoot()?.apps.some((a) => a.id === 'talk') && <IconButton icon="chat" label="Chat" onClick={() => void details('chat')} />}
           {session && <IconButton icon="restore" label="Versions" onClick={() => void details('versions')} />}
           {session && <IconButton icon="share" label="Share" onClick={() => void details('sharing')} />}
         </div>

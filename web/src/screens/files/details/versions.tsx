@@ -1,27 +1,35 @@
 // The Versions section of a file's details: the current version on top,
 // then the kept ones, newest first. Each can be restored, compared with
-// the current one (text and code files: the changed lines), downloaded,
-// or named; a named version is never thinned out (files.LabelVersion).
+// the current one (compare.tsx: text and code by line, documents and PDFs
+// as a redline, spreadsheets by cell), downloaded, or named; a named
+// version is never thinned out (files.LabelVersion).
 import { lazy, Suspense, useState, type MouseEvent } from 'react'
 import { useData } from '../../../lib/data'
 import { when } from '../../../lib/format'
 import { RowMenu } from '../../../ui/rowmenu'
 import { ask, Button, Dialog, ErrorText, IconButton, Loading, toast, useAction } from '../../../ui/ui'
 import { can, download, filesApi, P, urls, type Item } from '../fapi'
-import { kindOf, size, TEXT_MAX } from '../paths'
+import { kindOf, size } from '../paths'
 import { type Schemas } from '../../../api/client'
 
 type Version = Schemas['VersionsOutputBody']['versions'][number]
 
-// The comparison loads only when asked for (diff.ts and its view).
+// The comparison's view loads only when asked for.
 const Compare = lazy(() => import('./compare').then((m) => ({ default: m.Compare })))
 
-// comparable: text the browser can show line by line, small enough to
-// hold twice, and not end-to-end encrypted (the server has only sealed
-// bytes of those).
+// COMPARED are the documents the server reads to compare
+// (internal/versiondiff over internal/extract): Word, Excel, PowerPoint,
+// OpenDocument, PDF and web pages; COMPARE_MAX its size limit
+// (versiondiff.MaxInput).
+const COMPARED = /\.(docx|docm|dotx|xlsx|xlsm|pptx|pptm|odt|ott|ods|odp|pdf|html?|xhtml)$/i
+const COMPARE_MAX = 40 << 20
+
+// comparable: a kind the server reads, both sides within its limit, and
+// not end-to-end encrypted (the server has only sealed bytes of those).
 function comparable(item: Item, v: Version): boolean {
   const k = kindOf(item.mime)
-  return (k === 'text' || k === 'code' || item.mime === 'text/csv') && item.size <= TEXT_MAX && v.size <= TEXT_MAX && item.crypt?.mode !== 'e2ee'
+  return (k === 'text' || k === 'code' || item.mime === 'text/csv' || COMPARED.test(item.name)) &&
+    item.size <= COMPARE_MAX && v.size <= COMPARE_MAX && item.crypt?.mode !== 'e2ee'
 }
 
 export function VersionsSection({ item, onChanged }: { item: Item; onChanged: () => void }) {
