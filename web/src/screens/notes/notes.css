@@ -42,7 +42,9 @@
 .note-where { color: var(--muted); font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .note-status { font-size: var(--font-size-200); color: var(--muted); white-space: nowrap; }
 .note-viewers { display: flex; gap: 2px; }
-.note-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 4px 8px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 2; }
+/* Sticky below the notch: on a phone the page itself scrolls, and in the
+   app or a home-screen web app the top inset is the status bar's. */
+.note-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 4px 8px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: var(--safe-top); z-index: 2; }
 .note-toolbar select { min-height: 32px; }
 .note-tool-group { display: inline-flex; align-items: center; gap: 0; padding-left: 6px; border-left: 1px solid var(--border); }
 .note-toolbar .icon-btn.on { background: var(--accent-soft); color: var(--accent-soft-text); }
