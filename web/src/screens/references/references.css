@@ -155,8 +155,9 @@ button.ref-file:hover { background: var(--surface-2); }
 .ref-pm-abstract { margin: 4px 0 0; line-height: 1.5; white-space: pre-line; }
 .ref-pm-peek { position: fixed; z-index: 30; width: 520px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 12px 16px;
   background: var(--surface-raised); border: 1px solid var(--border-dark); border-radius: var(--radius); box-shadow: var(--shadow-16);
-  line-height: 1.5; font-size: var(--font-size-300); white-space: pre-line; pointer-events: none;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 9; line-clamp: 9; overflow: hidden; }
+  line-height: 1.5; font-size: var(--font-size-300); white-space: pre-line; pointer-events: none; }
+/* The first lines only; the clamp on the text, so the padding stays clear. */
+.ref-pm-peek-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 9; line-clamp: 9; overflow: hidden; }
 .ref-dupe-row { display: flex; align-items: center; gap: 8px; min-height: 52px; }
 
 @media (max-width: 719px) {

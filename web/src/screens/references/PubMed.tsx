@@ -209,7 +209,7 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
       )}
       {peek && abstracts[peek.pmid] && !opened.has(peek.pmid) && (
         <div id="ref-pm-peek" role="tooltip" className="ref-pm-peek" data-surface="popover" style={{ top: peek.top, left: peek.left }}>
-          {abstracts[peek.pmid]}
+          <span className="ref-pm-peek-text">{abstracts[peek.pmid]}</span>
         </div>
       )}
       {papers && asked && papers.length < total && papers.length < 10000 && (

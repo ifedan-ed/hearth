@@ -81,6 +81,10 @@ test('collections as folders: the tree, subcollections, Unfiled, a search in cho
   await expect(rows(page)).toHaveCount(4)
   await scope.selectOption({ label: 'Choose collections…' })
   const d = page.getByRole('dialog', { name: 'Search in' })
+  // The collection open is ticked to start with, and covers those in it.
+  await expect(d.getByLabel('Thesis')).toBeChecked()
+  await expect(d.getByLabel('Chapter 1')).toBeDisabled()
+  await d.getByLabel('Thesis').uncheck()
   await d.getByLabel('Chapter 1').check()
   await d.getByLabel('Grant').check()
   // Ticking Chapter 1 covers Methods.
@@ -106,10 +110,9 @@ test('collections as folders: the tree, subcollections, Unfiled, a search in cho
   await page.getByRole('menuitem', { name: 'Move to' }).click()
   await page.getByRole('dialog', { name: 'Move Grant' }).getByRole('button', { name: 'Thesis' }).click()
   await expect(page.getByText('Moved Grant')).toBeVisible()
+  // Thesis is open, so Grant shows inside it, one level in.
   n = await nav(page, 'References')
-  await expect(n.getByRole('link', { name: /^Grant/ })).toHaveCount(0)
-  await n.getByRole('button', { name: 'Open Thesis' }).click()
-  await expect(n.getByRole('link', { name: /^Grant/ })).toBeVisible()
+  await expect(n.locator('.nav-depth-1').filter({ has: page.getByRole('link', { name: /^Grant/ }) })).toBeVisible()
 
   // On a computer, a record dragged onto a collection joins it.
   if (!isPhone(info) && info.project.name.includes('desktop')) {

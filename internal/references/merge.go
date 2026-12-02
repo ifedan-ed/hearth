@@ -146,8 +146,9 @@ func (m mergeSet) fullest() int {
 // plan works out, with record keep kept, each field the records disagree
 // on (distinct values, best picked) and the fields only others fill.
 func (m mergeSet) plan(keep int) ([]MergeField, []string) {
-	var fields []MergeField
-	var filled []string
+	// Empty lists, never nil: the screen reads both as lists.
+	fields := []MergeField{}
+	filled := []string{}
 	for _, name := range m.names() {
 		var opts []MergeOption
 		var places []int

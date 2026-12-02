@@ -320,6 +320,11 @@ func TestMerge(t *testing.T) {
 	if got, _ := f.s.Resolve(ctx, f.dan, nil, []string{other.URI}); got[other.URI].ID != c3.ID {
 		t.Fatalf("the alias did not move on: %+v", got)
 	}
+	// Records that agree on everything: empty lists, never null.
+	same1, same2 := f.add(t, pm, 0), f.add(t, pm, 0)
+	if p, err := f.s.PlanMerge(ctx, f.dan, g, []int64{same1.ID, same2.ID}, 0); err != nil || p.Fields == nil || p.Filled == nil {
+		t.Fatalf("plan of equal records %+v %v", p, err)
+	}
 	// Refusals: a pick that is no record's, a record of another library.
 	d := f.add(t, pm, 0)
 	if _, err := f.s.Merge(ctx, f.dan, g, MergeRequest{IDs: []int64{c3.ID, d.ID}, Keep: c3.ID, Picks: map[string]int64{"author": 42}}); err == nil {

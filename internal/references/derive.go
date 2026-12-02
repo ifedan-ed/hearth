@@ -74,7 +74,7 @@ func derive(it csl.Item, tags, notes []string) derived {
 // markup is the inline markup CSL allows in titles and that Crossref and
 // some exports write (<i>Staphylococcus aureus</i>, CO<sub>2</sub>).
 // Only these tags: a title may hold a real "<" ("p < 0.05 in children >
-// 5 years"). Migration 00123 strips the same set from stored titles.
+// 5 years"). Migration 00124 strips the same set from stored titles.
 var markup = regexp.MustCompile(`(?i)</?(i|b|u|em|strong|sup|sub|sc|span)( [^>]*)?>`)
 
 // stripMarkup is a title without its inline markup, for comparing: the
