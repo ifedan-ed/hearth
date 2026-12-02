@@ -27,9 +27,20 @@ const files = [
   { name: 'doc.pdf', part: 'Hearth test PDF', width: 0 },
 ]
 
-// ink counts the dark (or, for the spot colour, coloured) pixels of the
-// screen in a box (CSS pixels), and the rows (CSS pixels from the box's
-// top) where they are, as a screenshot of the page shows them.
+// ink measures the ink of the screen in a box (CSS pixels), as a
+// screenshot of the page shows it: its amount, and the rows (CSS pixels
+// from the box's top) where it is.
+//
+// The amount is the ink's mass, each pixel's darkness (0 for white paper,
+// 1 for black) summed, never a count of pixels past a threshold. Before
+// the edit the text is pdf.js's canvas text, which Chromium on GitHub's
+// runners draws with colour fringes (subpixel antialiasing); the draft is
+// SVG shapes in plain grey antialiasing. A count of pixels darker than a
+// threshold counted the fringes and lost the draft's lighter edges: the
+// spot colour's thin italic line, at device pixel ratio 1, came to 758
+// pixels before and 579 to 592 while editing, though the same letters
+// were drawn in the same place (pictures attached on run 46848324452);
+// its mass is 402 and 370, within 8 % (2 % and 4 % at ratios 2 and 3).
 async function ink(page: Page, box: { x: number; y: number; width: number; height: number }) {
   const png = await page.screenshot({ clip: box, animations: 'disabled', caret: 'hide' })
   return page.evaluate(async ([b64, w, h]) => {
@@ -41,18 +52,22 @@ async function ink(page: Page, box: { x: number; y: number; width: number; heigh
     g.drawImage(img, 0, 0)
     const d = g.getImageData(0, 0, img.width, img.height).data
     const k = img.width / w
-    let n = 0
+    let mass = 0
     const rows = new Set<number>()
     for (let y = 0; y < img.height; y++) {
       for (let x = 0; x < img.width; x++) {
         const i = (y * img.width + x) * 4
-        // Ink: well away from white paper (any hue), but not the editor's
-        // own marks (the outline and the caret, in the blue accent).
-        const accent = d[i + 2] - d[i] > 60
-        if (Math.min(d[i], d[i + 1], d[i + 2]) < 150 && !accent) { n++; rows.add(Math.round(y / k)) }
+        // Not the editor's own marks (the outline, the caret and the box's
+        // handles, in the blue accent).
+        if (d[i + 2] - d[i] > 60) continue
+        mass += 1 - (d[i] + d[i + 1] + d[i + 2]) / 765
+        // A row has ink when a pixel in it is well away from white paper
+        // (any hue).
+        if (Math.min(d[i], d[i + 1], d[i + 2]) < 150) rows.add(Math.round(y / k))
       }
     }
-    return { n, top: Math.min(...rows), bottom: Math.max(...rows), h }
+    // In CSS pixels' worth, so the figure does not grow with the ratio.
+    return { n: Math.round(mass / (k * k)), top: Math.min(...rows), bottom: Math.max(...rows), h }
   }, [png.toString('base64'), box.width, box.height] as const)
 }
 
@@ -94,7 +109,6 @@ for (const dpr of [1, 2, 3]) {
         // few pixels outside, stays out; the caret is left out by colour).
         const box = { x: Math.max(0, tl.x - 1), y: Math.max(0, tl.y - 1), width: br.x - tl.x + 2, height: br.y - tl.y + 2 }
         const before = await ink(page, box)
-        await info.attach(`before-${f.part}-${zoom}`, { body: await page.screenshot({ clip: box, animations: 'disabled', caret: 'hide' }), contentType: 'image/png' })
         // Into the first row, near its end, one letter of the row's own.
         const at = await pointIn(page, 1, p.rect, 0.5, 0.02 + 0.5 * (p.size / Math.max(1, p.rect[3] - p.rect[1])), pageWidth)
         await page.mouse.click(at.x, at.y)
@@ -105,8 +119,6 @@ for (const dpr of [1, 2, 3]) {
         await expect(page.locator('.pdf-te-page path.pdf-te-glyph').first()).toBeAttached({ timeout: 15_000 })
         await page.waitForTimeout(400)
         const after = await ink(page, box)
-        await info.attach(`after-${f.part}-${zoom}`, { body: await page.screenshot({ clip: box, animations: 'disabled', caret: 'hide' }), contentType: 'image/png' })
-        await info.attach(`svg-${f.part}-${zoom}`, { body: await page.locator('.pdf-te-page').first().evaluate((e) => e.outerHTML), contentType: 'text/plain' })
         await page.screenshot({ path: `screenshots/pdf-te-draw/${info.project.name}-dpr${dpr}-zoom${zoom}-${f.name.replace('.pdf', '')}-${p.paragraph}.png`, clip: box })
         const what = `${f.name} "${f.part}", zoom step ${zoom}, dpr ${dpr}`
         // The text is still there: about as much ink as before (one more
