@@ -273,10 +273,3 @@ FROM pim_objects WHERE id = ANY(@ids::bigint[]);
 -- Every calendar and address book the content index holds (not
 -- subscriptions), with its change number.
 SELECT id, sync_token FROM pim_collections WHERE kind <> 'subscription' ORDER BY id;
-
--- name: SetTaskSections :exec
-UPDATE pim_collections SET task_sections = @sections::text[] WHERE id = @id;
-
--- name: AddTaskSection :exec
-UPDATE pim_collections SET task_sections = array_append(task_sections, @name::text)
-WHERE id = @id AND NOT (task_sections @> ARRAY[@name::text]);

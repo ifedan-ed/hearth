@@ -1,38 +1,32 @@
-// Tasks, with Todoist as the reference: lists and smart views (Today with
-// what is overdue, Upcoming by day, Important) on the side, quick add that
-// reads dates, repeats, #list, /section, @labels and priorities as they are
-// typed, a list's tasks under its sections, subtasks nested, and a task's
-// details beside the list (on a phone, instead of it). Task lists are
-// calendars that hold tasks, so iPhones, Thunderbird and DAVx5 sync them
-// over CalDAV. Every change shows at once and is undone if the server
-// refuses it.
+// Tasks, in the way Microsoft To Do works: lists and smart views (today,
+// planned, important) on the side, quick add, tasks with their subtasks
+// nested, and a task's details beside the list (on a phone, instead of
+// it). Task lists are calendars that hold tasks, so phones and Thunderbird
+// sync them over CalDAV. Every change shows at once and is undone if the
+// server refuses it.
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
 import { api, ApiError } from '../../api/client'
 import { on } from '../../lib/events'
 import { match, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Icon, type IconName } from '../../ui/icons'
-import { ask, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast } from '../../ui/ui'
+import { ask, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { CollectionDialog, Dot, ShareDialog, type Collection } from '../pim/collections'
 import { TaskPanel } from './TaskPanel'
-import { QuickAdd, repeatText } from './QuickAdd'
-import { dayKey, dayTitle, dueLabel, groupRows, isDone, keyOf, ordersFor, overdue, priorityLevel, sectionsOf, tapi, todayKey, tree, type Node, type QuickRead, type Sort, type Task, type TaskEdit } from './tapi'
+import { dueLabel, isDone, keyOf, ordersFor, overdue, priorityLevel, tapi, tree, type Node, type Sort, type Task, type TaskEdit } from './tapi'
 import '../pim/pim.css'
 import { AppFrame, AppNavigation, InSidebar, NavCaption, NavItem, NavToggle } from '../../ui/layout'
 import './tasks.css'
 
-type View = { kind: 'all' } | { kind: 'today' } | { kind: 'upcoming' } | { kind: 'important' } | { kind: 'list'; id: number }
+type View = { kind: 'all' } | { kind: 'today' } | { kind: 'planned' } | { kind: 'important' } | { kind: 'list'; id: number }
 
-const smart: { kind: 'all' | 'today' | 'upcoming' | 'important'; title: string; icon: IconName }[] = [
+const smart: { kind: 'all' | 'today' | 'planned' | 'important'; title: string; icon: IconName }[] = [
   { kind: 'today', title: 'Today', icon: 'sun' },
-  { kind: 'upcoming', title: 'Upcoming', icon: 'calendarDay' },
   { kind: 'important', title: 'Important', icon: 'flag' },
+  { kind: 'planned', title: 'Planned', icon: 'calendarDay' },
   { kind: 'all', title: 'All tasks', icon: 'checkSquare' },
 ]
-
-// A section dialog: a new one, or one renamed.
-type SectionDialog = { kind: 'section'; list: Collection; from: string | null }
 
 // Remembered per browser: a convenience, never needed.
 function remembered<T>(key: string, fallback: T): T {
@@ -62,16 +56,11 @@ export default function Tasks({ path }: { path: string }) {
   const [lists, setLists] = useState<Collection[]>([])
   const [tasks, setTasks] = useState<Task[] | null>(null)
   const [error, setError] = useState<unknown>(null)
-  const [view, setView] = useState<View>(() => {
-    const v = remembered<View | { kind: 'planned' }>('view', { kind: 'all' })
-    return v.kind === 'planned' ? { kind: 'upcoming' } : v
-  })
+  const [view, setView] = useState<View>(() => remembered<View>('view', { kind: 'all' }))
   const [sort, setSort] = useState<Sort>(() => remembered<Sort>('sort', 'manual'))
   const [showDone, setShowDone] = useState<boolean>(() => remembered('done', false))
-  const [dialog, setDialog] = useState<null | { kind: 'list'; edit: Collection | null } | { kind: 'share'; coll: Collection } | { kind: 'children'; task: Task; open: number } | SectionDialog>(null)
-  const [sectionName, setSectionName] = useState('')
-  // addIn: the section whose own add line is open ("" none).
-  const [addIn, setAddIn] = useState<string | null>(null)
+  const [title, setTitle] = useState('')
+  const [dialog, setDialog] = useState<null | { kind: 'list'; edit: Collection | null } | { kind: 'share'; coll: Collection } | { kind: 'children'; task: Task; open: number }>(null)
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; actions: MenuAction[] } | null>(null)
   const [drag, setDrag] = useState<string>('')
   const [dropAt, setDropAt] = useState<string>('')
@@ -143,15 +132,13 @@ export default function Tasks({ path }: { path: string }) {
       switch (view.kind) {
         case 'list': return t.list === view.id
         case 'today': { const d = t.due ? new Date(t.due.length === 10 ? t.due + 'T12:00:00' : t.due) : null; return visible.has(t.list) && !!d && d <= end }
-        case 'upcoming': return visible.has(t.list) && !!t.due
+        case 'planned': return visible.has(t.list) && !!t.due
         case 'important': return visible.has(t.list) && priorityLevel(t.priority) === 'high'
         default: return visible.has(t.list)
       }
     })
   }, [tasks, view, visible])
-  // Today and Upcoming read by time; a list by its own order.
-  const viewSort: Sort = view.kind === 'today' || view.kind === 'upcoming' ? 'due' : sort
-  const rows = useMemo(() => tree(inView, viewSort, !showDone), [inView, viewSort, showDone])
+  const rows = useMemo(() => tree(inView, sort, !showDone), [inView, sort, showDone])
   const doneCount = inView.filter(isDone).length
   const writable = lists.filter((l) => l.writable)
   const target = view.kind === 'list' ? lists.find((l) => l.id === view.id) : writable[0]
@@ -203,29 +190,24 @@ export default function Tasks({ path }: { path: string }) {
     if (e instanceof ApiError && e.status === 412) void load()
   }
 
-  // Quick add: the line goes to the server, which reads it as it was
-  // highlighted; the row shows at once with what the reading said.
-  const add = async (text: string, read: QuickRead | null, section = '') => {
-    if (!target) return
-    const edit: TaskEdit = {}
-    if (view.kind === 'today') edit.due = todayKey()
+  const add = async (e: FormEvent) => {
+    e.preventDefault()
+    const s = title.trim()
+    if (!s || !target) return
+    const edit: TaskEdit = { summary: s }
+    if (view.kind === 'today') edit.due = new Date().toLocaleDateString('sv')
     if (view.kind === 'important') edit.priority = 1
-    if (section) edit.section = section
-    const into = read?.list ?? target.id
     if (sort === 'manual') {
-      const top = rows.filter((r) => r.depth === 0 && r.task.list === into).map((r) => r.task.order ?? 0)
+      const top = rows.filter((r) => r.depth === 0 && r.task.list === target.id).map((r) => r.task.order ?? 0)
       edit.order = (top.length ? Math.max(...top) : 0) + 1024
     }
-    const temp: Task = { list: into, uri: 'new-' + Date.now(), etag: '', uid: '', summary: read?.title || text, status: 'NEEDS-ACTION',
-      priority: read?.priority ?? edit.priority ?? 0, percent: 0, categories: read?.labels ?? [], due: read?.due ?? edit.due, order: edit.order,
-      section: read?.section || section || undefined, rrule: read?.rrule }
+    setTitle('')
+    const temp: Task = { list: target.id, uri: 'new-' + Date.now(), etag: '', uid: '', summary: s, status: 'NEEDS-ACTION', priority: edit.priority ?? 0, percent: 0, categories: [], due: edit.due, order: edit.order }
     const before = tasks
     setTasks((xs) => [...(xs ?? []), temp])
     try {
-      const t = await tapi.quick(target.id, text, edit)
+      const t = await tapi.create(target.id, edit)
       setTasks((xs) => (xs ?? []).map((x) => (x === temp ? t : x)))
-      if (t.section && !listOf(t.list)?.sections?.includes(t.section)) void load()
-      if (t.list !== target.id) toast(`Added to ${listOf(t.list)?.name ?? 'the list'}`)
     } catch (err) {
       fail(err, before)
     }
@@ -304,67 +286,23 @@ export default function Tasks({ path }: { path: string }) {
     // Never under itself.
     for (let p = onto.parent; p; p = (tasks ?? []).find((x) => x.list === onto.list && x.uid === p)?.parent) if (p === moving.uid) return
     const parent = onto.parent ?? ''
-    // Dropped among another section's tasks, it joins that section.
-    const section = onto.section ?? ''
     const sibs = rows.map((r) => r.task).filter((x) => x.list === onto.list && (x.parent ?? '') === parent && keyOf(x) !== keyOf(moving))
     sibs.splice(sibs.indexOf(onto), 0, moving)
     const orders = ordersFor(sibs)
     const before = tasks
-    put(sibs.map((x) => ({ ...x, order: orders.get(keyOf(x)), parent: x === moving ? parent || undefined : x.parent, section: x === moving ? section || undefined : x.section })))
+    put(sibs.map((x) => ({ ...x, order: orders.get(keyOf(x)), parent: x === moving ? parent || undefined : x.parent })))
     if (sort !== 'manual') setSort('manual')
     try {
       for (const x of sibs) {
         const o = orders.get(keyOf(x))!
-        const moved = x === moving && ((x.parent ?? '') !== parent || (x.section ?? '') !== section)
-        if (x.order !== o || moved) {
-          const n = await tapi.update(x, x === moving ? { order: o, parent, section } : { order: o })
+        if (x.order !== o || (x === moving && (x.parent ?? '') !== parent)) {
+          const n = await tapi.update(x, x === moving ? { order: o, parent } : { order: o })
           put([n])
         }
       }
     } catch (err) {
       fail(err, before)
     }
-  }
-
-  // Sections: added, renamed and removed through the list's one list of
-  // names; a renamed one carries its tasks, a removed one lets them go.
-  const saveSections = async (l: Collection, names: string[], renamed: { from: string; to: string }[] = []) => {
-    try {
-      const c = await tapi.sections(l.id, names, renamed)
-      setLists((xs) => xs.map((x) => (x.id === c.id ? { ...x, sections: c.sections } : x)))
-      if (renamed.length || names.length < sectionsOf(l.sections ?? [], (tasks ?? []).filter((t) => t.list === l.id)).length) void load()
-    } catch (e) {
-      toast(e instanceof ApiError ? e.message : 'Could not save the sections')
-    }
-  }
-  const allSections = (l: Collection) => sectionsOf(l.sections ?? [], (tasks ?? []).filter((t) => t.list === l.id))
-  const sectionDone = async (e: FormEvent) => {
-    e.preventDefault()
-    if (dialog?.kind !== 'section') return
-    const name = sectionName.trim()
-    if (!name) return
-    const l = dialog.list
-    const cur = allSections(l)
-    setDialog(null)
-    if (dialog.from === null) await saveSections(l, [...cur, name])
-    else if (name !== dialog.from) await saveSections(l, cur.map((x) => (x === dialog.from ? name : x)), [{ from: dialog.from, to: name }])
-  }
-  const sectionMenu = (e: React.MouseEvent, l: Collection, name: string) => {
-    e.preventDefault()
-    e.stopPropagation()
-    const cur = allSections(l)
-    const i = cur.indexOf(name)
-    const swap = (j: number) => { const n = [...cur]; [n[i], n[j]] = [n[j], n[i]]; void saveSections(l, n) }
-    setMenu({ at: { x: e.clientX, y: e.clientY }, actions: [
-      { label: 'Rename', icon: 'pencil', run: () => { setSectionName(name); setDialog({ kind: 'section', list: l, from: name }) } },
-      { label: 'Move up', icon: 'arrowUp', run: () => swap(i - 1), hidden: i <= 0 },
-      { label: 'Move down', icon: 'arrowDown', run: () => swap(i + 1), hidden: i >= cur.length - 1 },
-      'sep',
-      { label: 'Delete section', icon: 'trash', danger: true, run: () => void (async () => {
-        const n = (tasks ?? []).filter((t) => t.list === l.id && t.section === name).length
-        if (await ask(n ? `Delete the section “${name}”? Its ${n} tasks stay in the list.` : `Delete the section “${name}”?`, 'Delete')) await saveSections(l, cur.filter((x) => x !== name))
-      })() },
-    ] })
   }
 
   const rowMenu = (e: React.MouseEvent, t: Task) => {
@@ -403,63 +341,10 @@ export default function Tasks({ path }: { path: string }) {
     }
   }
 
-  // The headings rows go under: Today has Overdue and Today, Upcoming a
-  // day each (overdue first), a list its sections (tasks in none first).
-  type Shown = { key: string; title: string; rows: Node[]; late?: boolean; section?: string; list?: Collection }
-  const groups: Shown[] = (() => {
-    const today = todayKey()
-    if (view.kind === 'today' || view.kind === 'upcoming') {
-      const m = groupRows(rows, (t) => (dayKey(t) < today ? 'late' : view.kind === 'today' ? today : dayKey(t)), ['late', today])
-      return [...m].filter(([, r]) => r.length).map(([k, r]) => ({ key: k, rows: r, late: k === 'late',
-        title: k === 'late' ? 'Overdue' : view.kind === 'today' && !m.get('late')?.length ? '' : dayTitle(k) }))
-    }
-    if (view.kind === 'list') {
-      const l = listOf(view.id)
-      const names = l ? allSections(l) : []
-      const m = groupRows(rows, (t) => t.section ?? '', ['', ...names])
-      return [...m].filter(([k, r]) => k !== '' || r.length).map(([k, r]) => ({ key: 's:' + k, title: k, rows: r, section: k, list: l }))
-    }
-    return [{ key: 'all', title: '', rows }]
-  })()
-
-  const row = (n: Node) => {
-    const t = n.task
-    const k = keyOf(t)
-    const done = isDone(t)
-    const prio = priorityLevel(t.priority)
-    const late = overdue(t)
-    return (
-      <li key={k} className={`trow${done ? ' done' : ''}${k === selKey ? ' active' : ''}${dropAt === k ? ' drop' : ''}${t.uid === '' ? ' pending' : ''}`}
-        style={{ paddingLeft: 8 + n.depth * 28 }}
-        draggable={!!t.uid && listOf(t.list)?.writable} onDragStart={(e) => { setDrag(k); e.dataTransfer.effectAllowed = 'move' }}
-        onDragOver={(e) => { if (drag && drag !== k) { e.preventDefault(); setDropAt(k) } }} onDragLeave={() => setDropAt('')} onDrop={(e) => void drop(e, t)}
-        onClick={() => t.uid && navigate(`/tasks/t/${t.list}/${encodeURIComponent(t.uri)}`)} onContextMenu={(e) => rowMenu(e, t)}>
-        <button className={`tcheck${prio ? ' p-' + prio : ''}`} role="checkbox" aria-checked={done} aria-label={done ? `Open “${t.summary}” again` : `Complete “${t.summary}”`}
-          disabled={!t.uid} onClick={(e) => { e.stopPropagation(); toggle(n) }}>
-          <Icon name={done ? 'circleCheck' : 'circle'} size={22} />
-        </button>
-        <span className="ttext">
-          <span className="ttitle">{t.summary}</span>
-          <span className="tmeta">
-            {view.kind !== 'list' && listOf(t.list) && <span className="tlistname"><Dot color={listOf(t.list)!.color} />{listOf(t.list)!.name}{t.section ? ` / ${t.section}` : ''}</span>}
-            {t.due && <span className={`tdue${late ? ' late' : ''}`}><Icon name="calendarDay" size={14} />{dueLabel(t.due)}</span>}
-            {t.rrule && <span title={repeatText(t.rrule)}><Icon name="repeat" size={14} /></span>}
-            {(t.alarms?.length ?? 0) > 0 && <span title="Reminder"><Icon name="bell" size={14} /></span>}
-            {n.children > 0 && <span className="tsub">{n.children - n.openChildren} of {n.children}</span>}
-            {(t.categories ?? []).map((c) => <span key={c} className="ttag">{c}</span>)}
-            {t.description && <span title="Has notes"><Icon name="doc" size={14} /></span>}
-          </span>
-        </span>
-        {prio && <span className={`tprio ${prio}`} title={`Priority: ${prio}`}><Icon name="flag" size={16} /></span>}
-        <button className="icon-btn tmore" aria-label={`Actions for “${t.summary}”`} onClick={(e) => rowMenu(e, t)}><Icon name="more" size={18} /></button>
-      </li>
-    )
-  }
-
   const selected = (tasks ?? []).find((t) => keyOf(t) === selKey) ?? null
   const counts = (pred: (t: Task) => boolean) => (tasks ?? []).filter((t) => !isDone(t) && pred(t)).length
   const viewCount = (k: View['kind']) => k === 'today' ? counts((t) => visible.has(t.list) && !!t.due && new Date(t.due.length === 10 ? t.due + 'T12:00:00' : t.due) <= todayEnd())
-    : k === 'upcoming' ? counts((t) => visible.has(t.list) && !!t.due) : k === 'important' ? counts((t) => visible.has(t.list) && priorityLevel(t.priority) === 'high') : counts((t) => visible.has(t.list))
+    : k === 'planned' ? counts((t) => visible.has(t.list) && !!t.due) : k === 'important' ? counts((t) => visible.has(t.list) && priorityLevel(t.priority) === 'high') : counts((t) => visible.has(t.list))
 
   return (
     <AppFrame className={`tasks${selected ? ' has-pane' : ''}`} navigation={
@@ -480,54 +365,60 @@ export default function Tasks({ path }: { path: string }) {
           <NavToggle />
           <h1>{viewTitle}</h1>
           <span className="grow" />
-          {view.kind !== 'today' && view.kind !== 'upcoming' && (
-            <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-              <option value="manual">My order</option>
-              <option value="due">Due date</option>
-              <option value="priority">Priority</option>
-              <option value="title">Title</option>
-            </select>
-          )}
+          <select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+            <option value="manual">My order</option>
+            <option value="due">Due date</option>
+            <option value="priority">Importance</option>
+            <option value="title">Title</option>
+          </select>
           {view.kind === 'list' && target && <IconButton icon="more" label={`Actions for ${target.name}`} onClick={(e) => listMenu(e, target)} />}
         </div>
 
         {target?.writable !== false && target && (
-          <QuickAdd list={target.id} inputRef={inputRef} listName={(id) => listOf(id)?.name ?? ''} onAdd={(text, read) => void add(text, read)}
-            placeholder={view.kind === 'list' ? 'Add a task' : `Add a task to ${target.name}`} />
+          <form className="tadd" onSubmit={add}>
+            <Icon name="plus" size={20} />
+            <input ref={inputRef} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={view.kind === 'list' ? 'Add a task' : `Add a task to ${target.name}`} aria-label="Add a task" maxLength={1000} />
+            {title.trim() && <Button kind="primary" type="submit">Add</Button>}
+          </form>
         )}
         <ErrorText error={error} />
-        {tasks === null ? <Loading /> : rows.length === 0 && !(view.kind === 'list' && listOf(view.id) && allSections(listOf(view.id)!).length) ? (
-          <Empty icon="checkSquare" text={inView.length > 0 ? 'All done' : view.kind === 'today' ? 'Nothing due today' : view.kind === 'upcoming' ? 'Nothing planned' : 'No tasks here'} />
-        ) : groups.map((g) => (
-          <section key={g.key} className="tgroup" aria-label={g.title || viewTitle}>
-            {g.title && (
-              <div className={`tgroup-head${g.late ? ' late' : ''}`}>
-                <h2>{g.title}</h2>
-                <span className="muted">{g.rows.filter((n) => !isDone(n.task)).length || ''}</span>
-                <span className="grow" />
-                {g.section !== undefined && g.list?.writable && (
-                  <>
-                    <IconButton icon="plus" label={`Add a task to ${g.title}`} onClick={() => setAddIn(addIn === g.section ? null : g.section!)} />
-                    <IconButton icon="more" label={`Actions for section ${g.title}`} onClick={(e) => sectionMenu(e, g.list!, g.section!)} />
-                  </>
-                )}
-              </div>
-            )}
-            {g.section !== undefined && addIn === g.section && g.section !== '' && target && (
-              <QuickAdd list={target.id} listName={(id) => listOf(id)?.name ?? ''} placeholder={`Add a task to ${g.title}`}
-                onAdd={(text, read) => void add(text, read, g.section)} />
-            )}
-            {g.rows.length > 0 && (
-              <ul className="tlist" aria-label={g.title ? `Tasks: ${g.title}` : 'Tasks'}>
-                {g.rows.map(row)}
-              </ul>
-            )}
-          </section>
-        ))}
-        {view.kind === 'list' && listOf(view.id)?.writable && tasks !== null && (
-          <button className="link-btn taddsection" onClick={() => { setSectionName(''); setDialog({ kind: 'section', list: listOf(view.id)!, from: null }) }}>
-            <Icon name="plus" size={16} />Add section
-          </button>
+        {tasks === null ? <Loading /> : rows.length === 0 ? (
+          <Empty icon="checkSquare" text={inView.length > 0 ? 'All done' : view.kind === 'today' ? 'Nothing due today' : 'No tasks here'} />
+        ) : (
+          <ul className="tlist" aria-label="Tasks">
+            {rows.map((n) => {
+              const t = n.task
+              const k = keyOf(t)
+              const done = isDone(t)
+              const prio = priorityLevel(t.priority)
+              const late = overdue(t)
+              return (
+                <li key={k} className={`trow${done ? ' done' : ''}${k === selKey ? ' active' : ''}${dropAt === k ? ' drop' : ''}${t.uid === '' ? ' pending' : ''}`}
+                  style={{ paddingLeft: 8 + n.depth * 28 }}
+                  draggable={!!t.uid && listOf(t.list)?.writable} onDragStart={(e) => { setDrag(k); e.dataTransfer.effectAllowed = 'move' }}
+                  onDragOver={(e) => { if (drag && drag !== k) { e.preventDefault(); setDropAt(k) } }} onDragLeave={() => setDropAt('')} onDrop={(e) => void drop(e, t)}
+                  onClick={() => t.uid && navigate(`/tasks/t/${t.list}/${encodeURIComponent(t.uri)}`)} onContextMenu={(e) => rowMenu(e, t)}>
+                  <button className="tcheck" role="checkbox" aria-checked={done} aria-label={done ? `Open “${t.summary}” again` : `Complete “${t.summary}”`}
+                    disabled={!t.uid} onClick={(e) => { e.stopPropagation(); toggle(n) }}>
+                    <Icon name={done ? 'circleCheck' : 'circle'} size={22} />
+                  </button>
+                  <span className="ttext">
+                    <span className="ttitle">{t.summary}</span>
+                    <span className="tmeta">
+                      {view.kind !== 'list' && listOf(t.list) && <span className="tlistname"><Dot color={listOf(t.list)!.color} />{listOf(t.list)!.name}</span>}
+                      {t.due && <span className={`tdue${late ? ' late' : ''}`}><Icon name="calendarDay" size={14} />{dueLabel(t.due)}</span>}
+                      {t.rrule && <span title="Repeats"><Icon name="repeat" size={14} /></span>}
+                      {n.children > 0 && <span className="tsub">{n.children - n.openChildren} of {n.children}</span>}
+                      {(t.categories ?? []).map((c) => <span key={c} className="ttag">{c}</span>)}
+                      {t.description && <span title="Has notes"><Icon name="doc" size={14} /></span>}
+                    </span>
+                  </span>
+                  {prio && <span className={`tprio ${prio}`} title={`Importance: ${prio}`}><Icon name="flag" size={16} /></span>}
+                  <button className="icon-btn tmore" aria-label={`Actions for “${t.summary}”`} onClick={(e) => rowMenu(e, t)}><Icon name="more" size={18} /></button>
+                </li>
+              )
+            })}
+          </ul>
         )}
         {doneCount > 0 && (
           <button className="link-btn tshowdone" onClick={() => setShowDone(!showDone)}>
@@ -566,15 +457,6 @@ export default function Tasks({ path }: { path: string }) {
             </div>
           </>
         )}
-      </Dialog>
-      <Dialog open={dialog?.kind === 'section'} title={dialog?.kind === 'section' && dialog.from !== null ? 'Rename section' : 'New section'} onClose={() => setDialog(null)}>
-        <form className="stack" onSubmit={(e) => void sectionDone(e)}>
-          <Field label="Name" value={sectionName} onChange={(e) => setSectionName(e.target.value)} maxLength={100} autoFocus />
-          <div className="actions">
-            <Button type="button" onClick={() => setDialog(null)}>Cancel</Button>
-            <Button kind="primary" type="submit" disabled={!sectionName.trim()}>{dialog?.kind === 'section' && dialog.from !== null ? 'Rename' : 'Add'}</Button>
-          </div>
-        </form>
       </Dialog>
     </AppFrame>
   )

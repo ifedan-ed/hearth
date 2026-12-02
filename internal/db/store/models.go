@@ -1446,7 +1446,6 @@ type PimCollection struct {
 	PublishToken   *string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
-	TaskSections   []string
 }
 
 type PimInbox struct {

@@ -27,7 +27,6 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/jobs"
 	"hearth/internal/mail"
-	"hearth/internal/notifications"
 	"hearth/internal/pim"
 )
 
@@ -165,19 +164,12 @@ func (s *Service) sendQueued(ctx context.Context, payload json.RawMessage) error
 // inside it are both off).
 func (s *Service) mailOn() bool { return s.mailer != nil && s.mailer.Enabled() }
 
-// notify stores a calendar notification and announces it; failures are
-// logged.
+// notify stores a notification and announces it; failures are logged.
 func (s *Service) notify(ctx context.Context, userID int64, subject string) {
-	s.notifyAs(ctx, userID, notifications.KindCalendar, subject, "/calendar")
-}
-
-// notifyAs is notify with its kind and link (a task's reminder opens the
-// task).
-func (s *Service) notifyAs(ctx context.Context, userID int64, kind, subject, link string) {
 	if s.notes == nil {
 		return
 	}
-	announce, err := s.notes.Notify(ctx, nil, userID, kind, subject, link)
+	announce, err := s.notes.Notify(ctx, nil, userID, "calendar", subject, "/calendar")
 	if err != nil {
 		s.log.WarnContext(ctx, "calendar notification not stored", "err", err)
 		return

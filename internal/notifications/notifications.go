@@ -24,7 +24,6 @@ const (
 	KindServer   = "server"   // admins: a part of the server stopped working (the virus scanner)
 	KindDeck     = "deck"     // a board shared with you, a card assigned to you or due, a mention
 	KindFiles    = "files"    // a download from a link is done, or failed
-	KindTasks    = "tasks"    // a task's reminder
 )
 
 // Notification as the web app shows it.

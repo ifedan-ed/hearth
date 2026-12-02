@@ -95,20 +95,17 @@ type User struct {
 // Collection is a calendar, address book or subscription as one user sees
 // it (their own colour and name for a shared one).
 type Collection struct {
-	ID          int64    `json:"id"`
-	OwnerID     int64    `json:"ownerId"`
-	OwnerName   string   `json:"owner"`
-	Kind        string   `json:"kind"`
-	URI         string   `json:"uri"`
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Color       string   `json:"color"`
-	Order       int32    `json:"order"`
-	TimeZone    string   `json:"timeZone"`
-	Components  []string `json:"components"`
-	// Sections are a task list's sections in order (Tasks): an empty one
-	// stays, and a task names its own (X-HEARTH-SECTION).
-	Sections    []string   `json:"sections"`
+	ID          int64      `json:"id"`
+	OwnerID     int64      `json:"ownerId"`
+	OwnerName   string     `json:"owner"`
+	Kind        string     `json:"kind"`
+	URI         string     `json:"uri"`
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	Color       string     `json:"color"`
+	Order       int32      `json:"order"`
+	TimeZone    string     `json:"timeZone"`
+	Components  []string   `json:"components"`
 	SyncToken   int64      `json:"syncToken"`
 	Access      Access     `json:"-"`
 	Writable    bool       `json:"writable"`

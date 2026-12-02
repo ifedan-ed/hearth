@@ -694,19 +694,6 @@ test('calendar, contacts, tasks', async ({ page, baseURL }, info) => {
     await w.step('tasks-row-menu')
     await page.keyboard.press('Escape')
   })
-  await w.part('task quick add', async () => {
-    const add = page.getByRole('textbox', { name: 'Add a task' }).first()
-    await add.fill('Call the bank tomorrow 9am every mon p1 @money')
-    await expect(page.getByLabel('Read as')).toBeVisible()
-    await w.step('tasks-quick-add')
-    await add.fill('')
-  })
-  await w.part('tasks upcoming', async () => {
-    await openNav(page)
-    await page.getByRole('navigation', { name: 'Task lists' }).getByRole('button', { name: /^Upcoming/ }).click()
-    await page.waitForTimeout(400)
-    await w.step('tasks-upcoming')
-  })
   w.done()
 })
 

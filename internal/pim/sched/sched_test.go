@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -114,13 +113,11 @@ type note struct {
 	user    int64
 	subject string
 	at      time.Time
-	kind    string
-	link    string
 }
 
-func (n *fakeNotes) Notify(_ context.Context, _ *store.Queries, userID int64, kind, subject, link string) (func(), error) {
+func (n *fakeNotes) Notify(_ context.Context, _ *store.Queries, userID int64, _, subject, _ string) (func(), error) {
 	n.mu.Lock()
-	n.got = append(n.got, note{userID, subject, time.Now(), kind, link})
+	n.got = append(n.got, note{userID, subject, time.Now()})
 	n.mu.Unlock()
 	return func() {}, nil
 }
@@ -502,60 +499,6 @@ func TestReminderOnTime(t *testing.T) {
 	time.Sleep(1500 * time.Millisecond)
 	if n := len(notes.list()); n != 3 {
 		t.Fatalf("%d reminders for 3 alarms", n)
-	}
-}
-
-// A task's reminder comes as a Tasks notification that opens the task;
-// a task completed before its reminder stays silent.
-func TestTaskReminder(t *testing.T) {
-	pool := testenv.Postgres(t)
-	fast := password.Params{MemoryKiB: 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
-	us := users.New(pool, password.NewHasher(fast, 2, ""), noSessions{}, notifications.New(pool, nil, nil))
-	p := pim.New(pim.Deps{Pool: pool, Log: slog.Default()})
-	runner := jobs.New(pool, slog.Default(), 2)
-	notes := &fakeNotes{}
-	s := sched.New(sched.Deps{Pool: pool, PIM: p, Notes: notes, Jobs: runner, Log: slog.Default(), Origin: "https://hearth.test",
-		MasterKey: []byte("0123456789abcdef0123456789abcdef")})
-	s.Register()
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
-	go func() { _ = runner.Run(ctx) }()
-
-	u, err := us.Create(ctx, audit.Actor{}, users.NewUser{Username: "ada", Password: "long enough password", Email: "ada@example.org"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ada, _ := p.UserByID(ctx, u.ID)
-	cal, _ := p.DefaultCalendar(ctx, ada)
-	soon := func(d time.Duration) string { return time.Now().UTC().Truncate(time.Second).Add(d).Format(time.RFC3339) }
-	title := "Call the bank"
-	due := soon(3 * time.Second)
-	task, err := p.CreateTask(ctx, ada, cal, pim.TaskEdit{Summary: &title, Due: &due, Alarms: &[]pim.Alarm{{Action: "DISPLAY", Trigger: "-PT1S", RelatedEnd: true}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	other := "Pay the rent"
-	due2 := soon(4 * time.Second)
-	done, err := p.CreateTask(ctx, ada, cal, pim.TaskEdit{Summary: &other, Due: &due2, Alarms: &[]pim.Alarm{{Action: "DISPLAY", Trigger: "-PT1S", RelatedEnd: true}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.CompleteTask(ctx, ada, cal, done.URI, "", true, false); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(8 * time.Second)
-	for len(notes.list()) == 0 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	time.Sleep(2 * time.Second) // the completed one's time passes too
-	got := notes.list()
-	if len(got) != 1 {
-		t.Fatalf("%d reminders: %+v", len(got), got)
-	}
-	n := got[0]
-	if n.kind != notifications.KindTasks || n.link != "/tasks/t/"+strconv.FormatInt(cal.ID, 10)+"/"+task.URI ||
-		!strings.HasPrefix(n.subject, "Reminder: Call the bank, due ") {
-		t.Fatalf("%+v", n)
 	}
 }
 
