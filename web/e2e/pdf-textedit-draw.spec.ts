@@ -94,6 +94,7 @@ for (const dpr of [1, 2, 3]) {
         // few pixels outside, stays out; the caret is left out by colour).
         const box = { x: Math.max(0, tl.x - 1), y: Math.max(0, tl.y - 1), width: br.x - tl.x + 2, height: br.y - tl.y + 2 }
         const before = await ink(page, box)
+        await info.attach(`before-${f.part}-${zoom}`, { body: await page.screenshot({ clip: box, animations: 'disabled', caret: 'hide' }), contentType: 'image/png' })
         // Into the first row, near its end, one letter of the row's own.
         const at = await pointIn(page, 1, p.rect, 0.5, 0.02 + 0.5 * (p.size / Math.max(1, p.rect[3] - p.rect[1])), pageWidth)
         await page.mouse.click(at.x, at.y)
@@ -104,6 +105,8 @@ for (const dpr of [1, 2, 3]) {
         await expect(page.locator('.pdf-te-page path.pdf-te-glyph').first()).toBeAttached({ timeout: 15_000 })
         await page.waitForTimeout(400)
         const after = await ink(page, box)
+        await info.attach(`after-${f.part}-${zoom}`, { body: await page.screenshot({ clip: box, animations: 'disabled', caret: 'hide' }), contentType: 'image/png' })
+        await info.attach(`svg-${f.part}-${zoom}`, { body: await page.locator('.pdf-te-page').first().evaluate((e) => e.outerHTML), contentType: 'text/plain' })
         await page.screenshot({ path: `screenshots/pdf-te-draw/${info.project.name}-dpr${dpr}-zoom${zoom}-${f.name.replace('.pdf', '')}-${p.paragraph}.png`, clip: box })
         const what = `${f.name} "${f.part}", zoom step ${zoom}, dpr ${dpr}`
         // The text is still there: about as much ink as before (one more
