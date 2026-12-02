@@ -276,11 +276,12 @@ How it fits together ([architecture](docs/architecture.md)):
   downloads, a label and a note; upload-only drop folders; links sent by
   mail.
 - A details pane for every file and folder: the preview and facts, then
-  Sharing, Activity, Versions (compare a version with the current one:
+  Sharing, Chat (the file's own conversation in Talk), Activity, Versions (compare a version with the current one:
   the changed lines of a text file, a redline of a document or
   presentation, the changed cells of a spreadsheet, a PDF's pages side by
   side; restore; name a version to
-  keep it), Comments (Office documents use the editor's own), Tags and the
+  keep it), Comments (Office documents use the editor's own comments and
+  chat instead of Comments and Chat), Tags and the
   sections other apps add, each opening in place. An internal link
   (/files/id/<id>) shows a file in its folder for anyone who can reach
   it (their files, a space's library, a share): scrolled to, selected and
@@ -1234,15 +1235,17 @@ may use it: set up, switched on in Administration, and not for guests.
   cleaned of scripts, links and outside references, and shown as
   pictures.
 - Figures: charts, plots, flowcharts, timelines, tables, concept maps and
-  more, drawn in the chat for light and dark pages and saved to Files as
-  SVG or PNG after a Confirm.
+  more, drawn in the chat for light and dark pages and saved as a new SVG
+  in the Copilot folder; a PNG, a dark version or a copy in another
+  folder after a Confirm.
 - Charts from your data: a bar, line, area or scatter chart from a CSV or
   TSV file, its numbers read from the file (rows with the same category
   summed, averaged or counted; the largest few), never retyped.
 - Interactive pages: quizzes, flashcards, calculators, simulations and
-  games written as HTML and shown working in the chat; changed in the
-  chat (each change a new page), saved to Files, opened alone or
-  downloaded. A page runs sandboxed: an origin of its own, no network,
+  games written as HTML and shown working in the chat, and saved as an
+  HTML file in the Copilot folder (or the folder named); changed in the
+  chat (each change saved over that file, the earlier page kept as a
+  version and in the chat), shown in Files, opened alone or downloaded. A page runs sandboxed: an origin of its own, no network,
   no storage, no reach into Hearth or your account.
 - Image model: when an admin chooses one, the Copilot makes pictures from
   a description and changes pictures (yours or ones it made); they are
@@ -1915,18 +1918,36 @@ own alternative to Zotero.
 - Your own library, and a library for each of your teams, shared with
   the team: its owner and admins add, edit and delete; members add and
   edit; guests in the team read and cite.
-- Collections for projects, nested as deep as you like, each with its
-  own notes; tags; Markdown notes on every reference.
+- Collections as folders, as in Zotero: nested as deep as you like, a
+  tree that folds, each with its own notes; Show items from
+  subcollections; Unfiled for references in no collection; collections
+  moved from their menu or by dragging, and references dragged onto a
+  collection. Tags; Markdown notes on every reference.
+- Search the library, the collection you are in, or collections you
+  choose.
 - Add papers by pasting PMIDs, PMCIDs and DOIs in bulk (looked up at
   PubMed and Crossref), by importing a file (RIS, BibTeX, BibLaTeX, CSL
-  JSON, Zotero RDF, EndNote XML, PubMed XML, MEDLINE .nbib, or a .zip of
-  a Zotero export with its files), or by hand.
+  JSON, Zotero RDF, EndNote XML, Refer/EndNote .enw, PubMed XML,
+  MEDLINE .nbib, Web of Science, Zotero or Scopus CSV, or a .zip of a
+  Zotero export with its files), or by hand.
 - Search PubMed from References, with years, publication types and free
-  full text as filters; papers already in a library are marked, and one
-  or many are added with their full records (abstract, MeSH headings).
-- Papers already in a library are not added twice (the same DOI or
-  PMID, or the same title, year and first author); Duplicates lists the
-  ones that are there, and the extra copies go to the trash with Undo.
+  full text as filters; a result's abstract shows when you point at its
+  title, or under it with Abstract; papers already in a library are
+  marked, and one or many are added, to a library and a collection, with
+  their full records (abstract, MeSH headings).
+- Duplicates: the same DOI, PMID or ISBN (books), or the same title,
+  year and first author, unless the two carry different DOIs or PMIDs;
+  similar ones (a year apart, or one copy without authors) listed apart.
+  For the whole library or one collection. Merge keeps the best of each
+  field (the full author list, the full date, the abstract, the full
+  journal title, every identifier), with a choice for each field that
+  differs, and joins tags, collections, notes and files; the other copies
+  go to the trash, and citations of them still find the kept reference.
+  Not duplicates keeps two references apart for good.
+- An import or paste never adds a paper twice and never drops one
+  unseen: the result lists each paper already in the library and the
+  reference it matched, and puts it into the collection you imported
+  into; or the copies are imported to merge later.
 - PDFs are linked from Files, not copied, and open in the PDF workspace;
   in a team's library a file shows only to the people Files lets see it.
 - Search over titles, authors, journals, abstracts, tags, notes, DOIs

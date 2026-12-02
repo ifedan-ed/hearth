@@ -1,13 +1,17 @@
 // Package bibfmt reads and writes the reference files people bring to and
 // take from Hearth's reference library: RIS, BibTeX and BibLaTeX,
 // CSL-JSON, Zotero RDF, EndNote XML, PubMed XML and PubMed's MEDLINE
-// text (.nbib).
+// text (.nbib); and reads three more that are only ever brought in:
+// Refer/BibIX (EndNote's tagged .enw), Web of Science's tagged export
+// and CSV lists of references (Zotero's and Scopus's exports and the
+// like).
 //
 // Every format is read into the same record, Entry: the citation as
 // CSL-JSON (csl.Item) plus what a library keeps beside it (tags, notes,
 // attached files, collections). The mappings between each format's types
 // and fields and CSL follow Zotero's own (its RIS, BibTeX, EndNote XML
-// and RDF translators and the "csl" section of its schema), because
+// and RDF translators, its Refer/BibIX and Web of Science Tagged
+// translators and the "csl" section of its schema), because
 // those are what people's files were written by and what they expect a
 // reference manager to understand; where Zotero loses something CSL can
 // hold (a standard, a pamphlet, an "in press" status) the CSL type is
@@ -33,7 +37,8 @@ import (
 type Format string
 
 // The formats Read understands; Write handles all but PubMed's two,
-// which only PubMed writes.
+// which only PubMed writes, and the three that are only imported
+// (Refer, WoS, CSV).
 const (
 	RIS        Format = "ris"
 	BibTeX     Format = "bibtex"
@@ -44,6 +49,12 @@ const (
 	PubMedXML  Format = "pubmedxml"
 	// MEDLINE is PubMed's tagged text, saved from PubMed as .nbib.
 	MEDLINE Format = "medline"
+	// Refer is Refer/BibIX, EndNote's tagged text (.enw).
+	Refer Format = "refer"
+	// WoS is Web of Science's tagged export (savedrecs.txt, .ciw).
+	WoS Format = "wos"
+	// CSV is a table of references with a header row.
+	CSV Format = "csv"
 )
 
 // Entry is one record read or to write.
@@ -155,6 +166,12 @@ func Read(f Format, r io.Reader, lim Limits) (Result, error) {
 		err = readPubMedXML(in, b)
 	case MEDLINE:
 		err = readMEDLINE(in, b)
+	case Refer:
+		err = readRefer(in, b)
+	case WoS:
+		err = readWoS(in, b)
+	case CSV:
+		err = readCSV(in, b)
 	default:
 		return Result{Format: f}, fmt.Errorf("%w: %q", ErrUnknownFormat, f)
 	}

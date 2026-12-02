@@ -90,18 +90,23 @@ func (q *Queries) RefCollectionLibrary(ctx context.Context, id int64) (int64, er
 	return library_id, err
 }
 
-const refCollectionTree = `-- name: RefCollectionTree :many
+const refCollectionTrees = `-- name: RefCollectionTrees :many
 WITH RECURSIVE down(id) AS (
-    SELECT $1::bigint
-    UNION ALL
+    SELECT c.id FROM ref_collections c WHERE c.id = ANY($1::bigint[]) AND c.library_id = $2::bigint
+    UNION
     SELECT c.id FROM ref_collections c JOIN down ON c.parent_id = down.id
 )
 SELECT id FROM down
 `
 
-// A collection and every one under it.
-func (q *Queries) RefCollectionTree(ctx context.Context, dollar_1 int64) ([]int64, error) {
-	rows, err := q.db.Query(ctx, refCollectionTree, dollar_1)
+type RefCollectionTreesParams struct {
+	Ids       []int64
+	LibraryID int64
+}
+
+// The collections of a library given and every one under them, each once.
+func (q *Queries) RefCollectionTrees(ctx context.Context, arg RefCollectionTreesParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, refCollectionTrees, arg.Ids, arg.LibraryID)
 	if err != nil {
 		return nil, err
 	}
@@ -264,15 +269,47 @@ func (q *Queries) RefDeleteNote(ctx context.Context, id int64) error {
 	return err
 }
 
+const refDistinctPairs = `-- name: RefDistinctPairs :many
+SELECT item_a, item_b FROM ref_distinct WHERE library_id = $1
+`
+
+type RefDistinctPairsRow struct {
+	ItemA int64
+	ItemB int64
+}
+
+// The pairs of a library's records said not to be duplicates.
+func (q *Queries) RefDistinctPairs(ctx context.Context, libraryID int64) ([]RefDistinctPairsRow, error) {
+	rows, err := q.db.Query(ctx, refDistinctPairs, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefDistinctPairsRow{}
+	for rows.Next() {
+		var i RefDistinctPairsRow
+		if err := rows.Scan(&i.ItemA, &i.ItemB); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const refDuplicateKeys = `-- name: RefDuplicateKeys :many
-SELECT id, doi, pmid, title_key, year, first_author FROM ref_items
+SELECT id, type, doi, pmid, isbn, title_key, year, first_author FROM ref_items
 WHERE library_id = $1 AND deleted_at IS NULL ORDER BY id
 `
 
 type RefDuplicateKeysRow struct {
 	ID          int64
+	Type        string
 	Doi         *string
 	Pmid        *string
+	Isbn        []string
 	TitleKey    string
 	Year        *int32
 	FirstAuthor string
@@ -290,8 +327,10 @@ func (q *Queries) RefDuplicateKeys(ctx context.Context, libraryID int64) ([]RefD
 		var i RefDuplicateKeysRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.Type,
 			&i.Doi,
 			&i.Pmid,
+			&i.Isbn,
 			&i.TitleKey,
 			&i.Year,
 			&i.FirstAuthor,
@@ -429,6 +468,55 @@ func (q *Queries) RefItemLibrary(ctx context.Context, id int64) (RefItemLibraryR
 	return i, err
 }
 
+const refItemsByAlias = `-- name: RefItemsByAlias :many
+SELECT a.key AS alias, i.id, i.library_id, l.uid, i.key, i.csl
+FROM ref_item_aliases a JOIN ref_items i ON i.id = a.item_id JOIN ref_libraries l ON l.id = a.library_id
+WHERE a.library_id = ANY($1::bigint[]) AND (l.uid || '/' || a.key) = ANY($2::text[])
+`
+
+type RefItemsByAliasParams struct {
+	Libraries []int64
+	Refs      []string
+}
+
+type RefItemsByAliasRow struct {
+	Alias     string
+	ID        int64
+	LibraryID int64
+	Uid       string
+	Key       string
+	Csl       []byte
+}
+
+// Records named by merged keys (library name/key), among the libraries
+// given: a citation to a record merged away.
+func (q *Queries) RefItemsByAlias(ctx context.Context, arg RefItemsByAliasParams) ([]RefItemsByAliasRow, error) {
+	rows, err := q.db.Query(ctx, refItemsByAlias, arg.Libraries, arg.Refs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefItemsByAliasRow{}
+	for rows.Next() {
+		var i RefItemsByAliasRow
+		if err := rows.Scan(
+			&i.Alias,
+			&i.ID,
+			&i.LibraryID,
+			&i.Uid,
+			&i.Key,
+			&i.Csl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const refItemsByIDs = `-- name: RefItemsByIDs :many
 SELECT id, library_id, key, csl, extra, tags, created_at, updated_at, deleted_at FROM ref_items
 WHERE id = ANY($1::bigint[])
@@ -562,6 +650,31 @@ func (q *Queries) RefItemsForCiting(ctx context.Context, arg RefItemsForCitingPa
 	return items, nil
 }
 
+const refItemsInCollections = `-- name: RefItemsInCollections :many
+SELECT DISTINCT ic.item_id FROM ref_item_collections ic WHERE ic.collection_id = ANY($1::bigint[])
+`
+
+// The ids of the records in any of the collections (each once).
+func (q *Queries) RefItemsInCollections(ctx context.Context, ids []int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, refItemsInCollections, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var item_id int64
+		if err := rows.Scan(&item_id); err != nil {
+			return nil, err
+		}
+		items = append(items, item_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const refItemsOfFile = `-- name: RefItemsOfFile :many
 SELECT i.id, i.library_id, i.title FROM ref_files f JOIN ref_items i ON i.id = f.item_id
 WHERE f.file_id = $1 AND i.library_id = ANY($2::bigint[]) AND i.deleted_at IS NULL
@@ -649,11 +762,13 @@ func (q *Queries) RefItemsOfLibrary(ctx context.Context, libraryID int64) ([]Ref
 }
 
 const refKeysOfLibrary = `-- name: RefKeysOfLibrary :many
-SELECT key FROM ref_items WHERE library_id = $1
+SELECT i.key FROM ref_items i WHERE i.library_id = $1::bigint
+UNION ALL
+SELECT a.key FROM ref_item_aliases a WHERE a.library_id = $1::bigint
 `
 
-// Every key in a library (trash included), so new keys are drawn clear
-// of them before a batch of inserts.
+// Every key in a library (trash and merged keys included), so new keys
+// are drawn clear of them before a batch of inserts.
 func (q *Queries) RefKeysOfLibrary(ctx context.Context, libraryID int64) ([]string, error) {
 	rows, err := q.db.Query(ctx, refKeysOfLibrary, libraryID)
 	if err != nil {
@@ -823,24 +938,18 @@ func (q *Queries) RefLinkFile(ctx context.Context, arg RefLinkFileParams) (RefLi
 }
 
 const refList = `-- name: RefList :many
+
 SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
        EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
        EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
 FROM ref_items i
-WHERE i.library_id = $1
-  AND (i.deleted_at IS NOT NULL) = $2::boolean
-  AND ($3::bigint IS NULL OR i.id IN
-       (SELECT item_id FROM ref_item_collections WHERE collection_id = $3::bigint))
-  AND ($4::text = '' OR i.search @@ websearch_to_tsquery('english', $4::text)
-       OR i.doi = lower($4::text) OR i.pmid = $4::text)
+WHERE i.library_id = $1 AND (i.deleted_at IS NOT NULL) = $2::boolean
 ORDER BY i.created_at DESC, i.id DESC
 `
 
 type RefListParams struct {
-	LibraryID    int64
-	Trash        bool
-	CollectionID *int64
-	Query        string
+	LibraryID int64
+	Trash     bool
 }
 
 type RefListRow struct {
@@ -861,14 +970,15 @@ type RefListRow struct {
 
 // The list's rows: what the library screen draws, nothing more (the
 // record itself is read when it is opened). Newest first; the screen
-// sorts on the client.
+// sorts on the client. One statement per shape (the library, chosen
+// collections, the unfiled, each with or without words) rather than one
+// with "$x IS NULL OR ..." in front of each filter: a prepared
+// statement's generic plan cannot drop such a branch, and scanned the
+// whole library for a collection of 200 records and matched the words
+// against every row (docs/performance.md, "References: collections and
+// duplicates"). The six return the same columns.
 func (q *Queries) RefList(ctx context.Context, arg RefListParams) ([]RefListRow, error) {
-	rows, err := q.db.Query(ctx, refList,
-		arg.LibraryID,
-		arg.Trash,
-		arg.CollectionID,
-		arg.Query,
-	)
+	rows, err := q.db.Query(ctx, refList, arg.LibraryID, arg.Trash)
 	if err != nil {
 		return nil, err
 	}
@@ -899,6 +1009,435 @@ func (q *Queries) RefList(ctx context.Context, arg RefListParams) ([]RefListRow,
 		return nil, err
 	}
 	return items, nil
+}
+
+const refListIn = `-- name: RefListIn :many
+SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
+       EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
+       EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
+FROM ref_items i
+WHERE i.id IN (SELECT ic.item_id FROM ref_item_collections ic WHERE ic.collection_id = ANY($1::bigint[]))
+  AND i.library_id = $2 AND i.deleted_at IS NULL
+ORDER BY i.created_at DESC, i.id DESC
+`
+
+type RefListInParams struct {
+	Collections []int64
+	LibraryID   int64
+}
+
+type RefListInRow struct {
+	ID        int64
+	Key       string
+	Type      string
+	Title     string
+	Authors   string
+	Year      *int32
+	Container string
+	Doi       *string
+	Pmid      *string
+	Tags      []string
+	CreatedAt time.Time
+	HasFile   bool
+	HasNote   bool
+}
+
+// The records in any of the collections (each once).
+func (q *Queries) RefListIn(ctx context.Context, arg RefListInParams) ([]RefListInRow, error) {
+	rows, err := q.db.Query(ctx, refListIn, arg.Collections, arg.LibraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefListInRow{}
+	for rows.Next() {
+		var i RefListInRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Type,
+			&i.Title,
+			&i.Authors,
+			&i.Year,
+			&i.Container,
+			&i.Doi,
+			&i.Pmid,
+			&i.Tags,
+			&i.CreatedAt,
+			&i.HasFile,
+			&i.HasNote,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const refListSearch = `-- name: RefListSearch :many
+SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
+       EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
+       EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
+FROM ref_items i
+WHERE (i.search @@ websearch_to_tsquery('english', $1::text)
+       OR i.doi = lower($1::text) OR i.pmid = $1::text)
+  AND i.library_id = $2 AND (i.deleted_at IS NOT NULL) = $3::boolean
+ORDER BY i.created_at DESC, i.id DESC
+`
+
+type RefListSearchParams struct {
+	Query     string
+	LibraryID int64
+	Trash     bool
+}
+
+type RefListSearchRow struct {
+	ID        int64
+	Key       string
+	Type      string
+	Title     string
+	Authors   string
+	Year      *int32
+	Container string
+	Doi       *string
+	Pmid      *string
+	Tags      []string
+	CreatedAt time.Time
+	HasFile   bool
+	HasNote   bool
+}
+
+// The records matching words, a DOI or a PMID.
+func (q *Queries) RefListSearch(ctx context.Context, arg RefListSearchParams) ([]RefListSearchRow, error) {
+	rows, err := q.db.Query(ctx, refListSearch, arg.Query, arg.LibraryID, arg.Trash)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefListSearchRow{}
+	for rows.Next() {
+		var i RefListSearchRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Type,
+			&i.Title,
+			&i.Authors,
+			&i.Year,
+			&i.Container,
+			&i.Doi,
+			&i.Pmid,
+			&i.Tags,
+			&i.CreatedAt,
+			&i.HasFile,
+			&i.HasNote,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const refListSearchIn = `-- name: RefListSearchIn :many
+SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
+       EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
+       EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
+FROM ref_items i
+WHERE i.id IN (SELECT ic.item_id FROM ref_item_collections ic WHERE ic.collection_id = ANY($1::bigint[]))
+  AND (i.search @@ websearch_to_tsquery('english', $2::text)
+       OR i.doi = lower($2::text) OR i.pmid = $2::text)
+  AND i.library_id = $3 AND i.deleted_at IS NULL
+ORDER BY i.created_at DESC, i.id DESC
+`
+
+type RefListSearchInParams struct {
+	Collections []int64
+	Query       string
+	LibraryID   int64
+}
+
+type RefListSearchInRow struct {
+	ID        int64
+	Key       string
+	Type      string
+	Title     string
+	Authors   string
+	Year      *int32
+	Container string
+	Doi       *string
+	Pmid      *string
+	Tags      []string
+	CreatedAt time.Time
+	HasFile   bool
+	HasNote   bool
+}
+
+// The records of any of the collections matching words, a DOI or a PMID.
+func (q *Queries) RefListSearchIn(ctx context.Context, arg RefListSearchInParams) ([]RefListSearchInRow, error) {
+	rows, err := q.db.Query(ctx, refListSearchIn, arg.Collections, arg.Query, arg.LibraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefListSearchInRow{}
+	for rows.Next() {
+		var i RefListSearchInRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Type,
+			&i.Title,
+			&i.Authors,
+			&i.Year,
+			&i.Container,
+			&i.Doi,
+			&i.Pmid,
+			&i.Tags,
+			&i.CreatedAt,
+			&i.HasFile,
+			&i.HasNote,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const refListSearchUnfiled = `-- name: RefListSearchUnfiled :many
+SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
+       EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
+       EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
+FROM ref_items i
+WHERE (i.search @@ websearch_to_tsquery('english', $1::text)
+       OR i.doi = lower($1::text) OR i.pmid = $1::text)
+  AND i.library_id = $2 AND i.deleted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM ref_item_collections ic WHERE ic.item_id = i.id)
+ORDER BY i.created_at DESC, i.id DESC
+`
+
+type RefListSearchUnfiledParams struct {
+	Query     string
+	LibraryID int64
+}
+
+type RefListSearchUnfiledRow struct {
+	ID        int64
+	Key       string
+	Type      string
+	Title     string
+	Authors   string
+	Year      *int32
+	Container string
+	Doi       *string
+	Pmid      *string
+	Tags      []string
+	CreatedAt time.Time
+	HasFile   bool
+	HasNote   bool
+}
+
+// The records in no collection matching words, a DOI or a PMID.
+func (q *Queries) RefListSearchUnfiled(ctx context.Context, arg RefListSearchUnfiledParams) ([]RefListSearchUnfiledRow, error) {
+	rows, err := q.db.Query(ctx, refListSearchUnfiled, arg.Query, arg.LibraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefListSearchUnfiledRow{}
+	for rows.Next() {
+		var i RefListSearchUnfiledRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Type,
+			&i.Title,
+			&i.Authors,
+			&i.Year,
+			&i.Container,
+			&i.Doi,
+			&i.Pmid,
+			&i.Tags,
+			&i.CreatedAt,
+			&i.HasFile,
+			&i.HasNote,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const refListUnfiled = `-- name: RefListUnfiled :many
+SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
+       EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
+       EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
+FROM ref_items i
+WHERE i.library_id = $1 AND i.deleted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM ref_item_collections ic WHERE ic.item_id = i.id)
+ORDER BY i.created_at DESC, i.id DESC
+`
+
+type RefListUnfiledRow struct {
+	ID        int64
+	Key       string
+	Type      string
+	Title     string
+	Authors   string
+	Year      *int32
+	Container string
+	Doi       *string
+	Pmid      *string
+	Tags      []string
+	CreatedAt time.Time
+	HasFile   bool
+	HasNote   bool
+}
+
+// The records in no collection (Zotero's Unfiled Items).
+func (q *Queries) RefListUnfiled(ctx context.Context, libraryID int64) ([]RefListUnfiledRow, error) {
+	rows, err := q.db.Query(ctx, refListUnfiled, libraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefListUnfiledRow{}
+	for rows.Next() {
+		var i RefListUnfiledRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Type,
+			&i.Title,
+			&i.Authors,
+			&i.Year,
+			&i.Container,
+			&i.Doi,
+			&i.Pmid,
+			&i.Tags,
+			&i.CreatedAt,
+			&i.HasFile,
+			&i.HasNote,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const refMarkDistinct = `-- name: RefMarkDistinct :exec
+INSERT INTO ref_distinct (item_a, item_b, library_id)
+SELECT a.id, b.id, $1::bigint
+FROM ref_items a JOIN ref_items b ON a.id < b.id
+WHERE a.id = ANY($2::bigint[]) AND b.id = ANY($2::bigint[])
+  AND a.library_id = $1::bigint AND b.library_id = $1::bigint
+ON CONFLICT DO NOTHING
+`
+
+type RefMarkDistinctParams struct {
+	LibraryID int64
+	Ids       []int64
+}
+
+// Every pair of the records (all of the library) is said to be different.
+func (q *Queries) RefMarkDistinct(ctx context.Context, arg RefMarkDistinctParams) error {
+	_, err := q.db.Exec(ctx, refMarkDistinct, arg.LibraryID, arg.Ids)
+	return err
+}
+
+const refMergeAliases = `-- name: RefMergeAliases :exec
+WITH moved AS (
+    UPDATE ref_item_aliases SET item_id = $1::bigint WHERE item_id = ANY($2::bigint[])
+)
+INSERT INTO ref_item_aliases (library_id, key, item_id)
+SELECT i.library_id, i.key, $1::bigint FROM ref_items i WHERE i.id = ANY($2::bigint[])
+ON CONFLICT (library_id, key) DO UPDATE SET item_id = excluded.item_id
+`
+
+type RefMergeAliasesParams struct {
+	Keep   int64
+	Others []int64
+}
+
+// The merged records' keys, and the keys earlier merged into them, now
+// name the kept record.
+func (q *Queries) RefMergeAliases(ctx context.Context, arg RefMergeAliasesParams) error {
+	_, err := q.db.Exec(ctx, refMergeAliases, arg.Keep, arg.Others)
+	return err
+}
+
+const refMergeCollections = `-- name: RefMergeCollections :exec
+
+INSERT INTO ref_item_collections (item_id, collection_id)
+SELECT $1::bigint, ic.collection_id FROM ref_item_collections ic
+WHERE ic.item_id = ANY($2::bigint[])
+ON CONFLICT DO NOTHING
+`
+
+type RefMergeCollectionsParams struct {
+	Keep   int64
+	Others []int64
+}
+
+// Merging -------------------------------------------------------------
+// The kept record joins every collection the merged ones are in.
+func (q *Queries) RefMergeCollections(ctx context.Context, arg RefMergeCollectionsParams) error {
+	_, err := q.db.Exec(ctx, refMergeCollections, arg.Keep, arg.Others)
+	return err
+}
+
+const refMergeFiles = `-- name: RefMergeFiles :exec
+INSERT INTO ref_files (item_id, file_id, added_by)
+SELECT DISTINCT ON (f.file_id) $1::bigint, f.file_id, f.added_by FROM ref_files f
+WHERE f.item_id = ANY($2::bigint[])
+ON CONFLICT (item_id, file_id) DO NOTHING
+`
+
+type RefMergeFilesParams struct {
+	Keep   int64
+	Others []int64
+}
+
+// The merged records' linked files, linked to the kept record too.
+func (q *Queries) RefMergeFiles(ctx context.Context, arg RefMergeFilesParams) error {
+	_, err := q.db.Exec(ctx, refMergeFiles, arg.Keep, arg.Others)
+	return err
+}
+
+const refMergeNotes = `-- name: RefMergeNotes :exec
+INSERT INTO ref_notes (library_id, item_id, body, created_by, created_at, updated_at)
+SELECT n.library_id, $1::bigint, n.body, n.created_by, n.created_at, n.updated_at
+FROM ref_notes n WHERE n.item_id = ANY($2::bigint[]) ORDER BY n.created_at
+`
+
+type RefMergeNotesParams struct {
+	Keep   int64
+	Others []int64
+}
+
+// The merged records' notes, copied to the kept record (the copies keep
+// theirs, so a copy restored from the trash comes back whole).
+func (q *Queries) RefMergeNotes(ctx context.Context, arg RefMergeNotesParams) error {
+	_, err := q.db.Exec(ctx, refMergeNotes, arg.Keep, arg.Others)
+	return err
 }
 
 const refNote = `-- name: RefNote :one
@@ -1107,6 +1646,70 @@ func (q *Queries) RefRestoreItems(ctx context.Context, arg RefRestoreItemsParams
 	return err
 }
 
+const refRowsByIDs = `-- name: RefRowsByIDs :many
+SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
+       EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
+       EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
+FROM ref_items i
+WHERE i.id = ANY($1::bigint[]) AND i.library_id = $2 AND i.deleted_at IS NULL
+`
+
+type RefRowsByIDsParams struct {
+	Ids       []int64
+	LibraryID int64
+}
+
+type RefRowsByIDsRow struct {
+	ID        int64
+	Key       string
+	Type      string
+	Title     string
+	Authors   string
+	Year      *int32
+	Container string
+	Doi       *string
+	Pmid      *string
+	Tags      []string
+	CreatedAt time.Time
+	HasFile   bool
+	HasNote   bool
+}
+
+// The list's rows of these records of a library (a duplicate group's).
+func (q *Queries) RefRowsByIDs(ctx context.Context, arg RefRowsByIDsParams) ([]RefRowsByIDsRow, error) {
+	rows, err := q.db.Query(ctx, refRowsByIDs, arg.Ids, arg.LibraryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RefRowsByIDsRow{}
+	for rows.Next() {
+		var i RefRowsByIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Type,
+			&i.Title,
+			&i.Authors,
+			&i.Year,
+			&i.Container,
+			&i.Doi,
+			&i.Pmid,
+			&i.Tags,
+			&i.CreatedAt,
+			&i.HasFile,
+			&i.HasNote,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const refSearch = `-- name: RefSearch :many
 SELECT i.id, i.library_id, l.uid, i.key, i.csl, i.title, i.authors, i.year, i.container, i.doi, i.pmid,
        ts_rank(i.search, websearch_to_tsquery('english', $1::text))::real AS rank
@@ -1226,6 +1829,21 @@ func (q *Queries) RefUnlinkFile(ctx context.Context, id int64) error {
 	return err
 }
 
+const refUnmarkDistinct = `-- name: RefUnmarkDistinct :exec
+DELETE FROM ref_distinct
+WHERE library_id = $1::bigint AND item_a = ANY($2::bigint[]) AND item_b = ANY($2::bigint[])
+`
+
+type RefUnmarkDistinctParams struct {
+	LibraryID int64
+	Ids       []int64
+}
+
+func (q *Queries) RefUnmarkDistinct(ctx context.Context, arg RefUnmarkDistinctParams) error {
+	_, err := q.db.Exec(ctx, refUnmarkDistinct, arg.LibraryID, arg.Ids)
+	return err
+}
+
 const refUpdateCollection = `-- name: RefUpdateCollection :exec
 UPDATE ref_collections SET name = $2, parent_id = $3 WHERE id = $1
 `
@@ -1244,12 +1862,12 @@ func (q *Queries) RefUpdateCollection(ctx context.Context, arg RefUpdateCollecti
 const refUpdateItem = `-- name: RefUpdateItem :exec
 UPDATE ref_items SET csl = $1, extra = $2, tags = $3, type = $4,
     title = $5, authors = $6, year = $7, container = $8,
-    doi = $9, pmid = $10, pmcid = $11, title_key = $12,
-    first_author = $13,
-    search = setweight(to_tsvector('english', $14::text), 'A') || setweight(to_tsvector('english', $15::text), 'B') ||
-        setweight(to_tsvector('english', $16::text), 'C') || setweight(to_tsvector('english', $17::text), 'D'),
+    doi = $9, pmid = $10, pmcid = $11, isbn = $12::text[], title_key = $13,
+    first_author = $14,
+    search = setweight(to_tsvector('english', $15::text), 'A') || setweight(to_tsvector('english', $16::text), 'B') ||
+        setweight(to_tsvector('english', $17::text), 'C') || setweight(to_tsvector('english', $18::text), 'D'),
     updated_at = now()
-WHERE id = $18
+WHERE id = $19
 `
 
 type RefUpdateItemParams struct {
@@ -1264,6 +1882,7 @@ type RefUpdateItemParams struct {
 	Doi         *string
 	Pmid        *string
 	Pmcid       *string
+	Isbn        []string
 	TitleKey    string
 	FirstAuthor string
 	WA          string
@@ -1286,6 +1905,7 @@ func (q *Queries) RefUpdateItem(ctx context.Context, arg RefUpdateItemParams) er
 		arg.Doi,
 		arg.Pmid,
 		arg.Pmcid,
+		arg.Isbn,
 		arg.TitleKey,
 		arg.FirstAuthor,
 		arg.WA,

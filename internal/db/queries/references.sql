@@ -79,14 +79,18 @@ WITH RECURSIVE up(id, parent_id) AS (
 )
 SELECT id FROM up;
 
--- name: RefCollectionTree :many
--- A collection and every one under it.
+-- name: RefCollectionTrees :many
+-- The collections of a library given and every one under them, each once.
 WITH RECURSIVE down(id) AS (
-    SELECT $1::bigint
-    UNION ALL
+    SELECT c.id FROM ref_collections c WHERE c.id = ANY(sqlc.arg(ids)::bigint[]) AND c.library_id = sqlc.arg(library_id)::bigint
+    UNION
     SELECT c.id FROM ref_collections c JOIN down ON c.parent_id = down.id
 )
 SELECT id FROM down;
+
+-- name: RefItemsInCollections :many
+-- The ids of the records in any of the collections (each once).
+SELECT DISTINCT ic.item_id FROM ref_item_collections ic WHERE ic.collection_id = ANY(sqlc.arg(ids)::bigint[]);
 
 -- Records -------------------------------------------------------------
 
@@ -94,10 +98,10 @@ SELECT id FROM down;
 -- Sent in batches: an import of 10,000 records is one round trip per
 -- batch, not per record.
 INSERT INTO ref_items (library_id, key, csl, extra, tags, type, title, authors, year, container,
-    doi, pmid, pmcid, title_key, first_author, search, created_by)
+    doi, pmid, pmcid, isbn, title_key, first_author, search, created_by)
 VALUES (sqlc.arg(library_id), sqlc.arg(key), sqlc.arg(csl), sqlc.arg(extra), sqlc.arg(tags), sqlc.arg(type),
     sqlc.arg(title), sqlc.arg(authors), sqlc.narg(year), sqlc.arg(container), sqlc.narg(doi), sqlc.narg(pmid),
-    sqlc.narg(pmcid), sqlc.arg(title_key), sqlc.arg(first_author),
+    sqlc.narg(pmcid), sqlc.arg(isbn)::text[], sqlc.arg(title_key), sqlc.arg(first_author),
     setweight(to_tsvector('english', sqlc.arg(w_a)::text), 'A') || setweight(to_tsvector('english', sqlc.arg(w_b)::text), 'B') ||
     setweight(to_tsvector('english', sqlc.arg(w_c)::text), 'C') || setweight(to_tsvector('english', sqlc.arg(w_d)::text), 'D'),
     sqlc.narg(created_by))
@@ -106,7 +110,7 @@ RETURNING id, created_at, updated_at;
 -- name: RefUpdateItem :exec
 UPDATE ref_items SET csl = sqlc.arg(csl), extra = sqlc.arg(extra), tags = sqlc.arg(tags), type = sqlc.arg(type),
     title = sqlc.arg(title), authors = sqlc.arg(authors), year = sqlc.narg(year), container = sqlc.arg(container),
-    doi = sqlc.narg(doi), pmid = sqlc.narg(pmid), pmcid = sqlc.narg(pmcid), title_key = sqlc.arg(title_key),
+    doi = sqlc.narg(doi), pmid = sqlc.narg(pmid), pmcid = sqlc.narg(pmcid), isbn = sqlc.arg(isbn)::text[], title_key = sqlc.arg(title_key),
     first_author = sqlc.arg(first_author),
     search = setweight(to_tsvector('english', sqlc.arg(w_a)::text), 'A') || setweight(to_tsvector('english', sqlc.arg(w_b)::text), 'B') ||
         setweight(to_tsvector('english', sqlc.arg(w_c)::text), 'C') || setweight(to_tsvector('english', sqlc.arg(w_d)::text), 'D'),
@@ -125,21 +129,86 @@ WHERE id = ANY(sqlc.arg(ids)::bigint[]);
 SELECT id, library_id, key, csl, extra, tags, created_at, updated_at, deleted_at FROM ref_items
 WHERE library_id = $1 AND deleted_at IS NULL ORDER BY id;
 
--- name: RefList :many
 -- The list's rows: what the library screen draws, nothing more (the
 -- record itself is read when it is opened). Newest first; the screen
--- sorts on the client.
+-- sorts on the client. One statement per shape (the library, chosen
+-- collections, the unfiled, each with or without words) rather than one
+-- with "$x IS NULL OR ..." in front of each filter: a prepared
+-- statement's generic plan cannot drop such a branch, and scanned the
+-- whole library for a collection of 200 records and matched the words
+-- against every row (docs/performance.md, "References: collections and
+-- duplicates"). The six return the same columns.
+
+-- name: RefList :many
 SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
        EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
        EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
 FROM ref_items i
-WHERE i.library_id = sqlc.arg(library_id)
-  AND (i.deleted_at IS NOT NULL) = sqlc.arg(trash)::boolean
-  AND (sqlc.narg(collection_id)::bigint IS NULL OR i.id IN
-       (SELECT item_id FROM ref_item_collections WHERE collection_id = sqlc.narg(collection_id)::bigint))
-  AND (sqlc.arg(query)::text = '' OR i.search @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
-       OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
+WHERE i.library_id = sqlc.arg(library_id) AND (i.deleted_at IS NOT NULL) = sqlc.arg(trash)::boolean
 ORDER BY i.created_at DESC, i.id DESC;
+
+-- name: RefListIn :many
+-- The records in any of the collections (each once).
+SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
+       EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
+       EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
+FROM ref_items i
+WHERE i.id IN (SELECT ic.item_id FROM ref_item_collections ic WHERE ic.collection_id = ANY(sqlc.arg(collections)::bigint[]))
+  AND i.library_id = sqlc.arg(library_id) AND i.deleted_at IS NULL
+ORDER BY i.created_at DESC, i.id DESC;
+
+-- name: RefListUnfiled :many
+-- The records in no collection (Zotero's Unfiled Items).
+SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
+       EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
+       EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
+FROM ref_items i
+WHERE i.library_id = sqlc.arg(library_id) AND i.deleted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM ref_item_collections ic WHERE ic.item_id = i.id)
+ORDER BY i.created_at DESC, i.id DESC;
+
+-- name: RefListSearch :many
+-- The records matching words, a DOI or a PMID.
+SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
+       EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
+       EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
+FROM ref_items i
+WHERE (i.search @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
+       OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
+  AND i.library_id = sqlc.arg(library_id) AND (i.deleted_at IS NOT NULL) = sqlc.arg(trash)::boolean
+ORDER BY i.created_at DESC, i.id DESC;
+
+-- name: RefListSearchIn :many
+-- The records of any of the collections matching words, a DOI or a PMID.
+SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
+       EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
+       EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
+FROM ref_items i
+WHERE i.id IN (SELECT ic.item_id FROM ref_item_collections ic WHERE ic.collection_id = ANY(sqlc.arg(collections)::bigint[]))
+  AND (i.search @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
+       OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
+  AND i.library_id = sqlc.arg(library_id) AND i.deleted_at IS NULL
+ORDER BY i.created_at DESC, i.id DESC;
+
+-- name: RefListSearchUnfiled :many
+-- The records in no collection matching words, a DOI or a PMID.
+SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
+       EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
+       EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
+FROM ref_items i
+WHERE (i.search @@ websearch_to_tsquery('english', sqlc.arg(query)::text)
+       OR i.doi = lower(sqlc.arg(query)::text) OR i.pmid = sqlc.arg(query)::text)
+  AND i.library_id = sqlc.arg(library_id) AND i.deleted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM ref_item_collections ic WHERE ic.item_id = i.id)
+ORDER BY i.created_at DESC, i.id DESC;
+
+-- name: RefRowsByIDs :many
+-- The list's rows of these records of a library (a duplicate group's).
+SELECT i.id, i.key, i.type, i.title, i.authors, i.year, i.container, i.doi, i.pmid, i.tags, i.created_at,
+       EXISTS (SELECT 1 FROM ref_files f WHERE f.item_id = i.id)::boolean AS has_file,
+       EXISTS (SELECT 1 FROM ref_notes n WHERE n.item_id = i.id)::boolean AS has_note
+FROM ref_items i
+WHERE i.id = ANY(sqlc.arg(ids)::bigint[]) AND i.library_id = sqlc.arg(library_id) AND i.deleted_at IS NULL;
 
 -- name: RefSearch :many
 -- Records matching words across the person's libraries, best first (the
@@ -155,8 +224,65 @@ LIMIT sqlc.arg(max)::int;
 
 -- name: RefDuplicateKeys :many
 -- Every record's duplicate keys, for finding duplicate groups in a library.
-SELECT id, doi, pmid, title_key, year, first_author FROM ref_items
+SELECT id, type, doi, pmid, isbn, title_key, year, first_author FROM ref_items
 WHERE library_id = $1 AND deleted_at IS NULL ORDER BY id;
+
+-- name: RefDistinctPairs :many
+-- The pairs of a library's records said not to be duplicates.
+SELECT item_a, item_b FROM ref_distinct WHERE library_id = $1;
+
+-- name: RefMarkDistinct :exec
+-- Every pair of the records (all of the library) is said to be different.
+INSERT INTO ref_distinct (item_a, item_b, library_id)
+SELECT a.id, b.id, sqlc.arg(library_id)::bigint
+FROM ref_items a JOIN ref_items b ON a.id < b.id
+WHERE a.id = ANY(sqlc.arg(ids)::bigint[]) AND b.id = ANY(sqlc.arg(ids)::bigint[])
+  AND a.library_id = sqlc.arg(library_id)::bigint AND b.library_id = sqlc.arg(library_id)::bigint
+ON CONFLICT DO NOTHING;
+
+-- name: RefUnmarkDistinct :exec
+DELETE FROM ref_distinct
+WHERE library_id = sqlc.arg(library_id)::bigint AND item_a = ANY(sqlc.arg(ids)::bigint[]) AND item_b = ANY(sqlc.arg(ids)::bigint[]);
+
+-- Merging -------------------------------------------------------------
+
+-- name: RefMergeCollections :exec
+-- The kept record joins every collection the merged ones are in.
+INSERT INTO ref_item_collections (item_id, collection_id)
+SELECT sqlc.arg(keep)::bigint, ic.collection_id FROM ref_item_collections ic
+WHERE ic.item_id = ANY(sqlc.arg(others)::bigint[])
+ON CONFLICT DO NOTHING;
+
+-- name: RefMergeNotes :exec
+-- The merged records' notes, copied to the kept record (the copies keep
+-- theirs, so a copy restored from the trash comes back whole).
+INSERT INTO ref_notes (library_id, item_id, body, created_by, created_at, updated_at)
+SELECT n.library_id, sqlc.arg(keep)::bigint, n.body, n.created_by, n.created_at, n.updated_at
+FROM ref_notes n WHERE n.item_id = ANY(sqlc.arg(others)::bigint[]) ORDER BY n.created_at;
+
+-- name: RefMergeFiles :exec
+-- The merged records' linked files, linked to the kept record too.
+INSERT INTO ref_files (item_id, file_id, added_by)
+SELECT DISTINCT ON (f.file_id) sqlc.arg(keep)::bigint, f.file_id, f.added_by FROM ref_files f
+WHERE f.item_id = ANY(sqlc.arg(others)::bigint[])
+ON CONFLICT (item_id, file_id) DO NOTHING;
+
+-- name: RefMergeAliases :exec
+-- The merged records' keys, and the keys earlier merged into them, now
+-- name the kept record.
+WITH moved AS (
+    UPDATE ref_item_aliases SET item_id = sqlc.arg(keep)::bigint WHERE item_id = ANY(sqlc.arg(others)::bigint[])
+)
+INSERT INTO ref_item_aliases (library_id, key, item_id)
+SELECT i.library_id, i.key, sqlc.arg(keep)::bigint FROM ref_items i WHERE i.id = ANY(sqlc.arg(others)::bigint[])
+ON CONFLICT (library_id, key) DO UPDATE SET item_id = excluded.item_id;
+
+-- name: RefItemsByAlias :many
+-- Records named by merged keys (library name/key), among the libraries
+-- given: a citation to a record merged away.
+SELECT a.key AS alias, i.id, i.library_id, l.uid, i.key, i.csl
+FROM ref_item_aliases a JOIN ref_items i ON i.id = a.item_id JOIN ref_libraries l ON l.id = a.library_id
+WHERE a.library_id = ANY(sqlc.arg(libraries)::bigint[]) AND (l.uid || '/' || a.key) = ANY(sqlc.arg(refs)::text[]);
 
 -- name: RefTrashItems :exec
 UPDATE ref_items SET deleted_at = now() WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND library_id = sqlc.arg(library_id) AND deleted_at IS NULL;
@@ -177,9 +303,11 @@ WHERE i.library_id = $1 AND i.deleted_at IS NULL
 GROUP BY t.tag ORDER BY lower(t.tag);
 
 -- name: RefKeysOfLibrary :many
--- Every key in a library (trash included), so new keys are drawn clear
--- of them before a batch of inserts.
-SELECT key FROM ref_items WHERE library_id = $1;
+-- Every key in a library (trash and merged keys included), so new keys
+-- are drawn clear of them before a batch of inserts.
+SELECT i.key FROM ref_items i WHERE i.library_id = sqlc.arg(library_id)::bigint
+UNION ALL
+SELECT a.key FROM ref_item_aliases a WHERE a.library_id = sqlc.arg(library_id)::bigint;
 
 -- Collections of records -------------------------------------------------
 

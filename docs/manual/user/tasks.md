@@ -47,17 +47,19 @@ view, a new task is due today.
 Select a task to open its details:
 
 - Title and Notes.
-- Start and Due, each with a date and, if you want, a time.
-- Repeat, for tasks that come back. Completing a repeating task moves it
-  to its next date.
+- Due, with a date and, if you want, a time, and Start, with a date.
+- Repeat, for tasks that come back, once the task has a due or start
+  date. Completing a repeating task moves it to its next date.
 - Importance: None, High, Medium or Low.
-- Status: Not started, In progress, Completed or Cancelled, and Progress
-  as a percentage.
+- Status: Not started, In progress, Completed or Cancelled. In progress
+  adds Progress, as a percentage.
 - Tags.
 - Subtasks: type in Add a subtask and press Enter.
-- Move to…, to put the task in another list.
+- Move to…, at the foot, to put the task in another list (when you have
+  another list you can change).
 
-Changes save as you make them. Select Close to put the details away.
+Changes save as you make them. Select Close (the arrow at the top) to
+put the details away.
 
 ## Completing a task
 
