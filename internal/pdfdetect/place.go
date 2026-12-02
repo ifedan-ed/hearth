@@ -67,6 +67,16 @@ func suggest(p Page, fields []*DetectedField, taken []Rect) []DetectedSuggestion
 		}
 		labs := findLabels(l.Text)
 		for k, lab := range labs {
+			// A date label that begins its line may be the end of a label
+			// wrapped onto two ("3. Requested Lease Start" over "Date"):
+			// read with the line it continues, it is an answer of its own,
+			// never the date of signing (whose place would be taken from
+			// the box above, the one the first line names).
+			if lab.kind == KindDate && lab.start == 0 {
+				if above := continued(lines, i); above != "" && !signingDate(normalise(above), "") {
+					continue
+				}
+			}
 			next := len([]rune(l.Text))
 			if k+1 < len(labs) {
 				next = labs[k+1].start
@@ -541,4 +551,30 @@ func round(r Rect) Rect {
 		r[i] = math.Round(r[i]*10) / 10
 	}
 	return r
+}
+
+// continued is the text of the line that line i continues: the line just
+// above it, starting at its left edge or up to a numbering's width
+// before it ("3. Requested Lease Start" over "Date"), no further than a line's
+// spacing away, with no label of its own and not ended by a colon or a
+// full stop (a label wrapped onto a second line: "Requested Lease Start"
+// over "Date"). "" when line i stands alone.
+func continued(lines []Line, i int) string {
+	l := lines[i]
+	h := l.Rect.H()
+	for j, o := range lines {
+		if j == i || o.Rect[0] > l.Rect[0]+3 || l.Rect[0]-o.Rect[0] > 20 || o.Rect[2] <= l.Rect[0] {
+			continue
+		}
+		gap := l.Rect[1] - o.Rect[3]
+		if o.Rect[1] >= l.Rect[1] || gap > 0.6*h || gap < -0.5*h {
+			continue
+		}
+		t := strings.TrimSpace(o.Text)
+		if t == "" || strings.HasSuffix(t, ":") || strings.HasSuffix(t, ".") || len(findLabels(t)) > 0 || len(strings.Fields(t)) > 6 {
+			continue
+		}
+		return t
+	}
+	return ""
 }
