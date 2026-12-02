@@ -11,6 +11,7 @@ package httpapi
 import (
 	"context"
 	"hearth/internal/appreleases"
+	"hearth/internal/appreports"
 	"hearth/internal/mail"
 	"hearth/internal/orgpolicy"
 	"hearth/internal/sso"
@@ -182,6 +183,8 @@ type Server struct {
 	// as in Spec).
 	releases      *appreleases.Store
 	installTokens *appreleases.Tokens
+	// appReports is the native apps' problem reports (nativeapps.go).
+	appReports *appreports.Service
 	// instanceID is read once (syncaccess.go).
 	instanceMu sync.Mutex
 	instanceID string
@@ -243,12 +246,14 @@ type Deps struct {
 	Content        *index.Service
 	Signals        *signals.Service
 	ReadAudit      *readaudit.Service
-	SCIM           *scim.Service
-	ContentFiles   *filesrc.Source
-	Files          *files.Service
-	Mounts         *mounts.Service
-	Jobs           *jobs.Runner
-	Shares         *shares.Service
+	// AppReports: the native apps' problem reports (internal/appreports).
+	AppReports   *appreports.Service
+	SCIM         *scim.Service
+	ContentFiles *filesrc.Source
+	Files        *files.Service
+	Mounts       *mounts.Service
+	Jobs         *jobs.Runner
+	Shares       *shares.Service
 	// ELinks: end-to-end public links (nil: none).
 	ELinks *elinks.Service
 	PIM    *pim.Service
@@ -278,7 +283,7 @@ type Deps struct {
 
 // New builds the API on mux.
 func New(mux *http.ServeMux, d Deps) *Server {
-	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, photos: d.Photos, content: d.Content, signals: d.Signals, reads: d.ReadAudit, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, tables: d.Tables, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
+	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, photos: d.Photos, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, tables: d.Tables, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
 		hub: d.Hub, scanner: d.ScanWatch, errors: d.ClientErrors, log: d.Log, cookieName: CookieName(d.Config),
 		feed: d.Feed, draining: d.Draining}
 	s.releases = appreleases.New(d.Config.AppReleasesDir)
@@ -293,6 +298,7 @@ func New(mux *http.ServeMux, d Deps) *Server {
 	s.registerAuth()
 	s.registerNativeApps()
 	s.registerAppReleases()
+	s.registerAppReports()
 	s.registerDavAccounts()
 	s.registerProfileSigning()
 	s.registerSettings()

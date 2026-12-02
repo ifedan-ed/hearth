@@ -35,15 +35,8 @@ fn faces() -> bool {
 }
 
 /// The texts every tool is tried with.
-const SCRIPTS: [&str; 7] = [
-    "Adéṣọlá Ọlọ́rùn ẹ́ ṣé",
-    "علي أحمد محمد يوسف شريف",
-    "שלום עולם",
-    "नमस्ते किरण",
-    "王芳 合同 签名",
-    "Done 😀 👍🏽 🇳🇬",
-    "لاغوس 2026 رقم 15",
-];
+const SCRIPTS: [&str; 7] =
+    ["Adéṣọlá Ọlọ́rùn ẹ́ ṣé", "علي أحمد محمد يوسف شريف", "שלום עולם", "नमस्ते किरण", "王芳 合同 签名", "Done 😀 👍🏽 🇳🇬", "لاغوس 2026 رقم 15"];
 
 /// `pages` blank Letter pages, each with a font of its own named `/PCU0` (a name the writer must
 /// not take over) drawing nothing.
@@ -109,12 +102,12 @@ fn shown(doc: &Document, i: usize) -> (String, Vec<String>) {
     // Every hex string shown, decoded with the font in force where it stands.
     let mut current = None;
     let mut rest = content.as_str();
-    while let Some(at) = rest.find(|c| c == '<' || c == '/') {
+    while let Some(at) = rest.find(['<', '/']) {
         rest = &rest[at..];
         if let Some(name) = rest.strip_prefix('/') {
             let end = name.find(|c: char| c.is_whitespace()).unwrap_or(name.len());
-            if name[end..].trim_start().split_whitespace().nth(1) == Some("Tf") {
-                let font = doc.resolve(fonts.get(name[..end].as_bytes()).unwrap()).as_dict().cloned().unwrap();
+            if name[end..].split_whitespace().nth(1) == Some("Tf") {
+                let font = doc.resolve(fonts.get(&name.as_bytes()[..end]).unwrap()).as_dict().cloned().unwrap();
                 current = Some(pdfcraft_fonts::pdf::Metrics::from_dict(doc, &font));
             }
             rest = &name[end..];
@@ -122,7 +115,7 @@ fn shown(doc: &Document, i: usize) -> (String, Vec<String>) {
         }
         let end = rest.find('>').unwrap();
         let hex = &rest[1..end];
-        if !hex.starts_with('<') && hex.len() % 2 == 0 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        if !hex.starts_with('<') && hex.len().is_multiple_of(2) && hex.chars().all(|c| c.is_ascii_hexdigit()) {
             let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
             if let Some(m) = current.as_ref().or(metrics.as_ref()) {
                 text.push_str(&m.decode(&bytes));
@@ -237,7 +230,10 @@ fn watermarks_and_headers_draw_every_script_once_for_all_pages() {
     for s in SCRIPTS {
         let mut doc = blank(3);
         add_watermark(&mut doc, &[0, 1, 2], &Watermark { text: s.to_string(), ..Watermark::default() }, false).unwrap_or_else(|e| panic!("{s}: {e}"));
-        let hf = HeaderFooter { text: [s.to_string(), String::new(), String::new(), String::new(), format!("{s} <<1>>"), String::new()], ..HeaderFooter::default() };
+        let hf = HeaderFooter {
+            text: [s.to_string(), String::new(), String::new(), String::new(), format!("{s} <<1>>"), String::new()],
+            ..HeaderFooter::default()
+        };
         add_header_footer(&mut doc, &[0, 1, 2], &hf, false, &Context { date: (2026, 11, 26) }).unwrap_or_else(|e| panic!("{s}: {e}"));
         let doc = reopen(&doc);
         for page in 0..3 {

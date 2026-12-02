@@ -101,10 +101,11 @@ test('talk: files dropped on the chat or pasted are sent; a folder is not', asyn
 })
 
 // Swiping a message to the right on a touch screen replies quoting it
-// (touch events dispatched as a finger makes them).
+// (touch events dispatched as a finger makes them; WebKit builds no Touch
+// from a script, so there the events carry plain points, which is what
+// the page's handlers read).
 test('talk: swipe a message to reply quoting it', async ({ browser, baseURL }, info) => {
   test.skip(!isPhone(info), 'a touch screen')
-  test.skip(info.project.name === 'iphone', 'WebKit builds no Touch from a script')
   test.setTimeout(150_000)
   const { ada, ben, benName } = await pair(browser, baseURL!, info, 'sw')
   const box = ben.page.getByRole('textbox', { name: 'Message' })
@@ -115,9 +116,21 @@ test('talk: swipe a message to reply quoting it', async ({ browser, baseURL }, i
   await line.evaluate(async (el) => {
     const r = el.getBoundingClientRect()
     const y = r.top + r.height / 2
-    const at = (x: number) => new Touch({ identifier: 1, target: el, clientX: x, clientY: y })
-    const fire = (type: string, x: number, list = true) => el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true,
-      touches: list ? [at(x)] : [], changedTouches: [at(x)] }))
+    const real = (() => {
+      try {
+        return !!new Touch({ identifier: 1, target: el })
+      } catch {
+        return false
+      }
+    })()
+    const at = (x: number) => (real ? new Touch({ identifier: 1, target: el, clientX: x, clientY: y }) : { identifier: 1, target: el, clientX: x, clientY: y })
+    const fire = (type: string, x: number, list = true) => {
+      if (real) return el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: list ? [at(x) as Touch] : [], changedTouches: [at(x) as Touch] }))
+      const e = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperty(e, 'touches', { value: list ? [at(x)] : [] })
+      Object.defineProperty(e, 'changedTouches', { value: [at(x)] })
+      return el.dispatchEvent(e)
+    }
     fire('touchstart', r.left + 10)
     for (let dx = 10; dx <= 100; dx += 15) {
       fire('touchmove', r.left + 10 + dx)

@@ -14,6 +14,20 @@ const VAULT_PW = 'Fake vault pass phrase 1'
 // Made-up secrets the tests type; none may ever reach Hearth in the clear.
 const SECRETS = ['Fake-Login-Pa55word!', 'JBSWY3DPEHPK3PXP', '4111111111111111', 'pin-0420-fake', 'nothing real in this note', VAULT_PW]
 
+// phrase matches a generated passphrase of five words joined by "-". A
+// word of the EFF list may hold a hyphen itself (drop-down, felt-tip,
+// t-shirt, yo-yo: 4 of its 7,776), so "word" is a plain word or one of
+// those; matching [a-z]+ alone failed about one run in 300 (main,
+// 2026-12-01: "Swoop-Battalion-Announcer-T-shirt-Parched").
+function phrase(capital: boolean): RegExp {
+  const plain = capital ? '[A-Z][a-z]+' : '[a-z]+'
+  const hyphened = readFileSync(new URL('../src/screens/passwords/bw/eff-large-wordlist.txt', import.meta.url), 'utf8')
+    .split('\n').filter((w) => w.includes('-'))
+    .map((w) => (capital ? w[0].toUpperCase() + w.slice(1) : w))
+  const word = `(?:${[...hyphened, plain].join('|')})`
+  return new RegExp(`^${word}(-${word}){4}$`)
+}
+
 // capture records every request the page sends to Hearth (URL and body).
 function capture(page: Page): string[] {
   const seen: string[] = []
@@ -113,9 +127,9 @@ test('set up a vault, every kind of item, generator, search, trash', async ({ pa
   const gen = page.getByRole('dialog', { name: 'Generator' })
   await expect(gen.getByLabel('Generated')).toHaveText(/.{20}/)
   await gen.getByRole('tab', { name: 'Passphrase' }).click()
-  await expect(gen.getByLabel('Generated')).toHaveText(/^[a-z]+(-[a-z]+){4}$/)
+  await expect(gen.getByLabel('Generated')).toHaveText(phrase(false))
   await gen.getByLabel('Capitalise').check()
-  await expect(gen.getByLabel('Generated')).toHaveText(/^[A-Z][a-z]+(-[A-Z][a-z]+){4}$/)
+  await expect(gen.getByLabel('Generated')).toHaveText(phrase(true))
   await shot(page, info, 'passwords-generator-dialog')
   await gen.getByRole('button', { name: 'Use' }).click()
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue(/^[A-Z][a-z]+-/)

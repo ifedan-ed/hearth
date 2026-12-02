@@ -106,7 +106,7 @@ test('talk: anyone\'s message has React, Reply and Copy on hover, a right click 
     for (const name of ['React', 'Reply', 'Copy']) await expect(bar.getByRole('button', { name, exact: true })).toBeVisible()
     await shot(ben.page, info, text === 'Noted' ? 'ta2-actions-own' : 'ta1-actions-others')
     await bar.getByRole('button', { name: 'Copy' }).click()
-    await expect(ben.page.getByText('Copied')).toBeVisible()
+    await expect(ben.page.locator('.toast').filter({ hasText: 'Copied' }).last()).toBeVisible()
     if (clip.permissions) expect(await ben.page.evaluate(() => navigator.clipboard.readText())).toBe(text === 'Noted' ? 'Noted' : 'Agenda: budget, then hiring')
   }
   for (const p of [ada, ben]) await p.ctx.close()

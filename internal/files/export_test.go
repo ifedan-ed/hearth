@@ -18,6 +18,9 @@ import (
 // operation (hold.go lists them).
 func (s *Service) SetCrashHook(fn func(point string)) { s.crashAt = fn }
 
+// SetClock makes the service read the time from fn (nil: time.Now).
+func (s *Service) SetClock(fn func() time.Time) { s.clock = fn }
+
 // FailRowsAt makes an operation's recording transaction fail where fn
 // returns an error ("rows": before it begins, "commit": when everything
 // but the commit is done); nil ends it.

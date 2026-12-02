@@ -177,7 +177,9 @@ How it fits together ([architecture](docs/architecture.md)):
   the notch, the home indicator and the keyboard kept clear, and back
   closing menus and dialogs first.
 - Files: one tree per person made of their own files, their spaces'
-  libraries, what others share with them and external storage; versions, trash, quotas,
+  libraries, what others share with them and external storage; versions,
+  trash (an item restored onto a name that is taken comes back as
+  "Notes (restored 2026-11-29 14.05).txt", the minute in UTC), quotas,
   locks, favourites, tags, comments, recent files, search by name, an
   activity feed, live updates (the open folder catches up after the
   connection drops, a restart or a phone waking), a virus scan on upload
@@ -607,17 +609,22 @@ not been reviewed by an outside party yet.
   MB each; larger files go to your Talk folder in Files and are shared),
   share from Files (an ordinary share with the chat's members, shown as a
   card), a new document, spreadsheet, presentation or text document and
-  a new whiteboard (made in Files under Talk/<chat>, shared with the chat
-  and opened), Create a thread and the smart picker.
+  a new whiteboard (made in Files under Talk/<chat>, shared with the
+  chat's members to edit, and opened over the chat, which Back and Close
+  return to), Create a thread and the smart picker. A file's card opens
+  the file over the chat for every member.
 - Voice messages: the microphone in the composer records one, sealed like
   any file, with its waveform and a playback speed of 1x, 1.5x or 2x.
 - The smart picker ("/" in an empty composer, or the + menu): GIFs and
   stickers, an AI picture from the admins' image model (under the
   organisation's AI policy), a link to a section of an office document,
   files, Talk conversations, Notes pages, Deck cards and Spaces' pages,
-  each put in as a card.
+  each put in as a card. An AI picture can be minimised while it is made,
+  with a small chip in the chat to open it again.
 - The chat's details list its Media (a grid, Show all media), Files and
   Voice messages, opened on your device.
+- A message's actions (React, Reply, Reply in thread, Copy) on anyone's
+  message: on hover, a right click, a tap or a hold on a phone.
 - Replies quoting a message (Reply on a message, or a swipe to the right
   on a phone), favourites listed first, and Find in chat.
 - Reactions: any emoji on a message, from a quick row or the full emoji
@@ -2884,6 +2891,17 @@ way. The server also gives them:
   HMAC good for 15 minutes and for that one build. Installs need Hearth
   on https. These addresses stay open to an app below its minimum
   build, so it can update.
+- Problem reports (Administration): the native apps send a person's
+  problem report to the server: `POST /api/v1/apps/native/reports`
+  (the app's own session only) with `{"platform":
+  "ios"|"android"|"macos", "version", "build", "device", "text"}`, at
+  most 64 KiB in all (413 `too_large` beyond), answered 201 `{"id"}`.
+  The text carries the person's words and the app's error kinds and
+  codes, never file names. Admins see them newest first (who, when,
+  platform, version, build, device and the text) and delete them
+  (`GET /api/v1/admin/app-reports`, `DELETE
+  /api/v1/admin/app-reports/{id}`); a daily job deletes those older
+  than 30 days.
 
 ## Adding a module
 
