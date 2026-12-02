@@ -183,7 +183,14 @@ test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async 
   await pick.getByRole('option', { name: 'Cardiology' }).click()
   await pick.getByRole('button', { name: 'File it' }).click()
   await (await nav(page, 'Notebooks')).getByRole('link', { name: 'Cardiology' }).click()
-  await expect(list.getByRole('link', { name: /Ward round/ })).toBeVisible()
+  // Wait for Cardiology's list before reading it: right after the click
+  // the list can still be General's, where Discharge plan's preview
+  // ("Follow up after Ward round") matches /Ward round/ too and the
+  // locator's strict mode failed at once (main, 2026-12-01). A row's
+  // name is its title then its preview, so match the title at the start.
+  await expect(page.getByRole('heading', { level: 1, name: 'Cardiology' })).toBeVisible()
+  await expect(list.getByRole('link')).toHaveCount(1)
+  await expect(list.getByRole('link', { name: /^Ward round/ })).toBeVisible()
   await shot(page, info, 'n6-filed')
 
   expect(policy).toEqual([])
