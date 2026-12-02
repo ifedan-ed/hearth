@@ -18,58 +18,19 @@ import (
 	"hearth/internal/ncbi"
 )
 
-// Imported is what an import did. Nothing is dropped without being
-// named: every record already in the library is listed with the record
-// it matched.
+// Imported is what an import did.
 type Imported struct {
 	Format string `json:"format"`
 	// Added records, and their ids (the screen selects them).
 	Added int     `json:"added"`
 	IDs   []int64 `json:"ids"`
-	// Duplicates: records already in the library (by DOI, PMID, ISBN, or
-	// title, year and first author), not added again; Existing names
-	// them (the first maxListed).
-	Duplicates int     `json:"duplicates"`
-	Existing   []Match `json:"existing"`
-	// Linked: of those, how many were put into the collection imported
-	// into (the folder is complete without a second copy).
-	Linked int `json:"linked"`
+	// Duplicates: records already in the library (by DOI, PMID or title,
+	// year and first author), not added again.
+	Duplicates int `json:"duplicates"`
 	// Files: attachments from the export saved to Files and linked.
 	Files int `json:"files"`
 	// Problems: what was skipped and why (the first 50).
 	Problems []string `json:"problems"`
-}
-
-// Match is a record of an import that was already in the library.
-type Match struct {
-	// Title is the imported record's title.
-	Title string `json:"title"`
-	// ID is the library's record it matched.
-	ID     int64  `json:"id"`
-	Reason string `json:"reason" enum:"doi,pmid,isbn,title"`
-}
-
-// maxListed bounds Imported.Existing (a re-import of a whole library
-// lists only so many; the count is whole).
-const maxListed = 500
-
-// ImportOptions say where an import goes and what it does with records
-// already in the library.
-type ImportOptions struct {
-	// Collection: the collection the records go into (0: none). A record
-	// already in the library is put into it too.
-	Collection int64
-	// Copies imports records already in the library as copies, to merge
-	// in Duplicates later, instead of using the library's record.
-	Copies bool
-}
-
-// duplicate notes a record found in the library already.
-func (o *Imported) duplicate(title string, id int64, why string) {
-	o.Duplicates++
-	if len(o.Existing) < maxListed {
-		o.Existing = append(o.Existing, Match{Title: title, ID: id, Reason: why})
-	}
 }
 
 // MaxImport is the largest file an import reads.
@@ -85,19 +46,19 @@ type pending struct {
 // importing person's own Files.
 const filesFolder = "/References"
 
-// ImportFile reads a reference file (any format bibfmt reads, or a .zip
-// of an export with its files) into the library. Records go into the
-// chosen collection (0: none) and, for a Zotero RDF export, into the
-// export's own collections made under it. A record already in the
-// library is not added again (unless opt.Copies): it is listed, and put
-// into those collections instead.
-func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string, raw []byte, opt ImportOptions) (Imported, error) {
-	collection := opt.Collection
+// ImportFile reads a reference file (RIS, BibTeX, BibLaTeX, CSL-JSON,
+// Zotero RDF, EndNote XML, PubMed XML or MEDLINE; or a .zip of an export
+// with its files) into the library, skipping duplicates. Records go into
+// collection (0: none) and, for a Zotero RDF export, into the export's own
+// collections made under it.
+func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string, raw []byte, collection int64) (Imported, error) {
 	if len(raw) > MaxImport {
 		return Imported{}, fault.New(413, "too_large", "The file is larger than 50 MB")
 	}
-	if err := s.checkCollection(ctx, g, collection); err != nil {
-		return Imported{}, err
+	if collection > 0 {
+		if lib, err := s.q.RefCollectionLibrary(ctx, collection); err != nil || lib != g.Library {
+			return Imported{}, fault.Invalid("references_collection", "The collection is not in this library")
+		}
 	}
 	var (
 		res     bibfmt.Result
@@ -112,7 +73,7 @@ func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string,
 	} else {
 		f, ok := bibfmt.Detect(name, raw[:min(len(raw), 4096)])
 		if !ok {
-			return Imported{}, fault.Invalid("references_format", "This is not a reference file Hearth reads (RIS, BibTeX, CSL JSON, Zotero RDF, EndNote XML or .enw, PubMed, Web of Science, CSV)")
+			return Imported{}, fault.Invalid("references_format", "This is not a reference file Hearth reads (RIS, BibTeX, CSL JSON, Zotero RDF, EndNote XML, PubMed)")
 		}
 		res, err = bibfmt.Read(f, bytes.NewReader(raw), limits)
 	}
@@ -120,7 +81,7 @@ func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string,
 		return Imported{}, fault.Invalid("references_unreadable", "The file could not be read: "+err.Error())
 	}
 	fmtName = string(res.Format)
-	out := Imported{Format: fmtName, IDs: []int64{}, Existing: []Match{}, Problems: []string{}}
+	out := Imported{Format: fmtName, IDs: []int64{}, Problems: []string{}}
 	for _, p := range res.Problems {
 		out.problem(p)
 	}
@@ -129,32 +90,28 @@ func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string,
 		return Imported{}, err
 	}
 	// What goes in: the records that are not duplicates (of the library or
-	// of each other), with their notes, in the file's order; and where
-	// each duplicate is (an earlier record of the file has a negative id,
-	// -1 for the first, until it is stored).
+	// of each other), with their notes, in the file's order.
 	var rows []newRow
-	var placed []placement
+	var kept []bibfmt.Entry
 	for i, e := range res.Entries {
 		if err := checkItem(&e.Item); err != nil {
 			out.problem(fmt.Sprintf("record %d: %s", i+1, faultText(err)))
 			continue
 		}
 		k := keysOf(e.Item)
-		if !opt.Copies {
-			if id, why := idx.find(k); id != 0 {
-				placed = append(placed, placement{e: e, row: -1, id: id, why: why})
-				continue
-			}
-			idx.add(-int64(len(rows))-1, k) // a later copy in the same file is a duplicate too
+		if idx.find(k) != 0 {
+			out.Duplicates++
+			continue
 		}
+		idx.add(-int64(i)-1, k) // a later copy in the same file is a duplicate too
 		var notes []string
 		for _, n := range e.Notes {
 			if body, err := checkNote(n); err == nil {
 				notes = append(notes, body)
 			}
 		}
-		placed = append(placed, placement{e: e, row: len(rows)})
 		rows = append(rows, newRow{rec: NewRecord{CSL: e.Item, Tags: e.Tags, Extra: e.Extra, Collection: collection}, notes: notes})
+		kept = append(kept, e)
 	}
 	var withFiles []pending
 	err = s.tx(ctx, func(q *store.Queries) error {
@@ -162,45 +119,18 @@ func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string,
 		if err != nil {
 			return err
 		}
-		// Each placed record's id: new, the library's, or an earlier new
-		// one of this file.
-		idOf := func(p placement) int64 {
-			switch {
-			case p.row >= 0:
-				return ids[p.row]
-			case p.id < 0:
-				return ids[-p.id-1]
-			}
-			return p.id
-		}
-		var existing []int64
-		for _, p := range placed {
-			if p.row < 0 {
-				id := idOf(p)
-				out.duplicate(p.e.Item.Title, id, p.why)
-				existing = append(existing, id)
-			}
-		}
-		if collection > 0 && len(existing) > 0 {
-			if err := q.RefAddToCollection(ctx, store.RefAddToCollectionParams{CollectionID: collection, Ids: existing, LibraryID: g.Library}); err != nil {
-				return err
-			}
-			out.Linked = len(existing)
-		}
 		// The export's own collections (Zotero RDF), made as needed, under
-		// the chosen collection when there is one; records already in the
-		// library join them too.
+		// the chosen collection when there is one.
 		byPath := map[string]int64{}
-		for _, p := range placed {
-			id := idOf(p)
-			for _, path := range p.e.Collections {
-				key := strings.Join(path, "\x00")
+		for i, e := range kept {
+			for _, p := range e.Collections {
+				key := strings.Join(p, "\x00")
 				cid, ok := byPath[key]
 				if !ok {
 					if collection > 0 {
-						cid, err = s.collectionUnder(ctx, q, g.Library, collection, path)
+						cid, err = s.collectionUnder(ctx, q, g.Library, collection, p)
 					} else {
-						cid, err = s.collectionPath(ctx, q, g.Library, path)
+						cid, err = s.collectionPath(ctx, q, g.Library, p)
 					}
 					if err != nil {
 						return err
@@ -208,13 +138,13 @@ func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string,
 					byPath[key] = cid
 				}
 				if cid > 0 {
-					if err := q.RefAddToCollection(ctx, store.RefAddToCollectionParams{CollectionID: cid, Ids: []int64{id}, LibraryID: g.Library}); err != nil {
+					if err := q.RefAddToCollection(ctx, store.RefAddToCollectionParams{CollectionID: cid, Ids: []int64{ids[i]}, LibraryID: g.Library}); err != nil {
 						return err
 					}
 				}
 			}
-			if p.row >= 0 && len(p.e.Files) > 0 && inZip != nil {
-				withFiles = append(withFiles, pending{id, p.e.Files})
+			if len(e.Files) > 0 && inZip != nil {
+				withFiles = append(withFiles, pending{ids[i], e.Files})
 			}
 		}
 		out.Added, out.IDs = len(ids), ids
@@ -239,16 +169,6 @@ func (s *Service) ImportFile(ctx context.Context, a Actor, g Grant, name string,
 		}
 	}
 	return out, nil
-}
-
-// placement is where a record of an import ends up: a new row (row, its
-// place in the rows inserted), or a record already there (id; negative
-// for an earlier new record of the same file) and why it matched.
-type placement struct {
-	e   bibfmt.Entry
-	row int
-	id  int64
-	why string
 }
 
 // collectionUnder finds or makes the path of collections under parent.
@@ -332,15 +252,12 @@ const (
 // DOIs, looked up at PubMed and Crossref. A DOI known to PubMed is taken
 // from PubMed (fuller records: abstracts, MeSH); others from Crossref.
 func (s *Service) ImportIDs(ctx context.Context, a Actor, g Grant, text string, collection int64) (Imported, error) {
-	if err := s.checkCollection(ctx, g, collection); err != nil {
-		return Imported{}, err
-	}
 	lit, err := s.literature(ctx, a)
 	if err != nil {
 		return Imported{}, err
 	}
 	ids, rest := ncbi.FindList(text)
-	out := Imported{Format: "identifiers", IDs: []int64{}, Existing: []Match{}, Problems: []string{}}
+	out := Imported{Format: "identifiers", IDs: []int64{}, Problems: []string{}}
 	for _, r := range rest {
 		out.problem(r + ": not a PMID, PMCID or DOI")
 	}
@@ -391,9 +308,11 @@ func (s *Service) ImportIDs(ctx context.Context, a Actor, g Grant, text string, 
 		}
 		recs = append(recs, NewRecord{CSL: it})
 	}
-	if err := s.addRecords(ctx, a, g, recs, collection, &out); err != nil {
+	added, dup, err := s.addRecords(ctx, a, g, recs, collection)
+	if err != nil {
 		return Imported{}, err
 	}
+	out.IDs, out.Added, out.Duplicates = added, len(added), dup
 	return out, nil
 }
 
@@ -424,52 +343,34 @@ func litError(err error) string {
 	return err.Error()
 }
 
-// addRecords adds records that are not already in the library to it and
-// to collection, and notes in out what it added and which were there
-// already (those join the collection too).
-func (s *Service) addRecords(ctx context.Context, a Actor, g Grant, recs []NewRecord, collection int64, out *Imported) error {
+// addRecords adds records that are not already in the library and
+// returns the ids of the added ones and how many were duplicates.
+func (s *Service) addRecords(ctx context.Context, a Actor, g Grant, recs []NewRecord, collection int64) ([]int64, int, error) {
 	idx, err := s.dupIndexOf(ctx, g.Library)
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
+	dup := 0
 	var rows []newRow
-	var dups []placement
-	for _, r := range recs {
+	for i, r := range recs {
 		if err := checkItem(&r.CSL); err != nil {
 			continue
 		}
 		k := keysOf(r.CSL)
-		if id, why := idx.find(k); id != 0 {
-			dups = append(dups, placement{e: bibfmt.Entry{Item: r.CSL}, row: -1, id: id, why: why})
+		if idx.find(k) != 0 {
+			dup++
 			continue
 		}
-		idx.add(-int64(len(rows))-1, k)
+		idx.add(-int64(i)-1, k)
 		r.Collection = collection
 		rows = append(rows, newRow{rec: r})
 	}
-	return s.tx(ctx, func(q *store.Queries) error {
-		added, err := s.insertMany(ctx, q, g.Library, a.ID, rows)
-		if err != nil {
-			return err
-		}
-		var existing []int64
-		for _, d := range dups {
-			id := d.id
-			if id < 0 {
-				id = added[-id-1]
-			}
-			out.duplicate(d.e.Item.Title, id, d.why)
-			existing = append(existing, id)
-		}
-		if collection > 0 && len(existing) > 0 {
-			if err := q.RefAddToCollection(ctx, store.RefAddToCollectionParams{CollectionID: collection, Ids: existing, LibraryID: g.Library}); err != nil {
-				return err
-			}
-			out.Linked = len(existing)
-		}
-		out.IDs, out.Added = added, len(added)
-		return nil
+	var added []int64
+	err = s.tx(ctx, func(q *store.Queries) error {
+		added, err = s.insertMany(ctx, q, g.Library, a.ID, rows)
+		return err
 	})
+	return added, dup, err
 }
 
 // AddedPaper is a PubMed paper's record in the library: added now, or
@@ -484,9 +385,6 @@ type AddedPaper struct {
 // names each one's record, new or existing: what "cite" from a PubMed
 // search needs.
 func (s *Service) AddFromPubMed(ctx context.Context, a Actor, g Grant, pmids []string, collection int64) ([]AddedPaper, error) {
-	if err := s.checkCollection(ctx, g, collection); err != nil {
-		return nil, err
-	}
 	lit, err := s.literature(ctx, a)
 	if err != nil {
 		return nil, err
@@ -505,7 +403,7 @@ func (s *Service) AddFromPubMed(ctx context.Context, a Actor, g Grant, pmids []s
 	for _, r := range got {
 		nr := fromPubMed(r)
 		k := keysOf(nr.CSL)
-		if id, _ := idx.find(k); id != 0 {
+		if id := idx.find(k); id != 0 {
 			// Negative: the same paper twice in this request.
 			if id > 0 {
 				out = append(out, AddedPaper{PMID: r.PMID, ID: id, Exists: true})
@@ -523,23 +421,12 @@ func (s *Service) AddFromPubMed(ctx context.Context, a Actor, g Grant, pmids []s
 	}
 	err = s.tx(ctx, func(q *store.Queries) error {
 		ids, err := s.insertMany(ctx, q, g.Library, a.ID, rows)
-		if err != nil {
-			return err
-		}
 		for j, i := range fresh {
-			out[i].ID = ids[j]
-		}
-		// Papers already in the library join the collection too.
-		var there []int64
-		for _, p := range out {
-			if p.Exists {
-				there = append(there, p.ID)
+			if err == nil {
+				out[i].ID = ids[j]
 			}
 		}
-		if collection > 0 && len(there) > 0 {
-			return q.RefAddToCollection(ctx, store.RefAddToCollectionParams{CollectionID: collection, Ids: there, LibraryID: g.Library})
-		}
-		return nil
+		return err
 	})
 	return out, err
 }

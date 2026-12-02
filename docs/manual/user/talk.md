@@ -78,8 +78,7 @@ than selecting text. With a mouse, a right click shows them too.
 
 ## Replying to a message
 
-Select Reply on a message to quote it in your answer. On a touch
-screen, you can also swipe the message to the right. Select Cancel
+Select Reply on a message to quote it in your answer. Select Cancel
 reply to write without the quote.
 
 ## Reacting to a message
@@ -113,16 +112,16 @@ Select Add (the plus) in the composer:
 - Share from Files: shares one of your files with the chat's members,
   shown as a card.
 - New document, New spreadsheet, New presentation, New text document or
-  New whiteboard: asks for a name, then makes the file in Files under
-  Talk, in a folder named after the chat, shares it with everyone in the
-  chat so they can edit it, and opens it over the chat. Closing it, or Back in a document, brings
+  New whiteboard: makes the file in Files under Talk, in a folder named
+  after the chat, shares it with everyone in the chat so they can edit it,
+  and opens it over the chat. Closing it, or Back in a document, brings
   you back to the chat. The file belongs to the chat's conversation: it
   gets no chat of its own.
-- Create a thread, and Smart picker (see below).
 
 Selecting a file's card in the chat opens it over the chat the same way,
 for anyone in the chat. A whiteboard opens in the drawing editor for
 everyone who may change it; Done saves it and returns to the chat.
+- Create a thread, and Smart picker (see below).
 
 ### Using the smart picker
 

@@ -79,6 +79,17 @@ See [Talk](talk.md).
 > Note: If the section says "Dictate is not set up on this server", your
 > organisation has not turned it on.
 
+## Office
+
+These settings control how the Office editor looks for you:
+
+- Interface: Tabbed or Compact toolbars.
+- Theme: As Hearth (follows your Hearth theme), Light or Dark.
+- Zotero API key: lets the editor's citation tools read your Zotero
+  library. Paste the key and select Save; Remove deletes it.
+
+See [Office](office.md).
+
 ## Copilot
 
 - Model: the model the Copilot answers with, from those your
@@ -104,20 +115,8 @@ See [Copilot](copilot.md).
 
 NCBI API key: your own key for PubMed searches, used by the references
 tools and the Copilot. With a key, PubMed answers up to 10 requests a
-second instead of 3. Select Add to enter it (Replace once one is set),
-and Remove to delete it. Without one, your organisation's key (if any)
-is used.
-
-## Office
-
-These settings control how the Office editor looks for you:
-
-- Interface: Tabbed or Compact toolbars.
-- Theme: As Hearth (follows your Hearth theme), Light or Dark.
-- Zotero API key: lets the editor's citation tools read your Zotero
-  library. Paste the key and select Save; Remove deletes it.
-
-See [Office](office.md).
+second instead of 3. Select Set or Replace to enter it, and Remove to
+delete it. Without one, your organisation's key (if any) is used.
 
 ## Reader
 
@@ -152,8 +151,8 @@ To create an app password:
 
 1. Go to Settings > App passwords.
 2. Type a Device name, such as "Laptop", and select Create.
-3. A dialog named after the device shows your username and the app
-   password, each with a copy button. Copy them into the app now.
+3. The dialog shows the Username and the App password. Copy them into
+   the app now.
 4. Select Done.
 
 > Note: The password is shown only once. If you lose it, create a new
@@ -161,6 +160,12 @@ To create an app password:
 
 The list shows when and from where each app password was last used.
 Select Revoke to stop one; that device is signed out at once.
+
+## Devices
+
+The devices connected to your account for sync. Select Remove to
+disconnect one. See
+[Seeing and removing devices](desktop-sync.md#seeing-and-removing-devices).
 
 ## Notes
 
@@ -171,12 +176,6 @@ Select Revoke to stop one; that device is signed out at once.
   the export file, and select Import.
 
 See [Notes](notes.md).
-
-## Devices
-
-The devices connected to your account for sync. Select Remove to
-disconnect one. See
-[Seeing and removing devices](desktop-sync.md#seeing-and-removing-devices).
 
 ## Sessions
 

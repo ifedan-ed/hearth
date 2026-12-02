@@ -133,10 +133,6 @@ sentence by sentence, and marks the sentence being read.
 
 PDFs with several columns are read column by column.
 
-Reading goes on when you switch to another tab or app, or lock a phone.
-The phone's lock screen and the media keys on a computer can pause,
-resume and move between sentences.
-
 To choose your own voice and speed, go to Settings > Reader. Pick a voice
 and click Play sample to hear it.
 

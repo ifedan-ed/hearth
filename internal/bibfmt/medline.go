@@ -36,20 +36,21 @@ func medlineTag(line string) (tag, val string, ok bool) {
 
 func readMEDLINE(in *input, b *builder) error {
 	lr := newLineReader(in, b.lim.MaxField+1)
-	var f fieldList
+	var tags []tagVal
 	flush := func() error {
-		tags := f.done()
 		if len(tags) == 0 {
 			return nil
 		}
 		rec := b.next()
-		repairTags(b, rec, tags)
+		for i := range tags {
+			tags[i].val = b.text(rec, tags[i].tag, tags[i].val)
+		}
 		e := medlineEntry(tags)
-		f.reset()
+		tags = nil
 		return b.add(rec, e)
 	}
 	for {
-		line, long, err := lr.next()
+		line, _, err := lr.next()
 		if err == io.EOF {
 			return flush()
 		}
@@ -59,9 +60,6 @@ func readMEDLINE(in *input, b *builder) error {
 			}
 			return err
 		}
-		if long {
-			cutLine(b, lr)
-		}
 		if strings.TrimSpace(line) == "" {
 			if err := flush(); err != nil {
 				return err
@@ -69,15 +67,15 @@ func readMEDLINE(in *input, b *builder) error {
 			continue
 		}
 		if tag, val, ok := medlineTag(line); ok {
-			if tag == "PMID" && f.lastTag() != "" {
+			if tag == "PMID" && len(tags) > 0 {
 				// A record that starts without the blank line before it.
 				if err := flush(); err != nil {
 					return err
 				}
 			}
-			f.add(tag, val)
-		} else {
-			f.cont(b, " ", strings.TrimSpace(line))
+			tags = append(tags, tagVal{tag, val})
+		} else if len(tags) > 0 && len(tags[len(tags)-1].val) <= b.lim.MaxField {
+			tags[len(tags)-1].val += " " + strings.TrimSpace(line)
 		}
 	}
 }
@@ -169,7 +167,7 @@ func medlineEntry(tags []tagVal) Entry {
 	} else {
 		for _, n := range au {
 			if !strings.EqualFold(n, "et al.") {
-				it.Author = append(it.Author, parseNameInitials(n))
+				it.Author = append(it.Author, medlineShortName(n))
 			}
 		}
 	}
@@ -205,4 +203,13 @@ func pubmedTitle(t string) string {
 		t = t[1 : len(t)-1]
 	}
 	return t
+}
+
+// medlineShortName reads AU's "Smith JA" form.
+func medlineShortName(s string) csl.Name {
+	i := strings.LastIndexByte(s, ' ')
+	if i < 0 {
+		return csl.Name{Literal: s}
+	}
+	return csl.Name{Family: s[:i], Given: s[i+1:]}
 }

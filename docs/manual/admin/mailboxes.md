@@ -1,11 +1,14 @@
 # Mailboxes and mail
 
-Mail touches Hearth in three ways, each set up on its own:
+Mail touches Hearth in four ways, each set up on its own:
 
 - outgoing mail from Hearth itself: invitations, guests' sign-in codes,
   emailed two-factor codes, calendar invitations to outside people,
   signing requests, booking confirmations and the weekly summary;
 - a Hearth Mail mailbox made for every new member (Administration >
+  Mailboxes, New members);
+- the day-to-day administration of Hearth Mail itself: its domains,
+  mailboxes, group mailboxes and mailing lists (Administration >
   Mailboxes);
 - the mailboxes people connect in Mail, and the policy that limits them.
 
@@ -32,13 +35,13 @@ Restart Hearth after changing them.
 > Note: Without outgoing mail, inviting people, guests and emailed codes
 > are not available.
 
-Administration > Mail server shows these settings as Hearth uses them,
+Administration, Mail server shows these settings as Hearth uses them,
 each with the setting it comes from, and whether a password is set (never
 the password). You cannot change them there: they are part of the
 deployment, so a change means editing the settings and restarting
 Hearth. To check them:
 
-1. Open Administration > Mail server.
+1. Open Administration, Mail server.
 2. In Send test mail to, keep your own address or type another.
 3. Select Send test mail.
 
@@ -67,7 +70,9 @@ each new member and connect it as their own mailbox in Mail.
 
 On the mail server, make an API key for an account that may manage
 accounts (find, create, change and delete them, and read domains) but not
-change the server's settings. Then set:
+change the server's settings. To run the server's domains, group
+mailboxes and mailing lists from Hearth too, the account must also be
+allowed to manage those. Then set:
 
 - `MAIL_PROVISION_URL`: the mail server's address, such as
   `https://mail.example.org` (the origin only, no path);
@@ -79,7 +84,7 @@ cannot be switched on.
 
 ### Switching on mailboxes for new members
 
-1. Go to Administration > Mailboxes.
+1. Go to Administration > Mailboxes, New members.
 2. Type the Domain the mail server hosts, such as `example.org`.
 3. Under Address, choose the pattern for new addresses: first.last,
    firstlast, flast, first or username.
@@ -132,6 +137,75 @@ The mail stays on the server.
 
 A person's own mailbox is listed first in Mail and is the default sender.
 Only an admin can remove it.
+
+## Running Hearth Mail from Hearth
+
+With Hearth Mail connected, Administration > Mailboxes has the tabs
+Domains, Mailboxes, Groups and Lists beside New members. Everything there
+is read from and written to the mail server as you work: Hearth keeps no
+copy of it. The mail server's other settings (spam filtering, TLS, the
+queue, relays) stay in its own console; set `MAIL_ADMIN_URL` to show a
+Server console link at the foot of Domains.
+
+> Note: Hearth looks after the mailboxes it relies on. A member's own
+> mailbox, and one kept after a member was deleted, are marked Member or
+> Kept: you can change their name, quota and aliases, but not their
+> password, and they are not deleted here (delete the member in Users
+> instead). The account of Hearth's own API key is marked Hearth and is
+> left alone too. A domain those mailboxes are on cannot be switched off
+> or removed.
+
+### Adding a domain
+
+1. Open the Domains tab.
+2. Type the Domain, such as `example.org`, and select Add.
+3. Select the domain to see its state and the DNS records it needs.
+4. Add the records at your DNS provider. Each value has a copy button;
+   Copy zone file copies all of them for a provider that imports a zone
+   file.
+
+The list shows each domain's DKIM signing (automatic or manual) and DNS
+(automatic or manual). For automatic DNS, a badge shows whether the
+records are published, pending, or failed; the domain's page shows the
+server's reason for a failure.
+
+To stop the server taking mail for a domain, turn off Enabled. To remove
+a domain, first delete its mailboxes, group mailboxes and mailing lists,
+then select Remove domain.
+
+### Managing mailboxes
+
+1. Open the Mailboxes tab and choose the Domain.
+2. Select New mailbox, type the Address, Name and Password, optionally a
+   Quota (GB), and select Make.
+
+Select a mailbox to change its Name, Quota (GB) and Aliases, and select
+Save. An alias is another address the mailbox receives mail at. People
+can also send from an alias: it appears in From when they write a
+message in Mail.
+
+To give a mailbox a new password, type it in New password and select
+Set. Its app passwords keep working. To delete a mailbox and all its
+mail, select Delete mailbox.
+
+### Managing group mailboxes
+
+A group mailbox is shared by its members.
+
+1. Open the Groups tab and select New group mailbox.
+2. Type the Address and Name, optionally a Quota (GB), and select Make.
+3. Select the group mailbox, add Members by their address, and select
+   Save.
+
+### Managing mailing lists
+
+Mail to a mailing list goes to each of its recipients, on this server or
+elsewhere.
+
+1. Open the Lists tab and select New mailing list.
+2. Type the Address and Name, add Recipients, and select Make.
+
+Select a list to change its Name, Aliases and Recipients.
 
 ## Limiting the mailboxes people add
 

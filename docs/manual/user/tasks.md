@@ -1,7 +1,6 @@
 # Tasks
 
-Tasks keeps to-do lists with due dates, repeats, reminders, sections,
-subtasks and labels. Task lists
+Tasks keeps to-do lists with due dates, subtasks and tags. Task lists
 sync with the reminders and task apps on your phone and computer
 ([Phone apps](phone-apps.md)), and tasks with a due date show on Home.
 
@@ -11,9 +10,9 @@ sync with the reminders and task apps on your phone and computer
 
 At the top of the navigation are four views across all your lists:
 
-- Today: tasks due today, with overdue tasks under Overdue first.
-- Upcoming: every task with a due date, under a heading for each day.
-- Important: tasks of Priority 1.
+- Today: tasks due today or overdue.
+- Important: tasks of High importance.
+- Planned: every task with a due date.
 - All tasks.
 
 Under Lists are your task lists and the lists shared with you.
@@ -30,7 +29,7 @@ Show in views, and Delete. A list someone shared with you has Leave
 instead of Delete.
 
 Hide from views keeps the list but leaves its tasks out of Today,
-Upcoming, Important and All tasks.
+Important, Planned and All tasks.
 
 Sharing works as it does for calendars: choose a person, group or team,
 and whether they Can edit.
@@ -43,59 +42,22 @@ and whether they Can edit.
 Type in Add a task at the top of a list and press Enter. In the Today
 view, a new task is due today.
 
-The line is read as you type. The words it understands are marked in
-the line, and what they mean shows under it:
-
-| Type | For |
-|------|-----|
-| today, tomorrow, tonight, fri, next fri, next week, in 3 days, 5 dec, 2026-12-20 | The due date |
-| 9am, 9:30pm, 17:00, at 9, noon, morning, evening, in 2 hours | The due time |
-| every day, every weekday, every mon and thu, every 2 weeks, every 15th, every 5 dec | A repeat |
-| p1, p2, p3, p4 (or !!!, !!, !) | The priority |
-| #Errands | Another list |
-| /Phone | A section of the list |
-| @money | A label |
-
-For example, "Call the bank tomorrow 9am /Phone p1" adds "Call the bank"
-due tomorrow at 9:00 in the section Phone, with Priority 1.
-
-> Note: "fri" is the next Friday after today; "next fri" is the Friday
-> of next week. A time alone is today's, or tomorrow's once it has
-> passed.
-
-## Sections
-
-A list can be divided into sections. Select Add section under a list's
-tasks and give it a name. Each section has a plus to add a task to it,
-and a menu with Rename, Move up, Move down and Delete section. Deleting
-a section keeps its tasks in the list.
-
-To move a task to a section, choose Section in its details, or drag it
-among the section's tasks.
-
 ## Editing a task
 
 Select a task to open its details:
 
 - Title and Notes.
-- Due, with a date and, if you want, a time, and Start, with a date.
-- Repeat, for tasks that come back, once the task has a due or start
-  date. Completing a repeating task moves it to its next date that has
-  not passed.
-- Reminders: At due time, a time before it, or At a time... for a date
-  and time of your own. A reminder shows under the bell and on your
-  phone.
-- Priority: Priority 1 (high) to Priority 4 (none).
-- Section, when the list has sections.
-- Status: Not started, In progress, Completed or Cancelled. In progress
-  adds Progress, as a percentage.
+- Start and Due, each with a date and, if you want, a time.
+- Repeat, for tasks that come back. Completing a repeating task moves it
+  to its next date.
+- Importance: None, High, Medium or Low.
+- Status: Not started, In progress, Completed or Cancelled, and Progress
+  as a percentage.
 - Tags.
 - Subtasks: type in Add a subtask and press Enter.
-- Move to…, at the foot, to put the task in another list (when you have
-  another list you can change).
+- Move to…, to put the task in another list.
 
-Changes save as you make them. Select Close (the arrow at the top) to
-put the details away.
+Changes save as you make them. Select Close to put the details away.
 
 ## Completing a task
 
@@ -110,7 +72,7 @@ again.
 
 ## Ordering tasks
 
-Choose Sort by at the top of a list: My order, Due date, Priority or
+Choose Sort by at the top of a list: My order, Due date, Importance or
 Title. In My order, drag tasks into the order you want.
 
 ## Making a subtask

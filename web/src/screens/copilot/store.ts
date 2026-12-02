@@ -280,18 +280,7 @@ export class ChatStore {
       }
       if (e.type === 'run' || (e.type === 'done' && e.repeat)) taken = true
       if (e.type === 'done' && e.repeat) return
-      const next = withEvent(this.s.live ?? live, e)
-      // Words under a reveal are only buffered: the reveal's frame draws
-      // them when it shows them (frame), so their arrival draws nothing.
-      // Marked dirty too, the next frame committed even when the reveal
-      // was waiting out GAP and showed nothing new: about one wasted
-      // commit a word (copilot-speed.spec.ts, "commits while 400 words
-      // stream"). Thoughts, and words with no reveal (its helpers not
-      // here yet), are drawn on the next frame as they come.
-      if (e.type === 'text' && next.reveal) {
-        this.s = { ...this.s, live: next }
-        this.queue()
-      } else this.set({ live: next }, e.type !== 'text' && e.type !== 'reasoning')
+      this.set({ live: withEvent(this.s.live ?? live, e) }, e.type !== 'text' && e.type !== 'reasoning')
     }
     // dropped: the stream failed after the server took the turn (Safari
     // drops a long stream: the phone locked, the network changed). The

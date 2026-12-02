@@ -244,29 +244,18 @@ func eventOf(c *ical.Component, z *zones) Event {
 	for _, p := range c.Props[ical.PropAttendee] {
 		e.Attendees = append(e.Attendees, attendeeOf(p))
 	}
-	e.Alarms = alarmsOf(c)
-	return e
-}
-
-// alarmsOf reads a component's reminders (events' and tasks').
-func alarmsOf(c *ical.Component) []Alarm {
-	var out []Alarm
 	for _, a := range c.Children {
-		if a.Name == ical.CompAlarm {
-			out = append(out, alarmOf(a))
+		if a.Name != ical.CompAlarm {
+			continue
 		}
+		al := Alarm{Action: strings.ToUpper(text(a, ical.PropAction))}
+		if p := a.Props.Get(ical.PropTrigger); p != nil {
+			al.Trigger = p.Value
+			al.RelatedEnd = strings.EqualFold(p.Params.Get("RELATED"), "END")
+		}
+		e.Alarms = append(e.Alarms, al)
 	}
-	return out
-}
-
-// alarmOf is one VALARM as the model has it.
-func alarmOf(a *ical.Component) Alarm {
-	al := Alarm{Action: strings.ToUpper(text(a, ical.PropAction))}
-	if p := a.Props.Get(ical.PropTrigger); p != nil {
-		al.Trigger = p.Value
-		al.RelatedEnd = strings.EqualFold(p.Params.Get("RELATED"), "END")
-	}
-	return al
+	return e
 }
 
 // ReadEvent reads a stored event: the series (rid "") or one occurrence,
@@ -522,38 +511,16 @@ func checkRule(rule string) error {
 	return nil
 }
 
-// applyAlarms makes the reminders the model's. A VALARM the model still
-// has (the same action, trigger and anchor) is kept as it is, with what
-// its client put on it (Apple's X-WR-ALARMUID, ACKNOWLEDGED); only those
-// removed go and only those added are written.
+// applyAlarms replaces the reminders with the model's.
 func applyAlarms(c *ical.Component, alarms []Alarm) {
-	same := func(a, b Alarm) bool {
-		action := func(x string) string {
-			if x == "" {
-				return "DISPLAY"
-			}
-			return strings.ToUpper(x)
-		}
-		return action(a.Action) == action(b.Action) && a.Trigger == b.Trigger && a.RelatedEnd == b.RelatedEnd
-	}
-	wanted := append([]Alarm(nil), alarms...)
 	kept := c.Children[:0]
 	for _, ch := range c.Children {
 		if ch.Name != ical.CompAlarm {
 			kept = append(kept, ch)
-			continue
-		}
-		have := alarmOf(ch)
-		for i, w := range wanted {
-			if same(have, w) {
-				kept = append(kept, ch)
-				wanted = append(wanted[:i], wanted[i+1:]...)
-				break
-			}
 		}
 	}
 	c.Children = kept
-	for _, a := range wanted {
+	for _, a := range alarms {
 		if a.Trigger == "" {
 			continue
 		}

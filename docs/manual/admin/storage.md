@@ -10,7 +10,6 @@ This page covers:
 - choosing and configuring the primary store;
 - setting quotas;
 - trash and versions;
-- limits on uploads from links and on archives;
 - adding external storage.
 
 ## Choosing the primary store
@@ -112,36 +111,6 @@ version someone has named is never thinned.
 > Note: A retention policy or a legal hold can keep trash and versions
 > longer than these settings for some people ([Retention and legal
 > hold](retention.md)).
-
-## Limiting uploads from links and archives
-
-People can ask the server to download a file from a link (New > From a
-link… in Files), and can extract archives. Two sections in
-Administration limit how much one of these may bring in. A person's
-quota applies under both.
-
-To change the largest download from a link:
-
-1. Open Administration > Uploads from links.
-2. Type the Largest download in GB (5 GB by default).
-3. Click Save.
-
-To change the limits on extracting an archive, open Administration >
-Archives, change any of these, and click Save:
-
-- Largest extraction: all the files of one archive together, in GB
-  (10 GB by default).
-- Most files: how many files and folders one archive may make (100,000
-  by default).
-- Largest growth: how many times larger than the archive its contents
-  may be (200 by default; judged past the first 10 MB). This stops
-  archives built to fill the disk.
-
-Save appears once you change a value.
-
-Links to addresses on your own network are refused unless
-[FILES_LINK_ALLOW_PRIVATE](configuration.md#files_link_allow_private) is
-on.
 
 ## Adding external storage
 

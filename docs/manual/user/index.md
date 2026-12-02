@@ -20,20 +20,19 @@ settings, and privacy.
 8. [Copilot](copilot.md): the assistant that answers from your files, mail and calendar.
 9. [PDF](pdf.md): reading, editing, filling, signing and recognising text in PDFs.
 10. [Office](office.md): Word, Excel and PowerPoint documents in the browser.
-11. [References](references.md): your reference library, collections, PubMed, duplicates, and Zotero.
-12. [Reader](reader.md): books and the library.
-13. [Notes](notes.md): notebooks, pages and the web clipper.
-14. [Tables](tables.md): lists and simple databases.
-15. [Mail](mail.md): your mailboxes in Hearth.
-16. [Calendar](calendar.md): events, invitations and shared calendars.
-17. [Contacts](contacts.md): address books.
-18. [Tasks](tasks.md): task lists.
-19. [Deck](deck.md): boards of cards.
-20. [Talk](talk.md): chat and calls.
-21. [Photos](photos.md): your photo library.
-22. [Passwords](passwords.md): the password manager.
-23. [Phone apps](phone-apps.md): Hearth on iPhone, iPad and Android, scanning, and your phone's own contacts and calendar.
-24. [Desktop sync](desktop-sync.md): keeping a folder on your computer in step with Hearth.
-25. [Settings](settings.md): every section of your settings.
-26. [Privacy and security](privacy.md): what Hearth keeps, your devices, and what administrators can see.
-27. [Troubleshooting](troubleshooting.md): common problems and what the messages mean.
+11. [Reader](reader.md): books and the library.
+12. [Notes](notes.md): notebooks, pages and the web clipper.
+13. [Tables](tables.md): lists and simple databases.
+14. [Mail](mail.md): your mailboxes in Hearth.
+15. [Calendar](calendar.md): events, invitations and shared calendars.
+16. [Contacts](contacts.md): address books.
+17. [Tasks](tasks.md): task lists.
+18. [Deck](deck.md): boards of cards.
+19. [Talk](talk.md): chat and calls.
+20. [Photos](photos.md): your photo library.
+21. [Passwords](passwords.md): the password manager.
+22. [Phone apps](phone-apps.md): Hearth on iPhone, iPad and Android, scanning, and your phone's own contacts and calendar.
+23. [Desktop sync](desktop-sync.md): keeping a folder on your computer in step with Hearth.
+24. [Settings](settings.md): every section of your settings.
+25. [Privacy and security](privacy.md): what Hearth keeps, your devices, and what administrators can see.
+26. [Troubleshooting](troubleshooting.md): common problems and what the messages mean.

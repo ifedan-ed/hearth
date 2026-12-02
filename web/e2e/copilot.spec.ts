@@ -37,12 +37,6 @@ async function person(page: Page, baseURL: string, name: string) {
 // ask sends a message and returns how long the first word took to show.
 async function ask(page: Page, text: string, scope = page.locator('body')) {
   const box = scope.getByRole('textbox', { name: 'Ask the Copilot' })
-  // A question is sent only once the composer is free: while the last
-  // turn is still being written (an answer after a confirmed action goes
-  // on after its card says Done) Enter sends nothing and the words stay
-  // in the box. Pressed then, the next question was never asked (the
-  // Move card after the edit's Confirm, on GitHub).
-  await expect(scope.locator('.cp-composer').getByRole('button', { name: 'Send', exact: true })).toBeVisible({ timeout: 30_000 })
   await box.fill(text)
   const answers = scope.locator('.cp-answer .cp-md')
   const before = await answers.count()
@@ -597,10 +591,6 @@ test('copilot: tool steps and the confirmation card, light and dark', async ({ p
       await panel.getByRole('button', { name: 'New chat' }).click()
       // A read: the generic step line, done, with its note.
       await (await ask(page, "Find my 'report'", panel)).firstWord()
-      // The answer ended (Send is back) before its steps are opened: while
-      // it is written the thread follows its end, so the line under the
-      // tap can move between Playwright's aim and the tap, which then
-      // misses (the steps stayed folded once on GitHub's iPhone).
       await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible()
       const sheet = await openSteps(panel.locator('.cp-turn').last())
       const step = sheet.locator('.cp-sum-row[data-tool="search_files"]')
@@ -608,8 +598,11 @@ test('copilot: tool steps and the confirmation card, light and dark', async ({ p
       await expect(step).toContainText('Searched files')
       await expect(step).toContainText('Searching files for report · 1 found')
       await closeSteps(sheet)
-      // An action: the one confirmation card, every field shown (ask
-      // waits for the composer to be free).
+      // An action: the one confirmation card, every field shown. Asked
+      // once the first answer has ended (Send is back): while an answer
+      // is written Enter sends nothing, as for a person, and a question
+      // typed during the first answer's last words was never sent.
+      await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible()
       await ask(page, "add a task 'Water the plants'", panel)
       const card = panel.getByRole('group', { name: 'Add the task "Water the plants"' })
       await expect(card).toHaveAttribute('data-tool', 'create_task')

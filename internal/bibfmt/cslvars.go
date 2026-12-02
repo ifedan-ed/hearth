@@ -2,6 +2,7 @@ package bibfmt
 
 import (
 	"encoding/json"
+	"strconv"
 
 	"hearth/internal/csl"
 )
@@ -95,12 +96,7 @@ func setText(it *csl.Item, v, val string) {
 		delete(it.Extra, v)
 		return
 	}
-	// JSON's quoting, not Go's: strconv.Quote writes control characters
-	// as \x01 and \a, which are not JSON, and the CSL-JSON writer then
-	// failed on a record with one (found by fuzzing the Web of Science
-	// reader).
-	b, _ := json.Marshal(val)
-	setExtra(it, v, string(b))
+	setExtra(it, v, strconv.Quote(val))
 }
 
 // setTextOnce sets v only when it is still empty, so the first of two

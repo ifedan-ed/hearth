@@ -1,17 +1,10 @@
 // The tasks API, and the pure parts of the tasks screen: the tree of
-// tasks and subtasks, sorting, grouping by day or section, and reading
-// due dates and reminders.
+// tasks and subtasks, sorting, and reading due dates.
 import { api, type Schemas } from '../../api/client'
 
 export type Task = Schemas['Task']
 export type TaskEdit = Schemas['TaskEdit']
-export type Alarm = Schemas['Alarm']
-export type QuickRead = Schemas['QuickRead']
 export type Sort = 'manual' | 'due' | 'priority' | 'title'
-
-// zone is the zone the screen shows times in (the browser's): what "9am"
-// in a quick-add line means, and the zone timed dues are written in.
-export const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 
 const enc = encodeURIComponent
 
@@ -23,11 +16,6 @@ export const tapi = {
   complete: async (t: Task, done: boolean, children = false) => (await api<{ tasks: Task[] | null }>('POST', `/tasks/${t.list}/${enc(t.uri)}/complete`, { etag: t.etag, done, children })).tasks ?? [],
   remove: (t: Task, children: boolean) => api('DELETE', `/tasks/${t.list}/${enc(t.uri)}?etag=${enc(t.etag)}&children=${children}`),
   move: (t: Task, to: number) => api<Task>('POST', `/tasks/${t.list}/${enc(t.uri)}/move`, { to }),
-  // Quick add: read a line (its highlights) and make a task from it.
-  parse: (list: number, text: string, signal?: AbortSignal) => api<QuickRead>('POST', '/tasks/parse', { list, text, zone: zone() }, { signal }),
-  quick: (list: number, text: string, task: TaskEdit) => api<Task>('POST', '/tasks/quick', { list, text, zone: zone(), task }),
-  sections: (list: number, sections: string[], renamed: { from: string; to: string }[] = []) =>
-    api<Schemas['Collection']>('PUT', `/tasks/lists/${list}/sections`, { sections, renamed }),
 }
 
 export const isDone = (t: Task) => t.status === 'COMPLETED' || t.status === 'CANCELLED'
@@ -150,83 +138,3 @@ export const repeats: { rule: string; label: string }[] = [
   { rule: 'FREQ=MONTHLY', label: 'Every month' },
   { rule: 'FREQ=YEARLY', label: 'Every year' },
 ]
-
-// dayKey is a task's due day as "YYYY-MM-DD" in the browser's zone.
-export function dayKey(t: Task): string {
-  if (!t.due) return ''
-  if (t.due.length === 10) return t.due
-  return new Date(t.due).toLocaleDateString('sv')
-}
-
-export const todayKey = (now = new Date()) => now.toLocaleDateString('sv')
-
-// Group is a heading and the rows under it.
-export type Group = { key: string; title: string; rows: Node[]; late?: boolean }
-
-// groupRows puts rows under headings: each top-level row goes to the
-// group keyOf names, its subtasks with it. Groups come in the order
-// order gives (keys missing from it last, in the order met).
-export function groupRows(rows: Node[], keyOf: (t: Task) => string, order: string[]): Map<string, Node[]> {
-  const m = new Map<string, Node[]>(order.map((k) => [k, []]))
-  let cur = ''
-  for (const n of rows) {
-    if (n.depth === 0) cur = keyOf(n.task)
-    if (!m.has(cur)) m.set(cur, [])
-    m.get(cur)!.push(n)
-  }
-  return m
-}
-
-// dayTitle names a day for Upcoming: Today, Tomorrow, then the weekday
-// and date.
-export function dayTitle(key: string, now = new Date()): string {
-  const [y, m, d] = key.split('-').map(Number)
-  const day = new Date(y, m - 1, d)
-  const date = day.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: y === now.getFullYear() ? undefined : 'numeric' })
-  const rel = dueLabel(key, now)
-  return rel === 'Today' || rel === 'Tomorrow' ? `${rel} · ${date}` : date
-}
-
-// sectionsOf is a list's sections: the list's own order, then any a task
-// names that the list does not have yet.
-export function sectionsOf(listSections: string[], tasks: Task[]): string[] {
-  const out = [...listSections]
-  for (const t of tasks) if (t.section && !out.includes(t.section)) out.push(t.section)
-  return out
-}
-
-// The reminders offered: before the due (a duration from it), or a
-// moment chosen.
-export const alarmChoices: { label: string; trigger: string }[] = [
-  { label: 'At due time', trigger: 'PT0S' },
-  { label: '5 minutes before', trigger: '-PT5M' },
-  { label: '15 minutes before', trigger: '-PT15M' },
-  { label: '30 minutes before', trigger: '-PT30M' },
-  { label: '1 hour before', trigger: '-PT1H' },
-  { label: '1 day before', trigger: '-P1D' },
-]
-
-// alarmLabel says what a reminder is: one of the choices, a moment, or
-// the duration as written.
-export function alarmLabel(a: Alarm, now = new Date()): string {
-  const c = alarmChoices.find((x) => x.trigger === a.trigger && a.relatedEnd)
-  if (c) return c.label
-  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(a.trigger)
-  if (m) {
-    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]))
-    return dueLabel(d.toISOString(), now)
-  }
-  return a.trigger
-}
-
-// momentTrigger is the trigger of a reminder at a local date and time.
-export function momentTrigger(local: string): string {
-  return new Date(local).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
-}
-
-// priorityName says a priority as the screen does, p1 to p4 as Todoist
-// numbers them.
-export function priorityName(p: number): string {
-  const l = priorityLevel(p)
-  return l === 'high' ? 'Priority 1' : l === 'medium' ? 'Priority 2' : l === 'low' ? 'Priority 3' : 'Priority 4'
-}

@@ -9,7 +9,6 @@ import { DropOverlay } from '../../ui/dropzone'
 import { lazy, Suspense, useLayoutEffect, useState, type ReactNode } from 'react'
 import { usePhone } from '../../lib/media'
 import { EditorBar } from '../../ui/editorbar'
-import { NavTreeRow } from '../../ui/navtree'
 import { Sparkline } from '../../ui/sparkline'
 import { Icon } from '../../ui/icons'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
@@ -214,10 +213,6 @@ export function Design() {
         <div className="ds-drop"><DropOverlay text="Upload to Documents › Taxes" /></div>
       </Group>
 
-      <Group title="Navigation tree">
-        <NavTreeSample />
-      </Group>
-
       <Group title="Tooltips">
         <div className="row ds-wrap">
           <a href="#tooltips" className="chip" data-tip="Documents › Taxes">Budget 2026.xlsx</a>
@@ -239,18 +234,5 @@ export function Design() {
         </div>
       </Group>
     </div>
-  )
-}
-
-// NavTreeSample: ui/navtree's rows (depth, fold), as References'
-// collections use them; the second row folds the third.
-function NavTreeSample() {
-  const [open, setOpen] = useState(true)
-  return (
-    <nav className="ds-navtree" aria-label="Tree sample">
-      <NavTreeRow name="Thesis" icon="folder" href="#navigation-tree" depth={0} fold={{ open, toggle: () => setOpen(!open) }} count={12} />
-      {open && <NavTreeRow name="Chapter 1" icon="folder" href="#navigation-tree" depth={1} active count={4} />}
-      <NavTreeRow name="Grant" icon="folder" href="#navigation-tree" depth={0} count={7} />
-    </nav>
   )
 }

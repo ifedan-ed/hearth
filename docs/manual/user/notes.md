@@ -17,13 +17,11 @@ The navigation lists your notebooks under Notebooks, with their sections.
 The middle column lists the pages of the section you are in.
 
 1. Click New notebook (the plus beside Notebooks), type a name and click
-   Create. A new notebook starts with one section, General.
-2. To add another section, open the notebook's menu and click New
-   section.
+   Create.
+2. Open the notebook's menu and click New section.
 3. Select the section, then click New page above its list of pages.
 
-A notebook's menu also has Rename, Colour, Share, Show in Files and
-Delete. A
+A notebook's menu also has Rename, Colour, Share and Show in Files. A
 section's menu has New page, Rename, Colour and Delete.
 
 Pages are saved as you type. Search pages, above the list, finds pages by
@@ -54,21 +52,9 @@ On a tablet with a pen, write on the page: the pen draws at any time,
 with its pressure, and its eraser end erases. With a mouse or a finger,
 click Draw first; it reads Drawing while it is on.
 
-Once you have used a pen, your fingers no longer draw: a hand resting on
-the screen leaves no marks, and a finger scrolls the page.
-
-The tools while drawing:
-
-- Pen and Highlighter, each with five colours and Thin, Medium or Thick.
-  The highlighter lies under the pen's lines.
-- Eraser: Whole strokes takes every stroke it touches; Part erases only
-  what is under it and leaves the rest of the stroke.
-- Lasso: draw a loop round strokes to select them, drag the selection to
-  move it, or click Delete.
-- Undo and Redo, also Ctrl+Z and Ctrl+Shift+Z.
-
-A drawing keeps its size beside the text at any window width. Make the
-drawing taller adds room; Remove the drawing deletes it.
+Choose Pen, Highlighter or Eraser, and a Colour. A drawing keeps its size
+beside the text at any window width. Make the drawing taller adds room;
+Remove the drawing deletes it.
 
 ## Organising pages
 

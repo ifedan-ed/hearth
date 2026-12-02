@@ -1,7 +1,5 @@
 package bibfmt
 
-import "strings"
-
 // The item-type tables. Each format's types map to CSL types the way
 // Zotero maps them to its own item types and those to CSL (schema.json,
 // "csl"); where Zotero folds a type CSL keeps apart (RIS STAND and PAMP,
@@ -109,20 +107,6 @@ var endnoteTypes = []struct {
 	{"38", "Equation", "EQUA"}, {"39", "Figure", "FIGURE"}, {"8", "Catalog", "CTLG"}, {"49", "Ancient Text", "ANCIENT"},
 	{"51", "Classical Work", "CLSWK"}, {"57", "Serial", "SER"}, {"50", "Legal Rule or Regulation", "LEGAL"},
 	{"16", "Electronic Source", "ELEC"},
-}
-
-// endnoteTypeByName is the RIS type of an EndNote reference type by the
-// name EndNote writes for it ("Journal Article"), in any case; "" when
-// the name is not EndNote's. EndNote XML and Refer files both name
-// their types so.
-func endnoteTypeByName(name string) string {
-	name = strings.TrimSpace(name)
-	for _, t := range endnoteTypes {
-		if strings.EqualFold(t.name, name) {
-			return t.ris
-		}
-	}
-	return ""
 }
 
 // bibToCSL is BibTeX and BibLaTeX entry types to CSL types (Zotero's

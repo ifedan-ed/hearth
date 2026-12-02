@@ -490,39 +490,6 @@ test('a paragraph rewrapped by dragging its box narrower', async ({ page, baseUR
   await page.screenshot({ path: `${shots}/${info.project.name}-22-narrowed.png` })
 })
 
-// The box's side handles sit just outside the text, never over its first
-// and last letters while typing (they were centred on the sides, their
-// 8 px bars over half a letter each), and a drag moves the side by just
-// as far as the pointer went, with no jump where it took hold.
-test('the side handles leave the text clear and follow the pointer', async ({ page, baseURL }, info) => {
-  const s = await person(page, info, baseURL!, 'handles')
-  const made = await s.json('POST', '/pdf/new', { folder: '/', name: 'Handles', from: 'text', text: 'The garden opens on Monday morning.' })
-  await open(page, made.id)
-  const line = (await s.paragraphs(made.id)).find((q) => q.text.startsWith('The garden'))!
-  await tool(page, 'Edit text and pictures')
-  await expect(page.locator('.pdf-textlayer')).toBeAttached({ timeout: 30_000 })
-  await reveal(page, line.rect)
-  await press(page, info, await at(page, line.rect, 0.5, 0.5))
-  const left = page.locator('.pdf-te-handle.left')
-  const right = page.locator('.pdf-te-handle.right')
-  await expect(right).toBeVisible({ timeout: 30_000 })
-  await info.attach('handles', { body: await page.screenshot(), contentType: 'image/png' })
-  await page.screenshot({ path: `${shots}/${info.project.name}-23-handles.png` })
-  // The bars are the marks' 8 px from 18 px into their 44 px targets
-  // (textedit.css). The text's ink is the edit outline less its gap and
-  // border (4 + 2 px, TextLayer's Outline and textedit.css), whatever the
-  // page's size and zoom.
-  const lb = (await left.boundingBox())!
-  const rb = (await right.boundingBox())!
-  const ol = (await page.locator('.pdf-te-outline.edit').boundingBox())!
-  expect(lb.x + 26, 'the left bar ends before the first letter').toBeLessThanOrEqual(ol.x + 6 + 0.5)
-  expect(rb.x + 18, 'the right bar starts after the last letter').toBeGreaterThanOrEqual(ol.x + ol.width - 6 - 0.5)
-  // Narrower by 40 px: the right handle ends 40 px further left.
-  await dragBy(page, info, center(rb), -40, 0)
-  await expect.poll(async () => (await right.boundingBox())!.x < rb.x - 30).toBe(true)
-  expect(Math.abs((await right.boundingBox())!.x - (rb.x - 40)), 'the side moved as far as the pointer').toBeLessThanOrEqual(2)
-})
-
 // The Stamp tool (Maintainer, 2026-11-27: pdf.js's stamp "showed nothing"):
 // its stamps listed at once, the chosen one put in the middle of the page
 // in view, moved, sized and placed; a picture stamp the same.

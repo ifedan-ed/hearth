@@ -65,8 +65,7 @@ everything said about a document is in one place.
 
 ## Comparing with an earlier version
 
-1. Select Versions in the bar. The file's details open beside the
-   editor, at Versions.
+1. Select Versions in the bar.
 2. Next to a version, click Compare with current.
 
 A document or presentation shows the paragraphs that changed, with

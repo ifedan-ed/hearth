@@ -23,7 +23,7 @@ import { Avatar, Button, Dialog, Loading, toast } from '../../ui/ui'
 import { NoteSync } from './collab'
 import { EditorTarget } from '../../ui/dictate/editor'
 import { extensionsFor, type PageCtx } from './extensions'
-import { emptyInkFile, newInkWidth } from './ink'
+import { emptyInk, newInkWidth, toSVG } from './ink'
 import { napi, resolvePath, type DocJSON, type Page, type PageRef, type Viewer } from './napi'
 import SketchEditor from './SketchLoader'
 
@@ -244,8 +244,8 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
     if (!editor) return
     try {
       // As wide as the text column it goes into (ink.ts, "Coordinates").
-      const file = emptyInkFile(newInkWidth(editor.view.dom.clientWidth))
-      const src = await ctx.current.upload(new Blob([file], { type: 'image/svg+xml' }), 'ink.ink.svg')
+      const ink = emptyInk(newInkWidth(editor.view.dom.clientWidth))
+      const src = await ctx.current.upload(new Blob([toSVG(ink)], { type: 'image/svg+xml' }), 'ink.ink.svg')
       insertBlock(editor, { type: 'ink', attrs: { src } })
     } catch {
       toast('Could not add a drawing')

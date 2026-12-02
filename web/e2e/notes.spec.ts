@@ -94,8 +94,7 @@ test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async 
   await saved(page)
   expect(await fileText(page, '/Notebooks/Medicine/General/Ward round.md')).toMatch(/!\[rash\.png\]\(\.\.\/_resources\/[0-9a-f]{8}-rash\.png\)/)
 
-  // Ink: a pen draws at once, with its pressure, and turns Draw on; a
-  // mouse draws in Draw.
+  // Ink: a pen draws at once, with its pressure; a mouse once Draw is on.
   await page.getByRole('button', { name: 'Ink (draw with a pen)' }).click()
   const canvas = page.getByRole('img', { name: 'Ink drawing' })
   await expect(canvas).toBeVisible()
@@ -108,11 +107,10 @@ test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async 
     for (let i = 1; i <= 30; i++) ev('pointermove', 40 + i * 8, 40 + Math.sin(i / 3) * 25, 0.3 + i / 60)
     ev('pointerup', 280, 60, 0)
   })
-  // The ink editor may still be loading: it takes the stroke over.
-  await expect(canvas).toHaveAttribute('data-strokes', '1', { timeout: 20_000 })
-  // The pen put the drawing in Draw, so the mouse draws too.
+  await expect(canvas).toHaveAttribute('data-strokes', '1')
   const ink = page.locator('.note-ink')
-  await expect(ink.getByRole('button', { name: 'Drawing', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await ink.hover()
+  await ink.getByRole('button', { name: 'Draw', exact: true }).click()
   const box = (await canvas.boundingBox())!
   await page.mouse.move(box.x + 60, box.y + 120)
   await page.mouse.down()

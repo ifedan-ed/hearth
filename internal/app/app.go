@@ -62,6 +62,7 @@ import (
 	"hearth/internal/linkupload"
 	"hearth/internal/llm"
 	"hearth/internal/mail"
+	"hearth/internal/mailadmin"
 	"hearth/internal/mailapp"
 	"hearth/internal/mailprov"
 	"hearth/internal/mounts"
@@ -151,7 +152,10 @@ type App struct {
 	SSO *sso.Service
 	// MailProv makes new members' Hearth Mail mailboxes (internal/mailprov).
 	MailProv *mailprov.Service
-	teams    *teams.Service
+	// MailAdmin administers Hearth Mail from Administration, Mailboxes
+	// (internal/mailadmin).
+	MailAdmin *mailadmin.Service
+	teams     *teams.Service
 	// Files is the file system (internal/files).
 	Files *files.Service
 	// Feed is the sync feed's reading half (internal/changes): run its
@@ -621,6 +625,10 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 			return mailapp.User{ID: u.ID, Username: u.Username, Email: u.Email, Name: u.Name(), Guest: u.Kind == users.KindGuest}, err
 		}})
 	a.MailProv.RegisterJobs(a.Jobs)
+	// The same management API for an admin's day-to-day mail
+	// administration (domains, mailboxes, groups, lists), read and written
+	// live on the server.
+	a.MailAdmin = mailadmin.New(mailadmin.Deps{Pool: a.Pool, Client: mailAdmin, ConsoleURL: cfg.Mailboxes.AdminURL, Log: a.Log})
 	// A person's legal hold reaches their Hearth Mail mailbox as a hold
 	// of the mail server's own (O7; mailprov holds.go).
 	a.Policies.OnHold(a.MailProv.HoldChanged)
@@ -929,7 +937,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		webErrs = we
 		a.cleanup = append(a.cleanup, we.Flush)
 	}
-	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, MailProv: a.MailProv, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
+	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
 		Spaces: a.Spaces, Tables: a.Tables, Archives: a.Archives, Links: a.Links, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
 		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
 		Feed: a.Feed, Draining: a.draining.Load})

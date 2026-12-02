@@ -1,26 +1,15 @@
 // Searching PubMed from References: PubMed's own search (its query
 // language works: [au], [ti], [mh] ...), with its filters for years,
 // publication types and free full text. Results already in one of the
-// person's libraries are marked; one or many are added to a library, and
-// to one of its collections, with their full PubMed records (abstract,
-// MeSH); a paper already there joins the collection.
-//
-// Abstracts: once a page of results shows, one request reads that page's
-// abstracts (the results never wait for it). On a computer, pointing at a
-// title (or the keyboard's focus on it) shows the first lines in a
-// popover after a short pause; every result's Abstract button opens the
-// whole abstract under it, which is how a phone reads it.
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useMedia } from '../../lib/media'
+// person's libraries are marked; one or many are added to a library with
+// their full PubMed records (abstract, MeSH).
+import { useEffect, useState } from 'react'
 import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
 import { Badge, Button, Empty, ErrorText, Loading, toast, useAction } from '../../ui/ui'
 import { placePath } from './ReferencesScreen'
-import { collectionTree, rapi, type Collection, type Library, type Paper, type PubMedQuery } from './rapi'
-
-// How long a pointer rests on a title before its abstract shows.
-const HOVER_MS = 350
+import { rapi, type Library, type Paper, type PubMedQuery } from './rapi'
 
 const TYPES = ['Systematic Review', 'Meta-Analysis', 'Randomized Controlled Trial', 'Clinical Trial', 'Review', 'Guideline', 'Case Reports']
 const PAGE = 20
@@ -41,33 +30,6 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [error, setError] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
-  // Abstracts by PMID ("" when a paper has none), the results opened, the
-  // popover's paper, and the chosen library's collections.
-  const [abstracts, setAbstracts] = useState<Record<string, string>>({})
-  const [opened, setOpened] = useState<Set<string>>(new Set())
-  const [peek, setPeek] = useState<{ pmid: string; top: number; left: number } | null>(null)
-  const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const fine = useMedia('(hover: hover) and (pointer: fine)')
-  const [cols, setCols] = useState<Collection[]>([])
-  const [coll, setColl] = useState(0)
-  useEffect(() => {
-    setColl(0)
-    if (!lib) return
-    let live = true
-    rapi.view(lib).then((v) => { if (live) setCols(v.collections) }, () => { if (live) setCols([]) })
-    return () => { live = false }
-  }, [lib])
-  const tree = useMemo(() => collectionTree(cols), [cols])
-  useEffect(() => () => clearTimeout(hoverTimer.current), [])
-
-  // A page's abstracts, after the page shows.
-  const readAbstracts = (pmids: string[]) => {
-    const want = pmids.filter((p) => !(p in abstracts)).slice(0, 100)
-    if (!want.length) return
-    rapi.abstracts(want).then((got) => {
-      setAbstracts((a) => ({ ...a, ...Object.fromEntries(want.map((p) => [p, got[p] ?? ''])) }))
-    }, () => { /* the results stand without them */ })
-  }
 
   const run = async (q: PubMedQuery, more = false) => {
     setLoading(true)
@@ -77,8 +39,7 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
       setTotal(r.total)
       setPapers(more ? [...(papers ?? []), ...r.papers] : r.papers)
       setAsked(q)
-      if (!more) { setPicked(new Set()); setOpened(new Set()) }
-      readAbstracts(r.papers.map((p) => p.pmid))
+      if (!more) setPicked(new Set())
     } catch (e) {
       setError(e)
     } finally {
@@ -90,7 +51,7 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
     void run({ q: terms.trim(), from: Number(from) || undefined, to: Number(to) || undefined, types, free, sort, limit: PAGE })
   }
   const add = useAction(async (pmids: string[]) => {
-    const got = await rapi.addPubMed(lib, pmids, coll || undefined)
+    const got = await rapi.addPubMed(lib, pmids)
     const added = got.filter((g) => !g.exists).length
     const there = got.length - added
     setPapers((ps) => ps?.map((p) => {
@@ -98,28 +59,11 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
       return g && !p.records.includes(g.id) ? { ...p, records: [...p.records, g.id] } : p
     }) ?? null)
     setPicked(new Set())
-    const name = cols.find((c) => c.id === coll)?.name ?? libs.find((l) => l.id === lib)?.name ?? 'the library'
+    const name = libs.find((l) => l.id === lib)?.name ?? 'the library'
     toast(`${added === 1 ? '1 reference' : added + ' references'} added to ${name}${there ? `, ${there} already there` : ''}`,
       got.length === 1 ? { label: 'Open', run: () => navigate(placePath({ lib, record: got[0].id })) } : undefined)
     onAdded()
   })
-  // The abstract under a result, opened and closed.
-  const flipOpen = (pmid: string) => {
-    const next = new Set(opened)
-    if (next.has(pmid)) next.delete(pmid)
-    else next.add(pmid)
-    setOpened(next)
-    setPeek(null)
-  }
-  // The popover under a title, after the pointer rests there.
-  const showPeek = (pmid: string, el: HTMLElement, wait = HOVER_MS) => {
-    clearTimeout(hoverTimer.current)
-    hoverTimer.current = setTimeout(() => {
-      const r = el.getBoundingClientRect()
-      setPeek({ pmid, top: r.bottom + 6, left: Math.max(8, Math.min(r.left, innerWidth - 528)) })
-    }, wait)
-  }
-  const hidePeek = () => { clearTimeout(hoverTimer.current); setPeek(null) }
   const flip = (pmid: string) => {
     const next = new Set(picked)
     if (next.has(pmid)) next.delete(pmid)
@@ -167,12 +111,6 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
               {writable.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
           )}
-          {tree.length > 0 && (
-            <select value={coll} onChange={(e) => setColl(Number(e.target.value))} aria-label="Add to collection">
-              <option value={0}>No collection</option>
-              {tree.map(({ c, depth }) => <option key={c.id} value={c.id}>{'\u00a0\u00a0'.repeat(depth) + c.name}</option>)}
-            </select>
-          )}
           {picked.size > 0 && <Button kind="primary" icon="plus" busy={add.busy} disabled={!lib} onClick={() => void add.run([...picked])}>Add {picked.size}</Button>}
         </div>
       )}
@@ -182,22 +120,11 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
             <li key={p.pmid} className={`ref-pm-item${picked.has(p.pmid) ? ' picked' : ''}`}>
               <label className="ref-check"><input type="checkbox" checked={picked.has(p.pmid)} onChange={() => flip(p.pmid)} aria-label={`Select ${p.title}`} /></label>
               <div className="ref-pm-text">
-                <a className="ref-pm-title" href={`https://pubmed.ncbi.nlm.nih.gov/${p.pmid}/`} target="_blank" rel="noopener noreferrer"
-                  aria-describedby={peek?.pmid === p.pmid ? 'ref-pm-peek' : undefined}
-                  onMouseEnter={(e) => fine && showPeek(p.pmid, e.currentTarget)} onMouseLeave={hidePeek}
-                  onFocus={(e) => fine && showPeek(p.pmid, e.currentTarget, 0)} onBlur={hidePeek}>{p.title}</a>
+                <a className="ref-pm-title" href={`https://pubmed.ncbi.nlm.nih.gov/${p.pmid}/`} target="_blank" rel="noopener noreferrer">{p.title}</a>
                 <span className="ref-row-sub">{(p.authors ?? []).slice(0, 6).join(', ')}{(p.authors?.length ?? 0) > 6 ? ', et al.' : ''}</span>
                 <span className="ref-row-sub">{[p.journal, p.pubDate, 'PMID ' + p.pmid].filter(Boolean).join(' · ')}</span>
                 {(p.pubTypes ?? []).filter((t) => TYPES.includes(t)).length > 0 && (
                   <span className="ref-pm-badges">{(p.pubTypes ?? []).filter((t) => TYPES.includes(t)).map((t) => <Badge key={t}>{t}</Badge>)}</span>
-                )}
-                {abstracts[p.pmid] !== '' && (
-                  <button type="button" className="ref-pm-more" aria-expanded={opened.has(p.pmid)} onClick={() => flipOpen(p.pmid)}>
-                    <Icon name={opened.has(p.pmid) ? 'chevronUp' : 'chevronDown'} size={16} />Abstract
-                  </button>
-                )}
-                {opened.has(p.pmid) && (
-                  <p className="ref-pm-abstract">{abstracts[p.pmid] ?? 'Loading…'}</p>
                 )}
               </div>
               {p.records.length > 0
@@ -206,11 +133,6 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
             </li>
           ))}
         </ul>
-      )}
-      {peek && abstracts[peek.pmid] && !opened.has(peek.pmid) && (
-        <div id="ref-pm-peek" role="tooltip" className="ref-pm-peek" data-surface="popover" style={{ top: peek.top, left: peek.left }}>
-          <span className="ref-pm-peek-text">{abstracts[peek.pmid]}</span>
-        </div>
       )}
       {papers && asked && papers.length < total && papers.length < 10000 && (
         <div className="ref-more"><Button busy={loading} onClick={() => void run({ ...asked, offset: papers.length }, true)}>More results</Button></div>

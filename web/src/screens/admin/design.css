@@ -20,6 +20,3 @@
 .ds-drop { position: relative; height: 128px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 /* Sparklines: two at a card's width. */
 .ds-sparks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; max-width: 640px; }
-
-/* The navigation tree's sample, the width of a navigation column. */
-.ds-navtree { width: 280px; max-width: 100%; display: flex; flex-direction: column; gap: 2px; }

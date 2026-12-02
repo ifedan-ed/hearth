@@ -6,26 +6,16 @@
 // there), a moment after typing stops. Records select as every list does
 // (ui/selection: the box on hover, Ctrl, Shift, the keys, press and hold
 // on a phone) and are acted on together: a collection, the trash, export.
-// On a computer rows are dragged onto a collection in the navigation.
-//
-// A collection shows its own records, or with those of the collections
-// under it (Show items from subcollections, remembered). A search covers
-// what is shown, the whole library, or collections chosen (the scope
-// beside the search box, shown while searching).
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
-import { useMedia } from '../../lib/media'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { NavToggle } from '../../ui/layout'
-import { RowMenu } from '../../ui/rowmenu'
 import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type BarAction } from '../../ui/selection'
 import { useScrollWindow } from '../../ui/scrollwindow'
-import { ask, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
-import { DRAG_RECORDS } from './CollectionTree'
-import { CollectionPicker, ScopeDialog } from './dialogs'
-import { placePath, type Place, type SearchScope } from './ReferencesScreen'
+import { ask, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
+import { placePath, type Place } from './ReferencesScreen'
 import { RecordPanel } from './RecordPanel'
-import { rapi, type Collection, type Library, type ListScope, type Row } from './rapi'
+import { rapi, type Collection, type Library, type Row } from './rapi'
 
 const ROW = 56
 
@@ -58,46 +48,34 @@ type Props = {
   version: number
   canEdit: boolean
   canDelete: boolean
-  deep: boolean
-  setDeep: (v: boolean) => void
-  scope: SearchScope
-  setScope: (s: SearchScope) => void
   onChanged: () => void
   onExport: (ids: number[]) => void
   onAdd: () => void
 }
 
-export function LibraryList({ place, library, collections, tag, version, canEdit, canDelete, deep, setDeep, scope, setScope, onChanged, onExport, onAdd }: Props) {
+export function LibraryList({ place, library, collections, tag, version, canEdit, canDelete, onChanged, onExport, onAdd }: Props) {
   const [rows, setRows] = useState<Row[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [words, setWords] = useState('')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>(readSort)
   const [moving, setMoving] = useState(false)
-  const [choosing, setChoosing] = useState(false)
-  const [viewMenu, setViewMenu] = useState<{ x: number; y: number } | null>(null)
   const box = useRef<HTMLDivElement>(null)
-  const fine = useMedia('(hover: hover) and (pointer: fine)')
   const trash = place.view === 'trash'
-  const unfiled = place.view === 'unfiled'
 
   // Typing searches a moment after it stops.
   useEffect(() => {
     const t = setTimeout(() => setQuery(words.trim()), 250)
     return () => clearTimeout(t)
   }, [words])
-  // What is shown, and what a search covers (scope).
-  const here: ListScope = trash ? { trash } : unfiled ? { unfiled } : place.coll ? { collections: [place.coll], deep } : {}
-  const searched: ListScope = !query || trash || scope.kind === 'here' ? here : scope.kind === 'all' ? {} : { collections: scope.ids, deep: true }
-  const asked = JSON.stringify(searched)
   useEffect(() => {
     let live = true
-    rapi.items(library.id, { ...(JSON.parse(asked) as ListScope), q: query || undefined }).then(
+    rapi.items(library.id, { collection: place.coll || undefined, trash, q: query || undefined }).then(
       (r) => { if (live) { setRows(r); setError(null) } },
       (e) => { if (live) setError(e) },
     )
     return () => { live = false }
-  }, [library.id, asked, query, version])
+  }, [library.id, place.coll, trash, query, version])
 
   const shown = useMemo(() => {
     const list = (rows ?? []).filter((r) => !tag || (r.tags ?? []).includes(tag))
@@ -134,13 +112,6 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
     await rapi.emptyTrash(library.id)
     onChanged()
   }
-  // A row dragged onto a collection: the selection when the row is in
-  // it, else the row alone.
-  const dragStart = (e: DragEvent, r: Row) => {
-    const list = sel.keys.has(r.id) ? ids : [r.id]
-    e.dataTransfer.setData(DRAG_RECORDS, JSON.stringify({ ids: list }))
-    e.dataTransfer.effectAllowed = 'copy'
-  }
   const removeFromCollection = async () => {
     await rapi.batch(library.id, { ids, removeFrom: place.coll })
     sel.clear()
@@ -157,11 +128,7 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
     ]
   const bar = <SelectionBar sel={sel} actions={actions} label="Selected references" />
 
-  const title = trash ? 'Trash' : unfiled ? 'Unfiled' : place.coll ? collections.find((c) => c.id === place.coll)?.name ?? 'Collection' : library.name
-  const hasKids = place.coll > 0 && collections.some((c) => c.parent === place.coll)
-  // The scope beside the search box, while searching (or when chosen).
-  const scopeShown = !trash && (words.trim() !== '' || scope.kind === 'chosen')
-  const scopeValue = scope.kind === 'chosen' ? 'chosen' : scope.kind === 'all' && (place.coll || unfiled) ? 'all' : 'here'
+  const title = trash ? 'Trash' : place.coll ? collections.find((c) => c.id === place.coll)?.name ?? 'Collection' : library.name
 
   return (
     <div className={`ref-body${place.record ? ' has-record' : ''}`}>
@@ -174,19 +141,6 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
             <Icon name="search" size={18} />
             <input type="search" value={words} onChange={(e) => setWords(e.target.value)} placeholder="Search references" aria-label="Search references" />
           </label>
-          {scopeShown && (
-            <select className="ref-scope" value={scopeValue} aria-label="Search in" onChange={(e) => {
-              const v = e.target.value
-              if (v === 'pick') setChoosing(true)
-              else setScope({ kind: v === 'all' ? 'all' : 'here', ids: [] })
-            }}>
-              {place.coll > 0 && <option value="here">This collection</option>}
-              {unfiled && <option value="here">Unfiled</option>}
-              <option value={place.coll || unfiled ? 'all' : 'here'}>All references</option>
-              {scope.kind === 'chosen' && <option value="chosen">{scope.ids.length === 1 ? '1 collection' : `${scope.ids.length} collections`}</option>}
-              {collections.length > 0 && <option value="pick">Choose collections…</option>}
-            </select>
-          )}
           {!query && (
             <select className="ref-sort" value={sort} onChange={(e) => setSorted(e.target.value as Sort)} aria-label="Sort">
               <option value="added">Date added</option>
@@ -196,10 +150,6 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
             </select>
           )}
           {shown.length > 0 && <IconButton icon="select" label="Select" onClick={sel.enter} />}
-          {hasKids && <IconButton icon="more" label="View" onClick={(e) => {
-            const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
-            setViewMenu({ x: r.left, y: r.bottom })
-          }} />}
           {trash && canDelete && (rows?.length ?? 0) > 0 && <Button kind="ghost" icon="trash" onClick={() => void empty()}>Empty trash</Button>}
         </div>
         {bar}</>}
@@ -209,7 +159,6 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
           {rows === null ? <Loading /> : shown.length === 0 ? (
             query ? <Empty icon="search" text="No references match" />
               : trash ? <Empty icon="trash" text="The trash is empty" />
-                : unfiled ? <Empty icon="inbox" text="Every reference is in a collection" />
                 : <Empty icon="references" text="No references yet">{canEdit && <Button kind="primary" icon="plus" onClick={onAdd}>Add reference</Button>}</Empty>
           ) : (
             <div style={{ paddingTop: win.padTop, paddingBottom: win.padBottom }}>
@@ -217,7 +166,6 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
                 const i = win.start + k
                 return (
                   <div key={r.id} role="row" {...sel.rowProps(i)} aria-current={place.record === r.id || undefined}
-                    draggable={fine && canEdit && !trash} onDragStart={(e) => dragStart(e, r)}
                     className={`ref-row${place.record === r.id ? ' active' : ''}`} onClick={() => open(r.id)}>
                     <span className="ref-check sel-slot" role="gridcell">
                       <SelectMark on={sel.keys.has(r.id)} tab={sel.focus === i} label={r.title || 'reference'} onPick={(shift) => (shift ? extendTo(i) : toggle(i))} />
@@ -243,17 +191,30 @@ export function LibraryList({ place, library, collections, tag, version, canEdit
         <RecordPanel key={place.record} id={place.record} lib={library.id} collections={collections} canEdit={canEdit && !trash}
           onClose={close} onChanged={onChanged} />
       )}
-      {moving && <CollectionPicker title="Add to collection" collections={collections} onClose={() => setMoving(false)} onPick={async (c) => {
+      {moving && <MoveDialog collections={collections} onClose={() => setMoving(false)} onPick={async (c) => {
         await rapi.batch(library.id, { ids, addTo: c })
         setMoving(false)
         sel.clear()
         toast(`Added to ${collections.find((x) => x.id === c)?.name ?? 'the collection'}`)
         onChanged()
       }} />}
-      {choosing && <ScopeDialog collections={collections} chosen={scope.kind === 'chosen' ? scope.ids : place.coll ? [place.coll] : []}
-        onClose={() => setChoosing(false)} onPick={(chosen) => { setChoosing(false); setScope(chosen.length ? { kind: 'chosen', ids: chosen } : { kind: 'here', ids: [] }) }} />}
-      {viewMenu && <RowMenu at={viewMenu} close={() => setViewMenu(null)}
-        actions={[{ label: 'Show items from subcollections', checked: deep, run: () => setDeep(!deep) }]} />}
     </div>
+  )
+}
+
+/** MoveDialog picks a collection. */
+function MoveDialog({ collections, onClose, onPick }: { collections: Collection[]; onClose: () => void; onPick: (id: number) => Promise<void> }) {
+  const [error, setError] = useState<unknown>(null)
+  return (
+    <Dialog open title="Add to collection" onClose={onClose}>
+      <ErrorText error={error} />
+      {collections.length === 0 ? <p className="muted">Make a collection first.</p> : (
+        <ul className="ref-pick">
+          {collections.map((c) => (
+            <li key={c.id}><button type="button" onClick={() => onPick(c.id).catch(setError)}><Icon name="folder" size={20} />{c.name}</button></li>
+          ))}
+        </ul>
+      )}
+    </Dialog>
   )
 }

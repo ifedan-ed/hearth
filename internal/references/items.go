@@ -71,19 +71,10 @@ type Change struct {
 	SetTags bool `json:"setTags,omitempty"`
 }
 
-// ListQuery picks the list's rows: the library's, its trash's, its
-// unfiled records', or those of some of its collections; all of them, or
-// those matching words.
+// ListQuery picks the list's rows.
 type ListQuery struct {
-	// Collections keeps the records in any of these collections (none:
-	// the whole library).
-	Collections []int64
-	// Deep takes in the collections under them too (Zotero's "show items
-	// from subcollections").
-	Deep bool
-	// Unfiled keeps the records in no collection.
-	Unfiled bool
-	Trash   bool
+	Collection int64
+	Trash      bool
 	// Words searches the records (title, authors, journal, abstract,
 	// tags, notes, identifiers), PubMed-style words or "quoted phrases".
 	Words string
@@ -95,105 +86,22 @@ func (s *Service) URI(uid, key string) string {
 	return s.origin + "/references/items/" + uid + "/" + key
 }
 
-// List is the library's rows (Row), newest first. Each shape has its
-// own statement (queries/references.sql, RefList and after), so each
-// uses its index: a collection is read from its members, words from the
-// search index, never by scanning the library.
+// List is the library's rows (Row), newest first.
 func (s *Service) List(ctx context.Context, g Grant, lq ListQuery) ([]Row, error) {
-	words := strings.TrimSpace(lq.Words)
-	colls, err := s.scope(ctx, g, lq.Collections, lq.Deep)
+	p := store.RefListParams{LibraryID: g.Library, Trash: lq.Trash, Query: strings.TrimSpace(lq.Words)}
+	if lq.Collection > 0 {
+		p.CollectionID = &lq.Collection
+	}
+	rows, err := s.q.RefList(ctx, p)
 	if err != nil {
 		return nil, err
 	}
-	var rows []store.RefListRow
-	switch {
-	case lq.Trash:
-		if words == "" {
-			rows, err = s.q.RefList(ctx, store.RefListParams{LibraryID: g.Library, Trash: true})
-		} else {
-			rows, err = convertRows(s.q.RefListSearch(ctx, store.RefListSearchParams{LibraryID: g.Library, Trash: true, Query: words}))
-		}
-	case len(lq.Collections) > 0 && len(colls) == 0:
-		rows = nil // collections of another library, or gone: nothing
-	case colls != nil && words == "":
-		rows, err = convertRows(s.q.RefListIn(ctx, store.RefListInParams{LibraryID: g.Library, Collections: colls}))
-	case colls != nil:
-		rows, err = convertRows(s.q.RefListSearchIn(ctx, store.RefListSearchInParams{LibraryID: g.Library, Collections: colls, Query: words}))
-	case lq.Unfiled && words == "":
-		rows, err = convertRows(s.q.RefListUnfiled(ctx, g.Library))
-	case lq.Unfiled:
-		rows, err = convertRows(s.q.RefListSearchUnfiled(ctx, store.RefListSearchUnfiledParams{LibraryID: g.Library, Query: words}))
-	case words == "":
-		rows, err = s.q.RefList(ctx, store.RefListParams{LibraryID: g.Library})
-	default:
-		rows, err = convertRows(s.q.RefListSearch(ctx, store.RefListSearchParams{LibraryID: g.Library, Query: words}))
-	}
-	if err != nil {
-		return nil, err
-	}
-	return rowsOf(rows), nil
-}
-
-// listRow is any of the list statements' rows: they select the same
-// columns, so each converts to store.RefListRow.
-type listRow interface {
-	store.RefListInRow | store.RefListUnfiledRow | store.RefListSearchRow | store.RefListSearchInRow |
-		store.RefListSearchUnfiledRow | store.RefRowsByIDsRow
-}
-
-// convertRows takes a list statement's answer as RefListRow.
-func convertRows[T listRow](rows []T, err error) ([]store.RefListRow, error) {
-	if err != nil {
-		return nil, err
-	}
-	out := make([]store.RefListRow, len(rows))
-	for i, r := range rows {
-		out[i] = store.RefListRow(r)
-	}
-	return out, nil
-}
-
-// rowsOf is the list's rows as the API gives them.
-func rowsOf(rows []store.RefListRow) []Row {
 	out := make([]Row, len(rows))
 	for i, r := range rows {
 		out[i] = Row{ID: r.ID, Key: r.Key, Type: r.Type, Title: r.Title, Authors: r.Authors, Container: r.Container,
 			Tags: r.Tags, Added: r.CreatedAt, HasFile: r.HasFile, HasNote: r.HasNote, DOI: deref(r.Doi), PMID: deref(r.Pmid)}
 		if r.Year != nil {
 			out[i].Year = int(*r.Year)
-		}
-	}
-	return out
-}
-
-// scope is the collections a list or a duplicate search is limited to:
-// those given that are in the library, with those under them when deep.
-// nil when none were given (the whole library); empty when none of them
-// is in the library.
-func (s *Service) scope(ctx context.Context, g Grant, colls []int64, deep bool) ([]int64, error) {
-	if len(colls) == 0 {
-		return nil, nil
-	}
-	if deep {
-		ids, err := s.q.RefCollectionTrees(ctx, store.RefCollectionTreesParams{Ids: colls, LibraryID: g.Library})
-		if ids == nil {
-			ids = []int64{}
-		}
-		return ids, err
-	}
-	// Not deep: only the library's own collections count. A list of a
-	// collection is the common case, so one lookup per collection given.
-	out := make([]int64, 0, len(colls))
-	for _, c := range colls {
-		lib, err := s.q.RefCollectionLibrary(ctx, c)
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if lib == g.Library {
-			out = append(out, c)
 		}
 	}
 	return out, nil
@@ -248,8 +156,10 @@ func (s *Service) Create(ctx context.Context, a Actor, g Grant, in NewRecord) (R
 	if err := checkItem(&in.CSL); err != nil {
 		return Record{}, err
 	}
-	if err := s.checkCollection(ctx, g, in.Collection); err != nil {
-		return Record{}, err
+	if in.Collection > 0 {
+		if lib, err := s.q.RefCollectionLibrary(ctx, in.Collection); err != nil || lib != g.Library {
+			return Record{}, fault.Invalid("references_collection", "The collection is not in this library")
+		}
 	}
 	var id int64
 	err := s.tx(ctx, func(q *store.Queries) error {
@@ -311,7 +221,7 @@ func (s *Service) insertMany(ctx context.Context, q *store.Queries, lib, by int6
 		d := derive(r.rec.CSL, tags, r.notes)
 		params[i] = store.RefInsertItemParams{LibraryID: lib, Key: key, Csl: body, Extra: extra, Tags: tags, Type: d.Type,
 			Title: d.Title, Authors: d.Authors, Year: d.Year, Container: d.Container, Doi: d.DOI, Pmid: d.PMID, Pmcid: d.PMCID,
-			Isbn: nonNil(d.ISBN), TitleKey: d.TitleKey, FirstAuthor: d.FirstAuthor, WA: d.WA, WB: d.WB, WC: d.WC, WD: d.WD}
+			TitleKey: d.TitleKey, FirstAuthor: d.FirstAuthor, WA: d.WA, WB: d.WB, WC: d.WC, WD: d.WD}
 		if by > 0 {
 			params[i].CreatedBy = &by
 		}
@@ -402,7 +312,7 @@ func (s *Service) rewrite(ctx context.Context, q *store.Queries, id int64, it cs
 	d := derive(it, tags, notes)
 	return q.RefUpdateItem(ctx, store.RefUpdateItemParams{ID: id, Csl: body, Extra: extra, Tags: tags, Type: d.Type,
 		Title: d.Title, Authors: d.Authors, Year: d.Year, Container: d.Container, Doi: d.DOI, Pmid: d.PMID, Pmcid: d.PMCID,
-		Isbn: nonNil(d.ISBN), TitleKey: d.TitleKey, FirstAuthor: d.FirstAuthor, WA: d.WA, WB: d.WB, WC: d.WC, WD: d.WD})
+		TitleKey: d.TitleKey, FirstAuthor: d.FirstAuthor, WA: d.WA, WB: d.WB, WC: d.WC, WD: d.WD})
 }
 
 // reindex derives a record's search text again (its notes changed).
@@ -431,8 +341,11 @@ type Batch struct {
 // Apply carries a batch out.
 func (s *Service) Apply(ctx context.Context, g Grant, b Batch) error {
 	for _, c := range []int64{b.AddTo, b.RemoveFrom} {
-		if err := s.checkCollection(ctx, g, c); err != nil {
-			return err
+		if c == 0 {
+			continue
+		}
+		if lib, err := s.q.RefCollectionLibrary(ctx, c); err != nil || lib != g.Library {
+			return fault.Invalid("references_collection", "The collection is not in this library")
 		}
 	}
 	return s.tx(ctx, func(q *store.Queries) error {
@@ -571,14 +484,6 @@ func (s *Service) tx(ctx context.Context, fn func(q *store.Queries) error) error
 		return err
 	}
 	return tx.Commit(ctx)
-}
-
-// nonNil is a list that is never nil (Postgres's text[] NOT NULL).
-func nonNil(l []string) []string {
-	if l == nil {
-		return []string{}
-	}
-	return l
 }
 
 func deref(p *string) string {

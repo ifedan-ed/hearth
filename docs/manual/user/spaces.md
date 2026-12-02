@@ -24,10 +24,9 @@ Open Spaces from the launcher. The page lists Your spaces; the
 navigation lists them too, with Approvals for anything waiting for you.
 Search in the header finds spaces by name.
 
-Inside a space, the navigation has Home; Files, with the space's
-libraries; Pages, News and Wiki; Tables, with its lists; Forms; and
-Members, with Team in a team's space. At its foot are Contents, Settings for managers, and All spaces,
-which takes you back to the list.
+Inside a space, the navigation has Home, its libraries, Pages, News,
+Wiki, its lists and forms, Members, and for managers Contents and
+Settings. All spaces takes you back to the list.
 
 ## Creating a space
 
@@ -77,20 +76,8 @@ Click Save.
 
 ## Adding libraries, pages and lists
 
-Contents lists everything in the space. Managers make things there with
-New page, New news post, New wiki page, New library or New list.
-Editors can make pages, news posts and wiki pages.
-
-When a space has no library, table or form yet, managers see New
-library, New table or New form in the navigation; each opens
-Contents.
-
-To make a list:
-
-1. In Contents, click New list.
-2. Type a Name and choose a Template: Blank list, Tasks, Issue tracker,
-   Links, Contacts, Events or Form.
-3. Click Create. The list opens.
+Managers open Contents and choose New page, New library or New list.
+Editors can make pages.
 
 ## Working with document libraries
 
@@ -154,11 +141,8 @@ links, email, phone, ratings and calculated columns. Lists work like
 [Tables](tables.md), with views, versions of every item and optional
 approval.
 
-A list can also be a form. A list made with the Form template is listed
-under Forms and starts ready to fill in: readers may add items and each
-person sees only their own answers. For any other list, open List
-settings and tick Anyone who can read the list may add items so that
-readers can fill it in. Set Items people
+A list can also be a form. In List settings, tick Anyone who can read
+the list may add items so that readers can fill it in. Set Items people
 may read, or Items people may edit, to Only their own so that each
 person sees or changes only their own answers. The Thank-you message is
 shown after someone sends the form.

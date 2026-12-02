@@ -100,22 +100,6 @@ func TestDetect(t *testing.T) {
 		{"x.xml", `<?xml version="1.0"?><!DOCTYPE PubmedArticleSet><PubmedArticleSet>`, PubMedXML},
 		{"x.xml", `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">`, ZoteroRDF},
 		{"export.ris", "\xef\xbb\xbfgarbage", RIS},
-		// The three read-only formats, each beside the ones it could be
-		// taken for.
-		{"citation.txt", "%0 Journal Article\n%T x\n%A Smith, J\n", Refer},
-		{"x.txt", "\n  %T Corn\n%A Newman, W. H.\n", Refer},
-		{"x.enw", "garbage", Refer},
-		{"x.bib", "% comment\n%A not refer, one tag line only\n@article{k, title={x}}", BibTeX},
-		{"savedrecs.txt", "\xef\xbb\xbfFN Clarivate Analytics Web of Science\nVR 1.0\nPT J\n", WoS},
-		{"x.txt", "PT J\nAU Smith, J\nTI x\nER\n", WoS},
-		{"x.ciw", "garbage", WoS},
-		{"x.txt", "TY  - JOUR\nTI  - x\nAU  - Smith, J\nER  - \n", RIS},
-		{"x.txt", "PMID- 123\nTI  - x\nAU  - Smith J\n", MEDLINE},
-		{"x.csv", "\xef\xbb\xbf\"Key\",\"Item Type\",\"Publication Year\",\"Author\",\"Title\"\n", CSV},
-		{"x.txt", "Authors;Title;Year;DOI\n", CSV},
-		{"x.csv", "garbage", CSV},
-		{"x.json", `[{"title": "x", "author": [{"family": "Smith"}]}]`, CSLJSON},
-		{"x.xml", `<?xml version="1.0"?><xml><records><record><titles><title>%0 x</title>`, EndNoteXML},
 	} {
 		if got, ok := Detect(c.name, []byte(c.head)); !ok || got != c.want {
 			t.Errorf("Detect(%q, %q) = %q %v, want %q", c.name, c.head, got, ok, c.want)
@@ -123,13 +107,5 @@ func TestDetect(t *testing.T) {
 	}
 	if f, ok := Detect("photo.jpg", []byte("\xff\xd8\xff\xe0garbage")); ok {
 		t.Errorf("a JPEG detected as %q", f)
-	}
-	// Not references: a PDF (whose first line starts with %), a price
-	// list with a Title column but nothing else a reference has, a
-	// RIS-like line, a Web of Science header without a record.
-	for _, head := range []string{"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n", "Title,Price\nTea,3\n", "FN x\n", "PT J\nnot a tag\n"} {
-		if f, ok := Detect("x.txt", []byte(head)); ok {
-			t.Errorf("%q detected as %q", head, f)
-		}
 	}
 }

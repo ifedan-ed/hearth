@@ -6,7 +6,6 @@ import (
 	"compress/flate"
 	"errors"
 	"hash/crc32"
-	"io"
 	"math/rand"
 	"os"
 	"runtime"
@@ -61,9 +60,6 @@ func streams() map[Format]*endless {
 		EndNoteXML: {head: []byte("<xml><records>"), rec: []byte("<record><ref-type>17</ref-type><titles><title>A title</title></titles><abstract>" + abstract + "</abstract></record>")},
 		ZoteroRDF:  {head: []byte(rdfHeader), rec: []byte(`<bib:Article rdf:about="#x"><z:itemType>journalArticle</z:itemType><dc:title>A title</dc:title><dcterms:abstract>` + abstract + `</dcterms:abstract></bib:Article>`)},
 		PubMedXML:  {head: []byte("<PubmedArticleSet>"), rec: []byte("<PubmedArticle><MedlineCitation><PMID>1</PMID><Article><ArticleTitle>A title</ArticleTitle></Article></MedlineCitation></PubmedArticle>")},
-		Refer:      {rec: []byte("%0 Journal Article\n%T A title\n%A Smith, J\n%X " + abstract + "\n\n")},
-		WoS:        {head: []byte("FN Clarivate Analytics Web of Science\nVR 1.0\n"), rec: []byte("PT J\nAU Smith, J\nTI A title\nAB " + abstract + "\nER\n\n")},
-		CSV:        {head: []byte("Title,Authors,Abstract\n"), rec: []byte(`"A title",Smith J.,"` + abstract + "\"\n")},
 	}
 }
 
@@ -95,13 +91,10 @@ func TestSizeLimit(t *testing.T) {
 
 // TestEntryLimit: 30,000 records stop at 20,000, said in Problems.
 func TestEntryLimit(t *testing.T) {
-	for _, f := range []Format{RIS, BibTeX, CSLJSON, MEDLINE, Refer, WoS, CSV} {
+	for _, f := range []Format{RIS, BibTeX, CSLJSON, MEDLINE} {
 		var b bytes.Buffer
-		switch f {
-		case CSLJSON:
+		if f == CSLJSON {
 			b.WriteString("[")
-		case CSV:
-			b.WriteString("Title\n")
 		}
 		for i := 0; i < 30000; i++ {
 			switch f {
@@ -111,12 +104,6 @@ func TestEntryLimit(t *testing.T) {
 				b.WriteString("@article{k, title={T}}\n")
 			case MEDLINE:
 				b.WriteString("PMID- 1\nTI  - T\n\n")
-			case Refer:
-				b.WriteString("%0 Book\n%T T\n\n")
-			case WoS:
-				b.WriteString("PT J\nTI T\nER\n")
-			case CSV:
-				b.WriteString("T\n")
 			case CSLJSON:
 				if i > 0 {
 					b.WriteString(",")
@@ -205,23 +192,6 @@ func TestInvalidUTF8(t *testing.T) {
 	if e := one(t, res); e.Item.Title != "Grüße" {
 		t.Errorf("BibTeX title %q", e.Item.Title)
 	}
-	// Text outside a record's fields: Web of Science's header, a CSV's
-	// column names (found by fuzzing: they reached Extra unrepaired and
-	// broke the CSL-JSON writer).
-	res, _ = Read(WoS, strings.NewReader("FN Caf\xe9\nVR 1.0\nPT J\nTI T\nER\n"), Limits{})
-	if e := one(t, res); getText(&e.Item, "source") != "Café" {
-		t.Errorf("WoS source %q", getText(&e.Item, "source"))
-	}
-	res, _ = Read(CSV, strings.NewReader("Title,Caf\xe9\nT,x\n"), Limits{})
-	if e := one(t, res); e.Extra["csv:Café"] != "x" {
-		t.Errorf("CSV extra %v", e.Extra)
-	}
-	// A control character in a variable kept as raw JSON (source) must
-	// still write as CSL-JSON.
-	res, _ = Read(RIS, strings.NewReader("TY  - JOUR\nTI  - T\nDP  - a\x00\x07b\nER  - \n"), Limits{})
-	if err := Write(CSLJSON, io.Discard, res.Entries); err != nil {
-		t.Errorf("control character: %v", err)
-	}
 	res, _ = Read(CSLJSON, strings.NewReader("[{\"id\":\"a\",\"type\":\"book\",\"title\":\"x\xff\"}]"), Limits{})
 	if e := one(t, res); !strings.HasPrefix(e.Item.Title, "x") {
 		t.Errorf("JSON title %q", e.Item.Title)
@@ -234,49 +204,6 @@ func TestFieldLimit(t *testing.T) {
 	e := one(t, res)
 	if len(e.Item.Abstract) > 1<<20 || len(res.Problems) == 0 {
 		t.Errorf("abstract %d bytes, problems %v", len(e.Item.Abstract), res.Problems)
-	}
-}
-
-// TestTaggedAndCSVHostile: the line formats and CSV with one enormous
-// field (cut at the field limit and named), a file with no records (no
-// entries, no complaint) and a record of nothing (skipped and named).
-func TestTaggedAndCSVHostile(t *testing.T) {
-	huge := strings.Repeat("a", 3<<20)
-	for f, in := range map[Format]string{
-		Refer: "%0 Book\n%T T\n%X " + huge + "\n",
-		WoS:   "PT J\nTI T\nAB " + huge + "\nER\n",
-		CSV:   "Title,Abstract\nT," + huge + "\n",
-		// MEDLINE cut such a line without saying so.
-		MEDLINE: "PMID- 1\nTI  - T\nAB  - " + huge + "\n",
-	} {
-		res, err := Read(f, strings.NewReader(in), Limits{})
-		if err != nil || len(res.Entries) != 1 || len(res.Entries[0].Item.Abstract) > 1<<20 || len(res.Problems) == 0 {
-			t.Errorf("%s huge field: %v, %d entries, %v", f, err, len(res.Entries), res.Problems)
-		}
-	}
-	for f, in := range map[Format]string{
-		Refer: "\n\n   \nsome text before any field\n",
-		WoS:   "FN Clarivate Analytics Web of Science\nVR 1.0\n\nEF\n",
-		CSV:   "\xef\xbb\xbf\"Title\",\"Author\"\n",
-	} {
-		res, err := Read(f, strings.NewReader(in), Limits{})
-		if err != nil || len(res.Entries) != 0 || len(res.Problems) != 0 {
-			t.Errorf("%s no records: %v %+v", f, err, res)
-		}
-	}
-	for f, in := range map[Format]string{
-		Refer: "%0 Journal Article\n%V 3\n",
-		WoS:   "PT J\nVL 3\nER\n",
-		CSV:   "Title,Volume\n,3\n",
-	} {
-		res, _ := Read(f, strings.NewReader(in), Limits{})
-		if len(res.Entries) != 0 || !strings.Contains(strings.Join(res.Problems, ""), "nothing to cite") {
-			t.Errorf("%s empty record: %+v", f, res)
-		}
-	}
-	// An empty CSV is no records; a CSV of noise has no Title column.
-	if res, err := Read(CSV, strings.NewReader(""), Limits{}); err != nil || len(res.Entries) != 0 {
-		t.Errorf("empty CSV: %v %+v", err, res)
 	}
 }
 

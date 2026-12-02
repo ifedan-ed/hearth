@@ -120,21 +120,15 @@ test('copilot speed: the panel opens, first word, a long chat', async ({ page, b
   console.log(`${tag} calibration ${cal.ms.toFixed(1)} ms (reference ${REFERENCE_MS} ms): budgets x${cal.factor.toFixed(2)}`)
 
   // The first time: each run in a new browser context (nothing cached),
-  // signed in as the same person. Five runs, after one not counted (the
-  // first new context also pays the browser's own warm-up, not Hearth's):
-  // with three, one or two slow runs decided the median. On GitHub's
-  // iPhone (WebKit) one run of three had a median of 369 ms and a slowest
-  // of 1.2 s, the two others 144 and 162 ms. Each counted run is as cold
-  // for Hearth's code as before; the samples are printed.
+  // signed in as the same person.
   const state = await page.context().storageState()
   const first: number[] = []
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 3; i++) {
     const ctx = await browser.newContext({ storageState: state, viewport: page.viewportSize()!, isMobile: isPhone(info), hasTouch: isPhone(info) })
     const p = await ctx.newPage()
     await p.goto('/files/all')
     await expect(p.locator('header button[aria-label="Copilot"]')).toBeVisible()
-    const ms = await openPanel(p)
-    if (i > 0) first.push(ms)
+    first.push(await openPanel(p))
     await ctx.close()
   }
   // Once loaded: open and close in the same page.
@@ -147,7 +141,7 @@ test('copilot speed: the panel opens, first word, a long chat', async ({ page, b
     again.push(await openPanel(page))
     await closePanel(page)
   }
-  console.log(`${tag} panel opens, first time: ${fmt(first)} (${first.map(Math.round).join(', ')}); once loaded: ${fmt(again)}`)
+  console.log(`${tag} panel opens, first time: ${fmt(first)}; once loaded: ${fmt(again)}`)
 
   // First word with the stand-in: a greeting (no tool), five new chats.
   await openPanel(page)

@@ -12,8 +12,7 @@ import (
 )
 
 // The test cases embedded in Zotero's own translators (RIS.js,
-// BibTeX.js, Endnote XML.js, MEDLINEnbib.js, PubMed XML.js, CSL JSON.js,
-// ReferBibIX.js, Web of Science Tagged.js;
+// BibTeX.js, Endnote XML.js, MEDLINEnbib.js, PubMed XML.js, CSL JSON.js;
 // testdata/SOURCES.md) give real inputs and the items Zotero makes of
 // them. Each case is read here and the key fields of every item compared
 // with Zotero's: type, title, creators, date, container, volume, issue,
@@ -78,16 +77,6 @@ var zoteroDiffers = map[string]string{
 	"pubmedxml 6 0 pages":     "internal/ncbi",
 	"pubmedxml 8 0 type":      "internal/ncbi",
 	"pubmedxml 8 0 container": "internal/ncbi (Zotero leaves a preprint's server out)",
-	// A record with two %J (Wanfang's: the Chinese title, then the
-	// English): Hearth keeps the first, the journal's own title; Zotero
-	// the last.
-	"refer 0 0 container": "first %J kept",
-	// %R is EndNote's DOI; Zotero reads it as Refer's report type, which
-	// a journal article has no field for.
-	"refer 0 0 DOI": "%R is the DOI",
-	// The record has a DOI; Zotero's book sections had no DOI field when
-	// the case was written.
-	"wos 3 0 DOI": "book section DOI",
 }
 
 // typeOnlyCases are Zotero's "every tag of every type" fixtures, whose
@@ -212,5 +201,3 @@ func TestZoteroEndNoteCases(t *testing.T)   { runZoteroCases(t, "endnotexml", En
 func TestZoteroMEDLINECases(t *testing.T)   { runZoteroCases(t, "medline", MEDLINE, allFields) }
 func TestZoteroPubMedXMLCases(t *testing.T) { runZoteroCases(t, "pubmedxml", PubMedXML, allFields) }
 func TestZoteroCSLJSONCases(t *testing.T)   { runZoteroCases(t, "csljson", CSLJSON, allFields) }
-func TestZoteroReferCases(t *testing.T)     { runZoteroCases(t, "refer", Refer, allFields) }
-func TestZoteroWoSCases(t *testing.T)       { runZoteroCases(t, "wos", WoS, allFields) }

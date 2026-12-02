@@ -69,8 +69,8 @@ this address; keep it on an internal network ([Monitoring](monitoring.md)).
 Default: empty (no link).
 
 The address of a Grafana dashboard that watches this Hearth, for
-example `https://grafana.example.org/d/hearth`. Administration > System
-links to it for anything older than the last hour ([Monitoring](monitoring.md#viewing-the-system-state)).
+example `https://grafana.example.org/d/hearth`. Administration, System
+links to it for anything older than the last hour ([Monitoring](monitoring.md#administration-system)).
 
 ### TRUSTED_PROXIES
 
@@ -460,6 +460,15 @@ Required with `MAIL_PROVISION_URL`.
 
 A file holding an API key of an account on that mail server that may
 make, change and delete accounts.
+
+### MAIL_ADMIN_URL
+
+Default: empty (no link).
+
+The address of the mail server's own administration console, such as
+`https://mail.example.org/admin`. Administration, Mailboxes, Domains
+links to it for the server's settings Hearth does not show (spam
+filtering, TLS, the queue, relays).
 
 ## Virus scan
 

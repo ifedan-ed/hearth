@@ -46,9 +46,6 @@ func (s *Service) view(r store.PimCollection, owner string, access Access) Colle
 	if c.Components == nil {
 		c.Components = []string{}
 	}
-	if c.Sections = r.TaskSections; c.Sections == nil {
-		c.Sections = []string{}
-	}
 	return c
 }
 

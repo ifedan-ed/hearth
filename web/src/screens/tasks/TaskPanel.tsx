@@ -8,7 +8,7 @@ import { EditorBar } from '../../ui/editorbar'
 import { Icon } from '../../ui/icons'
 import { Button, IconButton } from '../../ui/ui'
 import { Dot, type Collection } from '../pim/collections'
-import { alarmChoices, alarmLabel, dueLabel, isDone, keyOf, momentTrigger, overdue, repeats, sectionsOf, zone, type Alarm, type Task, type TaskEdit } from './tapi'
+import { dueLabel, isDone, keyOf, overdue, repeats, type Task, type TaskEdit } from './tapi'
 import '../../ui/shared.css'
 
 // A due or start value split into what the inputs hold: a local date and
@@ -48,12 +48,7 @@ export function TaskPanel({ task, lists, all, onEdit, onComplete, onDelete, onMo
   const parent = t.parent ? all.find((x) => x.list === t.list && x.uid === t.parent) : undefined
   const kids = all.filter((x) => x.list === t.list && x.parent === t.uid)
   const done = isDone(t)
-  // Times are written in the zone the screen shows (DUE;TZID=...).
-  const save = (e: TaskEdit) => void onEdit(t, e.due || e.start ? { ...e, zone: zone() } : e)
-  const sections = list ? sectionsOf(list.sections ?? [], all.filter((x) => x.list === t.list)) : []
-  const alarms = t.alarms ?? []
-  const [custom, setCustom] = useState('')
-  const setAlarms = (a: Alarm[]) => save({ alarms: a })
+  const save = (e: TaskEdit) => void onEdit(t, e)
   // Typed text is saved when its field loses focus; a panel closed while a
   // field still has it (Back, the back gesture, another task picked) gets
   // no blur first, so what was typed is saved as the panel goes.
@@ -138,53 +133,16 @@ export function TaskPanel({ task, lists, all, onEdit, onComplete, onDelete, onMo
             {!known && <option value={rule}>Custom ({rule})</option>}
           </select>
         </label>
-        <div className="tfield talarms">
-          <span><Icon name="bell" size={16} />Reminders</span>
-          <span className="chips">
-            {alarms.map((a, i) => (
-              <span key={i} className="chip">{alarmLabel(a)}{!ro && <button aria-label={`Remove reminder ${alarmLabel(a)}`} onClick={() => setAlarms(alarms.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>}</span>
-            ))}
-            {!ro && (
-              <select aria-label="Add a reminder" value="" onChange={(e) => {
-                const v = e.target.value
-                if (v === 'custom') setCustom(due.date ? `${due.date}T${due.time || '09:00'}` : new Date(Date.now() + 3600e3).toLocaleString('sv').slice(0, 16).replace(' ', 'T'))
-                else if (v) setAlarms([...alarms, { action: 'DISPLAY', trigger: v, relatedEnd: true }])
-              }}>
-                <option value="">Add…</option>
-                {t.due && alarmChoices.map((c) => <option key={c.trigger} value={c.trigger}>{c.label}</option>)}
-                <option value="custom">At a time…</option>
-              </select>
-            )}
-          </span>
-        </div>
-        {custom && !ro && (
-          <form className="tfield" onSubmit={(e) => { e.preventDefault(); setAlarms([...alarms, { action: 'DISPLAY', trigger: momentTrigger(custom) }]); setCustom('') }}>
-            <input type="datetime-local" className="tdatetime" aria-label="Reminder time" value={custom} onChange={(e) => setCustom(e.target.value)} />
-            <span className="tdate">
-              <Button type="button" onClick={() => setCustom('')}>Cancel</Button>
-              <Button kind="primary" type="submit">Set</Button>
-            </span>
-          </form>
-        )}
         <label className="tfield">
-          <span><Icon name="flag" size={16} />Priority</span>
+          <span><Icon name="flag" size={16} />Importance</span>
           <select value={t.priority >= 1 && t.priority <= 4 ? 1 : t.priority === 5 ? 5 : t.priority >= 6 ? 9 : 0} disabled={ro}
-            onChange={(e) => save({ priority: Number(e.target.value) })} aria-label="Priority">
-            <option value={1}>Priority 1 (high)</option>
-            <option value={5}>Priority 2 (medium)</option>
-            <option value={9}>Priority 3 (low)</option>
-            <option value={0}>Priority 4 (none)</option>
+            onChange={(e) => save({ priority: Number(e.target.value) })} aria-label="Importance">
+            <option value={0}>None</option>
+            <option value={1}>High</option>
+            <option value={5}>Medium</option>
+            <option value={9}>Low</option>
           </select>
         </label>
-        {(sections.length > 0 || t.section) && (
-          <label className="tfield">
-            <span><Icon name="section" size={16} />Section</span>
-            <select value={t.section ?? ''} disabled={ro} onChange={(e) => save({ section: e.target.value })} aria-label="Section">
-              <option value="">None</option>
-              {sections.map((x) => <option key={x} value={x}>{x}</option>)}
-            </select>
-          </label>
-        )}
         <label className="tfield">
           <span><Icon name="activity" size={16} />Status</span>
           <select value={t.status} disabled={ro} onChange={(e) => save({ status: e.target.value as TaskEdit['status'] })} aria-label="Status">

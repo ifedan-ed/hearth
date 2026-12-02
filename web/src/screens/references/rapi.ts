@@ -20,13 +20,6 @@ export type LibraryView = Schemas['RefLibraryView']
 export type CSL = Schemas['CSLItem']
 export type CSLName = Schemas['CSLName']
 export type Citable = Schemas['RefCitable']
-export type Match = Schemas['RefMatch']
-export type MergePlan = Schemas['RefMergePlan']
-export type MergeField = Schemas['RefMergeField']
-
-/** Which records a list shows: the library's, the trash's, the unfiled,
- * or those of some collections (with those under them when deep). */
-export type ListScope = { collections?: number[]; deep?: boolean; unfiled?: boolean; trash?: boolean }
 
 const L = (lib: number) => `/references/libraries/${lib}`
 
@@ -35,11 +28,9 @@ export type PubMedQuery = { q: string; from?: number; to?: number; types?: strin
 export const rapi = {
   libraries: async () => (await api<{ libraries: Library[] }>('GET', '/references/libraries')).libraries,
   view: (lib: number) => api<LibraryView>('GET', L(lib)),
-  items: async (lib: number, opt: ListScope & { q?: string } = {}) => {
+  items: async (lib: number, opt: { collection?: number; trash?: boolean; q?: string } = {}) => {
     const p = new URLSearchParams()
-    if (opt.collections?.length) p.set('collections', opt.collections.join(','))
-    if (opt.deep) p.set('deep', 'true')
-    if (opt.unfiled) p.set('unfiled', 'true')
+    if (opt.collection) p.set('collection', String(opt.collection))
     if (opt.trash) p.set('trash', 'true')
     if (opt.q) p.set('q', opt.q)
     const qs = p.toString()
@@ -52,22 +43,9 @@ export const rapi = {
   trash: (lib: number, ids: number[]) => api('POST', `${L(lib)}/trash`, { ids }),
   restore: (lib: number, ids: number[]) => api('POST', `${L(lib)}/restore`, { ids }),
   emptyTrash: (lib: number) => api<{ count: number }>('DELETE', `${L(lib)}/trash`),
-  /** duplicates lists a library's duplicate groups, or those with two
-   * records or more in a collection and those under it. */
-  duplicates: async (lib: number, collection?: number) =>
-    (await api<{ groups: DuplicateGroup[] }>('GET', `${L(lib)}/duplicates${collection ? `?collection=${collection}&deep=true` : ''}`)).groups,
-  mergePlan: (lib: number, ids: number[], keep?: number) => api<MergePlan>('POST', `${L(lib)}/merge/plan`, { ids, keep }),
-  merge: (lib: number, ids: number[], keep: number, picks: Record<string, number>) => api<RecordFull>('POST', `${L(lib)}/merge`, { ids, keep, picks }),
-  /** distinct says the records are not duplicates (undo takes it back). */
-  distinct: (lib: number, ids: number[], undo = false) => api('POST', `${L(lib)}/distinct`, { ids, undo }),
-  /** importFile reads a reference file; copies imports records already in
-   * the library as copies instead of using the library's. */
-  importFile: (lib: number, file: File, collection?: number, copies = false) => {
-    const p = new URLSearchParams({ name: file.name })
-    if (collection) p.set('collection', String(collection))
-    if (copies) p.set('copies', 'true')
-    return api<Imported>('POST', `${L(lib)}/import?${p}`, undefined, { raw: file, type: 'application/octet-stream' })
-  },
+  duplicates: async (lib: number) => (await api<{ groups: DuplicateGroup[] }>('GET', `${L(lib)}/duplicates`)).groups,
+  importFile: (lib: number, file: File, collection?: number) =>
+    api<Imported>('POST', `${L(lib)}/import?name=${encodeURIComponent(file.name)}${collection ? '&collection=' + collection : ''}`, undefined, { raw: file, type: 'application/octet-stream' }),
   importIDs: (lib: number, text: string, collection?: number) => api<Imported>('POST', `${L(lib)}/identifiers`, { text, collection }),
   addPubMed: async (lib: number, pmids: string[], collection?: number) => (await api<{ papers: AddedPaper[] }>('POST', `${L(lib)}/pubmed`, { pmids, collection })).papers,
   exportURL: (lib: number, format: string, opt: { collection?: number; ids?: number[] } = {}) => {
@@ -89,8 +67,6 @@ export const rapi = {
   /** resolveURIs reads records by the item URIs citations carry. */
   resolveURIs: async (uris: string[]) => (await api<{ records: Record<string, Citable> }>('POST', '/references/resolve', { uris })).records,
   search: async (q: string, limit = 20) => (await api<{ items: Found[] }>('GET', `/references/search?q=${encodeURIComponent(q)}&limit=${limit}`)).items,
-  /** abstracts reads a page of PubMed results' abstracts, by PMID. */
-  abstracts: async (pmids: string[]) => (await api<{ abstracts: Record<string, string> }>('GET', `/references/pubmed/abstracts?pmids=${pmids.join(',')}`)).abstracts,
   pubmed: (q: PubMedQuery) => {
     const p = new URLSearchParams({ q: q.q })
     if (q.from) p.set('from', String(q.from))
@@ -102,25 +78,6 @@ export const rapi = {
     if (q.limit) p.set('limit', String(q.limit))
     return api<PubMedResults>('GET', `/references/pubmed?${p}`)
   },
-}
-
-/** A collection in a tree: each followed by those inside it, with its
- * depth, its parents' ids and whether it has collections inside it. */
-export type TreeRow = { c: Collection; depth: number; parents: number[]; kids: boolean }
-
-/** collectionTree orders a library's collections as a tree. */
-export function collectionTree(cols: Collection[]): TreeRow[] {
-  const kids = new Map<number, Collection[]>()
-  for (const c of cols) kids.set(c.parent ?? 0, [...(kids.get(c.parent ?? 0) ?? []), c])
-  const out: TreeRow[] = []
-  const walk = (parent: number, parents: number[]) => {
-    for (const c of kids.get(parent) ?? []) {
-      out.push({ c, depth: parents.length, parents, kids: kids.has(c.id) })
-      walk(c.id, [...parents, c.id])
-    }
-  }
-  walk(0, [])
-  return out
 }
 
 /** The CSL types people pick from, with their names. */

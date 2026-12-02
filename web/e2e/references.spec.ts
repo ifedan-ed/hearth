@@ -186,10 +186,7 @@ test('PubMed search, add to the library, duplicates, a team library', async ({ p
   await page.goto(`/references/${mine}/duplicates`)
   await expect(page.getByText('Same title, year and author')).toBeVisible()
   await shot(page, info, 'references-duplicates')
-  await page.getByRole('button', { name: 'Merge' }).first().click()
-  const md = page.getByRole('dialog', { name: 'Merge references' })
-  await expect(md.getByRole('group', { name: 'Keep' })).toBeVisible()
-  await md.getByRole('button', { name: 'Merge' }).last().click()
+  await page.getByRole('button', { name: 'Keep this one' }).first().click()
   await expect(page.getByText('No duplicates found')).toBeVisible()
 
   // The team's library: what one adds, the other sees.

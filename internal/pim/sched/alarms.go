@@ -13,7 +13,6 @@ package sched
 import (
 	"context"
 	"encoding/json"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -23,7 +22,6 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/jobs"
 	"hearth/internal/mail"
-	"hearth/internal/notifications"
 	"hearth/internal/pim"
 )
 
@@ -70,9 +68,6 @@ func nextAlarm(data string, zone *time.Location, after time.Time) (alarmHit, boo
 	absolute := map[time.Time]bool{}
 	for _, occ := range occs {
 		c := occ.Component
-		if taskDone(c) {
-			continue // a finished task reminds no one
-		}
 		lastAck := utcProp(c, "X-MOZ-LASTACK")
 		for _, a := range c.Children {
 			if a.Name != ical.CompAlarm {
@@ -111,15 +106,6 @@ func nextAlarm(data string, zone *time.Location, after time.Time) (alarmHit, boo
 		}
 	}
 	return best, found
-}
-
-// taskDone says whether a component is a task completed or cancelled.
-func taskDone(c *ical.Component) bool {
-	if c.Name != ical.CompToDo {
-		return false
-	}
-	st := strings.ToUpper(text(c, ical.PropStatus))
-	return st == "COMPLETED" || st == "CANCELLED" || c.Props.Get(ical.PropCompleted) != nil
 }
 
 func utcProp(c *ical.Component, name string) time.Time {
@@ -255,35 +241,23 @@ func (s *Service) fire(ctx context.Context, payload json.RawMessage) error {
 func (s *Service) remind(ctx context.Context, owner pim.User, coll pim.Collection, obj pim.Object, hit alarmHit, zone *time.Location) {
 	c := hit.Occ.Component
 	title := text(c, ical.PropSummary)
-	isTask := c.Name == ical.CompToDo
 	if title == "" {
 		title = "Untitled event"
-		if isTask {
-			title = "Untitled task"
-		}
 	}
 	when := occurrenceText(hit.Occ, zone)
-	kind, link := notifications.KindCalendar, "/calendar"
-	if isTask {
-		// A task is reminded of its due, and the reminder opens it.
-		due := hit.Occ
-		due.Start = due.End
-		when = "due " + occurrenceText(due, zone)
-		kind, link = notifications.KindTasks, "/tasks/t/"+strconv.FormatInt(coll.ID, 10)+"/"+url.PathEscape(obj.URI)
-	}
 	switch hit.Action {
 	case actionEmail:
 		if !s.mailOn() || owner.Email == "" {
 			return
 		}
 		m, err := mail.EventMessage(owner.Email, mail.Event{Kind: "reminder", Title: title, When: when, Location: text(c, ical.PropLocation),
-			Description: text(c, ical.PropDescription), Link: s.origin + link})
+			Description: text(c, ical.PropDescription), Link: s.origin + "/calendar"})
 		if err == nil {
 			s.queueMail(ctx, m)
 		}
 	default:
 		// The suite's one notification stream: the bell, the tab's live
 		// update, and later the phone, all from this.
-		s.notifyAs(ctx, owner.ID, kind, "Reminder: "+title+", "+when, link)
+		s.notify(ctx, owner.ID, "Reminder: "+title+", "+when)
 	}
 }
