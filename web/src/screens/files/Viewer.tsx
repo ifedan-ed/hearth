@@ -38,18 +38,21 @@ export function Viewer({ item, items, onOpen, onClose, onDetails }: {
   // end to end is only its text (the server cannot serve it as a page).
   const page = isPage(item)
   const [source, setSource] = useState(false)
+  // Text and pages keep their arrows and their middle for themselves (a
+  // page's own buttons and keys): no next and previous over them.
+  const moves = kind !== 'text' && !page
   useEffect(() => setZoom(false), [item.id])
   // Mounted means open: a phone's back gesture closes it.
   useBackCloses(true, onClose)
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
-      else if (e.key === 'ArrowLeft' && prev && kind !== 'text') onOpen(prev)
-      else if (e.key === 'ArrowRight' && next && kind !== 'text') onOpen(next)
+      else if (e.key === 'ArrowLeft' && prev && moves) onOpen(prev)
+      else if (e.key === 'ArrowRight' && next && moves) onOpen(next)
     }
     addEventListener('keydown', k)
     return () => removeEventListener('keydown', k)
-  }, [prev, next, kind, onOpen, onClose])
+  }, [prev, next, moves, onOpen, onClose])
   useEffect(() => {
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = '' }
@@ -82,8 +85,8 @@ export function Viewer({ item, items, onOpen, onClose, onDetails }: {
             <Button kind="primary" icon="download" onClick={() => download(urls.content(item.path, true))}>Download</Button>
           </div>
         )}
-        {prev && kind !== 'text' && <button className="viewer-nav prev" aria-label="Previous" onClick={() => onOpen(prev)}><Icon name="chevron" /></button>}
-        {next && kind !== 'text' && <button className="viewer-nav next" aria-label="Next" onClick={() => onOpen(next)}><Icon name="chevron" /></button>}
+        {prev && moves && <button className="viewer-nav prev" aria-label="Previous" onClick={() => onOpen(prev)}><Icon name="chevron" /></button>}
+        {next && moves && <button className="viewer-nav next" aria-label="Next" onClick={() => onOpen(next)}><Icon name="chevron" /></button>}
       </div>
     </div>
   )

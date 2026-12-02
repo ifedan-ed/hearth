@@ -118,7 +118,7 @@
 .viewer-nav.next { right: 12px; }
 .viewer-text { width: min(960px, 100%); height: 100%; overflow: auto; margin: 0; padding: 20px 24px; background: var(--surface); color: var(--text); font: var(--font-size-300)/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* An HTML page working (Viewer.tsx, PageFrame), as wide as the text view and the stage's height. */
-.viewer-stage .viewer-page { display: block; width: min(1200px, 100%); height: 100%; border: solid var(--border-dark); border-width: 0 1px; background: #fff; }
+.viewer-stage .viewer-page { display: block; width: min(1200px, 100%); height: 100%; border: solid var(--border-dark); border-width: 0 1px; background: var(--paper); }
 .viewer-pdf { width: 100%; height: 100%; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; }
 .viewer-pdf canvas { background: var(--paper); box-shadow: var(--shadow-8); max-width: 100%; height: auto !important; }
 .viewer-none { display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--on-colour); }

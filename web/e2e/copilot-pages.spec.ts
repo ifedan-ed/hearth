@@ -41,7 +41,8 @@ async function isolated(f: Frame) {
   const got = await f.evaluate(async () => {
     const tryIt = async (fn: () => unknown) => { try { await fn(); return 'allowed' } catch { return 'blocked' } }
     return {
-      origin: location.origin === 'null' ? 'opaque' : location.origin,
+      // self.origin is the document's origin (location keeps the address's).
+      origin: self.origin === 'null' ? 'opaque' : self.origin,
       cookie: await tryIt(() => document.cookie),
       storage: await tryIt(() => localStorage.length),
       parent: await tryIt(() => window.parent.document.title),
