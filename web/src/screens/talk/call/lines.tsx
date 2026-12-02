@@ -8,6 +8,13 @@ import { Avatar, Button } from '../../../ui/ui'
 import type { Call, Msg, Room } from '../store'
 import { roomName } from '../Talk'
 
+// warm starts fetching a chunk the person is about to open (the pointer
+// over its button, or the focus on it) as a hint only. A fetch cut off
+// (the page left meanwhile, the network gone) is not the page's error:
+// the real opening (lazy, or the click's own import) loads it again and
+// reports its own failure. Left unhandled, a cut-off hint was a page
+// error (the phone audit, leaving /talk while a hover's chunk loaded).
+const warm = (load: () => Promise<unknown>) => () => { load().catch(() => {}) }
 const loadCall = () => import('./index')
 
 // useNames gives a group's members' names, for who is in its call.
@@ -39,7 +46,7 @@ export function CallStrip({ room, me }: { room: Room; me: number }) {
         {c.people.slice(0, 5).map((u) => <Avatar key={u} name={nameOf(u) || '?'} size={24} />)}
         <span className="talk-call-count">{c.people.length ? c.people.map(nameOf).filter(Boolean).slice(0, 3).join(', ') + (c.people.length > 3 ? ` +${c.people.length - 3}` : '') : 'Calling'}</span>
       </span>
-      {!inIt && <Button kind="primary" onPointerEnter={loadCall} onClick={() => void loadCall().then((m) => m.joinCall(room.id, c, c.video))}>Join</Button>}
+      {!inIt && <Button kind="primary" onPointerEnter={warm(loadCall)} onClick={() => void loadCall().then((m) => m.joinCall(room.id, c, c.video))}>Join</Button>}
     </div>
   )
 }

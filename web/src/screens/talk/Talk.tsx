@@ -19,6 +19,13 @@ import { asksCopilot, closeRoom, older, open, openRoom, react, refresh, send, ty
 import { MessageText, plainText } from './text'
 import './talk.css'
 
+// warm starts fetching a chunk the person is about to open (the pointer
+// over its button, or the focus on it) as a hint only. A fetch cut off
+// (the page left meanwhile, the network gone) is not the page's error:
+// the real opening (lazy, or the click's own import) loads it again and
+// reports its own failure. Left unhandled, a cut-off hint was a page
+// error (the phone audit, leaving /talk while a hover's chunk loaded).
+const warm = (load: () => Promise<unknown>) => () => { load().catch(() => {}) }
 // The emoji picker and its host (reacting.tsx) are their own chunks,
 // fetched when a button that opens them is first pointed at or focused,
 // so they are there by the press.
@@ -145,7 +152,7 @@ function RoomList({ rooms, status, error, selected, threads, onNew }: {
     <>
       <div className="talk-list-title">
         <h2>Chats</h2>
-        <IconButton icon="plus" label="New" aria-haspopup="menu" onPointerEnter={loadPanels} onFocus={loadPanels} onClick={onNew} />
+        <IconButton icon="plus" label="New" aria-haspopup="menu" onPointerEnter={warm(loadPanels)} onFocus={warm(loadPanels)} onClick={onNew} />
       </div>
       <div className="talk-list-head">
         <div className="search-field">
@@ -154,7 +161,7 @@ function RoomList({ rooms, status, error, selected, threads, onNew }: {
         </div>
       </div>
       <Link href="/talk/threads" className={`talk-row talk-threads-row${threads ? ' active' : ''}${threadUnread ? ' unread' : ''}`} aria-current={threads ? 'page' : undefined}
-        onPointerEnter={loadThread} onFocus={loadThread}>
+        onPointerEnter={warm(loadThread)} onFocus={warm(loadThread)}>
         <Icon name="comment" size={20} />
         <span className="talk-row-name">Threads</span>
         {threadUnread > 0 && <span className="talk-unread" aria-label={`${threadUnread} unread`}>{threadUnread > 99 ? '99+' : threadUnread}</span>}
@@ -328,7 +335,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         <span className="only-phone"><IconButton icon="chevronLeft" label="Back to chats" className="icon-btn talk-back" onClick={() => navigate('/talk')} /></span>
         {/* The name opens the details too, as a phone's chat apps do (the
             info button is the keyboard's way). */}
-        <div className="talk-room-who" onPointerEnter={loadPanels} onClick={() => setDetails(true)}>
+        <div className="talk-room-who" onPointerEnter={warm(loadPanels)} onClick={() => setDetails(true)}>
           <RoomAvatar r={room} size={40} />
           <span className="talk-room-title">
             <h1>{roomName(room)}</h1>
@@ -337,13 +344,13 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         </div>
         {room.copilot && <span className="talk-copilot-mark" title="Copilot is in this chat"><Badge tone="accent"><Icon name="sparkles" size={14} />Copilot</Badge></span>}
         {calls && room.kind !== 'self' && !room.call && <span className="talk-call-pill">
-          <IconButton icon="video" label="Video call" onPointerEnter={loadCall} onFocus={loadCall} onClick={() => void loadCall().then((c) => c.startCall(room.id, true))} />
-          <IconButton icon="phone" label="Call" onPointerEnter={loadCall} onFocus={loadCall} onClick={() => void loadCall().then((c) => c.startCall(room.id, false))} />
+          <IconButton icon="video" label="Video call" onPointerEnter={warm(loadCall)} onFocus={warm(loadCall)} onClick={() => void loadCall().then((c) => c.startCall(room.id, true))} />
+          <IconButton icon="phone" label="Call" onPointerEnter={warm(loadCall)} onFocus={warm(loadCall)} onClick={() => void loadCall().then((c) => c.startCall(room.id, false))} />
         </span>}
         <IconButton icon="search" label="Find in chat" aria-pressed={finding !== null} className="icon-btn hide-phone" onClick={() => setFinding(finding === null ? '' : null)} />
         <IconButton icon={room.favourite ? 'starFilled' : 'star'} label={room.favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={room.favourite}
           className={`icon-btn hide-phone talk-fav${room.favourite ? ' on' : ''}`} onClick={() => void setFavourite(room.id, !room.favourite)} />
-        <IconButton icon="info" label="Chat details" aria-pressed={details} onPointerEnter={loadPanels} onFocus={loadPanels} onClick={() => setDetails(!details)} />
+        <IconButton icon="info" label="Chat details" aria-pressed={details} onPointerEnter={warm(loadPanels)} onFocus={warm(loadPanels)} onClick={() => setDetails(!details)} />
       </header>}
       {finding !== null && (
         <div className="talk-find">
@@ -359,7 +366,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         onThread={room.kind === 'file' ? undefined : openThreadAt} onQuote={onQuote} find={finding ?? ''} />
       {room.waiting && <div className="talk-waiting" role="status">Waiting for a member to share the keys</div>}
       {room.scheduled > 0 && (
-        <button type="button" className="talk-scheduled-bar" onPointerEnter={loadLater} onFocus={loadLater} onClick={() => setScheduled(true)}>
+        <button type="button" className="talk-scheduled-bar" onPointerEnter={warm(loadLater)} onFocus={warm(loadLater)} onClick={() => setScheduled(true)}>
           <Icon name="scheduled" size={16} />{room.scheduled === 1 ? '1 scheduled message' : `${room.scheduled} scheduled messages`}
         </button>
       )}
@@ -646,7 +653,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
             ) : m.rich && <Suspense fallback={<span className="talk-pic loading" />}><Rich room={room} rich={m.rich} /></Suspense>}
             {m.ok ? m.text && <MessageText text={m.text} /> : <span className="talk-unreadable">This message could not be opened</span>}
             {m.thread && m.thread.replies > 0 && onThread && (
-              <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} onPointerEnter={loadThread} onFocus={loadThread} onClick={() => onThread(m.seq)}>
+              <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} onPointerEnter={warm(loadThread)} onFocus={warm(loadThread)} onClick={() => onThread(m.seq)}>
                 <Icon name="comment" size={16} />{m.thread.replies === 1 ? '1 reply' : `${m.thread.replies} replies`}
                 {m.thread.unread > 0 && <span className="talk-unread" aria-label={`${m.thread.unread} unread`}>{m.thread.unread}</span>}
               </button>
@@ -658,12 +665,12 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
           </div>
           {canReact && (hot || active) && (
             <span className="talk-msg-actions" role="toolbar" aria-label="Message actions">
-              <IconButton icon="react" label="React" className="icon-btn talk-react-btn" onPointerEnter={loadPicker} onFocus={loadPicker}
+              <IconButton icon="react" label="React" className="icon-btn talk-react-btn" onPointerEnter={warm(loadPicker)} onFocus={warm(loadPicker)}
                 onClick={(e) => (setActive(0), onMore(m.seq, e.currentTarget.getBoundingClientRect()))} />
               {onQuote && !bot && <IconButton icon="reply" label="Reply" className="icon-btn talk-react-btn"
                 onClick={() => (setActive(0), quoteIt())} />}
               {onThread && !bot && <IconButton icon="comment" label="Reply in thread" className="icon-btn talk-react-btn"
-                onPointerEnter={loadThread} onFocus={loadThread} onClick={() => (setActive(0), onThread(m.seq))} />}
+                onPointerEnter={warm(loadThread)} onFocus={warm(loadThread)} onClick={() => (setActive(0), onThread(m.seq))} />}
             </span>
           )}
         </div>
@@ -751,7 +758,7 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
         </div>
       )}
       <div className="talk-compose-row">
-      {onPlus && <IconButton icon="plus" label="Add" type="button" aria-haspopup="menu" className="icon-btn talk-plus" onPointerEnter={loadPlus} onFocus={loadPlus} onClick={(e) => onPlus(e.currentTarget.getBoundingClientRect())} />}
+      {onPlus && <IconButton icon="plus" label="Add" type="button" aria-haspopup="menu" className="icon-btn talk-plus" onPointerEnter={warm(loadPlus)} onFocus={warm(loadPlus)} onClick={(e) => onPlus(e.currentTarget.getBoundingClientRect())} />}
       <div className="talk-compose-box">
       <textarea ref={ref} rows={1} aria-label="Message" placeholder={thread ? 'Reply' : 'Message'} onKeyDown={onKey}
         onPaste={(e) => {
@@ -774,12 +781,12 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
           grow()
         }} />
         {onLater && has && <IconButton icon="sendLater" label="Send later" type="button" aria-haspopup="menu" className="icon-btn talk-send-more"
-          onPointerEnter={loadLater} onFocus={loadLater} onClick={(e) => ref.current && onLater(e.currentTarget.getBoundingClientRect(), ref.current.value)} />}
-        <IconButton icon="emoji" label="Emoji" type="button" onPointerEnter={loadPicker} onFocus={loadPicker} onClick={(e) => onEmoji(e.currentTarget.getBoundingClientRect())} />
-        {onMedia && <IconButton icon="gif" label="GIFs and stickers" type="button" onPointerEnter={loadMedia} onFocus={loadMedia} onClick={(e) => onMedia({ anchor: e.currentTarget.getBoundingClientRect(), tab: 'gifs' })} />}
+          onPointerEnter={warm(loadLater)} onFocus={warm(loadLater)} onClick={(e) => ref.current && onLater(e.currentTarget.getBoundingClientRect(), ref.current.value)} />}
+        <IconButton icon="emoji" label="Emoji" type="button" onPointerEnter={warm(loadPicker)} onFocus={warm(loadPicker)} onClick={(e) => onEmoji(e.currentTarget.getBoundingClientRect())} />
+        {onMedia && <IconButton icon="gif" label="GIFs and stickers" type="button" onPointerEnter={warm(loadMedia)} onFocus={warm(loadMedia)} onClick={(e) => onMedia({ anchor: e.currentTarget.getBoundingClientRect(), tab: 'gifs' })} />}
       </div>
       {!has && room.kind !== 'file' && typeof MediaRecorder !== 'undefined' ? (
-        <IconButton icon="mic" label="Record voice message" type="button" className="icon-btn talk-round" onPointerEnter={loadVoice} onFocus={loadVoice} onClick={() => setRecording(true)} />
+        <IconButton icon="mic" label="Record voice message" type="button" className="icon-btn talk-round" onPointerEnter={warm(loadVoice)} onFocus={warm(loadVoice)} onClick={() => setRecording(true)} />
       ) : <IconButton icon="send" label="Send" type="submit" disabled={!has} className="icon-btn talk-round talk-send" />}
       </div>
     </form>

@@ -183,8 +183,14 @@ test('formatting, a table, a picture and a link, sent and read back', async ({ p
   }
   await shot(page, info, 'compose-picture')
 
-  // A link with Ctrl+K.
-  await area.locator('p').last().click()
+  // A link with Ctrl+K, on a line of its own after the picture. The press
+  // is at the paragraph's right end, beside the picture: on a phone the
+  // picture is not made smaller above, so the paragraph's middle is the
+  // picture itself, which a press selects (Ctrl+K then made the picture
+  // the link, and Enter did not make a new line).
+  const last = area.locator('p').last()
+  const lastBox = (await last.boundingBox())!
+  await last.click({ position: { x: lastBox.width - 2, y: lastBox.height / 2 } })
   await page.keyboard.press('End')
   await page.keyboard.press('Enter')
   await page.keyboard.press('ControlOrMeta+k')

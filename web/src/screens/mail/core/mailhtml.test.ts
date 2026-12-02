@@ -46,6 +46,14 @@ describe('the message HTML', () => {
     const html = toMailHtml(doc(p({ type: 'image', attrs: { src: 'blob:x/1', alt: 'Plan', width: 320.4, height: 180 } })), defaults)
     expect(html).toContain('<img src="blob:x/1" alt="Plan" width="320" height="180" border="0" style="max-width:100%;height:auto;vertical-align:bottom">')
   })
+  it('a picture made a link keeps its link, in the HTML and in the text', () => {
+    // The editor puts the link mark on a selected picture (Ctrl+K with the
+    // picture chosen); the sent message once dropped it.
+    const link = { type: 'link', attrs: { href: 'https://example.org/plans' } }
+    const d = doc(p({ type: 'image', attrs: { src: 'x', alt: 'Plan' }, marks: [link] }, t(' see', [link])))
+    expect(toMailHtml(d, defaults)).toContain('<a href="https://example.org/plans"><img src="x" alt="Plan" border="0" style="max-width:100%;vertical-align:bottom"> see</a>')
+    expect(toMailText(d)).toBe('[image: Plan] see <https://example.org/plans>')
+  })
   it('lists write one-paragraph items bare, and the quote as a citation', () => {
     const li = (s: string): DocNode => ({ type: 'listItem', content: [p(t(s))] })
     expect(toMailHtml(doc({ type: 'orderedList', attrs: { start: 3 }, content: [li('a')] }), defaults)).toContain('<ol start="3" style="margin-top:0;margin-bottom:0"><li>a</li></ol>')
