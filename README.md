@@ -1896,18 +1896,36 @@ own alternative to Zotero.
 - Your own library, and a library for each of your teams, shared with
   the team: its owner and admins add, edit and delete; members add and
   edit; guests in the team read and cite.
-- Collections for projects, nested as deep as you like, each with its
-  own notes; tags; Markdown notes on every reference.
+- Collections as folders, as in Zotero: nested as deep as you like, a
+  tree that folds, each with its own notes; Show items from
+  subcollections; Unfiled for references in no collection; collections
+  moved from their menu or by dragging, and references dragged onto a
+  collection. Tags; Markdown notes on every reference.
+- Search the library, the collection you are in, or collections you
+  choose.
 - Add papers by pasting PMIDs, PMCIDs and DOIs in bulk (looked up at
   PubMed and Crossref), by importing a file (RIS, BibTeX, BibLaTeX, CSL
-  JSON, Zotero RDF, EndNote XML, PubMed XML, MEDLINE .nbib, or a .zip of
-  a Zotero export with its files), or by hand.
+  JSON, Zotero RDF, EndNote XML, Refer/EndNote .enw, PubMed XML,
+  MEDLINE .nbib, Web of Science, Zotero or Scopus CSV, or a .zip of a
+  Zotero export with its files), or by hand.
 - Search PubMed from References, with years, publication types and free
-  full text as filters; papers already in a library are marked, and one
-  or many are added with their full records (abstract, MeSH headings).
-- Papers already in a library are not added twice (the same DOI or
-  PMID, or the same title, year and first author); Duplicates lists the
-  ones that are there, and the extra copies go to the trash with Undo.
+  full text as filters; a result's abstract shows when you point at its
+  title, or under it with Abstract; papers already in a library are
+  marked, and one or many are added, to a library and a collection, with
+  their full records (abstract, MeSH headings).
+- Duplicates: the same DOI, PMID or ISBN (books), or the same title,
+  year and first author, unless the two carry different DOIs or PMIDs;
+  similar ones (a year apart, or one copy without authors) listed apart.
+  For the whole library or one collection. Merge keeps the best of each
+  field (the full author list, the full date, the abstract, the full
+  journal title, every identifier), with a choice for each field that
+  differs, and joins tags, collections, notes and files; the other copies
+  go to the trash, and citations of them still find the kept reference.
+  Not duplicates keeps two references apart for good.
+- An import or paste never adds a paper twice and never drops one
+  unseen: the result lists each paper already in the library and the
+  reference it matched, and puts it into the collection you imported
+  into; or the copies are imported to merge later.
 - PDFs are linked from Files, not copied, and open in the PDF workspace;
   in a team's library a file shows only to the people Files lets see it.
 - Search over titles, authors, journals, abstracts, tags, notes, DOIs
@@ -2886,17 +2904,6 @@ way. The server also gives them:
   HMAC good for 15 minutes and for that one build. Installs need Hearth
   on https. These addresses stay open to an app below its minimum
   build, so it can update.
-- Problem reports (Administration): the native apps send a person's
-  problem report to the server: `POST /api/v1/apps/native/reports`
-  (the app's own session only) with `{"platform":
-  "ios"|"android"|"macos", "version", "build", "device", "text"}`, at
-  most 64 KiB in all (413 `too_large` beyond), answered 201 `{"id"}`.
-  The text carries the person's words and the app's error kinds and
-  codes, never file names. Admins see them newest first (who, when,
-  platform, version, build, device and the text) and delete them
-  (`GET /api/v1/admin/app-reports`, `DELETE
-  /api/v1/admin/app-reports/{id}`); a daily job deletes those older
-  than 30 days.
 
 ## Adding a module
 

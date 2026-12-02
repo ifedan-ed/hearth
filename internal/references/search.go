@@ -184,6 +184,53 @@ func (s *Service) Resolve(ctx context.Context, a Actor, ids []int64, uris []stri
 		}
 		if u, ok := byRef[r.Uid+"/"+r.Key]; ok {
 			out[u] = c
+			delete(byRef, r.Uid+"/"+r.Key)
+		}
+	}
+	// URIs of records merged into others: their kept record.
+	if len(byRef) > 0 {
+		left := make([]string, 0, len(byRef))
+		for ref := range byRef {
+			left = append(left, ref)
+		}
+		rows, err := s.q.RefItemsByAlias(ctx, store.RefItemsByAliasParams{Libraries: libs, Refs: left})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			c := Citable{ID: r.ID, URI: s.URI(r.Uid, r.Key)}
+			if err := json.Unmarshal(r.Csl, &c.CSL); err != nil {
+				return nil, err
+			}
+			out[byRef[r.Uid+"/"+r.Alias]] = c
+		}
+	}
+	return out, nil
+}
+
+// maxAbstracts bounds one PubMedAbstracts: a page of results.
+const maxAbstracts = 100
+
+// PubMedAbstracts reads the abstracts of a page of PubMed results (one
+// efetch, cached a week like every record), keyed by PMID; a paper with
+// no abstract is left out. The results are shown first and this is asked
+// after, so a search never waits for it.
+func (s *Service) PubMedAbstracts(ctx context.Context, a Actor, pmids []string) (map[string]string, error) {
+	if len(pmids) > maxAbstracts {
+		return nil, fault.Invalid("references_too_many", "Ask for at most 100 abstracts at a time")
+	}
+	lit, err := s.literature(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	recs, err := lit.Records(ctx, pmids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(recs))
+	for _, r := range recs {
+		if r.Abstract != "" {
+			out[r.PMID] = r.Abstract
 		}
 	}
 	return out, nil

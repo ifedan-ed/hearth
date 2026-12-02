@@ -21,40 +21,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/app-reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The native apps' problem reports, newest first */
-        get: operations["admin-app-reports"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/app-reports/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete a problem report */
-        delete: operations["admin-app-report-delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/archives": {
         parameters: {
             query?: never;
@@ -1916,26 +1882,6 @@ export interface paths {
         get: operations["native-release-latest"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/apps/native/reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Send a problem report from the app
-         * @description The native app's own session only. The whole request may be at most 64 KiB (413 too_large beyond). Admins read reports under Administration, Problem reports; they are deleted after 30 days.
-         */
-        post: operations["apps-native-report"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9064,6 +9010,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/references/libraries/{library}/distinct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say records are not duplicates (or take that back), so they are not grouped again */
+        post: operations["references-distinct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/references/libraries/{library}/duplicates": {
         parameters: {
             query?: never;
@@ -9071,7 +9034,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Records that are the same paper (by DOI, PMID, or title, year and first author) */
+        /** Records that are the same paper (by DOI, PMID, ISBN, or title, year and first author), then those that may be, with their rows */
         get: operations["references-duplicates"];
         put?: never;
         post?: never;
@@ -9124,7 +9087,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Import a reference file: RIS, BibTeX, BibLaTeX, CSL JSON, Zotero RDF, EndNote XML, PubMed XML or MEDLINE, or a .zip of an export with its files */
+        /** Import a reference file: RIS, BibTeX, BibLaTeX, CSL JSON, Zotero RDF, EndNote XML, Refer (.enw), PubMed XML, MEDLINE, Web of Science or CSV, or a .zip of an export with its files */
         post: operations["references-import"];
         delete?: never;
         options?: never;
@@ -9144,6 +9107,40 @@ export interface paths {
         put?: never;
         /** Add a record */
         post: operations["references-item-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/libraries/{library}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge records into one (the others go to the trash, and citations of them find the kept one) */
+        post: operations["references-merge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/libraries/{library}/merge/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What merging these records would do: the one kept, and for each field they disagree on the values with the best picked */
+        post: operations["references-merge-plan"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9229,6 +9226,23 @@ export interface paths {
         };
         /** Search PubMed; papers already in your libraries are marked */
         get: operations["references-pubmed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/pubmed/abstracts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The abstracts of a page of PubMed results, by PMID */
+        get: operations["references-pubmed-abstracts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -13266,54 +13280,6 @@ export interface components {
             lastUsedAt?: string;
             lastUsedIp: string;
             name: string;
-        };
-        AppReport: {
-            /**
-             * Format: date-time
-             * @description When it was sent
-             */
-            at: string;
-            /** Format: int64 */
-            build: number;
-            device: string;
-            displayName: string;
-            /** Format: int64 */
-            id: number;
-            platform: string;
-            text: string;
-            /** Format: int64 */
-            userId: number;
-            username: string;
-            version: string;
-        };
-        AppReportInputBody: {
-            /**
-             * Format: int64
-             * @description The app's build number
-             */
-            build: number;
-            /** @description The device's kind (iPhone, iPad, Mac, a phone's model), never its name */
-            device: string;
-            /**
-             * @description The app's platform
-             * @enum {string}
-             */
-            platform: "ios" | "android" | "macos";
-            /** @description The report: the person's words and the app's error kinds and codes, never file names */
-            text: string;
-            /** @description The app's version, as its About shows it */
-            version: string;
-        };
-        AppReportOutputBody: {
-            /**
-             * Format: int64
-             * @description The stored report's id
-             */
-            id: number;
-        };
-        AppReportsOutputBody: {
-            /** @description Newest first; kept 30 days */
-            reports: components["schemas"]["AppReport"][];
         };
         Approval: {
             /** Format: int64 */
@@ -18822,6 +18788,11 @@ export interface components {
             /** Format: double */
             y: number;
         };
+        RefAbstractsOutBody: {
+            abstracts: {
+                [key: string]: string;
+            };
+        };
         RefAddedPaper: {
             exists: boolean;
             /** Format: int64 */
@@ -18867,10 +18838,16 @@ export interface components {
             /** Format: int64 */
             count: number;
         };
+        RefDistinctInBody: {
+            ids: number[];
+            undo?: boolean;
+        };
         RefDuplicateGroup: {
             ids: number[];
+            items: components["schemas"]["RefRow"][];
+            possible?: boolean;
             /** @enum {string} */
-            reason: "doi" | "pmid" | "title";
+            reason: "doi" | "pmid" | "isbn" | "title" | "similar";
         };
         RefDuplicatesOutBody: {
             groups: components["schemas"]["RefDuplicateGroup"][];
@@ -18905,10 +18882,13 @@ export interface components {
             added: number;
             /** Format: int64 */
             duplicates: number;
+            existing: components["schemas"]["RefMatch"][];
             /** Format: int64 */
             files: number;
             format: string;
             ids: number[];
+            /** Format: int64 */
+            linked: number;
             problems: string[];
         };
         RefLibrariesOutBody: {
@@ -18951,6 +18931,44 @@ export interface components {
         };
         RefListOutBody: {
             items: components["schemas"]["RefRow"][];
+        };
+        RefMatch: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            reason: "doi" | "pmid" | "isbn" | "title";
+            title: string;
+        };
+        RefMergeField: {
+            field: string;
+            options: components["schemas"]["RefMergeOption"][];
+            /** Format: int64 */
+            pick: number;
+        };
+        RefMergeIDsInBody: {
+            ids: number[];
+            /** Format: int64 */
+            keep?: number;
+        };
+        RefMergeOption: {
+            /** Format: int64 */
+            from: number;
+            value: string;
+        };
+        RefMergePlan: {
+            fields: components["schemas"]["RefMergeField"][];
+            filled: string[];
+            /** Format: int64 */
+            keep: number;
+            records: components["schemas"]["RefRecord"][];
+        };
+        RefMergeRequest: {
+            ids: number[];
+            /** Format: int64 */
+            keep: number;
+            picks?: {
+                [key: string]: number;
+            };
         };
         RefNewRecord: {
             /** Format: int64 */
@@ -21938,64 +21956,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ActivityOutputBody"];
                 };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "admin-app-reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AppReportsOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "admin-app-report-delete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Error */
             default: {
@@ -26314,39 +26274,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReleaseLatestOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "apps-native-report": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppReportInputBody"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AppReportOutputBody"];
                 };
             };
             /** @description Error */
@@ -42326,9 +42253,47 @@ export interface operations {
             };
         };
     };
-    "references-duplicates": {
+    "references-distinct": {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                library: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefDistinctInBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "references-duplicates": {
+        parameters: {
+            query?: {
+                /** @description Only groups with two records or more in this collection */
+                collection?: number;
+                /** @description With the collections under it */
+                deep?: boolean;
+            };
             header?: never;
             path: {
                 library: number;
@@ -42434,6 +42399,8 @@ export interface operations {
                 /** @description The file's name (its extension helps tell the format) */
                 name: string;
                 collection?: number;
+                /** @description Import records already in the library as copies (to merge later) instead of using the library's */
+                copies?: boolean;
             };
             header?: never;
             path: {
@@ -42468,6 +42435,12 @@ export interface operations {
             query?: {
                 /** @description Only this collection's records */
                 collection?: number;
+                /** @description Only the records in any of these collections (comma-separated ids) */
+                collections?: string;
+                /** @description With the records of the collections under them */
+                deep?: boolean;
+                /** @description Only the records in no collection */
+                unfiled?: boolean;
                 /** @description The library's trash instead */
                 trash?: boolean;
                 /** @description Words, "phrases", a DOI or a PMID */
@@ -42523,6 +42496,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefRecord"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "references-merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefMergeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefRecord"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "references-merge-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefMergeIDsInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefMergePlan"];
                 };
             };
             /** @description Error */
@@ -42761,6 +42804,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefPubMedResults"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "references-pubmed-abstracts": {
+        parameters: {
+            query: {
+                /** @description Comma-separated PMIDs (at most 100) */
+                pmids: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefAbstractsOutBody"];
                 };
             };
             /** @description Error */

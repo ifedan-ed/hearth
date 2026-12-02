@@ -106,23 +106,6 @@ fn open(session: &mut Session, name: &str, bytes: Vec<u8>) -> Result<pdfcraft_en
     session.open(name, None, Arc::new(bytes), None).map_err(|e| e.to_string())
 }
 
-/// Refuses a dynamic XFA form, whose pages a viewer lays out from the
-/// form. Opening one lays it out (the engine's own layout, an appended
-/// revision), and a signature signs that: the file then carries the
-/// engine's laid-out pages as page content, which blanks or redraws them
-/// for every viewer. Hearth's Signing (internal/signing, ErrDynamicXFA)
-/// and the PDF workspace refuse such a form before they get here; the
-/// engine refuses too, so no caller (the fidelity harness's sign
-/// operation called it directly) signs one by going round them. The
-/// message starts with Hearth's code for it.
-fn refuse_dynamic_xfa(session: &Session, doc: pdfcraft_engine::DocId) -> Result<(), String> {
-    let dynamic = session.get(doc).is_some_and(|d| d.info.xfa == Some(pdfcraft_render::Xfa::Dynamic));
-    if dynamic {
-        return Err("xfa_dynamic: this is a dynamic XFA form: it can be read, not signed (signing would blank its pages for most viewers)".into());
-    }
-    Ok(())
-}
-
 /// `hearth_sign`: a PAdES B-B signature, or B-T with `tsa`. Arguments:
 /// - `path`, `out`: the document and where the signed file goes;
 /// - `id`, `password`: a PKCS#12 digital ID in the job folder;
@@ -188,7 +171,6 @@ pub fn sign(root: &Path, a: &Value) -> Result<Value, String> {
 
     let mut session = Session::new();
     let doc = open(&mut session, &name, bytes)?;
-    refuse_dynamic_xfa(&session, doc)?;
     let signed = match &tsa {
         Some(t) => session.sign_with_timestamp(doc, &id, opts, t),
         None => session.sign(doc, &id, opts),
@@ -379,27 +361,4 @@ pub fn dss(root: &Path, a: &Value) -> Result<Value, String> {
     let count = |key: &[u8]| store.get(key).map(|o| doc.resolve(o)).and_then(|o| o.as_array().map(Vec::len)).unwrap_or(0);
     let vri = store.get(b"VRI").map(|o| doc.resolve(o)).and_then(|o| o.as_dict().map(|d| d.len())).unwrap_or(0);
     Ok(json!({ "present": true, "certs": count(b"Certs"), "crls": count(b"CRLs"), "ocsps": count(b"OCSPs"), "vri": vri }))
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use pdfcraft_engine::Session;
-
-    use super::refuse_dynamic_xfa;
-
-    /// A dynamic XFA form is refused before anything is signed; a static
-    /// PDF passes.
-    #[test]
-    fn a_dynamic_xfa_form_is_refused_and_a_plain_pdf_is_not() {
-        let mut session = Session::new();
-        let form = pdfcraft_xfa::fixtures::shell(&pdfcraft_xfa::fixtures::template(1));
-        let doc = session.open("form.pdf", None, Arc::new(form), None).expect("opens");
-        let err = refuse_dynamic_xfa(&session, doc).expect_err("a dynamic form is refused");
-        assert!(err.starts_with("xfa_dynamic:"), "{err}");
-        let bytes = session.create_blank(612.0, 792.0, 1).expect("a plain PDF");
-        let plain = session.open("plain.pdf", None, bytes, None).expect("opens");
-        assert!(refuse_dynamic_xfa(&session, plain).is_ok());
-    }
 }

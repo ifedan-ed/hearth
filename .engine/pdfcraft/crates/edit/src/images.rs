@@ -472,10 +472,7 @@ pub enum ImageChange {
     /// such box centred in the old picture's box. Drawn under the old placement unchanged, a
     /// picture of another shape was stretched, and one placed on a page turned or flipped
     /// (a scan stored sideways) came out turned with it.
-    Replace {
-        image: ObjRef,
-        size: (f64, f64),
-    },
+    Replace { image: ObjRef, size: (f64, f64) },
     Delete,
     /// Change the stacking order.
     Arrange(ArrangeOrder),

@@ -8,11 +8,9 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"hearth/internal/appreports"
 	"hearth/internal/auth"
 	"hearth/internal/auth/session"
 	"hearth/internal/fault"
@@ -21,8 +19,8 @@ import (
 
 // What the native apps (internal/nativeapp) need from the server beside
 // the API they share with the web: the association files their systems
-// fetch, the web view's one-time ticket, the API version and oldest
-// build served, and the problem reports the apps send.
+// fetch, the web view's one-time ticket, and the API version and oldest
+// build served.
 
 // MountNativeApps serves the association files at the addresses Apple's
 // and Google's systems fetch (more specific than the web app's
@@ -242,90 +240,5 @@ func (s *Server) registerNativeApps() {
 				out.Location = n
 			}
 			return out, nil
-		})
-}
-
-// appReportInput is a problem report from a native app.
-type appReportInput struct {
-	Body struct {
-		Platform string `json:"platform" enum:"ios,android,macos" doc:"The app's platform"`
-		Version  string `json:"version" minLength:"1" maxLength:"64" doc:"The app's version, as its About shows it"`
-		Build    int    `json:"build" minimum:"0" maximum:"2147483647" doc:"The app's build number"`
-		Device   string `json:"device" minLength:"1" maxLength:"64" doc:"The device's kind (iPhone, iPad, Mac, a phone's model), never its name"`
-		Text     string `json:"text" minLength:"1" doc:"The report: the person's words and the app's error kinds and codes, never file names"`
-	}
-}
-
-type appReportOutput struct {
-	Body struct {
-		ID int64 `json:"id" doc:"The stored report's id"`
-	}
-}
-
-// appReport is one report in the admins' list.
-type appReport struct {
-	ID          int64     `json:"id"`
-	Platform    string    `json:"platform"`
-	Version     string    `json:"version"`
-	Build       int       `json:"build"`
-	Device      string    `json:"device"`
-	Text        string    `json:"text"`
-	At          time.Time `json:"at" doc:"When it was sent"`
-	UserID      int64     `json:"userId"`
-	Username    string    `json:"username"`
-	DisplayName string    `json:"displayName"`
-}
-
-type appReportsOutput struct {
-	Body struct {
-		Reports []appReport `json:"reports" doc:"Newest first; kept 30 days"`
-	}
-}
-
-type appReportPath struct {
-	ID int64 `path:"id"`
-}
-
-// registerAppReports is the native apps' problem reports
-// (internal/appreports): the apps send them, admins read and delete them.
-func (s *Server) registerAppReports() {
-	register(s, huma.Operation{OperationID: "apps-native-report", Method: http.MethodPost, Path: "/apps/native/reports", Tags: []string{"Native apps"},
-		DefaultStatus: http.StatusCreated, MaxBodyBytes: appreports.MaxBody, Summary: "Send a problem report from the app",
-		Description: "The native app's own session only. The whole request may be at most 64 KiB (413 too_large beyond). " +
-			"Admins read reports under Administration, Problem reports; they are deleted after 30 days."}, AppSession,
-		func(ctx context.Context, in *appReportInput) (*appReportOutput, error) {
-			b := in.Body
-			id, err := s.appReports.Add(ctx, principal(ctx).User.ID, appreports.Report{
-				Platform: b.Platform, Version: b.Version, Build: b.Build, Device: b.Device, Text: b.Text,
-			})
-			if err != nil {
-				return nil, err
-			}
-			out := &appReportOutput{}
-			out.Body.ID = id
-			return out, nil
-		})
-
-	tags := []string{"Administration"}
-	register(s, huma.Operation{OperationID: "admin-app-reports", Method: http.MethodGet, Path: "/admin/app-reports", Tags: tags,
-		Summary: "The native apps' problem reports, newest first"}, Admin,
-		func(ctx context.Context, _ *empty) (*appReportsOutput, error) {
-			list, err := s.appReports.List(ctx)
-			if err != nil {
-				return nil, err
-			}
-			out := &appReportsOutput{}
-			out.Body.Reports = make([]appReport, len(list))
-			for i, r := range list {
-				out.Body.Reports[i] = appReport{ID: r.ID, Platform: r.Report.Platform, Version: r.Report.Version, Build: r.Report.Build,
-					Device: r.Report.Device, Text: r.Report.Text, At: r.At, UserID: r.UserID, Username: r.Username, DisplayName: r.DisplayName}
-			}
-			return out, nil
-		})
-
-	register(s, huma.Operation{OperationID: "admin-app-report-delete", Method: http.MethodDelete, Path: "/admin/app-reports/{id}", Tags: tags,
-		Summary: "Delete a problem report"}, AdminFresh,
-		func(ctx context.Context, in *appReportPath) (*empty, error) {
-			return &empty{}, s.appReports.Delete(ctx, in.ID)
 		})
 }

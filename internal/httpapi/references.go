@@ -59,10 +59,13 @@ type RefLibraryView struct {
 type refViewOut struct{ Body RefLibraryView }
 
 type refListIn struct {
-	Library    int64  `path:"library"`
-	Collection int64  `query:"collection" doc:"Only this collection's records"`
-	Trash      bool   `query:"trash" doc:"The library's trash instead"`
-	Q          string `query:"q" maxLength:"500" doc:"Words, \"phrases\", a DOI or a PMID"`
+	Library     int64  `path:"library"`
+	Collection  int64  `query:"collection" doc:"Only this collection's records"`
+	Collections string `query:"collections" maxLength:"20000" doc:"Only the records in any of these collections (comma-separated ids)"`
+	Deep        bool   `query:"deep" doc:"With the records of the collections under them"`
+	Unfiled     bool   `query:"unfiled" doc:"Only the records in no collection"`
+	Trash       bool   `query:"trash" doc:"The library's trash instead"`
+	Q           string `query:"q" maxLength:"500" doc:"Words, \"phrases\", a DOI or a PMID"`
 }
 type refListOut struct {
 	Body struct {
@@ -93,6 +96,11 @@ type refCountOut struct {
 		Count int64 `json:"count"`
 	}
 }
+type refDuplicatesIn struct {
+	Library    int64 `path:"library"`
+	Collection int64 `query:"collection" doc:"Only groups with two records or more in this collection"`
+	Deep       bool  `query:"deep" doc:"With the collections under it"`
+}
 type refDuplicatesOut struct {
 	Body struct {
 		Groups []references.DuplicateGroup `json:"groups"`
@@ -102,6 +110,7 @@ type refImportIn struct {
 	Library    int64  `path:"library"`
 	Name       string `query:"name" maxLength:"255" required:"true" doc:"The file's name (its extension helps tell the format)"`
 	Collection int64  `query:"collection"`
+	Copies     bool   `query:"copies" doc:"Import records already in the library as copies (to merge later) instead of using the library's"`
 	streamBody
 }
 type refImportOut struct{ Body references.Imported }
@@ -122,6 +131,35 @@ type refPubMedAddIn struct {
 type refPubMedAddOut struct {
 	Body struct {
 		Papers []references.AddedPaper `json:"papers"`
+	}
+}
+type refMergeIDsIn struct {
+	Library int64 `path:"library"`
+	Body    struct {
+		IDs []int64 `json:"ids" minItems:"2" maxItems:"50"`
+		// Keep: the record to keep (0: the fullest).
+		Keep int64 `json:"keep,omitempty"`
+	}
+}
+type refMergePlanOut struct{ Body references.MergePlan }
+type refMergeIn struct {
+	Library int64 `path:"library"`
+	Body    references.MergeRequest
+}
+type refDistinctIn struct {
+	Library int64 `path:"library"`
+	Body    struct {
+		IDs []int64 `json:"ids" minItems:"2" maxItems:"50"`
+		// Undo takes back an earlier Not duplicates.
+		Undo bool `json:"undo,omitempty"`
+	}
+}
+type refAbstractsIn struct {
+	PMIDs string `query:"pmids" maxLength:"2000" required:"true" doc:"Comma-separated PMIDs (at most 100)"`
+}
+type refAbstractsOut struct {
+	Body struct {
+		Abstracts map[string]string `json:"abstracts"`
 	}
 }
 type refExportIn struct {
@@ -238,6 +276,14 @@ func (s *Server) registerReferences() {
 			return &refPubMedOut{Body: r}, refLitErr(err)
 		})
 
+	register(s, reg("references-pubmed-abstracts", http.MethodGet, "/references/pubmed/abstracts", "The abstracts of a page of PubMed results, by PMID"), Browser,
+		func(ctx context.Context, in *refAbstractsIn) (*refAbstractsOut, error) {
+			m, err := s.refs.PubMedAbstracts(ctx, actor(ctx), strings.Split(in.PMIDs, ","))
+			out := &refAbstractsOut{}
+			out.Body.Abstracts = m
+			return out, refLitErr(err)
+		})
+
 	register(s, reg("references-settings", http.MethodGet, "/me/references", "Your References settings (whether your own NCBI key is set, never the key)"), Member,
 		func(ctx context.Context, _ *struct{}) (*refSettingsOut, error) {
 			st, err := s.refs.Settings(ctx, actor(ctx))
@@ -273,7 +319,11 @@ func (s *Server) registerReferences() {
 		})
 	register(s, reg("references-items", http.MethodGet, "/references/libraries/{library}/items", "A library's records as its list shows them (or a collection's, the trash's, or those matching words)"), RefRead,
 		func(ctx context.Context, in *refListIn) (*refListOut, error) {
-			list, err := s.refs.List(ctx, refGrant(ctx), references.ListQuery{Collection: in.Collection, Trash: in.Trash, Words: in.Q})
+			lq := references.ListQuery{Collections: parseIDs(in.Collections), Deep: in.Deep, Unfiled: in.Unfiled, Trash: in.Trash, Words: in.Q}
+			if in.Collection > 0 {
+				lq.Collections = append(lq.Collections, in.Collection)
+			}
+			list, err := s.refs.List(ctx, refGrant(ctx), lq)
 			out := &refListOut{}
 			out.Body.Items = list
 			return out, err
@@ -304,15 +354,20 @@ func (s *Server) registerReferences() {
 			out.Body.Count = n
 			return out, err
 		})
-	register(s, reg("references-duplicates", http.MethodGet, "/references/libraries/{library}/duplicates", "Records that are the same paper (by DOI, PMID, or title, year and first author)"), RefRead,
-		func(ctx context.Context, _ *refLibraryPath) (*refDuplicatesOut, error) {
-			g, err := s.refs.Duplicates(ctx, refGrant(ctx))
+	register(s, reg("references-duplicates", http.MethodGet, "/references/libraries/{library}/duplicates",
+		"Records that are the same paper (by DOI, PMID, ISBN, or title, year and first author), then those that may be, with their rows"), RefRead,
+		func(ctx context.Context, in *refDuplicatesIn) (*refDuplicatesOut, error) {
+			dq := references.DuplicateQuery{Deep: in.Deep}
+			if in.Collection > 0 {
+				dq.Collections = []int64{in.Collection}
+			}
+			g, err := s.refs.Duplicates(ctx, refGrant(ctx), dq)
 			out := &refDuplicatesOut{}
 			out.Body.Groups = g
 			return out, err
 		})
 	register(s, reg("references-import", http.MethodPost, "/references/libraries/{library}/import",
-		"Import a reference file: RIS, BibTeX, BibLaTeX, CSL JSON, Zotero RDF, EndNote XML, PubMed XML or MEDLINE, or a .zip of an export with its files"), RefEdit,
+		"Import a reference file: RIS, BibTeX, BibLaTeX, CSL JSON, Zotero RDF, EndNote XML, Refer (.enw), PubMed XML, MEDLINE, Web of Science or CSV, or a .zip of an export with its files"), RefEdit,
 		func(ctx context.Context, in *refImportIn) (*refImportOut, error) {
 			raw, err := io.ReadAll(io.LimitReader(in.body, maxRefImport+1))
 			if err != nil {
@@ -321,7 +376,7 @@ func (s *Server) registerReferences() {
 			if len(raw) > maxRefImport {
 				return nil, fault.New(413, "too_large", "The file is larger than 50 MB")
 			}
-			r, err := s.refs.ImportFile(ctx, actor(ctx), refGrant(ctx), in.Name, raw, in.Collection)
+			r, err := s.refs.ImportFile(ctx, actor(ctx), refGrant(ctx), in.Name, raw, references.ImportOptions{Collection: in.Collection, Copies: in.Copies})
 			return &refImportOut{Body: r}, err
 		})
 	register(s, reg("references-identifiers", http.MethodPost, "/references/libraries/{library}/identifiers", "Add papers by pasted PMIDs, PMCIDs and DOIs (looked up at PubMed and Crossref)"), RefEdit,
@@ -340,12 +395,7 @@ func (s *Server) registerReferences() {
 	exp.Responses = map[string]*huma.Response{"200": {Description: "The file", Content: map[string]*huma.MediaType{"application/octet-stream": {}}}}
 	register(s, exp, RefRead,
 		func(ctx context.Context, in *refExportIn) (*huma.StreamResponse, error) {
-			sc := references.ExportScope{Collection: in.Collection}
-			for _, v := range strings.Split(in.IDs, ",") {
-				if id, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil && id > 0 {
-					sc.IDs = append(sc.IDs, id)
-				}
-			}
+			sc := references.ExportScope{Collection: in.Collection, IDs: parseIDs(in.IDs)}
 			raw, ef, err := s.refs.Export(ctx, refGrant(ctx), in.Format, sc)
 			if err != nil {
 				return nil, err
@@ -357,6 +407,25 @@ func (s *Server) registerReferences() {
 				hctx.SetStatus(http.StatusOK)
 				_, _ = hctx.BodyWriter().Write(raw)
 			}}, nil
+		})
+
+	// Merging duplicates.
+	register(s, reg("references-merge-plan", http.MethodPost, "/references/libraries/{library}/merge/plan",
+		"What merging these records would do: the one kept, and for each field they disagree on the values with the best picked"), RefRead,
+		func(ctx context.Context, in *refMergeIDsIn) (*refMergePlanOut, error) {
+			p, err := s.refs.PlanMerge(ctx, actor(ctx), refGrant(ctx), in.Body.IDs, in.Body.Keep)
+			return &refMergePlanOut{Body: p}, err
+		})
+	register(s, reg("references-merge", http.MethodPost, "/references/libraries/{library}/merge",
+		"Merge records into one (the others go to the trash, and citations of them find the kept one)"), RefDelete,
+		func(ctx context.Context, in *refMergeIn) (*refRecordOut, error) {
+			r, err := s.refs.Merge(ctx, actor(ctx), refGrant(ctx), in.Body)
+			return &refRecordOut{Body: r}, err
+		})
+	register(s, reg("references-distinct", http.MethodPost, "/references/libraries/{library}/distinct",
+		"Say records are not duplicates (or take that back), so they are not grouped again"), RefEdit,
+		func(ctx context.Context, in *refDistinctIn) (*empty, error) {
+			return &empty{}, s.refs.MarkDistinct(ctx, refGrant(ctx), in.Body.IDs, in.Body.Undo)
 		})
 
 	// Collections.
@@ -428,6 +497,17 @@ func (s *Server) registerReferences() {
 		func(ctx context.Context, in *refFilePath) (*empty, error) {
 			return &empty{}, s.refs.UnlinkFile(ctx, in.File)
 		})
+}
+
+// parseIDs reads comma-separated ids, leaving out what is not one.
+func parseIDs(list string) []int64 {
+	var out []int64
+	for _, v := range strings.Split(list, ",") {
+		if id, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil && id > 0 {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // refLitErr turns a literature service's failure into an answer the

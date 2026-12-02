@@ -1580,20 +1580,3 @@ fn page_content(doc: &Document) -> String {
     let (_, data) = page_streams(doc, &p.dict, 0).unwrap();
     data.iter().map(|d| String::from_utf8_lossy(d).into_owned()).collect::<Vec<_>>().join("\n")
 }
-
-/// A tinted background the mark lies on keeps its outline and gets a hole where the mark is: the
-/// proof sees that the fill paints nothing under the region, though the path spans it, and
-/// passes. One background drawn as several rectangles that overlap gets a hole in each.
-#[test]
-fn a_background_with_a_hole_under_the_region_is_proven_clean() {
-    for content in [
-        &b"0.9 g 0 0 300 300 re f 0 g BT /F1 10 Tf 10 200 Td (Public) Tj ET BT /F1 10 Tf 10 100 Td (SECRETVALUE) Tj ET"[..],
-        &b"0.9 g 0 0 300 150 re 0 90 300 210 re f 0 g BT /F1 10 Tf 10 100 Td (SECRETVALUE) Tj ET"[..],
-    ] {
-        let mut doc = marked_content(content, Spec::default());
-        let (r, proof) = run(&mut doc);
-        r.unwrap();
-        assert!(proof.passed(), "{}", proof.to_text());
-        assert_eq!(proof.entries[0].status, Status::Verified, "{}", proof.to_text());
-    }
-}

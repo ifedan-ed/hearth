@@ -8,8 +8,7 @@
 // (a check-out, a hold, retention).
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, ApiError } from '../../api/client'
-import { useFileDrop } from '../../lib/filedrop'
-import { DropOverlay } from '../../ui/dropzone'
+import { DropOverlay, useFileDrop } from '../../ui/dropzone'
 import { captureDrop } from '../files/dropcapture'
 import { fromDrop, fromInput, type Picked, type Source } from '../files/uploads'
 import { useData } from '../../lib/data'

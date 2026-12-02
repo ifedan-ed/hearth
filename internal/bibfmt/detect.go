@@ -10,7 +10,8 @@ import (
 // Detect names the format of a file from its name and its first bytes
 // (up to 4 KB are looked at). The content decides when it is clear, since
 // people rename files and tools reuse extensions (.xml for EndNote, PubMed
-// and RDF; .txt for RIS and MEDLINE); the extension decides otherwise.
+// and RDF; .txt for RIS, MEDLINE and Web of Science); the extension
+// decides otherwise.
 // ok is false when neither says.
 func Detect(name string, head []byte) (Format, bool) {
 	if len(head) > 4096 {
@@ -31,6 +32,12 @@ func Detect(name string, head []byte) (Format, bool) {
 		return ZoteroRDF, true
 	case ".json":
 		return CSLJSON, true
+	case ".enw", ".refer":
+		return Refer, true
+	case ".ciw":
+		return WoS, true
+	case ".csv":
+		return CSV, true
 	}
 	return "", false
 }
@@ -62,11 +69,59 @@ func sniff(head []byte) (Format, bool) {
 		return RIS, true
 	case medlineStart.MatchString(s):
 		return MEDLINE, true
+	case sniffWoS(s):
+		return WoS, true
+	case sniffRefer(s):
+		return Refer, true
 	case bibStart.MatchString(s):
 		if strings.Contains(s, "journaltitle") || strings.Contains(s, "date ") && strings.Contains(s, "location") {
 			return BibLaTeX, true
 		}
 		return BibTeX, true
+	case sniffCSV(head):
+		return CSV, true
 	}
 	return "", false
+}
+
+var wosEnd = regexp.MustCompile(`(?m)^ER\s*$`)
+
+// sniffWoS knows Web of Science's opening: its header, FN then VR (or
+// PT), or a record's "PT J" line and another field, with an ER line
+// ending a record (savedrecs.txt is a .txt, so the content must say).
+func sniffWoS(s string) bool {
+	first, rest := nextLine(s)
+	second, _ := nextLine(rest)
+	switch {
+	case strings.HasPrefix(first, "FN "):
+		return strings.HasPrefix(second, "VR ") || strings.HasPrefix(second, "PT ")
+	case len(first) == 4 && strings.HasPrefix(first, "PT ") && isUpper(first[3]):
+		_, _, ok := wosTag(second)
+		return ok && wosEnd.MatchString(rest)
+	}
+	return false
+}
+
+// sniffRefer knows Refer's opening as Zotero does: the first two lines
+// are fields ("%0 Journal Article", "%T ..."), or the first is and a
+// record names its type.
+func sniffRefer(s string) bool {
+	first, rest := nextLine(s)
+	if !isReferTag(first) {
+		return false
+	}
+	second, _ := nextLine(rest)
+	return isReferTag(second) || strings.HasPrefix(first, "%0 ") || strings.Contains(rest, "\n%0 ")
+}
+
+// nextLine is the first non-blank line of s without its surrounding
+// white space, and the text after it.
+func nextLine(s string) (line, rest string) {
+	for s != "" {
+		line, s, _ = strings.Cut(s, "\n")
+		if line = strings.TrimSpace(line); line != "" {
+			return line, s
+		}
+	}
+	return "", ""
 }

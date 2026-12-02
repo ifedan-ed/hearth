@@ -58,17 +58,6 @@ type AppPassword struct {
 	LastUsedIp string
 }
 
-type AppReport struct {
-	ID        int64
-	UserID    int64
-	Platform  string
-	Version   string
-	Build     int32
-	Device    string
-	Text      string
-	CreatedAt time.Time
-}
-
 type ApptBooking struct {
 	ID          int64
 	PageID      *int64
@@ -1568,6 +1557,12 @@ type RefCollection struct {
 	CreatedAt time.Time
 }
 
+type RefDistinct struct {
+	ItemA     int64
+	ItemB     int64
+	LibraryID int64
+}
+
 type RefFile struct {
 	ID        int64
 	ItemID    int64
@@ -1598,6 +1593,14 @@ type RefItem struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	DeletedAt   *time.Time
+	Isbn        []string
+}
+
+type RefItemAlias struct {
+	LibraryID int64
+	Key       string
+	ItemID    int64
+	CreatedAt time.Time
 }
 
 type RefItemCollection struct {

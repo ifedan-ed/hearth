@@ -2306,11 +2306,7 @@ func (r *opRun) signedCopy() (string, *fidelity.Snapshot, *opResult, error) {
 	}
 	signed, err := r.h.sign(r.in, filepath.Join("..", "results", strings.TrimSuffix(r.entry.Name, ".pdf"), r.op+"-signed.pdf"))
 	if err != nil {
-		// A file the engine refuses to sign (a dynamic XFA form,
-		// xfa_dynamic) has no signed copy to go on with: the operation
-		// is refused with it, a stated limit like the sign operation's.
-		res, rerr := refused(err)
-		return "", nil, res, rerr
+		return "", nil, nil, err
 	}
 	snap, err := r.h.snapshot(signed, "", nil)
 	return signed, snap, nil, err

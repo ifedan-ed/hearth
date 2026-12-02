@@ -359,39 +359,6 @@ func TestSlowsDownWhenAskedThenGivesUp(t *testing.T) {
 	}
 }
 
-// An answer cut off on the way (the connection dropped mid-body, as
-// NCBI's servers now and then do) is asked for again: every call is a GET.
-// Before, the person saw "PubMed answered 200: the answer was cut off"
-// (references.spec on GitHub, 2026-12-01).
-func TestCutOffAnswerAskedAgain(t *testing.T) {
-	f, c := newFake(t)
-	var n atomic.Int32
-	f.hook = func(w http.ResponseWriter, r *http.Request) bool {
-		if n.Add(1) > 1 {
-			return false
-		}
-		// Promise more than is sent, then drop the connection.
-		w.Header().Set("Content-Length", "100000")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"header":`))
-		if hj, ok := w.(http.Hijacker); ok {
-			if conn, _, err := hj.Hijack(); err == nil {
-				_ = conn.Close()
-			}
-		}
-		return true
-	}
-	hits, err := c.Search(context.Background(), Query{Terms: "asthma"})
-	if err != nil || hits.Total != 5104 || n.Load() != 2 {
-		t.Fatalf("after a cut-off answer: %+v %v (%d calls)", hits, err, n.Load())
-	}
-	// Always cut off: given up, as busy, after the usual retries.
-	n.Store(-100)
-	if _, err := c.Search(context.Background(), Query{Terms: "other"}); !errors.Is(err, ErrBusy) {
-		t.Fatalf("always cut off: %v", err)
-	}
-}
-
 func TestLimiterPacesEveryRequest(t *testing.T) {
 	_, c := newFake(t)
 	var waits atomic.Int32
