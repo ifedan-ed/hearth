@@ -105,10 +105,15 @@ test('a two-column PDF drawn across the page is read column by column; a tap rea
 
   // A click or tap on a sentence reads from there, the player staying up.
   await tapOn(page, info, RIGHT[1])
-  await expect.poll(() => speaking(page)).toBe(RIGHT[1])
+  // Polled often: a sentence is marked for about a second and a half.
+  await expect.poll(() => speaking(page), { intervals: [100] }).toBe(RIGHT[1])
   await expect(player).toBeVisible()
-  await shot(page, info, 'aloud-02-tapped')
-  await expect.poll(() => speaking(page), { timeout: 10_000 }).toBe(RIGHT[2])
+  // Taken at once, not through shot(): its wait for a quiet network (up to
+  // 5 s, and the speech keeps it busy) outlasted the last two sentences
+  // (about 1.4 s each), so the reading had ended before Foxtrot was looked
+  // for (GitHub, every run since 2026-12-01).
+  await page.screenshot({ path: `screenshots/${info.project.name}/aloud-02-tapped.png`, fullPage: true })
+  await expect.poll(() => speaking(page), { timeout: 10_000, intervals: [100] }).toBe(RIGHT[2])
   await player.getByRole('button', { name: 'Stop reading' }).click()
   await expect(player).toBeHidden()
   // Not reading: a tap starts nothing.

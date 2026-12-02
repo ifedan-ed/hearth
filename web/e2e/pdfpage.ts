@@ -2,7 +2,7 @@
 // pdf-textedit.spec.ts): opening a PDF, waiting for a page to be drawn,
 // keeping its pixels and comparing them later outside the boxes an edit
 // may change, clicking and dragging at fractions of a page.
-import { expect, request, type Page, type TestInfo } from '@playwright/test'
+import { expect, request, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { makeUser, password, signIn, signedIn, unique } from './helpers'
 
 export type Rect = [number, number, number, number]
@@ -134,17 +134,27 @@ export async function inView(page: Page, n: number, x: number, y: number) {
   }, [n, x, y] as const)
 }
 
+// pageBox is page n's box on screen. After a save the viewer opens the
+// file's new version and makes its pages anew, so a page found a moment
+// before can be gone when its box is read (null: pdf-edit's "a click right
+// after a save" on GitHub's runners); it is read again until a page is
+// there.
+export async function pageBox(page: Page, n: number) {
+  let b: Awaited<ReturnType<Locator['boundingBox']>> = null
+  await expect.poll(async () => (b = await page.locator(`.page[data-page-number="${n}"]`).boundingBox()) !== null, { timeout: 15_000, intervals: [50] }).toBe(true)
+  return b!
+}
+
 // clickAt clicks a point of page n, as fractions of its size.
 export async function clickAt(page: Page, n: number, x: number, y: number) {
   await inView(page, n, x, y)
-  const pg = page.locator(`.page[data-page-number="${n}"]`)
-  const b = (await pg.boundingBox())!
+  const b = await pageBox(page, n)
   await page.mouse.click(b.x + b.width * x, b.y + b.height * y)
 }
 
 export async function drag(page: Page, n: number, from: [number, number], to: [number, number]) {
   await inView(page, n, (from[0] + to[0]) / 2, (from[1] + to[1]) / 2)
-  const b = (await page.locator(`.page[data-page-number="${n}"]`).boundingBox())!
+  const b = await pageBox(page, n)
   await page.mouse.move(b.x + b.width * from[0], b.y + b.height * from[1])
   await page.mouse.down()
   await page.mouse.move(b.x + b.width * to[0], b.y + b.height * to[1], { steps: 6 })
@@ -183,7 +193,7 @@ export async function startText(page: Page) {
 // pointIn is the screen point at fractions (fx, fy) of a box given in
 // points on page n (pageWidth points wide).
 export async function pointIn(page: Page, n: number, r: Rect, fx: number, fy: number, pageWidth: number) {
-  const b = (await page.locator(`.page[data-page-number="${n}"]`).boundingBox())!
+  const b = await pageBox(page, n)
   const k = b.width / pageWidth
   return { x: b.x + (r[0] + (r[2] - r[0]) * fx) * k, y: b.y + (r[1] + (r[3] - r[1]) * fy) * k }
 }

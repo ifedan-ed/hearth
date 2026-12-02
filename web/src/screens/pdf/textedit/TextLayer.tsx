@@ -253,10 +253,14 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
     const el = ev.currentTarget as HTMLElement
     try { el.setPointerCapture(ev.pointerId) } catch { /* no such pointer */ }
     const box = layer.current!.getBoundingClientRect()
+    // The grab's distance from the side (the mark sits a little outside
+    // it), so the side follows the pointer without a jump at the start.
+    const sides = frameSides(e0.block, e0.frame)
+    const grab = (ev.clientX - box.left - pl.left) / pl.k - (side === 'left' ? sides.left : sides.right)
     const move = (m: PointerEvent) => {
       const cur = editRef.current
       if (!cur || cur.block !== e0.block) return
-      const x = (m.clientX - box.left - pl.left) / pl.k
+      const x = (m.clientX - box.left - pl.left) / pl.k - grab
       const next = { ...cur, frame: draggedFrame(cur.block, cur.frame ?? null, side, x), auto: false }
       setEdit(next)
       void lay(next)
@@ -1037,18 +1041,28 @@ function Outline({ place, box, kind }: { place: Place; box: Box; kind: 'hover' |
 // FrameHandles are the two handles on the sides of the box a block is laid
 // out in (its own, or the frame it was widened or dragged to): dragging one
 // makes the box wider or narrower, and the text rewraps in it. 16 px marks
-// in 44 px targets, for fingers.
+// in 44 px targets, for fingers. Each mark sits just outside its side, on
+// the edit outline (4 px out), never over the text: centred on the side,
+// the 8 px bar hid half of the first and last letters while typing (the
+// draft's ink fell by a quarter on a short line, pdf-textedit-draw.spec).
+const HANDLE_OUT = 6
+
+// frameSides is where a block's box's sides are, in page units: its own,
+// or the frame it was widened or dragged to.
+function frameSides(block: TextBlock, frame?: Frame | null) {
+  const left = block.rect[0] + (frame?.dx ?? 0)
+  return { left, right: left + (frame?.width ?? block.rect[2] - block.rect[0]) }
+}
 function FrameHandles({ place, block, frame, box, onDrag }: {
   place: Place; block: TextBlock; frame?: Frame; box: Box; onDrag: (ev: React.PointerEvent, side: 'left' | 'right') => void
 }) {
-  const left = block.rect[0] + (frame?.dx ?? 0)
-  const right = left + (frame?.width ?? block.rect[2] - block.rect[0])
+  const { left, right } = frameSides(block, frame)
   const top = place.top + ((box[1] + box[3]) / 2) * place.k - 22
   return (
     <>
       {(['left', 'right'] as const).map((side) => (
         <span key={side} className={`pdf-te-handle ${side}`} aria-hidden="true"
-          style={{ left: place.left + (side === 'left' ? left : right) * place.k - 22, top }}
+          style={{ left: place.left + (side === 'left' ? left : right) * place.k - 22 + (side === 'left' ? -HANDLE_OUT : HANDLE_OUT), top }}
           onPointerDown={(ev) => onDrag(ev, side)} />
       ))}
     </>

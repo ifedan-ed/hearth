@@ -14,7 +14,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { differs, keep, open, panelOverlaps, person, settle, tool, toolButton, touchBar, editor, type Rect } from './pdfpage'
+import { differs, keep, open, panelOverlaps, person, settle, tool, toolButton, touchBar, editor, pageBox, type Rect } from './pdfpage'
 import { oldEngine } from './old-engine'
 
 // In the old-* projects, as an older engine (e2e/old-engine.ts).
@@ -75,7 +75,7 @@ async function dragBy(page: Page, info: TestInfo, p: Pt, dx: number, dy: number)
 
 // The point of page 1 at a box's fractions (points).
 async function at(page: Page, r: Rect | number[], fx = 0.5, fy = 0.5): Promise<Pt> {
-  const b = (await page.locator('.page[data-page-number="1"]').boundingBox())!
+  const b = await pageBox(page, 1)
   const k = b.width / A4
   return { x: b.x + (r[0] + (r[2] - r[0]) * fx) * k, y: b.y + (r[1] + (r[3] - r[1]) * fy) * k }
 }

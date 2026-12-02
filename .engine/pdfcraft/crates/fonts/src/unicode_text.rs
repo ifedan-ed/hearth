@@ -46,8 +46,7 @@ use unicode_bidi::{BidiClass, Level, ParagraphBidiInfo};
 use unicode_segmentation::UnicodeSegmentation;
 
 use craft_pdf::fonts::wire::{
-    CidMapping, FontDescriptorSpec, build_cid_encoding_cmap, build_cid_font_dict, build_font_descriptor, build_to_unicode_cmap,
-    build_type0_font_dict,
+    CidMapping, FontDescriptorSpec, build_cid_encoding_cmap, build_cid_font_dict, build_font_descriptor, build_to_unicode_cmap, build_type0_font_dict,
 };
 
 /// Most characters one appearance shapes in all: a name, a reason and a location are short;
@@ -816,7 +815,16 @@ fn shape_run(face: &Face, index: usize, line: &str, range: Range<usize>, rtl: bo
             true if rtl => text.chars().rev().collect(),
             true => text.to_string(),
         };
-        out.push(Placed { face: index, gid, text, x: *x + f64::from(p.x_offset) / em, y: f64::from(p.y_offset) / em, grapheme: start, space: false, rtl });
+        out.push(Placed {
+            face: index,
+            gid,
+            text,
+            x: *x + f64::from(p.x_offset) / em,
+            y: f64::from(p.y_offset) / em,
+            grapheme: start,
+            space: false,
+            rtl,
+        });
         *x += advance;
     }
     if !rtl {
@@ -892,8 +900,11 @@ fn embed_subset(doc: &mut Document, face: &Face, codes: &Codes) -> Result<Object
         mappings.push(CidMapping { cid, glyph, width, unicode: text.as_str() });
     }
     // Glyphs after the first of a cluster have no characters of their own.
-    let with_text: Vec<CidMapping> =
-        mappings.iter().filter(|m| !m.unicode.is_empty()).map(|m| CidMapping { cid: m.cid, glyph: m.glyph, width: m.width, unicode: m.unicode }).collect();
+    let with_text: Vec<CidMapping> = mappings
+        .iter()
+        .filter(|m| !m.unicode.is_empty())
+        .map(|m| CidMapping { cid: m.cid, glyph: m.glyph, width: m.width, unicode: m.unicode })
+        .collect();
     let to_unicode = build_to_unicode_cmap(&with_text);
     let stream = if face.cff {
         // CFF outlines go in as the bare CID-keyed CFF table (the subsetter makes every CFF font

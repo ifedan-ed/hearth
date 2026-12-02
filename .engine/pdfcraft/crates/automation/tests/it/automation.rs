@@ -5683,18 +5683,23 @@ fn preparing_a_form_through_tools() {
         Err(ToolError::InvalidArgs(_))
     ));
     assert!(matches!(a.call("form_delete_field", &json!({ "doc": doc, "field": "nope" })), Err(ToolError::Failed(_))));
-    // An image field shows the picture it is given.
-    assert_eq!(add(&mut a, json!({ "doc": doc, "page": 2, "type": "image", "rect": [20, 20, 120, 120] })), "Image1");
+    an_image_field_shows_its_picture(&mut a, doc);
+}
+
+/// For [`preparing_a_form_through_tools`]: an image field added to page 2 of `doc` shows the
+/// picture it is given, as one undo step, and only an image field takes one.
+fn an_image_field_shows_its_picture(a: &mut Automation, doc: u64) {
+    assert_eq!(ok(a, "form_add_field", json!({ "doc": doc, "page": 2, "type": "image", "rect": [20, 20, 120, 120] }))["field"], "Image1");
     let png = |a: &mut Automation| match a.call("page_render", &json!({ "doc": doc, "page": 2, "dpi": 36 })).unwrap().remove(0) {
         Content::Png { data, .. } => data,
         other => panic!("{other:?}"),
     };
-    let before = png(&mut a);
-    ok(&mut a, "doc_export_images", json!({ "doc": doc, "folder": "pics", "dpi": 18, "pages": [1] }));
-    ok(&mut a, "form_set_image", json!({ "doc": doc, "field": "Image1", "path": "pics/a_page_1.png" }));
-    let after = png(&mut a);
+    let before = png(a);
+    ok(a, "doc_export_images", json!({ "doc": doc, "folder": "pics", "dpi": 18, "pages": [1] }));
+    ok(a, "form_set_image", json!({ "doc": doc, "field": "Image1", "path": "pics/a_page_1.png" }));
+    let after = png(a);
     assert_ne!(before, after, "the picture is drawn");
-    assert_eq!(ok(&mut a, "edit_undo", json!({ "doc": doc }))["undone"], "Set the image of Image1");
+    assert_eq!(ok(a, "edit_undo", json!({ "doc": doc }))["undone"], "Set the image of Image1");
     assert!(matches!(a.call("form_set_image", &json!({ "doc": doc, "field": "size", "path": "pics/a_page_1.png" })), Err(ToolError::Failed(_))));
 }
 
@@ -9900,7 +9905,13 @@ fn detecting_comb_boxes_through_tools() {
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({ "path": "comb.pdf" }))["doc"].as_u64().unwrap();
     let r = ok(&mut a, "form_detect_fields", json!({ "doc": doc }));
-    assert_eq!(r["fields"], json!([{ "page": 1, "kind": "text", "comb": 5, "name": "Postcode", "rect": [120.0, 100.0, 200.0, 120.0] }]), "{r}");
+    // `rect` in PDF space; `box` the same place on the page as displayed (top-left origin), which
+    // Prepare form draws its suggestions at.
+    assert_eq!(
+        r["fields"],
+        json!([{ "page": 1, "kind": "text", "comb": 5, "name": "Postcode", "rect": [120.0, 100.0, 200.0, 120.0], "box": [120.0, 180.0, 200.0, 200.0] }]),
+        "{r}"
+    );
     ok(&mut a, "form_fill", json!({ "doc": doc, "values": { "Postcode": "75001" } }));
     assert_eq!(ok(&mut a, "form_fields", json!({ "doc": doc }))["fields"][0]["value"], "75001");
 }
@@ -12045,27 +12056,30 @@ fn mixed_visual_region_edit_preview_save_reopen_and_undo_through_tools() {
     std::fs::write(dir.join("mixed.pdf"), write_incremental(&cos, &Default::default()).unwrap()).unwrap();
     let mut a = auto(&dir);
     let doc = ok(&mut a, "doc_open", json!({"path":"mixed.pdf"}))["doc"].as_u64().unwrap();
+    // The 18 pt heading is a paragraph of its own (a row of another size is set apart); the
+    // body row, three runs in two fonts and colours, is the mixed paragraph edited here.
     let before = ok(&mut a, "text_paragraphs", json!({"doc":doc,"page":1}));
-    assert_eq!(before["count"], 1);
-    assert_eq!(before["paragraphs"][0]["editor_text"], "Heading\nBody bold text");
-    assert_eq!(before["paragraphs"][0]["rows"].as_array().unwrap().len(), 2);
-    assert_eq!(before["paragraphs"][0]["lines"].as_array().unwrap().len(), 4);
-    let unchanged = ok(&mut a, "text_edit_layout", json!({"doc":doc,"page":1,"paragraph":1}));
+    assert_eq!(before["count"], 2);
+    assert_eq!(before["paragraphs"][0]["editor_text"], "Heading");
+    assert_eq!(before["paragraphs"][1]["editor_text"], "Body bold text");
+    assert_eq!(before["paragraphs"][1]["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(before["paragraphs"][1]["lines"].as_array().unwrap().len(), 3);
+    let unchanged = ok(&mut a, "text_edit_layout", json!({"doc":doc,"page":1,"paragraph":2}));
     assert_eq!(unchanged["overflow"], false);
     assert_eq!(unchanged["source_rect"], unchanged["draft_rect"]);
-    let growing = ok(&mut a, "text_edit_layout", json!({"doc":doc,"page":1,"paragraph":1,"text":"Heading\nBody bold text\nExtra row\nAnother row"}));
+    let growing = ok(&mut a, "text_edit_layout", json!({"doc":doc,"page":1,"paragraph":2,"text":"Body bold text\nExtra row\nAnother row\nAnd more"}));
     assert_eq!(growing["overflow"], true);
     assert_eq!(ok(&mut a, "text_paragraphs", json!({"doc":doc,"page":1})), before, "measuring does not apply a draft");
     let normal = a.call("page_render", &json!({"doc":doc,"page":1,"dpi":72})).unwrap();
-    let preview = a.call("page_render", &json!({"doc":doc,"page":1,"dpi":72,"hide_text_block":1})).unwrap();
+    let preview = a.call("page_render", &json!({"doc":doc,"page":1,"dpi":72,"hide_text_block":2})).unwrap();
     assert_ne!(normal, preview);
     assert_eq!(ok(&mut a, "text_paragraphs", json!({"doc":doc,"page":1})), before, "preview is read-only");
-    ok(&mut a, "text_edit", json!({"doc":doc,"page":1,"paragraph":1,"text":"Heading\nText bold text"}));
+    ok(&mut a, "text_edit", json!({"doc":doc,"page":1,"paragraph":2,"text":"Text bold text"}));
     ok(&mut a, "doc_save", json!({"doc":doc,"path":"out/mixed-edited.pdf"}));
     let re = ok(&mut a, "doc_open", json!({"path":"out/mixed-edited.pdf"}))["doc"].as_u64().unwrap();
     let after = ok(&mut a, "text_paragraphs", json!({"doc":re,"page":1}));
-    assert_eq!(after["count"], 1);
-    assert_eq!(after["paragraphs"][0]["editor_text"], "Heading\nText bold text");
+    assert_eq!(after["count"], 2);
+    assert_eq!(after["paragraphs"][1]["editor_text"], "Text bold text");
     let saved = Document::open(std::sync::Arc::new(std::fs::read(dir.join("out/mixed-edited.pdf")).unwrap())).unwrap();
     let mut session = pdfcraft_engine::Session::new();
     let id = session.open("saved.pdf", None, std::sync::Arc::new(write_incremental(&saved, &Default::default()).unwrap()), None).unwrap();
@@ -12073,8 +12087,8 @@ fn mixed_visual_region_edit_preview_save_reopen_and_undo_through_tools() {
     let preserved = runs.iter().find(|l| l.text == "bold").unwrap();
     assert!(preserved.bold);
     assert_eq!(preserved.color, [0.0, 0.2, 0.5]);
-    ok(&mut a, "text_edit", json!({"doc":re,"page":1,"paragraph":1,"text":""}));
-    assert_eq!(ok(&mut a, "text_paragraphs", json!({"doc":re,"page":1}))["count"], 0);
+    ok(&mut a, "text_edit", json!({"doc":re,"page":1,"paragraph":2,"text":""}));
+    assert_eq!(ok(&mut a, "text_paragraphs", json!({"doc":re,"page":1}))["count"], 1);
     ok(&mut a, "edit_undo", json!({"doc":re}));
     assert_eq!(ok(&mut a, "text_paragraphs", json!({"doc":re,"page":1})), after);
 }
