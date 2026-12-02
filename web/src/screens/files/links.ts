@@ -8,7 +8,6 @@
 import { useEffect, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { on, onCatchUp } from '../../lib/events'
-import { ask } from '../../ui/ui'
 
 export type LinkUpload = Schemas['LinkUpload']
 
@@ -49,16 +48,6 @@ export async function startLink(url: string, folder: string): Promise<LinkUpload
 /** Stop an upload. */
 export async function cancelLink(id: number) {
   put(await api<LinkUpload>('POST', `/files/links/${id}/cancel`))
-}
-
-/** stopDownload asks, then cancels the job on the server (what it
- *  received is removed); false when the person said no. The link dialog
- *  and Files' transfers panel both stop through it, never without the
- *  question. */
-export async function stopDownload(u: LinkUpload): Promise<boolean> {
-  if (!(await ask(`Stop downloading ${linkName(u)}?`, 'Stop download', true, 'Keep downloading'))) return false
-  await cancelLink(u.id)
-  return true
 }
 
 /** Forget the ended uploads (the panel's Close). */
