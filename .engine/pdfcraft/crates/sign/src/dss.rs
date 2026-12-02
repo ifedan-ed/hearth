@@ -71,8 +71,8 @@ pub fn embed(doc: &Document, evidence: &Evidence) -> Result<Vec<u8>, SignError> 
     // Direct arrays, as Acrobat and pyHanko write them: pyHanko cannot read an indirect one, and
     // calls a document holding one unreadable. Each VRI entry repeats the references.
     let cert_list = Object::Array(cert_refs);
-    let ocsp_list = (!ocsp_refs.is_empty()).then(|| Object::Array(ocsp_refs));
-    let crl_list = (!crl_refs.is_empty()).then(|| Object::Array(crl_refs));
+    let ocsp_list = (!ocsp_refs.is_empty()).then_some(Object::Array(ocsp_refs));
+    let crl_list = (!crl_refs.is_empty()).then_some(Object::Array(crl_refs));
     dss.set(b"Certs".to_vec(), cert_list.clone());
     if let Some(l) = &ocsp_list {
         dss.set(b"OCSPs".to_vec(), l.clone());

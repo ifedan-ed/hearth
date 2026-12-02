@@ -58,6 +58,17 @@ type AppPassword struct {
 	LastUsedIp string
 }
 
+type AppReport struct {
+	ID        int64
+	UserID    int64
+	Platform  string
+	Version   string
+	Build     int32
+	Device    string
+	Text      string
+	CreatedAt time.Time
+}
+
 type ApptBooking struct {
 	ID          int64
 	PageID      *int64

@@ -2890,6 +2890,17 @@ way. The server also gives them:
   HMAC good for 15 minutes and for that one build. Installs need Hearth
   on https. These addresses stay open to an app below its minimum
   build, so it can update.
+- Problem reports (Administration): the native apps send a person's
+  problem report to the server: `POST /api/v1/apps/native/reports`
+  (the app's own session only) with `{"platform":
+  "ios"|"android"|"macos", "version", "build", "device", "text"}`, at
+  most 64 KiB in all (413 `too_large` beyond), answered 201 `{"id"}`.
+  The text carries the person's words and the app's error kinds and
+  codes, never file names. Admins see them newest first (who, when,
+  platform, version, build, device and the text) and delete them
+  (`GET /api/v1/admin/app-reports`, `DELETE
+  /api/v1/admin/app-reports/{id}`); a daily job deletes those older
+  than 30 days.
 
 ## Adding a module
 

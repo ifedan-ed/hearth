@@ -8,7 +8,7 @@ import { mdiArrowRight, mdiCheckCircle, mdiClose, mdiCloudUploadOutline, mdiCirc
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Boot, type Schemas } from '../api/client'
 import { captureDrop, pickFolder, type Captured, type DirHandle } from '../screens/files/dropcapture'
-import { DropOverlay, useFileDrop } from '../ui/dropzone'
+import { useFileDrop } from '../lib/filedrop'
 import { useMoreIcons } from '../ui/icons'
 import { Link } from '../lib/router'
 import { placeOf } from '../screens/files/paths'
@@ -258,6 +258,9 @@ export const placeName = (path: string) => (path === '/' ? 'Files' : path.split(
 // upload or drop.
 const menuChunk = () => import('./upload')
 const uploaderChunk = () => import('./uploader')
+// The drop overlay and its stylesheet, fetched when files are first
+// dragged over Home: drawing Home needs only the hook (lib/filedrop.ts).
+const overlayChunk = () => import('../ui/dropzone')
 type Send = import('./uploader').Send
 type What = { files: File[] } | { drop: Captured[] } | { handle: DirHandle }
 
@@ -333,9 +336,15 @@ export function useUpload(onDone: () => void, droppable = true, known?: Folder) 
   useEffect(() => {
     if (zone.over !== null && !folder) void uploadFolder().then(setFolder, () => {})
   }, [zone.over, folder])
+  const [Overlay, setOverlay] = useState<typeof import('../ui/dropzone')['DropOverlay'] | null>(null)
+  useEffect(() => {
+    if (zone.over !== null && !Overlay) void overlayChunk().then((m) => setOverlay(() => m.DropOverlay))
+  }, [zone.over, Overlay])
   useMoreIcons(zone.over !== null)
   const dest = once ?? (folder && !folder.gone ? folder.path : null)
-  const overlay = zone.over !== null ? <DropOverlay fixed text={dest === null ? 'Upload' : `Upload to ${placeName(dest)}`} /> : null
+  // Until its chunk is here (a moment after the drag starts; the drop
+  // itself never waits for it) the overlay is not drawn.
+  const overlay = zone.over !== null && Overlay ? <Overlay fixed text={dest === null ? 'Upload' : `Upload to ${placeName(dest)}`} /> : null
   const pick = () => input.current?.click()
   // open shows the menu under the button, fetching it the first time.
   const open = (el: HTMLElement) => {

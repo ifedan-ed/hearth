@@ -559,6 +559,39 @@ fn apply_to(doc: &mut Document, pages: Option<&[usize]>) -> Result<Report, Redac
     apply_within(doc, pages, images)
 }
 
+/// Overlay text is drawn in the mark's standard face, or from the installed faces when that
+/// can't draw it (overlay.rs); applying can't be undone in the file, so text neither can draw
+/// (a mark another program made) is refused before anything changes, never burnt in as `?`.
+fn refuse_undrawable_overlays(chosen: &[&Mark]) -> Result<(), RedactError> {
+    let checker = pdfcraft_fonts::unicode_text::UnicodeWriter::with_limit(pdfcraft_fonts::unicode_text::faces(), &[], overlay::MAX_BYTES);
+    for m in chosen {
+        let Some(c) = pdfcraft_fonts::first_undrawable(&m.overlay) else { continue };
+        let what = format!("the overlay text of a redaction mark on page {}", m.page + 1);
+        let refused = match checker.check(&m.overlay) {
+            Ok(()) => continue,
+            Err(e) if pdfcraft_fonts::unicode_text::installed().is_some() => e.message(&what),
+            Err(_) => pdfcraft_fonts::undrawable_message(&what, c),
+        };
+        return Err(RedactError::Undrawable(format!("{refused}; change or clear that mark's overlay text, then apply again (nothing was redacted)")));
+    }
+    Ok(())
+}
+
+/// The names of the fonts in the resources of the pages `by_page` (indexes into `pages`).
+fn font_names_of(doc: &Document, pages: &[pdfcraft_model::Page], by_page: &[usize]) -> Vec<String> {
+    let mut taken: Vec<String> = Vec::new();
+    for &pi in by_page {
+        let fonts = pages
+            .get(pi)
+            .and_then(|page| page.dict.get(b"Resources"))
+            .and_then(|r| doc.resolve(r).as_dict().and_then(|d| d.get(b"Font").map(|f| doc.resolve(f).as_dict().cloned())))
+            .flatten()
+            .unwrap_or_default();
+        taken.extend(fonts.iter().map(|(name, _)| String::from_utf8_lossy(name).into_owned()));
+    }
+    taken
+}
+
 /// [`apply_to`], its images decoded within `images`.
 fn apply_within(doc: &mut Document, pages: Option<&[usize]>, images: pdfcraft_cos::ImageBudget) -> Result<Report, RedactError> {
     let (all_marks, unreadable) = marks_checked(doc);
@@ -572,20 +605,7 @@ fn apply_within(doc: &mut Document, pages: Option<&[usize]>, images: pdfcraft_co
     if chosen.is_empty() {
         return Err(RedactError::NothingToApply);
     }
-    // Overlay text is drawn in the mark's standard face, or from the installed faces when that
-    // can't draw it (overlay.rs); applying can't be undone in the file, so text neither can draw
-    // (a mark another program made) is refused before anything changes, never burnt in as `?`.
-    let checker = pdfcraft_fonts::unicode_text::UnicodeWriter::with_limit(pdfcraft_fonts::unicode_text::faces(), &[], overlay::MAX_BYTES);
-    for m in &chosen {
-        let Some(c) = pdfcraft_fonts::first_undrawable(&m.overlay) else { continue };
-        let what = format!("the overlay text of a redaction mark on page {}", m.page + 1);
-        let refused = match checker.check(&m.overlay) {
-            Ok(()) => continue,
-            Err(e) if pdfcraft_fonts::unicode_text::installed().is_some() => e.message(&what),
-            Err(_) => pdfcraft_fonts::undrawable_message(&what, c),
-        };
-        return Err(RedactError::Undrawable(format!("{refused}; change or clear that mark's overlay text, then apply again (nothing was redacted)")));
-    }
+    refuse_undrawable_overlays(&chosen)?;
     let kept_before = globals::kept(doc)?;
     let mut report = Report { marks: chosen.len(), ..Report::default() };
     // `marks` visits pages in order. Keep slices of that order for appearance generation,
@@ -605,16 +625,7 @@ fn apply_within(doc: &mut Document, pages: Option<&[usize]>, images: pdfcraft_co
     // Budget failures must leave even a direct library caller's document untouched.
     let mut remaining = overlay::MAX_BYTES;
     // Overlay text from the installed faces: its fonts named apart from every marked page's own.
-    let mut taken: Vec<String> = Vec::new();
-    for &pi in &by_page {
-        let fonts = source_pages
-            .get(pi)
-            .and_then(|page| page.dict.get(b"Resources"))
-            .and_then(|r| doc.resolve(r).as_dict().and_then(|d| d.get(b"Font").map(|f| doc.resolve(f).as_dict().cloned())))
-            .flatten()
-            .unwrap_or_default();
-        taken.extend(fonts.iter().map(|(name, _)| String::from_utf8_lossy(name).into_owned()));
-    }
+    let taken = font_names_of(doc, &source_pages, &by_page);
     let taken: Vec<&str> = taken.iter().map(String::as_str).collect();
     let mut faces = overlay::OverlayFaces::new(&taken);
     let overlays = groups

@@ -67,19 +67,19 @@ func TestAppleAppSpaceAssociation(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"/s/*", "/files", "/files/*", "/talk/*", "/mail", "/calendar/*", "/reader/*", "/app/signin/*"} {
+	for _, want := range []string{"/s/*", "/files", "/files/*", "/talk/*", "/calendar/*", "/reader/*", "/app/signin/*"} {
 		if !included[want] {
 			t.Errorf("link path %s missing: %v", want, included)
 		}
 	}
 	// What must stay on the web never reaches the app, whatever pattern
 	// is added later: matched against Apple's rule (first match decides).
-	for _, web := range []string{"/admin/users", "/office/12", "/signin/code", "/connect/g_x", "/login/v2/flow/x", "/index.php/s/x", "/api/v1/auth/me", "/sign/tok", "/p/book/x"} {
+	for _, web := range []string{"/admin/users", "/office/12", "/signin/code", "/connect/g_x", "/login/v2/flow/x", "/index.php/s/x", "/api/v1/auth/me", "/sign/tok", "/p/book/x", "/mail", "/mail/inbox"} {
 		if opensApp(doc.Applinks.Details[0].Components, web) {
 			t.Errorf("%s opens the app", web)
 		}
 	}
-	for _, app := range []string{"/s/tok", "/files/all/Docs/a.pdf", "/files/library", "/talk/r/7", "/mail", "/calendar/week/2026-11-28", "/app/signin/code"} {
+	for _, app := range []string{"/s/tok", "/files/all/Docs/a.pdf", "/files/library", "/talk/r/7", "/calendar/week/2026-11-28", "/app/signin/code"} {
 		if !opensApp(doc.Applinks.Details[0].Components, app) {
 			t.Errorf("%s does not open the app", app)
 		}
@@ -177,7 +177,7 @@ func TestAppLinkPaths(t *testing.T) {
 		}
 	}
 	got := strings.Join(in, " ")
-	if got != "/s/* /files /files/* /reader /reader/* /talk /talk/* /mail /mail/* /calendar /calendar/* /app/signin/*" {
+	if got != "/s/* /files /files/* /reader /reader/* /talk /talk/* /calendar /calendar/* /app/signin/*" {
 		t.Fatalf("app link paths: %s", got)
 	}
 }
