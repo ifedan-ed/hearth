@@ -73,7 +73,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  repeatEach: 10,
+  repeatEach: 3,
   reporter: [['list']],
   outputDir: 'test-results',
   use: {

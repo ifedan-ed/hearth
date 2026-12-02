@@ -141,6 +141,7 @@ export function Dialog({ open, title, onClose, children, wide, page, action, gua
   // (back then keeps the dialog's place in the history).
   const tryClose = (): boolean => {
     const ok = guard?.() ?? true
+    console.log('DBG tryClose', title, ok === true ? 'true' : 'ask', 'dOpen', ref.current?.open)
     if (ok === true) {
       onClose()
       return true
@@ -156,13 +157,14 @@ export function Dialog({ open, title, onClose, children, wide, page, action, gua
     if (open) sheetStyles()
     if (open && !d.open) d.showModal()
     if (!open && d.open) d.close()
+    console.log('DBG dialog effect', title, 'open', open, 'native', d.open)
   }, [open])
   return (
     // Only this dialog's own close and cancel: React passes a nested
     // dialog's events up to its parents, which must stay open. Escape is
     // held back from the browser so that the guard decides.
     <dialog ref={ref} className={`dialog${wide === 'full' ? ' dialog-wide dialog-full' : wide ? ' dialog-wide' : ''}${page ? ' dialog-page' : ''}`} data-surface="dialog" onClose={(e) => { if (e.target === e.currentTarget) onClose() }}
-      onCancel={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); tryClose() } }} aria-labelledby={titleId}>
+      onCancel={(e) => { console.log('DBG cancel', title, 'cancelable', e.nativeEvent.cancelable, 'self', e.target === e.currentTarget); if (e.target === e.currentTarget) { e.preventDefault(); tryClose() } }} aria-labelledby={titleId}>
       {open && (
         <>
           <header className={`dialog-head${page === 'back' ? ' dialog-head-back' : ''}`}>
@@ -298,6 +300,7 @@ export function Asker() {
     showQuestion = setQ
   }, [])
   const answer = (yes: boolean) => {
+    console.log('DBG answer', yes, !!q)
     q?.resolve(yes)
     setQ(null)
   }

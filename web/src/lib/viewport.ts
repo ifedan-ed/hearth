@@ -126,6 +126,7 @@ if (typeof window !== 'undefined') {
     // Only the browser's own back and forward (a script may dispatch its
     // own popstate after a pushState, as a test does to move the router).
     if (!e.isTrusted) return
+    console.log('DBG popstate', JSON.stringify(history.state), 'stale', staleTop, 'open', open.map((x) => x.id).join(','))
     const wasStale = staleTop
     staleTop = false
     const at = (history.state?.overlay as number | undefined) ?? 0
