@@ -127,7 +127,9 @@ const Ink = Node.create<{ ctx: PageCtx | null }>({
   parseHTML: () => [{ tag: 'div[data-ink]' }],
   renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-ink': '' })],
   addNodeView() {
-    return ReactNodeViewRenderer(InkView, { stopEvent: ({ event }) => event.type.startsWith('pointer') || event.type.startsWith('touch') || event.type === 'mousedown' })
+    // The drawing takes its own pointer, touch and key events (the pen,
+    // undo, Delete for a lasso's selection): the editor leaves them alone.
+    return ReactNodeViewRenderer(InkView, { stopEvent: ({ event }) => event.type.startsWith('pointer') || event.type.startsWith('touch') || event.type === 'mousedown' || event.type === 'keydown' })
   },
 })
 

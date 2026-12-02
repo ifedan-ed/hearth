@@ -1576,10 +1576,16 @@ Notebooks, sections and pages, as OneNote has them, in the Notes app.
   highlight, lists, to-do lists, quotes, code, tables, links), pictures
   and files pasted or dropped in, stylus ink and sketches.
 - Ink is drawn on the page: a pen draws at any time, with its pressure
-  (its eraser end erases); a mouse or finger draws once Draw is on. Pen,
-  highlighter, eraser and five colours. A drawing keeps its size beside
-  the text at any window width, and is scaled down only where it does
-  not fit.
+  (its eraser end erases); a mouse or finger draws once Draw is on.
+  Once a pen has been used, a resting hand or finger never draws: it
+  scrolls the page. Smooth strokes from the pen's pressure, drawn at the
+  screen's rate on long pages.
+- Ink tools: pen and highlighter in five colours and three widths, an
+  eraser for whole strokes or only the part under it, a lasso to select,
+  move and delete strokes, undo and redo. Drawings are kept as vector
+  strokes with their points and pressure. A drawing keeps its size
+  beside the text at any window width, and is scaled down only where it
+  does not fit.
 - Full width, in the page's menu, lets the page fill a wide window
   instead of a sheet of readable width.
 - Sketches open in Excalidraw over the page and are kept as a picture
@@ -3467,7 +3473,9 @@ damaged and oversized files and holds it to its memory, time and output
 caps; internal/httpapi/notes_test.go
 calls every Notes operation as the owner, as readers and editors of a
 shared notebook and as a stranger, and imports each sample through the
-API. web/e2e/notes.spec.ts draws ink with a pen's pointer events,
+API. web/e2e/notes.spec.ts draws ink with a pen's pointer events
+(web/e2e/notes-ink.spec.ts: palm rejection, the erasers, the lasso, undo
+and a 2,000-stroke drawing, also on the iPhone),
 sketches in Excalidraw, co-edits as two people, clips with the
 bookmarklet and imports, at both widths; web/e2e/notes-onenote.spec.ts
 imports OneNote notebooks, sections and OneDrive downloads in the browser
