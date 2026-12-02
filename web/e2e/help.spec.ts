@@ -42,8 +42,7 @@ test('Help: from the account menu, the user guide, links, search; no admin guide
   await expect(page).toHaveURL(/\/help\/user\/files$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Files' })).toBeVisible()
 
-  // A link to a heading lands on it (the manual's "Using passkeys", whose
-  // anchor the page's own "see Using passkeys" link uses too).
+  // A link to a heading lands on it.
   await page.goto('/help/user/getting-started#using-passkeys')
   await expect(page.locator('#user-content-using-passkeys')).toBeInViewport()
 

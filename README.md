@@ -185,7 +185,9 @@ How it fits together ([architecture](docs/architecture.md)):
   connection drops, a restart or a phone waking), a virus scan on upload
   (see Virus scan);
   Markdown files shown formatted and edited in the browser (see Markdown
-  files); pictures and SVG viewed and edited (see Pictures and SVG). The
+  files); pictures and SVG viewed and edited (see Pictures and SVG); web
+  pages (.html) shown working in a sandboxed frame (an origin of their
+  own, no network), Source a press away. The
   New menu is where things are made: upload files or a folder, a new
   folder, text file (.txt), Markdown file (.md), document, spreadsheet,
   presentation, Typst document or PDF; each is named, then opens, and
@@ -274,8 +276,11 @@ How it fits together ([architecture](docs/architecture.md)):
   downloads, a label and a note; upload-only drop folders; links sent by
   mail.
 - A details pane for every file and folder: the preview and facts, then
-  Sharing, Activity, Versions (compare a text version with the current
-  one, restore, name a version to keep it), Comments, Tags and the
+  Sharing, Activity, Versions (compare a version with the current one:
+  the changed lines of a text file, a redline of a document or
+  presentation, the changed cells of a spreadsheet, a PDF's pages side by
+  side; restore; name a version to
+  keep it), Comments (Office documents use the editor's own), Tags and the
   sections other apps add, each opening in place. An internal link
   (/files/id/<id>) shows a file in its folder for anyone who can reach
   it (their files, a space's library, a share): scrolled to, selected and
@@ -609,17 +614,22 @@ not been reviewed by an outside party yet.
   MB each; larger files go to your Talk folder in Files and are shared),
   share from Files (an ordinary share with the chat's members, shown as a
   card), a new document, spreadsheet, presentation or text document and
-  a new whiteboard (made in Files under Talk/<chat>, shared with the chat
-  and opened), Create a thread and the smart picker.
+  a new whiteboard (made in Files under Talk/<chat>, shared with the
+  chat's members to edit, and opened over the chat, which Back and Close
+  return to), Create a thread and the smart picker. A file's card opens
+  the file over the chat for every member.
 - Voice messages: the microphone in the composer records one, sealed like
   any file, with its waveform and a playback speed of 1x, 1.5x or 2x.
 - The smart picker ("/" in an empty composer, or the + menu): GIFs and
   stickers, an AI picture from the admins' image model (under the
   organisation's AI policy), a link to a section of an office document,
   files, Talk conversations, Notes pages, Deck cards and Spaces' pages,
-  each put in as a card.
+  each put in as a card. An AI picture can be minimised while it is made,
+  with a small chip in the chat to open it again.
 - The chat's details list its Media (a grid, Show all media), Files and
   Voice messages, opened on your device.
+- A message's actions (React, Reply, Reply in thread, Copy) on anyone's
+  message: on hover, a right click, a tap or a hold on a phone.
 - Replies quoting a message (Reply on a message, or a swipe to the right
   on a phone), favourites listed first, and Find in chat.
 - Reactions: any emoji on a message, from a quick row or the full emoji
@@ -633,9 +643,9 @@ not been reviewed by an outside party yet.
 - xkcd: "/xkcd" with a number or words (title, alt text, transcript), or
   the picker's xkcd tab, posts the comic as a card with its picture, alt
   text and a link; the index is refreshed daily from xkcd.com.
-- A file's own chat: Chat in a file's row menu or details (Files) and in
-  the Office editor's bar opens that file's room, sealed like any chat
-  and listed in Talk under the file's name; anyone who can read the file
+- A file's own chat: Chat in a file's row menu or details (Files; Office
+  documents use the editor's own chat and comments) opens that file's
+  room, sealed like any chat and listed in Talk under the file's name; anyone who can read the file
   can join it, and reads its history once a member's device shares the
   keys. Membership follows the file: whoever can no longer read it (the
   share taken back or expired, out of the team, group or team folder,
@@ -1142,7 +1152,8 @@ may use it: set up, switched on in Administration, and not for guests.
   the book's table of contents. Each passage is cited by its page or
   chapter and opens there. EPUB books are read the same way.
 - Actions are proposed, never done unasked: a draft in your Drafts folder,
-  an event, a task, a new text or Markdown file, a folder's files read for
+  an event, a task, a new text file of any kind (Markdown, HTML, CSS,
+  code in any language, CSV, JSON, SVG, LaTeX), a folder's files read for
   a summary; sending, replying to and forwarding mail (with attachments
   from Files), moving, archiving, trashing, marking and flagging mail;
   editing a text file (the changes shown line by line, the old text kept
@@ -1225,6 +1236,14 @@ may use it: set up, switched on in Administration, and not for guests.
 - Figures: charts, plots, flowcharts, timelines, tables, concept maps and
   more, drawn in the chat for light and dark pages and saved to Files as
   SVG or PNG after a Confirm.
+- Charts from your data: a bar, line, area or scatter chart from a CSV or
+  TSV file, its numbers read from the file (rows with the same category
+  summed, averaged or counted; the largest few), never retyped.
+- Interactive pages: quizzes, flashcards, calculators, simulations and
+  games written as HTML and shown working in the chat; changed in the
+  chat (each change a new page), saved to Files, opened alone or
+  downloaded. A page runs sandboxed: an origin of its own, no network,
+  no storage, no reach into Hearth or your account.
 - Image model: when an admin chooses one, the Copilot makes pictures from
   a description and changes pictures (yours or ones it made); they are
   shown in the chat and saved to Files only after a Confirm.
@@ -2886,6 +2905,17 @@ way. The server also gives them:
   HMAC good for 15 minutes and for that one build. Installs need Hearth
   on https. These addresses stay open to an app below its minimum
   build, so it can update.
+- Problem reports (Administration): the native apps send a person's
+  problem report to the server: `POST /api/v1/apps/native/reports`
+  (the app's own session only) with `{"platform":
+  "ios"|"android"|"macos", "version", "build", "device", "text"}`, at
+  most 64 KiB in all (413 `too_large` beyond), answered 201 `{"id"}`.
+  The text carries the person's words and the app's error kinds and
+  codes, never file names. Admins see them newest first (who, when,
+  platform, version, build, device and the text) and delete them
+  (`GET /api/v1/admin/app-reports`, `DELETE
+  /api/v1/admin/app-reports/{id}`); a daily job deletes those older
+  than 30 days.
 
 ## Adding a module
 

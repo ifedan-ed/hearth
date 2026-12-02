@@ -16,12 +16,13 @@ import { whenIdle } from '../../lib/idle'
 import type { Badge, NewFileContext, NewFileEntry, SelectionAction } from '../../shell/modules'
 import { useRegistry } from '../../shell/registry'
 import { ask, Button, Empty, ErrorText, IconButton, Switch, toast } from '../../ui/ui'
-import { Details } from './Details'
+import { Details, paneSections } from './Details'
 import { can, download, filesApi, P, urls, type Item, type Quota } from './fapi'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { FileIcon, FolderPicker, NameDialog, ShareMark, VirusMark } from './parts'
 import { basename, crumbs, folderWords, isArchive, join, kindOf, parent, routeOf, size, uniqueName } from './paths'
-import { carriesFiles, DropOverlay } from '../../ui/dropzone'
+import { carriesFiles } from '../../lib/filedrop'
+import { DropOverlay } from '../../ui/dropzone'
 import { fromDrop, fromHandle, fromInput, type Source, type Uploader } from './uploads'
 import { captureDrop, pickFolder } from './dropcapture'
 import { useWidth, useWindow } from './virtual'
@@ -477,7 +478,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     { label: it.favourite ? 'Remove from favourites' : 'Add to favourites', icon: 'star', run: () => void favourite(it) },
     { label: 'Details', icon: 'info', run: () => setDetails(it) },
     // A file's own chat, when a module gives the file one (Talk).
-    { label: 'Chat', icon: 'chat', hidden: !registry.detailSections(it).some((d) => d.id === 'chat'), run: () => { setDetailsAt('chat'); setDetails(it) } },
+    { label: 'Chat', icon: 'chat', hidden: !paneSections(registry, it).some((d) => d.id === 'chat'), run: () => { setDetailsAt('chat'); setDetails(it) } },
     'sep',
     { label: 'Rename', icon: 'pencil', run: () => setDialog({ kind: 'rename', item: it }), hidden: !can(it, P.update) && !can(it, P.delete) },
     { label: 'Move', icon: 'move', run: () => setDialog({ kind: 'move', items: [it] }), hidden: !can(it, P.delete) },

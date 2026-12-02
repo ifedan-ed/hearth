@@ -1,27 +1,44 @@
 // The Versions section of a file's details: the current version on top,
 // then the kept ones, newest first. Each can be restored, compared with
-// the current one (text and code files: the changed lines), downloaded,
-// or named; a named version is never thinned out (files.LabelVersion).
+// the current one (compare.tsx: text and code by line, documents as a
+// redline, spreadsheets by cell; pdfcompare.tsx: PDFs side by side
+// through the PDF engine), downloaded, or named; a named
+// version is never thinned out (files.LabelVersion).
 import { lazy, Suspense, useState, type MouseEvent } from 'react'
 import { useData } from '../../../lib/data'
 import { when } from '../../../lib/format'
 import { RowMenu } from '../../../ui/rowmenu'
 import { ask, Button, Dialog, ErrorText, IconButton, Loading, toast, useAction } from '../../../ui/ui'
 import { can, download, filesApi, P, urls, type Item } from '../fapi'
-import { kindOf, size, TEXT_MAX } from '../paths'
+import { kindOf, size } from '../paths'
+import { currentBoot } from '../../../lib/boot'
 import { type Schemas } from '../../../api/client'
 
 type Version = Schemas['VersionsOutputBody']['versions'][number]
 
-// The comparison loads only when asked for (diff.ts and its view).
+// The comparison's views load only when asked for: PDFs through the PDF
+// engine's own (pdfcompare.tsx), everything else read on the server
+// (compare.tsx).
 const Compare = lazy(() => import('./compare').then((m) => ({ default: m.Compare })))
+const PdfVersionCompare = lazy(() => import('./pdfcompare').then((m) => ({ default: m.PdfVersionCompare })))
 
-// comparable: text the browser can show line by line, small enough to
-// hold twice, and not end-to-end encrypted (the server has only sealed
-// bytes of those).
+// COMPARED are the documents the server reads to compare
+// (internal/versiondiff over internal/extract): Word, Excel, PowerPoint,
+// OpenDocument and web pages; COMPARE_MAX its size limit
+// (versiondiff.MaxInput).
+const COMPARED = /\.(docx|docm|dotx|xlsx|xlsm|pptx|pptm|odt|ott|ods|odp|html?|xhtml)$/i
+const COMPARE_MAX = 40 << 20
+
+// pdfCompared: a PDF, compared by the PDF engine where it runs.
+const pdfCompared = (item: Item) => !!currentBoot()?.pdf && (/\.pdf$/i.test(item.name) || item.mime === 'application/pdf')
+
+// comparable: a kind that can be compared, both sides within the limit,
+// and not end-to-end encrypted (the server has only sealed bytes of
+// those).
 function comparable(item: Item, v: Version): boolean {
   const k = kindOf(item.mime)
-  return (k === 'text' || k === 'code' || item.mime === 'text/csv') && item.size <= TEXT_MAX && v.size <= TEXT_MAX && item.crypt?.mode !== 'e2ee'
+  return (k === 'text' || k === 'code' || item.mime === 'text/csv' || COMPARED.test(item.name) || pdfCompared(item)) &&
+    item.size <= COMPARE_MAX && v.size <= COMPARE_MAX && item.crypt?.mode !== 'e2ee'
 }
 
 export function VersionsSection({ item, onChanged }: { item: Item; onChanged: () => void }) {
@@ -80,9 +97,13 @@ export function VersionsSection({ item, onChanged }: { item: Item; onChanged: ()
         { label: 'Download', icon: 'download', run: () => download(urls.version(item.path, menu.v.id)) },
         { label: menu.v.label ? 'Rename version' : 'Name version', icon: 'tag', hidden: !mayChange, run: () => setNaming({ id: menu.v.id, label: menu.v.label }) },
       ]} />}
-      <Dialog open={!!comparing} title="Compare with current" wide onClose={() => setComparing(null)}>
-        {comparing && <Suspense fallback={<Loading />}><Compare item={item} version={comparing} /></Suspense>}
-      </Dialog>
+      {comparing && pdfCompared(item) ? (
+        <Suspense fallback={null}><PdfVersionCompare item={item} version={comparing.id} onClose={() => setComparing(null)} /></Suspense>
+      ) : (
+        <Dialog open={!!comparing} title="Compare with current" wide onClose={() => setComparing(null)}>
+          {comparing && <Suspense fallback={<Loading />}><Compare item={item} version={comparing} /></Suspense>}
+        </Dialog>
+      )}
     </>
   )
 }

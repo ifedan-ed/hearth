@@ -10,7 +10,8 @@ import { AppFrame, AppNavigation, NavItem, NavSettings } from '../../ui/layout'
 import { navigate } from '../../lib/router'
 import { Copy, Dialog, Empty, Loading } from '../../ui/ui'
 import { Browser } from './Browser'
-import { DropOverlay, useFileDrop } from '../../ui/dropzone'
+import { useFileDrop } from '../../lib/filedrop'
+import { DropOverlay } from '../../ui/dropzone'
 import { captureDrop } from './dropcapture'
 import { fromDrop, useUploader } from './uploads'
 import { useArchiveJobs } from './archives/jobs'
@@ -54,7 +55,7 @@ export default function Files(props: ScreenProps) {
     case 'recent': view = <Recent />; break
     case 'favourites': view = <Favourites />; break
     case 'shared': view = <SharedView tab={guest ? 'with-you' : tabOf(path.split('/')[3])} guest={guest} />; break
-    case 'spaces': view = <SpacesView />; break
+    case 'spaces': view = <SpacesView canCreate={!guest} setBoot={props.setBoot} />; break
     case 'tags': view = <Tags id={Number(path.split('/')[3]) || undefined} />; break
     case 'trash': view = <Trash />; break
     case 'activity': view = <Activity />; break

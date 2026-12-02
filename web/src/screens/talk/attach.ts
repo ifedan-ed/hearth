@@ -5,8 +5,9 @@
 // Hearth share (Can view) and shown as a card. A file too large to seal
 // into the chat goes to the person's Talk folder in Files and is shared
 // the same way. New documents and whiteboards are made in that folder
-// (Talk/<chat>), shared and shown as cards. Its own chunk, fetched from
-// the + menu.
+// (Talk/<chat>), shared so that every member can change them (they are
+// made for the chat to work on), and shown as cards. Its own chunk,
+// fetched from the + menu.
 import { api, csrfToken, type Schemas } from '../../api/client'
 import { call } from './crypt'
 import type { Card, FileRef, Pic } from './media/types'
@@ -108,13 +109,18 @@ export async function uploadToTalkFolder(room: number, f: File): Promise<FileIte
   throw new Error('No free name in the chat\'s folder')
 }
 
+// The share's rights on a file (internal/files Perm): Can view, and Can
+// edit (read and change).
+export const CAN_VIEW = 1
+export const CAN_EDIT = 1 | 2
+
 // shareWithMembers shares a file of the person's with every member of the
-// chat but them (Can view), as Files' own share; a member who has one
-// already keeps it.
-export async function shareWithMembers(room: number, path: string) {
+// chat but them (Can view unless told), as Files' own share; a member who
+// has one already keeps it.
+export async function shareWithMembers(room: number, path: string, permissions = CAN_VIEW) {
   const d = await api<Schemas['TalkDetails']>('GET', `/talk/rooms/${room}`)
   const others = d.members.filter((m) => m.user !== me())
-  await Promise.all(others.map((m) => api('POST', '/shares', { path, type: 'user', withId: m.user, permissions: 1 }).catch(() => {})))
+  await Promise.all(others.map((m) => api('POST', '/shares', { path, type: 'user', withId: m.user, permissions }).catch(() => {})))
 }
 
 // kindOf is how a card of this file opens.
@@ -125,8 +131,9 @@ function cardKind(item: FileItem): Card['kind'] {
 }
 
 // shareIntoChat shares a file with the chat's members and sends its card.
-export async function shareIntoChat(room: number, item: FileItem, thread = 0) {
-  await shareWithMembers(room, item.path)
+// permissions: CAN_EDIT for a file made for the chat.
+export async function shareIntoChat(room: number, item: FileItem, thread = 0, permissions = CAN_VIEW) {
+  await shareWithMembers(room, item.path, permissions)
   const card: Card = { kind: cardKind(item), title: item.name, sub: fileSize(item.size), url: `/files/id/${item.id}`, file: item.id, mime: item.mime, path: item.path, by: me() }
   await send(room, '', { card }, undefined, thread)
 }

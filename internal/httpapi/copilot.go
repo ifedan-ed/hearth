@@ -19,6 +19,7 @@ import (
 	"hearth/internal/copilot"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/htmlpage"
 	"hearth/internal/llm"
 	"hearth/internal/pim"
 	"hearth/internal/spaces"
@@ -89,6 +90,13 @@ type copilotImageModelInput struct {
 	Body struct {
 		Model string `json:"model" maxLength:"200" doc:"A LiteLLM model whose mode is image_generation; empty: the image tools are off"`
 	}
+}
+
+// copilotPageInput names a page the Copilot made, by its key.
+type copilotPageInput struct {
+	Key string `path:"key" minLength:"10" maxLength:"64" pattern:"^[A-Za-z0-9_-]+$"`
+	// Download asks for it as a file to save, under its title.
+	Download bool `query:"download" doc:"Sent as a download, named after the page"`
 }
 
 // copilotPictureInput names a picture the Copilot made, by its key.
@@ -740,6 +748,41 @@ func (s *Server) registerCopilot() {
 	register(s, sp, Member,
 		func(ctx context.Context, in *copilotPicturePath) (*copilotSavedOutput, error) {
 			n, err := s.copilot.SavePicture(ctx, cuser(principal(ctx)), in.Key)
+			out := &copilotSavedOutput{}
+			out.Body.ID, out.Body.Path, out.Body.Name = n.ID, n.Path, n.Name
+			return out, err
+		})
+	// A page the Copilot made in a chat (make_page, edit_page), by its
+	// key, as a picture is: for its person, or for anyone signed in while
+	// the chat is shared by link. Served only with htmlpage's policy, so
+	// in the chat's frame or opened alone it is an origin of its own with
+	// no network: its script runs and can never act as the viewer.
+	register(s, huma.Operation{OperationID: "copilot-page", Method: http.MethodGet, Path: "/copilot/pages/{key}", Tags: tags,
+		Summary:   "An interactive page the Copilot made in a chat, sandboxed",
+		Responses: map[string]*huma.Response{"200": {Description: "The page", Content: map[string]*huma.MediaType{"text/html": {}}}}}, Member,
+		func(ctx context.Context, in *copilotPageInput) (*huma.StreamResponse, error) {
+			html, name, err := s.copilot.Page(ctx, principal(ctx).User.ID, in.Key)
+			if err != nil {
+				return nil, err
+			}
+			return &huma.StreamResponse{Body: func(hctx huma.Context) {
+				for k, v := range htmlpage.Headers {
+					hctx.SetHeader(k, v)
+				}
+				if in.Download {
+					hctx.SetHeader("Content-Disposition", contentDisposition("attachment", name))
+				}
+				// A page never changes under its key (an edit is a new page).
+				hctx.SetHeader("Cache-Control", "private, max-age=31536000, immutable")
+				hctx.SetStatus(http.StatusOK)
+				_, _ = io.WriteString(hctx.BodyWriter(), html)
+			}}, nil
+		})
+	spg := op("copilot-page-save", http.MethodPost, "/copilot/pages/{key}/save", "Save a page of one of your chats at the top of your files")
+	spg.DefaultStatus = 201
+	register(s, spg, Member,
+		func(ctx context.Context, in *copilotPicturePath) (*copilotSavedOutput, error) {
+			n, err := s.copilot.SavePage(ctx, cuser(principal(ctx)), in.Key)
 			out := &copilotSavedOutput{}
 			out.Body.ID, out.Body.Path, out.Body.Name = n.ID, n.Path, n.Name
 			return out, err
