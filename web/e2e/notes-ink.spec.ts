@@ -54,7 +54,7 @@ async function newPageWithInk(page: Page, baseURL: string, login: string) {
   await page.goto(`/notes/p/${p.id}`)
   const ed = page.getByRole('textbox', { name: 'Page text' })
   await ed.click()
-  await page.keyboard.type('Ward round, drawn by hand:')
+  await page.keyboard.type('Garden plan, drawn by hand:')
   await page.keyboard.press('Enter')
   await page.getByRole('button', { name: 'Ink (draw with a pen)' }).click()
   await ready(page)
