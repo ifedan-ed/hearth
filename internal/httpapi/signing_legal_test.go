@@ -170,7 +170,7 @@ func TestSigningEmailCodeConsentRecord(t *testing.T) {
 	// Copies: mailed to the signer and the sender with both files attached
 	// (recorded once delivered), and saved in the sender's folder.
 	for _, to := range []string{"dan@example.org", ownerEmail} {
-		m := mb.to(t, to, "Completed: ")
+		m := mb.to(t, to, "Signed by everyone")
 		if len(m.Attachments) != 2 || !bytes.HasPrefix(m.Attachments[0].Data, []byte("%PDF-")) || !strings.HasSuffix(m.Attachments[1].Name, "(signing certificate).pdf") {
 			t.Errorf("copy to %s: %d attachments", to, len(m.Attachments))
 		}
@@ -381,33 +381,6 @@ func TestSigningArchiveRenewalRetentionHold(t *testing.T) {
 	must(t, ac.do("PUT", "/api/v1/admin/signing", map[string]any{"settings": s}), 422)
 	s["qtspUrl"] = ""
 	must(t, ac.do("PUT", "/api/v1/admin/signing", map[string]any{"settings": s}), 200)
-
-	// The mails' wording: placeholders from the list only, previewed with
-	// sample values, kept as set; admins only.
-	s["mailWording"] = map[string]any{"invite": map[string]any{"subject": "{secret} for you"}}
-	must(t, ac.do("PUT", "/api/v1/admin/signing", map[string]any{"settings": s}), 422)
-	s["mailWording"] = map[string]any{"invite": map[string]any{"subject": "Please sign {document} for {sender}", "heading": ""}}
-	set = must(t, ac.do("PUT", "/api/v1/admin/signing", map[string]any{"settings": s}), 200)
-	if w := set.body["settings"].(map[string]any)["mailWording"].(map[string]any)["invite"].(map[string]any); w["subject"] != "Please sign {document} for {sender}" {
-		t.Fatalf("wording: %s", set.raw)
-	}
-	if mails := set.body["mails"].([]any); len(mails) != 9 {
-		t.Fatalf("mails: %s", set.raw)
-	}
-	p := must(t, ac.do("POST", "/api/v1/admin/signing/mail-preview", map[string]any{"kind": "invite", "wording": map[string]any{"subject": "Please sign {document} for {sender}", "heading": ""}}), 200)
-	if p.body["subject"] != "Please sign Service agreement for Alex Morgan" || !strings.Contains(p.body["html"].(string), "Review and sign") || !strings.Contains(p.body["text"].(string), "Sign by:") {
-		t.Fatalf("preview: %s", p.raw)
-	}
-	must(t, oc.do("POST", "/api/v1/admin/signing/mail-preview", map[string]any{"kind": "invite", "wording": map[string]any{"subject": "", "heading": ""}}), 403)
-	// The preview's page: the mail's HTML under a policy of its own.
-	res, body := ac.raw("GET", "/api/v1/admin/signing/mail-preview?kind=invite&heading="+q("{sender} needs you"), nil, nil)
-	if res.StatusCode != 200 || !strings.Contains(string(body), "Alex Morgan needs you") || !strings.Contains(res.Header.Get("Content-Security-Policy"), "default-src 'none'") ||
-		!strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") {
-		t.Fatalf("preview page: %d %s %s", res.StatusCode, res.Header, body)
-	}
-	if res, _ := oc.raw("GET", "/api/v1/admin/signing/mail-preview?kind=invite", nil, nil); res.StatusCode != 403 {
-		t.Fatalf("preview page for a non-admin: %d", res.StatusCode)
-	}
 
 	// A legal hold keeps it past its time and from deletion.
 	must(t, oc.do("PUT", fmt.Sprintf("/api/v1/signing/requests/%d/hold", id), map[string]any{"hold": true}), 200)

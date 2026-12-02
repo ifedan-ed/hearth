@@ -820,6 +820,7 @@ func operations() []fidOp {
 		{"block_shrink", false, opBlockShrink},
 		{"block_new_glyph", false, opBlockNewGlyph},
 		{"block_typo", true, opBlockTypo},
+		{"replace", false, opReplace},
 		{"add_text", true, opAddText},
 		{"comment", true, opComment},
 		{"picture_replace", false, opPicture("replace")},
@@ -835,7 +836,6 @@ func operations() []fidOp {
 		{"form_fill_engine", true, opFormFillEngine},
 		{"field_add", false, opFieldAdd},
 		{"field_props", false, opFieldProps},
-		{"field_rules", false, opFieldRules},
 		{"field_delete", false, opFieldDelete},
 		{"flatten", true, opFlatten},
 		{"annotate_pdfjs", true, opAnnotate},
@@ -1052,6 +1052,52 @@ func (r *opRun) paragraphs(path string, page int) ([]paragraph, error) {
 		Paragraphs []paragraph `json:"paragraphs"`
 	}
 	return out.Paragraphs, rep.First(1, &out)
+}
+
+// opReplace corrects a word throughout one page: a word that occurs in a
+// paragraph is replaced by another word of the same paragraph (so its
+// font has the glyphs), the way a typo is fixed.
+func opReplace(r *opRun) (*opResult, error) {
+	page, l, ok := r.pickLine()
+	if !ok {
+		return &opResult{skip: "no running text"}, nil
+	}
+	words := strings.Fields(l.Text)
+	var find, repl string
+	for _, w := range words {
+		w = strings.TrimFunc(w, func(c rune) bool { return !unicode.IsLetter(c) })
+		if len([]rune(w)) >= 5 && find == "" {
+			find = w
+		} else if len([]rune(w)) >= 4 && find != "" && w != find && repl == "" {
+			repl = w
+		}
+	}
+	if find == "" || repl == "" {
+		return &opResult{skip: "no two words to swap in the chosen line"}, nil
+	}
+	pb, err := r.paragraphs(r.in, page)
+	if err != nil {
+		return nil, err
+	}
+	out, err := r.edit(PDFOp{Op: "replace", Find: find, Text: repl, Pages: []int{page}})
+	if err != nil {
+		return refused(err)
+	}
+	pa, _ := r.paragraphs(out, page)
+	var mask fidelity.Mask
+	// Find and replace ignores letter case, as the find bar does.
+	has := func(text, word string) bool { return strings.Contains(strings.ToLower(text), strings.ToLower(word)) }
+	for _, p := range pb {
+		if has(p.Text, find) {
+			mask = append(mask, toRect(p.Rect))
+		}
+	}
+	for _, p := range pa {
+		if has(p.Text, repl) {
+			mask = append(mask, toRect(p.Rect))
+		}
+	}
+	return &opResult{out: out, expect: r.onPage(page, mask), note: fmt.Sprintf("page %d: %q -> %q", page, find, repl)}, nil
 }
 
 func opAddText(r *opRun) (*opResult, error) {
@@ -1675,25 +1721,6 @@ func opFieldProps(r *opRun) (*opResult, error) {
 		PDFOp{Op: "add_field", Page: 1, Rect: []float64{spot[0], spot[1], spot[0] + 160, spot[1] + 20}, Type: "text", Name: "FidelityField"},
 		PDFOp{Op: "field_props", Field: "FidelityField", Name: "FidelityMoved", Rect: []float64{spot[0] + 10, spot[1] + 30, spot[0] + 200, spot[1] + 56},
 			Required: &yes, FontSize: &size})
-	if err != nil {
-		return refused(err)
-	}
-	return &opResult{out: out, expect: r.onPage(1, fidelity.Mask{spot})}, nil
-}
-
-// opFieldRules is a field given rules (rules.go): a number with a range,
-// then an email address, each written as scripts, MaxLen and the flag.
-// Only the field's own box may change on the page.
-func opFieldRules(r *opRun) (*opResult, error) {
-	spot, ok := r.blankSpot(1, 160, 20)
-	if !ok {
-		return &opResult{skip: "no blank place on page 1"}, nil
-	}
-	lo, hi := 18.0, 99.0
-	out, err := r.edit(
-		PDFOp{Op: "add_field", Page: 1, Rect: spot[:], Type: "text", Name: "FidelityRules"},
-		PDFOp{Op: "field_rules", Field: "FidelityRules", Rules: &PDFFieldRules{Kind: "number", Min: &lo, Max: &hi, Required: true}},
-		PDFOp{Op: "field_rules", Field: "FidelityRules", Rules: &PDFFieldRules{Kind: "email", MaxChars: 80}})
 	if err != nil {
 		return refused(err)
 	}

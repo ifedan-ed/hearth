@@ -753,13 +753,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	}
 	if a.Signing, err = signing.New(signing.Deps{Pool: a.Pool, Files: a.Files, Engine: a.PDF, Typst: te, Office: a.Office, Mailer: signMail,
 		Notes: a.notes, Jobs: a.Jobs, MasterKey: cfg.MasterKey, Origin: cfg.Origin(), Log: a.Log,
-		SystemRoots: "/etc/ssl/certs/ca-certificates.crt", Tries: thr, Build: observe.Release(),
-		Instance: func(ctx context.Context) (string, string) {
-			if inst, err := a.themes.Instance(ctx); err == nil {
-				return inst.Name, inst.Primary
-			}
-			return "Hearth", mail.DefaultColor
-		}}); err != nil {
+		SystemRoots: "/etc/ssl/certs/ca-certificates.crt", Tries: thr, Build: observe.Release()}); err != nil {
 		return a, err
 	}
 	for _, k := range a.Signing.JobKinds() {

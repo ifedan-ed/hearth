@@ -686,7 +686,7 @@ func (q *Queries) GetSigningCA(ctx context.Context) (SigningCa, error) {
 }
 
 const getSigningSettings = `-- name: GetSigningSettings :one
-SELECT id, disclosure, archive, keep_completed_days, keep_closed_days, keep_evidence_days, qtsp_url, qtsp_client_id, qtsp_secret_sealed, updated_at, mail_wording FROM signing_settings WHERE id
+SELECT id, disclosure, archive, keep_completed_days, keep_closed_days, keep_evidence_days, qtsp_url, qtsp_client_id, qtsp_secret_sealed, updated_at FROM signing_settings WHERE id
 `
 
 func (q *Queries) GetSigningSettings(ctx context.Context) (SigningSetting, error) {
@@ -703,7 +703,6 @@ func (q *Queries) GetSigningSettings(ctx context.Context) (SigningSetting, error
 		&i.QtspClientID,
 		&i.QtspSecretSealed,
 		&i.UpdatedAt,
-		&i.MailWording,
 	)
 	return i, err
 }
@@ -1450,8 +1449,8 @@ func (q *Queries) SetSignerVerified(ctx context.Context, arg SetSignerVerifiedPa
 
 const setSigningSettings = `-- name: SetSigningSettings :one
 UPDATE signing_settings SET disclosure = $1, archive = $2, keep_completed_days = $3, keep_closed_days = $4,
-    keep_evidence_days = $5, qtsp_url = $6, qtsp_client_id = $7, qtsp_secret_sealed = $8, mail_wording = $9, updated_at = now()
-WHERE id RETURNING id, disclosure, archive, keep_completed_days, keep_closed_days, keep_evidence_days, qtsp_url, qtsp_client_id, qtsp_secret_sealed, updated_at, mail_wording
+    keep_evidence_days = $5, qtsp_url = $6, qtsp_client_id = $7, qtsp_secret_sealed = $8, updated_at = now()
+WHERE id RETURNING id, disclosure, archive, keep_completed_days, keep_closed_days, keep_evidence_days, qtsp_url, qtsp_client_id, qtsp_secret_sealed, updated_at
 `
 
 type SetSigningSettingsParams struct {
@@ -1463,7 +1462,6 @@ type SetSigningSettingsParams struct {
 	QtspUrl           string
 	QtspClientID      string
 	QtspSecretSealed  []byte
-	MailWording       []byte
 }
 
 func (q *Queries) SetSigningSettings(ctx context.Context, arg SetSigningSettingsParams) (SigningSetting, error) {
@@ -1476,7 +1474,6 @@ func (q *Queries) SetSigningSettings(ctx context.Context, arg SetSigningSettings
 		arg.QtspUrl,
 		arg.QtspClientID,
 		arg.QtspSecretSealed,
-		arg.MailWording,
 	)
 	var i SigningSetting
 	err := row.Scan(
@@ -1490,7 +1487,6 @@ func (q *Queries) SetSigningSettings(ctx context.Context, arg SetSigningSettings
 		&i.QtspClientID,
 		&i.QtspSecretSealed,
 		&i.UpdatedAt,
-		&i.MailWording,
 	)
 	return i, err
 }

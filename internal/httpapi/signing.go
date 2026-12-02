@@ -388,60 +388,6 @@ func (s *Server) registerSigning() {
 			}
 			return &signingSettingsOutput{Body: v}, err
 		})
-	// A signing mail as it will look with the wording being edited, with
-	// sample values (Administration, Signing, Mail wording).
-	type mailPreviewIn struct {
-		Body struct {
-			Kind    signing.MailKind `json:"kind" enum:"invite,reminder,completed,declined,cancelled,expired,owner_completed,owner_declined,paper"`
-			Wording signing.Wording  `json:"wording"`
-		}
-	}
-	type mailPreviewOut struct {
-		Body struct {
-			Subject string `json:"subject"`
-			HTML    string `json:"html"`
-			Text    string `json:"text"`
-		}
-	}
-	register(s, huma.Operation{OperationID: "admin-signing-mail-preview", Method: http.MethodPost, Path: "/admin/signing/mail-preview", Tags: tags,
-		Summary: "A signing mail with the given wording and sample values"}, Admin,
-		func(ctx context.Context, in *mailPreviewIn) (*mailPreviewOut, error) {
-			out := &mailPreviewOut{}
-			subject, html, err := s.signing.PreviewMail(ctx, in.Body.Kind, in.Body.Wording, false)
-			if err != nil {
-				return nil, err
-			}
-			_, text, err := s.signing.PreviewMail(ctx, in.Body.Kind, in.Body.Wording, true)
-			out.Body.Subject, out.Body.HTML, out.Body.Text = subject, html, text
-			return out, err
-		})
-	// The same mail's HTML as a page of its own, for the preview's frame:
-	// served with a policy that runs no script and loads nothing, inline
-	// styles only, framed by Hearth's own pages alone, so the admin sees
-	// exactly the HTML that is mailed (the page's own policy and Trusted
-	// Types forbid writing it in from the page).
-	type mailPreviewPage struct {
-		Kind    signing.MailKind `query:"kind" enum:"invite,reminder,completed,declined,cancelled,expired,owner_completed,owner_declined,paper"`
-		Subject string           `query:"subject" maxLength:"200"`
-		Heading string           `query:"heading" maxLength:"1000"`
-	}
-	register(s, huma.Operation{OperationID: "admin-signing-mail-preview-page", Method: http.MethodGet, Path: "/admin/signing/mail-preview", Tags: tags,
-		Summary: "A signing mail's HTML with the given wording, as a page for the preview's frame"}, Admin,
-		func(ctx context.Context, in *mailPreviewPage) (*huma.StreamResponse, error) {
-			_, html, err := s.signing.PreviewMail(ctx, in.Kind, signing.Wording{Subject: in.Subject, Heading: in.Heading}, false)
-			if err != nil {
-				return nil, err
-			}
-			return &huma.StreamResponse{Body: func(hctx huma.Context) {
-				hctx.SetHeader("Content-Type", "text/html; charset=utf-8")
-				hctx.SetHeader("Cache-Control", "no-store")
-				hctx.SetHeader("X-Content-Type-Options", "nosniff")
-				hctx.SetHeader("X-Frame-Options", "SAMEORIGIN")
-				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox")
-				hctx.SetStatus(http.StatusOK)
-				_, _ = hctx.BodyWriter().Write([]byte(html))
-			}}, nil
-		})
 	register(s, huma.Operation{OperationID: "admin-signing-qtsp-check", Method: http.MethodPost, Path: "/admin/signing/qtsp-check", Tags: tags,
 		Summary: "Reach the remote signing service: what it is and the credentials it offers"}, Admin,
 		func(ctx context.Context, _ *struct{}) (*struct{ Body signing.QTSPCheck }, error) {

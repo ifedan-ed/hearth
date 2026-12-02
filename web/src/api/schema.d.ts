@@ -1308,24 +1308,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/signing/mail-preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** A signing mail's HTML with the given wording, as a page for the preview's frame */
-        get: operations["admin-signing-mail-preview-page"];
-        put?: never;
-        /** A signing mail with the given wording and sample values */
-        post: operations["admin-signing-mail-preview"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/signing/qtsp-check": {
         parameters: {
             query?: never;
@@ -16906,16 +16888,6 @@ export interface components {
             id: string;
             url: string;
         };
-        MailPreviewInBody: {
-            /** @enum {string} */
-            kind: "invite" | "reminder" | "completed" | "declined" | "cancelled" | "expired" | "owner_completed" | "owner_declined" | "paper";
-            wording: components["schemas"]["Wording"];
-        };
-        MailPreviewOutBody: {
-            html: string;
-            subject: string;
-            text: string;
-        };
         MailProvOutputBody: {
             settings: components["schemas"]["ProvisioningSettings"];
             status: components["schemas"]["ProvisioningStatus"];
@@ -17015,12 +16987,6 @@ export interface components {
         };
         MailTestInputBody: {
             to: string;
-        };
-        MailText: {
-            default: components["schemas"]["Wording"];
-            kind: string;
-            label: string;
-            wording: components["schemas"]["Wording"];
         };
         MailTimedOutputBody: {
             timed: components["schemas"]["Timed"][];
@@ -17773,28 +17739,6 @@ export interface components {
             page: number;
             rect: number[];
         };
-        PDFFieldRules: {
-            custom?: boolean;
-            /** @enum {string} */
-            dateFormat?: "dd/mm/yyyy" | "mm/dd/yyyy" | "yyyy-mm-dd" | "dd.mm.yyyy" | "dd-mm-yyyy" | "";
-            /** Format: int64 */
-            decimals?: number;
-            earliest?: string;
-            hint?: string;
-            /** @enum {string} */
-            kind: "text" | "number" | "date" | "email" | "pattern";
-            latest?: string;
-            /** Format: double */
-            max?: number;
-            /** Format: int64 */
-            maxChars?: number;
-            /** Format: int64 */
-            maxWords?: number;
-            /** Format: double */
-            min?: number;
-            pattern?: string;
-            required?: boolean;
-        };
         PDFFound: {
             /** Format: int64 */
             count: number;
@@ -17920,6 +17864,7 @@ export interface components {
             /** Format: int64 */
             file?: number;
             fill?: boolean;
+            find?: string;
             /** @enum {string} */
             font?: "helvetica" | "times" | "courier" | "";
             /** Format: double */
@@ -17932,7 +17877,7 @@ export interface components {
             mark?: components["schemas"]["PDFStamp"];
             name?: string;
             /** @enum {string} */
-            op: "rotate" | "delete" | "move" | "blank" | "insert" | "edit_block" | "image" | "add_text" | "add_image" | "add_field" | "field_props" | "field_rules" | "delete_field" | "note" | "stamp" | "flatten" | "watermark" | "header_footer" | "remove_marks" | "crop" | "reverse" | "set_info" | "bookmark" | "attach" | "detach" | "remove" | "turn" | "fit";
+            op: "rotate" | "delete" | "move" | "blank" | "insert" | "edit_block" | "replace" | "image" | "add_text" | "add_image" | "add_field" | "field_props" | "delete_field" | "note" | "stamp" | "flatten" | "watermark" | "header_footer" | "remove_marks" | "crop" | "reverse" | "set_info" | "bookmark" | "attach" | "detach" | "remove" | "turn" | "fit";
             options?: string[];
             /** Format: int64 */
             page?: number;
@@ -17948,7 +17893,6 @@ export interface components {
             ranges?: components["schemas"]["PDFTextRange"][];
             rect?: number[];
             required?: boolean;
-            rules?: components["schemas"]["PDFFieldRules"];
             shrink?: boolean;
             /** Format: double */
             size?: number;
@@ -19361,6 +19305,7 @@ export interface components {
         };
         RefPubMedResults: {
             papers: components["schemas"]["RefPaper"][];
+            suggestion?: string;
             /** Format: int64 */
             total: number;
             translation?: string;
@@ -20252,9 +20197,6 @@ export interface components {
             keepCompletedDays: number;
             /** Format: int64 */
             keepEvidenceDays: number;
-            mailWording?: {
-                [key: string]: components["schemas"]["Wording"];
-            };
             qtspClientId: string;
             qtspUrl: string;
         };
@@ -20264,8 +20206,6 @@ export interface components {
         };
         SigningSettingsView: {
             mail: boolean;
-            mails: components["schemas"]["MailText"][];
-            placeholders: string[];
             qtspSecretSet: boolean;
             settings: components["schemas"]["SigningSettings"];
             timestamps: boolean;
@@ -22285,10 +22225,6 @@ export interface components {
             pos: string;
             sense: string;
             words: string[];
-        };
-        Wording: {
-            heading: string;
-            subject: string;
         };
     };
     responses: never;
@@ -25300,70 +25236,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SigningSettingsView"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "admin-signing-mail-preview-page": {
-        parameters: {
-            query?: {
-                kind?: "invite" | "reminder" | "completed" | "declined" | "cancelled" | "expired" | "owner_completed" | "owner_declined" | "paper";
-                subject?: string;
-                heading?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "admin-signing-mail-preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MailPreviewInBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MailPreviewOutBody"];
                 };
             };
             /** @description Error */

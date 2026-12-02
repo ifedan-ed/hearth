@@ -209,8 +209,10 @@ test('edits text, adds text and form fields, flattens', async ({ page, baseURL }
   await open(page, made.id)
   await tool(page, 'Edit text and pictures')
   const panel = page.locator('.pdf-panel')
-  // No find and replace across the document (decisions.md, 2026-12-02).
-  await expect(panel.getByLabel('Replace with')).toHaveCount(0)
+  await panel.getByLabel('Find').fill('Lagos')
+  await panel.getByLabel('Replace with').fill('Abuja')
+  await panel.getByRole('button', { name: 'Replace all' }).click()
+  await expect.poll(() => s.lines(made.id), { timeout: 30_000 }).toContain('Abuja')
   await shot(page, info, 'pdf-edit')
   // Text in place: a click in the greeting, the word typed over (the
   // Edit panel's one mode: no choice to make first).

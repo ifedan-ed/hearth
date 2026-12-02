@@ -135,9 +135,10 @@ it. The arrow keys move it too. The Edit panel then offers:
 
 Add a picture places a new picture on the page, ready to move.
 
-To change a word wherever it appears, find it with Search (see
-[Searching a PDF](#searching-a-pdf)), then click each match and type over
-it. Hearth has no Replace all.
+### Finding and replacing text
+
+In the Edit panel, under Find and replace, type the words in Find and
+their replacement in Replace with, then click Replace all.
 
 > Note: Scanned pages have no text to edit until their text has been
 > recognised (see [Recognising text](#recognising-text-ocr)). A click on a
@@ -168,13 +169,6 @@ example "This document has 3 fields to fill and 1 place to sign".
 4. Click Done. Hearth saves the values and places what you signed.
    Leave Fill & Sign (the cross) closes the guide.
 
-A field that has rules keeps to them while you fill it: a number field
-takes only a number, a field with a word limit stops at it, and a field
-left with a value it does not take gets a red edge and its reason under
-the toolbar, for example "Age: Enter a number from 18 to 99." Save does
-not save a form with such a value, and asks before saving one with
-required fields left empty.
-
 Every place Hearth suggests can be moved, resized or skipped with Skip
 this place. Hearth finds places to sign in form fields and signature
 fields, and in flat and scanned documents from labels such as
@@ -191,8 +185,8 @@ Prepare form turns a PDF into a fillable form.
 3. Click where the field goes, or drag its box.
 4. Select the field to change it: move it, resize it from its handles (or
    with the arrow keys), Duplicate it, align it with others (Left, Top,
-   Same size), make it required, set its Rules, give a drop-down its
-   Choices, or set its text size.
+   Same size), make it required, give a drop-down its Choices, or set its
+   text size.
 5. Click Save.
 
 ![Prepare form with the row of field kinds across the page.](../images/pdf-prepare-form.png)
@@ -207,32 +201,6 @@ Fields are named from the label printed beside them.
 
 To start a new form, go to Files, click New, then New PDF form, and
 choose Blank page or From a PDF or document.
-
-### Setting rules for a field
-
-Rules say what a text field takes. They are written into the PDF, so
-Acrobat, Foxit, the browsers' PDF viewers and other readers that run form
-scripts keep to them too, not only Hearth.
-
-1. Select the field and open Rules.
-2. Choose its Content:
-   - Any text, with Max characters and Max words;
-   - Number, with Decimal places, Minimum and Maximum;
-   - Date, with its Date format, Earliest and Latest;
-   - Email, an email address, with Max characters;
-   - Pattern, a regular expression the whole value must match, with a
-     Hint shown when it does not, Max characters and Max words.
-3. Tick Required for a field that must be filled.
-
-Each change is saved in the file at once and can be undone.
-
-> Note: Max characters is kept by every reader. The other rules are kept
-> by readers that run a form's scripts; a reader that does not (some
-> phone viewers) lets any value in.
-
-> Note: A field made in another program with a script of its own shows
-> Custom script (kept). Hearth keeps that script and lets you change only
-> Required and Max characters.
 
 ## Redacting a PDF
 

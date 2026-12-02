@@ -304,11 +304,3 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
 @media (max-width: 720px) {
   .pdf-stamp-choice { min-height: 44px; }
 }
-
-/* The form filler's word on a field (fill.ts): in the strip under the
-   toolbar, never over the page. A field it is about has a red edge. */
-.pdf-rule-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 12px; color: var(--danger); font-size: var(--font-size-300); line-height: var(--line-height-300); border-bottom: 1px solid var(--border); background: var(--surface); }
-.pdf-rule-note > span { min-width: 0; overflow-wrap: anywhere; }
-/* (pdf.js already edges a required field in red: a wrong value also
-   takes a tinted fill, so the two never look alike.) */
-.annotationLayer .pdf-invalid { outline: 2px solid var(--danger); outline-offset: 0; background: var(--danger-soft) !important; }

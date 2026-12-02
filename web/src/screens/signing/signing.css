@@ -189,10 +189,3 @@
 .page-head button.back { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
 /* The file's name on one line, cut short rather than wrapped. */
 .app-page:has(.sign-self) .page-head h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
-
-/* Mail wording's preview (MailWording.tsx): the mail as sent, in the
-   mail reader's frame, under its subject. */
-.sign-mail-preview { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
-.sign-mail-subject { padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: var(--font-size-300); overflow-wrap: anywhere; }
-.sign-mail-preview iframe { width: 100%; height: 760px; border: 0; background: var(--surface); }
-@media (max-width: 720px) { .sign-mail-preview iframe { height: 900px; } }

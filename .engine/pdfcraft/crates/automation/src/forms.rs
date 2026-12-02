@@ -344,18 +344,6 @@ impl Automation {
                 if !f.actions.unsupported.is_empty() {
                     o.insert("unsupported_scripts".into(), json!(f.actions.unsupported));
                 }
-                // The field's own keystroke, format and validate scripts (those that are not one of
-                // Acrobat's AF calls, which format and validate already describe), by event, so a
-                // form editor can show and keep what another program or an earlier edit wrote
-                // (Hearth reads its field rules back from the validate script it wrote).
-                let s = &f.actions.scripts;
-                let own: serde_json::Map<String, Value> = [("keystroke", &s.keystroke), ("format", &s.format), ("validate", &s.validate)]
-                    .into_iter()
-                    .filter_map(|(event, js)| js.as_ref().map(|js| (event.to_owned(), json!(js))))
-                    .collect();
-                if !own.is_empty() {
-                    o.insert("scripts".into(), Value::Object(own));
-                }
                 // Every widget's place when there are several (a radio group's
                 // buttons, a field shown in more than one place): rect is the
                 // first one's only, and a form editor draws each.

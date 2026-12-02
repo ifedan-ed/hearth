@@ -134,6 +134,9 @@ button.ref-file:hover { background: var(--surface-2); }
 .ref-pm-badges { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
 .ref-pm-item > .btn, .ref-pm-item > .badge { margin-top: 8px; flex: none; }
 .ref-more { display: flex; justify-content: center; margin-top: 16px; }
+/* PubMed's spelling of terms that found little: a line above the results. */
+.ref-pm-spell { margin: 16px 0 0; }
+.ref-pm-spell .ref-link { font-weight: 600; min-height: 32px; }
 .ref-dupe { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 12px; }
 .ref-dupe ul { list-style: none; margin: 8px 0 0; padding: 0; }
 .ref-dupe-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -172,7 +175,7 @@ button.ref-file:hover { background: var(--surface-2); }
   .ref-pm-row .btn { flex: none; }
   .ref-dupe-row { flex-wrap: wrap; }
   .ref-scope, .ref-dupe-scope { max-width: none; flex: 1 1 100%; margin-left: 8px; order: 4; }
-  .ref-pm-more { min-height: 44px; }
+  .ref-pm-more, .ref-pm-spell .ref-link { min-height: 44px; }
   .ref-merge-option { min-height: 44px; box-sizing: border-box; align-items: center; }
   .ref-merge-option input { margin-top: 0; }
 }

@@ -181,7 +181,7 @@ INSERT INTO signing_settings DEFAULT VALUES ON CONFLICT (id) DO NOTHING;
 
 -- name: SetSigningSettings :one
 UPDATE signing_settings SET disclosure = $1, archive = $2, keep_completed_days = $3, keep_closed_days = $4,
-    keep_evidence_days = $5, qtsp_url = $6, qtsp_client_id = $7, qtsp_secret_sealed = $8, mail_wording = $9, updated_at = now()
+    keep_evidence_days = $5, qtsp_url = $6, qtsp_client_id = $7, qtsp_secret_sealed = $8, updated_at = now()
 WHERE id RETURNING *;
 
 -- name: AddDisclosure :exec

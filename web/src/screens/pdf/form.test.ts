@@ -1,7 +1,7 @@
 // Prepare form's logic (form.ts): where fields go, their names, and the
 // edits that place, move, duplicate and align them.
 import { describe, expect, it } from 'vitest'
-import { addOps, alignOps, deleteOps, duplicateOps, kindFromField, moveOps, nameFor, nextValue, nudged, placed, proposalOps, rulesOps, unique, widgetsOf, type FormField } from './form'
+import { addOps, alignOps, deleteOps, duplicateOps, kindFromField, moveOps, nameFor, nextValue, nudged, placed, proposalOps, unique, widgetsOf, type FormField } from './form'
 
 const text = (name: string, rect: [number, number, number, number], more: Partial<FormField> = {}): FormField => ({ name, type: 'text', page: 1, rect, ...more })
 
@@ -97,18 +97,5 @@ describe('proposals', () => {
       { op: 'add_field', page: 1, type: 'checkbox', rect: [1, 9, 11, 19], name: 'Check box 2' },
       { op: 'add_field', page: 2, type: 'date', rect: [1, 2, 60, 20], name: 'Date signed' },
     ])
-  })
-})
-
-describe('rules', () => {
-  it('are one field_rules edit, keeping Required as the field has it', () => {
-    const f = text('Age', [0, 0, 100, 20], { required: true })
-    expect(rulesOps(f, { kind: 'number', min: 18 } as never)).toEqual([{ op: 'field_rules', field: 'Age', rules: { kind: 'number', min: 18, required: true } }])
-  })
-  it('go with a duplicate, a custom script stays behind', () => {
-    const ruled = text('Mail', [0, 0, 100, 20], { rules: { kind: 'email', maxChars: 40, required: true } })
-    expect(duplicateOps(ruled, ['Mail'], 792).ops[1]).toEqual({ op: 'field_rules', field: 'Mail 2', rules: { kind: 'email', maxChars: 40, required: true } })
-    const custom = text('Own', [0, 0, 100, 20], { required: true, rules: { kind: 'text', custom: true, required: true } })
-    expect(duplicateOps(custom, ['Own'], 792).ops[1]).toEqual({ op: 'field_props', field: 'Own 2', required: true })
   })
 })

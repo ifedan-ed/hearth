@@ -3,6 +3,7 @@ package references
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -88,7 +89,15 @@ type PubMedResults struct {
 	Total       int     `json:"total"`
 	Papers      []Paper `json:"papers"`
 	Translation string  `json:"translation,omitempty"`
+	// Suggestion: PubMed's spelling of the terms when the search found
+	// fewer than spellBelow papers ("Did you mean ..."); "" otherwise.
+	Suggestion string `json:"suggestion,omitempty"`
 }
+
+// spellBelow: a first page with fewer papers than this asks ESpell for a
+// better spelling. Only such searches make the extra request; a search
+// that finds plenty never does.
+const spellBelow = 5
 
 // PubMed searches PubMed (one esearch and one esummary request, both
 // cached) and marks the papers already in the person's libraries.
@@ -101,11 +110,20 @@ func (s *Service) PubMed(ctx context.Context, a Actor, q ncbi.Query) (PubMedResu
 	if err != nil {
 		return PubMedResults{}, err
 	}
+	var suggestion string
+	if hits.Total < spellBelow && q.Offset == 0 {
+		// A suggestion is a help, not the answer: a failed spelling
+		// request leaves the results as they are.
+		if suggestion, err = lit.Spell(ctx, q.Terms); err != nil {
+			slog.WarnContext(ctx, "pubmed spelling", "err", err)
+			suggestion = ""
+		}
+	}
 	sums, err := lit.Summaries(ctx, hits.PMIDs)
 	if err != nil {
 		return PubMedResults{}, err
 	}
-	out := PubMedResults{Total: hits.Total, Translation: hits.Translation, Papers: make([]Paper, len(sums))}
+	out := PubMedResults{Total: hits.Total, Translation: hits.Translation, Suggestion: suggestion, Papers: make([]Paper, len(sums))}
 	libs, err := s.readable(ctx, a)
 	if err != nil {
 		return PubMedResults{}, err

@@ -287,13 +287,9 @@ func TestSigningRequestTwoSigners(t *testing.T) {
 	must(t, bc.do("POST", "/api/v1/sign/"+tok(bobLink)+"/sign", map[string]any{"source": "drawn", "signature": signaturePNG()}), 409)
 
 	// Now Carol: mailed her link, which is the one the owner sees.
-	mail := mb.to(t, "carol@example.org", "to sign")
+	mail := mb.to(t, "carol@example.org", "asks you to sign")
 	if !strings.Contains(mail.Text, tok(carolLink)) || !strings.Contains(mail.Text, "Please sign by Friday.") {
 		t.Fatalf("carol's mail: %s", mail.Text)
-	}
-	// The HTML part too: the button to her link, the sender's message.
-	if !strings.Contains(mail.HTML, tok(carolLink)) || !strings.Contains(mail.HTML, "Please sign by Friday.") || !strings.Contains(mail.HTML, "Review and sign") {
-		t.Fatalf("carol's mail, HTML: %s", mail.HTML)
 	}
 	v = must(t, anon.do("GET", "/api/v1/sign/"+tok(carolLink), nil), 200)
 	fields := v.body["fields"].([]any)
@@ -364,7 +360,7 @@ func TestSigningRequestTwoSigners(t *testing.T) {
 	if !bytes.Equal(got.raw, final) {
 		t.Error("the link's document is not the final file")
 	}
-	mb.to(t, "carol@example.org", "Completed: ")
+	mb.to(t, "carol@example.org", "Signed by everyone")
 	// The signers' one-time certificates keep no key once used.
 	var keys int
 	if err := e.app.Pool.QueryRow(context.Background(), "SELECT count(*) FROM signing_certs WHERE kind = 'signer' AND length(key_sealed) > 0").Scan(&keys); err != nil || keys != 0 {
