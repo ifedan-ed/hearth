@@ -37,6 +37,12 @@ async function person(page: Page, baseURL: string, name: string) {
 // ask sends a message and returns how long the first word took to show.
 async function ask(page: Page, text: string, scope = page.locator('body')) {
   const box = scope.getByRole('textbox', { name: 'Ask the Copilot' })
+  // A question is sent only once the composer is free: while the last
+  // turn is still being written (an answer after a confirmed action goes
+  // on after its card says Done) Enter sends nothing and the words stay
+  // in the box. Pressed then, the next question was never asked (the
+  // Move card after the edit's Confirm, on GitHub).
+  await expect(scope.locator('.cp-composer').getByRole('button', { name: 'Send', exact: true })).toBeVisible({ timeout: 30_000 })
   await box.fill(text)
   const answers = scope.locator('.cp-answer .cp-md')
   const before = await answers.count()

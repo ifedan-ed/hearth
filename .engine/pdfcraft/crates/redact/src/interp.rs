@@ -82,6 +82,10 @@ pub(crate) struct Removed {
 struct Gs {
     ctm: Matrix,
     font: Rc<Metrics>,
+    /// How far the current font's glyphs reach below and above the baseline by their outlines
+    /// ([`pdfcraft_fonts::pdf::ink_extent_within`]); `None` when its program can't tell, and the
+    /// descriptor's descent and ascent are used.
+    ink: Option<[f64; 2]>,
     /// The current font writes vertically (a Type0 font with an `-V` encoding or a CMap whose
     /// `/WMode` is 1). Glyph layout here is horizontal, so such text cannot be placed under a
     /// region; apply fails closed when it meets any (see `show`).
@@ -204,6 +208,8 @@ pub(crate) struct Scope<'a> {
     /// How many text operators have been shown, for [`Removed::op`].
     shown: usize,
     fonts: HashMap<Vec<u8>, Rc<Metrics>>,
+    /// [`Gs::ink`] per font object, read once for the page whichever scope names the font.
+    inks: HashMap<ObjRef, Option<[f64; 2]>>,
     used_names: Vec<Vec<u8>>,
     depth: usize,
     /// Form entries and decoded bytes left for this page, its content streams already charged:
@@ -236,6 +242,7 @@ impl<'a> Scope<'a> {
             removed: None,
             shown: 0,
             fonts: HashMap::new(),
+            inks: HashMap::new(),
             used_names: Vec::new(),
             depth: 0,
             budget,
@@ -397,6 +404,7 @@ pub(crate) fn process(doc: &mut Document, scope: &mut Scope<'_>, streams: &[Vec<
     let gs = Gs {
         ctm,
         font: Rc::new(Metrics::fallback()),
+        ink: None,
         vertical: false,
         size: 0.0,
         char_spacing: 0.0,
@@ -703,15 +711,32 @@ impl Walk {
         // written as rectangles again. Its outline holds nothing the uncovered parts do not
         // already show, so no confidential drawing stays in the stream (F-008); every other
         // hit path is removed whole as before.
+        // A fill whose every rectangle is under the marks is removed whole below. So is one
+        // painted with a pattern: its cell is a drawing of its own (text, pictures) that a kept
+        // rectangle would keep in the file, so the path goes and the pattern with it (F-008).
         if !clips
+            && self.gs.fill_pattern.is_none()
             && let Some(rest) = rectangles_outside(&body, op.op.as_slice(), &self.gs.ctm, scope.rects)
+            && !rest.is_empty()
         {
-            scope.report.paths_removed += 1;
-            uses_patterns(&mut self.out, &self.gs, true, false);
-            piece.ops.extend(rest);
-            piece.ops.extend(pending);
-            piece.ops.push(op);
-            return;
+            // The rectangles stay exactly as written, and a clip with a hole under each mark
+            // keeps the fill from painting there: a renderer then draws a rectangle the way it
+            // drew it before (PDFium fills a lone rectangle snapped to whole pixels, any other
+            // path anti-aliased), so nothing outside the marks changes by a pixel.
+            let hit: Vec<[f64; 4]> = scope.rects.iter().copied().filter(|r| overlaps(*r, b, 0.0)).collect();
+            // The clip's outer box holds every hole whole, which the redaction proof checks.
+            let around = hit.iter().fold(b, |a, r| [a[0].min(r[0]), a[1].min(r[1]), a[2].max(r[2]), a[3].max(r[3])]);
+            if let Some(clip) = clip_out(&hit, &self.gs.ctm, around) {
+                scope.report.paths_removed += 1;
+                uses_patterns(&mut self.out, &self.gs, true, false);
+                piece.ops.push(Op::new("q", vec![]));
+                piece.ops.extend(clip);
+                piece.ops.extend(rest);
+                piece.ops.extend(pending);
+                piece.ops.push(op);
+                piece.ops.push(Op::new("Q", vec![]));
+                return;
+            }
         }
         scope.report.paths_removed += 1;
         if scope.covered(path_box.unwrap_or(b)) && clips {
@@ -752,6 +777,8 @@ impl Walk {
             _ => {
                 if let Some((font, vertical, size)) = op.last_name().and_then(|n| extgstate_font(doc, scope, &self.ext_gstates, n, &self.fallback)) {
                     (self.gs.font, self.gs.vertical, self.gs.size) = (font, vertical, size);
+                    // An ExtGState's font is measured by its descriptor, as before.
+                    self.gs.ink = None;
                     // As for `Tf`: a Type 3 font without /Resources paints through this scope's.
                     self.gs.type3_inherits = op.last_name().is_some_and(|n| extgstate_type3_inherits(doc, &self.ext_gstates, n));
                 }
@@ -772,6 +799,11 @@ impl Walk {
         self.gs.size = op.nums::<1>().map_or(self.gs.size, |[size]| size);
         let Some(name) = op.operands.len().checked_sub(2).and_then(|i| op.name(i)) else { return };
         let font_dict = self.fonts_res.get(name).and_then(|f| doc.resolve(f).as_dict().cloned());
+        let ink = |d: &Dict| pdfcraft_fonts::pdf::ink_extent_within(doc, d, &mut DecodeBudget::new(usize::MAX, 0));
+        self.gs.ink = match self.fonts_res.get(name).and_then(Object::as_ref) {
+            Some(r) => *scope.inks.entry(r).or_insert_with(|| font_dict.as_ref().and_then(ink)),
+            None => font_dict.as_ref().and_then(ink),
+        };
         self.gs.vertical = font_dict.as_ref().is_some_and(|d| is_vertical(doc, d));
         self.gs.type3_inherits = font_dict.as_ref().is_some_and(|d| type3_without_resources(doc, d));
         self.gs.font = match scope.fonts.get(name) {
@@ -1026,7 +1058,16 @@ fn show(scope: &mut Scope<'_>, gs: &Gs, tm: &mut Matrix, items: &[Object]) -> (V
                     let w0 = f.width(code);
                     let spacing = gs.char_spacing + if f.is_space(code, len) { gs.word_spacing } else { 0.0 };
                     let trm = Matrix([size * gs.scale, 0.0, 0.0, size, 0.0, gs.rise]).then(tm).then(&gs.ctm);
-                    let b = trm.bbox([0.0, f.descent, w0, f.ascent]);
+                    // The glyph's box reaches as far as the font's outlines do when they are known
+                    // and the glyph is only filled: the descriptor's ascent and descent are often
+                    // the whole face's, taller than the line spacing, and reached into the lines
+                    // above and below a mark (HUD-52517). Stroked text is wider than its outline,
+                    // and invisible text has no ink to measure, so both keep the descriptor's.
+                    let [descent, ascent] = match gs.ink {
+                        Some(ink) if matches!(gs.render_mode, 0 | 4) => ink,
+                        _ => [f.descent, f.ascent],
+                    };
+                    let b = trm.bbox([0.0, descent, w0, ascent]);
                     let origin = trm.apply(0.0, 0.0);
                     let advance = w0 * size + spacing;
                     let mut rects = Vec::new();
@@ -1415,10 +1456,15 @@ fn type3_without_resources(doc: &Document, font: &Dict) -> bool {
 }
 
 /// The rectangles of a filled, rectangles-only path (`re` operators, painted by `f`, `F` or `f*`)
-/// with the redaction regions cut out, as `re` operators in the path's own space; `None` when
-/// the path is anything else (curves, strokes, an even-odd fill of overlapping rectangles, a
-/// rotated or skewed CTM), which is then removed whole. Regions are in page space; the CTM
-/// maps the path there and back.
+/// that are not wholly under the redaction regions, as written; `None` when the path is anything
+/// else (curves, strokes, an even-odd fill of several rectangles, a rotated or skewed CTM), which
+/// is then removed whole. A rectangle wholly under the regions goes: its outline would say where
+/// something hidden was. The others stay as they were, outline and all, which holds nothing the
+/// page does not show outside the marks (F-008); the caller clips the marks out of them.
+///
+/// Cutting them into pieces instead drew their outer edges as the edges of several pieces, which
+/// renderers anti-alias apart from one rectangle: the IRS 1040's tinted page came out up to 7 of
+/// 255 darker along a one-pixel column, the CIA form's 1-point underline up to 213.
 fn rectangles_outside(body: &[Op], paint: &[u8], ctm: &Matrix, regions: &[[f64; 4]]) -> Option<Vec<Op>> {
     if !matches!(paint, b"f" | b"F") && !(paint == b"f*" && body.len() == 1) {
         return None;
@@ -1427,7 +1473,7 @@ fn rectangles_outside(body: &[Op], paint: &[u8], ctm: &Matrix, regions: &[[f64; 
     if b.abs() > 1e-9 || c.abs() > 1e-9 || a.abs() < 1e-9 || d.abs() < 1e-9 || body.is_empty() || body.len() > 64 {
         return None;
     }
-    let mut pieces: Vec<[f64; 4]> = Vec::new();
+    let mut kept = Vec::with_capacity(body.len());
     for op in body {
         if op.op.as_slice() != b"re" {
             return None;
@@ -1435,38 +1481,42 @@ fn rectangles_outside(body: &[Op], paint: &[u8], ctm: &Matrix, regions: &[[f64; 
         let [x, y, w, h] = op.nums::<4>()?;
         let (x0, x1) = ((a * x + e).min(a * (x + w) + e), (a * x + e).max(a * (x + w) + e));
         let (y0, y1) = ((d * y + f).min(d * (y + h) + f), (d * y + f).max(d * (y + h) + f));
-        let mut left = vec![[x0, y0, x1, y1]];
-        for r in regions {
-            left = left.into_iter().flat_map(|p| cut(p, *r)).collect();
+        let p = [x0, y0, x1, y1];
+        let area = |r: &[f64; 4]| (r[2] - r[0]) * (r[3] - r[1]);
+        let covered: f64 = covered_parts(p, regions).iter().map(area).sum();
+        if area(&p) > 0.0 && covered >= area(&p) * (1.0 - 1e-9) {
+            continue;
         }
-        pieces.extend(left);
+        kept.push(op.clone());
     }
-    // Back into the path's own space: the inverse of the axis-aligned CTM.
-    Some(
-        pieces
-            .into_iter()
-            .filter(|p| p[2] - p[0] > 1e-6 && p[3] - p[1] > 1e-6)
-            .map(|p| {
-                let (x0, y0) = ((p[0] - e) / a, (p[1] - f) / d);
-                let (x1, y1) = ((p[2] - e) / a, (p[3] - f) / d);
-                let (lx, ly) = (x0.min(x1), y0.min(y1));
-                Op::new("re", vec![num(lx), num(ly), num((x1 - x0).abs()), num((y1 - y0).abs())])
-            })
-            .collect(),
-    )
+    Some(kept)
 }
 
-/// What of rectangle p lies outside rectangle r, as up to four rectangles (above, below, left,
-/// right of r); p itself when they do not overlap. The left and right pieces reach one unit
-/// into the pieces above and below (never into r): the pieces then overlap instead of meeting
-/// along an edge, which renderers anti-alias as a faint seam across the fill even within one
-/// path.
-fn cut(p: [f64; 4], r: [f64; 4]) -> Vec<[f64; 4]> {
+/// The parts of rectangle `p` under any of `regions`, as disjoint rectangles, so their areas add
+/// up to how much of `p` the regions cover.
+fn covered_parts(p: [f64; 4], regions: &[[f64; 4]]) -> Vec<[f64; 4]> {
+    let mut parts: Vec<[f64; 4]> = Vec::new();
+    for r in regions {
+        let c = [p[0].max(r[0]), p[1].max(r[1]), p[2].min(r[2]), p[3].min(r[3])];
+        if c[2] - c[0] <= 1e-6 || c[3] - c[1] <= 1e-6 {
+            continue;
+        }
+        let mut new = vec![c];
+        for done in &parts {
+            new = new.into_iter().flat_map(|q| without(q, *done)).collect();
+        }
+        parts.extend(new.into_iter().filter(|q| q[2] - q[0] > 1e-6 && q[3] - q[1] > 1e-6));
+    }
+    parts
+}
+
+/// What of rectangle p lies outside rectangle r, as up to four disjoint rectangles (above,
+/// below, and left and right of r between them); p itself when they do not overlap.
+fn without(p: [f64; 4], r: [f64; 4]) -> Vec<[f64; 4]> {
     if r[0] >= p[2] || r[2] <= p[0] || r[1] >= p[3] || r[3] <= p[1] {
         return vec![p];
     }
-    const OVERLAP: f64 = 1.0;
-    let (iy0, iy1) = ((p[1].max(r[1]) - OVERLAP).max(p[1]), (p[3].min(r[3]) + OVERLAP).min(p[3]));
+    let (iy0, iy1) = (p[1].max(r[1]), p[3].min(r[3]));
     let mut out = Vec::with_capacity(4);
     if p[1] < r[1] {
         out.push([p[0], p[1], p[2], r[1]]);
