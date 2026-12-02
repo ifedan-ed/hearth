@@ -131,8 +131,8 @@ is a Notification in Hearth and on your phone, or an Email.
 
 ### Choosing a time zone
 
-Events are saved in your time zone unless you choose another under Time
-zone. "Floating (the same clock time everywhere)" keeps an event at the
+Events are saved in your time zone. To choose another, click the time
+zone shown beside All day, then pick one under Time zone. "Floating (the same clock time everywhere)" keeps an event at the
 same clock time wherever you are, for things like a daily alarm.
 
 ### Showing yourself as busy or free

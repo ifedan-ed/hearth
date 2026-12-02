@@ -6,8 +6,9 @@ with sees changes as they happen.
 
 ![A Deck board with three stacks of cards.](../images/deck-board.png)
 
-The navigation lists Upcoming cards, All boards, Archived boards and
-Shared with you, then your boards.
+The navigation lists Upcoming cards and All boards, then your boards.
+Archived boards, Shared with you and Deleted boards appear there once
+they hold something.
 
 ## Creating a board
 

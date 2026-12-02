@@ -384,7 +384,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
       )}
       {calls && room.call && <Suspense fallback={null}><CallStrip room={room} me={me} /></Suspense>}
       <Messages room={room} me={me} msgs={msgs.messages} calls={msgs.calls} reacts={msgs.reacts} more={msgs.more} loading={msgs.loading} onMore={onMore}
-        onThread={room.kind === 'file' ? undefined : openThreadAt} onQuote={onQuote} find={finding ?? ''} />
+        onThread={room.kind === 'file' ? undefined : openThreadAt} onQuote={onQuote} find={finding ?? ''} embedded={embedded} />
       {room.waiting && <div className="talk-waiting" role="status">Waiting for a member to share the keys</div>}
       {room.scheduled > 0 && (
         <button type="button" className="talk-scheduled-bar" onPointerEnter={loadLater} onFocus={loadLater} onClick={() => setScheduled(true)}>
@@ -434,9 +434,9 @@ const GROUP_GAP = 5 * 60_000
 // an older page added above moves nothing; each row's size is kept by the
 // browser once drawn (content-visibility), so long histories scroll at
 // full speed.
-function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThread, onQuote, find }: {
+function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThread, onQuote, find, embedded }: {
   room: Room; me: number; msgs: Msg[]; calls: Map<number, Call>; reacts: Map<number, Reaction[]>; more: boolean; loading: boolean; onMore: (seq: number, at: DOMRect) => void
-  onThread?: (root: number) => void; onQuote: (q: Quote) => void; find: string
+  onThread?: (root: number) => void; onQuote: (q: Quote) => void; find: string; embedded?: boolean
 }) {
   // On a touch screen a tap on a message shows its reaction button (no
   // hover there); one message at a time.
@@ -446,10 +446,13 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
   useEffect(() => {
     const el = top.current
     if (!el || !more) return
-    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && void older(room.id), { root: box.current, rootMargin: '400px 0px 0px 0px' })
+    // Embedded, the messages do not scroll on their own (the panel they
+    // are in does, talk.css): older ones load as the panel brings the top
+    // into view.
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && void older(room.id), { root: embedded ? null : box.current, rootMargin: '400px 0px 0px 0px' })
     io.observe(el)
     return () => io.disconnect()
-  }, [room.id, more, msgs.length])
+  }, [room.id, more, msgs.length, embedded])
   // A message of one's own brings the view back to the foot.
   const last = msgs[msgs.length - 1]
   useLayoutEffect(() => {
@@ -493,7 +496,8 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
       <div className="talk-messages-inner">
         <div ref={top} className="talk-top">{loading && msgs.length > 0 && <Loading />}</div>
         {loading && !msgs.length && <MessagesSkeleton />}
-        {!loading && !msgs.length && !find && <div className="talk-start"><RoomAvatar r={room} size={64} /><strong>{roomName(room)}</strong></div>}
+        {/* An empty chat's picture and name: not in a panel, which has its own title. */}
+        {!loading && !msgs.length && !find && !embedded && <div className="talk-start"><RoomAvatar r={room} size={64} /><strong>{roomName(room)}</strong></div>}
         {rows.map(({ m, first, last, day, grid }) => (
           <MessageRow key={m.pending || !m.seq ? `c${m.client}` : `s${m.seq}`} m={m} mine={m.sender === me} first={first} last={last} day={day} grid={grid}
             name={m.bot || m.notice ? askedBy(m) : room.kind !== 'direct' ? names.get(m.sender) ?? '' : ''} onRetry={() => void send(room.id, m.text)}

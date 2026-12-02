@@ -2,14 +2,17 @@
 
 Hearth gives you several ways to watch it:
 
-Hearth gives you a page of the server's state in Administration, health
-checks for your orchestrator, Prometheus metrics, JSON logs without
-personal content, optional error reports, a list of background jobs, and
-a weekly summary by mail.
+- a page of the server's state in Administration;
+- health checks for your orchestrator or load balancer;
+- Prometheus metrics;
+- JSON logs without personal content;
+- optional error reports;
+- a list of background jobs in Administration;
+- a weekly summary by mail.
 
-## Administration, System
+## Viewing the system state
 
-Administration, System shows how the server and Hearth are doing now,
+Administration > System shows how the server and Hearth are doing now,
 with small lines for the last hour. The page reads its figures again
 every 10 seconds while it is open, and not at all once you leave it or
 switch to another tab.
@@ -27,7 +30,7 @@ switch to another tab.
   `pg_stat_statements`, which the repository's Postgres settings load),
   the search index's tables, and Valkey's memory.
 - Background work: the lanes with work waiting or running. Jobs opens
-  Administration, Jobs.
+  Administration > Jobs.
 - Services: each service Hearth uses and you have set up (Office, the
   virus scanner, LiteLLM, Qdrant, Vaultwarden, LanguageTool, LiveKit and
   the mail server), Answering or Not answering with the reason. Each is
@@ -40,13 +43,6 @@ point a minute for the last hour, so the page shows the jobs container
 too. For anything older, set
 [`GRAFANA_DASHBOARD_URL`](configuration.md#grafana_dashboard_url) and the
 page links to your dashboard.
-
-- health checks for your orchestrator or load balancer;
-- Prometheus metrics;
-- JSON logs without personal content;
-- optional error reports;
-- a list of background jobs in Administration;
-- a weekly summary by mail.
 
 ## Using the health checks
 

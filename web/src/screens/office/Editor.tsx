@@ -3,9 +3,9 @@
 // stays), with a slim bar for the way back, the name, and Hearth's own
 // sharing and versions panels, which the editor's Share and Version
 // history entries open too. Opened from somewhere else (?from=, a document
-// made in a Talk chat: lib/from.ts), Back returns there; from a chat, the
-// bar has no Chat button, since the document's conversation is that chat
-// and a file chat of its own would be a second one.
+// made in a Talk chat: lib/from.ts), Back returns there. Comments and chat
+// are the editor's own, in the document: the details pane leaves Hearth's
+// out for Office files (screens/files/Details.tsx, paneSections).
 import { inApp } from '../../lib/inApp'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { chatOf, fromOf } from '../../lib/from'
@@ -100,7 +100,6 @@ export default function Editor({ path }: ScreenProps) {
           <span className="office-spacer" />
           {failed && <Button kind="primary" icon="repair" onClick={() => setRepairing(true)}>Repair a copy</Button>}
           {session?.mode === 'view' && session.canEdit && <Button kind="primary" icon="pencil" onClick={editNow}>Edit</Button>}
-          {session && !fromChat && currentBoot()?.apps.some((a) => a.id === 'talk') && <IconButton icon="chat" label="Chat" onClick={() => void details('chat')} />}
           {session && <IconButton icon="restore" label="Versions" onClick={() => void details('versions')} />}
           {session && <IconButton icon="share" label="Share" onClick={() => void details('sharing')} />}
         </div>

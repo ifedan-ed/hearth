@@ -17,11 +17,13 @@ The navigation lists your notebooks under Notebooks, with their sections.
 The middle column lists the pages of the section you are in.
 
 1. Click New notebook (the plus beside Notebooks), type a name and click
-   Create.
-2. Open the notebook's menu and click New section.
+   Create. A new notebook starts with one section, General.
+2. To add another section, open the notebook's menu and click New
+   section.
 3. Select the section, then click New page above its list of pages.
 
-A notebook's menu also has Rename, Colour, Share and Show in Files. A
+A notebook's menu also has Rename, Colour, Share, Show in Files and
+Delete. A
 section's menu has New page, Rename, Colour and Delete.
 
 Pages are saved as you type. Search pages, above the list, finds pages by

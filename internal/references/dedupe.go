@@ -3,35 +3,68 @@ package references
 import (
 	"context"
 	"strconv"
-	"strings"
 
 	"hearth/internal/csl"
+	"hearth/internal/db/store"
 )
 
-// dupKeys are what makes two records the same paper: the same DOI, the
-// same PMID, or the same title (folded) with the same year and first
-// author. The title alone is not enough: "Asthma" or "Editorial" is the
-// title of many papers.
+// Duplicates (docs/plans/references-folders.md, 2; decisions.md,
+// "References: duplicates and merging").
+//
+// Certain: the same DOI, the same PMID, the same ISBN between two books,
+// or the same folded title (12 characters or more) with the same year and
+// first author, unless the two carry different DOIs or different PMIDs
+// (two papers with one title: a reply, a corrected version). Imports skip
+// on these only.
+//
+// Possible: the same long title (30 or more) and first author with years
+// one apart (online first and print), or the same long title and year
+// where one copy has no authors. Shown apart in Duplicates for a person to
+// judge; never used to skip a record.
+
+// dupKeys are what makes two records the same paper.
 type dupKeys struct {
 	DOI, PMID string
-	Title     string
-	Year      int
-	Author    string
+	// ISBN counts only between books (Book): a chapter or a conference
+	// paper carries its book's ISBN.
+	ISBN   []string
+	Book   bool
+	Title  string
+	Year   int
+	Author string
 }
 
-// minTitleKey: folded titles shorter than this never match by title.
-const minTitleKey = 12
+// minTitleKey: folded titles shorter than this never match by title
+// ("Asthma", "Editorial"); minPossibleTitle: nor, shorter than this, as a
+// possible match with another year or no authors.
+const (
+	minTitleKey      = 12
+	minPossibleTitle = 30
+	maxPossibleSet   = 50
+)
 
 func keysOf(it csl.Item) dupKeys {
 	d := derive(it, nil, nil)
-	k := dupKeys{DOI: deref(d.DOI), PMID: deref(d.PMID), Title: d.TitleKey, Author: d.FirstAuthor}
+	k := dupKeys{DOI: deref(d.DOI), PMID: deref(d.PMID), ISBN: d.ISBN, Book: isBook(it.Type), Title: d.TitleKey, Author: d.FirstAuthor}
 	if d.Year != nil {
 		k.Year = int(*d.Year)
 	}
 	return k
 }
 
-// titleSig is the key a title match is made on.
+// keysOfRow is a stored record's keys (RefDuplicateKeys).
+func keysOfRow(r store.RefDuplicateKeysRow) dupKeys {
+	k := dupKeys{DOI: deref(r.Doi), PMID: deref(r.Pmid), ISBN: r.Isbn, Book: isBook(r.Type), Title: r.TitleKey, Author: r.FirstAuthor}
+	if r.Year != nil {
+		k.Year = int(*r.Year)
+	}
+	return k
+}
+
+// isBook: the CSL types an ISBN names the whole of.
+func isBook(t string) bool { return t == "book" }
+
+// titleSig is the key a certain title match is made on.
 func (k dupKeys) titleSig() string {
 	if len(k.Title) < minTitleKey {
 		return ""
@@ -39,13 +72,39 @@ func (k dupKeys) titleSig() string {
 	return k.Title + "|" + strconv.Itoa(k.Year) + "|" + k.Author
 }
 
-// dupIndex finds which record of a library a new one duplicates.
+// differ says the two records carry different identifiers of one kind,
+// so a matching title does not make them one paper.
+func differ(a, b dupKeys) bool {
+	return a.DOI != "" && b.DOI != "" && a.DOI != b.DOI || a.PMID != "" && b.PMID != "" && a.PMID != b.PMID
+}
+
+// possibly says two records with the same long title may be one paper
+// though not certainly: years one apart with the same first author, or
+// the same year where one has no authors.
+func possibly(a, b dupKeys) bool {
+	if len(a.Title) < minPossibleTitle || a.Title != b.Title || differ(a, b) {
+		return false
+	}
+	switch {
+	case a.Author != "" && a.Author == b.Author:
+		return a.Year > 0 && b.Year > 0 && (a.Year-b.Year == 1 || b.Year-a.Year == 1)
+	case (a.Author == "") != (b.Author == ""):
+		return a.Year == b.Year
+	}
+	return false
+}
+
+// dupIndex finds which record of a library a new one duplicates
+// (imports and lookups); ids may be negative for records not yet stored.
 type dupIndex struct {
-	byDOI, byPMID, byTitle map[string]int64
+	byDOI, byPMID, byISBN map[string]int64
+	byTitle               map[string][]int64
+	keys                  map[int64]dupKeys
 }
 
 func newDupIndex() *dupIndex {
-	return &dupIndex{byDOI: map[string]int64{}, byPMID: map[string]int64{}, byTitle: map[string]int64{}}
+	return &dupIndex{byDOI: map[string]int64{}, byPMID: map[string]int64{}, byISBN: map[string]int64{},
+		byTitle: map[string][]int64{}, keys: map[int64]dupKeys{}}
 }
 
 // dupIndexOf reads every record of the library into the index.
@@ -56,114 +115,343 @@ func (s *Service) dupIndexOf(ctx context.Context, lib int64) (*dupIndex, error) 
 	}
 	x := newDupIndex()
 	for _, r := range rows {
-		k := dupKeys{DOI: deref(r.Doi), PMID: deref(r.Pmid), Title: r.TitleKey, Author: r.FirstAuthor}
-		if r.Year != nil {
-			k.Year = int(*r.Year)
-		}
-		x.add(r.ID, k)
+		x.add(r.ID, keysOfRow(r))
 	}
 	return x, nil
 }
 
 func (x *dupIndex) add(id int64, k dupKeys) {
+	x.keys[id] = k
 	if k.DOI != "" {
 		x.byDOI[k.DOI] = id
 	}
 	if k.PMID != "" {
 		x.byPMID[k.PMID] = id
 	}
+	if k.Book {
+		for _, n := range k.ISBN {
+			x.byISBN[n] = id
+		}
+	}
 	if t := k.titleSig(); t != "" {
-		x.byTitle[t] = id
+		x.byTitle[t] = append(x.byTitle[t], id)
 	}
 }
 
-// find is the id of a record k duplicates, or 0.
-func (x *dupIndex) find(k dupKeys) int64 {
+// find is the id of a record k certainly duplicates and why ("doi",
+// "pmid", "isbn", "title"), or 0.
+func (x *dupIndex) find(k dupKeys) (int64, string) {
 	if id := x.byDOI[k.DOI]; k.DOI != "" && id != 0 {
-		return id
+		return id, "doi"
 	}
 	if id := x.byPMID[k.PMID]; k.PMID != "" && id != 0 {
-		return id
+		return id, "pmid"
+	}
+	if k.Book {
+		for _, n := range k.ISBN {
+			if id := x.byISBN[n]; id != 0 {
+				return id, "isbn"
+			}
+		}
 	}
 	if sig := k.titleSig(); sig != "" {
-		return x.byTitle[sig]
+		for _, id := range x.byTitle[sig] {
+			if !differ(k, x.keys[id]) {
+				return id, "title"
+			}
+		}
 	}
-	return 0
+	return 0, ""
 }
 
 // DuplicateGroup is a set of records of one library that are the same
-// paper, oldest first, with the reason they were grouped.
+// paper (or may be), oldest first, with the reason they were grouped and
+// the rows to show.
 type DuplicateGroup struct {
-	IDs    []int64 `json:"ids"`
-	Reason string  `json:"reason" enum:"doi,pmid,title"`
+	IDs []int64 `json:"ids"`
+	// Reason: the first key that joined them; "similar" for a possible
+	// group.
+	Reason string `json:"reason" enum:"doi,pmid,isbn,title,similar"`
+	// Possible: not certainly one paper (Reason "similar").
+	Possible bool  `json:"possible,omitempty"`
+	Items    []Row `json:"items"`
 }
 
-// Duplicates lists a library's duplicate groups.
-func (s *Service) Duplicates(ctx context.Context, g Grant) ([]DuplicateGroup, error) {
+// DuplicateQuery limits Duplicates to the groups with two records or more
+// in these collections (none: the whole library).
+type DuplicateQuery struct {
+	Collections []int64
+	Deep        bool
+}
+
+// unionFind joins records by their places in a slice.
+type unionFind []int32
+
+func newUnionFind(n int) unionFind {
+	u := make(unionFind, n)
+	for i := range u {
+		u[i] = int32(i)
+	}
+	return u
+}
+
+func (u unionFind) root(a int32) int32 {
+	for u[a] != a {
+		u[a] = u[u[a]]
+		a = u[a]
+	}
+	return a
+}
+
+// join joins a and b; the lower place stays the root, so a group's root
+// is its oldest record. It says whether they were apart.
+func (u unionFind) join(a, b int32) bool {
+	ra, rb := u.root(a), u.root(b)
+	if ra == rb {
+		return false
+	}
+	if rb < ra {
+		ra, rb = rb, ra
+	}
+	u[rb] = ra
+	return true
+}
+
+// Duplicates lists a library's duplicate groups: certain ones first, then
+// possible ones, each oldest record first.
+func (s *Service) Duplicates(ctx context.Context, g Grant, dq DuplicateQuery) ([]DuplicateGroup, error) {
 	rows, err := s.q.RefDuplicateKeys(ctx, g.Library)
 	if err != nil {
 		return nil, err
 	}
-	// Union-find over the three keys, so A=B by DOI and B=C by title make
-	// one group.
-	parent := map[int64]int64{}
-	reason := map[int64]string{}
-	var find func(int64) int64
-	find = func(a int64) int64 {
-		for parent[a] != a {
-			parent[a] = parent[parent[a]]
-			a = parent[a]
-		}
-		return a
+	pairs, err := s.q.RefDistinctPairs(ctx, g.Library)
+	if err != nil {
+		return nil, err
 	}
-	union := func(a, b int64, why string) {
-		ra, rb := find(a), find(b)
-		if ra == rb {
+	apart := make(map[[2]int64]bool, len(pairs))
+	for _, p := range pairs {
+		apart[[2]int64{p.ItemA, p.ItemB}] = true
+	}
+	// distinct: a person said these two are different papers.
+	distinct := func(i, j int32) bool {
+		if len(apart) == 0 {
+			return false
+		}
+		a, b := rows[i].ID, rows[j].ID
+		if a > b {
+			a, b = b, a
+		}
+		return apart[[2]int64{a, b}]
+	}
+	keys := make([]dupKeys, len(rows))
+	for i, r := range rows {
+		keys[i] = keysOfRow(r)
+	}
+
+	// Certain groups: each record joined to the first earlier one with
+	// the same DOI, PMID, ISBN (books), or title, year and author that the
+	// identifiers allow. Most records match nothing, so each map holds
+	// one place per key and only titles seen twice keep a list (no slice
+	// per record: allocations were most of this pass's time).
+	sure := newUnionFind(len(rows))
+	reason := map[int32]string{}
+	joined := func(j, i int32, why string) {
+		if !distinct(j, i) && sure.join(j, i) {
+			if r := sure.root(i); reason[r] == "" {
+				reason[r] = why
+			}
+		}
+	}
+	n := len(rows)
+	firstDOI, firstPMID, firstISBN := make(map[string]int32, n), make(map[string]int32, n), map[string]int32{}
+	link := func(first map[string]int32, why, key string, i int32) {
+		if j, ok := first[key]; ok {
+			joined(j, i, why)
 			return
 		}
-		if rb < ra {
-			ra, rb = rb, ra
-		}
-		parent[rb] = ra
-		if reason[ra] == "" {
-			reason[ra] = why
-		}
+		first[key] = i
 	}
-	first := map[string]int64{}
-	for _, r := range rows {
-		parent[r.ID] = r.ID
+	type sig struct {
+		title, author string
+		year          int
 	}
-	for _, r := range rows {
-		k := dupKeys{DOI: deref(r.Doi), PMID: deref(r.Pmid), Title: r.TitleKey, Author: r.FirstAuthor}
-		if r.Year != nil {
-			k.Year = int(*r.Year)
+	firstTitle := make(map[sig]int32, n)
+	moreTitle := map[sig][]int32{}
+	for i := range rows {
+		k, at := &keys[i], int32(i)
+		if k.DOI != "" {
+			link(firstDOI, "doi", k.DOI, at)
 		}
-		for _, kv := range [][2]string{{"doi", k.DOI}, {"pmid", k.PMID}, {"title", k.titleSig()}} {
-			if kv[1] == "" {
-				continue
+		if k.PMID != "" {
+			link(firstPMID, "pmid", k.PMID, at)
+		}
+		if k.Book {
+			for _, isbn := range k.ISBN {
+				link(firstISBN, "isbn", isbn, at)
 			}
-			key := kv[0] + ":" + strings.ToLower(kv[1])
-			if other, ok := first[key]; ok {
-				union(other, r.ID, kv[0])
+		}
+		if len(k.Title) < minTitleKey {
+			continue
+		}
+		t := sig{k.Title, k.Author, k.Year}
+		j, ok := firstTitle[t]
+		if !ok {
+			firstTitle[t] = at
+			continue
+		}
+		// The first earlier record of this title the identifiers allow.
+		for _, j := range append([]int32{j}, moreTitle[t]...) {
+			if !differ(keys[j], *k) && !distinct(j, at) {
+				joined(j, at, "title")
+				break
+			}
+		}
+		moreTitle[t] = append(moreTitle[t], at)
+	}
+
+	// Possible groups: certain groups (or lone records) joined by a
+	// possible pair of their members, found through each long title.
+	maybe := newUnionFind(len(rows))
+	firstLong := make(map[string]int32, n)
+	moreLong := map[string][]int32{}
+	for i := range rows {
+		if t := keys[i].Title; len(t) >= minPossibleTitle {
+			if j, ok := firstLong[t]; !ok {
+				firstLong[t] = int32(i)
+			} else if len(moreLong[t]) == 0 {
+				moreLong[t] = []int32{j, int32(i)}
 			} else {
-				first[key] = r.ID
+				moreLong[t] = append(moreLong[t], int32(i))
 			}
 		}
 	}
-	groups := map[int64][]int64{}
-	var roots []int64
-	for _, r := range rows {
-		root := find(r.ID)
-		if _, ok := groups[root]; !ok {
-			roots = append(roots, root)
+	for _, list := range moreLong {
+		// Pairs within one title; a title shared by very many records
+		// (a series' "Annual report of ...") is looked at in its first
+		// maxPossibleSet only, so the pass stays linear in practice.
+		list = list[:min(len(list), maxPossibleSet)]
+		for x := 1; x < len(list); x++ {
+			for y := 0; y < x; y++ {
+				a, b := list[y], list[x]
+				if sure.root(a) != sure.root(b) && possibly(keys[a], keys[b]) && !distinct(a, b) {
+					maybe.join(sure.root(a), sure.root(b))
+				}
+			}
 		}
-		groups[root] = append(groups[root], r.ID)
+	}
+
+	inScope, err := s.dupScope(ctx, g, dq)
+	if err != nil {
+		return nil, err
+	}
+
+	// The groups, in the order of their oldest records: sizes counted
+	// first, so only groups of two or more are gathered.
+	sureSize := make([]int32, len(rows))
+	maybeSize := make([]int32, len(rows))
+	for i := range rows {
+		r := sure.root(int32(i))
+		sureSize[r]++
+		maybeSize[maybe.root(r)]++
+	}
+	certain := map[int32][]int64{}
+	possible := map[int32][]int64{}
+	var sureRoots, maybeRoots []int32
+	for i := range rows {
+		r := sure.root(int32(i))
+		if sureSize[r] > 1 {
+			if len(certain[r]) == 0 {
+				sureRoots = append(sureRoots, r)
+			}
+			certain[r] = append(certain[r], rows[i].ID)
+		}
+		// A possible group joins two certain groups (or lone records) or
+		// more, so it is larger than the certain group at its root.
+		if m := maybe.root(r); maybeSize[m] > sureSize[m] {
+			if len(possible[m]) == 0 {
+				maybeRoots = append(maybeRoots, m)
+			}
+			possible[m] = append(possible[m], rows[i].ID)
+		}
 	}
 	out := []DuplicateGroup{}
-	for _, root := range roots {
-		if ids := groups[root]; len(ids) > 1 {
-			out = append(out, DuplicateGroup{IDs: ids, Reason: reason[root]})
+	for _, r := range sureRoots {
+		if ids := certain[r]; inScope(ids) {
+			out = append(out, DuplicateGroup{IDs: ids, Reason: reason[r]})
 		}
 	}
-	return out, nil
+	for _, m := range maybeRoots {
+		if ids := possible[m]; inScope(ids) {
+			out = append(out, DuplicateGroup{IDs: ids, Reason: "similar", Possible: true})
+		}
+	}
+	return out, s.groupRows(ctx, g, out)
+}
+
+// dupScope says whether a group counts in the collections asked for: two
+// of its records or more are in them. Everything counts when none were
+// asked for.
+func (s *Service) dupScope(ctx context.Context, g Grant, dq DuplicateQuery) (func([]int64) bool, error) {
+	if len(dq.Collections) == 0 {
+		return func([]int64) bool { return true }, nil
+	}
+	colls, err := s.scope(ctx, g, dq.Collections, dq.Deep)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := s.q.RefItemsInCollections(ctx, colls)
+	if err != nil {
+		return nil, err
+	}
+	in := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		in[id] = true
+	}
+	return func(group []int64) bool {
+		n := 0
+		for _, id := range group {
+			if in[id] {
+				n++
+			}
+		}
+		return n >= 2
+	}, nil
+}
+
+// groupRows fills each group's rows, read in one statement (the screen
+// then needs no copy of the whole library).
+func (s *Service) groupRows(ctx context.Context, g Grant, groups []DuplicateGroup) error {
+	var ids []int64
+	for _, gr := range groups {
+		ids = append(ids, gr.IDs...)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := convertRows(s.q.RefRowsByIDs(ctx, store.RefRowsByIDsParams{Ids: ids, LibraryID: g.Library}))
+	if err != nil {
+		return err
+	}
+	byID := make(map[int64]Row, len(rows))
+	for _, r := range rowsOf(rows) {
+		byID[r.ID] = r
+	}
+	for i := range groups {
+		groups[i].Items = make([]Row, 0, len(groups[i].IDs))
+		for _, id := range groups[i].IDs {
+			if r, ok := byID[id]; ok {
+				groups[i].Items = append(groups[i].Items, r)
+			}
+		}
+	}
+	return nil
+}
+
+// MarkDistinct records that the records are different papers, so no
+// group joins them again; undo takes that back.
+func (s *Service) MarkDistinct(ctx context.Context, g Grant, ids []int64, undo bool) error {
+	if undo {
+		return s.q.RefUnmarkDistinct(ctx, store.RefUnmarkDistinctParams{LibraryID: g.Library, Ids: ids})
+	}
+	return s.q.RefMarkDistinct(ctx, store.RefMarkDistinctParams{LibraryID: g.Library, Ids: ids})
 }

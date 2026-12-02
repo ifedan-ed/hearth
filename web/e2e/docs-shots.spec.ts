@@ -340,6 +340,38 @@ test('mail', async ({ page, baseURL }) => {
   })
 })
 
+test('references', async ({ page, baseURL }) => {
+  test.setTimeout(120_000)
+  await asAlex(page, baseURL!)
+  // Alex's library: a project's collections, a few made-up papers, and
+  // one paper twice (as PubMed and a publisher give it).
+  const a = await api(baseURL!, 'alex', password)
+  const lib = ((await a.call('GET', '/references/libraries')) as { libraries: { id: number; team?: number }[] }).libraries.find((l) => !l.team)!.id
+  const made = async (name: string, parent?: number) => ((await a.call('POST', `/references/libraries/${lib}/collections`, { name, parent })) as { id: number }).id
+  const review = await made('Literature review')
+  const methods = await made('Methods', review)
+  await made('Grant proposal')
+  const add = (csl: Record<string, unknown>, collection?: number) => a.call('POST', `/references/libraries/${lib}/items`, { csl: { type: 'article-journal', ...csl }, collection })
+  await add({ title: 'Remote patient monitoring in heart failure: a randomised trial', author: [{ family: 'Okafor', given: 'Sam' }], 'container-title': 'Contoso Medical Journal', issued: { 'date-parts': [[2024, 3]] }, DOI: '10.5555/cmj.2024.031' }, review)
+  await add({ title: 'Sampling strategies for community health surveys', author: [{ family: 'Nair', given: 'Priya' }], 'container-title': 'Contoso Methods', issued: { 'date-parts': [[2023]] } }, methods)
+  await add({ title: 'Telehealth adoption among rural clinics', author: [{ family: 'Morgan', given: 'A' }, { family: 'Nair', given: 'P' }], 'container-title': 'Contoso Health Rev', issued: { 'date-parts': [[2022, 9]] }, PMID: '99000001', DOI: '10.5555/chr.2022.9' }, review)
+  await add({ title: 'Telehealth Adoption Among Rural Clinics', author: [{ family: 'Morgan', given: 'Alex' }, { family: 'Nair', given: 'Priya' }, { family: 'Okafor', given: 'Sam' }], 'container-title': 'Contoso Health Review', issued: { 'date-parts': [[2022, 9, 14]] }, DOI: '10.5555/CHR.2022.9', abstract: 'Rural clinics adopted telehealth unevenly.' }, review)
+  await a.dispose()
+  await shot(page, 'references-library', async () => {
+    await page.goto(`/references/${lib}/c/${review}`)
+    await expect(page.getByRole('heading', { level: 1, name: 'Literature review' })).toBeVisible()
+  })
+  await shot(page, 'references-duplicates', async () => {
+    await page.goto(`/references/${lib}/duplicates`)
+    await expect(page.getByText('Same DOI')).toBeVisible()
+  })
+  await shot(page, 'references-merge', async () => {
+    await page.getByRole('button', { name: 'Merge' }).click()
+    await expect(page.getByRole('group', { name: 'Authors' })).toBeVisible()
+  })
+  await page.keyboard.press('Escape')
+})
+
 test('administration', async ({ page, baseURL }) => {
   test.setTimeout(240_000)
   seeded ??= seed(baseURL!)
