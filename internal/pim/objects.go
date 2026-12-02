@@ -165,6 +165,9 @@ func (s *Service) PutObject(ctx context.Context, u User, coll Collection, uri st
 		oldObj = &o
 	}
 	if coll.Kind != KindAddressBook {
+		if exists && p.Origin == "dav" {
+			data = keepHearthProps(old.Data, data)
+		}
 		data = completeTimezones(data)
 		for _, g := range s.guards {
 			data, err = g.BeforeStore(ctx, u, coll, oldObj, data, p.Origin)

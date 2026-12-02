@@ -32,6 +32,21 @@ func (q *Queries) AddChange(ctx context.Context, arg AddChangeParams) error {
 	return err
 }
 
+const addTaskSection = `-- name: AddTaskSection :exec
+UPDATE pim_collections SET task_sections = array_append(task_sections, $1::text)
+WHERE id = $2 AND NOT (task_sections @> ARRAY[$1::text])
+`
+
+type AddTaskSectionParams struct {
+	Name string
+	ID   int64
+}
+
+func (q *Queries) AddTaskSection(ctx context.Context, arg AddTaskSectionParams) error {
+	_, err := q.db.Exec(ctx, addTaskSection, arg.Name, arg.ID)
+	return err
+}
+
 const alarmsOf = `-- name: AlarmsOf :many
 SELECT object_id, user_id, fire_at, occurrence, action FROM pim_alarms WHERE object_id = $1
 `
@@ -135,7 +150,7 @@ func (q *Queries) ClearAlarms(ctx context.Context, objectID int64) error {
 }
 
 const collectionByPublishToken = `-- name: CollectionByPublishToken :one
-SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at FROM pim_collections WHERE publish_token = $1
+SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections FROM pim_collections WHERE publish_token = $1
 `
 
 func (q *Queries) CollectionByPublishToken(ctx context.Context, publishToken *string) (PimCollection, error) {
@@ -160,12 +175,13 @@ func (q *Queries) CollectionByPublishToken(ctx context.Context, publishToken *st
 		&i.PublishToken,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TaskSections,
 	)
 	return i, err
 }
 
 const collectionByURI = `-- name: CollectionByURI :one
-SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at FROM pim_collections WHERE owner_id = $1 AND kind = $2 AND uri = $3
+SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections FROM pim_collections WHERE owner_id = $1 AND kind = $2 AND uri = $3
 `
 
 type CollectionByURIParams struct {
@@ -196,6 +212,7 @@ func (q *Queries) CollectionByURI(ctx context.Context, arg CollectionByURIParams
 		&i.PublishToken,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TaskSections,
 	)
 	return i, err
 }
@@ -236,7 +253,7 @@ const createCollection = `-- name: CreateCollection :one
 
 INSERT INTO pim_collections (owner_id, kind, uri, name, description, color, sort_order, timezone, components, source_url, refresh_seconds)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], $10, $11)
-RETURNING id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at
+RETURNING id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections
 `
 
 type CreateCollectionParams struct {
@@ -288,6 +305,7 @@ func (q *Queries) CreateCollection(ctx context.Context, arg CreateCollectionPara
 		&i.PublishToken,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TaskSections,
 	)
 	return i, err
 }
@@ -379,7 +397,7 @@ func (q *Queries) DeleteUserPimShare(ctx context.Context, arg DeleteUserPimShare
 }
 
 const dueSubscriptions = `-- name: DueSubscriptions :many
-SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at FROM pim_collections
+SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections FROM pim_collections
 WHERE kind = 'subscription' AND (refreshed_at IS NULL OR refreshed_at + make_interval(secs => greatest(refresh_seconds, 300)) <= now())
 ORDER BY refreshed_at NULLS FIRST
 LIMIT $1
@@ -413,6 +431,7 @@ func (q *Queries) DueSubscriptions(ctx context.Context, limit int32) ([]PimColle
 			&i.PublishToken,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TaskSections,
 		); err != nil {
 			return nil, err
 		}
@@ -425,7 +444,7 @@ func (q *Queries) DueSubscriptions(ctx context.Context, limit int32) ([]PimColle
 }
 
 const getCollection = `-- name: GetCollection :one
-SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at FROM pim_collections WHERE id = $1
+SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections FROM pim_collections WHERE id = $1
 `
 
 func (q *Queries) GetCollection(ctx context.Context, id int64) (PimCollection, error) {
@@ -450,6 +469,7 @@ func (q *Queries) GetCollection(ctx context.Context, id int64) (PimCollection, e
 		&i.PublishToken,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TaskSections,
 	)
 	return i, err
 }
@@ -1137,7 +1157,7 @@ func (q *Queries) OldestChange(ctx context.Context, collectionID int64) (int64, 
 }
 
 const ownCollections = `-- name: OwnCollections :many
-SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at FROM pim_collections WHERE owner_id = $1 ORDER BY sort_order, id
+SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections FROM pim_collections WHERE owner_id = $1 ORDER BY sort_order, id
 `
 
 func (q *Queries) OwnCollections(ctx context.Context, ownerID int64) ([]PimCollection, error) {
@@ -1168,6 +1188,7 @@ func (q *Queries) OwnCollections(ctx context.Context, ownerID int64) ([]PimColle
 			&i.PublishToken,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TaskSections,
 		); err != nil {
 			return nil, err
 		}
@@ -1403,6 +1424,20 @@ func (q *Queries) SetRefreshResult(ctx context.Context, arg SetRefreshResultPara
 	return err
 }
 
+const setTaskSections = `-- name: SetTaskSections :exec
+UPDATE pim_collections SET task_sections = $1::text[] WHERE id = $2
+`
+
+type SetTaskSectionsParams struct {
+	Sections []string
+	ID       int64
+}
+
+func (q *Queries) SetTaskSections(ctx context.Context, arg SetTaskSectionsParams) error {
+	_, err := q.db.Exec(ctx, setTaskSections, arg.Sections, arg.ID)
+	return err
+}
+
 const setUserTimezone = `-- name: SetUserTimezone :exec
 UPDATE users SET timezone = $2 WHERE id = $1
 `
@@ -1445,7 +1480,7 @@ func (q *Queries) ShareAccess(ctx context.Context, arg ShareAccessParams) (Share
 }
 
 const sharedCollections = `-- name: SharedCollections :many
-SELECT c.id, c.owner_id, c.kind, c.uri, c.name, c.description, c.color, c.sort_order, c.timezone, c.components, c.sync_token, c.source_url, c.refresh_seconds, c.refreshed_at, c.refresh_error, c.publish_token, c.created_at, c.updated_at, u.username AS owner_name, bool_or(s.writable)::boolean AS writable
+SELECT c.id, c.owner_id, c.kind, c.uri, c.name, c.description, c.color, c.sort_order, c.timezone, c.components, c.sync_token, c.source_url, c.refresh_seconds, c.refreshed_at, c.refresh_error, c.publish_token, c.created_at, c.updated_at, c.task_sections, u.username AS owner_name, bool_or(s.writable)::boolean AS writable
 FROM pim_shares s
 JOIN pim_collections c ON c.id = s.collection_id
 JOIN users u ON u.id = c.owner_id
@@ -1476,6 +1511,7 @@ type SharedCollectionsRow struct {
 	PublishToken   *string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	TaskSections   []string
 	OwnerName      string
 	Writable       bool
 }
@@ -1510,6 +1546,7 @@ func (q *Queries) SharedCollections(ctx context.Context, userID int64) ([]Shared
 			&i.PublishToken,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TaskSections,
 			&i.OwnerName,
 			&i.Writable,
 		); err != nil {
@@ -1543,7 +1580,7 @@ const updateCollection = `-- name: UpdateCollection :one
 UPDATE pim_collections SET name = $1, description = $2, color = $3, sort_order = $4,
     timezone = $5, components = $6::text[], source_url = $7, refresh_seconds = $8, updated_at = now()
 WHERE id = $9
-RETURNING id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at
+RETURNING id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections
 `
 
 type UpdateCollectionParams struct {
@@ -1590,6 +1627,7 @@ func (q *Queries) UpdateCollection(ctx context.Context, arg UpdateCollectionPara
 		&i.PublishToken,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TaskSections,
 	)
 	return i, err
 }
