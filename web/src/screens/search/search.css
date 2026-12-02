@@ -9,6 +9,7 @@
 .search-group-head h2 { font-size: var(--font-size-400); margin: 0; }
 .search-group-head .card-link { display: inline-flex; align-items: center; min-height: var(--click); }
 .search-list .list-main { color: var(--text); text-decoration: none; min-height: 44px; }
-.search-snippet { font-size: var(--font-size-300); color: var(--muted); white-space: normal; }
+/* flex: none: a line never shrinks under the next (WebKit). */
+.search-snippet { flex: none; font-size: var(--font-size-300); color: var(--muted); white-space: normal; }
 .search-snippet mark { background: var(--accent-soft); color: var(--accent-soft-text); border-radius: var(--radius-xs); font-weight: 600; }
 .search-more { justify-content: center; margin-top: 16px; }

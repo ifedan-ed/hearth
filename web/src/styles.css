@@ -428,6 +428,9 @@ select { width: auto; padding-right: 28px; }
 .search-results .result-more { color: var(--accent); font-weight: 600; }
 .search-results .result-all { border-top: 1px solid var(--border); margin-top: 4px; border-radius: 0; }
 .result-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+/* Its lines keep their height: with overflow hidden a line could shrink to
+   nothing in WebKit and the snippet was drawn over the folder line. */
+.result-text > * { flex: none; }
 .result-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-text .muted { font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-snippet { font-size: var(--font-size-300); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
