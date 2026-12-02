@@ -3,7 +3,6 @@ package digest
 import (
 	"bytes"
 	htmltemplate "html/template"
-	"math"
 	"strconv"
 	"strings"
 	texttemplate "text/template"
@@ -17,7 +16,7 @@ import (
 // nothing loaded from elsewhere), in the instance's colour. To is left for
 // the sender to fill in.
 func Render(r *Report) (hmail.Message, error) {
-	v := view{Report: r, Period: period(r.Since, r.Until, r.Zone), Head: r.Color, OnHead: onColor(r.Color), Link: linkColor(r.Color),
+	v := view{Report: r, Period: period(r.Since, r.Until, r.Zone), Head: hmail.Solid(r.Color), OnHead: hmail.OnColor(r.Color), Link: hmail.LinkColor(r.Color),
 		Settings: r.Origin + "/admin/digest"}
 	switch n := len(r.Attention); n {
 	case 0:
@@ -74,55 +73,6 @@ func period(since, until time.Time, loc *time.Location) string {
 		return a.Format("2 January") + " to " + b.Format("2 January 2006")
 	}
 	return strconv.Itoa(a.Day()) + " to " + b.Format("2 January 2006")
-}
-
-// rgb reads #rrggbb; a value that is not one reads as Hearth's blue.
-func rgb(hex string) (r, g, b float64) {
-	if len(hex) == 7 && hex[0] == '#' {
-		if v, err := strconv.ParseUint(hex[1:], 16, 32); err == nil {
-			return float64(v >> 16 & 0xff), float64(v >> 8 & 0xff), float64(v & 0xff)
-		}
-	}
-	return 0, 0x70, 0xad
-}
-
-// luminance is WCAG's relative luminance.
-func luminance(hex string) float64 {
-	lin := func(c float64) float64 {
-		c /= 255
-		if c <= 0.03928 {
-			return c / 12.92
-		}
-		return math.Pow((c+0.055)/1.055, 2.4)
-	}
-	r, g, b := rgb(hex)
-	return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
-}
-
-// contrast is WCAG's contrast ratio of two colours.
-func contrast(a, b string) float64 {
-	la, lb := luminance(a), luminance(b)
-	if la < lb {
-		la, lb = lb, la
-	}
-	return (la + 0.05) / (lb + 0.05)
-}
-
-// onColor is white or near-black, whichever reads better on c.
-func onColor(c string) string {
-	if contrast(c, "#ffffff") >= contrast(c, "#1f1b16") {
-		return "#ffffff"
-	}
-	return "#1f1b16"
-}
-
-// linkColor is c when it reads on white (4.5:1, WCAG AA for text), else
-// a dark blue.
-func linkColor(c string) string {
-	if contrast(c, "#ffffff") >= 4.5 {
-		return c
-	}
-	return "#0b5c8a"
 }
 
 var funcs = map[string]any{

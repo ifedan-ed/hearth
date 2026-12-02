@@ -1915,6 +1915,7 @@ type SigningSetting struct {
 	QtspClientID      string
 	QtspSecretSealed  []byte
 	UpdatedAt         time.Time
+	MailWording       []byte
 }
 
 type Space struct {

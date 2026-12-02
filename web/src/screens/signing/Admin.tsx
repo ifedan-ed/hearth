@@ -2,12 +2,14 @@
 // signing electronically, archive timestamps, how long Hearth keeps its
 // records of signing requests, and a remote signing service (a QTSP,
 // through the Cloud Signature Consortium API) with a check of what it
-// offers (internal/signing/settings.go).
+// offers (internal/signing/settings.go); and the wording of the signing
+// mails, previewed as sent (MailWording.tsx).
 import { useEffect, useState, type FormEvent } from 'react'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
 import { Badge, Button, ErrorText, Loading, toast, useAction } from '../../ui/ui'
 import '../settings/settings.css'
+import { MailWording } from './MailWording'
 import { sapi, type SigningSettings } from './sapi'
 import './signing.css'
 
@@ -69,6 +71,8 @@ export function SigningAdmin() {
       <Period label="Completed requests" value={form.keepCompletedDays} onChange={(d) => set({ keepCompletedDays: d })} />
       <Period label="Declined, cancelled or expired" value={form.keepClosedDays} onChange={(d) => set({ keepClosedDays: d })} />
       <Period label="Identity evidence" value={form.keepEvidenceDays} onChange={(d) => set({ keepEvidenceDays: d })} />
+      <h3>Mail wording</h3>
+      <MailWording mails={data.mails} placeholders={data.placeholders} value={form.mailWording ?? {}} onChange={(mailWording) => set({ mailWording })} />
       <h3>Remote signing service</h3>
       <label className="setting">
         <span className="setting-label"><strong>CSC API address</strong></span>

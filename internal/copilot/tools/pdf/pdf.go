@@ -153,6 +153,9 @@ func (m module) readForm() *tool.Tool {
 				if f.Required {
 					line += ", required"
 				}
+				if w := f.Rules.Words(); w != "" {
+					line += ", takes " + w
+				}
 				if f.ReadOnly {
 					line += ", read only"
 				}
@@ -296,6 +299,12 @@ func fieldValue(f pdfops.PDFFormField, v any) (any, error) {
 		}
 		if f.MaxLen > 0 && len([]rune(s)) > f.MaxLen {
 			return nil, tool.Refuse(fmt.Sprintf("%q takes at most %d characters", f.Name, f.MaxLen))
+		}
+		// The field's rules, as the form's readers enforce them.
+		if f.Rules != nil {
+			if msg := f.Rules.Check(s); msg != "" {
+				return nil, tool.Refuse(fmt.Sprintf("%q: %s", f.Name, msg))
+			}
 		}
 		return s, nil
 	case "checkbox":

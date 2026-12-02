@@ -30,3 +30,4 @@ the `hearth` command, run inside the container.
 20. [Upgrades and migrations](upgrades.md): moving to a new version and what migrations do.
 21. [Troubleshooting](troubleshooting.md): common problems and where to look.
 22. [Regulated use](regulated-use.md): what Hearth does for HIPAA, GDPR and similar rules, and what you must do.
+23. [Signing](signing.md): the signing settings and the wording of the signing mails.

@@ -11,9 +11,7 @@ package signing
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"hearth/internal/db/store"
@@ -112,52 +110,34 @@ func (s *Service) sendMail(ctx context.Context, j mailJob) error {
 		return err
 	}
 	owner, _ := s.userByID(ctx, r.OwnerID)
-	link := s.Link(sg.ID)
-	msg := hmail.Message{To: sg.Email}
-	switch j.What {
-	case "invite", "reminder":
-		msg.Subject = owner.name() + " asks you to sign " + r.Name
-		if j.What == "reminder" {
-			msg.Subject = "Reminder: " + msg.Subject
-		}
-		body := fmt.Sprintf("Hello %s,\n\n%s asks you to sign \"%s\".\n", sg.Name, owner.name(), r.Name)
-		if r.Message != "" {
-			body += "\n" + r.Message + "\n"
-		}
-		body += "\nRead and sign it here:\n" + link + "\n"
-		switch sg.VerifyMethod {
-		case VerifyEmailCode:
-			body += "\nThe page sends a code to this address before it opens the document.\n"
-		case VerifyAccount:
-			body += "\nYou will be asked to sign in to Hearth first.\n"
-		}
-		if r.ExpiresAt != nil {
-			body += "\nThe request closes on " + r.ExpiresAt.UTC().Format("2 January 2006") + ".\n"
-		}
-		msg.Text = body + "\nThe link is yours alone; do not pass it on.\n"
-	case "completed":
-		msg.Subject = "Signed by everyone: " + r.Name
-		msg.Text = fmt.Sprintf("Hello %s,\n\nEveryone has signed \"%s\".\n", sg.Name, r.Name)
-		attached, err := s.attachCopies(ctx, &msg, r.ID, r.Name)
-		if err != nil {
-			return err
-		}
-		if !attached {
-			msg.Text += "\nThe signed document and its signing certificate can be downloaded here:\n" + link + "\n"
-		}
-		if err := s.d.Mailer.Send(ctx, finish(msg)); err != nil {
-			return err
-		}
-		id := sg.ID
-		return s.recordEvent(ctx, r.ID, entry{signer: &id, kind: evCopySent, actor: "Hearth", detail: copyWords(sg.Email, attached)})
-	case "declined", "cancelled", "expired":
-		word := map[string]string{"declined": "was declined", "cancelled": "was cancelled by " + owner.name(), "expired": "has expired"}[j.What]
-		msg.Subject = strings.ToUpper(j.What[:1]) + j.What[1:] + ": " + r.Name
-		msg.Text = fmt.Sprintf("Hello %s,\n\nThe request to sign \"%s\" %s. Nothing more is needed from you.\n", sg.Name, r.Name, word)
+	kind := MailKind(j.What)
+	switch kind {
+	case MailInvite, MailReminder, MailCompleted, MailDeclined, MailCancelled, MailExpired:
 	default:
 		return nil
 	}
-	return s.d.Mailer.Send(ctx, finish(msg))
+	v, err := s.mailFor(ctx, kind, r, owner, sg, s.Link(sg.ID))
+	if err != nil {
+		return err
+	}
+	var files []hmail.Attachment
+	if kind == MailCompleted {
+		if files, err = s.copies(ctx, r.ID, r.Name); err != nil {
+			return err
+		}
+		v.Note = attachedNote(files != nil)
+	}
+	msg, err := v.render(sg.Email)
+	if err != nil {
+		return err
+	}
+	msg.Attachments = files
+	if err := s.d.Mailer.Send(ctx, msg); err != nil || kind != MailCompleted {
+		return err
+	}
+	attached := files != nil
+	id := sg.ID
+	return s.recordEvent(ctx, r.ID, entry{signer: &id, kind: evCopySent, actor: "Hearth", detail: copyWords(sg.Email, attached)})
 }
 
 // sendOwnerMail writes and sends a mail to a request's sender.
@@ -176,57 +156,60 @@ func (s *Service) sendOwnerMail(ctx context.Context, j mailJob) error {
 			return err
 		}
 	}
-	view := s.d.Origin + "/pdf/signing/requests/" + strconv.FormatInt(r.ID, 10)
-	msg := hmail.Message{To: owner.Email}
-	switch j.What {
-	case "paper":
-		msg.Subject = sg.Name + " asks to sign " + r.Name + " on paper"
-		msg.Text = fmt.Sprintf("%s asks to sign \"%s\" on paper instead of electronically. The request stays open.\n\n%s\n", who(sg), r.Name, view)
-	case "declined":
-		msg.Subject = "Declined: " + r.Name
-		msg.Text = fmt.Sprintf("%s declined to sign \"%s\". The request is closed.\n", who(sg), r.Name)
-		if sg.DeclinedReason != "" {
-			msg.Text += "\nTheir reason: " + sg.DeclinedReason + "\n"
-		}
-		msg.Text += "\n" + view + "\n"
-	case "completed":
-		msg.Subject = "Signed by everyone: " + r.Name
-		msg.Text = fmt.Sprintf("Everyone has signed \"%s\". The signed document and its signing certificate are in your files:\n%s\n%s\n",
-			r.Name, r.ResultPath, r.CertificatePath)
-		attached, err := s.attachCopies(ctx, &msg, r.ID, r.Name)
-		if err != nil {
-			return err
-		}
-		if err := s.d.Mailer.Send(ctx, finish(msg)); err != nil {
-			return err
-		}
-		return s.recordEvent(ctx, r.ID, entry{kind: evCopySent, actor: "Hearth", detail: copyWords(owner.Email, attached)})
-	default:
+	kind := map[string]MailKind{"paper": MailPaper, "declined": MailOwnerDeclined, "completed": MailOwnerCompleted}[j.What]
+	if kind == "" {
 		return nil
 	}
-	return s.d.Mailer.Send(ctx, finish(msg))
+	v, err := s.mailFor(ctx, kind, r, owner, sg, s.d.Origin+"/pdf/signing/requests/"+strconv.FormatInt(r.ID, 10))
+	if err != nil {
+		return err
+	}
+	var files []hmail.Attachment
+	if kind == MailOwnerCompleted {
+		if files, err = s.copies(ctx, r.ID, r.Name); err != nil {
+			return err
+		}
+		v.Note = attachedNote(files != nil)
+	}
+	msg, err := v.render(owner.Email)
+	if err != nil {
+		return err
+	}
+	msg.Attachments = files
+	if err := s.d.Mailer.Send(ctx, msg); err != nil || kind != MailOwnerCompleted {
+		return err
+	}
+	attached := files != nil
+	return s.recordEvent(ctx, r.ID, entry{kind: evCopySent, actor: "Hearth", detail: copyWords(owner.Email, attached)})
 }
 
-// attachCopies attaches the signed document and the record to msg when
-// they are small enough to travel by mail.
-func (s *Service) attachCopies(ctx context.Context, msg *hmail.Message, id int64, name string) (bool, error) {
+// copies are the signed document and its record as attachments when
+// they are small enough to travel by mail (nil otherwise: the mail's
+// button opens them).
+func (s *Service) copies(ctx context.Context, id int64, name string) ([]hmail.Attachment, error) {
 	d, err := s.q.SignRequestDoc(ctx, id)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	rec, err := s.q.SignRequestRecord(ctx, id)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	if len(d.Doc)+len(rec.Record) > mailAttachLimit || len(rec.Record) == 0 {
-		return false, nil
+		return nil, nil
 	}
-	msg.Attachments = []hmail.Attachment{
+	return []hmail.Attachment{
 		{Name: name + " (signed).pdf", Type: "application/pdf", Data: d.Doc},
 		{Name: name + " (signing certificate).pdf", Type: "application/pdf", Data: rec.Record},
+	}, nil
+}
+
+// attachedNote is the line a completed mail carries about its copies.
+func attachedNote(attached bool) string {
+	if attached {
+		return "The signed document and its signing certificate are attached."
 	}
-	msg.Text += "\nThe signed document and its signing certificate are attached.\n"
-	return true, nil
+	return "The signed document and its signing certificate are too large to attach: the button opens them."
 }
 
 // copyWords is the trail's note of a copy mailed.
@@ -235,12 +218,6 @@ func copyWords(to string, attached bool) string {
 		return "Signed document and signing certificate mailed to " + to + " as attachments"
 	}
 	return "Download link for the signed document and signing certificate mailed to " + to
-}
-
-// finish adds Hearth's signature to a mail.
-func finish(m hmail.Message) hmail.Message {
-	m.Text += "\n-- \nHearth\n"
-	return m
 }
 
 // schedule sets a request's reminders and expiry on the scheduler.

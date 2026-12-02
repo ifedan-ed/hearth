@@ -43,6 +43,8 @@ export const sapi = {
   settings: () => api<SigningSettings>('GET', '/admin/signing'),
   setSettings: (body: Schemas['SigningSettingsInput']) => api<SigningSettings>('PUT', '/admin/signing', body),
   checkQTSP: () => api<Schemas['QTSPCheck']>('POST', '/admin/signing/qtsp-check'),
+  previewMail: (kind: MailKind, wording: Schemas['Wording']) =>
+    api<{ subject: string; html: string; text: string }>('POST', '/admin/signing/mail-preview', { kind, wording }),
 }
 
 export type SigningSettings = Schemas['SigningSettingsView']
@@ -79,3 +81,6 @@ export const fieldWords: Record<FieldKind, string> = { signature: 'Signature', i
 
 export type FileRef = Schemas['FileRef']
 export const fileRef = (id: number) => api<FileRef>('GET', `/signing/file?id=${id}`)
+
+// MailKind is one of the signing mails (internal/signing mailtpl.go).
+export type MailKind = Schemas['MailText']['kind']

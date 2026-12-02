@@ -53,3 +53,11 @@
    text editor's too, styled there once that editor has loaded. */
 .pdf-te-strip:has(> .pdf-form-bar) { padding: 0; border: 0; }
 .pdf-form-bar { padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface); }
+
+/* A text field's rules (FieldRules.tsx): a line that sums them up and
+   opens their settings. */
+.pdf-rules { display: flex; flex-direction: column; gap: 8px; }
+.pdf-rules > .pdf-acc { display: flex; align-items: center; gap: 8px; width: 100%; }
+.pdf-rules > .pdf-acc > .muted { flex: 1; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-rules .field-row > .field { flex: 1; min-width: 0; }
+.pdf-rules select { width: 100%; }
