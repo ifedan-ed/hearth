@@ -190,6 +190,10 @@ test('spaces: the empty home offers New space', async ({ page, baseURL }, info) 
   await makeUser(baseURL!, fresh, { displayName: 'Esme Empty' })
   await signIn(page, fresh, password)
   await signedIn(page)
+  // Spaces open to everyone that other tests made are readable by anyone,
+  // so the list is held empty here, as it is on a server with none.
+  const list = '**/api/v1/spaces'
+  await page.route(list, (r) => r.request().method() === 'GET' ? r.fulfill({ json: { spaces: [], approvals: 0 } }) : r.fallback())
   await page.goto('/spaces')
   const empty = page.locator('.empty', { hasText: 'No spaces yet' })
   await expect(empty).toBeVisible()
@@ -201,6 +205,7 @@ test('spaces: the empty home offers New space', async ({ page, baseURL }, info) 
   await d.getByRole('button', { name: 'Create' }).click()
   await expect(page.getByRole('heading', { name: `First ${fresh}`, level: 1 })).toBeVisible()
   // Back on the home, the space is listed and New space is in the header.
+  await page.unroute(list)
   await page.goto('/spaces')
   await expect(page.locator('.space-card', { hasText: `First ${fresh}` })).toBeVisible()
   await expect(page.locator('.page-action').getByRole('button', { name: 'New space' })).toBeVisible()
