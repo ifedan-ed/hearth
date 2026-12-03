@@ -14,7 +14,9 @@
 /* The header above every screen of a space. */
 .space-header { border-bottom: 1px solid var(--border); }
 .space-hub { display: flex; align-items: center; gap: 4px 16px; flex-wrap: wrap; padding: 6px 16px; background: var(--accent-soft); color: var(--accent-soft-text); font-size: var(--font-size-300); }
-.space-hub a { color: inherit; }
+/* Links as flex items, centred with the hub's name (a phone's touch
+   rule made them taller than the row and they sat high). */
+.space-hub a { color: inherit; display: inline-flex; align-items: center; }
 .space-hub a:hover { text-decoration: underline; }
 .space-hub-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .space-head-row { display: flex; align-items: center; gap: 12px; padding: 10px 16px 10px 8px; min-height: 64px; }
@@ -26,6 +28,11 @@
 .space-search { display: flex; align-items: center; gap: 6px; border: 1px solid var(--border-max); border-radius: var(--radius-pill); padding: 0 12px; min-height: 34px; width: min(280px, 40vw); color: var(--muted); }
 .space-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .space-search input { border: 0; background: transparent; flex: 1; min-width: 0; min-height: 32px; color: var(--text); outline: none; }
+/* The phone's way to search (the field is hidden there), and the search
+   screen's own field, wider and as tall as a touch target. */
+.space-search-btn { display: none; }
+.space-search.in-page { width: 100%; max-width: 560px; min-height: var(--click); margin: 0 0 12px; }
+.space-search.in-page input { min-height: calc(var(--click) - 2px); }
 .space-topnav { display: flex; gap: 4px 20px; flex-wrap: wrap; padding: 0 16px 10px 72px; }
 .space-topnav a { padding: 6px 0; font-weight: 500; border-bottom: 2px solid transparent; }
 .space-topnav a:hover { border-bottom-color: var(--accent); }
@@ -34,7 +41,15 @@
 .space-page { width: 100%; max-width: 1200px; padding: 12px 24px 64px; }
 .space-page.wide { max-width: none; }
 .space-page-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 48px; margin-bottom: 8px; }
-.space-page-head h2 { flex: 1; min-width: 0; font-size: var(--font-size-500); overflow-wrap: anywhere; }
+/* The title keeps 12rem before the actions wrap under it: with a bare
+   flex: 1 a phone squeezed it to a letter a line ("J o b s"). */
+.space-page-head h2 { flex: 1 1 12rem; min-width: 0; font-size: var(--font-size-500); overflow-wrap: anywhere; }
+/* A quiet head (SpacePage quiet): the title for screen readers only, the
+   actions at the right, and no room at all when there are none. */
+.space-page-head.quiet { justify-content: flex-end; }
+.space-page-head.empty { min-height: 0; margin: 0; }
+/* An on/off action (the alert bell) shows on in the accent. */
+.space-page-actions .icon-btn[aria-pressed='true'] { color: var(--accent); }
 .space-page-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* The Spaces home: space cards and the news feed. */
@@ -47,7 +62,9 @@
 .news-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 .news-card { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
 .news-card:hover { box-shadow: var(--shadow-sm); border-color: var(--border-dark); }
-.news-card img, .news-card .news-noimg { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--accent-soft); display: grid; place-items: center; color: var(--accent); }
+/* A post with no picture gets a quiet neutral band, never a block of
+   the accent ("Surfaces": the primary colour is no large background). */
+.news-card img, .news-card .news-noimg { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--surface-2); display: grid; place-items: center; color: var(--muted); }
 .news-card-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 4px; }
 .news-card-body h3 { font-size: var(--font-size-400); line-height: 1.3; }
 .news-card-body p { margin: 0; color: var(--muted); font-size: var(--font-size-300); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -84,16 +101,21 @@
 .space-hits li { padding: 10px 0; border-bottom: 1px solid var(--border); display: flex; gap: 12px; align-items: flex-start; }
 .space-hits .hit-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .space-hits a { font-weight: 600; }
+.space-hits .hit-snippet { color: var(--muted); font-size: var(--font-size-300); }
 
 @media (max-width: 719px) {
   .dialog .field-row { flex-wrap: wrap; }
   .dialog .field-row select { max-width: 100%; }
-  .space-head-row { flex-wrap: wrap; padding-right: 16px; }
-  .space-logo.big { width: 36px; height: 36px; font-size: var(--font-size-400); }
-
-  /* 16 px gutters (docs/design.md, "Phone", rule 10): the row's 8 px
-     is for the navigation's button, whose icon sits further in. */
-  .space-search { order: 3; width: calc(100% - 8px); margin-left: 8px; }
+  /* One row: the toggle, the mark, the name on one line, search. The
+     row's 8 px at each end are for the buttons, whose icons sit further
+     in (16 px gutters, docs/design.md, "Phone", rule 10). */
+  .space-head-row { gap: 8px; padding: 4px 8px; min-height: 56px; }
+  .space-logo.big { width: 32px; height: 32px; font-size: var(--font-size-400); }
+  .space-title { font-size: var(--font-size-400); }
+  .space-title a { display: block; min-height: 0; line-height: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .space-sub { display: none; }
+  .space-search:not(.in-page) { display: none; }
+  .space-search-btn { display: inline-grid; }
   .space-topnav { padding-left: 16px; }
   .space-page { padding: 8px 16px 48px; }
 }

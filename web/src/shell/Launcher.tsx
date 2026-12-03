@@ -72,12 +72,13 @@ export function Launcher({ boot, apps, groups, recent, current, badges, sheet, c
   ]), [term, apps, recentFiles, remote])
   // The apps as the grid shows them: the first of the person's order, or
   // (all) one group after another, the person's order inside each. The
-  // open app is always among the first, in the last place if need be.
+  // everyday apps (HearthModule.everyday) and the open app are always
+  // among the first, in the last places if need be, in the person's order.
   const tiles = useMemo(() => {
     if (all) return [...apps.filter((a) => !a.group), ...groups.flatMap((g) => g.apps)]
     const first = apps.slice(0, FIRST)
-    const open = apps.find((a) => a.id === current?.id)
-    return open && !first.includes(open) ? [...first.slice(0, FIRST - 1), open] : first
+    const kept = apps.filter((a) => (a.everyday || a.id === current?.id) && !first.includes(a))
+    return kept.length ? [...first.slice(0, FIRST - kept.length), ...kept] : first
   }, [all, apps, groups, current])
 
   // A panel: the find field takes the focus. A phone's sheet: its Close

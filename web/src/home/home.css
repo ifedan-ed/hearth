@@ -79,6 +79,9 @@
 .hm-list { display: flex; flex-direction: column; }
 .hm-line, .hm-event, .hm-task { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 8px; margin: 0 -8px; border-radius: var(--radius-sm); }
 .hm-line:hover, .hm-event:hover, .hm-task:hover { background: var(--surface-2); }
+/* A space's mark in Your spaces: its first letter on the accent, a small
+   mark as Spaces draws it (parts.tsx, SpaceList). */
+.hm-space-mark { width: 28px; height: 28px; display: grid; place-items: center; flex: none; border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-text); font-weight: 600; font-size: var(--font-size-300); }
 .hm-day + .hm-day { margin-top: 10px; }
 .hm-time { width: 62px; flex: none; font-size: var(--font-size-300); color: var(--muted); font-variant-numeric: tabular-nums; }
 .hm-event > i { width: 4px; align-self: stretch; margin: 6px 0; border-radius: var(--radius-xs); flex: none; }

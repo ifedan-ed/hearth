@@ -517,7 +517,6 @@ function Cards({ store, cols, view, onOpen, canAdd, onAdd, sel, label }: {
 }) {
   const ref = useRef<HTMLDivElement | null>(null)
   const { ref: selRef, ...selProps } = sel.listProps
-  const H = 88
   const [top, setTop] = useState(0)
   const [height, setHeight] = useState(800)
   useEffect(() => {
@@ -528,12 +527,16 @@ function Cards({ store, cols, view, onOpen, canAdd, onAdd, sel, label }: {
     el.addEventListener('scroll', f, { passive: true })
     return () => el.removeEventListener('scroll', f)
   }, [])
-  const first = Math.max(0, Math.floor(top / H) - 6)
-  const last = Math.min(store.total, Math.ceil((top + height) / H) + 6)
-  useEffect(() => { store.want(first, last) }, [first, last, store])
   const title = cols[0]
   const picked = (view?.settings?.cards?.length ? view.settings.cards : cols.slice(1, 4).map((c) => c.key))
   const fields = picked.map((k) => cols.find((c) => c.key === k)).filter((c): c is GridCol => !!c).slice(0, 3)
+  // A card's height from what it shows (tables.css sets these lines): the
+  // padding, the title's line, a line and a gap per field, and the 8 px
+  // between cards. A fixed 88 px cut a card of three fields mid-line.
+  const H = 20 + 24 + fields.length * 22 + 8
+  const first = Math.max(0, Math.floor(top / H) - 6)
+  const last = Math.min(store.total, Math.ceil((top + height) / H) + 6)
+  useEffect(() => { store.want(first, last) }, [first, last, store])
   const cards = []
   for (let i = first; i < last; i++) {
     const r = store.at(i)

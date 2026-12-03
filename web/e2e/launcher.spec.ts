@@ -212,6 +212,9 @@ test('the apps opened last lead it; the order, hidden apps and the Spaces rule h
   expect((await tiles(page))[0]).toBe('Notes')
   const first = (await tiles(page)).filter((t) => named.includes(t))
   expect(first).toEqual(named.slice(0, first.length))
+  // Spaces, which the team brought, is among the first tiles though their
+  // order does not name it (an everyday app, HearthModule.everyday).
+  expect(await tiles(page)).toContain('Spaces')
   const now = await allTiles(page)
   expect(now).not.toContain('Calendar')
   expect(now).toContain('Spaces')

@@ -363,11 +363,14 @@ func TestMailShares(t *testing.T) {
 	on := newEnv(t, true)
 	dan = on.user("dan", "user")
 	on.write(dan, "/m.txt", "m")
-	s, err := on.sh.Create(on.ctx, dan, shares.Request{Path: "/m.txt", Type: shares.TypeEmail, WithText: "Ann <Ann@Hospital.org>", Password: str("pw")})
+	// The password is long and odd enough that the link's random token
+	// cannot hold it: with "pw" a token that happened to contain it
+	// failed the check below (GitHub run 46977921720).
+	s, err := on.sh.Create(on.ctx, dan, shares.Request{Path: "/m.txt", Type: shares.TypeEmail, WithText: "Ann <Ann@Hospital.org>", Password: str("Quartz-Lantern-58")})
 	if err != nil || s.With != "ann@hospital.org" {
 		t.Fatalf("mail share: %+v %v", s, err)
 	}
-	if len(on.mail.sent) != 1 || !strings.Contains(on.mail.sent[0].Text, s.URL) || strings.Contains(on.mail.sent[0].Text, "pw") {
+	if len(on.mail.sent) != 1 || !strings.Contains(on.mail.sent[0].Text, s.URL) || strings.Contains(on.mail.sent[0].Text, "Quartz-Lantern-58") {
 		t.Fatalf("mail: %+v", on.mail.sent)
 	}
 	if _, err := on.sh.Create(on.ctx, dan, shares.Request{Path: "/m.txt", Type: shares.TypeEmail, WithText: "not an address"}); err == nil {

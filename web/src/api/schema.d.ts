@@ -10828,7 +10828,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Who is in a space, with their roles */
+        /** Who is in a space: its people with their roles, and the grants that put them there */
         get: operations["space-members"];
         put?: never;
         post?: never;
@@ -13946,9 +13946,6 @@ export interface components {
         "BodyStruct { Hits ListSpaceHit \"json:\\\"hits\\\"\" }Body": {
             hits: components["schemas"]["SpaceHit"][];
         };
-        "BodyStruct { Members ListGrant \"json:\\\"members\\\"\" }Body": {
-            members: components["schemas"]["Grant"][];
-        };
         "BodyStruct { News ListNewsItem \"json:\\\"news\\\"\" }Body": {
             news: components["schemas"]["NewsItem"][];
         };
@@ -15988,6 +15985,8 @@ export interface components {
             /** @description What others share with one, newest change first */
             shared?: components["schemas"]["FileItem"][];
             sharing?: components["schemas"]["SharingOut"];
+            /** @description The spaces one is in, by name: a tap away from Home */
+            spaces?: components["schemas"]["HomeSpace"][];
             started: components["schemas"]["Started"];
             storage?: components["schemas"]["StorageUse"];
             /** @description Open tasks, the soonest due first */
@@ -16002,6 +16001,13 @@ export interface components {
             /** Format: date-time */
             lastSeen: string;
             userAgent: string;
+        };
+        HomeSpace: {
+            isHub: boolean;
+            /** @enum {string} */
+            kind: "team" | "communication";
+            slug: string;
+            title: string;
         };
         HubMark: {
             anchor: unknown;
@@ -17070,6 +17076,10 @@ export interface components {
         MemberInputBody: {
             /** @enum {string} */
             role: "owner" | "admin" | "member";
+        };
+        MemberList: {
+            members: components["schemas"]["Grant"][];
+            people: components["schemas"]["ScopeMember"][];
         };
         MergeInputBody: {
             /** @description The first is kept */
@@ -19822,6 +19832,14 @@ export interface components {
         };
         ScimTokenOutputBody: {
             token: string;
+        };
+        ScopeMember: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            level: "read" | "edit" | "full";
+            name: string;
+            username: string;
         };
         Search: {
             found: components["schemas"]["Found"][];
@@ -46840,7 +46858,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BodyStruct { Members ListGrant \"json:\\\"members\\\"\" }Body"];
+                    "application/json": components["schemas"]["MemberList"];
                 };
             };
             /** @description Error */
