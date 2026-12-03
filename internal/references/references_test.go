@@ -98,6 +98,11 @@ func newWorld(t *testing.T) *world {
 			file = "efetch.xml"
 		case strings.HasSuffix(r.URL.Path, "/esearch.fcgi"):
 			file = "esearch.json"
+			if strings.Contains(q.Get("term"), "rheumatik") {
+				file = "esearch-empty.json"
+			}
+		case strings.HasSuffix(r.URL.Path, "/espell.fcgi"):
+			file = "espell.xml"
 		case strings.HasSuffix(r.URL.Path, "/esummary.fcgi"):
 			file = "esummary.json"
 		case strings.HasPrefix(r.URL.Path, "/idconv"):

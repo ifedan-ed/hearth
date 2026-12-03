@@ -19371,6 +19371,7 @@ export interface components {
         };
         RefPubMedResults: {
             papers: components["schemas"]["RefPaper"][];
+            suggestion?: string;
             /** Format: int64 */
             total: number;
             translation?: string;

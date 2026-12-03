@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"hearth/internal/csl"
+	"hearth/internal/ncbi"
 )
 
 // Tests for collections as folders, duplicates and merging
@@ -399,5 +400,33 @@ func TestPubMedAbstracts(t *testing.T) {
 	}
 	if _, err := w.s.PubMedAbstracts(context.Background(), w.dan, make([]string, 101)); err == nil {
 		t.Fatal("101 abstracts asked for at once")
+	}
+}
+
+func TestPubMedSpellingOnlyWhenFew(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	spelled := func() int {
+		n := 0
+		for _, c := range w.calls {
+			if strings.Contains(c, "/espell.fcgi") {
+				n++
+			}
+		}
+		return n
+	}
+	// Plenty found: no spelling request.
+	r, err := w.s.PubMed(ctx, w.dan, ncbi.Query{Terms: "asthma"})
+	if err != nil || r.Suggestion != "" || spelled() != 0 {
+		t.Fatalf("a full search asked for a spelling: %+v %v", r.Suggestion, err)
+	}
+	// Nothing found: PubMed's spelling is offered.
+	r, err = w.s.PubMed(ctx, w.dan, ncbi.Query{Terms: "rheumatik hart desease childen"})
+	if err != nil || r.Total != 0 || r.Suggestion != "rheumatic heart disease children" || spelled() != 1 {
+		t.Fatalf("empty search %+v %v", r, err)
+	}
+	// A later page never asks.
+	if _, err := w.s.PubMed(ctx, w.dan, ncbi.Query{Terms: "rheumatik hart", Offset: 20}); err != nil || spelled() != 1 {
+		t.Fatalf("a later page asked for a spelling: %v", err)
 	}
 }
