@@ -63,8 +63,14 @@ test('search, theme and navigation', async ({ page, baseURL }, info) => {
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Account menu' })).toBeFocused()
   await openUserMenu(page)
+  // The switch shows the theme at once and saves it in the background
+  // (lib/theme.ts: the settings read, then written): wait for the write,
+  // or the navigation below can cut it off and the page comes back in
+  // the old theme (failed so on GitHub's runners).
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/v1/me/theming') && r.request().method() === 'PUT')
   await page.getByRole('button', { name: 'Dark' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  expect((await saved).ok()).toBe(true)
   await page.keyboard.press('Escape')
   await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')

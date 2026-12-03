@@ -63,6 +63,12 @@ due tomorrow at 9:00 in the section Phone, with Priority 1.
 > of next week. A time alone is today's, or tomorrow's once it has
 > passed.
 
+`#` and `/` take only a list or section that already exists; any other
+word stays in the title. Each kind is read once, and a repeat brings its
+own first date: in "Pay rent fri every month", the date is read and
+"every month" stays in the title, so write "Pay rent every month" or
+set the repeat in the task's details.
+
 ## Sections
 
 A list can be divided into sections. Select Add section under a list's
