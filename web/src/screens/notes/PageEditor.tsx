@@ -15,6 +15,7 @@ import { prosemirrorJSONToYDoc } from '@tiptap/y-tiptap'
 import * as Y from 'yjs'
 import { ApiError } from '../../api/client'
 import { on } from '../../lib/events'
+import { openMailto } from '../../lib/mailtoLinks'
 import { navigate } from '../../lib/router'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { NavToggle } from '../../ui/layout'
@@ -157,7 +158,12 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
           }, () => toast('That page could not be opened'))
           return true
         }
-        if (/^https?:|^mailto:/.test(href) && (e.ctrlKey || e.metaKey || !page.canEdit)) {
+        if (/^mailto:/i.test(href) && (e.ctrlKey || e.metaKey || !page.canEdit)) {
+          // Hearth's composer, as everywhere (lib/mailtoLinks.ts).
+          openMailto(href, e.ctrlKey || e.metaKey)
+          return true
+        }
+        if (/^https?:/.test(href) && (e.ctrlKey || e.metaKey || !page.canEdit)) {
           window.open(href, '_blank', 'noopener')
           return true
         }

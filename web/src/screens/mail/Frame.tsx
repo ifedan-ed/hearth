@@ -5,7 +5,9 @@
 // The frame grows to its content's height, and wide newsletters are
 // scaled down to fit instead of scrolling sideways.
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { followMailtoLinks, openMailto } from '../../lib/mailtoLinks'
 import { Icon } from '../../ui/icons'
+import { composeFromMailto } from './core/composer'
 import { fillFrame, prepareHtml, prepareText, type FrameTheme } from './core/html'
 import { client } from './core/state'
 import type { Email } from './core/types'
@@ -56,6 +58,7 @@ export function Frame({ email }: { email: Email }) {
     const el = ref.current
     if (!el) return
     let resize: ResizeObserver | null = null
+    let stopLinks: (() => void) | null = null
     let lastWidth = 0
     const fit = () => {
       const doc = el.contentDocument
@@ -81,6 +84,12 @@ export function Frame({ email }: { email: Email }) {
       const doc = el.contentDocument
       if (!doc?.body || doc.URL === 'about:blank') return
       fillFrame(doc, body, theme())
+      // A mailto: link in the message opens the composer here (in a new
+      // tab with Ctrl or the middle button), never the system's mail
+      // program: the frame is a document of its own, so the shell's
+      // listener does not hear it.
+      stopLinks?.()
+      stopLinks = followMailtoLinks(doc, (link, newTab) => (newTab ? openMailto(link, true) : void composeFromMailto(link)))
       resize?.disconnect()
       lastWidth = 0
       fit()
@@ -95,6 +104,7 @@ export function Frame({ email }: { email: Email }) {
     return () => {
       el.removeEventListener('load', fill)
       resize?.disconnect()
+      stopLinks?.()
     }
   }, [body, remote])
 

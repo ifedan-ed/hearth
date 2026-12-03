@@ -52,8 +52,7 @@ export function defaultMailbox(): string {
   return (live.find((a) => a.native) ?? live[0])?.id ?? ''
 }
 
-export function compose(to: { name: string | null, email: string }[] = []) {
-  const acct = defaultAccount()
+export function compose(to: { name: string | null, email: string }[] = [], acct = defaultAccount()) {
   const a = account(acct)
   const identity = pickIdentity(a?.identities ?? [], null, a?.username ?? '')
   const draft = emptyDraft(acct, identity)
@@ -63,19 +62,27 @@ export function compose(to: { name: string | null, email: string }[] = []) {
 }
 
 /**
- * Open the composer from a mailto: link: recipients, subject and body as
- * the link gives them, the body above the signature.
+ * Open the composer from a mailto: link (core/mailto.ts): recipients,
+ * subject, the message it answers and the body as the link gives them,
+ * the body's lines above the signature. It comes from the person's
+ * default mailbox, whichever one is in view: a link is clicked anywhere
+ * in Hearth, or in another program.
  */
 export function composeFromMailto(link: string): boolean {
   const fields = parseMailto(link)
   if (!fields) return false
-  compose(fields.to)
+  compose(fields.to, defaultMailbox())
   const d = composer.draft
   d.cc = fields.cc
   d.bcc = fields.bcc
   d.subject = fields.subject
+  if (fields.inReplyTo.length) {
+    d.inReplyTo = fields.inReplyTo
+    d.references = fields.inReplyTo
+  }
   if (fields.body) {
-    const body = fields.body.split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
+    // A blank line parts paragraphs; a single line break stays one.
+    const body = fields.body.split('\n\n').map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
     d.html = body + d.html.replace(/^<p><\/p>/, '')
   }
   composer.generation++

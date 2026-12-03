@@ -6,17 +6,18 @@
 // chose), and a page of fifty messages draws in well under a frame.
 import { Fragment, memo, type ReactNode } from 'react'
 
-const LINK = /\bhttps?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]/g
+const LINK = /\b(?:https?:\/\/|mailto:)[^\s<>()]+[^\s<>().,;:!?'"]/gi
 const INLINE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\n]+\*|_[^_\n]+_)/g
 
 function links(s: string, key: string): ReactNode[] {
   const out: ReactNode[] = []
   let at = 0
   for (const m of s.matchAll(LINK)) {
-    // LINK matches http and https addresses only, so nothing else (a
-    // javascript: address) can become a link.
+    // LINK matches http, https and mailto: addresses only, so nothing
+    // else (a javascript: address) can become a link. A mailto: link
+    // opens Hearth's composer (lib/mailtoLinks.ts).
     if (m.index > at) out.push(s.slice(at, m.index))
-    out.push(<a key={`${key}l${m.index}`} href={m[0]} target="_blank" rel="noopener noreferrer">{m[0]}</a>)
+    out.push(<a key={`${key}l${m.index}`} href={m[0]} target={/^mailto:/i.test(m[0]) ? undefined : '_blank'} rel="noopener noreferrer">{m[0]}</a>)
     at = m.index + m[0].length
   }
   if (at < s.length) out.push(s.slice(at))

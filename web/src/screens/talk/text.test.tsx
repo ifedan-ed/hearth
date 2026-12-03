@@ -1,5 +1,5 @@
-// A message's text: the shortcuts people type, links only for http and
-// https, and nothing a sender writes becoming markup.
+// A message's text: the shortcuts people type, links only for http,
+// https and mailto:, and nothing a sender writes becoming markup.
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { MessageText, plainText } from './text'
@@ -15,6 +15,10 @@ describe('MessageText', () => {
   it('links http and https only, without the trailing stop', () => {
     expect(html('see https://example.org/a.')).toBe('see <a href="https://example.org/a" target="_blank" rel="noopener noreferrer">https://example.org/a</a>.')
     expect(html('javascript:alert(1)')).toBe('javascript:alert(1)')
+  })
+  it('links a whole mailto: link, for the composer', () => {
+    const link = 'mailto:a@x.org,b@y.org?cc=c@z.org&subject=Caf%C3%A9%20%26%20more&body=1+1%0D%0A2'
+    expect(html(`write ${link}.`)).toBe(`write <a href="${link.replace(/&/g, '&amp;')}" rel="noopener noreferrer">${link.replace(/&/g, '&amp;')}</a>.`)
   })
   it('gives a list line without the marks', () => {
     expect(plainText('Hi **Bold** _it_ ~~x~~ `c`\nnext')).toBe('Hi Bold it x c next')

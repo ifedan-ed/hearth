@@ -584,7 +584,8 @@ mailbox.
 - Search by words and by meaning, fused into one ranking; similar
   messages; mail in Hearth's search box and in the one search of
   everything ("Search everything" below).
-- Hearth can be the browser's handler for mailto: links.
+- mailto: links anywhere in Hearth open its composer with every field the
+  link gives (RFC 6068), and Hearth can be the browser's handler for them.
 
 Mail is part of Hearth's one search index, like files: on for everyone,
 and each person can switch the search of their own mail off in Settings,
