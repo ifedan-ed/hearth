@@ -148,7 +148,7 @@ test('links clicked in a mail and in Files open the composer from the default ma
   expect(got.subject).toBe(subject)
   expect(got.text.split('\n').slice(0, 3)).toEqual(['Line one & two', 'Line 2 = ü', 'Line 3 🎉'])
   expect(got.raw).toMatch(new RegExp(`^In-Reply-To: <orig-${mark}@example.org>`, 'mi'))
-  expect(got.raw).toMatch(new RegExp(`^Cc: ${d.replace(/[.+]/g, '\\$&')}`, 'mi'))
+  expect(got.raw).toMatch(new RegExp(`^Cc: <?${d.replace(/[.+]/g, '\\$&')}>?\\r?$`, 'mi'))
   expect(got.raw).not.toMatch(new RegExp(e.replace(/[.+]/g, '\\$&')))
 
   // A Markdown file in Files: the shell's listener takes the link.
