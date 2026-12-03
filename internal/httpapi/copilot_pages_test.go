@@ -1,6 +1,8 @@
 package httpapi_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"io"
 	"strings"
@@ -162,6 +164,24 @@ func TestCopilotChartData(t *testing.T) {
 	}
 	if got := e.toolResults(chat); !strings.Contains(got, "North") || !strings.Contains(got, "2700") || !strings.Contains(got, "sales.csv") {
 		t.Fatalf("result: %s", got)
+	}
+	// A sheet of a workbook, its empty cell keeping the columns in place.
+	var book bytes.Buffer
+	zw := zip.NewWriter(&book)
+	for name, body := range map[string]string{
+		"xl/workbook.xml":      `<workbook><sheets><sheet name="Sales"/></sheets></workbook>`,
+		"xl/sharedStrings.xml": `<sst><si><t>Region</t></si><si><t>Units</t></si><si><t>Sales</t></si><si><t>North</t></si><si><t>South</t></si></sst>`,
+		"xl/worksheets/sheet1.xml": `<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row>` +
+			`<row r="2"><c r="A2" t="s"><v>3</v></c><c r="C2"><v>4100</v></c></row><row r="3"><c r="A3" t="s"><v>4</v></c><c r="B3"><v>2</v></c><c r="C3"><v>900</v></c></row></sheetData></worksheet>`,
+	} {
+		f, _ := zw.Create(name)
+		_, _ = f.Write([]byte(body))
+	}
+	_ = zw.Close()
+	must(t, al.do("PUT", "/api/v1/files/content?path=/sales.xlsx", book.Bytes()), 200)
+	al.ask(chat, call("chart_data", map[string]any{"path": "/sales.xlsx", "sheet": "Sales", "type": "bar_chart", "x": "Region", "y": []string{"Sales"}, "title": "Workbook sales"}))
+	if got := e.toolResults(chat); !strings.Contains(got, "North 4100") || !strings.Contains(got, "South 900") {
+		t.Fatalf("workbook result: %s", got)
 	}
 	bo, _ := e.person("bob")
 	bt := bo.ask(0, call("chart_data", map[string]any{"path": "/sales.csv", "type": "bar_chart", "x": "Region", "y": []string{"Sales"}, "title": "x"}))

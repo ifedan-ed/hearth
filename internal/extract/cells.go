@@ -64,14 +64,20 @@ func Workbook(data []byte) ([]Sheet, error) {
 	}
 	var out []Sheet
 	total := 0
-	for _, s := range sheetRefs(wb) {
+	numberedParts := numbered(z, "xl/worksheets/sheet")
+	for i, s := range sheetRefs(wb) {
 		t, ok := targets[s.rel]
-		if !ok {
-			continue
-		}
 		// Targets are relative to xl/, or absolute from the package root.
 		name := path.Join("xl", t)
-		if strings.HasPrefix(t, "/") {
+		switch {
+		case !ok && i < len(numberedParts):
+			// A workbook without its relationships part (some writers
+			// leave it out): the sheets are sheet1.xml, sheet2.xml and on
+			// in workbook order, as every writer names them.
+			name = numberedParts[i]
+		case !ok:
+			continue
+		case strings.HasPrefix(t, "/"):
 			name = strings.TrimPrefix(t, "/")
 		}
 		x, err := open(z, name)
@@ -158,6 +164,9 @@ func sheetCells(data []byte, shared []string, limit int) ([]Cell, error) {
 	var val, formula strings.Builder
 	kind := ""
 	in := "" // the element whose text is being read: v, f or t
+	// row and col are the place of the cell being read, from zero: a
+	// cell or row without its r attribute follows the one before.
+	row, col := -1, -1
 	for {
 		tok, err := d.Token()
 		if err != nil {
@@ -166,17 +175,31 @@ func sheetCells(data []byte, shared []string, limit int) ([]Cell, error) {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			switch t.Name.Local {
+			case "row":
+				row, col = row+1, -1
+				for _, a := range t.Attr {
+					if n, err := strconv.Atoi(a.Value); a.Name.Local == "r" && err == nil && n >= 1 {
+						row = n - 1
+					}
+				}
 			case "c":
 				cur, kind = Cell{}, ""
 				val.Reset()
 				formula.Reset()
+				col++
 				for _, a := range t.Attr {
 					switch a.Name.Local {
 					case "r":
 						cur.Ref = a.Value
+						if r, c, ok := cellPlace(a.Value); ok {
+							row, col = r, c
+						}
 					case "t":
 						kind = a.Value
 					}
+				}
+				if cur.Ref == "" && row >= 0 {
+					cur.Ref = cellRef(row, col)
 				}
 			case "v", "f", "t":
 				in = t.Name.Local
