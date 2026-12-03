@@ -126,7 +126,9 @@ export function FolderMenu({ folder, at, onClose, onChange }: { folder: ChatFold
   }
   if (dialog === 'project') return <Project folder={folder} onClose={onClose} onDone={() => { onChange(); onClose() }} />
   return (
-    <RowMenu at={at} close={() => { if (!opening.current) onClose() }} actions={[
+    // RowMenu closes before it runs the pick: the check waits for the
+    // pick to have said whether it opens a dialog.
+    <RowMenu at={at} close={() => queueMicrotask(() => { if (!opening.current) onClose() })} actions={[
       { label: 'New chat', icon: 'plus', run: () => navigate(`/copilot?folder=${folder.id}`) },
       { label: 'Project', icon: 'settings', run: open('project') },
       { label: 'Rename', icon: 'pencil', run: open('name') },
