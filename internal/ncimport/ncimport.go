@@ -225,14 +225,15 @@ func (r *run) list(ctx context.Context) error {
 	default:
 		r.rep.Available = append(r.rep.Available, importkit.Listed{Kind: kindNote, Name: "Notes", Items: len(ns)})
 	}
-	if r.src.Files() == nil {
-		return nil
-	}
 	return r.topFolders(ctx)
 }
 
 // topFolders lists the account's top-level folders with their sizes.
+// A source without files (the mail server's) has none to list.
 func (r *run) topFolders(ctx context.Context) error {
+	if r.src.Files() == nil {
+		return nil
+	}
 	es, err := r.src.Files().List(ctx, "/")
 	if err != nil {
 		return fmt.Errorf("listing the files: %w", err)

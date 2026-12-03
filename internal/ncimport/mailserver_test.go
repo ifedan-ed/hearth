@@ -97,6 +97,22 @@ func TestMailServerCopy(t *testing.T) {
 	}
 	src := NewMailServer(client)
 	opt := Options{Calendars: true, Contacts: true}
+	// A dry run first: it lists what it would copy and writes nothing
+	// (the source has no files, which the dry run's folder list skips).
+	if _, err := w.im.Run(w.ctx, src, w.acct, Options{Calendars: true, Contacts: true, DryRun: true}); err != nil {
+		t.Fatal(err)
+	}
+	// Hearth makes each account's default address book itself; the dry
+	// run must not have put anything in any.
+	books, err := w.pim.Collections(w.ctx, w.acct.pim(), pim.KindAddressBook)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range books {
+		if objs, err := w.pim.Objects(w.ctx, w.acct.pim(), b); err != nil || len(objs) != 0 {
+			t.Fatalf("the dry run wrote %d cards into %s (%v)", len(objs), b.Name, err)
+		}
+	}
 	r1, err := w.im.Run(w.ctx, src, w.acct, opt)
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +124,7 @@ func TestMailServerCopy(t *testing.T) {
 		t.Fatalf("events: %+v", k)
 	}
 	u := w.acct.pim()
-	books, err := w.pim.Collections(w.ctx, u, pim.KindAddressBook)
+	books, err = w.pim.Collections(w.ctx, u, pim.KindAddressBook)
 	if err != nil {
 		t.Fatal(err)
 	}
