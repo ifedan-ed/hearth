@@ -25,7 +25,7 @@ import {
   addOps, alignOps, choicesOf, deleteOps, duplicateOps, kindFromField, kindOf, kinds, moveOps, nameFor, nudged, placed, proposalOps, widgetsOf,
   type Align, type FormField, type Kind, type Proposal,
 } from './form'
-import { FieldRules } from './FieldRules'
+import { FieldRules, type KeptDraft } from './FieldRules'
 import type { Shape } from './Overlay'
 import { summary } from './rules'
 import { scaleOf, visibleCentre, type Box } from './viewer'
@@ -55,6 +55,10 @@ export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, 
   const [error, setError] = useState<unknown>(null)
   // Whether a field's Rules section is open, kept across its redraws.
   const [rulesOpen, setRulesOpen] = useState(false)
+  // Rule limits typed and not yet left, by field: the properties are drawn
+  // anew with each version of the file, and a value typed while another
+  // change was saving must outlive that redraw (FieldRules).
+  const ruleDrafts = useRef(new Map<string, KeptDraft>()).current
   // Text sizes set in this visit (the engine lists none to read back).
   const [sizeSet, setSizeSet] = useState<Record<string, number>>({})
   const preparing = mode === 'field'
@@ -261,7 +265,7 @@ export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, 
   // What the properties form does (FieldProps, below).
   const propsFor = (field: FormField) => ({
     field, phone, size: sizeSet[field.name] ?? 0,
-    change, rulesOpen, setRulesOpen,
+    change, rulesOpen, setRulesOpen, ruleDrafts,
     rename: async (next: string) => {
       if (byName.has(next)) { setError(new Error(`A field is already named ${next}`)); return false }
       const ok = await change([{ op: 'field_props', field: field.name, name: next }])
@@ -372,6 +376,7 @@ type FieldPropsProps = {
   remove: () => void
   rulesOpen: boolean
   setRulesOpen: (open: boolean) => void
+  ruleDrafts: Map<string, KeptDraft>
 }
 
 // Popover is the selected field's properties beside it. Its keys and
@@ -390,7 +395,7 @@ function Popover(p: FieldPropsProps) {
 // required, a text field's rules (FieldRules), a drop-down's choices,
 // the text size; Duplicate and Delete.
 // The name and the choices are sent when they are left (or on Enter).
-function FieldProps({ field, phone, size, change, rename, resize, duplicate, remove, rulesOpen, setRulesOpen }: FieldPropsProps) {
+function FieldProps({ field, phone, size, change, rename, resize, duplicate, remove, rulesOpen, setRulesOpen, ruleDrafts }: FieldPropsProps) {
   const k = kindFromField(field)
   const [name, setName] = useState(field.name)
   const [choices, setChoices] = useState(choicesOf(field).join('\n'))
@@ -421,7 +426,7 @@ function FieldProps({ field, phone, size, change, rename, resize, duplicate, rem
           setRequired(on)
           void change([{ op: 'field_props', field: field.name, required: on }]).then((ok) => { if (!ok) setRequired(!on) })
         }} /> Required</label>
-      {field.type === 'text' && <FieldRules field={field} change={change} open={rulesOpen} setOpen={setRulesOpen} />}
+      {field.type === 'text' && <FieldRules key={field.name} field={field} change={change} open={rulesOpen} setOpen={setRulesOpen} drafts={ruleDrafts} />}
       {k === 'combo' && (
         <div className="field">
           <label htmlFor={id}>Choices</label>

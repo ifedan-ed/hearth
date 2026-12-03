@@ -396,8 +396,8 @@ type RoomView struct {
 	// Favourite: among the person's favourites, listed first; PeerRead:
 	// in a direct chat, how far the other person has read (the quiet
 	// "read" mark under one's own messages).
-	Favourite bool  `json:"favourite"`
-	PeerRead  int64 `json:"peerRead,omitempty"`
+	Favourite      bool  `json:"favourite"`
+	PeerRead       int64 `json:"peerRead,omitempty"`
 	ThreadUnread   int64 `json:"threadUnread"`
 	Scheduled      int64 `json:"scheduled"`
 	ScheduledStale int64 `json:"scheduledStale"`

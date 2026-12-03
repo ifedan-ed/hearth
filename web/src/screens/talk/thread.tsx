@@ -11,7 +11,7 @@ import { AppSidebar } from '../../ui/layout'
 import { Button, Empty, ErrorText, IconButton, Loading, useAction } from '../../ui/ui'
 import { call } from './crypt'
 import { closeThread, lineOf, openThread, send, useRoomMessages, useThread, type Msg, type Room } from './store'
-import { Composer, MessageRow, RoomAvatar, roomName, shortTime, useNames } from './Talk'
+import { Composer, MessageRow, RoomAvatar, roomName, rowKey, shortTime, useNames } from './Talk'
 import { plainText } from './text'
 import './thread.css'
 
@@ -95,7 +95,7 @@ function OpenThread({ room, me, root, copilot, onClose }: { room: Room; me: numb
                 <span>{t.messages.length === 1 ? '1 reply' : `${t.messages.filter((m) => !m.pending).length} replies`}</span>
               </div>
               {rows.map(({ m, first }) => (
-                <MessageRow key={m.pending || !m.seq ? `c${m.client}` : `s${m.seq}`} m={m} mine={m.sender === me} first={first} day={null} name={nameOf(m)}
+                <MessageRow key={rowKey(m)} m={m} mine={m.sender === me} first={first} day={null} name={nameOf(m)}
                   onRetry={() => void send(room.id, m.text, {}, undefined, root)} reacts={m.seq ? reacts.get(m.seq) : undefined} me={me} room={room.id}
                   active={active === m.seq} setActive={setActive} onMore={onMore} />
               ))}

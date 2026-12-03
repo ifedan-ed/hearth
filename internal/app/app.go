@@ -1125,6 +1125,15 @@ func (a *App) registerTalkJobs() {
 		}
 		return err
 	}})
+	// Calls LiveKit has nobody in any more (a webhook lost, a caller's
+	// page gone before it connected) ended each minute (calls.go).
+	a.Jobs.Register(jobs.Kind{Name: talk.CallSweepKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		n, err := a.Talk.SweepCalls(ctx)
+		if n > 0 {
+			a.Log.InfoContext(ctx, "talk: calls nobody was in ended by the sweep", "calls", n)
+		}
+		return err
+	}})
 	a.Jobs.Register(jobs.Kind{Name: talk.ThreadNotifyKind, Timeout: time.Minute, Handler: func(ctx context.Context, raw json.RawMessage) error {
 		var p struct {
 			Key string `json:"key"`

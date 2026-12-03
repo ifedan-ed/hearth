@@ -33,6 +33,9 @@ var (
 	ErrBadHook  = fault.Unauthorized
 )
 
+// CallSweepKind is the job that ends calls LiveKit has nobody in.
+const CallSweepKind = "talk.calls_sweep"
+
 // noticeKind is a notice's kind in a message's header (docs/talk-format.md).
 const noticeKind = 5
 
@@ -213,6 +216,119 @@ func (s *Service) liveCalls(ctx context.Context, q *store.Queries, uid int64) (m
 	return out, nil
 }
 
+// How a call ends (docs/plans/talk.md, section 6, "Ending"): it is over
+// the moment nobody is left in it, never a LiveKit timeout later.
+//   - Hang up (LeaveCall, the client's Hang up and its page going away):
+//     out of the call at once; in a direct chat that ends it for both,
+//     as a phone call; elsewhere it ends with the last one out.
+//   - LiveKit noticing someone gone (closed tab, lost network: the
+//     participant_left webhook): out of the call; over if nobody is left.
+//   - Declined in a direct chat before anyone answered: over.
+//   - LiveKit closing the room (room_finished): over.
+//   - The sweep each minute (SweepCalls): a call LiveKit has nobody in
+//     (a webhook lost, a caller whose page died before connecting) is
+//     over; one whose people differ is corrected.
+// Each end tells every member's tabs and phones, and closes the LiveKit
+// room so a device still in it is disconnected too.
+
+// LeaveCall is the person hanging up. It gives the call as it is now, so
+// the device that hung up shows the call's line at once.
+func (s *Service) LeaveCall(ctx context.Context, p Person, room, call int64) (Call, error) {
+	if s.d.LiveKit == nil {
+		return Call{}, ErrCallsOff
+	}
+	q := store.New(s.d.Pool)
+	row, err := q.TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: room})
+	if err != nil {
+		return Call{}, orNoCall(err)
+	}
+	if row.EndedAt != nil {
+		return callOf(row), nil
+	}
+	left, err := q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: p.ID, HungUp: true})
+	if db.NotFound(err) {
+		// Ended meanwhile (the other hung up at the same moment).
+		left, err = q.TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: room})
+	}
+	if err != nil {
+		return Call{}, err
+	}
+	c := callOf(left)
+	if c.EndedAt != nil {
+		s.ended(ctx, c)
+	} else {
+		s.tellCall(ctx, c, false, false)
+	}
+	return c, nil
+}
+
+// ended tells everyone a call is over and closes its LiveKit room.
+func (s *Service) ended(ctx context.Context, c Call) {
+	members := s.tellCall(ctx, c, false, false)
+	// Every phone still ringing stops.
+	s.phones(members, push.Call{Room: c.Room, Call: c.ID, State: push.CallEnd})
+	if err := s.d.LiveKit.deleteRoom(ctx, c.ID); err != nil {
+		s.d.Log.Warn("talk: call's room not closed", "call", c.ID, "err", err)
+	}
+}
+
+// SweepCalls checks the calls going on for more than a minute against
+// LiveKit: one with nobody in its room is over, one whose people differ
+// takes LiveKit's. It gives how many it ended. LiveKit not answering ends
+// nothing.
+func (s *Service) SweepCalls(ctx context.Context) (int, error) {
+	if s.d.LiveKit == nil {
+		return 0, nil
+	}
+	q := store.New(s.d.Pool)
+	rows, err := q.TalkCallsToCheck(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range rows {
+		in, err := s.d.LiveKit.participants(ctx, r.ID)
+		if err != nil {
+			return n, err
+		}
+		var row store.TalkCall
+		if len(in) == 0 {
+			row, err = q.TalkCallEnded(ctx, r.ID)
+		} else if !sameSet(in, r.People) {
+			row, err = q.TalkCallPeople(ctx, store.TalkCallPeopleParams{ID: r.ID, People: in})
+		} else {
+			continue
+		}
+		if db.NotFound(err) {
+			continue // ended meanwhile
+		}
+		if err != nil {
+			return n, err
+		}
+		c := callOf(row)
+		if c.EndedAt != nil {
+			n++
+			s.ended(ctx, c)
+		} else {
+			s.tellCall(ctx, c, false, false)
+		}
+	}
+	return n, nil
+}
+
+// sameSet: a and b hold the same ids, in any order.
+func sameSet(a, b []int64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for _, x := range a {
+		if !slices.Contains(b, x) {
+			return false
+		}
+	}
+	return true
+}
+
 // CallHook is a LiveKit webhook: someone came into a call or left it, or
 // the call's room closed (everyone gone). Each changes the call's row and
 // tells the room's members; anything else is ignored.
@@ -245,7 +361,7 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 		if h.Event == "participant_joined" {
 			row, err = q.TalkCallJoined(ctx, store.TalkCallJoinedParams{ID: call, UserID: uid})
 		} else {
-			row, err = q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: uid})
+			row, err = q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: uid, HungUp: false})
 		}
 	case "room_finished":
 		row, err = q.TalkCallEnded(ctx, call)
@@ -260,12 +376,12 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 		return err
 	}
 	c := callOf(row)
-	members := s.tellCall(ctx, c, false, false)
-	switch {
-	case c.EndedAt != nil:
-		// Over: every phone still ringing stops.
-		s.phones(members, push.Call{Room: c.Room, Call: c.ID, State: push.CallEnd})
-	case h.Event == "participant_joined":
+	if c.EndedAt != nil {
+		s.ended(ctx, c)
+		return nil
+	}
+	s.tellCall(ctx, c, false, false)
+	if h.Event == "participant_joined" {
 		// Answered on one device: the person's others stop ringing.
 		uid, _ := userOf(h.Participant.Identity)
 		s.phones([]int64{uid}, push.Call{Room: c.Room, Call: c.ID, State: push.CallAnswered})
@@ -358,10 +474,12 @@ func orNoCall(err error) error {
 }
 
 // DeclineCall is the person saying no to a call ringing for them: their
-// other tabs stop ringing, and in a direct chat the caller hears it and
-// hangs up.
+// other tabs stop ringing. In a direct chat nobody else could answer, so
+// a call not answered yet is over (the caller's device hangs up on the
+// event, and LiveKit's room is closed whether it does or not).
 func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) error {
-	row, err := store.New(s.d.Pool).TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: room})
+	q := store.New(s.d.Pool)
+	row, err := q.TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: room})
 	if err != nil {
 		return orNoCall(err)
 	}
@@ -369,7 +487,32 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 		return nil
 	}
 	c := callOf(row)
-	members, err := store.New(s.d.Pool).TalkMemberIDs(ctx, room)
+	if c.AnsweredAt == nil && s.d.LiveKit != nil {
+		r, err := q.TalkRoom(ctx, room)
+		if err != nil {
+			return err
+		}
+		if r.Kind == "direct" {
+			if row, err = q.TalkCallEnded(ctx, call); err == nil {
+				c = callOf(row)
+				members, err := q.TalkMemberIDs(ctx, room)
+				if err != nil {
+					return err
+				}
+				s.publish(ctx, members, event{T: "call", Room: room, Call: &c, Declined: p.ID})
+				s.phones(members, push.Call{Room: room, Call: call, State: push.CallEnd})
+				if err := s.d.LiveKit.deleteRoom(ctx, call); err != nil {
+					s.d.Log.Warn("talk: call's room not closed", "call", call, "err", err)
+				}
+				return nil
+			}
+			if !db.NotFound(err) {
+				return err
+			}
+			return nil // ended meanwhile
+		}
+	}
+	members, err := q.TalkMemberIDs(ctx, room)
 	if err != nil {
 		return err
 	}
