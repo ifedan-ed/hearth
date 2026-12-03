@@ -1517,6 +1517,7 @@ type PushDevice struct {
 	ApnsEnvironment *string
 	CreatedAt       time.Time
 	LastUsedAt      time.Time
+	Kind            string
 }
 
 type ReaderBookmark struct {

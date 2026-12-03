@@ -27,8 +27,8 @@ import type { Captured, DirHandle } from './dropcapture'
 import { filesApi, type Item } from './fapi'
 import { join, parent, size, uniqueName } from './paths'
 import { uploadFile } from './upload'
-import { clearLinks, linkActive, linkName, useLinkUploads, type LinkUpload } from './links'
-import { Bar, stateWords, StopQuestion } from './linkrow'
+import { cancelLink, clearLinks, linkActive, linkName, useLinkUploads } from './links'
+import { Bar, stateWords } from './linkrow'
 import { archivesApi } from './archives/api'
 import { active as archiveActive, forget as forgetArchives, type ArchiveJob } from './archives/jobs'
 import './uploads.css'
@@ -451,8 +451,6 @@ type Row = { kind: 'job'; job: Job } | { kind: 'batch'; batch: Batch; files: num
 // each with its progress and Cancel.
 export function UploadPanel({ version, jobs, batches, cancel, cancelBatch, retry, retryBatch, clear, archives = [] }: Uploads & { archives?: ArchiveJob[] }) {
   const links = useLinkUploads()
-  // The download whose Stop was pressed, asked about first (StopQuestion).
-  const [stopping, setStopping] = useState<LinkUpload | null>(null)
   const rows = useMemo(() => {
     const out: Row[] = []
     const agg = new Map<number, Extract<Row, { kind: 'batch' }>>()
@@ -494,7 +492,7 @@ export function UploadPanel({ version, jobs, batches, cancel, cancelBatch, retry
             <span className="uname" title={u.url}>{linkName(u)}</span>
             <span className="muted ustate">
               {u.state === 'done' ? <Icon name="check" size={16} /> : stateWords(u)}
-              {(u.state === 'queued' || u.state === 'running') && <IconButton icon="x" label={`Stop download ${linkName(u)}`} onClick={() => setStopping(u)} />}
+              {(u.state === 'queued' || u.state === 'running') && <IconButton icon="x" label={`Stop ${linkName(u)}`} onClick={() => void cancelLink(u.id)} />}
             </span>
             <Bar u={u} className="ubar" />
           </li>
@@ -514,7 +512,6 @@ export function UploadPanel({ version, jobs, batches, cancel, cancelBatch, retry
         ))}
         {archives.map((a) => <ArchiveRow key={'a' + a.id} job={a} />)}
       </ul>
-      <StopQuestion u={stopping} onClose={() => setStopping(null)} />
     </section>
   )
 }

@@ -7,8 +7,7 @@
 // ask the mail servers and the index together: the same message is never
 // listed twice.
 import { api, type Schemas } from '../../api/client'
-import type { PageAsk, SearchPage } from '../../shell/modules'
-import { pageQuery } from './remotes'
+import { pageQuery, type PageAsk, type SearchPage } from '../../shell/modules'
 import { placeOf } from '../files/paths'
 import type { IconName } from '../../ui/icons'
 

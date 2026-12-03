@@ -1,0 +1,78 @@
+package httpapi_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+
+	"hearth/internal/push"
+)
+
+// rang records what Talk asked push to ring (talk.Phones).
+type rang struct {
+	mu  sync.Mutex
+	got []string
+}
+
+func (r *rang) Call(users []int64, c push.Call) {
+	raw, _ := json.Marshal(c)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.got = append(r.got, fmt.Sprintf("%v %s", users, raw))
+}
+
+func (r *rang) all() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.got...)
+}
+
+// A call rings the others' Talk apps (closed or not): who calls, which
+// room and call, never a key; answering on one device stops the others
+// ringing; declining stops one's own; the call's end stops everyone's.
+func TestTalkCallsRingPhones(t *testing.T) {
+	e, _ := callsEnv(t)
+	phones := &rang{}
+	e.app.Talk.SetPhones(phones)
+	a := newTalker(t, e, "alice")
+	b := newTalker(t, e, "bob")
+	c := newTalker(t, e, "carl")
+	room := createRoom(t, a, "group", "Standup", b.p.User, c.p.User)
+	members := map[int64]string{a.p.User: a.p.Fingerprint(), b.p.User: b.p.Fingerprint(), c.p.User: c.p.Fingerprint()}
+	must(t, a.send(t, room, 1, "hello", members), 200)
+
+	seq := a.notice(t, room, 1, 0, `{"v":1,"notice":"call","video":true,"key":"c2VjcmV0"}`)
+	j := must(t, a.do("POST", fmt.Sprintf("/api/v1/talk/rooms/%d/calls", room), map[string]any{"seq": seq, "video": true}), 200).body
+	id := int64(j["call"].(map[string]any)["id"].(float64))
+	got := phones.all()
+	want := fmt.Sprintf(`[%d %d] {"room":%d,"call":%d,"caller":"alice","video":true,"state":"ring"}`, b.p.User, c.p.User, room, id)
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("rang %q, want %q", got, want)
+	}
+	if strings.Contains(got[0], "key") || strings.Contains(got[0], "c2VjcmV0") {
+		t.Fatalf("a key in a call push: %s", got[0])
+	}
+
+	// Bob answers on one device: his others stop ringing.
+	if st := hookAs(t, e.client(), lkSecret, "participant_joined", id, b.p.User); st != 204 && st != 200 {
+		t.Fatalf("webhook: %d", st)
+	}
+	// Carl declines: his other devices stop ringing.
+	must(t, c.do("POST", fmt.Sprintf("/api/v1/talk/rooms/%d/calls/%d/decline", room, id), nil), 204)
+	// The call ends: every phone still ringing stops.
+	if st := hookAs(t, e.client(), lkSecret, "room_finished", id, 0); st != 204 && st != 200 {
+		t.Fatalf("webhook: %d", st)
+	}
+	got = phones.all()
+	wantAll := []string{
+		want,
+		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"state":"answered"}`, b.p.User, room, id),
+		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"state":"end"}`, c.p.User, room, id),
+		fmt.Sprintf(`[%d %d %d] {"room":%d,"call":%d,"state":"end"}`, a.p.User, b.p.User, c.p.User, room, id),
+	}
+	if fmt.Sprint(got) != fmt.Sprint(wantAll) {
+		t.Fatalf("rang\n%q\nwant\n%q", got, wantAll)
+	}
+}

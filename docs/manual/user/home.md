@@ -48,14 +48,9 @@ They go to the upload folder.
 
 ## Changing the upload folder
 
-The upload folder is the top of your files until you change it. Its
-name is shown next to Upload on Home.
-
-1. Click the folder's name next to Upload.
-2. Pick a folder and click Choose.
-
-You can also change it in Settings > Files (Change next to Upload
-folder) or in Customize on Home.
+The upload folder is the top of your files until you change it. Go to
+Settings > Files and click Change next to Upload folder. You can do the
+same from Customize on Home.
 
 ## Arranging the sections
 

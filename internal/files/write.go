@@ -227,13 +227,10 @@ func (w *writing) receive(ctx context.Context, r io.Reader) error {
 	// Hash while receiving (the content hash sync clients compare, which
 	// the virus scan's verdict memory uses too), and watch the bytes for
 	// the virus scan (scanwrite.go): they go to the store, the hash and
-	// the scan at once, so a large upload is not read twice. A large body
-	// is watched beside its write (beside.go), so hashing it does not add
-	// to the time the write takes.
+	// the scan at once, so a large upload is not read twice.
 	w.sumh = sha256.New()
 	w.c = newContent(ctx, s, set, w.sumh)
-	body := watch(r, io.MultiWriter(w.sumh, w.c), w.size)
-	w.body = body
+	w.body = io.TeeReader(io.TeeReader(r, w.sumh), w.c)
 
 	// Received out of sight in every case: for the primary store at the
 	// place's own staging, for storage that cannot stage as spooled bytes
@@ -246,8 +243,6 @@ func (w *writing) receive(ctx context.Context, r io.Reader) error {
 		w.full = sub.Full(l.inner)
 	}
 	w.st, err = s.store.Stage(ctx, w.full, w.body, w.size)
-	// The watchers have seen every byte read before their results count.
-	body.wait()
 	w.settled = s.settle(ctx, w.c, l, err, func(ctx context.Context) (io.ReadCloser, error) { return s.store.ReadStaged(ctx, w.st.Ref) })
 	if err != nil {
 		return mapStorageErr(err)

@@ -11,7 +11,7 @@ import '../home.css'
 import './files.css'
 
 export default function FilesLayout({ boot, data, sections, steps, reload, customize }: LayoutProps) {
-  const upload = useUpload(reload, true, data.uploadFolder)
+  const upload = useUpload(reload)
   const slot = (name: string) => <Slot name={name} sections={sections} boot={boot} data={data} reload={reload} />
   return (
     <div className="hm hma" {...upload.area}>

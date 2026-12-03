@@ -108,20 +108,12 @@ device.
 3. Under Save to, click Change to pick another folder if you need to.
 4. Click Download.
 
-The server starts the download at once and it carries on in the
-background, even if you close the page. The dialog shows its progress:
-
-- Continue in background closes the dialog; the download goes on.
-- Stop download asks first, then cancels the download. Nothing of it is
-  kept.
-
-The progress is also in the uploads panel in Files, with its own Stop
-download, and a notification tells you when it is done or if it failed.
+The download carries on in the background. Its progress is in the
+uploads panel, and a notification tells you when it is done or if it
+failed.
 
 > Note: Only ordinary web addresses (http and https) on the internet
-> work. Your administrator sets the largest size allowed. You can have
-> three downloads going at once; when the server is busy with others, a
-> download shows Waiting until its turn.
+> work. Your administrator sets the largest size allowed.
 
 ## Moving and copying files
 

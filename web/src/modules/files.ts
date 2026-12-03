@@ -1,9 +1,10 @@
 // Files: the file browser, its settings and admin sections (external
 // storage, virus scan), file search, and the Files extension points it
 // fills itself: the New menu, the viewer and the details pane's sections.
-import { lazyNamed, lazyScreen, type HearthModule } from '../shell/modules'
+import { api, type Schemas } from '../api/client'
+import { lazyNamed, lazyScreen, pageQuery, type HearthModule } from '../shell/modules'
 import { inFiles, inOverview, inToday } from '../home/views'
-import { isArchive, isMarkdown, pathOf, TEXT_MAX } from '../screens/files/paths'
+import { isArchive, isMarkdown, pathOf, placeOf, TEXT_MAX } from '../screens/files/paths'
 import { canPickFolders } from '../screens/files/dropcapture'
 
 const sections = () => import('../screens/files/details/sections')
@@ -55,7 +56,17 @@ export const files: HearthModule = {
   ],
   search: [{
     id: 'files', name: 'Files', order: 20, launcher: true,
-    remote: async (term, _ctx, ask) => (await import('../screens/search/remotes')).files(term, ask),
+    remote: async (term, _ctx, ask) => {
+      const f = await api<Schemas['SearchFilesOutputBody']>('GET', `/files/search?q=${encodeURIComponent(term)}${pageQuery(ask)}`)
+      return {
+        items: (f.items ?? []).map((it) => ({
+          href: '/files/all' + it.path.split('/').map(encodeURIComponent).join('/'), title: it.name,
+          // A file shared with the person but not in their files says so.
+          sub: it.notInMyFiles ? placeOf(it.path) : it.path.slice(0, it.path.lastIndexOf('/')) || '/', icon: it.isDir ? 'folder' : 'file',
+        })),
+        next: f.next,
+      }
+    },
   }, {
     // The content index (internal/index): words inside files and notes,
     // with the matched passage; a PDF opens at the passage's page. The

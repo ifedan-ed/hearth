@@ -157,6 +157,10 @@ func TestPushDevices(t *testing.T) {
 	must(t, a.do("POST", "/api/v1/push/devices", map[string]string{"platform": "android", "token": "fcm-token-abcdefghijklmnop", "environment": "production"}), 400)
 	must(t, a.do("POST", "/api/v1/push/devices", map[string]string{"platform": "ios", "token": tok, "environment": "production"}), 204)
 	must(t, a.do("POST", "/api/v1/push/devices", map[string]string{"platform": "android", "token": "fcm-token-abcdefghijklmnop"}), 204)
+	// Hearth Talk's VoIP token (calls): a kind of its own; an unknown kind
+	// is refused.
+	must(t, a.do("POST", "/api/v1/push/devices", map[string]string{"platform": "ios", "token": strings.Repeat("cd", 32), "environment": "production", "kind": "voip"}), 204)
+	must(t, a.do("POST", "/api/v1/push/devices", map[string]string{"platform": "ios", "token": strings.Repeat("ef", 32), "environment": "production", "kind": "pager"}), 422)
 	// Registering again is no error.
 	must(t, a.do("POST", "/api/v1/push/devices", map[string]string{"platform": "ios", "token": tok, "environment": "production"}), 204)
 	// Neither platform is set up here: both devices count as off.

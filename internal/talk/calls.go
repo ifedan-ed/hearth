@@ -9,6 +9,7 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/push"
 )
 
 // Calls (docs/plans/talk.md, section 6; step T11): voice and video in any
@@ -258,7 +259,17 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 	if err != nil {
 		return err
 	}
-	s.tellCall(ctx, callOf(row), false, false)
+	c := callOf(row)
+	members := s.tellCall(ctx, c, false, false)
+	switch {
+	case c.EndedAt != nil:
+		// Over: every phone still ringing stops.
+		s.phones(members, push.Call{Room: c.Room, Call: c.ID, State: push.CallEnd})
+	case h.Event == "participant_joined":
+		// Answered on one device: the person's others stop ringing.
+		uid, _ := userOf(h.Participant.Identity)
+		s.phones([]int64{uid}, push.Call{Room: c.Room, Call: c.ID, State: push.CallAnswered})
+	}
 	return nil
 }
 
@@ -283,21 +294,29 @@ func (s *Service) leftRoom(ctx context.Context, room, uid int64) {
 // small enough (ringMembers).
 func (s *Service) ring(ctx context.Context, p Person, c Call) {
 	members := s.tellCall(ctx, c, true, false)
-	if s.d.Notify == nil || len(members) > ringMembers+1 {
+	if len(members) > ringMembers+1 {
 		return
 	}
 	name := p.Username
 	if people, err := store.New(s.d.Pool).TalkPeople(ctx, []int64{p.ID}); err == nil && len(people) == 1 && people[0].DisplayName != "" {
 		name = people[0].DisplayName
 	}
+	others := make([]int64, 0, len(members))
+	for _, m := range members {
+		if m != p.ID {
+			others = append(others, m)
+		}
+	}
+	// Hearth Talk on their phones rings like a phone call, closed or not.
+	s.phones(others, push.Call{Room: c.Room, Call: c.ID, Caller: name, Video: c.Video, State: push.CallRing})
+	if s.d.Notify == nil {
+		return
+	}
 	what := "Call from "
 	if c.Video {
 		what = "Video call from "
 	}
-	for _, m := range members {
-		if m == p.ID {
-			continue
-		}
+	for _, m := range others {
 		announce, err := s.d.Notify.Notify(ctx, nil, m, "talk", what+name, "/talk/r/"+itoa(c.Room))
 		if err != nil {
 			s.d.Log.Warn("talk: call not notified", "err", err)
@@ -305,6 +324,18 @@ func (s *Service) ring(ctx context.Context, p Person, c Call) {
 		}
 		announce()
 	}
+}
+
+// phones sends a call's state to people's Talk apps, when push is there.
+func (s *Service) phones(users []int64, c push.Call) {
+	if s.d.Phones != nil && len(users) > 0 {
+		s.d.Phones.Call(users, c)
+	}
+}
+
+// SetPhones replaces where calls ring phones: tests record it.
+func (s *Service) SetPhones(p Phones) {
+	s.d.Phones = p
 }
 
 // tellCall sends a call's state to the room's members and gives them.
@@ -343,6 +374,8 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 		return err
 	}
 	s.publish(ctx, members, event{T: "call", Room: room, Call: &c, Declined: p.ID})
+	// Declined on one device: the person's others stop ringing.
+	s.phones([]int64{p.ID}, push.Call{Room: room, Call: call, State: push.CallEnd})
 	return nil
 }
 

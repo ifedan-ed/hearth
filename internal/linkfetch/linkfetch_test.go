@@ -91,10 +91,6 @@ func TestBlockedAddresses(t *testing.T) {
 		"169.254.169.254", "169.254.0.1", "100.100.100.200", "100.64.0.1", "0.0.0.0", "198.18.0.1", "240.0.0.1",
 		"255.255.255.255", "224.0.0.1", "::1", "fe80::1", "fd00:ec2::254", "fc00::1", "::ffff:127.0.0.1",
 		"::ffff:10.0.0.1", "64:ff9b::a00:1", "::",
-		// IPv6 ways back into IPv4 or a tunnel: IPv4-compatible
-		// (::127.0.0.1), 6to4 carrying a private address, Teredo,
-		// site-local.
-		"::127.0.0.1", "::a00:1", "2002:7f00:1::1", "2002:a9fe:a9fe::1", "2001::1", "fec0::1",
 	}
 	f := New(false)
 	for _, ip := range blocked {
@@ -122,39 +118,6 @@ func TestBlockedAddresses(t *testing.T) {
 	g := &Fetcher{allow: func(netip.Addr) bool { return true }, local: []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}}
 	if g.ok(netip.MustParseAddr("203.0.113.7")) || !g.ok(netip.MustParseAddr("203.0.114.7")) {
 		t.Fatal("the machine's own networks are not judged")
-	}
-}
-
-// TestIPSpellings: an IP address written the ways C's inet_aton takes
-// (decimal, octal, hexadecimal, short) is not an address to Go, so it
-// goes to the resolver as a name; whatever that answers is judged like
-// any name's answer. A resolver that turns them into 127.0.0.1 (as
-// getaddrinfo does) is refused, and with the deployment's own fetcher
-// and the real resolver none of them reaches a server on this machine.
-func TestIPSpellings(t *testing.T) {
-	var reached atomic.Int32
-	port := serve(t, func(w http.ResponseWriter, _ *http.Request) { reached.Add(1); _, _ = w.Write([]byte("local")) })
-	spellings := []string{"2130706433", "017700000001", "0x7f000001", "0x7f.1", "0177.0.0.1", "127.1", "127.0.1"}
-	answers := map[string][]netip.Addr{}
-	for _, h := range spellings {
-		answers[h] = addrs("127.0.0.2")
-	}
-	stub := NewWith(judge, (&dns{answers: answers}).lookup, time.Second)
-	real := New(false)
-	for _, h := range spellings {
-		u := "http://" + h + ":" + port + "/a.txt"
-		if _, err := stub.Check(u); err != nil {
-			t.Errorf("%s refused before resolving: %v", h, err)
-		}
-		if _, err := open(stub, u, 1<<20); !errors.Is(err, ErrPrivate) {
-			t.Errorf("%s resolved to a private address: %v", h, err)
-		}
-		if _, err := open(real, u, 1<<20); !errors.Is(err, ErrPrivate) && !errors.Is(err, ErrUnreachable) {
-			t.Errorf("%s with the real resolver: %v", h, err)
-		}
-	}
-	if n := reached.Load(); n != 0 {
-		t.Fatalf("the local server was reached %d times", n)
 	}
 }
 

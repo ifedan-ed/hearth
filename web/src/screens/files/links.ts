@@ -1,10 +1,9 @@
 // Uploads from a link as this tab knows them (internal/linkupload): the
 // ones started here and any the event stream announces ("files.link"),
 // kept in one small store that the link dialog and Files' transfers panel
-// both read. The store follows the stream once either is shown; nothing
-// is asked of the server until there are uploads to follow: then, after
-// the stream reconnects (onCatchUp), the list is read once to catch what
-// was missed.
+// both read. Nothing is asked of the server until a dialog or the panel
+// is shown with uploads to follow: then, after the stream reconnects
+// (onCatchUp), the list is read once to catch what was missed.
 import { useEffect, useState } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { on, onCatchUp } from '../../lib/events'
@@ -56,15 +55,10 @@ export function clearLinks() {
   listeners.forEach((l) => l())
 }
 
-/** The uploads this tab follows, oldest first, redrawn as they change.
- *  Shown anywhere (Files' transfers panel), it follows the stream too: a
- *  download started before this page was opened (another tab, a reload,
- *  a phone) appears with its next progress event, Stop included, and no
- *  request is made for it. */
+/** The uploads this tab follows, oldest first, redrawn as they change. */
 export function useLinkUploads(): LinkUpload[] {
   const [, redraw] = useState(0)
   useEffect(() => {
-    listen()
     const l = () => redraw((n) => n + 1)
     listeners.add(l)
     return () => { listeners.delete(l) }

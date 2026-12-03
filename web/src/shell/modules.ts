@@ -84,6 +84,10 @@ export type SearchPage = { items: SearchResult[]; next?: string }
 // on (a provider whose order is fused from several lists, Mail and the
 // contents, then ranks the same deeper lists for every page).
 export type PageAsk = { limit: number; cursor?: string; paged?: boolean }
+// pageQuery is a page's part of a search address: its limit, cursor and
+// paged (the server's searches take the same three).
+export const pageQuery = ({ limit, cursor, paged }: PageAsk) =>
+  `&limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}${paged ? '&paged=true' : ''}`
 
 // A search provider: `local` answers at once while typing (no request);
 // `remote` is asked after a pause, a page at a time. Results are listed by

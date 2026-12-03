@@ -10,9 +10,6 @@
 //   npm run size -- --check also fail when one is over its ceiling in
 //                           size-budget.json (CI runs this after the build)
 //
-// firstPageJs is measured with the chunk names it holds given fixed hashes
-// (stablesize.mjs), so that only first-page code moves it.
-//
 // The ceilings are docs/copilot-v2.md C7's (the first page may grow by at
 // most 1 KB compressed for all of Copilot v2 over the figures measured
 // when the check was added; the panel's chunk stays under 2 KB and the
@@ -22,7 +19,6 @@
 // docs/performance.md, not a fix for a failing build.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
-import { placeholders, stableGzip } from './stablesize.mjs'
 
 const dir = new URL('../../internal/web/dist/', import.meta.url)
 const assets = new URL('assets/', dir)
@@ -56,11 +52,6 @@ function closure(names) {
   return seen
 }
 const sum = (names) => [...names].reduce((n, x) => n + gz(x), 0)
-// The first page's script is held to its ceiling by its steady size: its
-// chunk names with fixed hashes (stablesize.mjs), so a change to a chunk
-// that loads later cannot move it. The real size is printed beside it.
-const steadyNames = placeholders(files)
-const steadySum = (names) => [...names].reduce((n, x) => n + stableGzip(readFileSync(new URL(x, assets), 'utf8'), steadyNames), 0)
 
 // The first page: index.html's scripts (and what they import), preloads
 // and stylesheets.
@@ -140,7 +131,7 @@ const talkCall = chunk('call', '/decline'), talkCallLive = chunk('live', 'No ans
 const emojiPicker = chunk('Picker', 'hearth-emoji-recent')
 
 const figures = {
-  firstPageJs: steadySum(firstJs),
+  firstPageJs: sum(firstJs),
   firstPageCss: sum(firstCss),
   copilotPanel: panel.own,
   copilotPanelFirstUse: panel.firstUse,
@@ -189,7 +180,6 @@ console.log(`JS total  ${kb(js)} KB, ${kb(jsGz)} KB gzipped`)
 console.log(`CSS total ${kb(css)} KB, ${kb(cssGz)} KB gzipped`)
 console.log('')
 for (const [k, v] of Object.entries(figures)) console.log(`${k.padEnd(24)} ${kb(v).padStart(6)} KB gz`)
-console.log(`firstPageJs is ${figures.firstPageJs} bytes gzipped with its chunk names steady (the figure checked), ${sum(firstJs)} as built`)
 
 // Bare module names left in the output ("@codemirror/collab" where a
 // package was missing from node_modules): no browser can load them, and

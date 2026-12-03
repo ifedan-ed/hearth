@@ -79,6 +79,11 @@ func (f *FCM) Send(ctx context.Context, device string, m Message) error {
 	if err != nil {
 		return err
 	}
+	return f.post(ctx, body)
+}
+
+// post sends one message to FCM's send endpoint.
+func (f *FCM) post(ctx context.Context, body []byte) error {
 	tok, err := f.tokens.Token()
 	if err != nil {
 		return fmt.Errorf("fcm sign-in: %w", err)

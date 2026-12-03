@@ -1,10 +1,10 @@
 -- name: UpsertPushDevice :one
 -- A token moves to whoever registers it last: a phone signed into another
 -- account must not keep getting the first one's notifications.
-INSERT INTO push_devices (user_id, session_id, platform, token, apns_environment)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO push_devices (user_id, session_id, platform, token, apns_environment, kind)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, session_id = EXCLUDED.session_id,
-    platform = EXCLUDED.platform, apns_environment = EXCLUDED.apns_environment, last_used_at = now()
+    platform = EXCLUDED.platform, apns_environment = EXCLUDED.apns_environment, kind = EXCLUDED.kind, last_used_at = now()
 RETURNING *;
 
 -- name: DeletePushDevice :execrows
@@ -17,7 +17,9 @@ DELETE FROM push_devices WHERE token = $1;
 DELETE FROM push_devices WHERE session_id = $1;
 
 -- name: ListPushDevices :many
-SELECT * FROM push_devices WHERE user_id = $1 ORDER BY id;
+-- A person's phones of one kind: alert tokens for notifications, voip
+-- tokens for calls.
+SELECT * FROM push_devices WHERE user_id = $1 AND kind = $2 ORDER BY id;
 
 -- name: TouchPushDevice :exec
 UPDATE push_devices SET last_used_at = now() WHERE id = $1;

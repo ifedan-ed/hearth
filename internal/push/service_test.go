@@ -59,8 +59,8 @@ func TestNotificationsReachPhones(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(svc.Register(ctx, u.ID, live.ID, PlatformIOS, hex("a"), EnvProduction))
-	must(svc.Register(ctx, u.ID, ended.ID, PlatformIOS, hex("b"), EnvProduction))
+	must(svc.Register(ctx, u.ID, live.ID, PlatformIOS, hex("a"), EnvProduction, KindAlert))
+	must(svc.Register(ctx, u.ID, ended.ID, PlatformIOS, hex("b"), EnvProduction, KindAlert))
 	must(sessions.Delete(ctx, ended))
 
 	announce, err := notes.Notify(ctx, nil, u.ID, notifications.KindShare, "Ada shared Plans", "/files")
@@ -76,7 +76,7 @@ func TestNotificationsReachPhones(t *testing.T) {
 	}
 	// The ended session's phone was dropped, not pushed to.
 	time.Sleep(200 * time.Millisecond)
-	devs, _ := store.New(pool).ListPushDevices(ctx, u.ID)
+	devs, _ := store.New(pool).ListPushDevices(ctx, store.ListPushDevicesParams{UserID: u.ID, Kind: KindAlert})
 	if len(devs) != 1 || devs[0].Token != hex("a") {
 		t.Fatalf("devices: %+v", devs)
 	}
@@ -86,21 +86,21 @@ func TestNotificationsReachPhones(t *testing.T) {
 	}
 
 	// A dead token is forgotten when Apple says so.
-	must(svc.Register(ctx, u.ID, live.ID, PlatformIOS, "dead"+hex("c")[4:], EnvProduction))
+	must(svc.Register(ctx, u.ID, live.ID, PlatformIOS, "dead"+hex("c")[4:], EnvProduction, KindAlert))
 	r, err := svc.Test(ctx, u.ID)
 	must(err)
 	if r.IOS.Sent != 1 || r.IOS.Failed != 1 {
 		t.Fatalf("report: %+v", r)
 	}
-	devs, _ = store.New(pool).ListPushDevices(ctx, u.ID)
+	devs, _ = store.New(pool).ListPushDevices(ctx, store.ListPushDevicesParams{UserID: u.ID, Kind: KindAlert})
 	if len(devs) != 1 {
 		t.Fatalf("dead token kept: %+v", devs)
 	}
 	// A token registered by another account moves to it.
 	v, _ := us.Create(ctx, audit.Actor{}, users.NewUser{Username: "bob", Password: "long enough password"})
 	_, bobs, _ := sessions.Create(ctx, v.ID, session.Full, "password", "", "app", true)
-	must(svc.Register(ctx, v.ID, bobs.ID, PlatformIOS, hex("a"), EnvProduction))
-	if devs, _ = store.New(pool).ListPushDevices(ctx, u.ID); len(devs) != 0 {
+	must(svc.Register(ctx, v.ID, bobs.ID, PlatformIOS, hex("a"), EnvProduction, KindAlert))
+	if devs, _ = store.New(pool).ListPushDevices(ctx, store.ListPushDevicesParams{UserID: u.ID, Kind: KindAlert}); len(devs) != 0 {
 		t.Fatalf("token still Ada's: %+v", devs)
 	}
 }

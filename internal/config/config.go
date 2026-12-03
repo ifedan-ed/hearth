@@ -706,6 +706,10 @@ type Push struct {
 	// PUSH_APNS_TEAM_ID and PUSH_APNS_TOPIC (the app's bundle ID): Apple's
 	// push service, sent to directly.
 	APNsKey, APNsKeyID, APNsTeamID, APNsTopic string
+	// PUSH_APNS_VOIP_TOPIC: Hearth Talk's VoIP topic (its bundle ID and
+	// ".voip", com.maintainer.hearth.talk.voip), which calls ring closed
+	// iPhones on; empty: calls ring only an open app. Needs the APNs key.
+	APNsVoIPTopic string
 	// PUSH_FCM_SERVICE_ACCOUNT_FILE: a Google service account's JSON key
 	// for Firebase Cloud Messaging (Android).
 	FCMServiceAccount string
@@ -1157,6 +1161,9 @@ func (r *reader) push() Push {
 			p.APNsTopic = r.required("PUSH_APNS_TOPIC")
 			break
 		}
+	}
+	if p.APNsVoIPTopic = r.str("PUSH_APNS_VOIP_TOPIC", ""); p.APNsVoIPTopic != "" && p.APNsKey == "" {
+		r.fail("PUSH_APNS_VOIP_TOPIC needs PUSH_APNS_KEY_FILE, PUSH_APNS_KEY_ID, PUSH_APNS_TEAM_ID and PUSH_APNS_TOPIC")
 	}
 	if r.str("PUSH_FCM_SERVICE_ACCOUNT_FILE", "") != "" {
 		p.FCMServiceAccount = r.secretFile("PUSH_FCM_SERVICE_ACCOUNT_FILE")

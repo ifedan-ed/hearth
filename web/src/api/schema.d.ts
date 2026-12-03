@@ -15993,7 +15993,6 @@ export interface components {
             /** @description Open tasks, the soonest due first */
             tasks?: components["schemas"]["Task"][];
             teams?: components["schemas"]["Team"][];
-            uploadFolder?: components["schemas"]["UploadFolder"];
         };
         HomeDevice: {
             app: boolean;
@@ -18920,6 +18919,12 @@ export interface components {
              * @enum {string}
              */
             environment?: "production" | "development";
+            /**
+             * @description alert: notifications; voip: calls ringing Hearth Talk (the PushKit token on iOS)
+             * @default alert
+             * @enum {string}
+             */
+            kind: "alert" | "voip";
             /** @enum {string} */
             platform: "ios" | "android";
             /** @description The APNs device token (hex) or the FCM registration token */

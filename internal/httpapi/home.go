@@ -15,7 +15,6 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/deck"
 	"hearth/internal/files"
-	"hearth/internal/linkupload"
 	"hearth/internal/notes"
 	"hearth/internal/pim"
 	"hearth/internal/shares"
@@ -160,16 +159,13 @@ type HomeData struct {
 	Storage     *StorageUse         `json:"storage,omitempty"`
 	Sharing     *SharingOut         `json:"sharing,omitempty"`
 	Activity    []files.Activity    `json:"activity,omitempty" doc:"The files' activity feed, newest first"`
-	Devices     []HomeDevice        `json:"devices,omitempty" doc:"Where one is signed in, the last used first"`
+	Devices     []HomeDevice            `json:"devices,omitempty" doc:"Where one is signed in, the last used first"`
 	Events      []pim.View          `json:"events,omitempty" doc:"The next occurrences, soonest first"`
 	Tasks       []pim.Task          `json:"tasks,omitempty" doc:"Open tasks, the soonest due first"`
 	Cards       []deck.DueCard      `json:"cards,omitempty" doc:"Deck's upcoming cards, soonest first"`
 	Notes       []notes.NotePageRef `json:"notes,omitempty" doc:"The pages changed last"`
 	Teams       []teams.Team        `json:"teams,omitempty"`
 	Started     Started             `json:"started"`
-	// UploadFolder is where Home's Upload sends files and a link's file,
-	// shown beside the button and changed there (layouts with Upload).
-	UploadFolder *linkupload.UploadFolder `json:"uploadFolder,omitempty"`
 	// Errors: section id to a message, for the parts that could not be read.
 	Errors map[string]string `json:"errors,omitempty"`
 }
@@ -297,48 +293,29 @@ func (s *Server) homeData(ctx context.Context, p *Principal, layout string, hidd
 			})
 		}
 	}
-	var (
-		started Started
-		folder  *linkupload.UploadFolder
-	)
-	part("started", func() (err error) { started, folder, err = s.started(ctx, p, uploadsFrom[layout]); return err })
+	var started Started
+	part("started", func() (err error) { started, err = s.started(ctx, p); return err })
 	wg.Wait()
-	out.Started, out.UploadFolder = started, folder
+	out.Started = started
 	// What the page's own parts already show needs no second look.
 	out.Started.Events = out.Started.Events || len(out.Events) > 0
 	out.Started.Files = out.Started.Files || len(out.RecentFiles) > 0
 	return out
 }
 
-// uploadsFrom are the layouts whose header has Upload, which shows the
-// upload folder beside it.
-var uploadsFrom = map[string]bool{theming.HomeFiles: true, theming.HomeOverview: true}
-
 // started answers the first steps a new account is shown: one row's size
 // and two index probes. Events are answered by the events part, which
-// every layout has. With withFolder, the upload folder too: its entry
-// comes in the same statement, and only a folder chosen costs a look up
-// of where it is now (none for the top of one's files).
-func (s *Server) started(ctx context.Context, p *Principal, withFolder bool) (Started, *linkupload.UploadFolder, error) {
+// every layout has.
+func (s *Server) started(ctx context.Context, p *Principal) (Started, error) {
 	var out Started
 	used, err := s.files.UsageOf(ctx, p.User.ID)
 	if err != nil {
-		return out, nil, err
+		return out, err
 	}
 	out.Files = used > 0
 	row, err := store.New(s.pool).HomeStarted(ctx, p.User.ID)
-	if err != nil {
-		return out, nil, err
-	}
 	out.Shares, out.Mail = row.Shares, row.Mail
-	if !withFolder || s.links == nil {
-		return out, nil, nil
-	}
-	f, err := s.links.FolderOf(ctx, fuser(p), row.UploadFolder)
-	if err != nil {
-		return out, nil, err
-	}
-	return out, &f, nil
+	return out, err
 }
 
 // recentFiles are the files changed last that are not Notes' pages (a

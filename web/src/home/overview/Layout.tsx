@@ -17,7 +17,7 @@ import './overview.css'
 
 export default function OverviewLayout({ boot, data, sections, steps, reload, customize, embedded }: LayoutProps) {
   const me = boot.user!
-  const upload = useUpload(reload, !embedded, data.uploadFolder)
+  const upload = useUpload(reload, !embedded)
   const isNew = fresh(steps, data)
   const st = data.storage, sh = data.sharing, devices = data.devices
   const pct = st && st.limit > 0 ? Math.round((st.used / st.limit) * 100) : null

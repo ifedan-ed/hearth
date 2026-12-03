@@ -1,5 +1,6 @@
 // Mail: every mailbox's mail, and mail in the header's search.
-import { lazyScreen, type HearthModule } from '../shell/modules'
+import { api, type Schemas } from '../api/client'
+import { lazyScreen, pageQuery, type HearthModule } from '../shell/modules'
 import { inFiles, inToday } from '../home/views'
 
 export const mail: HearthModule = {
@@ -12,6 +13,15 @@ export const mail: HearthModule = {
     // Asks every mailbox's server, so it is the slowest provider; the
     // others show first.
     few: 6,
-    remote: async (term, _ctx, ask) => (await import('../screens/search/remotes')).mail(term, ask),
+    remote: async (term, _ctx, ask) => {
+      const r = await api<Schemas['MailSearchOutputBody']>('GET', `/mail/search?q=${encodeURIComponent(term)}${pageQuery(ask)}`)
+      return {
+        items: (r.results ?? []).map((m) => ({
+          href: `/mail?open=${m.account}:${encodeURIComponent(m.emailId)}`, title: m.subject || '(no subject)',
+          sub: m.from?.name || m.from?.email || 'Mail', icon: 'mail',
+        })),
+        next: r.next,
+      }
+    },
   }],
 }

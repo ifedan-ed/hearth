@@ -207,17 +207,13 @@ How it fits together ([architecture](docs/architecture.md)):
   is dropped on); an overlay names where the drop goes.
 - Upload from a link (Files' New menu and Home's Upload menu): paste an
   address and the server downloads the file into the folder in the
-  background, whether or not the page stays open; its progress in the
-  dialog (Continue in background, or Stop download after a question) and
-  in Files' uploads panel, and a notification when it is done or failed.
-  A deploy or restart runs it again from the start; one that takes
-  longer than three hours fails with that reason. Only http and https
-  addresses on the open internet (never this server's own networks,
-  nor IPv6 forms that tunnel back to them, followed through at most five
-  redirects, every address pinned as it was judged); the name from the answer or the address, its
+  background, its progress in Files' uploads panel and a notification
+  when it is done or failed. Only http and https addresses on the open
+  internet (never this server's own networks, followed through at most
+  five redirects); the name from the answer or the address, its
   content checked against its extension; at most 5 GB (Administration,
   Uploads from links) and the folder's free space; three at a time per
-  person and four at once across the server (more wait, shown as Waiting); scanned and indexed as any upload, and in the audit log.
+  person; scanned and indexed as any upload, and in the audit log.
 - Selecting in every list (Files, its trash and other views, the
   pickers, Photos, Mail, Notes' pages, Spaces' libraries and lists,
   References), as in
@@ -2874,9 +2870,9 @@ and in its second line on a touch screen, in every layout's lists of
 files.
 
 Upload is a menu: files, a folder, a file from a link, and Choose folder
-for one upload elsewhere. Uploads go to the upload folder, shown beside
-Upload and changed there with the folder picker (also in Settings, Files
-and Customize): the top of your files until you pick another.
+for one upload elsewhere. Uploads go to the upload folder chosen in
+Settings, Files (or in Customize): the top of your files until you pick
+another.
 
 A new account sees its first steps instead of empty boxes. Customize
 orders and hides the sections, one choice for all three layouts, kept
@@ -3020,6 +3016,7 @@ every mistake named.
 | CONFIRM_MINUTES | 30 | How long a password confirmation lasts |
 | APP_SESSION_IDLE_DAYS | 180 | The phone app's sign-in ends after this long unused; in use it never ends |
 | PUSH_APNS_KEY_FILE, PUSH_APNS_KEY_ID, PUSH_APNS_TEAM_ID, PUSH_APNS_TOPIC | empty (iPhone push off) | Apple's push service: the team's .p8 key (a file), its key ID, the team ID and the app's bundle ID; set all or none |
+| PUSH_APNS_VOIP_TOPIC | empty (calls ring only an open iPhone app) | Hearth Talk's VoIP topic (its bundle ID and `.voip`), for calls that ring a closed iPhone; needs the other PUSH_APNS_* settings |
 | PUSH_FCM_SERVICE_ACCOUNT_FILE | empty (Android push off) | A Google service account's JSON key for Firebase Cloud Messaging |
 | NATIVE_MIN_BUILD_IOS, NATIVE_MIN_BUILD_MACOS, NATIVE_MIN_BUILD_ANDROID | 0 (any) | The oldest build of each native app the API still serves (the iPad app counts as iOS); an older one is answered 426 `app_update_required` |
 | APP_RELEASES_DIR | (none: no builds served) | The folder of Hearth's own native app builds (index.json, the updater's signed manifests, the builds), read only; an absolute path |
