@@ -222,12 +222,6 @@ export type HearthModule = {
   // The everyday apps come first whatever their group, so the launcher's
   // short view holds them.
   order: number
-  // everyday: the launcher's short view always holds it when the person
-  // has it (in its last places if the person's order puts it further
-  // down), as it does the open app. For a team feature the server lists
-  // only for the people in it (Spaces): a stored order made before they
-  // joined one would otherwise leave it under "All apps".
-  everyday?: boolean
   // The launcher's group in "All apps": every app but the dashboard has
   // one; a 'part' has none.
   group?: AppGroup

@@ -66,7 +66,6 @@ const (
 	secDeck       = "deck"
 	secNotes      = "notes"
 	secTeams      = "teams"
-	secSpaces     = "spaces"
 	// homeRecents is how many recent files a list holds; homeRow how many
 	// items a short section lists before its link; homeActivity how far
 	// back the feed is read to say who last touched a recent file.
@@ -81,9 +80,9 @@ const (
 // show that have data here. Mail's is not among them: it waits on mail
 // servers and is asked for apart, so it never holds the page.
 var homeSections = map[string][]string{
-	theming.HomeFiles:    {secRecent, secShared, secFavourites, secStorage, secEvents, secTasks, secDeck, secNotes, secSpaces},
-	theming.HomeOverview: {secStorage, secActivity, secSharing, secDevices, secEvents, secTasks, secTeams, secSpaces},
-	theming.HomeToday:    {secEvents, secTasks, secDeck, secNotes, secRecent, secSpaces},
+	theming.HomeFiles:    {secRecent, secShared, secFavourites, secStorage, secEvents, secTasks, secDeck, secNotes},
+	theming.HomeOverview: {secStorage, secActivity, secSharing, secDevices, secEvents, secTasks, secTeams},
+	theming.HomeToday:    {secEvents, secTasks, secDeck, secNotes, secRecent},
 }
 
 // RecentFile is a recent file with the newest entry of the activity feed
@@ -149,15 +148,6 @@ type Started struct {
 	Mail   bool `json:"mail" doc:"Has a mailbox connected"`
 }
 
-// HomeSpace is a space as Home lists it: enough to draw its mark and
-// open it, not the space's whole record.
-type HomeSpace struct {
-	Slug  string `json:"slug"`
-	Title string `json:"title"`
-	Kind  string `json:"kind" enum:"team,communication"`
-	IsHub bool   `json:"isHub"`
-}
-
 // HomeData is what a Home layout's sections show, each part already cut
 // to what its section holds. A part is present when its section belongs
 // to the layout and is not hidden; one that failed is named in Errors
@@ -176,7 +166,6 @@ type HomeData struct {
 	Cards       []deck.DueCard      `json:"cards,omitempty" doc:"Deck's upcoming cards, soonest first"`
 	Notes       []notes.NotePageRef `json:"notes,omitempty" doc:"The pages changed last"`
 	Teams       []teams.Team        `json:"teams,omitempty"`
-	Spaces      []HomeSpace         `json:"spaces,omitempty" doc:"The spaces one is in, by name: a tap away from Home"`
 	Started     Started             `json:"started"`
 	// UploadFolder is where Home's Upload sends files and a link's file,
 	// shown beside the button and changed there (layouts with Upload).
@@ -300,21 +289,6 @@ func (s *Server) homeData(ctx context.Context, p *Principal, layout string, hidd
 					return err
 				})
 			}
-		case secSpaces:
-			// Maintainer (2026-12-02): "Spaces only show up in settings?". One's
-			// spaces on Home, one tap away; the section is empty (and the
-			// web leaves it out) for someone in none.
-			part(id, func() error {
-				list, err := s.spaces.Mine(ctx, spaceActor(p))
-				if err != nil {
-					return err
-				}
-				out.Spaces = make([]HomeSpace, 0, min(len(list), homeRow))
-				for _, x := range list[:min(len(list), homeRow)] {
-					out.Spaces = append(out.Spaces, HomeSpace{Slug: x.Slug, Title: x.Title, Kind: x.Kind, IsHub: x.IsHub})
-				}
-				return nil
-			})
 		case secTeams:
 			part(id, func() error {
 				list, err := s.teams.Mine(ctx, p.User.ID)

@@ -19,12 +19,12 @@ Home has three layouts:
 - Files first: Upload, the files you worked on with who did what and
   when, chips to narrow the list by kind, what others share with you and
   your favourites. Beside them are your agenda, tasks, Deck cards,
-  unread mail, notes, your spaces and the storage meter.
+  unread mail, notes and the storage meter.
 - Overview: storage used, your files, what you share and the devices you
   are signed in on, then tables for storage by kind, recent activity,
-  sharing, devices, calendar, tasks, teams and your spaces.
+  sharing, devices, calendar, tasks and teams.
 - Today: what is next and how long until it starts, what is due, unread
-  mail, notes, the files you were working on and your spaces.
+  mail, notes and the files you were working on.
 
 To choose a layout, go to Settings > Appearance and pick Files first,
 Overview or Today under Home layout. "The instance's" uses the layout

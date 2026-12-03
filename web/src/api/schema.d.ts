@@ -15985,8 +15985,6 @@ export interface components {
             /** @description What others share with one, newest change first */
             shared?: components["schemas"]["FileItem"][];
             sharing?: components["schemas"]["SharingOut"];
-            /** @description The spaces one is in, by name: a tap away from Home */
-            spaces?: components["schemas"]["HomeSpace"][];
             started: components["schemas"]["Started"];
             storage?: components["schemas"]["StorageUse"];
             /** @description Open tasks, the soonest due first */
@@ -16001,13 +15999,6 @@ export interface components {
             /** Format: date-time */
             lastSeen: string;
             userAgent: string;
-        };
-        HomeSpace: {
-            isHub: boolean;
-            /** @enum {string} */
-            kind: "team" | "communication";
-            slug: string;
-            title: string;
         };
         HubMark: {
             anchor: unknown;

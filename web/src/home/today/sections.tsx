@@ -6,7 +6,7 @@ import type { CSSProperties } from 'react'
 import { Link } from '../../lib/router'
 import type { SectionProps } from '../../shell/modules'
 import { Avatar } from '../../ui/ui'
-import { clock, dayName, dueClass, dueDate, eventHref, eventKey, fileHref, FileCover, folderOf, Glyph, Head, None, since, SpaceList, taskHref, touchLine, until, useUnread, WhereLine } from '../parts'
+import { clock, dayName, dueClass, dueDate, eventHref, eventKey, fileHref, FileCover, folderOf, Glyph, Head, None, since, taskHref, touchLine, until, useUnread, WhereLine } from '../parts'
 
 // Calendar: the coming event large, with how long until it starts, then
 // the ones after it.
@@ -118,17 +118,6 @@ export function Files({ boot, data }: SectionProps) {
           <li key={it.id}><Link href={fileHref(it.path)} className="hmc-cover" data-tip={folderOf(it.path)}><FileCover it={it} /><span className="hm-name">{it.name}</span><span className="hm-sub">{touchLine(it, boot.user!.username)}</span><WhereLine path={it.path} /></Link></li>
         ))}
       </ul>
-    </section>
-  )
-}
-
-// Spaces: one's spaces, a tap from Home (none: no card at all).
-export function Spaces({ data }: SectionProps) {
-  if (!data.spaces?.length) return null
-  return (
-    <section className="hmc-card" data-surface="card" aria-labelledby="hmc-spaces">
-      <Head id="hmc-spaces" title="Your spaces" href="/spaces" link="Spaces" />
-      <SpaceList spaces={data.spaces} max={4} />
     </section>
   )
 }

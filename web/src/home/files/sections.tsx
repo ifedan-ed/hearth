@@ -8,7 +8,7 @@ import { Link } from '../../lib/router'
 import type { SectionProps } from '../../shell/modules'
 import { Avatar } from '../../ui/ui'
 import { byDay, bytes, clock, dayName, dueClass, dueDate, eventHref, eventKey, fileHref, FileMark, Glyph, Head, kindNames, kindOf, None, since, StorageBar, storageText, taskHref,
-  touchLine, useUnread, whereOf, folderOf, WhereLine, SpaceList, type RecentFile } from '../parts'
+  touchLine, useUnread, whereOf, folderOf, WhereLine, type RecentFile } from '../parts'
 
 const FILTERS: { id: string; label: string; test: (it: RecentFile) => boolean }[] = [
   { id: 'all', label: 'All', test: () => true },
@@ -203,17 +203,6 @@ export function Notes({ data }: SectionProps) {
       <ul className="hm-list">
         {data.notes.slice(0, 3).map((p) => <li key={p.id}><Link href={`/notes/p/${p.id}`} className="hm-line"><span className="hm-two"><span className="hm-name">{p.title}</span><span className="hm-sub">{p.snippet || `${p.notebook} › ${p.section}`}</span></span></Link></li>)}
       </ul>
-    </section>
-  )
-}
-
-// Spaces: one's spaces, a tap from Home (none: no section at all).
-export function Spaces({ data }: SectionProps) {
-  if (!data.spaces?.length) return null
-  return (
-    <section className="hm-sec" aria-labelledby="hma-spaces">
-      <Head id="hma-spaces" title="Your spaces" href="/spaces" link="Spaces" />
-      <SpaceList spaces={data.spaces} max={4} />
     </section>
   )
 }
