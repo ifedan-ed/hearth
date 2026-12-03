@@ -211,6 +211,13 @@ func (s *Site) serveFront(w http.ResponseWriter, r *http.Request) {
 		s.page(w, r, p, p.Front)
 		return
 	}
+	// A wiki's link opens at its first page, as Collectives' landing page:
+	// a list of the pages beside the same list in the navigation said
+	// nothing new.
+	if p.Kind == "wiki" && len(p.Pages) > 0 {
+		s.page(w, r, p, p.Pages[0].ID)
+		return
+	}
 	v := s.frame(p, 0)
 	v.Title, v.Heading, v.Contents, v.Description = p.Title, p.Title, true, p.Description
 	if p.Kind != "space" {
@@ -347,9 +354,18 @@ func (s *Site) search(w http.ResponseWriter, r *http.Request, p *spaces.Publicat
 		return
 	}
 	for _, h := range hits {
-		v.Hits = append(v.Hits, hit{Item: s.item(p, h.Page, 0), Snippet: h.Snippet})
+		v.Hits = append(v.Hits, hit{Item: s.item(p, h.Page, 0), Snippet: plainWords(h.Snippet)})
 	}
 	s.render(w, http.StatusOK, "search", v)
+}
+
+// mdMarks are the Markdown marks a search snippet leaves out: the
+// published text is the page's Markdown, and "## Plots" read as noise.
+var mdMarks = strings.NewReplacer("## ", "", "# ", "", "### ", "", "**", "", "__", "", "`", "", "[[", "", "]]", "", "- [ ] ", "", "- [x] ", "", "| ", "", " |", "")
+
+// plainWords is a snippet as words: marks out, lines run together.
+func plainWords(s string) string {
+	return strings.Join(strings.Fields(mdMarks.Replace(s)), " ")
 }
 
 // rasters are the picture types sent (previews are these): never SVG,
