@@ -24,6 +24,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -37,6 +38,7 @@ import (
 
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/fieldrules"
 	"hearth/internal/pdfengine"
 )
 
@@ -73,6 +75,11 @@ type NewSignField struct {
 	Kind   string  `json:"kind" enum:"signature,initials,date,name,text"`
 	Box    PageBox `json:"box"`
 	Label  string  `json:"label,omitempty" maxLength:"100"`
+	// Rules (text only) are what the signer's answer must be: a number,
+	// a date, an email address, a pattern, limits (internal/fieldrules).
+	// Written into the PDF with the field, so other readers keep to them
+	// too, and checked when the signer signs.
+	Rules *fieldrules.FieldRules `json:"rules,omitempty"`
 }
 
 // SignRequest is a request as its owner sees it.
@@ -144,6 +151,8 @@ type SignField struct {
 	Box      PageBox `json:"box"`
 	Label    string  `json:"label,omitempty"`
 	Value    string  `json:"value,omitempty"`
+	// Rules: a text field's rules ("" kinds and any text: none).
+	Rules *fieldrules.FieldRules `json:"rules,omitempty"`
 }
 
 // SignEvent is one entry of the audit trail.
@@ -240,6 +249,9 @@ func (s *Service) Create(ctx context.Context, u User, in NewSignRequest, c Clien
 		default:
 			return SignRequest{}, fault.Invalid("bad_field", "Fields are signature, initials, date, name or text")
 		}
+		if f.Rules != nil && f.Kind != "text" {
+			return SignRequest{}, fault.Invalid("bad_field", "Only a text field takes rules")
+		}
 	}
 	for _, ok := range hasSig {
 		if !ok {
@@ -287,8 +299,21 @@ func (s *Service) Create(ctx context.Context, u User, in NewSignRequest, c Clien
 	}
 	var add []pdfengine.Step
 	for _, f := range in.Fields {
+		// A text field's rules, made normal (refused when they cannot be
+		// written); the signer must answer it, so it is Required.
+		var rules []byte
+		var rulesSteps func(name string) ([]pdfengine.Step, error)
+		if f.Rules != nil {
+			n := *f.Rules
+			n.Required, n.Custom = true, false
+			if n, err = n.Normal(); err != nil {
+				return SignRequest{}, err
+			}
+			rules, _ = json.Marshal(n)
+			rulesSteps = func(name string) ([]pdfengine.Step, error) { return fieldrules.Steps(name, n, 1) }
+		}
 		row, err := q.AddSignField(ctx, store.AddSignFieldParams{RequestID: id, SignerID: rows[f.Signer].ID, Kind: f.Kind,
-			Page: int32(f.Box.Page), X: f.Box.X, Y: f.Box.Y, W: f.Box.W, H: f.Box.H, Label: strings.TrimSpace(f.Label)})
+			Page: int32(f.Box.Page), X: f.Box.X, Y: f.Box.Y, W: f.Box.W, H: f.Box.H, Label: strings.TrimSpace(f.Label), Rules: rules})
 		if err != nil {
 			return SignRequest{}, err
 		}
@@ -297,6 +322,13 @@ func (s *Service) Create(ctx context.Context, u User, in NewSignRequest, c Clien
 			kind = "signature"
 		}
 		add = append(add, pdfengine.Step{Tool: "form_add_field", Args: map[string]any{"doc": 1, "page": f.Box.Page, "type": kind, "rect": f.Box.rect(), "name": fieldName(row)}})
+		if rulesSteps != nil {
+			more, err := rulesSteps(fieldName(row))
+			if err != nil {
+				return SignRequest{}, err
+			}
+			add = append(add, more...)
+		}
 	}
 	// The fields go into the document before anyone signs.
 	steps := append([]pdfengine.Step{{Tool: "doc_open", Args: map[string]any{"path": "in.pdf"}}}, add...)
@@ -443,7 +475,20 @@ func toSigner(r store.SignSigner) RequestSigner {
 }
 
 func toField(f store.SignField) SignField {
-	return SignField{ID: f.ID, SignerID: f.SignerID, Kind: f.Kind, Box: PageBox{Page: int(f.Page), X: f.X, Y: f.Y, W: f.W, H: f.H}, Label: f.Label, Value: f.Value}
+	return SignField{ID: f.ID, SignerID: f.SignerID, Kind: f.Kind, Box: PageBox{Page: int(f.Page), X: f.X, Y: f.Y, W: f.W, H: f.H}, Label: f.Label, Value: f.Value,
+		Rules: rulesOf(f)}
+}
+
+// rulesOf is a field's stored rules, or nil (none, or unreadable).
+func rulesOf(f store.SignField) *fieldrules.FieldRules {
+	if len(f.Rules) == 0 {
+		return nil
+	}
+	var r fieldrules.FieldRules
+	if json.Unmarshal(f.Rules, &r) != nil {
+		return nil
+	}
+	return &r
 }
 
 // Get is a request with its signers (and their links), fields and trail,

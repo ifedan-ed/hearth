@@ -254,7 +254,15 @@ test('field rules: set in Prepare form, kept in the file, enforced while filling
   const made = await s.json('POST', '/pdf/new', { folder: '/', name: 'Rules', from: 'text', text: 'Age\n\nEmail\n\nNote' })
   const id = made.id as number
   let etag = (await s.json('GET', `/pdf/${id}`)).etag
-  await s.json('POST', `/pdf/${id}/edit`, { etag, ops: ['Age', 'Email', 'Note'].map((name, i) => ({ op: 'add_field', page: 1, type: 'text', rect: [200, 90 + i * 50, 420, 112 + i * 50], name })) })
+  // Each field on its label's row, beside it (the page's own text, as the
+  // engine reads it), as a form would have them.
+  const paras = (await s.json('GET', `/pdf/${id}/paragraphs?page=1`)).paragraphs as { text: string; rect: number[] }[]
+  const row = (name: string) => paras.find((p) => p.text.trim() === name)!.rect
+  await s.json('POST', `/pdf/${id}/edit`, { etag, ops: ['Age', 'Email', 'Note'].map((name) => {
+    const r = row(name)
+    const mid = (r[1] + r[3]) / 2
+    return { op: 'add_field', page: 1, type: 'text', rect: [r[2] + 40, mid - 11, r[2] + 260, mid + 11], name }
+  }) })
   type Ruled = { name: string; rules?: Record<string, unknown>; value?: unknown }
   const fields = async () => (await s.json('GET', `/pdf/${id}/fields`)).fields as Ruled[]
   const rulesOf = async (name: string) => (await fields()).find((f) => f.name === name)?.rules ?? {}

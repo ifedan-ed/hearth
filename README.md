@@ -913,7 +913,9 @@ PDFs one worked on lately and the tools that start without a document.
   pattern; most characters, most words; required) are written into the
   PDF as Acrobat's own format and validation scripts and MaxLen, so other
   readers enforce them too; Hearth's filler keeps to them while typing
-  and Save refuses a wrong value. Preview tries the form; Send for signature hands it to
+  and Save refuses a wrong value. A signing request's text fields take
+  the same rules: chosen by the sender, written into the PDF with the
+  field, and kept by the signer's page and the server. Preview tries the form; Send for signature hands it to
   Request signatures. New PDF form in Files starts one from a blank page
   or from a PDF or document.
 - Fill & Sign: a PDF that asks for something says so in a bar ("This
