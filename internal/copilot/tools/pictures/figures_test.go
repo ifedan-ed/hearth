@@ -36,3 +36,17 @@ func TestFigureDeclarationIsShort(t *testing.T) {
 		t.Fatal("the declaration names a kind left out")
 	}
 }
+
+// TestFigureKindsOffered: figures-go v0.7.0's kinds reach draw_figure
+// (pie, histogram, heat map, Gantt, sequence); none is left out.
+func TestFigureKindsOffered(t *testing.T) {
+	have := map[string]bool{}
+	for _, k := range figureTypes {
+		have[k] = true
+	}
+	for _, k := range []string{"pie_chart", "histogram", "heat_map", "gantt_chart", "sequence_diagram"} {
+		if !have[k] {
+			t.Errorf("%s not offered (have %v)", k, figureTypes)
+		}
+	}
+}

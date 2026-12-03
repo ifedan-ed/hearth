@@ -126,8 +126,9 @@ out.
   headings, tables, figures and references.
 - Infographics: "make an infographic of ..." makes a poster you can save
   as a PNG.
-- Figures: charts, flowcharts, timelines and concept maps are drawn in
-  the chat and saved as SVG files in your Copilot folder. Ask for a PNG
+- Figures: charts (pies, histograms and heat maps among them),
+  flowcharts, timelines, Gantt charts, sequence diagrams and concept maps
+  are drawn in the chat and saved as SVG files in your Copilot folder. Ask for a PNG
   or another folder, and confirm.
 - Charts from your data: "chart sales by region from /Reports/sales.csv"
   draws a chart from a CSV or TSV file and saves it as an SVG file in

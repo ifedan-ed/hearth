@@ -48,8 +48,10 @@ var guides = sync.OnceValues(func() (string, map[string]string) {
 		// A family's heading ("## Diagrams ...") may follow the block.
 		body, _, _ = strings.Cut(body, "\n\n## ")
 		if slices.Contains(Types, name) {
-			// The kinds left out are not offered as alternatives either.
-			byType[name] = strings.Replace(body, ", for a sequence or state diagram use mermaid", "", 1)
+			// The kinds left out are not offered as alternatives either
+			// (figures-go v0.7.0 sends state diagrams to mermaid; sequence
+			// diagrams are its own kind now).
+			byType[name] = strings.Replace(body, ", for a state diagram mermaid", "", 1)
 		}
 	}
 	// The rules every figure keeps, between the introduction and the
