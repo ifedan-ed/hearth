@@ -24,14 +24,14 @@ test('copilot: instructions, memory and a project', async ({ page, baseURL }, in
 
   // Settings, Copilot: the instructions and the memory, saved and kept.
   await gotoSettings(page, 'Copilot')
-  await page.getByLabel('Instructions').fill('Answer in French.')
-  await page.locator('.cp-text-setting').filter({ has: page.getByLabel('Instructions') }).getByRole('button', { name: 'Save' }).click()
+  await page.getByLabel('Instructions', { exact: true }).fill('Answer in French.')
+  await page.locator('.cp-text-setting').filter({ has: page.getByLabel('Instructions', { exact: true }) }).getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Saved')).toBeVisible()
-  await page.getByLabel('Memory').fill('Grows tomatoes.')
-  await page.locator('.cp-text-setting').filter({ has: page.getByLabel('Memory') }).getByRole('button', { name: 'Save' }).click()
+  await page.getByLabel('Memory', { exact: true }).fill('Grows tomatoes.')
+  await page.locator('.cp-text-setting').filter({ has: page.getByLabel('Memory', { exact: true }) }).getByRole('button', { name: 'Save' }).click()
   await page.reload()
-  await expect(page.getByLabel('Instructions')).toHaveValue('Answer in French.')
-  await expect(page.getByLabel('Memory')).toHaveValue('Grows tomatoes.')
+  await expect(page.getByLabel('Instructions', { exact: true })).toHaveValue('Answer in French.')
+  await expect(page.getByLabel('Memory', { exact: true })).toHaveValue('Grows tomatoes.')
   await shot(page, info, 'mem0-settings')
 
   // A folder made a project: instructions and a file.
@@ -40,7 +40,7 @@ test('copilot: instructions, memory and a project', async ({ page, baseURL }, in
   await chats.getByRole('button', { name: 'Actions for Garden' }).click()
   await page.getByRole('menuitem', { name: 'Project' }).click()
   const dlg = page.getByRole('dialog', { name: 'Project: Garden' })
-  await dlg.getByLabel('Instructions').fill('Use metric units.')
+  await dlg.getByLabel('Instructions', { exact: true }).fill('Use metric units.')
   await dlg.getByRole('button', { name: 'Add files' }).click()
   const pick = page.getByRole('dialog', { name: 'Add files' })
   await pick.getByText('Garden plan.md').click()
