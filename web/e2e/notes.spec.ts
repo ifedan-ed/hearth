@@ -198,6 +198,41 @@ test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async 
   expect(policy).toEqual([])
 })
 
+// A notebook shared with someone: the bell's notice opens it in Notes,
+// asking to add it to their notes first (it is not in their files yet);
+// once added, the same notice opens it straight away.
+test('notes: a shared notebook opens in Notes from its notice', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  const owner = unique(info, 'nsa')
+  const guest = unique(info, 'nsb')
+  const g = await makeUser(baseURL!, guest, { displayName: 'Gil Guest' })
+  await makeUser(baseURL!, owner, { displayName: 'Ola Owner' })
+  const a = await api(baseURL!, owner, password)
+  const nb = await a.call('POST', '/notes/notebooks', { name: 'Plans' })
+  await a.call('POST', `/notes/sections/${nb.sections[0].id}/pages`, { title: 'Spring list' })
+  await a.call('POST', '/shares', { path: '/Notebooks/Plans', type: 'user', withId: g.id, permissions: 1 })
+  await a.dispose()
+  const b = await api(baseURL!, guest, password)
+  const notice = ((await b.call('GET', '/notifications')).items as { subject: string; link: string }[]).find((n) => n.subject.includes('Plans'))!
+  await b.dispose()
+  expect(notice.link).toMatch(/^\/notes\/shared\/\d+$/)
+
+  await signIn(page, guest, password)
+  await signedIn(page)
+  await page.goto(notice.link)
+  const d = page.getByRole('dialog', { name: 'Add to my notes' })
+  await expect(d).toContainText('Plans')
+  await shot(page, info, 'notes-shared-add')
+  await d.getByRole('button', { name: 'Add to my notes' }).click()
+  await expect(page).toHaveURL(new RegExp(`/notes/s/${nb.sections[0].id}$`))
+  await expect(page.getByRole('link', { name: /Spring list/ })).toBeVisible()
+  // Added: the notice opens it at once.
+  await page.goto(notice.link)
+  await expect(page).toHaveURL(new RegExp(`/notes/s/${nb.sections[0].id}$`))
+  await expect(page.getByRole('dialog', { name: 'Add to my notes' })).toHaveCount(0)
+  expect(policy).toEqual([])
+})
+
 test('notes: co-editing, sharing, search, widget, create row', async ({ browser, page, baseURL }, info) => {
   test.setTimeout(120_000)
   const policy = watchPolicy(page)
