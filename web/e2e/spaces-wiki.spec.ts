@@ -103,7 +103,7 @@ test('wiki tree, templates, trash and publishing to the web', async ({ page, bro
   await page.getByRole('menuitem', { name: 'Publish to web' }).click()
   const pub = page.getByRole('dialog', { name: 'Publish Handbook' })
   await pub.getByRole('button', { name: 'Create link' }).click()
-  const link = pub.getByLabel('Link')
+  const link = pub.getByLabel('Link', { exact: true })
   await expect(link).toHaveText(/\/p\/s\//)
   await shot(page, info, 'spaces-wiki-04-publish')
   const url = (await link.textContent())!
@@ -136,7 +136,7 @@ test('wiki tree, templates, trash and publishing to the web', async ({ page, bro
   await pub.getByLabel(/^Password/).fill('tide and timber')
   await pub.getByRole('button', { name: 'Create link' }).click()
   await expect(pub.locator('.pub-link')).toHaveCount(2)
-  const locked = (await pub.locator('.pub-link', { hasText: 'Password' }).getByLabel('Link').textContent())!
+  const locked = (await pub.locator('.pub-link', { hasText: 'Password' }).getByLabel('Link', { exact: true }).textContent())!
   const w = await stranger(browser, page)
   await w.page.goto(locked)
   await expect(w.page.getByRole('heading', { name: 'Password' })).toBeVisible()
