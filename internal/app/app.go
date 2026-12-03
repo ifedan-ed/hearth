@@ -100,6 +100,7 @@ import (
 	"hearth/internal/signerclient"
 	"hearth/internal/signing"
 	"hearth/internal/spaces"
+	"hearth/internal/spaces/site"
 	"hearth/internal/stats"
 	"hearth/internal/storage"
 	"hearth/internal/storage/local"
@@ -576,8 +577,13 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Jobs.AddLane(jobs.Lane{Name: linkupload.Lane, Width: linkupload.LaneWidth})
 	a.Jobs.Register(a.Links.Job())
 	a.Jobs.Register(a.Links.SweepJob())
+	// Public links of spaces published to the web (internal/publink):
+	// under the sharing policy, wrong passwords counted as files' links'.
+	pubLinks := publink.New(a.Pool, a.hasher, publink.NewLimiter(a.KV, "link"))
+	pubLinks.SetPolicy(a.PolicyCache)
+	pubLinks.SetUnlock(thr, cfg.MasterKey)
 	a.Spaces = spaces.New(spaces.Deps{Pool: a.Pool, Tables: a.Tables, Files: a.Files, Notes: a.notes, Jobs: a.Jobs, Hub: a.Hub, Log: a.Log,
-		Options: spaces.Options{EmbedHosts: cfg.Spaces.EmbedHosts}})
+		Options: spaces.Options{EmbedHosts: cfg.Spaces.EmbedHosts}, Links: pubLinks})
 	a.teams.OnMade(a.Spaces.TeamCreated)
 	// A team's change reaches its members' files at once (its space's
 	// library), not when the mount table's cache lapses.
@@ -1023,6 +1029,8 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 	api.MountNativeApps(mux)
 	a.Sched.Mount(mux)
 	a.Appointments.Mount(mux)
+	// Spaces published to the web (/p/s/<token>).
+	site.New(a.Spaces, a.Log, a.Config.Secure()).Mount(mux)
 	mux.Handle("/", page)
 	// Anything else under the API's prefix is a JSON 404, not the web app.
 	mux.HandleFunc(httpapi.Prefix+"/", func(w http.ResponseWriter, r *http.Request) {

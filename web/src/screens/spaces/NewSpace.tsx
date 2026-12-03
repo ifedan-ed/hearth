@@ -1,4 +1,4 @@
-// The New space dialog: a communication space's name, description, design
+// The New space dialog: a space's name, description, what it is for
 // and whether everyone may read it. Shared by the Spaces home and Files'
 // Spaces view (which loads it only when opened), so there is one way to
 // make a space.
@@ -7,14 +7,18 @@ import { api } from '../../api/client'
 import { Button, Dialog, ErrorText, Field, useAction } from '../../ui/ui'
 import type { Space } from './sapi'
 
-const templates: { id: 'topic' | 'showcase' | 'blank'; name: string }[] = [
+// The uses first (a ready space: lists, wiki pages and a home page;
+// internal/spaces uses.go), then the plain designs.
+type Template = 'family' | 'club' | 'project' | 'class' | 'topic' | 'showcase' | 'blank'
+const templates: { id: Template; name: string }[] = [
+  { id: 'club', name: 'Club' }, { id: 'family', name: 'Family' }, { id: 'project', name: 'Project' }, { id: 'class', name: 'Class' },
   { id: 'topic', name: 'Topic' }, { id: 'showcase', name: 'Showcase' }, { id: 'blank', name: 'Blank' },
 ]
 
 export default function NewSpace({ open, onClose, onMade }: { open: boolean; onClose: () => void; onMade: (s: Space) => void }) {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
-  const [template, setTemplate] = useState<'topic' | 'showcase' | 'blank'>('topic')
+  const [template, setTemplate] = useState<Template>('club')
   const [everyone, setEveryone] = useState(false)
   const make = useAction(async () => {
     const s = await api<Space>('POST', '/spaces', { title, description, template, everyone })

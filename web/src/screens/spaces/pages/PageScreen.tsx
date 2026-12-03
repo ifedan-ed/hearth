@@ -12,6 +12,7 @@ import { Icon } from '../../../ui/icons'
 import { AppSidebar } from '../../../ui/layout'
 import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../../ui/ui'
 import { SpacePermissionsDialog } from '../perms'
+import { PublishDialog, mayPublish } from '../publish'
 import { can, pageHref, spaceHref, type Block, type Page } from '../sapi'
 import { SpacePage, type SpaceCtx } from '../SpacesScreen'
 import { BlockSettings, blockKinds, blockName, BlockView, newBlock } from './blocks'
@@ -68,6 +69,7 @@ function PageState({ page }: { page: Page }) {
 function PageView({ ctx, page, onChanged }: { ctx: SpaceCtx; page: Page; onChanged: (p: Page) => void }) {
   const [versions, setVersions] = useState(false)
   const [perms, setPerms] = useState(false)
+  const [webOpen, setWebOpen] = useState(false)
   const edit = can(page.level, 'edit')
   const full = can(page.level, 'full')
   const act = useAction(async (fn: () => Promise<unknown>) => { await fn() })
@@ -100,6 +102,7 @@ function PageView({ ctx, page, onChanged }: { ctx: SpaceCtx; page: Page; onChang
         {page.state === 'draft' && <Button icon="send" busy={act.busy} onClick={() => void publish()}>{submitting ? 'Submit for approval' : 'Publish'}</Button>}
         <IconButton icon="history" label="Version history" onClick={() => setVersions(true)} />
         {full && <IconButton icon="shield" label="Page permissions" onClick={() => setPerms(true)} />}
+        {page.published && mayPublish(ctx.space, page.level) && <IconButton icon="globe" label="Publish to web" onClick={() => setWebOpen(true)} />}
         {full && !page.isHome && page.kind === 'page' && page.published && <IconButton icon="home" label="Make home page" onClick={() => void makeHome()} />}
         {!page.isHome && <IconButton icon="trash" label="Delete page" onClick={() => void del()} />}
       </>
@@ -113,6 +116,7 @@ function PageView({ ctx, page, onChanged }: { ctx: SpaceCtx; page: Page; onChang
       {versions && <VersionsPanel ctx={ctx} page={page} onClose={() => setVersions(false)}
         onRestored={(p) => { onChanged(p); setVersions(false); toast(`Restored as version ${p.version}`) }} />}
       <SpacePermissionsDialog open={perms} onClose={() => setPerms(false)} space={ctx.space.id} object={{ kind: 'page', id: page.id }} title={page.title} />
+      <PublishDialog space={ctx.space} kind="page" pageId={page.id} title={page.title} open={webOpen} onClose={() => setWebOpen(false)} />
     </SpacePage>
   )
 }

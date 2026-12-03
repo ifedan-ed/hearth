@@ -1,0 +1,10 @@
+/* Publishing to the web (publish.tsx): the list of a thing's public
+   links, each its address to copy over what it shows. Tokens only. */
+.pub-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.pub-link { display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.pub-link:last-child { border-bottom: 0; padding-bottom: 0; }
+.pub-link-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-width: 0; }
+.pub-link-what { font-weight: 600; overflow-wrap: anywhere; }
+.pub-link-by { flex: 1 1 auto; min-width: 0; font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pub-new { flex-wrap: wrap; }
+.pub-start { justify-content: flex-start; }

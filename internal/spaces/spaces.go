@@ -34,6 +34,7 @@ import (
 	"hearth/internal/files"
 	"hearth/internal/jobs"
 	"hearth/internal/notifications"
+	"hearth/internal/publink"
 	"hearth/internal/tables"
 )
 
@@ -65,6 +66,9 @@ type Service struct {
 	opt    Options
 	// hooks hear what readers can find changing (hook.go).
 	hooks []Hook
+	// links keeps the public links of spaces published to the web
+	// (publish.go); nil: publishing is off.
+	links *publink.Service
 }
 
 // Deps is what the Service is built from.
@@ -78,13 +82,15 @@ type Deps struct {
 	Hub     *events.Hub
 	Log     *slog.Logger
 	Options Options
+	// Links: the public links (publish.go).
+	Links *publink.Service
 }
 
 // New makes the Service and registers its hooks on the files system (the
 // libraries' guard, observer and mounts in Files), its jobs, and its
 // answer to the Tables app for a space's lists.
 func New(d Deps) *Service {
-	s := &Service{pool: d.Pool, tables: d.Tables, files: d.Files, notes: d.Notes, jobs: d.Jobs, hub: d.Hub, log: d.Log, opt: d.Options}
+	s := &Service{pool: d.Pool, tables: d.Tables, files: d.Files, notes: d.Notes, jobs: d.Jobs, hub: d.Hub, log: d.Log, opt: d.Options, links: d.Links}
 	if s.files != nil {
 		// Libraries live on "lib:" storages, and on "tf:" ones where a team
 		// folder became a space's library (sharing step S5).
@@ -259,6 +265,9 @@ type Home struct {
 	Space Space  `json:"space"`
 	Hub   *Space `json:"hub,omitempty"`
 	Page  *Page  `json:"page,omitempty"`
+	// ChatRoomID: a team space's chat in Talk (a group open to the
+	// team), shown as Chat in the space's navigation.
+	ChatRoomID int64 `json:"chatRoomId,omitempty"`
 }
 
 // At opens a space by its address, with its hub and home page.
@@ -286,6 +295,13 @@ func (s *Service) At(ctx context.Context, actor Actor, slug string) (Home, error
 			// itself may not be readable, so its level is not told.
 			h.Level = ""
 			out.Hub = &h
+		}
+	}
+	if row.TeamID != nil {
+		if id, err := q.TeamChatRoom(ctx, row.TeamID); err == nil {
+			out.ChatRoomID = id
+		} else if !db.NotFound(err) {
+			return Home{}, err
 		}
 	}
 	if row.HomePageID != nil {
@@ -331,8 +347,9 @@ type NewSpace struct {
 	Title       string `json:"title" maxLength:"100"`
 	Description string `json:"description,omitempty" maxLength:"1000"`
 	// Template: topic (news, events, links), showcase (pictures and
-	// text) or blank.
-	Template string `json:"template" enum:"topic,showcase,blank"`
+	// text), blank, or a use made ready (uses.go): family, club,
+	// project, class.
+	Template string `json:"template" enum:"topic,showcase,blank,family,club,project,class"`
 	// Everyone: every account (not guests) may read it, as an intranet.
 	Everyone bool `json:"everyone,omitempty"`
 }
@@ -545,6 +562,9 @@ func (s *Service) Delete(ctx context.Context, actor Actor, id int64) error {
 			}
 			return ErrSpaceHeld
 		}
+		if err := q.DeleteSpacePublicLinks(ctx, id); err != nil {
+			return err
+		}
 		return q.DeleteSpace(ctx, id)
 	})
 	if err == nil {
@@ -695,7 +715,7 @@ func freeSlug(ctx context.Context, q *store.Queries, title string) (string, erro
 // role), and the grants themselves, which say how they are in.
 type MemberList struct {
 	People []acl.ScopeMember `json:"people"`
-	Grants []acl.Grant  `json:"members"`
+	Grants []acl.Grant       `json:"members"`
 }
 
 // Members is who is in a space (its own scope), strongest first: the one

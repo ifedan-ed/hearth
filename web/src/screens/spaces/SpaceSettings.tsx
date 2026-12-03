@@ -1,15 +1,48 @@
 // A space's settings (full control): the name and description, whether
 // members may share its files, page approval, hubs, the navigation's
-// links, its access (Manage access), and deleting a space that is no
-// team's.
+// links, its access (Manage access), its pages published to the web,
+// and deleting a space that is no team's.
 import { useEffect, useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { ask, Button, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
 import { SpacePermissionsDialog } from './perms'
+import { SpaceLinks } from './publish'
 import type { Link as SpaceLink, Space } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
+
+// SetUp makes the space ready for a use (internal/spaces uses.go): its
+// lists, wiki pages and a home page of what is new, coming up and to do.
+function SetUp({ ctx }: { ctx: SpaceCtx }) {
+  const [use, setUse] = useState('club')
+  const run = useAction(async () => {
+    if (!(await ask('This adds lists and wiki pages and replaces the home page.', 'Set up', false))) return
+    await api('POST', `/spaces/${ctx.space.id}/set-up`, { use })
+    await ctx.reloadSpace()
+    await ctx.reloadContents()
+    toast('Set up')
+    navigate(`/spaces/${ctx.space.slug}`)
+  })
+  return (
+    <section className="stack">
+      <h3>Set up for</h3>
+      <div className="field-row">
+        <div className="field grow">
+          <label htmlFor="space-use">Use</label>
+          <select id="space-use" value={use} onChange={(e) => setUse(e.target.value)}>
+            <option value="club">Club</option>
+            <option value="family">Family</option>
+            <option value="project">Project</option>
+            <option value="class">Class</option>
+          </select>
+        </div>
+      </div>
+      <ErrorText error={run.error} />
+      <div className="actions pub-start"><Button type="button" busy={run.busy} onClick={() => void run.run()}>Set up</Button></div>
+    </section>
+  )
+}
 
 export default function SpaceSettings({ ctx }: { ctx: SpaceCtx }) {
   const { space } = ctx
@@ -90,6 +123,9 @@ export default function SpaceSettings({ ctx }: { ctx: SpaceCtx }) {
           <Button kind="primary" type="submit" busy={save.busy}>Save</Button>
         </div>
       </form>
+      <div className="space-settings"><SetUp ctx={ctx} /></div>
+      {/* Outside the form: its dialog has a form of its own. */}
+      <div className="space-settings"><SpaceLinks space={space} /></div>
       <SpacePermissionsDialog open={perms} onClose={() => setPerms(false)} space={space.id} object={{ kind: 'space', id: space.id }} title={space.title} />
     </SpacePage>
   )

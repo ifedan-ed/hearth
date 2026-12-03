@@ -212,6 +212,7 @@ function SpaceNav({ ctx, rest }: { ctx: SpaceCtx; rest: string }) {
       <NavCaption title="Members" />
       <NavItem name="Members" icon="people" href={spaceHref(space.slug, "/members")} active={at('/members')} />
       {space.kind === 'team' && space.teamId ? <NavItem name="Team" icon="users" href={`/teams/${space.teamId}`} /> : null}
+      {ctx.home.chatRoomId ? <NavItem name="Chat" icon="chat" href={`/talk/r/${ctx.home.chatRoomId}`} /> : null}
       {space.kind === 'team' && space.nav.length > 0 && <NavCaption title="Links" />}
       {space.kind === 'team' && space.nav.map((l, i) => <NavItem key={i} name={l.title} icon="link" href={l.url} />)}
     </AppNavigation>

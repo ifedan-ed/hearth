@@ -1770,6 +1770,7 @@ type SecurityPolicy struct {
 	WatermarkLinks  bool
 	WatermarkViews  bool
 	WatermarkOffice bool
+	NoPublish       bool
 }
 
 type SecuritySetting struct {
@@ -2084,6 +2085,11 @@ type SpacePage struct {
 	CreatedAt   time.Time
 	ModifiedBy  *int64
 	ModifiedAt  time.Time
+	SortOrder   int32
+	Icon        string
+	IsTemplate  bool
+	DeletedAt   *time.Time
+	DeletedBy   *int64
 }
 
 type SpacePageVersion struct {

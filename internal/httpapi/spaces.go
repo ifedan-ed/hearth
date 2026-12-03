@@ -126,6 +126,59 @@ type pagePublishInput struct {
 	}
 }
 
+type pageLookInput struct {
+	ID   int64 `path:"id"`
+	Page int64 `path:"page"`
+	Body spaces.PageLook
+}
+
+type pageMoveInput struct {
+	ID   int64 `path:"id"`
+	Page int64 `path:"page"`
+	Body spaces.PageMove
+}
+
+type pageExportInput struct {
+	ID       int64  `path:"id"`
+	Page     int64  `path:"page"`
+	Format   string `query:"format" enum:"md,pdf" default:"md"`
+	Subpages bool   `query:"subpages" doc:"A wiki page's pages under it too"`
+}
+
+type publicLinksQuery struct {
+	ID   int64 `path:"id"`
+	Page int64 `query:"page" doc:"One page's links (0: every link of the space)"`
+}
+
+type publicLinkInput struct {
+	ID   int64 `path:"id"`
+	Body spaces.NewPublicLink
+}
+
+type publicLinkPath struct {
+	ID   int64 `path:"id"`
+	Link int64 `path:"link"`
+}
+
+type publicLinkList struct {
+	Links []spaces.PublicLink `json:"links"`
+}
+
+type setUpInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		Use string `json:"use" enum:"family,club,project,class"`
+	}
+}
+
+type trashList struct {
+	Pages []spaces.TrashedPage `json:"pages"`
+}
+
+type pageList struct {
+	Pages []spaces.PageInfo `json:"pages"`
+}
+
 type pageVersionPath struct {
 	ID      int64  `path:"id"`
 	Page    int64  `path:"page"`
@@ -488,6 +541,74 @@ func (s *Server) registerSpaces() {
 	register(s, op("space-page-restore", http.MethodPost, "/spaces/{id}/pages/{page}/versions/{version}/restore", "Restore a version as the newest draft (editors)"), Browser,
 		func(ctx context.Context, in *pageVersionPath) (*body[spaces.Page], error) {
 			return out(s.spaces.RestorePageVersion(ctx, who(ctx), in.ID, in.Page, in.Version))
+		})
+
+	register(s, op("space-page-look", http.MethodPut, "/spaces/{id}/pages/{page}/look", "Set a page's emoji, and whether a wiki page is a template (editors)"), Browser,
+		func(ctx context.Context, in *pageLookInput) (*body[spaces.Page], error) {
+			return out(s.spaces.SetPageLook(ctx, who(ctx), in.ID, in.Page, in.Body))
+		})
+	register(s, op("space-page-move", http.MethodPost, "/spaces/{id}/pages/{page}/move", "Move a wiki page in the tree: its parent and place (editors)"), Browser,
+		func(ctx context.Context, in *pageMoveInput) (*body[pageList], error) {
+			p, err := s.spaces.MovePage(ctx, who(ctx), in.ID, in.Page, in.Body)
+			return out(pageList{p}, err)
+		})
+	register(s, op("space-page-export", http.MethodGet, "/spaces/{id}/pages/{page}/export", "A page as Markdown or PDF, with a wiki page's subpages if asked"), Browser,
+		func(ctx context.Context, in *pageExportInput) (*huma.StreamResponse, error) {
+			title, md, err := s.spaces.ExportPage(ctx, who(ctx), in.ID, in.Page, in.Subpages)
+			if err != nil {
+				return nil, err
+			}
+			data, ctype, name := []byte(md), "text/markdown; charset=utf-8", title+".md"
+			if in.Format == "pdf" {
+				if s.documents == nil || !s.documents.Enabled() {
+					return nil, fault.New(503, "pdf_off", "PDF export is not available")
+				}
+				p, err := s.documents.FromMarkdown(ctx, files.User{ID: who(ctx).ID, Guest: who(ctx).Guest}, "/", data)
+				if err != nil {
+					return nil, err
+				}
+				data, ctype, name = p.Data, "application/pdf", title+".pdf"
+			}
+			return &huma.StreamResponse{Body: func(hctx huma.Context) {
+				hctx.SetHeader("Content-Type", ctype)
+				hctx.SetHeader("Content-Disposition", contentDisposition("attachment", name))
+				hctx.SetHeader("Content-Length", strconv.Itoa(len(data)))
+				hctx.SetStatus(http.StatusOK)
+				_, _ = hctx.BodyWriter().Write(data)
+			}}, nil
+		})
+	register(s, op("space-trash", http.MethodGet, "/spaces/{id}/trash", "Deleted pages, kept for 30 days (editors)"), Browser,
+		func(ctx context.Context, in *idPath) (*body[trashList], error) {
+			t, err := s.spaces.Trash(ctx, who(ctx), in.ID)
+			return out(trashList{t}, err)
+		})
+	register(s, op("space-trash-restore", http.MethodPost, "/spaces/{id}/trash/{page}/restore", "Bring a deleted page back, with the pages deleted with it (editors)"), Browser,
+		func(ctx context.Context, in *pagePath) (*empty, error) {
+			return &empty{}, s.spaces.RestorePage(ctx, who(ctx), in.ID, in.Page)
+		})
+	register(s, op("space-trash-purge", http.MethodDelete, "/spaces/{id}/trash/{page}", "Delete a page in the trash for good (full control)"), Browser,
+		func(ctx context.Context, in *pagePath) (*empty, error) {
+			return &empty{}, s.spaces.PurgePage(ctx, who(ctx), in.ID, in.Page)
+		})
+
+	register(s, op("space-set-up", http.MethodPost, "/spaces/{id}/set-up", "Make a space ready for a use: a family, club, project or class (full control)"), Browser,
+		func(ctx context.Context, in *setUpInput) (*body[spaces.Space], error) {
+			return out(s.spaces.SetUp(ctx, who(ctx), in.ID, in.Body.Use))
+		})
+
+	// ------------------------------------------ published to the web --
+	register(s, op("space-public-links", http.MethodGet, "/spaces/{id}/public-links", "Public links of a space, or of one page (those who may publish it)"), Browser,
+		func(ctx context.Context, in *publicLinksQuery) (*body[publicLinkList], error) {
+			l, err := s.spaces.PublicLinks(ctx, who(ctx), in.ID, in.Page)
+			return out(publicLinkList{l}, err)
+		})
+	register(s, created(op("space-public-link-create", http.MethodPost, "/spaces/{id}/public-links", "Publish a space, its wiki or a page to the web: a read-only link")), Browser,
+		func(ctx context.Context, in *publicLinkInput) (*body[spaces.PublicLink], error) {
+			return out(s.spaces.Publish(ctx, who(ctx), in.ID, in.Body))
+		})
+	register(s, op("space-public-link-delete", http.MethodDelete, "/spaces/{id}/public-links/{link}", "Take a public link down"), Browser,
+		func(ctx context.Context, in *publicLinkPath) (*empty, error) {
+			return &empty{}, s.spaces.Unpublish(ctx, who(ctx), in.ID, in.Link)
 		})
 
 	// ------------------------------------------------------ libraries --

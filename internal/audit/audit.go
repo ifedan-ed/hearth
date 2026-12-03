@@ -111,9 +111,14 @@ const (
 	SpaceQuotaChanged = "admin.space_quota_changed"
 	SpaceManagerAdded = "admin.space_manager_added"
 	SpaceDeleted      = "admin.space_deleted"
-	MountCreated      = "admin.mount_created"
-	MountChanged      = "admin.mount_changed"
-	MountDeleted      = "admin.mount_deleted"
+	// A space, its wiki or a page published to the web as a public link,
+	// and such a link taken down (internal/spaces publish.go; target: the
+	// space or the page; details: what it shows, password, end).
+	WebPublished   = "security.web_published"
+	WebUnpublished = "security.web_unpublished"
+	MountCreated   = "admin.mount_created"
+	MountChanged   = "admin.mount_changed"
+	MountDeleted   = "admin.mount_deleted"
 	// The audit itself (O6, internal/readaudit): how long entries are
 	// kept changed (details: before and after), entries older than that
 	// deleted by the timed job (details: how many of each), an export

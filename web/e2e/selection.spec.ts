@@ -192,12 +192,13 @@ async function touchChecks(page: Page, rows: Locator, info: TestInfo, name: stri
   await expectCount(page, 0)
   expect(page.url()).toBe(url)
   // The list's Select: selecting with nothing chosen, every box shown.
-  // (In Files on a phone it is in the head's menu.)
+  // (On a phone it is in a menu: Files' head's, a table's bar's.)
   const select = page.getByRole('button', { name: 'Select', exact: true }).locator('visible=true').first()
   if (await select.count()) await select.click()
   else {
-    await page.getByRole('button', { name: 'Folder actions' }).click()
-    await page.getByRole('menuitem', { name: 'Select' }).click()
+    const tableMenu = page.getByRole('button', { name: 'Table menu' }).locator('visible=true')
+    await (await tableMenu.count() ? tableMenu.first() : page.getByRole('button', { name: 'Folder actions' })).click()
+    await page.getByRole('menuitem', { name: 'Select', exact: true }).click()
   }
   await expect(bar(page)).toBeVisible()
   await expect.poll(() => opacity(box(rows.nth(1)))).toBe(1)

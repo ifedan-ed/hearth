@@ -158,6 +158,8 @@ mail](mailboxes.md).
 ## Restricting sharing
 
 - Public links: turn off to stop public links altogether.
+- Publish to the web: turn off to stop people publishing spaces, wikis
+  and pages to the web, while file links still work.
 - Links need a password: every new or changed link must have one.
 - Links end within (days): every link ends at most this many days after
   it was made. A link without an end gets this one.

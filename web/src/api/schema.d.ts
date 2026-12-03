@@ -11178,6 +11178,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/spaces/{id}/pages/{page}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A page as Markdown or PDF, with a wiki page's subpages if asked */
+        get: operations["space-page-export"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/spaces/{id}/pages/{page}/home": {
         parameters: {
             query?: never;
@@ -11189,6 +11206,40 @@ export interface paths {
         put?: never;
         /** Make a page the space's home (full control) */
         post: operations["space-page-home"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/pages/{page}/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set a page's emoji, and whether a wiki page is a template (editors) */
+        put: operations["space-page-look"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/pages/{page}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a wiki page in the tree: its parent and place (editors) */
+        post: operations["space-page-move"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11281,6 +11332,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/spaces/{id}/public-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public links of a space, or of one page (those who may publish it) */
+        get: operations["space-public-links"];
+        put?: never;
+        /** Publish a space, its wiki or a page to the web: a read-only link */
+        post: operations["space-public-link-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/public-links/{link}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take a public link down */
+        delete: operations["space-public-link-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/spaces/{id}/search": {
         parameters: {
             query?: never;
@@ -11298,6 +11384,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/spaces/{id}/set-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a space ready for a use: a family, club, project or class (full control) */
+        post: operations["space-set-up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/spaces/{id}/signoffs": {
         parameters: {
             query?: never;
@@ -11309,6 +11412,57 @@ export interface paths {
         put?: never;
         /** Ask people to sign off a file or item */
         post: operations["space-signoff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Deleted pages, kept for 30 days (editors) */
+        get: operations["space-trash"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/trash/{page}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a page in the trash for good (full control) */
+        delete: operations["space-trash-purge"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/trash/{page}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring a deleted page back, with the pages deleted with it (editors) */
+        post: operations["space-trash-restore"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16337,6 +16491,8 @@ export interface components {
             spaces: components["schemas"]["SpaceHold"][];
         };
         Home: {
+            /** Format: int64 */
+            chatRoomId?: number;
             hub?: components["schemas"]["Space"];
             page?: components["schemas"]["Page"];
             space: components["schemas"]["Space"];
@@ -17786,11 +17942,26 @@ export interface components {
         };
         NewPage: {
             content?: components["schemas"]["Content"];
+            /** Format: int64 */
+            fromId?: number;
+            icon?: string;
+            isTemplate?: boolean;
             /** @enum {string} */
             kind: "page" | "news" | "wiki";
             /** Format: int64 */
             parentId?: number;
+            /** @enum {string} */
+            template?: "meeting" | "decision" | "howto" | "project" | "";
             title: string;
+        };
+        NewPublicLink: {
+            /** Format: date-time */
+            expiresAt?: string;
+            /** @enum {string} */
+            kind: "space" | "wiki" | "page";
+            /** Format: int64 */
+            pageId?: number;
+            password?: string;
         };
         NewRequestSigner: {
             email?: string;
@@ -17832,7 +18003,7 @@ export interface components {
             description?: string;
             everyone?: boolean;
             /** @enum {string} */
-            template: "topic" | "showcase" | "blank";
+            template: "topic" | "showcase" | "blank" | "family" | "club" | "project" | "class";
             title: string;
         };
         NewsItem: {
@@ -18558,9 +18729,11 @@ export interface components {
             backlinks?: components["schemas"]["PageInfo"][];
             content: components["schemas"]["Content"];
             draft: boolean;
+            icon?: string;
             /** Format: int64 */
             id: number;
             isHome: boolean;
+            isTemplate?: boolean;
             /** @enum {string} */
             kind: "page" | "news" | "wiki";
             /** @enum {string} */
@@ -18568,6 +18741,8 @@ export interface components {
             /** Format: date-time */
             modifiedAt: string;
             modifiedBy: string;
+            /** Format: int64 */
+            order: number;
             /** Format: int64 */
             parentId?: number;
             published: boolean;
@@ -18600,12 +18775,16 @@ export interface components {
             title: string;
         };
         PageInfo: {
+            icon?: string;
             /** Format: int64 */
             id: number;
+            isTemplate?: boolean;
             /** @enum {string} */
             kind: "page" | "news" | "wiki";
             /** Format: date-time */
             modifiedAt: string;
+            /** Format: int64 */
+            order: number;
             /** Format: int64 */
             parentId?: number;
             published: boolean;
@@ -18617,6 +18796,19 @@ export interface components {
             title: string;
             unique: boolean;
             version: string;
+        };
+        PageList: {
+            pages: components["schemas"]["PageInfo"][];
+        };
+        PageLook: {
+            icon?: string;
+            isTemplate?: boolean;
+        };
+        PageMove: {
+            /** Format: int64 */
+            index: number;
+            /** Format: int64 */
+            parentId: number;
         };
         PagePublishInputBody: {
             comment?: string;
@@ -19105,6 +19297,7 @@ export interface components {
             noFederation?: boolean;
             noGuests?: boolean;
             noLinks?: boolean;
+            noPublish?: boolean;
             noWebSearch?: boolean;
             /** Format: int64 */
             plainFolders?: number;
@@ -19345,6 +19538,26 @@ export interface components {
             fingerprint: string;
             public: string;
             username: string;
+        };
+        PublicLink: {
+            /** Format: date-time */
+            createdAt: string;
+            createdBy: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            hasPassword: boolean;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "space" | "wiki" | "page";
+            path: string;
+            /** Format: int64 */
+            targetId: number;
+            title: string;
+            token: string;
+        };
+        PublicLinkList: {
+            links: components["schemas"]["PublicLink"][];
         };
         PublicListOutputBody: {
             folder: components["schemas"]["PublicItem"];
@@ -20199,6 +20412,7 @@ export interface components {
             noFederation?: boolean;
             noGuests?: boolean;
             noLinks?: boolean;
+            noPublish?: boolean;
             noWebSearch?: boolean;
             ssoOnly?: boolean;
             twoFactor: boolean;
@@ -20403,6 +20617,10 @@ export interface components {
             method: string;
             userAgent: string;
         };
+        SetUpInputBody: {
+            /** @enum {string} */
+            use: "family" | "club" | "project" | "class";
+        };
         Settings: {
             /** @enum {string} */
             face?: "original" | "sans" | "literata" | "atkinson";
@@ -20510,6 +20728,7 @@ export interface components {
             noFederation?: boolean;
             noGuests?: boolean;
             noLinks?: boolean;
+            noPublish?: boolean;
             watermarkLinks?: boolean;
             watermarkOffice?: boolean;
             watermarkViews?: boolean;
@@ -22505,8 +22724,26 @@ export interface components {
             size: number;
             virus?: boolean;
         };
+        TrashList: {
+            pages: components["schemas"]["TrashedPage"][];
+        };
         TrashOutputBody: {
             items: components["schemas"]["TrashItem"][];
+        };
+        TrashedPage: {
+            /** Format: date-time */
+            deletedAt: string;
+            deletedBy: string;
+            icon?: string;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "page" | "news" | "wiki";
+            /** Format: int64 */
+            pages: number;
+            /** Format: date-time */
+            purgeAt: string;
+            title: string;
         };
         TurnEvent: {
             action?: components["schemas"]["ActionView"];
@@ -48257,6 +48494,40 @@ export interface operations {
             };
         };
     };
+    "space-page-export": {
+        parameters: {
+            query?: {
+                format?: "md" | "pdf";
+                /** @description A wiki page's pages under it too */
+                subpages?: boolean;
+            };
+            header?: never;
+            path: {
+                id: number;
+                page: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "space-page-home": {
         parameters: {
             query?: never;
@@ -48275,6 +48546,78 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-page-look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                page: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageLook"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-page-move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                page: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageMove"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageList"];
+                };
             };
             /** @description Error */
             default: {
@@ -48492,6 +48835,105 @@ export interface operations {
             };
         };
     };
+    "space-public-links": {
+        parameters: {
+            query?: {
+                /** @description One page's links (0: every link of the space) */
+                page?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicLinkList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-public-link-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPublicLink"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicLink"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-public-link-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                link: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "space-search": {
         parameters: {
             query?: {
@@ -48512,6 +48954,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BodyStruct { Hits ListSpaceHit \"json:\\\"hits\\\"\" }Body"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-set-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetUpInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Space"];
                 };
             };
             /** @description Error */
@@ -48548,6 +49025,97 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["IdOut"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrashList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-trash-purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                page: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-trash-restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                page: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

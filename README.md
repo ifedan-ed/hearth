@@ -333,8 +333,9 @@ How it fits together ([architecture](docs/architecture.md)):
   pages, and task and event descriptions. See "Dictate" below.
 - Spaces, as SharePoint: a space with every team, communication spaces and
   hubs, pages built from blocks with drafts, versions and approval, news,
-  wiki pages, document libraries and lists with columns, views and
-  permissions, approvals. See "Spaces" below.
+  a wiki in place of Nextcloud Collectives, publishing to the web,
+  document libraries and lists with columns, views and permissions,
+  approvals. See "Spaces" below.
 - Tables, as Microsoft Lists and Airtable: tables of one's own or shared,
   a grid that types like a spreadsheet, views with filters, sorts,
   grouping and a summary row, choices in colours; a space's lists are
@@ -391,6 +392,17 @@ How it is built: [docs/spaces.md](docs/spaces.md).
   everyone in the space; managers change it with Manage access.
 - Members may share: a space's switch letting people who can edit share
   its files too (managers always may).
+- The wiki, as Nextcloud Collectives: a tree in your own order (drag, or
+  Move), an emoji per page, templates, [[links]] with Linked from, a
+  trash kept for 30 days, and PDF or Markdown downloads with subpages.
+- Ready spaces: Club, Family, Project or Class make a space with its
+  lists, wiki pages and a home page of what is new, coming up and to do;
+  a team's space links the team's chat.
+- Publish to the web: a whole space, its wiki or a page with its
+  subpages as a read-only public link, with an optional password and
+  end date, taken down at any time; clean pages with their own
+  navigation and search, readable on a phone. An organisation policy can
+  turn publishing off.
 - In Files: Spaces lists the libraries of every space one is in, viewers
   too (read only); each opens as a folder at the top of one's files and
   syncs. A library under content approval shows there to its editors

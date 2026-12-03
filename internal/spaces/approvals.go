@@ -679,6 +679,7 @@ func (s *Service) registerJobs() {
 	sweep := func(ctx context.Context, _ json.RawMessage) error { return s.Sweep(ctx) }
 	s.jobs.Register(jobs.Kind{Name: "spaces.sweep", Every: 6 * time.Hour, Timeout: 30 * time.Minute, Handler: sweep})
 	s.jobs.Register(jobs.Kind{Name: "spaces.sweep_now", Timeout: 30 * time.Minute, Handler: sweep})
+	s.registerTrashJob()
 }
 
 func (s *Service) remind(ctx context.Context, id int64) error {

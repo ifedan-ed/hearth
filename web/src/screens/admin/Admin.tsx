@@ -703,6 +703,7 @@ function policySummary(p: Schemas['Policy']) {
   if (p.mailMode === 'domains') parts.push(`Mail: ${(p.mailDomains ?? []).join(', ')}`)
   if (p.noLinks) parts.push('No public links')
   else {
+    if (p.noPublish) parts.push('No publishing to the web')
     if (p.linkPassword) parts.push('Links need a password')
     if (p.linkDays) parts.push(`Links end within ${p.linkDays} ${p.linkDays === 1 ? 'day' : 'days'}`)
   }
@@ -800,7 +801,7 @@ function PolicyDialog({ open, groups, models, taken, onClose, onSaved }: { open:
   const choices = [{ id: 0, name: 'Everyone' }, ...groups].filter((g) => !taken.includes(g.id))
   const blank = { group: 0, twoFactor: true, graceSignins: 3, graceDays: 14, idleMinutes: 0, maxHours: 0, ssoOnly: false,
     mailMode: '' as NonNullable<Schemas['Policy']['mailMode']>, mailDomains: '', e2ee: '' as NonNullable<Schemas['Policy']['e2ee']>,
-    noLinks: false, linkPassword: false, linkDays: 0, noGuests: false, noFederation: false, auditReads: false, keepDays: 0,
+    noLinks: false, noPublish: false, linkPassword: false, linkDays: 0, noGuests: false, noFederation: false, auditReads: false, keepDays: 0,
     watermarkLinks: false, watermarkViews: false, watermarkOffice: false,
     copilotOff: false, aiModels: [] as string[], noWebSearch: false, aiOffAreas: [] as NonNullable<Schemas['Policy']['aiOffAreas']> }
   const [f, setF] = useState(blank)
@@ -820,7 +821,7 @@ function PolicyDialog({ open, groups, models, taken, onClose, onSaved }: { open:
     if (existing) setF({ group: existing.groupId, twoFactor: existing.twoFactor, graceSignins: existing.graceSignins, graceDays: existing.graceDays,
       idleMinutes: existing.idleMinutes ?? 0, maxHours: existing.maxHours ?? 0, ssoOnly: existing.ssoOnly ?? false,
       mailMode: existing.mailMode ?? '', mailDomains: (existing.mailDomains ?? []).join(', '), e2ee: existing.e2ee ?? '',
-      noLinks: existing.noLinks ?? false, linkPassword: existing.linkPassword ?? false, linkDays: existing.linkDays ?? 0,
+      noLinks: existing.noLinks ?? false, noPublish: existing.noPublish ?? false, linkPassword: existing.linkPassword ?? false, linkDays: existing.linkDays ?? 0,
       noGuests: existing.noGuests ?? false, noFederation: existing.noFederation ?? false, auditReads: existing.auditReads ?? false,
       keepDays: existing.keepDays ?? 0, copilotOff: existing.copilotOff ?? false, aiModels: existing.aiModels ?? [],
       noWebSearch: existing.noWebSearch ?? false, aiOffAreas: existing.aiOffAreas ?? [],
@@ -883,6 +884,11 @@ function PolicyDialog({ open, groups, models, taken, onClose, onSaved }: { open:
         </div>
         {!f.noLinks && (
           <>
+            {/* Spaces published to the web (internal/spaces publish.go). */}
+            <div className="setting">
+              <span className="setting-label">Publish to the web</span>
+              <Switch label="Publish to the web" checked={!f.noPublish} onChange={(on) => setF({ ...f, noPublish: !on })} />
+            </div>
             <div className="setting">
               <span className="setting-label">Links need a password</span>
               <Switch label="Links need a password" checked={f.linkPassword} onChange={(linkPassword) => setF({ ...f, linkPassword })} />

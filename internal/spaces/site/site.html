@@ -1,0 +1,66 @@
+{{define "head"}}<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>{{.Title}}{{if and .SiteTitle (ne .SiteTitle .Title)}} · {{.SiteTitle}}{{end}}</title><style>{{.CSS}}</style></head>
+<body>{{end}}
+
+{{define "top"}}<header class="top"><div class="top-in">
+<a class="site" href="{{.Base}}">{{.SiteTitle}}</a>
+<form class="find" role="search" action="{{.Base}}" method="get"><input type="search" name="q" aria-label="Search" placeholder="Search" maxlength="200" value="{{.Query}}"></form>
+</div></header>{{end}}
+
+{{define "nav"}}{{range .Sections}}{{if .Name}}<h2 class="nav-h">{{.Name}}</h2>{{end}}
+<ul>{{range .Items}}<li class="d{{.Depth}}"><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{if .Icon}}<span class="ic" aria-hidden="true">{{.Icon}}</span>{{end}}<span>{{.Title}}</span></a></li>{{end}}</ul>{{end}}{{end}}
+
+{{define "frame"}}{{template "head" .}}{{template "top" .}}
+<div class="wrap">
+{{if .Sections}}<details class="nav-phone"><summary>Pages</summary><nav aria-label="Pages">{{template "nav" .}}</nav></details>
+<nav class="nav-side" aria-label="Pages">{{template "nav" .}}</nav>{{end}}
+<main id="main">{{end}}
+
+{{define "foot"}}</main></div></body></html>{{end}}
+
+{{define "list"}}<ul class="pages">{{range .}}<li><a href="{{.Href}}">{{if .Icon}}<span class="ic" aria-hidden="true">{{.Icon}}</span>{{end}}<span>{{.Title}}</span></a></li>{{end}}</ul>{{end}}
+
+{{define "page"}}{{template "frame" .}}
+<article>
+<h1>{{if .Icon}}<span class="ic" aria-hidden="true">{{.Icon}}</span>{{end}}{{.Heading}}</h1>
+{{if .Meta}}<p class="meta">{{.Meta}}</p>{{end}}
+{{range .Blocks}}{{if eq .Kind "text"}}<div class="md">{{.HTML}}</div>
+{{else if eq .Kind "image"}}<figure>{{if .Title}}<h2>{{.Title}}</h2>{{end}}<img src="{{.Src}}" alt="{{.Alt}}" loading="lazy">{{if .Caption}}<figcaption>{{.Caption}}</figcaption>{{end}}</figure>
+{{else if eq .Kind "links"}}<section class="links">{{if .Title}}<h2>{{.Title}}</h2>{{end}}<ul>{{range .Links}}<li><a href="{{.Href}}" rel="noopener noreferrer">{{.Title}}</a></li>{{end}}</ul></section>
+{{else if eq .Kind "divider"}}<hr>{{end}}{{end}}
+{{if .Children}}<section class="more" aria-label="Subpages"><h2>Subpages</h2>{{template "list" .Children}}</section>{{end}}
+{{if .Linked}}<section class="more" aria-label="Linked from"><h2>Linked from</h2>{{template "list" .Linked}}</section>{{end}}
+</article>
+{{template "foot" .}}{{end}}
+
+{{define "contents"}}{{template "frame" .}}
+<article>
+<h1>{{.Heading}}</h1>
+{{if .Description}}<p class="desc">{{.Description}}</p>{{end}}
+{{if not .Sections}}<p class="muted">No pages</p>{{end}}
+<div class="contents">{{template "nav" .}}</div>
+</article>
+{{template "foot" .}}{{end}}
+
+{{define "search"}}{{template "frame" .}}
+<article>
+<h1>{{.Heading}}</h1>
+{{if .Hits}}<ol class="hits">{{range .Hits}}<li><a href="{{.Item.Href}}">{{if .Item.Icon}}<span class="ic" aria-hidden="true">{{.Item.Icon}}</span>{{end}}{{.Item.Title}}</a>{{if .Snippet}}<p>{{.Snippet}}</p>{{end}}</li>{{end}}</ol>
+{{else}}<p class="muted">{{if .Query}}Nothing found{{else}}Type a word to search{{end}}</p>{{end}}
+</article>
+{{template "foot" .}}{{end}}
+
+{{define "password"}}{{template "head" .}}
+<main class="alone"><form method="post" action="{{.Base}}" class="card">
+<h1>Password</h1>
+{{if .Wrong}}<p class="msg" role="alert">{{.Wrong}}</p>{{end}}
+<label for="pw">Password</label>
+<input id="pw" type="password" name="password" required maxlength="200" autocomplete="current-password" autofocus>
+<button type="submit">Open</button>
+</form></main></body></html>{{end}}
+
+{{define "message"}}{{template "head" .}}
+<main class="alone"><div class="card"><h1>{{.Message}}</h1></div></main></body></html>{{end}}
