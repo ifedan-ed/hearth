@@ -26,10 +26,13 @@ type State = {
   live: boolean
   // full: the call fills the screen; otherwise it is the small one.
   full: boolean
+  // inCall: the call this tab is in or connecting to (live.ts), 0 for
+  // none: its chat's strip offers no Join meanwhile (lines.tsx).
+  inCall: number
   version: number
 }
 
-let state: State = { ringing: [], live: false, full: true, version: 0 }
+let state: State = { ringing: [], live: false, full: true, inCall: 0, version: 0 }
 const listeners = new Set<() => void>()
 
 export function getState() {

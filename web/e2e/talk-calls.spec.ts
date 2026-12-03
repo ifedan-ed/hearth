@@ -7,8 +7,9 @@
 // LiveKit room with a token of their own but without the call's key gets
 // the media and cannot decode one frame), the ring, Answer, the people in
 // the call shown in the chat, mute and camera off seen by the other,
-// leaving, the call's line in the chat. And a call between Chromium and
-// Firefox. Screenshots c0-c6.
+// leaving (which in a direct chat ends it for both), the call's line in
+// the chat. A call between Chromium and Firefox. And every way a call
+// ends. Screenshots c0-c6, ce1-ce3.
 import { createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -247,11 +248,12 @@ test('calls: a video call, encrypted end to end, both ways', async ({ baseURL },
   await expect(ben.page.getByRole('region', { name: `Call: ${adaName}` })).toBeVisible()
   await shot(ben.page, info, 'c4-small-call')
 
-  // Ada leaves, then Ben: the call's line says it was answered and how
-  // long it lasted.
+  // Ada leaves: in a direct chat that ends the call for Ben too, and the
+  // call's line says it was answered and how long it lasted, on both sides.
   await adaCall.getByRole('button', { name: 'Leave' }).click()
-  await ben.page.getByRole('region', { name: `Call: ${adaName}` }).getByRole('button', { name: 'Leave' }).click()
-  await expect(ada.page.getByRole('note').filter({ hasText: /^Video call, \d+ (s|min)/ })).toBeVisible({ timeout: 30_000 })
+  await expect(ben.page.getByRole('region', { name: `Call: ${adaName}` })).toHaveCount(0, { timeout: 5_000 })
+  await expect(ada.page.getByRole('note').filter({ hasText: /^Video call, \d+ (s|min)/ })).toBeVisible({ timeout: 5_000 })
+  await expect(ben.page.getByRole('note').filter({ hasText: /^Video call, \d+ (s|min)/ })).toBeVisible({ timeout: 5_000 })
   await shot(ada.page, info, 'c5-call-line')
   await ada.ctx.close()
   await ben.ctx.close()
@@ -287,9 +289,119 @@ test('calls: Chromium and Firefox in one call', async ({ baseURL }, info) => {
     // And Chromium decodes Firefox's.
     await expect.poll(async () => (await framesOf(ada.page, String(ben0.id))).frames, { timeout: 20_000 }).toBeGreaterThan(3)
     await shot(ben.page, info, 'c6-firefox')
+    // Ben leaves: Ada's side of the direct call ends with it.
     await benCall.getByRole('button', { name: 'Leave' }).click()
-    await ada.page.getByRole('dialog', { name: `Call: ${benName}` }).getByRole('button', { name: 'Leave' }).click()
+    await expect(ada.page.getByRole('dialog', { name: `Call: ${benName}` })).toHaveCount(0, { timeout: 5_000 })
   } finally {
     await fx.close()
   }
+})
+
+// over waits until a page shows the call as over: no strip of a call
+// going on (so no Join), no call layer, and the call's line saying how
+// it ended. within: how long that may take, from the ending; a hang-up
+// shows at once, never at LiveKit's room timeout (twenty seconds).
+async function over(page: Page, line: RegExp, within: number) {
+  await expect(page.locator('.talk-call-strip'), 'the strip of a call going on').toHaveCount(0, { timeout: within })
+  await expect(page.getByRole('button', { name: 'Join' })).toHaveCount(0)
+  await expect(page.locator('[aria-label^="Call: "]'), 'the call layer').toHaveCount(0, { timeout: within })
+  await expect(page.locator('.talk-call-line').last()).toHaveText(line, { timeout: within })
+}
+
+// Maintainer, 2026-12-03: "ended a call, still showing join etc". Each way a
+// call ends, in a direct chat: the caller hangs up, the one called hangs
+// up, a decline, the caller giving up before an answer, the one called
+// closing the tab, and vanishing without a word. Both sides show the call
+// over within seconds, and so does a reload (the server's state).
+test('calls: every way a call ends shows it ended on both sides', async ({ baseURL }, info) => {
+  test.setTimeout(420_000)
+  const a = unique(info, 'ce')
+  const b = unique(info, 'cd')
+  const adaName = `Ada ${a}`
+  const benName = `Ben ${b}`
+  await makeUser(baseURL!, a, { displayName: adaName })
+  await makeUser(baseURL!, b, { displayName: benName })
+  const use = { ...info.project.use, permissions: ['camera', 'microphone'] }
+  const ada = await person(chrome, baseURL!, a, use)
+  await openTalk(ada.page)
+  await startWith(ada.page, b, benName)
+  // Ben in the chat, in a context of his own each round (one round closes
+  // his tab, another takes his network).
+  const benIn = async () => {
+    const ben = await person(chrome, baseURL!, b, use)
+    await openTalk(ben.page)
+    await ben.page.getByRole('listitem').filter({ hasText: adaName }).click()
+    await expect(ben.page.getByRole('heading', { name: adaName, level: 1 })).toBeVisible()
+    return ben
+  }
+  const ring = async (ben: Awaited<ReturnType<typeof benIn>>) => {
+    await ada.page.getByRole('button', { name: 'Call', exact: true }).click()
+    const r = ben.page.getByRole('alertdialog', { name: `Call from ${adaName}` })
+    await expect(r).toBeVisible({ timeout: 20_000 })
+    return r
+  }
+  const answered = async (ben: Awaited<ReturnType<typeof benIn>>) => {
+    await (await ring(ben)).getByRole('button', { name: 'Answer' }).click()
+    await expect(ada.page.getByRole('dialog', { name: `Call: ${benName}` }).getByLabel('Encrypted end to end')).toBeVisible({ timeout: 20_000 })
+    await expect(ben.page.getByRole('dialog', { name: `Call: ${adaName}` }).getByLabel('Encrypted end to end')).toBeVisible({ timeout: 20_000 })
+    await ada.page.waitForTimeout(1500)
+  }
+  const leave = (page: Page) => page.locator('[aria-label^="Call: "]').getByRole('button', { name: 'Leave' }).click()
+  const length = /^Call, \d+ s/
+
+  // The caller hangs up.
+  let ben = await benIn()
+  await answered(ben)
+  await leave(ada.page)
+  await over(ada.page, length, 5_000)
+  await over(ben.page, length, 5_000)
+  await shot(ben.page, info, 'ce1-caller-hung-up')
+
+  // The one called hangs up.
+  await answered(ben)
+  await leave(ben.page)
+  await over(ben.page, length, 5_000)
+  await over(ada.page, length, 5_000)
+
+  // Declined: over for both, the caller told so.
+  await (await ring(ben)).getByRole('button', { name: 'Decline' }).click()
+  await over(ben.page, /^Missed call/, 5_000)
+  await over(ada.page, /^Call, no answer/, 5_000)
+
+  // The caller gives up before an answer: the ring stops, the line says
+  // missed.
+  const r = await ring(ben)
+  await leave(ada.page)
+  await expect(r).toHaveCount(0, { timeout: 5_000 })
+  await over(ada.page, /^Call, no answer/, 5_000)
+  await over(ben.page, /^Missed call/, 5_000)
+  await shot(ben.page, info, 'ce2-missed')
+
+  // The one called closes the tab mid-call: the page's last word hangs up.
+  await answered(ben)
+  await ben.page.close({ runBeforeUnload: true })
+  await over(ada.page, length, 8_000)
+  await ben.ctx.close()
+
+  // The one called vanishes mid-call without a word (a phone's network
+  // gone, the browser killed): the hang-up as the page goes never
+  // arrives. LiveKit notices them gone, and the caller's side ends the
+  // call when they are not back in ten seconds.
+  ben = await benIn()
+  await answered(ben)
+  await ben.ctx.route('**/calls/*/leave', (r) => r.abort())
+  await ben.page.close({ runBeforeUnload: false })
+  await over(ada.page, length, 30_000)
+  await ben.ctx.close()
+  ben = await benIn()
+
+  // The server agrees: after a reload neither shows a call going on.
+  for (const p of [ada.page, ben.page]) {
+    await p.reload()
+    await expect(p.locator('.talk-call-line').last()).toHaveText(length, { timeout: 15_000 })
+    await expect(p.locator('.talk-call-strip')).toHaveCount(0)
+  }
+  await shot(ada.page, info, 'ce3-after-reload')
+  await ada.ctx.close()
+  await ben.ctx.close()
 })

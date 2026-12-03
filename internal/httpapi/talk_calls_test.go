@@ -32,28 +32,80 @@ const (
 	lkSecret = "a test secret of thirty-two characters or more"
 )
 
-// liveKitStandIn records the RemoveParticipant calls Hearth makes.
+// liveKitStandIn answers LiveKit's RoomService as Hearth uses it: it
+// records the participants taken out and the rooms closed, and lists the
+// participants a test put in a room (a room not in rooms is not there).
 type liveKitStandIn struct {
 	mu      sync.Mutex
 	removed []string
+	deleted []string
+	rooms   map[string][]string
+}
+
+// inRoom says who LiveKit has in a call's room (nil: no room).
+func (lk *liveKitStandIn) inRoom(call int64, users ...int64) {
+	lk.mu.Lock()
+	defer lk.mu.Unlock()
+	name := fmt.Sprintf("hearth-call-%d", call)
+	if users == nil {
+		delete(lk.rooms, name)
+		return
+	}
+	ids := make([]string, len(users))
+	for i, u := range users {
+		ids[i] = strconv.FormatInt(u, 10)
+	}
+	lk.rooms[name] = ids
+}
+
+// closed gives the rooms Hearth closed so far.
+func (lk *liveKitStandIn) closed() string {
+	lk.mu.Lock()
+	defer lk.mu.Unlock()
+	return fmt.Sprint(lk.deleted)
 }
 
 func callsEnv(t *testing.T) (*env, *liveKitStandIn) {
-	lk := &liveKitStandIn{}
+	lk := &liveKitStandIn{rooms: map[string][]string{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var c jwt.MapClaims
 		_, err := jwt.ParseWithClaims(r.Header.Get("Authorization")[len("Bearer "):], &c, func(*jwt.Token) (any, error) { return []byte(lkSecret), nil })
 		video, _ := c["video"].(map[string]any)
-		if err != nil || r.URL.Path != "/twirp/livekit.RoomService/RemoveParticipant" || video["roomAdmin"] != true {
+		var in struct{ Room, Identity string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if err != nil || video["roomAdmin"] != true || video["room"] != in.Room {
 			http.Error(w, "refused", 401)
 			return
 		}
-		var in struct{ Room, Identity string }
-		_ = json.NewDecoder(r.Body).Decode(&in)
 		lk.mu.Lock()
-		lk.removed = append(lk.removed, in.Room+"/"+in.Identity)
-		lk.mu.Unlock()
-		_, _ = io.WriteString(w, "{}")
+		defer lk.mu.Unlock()
+		switch r.URL.Path {
+		case "/twirp/livekit.RoomService/RemoveParticipant":
+			lk.removed = append(lk.removed, in.Room+"/"+in.Identity)
+			_, _ = io.WriteString(w, "{}")
+		case "/twirp/livekit.RoomService/DeleteRoom":
+			if video["roomCreate"] != true {
+				http.Error(w, "refused", 401)
+				return
+			}
+			lk.deleted = append(lk.deleted, in.Room)
+			delete(lk.rooms, in.Room)
+			_, _ = io.WriteString(w, "{}")
+		case "/twirp/livekit.RoomService/ListParticipants":
+			ids, ok := lk.rooms[in.Room]
+			if !ok {
+				w.WriteHeader(404)
+				_, _ = io.WriteString(w, `{"code":"not_found","msg":"requested room does not exist"}`)
+				return
+			}
+			out := []map[string]string{}
+			for _, id := range ids {
+				out = append(out, map[string]string{"identity": id})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"participants": out})
+		default:
+			http.Error(w, "refused", 401)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	e := newEnv(t, func(c *config.Config) {
