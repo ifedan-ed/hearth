@@ -10,7 +10,7 @@
 // clipper's tab).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ScreenProps } from '../../shell/modules'
-import { ApiError } from '../../api/client'
+import { api, ApiError, type Schemas } from '../../api/client'
 import { on } from '../../lib/events'
 import { match, navigate, useSearch } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
@@ -103,6 +103,39 @@ function Notes({ path, me }: { path: string; me: number }) {
     }
     if (path === '/notes' && first) navigate(`/notes/s/${first}`, true)
   }, [books, path, allSections])
+
+  // /notes/shared/<share>: a notebook shared with one, opened from the
+  // bell (shares.SetNotifyLink). In one's files it opens at its first
+  // section; not yet, Add to my notes places the share at the top of
+  // one's files, where Notes finds shared notebooks, and opens it. Asked
+  // once per address (the effect runs again as the notebooks reload).
+  const askedShare = useRef(0)
+  useEffect(() => {
+    const share = Number(match('/notes/shared/:id', path)?.id)
+    if (!share || !books || askedShare.current === share) return
+    askedShare.current = share
+    const openIn = (list: Notebook[], file: number) => {
+      const first = list.find((b) => b.id === file)?.sections[0]
+      navigate(first ? `/notes/s/${first.id}` : '/notes', true)
+    }
+    void (async () => {
+      const { shares } = await api<{ shares: Schemas['Incoming'][] }>('GET', '/shares/with-me')
+      const s = shares.find((x) => x.shareId === share)
+      if (!s) {
+        toast('That notebook is no longer shared with you')
+        navigate('/notes', true)
+      } else if (s.path) {
+        openIn(books, s.fileId)
+      } else if (await ask(`${s.name} · ${s.ownerName || s.owner}`, 'Add to my notes', false)) {
+        await api('POST', `/shares/${share}/place`)
+        const list = await napi.notebooks()
+        setBooks(list)
+        openIn(list, s.fileId)
+      } else {
+        navigate('/notes', true)
+      }
+    })().catch(setError)
+  }, [path, books])
 
   // The section's pages. Only the latest load's answer is kept: loads
   // overlap (a section opened while a reload after a change, such as an

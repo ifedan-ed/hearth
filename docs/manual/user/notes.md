@@ -100,6 +100,9 @@ Open the notebook's menu and click Share. Sharing a notebook is sharing
 its folder: it appears in the other person's Notes, read only or editable
 as you chose. See [Sharing](sharing.md).
 
+When someone shares a notebook with you, the notification opens it in
+Notes. The first time, click Add to my notes to keep it there.
+
 ## Clipping from the web
 
 1. Go to Settings > Notes.

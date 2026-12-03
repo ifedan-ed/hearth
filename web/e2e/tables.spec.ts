@@ -262,6 +262,15 @@ test('tables on a phone: cards, the record, a new row', async ({ page, baseURL }
   await page.goto(`/tables/${t.id}`)
   const cards = page.getByRole('grid', { name: 'Office moves rows' })
   await expect(cards.getByRole('row')).toHaveCount(2)
+  // The bar: the search as wide as it can be beside Filter and the
+  // menu (five icons cut it to "Sea"); Sort, Share and Select lead the
+  // menu.
+  expect((await page.getByLabel('Search the table').boundingBox())!.width).toBeGreaterThan(160)
+  await page.getByRole('button', { name: 'Table menu' }).click()
+  for (const item of ['Sort', 'Share', 'Select']) await expect(page.getByRole('menuitem', { name: item, exact: true })).toBeVisible()
+  await page.getByRole('menuitem', { name: 'Sort', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Sort' })).toBeVisible()
+  await page.keyboard.press('Escape')
   await shot(page, info, 'tables-phone-01-cards')
   await cards.getByRole('row').filter({ hasText: 'Meeting room' }).click()
   const sheet = page.getByRole('dialog', { name: 'Meeting room' })
