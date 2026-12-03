@@ -40,7 +40,14 @@ func writeIndex(t *testing.T, dir string, rs ...Release) {
 		if i > 0 {
 			b.WriteString(",")
 		}
-		fmt.Fprintf(&b, `{"platform":%q,"version":%q,"build":%d,"commit":%q,"date":%q,"file":%q,"sha256":%q,"size":%d,"signer":"AA:BB","bundleId":%q}`,
+		// An entry with no app is written as the script wrote them before
+		// Talk (and is read as Hearth's).
+		if r.App != "" {
+			fmt.Fprintf(&b, `{"app":%q,`, r.App)
+		} else {
+			b.WriteString("{")
+		}
+		fmt.Fprintf(&b, `"platform":%q,"version":%q,"build":%d,"commit":%q,"date":%q,"file":%q,"sha256":%q,"size":%d,"signer":"AA:BB","bundleId":%q}`,
 			r.Platform, r.Version, r.Build, r.Commit, r.Date.Format(time.RFC3339), r.File, r.SHA256, r.Size, r.BundleID)
 	}
 	b.WriteString("]}")
@@ -64,12 +71,13 @@ func TestParseIndex(t *testing.T) {
 		`{"platform":"android","version":"1","build":1,"file":"android/a.apk","sha256":"zz","size":1}`,
 		`{"platform":"ios","version":"1","build":1,"file":"ios/a.ipa","sha256":"` + strings.Repeat("ab", 32) + `","size":1}`, // no bundleId
 		`{"platform":"android","version":"1","build":0,"file":"android/a.apk","sha256":"` + strings.Repeat("ab", 32) + `","size":1}`,
+		`{"app":"mail","platform":"android","version":"1","build":1,"file":"android/a.apk","sha256":"` + strings.Repeat("ab", 32) + `","size":1}`,
 	}
 	list, dropped, err := ParseIndex([]byte(`{"schema":1,"releases":[` + good + "," + strings.Join(bad, ",") + `]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || dropped != len(bad) || list[0].Build != 9 || list[0].Date.IsZero() {
+	if len(list) != 1 || dropped != len(bad) || list[0].Build != 9 || list[0].Date.IsZero() || list[0].App != AppHearth {
 		t.Fatalf("list %+v dropped %d", list, dropped)
 	}
 	if _, _, err := ParseIndex([]byte(`{"schema":2,"releases":[]}`)); err == nil {
@@ -101,7 +109,7 @@ func TestStoreMissingAndEmpty(t *testing.T) {
 		if _, _, err := s.Manifest(Android); !errors.Is(err, ErrNone) {
 			t.Fatalf("%s: manifest %v", name, err)
 		}
-		if _, err := s.Latest(IOS); !errors.Is(err, ErrNone) {
+		if _, err := s.Latest(AppHearth, IOS); !errors.Is(err, ErrNone) {
 			t.Fatalf("%s: latest %v", name, err)
 		}
 	}
@@ -112,17 +120,17 @@ func TestStoreReadsNewIndexAndOpens(t *testing.T) {
 	s := New(dir)
 	a9 := fakeRelease(t, dir, Android, "1.3.0", 9, []byte("apk nine"))
 	writeIndex(t, dir, a9)
-	if r, err := s.Latest(Android); err != nil || r.Build != 9 {
+	if r, err := s.Latest(AppHearth, Android); err != nil || r.Build != 9 {
 		t.Fatalf("latest %+v %v", r, err)
 	}
 	// A new release replaces the index; the next read sees it.
 	a10 := fakeRelease(t, dir, Android, "1.3.1", 10, []byte("apk ten!"))
 	i3 := fakeRelease(t, dir, IOS, "1.3.1", 4, []byte("ipa"))
 	writeIndex(t, dir, a10, i3, a9)
-	if r, err := s.Latest(Android); err != nil || r.Build != 10 {
+	if r, err := s.Latest(AppHearth, Android); err != nil || r.Build != 10 {
 		t.Fatalf("latest after replace %+v %v", r, err)
 	}
-	if r, err := s.Build(Android, 9); err != nil || r.Version != "1.3.0" {
+	if r, err := s.Build(AppHearth, Android, 9); err != nil || r.Version != "1.3.0" {
 		t.Fatalf("build 9 %+v %v", r, err)
 	}
 	if r, err := s.FindHash(mustHex(t, i3.SHA256)); err != nil || r.File != i3.File {
@@ -296,4 +304,35 @@ func mustHex(t *testing.T, s string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// Hearth Talk's builds sit in the same index with their own numbers: each
+// app's latest and numbered build is its own, and an entry with no app
+// stays Hearth's, so a Talk build is never taken for Hearth's.
+func TestStoreKeepsAppsApart(t *testing.T) {
+	dir := t.TempDir()
+	s := New(dir)
+	hearth := fakeRelease(t, dir, IOS, "1.5.1", 14, []byte("hearth ipa"))
+	talk := fakeRelease(t, dir, IOS, "0.1.0", 1, []byte("talk ipa"))
+	talk.App, talk.BundleID, talk.File = AppTalk, "com.maintainer.hearth.talk", "ios/talk-0.1.0-1.ipa"
+	if err := os.WriteFile(filepath.Join(dir, talk.File), []byte("talk ipa"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Talk's build is the newest entry, and Hearth's has no app field.
+	writeIndex(t, dir, talk, hearth)
+	if r, err := s.Latest(AppHearth, IOS); err != nil || r.Build != 14 || r.App != AppHearth {
+		t.Fatalf("hearth latest %+v %v", r, err)
+	}
+	if r, err := s.Latest(AppTalk, IOS); err != nil || r.BundleID != "com.maintainer.hearth.talk" {
+		t.Fatalf("talk latest %+v %v", r, err)
+	}
+	if _, err := s.Build(AppHearth, IOS, 1); !errors.Is(err, ErrNone) {
+		t.Fatalf("Talk's build 1 answered as Hearth's: %v", err)
+	}
+	if _, err := s.Latest(AppTalk, Android); !errors.Is(err, ErrNone) {
+		t.Fatalf("talk android %v", err)
+	}
+	if Title(AppTalk) != "Hearth Talk" || Title(AppHearth) != "Hearth" {
+		t.Fatal("titles")
+	}
 }

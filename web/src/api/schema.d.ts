@@ -16777,8 +16777,13 @@ export interface components {
         };
         InstallLinkInputBody: {
             /**
+             * @description Which app's build: hearth or talk; none: Hearth's
+             * @enum {string}
+             */
+            app?: "hearth" | "talk";
+            /**
              * Format: int64
-             * @description The iOS build to install; 0 or none: the latest
+             * @description The iOS build to install; 0 or none: the app's latest
              */
             build?: number;
         };
@@ -19899,6 +19904,11 @@ export interface components {
             lines: string[];
         };
         Release: {
+            /**
+             * @description Which app: Hearth or Hearth Talk (an entry written without it is Hearth's)
+             * @enum {string}
+             */
+            app: "hearth" | "talk";
             /**
              * Format: int64
              * @description The build number, rising with every release of a platform
