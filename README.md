@@ -1308,6 +1308,8 @@ may use it: set up, switched on in Administration, and not for guests.
 - It searches inside your files and notes by words and meaning
   ("Search inside files and notes"), beside finding files by name.
 - In the panel, "this folder" means the folder you have open.
+- A question written while an answer is written waits its turn and is
+  sent when the answer ends (taken back from its chip).
 - Chats are kept, renamed, pinned, put in folders, archived and deleted
   (with Undo) from the history. A chat can be shared by link: anyone signed in to Hearth with the link reads it, and
   no one but you can continue it.
