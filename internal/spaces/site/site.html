@@ -55,7 +55,6 @@
 
 {{define "password"}}{{template "head" .}}
 <main class="alone"><form method="post" action="{{.Base}}" class="card">
-<h1>Password</h1>
 {{if .Wrong}}<p class="msg" role="alert">{{.Wrong}}</p>{{end}}
 <label for="pw">Password</label>
 <input id="pw" type="password" name="password" required maxlength="200" autocomplete="current-password" autofocus>

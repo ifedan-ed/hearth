@@ -139,7 +139,7 @@ test('wiki tree, templates, trash and publishing to the web', async ({ page, bro
   const locked = (await pub.locator('.pub-link', { hasText: 'Password' }).getByLabel('Link', { exact: true }).textContent())!
   const w = await stranger(browser, page)
   await w.page.goto(locked)
-  await expect(w.page.getByRole('heading', { name: 'Password' })).toBeVisible()
+  await expect(w.page.getByLabel('Password')).toBeVisible()
   await expect(w.page.getByText('Welcome')).toHaveCount(0)
   await shot(w.page, info, 'spaces-wiki-07-password')
   await w.page.getByLabel('Password').fill('wrong one')

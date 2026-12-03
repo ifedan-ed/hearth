@@ -160,6 +160,13 @@ function ListBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
   if (error) return <p className="muted">Not available</p>
   if (!data) return <div className="blk-loading" />
   const slug = ctx.space.slug
+  // The date a row is about (an event's start, a task's due date): the
+  // list's first date column, else when the row last changed.
+  const dated = data.columns.find((c) => c.kind === 'date' || c.kind === 'datetime')?.key
+  const dateOf = (it: (typeof data.items)[number]) => {
+    const v = dated ? it.data[dated] : undefined
+    return typeof v === 'string' && v ? new Date(v) : new Date(it.modified)
+  }
   return (
     <>
       {!block.title && <h3 className="blk-title">{data.list.title}</h3>}
@@ -167,7 +174,7 @@ function ListBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
         {data.items.map((it) => (
           <li key={it.id}>
             <Link href={`${listHref(slug, data.list.id)}?item=${it.id}`}><Icon name="table" size={18} /><span className="blk-row-name">{String(it.data.title ?? `#${it.id}`)}</span></Link>
-            <span className="muted">{day.format(new Date(it.modified))}</span>
+            <span className="muted">{day.format(dateOf(it))}</span>
           </li>
         ))}
         {data.items.length === 0 && <li className="muted">Empty</li>}
