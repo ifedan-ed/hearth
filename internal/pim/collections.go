@@ -67,8 +67,7 @@ func applyPrefs(c *Collection, p store.PimPref) {
 }
 
 // EnsureDefaults makes the account's first calendar and address book when
-// it has none of that kind, and its Inbox task list once. Safe to call on
-// every sign-in or listing.
+// it has none of that kind. Safe to call on every sign-in or listing.
 func (s *Service) EnsureDefaults(ctx context.Context, u User) error {
 	if u.Guest {
 		return nil
@@ -80,15 +79,7 @@ func (s *Service) EnsureDefaults(ctx context.Context, u User) error {
 		{KindCalendar, DefaultCalendar, "Personal", []string{CompEvent, CompTodo}},
 		{KindAddressBook, DefaultAddressBook, "Contacts", nil},
 	} {
-		// A calendar with events: a list of tasks only (the Inbox, made
-		// first when a task needed it) does not stand in for one.
-		var n int64
-		var err error
-		if d.kind == KindCalendar {
-			n, err = s.q.CountOwnEventCalendars(ctx, u.ID)
-		} else {
-			n, err = s.q.CountOwnCollections(ctx, store.CountOwnCollectionsParams{OwnerID: u.ID, Kind: d.kind})
-		}
+		n, err := s.q.CountOwnCollections(ctx, store.CountOwnCollectionsParams{OwnerID: u.ID, Kind: d.kind})
 		if err != nil {
 			return err
 		}
@@ -105,14 +96,7 @@ func (s *Service) EnsureDefaults(ctx context.Context, u User) error {
 			return err
 		}
 	}
-	// The Inbox (taskinbox.go), made once: a listing after it was deleted
-	// leaves it gone until a task needs it.
-	made, err := s.inboxMade(ctx, u)
-	if err != nil || made {
-		return err
-	}
-	_, err = s.TaskInbox(ctx, u)
-	return err
+	return nil
 }
 
 func orEmpty(x []string) []string {
@@ -464,7 +448,7 @@ func (s *Service) UpdateCollection(ctx context.Context, u User, id int64, n NewC
 
 // DeleteCollection deletes a collection the user owns, with everything in
 // it; a sharee "deleting" one shared with them directly leaves it. The
-// last calendar with events and the last address book stay.
+// last calendar and the last address book stay.
 func (s *Service) DeleteCollection(ctx context.Context, u User, id int64) error {
 	c, err := s.Collection(ctx, u, id)
 	if err != nil {
@@ -473,22 +457,14 @@ func (s *Service) DeleteCollection(ctx context.Context, u User, id int64) error 
 	if c.Access != AccessOwner {
 		return s.q.DeleteUserPimShare(ctx, store.DeleteUserPimShareParams{CollectionID: id, WithUserID: &u.ID})
 	}
-	// The last calendar with events and the last address book stay; a
-	// list of tasks only (the Inbox, a Reminders list) may always go.
-	var n int64
-	switch {
-	case c.Kind == KindAddressBook:
-		n, err = s.q.CountOwnCollections(ctx, store.CountOwnCollectionsParams{OwnerID: u.ID, Kind: c.Kind})
-	case c.Kind == KindCalendar && c.Has(CompEvent):
-		n, err = s.q.CountOwnEventCalendars(ctx, u.ID)
-	default:
-		n = 2
-	}
-	if err != nil {
-		return err
-	}
-	if n <= 1 {
-		return ErrLastOne
+	if c.Kind != KindSubscription {
+		n, err := s.q.CountOwnCollections(ctx, store.CountOwnCollectionsParams{OwnerID: u.ID, Kind: c.Kind})
+		if err != nil {
+			return err
+		}
+		if n <= 1 {
+			return ErrLastOne
+		}
 	}
 	users, _ := s.q.UsersWithAccess(ctx, id)
 	if err := s.q.DeleteCollection(ctx, id); err != nil {

@@ -1,7 +1,5 @@
-/* Administration, Get the apps (Apps.tsx): per app (named when both have
-   builds), a platform's latest build, then its older versions under a
-   small heading. */
-.apps-app { font-size: var(--font-size-500); font-weight: 600; margin: 8px 0 0; }
+/* Administration, Get the apps (Apps.tsx): a platform's latest build, then
+   its older versions under a small heading. */
 .apps-platform + .apps-platform { margin-top: 16px; }
 .apps-older { font-size: var(--font-size-300); font-weight: 600; color: var(--muted); margin: 16px 0 8px; }
 /* A build's facts (date, size, commit) wrap rather than lose the size and

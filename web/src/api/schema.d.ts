@@ -12541,6 +12541,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/rooms/{room}/calls/{call}/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hang up: out of the call at once (in a direct chat, the call is over) */
+        post: operations["talk-call-leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/rooms/{room}/copies": {
         parameters: {
             query?: never;
@@ -13101,24 +13118,6 @@ export interface paths {
         put?: never;
         /** Add a task from a quick-add line ("Call the bank tomorrow 9am #Errands p1") */
         post: operations["task-quick"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/tasks/settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Your Inbox and the list new tasks go to (the Inbox is made if there is none) */
-        get: operations["task-settings"];
-        /** Choose the list new tasks go to when none is named (0: the Inbox) */
-        put: operations["task-settings-set"];
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -16795,13 +16794,8 @@ export interface components {
         };
         InstallLinkInputBody: {
             /**
-             * @description Which app's build: hearth or talk; none: Hearth's
-             * @enum {string}
-             */
-            app?: "hearth" | "talk";
-            /**
              * Format: int64
-             * @description The iOS build to install; 0 or none: the app's latest
+             * @description The iOS build to install; 0 or none: the latest
              */
             build?: number;
         };
@@ -19440,7 +19434,7 @@ export interface components {
         };
         QuickInputBody: {
             /** Format: int64 */
-            list?: number;
+            list: number;
             task?: components["schemas"]["TaskEdit"];
             text: string;
             zone: string;
@@ -19922,11 +19916,6 @@ export interface components {
             lines: string[];
         };
         Release: {
-            /**
-             * @description Which app: Hearth or Hearth Talk (an entry written without it is Hearth's)
-             * @enum {string}
-             */
-            app: "hearth" | "talk";
             /**
              * Format: int64
              * @description The build number, rising with every release of a platform
@@ -22261,11 +22250,8 @@ export interface components {
             etag?: string;
         };
         TaskCreateInputBody: {
-            /**
-             * Format: int64
-             * @description 0 or left out: your default list (the Inbox unless you chose another)
-             */
-            list?: number;
+            /** Format: int64 */
+            list: number;
             task: components["schemas"]["TaskEdit"];
         };
         TaskEdit: {
@@ -22305,21 +22291,6 @@ export interface components {
         TaskSectionsInputBody: {
             renamed?: components["schemas"]["Item"][];
             sections: string[];
-        };
-        TaskSettings: {
-            /** Format: int64 */
-            chosen: number;
-            /** Format: int64 */
-            defaultList: number;
-            /** Format: int64 */
-            inbox: number;
-        };
-        TaskSettingsInputBody: {
-            /**
-             * Format: int64
-             * @description A task list's id; 0 for the Inbox
-             */
-            defaultList: number;
         };
         TaskUpdateInputBody: {
             /** @description The version you edited; empty to overwrite */
@@ -51558,6 +51529,38 @@ export interface operations {
             };
         };
     };
+    "talk-call-leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkCall"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "talk-copies": {
         parameters: {
             query?: never;
@@ -52767,68 +52770,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Task"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "task-settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskSettings"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "task-settings-set": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TaskSettingsInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskSettings"];
                 };
             };
             /** @description Error */

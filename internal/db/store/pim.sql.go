@@ -249,17 +249,6 @@ func (q *Queries) CountOwnCollections(ctx context.Context, arg CountOwnCollectio
 	return count, err
 }
 
-const countOwnEventCalendars = `-- name: CountOwnEventCalendars :one
-SELECT count(*) FROM pim_collections WHERE owner_id = $1 AND kind = 'calendar' AND components @> ARRAY['VEVENT']::text[]
-`
-
-func (q *Queries) CountOwnEventCalendars(ctx context.Context, ownerID int64) (int64, error) {
-	row := q.db.QueryRow(ctx, countOwnEventCalendars, ownerID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createCollection = `-- name: CreateCollection :one
 
 INSERT INTO pim_collections (owner_id, kind, uri, name, description, color, sort_order, timezone, components, source_url, refresh_seconds)
@@ -452,15 +441,6 @@ func (q *Queries) DueSubscriptions(ctx context.Context, limit int32) ([]PimColle
 		return nil, err
 	}
 	return items, nil
-}
-
-const ensureTaskPrefs = `-- name: EnsureTaskPrefs :exec
-INSERT INTO task_prefs (user_id) VALUES ($1) ON CONFLICT DO NOTHING
-`
-
-func (q *Queries) EnsureTaskPrefs(ctx context.Context, userID int64) error {
-	_, err := q.db.Exec(ctx, ensureTaskPrefs, userID)
-	return err
 }
 
 const getCollection = `-- name: GetCollection :one
@@ -871,22 +851,6 @@ func (q *Queries) ListObjects(ctx context.Context, collectionID int64) ([]PimObj
 	return items, nil
 }
 
-const lockTaskPrefs = `-- name: LockTaskPrefs :one
-SELECT user_id, inbox_id, inbox_made, default_list FROM task_prefs WHERE user_id = $1 FOR UPDATE
-`
-
-func (q *Queries) LockTaskPrefs(ctx context.Context, userID int64) (TaskPref, error) {
-	row := q.db.QueryRow(ctx, lockTaskPrefs, userID)
-	var i TaskPref
-	err := row.Scan(
-		&i.UserID,
-		&i.InboxID,
-		&i.InboxMade,
-		&i.DefaultList,
-	)
-	return i, err
-}
-
 const moveObject = `-- name: MoveObject :exec
 UPDATE pim_objects SET collection_id = $1, uri = $2, modified_at = now() WHERE id = $3
 `
@@ -1236,57 +1200,6 @@ func (q *Queries) OwnCollections(ctx context.Context, ownerID int64) ([]PimColle
 	return items, nil
 }
 
-const ownTaskListNamed = `-- name: OwnTaskListNamed :many
-SELECT id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections FROM pim_collections
-WHERE owner_id = $1 AND kind = 'calendar' AND components @> ARRAY['VTODO']::text[] AND lower(name) = lower($2::text)
-ORDER BY id LIMIT 1
-`
-
-type OwnTaskListNamedParams struct {
-	OwnerID int64
-	Name    string
-}
-
-func (q *Queries) OwnTaskListNamed(ctx context.Context, arg OwnTaskListNamedParams) ([]PimCollection, error) {
-	rows, err := q.db.Query(ctx, ownTaskListNamed, arg.OwnerID, arg.Name)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []PimCollection{}
-	for rows.Next() {
-		var i PimCollection
-		if err := rows.Scan(
-			&i.ID,
-			&i.OwnerID,
-			&i.Kind,
-			&i.Uri,
-			&i.Name,
-			&i.Description,
-			&i.Color,
-			&i.SortOrder,
-			&i.Timezone,
-			&i.Components,
-			&i.SyncToken,
-			&i.SourceUrl,
-			&i.RefreshSeconds,
-			&i.RefreshedAt,
-			&i.RefreshError,
-			&i.PublishToken,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.TaskSections,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const pimSharesOf = `-- name: PimSharesOf :many
 SELECT s.id, s.collection_id, s.share_type, s.with_user_id, s.with_group_id, s.with_team_id, s.writable, s.created_at, coalesce(u.username, g.name, t.name, '')::text AS with_name, coalesce(u.display_name, '')::text AS with_display
 FROM pim_shares s
@@ -1511,34 +1424,6 @@ func (q *Queries) SetRefreshResult(ctx context.Context, arg SetRefreshResultPara
 	return err
 }
 
-const setTaskDefaultList = `-- name: SetTaskDefaultList :exec
-UPDATE task_prefs SET default_list = $1 WHERE user_id = $2
-`
-
-type SetTaskDefaultListParams struct {
-	DefaultList *int64
-	UserID      int64
-}
-
-func (q *Queries) SetTaskDefaultList(ctx context.Context, arg SetTaskDefaultListParams) error {
-	_, err := q.db.Exec(ctx, setTaskDefaultList, arg.DefaultList, arg.UserID)
-	return err
-}
-
-const setTaskInbox = `-- name: SetTaskInbox :exec
-UPDATE task_prefs SET inbox_id = $1, inbox_made = true WHERE user_id = $2
-`
-
-type SetTaskInboxParams struct {
-	InboxID *int64
-	UserID  int64
-}
-
-func (q *Queries) SetTaskInbox(ctx context.Context, arg SetTaskInboxParams) error {
-	_, err := q.db.Exec(ctx, setTaskInbox, arg.InboxID, arg.UserID)
-	return err
-}
-
 const setTaskSections = `-- name: SetTaskSections :exec
 UPDATE pim_collections SET task_sections = $1::text[] WHERE id = $2
 `
@@ -1673,22 +1558,6 @@ func (q *Queries) SharedCollections(ctx context.Context, userID int64) ([]Shared
 		return nil, err
 	}
 	return items, nil
-}
-
-const taskPrefs = `-- name: TaskPrefs :one
-SELECT user_id, inbox_id, inbox_made, default_list FROM task_prefs WHERE user_id = $1
-`
-
-func (q *Queries) TaskPrefs(ctx context.Context, userID int64) (TaskPref, error) {
-	row := q.db.QueryRow(ctx, taskPrefs, userID)
-	var i TaskPref
-	err := row.Scan(
-		&i.UserID,
-		&i.InboxID,
-		&i.InboxMade,
-		&i.DefaultList,
-	)
-	return i, err
 }
 
 const trimChanges = `-- name: TrimChanges :execrows

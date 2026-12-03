@@ -17,7 +17,7 @@ import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { CollectionDialog, Dot, ShareDialog, type Collection } from '../pim/collections'
 import { TaskPanel } from './TaskPanel'
 import { QuickAdd, repeatText } from './QuickAdd'
-import { dayKey, dayTitle, dueLabel, groupRows, isDone, keyOf, ordersFor, overdue, priorityLevel, sectionsOf, tapi, todayKey, tree, type Node, type QuickRead, type Sort, type Task, type TaskEdit, type TaskSettings } from './tapi'
+import { dayKey, dayTitle, dueLabel, groupRows, isDone, keyOf, ordersFor, overdue, priorityLevel, sectionsOf, tapi, todayKey, tree, type Node, type QuickRead, type Sort, type Task, type TaskEdit } from './tapi'
 import '../pim/pim.css'
 import { AppFrame, AppNavigation, InSidebar, NavCaption, NavItem, NavToggle } from '../../ui/layout'
 import './tasks.css'
@@ -60,7 +60,6 @@ export default function Tasks({ path }: { path: string }) {
   const sel = match('/tasks/t/:list/:uri', path)
   const selKey = sel ? `${sel.list}/${sel.uri}` : ''
   const [lists, setLists] = useState<Collection[]>([])
-  const [settings, setSettings] = useState<TaskSettings | null>(null)
   const [tasks, setTasks] = useState<Task[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [view, setView] = useState<View>(() => {
@@ -76,7 +75,7 @@ export default function Tasks({ path }: { path: string }) {
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; actions: MenuAction[] } | null>(null)
   const [drag, setDrag] = useState<string>('')
   const [dropAt, setDropAt] = useState<string>('')
-  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
 
   // /tasks/new (an address of its own): the quick-add box, ready, as
   // soon as the lists are in and it is drawn.
@@ -102,9 +101,8 @@ export default function Tasks({ path }: { path: string }) {
 
   const load = useCallback(async () => {
     try {
-      const [l, t, st] = await Promise.all([tapi.lists(), tapi.all(), tapi.settings()])
+      const [l, t] = await Promise.all([tapi.lists(), tapi.all()])
       setLists(l)
-      setSettings(st)
       setTasks(t)
       etags.current.clear()
       setError(null)
@@ -155,10 +153,8 @@ export default function Tasks({ path }: { path: string }) {
   const viewSort: Sort = view.kind === 'today' || view.kind === 'upcoming' ? 'due' : sort
   const rows = useMemo(() => tree(inView, viewSort, !showDone), [inView, viewSort, showDone])
   const doneCount = inView.filter(isDone).length
-  // A smart view adds to the person's default list (the Inbox unless
-  // they chose another in Settings, Tasks).
-  const target = view.kind === 'list' ? lists.find((l) => l.id === view.id) : lists.find((l) => l.id === settings?.defaultList)
   const writable = lists.filter((l) => l.writable)
+  const target = view.kind === 'list' ? lists.find((l) => l.id === view.id) : writable[0]
   const viewTitle = view.kind === 'list' ? (lists.find((l) => l.id === view.id)?.name ?? 'Tasks') : smart.find((s) => s.kind === view.kind)!.title
   const listOf = (id: number) => lists.find((l) => l.id === id)
 
@@ -461,8 +457,6 @@ export default function Tasks({ path }: { path: string }) {
   }
 
   const selected = (tasks ?? []).find((t) => keyOf(t) === selKey) ?? null
-  // The Inbox stands above the views, as Todoist's does.
-  const inbox = lists.find((l) => l.id === settings?.inbox)
   const counts = (pred: (t: Task) => boolean) => (tasks ?? []).filter((t) => !isDone(t) && pred(t)).length
   const viewCount = (k: View['kind']) => k === 'today' ? counts((t) => visible.has(t.list) && !!t.due && new Date(t.due.length === 10 ? t.due + 'T12:00:00' : t.due) <= todayEnd())
     : k === 'upcoming' ? counts((t) => visible.has(t.list) && !!t.due) : k === 'important' ? counts((t) => visible.has(t.list) && priorityLevel(t.priority) === 'high') : counts((t) => visible.has(t.list))
@@ -470,15 +464,11 @@ export default function Tasks({ path }: { path: string }) {
   return (
     <AppFrame className={`tasks${selected ? ' has-pane' : ''}`} navigation={
       <AppNavigation label="Task lists">
-        {inbox && (
-          <NavItem name={inbox.name} icon="inbox" active={view.kind === 'list' && view.id === inbox.id} onClick={() => setView({ kind: 'list', id: inbox.id })}
-            onContextMenu={(e) => listMenu(e, inbox)} count={counts((t) => t.list === inbox.id) || ''} actions={<IconButton icon="more" label={`Actions for ${inbox.name}`} onClick={(e) => listMenu(e, inbox)} />} />
-        )}
         {smart.map((s) => (
           <NavItem key={s.kind} name={s.title} icon={s.icon} active={view.kind === s.kind} onClick={() => setView({ kind: s.kind })} count={viewCount(s.kind) || ''} />
         ))}
         <NavCaption title="Lists" action={<IconButton icon="plus" label="New list" onClick={() => setDialog({ kind: 'list', edit: null })} />} />
-        {lists.filter((l) => l !== inbox).map((l) => (
+        {lists.map((l) => (
           <NavItem key={l.id} name={<>{l.name}{!l.owned && <span className="muted"> · {l.owner}</span>}</>} lead={<Dot color={l.color} />} dim={l.hidden}
             active={view.kind === 'list' && view.id === l.id} onClick={() => setView({ kind: 'list', id: l.id })} onContextMenu={(e) => listMenu(e, l)}
             count={counts((t) => t.list === l.id) || ''} actions={<IconButton icon="more" label={`Actions for ${l.name}`} onClick={(e) => listMenu(e, l)} />} />

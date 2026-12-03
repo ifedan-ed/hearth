@@ -28,6 +28,9 @@ import (
 // /app-install/{token}/Hearth.ipa.
 const installPrefix = "/app-install/"
 
+// installTitle is the name iOS shows while it installs.
+const installTitle = "Hearth"
+
 // updatePaths are the API's releases addresses an app below its
 // platform's NATIVE_MIN_BUILD_* may still open: they are how it updates
 // (NativeApps). The downloads sit beside the releases, not under them:
@@ -85,10 +88,7 @@ type releaseFileInput struct {
 
 type installLinkInput struct {
 	Body *struct {
-		// App is required only of new callers: Hearth's own updater, in
-		// builds already installed, sends no app and means Hearth.
-		App   string `json:"app,omitempty" enum:"hearth,talk" doc:"Which app's build: hearth or talk; none: Hearth's"`
-		Build int    `json:"build,omitempty" minimum:"0" doc:"The iOS build to install; 0 or none: the app's latest"`
+		Build int `json:"build,omitempty" minimum:"0" doc:"The iOS build to install; 0 or none: the latest"`
 	} `required:"false"`
 }
 
@@ -147,14 +147,11 @@ func (s *Server) registerAppReleases() {
 			"404 when there is no such iOS build; 409 https_required on a Hearth not on https."},
 		Device,
 		func(ctx context.Context, in *installLinkInput) (*installLinkOutput, error) {
-			app, build := appreleases.AppHearth, 0
+			build := 0
 			if in.Body != nil {
 				build = in.Body.Build
-				if in.Body.App != "" {
-					app = in.Body.App
-				}
 			}
-			r, err := s.releases.Build(app, appreleases.IOS, build)
+			r, err := s.releases.Build(appreleases.IOS, build)
 			if err != nil {
 				return nil, releaseErr(err)
 			}
@@ -227,7 +224,7 @@ func (s *Server) mountAppInstall(mux *http.ServeMux) {
 			return
 		}
 		ipa := s.cfg.Origin() + installPrefix + req.PathValue("token") + "/Hearth.ipa"
-		body := appreleases.Plist(r, ipa, appreleases.Title(r.App))
+		body := appreleases.Plist(r, ipa, installTitle)
 		w.Header().Set("Content-Type", "application/xml")
 		http.ServeContent(w, req, "manifest.plist", r.Date, bytes.NewReader(body))
 	})

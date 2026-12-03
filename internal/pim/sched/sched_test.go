@@ -527,9 +527,7 @@ func TestTaskReminder(t *testing.T) {
 	}
 	ada, _ := p.UserByID(ctx, u.ID)
 	cal, _ := p.DefaultCalendar(ctx, ada)
-	soon := func(d time.Duration) string {
-		return time.Now().UTC().Truncate(time.Second).Add(d).Format(time.RFC3339)
-	}
+	soon := func(d time.Duration) string { return time.Now().UTC().Truncate(time.Second).Add(d).Format(time.RFC3339) }
 	title := "Call the bank"
 	due := soon(3 * time.Second)
 	task, err := p.CreateTask(ctx, ada, cal, pim.TaskEdit{Summary: &title, Due: &due, Alarms: &[]pim.Alarm{{Action: "DISPLAY", Trigger: "-PT1S", RelatedEnd: true}}})

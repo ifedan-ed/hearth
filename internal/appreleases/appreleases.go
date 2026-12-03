@@ -7,8 +7,8 @@
 // The folder's contract, shared with the release script and the apps'
 // updaters:
 //
-//	index.json                    every release of both apps, newest first
-//	update-<platform>.json        Hearth's updater manifest, exact bytes
+//	index.json                    every release, newest first (Index)
+//	update-<platform>.json        the updater's manifest, exact bytes
 //	update-<platform>.json.sig    its Ed25519 signature, base64, one line
 //	android/..., ios/...          the builds index.json names
 //
@@ -40,26 +40,8 @@ const (
 	IOS     = "ios"
 )
 
-// Apps are the native apps the folder holds: Hearth, and Hearth Talk (an
-// app of its own, docs/plans in hearth-native). An entry of index.json
-// with no app is Hearth's: the folder held only Hearth before Talk, and
-// those entries stay as they were written. Only Hearth has an in-app
-// updater, so the update-<platform>.json manifests are Hearth's alone and
-// a Talk build can never be offered to Hearth as an update.
-const (
-	AppHearth = "hearth"
-	AppTalk   = "talk"
-)
-
-// appTitles are the names iOS's installer shows while it installs.
-var appTitles = map[string]string{AppHearth: "Hearth", AppTalk: "Hearth Talk"}
-
-// Title is the name of an app as people see it ("Hearth", "Hearth Talk").
-func Title(app string) string { return appTitles[app] }
-
 // Release is one build in index.json.
 type Release struct {
-	App      string    `json:"app" enum:"hearth,talk" doc:"Which app: Hearth or Hearth Talk (an entry written without it is Hearth's)"`
 	Platform string    `json:"platform" enum:"android,ios"`
 	Version  string    `json:"version" doc:"The version people see, e.g. 1.3.0"`
 	Build    int       `json:"build" doc:"The build number, rising with every release of a platform"`
@@ -150,9 +132,6 @@ func ParseIndex(raw []byte) ([]Release, int, error) {
 	out := make([]Release, 0, len(doc.Releases))
 	dropped := 0
 	for _, r := range doc.Releases {
-		if r.App == "" {
-			r.App = AppHearth // written before Talk had builds of its own
-		}
 		if valid(r) {
 			out = append(out, r)
 		} else {
@@ -164,9 +143,6 @@ func ParseIndex(raw []byte) ([]Release, int, error) {
 
 // valid is one entry within the contract.
 func valid(r Release) bool {
-	if _, ok := appTitles[r.App]; !ok {
-		return false
-	}
 	if r.Platform != Android && r.Platform != IOS {
 		return false
 	}
@@ -218,26 +194,24 @@ func (s *Store) FindHash(sum []byte) (Release, error) {
 	return Release{}, ErrNone
 }
 
-// Latest is an app's newest release for a platform in index.json (its
-// first); ErrNone when it has none. Each app numbers its builds on its
-// own, so the app is always part of the question.
-func (s *Store) Latest(app, platform string) (Release, error) {
-	return s.pick(app, platform, 0)
+// Latest is a platform's newest release in index.json (its first);
+// ErrNone when it has none.
+func (s *Store) Latest(platform string) (Release, error) {
+	return s.pick(platform, 0)
 }
 
-// Build is an app's release for a platform with this build number; 0 is
-// the latest.
-func (s *Store) Build(app, platform string, build int) (Release, error) {
-	return s.pick(app, platform, build)
+// Build is a platform's release with this build number; 0 is the latest.
+func (s *Store) Build(platform string, build int) (Release, error) {
+	return s.pick(platform, build)
 }
 
-func (s *Store) pick(app, platform string, build int) (Release, error) {
+func (s *Store) pick(platform string, build int) (Release, error) {
 	list, err := s.Releases()
 	if err != nil {
 		return Release{}, err
 	}
 	for _, r := range list {
-		if r.App == app && r.Platform == platform && (build == 0 || r.Build == build) {
+		if r.Platform == platform && (build == 0 || r.Build == build) {
 			return r, nil
 		}
 	}
@@ -270,8 +244,7 @@ func (s *Store) Open(r Release) (*os.File, error) {
 	return f, nil
 }
 
-// Manifest is a platform's updater manifest (Hearth's: Talk has no
-// in-app updater) and its signature: the
+// Manifest is a platform's updater manifest and its signature: the
 // manifest's exact bytes, and the signature as the file has it (base64 of
 // 64 bytes) with its line end taken off. ErrNone when the platform has no
 // manifest; an error when the signature is missing or not 64 bytes, since

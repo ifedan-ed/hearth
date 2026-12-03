@@ -139,7 +139,11 @@ func str(s string) *string { return &s }
 func TestTasks(t *testing.T) {
 	e := newEnv(t)
 	a := e.user("ada")
-	l := e.cal(a, pim.DefaultCalendar)
+	lists, err := e.p.TaskLists(e.ctx, a)
+	if err != nil || len(lists) != 1 {
+		t.Fatal(lists, err)
+	}
+	l := lists[0]
 	p, err := e.p.CreateTask(e.ctx, a, l, pim.TaskEdit{Summary: str("Move house"), Due: str("2026-12-01")})
 	if err != nil {
 		t.Fatal(err)

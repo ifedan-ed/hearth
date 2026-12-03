@@ -7,20 +7,9 @@ sync with the reminders and task apps on your phone and computer
 
 ![Tasks with the lists, a list of tasks and a task's details.](../images/tasks.png)
 
-## The Inbox
-
-Every account has an Inbox, at the top of the navigation. A task you add
-from Today or Upcoming goes there, unless you chose another default list
-in Settings, Tasks ([Settings](settings.md#tasks)). The Inbox is an
-ordinary task list: it syncs to your phone like the others, and you can
-rename it.
-
-> Note: If you delete the Inbox, it comes back the next time a task
-> needs somewhere to go.
-
 ## Using the views
 
-Under the Inbox are four views across all your lists:
+At the top of the navigation are four views across all your lists:
 
 - Today: tasks due today, with overdue tasks under Overdue first.
 - Upcoming: every task with a due date, under a heading for each day.
@@ -52,8 +41,7 @@ and whether they Can edit.
 ## Adding a task
 
 Type in Add a task at the top of a list and press Enter. In the Today
-view, a new task is due today. A long line wraps onto more lines; Enter
-always adds the task.
+view, a new task is due today.
 
 The line is read as you type. The words it understands are marked in
 the line, and what they mean shows under it:

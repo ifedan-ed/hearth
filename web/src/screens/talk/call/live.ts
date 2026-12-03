@@ -19,7 +19,7 @@ import {
   BaseKeyProvider, ConnectionState, isE2EESupported, LocalVideoTrack, Room, RoomEvent, Track, VideoPresets,
   type Participant, type RemoteParticipant,
 } from 'livekit-client'
-import { api, ApiError, type Schemas } from '../../../api/client'
+import { api, ApiError, csrfToken, type Schemas } from '../../../api/client'
 import { currentBoot } from '../../../lib/boot'
 import * as talk from '../store'
 import type { Call, TalkEvent } from '../store'
@@ -71,6 +71,10 @@ let keys: CallKeys | null = null
 let keyIndex = 0
 let keySeq = 0
 let noAnswer: ReturnType<typeof setTimeout> | undefined
+// alone: in a direct chat's call, the other person left (their network,
+// most likely); the call ends if they are not back in GONE_FOR.
+let alone: ReturnType<typeof setTimeout> | undefined
+const GONE_FOR = 10_000
 const listeners = new Set<() => void>()
 
 export const getLive = () => live
@@ -104,6 +108,7 @@ export async function enter(o: { room: number; video: boolean; call?: Call }) {
   }
   live = { phase: 'connecting', room: o.room, video: o.video, encrypted: false, mic: true, camera: o.video, screen: false, hand: false,
     grid: false, facing: 'user', since: Date.now(), version: 0 }
+  if (o.call) setLayer({ inCall: o.call.id })
   setLayer({ live: true, full: true })
   redraw()
   try {
@@ -121,6 +126,7 @@ export async function enter(o: { room: number; video: boolean; call?: Call }) {
     }
     if (!live || live.room !== o.room) return
     set({ call: j.call })
+    setLayer({ inCall: j.call.id })
     await connect(j, key)
   } catch (e) {
     await end(e instanceof ApiError || e instanceof Error ? e.message : 'The call could not start')
@@ -145,9 +151,25 @@ async function connect(j: Joining, key: { key: CryptoKey; n: number }) {
   room.on(RoomEvent.ParticipantEncryptionStatusChanged, (on: boolean, p?: Participant) => {
     if (!p || p === room.localParticipant) set({ encrypted: on })
   })
-  room.on(RoomEvent.ParticipantConnected, () => clearTimeout(noAnswer))
+  room.on(RoomEvent.ParticipantConnected, () => {
+    clearTimeout(noAnswer)
+    clearTimeout(alone)
+  })
+  // A direct chat's call is two people: when the other is gone and not
+  // back soon, it is over here too (hanging up on their side ends it on
+  // the server, and that event comes first; this is for a lost network).
+  room.on(RoomEvent.ParticipantDisconnected, () => {
+    if (lk !== room || room.remoteParticipants.size > 0 || talk.roomOf(j.call.room)?.kind !== 'direct') return
+    clearTimeout(alone)
+    alone = setTimeout(() => {
+      if (lk === room && room.remoteParticipants.size === 0) void end('')
+    }, GONE_FOR)
+  })
   room.on(RoomEvent.Disconnected, () => void end(live?.phase === 'in' ? '' : 'The call ended'))
   await room.setE2EEEnabled(true)
+  // The page closing or going away mid-call hangs up too, by a request
+  // that outlives the page (LiveKit would notice only later).
+  addEventListener('pagehide', leaveOnHide)
   await room.connect(j.url, j.token)
   // A browser may hold sound back until a press; this runs within the
   // press that started or answered the call.
@@ -204,6 +226,17 @@ async function rekey(c: Call) {
   }
 }
 
+// leaveOnHide tells the server the person left as the page goes (a
+// closed tab, a reload, iOS taking Safari's page away). Not api(): the
+// request must outlive the page (fetch's keepalive).
+function leaveOnHide() {
+  const c = live?.call
+  if (!c) return
+  void fetch(`/api/v1/talk/rooms/${c.room}/calls/${c.id}/leave`, {
+    method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'X-CSRF-Token': csrfToken() },
+  }).catch(() => {})
+}
+
 // The controls.
 
 export async function toggleMic() {
@@ -250,14 +283,26 @@ export const devices = (kind: MediaDeviceKind) => Room.getLocalDevices(kind, fal
 
 export const hangUp = () => end('')
 
-// end leaves the call (LiveKit closes it once everyone has), says why for
-// a moment when there is a reason, and takes the layer down.
+// end leaves the call, says why for a moment when there is a reason, and
+// takes the layer down. However it ends (Hang up, no answer, declined,
+// the other gone, LiveKit dropping us), the server is told at once
+// (leave): the call is over the moment nobody is in it, and the chat
+// shows its line from the answer, not from LiveKit's timeout twenty
+// seconds later, which left Join on screen after the call.
 async function end(note: string) {
   clearTimeout(noAnswer)
+  clearTimeout(alone)
   const room = lk
   lk = null
   keys = null
+  removeEventListener('pagehide', leaveOnHide)
+  const c = live?.call
+  setLayer({ inCall: 0 })
   if (room && room.state !== ConnectionState.Disconnected) await room.disconnect().catch(() => {})
+  // A call the server ended (its event) needs no word back.
+  if (c && !c.endedAt) {
+    void api<Call>('POST', `/talk/rooms/${c.room}/calls/${c.id}/leave`).then(talk.applyCall, () => {})
+  }
   if (!live) return
   if (note) {
     set({ phase: 'over', note })

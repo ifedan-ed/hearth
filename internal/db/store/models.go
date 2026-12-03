@@ -2473,13 +2473,6 @@ type TalkUnlockWrap struct {
 	CreatedAt time.Time
 }
 
-type TaskPref struct {
-	UserID      int64
-	InboxID     *int64
-	InboxMade   bool
-	DefaultList *int64
-}
-
 type TblColumn struct {
 	ID       int64
 	TableID  int64

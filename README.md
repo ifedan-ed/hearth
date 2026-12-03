@@ -303,8 +303,7 @@ How it fits together ([architecture](docs/architecture.md)):
 - Contacts: address books with groups, photos, birthdays, addresses and
   notes; search by name, email or phone; vCard import (2.1, 3.0, 4.0) and
   export; finding and merging duplicates; sharing address books.
-- Tasks: an Inbox for every account (or another default list of your
-  choice), lists with sections, subtasks, due dates and times, priorities
+- Tasks: lists with sections, subtasks, due dates and times, priorities
   1 to 4, repeating tasks, reminders, labels and notes; Today (with what
   is overdue), Upcoming by day, Important and All views; sharing lists.
   Quick add reads a line as it is typed: "Call the bank tomorrow 9am
@@ -2653,13 +2652,6 @@ web app, phones and desktop apps (CardDAV, CalDAV) see one set of data.
 - Completing a repeating task moves it to its next date that has not
   passed, keeping its wall-clock time across summer time; a reminder set
   for a moment moves with it.
-- Every account has an Inbox, a list of tasks only, made the first time
-  its calendars are listed (in the browser or by a phone) or a task needs
-  somewhere to go; a list already called Inbox is used instead. A task
-  added with no list goes to the Inbox, or to the default list chosen in
-  Settings, Tasks. A deleted Inbox comes back only when a task needs it.
-- The last calendar with events and the last address book cannot be
-  deleted; lists of tasks only, the Inbox among them, can.
 
 ## Importing from Nextcloud
 
@@ -2990,13 +2982,11 @@ way. The server also gives them:
   build. Requests without the header are never refused for it.
 - Get the apps (Administration): Hearth serves its own app builds from
   APP_RELEASES_DIR, which a release script on the host fills; Hearth
-  only reads it. Hearth and Hearth Talk each have their own part (named
-  when both have builds); in each, a platform's latest build first, older
-  versions below, with version, build, date, size and commit; Android
-  builds download, iOS builds install ad hoc on a registered device.
+  only reads it. Each platform's latest build first, older versions
+  below, with version, build, date, size and commit; Android builds
+  download, iOS builds install ad hoc on a registered device.
 - The folder: `index.json` (`{"schema": 1, "releases": [...]}`, newest
-  first; each release has app (hearth or talk; none means hearth),
-  platform, version, build, commit, date, file,
+  first; each release has platform, version, build, commit, date, file,
   sha256, size, signer, bundleId), `update-android.json` and
   `update-ios.json` (the in-app updater's manifests) each with a `.sig`
   beside it (a base64 Ed25519 signature over the exact bytes), and the

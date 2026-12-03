@@ -280,26 +280,3 @@ UPDATE pim_collections SET task_sections = @sections::text[] WHERE id = @id;
 -- name: AddTaskSection :exec
 UPDATE pim_collections SET task_sections = array_append(task_sections, @name::text)
 WHERE id = @id AND NOT (task_sections @> ARRAY[@name::text]);
-
--- name: TaskPrefs :one
-SELECT * FROM task_prefs WHERE user_id = $1;
-
--- name: EnsureTaskPrefs :exec
-INSERT INTO task_prefs (user_id) VALUES ($1) ON CONFLICT DO NOTHING;
-
--- name: LockTaskPrefs :one
-SELECT * FROM task_prefs WHERE user_id = $1 FOR UPDATE;
-
--- name: SetTaskInbox :exec
-UPDATE task_prefs SET inbox_id = @inbox_id, inbox_made = true WHERE user_id = @user_id;
-
--- name: SetTaskDefaultList :exec
-UPDATE task_prefs SET default_list = sqlc.narg(default_list) WHERE user_id = @user_id;
-
--- name: OwnTaskListNamed :many
-SELECT * FROM pim_collections
-WHERE owner_id = @owner_id AND kind = 'calendar' AND components @> ARRAY['VTODO']::text[] AND lower(name) = lower(@name::text)
-ORDER BY id LIMIT 1;
-
--- name: CountOwnEventCalendars :one
-SELECT count(*) FROM pim_collections WHERE owner_id = $1 AND kind = 'calendar' AND components @> ARRAY['VEVENT']::text[];

@@ -8,6 +8,7 @@ import { navigate } from '../../../lib/router'
 import { Icon, type IconName } from '../../../ui/icons'
 import { call } from '../crypt'
 import { useOpenCard } from '../openctx'
+import { box } from './box'
 import type { Card, FileRef, Gif, Pic, Rich as RichT } from './types'
 import './media.css'
 
@@ -19,11 +20,6 @@ const VoicePlayer = lazy(() => import('./Voice'))
 // policy allows GIPHY alone besides Hearth).
 const GIPHY = /^https:\/\/(media\d*|i)\.giphy\.com\//
 
-// box is a picture's shown size: at most 280 wide and 240 tall.
-function box(w: number, h: number, maxW = 280, maxH = 240) {
-  const k = Math.min(1, maxW / Math.max(1, w), maxH / Math.max(1, h))
-  return { width: Math.round(w * k), height: Math.round(h * k) }
-}
 
 // Opened pictures, by attachment: a blob address each, kept for the
 // page's life (a chat's pictures come back when it is opened again).

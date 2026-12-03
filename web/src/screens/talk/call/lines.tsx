@@ -1,12 +1,13 @@
 // A call in the chat (Talk.tsx draws these, from a chunk of their own):
 // the line each call leaves, and the strip of a call going on, with who is
 // in it and Join.
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { api, type Schemas } from '../../../api/client'
 import { Icon } from '../../../ui/icons'
 import { Avatar, Button } from '../../../ui/ui'
 import type { Call, Msg, Room } from '../store'
 import { roomName } from '../Talk'
+import { getState, subscribe } from './index'
 
 // warm starts fetching a chunk the person is about to open (the pointer
 // over its button, or the focus on it) as a hint only. A fetch cut off
@@ -38,7 +39,10 @@ export function CallStrip({ room, me }: { room: Room; me: number }) {
   const c = room.call!
   const names = useNames(room)
   const nameOf = (u: number) => (u === me ? 'You' : room.kind === 'direct' ? roomName(room) : names.get(u) ?? '')
-  const inIt = c.people.includes(me)
+  // In it: on this tab (still connecting, before LiveKit says so) or on
+  // another of the person's devices.
+  const inCall = useSyncExternalStore(subscribe, () => getState().inCall)
+  const inIt = inCall === c.id || c.people.includes(me)
   return (
     <div className="talk-call-strip" role="status" aria-label={c.video ? 'Video call going on' : 'Call going on'}>
       <Icon name={c.video ? 'video' : 'phone'} size={18} />
@@ -64,7 +68,7 @@ export function CallLine({ m, call, mine, me }: { m: Msg; call?: Call; mine: boo
     else what = `${kind}, ${length(new Date(call.endedAt).getTime() - new Date(call.answeredAt!).getTime())}`
   } else if (call) what = `${kind} going on`
   return (
-    <div className={`talk-notice talk-call-line${call?.endedAt && what.startsWith('Missed') ? ' missed' : ''}`} role="note">
+    <div className={`talk-notice talk-call-line${call?.endedAt && what.startsWith('Missed') ? ' missed' : ''}`} role="note" data-anchor>
       <Icon name={m.video ? 'video' : 'phone'} size={14} />{what}<span className="talk-call-time">{time}</span>
     </div>
   )

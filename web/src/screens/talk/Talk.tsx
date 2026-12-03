@@ -17,6 +17,8 @@ import { AppFrame } from '../../ui/layout'
 import { Avatar, Badge, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { useScrollWindow } from '../../ui/scrollwindow'
 import { asksCopilot, closeRoom, older, open, openRoom, react, refresh, send, typing, useRoomMessages, useTalk, wire, type Call, type Msg, type Reaction, type Room } from './store'
+import { useReadingPlace } from './anchor'
+import { box } from './media/box'
 import { useHold, useSwipeReply } from './gestures'
 import { usePicture } from './making'
 import { OpenCard } from './openctx'
@@ -60,7 +62,35 @@ const CallLine = lazy(() => import('./call/lines').then((m) => ({ default: m.Cal
 // messages are chunks of their own (media/), fetched on first use.
 const loadMedia = () => import('./media/Picker')
 const MediaPicker = lazy(loadMedia)
-const Rich = lazy(() => import('./media/Rich'))
+// The media's chunk is held as a plain component once loaded, not as a
+// lazy one: a lazy component waits once more at each new row even when
+// its chunk is there, and its empty stand-in had no size, so every
+// picture's row grew a frame later. A chat whose first page carries
+// media is drawn when the chunk is in (Messages); after that each row
+// draws its media in the same frame as itself.
+type RichView = typeof import('./media/Rich').default
+let RichNow: RichView | null = null
+let richLoad: Promise<RichView> | null = null
+const loadRich = () => (richLoad ??= import('./media/Rich').then((m) => (RichNow = m.default)))
+
+// useRich gives the media's component once its chunk is in (null until
+// then), fetching it when need is first true.
+function useRich(need: boolean): RichView | null {
+  const [, loaded] = useState(0)
+  useEffect(() => {
+    if (need && !RichNow) void loadRich().then(() => loaded((n) => n + 1), () => {})
+  }, [need])
+  return RichNow
+}
+
+// RichSlot draws a message's media; while the chunk is still on its way
+// (a first picture arriving live) a box of the picture's size stands in.
+function RichSlot({ room, rich }: { room: number; rich: Msg['rich'] & object }) {
+  const R = useRich(true)
+  if (R) return <R room={room} rich={rich} />
+  const p = rich.pic
+  return <span className="talk-pic loading" style={p && !rich.xkcd ? box(p.w, p.h, ...(rich.sticker ? [160, 160] : [])) : undefined} />
+}
 
 // Threads and send later (thread.tsx, later.tsx): the thread panel, the
 // Threads view, the send button's menu, a custom time and the scheduled
@@ -451,6 +481,7 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
   const [active, setActive] = useState(0)
   const top = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
+  const inner = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = top.current
     if (!el || !more) return
@@ -491,6 +522,16 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
     if (out.length) out[out.length - 1].last = true
     return out
   }, [msgs, find])
+  // Away from the foot, the message being read stays where it is whatever
+  // changes below or above it (anchor.ts).
+  useReadingPlace(box, inner, [rows, reacts, calls])
+  // A first page with pictures waits for the media's chunk (useRich), so
+  // it is drawn once, at its size; later rows never wait.
+  const needRich = useMemo(() => msgs.some((m) => !!m.rich), [msgs])
+  const richIn = useRich(needRich)
+  const drawn = useRef(false)
+  const hold = needRich && !richIn && !drawn.current
+  if (msgs.length && !hold) drawn.current = true
   // Others' messages carry their avatar in a group (not in a direct chat,
   // where the header says who).
   const avatars = room.kind !== 'direct' && room.kind !== 'self'
@@ -501,13 +542,13 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
   const askedBy = (m: Msg) => (m.sender === me ? 'you' : room.kind !== 'direct' ? names.get(m.sender) ?? '' : roomName(room))
   return (
     <div ref={box} className="talk-messages" role="log" aria-label="Messages" aria-live="polite">
-      <div className="talk-messages-inner">
+      <div ref={inner} className="talk-messages-inner">
         <div ref={top} className="talk-top">{loading && msgs.length > 0 && <Loading />}</div>
-        {loading && !msgs.length && <MessagesSkeleton />}
+        {((loading && !msgs.length) || hold) && <MessagesSkeleton />}
         {/* An empty chat's picture and name: not in a panel, which has its own title. */}
         {!loading && !msgs.length && !find && !embedded && <div className="talk-start"><RoomAvatar r={room} size={64} /><strong>{roomName(room)}</strong></div>}
-        {rows.map(({ m, first, last, day, grid }) => (
-          <MessageRow key={m.pending || !m.seq ? `c${m.client}` : `s${m.seq}`} m={m} mine={m.sender === me} first={first} last={last} day={day} grid={grid}
+        {!hold && rows.map(({ m, first, last, day, grid }) => (
+          <MessageRow key={rowKey(m)} m={m} mine={m.sender === me} first={first} last={last} day={day} grid={grid}
             name={m.bot || m.notice ? askedBy(m) : room.kind !== 'direct' ? names.get(m.sender) ?? '' : ''} onRetry={() => void send(room.id, m.text)}
             reacts={m.seq ? reacts.get(m.seq) : undefined} me={me} room={room.id} active={active === m.seq} setActive={setActive} onMore={onMore}
             call={m.notice === 'call' ? calls.get(m.seq) : undefined} onThread={onThread} onQuote={onQuote} avatar={avatars}
@@ -517,6 +558,12 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
     </div>
   )
 }
+
+// rowKey keeps one row per message from its pending copy to the one the
+// server numbered: the client id it was sealed with is in both. A new key
+// on delivery drew the row again from nothing (and a long message's line
+// was laid out twice: the chat jumped by its height and back).
+const rowKey = (m: Msg) => (m.client ? `c${m.client}` : `s${m.seq}`)
 
 // picOnly: a message that is only a picture (no words), which a run of
 // them draws as one grid.
@@ -609,8 +656,14 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
     return (
       <>
         {day && <div className="talk-day" role="separator"><span>{day}</span></div>}
-        {m.notice === 'copilot' && <div className="talk-notice" role="note"><Icon name="sparkles" size={14} />{`${who} turned Copilot ${m.on ? 'on' : 'off'}`}</div>}
-        {m.notice === 'call' && <Suspense fallback={null}><CallLine m={m} call={call} mine={mine} me={me} /></Suspense>}
+        {m.notice === 'copilot' && <div className="talk-notice" role="note" data-anchor><Icon name="sparkles" size={14} />{`${who} turned Copilot ${m.on ? 'on' : 'off'}`}</div>}
+        {/* The line's chunk loads with the first call in a chat: until
+            then the same line without its state, so nothing moves. */}
+        {m.notice === 'call' && (
+          <Suspense fallback={<div className="talk-notice talk-call-line" role="note" data-anchor><Icon name={m.video ? 'video' : 'phone'} size={14} />{m.video ? 'Video call' : 'Call'}</div>}>
+            <CallLine m={m} call={call} mine={mine} me={me} />
+          </Suspense>
+        )}
       </>
     )
   }
@@ -622,11 +675,11 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   return (
     <>
       {day && <div className="talk-day" role="separator"><span>{day}</span></div>}
-      <div className={`talk-msg${side ? ' mine' : ''}${first || bot ? ' first' : ''}${last ? ' last' : ''}${m.pending ? ' pending' : ''}${active ? ' active' : ''}${bot ? ' bot' : ''}${showAvatar ? ' with-av' : ''}`} data-seq={m.seq || undefined}
+      <div className={`talk-msg${side ? ' mine' : ''}${first || bot ? ' first' : ''}${last ? ' last' : ''}${m.pending ? ' pending' : ''}${active ? ' active' : ''}${bot ? ' bot' : ''}${showAvatar ? ' with-av' : ''}`} data-seq={m.seq || undefined} data-anchor
         tabIndex={canReact ? 0 : undefined} onPointerEnter={(e) => e.pointerType === 'mouse' && setHot(true)} onPointerLeave={() => setHot(false)}
         onFocus={() => setHot(true)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setHot(false)}>
         {bot ? <div className="talk-msg-name"><Icon name="sparkles" size={14} />Copilot<span className="talk-asked">{`asked by ${name}`}</span></div>
-          : first && !mine && name && <div className="talk-msg-name">{name}</div>}
+          : first && !mine && (name || avatar) && <div className="talk-msg-name">{name || '\u00a0'}</div>}
         <div className="talk-msg-line" ref={swipe.ref} {...swipe.handlers} {...hold}>
           {swipe.ready && <span className="talk-swipe-mark" aria-hidden><Icon name="reply" size={18} /></span>}
           {showAvatar && last && <span className="talk-msg-av" aria-hidden><Avatar name={name || '?'} size={28} /></span>}
@@ -639,9 +692,9 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
             )}
             {grid ? (
               <span className={`talk-grid n${Math.min(grid.length + 1, 4)}`}>
-                {[m, ...grid].map((g) => <Suspense key={g.seq || g.client} fallback={<span className="talk-pic loading" />}><Rich room={room} rich={g.rich!} /></Suspense>)}
+                {[m, ...grid].map((g) => <RichSlot key={g.seq || g.client} room={room} rich={g.rich!} />)}
               </span>
-            ) : m.rich && <Suspense fallback={<span className="talk-pic loading" />}><Rich room={room} rich={m.rich} /></Suspense>}
+            ) : m.rich && <RichSlot room={room} rich={m.rich} />}
             {m.ok ? m.text && <MessageText text={m.text} /> : <span className="talk-unreadable">This message could not be opened</span>}
             {m.thread && m.thread.replies > 0 && onThread && (
               <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} onPointerEnter={warm(loadThread)} onFocus={warm(loadThread)} onClick={() => onThread(m.seq)}>

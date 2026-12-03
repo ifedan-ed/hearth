@@ -112,6 +112,9 @@ type State = {
 const listeners = new Set<() => void>()
 let state: State = { status: 'idle', me: 0, rooms: [], calls: false, version: 0 }
 const roomStates = new Map<number, RoomState>()
+// endedCalls: calls known to be over; a later word of one as going on is
+// an older state (applyCall).
+const endedCalls = new Set<number>()
 const typingTimers = new Map<string, ReturnType<typeof setTimeout>>()
 let keysTo = 0
 let opened: number | null = null
@@ -266,7 +269,23 @@ function take1(id: number, b: Batch) {
 // not know yet: a request only in a chat that has had calls.
 async function callsOf(id: number, msgs: Msg[]) {
   const known = roomState(id).calls
-  const seqs = msgs.filter((m) => m.notice === 'call' && m.seq && !known.has(m.seq)).map((m) => m.seq)
+  await fetchCalls(id, msgs.filter((m) => m.notice === 'call' && m.seq && !known.has(m.seq)).map((m) => m.seq))
+}
+
+// staleCalls fetches again the calls a chat's lines hold as going on that
+// the list no longer has going on: they ended while this tab missed the
+// event (asleep, offline, the stream reconnecting), and a line must not
+// stay "going on" after a call is over.
+function staleCalls(rooms: RoomView[]) {
+  for (const r of rooms) {
+    const rs = roomStates.get(r.id)
+    if (!rs) continue
+    const seqs = [...rs.calls.values()].filter((c) => !c.endedAt && c.id !== r.call?.id).map((c) => c.startSeq)
+    void fetchCalls(r.id, seqs)
+  }
+}
+
+async function fetchCalls(id: number, seqs: number[]) {
   if (!seqs.length) return
   const got = await api<Schemas['TalkCallsOutputBody']>('GET', `/talk/rooms/${id}/calls?seqs=${seqs.join(',')}`).catch(() => null)
   if (!got?.calls.length) return
@@ -388,9 +407,12 @@ async function take(list: List) {
     return {
       ...r, preview: o?.ok ? lineOf(o.payload) : r.last ? 'Message' : '', previewMine: r.last?.sender === state.me,
       typing: prev.get(r.id)?.typing ?? [],
+      // A list asked for before a call's end came after it: not going on.
+      call: r.call && endedCalls.has(r.call.id) ? undefined : r.call,
     }
   })
   setState({ rooms, calls: list.calls })
+  staleCalls(rooms)
   void answerRequests(list.requests)
   // Messages to send later whose room's keys moved on: this device seals
   // them again (later.ts, its own chunk, fetched only then).
@@ -933,11 +955,21 @@ function onRead(ev: TalkEvent) {
 // ended) and the call line's. Ringing, keys and the call itself are the
 // call screen's (call/), which hears the same events.
 function onCall(ev: TalkEvent) {
-  const c = ev.call!
-  setState({ rooms: state.rooms.map((r) => (r.id === ev.room ? { ...r, call: c.endedAt ? undefined : c } : r)) })
-  const rs = roomStates.get(ev.room)
-  if (rs) setRoom(ev.room, { calls: new Map(rs.calls).set(c.startSeq, c) })
+  applyCall(ev.call!)
 }
+
+// applyCall takes a call's state as the server gave it (an event, or the
+// answer to hanging up, which needs no event to show the line at once).
+// An ended call never comes back as going on: an older state arriving
+// after the end (events and answers cross) is dropped.
+export function applyCall(c: Call) {
+  if (c.endedAt) endedCalls.add(c.id)
+  else if (endedCalls.has(c.id)) return
+  setState({ rooms: state.rooms.map((r) => (r.id !== c.room ? r : c.endedAt ? (r.call?.id === c.id ? { ...r, call: undefined } : r) : { ...r, call: c })) })
+  const rs = roomStates.get(c.room)
+  if (rs) setRoom(c.room, { calls: new Map(rs.calls).set(c.startSeq, c) })
+}
+
 
 function onPresence(ev: TalkEvent) {
   const p = ev.presence!

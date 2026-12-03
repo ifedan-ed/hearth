@@ -78,8 +78,11 @@
 .talk-find .search-field { max-width: 480px; }
 
 /* The messages scroll from the foot (column-reverse), so the newest stay
-   in view and older pages added above move nothing. */
-.talk-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; overscroll-behavior: contain; }
+   in view and older pages added above move nothing. The browser's own
+   scroll anchoring is off: in a reversed list Chrome corrected an older
+   page a second time (the view jumped 600 to 1,400 px) and Safari has
+   none; the place is kept by anchor.ts instead, alike in every engine. */
+.talk-messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; overscroll-behavior: contain; overflow-anchor: none; }
 .talk-messages-inner { display: flex; flex-direction: column; padding: 8px 24px 16px; max-width: 960px; width: 100%; box-sizing: border-box; margin: 0 auto; }
 .talk-top { min-height: 8px; display: grid; place-items: center; }
 .talk-start { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 48px 0 24px; color: var(--muted); }
@@ -89,15 +92,16 @@
 .talk-day span { font-size: var(--font-size-200); font-weight: 600; color: var(--muted); }
 
 /* A message: its name over the run's first, its avatar beside the run's
-   last (groups), its bubble keeping its size while off screen. */
-.talk-msg { display: flex; flex-direction: column; align-items: flex-start; margin-top: 2px; position: relative; content-visibility: auto; contain-intrinsic-size: auto 44px; }
+   last (groups). Every row is laid out at its real size from its first
+   frame: content-visibility: auto drew a new row at a stand-in height and
+   its real one a frame later, so each message that came, each one sent
+   and each chat opened shook the list (measured on live, 2026-12-03). */
+.talk-msg { display: flex; flex-direction: column; align-items: flex-start; margin-top: 2px; position: relative; }
 .talk-msg.first { margin-top: 12px; }
-/* The row in use shows its floating actions over its top edge: its paint
-   is not held to its own box then. */
-.talk-msg:hover, .talk-msg:focus-within, .talk-msg.active { content-visibility: visible; z-index: 2; }
+/* The row in use shows its floating actions over the row above it. */
+.talk-msg:hover, .talk-msg:focus-within, .talk-msg.active { z-index: 2; }
 .talk-msg.mine { align-items: flex-end; padding-right: 8px; }
-/* Room for the tail inside the row: content-visibility paints nothing
-   outside a row's box. */
+/* Room for the bubble's tail inside the row. */
 .talk-msg:not(.mine):not(.with-av) { padding-left: 8px; }
 .talk-msg.with-av { padding-left: 36px; }
 .talk-msg-av { position: absolute; left: -36px; bottom: 0; }
@@ -217,14 +221,18 @@
   .talk-compose-row > .talk-plus, .talk-round { width: 44px; height: 44px; }
   /* An open chat is the whole screen, as a phone's chat apps: Hearth's bar
      gives way to the chat's own header (Back, who, calls), and the layer
-     fills what is seen above the keyboard (--kb, --vv-top: lib/viewport.ts),
-     so the keyboard pushes the composer up rather than panning the page
-     under it. */
+     is exactly what is seen (--vv-top and --vv-h: lib/viewport.ts), so the
+     keyboard pushes the composer up. It was the window's height less the
+     keyboard from where Safari had panned to: each pan put the composer
+     that much further under the keyboard, Safari panned again to show it,
+     and the chat followed every pan ("vibrating"). A drag on the header
+     pans nothing (touch-action; pinching still zooms), so only the
+     messages scroll. */
   body:has(.app-frame.talk.has-room) .topbar { display: none; }
-  .app-frame.talk.has-room { position: fixed; z-index: 1; left: 0; right: 0; top: var(--vv-top); height: calc(100 * var(--dvh) - var(--kb)); min-height: 0;
+  .app-frame.talk.has-room { position: fixed; z-index: 1; left: 0; right: 0; top: var(--vv-top); height: var(--vv-h, calc(100 * var(--dvh))); min-height: 0;
     margin: 0; border-radius: 0; padding: 0 var(--safe-right) 0 var(--safe-left); }
   .app-frame.talk.has-room .talk-body { height: 100%; }
-  .talk-room-head { padding-top: calc(6px + var(--safe-top)); border-bottom-color: var(--border); }
+  .talk-room-head { padding-top: calc(6px + var(--safe-top)); border-bottom-color: var(--border); touch-action: pinch-zoom; }
   .talk-room-who { gap: 10px; }
 }
 

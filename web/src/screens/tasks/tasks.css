@@ -17,12 +17,10 @@
 .tadd { display: flex; flex-direction: column; gap: 4px; padding: 0 8px 0 12px; background: var(--surface); border: 1px solid var(--border-max); border-radius: var(--radius-sm); color: var(--text); }
 .tadd:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .tadd-line { display: flex; align-items: center; gap: 10px; min-height: 36px; }
-.qa-field { position: relative; flex: 1; min-width: 0; }
-/* The copy and the field: one box model, so their words wrap alike. */
-.qa-field textarea, .qa-mirror { box-sizing: border-box; width: 100%; font: inherit; letter-spacing: normal; margin: 0; border: 0;
-  padding: 6px 0; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; tab-size: 4; }
-.qa-mirror { min-height: 34px; color: transparent; pointer-events: none; user-select: none; }
-.qa-field textarea { position: absolute; inset: 0; height: 100%; resize: none; overflow: hidden; background: transparent; outline: none; color: var(--text); }
+.qa-field { position: relative; flex: 1; min-width: 0; display: flex; }
+.qa-field input, .qa-mirror { font: inherit; letter-spacing: normal; padding: 0; margin: 0; border: 0; min-height: 34px; line-height: 34px; }
+.qa-field input { position: relative; flex: 1; min-width: 0; width: 100%; background: transparent; outline: none; color: var(--text); }
+.qa-mirror { position: absolute; inset: 0; overflow: hidden; white-space: pre; color: transparent; pointer-events: none; user-select: none; }
 .qa-mark { color: transparent; border-radius: var(--radius-xs); padding: 0; }
 .qa-date, .qa-repeat { background: var(--ok-soft); }
 .qa-list, .qa-section { background: var(--accent-soft); }
@@ -33,8 +31,8 @@
 /* A touch screen's fields are 44 px and at least 16 px (styles.css): the
    copy behind the field follows, or its marks would stand off the words. */
 @media (pointer: coarse) {
-  .qa-field textarea, .qa-mirror { padding: 10px 0; line-height: 24px; }
-  .qa-mirror { min-height: 44px; font-size: max(16px, 1em); /* raw: the shared field rule's size */ }
+  .qa-field input, .qa-mirror { line-height: 44px; }
+  .qa-mirror { font-size: max(16px, 1em); /* raw: the shared field rule's size */ }
 }
 /* Groups: Overdue, the days, a list's sections. */
 .tgroup { display: flex; flex-direction: column; gap: 6px; }
