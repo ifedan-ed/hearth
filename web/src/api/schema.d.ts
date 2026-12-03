@@ -15704,6 +15704,28 @@ export interface components {
             location?: string;
             message: string;
         };
+        FieldRules: {
+            custom?: boolean;
+            /** @enum {string} */
+            dateFormat?: "dd/mm/yyyy" | "mm/dd/yyyy" | "yyyy-mm-dd" | "dd.mm.yyyy" | "dd-mm-yyyy" | "";
+            /** Format: int64 */
+            decimals?: number;
+            earliest?: string;
+            hint?: string;
+            /** @enum {string} */
+            kind: "text" | "number" | "date" | "email" | "pattern";
+            latest?: string;
+            /** Format: double */
+            max?: number;
+            /** Format: int64 */
+            maxChars?: number;
+            /** Format: int64 */
+            maxWords?: number;
+            /** Format: double */
+            min?: number;
+            pattern?: string;
+            required?: boolean;
+        };
         FileItem: {
             /** Format: int64 */
             comments: number;
@@ -17395,6 +17417,7 @@ export interface components {
             /** @enum {string} */
             kind: "signature" | "initials" | "date" | "name" | "text";
             label?: string;
+            rules?: components["schemas"]["FieldRules"];
             /** Format: int64 */
             signer: number;
         };
@@ -17876,28 +17899,6 @@ export interface components {
             page: number;
             rect: number[];
         };
-        PDFFieldRules: {
-            custom?: boolean;
-            /** @enum {string} */
-            dateFormat?: "dd/mm/yyyy" | "mm/dd/yyyy" | "yyyy-mm-dd" | "dd.mm.yyyy" | "dd-mm-yyyy" | "";
-            /** Format: int64 */
-            decimals?: number;
-            earliest?: string;
-            hint?: string;
-            /** @enum {string} */
-            kind: "text" | "number" | "date" | "email" | "pattern";
-            latest?: string;
-            /** Format: double */
-            max?: number;
-            /** Format: int64 */
-            maxChars?: number;
-            /** Format: int64 */
-            maxWords?: number;
-            /** Format: double */
-            min?: number;
-            pattern?: string;
-            required?: boolean;
-        };
         PDFFound: {
             /** Format: int64 */
             count: number;
@@ -18051,7 +18052,7 @@ export interface components {
             ranges?: components["schemas"]["PDFTextRange"][];
             rect?: number[];
             required?: boolean;
-            rules?: components["schemas"]["PDFFieldRules"];
+            rules?: components["schemas"]["FieldRules"];
             shrink?: boolean;
             /** Format: double */
             size?: number;
@@ -20164,6 +20165,7 @@ export interface components {
             id: number;
             kind: string;
             label?: string;
+            rules?: components["schemas"]["FieldRules"];
             /** Format: int64 */
             signerId: number;
             value?: string;

@@ -1853,6 +1853,7 @@ type SignField struct {
 	H         float64
 	Label     string
 	Value     string
+	Rules     []byte
 }
 
 type SignRequest struct {

@@ -1,4 +1,4 @@
-package pdfops
+package fieldrules
 
 import (
 	"encoding/json"
@@ -10,9 +10,9 @@ import (
 // ruleCases are the checks shared with the browser's filler
 // (web/src/screens/pdf/rules.cases.json, read by rules.test.ts too).
 func ruleCases(t *testing.T) []struct {
-	Rules   PDFFieldRules `json:"rules"`
-	Value   string        `json:"value"`
-	Message string        `json:"message"`
+	Rules   FieldRules `json:"rules"`
+	Value   string     `json:"value"`
+	Message string     `json:"message"`
 } {
 	t.Helper()
 	b, err := os.ReadFile("../../web/src/screens/pdf/rules.cases.json")
@@ -21,9 +21,9 @@ func ruleCases(t *testing.T) []struct {
 	}
 	var f struct {
 		Cases []struct {
-			Rules   PDFFieldRules `json:"rules"`
-			Value   string        `json:"value"`
-			Message string        `json:"message"`
+			Rules   FieldRules `json:"rules"`
+			Value   string     `json:"value"`
+			Message string     `json:"message"`
 		} `json:"cases"`
 	}
 	if err := json.Unmarshal(b, &f); err != nil {
@@ -50,12 +50,12 @@ func TestRulesReadBack(t *testing.T) {
 		if c.Rules.Custom {
 			continue
 		}
-		r, err := c.Rules.normal()
+		r, err := c.Rules.Normal()
 		if err != nil {
 			t.Fatalf("%+v: %v", c.Rules, err)
 		}
 		r.Required = true
-		got := ruleOf(listed(t, r))
+		got := Of(listed(t, r))
 		want := r
 		if r.Kind == "number" || r.Kind == "date" {
 			want.MaxChars = 0
@@ -67,10 +67,10 @@ func TestRulesReadBack(t *testing.T) {
 }
 
 // listed is field f as form_fields lists it once rulesSteps has written r.
-func listed(t *testing.T, r PDFFieldRules) listedField {
+func listed(t *testing.T, r FieldRules) Listed {
 	t.Helper()
-	f := listedField{Type: "text", Required: r.Required, MaxLen: r.MaxChars}
-	for _, args := range rulesSteps("F", r, false) {
+	f := Listed{Type: "text", Required: r.Required, MaxLen: r.MaxChars}
+	for _, args := range steps("F", r, false) {
 		if js, ok := args["script"].(string); ok {
 			f.Scripts = map[string]string{"validate": js}
 		}
@@ -98,7 +98,7 @@ func listed(t *testing.T, r PDFFieldRules) listedField {
 }
 
 // sameRules compares rules by their JSON (the pointers of Min and Max).
-func sameRules(a, b PDFFieldRules) bool {
+func sameRules(a, b FieldRules) bool {
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)
 	return string(x) == string(y)
@@ -109,12 +109,12 @@ func sameRules(a, b PDFFieldRules) bool {
 // kept inside the comment, a script edited by someone else read as
 // Custom and never rewritten.
 func TestRulesScript(t *testing.T) {
-	for _, r := range []PDFFieldRules{{Kind: "text"}, {Kind: "number", Min: ptr(1.0)}, {Kind: "date", DateFormat: "dd/mm/yyyy"}} {
+	for _, r := range []FieldRules{{Kind: "text"}, {Kind: "number", Min: ptr(1.0)}, {Kind: "date", DateFormat: "dd/mm/yyyy"}} {
 		if js := r.Script(); js != "" {
 			t.Errorf("%+v has a script: %s", r, js)
 		}
 	}
-	r, err := PDFFieldRules{Kind: "pattern", Pattern: `a*/b`, Hint: "a, then /b"}.normal()
+	r, err := FieldRules{Kind: "pattern", Pattern: `a*/b`, Hint: "a, then /b"}.Normal()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,15 +123,15 @@ func TestRulesScript(t *testing.T) {
 	if strings.Count(head, "*/") != 1 || !strings.HasSuffix(head, " */") {
 		t.Fatalf("the heading ends early: %s", head)
 	}
-	if got := ruleOf(listedField{Type: "text", Scripts: map[string]string{"validate": js}}); got == nil || got.Pattern != `a*/b` || got.Custom {
+	if got := Of(Listed{Type: "text", Scripts: map[string]string{"validate": js}}); got == nil || got.Pattern != `a*/b` || got.Custom {
 		t.Fatalf("read back: %+v", got)
 	}
 	edited := strings.Replace(js, "app.alert(why);", "", 1)
-	if got := ruleOf(listedField{Type: "text", Scripts: map[string]string{"validate": edited}}); got == nil || !got.Custom {
+	if got := Of(Listed{Type: "text", Scripts: map[string]string{"validate": edited}}); got == nil || !got.Custom {
 		t.Fatalf("an edited script is not Hearth's: %+v", got)
 	}
 	// Formats Hearth does not offer, a calculation, own keystrokes: Custom.
-	for _, f := range []listedField{
+	for _, f := range []Listed{
 		{Type: "text", Format: &struct {
 			Type     string `json:"type"`
 			Decimals int    `json:"decimals"`
@@ -142,11 +142,11 @@ func TestRulesScript(t *testing.T) {
 		{Type: "text", Scripts: map[string]string{"keystroke": "event.rc = true;"}},
 		{Type: "text", Scripts: map[string]string{"validate": "event.rc = event.value != 'x';"}},
 	} {
-		if got := ruleOf(f); got == nil || !got.Custom {
+		if got := Of(f); got == nil || !got.Custom {
 			t.Errorf("%+v: %+v", f, got)
 		}
 	}
-	if ruleOf(listedField{Type: "checkbox"}) != nil {
+	if Of(Listed{Type: "checkbox"}) != nil {
 		t.Error("a check box has no rules")
 	}
 }
@@ -154,7 +154,7 @@ func TestRulesScript(t *testing.T) {
 // TestRulesRefused: rules that cannot be written are refused before the
 // engine is asked.
 func TestRulesRefused(t *testing.T) {
-	for _, r := range []PDFFieldRules{
+	for _, r := range []FieldRules{
 		{Kind: "number", Min: ptr(5.0), Max: ptr(1.0)},
 		{Kind: "number", Decimals: 7},
 		{Kind: "date", DateFormat: "d mmmm yyyy"},
@@ -172,11 +172,11 @@ func TestRulesRefused(t *testing.T) {
 		{Kind: "text", MaxWords: 10001},
 		{Kind: "phone"},
 	} {
-		if _, err := r.normal(); err == nil {
+		if _, err := r.Normal(); err == nil {
 			t.Errorf("%+v was not refused", r)
 		}
 	}
-	if _, err := fieldRulesSteps(0, PDFOp{Op: "field_rules", Rules: &PDFFieldRules{}}); err == nil {
+	if _, err := Steps("", FieldRules{Kind: "pattern"}, 1); err == nil {
 		t.Error("rules without a field")
 	}
 }
@@ -185,14 +185,14 @@ func TestRulesRefused(t *testing.T) {
 // replaces it only for numbers), and Custom writing only MaxLen and the
 // flag.
 func TestRulesSteps(t *testing.T) {
-	steps, err := fieldRulesSteps(0, PDFOp{Op: "field_rules", Field: "Age", Rules: &PDFFieldRules{Kind: "number", Min: ptr(18.0), Required: true}})
+	steps, err := Steps("Age", FieldRules{Kind: "number", Min: ptr(18.0), Required: true}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(steps) != 2 || steps[0].Tool != "form_set_script" || steps[0].Args["script"] != nil || steps[1].Tool != "form_set_props" || steps[1].Args["validate"] == nil {
 		t.Fatalf("%+v", steps)
 	}
-	steps, err = fieldRulesSteps(0, PDFOp{Op: "field_rules", Field: "Mail", Rules: &PDFFieldRules{Kind: "email", Custom: true, MaxChars: 40, Required: true}})
+	steps, err = Steps("Mail", FieldRules{Kind: "email", Custom: true, MaxChars: 40, Required: true}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,17 +206,17 @@ func ptr[T any](v T) *T { return &v }
 // TestRulesWords: the rules in words for the Copilot's reading of a form.
 func TestRulesWords(t *testing.T) {
 	for _, c := range []struct {
-		r    *PDFFieldRules
+		r    *FieldRules
 		want string
 	}{
 		{nil, ""},
-		{&PDFFieldRules{Kind: "text"}, ""},
-		{&PDFFieldRules{Kind: "number", Min: ptr(18.0), Max: ptr(99.0)}, "a whole number from 18 to 99"},
-		{&PDFFieldRules{Kind: "number", Decimals: 2, Min: ptr(0.0)}, "a number of at least 0"},
-		{&PDFFieldRules{Kind: "date", DateFormat: "dd/mm/yyyy", Earliest: "2026-01-01"}, "a date as dd/mm/yyyy on or after 01/01/2026"},
-		{&PDFFieldRules{Kind: "email", MaxChars: 80}, "an email address, at most 80 characters"},
-		{&PDFFieldRules{Kind: "text", MaxWords: 50}, "at most 50 words"},
-		{&PDFFieldRules{Kind: "pattern", Pattern: "[0-9]{6}", Hint: "Six digits."}, `text matching "[0-9]{6}" (Six digits)`},
+		{&FieldRules{Kind: "text"}, ""},
+		{&FieldRules{Kind: "number", Min: ptr(18.0), Max: ptr(99.0)}, "a whole number from 18 to 99"},
+		{&FieldRules{Kind: "number", Decimals: 2, Min: ptr(0.0)}, "a number of at least 0"},
+		{&FieldRules{Kind: "date", DateFormat: "dd/mm/yyyy", Earliest: "2026-01-01"}, "a date as dd/mm/yyyy on or after 01/01/2026"},
+		{&FieldRules{Kind: "email", MaxChars: 80}, "an email address, at most 80 characters"},
+		{&FieldRules{Kind: "text", MaxWords: 50}, "at most 50 words"},
+		{&FieldRules{Kind: "pattern", Pattern: "[0-9]{6}", Hint: "Six digits."}, `text matching "[0-9]{6}" (Six digits)`},
 	} {
 		if got := c.r.Words(); got != c.want {
 			t.Errorf("%+v: %q, want %q", c.r, got, c.want)
