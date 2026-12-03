@@ -139,7 +139,7 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 		return errTaskLarge
 	}
 	start := s.now()
-	cfg, err := s.turnSettings(ctx, p, req.Key)
+	cfg, err := s.turnSettings(ctx, p, req.Key, req.Chat, req.Folder)
 	if err != nil {
 		return err
 	}
@@ -198,7 +198,7 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 	release := s.releaser(ctx, chat.ID)
 	defer release()
 	info.Name = model
-	tn := turn{p: p, chatID: chat.ID, run: *chat.LeafRun, prompt: prompt, model: info, lim: cfg.lim, settings: cfg.tools, page: req.Page, attached: drafts,
+	tn := turn{p: p, chatID: chat.ID, run: *chat.LeafRun, prompt: prompt, model: info, lim: cfg.lim, settings: cfg.tools, person: cfg.person, page: req.Page, attached: drafts,
 		document: req.Document}
 	tn.open, tn.openNode = s.openBook(ctx, p, req.Open)
 	cinfo := infoOf(chat, true)
@@ -232,7 +232,7 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 func (s *Service) sendFailed(ctx context.Context, p Person, req SendRequest, err error, emit Emit) error {
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" && pe.ConstraintName == "copilot_messages_send_key" {
-		cfg, err := s.turnSettings(ctx, p, req.Key)
+		cfg, err := s.turnSettings(ctx, p, req.Key, req.Chat, req.Folder)
 		if err != nil {
 			return err
 		}
@@ -301,7 +301,7 @@ func (s *Service) chosen(ctx context.Context, cfg turnConfig, asked string, need
 // new answer is shown.
 func (s *Service) Regenerate(ctx context.Context, p Person, chatID, prompt int64, model string, emit Emit) error {
 	start := s.now()
-	cfg, err := s.turnSettings(ctx, p, "")
+	cfg, err := s.turnSettings(ctx, p, "", chatID, 0)
 	if err != nil {
 		return err
 	}
@@ -323,7 +323,7 @@ func (s *Service) Regenerate(ctx context.Context, p Person, chatID, prompt int64
 	chat := store.CopilotChat(r)
 	release := s.releaser(ctx, chat.ID)
 	defer release()
-	tn := turn{p: p, chatID: chat.ID, run: *chat.LeafRun, prompt: prompt, model: info, lim: cfg.lim, settings: cfg.tools}
+	tn := turn{p: p, chatID: chat.ID, run: *chat.LeafRun, prompt: prompt, model: info, lim: cfg.lim, settings: cfg.tools, person: cfg.person}
 	cinfo := infoOf(chat, true)
 	emit(TurnEvent{Type: "chat", Chat: &cinfo})
 	emit(TurnEvent{Type: "run", Run: &RunInfo{ID: tn.run, Prompt: prompt, Model: model, State: "running", CreatedAt: start}})
@@ -341,7 +341,10 @@ type turn struct {
 	lim tool.Limiter
 	// settings are the deployment's settings tools read (tool.Setting).
 	settings map[string]string
-	page     string
+	// person is what the model is told of the person and the project
+	// (context.go).
+	person personContext
+	page   string
 	// attached are the files sent with the question now (cited first).
 	attached []store.CopilotAttachment
 	// document is the open Office document the question came with.
@@ -361,7 +364,7 @@ type turn struct {
 // run once nothing of it is waiting.
 func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, yes bool, emit Emit) error {
 	start := s.now()
-	cfg, err := s.turnSettings(ctx, p, "")
+	cfg, err := s.turnSettings(ctx, p, "", chatID, 0)
 	if err != nil {
 		return err
 	}
@@ -395,7 +398,7 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 	if err != nil {
 		return err
 	}
-	tn := turn{p: p, chatID: chat.ID, run: run.ID, prompt: run.PromptID, model: llm.ModelInfo{Name: run.Model}, lim: cfg.lim, settings: cfg.tools}
+	tn := turn{p: p, chatID: chat.ID, run: run.ID, prompt: run.PromptID, model: llm.ModelInfo{Name: run.Model}, lim: cfg.lim, settings: cfg.tools, person: cfg.person}
 	info := infoOf(chat, true)
 	emit(TurnEvent{Type: "chat", Chat: &info})
 	cites, err := s.loadCitations(ctx, chat.ID, func(src ChatSource) { emit(TurnEvent{Type: "source", Source: &src}) })
@@ -564,7 +567,7 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 		if err != nil {
 			return s.broke(bg, ctx, tn, totals, start, err, end)
 		}
-		system := s.system(ctx, tn.p, tn.page, offer.Actions, attached) + documentRule(tn.document) + books
+		system := s.system(ctx, tn.p, tn.person, tn.page, offer.Actions, attached) + documentRule(tn.document) + books
 		msgs = append([]llm.Message{{Role: llm.RoleSystem, Content: system}}, msgs...)
 		req := llm.Request{Model: tn.model.Name, Messages: msgs, Tools: offer.Tools}
 		// The wrap-up keeps the tools declared (the same request

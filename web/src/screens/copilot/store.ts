@@ -62,6 +62,9 @@ export type Send = {
   edit?: number
   // page: what the person has open ("Files, folder /Projects").
   page?: string
+  // folder: a new chat's folder (its project's instructions and files
+  // are told from the first question); ignored in a chat that exists.
+  folder?: number
   // open: the book or PDF open beside the panel (the reader, the PDF
   // workspace), which the Copilot's book tools then work on.
   open?: OpenedFile
@@ -215,7 +218,8 @@ export class ChatStore {
     // Fields left undefined are left out of the request (JSON drops them);
     // an empty model, page, open file or list of attachments is the server's default.
     const { text, model, pictures, attachments, page, open } = q
-    const body: Record<string, unknown> = { chat: t.info?.id ?? 0, text, key: crypto.randomUUID(), model, pictures, attachments, page, open }
+    const body: Record<string, unknown> = { chat: t.info?.id ?? 0, text, key: crypto.randomUUID(), model, pictures, attachments, page, open,
+      folder: t.info ? undefined : q.folder }
     if (q.edit !== undefined) {
       cut = q.edit
       body.edit = turns[q.edit].key

@@ -25,8 +25,9 @@ import (
 // the model knows which calls only propose. attached: the conversation
 // carries files the person attached (the rule for them is added only
 // then, so the instructions of every other turn stay byte for byte the
-// same and the providers' prompt caches keep hitting).
-func (s *Service) system(ctx context.Context, p Person, page string, actions []string, attached bool) string {
+// same and the providers' prompt caches keep hitting). pc is the person's
+// instructions, the memory and the chat's project (context.go).
+func (s *Service) system(ctx context.Context, p Person, pc personContext, page string, actions []string, attached bool) string {
 	now := s.now().In(p.Location())
 	name := p.Name
 	if name == "" {
@@ -51,6 +52,9 @@ func (s *Service) system(ctx context.Context, p Person, page string, actions []s
 	if len(actions) > 0 {
 		b.WriteString("- " + names(actions) + " proposed to the person, who confirms or declines each. Propose an action only when they asked for it, with every detail filled in. Never say it is done before its result says so.\n")
 	}
+	// The person's instructions, the memory and the project: the same
+	// for every turn of theirs, so before the time (context.go).
+	b.WriteString(pc.lines())
 	// The time comes after every fixed line, so the instructions up to
 	// here are the same bytes all day and the providers' prompt caches
 	// keep hitting; it is to the minute, for "what time is it". The

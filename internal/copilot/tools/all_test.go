@@ -102,6 +102,7 @@ func TestTheTools(t *testing.T) {
 		"presentations.make_presentation", "presentations.revise_presentation", "presentations.make_report", "presentations.make_infographic",
 		"books.find_in_book", "books.read_pages", "books.book_contents",
 		"pages.make_page", "pages.edit_page",
+		"memory.update_memory",
 		"copilot.load_tools",
 	}
 	if !slices.Equal(got, want) {
@@ -185,7 +186,7 @@ func TestPlainTurnsKeepTheirTools(t *testing.T) {
 	loader := size([]llm.Tool{last})
 	all := reg.Offer(map[string]bool{"mail_actions": true, "file_actions": true, "web": true, "literature": true, "pim_actions": true,
 		"notes_actions": true, "pdf_actions": true,
-		"spaces_actions": true, "deck_actions": true, "documents": true, "pictures": true, "figures": true, "books": true, "pages": true}, map[string]string{"web_search": "x", "image_model": "x"})
+		"spaces_actions": true, "deck_actions": true, "documents": true, "pictures": true, "figures": true, "books": true, "pages": true, "memory": true}, map[string]string{"web_search": "x", "image_model": "x"})
 	t.Logf("plain turn: %d characters of tools (load_tools %d); with every group: %d", size(plain.Tools), loader, size(all.Tools))
 	groups := strings.Count(last.Description, ": ")
 	if loader > 220+110*groups {

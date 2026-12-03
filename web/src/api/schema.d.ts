@@ -3307,6 +3307,23 @@ export interface paths {
         patch: operations["copilot-folder-change"];
         trace?: never;
     };
+    "/copilot/folders/{folder}/project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Make a chat folder a project: instructions and files every chat in it is told */
+        put: operations["copilot-folder-project"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/copilot/infographics/{key}": {
         parameters: {
             query?: never;
@@ -14695,8 +14712,10 @@ export interface components {
             source?: number;
         };
         ChatFolder: {
+            files?: components["schemas"]["ProjectFile"][];
             /** Format: int64 */
             id: number;
+            instructions?: string;
             name: string;
             /** Format: int64 */
             parent?: number;
@@ -15111,8 +15130,11 @@ export interface components {
             calendar?: boolean;
             files?: boolean;
             imageModel?: string;
+            instructions?: string;
             mail?: boolean;
             makePictures?: boolean;
+            memory?: string;
+            memoryOn?: boolean;
             model?: string;
             notes?: boolean;
             /** @enum {string} */
@@ -15142,6 +15164,10 @@ export interface components {
              * @description The folder it goes in; 0: the top
              */
             parent?: number;
+        };
+        CopilotFolderProjectInputBody: {
+            files: number[];
+            instructions: string;
         };
         CopilotFoldersOutputBody: {
             folders: components["schemas"]["ChatFolder"][];
@@ -15248,8 +15274,11 @@ export interface components {
             files: boolean;
             imageModel: string;
             imageModels: string[];
+            instructions: string;
             mail: boolean;
             makePictures: boolean;
+            memory: string;
+            memoryOn: boolean;
             model: string;
             models: string[];
             notes: boolean;
@@ -19377,6 +19406,12 @@ export interface components {
             /** Format: double */
             percent: number;
             position: unknown;
+        };
+        ProjectFile: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            path: string;
         };
         ProofingCheckInputBody: {
             /** @description A code from the languages, or auto (the default) */
@@ -30585,6 +30620,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CopilotFolderChangeInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatFolder"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "copilot-folder-project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                folder: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopilotFolderProjectInputBody"];
             };
         };
         responses: {

@@ -302,13 +302,15 @@ type CopilotChat struct {
 }
 
 type CopilotFolder struct {
-	ID        int64
-	UserID    int64
-	ParentID  *int64
-	Name      string
-	Position  int32
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID           int64
+	UserID       int64
+	ParentID     *int64
+	Name         string
+	Position     int32
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	Instructions string
+	Files        []byte
 }
 
 type CopilotMessage struct {
@@ -2717,6 +2719,9 @@ type UserCopilot struct {
 	UseCalendar  bool
 	UseNotes     bool
 	Steps        string
+	Instructions string
+	Memory       string
+	MemoryOn     bool
 }
 
 type UserDictate struct {

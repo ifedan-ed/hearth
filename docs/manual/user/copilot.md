@@ -205,6 +205,31 @@ looks through your own questions and answers.
 Share link makes a link that anyone signed in to your Hearth can read.
 Nobody else can continue the chat. Choose Stop sharing to end it.
 
+## Working in projects
+
+A chat folder can be a project: instructions and files that every chat
+in it is given, such as "Use metric units" and your garden plan.
+
+1. In the history, open a folder's menu and choose Project.
+2. Write the instructions, and click Add files to choose files.
+3. Click Save.
+
+To start a chat in the project, choose New chat in the folder's menu.
+Chats in a folder inside the project are given its instructions too.
+The Copilot reads a project file when a question needs it.
+
+> Note: A file in a folder encrypted end to end cannot be added to a
+> project, because the Copilot cannot read it.
+
+## Instructions and memory
+
+Your instructions are given to the Copilot in every chat, such as the
+language to answer in or what you do.
+
+The Copilot can also remember things between chats. Ask it to remember
+something ("remember that I prefer short answers") or to forget it. Its
+memory is shown in Settings > Copilot, where you can change or empty it.
+
 ## Changing your Copilot settings
 
 Go to Settings > Copilot:
@@ -214,6 +239,10 @@ Go to Settings > Copilot:
   offers one.
 - Web search: on or off for you.
 - Show steps: Summary, Listed or Hidden.
+- Instructions: what the Copilot should know or do in every chat. Click
+  Save to keep them.
+- Use memory: whether the Copilot remembers things between chats.
+  Memory: what it remembers; change it and click Save, or empty it.
 - Read answers aloud and Voice: the voice for Read aloud.
 - Uses: whether the Copilot may use your Mail, Files, Calendar, contacts
   and tasks, and Notes. Each is on until you switch it off.

@@ -35,7 +35,7 @@ func testService() *Service {
 func TestGeneralQuestionsAreAnsweredDirectly(t *testing.T) {
 	s := testService()
 	p := Person{Username: "ada"}
-	plain := s.system(context.Background(), p, "", nil, false)
+	plain := s.system(context.Background(), p, personContext{}, "", nil, false)
 	for _, want := range []string{
 		"Answer general questions",
 		"directly from what you know",
@@ -59,7 +59,7 @@ func TestGeneralQuestionsAreAnsweredDirectly(t *testing.T) {
 	if strings.Contains(plain, "Where they are") {
 		t.Error("a turn with nothing open names a place")
 	}
-	open := s.system(context.Background(), p, "Files, folder /Cardiology sudies", nil, false)
+	open := s.system(context.Background(), p, personContext{}, "Files, folder /Cardiology sudies", nil, false)
 	if !strings.HasPrefix(open, plain) {
 		t.Error("the open page changed the lines before it: the providers' prompt caches would miss")
 	}
@@ -73,7 +73,7 @@ func TestGeneralQuestionsAreAnsweredDirectly(t *testing.T) {
 	if err != nil {
 		t.Skip("no zone data:", err)
 	}
-	inLagos := s.system(context.Background(), Person{Username: "ada", Zone: lagos}, "", nil, false)
+	inLagos := s.system(context.Background(), Person{Username: "ada", Zone: lagos}, personContext{}, "", nil, false)
 	if !strings.Contains(inLagos, "\nNow: Saturday 28 November 2026, 11:00 in their time zone (Africa/Lagos). Mention it only when the answer needs it.\n") {
 		t.Errorf("the instructions read %q", inLagos)
 	}
@@ -82,7 +82,7 @@ func TestGeneralQuestionsAreAnsweredDirectly(t *testing.T) {
 	later := testService()
 	later.now = func() time.Time { return time.Date(2026, 11, 28, 17, 43, 0, 0, time.UTC) }
 	head := func(x string) string { return x[:strings.Index(x, "\nNow: ")] }
-	if head(later.system(context.Background(), p, "", nil, false)) != head(plain) {
+	if head(later.system(context.Background(), p, personContext{}, "", nil, false)) != head(plain) {
 		t.Error("the instructions before the time change with the time")
 	}
 	// The open Office document and the open book: for questions about

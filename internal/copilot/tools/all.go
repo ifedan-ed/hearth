@@ -19,6 +19,7 @@ import (
 	"hearth/internal/copilot/tools/index"
 	"hearth/internal/copilot/tools/literature"
 	"hearth/internal/copilot/tools/mail"
+	"hearth/internal/copilot/tools/memory"
 	"hearth/internal/copilot/tools/notes"
 	"hearth/internal/copilot/tools/pages"
 	"hearth/internal/copilot/tools/pdf"
@@ -98,7 +99,10 @@ type Deps struct {
 	// the book tools; nil Reader leaves them out.
 	Reader   *reader.Service
 	PDFPages books.PDF
-	Log      *slog.Logger
+	// Memory keeps the Copilot's memory of each person (update_memory);
+	// nil leaves it out.
+	Memory memory.Store
+	Log    *slog.Logger
 }
 
 // All are the modules, one line each. Those offered on demand
@@ -132,5 +136,6 @@ func All(d Deps) []tool.Module {
 		presentations.Module(presentations.Deps{Files: d.Files, Extract: d.Extract}),
 		books.Module(books.Deps{Files: d.Files, Reader: d.Reader, Index: d.Index, PDF: d.PDFPages}),
 		pages.Module(pages.Deps{Files: d.Files}),
+		memory.Module(memory.Deps{Store: d.Memory}),
 	}
 }
