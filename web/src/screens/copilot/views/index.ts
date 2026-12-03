@@ -24,4 +24,6 @@ for (const [load, tools] of [
   [made, ['make_presentation', 'revise_presentation', 'make_report', 'make_infographic']],
   // Interactive pages (make_page, edit_page).
   [page, ['make_page', 'edit_page']],
+  // Files made and saved (make_workbook).
+  [() => import('./File'), ['make_workbook']],
 ] as const) for (const t of tools) views.steps.add(t, load)

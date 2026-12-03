@@ -122,6 +122,8 @@ out.
   appears within seconds, then each slide. Ask for changes in the chat
   ("make slide 4 a timeline", "take out slide 6"). Click Save to Files,
   then Open in Office, or Download.
+- Workbooks: "make a budget for my trip as a spreadsheet" makes an Excel
+  workbook with sheets and formulas and saves it in your Copilot folder.
 - Reports: "write a report on ..." makes a Word document with numbered
   headings, tables, figures and references.
 - Infographics: "make an infographic of ..." makes a poster you can save

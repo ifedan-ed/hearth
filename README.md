@@ -1285,6 +1285,8 @@ may use it: set up, switched on in Administration, and not for guests.
   more, drawn in the chat for light and dark pages and saved as a new SVG
   in the Copilot folder; a PNG, a dark version or a copy in another
   folder after a Confirm.
+- Workbooks: Excel workbooks the Copilot builds, with several sheets and
+  formulas worked out when opened, saved in the Copilot folder.
 - Charts from your data: a bar, line, area or scatter chart from a CSV or
   TSV file, its numbers read from the file (rows with the same category
   summed, averaged or counted; the largest few), never retyped.
