@@ -1965,8 +1965,9 @@ own alternative to Zotero.
   MEDLINE .nbib, Web of Science, Zotero or Scopus CSV, or a .zip of a
   Zotero export with its files), or by hand.
 - Search PubMed from References, with years, publication types and free
-  full text as filters; a result's abstract shows when you point at its
-  title, or under it with Abstract; papers already in a library are
+  full text as filters; a search that finds little offers PubMed's own
+  spelling ("Did you mean"); a result's abstract shows when you point at
+  its title, or under it with Abstract; papers already in a library are
   marked, and one or many are added, to a library and a collection, with
   their full records (abstract, MeSH headings).
 - Duplicates: the same DOI, PMID or ISBN (books), or the same title,

@@ -7,4 +7,4 @@ export { place } from '../arrange'
 // Customize comes with the layout too: one chunk with what it shares
 // with the layouts (arrange.ts), not a chunk of its own.
 export { Customize } from '../Customize'
-export { Activity, Calendar, Devices, Sharing, Spaces, Storage, Tasks, Teams } from './sections'
+export { Activity, Calendar, Devices, Sharing, Storage, Tasks, Teams } from './sections'

@@ -16047,8 +16047,6 @@ export interface components {
             /** @description What others share with one, newest change first */
             shared?: components["schemas"]["FileItem"][];
             sharing?: components["schemas"]["SharingOut"];
-            /** @description The spaces one is in, by name: a tap away from Home */
-            spaces?: components["schemas"]["HomeSpace"][];
             started: components["schemas"]["Started"];
             storage?: components["schemas"]["StorageUse"];
             /** @description Open tasks, the soonest due first */
@@ -16063,13 +16061,6 @@ export interface components {
             /** Format: date-time */
             lastSeen: string;
             userAgent: string;
-        };
-        HomeSpace: {
-            isHub: boolean;
-            /** @enum {string} */
-            kind: "team" | "communication";
-            slug: string;
-            title: string;
         };
         HubMark: {
             anchor: unknown;
@@ -16795,6 +16786,7 @@ export interface components {
         ListOutputBody: {
             children: components["schemas"]["FileItem"][];
             folder: components["schemas"]["FileItem"];
+            links?: components["schemas"]["LinkUpload"][];
             quota: components["schemas"]["Quota"];
         };
         ListPage: {
@@ -19441,6 +19433,7 @@ export interface components {
         };
         RefPubMedResults: {
             papers: components["schemas"]["RefPaper"][];
+            suggestion?: string;
             /** Format: int64 */
             total: number;
             translation?: string;
@@ -32933,6 +32926,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of an earlier listing: 304 when it still holds */
                 "If-None-Match"?: string;
+                /** @description Also answer one's unfinished downloads from links (links) */
+                "X-Hearth-Links"?: boolean;
             };
             path?: never;
             cookie?: never;

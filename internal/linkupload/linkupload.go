@@ -321,6 +321,20 @@ func (s *Service) List(ctx context.Context, u files.User) ([]LinkUpload, error) 
 	return out, err
 }
 
+// Unfinished is u's uploads still waiting or running, oldest first: Files
+// sends them with its first listing (internal/httpapi files-list, the
+// X-Hearth-Links header), so a page opened while one waits shows it as
+// Waiting at once, with no request of its own; the event stream carries it
+// from there. One statement through link_uploads_user.
+func (s *Service) Unfinished(ctx context.Context, u files.User) ([]LinkUpload, error) {
+	rows, err := store.New(s.d.Pool).ListUnfinishedLinkUploads(ctx, u.ID)
+	out := make([]LinkUpload, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, view(r))
+	}
+	return out, err
+}
+
 // Cancel stops one of u's uploads: a queued one at once, a running one
 // within a second (its job sees the state on its next tick and removes
 // what it received).

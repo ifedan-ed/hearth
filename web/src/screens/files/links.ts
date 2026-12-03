@@ -37,6 +37,24 @@ function listen() {
   })
 }
 
+// seeded: this tab has been told of the downloads already waiting or
+// running when Files opened (seedLinks), so later listings need not ask.
+let seeded = false
+
+/** wantLinks says whether Files' listing should ask for the unfinished
+ *  downloads: until the first answer that carried them. */
+export const wantLinks = () => !seeded
+
+/** seedLinks takes the downloads Files' first listing carried (waiting or
+ *  running, started on this page or before it opened: another tab, a
+ *  phone), so the transfers panel shows them at once, a waiting one as
+ *  Waiting; the event stream follows them from there. */
+export function seedLinks(list: LinkUpload[] | undefined) {
+  seeded = true
+  listen()
+  for (const u of list ?? []) put(u)
+}
+
 /** Start downloading url into the folder; the upload as recorded. */
 export async function startLink(url: string, folder: string): Promise<LinkUpload> {
   listen()

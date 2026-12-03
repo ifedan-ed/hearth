@@ -258,7 +258,16 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
     if (!view || !(await confirmIt(`Delete the view “${view.title}”?`, 'Delete'))) return
     try { await tapi.removeView(id, view.id); onView(0); store.reload() } catch (e) { toast(e instanceof ApiError ? e.message : 'Not deleted') }
   }
+  // On a phone the bar holds the search, Filter and this menu only:
+  // Sort, Share and Select come first in the menu, so the search field
+  // keeps the row's width (beside five icons it was cut to "Sea").
   const tableMenu: MenuAction[] = [
+    ...(phone ? [
+      { label: sort.length ? `Sort (${sort.length})` : 'Sort', icon: 'sort', run: () => setDialog('sort') },
+      { label: 'Share', icon: 'share', run: () => (spacePerms ? spacePerms() : setDialog('share')), hidden: !(full || spacePerms) },
+      { label: 'Select', icon: 'select', run: () => sel.enter() },
+      'sep',
+    ] satisfies MenuAction[] : []),
     { label: 'Add column', icon: 'columnAdd', run: () => { setEditing(undefined); setDialog('column') }, hidden: !full },
     { label: 'Save view', icon: 'check', run: () => void saveView.run(), hidden: !changed || !canSaveView },
     { label: 'Save as a new view', icon: 'plus', run: () => setDialog('view') },
@@ -304,17 +313,14 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
           </label>
           {phone ? <IconButton icon="filter" label={filterCount ? `Filter (${filterCount})` : 'Filter'} onClick={() => setDialog('filter')} />
             : <Button kind="ghost" icon="filter" onClick={() => setDialog('filter')}>Filter{filterCount ? ` ${filterCount}` : ''}</Button>}
-          {phone ? <IconButton icon="sort" label={sort.length ? `Sort (${sort.length})` : 'Sort'} onClick={() => setDialog('sort')} />
-            : <Button kind="ghost" icon="sort" onClick={() => setDialog('sort')}>Sort{sort.length ? ` ${sort.length}` : ''}</Button>}
+          {!phone && <Button kind="ghost" icon="sort" onClick={() => setDialog('sort')}>Sort{sort.length ? ` ${sort.length}` : ''}</Button>}
           {!phone && <Button kind="ghost" icon="group" onClick={(e) => setMenu({ at: { x: e.clientX, y: e.clientY }, actions: [
             { label: 'No grouping', icon: 'x', checked: !group, run: () => setDraft((d) => ({ ...d, group: '' })) },
             ...cols.filter((c) => c.kind !== 'calculated' && c.kind !== 'note').map((c) => ({ label: c.title, icon: 'group' as const, checked: group === c.key, run: () => setDraft((d) => ({ ...d, group: c.key })) })),
           ] })}>Group</Button>}
-          {(full || spacePerms) && (phone ? <IconButton icon="share" label="Share" onClick={() => (spacePerms ? spacePerms() : setDialog('share'))} />
-            : <Button kind="ghost" icon="share" onClick={() => (spacePerms ? spacePerms() : setDialog('share'))}>Share</Button>)}
+          {(full || spacePerms) && !phone && <Button kind="ghost" icon="share" onClick={() => (spacePerms ? spacePerms() : setDialog('share'))}>Share</Button>}
           {changed && canSaveView && !phone && <Button onClick={() => void saveView.run()} busy={saveView.busy}>Save view</Button>}
           {page.canAdd && !phone && <Button kind="primary" icon="plus" onClick={() => setRecord(-1)}>New row</Button>}
-          {phone && <IconButton icon="select" label="Select" onClick={() => sel.enter()} />}
           <IconButton icon="more" label="Table menu" onClick={(e) => setMenu({ at: { x: e.clientX, y: e.clientY }, actions: tableMenu })} />
         </div>
       </div>

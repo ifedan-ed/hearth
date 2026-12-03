@@ -40,7 +40,8 @@ test('signing on a phone: the document first, the steps in a bar', async ({ page
   expect(doc.y, 'the document first').toBeLessThan(view.height / 3)
   expect(doc.width, 'full width, inside the page gutters').toBeGreaterThanOrEqual(view.width - 48)
   const bar = page.locator('.sign-self-bar')
-  await expect(bar.getByText('Tap to place')).toBeVisible()
+  await expect(bar.getByText('Not placed')).toBeVisible()
+  await expect(page.getByTestId('page-1').locator('.sign-ghost')).toBeVisible()
   const sign = (await bar.getByRole('button', { name: 'Sign', exact: true }).boundingBox())!
   expect(sign.y + sign.height, 'Sign in reach').toBeLessThanOrEqual(view.height)
   expect(sign.height).toBeGreaterThanOrEqual(44)

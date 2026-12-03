@@ -14,8 +14,7 @@ There are two kinds:
 
 ![A space's home page with its navigation.](../images/spaces-home.png)
 
-> Note: Spaces appears among the first apps in the launcher once you
-> are in a space, and Home lists Your spaces. Someone
+> Note: Spaces appears in the launcher once you are in a space. Someone
 > who can only read a space open to everyone reaches it from its links
 > and from news on Home.
 

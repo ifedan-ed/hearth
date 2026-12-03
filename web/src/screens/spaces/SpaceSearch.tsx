@@ -40,12 +40,17 @@ export default function SpaceSearch({ ctx, q }: { ctx: SpaceCtx; q: string }) {
         <ul className="space-hits">
           {data.hits.map((h, i) => (
             <li key={i}>
-              <Icon name={hitIcon(h)} />
-              <span className="hit-text">
-                <Link href={h.link}>{h.title}</Link>
-                <span className="muted">{whereName[h.where] ?? h.where}</span>
-                {h.snippet && <span className="hit-snippet">{h.snippet}</span>}
-              </span>
+              {/* The whole row is the link: a large target, and the title
+                  no longer grew to the phone's 44 px on its own, which
+                  pushed the kind's line away from it. */}
+              <Link href={h.link} className="space-hit">
+                <Icon name={hitIcon(h)} />
+                <span className="hit-text">
+                  <span className="hit-title">{h.title}</span>
+                  <span className="hit-where">{whereName[h.where] ?? h.where}</span>
+                  {h.snippet && <span className="hit-snippet">{h.snippet}</span>}
+                </span>
+              </Link>
             </li>
           ))}
         </ul>

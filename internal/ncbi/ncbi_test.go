@@ -54,6 +54,11 @@ func newFake(t *testing.T) (*fake, *Client) {
 			}
 		case strings.HasSuffix(r.URL.Path, "/esummary.fcgi"):
 			file = "esummary.json"
+		case strings.HasSuffix(r.URL.Path, "/espell.fcgi"):
+			file = "espell-none.xml"
+			if strings.Contains(q.Get("term"), "rheumatik") {
+				file = "espell.xml"
+			}
 		case strings.HasSuffix(r.URL.Path, "/efetch.fcgi") && q.Get("db") == "pubmed":
 			file = "efetch.xml"
 		case strings.HasSuffix(r.URL.Path, "/efetch.fcgi") && q.Get("db") == "pmc":
@@ -122,6 +127,34 @@ func TestSearchSendsWhatNCBIAsksAndTheFilters(t *testing.T) {
 	}
 	if blank, err := c.Search(context.Background(), Query{Terms: "  "}); err != nil || blank.Total != 0 || len(f.requests()) != 2 {
 		t.Fatalf("a blank search asked PubMed: %+v %v", blank, err)
+	}
+}
+
+func TestSpellSuggestsACorrection(t *testing.T) {
+	f, c := newFake(t)
+	got, err := c.Spell(context.Background(), "rheumatik hart desease childen")
+	if err != nil || got != "rheumatic heart disease children" {
+		t.Fatalf("spell %q %v", got, err)
+	}
+	req := f.requests()[0]
+	for _, want := range []string{"/espell.fcgi", "db=pubmed", "tool=hearth-test", "api_key=secret-key"} {
+		if !strings.Contains(req, want) {
+			t.Errorf("request %q lacks %q", req, want)
+		}
+	}
+	// Nothing to correct, and blank terms (not asked at all).
+	if got, err := c.Spell(context.Background(), "asthma children"); err != nil || got != "" {
+		t.Fatalf("no correction %q %v", got, err)
+	}
+	if got, err := c.Spell(context.Background(), "  "); err != nil || got != "" || len(f.requests()) != 2 {
+		t.Fatalf("blank %q %v", got, err)
+	}
+	// A correction that only changes case is none.
+	if got, _ := parseSpell([]byte(`<eSpellResult><CorrectedQuery>Asthma  Children</CorrectedQuery></eSpellResult>`), "asthma children"); got != "" {
+		t.Fatalf("case only %q", got)
+	}
+	if _, err := parseSpell([]byte("not xml <"), "x"); err == nil {
+		t.Fatal("junk read as an answer")
 	}
 }
 

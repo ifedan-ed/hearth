@@ -25,6 +25,14 @@ const slow: (() => void)[] = []
 // keeps reporting progress while the page that started it is gone.
 let later = () => {}
 const LATER = 2 << 20
+// held: /hold/<name> sends its first 64 KB of 2 MB and waits for its
+// release here, so a test decides when each download may end.
+const held = new Map<string, () => void>()
+const HELD = 2 << 20
+// free lets a held download end, or, not asked for yet (still waiting
+// for its turn), answer whole when it comes.
+const freed = new Set<string>()
+const free = (name: string) => { freed.add(name); held.get(name)?.() }
 
 test.beforeAll(async () => {
   server = createServer((req, res) => {
@@ -47,6 +55,13 @@ test.beforeAll(async () => {
       const drip = setInterval(() => { res.write(Buffer.alloc(16 << 10)); sent += 16 << 10 }, 250)
       later = () => { clearInterval(drip); res.end(Buffer.alloc(LATER - sent)) }
       req.on('close', () => { clearInterval(drip); res.destroy() })
+    } else if (path.startsWith('/hold/')) {
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': HELD })
+      res.write(Buffer.alloc(64 << 10))
+      const end = () => res.end(Buffer.alloc(HELD - (64 << 10)))
+      if (freed.has(path.slice(6))) end()
+      else held.set(path.slice(6), end)
+      req.on('close', () => res.destroy())
     } else {
       res.writeHead(404).end()
     }
@@ -58,6 +73,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   slow.forEach((f) => f())
   later()
+  held.forEach((f) => f())
   await new Promise((ok) => server.close(ok))
 })
 
@@ -296,4 +312,41 @@ test('Home: the upload folder beside Upload; a link downloads in the background 
   await a.dispose()
   expect((n.items ?? []).some((x: { subject: string }) => x.subject === 'Downloaded later.bin')).toBe(true)
   expect(((f.children ?? []) as { name: string; size: number }[]).find((c) => c.name === 'later.bin')?.size).toBe(LATER)
+})
+
+test('Files shows a download waiting for its turn as soon as it opens, then sees it start', async ({ page, baseURL }, info) => {
+  // Four downloads run at once across the server (the "links" lane):
+  // three held for one person and two for another leave at least one of
+  // the second's waiting, whatever else the run is downloading.
+  const one = unique(info, 'lw1'), two = unique(info, 'lw2')
+  await makeUser(baseURL!, one)
+  await makeUser(baseURL!, two)
+  const a = await api(baseURL!, one, password), b = await api(baseURL!, two, password)
+  const start = (c: typeof a, name: string) => c.call('POST', '/files/links', { url: `${base}/hold/${name}`, folder: '/' })
+  for (const n of ['a1', 'a2', 'a3']) await start(a, `${one}-${n}.bin`)
+  await expect.poll(async () => (await a.call('GET', '/files/links')).uploads.filter((u: { state: string }) => u.state === 'running').length).toBe(3)
+  for (const n of ['b1', 'b2']) await start(b, `${two}-${n}.bin`)
+  await expect.poll(async () => (await b.call('GET', '/files/links')).uploads.some((u: { state: string }) => u.state === 'queued')).toBe(true)
+
+  // A page opened now: Files' first listing carries the downloads, so
+  // the waiting one is a row at once, with its Stop download.
+  await signIn(page, two, password)
+  await signedIn(page)
+  await page.goto('/files/all')
+  const panel = page.getByRole('region', { name: 'Transfers' })
+  const waiting = panel.getByRole('listitem').filter({ hasText: 'Waiting' }).first()
+  await expect(waiting).toBeVisible()
+  await expect(waiting.getByRole('button', { name: /^Stop download / })).toBeVisible()
+  await shot(page, info, 'link-waiting')
+
+  // One of the first person's ends: a waiting one starts, and the panel
+  // follows it from the stream.
+  for (const n of ['a1', 'a2', 'a3']) free(`${one}-${n}.bin`)
+  await expect(panel.getByRole('listitem').filter({ hasText: 'Waiting' })).toHaveCount(0, { timeout: 20_000 })
+  await expect(panel).toContainText(/of 2\.0 MB/)
+  await shot(page, info, 'link-waiting-started')
+  for (const n of ['b1', 'b2']) free(`${two}-${n}.bin`)
+  await expect.poll(async () => (await b.call('GET', '/files/links')).uploads.every((u: { state: string }) => u.state === 'done'), { timeout: 30_000 }).toBe(true)
+  await a.dispose()
+  await b.dispose()
 })

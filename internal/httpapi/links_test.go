@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 
 	"hearth/internal/audit"
 	"hearth/internal/config"
+	"hearth/internal/db"
 	"hearth/internal/files"
 )
 
@@ -473,4 +475,83 @@ func TestLinkUploadsWaitForTheLane(t *testing.T) {
 		close(gate(n))
 	}
 	wait("all done", func() bool { return count("done") == 5 })
+}
+
+// TestFilesListCarriesUnfinishedLinks: Files' first listing, asked with
+// X-Hearth-Links, carries one's downloads still waiting or running (state,
+// name, bytes, size), never another person's or a finished one, and costs
+// exactly one statement more; a listing without the header is as before
+// (no links, a 304 still answered); one with it is never a 304 (the
+// downloads are not in the ETag).
+func TestFilesListCarriesUnfinishedLinks(t *testing.T) {
+	e := linksEnv(t)
+	srv, _ := linkServer(t)
+	e.user("ada", false, "user")
+	e.user("bob", false, "user")
+	ada, bob := e.client(), e.client()
+	must(t, ada.signin("ada", pw), 200)
+	must(t, bob.signin("bob", pw), 200)
+	start := func(c *client) int64 {
+		return int64(must(t, c.do("POST", "/api/v1/files/links", map[string]any{"url": srv.URL + "/book.txt", "folder": "/"}), 201).body["id"].(float64))
+	}
+	done := start(ada)
+	if err := e.app.Links.Run(context.Background(), done); err != nil {
+		t.Fatal(err)
+	}
+	waiting := start(ada)
+	start(bob)
+	// One running: its row as the job left it after its first tick.
+	running := start(ada)
+	if _, err := e.app.Pool.Exec(context.Background(), `UPDATE link_uploads SET state = 'running', received = 4096, total = 8192, name = 'big.bin' WHERE id = $1`, running); err != nil {
+		t.Fatal(err)
+	}
+
+	list := func(links bool, etag string) (int, http.Header, map[string]any, int64) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", e.base+"/api/v1/files/list?path=/", nil)
+		if links {
+			req.Header.Set("X-Hearth-Links", "true")
+		}
+		if etag != "" {
+			req.Header.Set("If-None-Match", etag)
+		}
+		before := db.QueryCount()
+		res, err := ada.hc.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		cost := db.QueryCount() - before
+		var body map[string]any
+		_ = json.NewDecoder(res.Body).Decode(&body)
+		return res.StatusCode, res.Header, body, cost
+	}
+	status, h, plain, plainCost := list(false, "")
+	if status != 200 || plain["links"] != nil {
+		t.Fatalf("a plain listing: %d %v", status, plain["links"])
+	}
+	if s, _, _, _ := list(false, h.Get("ETag")); s != 304 {
+		t.Fatalf("a plain listing's 304: %d", s)
+	}
+	status, _, with, withCost := list(true, h.Get("ETag"))
+	if status != 200 {
+		t.Fatalf("with links and a matching ETag: %d, want 200", status)
+	}
+	got := with["links"].([]any)
+	if len(got) != 2 {
+		t.Fatalf("links: %v", got)
+	}
+	first, second := got[0].(map[string]any), got[1].(map[string]any)
+	if int64(first["id"].(float64)) != waiting || first["state"] != "queued" {
+		t.Fatalf("the waiting one: %v", first)
+	}
+	if int64(second["id"].(float64)) != running || second["state"] != "running" || second["name"] != "big.bin" ||
+		second["received"] != float64(4096) || second["total"] != float64(8192) {
+		t.Fatalf("the running one: %v", second)
+	}
+	// The cost: the plain listing's statements and exactly one more.
+	t.Logf("statements: %d plain, %d with links", plainCost, withCost)
+	if withCost != plainCost+1 {
+		t.Fatalf("statements: %d plain, %d with links (want one more)", plainCost, withCost)
+	}
 }

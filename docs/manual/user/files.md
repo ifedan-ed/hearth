@@ -116,7 +116,8 @@ background, even if you close the page. The dialog shows its progress:
   kept.
 
 The progress is also in the uploads panel in Files, with its own Stop
-download, and a notification tells you when it is done or if it failed.
+download, even when you open Files later or on another device, and a
+notification tells you when it is done or if it failed.
 
 > Note: Only ordinary web addresses (http and https) on the internet
 > work. Your administrator sets the largest size allowed. You can have

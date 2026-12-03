@@ -147,7 +147,9 @@ test('sign a PDF yourself, verify it, the Files tab', async ({ page, baseURL }, 
   const bar = page.locator('.sign-self-bar')
   if (phone) {
     await expect(page.getByRole('button', { name: 'Back' })).toBeVisible()
-    await expect(page.getByText('Tap to place')).toBeVisible()
+    await expect(bar.getByText('Not placed')).toBeVisible()
+    // On a touch screen the signature's ghost stands on the first page.
+    await expect(page.getByTestId('page-1').locator('.sign-ghost')).toBeVisible()
     const view = page.viewportSize()!
     const first = (await page.getByTestId('page-1').boundingBox())!
     expect(first.y, 'the document comes first').toBeLessThan(view.height / 3)
@@ -164,7 +166,21 @@ test('sign a PDF yourself, verify it, the Files tab', async ({ page, baseURL }, 
   await draw(page)
   await page.getByRole('dialog', { name: 'Add a signature' }).getByRole('button', { name: 'Use this' }).click()
   if (phone) await page.getByRole('complementary', { name: 'Signing' }).getByRole('button', { name: 'Close' }).click()
+  // No sentence says where to press (AGENTS.md, "Screen text"): the
+  // signature's ghost follows the pointer, centred on it, as a press will
+  // place it.
+  await expect(page.getByText(/where your signature goes|to place/i)).toHaveCount(0)
+  if (!phone) {
+    const pg = (await page.getByTestId('page-1').boundingBox())!
+    await page.mouse.move(pg.x + pg.width * 0.5, pg.y + pg.height * 0.5)
+    const ghost = page.getByTestId('page-1').locator('.sign-ghost')
+    await expect(ghost).toBeVisible()
+    const g = (await ghost.boundingBox())!
+    expect(Math.abs(g.x + g.width / 2 - (pg.x + pg.width * 0.5))).toBeLessThan(3)
+    await look('sg-desktop-ghost')
+  }
   await clickPage(page, 1, 0.65, 0.6)
+  await expect(page.locator('.sign-ghost')).toHaveCount(0)
   await expect(page.getByRole('img', { name: 'Your signature here' })).toBeVisible()
   // The placed box is dragged where it goes and sized from its corner in
   // its own shape (Maintainer, 2026-11-27: it could only be moved by a click).

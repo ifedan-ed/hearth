@@ -133,5 +133,5 @@ Delete table, in the table menu, removes the whole table.
 ## Using Tables on a phone
 
 Rows are shown as cards. Tap one to open its record as a full screen.
-Filter and Sort are buttons at the top; Select lets you pick rows to
-delete together.
+Search and Filter are at the top. Sort, Share and Select (to pick rows
+to delete together) are in the table menu, the three dots.

@@ -5,7 +5,8 @@
 // duplicates in a collection, merging with the best fields picked, Not
 // duplicates with undo, an import into a collection that names what was
 // there already; a PubMed result's abstract in a popover (desktop) and
-// under the result (every width). Desktop, phone and the iPhone (WebKit).
+// under the result (every width); a misspelt PubMed search offered
+// PubMed's own spelling. Desktop, phone and the iPhone (WebKit).
 // Screenshots references-folders-*.
 import { expect, test, type Page } from '@playwright/test'
 import { api, isPhone, makeUser, nav, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
@@ -222,5 +223,27 @@ test('PubMed: the abstract in a popover and under the result', async ({ page, ba
   await expect(item.locator('.ref-pm-abstract')).toContainText('GenBank')
   await expect(item.getByRole('button', { name: 'Abstract' })).toHaveAttribute('aria-expanded', 'true')
   await shot(page, info, 'references-folders-abstract')
+  expect(policy).toEqual([])
+})
+
+test('PubMed: a misspelt search offers Did you mean, which searches again', async ({ page, baseURL }, info) => {
+  const { user, a } = await person(baseURL!, info, 'refspell')
+  await a.dispose()
+  const policy = watchPolicy(page)
+  await signIn(page, user, password)
+  await signedIn(page)
+  await page.goto('/references/pubmed')
+  const search = page.getByRole('search', { name: 'PubMed' })
+  await page.getByLabel('Search PubMed').fill('rheumatik hart desease childen')
+  await search.getByRole('button', { name: 'Search', exact: true }).click()
+  const fix = page.getByRole('button', { name: 'rheumatic heart disease children' })
+  await expect(fix).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('Did you mean')).toBeVisible()
+  await shot(page, info, 'references-pubmed-spelling')
+  await fix.click()
+  await expect(page.getByLabel('Search PubMed')).toHaveValue('rheumatic heart disease children')
+  await expect(page.locator('.ref-pm-item').first()).toBeVisible({ timeout: 20_000 })
+  // Plenty found now: no suggestion.
+  await expect(page.getByText('Did you mean')).toHaveCount(0)
   expect(policy).toEqual([])
 })
