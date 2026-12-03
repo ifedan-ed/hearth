@@ -11,6 +11,12 @@ import { expect, request, test, type Locator, type Page, type TestInfo } from '@
 import { isPhone, makeUser, nav, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 import { connectDovecot, message, openMail, row, smtpDeliver } from './mail'
 
+/** A screenshot (helpers' shot), attached to the report too, so a run elsewhere brings it back. */
+async function snap(page: Page, info: TestInfo, name: string) {
+  await snap(page, info, name)
+  await info.attach(name, { path: `screenshots/${info.project.name}/${name}.png`, contentType: 'image/png' })
+}
+
 /** The composer's chips of one field (To, Cc, Bcc), by their full address. */
 const chips = (compose: Locator, field: string) =>
   compose.locator('.mail-rcpt').filter({ has: compose.page().getByRole('combobox', { name: field, exact: true }) }).locator('.mail-chip-addr')
@@ -75,7 +81,7 @@ test('the browser hands a complex link to a signed-out tab: sign in, then the wh
     + '&body=' + encodeURIComponent('Dear all,\r\n\r\nSee https://shop.example/p?id=42&ref=mail#top\nOne+one\n<img src=x onerror=alert(1)>\r\n') + encodeURIComponent(long)
   await page.goto('/mail/compose?uri=' + encodeURIComponent(link))
   await expect(page.getByLabel('Username or email')).toBeVisible()
-  await shot(page, info, 'mailto-signin')
+  await snap(page, info, 'mailto-signin')
   await page.getByLabel('Username or email').fill(who)
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
@@ -96,7 +102,7 @@ test('the browser hands a complex link to a signed-out tab: sign in, then the wh
   expect(text.slice(0, 6)).toEqual(['Dear all,', '', 'See https://shop.example/p?id=42&ref=mail#top', 'One+one', '<img src=x onerror=alert(1)>', 'Row 1: café 👋 1+1=2 & more'])
   expect(text).toContain('Row 300: café 👋 1+1=2 & more')
   await expect(compose.locator('img[src="x"]')).toHaveCount(0)
-  await shot(page, info, 'mailto-handler-composer')
+  await snap(page, info, 'mailto-handler-composer')
   await compose.getByRole('button', { name: 'Discard' }).click()
   await expect(compose).toBeHidden()
   expect(dialogs).toEqual([])
@@ -139,7 +145,7 @@ test('links clicked in a mail and in Files open the composer from the default ma
   await expect(compose.getByLabel('Subject')).toHaveValue(subject)
   await expect(compose.getByLabel('From', { exact: true }).locator('option:checked')).toContainText(a)
   expect((await lines(compose)).slice(0, 3)).toEqual(['Line one & two', 'Line 2 = ü', 'Line 3 🎉'])
-  await shot(page, info, 'mailto-from-mail')
+  await snap(page, info, 'mailto-from-mail')
   await compose.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.locator('.mail-toast').getByText('Sent', { exact: true })).toBeVisible({ timeout: 20_000 })
 
@@ -167,7 +173,7 @@ test('links clicked in a mail and in Files open the composer from the default ma
   await expect(chips(fromFiles, 'To')).toHaveText([c])
   await expect(fromFiles.getByLabel('Subject')).toHaveValue('Hello from Files ✉')
   expect((await lines(fromFiles)).slice(0, 2)).toEqual(['A', 'B'])
-  await shot(page, info, 'mailto-from-files')
+  await snap(page, info, 'mailto-from-files')
   // Back returns to Files.
   await fromFiles.getByRole('button', { name: 'Discard' }).click()
   await page.goBack()
@@ -186,7 +192,7 @@ test('a link opened before there is a mailbox waits for the first one', async ({
   await page.goto('/mail/compose?uri=' + encodeURIComponent(link))
   await expect(page.getByRole('heading', { name: 'Add a mailbox' })).toBeVisible()
   await expect(page).toHaveURL(/\/mail\/compose\?uri=/)
-  await shot(page, info, 'mailto-waiting')
+  await snap(page, info, 'mailto-waiting')
   // A mailbox added (another tab, or this one's form): the message opens.
   await connectDovecot(baseURL!, who, password, [`${who}-a@dovecot.test`])
   const compose = page.getByRole('dialog', { name: 'New message' })
@@ -215,7 +221,7 @@ test('Mail settings offer Hearth for email links once, with the compose address'
   expect(await page.evaluate(() => (window as unknown as { asked: string[] }).asked)).toEqual([`mailto ${new URL(baseURL!).origin}/mail/compose?uri=%s`])
   await expect(links.getByText('Asked')).toBeVisible()
   await expect(links.getByRole('button', { name: 'Use Hearth' })).toHaveCount(0)
-  await shot(page, info, 'mailto-settings')
+  await snap(page, info, 'mailto-settings')
   await page.reload()
   await expect(page.getByRole('region', { name: 'Email links' }).getByText('Asked')).toBeVisible()
 })
