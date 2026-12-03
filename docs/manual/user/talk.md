@@ -98,8 +98,9 @@ To start a thread with a title, select Add (the plus) in the composer,
 then Create a thread.
 
 Replies in a thread do not count towards the chat's unread messages.
-Threads, at the top of the chat list, lists every thread you are in with
-its unread replies. A burst of replies brings one notification, not one
+Threads, at the top of the chat list, lists the threads you are in (those
+on a message you wrote, and those you replied to) with their unread
+replies. A burst of replies brings one notification, not one
 per message.
 
 ## Sharing files and documents
@@ -151,13 +152,15 @@ A voice message shows its waveform. Playback speed switches between 1x,
 
 1. Write the message.
 2. Select Send later, next to Send.
-3. Choose Later today, Tomorrow, Monday, or Custom time.
+3. Choose Later today (at 18:00, offered until 17:00), Tomorrow (at
+   9:00), next Monday (at 9:00), or Custom time.
 
 The message is sealed on your device when you write it, and the server
 sends it at that time, even when every browser is closed. Times follow
 your time zone in Settings.
 
-To manage waiting messages, open Scheduled messages in the chat. There
+To manage waiting messages, select the scheduled messages line above
+the composer, such as "1 scheduled message". There
 you can Edit, Change time, Send now or Delete each one.
 
 ## Making a call

@@ -6,6 +6,7 @@
 // top-left corner, as the server takes them.
 import type { IconName } from '../../ui/icons'
 import type { PDFOp } from './api'
+import type { Rules } from './rules'
 import type { Box } from './viewer'
 
 // Kind is what the palette offers. Initials and Date signed are a
@@ -39,6 +40,8 @@ export type FormField = {
   page: number
   rect: Box
   required?: boolean
+  // rules: what a text field takes (rules.ts), as read back from the file.
+  rules?: Rules
   options?: (string | { value: string; label: string })[]
   export_values?: (string | null)[]
   widgets?: { page: number; rect: Box | null }[]
@@ -151,7 +154,10 @@ export function duplicateOps(f: FormField, taken: Iterable<string>, pageH: numbe
   const name = unique(f.name, taken)
   const ops = addOps(kind, w.page, box, name)
   if (kind === 'combo') (ops[0] as PDFOp).options = choicesOf(f).length ? choicesOf(f) : startChoices
-  if (f.required) ops.push({ op: 'field_props', field: name, required: true })
+  // A copy takes the field's rules (and with them Required); a field with
+  // a script of its own keeps that to itself.
+  if (f.rules && !f.rules.custom) ops.push({ op: 'field_rules', field: name, rules: { ...f.rules } })
+  else if (f.required) ops.push({ op: 'field_props', field: name, required: true })
   return { ops, name }
 }
 
@@ -199,4 +205,11 @@ export function proposalOps(ps: Proposal[], taken: Iterable<string>): PDFOp[] {
     ops.push(...addOps(kind, p.page, p.rect, name))
   }
   return ops
+}
+
+// rulesOps are the edit that gives text field f rules r (pdfops
+// field_rules: the script, the format, MaxLen and the flag in one step).
+// Required goes with the rules, as the field has it, unless r says.
+export function rulesOps(f: FormField, r: Rules): PDFOp[] {
+  return [{ op: 'field_rules', field: f.name, rules: { ...r, required: r.required ?? !!f.required } }]
 }

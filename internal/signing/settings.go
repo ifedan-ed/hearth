@@ -32,6 +32,9 @@ type SigningSettings struct {
 	// QTSPURL is a remote signing service's CSC API address ("" none).
 	QTSPURL      string `json:"qtspUrl" maxLength:"500"`
 	QTSPClientID string `json:"qtspClientId" maxLength:"200"`
+	// MailWording is the admins' subject and heading per signing mail
+	// (mailtpl.go); a mail left out, or an empty value, is Hearth's own.
+	MailWording map[MailKind]Wording `json:"mailWording,omitempty" required:"false"`
 }
 
 // SigningSettingsView is the settings with what the admin screen also needs.
@@ -44,6 +47,10 @@ type SigningSettingsView struct {
 	Timestamps bool      `json:"timestamps"`
 	Mail       bool      `json:"mail"`
 	UpdatedAt  time.Time `json:"updatedAt"`
+	// Mails are the signing mails with Hearth's own wording beside the
+	// admins', and Placeholders the names the wording may use.
+	Mails        []MailText `json:"mails"`
+	Placeholders []string   `json:"placeholders"`
 }
 
 // SigningSettingsInput is a change: the settings, and the client secret when it
@@ -55,7 +62,8 @@ type SigningSettingsInput struct {
 
 func toSettings(r store.SigningSetting) SigningSettings {
 	return SigningSettings{Disclosure: r.Disclosure, Archive: r.Archive, KeepCompletedDays: int(r.KeepCompletedDays),
-		KeepClosedDays: int(r.KeepClosedDays), KeepEvidenceDays: int(r.KeepEvidenceDays), QTSPURL: r.QtspUrl, QTSPClientID: r.QtspClientID}
+		KeepClosedDays: int(r.KeepClosedDays), KeepEvidenceDays: int(r.KeepEvidenceDays), QTSPURL: r.QtspUrl, QTSPClientID: r.QtspClientID,
+		MailWording: wordingOf(r.MailWording)}
 }
 
 // AdminSettings is the settings as the admin screen shows them.
@@ -64,8 +72,12 @@ func (s *Service) AdminSettings(ctx context.Context) (SigningSettingsView, error
 	if err != nil {
 		return SigningSettingsView{}, err
 	}
-	return SigningSettingsView{Settings: toSettings(r), QTSPSecretSet: len(r.QtspSecretSealed) > 0, Timestamps: s.d.Engine.TSA() != "",
-		Mail: s.mailOn(), UpdatedAt: r.UpdatedAt}, nil
+	v := SigningSettingsView{Settings: toSettings(r), QTSPSecretSet: len(r.QtspSecretSealed) > 0, Timestamps: s.d.Engine.TSA() != "",
+		Mail: s.mailOn(), UpdatedAt: r.UpdatedAt, Placeholders: PlaceholderNames()}
+	for _, d := range mailDefaults {
+		v.Mails = append(v.Mails, MailText{Kind: d.kind, Label: d.label, Wording: v.Settings.MailWording[d.kind], Default: d.w})
+	}
+	return v, nil
 }
 
 // SetAdminSettings changes the settings.
@@ -85,6 +97,10 @@ func (s *Service) SetAdminSettings(ctx context.Context, in SigningSettingsInput)
 			return SigningSettingsView{}, fault.Invalid("bad_qtsp", "The signing service's address must start with https://")
 		}
 	}
+	wording, err := cleanWording(v.MailWording)
+	if err != nil {
+		return SigningSettingsView{}, err
+	}
 	sealed := cur.QtspSecretSealed
 	if in.QTSPSecret != nil {
 		sealed = []byte{}
@@ -96,7 +112,7 @@ func (s *Service) SetAdminSettings(ctx context.Context, in SigningSettingsInput)
 	}
 	if _, err := s.q.SetSigningSettings(ctx, store.SetSigningSettingsParams{Disclosure: v.Disclosure, Archive: v.Archive,
 		KeepCompletedDays: int32(v.KeepCompletedDays), KeepClosedDays: int32(v.KeepClosedDays), KeepEvidenceDays: int32(v.KeepEvidenceDays),
-		QtspUrl: v.QTSPURL, QtspClientID: strings.TrimSpace(v.QTSPClientID), QtspSecretSealed: sealed}); err != nil {
+		QtspUrl: v.QTSPURL, QtspClientID: strings.TrimSpace(v.QTSPClientID), QtspSecretSealed: sealed, MailWording: wording}); err != nil {
 		return SigningSettingsView{}, err
 	}
 	return s.AdminSettings(ctx)

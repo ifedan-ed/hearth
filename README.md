@@ -299,8 +299,12 @@ How it fits together ([architecture](docs/architecture.md)):
 - Contacts: address books with groups, photos, birthdays, addresses and
   notes; search by name, email or phone; vCard import (2.1, 3.0, 4.0) and
   export; finding and merging duplicates; sharing address books.
-- Tasks: lists, subtasks, due dates, importance, repeating tasks, tags and
-  notes; Today, Important and Planned views; sharing lists.
+- Tasks: lists with sections, subtasks, due dates and times, priorities
+  1 to 4, repeating tasks, reminders, labels and notes; Today (with what
+  is overdue), Upcoming by day, Important and All views; sharing lists.
+  Quick add reads a line as it is typed: "Call the bank tomorrow 9am
+  #Errands /Phone @money p1" or "Water the plants every day", with the
+  words it understood marked.
 - A launcher behind the header's nine dots, or Ctrl+K: find an app or a
   file by typing, the apps opened last, the apps as tiles and recent
   files with the folder each is in. New things are made in Files' New menu. Each person can reorder and
@@ -890,8 +894,8 @@ PDFs one worked on lately and the tools that start without a document.
   deleted; Add a picture places one in its own shape, ready to move. The
   picture's own data is never stored again: moving, resizing and
   cropping change only where and how much of it is drawn.
-- Edit more: find and replace across the document. Scanned pages have no
-  text to edit until their text is recognised; a full-page scan is the
+- Search finds words across the document in the browser; text is changed
+  where it is clicked. Scanned pages have no text to edit until their text is recognised; a full-page scan is the
   page itself, so a click on it adds text.
 - Prepare form: a row of field kinds across the page (text, date, check
   box, radio, drop-down, signature, initials, date signed); choose one
@@ -900,7 +904,12 @@ PDFs one worked on lately and the tools that start without a document.
   arrow keys, duplicated, aligned, made required, given choices and a
   text size in a small popover. Find fields proposes the blanks of a
   printed form (lines, boxes, check boxes, signature lines) to keep or
-  leave out. Preview tries the form; Send for signature hands it to
+  leave out. Rules for a text field (any text, a number with decimals
+  and a range, a date in a chosen format and range, an email address, a
+  pattern; most characters, most words; required) are written into the
+  PDF as Acrobat's own format and validation scripts and MaxLen, so other
+  readers enforce them too; Hearth's filler keeps to them while typing
+  and Save refuses a wrong value. Preview tries the form; Send for signature hands it to
   Request signatures. New PDF form in Files starts one from a blank page
   or from a PDF or document.
 - Fill & Sign: a PDF that asks for something says so in a bar ("This
@@ -1513,6 +1522,13 @@ Verify).
   (the owner can also copy it). Each signature is made with a certificate
   issued for that signer, so the file says who signed, and later
   signatures never break earlier ones.
+- Signing mails: the request, reminders, completed, declined, cancelled
+  and expired notices to signers, and completed, declined and on-paper
+  notices to the sender, in one template in the server's colours: who
+  asks, the document, the sender's message, the date to sign by, one
+  button, a plain-text part, and a dark palette for mail programs that
+  use one. Admins change each mail's subject and heading with fixed
+  placeholders and see a preview (Administration, Signing).
 - Identity checks, chosen per signer: the link alone, a six-digit code
   sent by email (10 minutes, once; this browser then counts as the
   signer's), or signing in to Hearth as that account (how it signed in is
@@ -2589,9 +2605,17 @@ web app, phones and desktop apps (CardDAV, CalDAV) see one set of data.
 - Duplicates are cards with the same email address, the same phone number
   (its last nine digits), or nearly the same name. Merging keeps every
   distinct field on the card chosen and deletes the others.
-- Task lists are calendars that hold tasks. A subtask is a task with
-  RELATED-TO pointing at its parent. Completing a repeating task moves it
-  to its next date.
+- Task lists are calendars that hold tasks, so iPhone Reminders,
+  Thunderbird and DAVx5 sync them. A subtask is a task with RELATED-TO
+  pointing at its parent; priority is PRIORITY 1, 5 or 9 as Apple writes
+  it; a due time keeps its time zone; a repeat is an RRULE; a reminder is
+  a VALARM, delivered as a notification and to your phone. A section is
+  X-HEARTH-SECTION, kept even when a phone writes the task back without
+  it. Editing a task in Hearth leaves every other property on it as it
+  was.
+- Completing a repeating task moves it to its next date that has not
+  passed, keeping its wall-clock time across summer time; a reminder set
+  for a moment moves with it.
 
 ## Importing from Nextcloud
 

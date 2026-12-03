@@ -10,7 +10,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { navigate } from '../../lib/router'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon, type IconName } from '../../ui/icons'
-import { Button, Dialog, ErrorText, Field, IconButton, Loading, PhoneNote, toast } from '../../ui/ui'
+import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, PhoneNote, toast } from '../../ui/ui'
 import { download, urls } from '../files/fapi'
 import { parent, routeOf } from '../files/paths'
 import { ApiError } from '../../api/client'
@@ -24,6 +24,7 @@ import type { BlockSave } from './textedit/TextLayer'
 import type { TextBlock } from './textedit/model'
 import { reveal, useEditMode, type EditMode } from './EditMode'
 import { PhoneTools, type PhoneItem } from './PhoneTools'
+import { mark, review, ruleSet, watch, type RuleSet } from './fill'
 import { useMedia, usePhone } from '../../lib/media'
 import './pdf.css'
 
@@ -233,6 +234,24 @@ export default function Workspace({ path }: ScreenProps) {
     }
   }, [etag, info?.path, info?.locked, surface])
 
+  // The form's rules (fill.ts): read once the document is on screen and
+  // again for each version, only for a PDF with fields; the filler then
+  // keeps to them, and a field's fault is said in the strip.
+  const [rules, setRules] = useState<RuleSet>(new Map())
+  const [ruleNote, setRuleNote] = useState<{ name: string; message: string } | null>(null)
+  useEffect(() => {
+    setRuleNote(null)
+    if (!doc || !info?.fields) { setRules(new Map()); return }
+    let gone = false
+    pdfApi.fields(id).then((r) => { if (!gone) setRules(ruleSet(r.fields as unknown as Parameters<typeof ruleSet>[0])) }, () => {})
+    return () => { gone = true }
+  }, [doc])
+  useEffect(() => {
+    const root = box.current
+    if (!root || !rules.size) return
+    return watch(root, rules, (name, message) => setRuleNote((n) => (message ? { name, message } : n?.name === name ? null : n)))
+  }, [rules])
+
   // What the PDF asks for (fields to fill, places to sign), asked for once
   // the document is on screen and again for each new version: never on
   // the way to the first page.
@@ -413,6 +432,26 @@ export default function Workspace({ path }: ScreenProps) {
     // A block open with changes is saved first (its own server step).
     if (textChanged && finishText.current && !(await finishText.current())) return
     if (!dirty) return
+    // The form's rules first: a wrong value is not saved (the first is
+    // shown and taken to), empty required fields are asked about.
+    if (rules.size) {
+      const root = box.current
+      const r = await review(doc, rules, root)
+      if (r.wrong.length) {
+        const first = r.wrong[0]
+        if (root) for (const f of r.wrong) mark(root, f.name, f.message)
+        setRuleNote({ name: first.name, message: first.message })
+        surface?.viewer.scrollPageIntoView({ pageNumber: first.page })
+        requestAnimationFrame(() => root?.querySelector<HTMLElement>(`.annotationLayer [name="${CSS.escape(first.name)}"]`)?.focus())
+        toast(r.wrong.length === 1 ? 'Not saved: 1 field to correct' : `Not saved: ${r.wrong.length} fields to correct`)
+        return
+      }
+      if (r.missing.length) {
+        const n = r.missing.length
+        const names = r.missing.slice(0, 3).map((f) => f.name).join(', ') + (n > 3 ? ', …' : '')
+        if (!(await ask(`${n === 1 ? '1 required field is' : `${n} required fields are`} empty: ${names}. Save anyway?`, 'Save', false))) return
+      }
+    }
     setSaving(true)
     try {
       const data = await doc.saveDocument()
@@ -559,7 +598,7 @@ export default function Workspace({ path }: ScreenProps) {
     // lost, and only a second click edited).
     if (p === 'edit' && panel !== 'edit' && mode !== 'edit') void setMode('edit')
   }
-  // A panel's own changes (pages, forms, find and replace, the tools) are
+  // A panel's own changes (pages, forms, the tools) are
   // not replayed by Redo: one made after an undo ends what can be redone
   // and undone, as a typed edit does in any editor (a redo replayed onto
   // other pages would change the wrong picture or text).
@@ -705,7 +744,9 @@ export default function Workspace({ path }: ScreenProps) {
         <ErrorText error={error} />
         {/* The in-place editor's notes and questions (TextLayer), beside
             the pages rather than over their text. */}
-        <div className="pdf-te-strip" />
+        <div className="pdf-te-strip">
+          {ruleNote && <p className="pdf-rule-note" role="alert"><Icon name="alert" size={16} /><span>{ruleNote.name}: {ruleNote.message}</span></p>}
+        </div>
         <div className="pdf-stage" ref={stage}>
           <div ref={box} className="pdf-scroll" tabIndex={0} aria-label="Pages" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onClick={(e) => void onClick(e)}>
             <div className="pdfViewer" />

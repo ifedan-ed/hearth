@@ -1446,6 +1446,7 @@ type PimCollection struct {
 	PublishToken   *string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	TaskSections   []string
 }
 
 type PimInbox struct {
@@ -1942,6 +1943,7 @@ type SigningSetting struct {
 	QtspClientID      string
 	QtspSecretSealed  []byte
 	UpdatedAt         time.Time
+	MailWording       []byte
 }
 
 type Space struct {

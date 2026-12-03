@@ -32,15 +32,19 @@ Tables lists the tables you can reach, the most recently changed first.
   to Excel or Google Sheets, or paste from them; a paste past the last
   row adds rows. Delete clears the block, and Ctrl+D fills it down.
 - Ctrl+Z undoes (Cmd on a Mac).
-- New row opens an empty record.
+- New row opens an empty record in the side pane; fill it in and click
+  Add. You can also type straight into the empty row at the foot of the
+  grid.
 
 The header row and the first column stay in place as you scroll. Even a
 table with tens of thousands of rows scrolls straight to any of them.
 
 ### Opening a row's record
 
-Select a row to open its record in the side pane, with every column.
-Changes are saved as you make them. History shows who changed what.
+Point at a row and click Open (the arrows at the start of the row; on a
+touch screen they are always shown) to open its record in the side
+pane, with every column. Changes are saved as you make them. History
+shows who changed what.
 
 ## Adding columns
 

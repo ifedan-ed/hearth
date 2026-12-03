@@ -949,13 +949,19 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
         }
         Edit::SetFieldScript { name, event, script } => {
             pdfcraft_forms::set_field_script(doc, name, event, script.as_deref())?;
-            if let Some(js) = cx.js.as_mut() {
-                js.invalidate_calculations();
+            // Only a calculation changes what the form computes: a keystroke, format or validate
+            // script runs when a value is entered, so setting one recalculates nothing. (Doing so
+            // rewrote every calculated field whose stored value differed from the formula's, a
+            // change the person never asked for.)
+            if event == "calculate" {
+                if let Some(js) = cx.js.as_mut() {
+                    js.invalidate_calculations();
+                }
+                match cx.js.as_mut() {
+                    Some(js) => pdfcraft_forms::recalculate_with(doc, js)?,
+                    None => pdfcraft_forms::recalculate(doc)?,
+                };
             }
-            match cx.js.as_mut() {
-                Some(js) => pdfcraft_forms::recalculate_with(doc, js)?,
-                None => pdfcraft_forms::recalculate(doc)?,
-            };
         }
         Edit::ConvertPdfA { level } => {
             pdfcraft_preflight::convert(doc, *level).map_err(|e| EditError::Invalid(e.to_string()))?;
