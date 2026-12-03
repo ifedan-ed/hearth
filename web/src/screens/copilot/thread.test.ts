@@ -71,6 +71,25 @@ describe('the turn being written', () => {
     expect(l.done && l.firstMs === 420).toBe(true)
   })
 
+  it('keeps words written before a tool call out of the answer', () => {
+    // Maintainer, 2026-12-02: no workings in the chat. Words a round wrote
+    // before its tool call join its reasoning (the Summary's), so only
+    // the last round's words are the answer.
+    const l = stream([
+      { type: 'run', run: run(10, 4) },
+      { type: 'reasoning', text: 'Columns first.' },
+      { type: 'text', text: "I'll read the file first." },
+      { type: 'step', step: { id: 'c1', tool: 'read_file', label: 'Reading sales.csv', state: 'running' } },
+      { type: 'step', step: { id: 'c1', tool: 'read_file', label: 'Reading sales.csv', state: 'done' } },
+      { type: 'text', text: 'Here is the chart.' },
+      { type: 'done' },
+    ])
+    expect(l.turn.items.map((i) => i.kind)).toEqual(['answer', 'step', 'answer'])
+    expect(l.turn.items[0].text).toBe('')
+    expect(l.turn.items[0].reasoning).toBe("Columns first.\n\nI'll read the file first.")
+    expect(l.turn.items[2].text).toBe('Here is the chart.')
+  })
+
   it('keeps an answered-again question and its other answers', () => {
     const t = fromChat(chat([[3, 30]]))
     const live = startLive(0, '', t.turns[0].question)

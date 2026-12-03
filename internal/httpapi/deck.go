@@ -22,6 +22,7 @@ import (
 	"hearth/internal/deck"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/searchpage"
 )
 
 // maxDeckImport bounds an import file (Maintainer's three boards export to a
@@ -213,9 +214,18 @@ type deckRangeIn struct {
 	To   time.Time `query:"to" required:"true"`
 }
 type deckSearchIn struct {
-	Q string `query:"q" maxLength:"200"`
+	Q      string `query:"q" maxLength:"200"`
+	Limit  int    `query:"limit" minimum:"1" maximum:"50" default:"20"`
+	Cursor string `query:"cursor" maxLength:"200" doc:"The next page: the answer's next, as it was"`
 }
-type deckSearchOut struct{ Body deck.Found }
+
+// deckFoundPage is a page of a search: the boards (first page only) and
+// cards, and next for the page after.
+type deckFoundPage struct {
+	deck.Found
+	Next string `json:"next,omitempty"`
+}
+type deckSearchOut struct{ Body deckFoundPage }
 type deckImportIn struct{ streamBody }
 type deckImportOut struct{ Body deck.Imported }
 type deckCountOut struct {
@@ -280,8 +290,12 @@ func (s *Server) registerDeck() {
 		})
 	register(s, reg("deck-search", http.MethodGet, "/deck/search", "Boards and cards you can read matching words"), Browser,
 		func(ctx context.Context, in *deckSearchIn) (*deckSearchOut, error) {
-			f, err := s.deck.Search(ctx, actor(ctx), in.Q, 20)
-			return &deckSearchOut{Body: f}, err
+			at, err := searchpage.At(in.Cursor)
+			if err != nil {
+				return nil, err
+			}
+			f, next, more, err := s.deck.SearchPage(ctx, actor(ctx), in.Q, in.Limit, at)
+			return &deckSearchOut{Body: deckFoundPage{Found: f, Next: searchpage.Next(next, more)}}, err
 		})
 
 	// A board.

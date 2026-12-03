@@ -1,0 +1,26 @@
+/* The ink editor's tools and marks (InkEditor.tsx), loaded with it. */
+.ink-group { display: inline-flex; align-items: center; gap: 2px; padding-left: 4px; margin-left: 2px; border-left: 1px solid var(--border); }
+.ink-tool { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--text); padding: 0; cursor: pointer; }
+.ink-tool:hover { background: var(--surface-2); }
+.ink-tool.on { background: var(--accent-soft); color: var(--accent-soft-text); border-color: var(--accent); }
+.ink-color, .ink-width { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; background: none; padding: 2px; cursor: pointer; }
+.ink-color span { display: block; width: 100%; height: 100%; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--border-dark); }
+.ink-width span { display: block; border-radius: 50%; background: var(--text); }
+.ink-color.on, .ink-width.on { border-color: var(--text); }
+.ink-tools button:disabled { opacity: .4; cursor: default; }
+/* On touch screens every tool is a 44 px target (styles.css gives the
+   buttons their size); the swatches keep their drawn size inside it. */
+@media (pointer: coarse) {
+  .ink-tool { width: 44px; height: 44px; }
+  .ink-color span { width: 24px; height: 24px; }
+}
+.ink-ed:focus { outline-color: var(--border-dark); }
+
+/* The stroke being drawn, the lasso's loop, the eraser's reach and the
+   selection's frame: marks over the drawing, never kept in the file. */
+.ink-live { pointer-events: none; }
+.ink-loop { fill: color-mix(in srgb, var(--accent) 6%, transparent); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.ink-eraser { fill: color-mix(in srgb, var(--text) 6%, transparent); stroke: var(--muted); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
+.ink-sel-box { fill: color-mix(in srgb, var(--accent) 5%, transparent); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+.ink-canvas.tool-lasso .ink-sel { cursor: move; }
+.ink-ed.drawing .ink-canvas.tool-eraser { cursor: cell; }

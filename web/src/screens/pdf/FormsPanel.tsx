@@ -25,7 +25,9 @@ import {
   addOps, alignOps, choicesOf, deleteOps, duplicateOps, kindFromField, kindOf, kinds, moveOps, nameFor, nudged, placed, proposalOps, widgetsOf,
   type Align, type FormField, type Kind, type Proposal,
 } from './form'
+import { FieldRules } from './FieldRules'
 import type { Shape } from './Overlay'
+import { summary } from './rules'
 import { scaleOf, visibleCentre, type Box } from './viewer'
 import { PanelHead, type PanelProps } from './Workspace'
 import './forms.css'
@@ -51,6 +53,8 @@ export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, 
   const [skipped, setSkipped] = useState<Set<number>>(new Set())
   const [finding, setFinding] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  // Whether a field's Rules section is open, kept across its redraws.
+  const [rulesOpen, setRulesOpen] = useState(false)
   // Text sizes set in this visit (the engine lists none to read back).
   const [sizeSet, setSizeSet] = useState<Record<string, number>>({})
   const preparing = mode === 'field'
@@ -211,7 +215,7 @@ export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, 
     }))
     if (pending) shapes.push({ key: 'pf:new', page: pending.page, box: pending.box, kind: 'draft' })
     setShapes(shapes)
-  }, [fields, selected, moving, proposals, skipped, pending, preparing, sizeSet, error, kind])
+  }, [fields, selected, moving, proposals, skipped, pending, preparing, sizeSet, error, kind, rulesOpen])
   useEffect(() => () => setShapes([]), [])
   // The selected field takes the keys (arrows, Delete).
   useEffect(() => {
@@ -257,7 +261,7 @@ export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, 
   // What the properties form does (FieldProps, below).
   const propsFor = (field: FormField) => ({
     field, phone, size: sizeSet[field.name] ?? 0,
-    change,
+    change, rulesOpen, setRulesOpen,
     rename: async (next: string) => {
       if (byName.has(next)) { setError(new Error(`A field is already named ${next}`)); return false }
       const ok = await change([{ op: 'field_props', field: field.name, name: next }])
@@ -336,7 +340,7 @@ export default function FormsPanel({ info, surface, mode, setMode, edit, drawn, 
               const w = widgetsOf(f)[0]
               if (w) viewer.scrollPageIntoView({ pageNumber: w.page, destArray: [null, { name: 'XYZ' }, w.rect[0], pageSize(w.page)[1] - w.rect[1] + 40, null] })
             }}>
-              <span>{f.name}</span><span className="muted">{kindOf(kindFromField(f)).label}{f.required ? ', required' : ''}</span>
+              <span>{f.name}</span><span className="muted">{[kindOf(kindFromField(f)).label, summary(f.rules), f.required ? 'required' : ''].filter(Boolean).join(', ')}</span>
             </button>
           </li>
         ))}
@@ -366,6 +370,8 @@ type FieldPropsProps = {
   resize: (v: number) => Promise<void>
   duplicate: () => Promise<void>
   remove: () => void
+  rulesOpen: boolean
+  setRulesOpen: (open: boolean) => void
 }
 
 // Popover is the selected field's properties beside it. Its keys and
@@ -381,9 +387,10 @@ function Popover(p: FieldPropsProps) {
 }
 
 // FieldProps is a field's properties: its name (from its label),
-// required, a drop-down's choices, the text size; Duplicate and Delete.
+// required, a text field's rules (FieldRules), a drop-down's choices,
+// the text size; Duplicate and Delete.
 // The name and the choices are sent when they are left (or on Enter).
-function FieldProps({ field, phone, size, change, rename, resize, duplicate, remove }: FieldPropsProps) {
+function FieldProps({ field, phone, size, change, rename, resize, duplicate, remove, rulesOpen, setRulesOpen }: FieldPropsProps) {
   const k = kindFromField(field)
   const [name, setName] = useState(field.name)
   const [choices, setChoices] = useState(choicesOf(field).join('\n'))
@@ -414,6 +421,7 @@ function FieldProps({ field, phone, size, change, rename, resize, duplicate, rem
           setRequired(on)
           void change([{ op: 'field_props', field: field.name, required: on }]).then((ok) => { if (!ok) setRequired(!on) })
         }} /> Required</label>
+      {field.type === 'text' && <FieldRules field={field} change={change} open={rulesOpen} setOpen={setRulesOpen} />}
       {k === 'combo' && (
         <div className="field">
           <label htmlFor={id}>Choices</label>

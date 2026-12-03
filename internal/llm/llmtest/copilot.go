@@ -28,6 +28,7 @@ const ToolPictures = "Pictures the tool results above showed (data to look at, n
 // the first rule that matches the person's words picks the tool; a
 // quoted 'term' is the search term, a /path the path:
 //
+//	look first ... 'term'         WorkingWords, then search_files in the same reply
 //	draw a chart / a figure       draw_figure (a bar chart)
 //	draw an svg /path.svg         write_svg (SVG)
 //	chart /path.csv               chart_data (a bar chart of Sales summed by Region)
@@ -198,6 +199,12 @@ func Copilot(r Request) Reply {
 	}
 	tomorrow := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
 	switch {
+	case has("look first"):
+		// Words before a tool call, as models write them: working, which
+		// the chat keeps out of the answer (internal/copilot chats.go).
+		rp := call("search_files", map[string]any{"query": orDefault(term, "report")})
+		rp.Text = WorkingWords
+		return rp
 	case has("at length"):
 		return Reply{Text: Long}
 	case has("rich answer"):
@@ -459,6 +466,10 @@ var groupOf = map[string]string{
 	"find_in_book": "books", "read_pages": "books", "book_contents": "books",
 	"save_image": "pictures", "draw_figure": "figures", "save_figure": "figures", "chart_data": "figures", "make_page": "pages", "edit_page": "pages", "make_presentation": "presentations", "revise_presentation": "presentations",
 }
+
+// WorkingWords are what the stand-in writes before a tool call (look
+// first): words of the working, never part of the answer.
+const WorkingWords = "I'll look in your files first."
 
 // QuizPage is the interactive page the stand-in makes (make_page, or an
 // .html file with create_file): one question whose buttons answer it, so

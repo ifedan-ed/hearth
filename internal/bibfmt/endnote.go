@@ -197,13 +197,7 @@ func readEndNote(in *input, b *builder) error {
 func endnoteEntry(b *builder, rec int, r *enRecord) Entry {
 	// The name decides when it is known: files written by other tools
 	// carry numbers that are not EndNote's (Zotero's own tests do).
-	ty := ""
-	for _, t := range endnoteTypes {
-		if strings.EqualFold(t.name, strings.TrimSpace(r.refName)) {
-			ty = t.ris
-			break
-		}
-	}
+	ty := endnoteTypeByName(r.refName)
 	for _, t := range endnoteTypes {
 		if ty == "" && t.num == r.refNum {
 			ty = t.ris

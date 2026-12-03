@@ -346,6 +346,16 @@ test('shell: dashboard, menus, search, notifications', async ({ page, baseURL },
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
   })
+  await w.part('search page', async () => {
+    // The search page: All, then one group (its tabs scroll in their row).
+    await page.goto('/search?q=report')
+    await page.waitForTimeout(1200)
+    await w.step('search-page', { focus: false })
+    await page.goto('/search?q=report&group=files')
+    await page.waitForTimeout(800)
+    await w.step('search-group', { focus: false })
+    await page.goto('/')
+  })
   await w.dialog('dashboard-customize', async () => { await page.getByRole('button', { name: 'Customize' }).click() }, 'Customize')
   w.done()
 })
@@ -694,6 +704,19 @@ test('calendar, contacts, tasks', async ({ page, baseURL }, info) => {
     await w.step('tasks-row-menu')
     await page.keyboard.press('Escape')
   })
+  await w.part('task quick add', async () => {
+    const add = page.getByRole('textbox', { name: 'Add a task' }).first()
+    await add.fill('Call the bank tomorrow 9am every mon p1 @money')
+    await expect(page.getByLabel('Read as')).toBeVisible()
+    await w.step('tasks-quick-add')
+    await add.fill('')
+  })
+  await w.part('tasks upcoming', async () => {
+    await openNav(page)
+    await page.getByRole('navigation', { name: 'Task lists' }).getByRole('button', { name: /^Upcoming/ }).click()
+    await page.waitForTimeout(400)
+    await w.step('tasks-upcoming')
+  })
   w.done()
 })
 
@@ -759,6 +782,16 @@ test('notes, teams, spaces', async ({ page, baseURL }, info) => {
     await page.keyboard.type('A line typed on a phone, with a long word: Donaudampfschifffahrtsgesellschaftskapitän.')
     await fits(w, 'notes-page', page.locator('.note-sheet, .ProseMirror').first())
     await w.step('notes-page')
+    // A drawing, in Draw with the pen's tools out (the ink editor).
+    await page.keyboard.press('Enter')
+    await page.getByRole('button', { name: 'Ink (draw with a pen)' }).click()
+    const ink = page.locator('.note-ink').last()
+    await expect(ink.locator('.ink-canvas')).toHaveClass(/tool-/, { timeout: 15_000 })
+    // Pressed in the page, as a finger does: Playwright's click scrolls
+    // every box up to the page itself first, which a tap never does.
+    await ink.getByRole('button', { name: 'Draw', exact: true }).evaluate((b: HTMLButtonElement) => b.click())
+    await expect(ink.getByRole('button', { name: 'Drawing', exact: true })).toBeVisible()
+    await w.step('notes-ink')
   })
   await w.dialog('notes-import', async () => {
     await page.goto('/notes')

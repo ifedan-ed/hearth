@@ -1826,46 +1826,81 @@ func (q *Queries) ReserveTrashID(ctx context.Context) (int64, error) {
 	return column_1, err
 }
 
-const searchNames = `-- name: SearchNames :many
-SELECT id, storage_key, path, parent_id, name, is_dir, size, mtime, etag, mime, updated_at, change_seq, placed_seq, content_hash, exec FROM fs_entries
-WHERE storage_key = ANY($1::text[]) AND path <> ''
-  AND lower(name) LIKE '%' || lower($2::text) || '%'
-ORDER BY (lower(name) = lower($2::text)) DESC, mtime DESC
-LIMIT $3
+const searchNamesPage = `-- name: SearchNamesPage :many
+SELECT e.id, e.storage_key, e.path, e.parent_id, e.name, e.is_dir, e.size, e.mtime, e.etag, e.mime, e.updated_at, e.change_seq, e.placed_seq, e.content_hash, e.exec, lower(e.name) = lower($1::text) AS exact FROM fs_entries e
+WHERE e.storage_key = ANY($2::text[]) AND e.path <> ''
+  AND lower(e.name) LIKE '%' || lower($3::text) || '%'
+  AND EXISTS (SELECT 1 FROM (SELECT unnest($2::text[]) AS k, unnest($4::text[]) AS r) m
+              WHERE m.k = e.storage_key AND (m.r = '' OR e.path = m.r OR starts_with(e.path, m.r || '/')))
+  AND (NOT $5::bool
+       OR (lower(e.name) = lower($1::text), e.mtime, e.id) < ($6::bool, $7::timestamptz, $8::bigint))
+ORDER BY lower(e.name) = lower($1::text) DESC, e.mtime DESC, e.id DESC
+LIMIT $9
 `
 
-type SearchNamesParams struct {
-	Keys []string
-	Q    string
-	Lim  int32
+type SearchNamesPageParams struct {
+	Name       string
+	Keys       []string
+	Pattern    string
+	Roots      []string
+	After      bool
+	AfterExact bool
+	AfterMtime time.Time
+	AfterID    int64
+	Lim        int32
 }
 
-// Search by name in the storages (and parts of storages) one can open.
-func (q *Queries) SearchNames(ctx context.Context, arg SearchNamesParams) ([]FsEntry, error) {
-	rows, err := q.db.Query(ctx, searchNames, arg.Keys, arg.Q, arg.Lim)
+type SearchNamesPageRow struct {
+	FsEntry FsEntry
+	Exact   bool
+}
+
+// Search by name a page at a time (the header's Files results and its
+// Files group): the mounts' storages and roots as two arrays, pairwise
+// (root ” is the whole storage), so a shared folder's storage is read
+// only inside that folder and a page is full without reading more rows
+// than it shows. The order (an exact name first, then the newest, then
+// the id) has a unique key; the next page starts after the last row of
+// the one before (keyset), never at an offset. pattern is the typed text
+// escaped for LIKE, name the typed text itself; exact is the order's
+// first key as Postgres computed it (the next page's cursor keeps it, so
+// Go never redoes lower() under the column's collation).
+func (q *Queries) SearchNamesPage(ctx context.Context, arg SearchNamesPageParams) ([]SearchNamesPageRow, error) {
+	rows, err := q.db.Query(ctx, searchNamesPage,
+		arg.Name,
+		arg.Keys,
+		arg.Pattern,
+		arg.Roots,
+		arg.After,
+		arg.AfterExact,
+		arg.AfterMtime,
+		arg.AfterID,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []FsEntry{}
+	items := []SearchNamesPageRow{}
 	for rows.Next() {
-		var i FsEntry
+		var i SearchNamesPageRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.StorageKey,
-			&i.Path,
-			&i.ParentID,
-			&i.Name,
-			&i.IsDir,
-			&i.Size,
-			&i.Mtime,
-			&i.Etag,
-			&i.Mime,
-			&i.UpdatedAt,
-			&i.ChangeSeq,
-			&i.PlacedSeq,
-			&i.ContentHash,
-			&i.Exec,
+			&i.FsEntry.ID,
+			&i.FsEntry.StorageKey,
+			&i.FsEntry.Path,
+			&i.FsEntry.ParentID,
+			&i.FsEntry.Name,
+			&i.FsEntry.IsDir,
+			&i.FsEntry.Size,
+			&i.FsEntry.Mtime,
+			&i.FsEntry.Etag,
+			&i.FsEntry.Mime,
+			&i.FsEntry.UpdatedAt,
+			&i.FsEntry.ChangeSeq,
+			&i.FsEntry.PlacedSeq,
+			&i.FsEntry.ContentHash,
+			&i.FsEntry.Exec,
+			&i.Exact,
 		); err != nil {
 			return nil, err
 		}

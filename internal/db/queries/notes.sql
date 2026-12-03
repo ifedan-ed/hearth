@@ -89,15 +89,18 @@ ORDER BY e.path LIMIT 50;
 SELECT p.id, p.file_id FROM note_pages p JOIN fs_entries e ON e.id = p.file_id
 WHERE e.storage_key = ANY(sqlc.arg(keys)::text[]);
 
--- Pages in these storages matching a search, best first. Only files that
--- are pages (/Notebooks/<notebook>/<section>/<page>.md) count.
+-- Pages in these storages matching a search, best first, a page of the
+-- order at a time (the header's Notes results and its Notes group). Only
+-- files that are pages (/Notebooks/<notebook>/<section>/<page>.md)
+-- count; the id ends the order, so two pages of one search never repeat
+-- or skip a page.
 -- name: SearchNotePages :many
 SELECT p.id, p.file_id, p.title, left(p.body, 300)::text AS snippet, p.updated_at
 FROM note_pages p JOIN fs_entries e ON e.id = p.file_id
 WHERE e.storage_key = ANY(sqlc.arg(keys)::text[]) AND e.path LIKE 'Notebooks/%/%/%.md'
   AND (p.search @@ to_tsquery('simple', sqlc.arg(query)::text) OR p.title ILIKE '%' || sqlc.arg(pattern)::text || '%')
-ORDER BY ts_rank(p.search, to_tsquery('simple', sqlc.arg(query)::text)) DESC, p.updated_at DESC
-LIMIT sqlc.arg(lim);
+ORDER BY ts_rank(p.search, to_tsquery('simple', sqlc.arg(query)::text)) DESC, p.updated_at DESC, p.id DESC
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
 -- name: RecentNotePages :many
 SELECT p.id, p.file_id, p.title, left(p.body, 200)::text AS snippet, p.updated_at

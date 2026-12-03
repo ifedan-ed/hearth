@@ -118,44 +118,53 @@ type taggedReader struct {
 }
 
 // readTagged is the Entry of a record of RIS type ty (EndNote records
-// arrive with their RIS type). extraKey names a tag with no CSL home in
+// arrive with their RIS type, Refer and Web of Science records with the
+// RIS type of theirs). extraKey names a tag with no CSL home in
 // Entry.Extra.
 func readTagged(ty string, tags []tagVal, extraKey func(string) string) Entry {
-	hasJournal := false
-	for _, t := range tags {
-		switch t.tag {
-		case "T2", "JF", "JO", "JA", "J2", "J1":
-			hasJournal = hasJournal || strings.TrimSpace(t.val) != ""
-		}
-	}
-	r := &taggedReader{typ: risType(ty, hasJournal), extraKey: extraKey, dates: map[string]string{}}
-	r.e.Item.Type = r.typ
+	e := readTaggedAs(risType(ty, hasJournal(tags)), tags, extraKey)
 	if ty == "INPR" {
-		setText(&r.e.Item, "status", "in press")
+		setText(&e.Item, "status", "in press")
 	}
-	for _, t := range tags {
-		r.field(t.tag, t.val)
+	return e
+}
+
+// readTaggedAs is readTagged for a record whose CSL type t is already
+// known: a CSV export names Zotero's or Scopus's own types, which map to
+// CSL directly and would lose detail passing through a RIS type.
+func readTaggedAs(t string, tags []tagVal, extraKey func(string) string) Entry {
+	r := &taggedReader{typ: t, extraKey: extraKey, dates: map[string]string{}}
+	r.e.Item.Type = t
+	for _, tv := range tags {
+		r.field(tv.tag, tv.val)
 	}
 	r.finish()
 	return r.e
 }
 
+// hasJournal says whether a record names a journal (or another
+// container), which makes a generic record a journal article.
+func hasJournal(tags []tagVal) bool {
+	for _, t := range tags {
+		switch t.tag {
+		case "T2", "JF", "JO", "JA", "J2", "J1":
+			if strings.TrimSpace(t.val) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (r *taggedReader) field(tag, val string) {
+	if r.multiLine(tag, val) {
+		return
+	}
 	it := &r.e.Item
 	t := r.typ
 	line := oneLine(val)
 	switch tag {
 	case "TY", "ER":
-	case "AU", "A1":
-		r.names("author", val)
-	case "A2":
-		r.names(a2Var(t), val)
-	case "A3":
-		r.names(a3Var(t), val)
-	case "A4":
-		r.names(a4Var(t), val)
-	case "ED":
-		r.names("editor", val)
 	case "TI", "T1", "CT":
 		setTextOnce(it, "title", line)
 	case "BT":
@@ -180,12 +189,6 @@ func (r *taggedReader) field(tag, val string) {
 		setTextOnce(it, "container-title-short", line)
 	case "ST":
 		setTextOnce(it, "title-short", line)
-	case "AB", "N2":
-		if it.Abstract == "" {
-			it.Abstract = strings.TrimSpace(val)
-		} else if strings.TrimSpace(val) != it.Abstract {
-			r.e.Notes = append(r.e.Notes, val)
-		}
 	case "VL":
 		if t == "patent" || t == "webpage" {
 			// EndNote puts other things here for these (Zotero).
@@ -231,12 +234,6 @@ func (r *taggedReader) field(tag, val string) {
 		} else {
 			r.keep(tag, val)
 		}
-	case "M2":
-		if it.Note == "" {
-			it.Note = idLines(it, val)
-		} else {
-			r.keep(tag, val)
-		}
 	case "M3":
 		switch {
 		case ncbi.NormalizeDOI(line) != "" && strings.Contains(line, "10."):
@@ -260,25 +257,6 @@ func (r *taggedReader) field(tag, val string) {
 		}
 	case "DO":
 		setTextOnce(it, "DOI", line)
-	case "UR":
-		for _, u := range lines(val) {
-			if it.URL == "" {
-				it.URL = u
-			} else {
-				r.e.Files = append(r.e.Files, File{URL: u})
-			}
-		}
-	case "L1", "L2", "L4":
-		for _, v := range lines(val) {
-			r.e.Files = append(r.e.Files, fileFromTag(v, fileTagMIME[tag]))
-		}
-	case "KW":
-		r.keywords = append(r.keywords, lines(val)...)
-	case "N1", "RN":
-		r.e.Notes = append(r.e.Notes, val)
-		for _, l := range strings.Split(val, "\n") {
-			idLine(it, l)
-		}
 	case "AN":
 		r.an = line
 	case "DB":
@@ -305,6 +283,63 @@ func (r *taggedReader) field(tag, val string) {
 	default:
 		r.keep(tag, val)
 	}
+}
+
+// multiLine reads the fields whose value is read line by line or kept as
+// written (names, abstracts, notes, addresses, keywords), and reports
+// whether tag was one. They are the long values, so they are kept apart
+// from field's other cases, which read the value folded to one line:
+// folding a long abstract only to drop the result was most of the time
+// a record took.
+func (r *taggedReader) multiLine(tag, val string) bool {
+	it := &r.e.Item
+	t := r.typ
+	switch tag {
+	case "AU", "A1":
+		r.names("author", val)
+	case "A2":
+		r.names(a2Var(t), val)
+	case "A3":
+		r.names(a3Var(t), val)
+	case "A4":
+		r.names(a4Var(t), val)
+	case "ED":
+		r.names("editor", val)
+	case "AB", "N2":
+		if it.Abstract == "" {
+			it.Abstract = strings.TrimSpace(val)
+		} else if strings.TrimSpace(val) != it.Abstract {
+			r.e.Notes = append(r.e.Notes, val)
+		}
+	case "M2":
+		if it.Note == "" {
+			it.Note = idLines(it, val)
+		} else {
+			r.keep(tag, val)
+		}
+	case "UR":
+		for _, u := range lines(val) {
+			if it.URL == "" {
+				it.URL = u
+			} else {
+				r.e.Files = append(r.e.Files, File{URL: u})
+			}
+		}
+	case "L1", "L2", "L4":
+		for _, v := range lines(val) {
+			r.e.Files = append(r.e.Files, fileFromTag(v, fileTagMIME[tag]))
+		}
+	case "KW":
+		r.keywords = append(r.keywords, lines(val)...)
+	case "N1", "RN":
+		r.e.Notes = append(r.e.Notes, val)
+		for _, l := range strings.Split(val, "\n") {
+			idLine(it, l)
+		}
+	default:
+		return false
+	}
+	return true
 }
 
 func (r *taggedReader) keep(tag, val string) { keep(&r.e, r.extraKey(tag), val) }

@@ -4,12 +4,42 @@
    white card; a task's details in the frame's sidebar. */
 .tasks .app-content { background: var(--surface-3); }
 .tmain { min-width: 0; padding: 8px 8px 80px; display: flex; flex-direction: column; gap: 10px; }
-.thead { display: flex; align-items: center; gap: 8px; min-height: 40px; }
-.thead h1 { font-size: var(--font-size-500); margin: 0 0 0 4px; }
-.thead select { min-height: 34px; }
-.tadd { display: flex; align-items: center; gap: 10px; padding: 0 8px 0 12px; min-height: 36px; background: var(--surface); border: 1px solid var(--border-max); border-radius: var(--radius-sm); color: var(--text); }
+/* When the view's name and the sort menu do not fit on one line (a
+   320 px phone: the menu's longest option once pushed the header 2 px
+   past the 16 px gutter, the phone audit's gutter rule), the menu goes
+   to a line of its own, at the right, whole; the name stays on one line,
+   cut short with an ellipsis only when it alone is too long. */
+.thead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 40px; }
+.thead h1 { font-size: var(--font-size-500); margin: 0 0 0 4px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thead select { min-height: 34px; flex: none; margin-left: auto; }
+/* Quick add: the field over a copy of its text whose marks show through
+   (QuickAdd.tsx). The copy and the field share font, padding and scroll. */
+.tadd { display: flex; flex-direction: column; gap: 4px; padding: 0 8px 0 12px; background: var(--surface); border: 1px solid var(--border-max); border-radius: var(--radius-sm); color: var(--text); }
 .tadd:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.tadd input { flex: 1; border: 0; background: transparent; outline: none; min-height: 34px; font: inherit; color: var(--text); }
+.tadd-line { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+.qa-field { position: relative; flex: 1; min-width: 0; display: flex; }
+.qa-field input, .qa-mirror { font: inherit; letter-spacing: normal; padding: 0; margin: 0; border: 0; min-height: 34px; line-height: 34px; }
+.qa-field input { position: relative; flex: 1; min-width: 0; width: 100%; background: transparent; outline: none; color: var(--text); }
+.qa-mirror { position: absolute; inset: 0; overflow: hidden; white-space: pre; color: transparent; pointer-events: none; user-select: none; }
+.qa-mark { color: transparent; border-radius: var(--radius-xs); padding: 0; }
+.qa-date, .qa-repeat { background: var(--ok-soft); }
+.qa-list, .qa-section { background: var(--accent-soft); }
+.qa-label { background: var(--surface-2); }
+.qa-priority { background: var(--warn-soft); }
+.qa-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 0 0 8px 32px; }
+.qa-chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; min-height: 24px; border-radius: var(--radius-pill); font-size: var(--font-size-200); color: var(--text); }
+/* A touch screen's fields are 44 px and at least 16 px (styles.css): the
+   copy behind the field follows, or its marks would stand off the words. */
+@media (pointer: coarse) {
+  .qa-field input, .qa-mirror { line-height: 44px; }
+  .qa-mirror { font-size: max(16px, 1em); /* raw: the shared field rule's size */ }
+}
+/* Groups: Overdue, the days, a list's sections. */
+.tgroup { display: flex; flex-direction: column; gap: 6px; }
+.tgroup-head { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 4px; border-bottom: 1px solid var(--border-dark); }
+.tgroup-head h2 { margin: 0; font-size: var(--font-size-400); font-weight: 600; }
+.tgroup-head.late h2 { color: var(--danger); }
+.taddsection { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; color: var(--accent-soft-text); }
 .tlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border-dark); border-radius: var(--radius-sm); overflow: hidden; }
 .trow { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 2px 6px 2px 8px; box-sizing: border-box; background: var(--surface); border-bottom: 1px solid var(--border); cursor: pointer; }
 .trow:last-child { border-bottom: 0; }
@@ -21,6 +51,10 @@
 .tcheck { border: 0; background: none; padding: 4px; border-radius: 50%; color: var(--muted); cursor: pointer; display: grid; place-items: center; flex: none; }
 .tcheck:hover { color: var(--accent); }
 .tcheck[aria-checked='true'] { color: var(--ok); }
+/* The circle says the priority, as Todoist's does. */
+.tcheck.p-high { color: var(--danger); }
+.tcheck.p-medium { color: var(--warn); }
+.tcheck.p-low { color: var(--accent); }
 .ttext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ttitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tmeta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: var(--font-size-200); color: var(--muted); }
@@ -57,6 +91,9 @@
 .tfield > span:first-child { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--font-size-300); }
 .tfield select { min-height: 36px; }
 .tdate { display: flex; gap: 6px; align-items: center; }
+.tdatetime { min-height: 36px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
+.talarms .chips { justify-content: flex-end; align-items: center; }
+.talarms select { min-height: 32px; }
 .tdate input { min-height: 36px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
 .tdue-text { margin: 2px 0 0; font-size: var(--font-size-300); color: var(--muted); }
 .tprogress { display: flex; align-items: center; gap: 8px; }
@@ -74,6 +111,9 @@
 }
 @media (max-width: 720px) {
   .tmain { padding: 6px 16px 80px; }
+  .tgroup-head { min-height: 44px; }
+  .tadd-line { min-height: 44px; }
+  .taddsection { min-height: 44px; }
   .tmore { opacity: 1; }
   .tpanel { padding: 4px 16px 48px; }
 }

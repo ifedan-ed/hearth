@@ -20,7 +20,12 @@ The navigation on the left has:
 - Spaces: the libraries of every space you are in.
 - Tags: your files by tag.
 - Activity: what happened to your files and who did it.
-- Trash, and under it how much storage you use.
+- Library: your books and PDFs for reading, and Highlights: what you
+  marked in them. See [Reader and Library](reader.md).
+- Needs my signature: PDFs others asked you to sign. See
+  [Asking others to sign](pdf.md#asking-others-to-sign).
+- At the foot: Trash, how much storage you use, and Files settings
+  (your WebDAV address).
 
 Click a folder to open it. The path across the top shows where you are;
 click any part of it to go back up.
@@ -134,7 +139,7 @@ download together as one zip.
 
 Right-click a row, or use its menu button, for:
 
-- Open, Download, Add to favourites, Details;
+- Open, Download, Add to favourites, Details, Chat;
 - Rename, Move, Copy;
 - Compress, and Extract for archives;
 - actions other apps add, such as Repair a copy for office files;
@@ -202,17 +207,25 @@ Contents section. Select the items you want, then click Extract.
 
 Choose Details from a row's menu, or Folder details for the open folder,
 to see a file's preview and facts. Below them are sections that open
-when you click them:
+and close when you click their names. Sharing is open the first time;
+after that the pane opens the sections you left open.
 
 - Sharing: who can reach the item and why, and its links. See
   [Sharing](sharing.md).
+- Chat: a conversation about the file with the people who share it
+  (files only). See [Chatting about a file](talk.md#chatting-about-a-file).
 - Activity: what happened to it.
 - Versions: its earlier versions (files only).
 - Comments: notes for the people who share it.
 - Tags: your labels for it.
 
 Other apps add their own sections, such as Contents for an archive,
-Encryption for a folder, and signatures for a PDF.
+Encryption for a folder, PDF for a PDF or a file that can be converted
+to one, and Signatures for a PDF.
+
+> Note: Word, Excel and PowerPoint files have no Chat or Comments
+> section: their comments and chat are in the editor. See
+> [Office](office.md#comments-and-chat).
 
 Each item also has an Internal link. It opens the item in its folder for
 anyone who can already reach it; it gives nobody new access.

@@ -1007,14 +1007,15 @@ SELECT p.id, p.file_id, p.title, left(p.body, 300)::text AS snippet, p.updated_a
 FROM note_pages p JOIN fs_entries e ON e.id = p.file_id
 WHERE e.storage_key = ANY($1::text[]) AND e.path LIKE 'Notebooks/%/%/%.md'
   AND (p.search @@ to_tsquery('simple', $2::text) OR p.title ILIKE '%' || $3::text || '%')
-ORDER BY ts_rank(p.search, to_tsquery('simple', $2::text)) DESC, p.updated_at DESC
-LIMIT $4
+ORDER BY ts_rank(p.search, to_tsquery('simple', $2::text)) DESC, p.updated_at DESC, p.id DESC
+LIMIT $5 OFFSET $4
 `
 
 type SearchNotePagesParams struct {
 	Keys    []string
 	Query   string
 	Pattern string
+	Off     int32
 	Lim     int32
 }
 
@@ -1026,13 +1027,17 @@ type SearchNotePagesRow struct {
 	UpdatedAt time.Time
 }
 
-// Pages in these storages matching a search, best first. Only files that
-// are pages (/Notebooks/<notebook>/<section>/<page>.md) count.
+// Pages in these storages matching a search, best first, a page of the
+// order at a time (the header's Notes results and its Notes group). Only
+// files that are pages (/Notebooks/<notebook>/<section>/<page>.md)
+// count; the id ends the order, so two pages of one search never repeat
+// or skip a page.
 func (q *Queries) SearchNotePages(ctx context.Context, arg SearchNotePagesParams) ([]SearchNotePagesRow, error) {
 	rows, err := q.db.Query(ctx, searchNotePages,
 		arg.Keys,
 		arg.Query,
 		arg.Pattern,
+		arg.Off,
 		arg.Lim,
 	)
 	if err != nil {

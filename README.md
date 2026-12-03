@@ -276,11 +276,12 @@ How it fits together ([architecture](docs/architecture.md)):
   downloads, a label and a note; upload-only drop folders; links sent by
   mail.
 - A details pane for every file and folder: the preview and facts, then
-  Sharing, Activity, Versions (compare a version with the current one:
+  Sharing, Chat (the file's own conversation in Talk), Activity, Versions (compare a version with the current one:
   the changed lines of a text file, a redline of a document or
   presentation, the changed cells of a spreadsheet, a PDF's pages side by
   side; restore; name a version to
-  keep it), Comments (Office documents use the editor's own), Tags and the
+  keep it), Comments (Office documents use the editor's own comments and
+  chat instead of Comments and Chat), Tags and the
   sections other apps add, each opening in place. An internal link
   (/files/id/<id>) shows a file in its folder for anyone who can reach
   it (their files, a space's library, a share): scrolled to, selected and
@@ -298,8 +299,12 @@ How it fits together ([architecture](docs/architecture.md)):
 - Contacts: address books with groups, photos, birthdays, addresses and
   notes; search by name, email or phone; vCard import (2.1, 3.0, 4.0) and
   export; finding and merging duplicates; sharing address books.
-- Tasks: lists, subtasks, due dates, importance, repeating tasks, tags and
-  notes; Today, Important and Planned views; sharing lists.
+- Tasks: lists with sections, subtasks, due dates and times, priorities
+  1 to 4, repeating tasks, reminders, labels and notes; Today (with what
+  is overdue), Upcoming by day, Important and All views; sharing lists.
+  Quick add reads a line as it is typed: "Call the bank tomorrow 9am
+  #Errands /Phone @money p1" or "Water the plants every day", with the
+  words it understood marked.
 - A launcher behind the header's nine dots, or Ctrl+K: find an app or a
   file by typing, the apps opened last, the apps as tiles and recent
   files with the folder each is in. New things are made in Files' New menu. Each person can reorder and
@@ -899,8 +904,8 @@ PDFs one worked on lately and the tools that start without a document.
   deleted; Add a picture places one in its own shape, ready to move. The
   picture's own data is never stored again: moving, resizing and
   cropping change only where and how much of it is drawn.
-- Edit more: find and replace across the document. Scanned pages have no
-  text to edit until their text is recognised; a full-page scan is the
+- Search finds words across the document in the browser; text is changed
+  where it is clicked. Scanned pages have no text to edit until their text is recognised; a full-page scan is the
   page itself, so a click on it adds text.
 - Prepare form: a row of field kinds across the page (text, date, check
   box, radio, drop-down, signature, initials, date signed); choose one
@@ -909,7 +914,12 @@ PDFs one worked on lately and the tools that start without a document.
   arrow keys, duplicated, aligned, made required, given choices and a
   text size in a small popover. Find fields proposes the blanks of a
   printed form (lines, boxes, check boxes, signature lines) to keep or
-  leave out. Preview tries the form; Send for signature hands it to
+  leave out. Rules for a text field (any text, a number with decimals
+  and a range, a date in a chosen format and range, an email address, a
+  pattern; most characters, most words; required) are written into the
+  PDF as Acrobat's own format and validation scripts and MaxLen, so other
+  readers enforce them too; Hearth's filler keeps to them while typing
+  and Save refuses a wrong value. Preview tries the form; Send for signature hands it to
   Request signatures. New PDF form in Files starts one from a blank page
   or from a PDF or document.
 - Fill & Sign: a PDF that asks for something says so in a bar ("This
@@ -1035,6 +1045,14 @@ of it; each result says what it is and opens in its own app.
   matched words marked in the passage; a PDF opens at the passage's page.
   The header matches the words typed; the Copilot searches by words and
   meaning.
+- The search page (/search) shows one group of results at a time (Files,
+  Mail, In contents, Notes, Deck, References, Teams and people, Spaces,
+  Passwords, Settings) with Load more, reached from each group's Show
+  all in the header's search box. The term and the group are in the
+  address, so back, forward and reloading keep them. Every group pages
+  in its own query (Files by a keyset on name, time and id; the others by
+  place in their ranked order), and the search API's routes take a
+  `limit` and a `cursor` and answer with `next`.
 - Spaces' published pages (pages, news, wiki) and the rows of tables (a
   space's lists and your own tables) are found the same way, by the
   people who may read them, and open in their space or table. Drafts and
@@ -1244,15 +1262,17 @@ may use it: set up, switched on in Administration, and not for guests.
   cleaned of scripts, links and outside references, and shown as
   pictures.
 - Figures: charts, plots, flowcharts, timelines, tables, concept maps and
-  more, drawn in the chat for light and dark pages and saved to Files as
-  SVG or PNG after a Confirm.
+  more, drawn in the chat for light and dark pages and saved as a new SVG
+  in the Copilot folder; a PNG, a dark version or a copy in another
+  folder after a Confirm.
 - Charts from your data: a bar, line, area or scatter chart from a CSV or
   TSV file, its numbers read from the file (rows with the same category
   summed, averaged or counted; the largest few), never retyped.
 - Interactive pages: quizzes, flashcards, calculators, simulations and
-  games written as HTML and shown working in the chat; changed in the
-  chat (each change a new page), saved to Files, opened alone or
-  downloaded. A page runs sandboxed: an origin of its own, no network,
+  games written as HTML and shown working in the chat, and saved as an
+  HTML file in the Copilot folder (or the folder named); changed in the
+  chat (each change saved over that file, the earlier page kept as a
+  version and in the chat), shown in Files, opened alone or downloaded. A page runs sandboxed: an origin of its own, no network,
   no storage, no reach into Hearth or your account.
 - Image model: when an admin chooses one, the Copilot makes pictures from
   a description and changes pictures (yours or ones it made); they are
@@ -1520,6 +1540,13 @@ Verify).
   (the owner can also copy it). Each signature is made with a certificate
   issued for that signer, so the file says who signed, and later
   signatures never break earlier ones.
+- Signing mails: the request, reminders, completed, declined, cancelled
+  and expired notices to signers, and completed, declined and on-paper
+  notices to the sender, in one template in the server's colours: who
+  asks, the document, the sender's message, the date to sign by, one
+  button, a plain-text part, and a dark palette for mail programs that
+  use one. Admins change each mail's subject and heading with fixed
+  placeholders and see a preview (Administration, Signing).
 - Identity checks, chosen per signer: the link alone, a six-digit code
   sent by email (10 minutes, once; this browser then counts as the
   signer's), or signing in to Hearth as that account (how it signed in is
@@ -1583,10 +1610,16 @@ Notebooks, sections and pages, as OneNote has them, in the Notes app.
   highlight, lists, to-do lists, quotes, code, tables, links), pictures
   and files pasted or dropped in, stylus ink and sketches.
 - Ink is drawn on the page: a pen draws at any time, with its pressure
-  (its eraser end erases); a mouse or finger draws once Draw is on. Pen,
-  highlighter, eraser and five colours. A drawing keeps its size beside
-  the text at any window width, and is scaled down only where it does
-  not fit.
+  (its eraser end erases); a mouse or finger draws once Draw is on.
+  Once a pen has been used, a resting hand or finger never draws: it
+  scrolls the page. Smooth strokes from the pen's pressure, drawn at the
+  screen's rate on long pages.
+- Ink tools: pen and highlighter in five colours and three widths, an
+  eraser for whole strokes or only the part under it, a lasso to select,
+  move and delete strokes, undo and redo. Drawings are kept as vector
+  strokes with their points and pressure. A drawing keeps its size
+  beside the text at any window width, and is scaled down only where it
+  does not fit.
 - Full width, in the page's menu, lets the page fill a wide window
   instead of a sheet of readable width.
 - Sketches open in Excalidraw over the page and are kept as a picture
@@ -1925,18 +1958,36 @@ own alternative to Zotero.
 - Your own library, and a library for each of your teams, shared with
   the team: its owner and admins add, edit and delete; members add and
   edit; guests in the team read and cite.
-- Collections for projects, nested as deep as you like, each with its
-  own notes; tags; Markdown notes on every reference.
+- Collections as folders, as in Zotero: nested as deep as you like, a
+  tree that folds, each with its own notes; Show items from
+  subcollections; Unfiled for references in no collection; collections
+  moved from their menu or by dragging, and references dragged onto a
+  collection. Tags; Markdown notes on every reference.
+- Search the library, the collection you are in, or collections you
+  choose.
 - Add papers by pasting PMIDs, PMCIDs and DOIs in bulk (looked up at
   PubMed and Crossref), by importing a file (RIS, BibTeX, BibLaTeX, CSL
-  JSON, Zotero RDF, EndNote XML, PubMed XML, MEDLINE .nbib, or a .zip of
-  a Zotero export with its files), or by hand.
+  JSON, Zotero RDF, EndNote XML, Refer/EndNote .enw, PubMed XML,
+  MEDLINE .nbib, Web of Science, Zotero or Scopus CSV, or a .zip of a
+  Zotero export with its files), or by hand.
 - Search PubMed from References, with years, publication types and free
-  full text as filters; papers already in a library are marked, and one
-  or many are added with their full records (abstract, MeSH headings).
-- Papers already in a library are not added twice (the same DOI or
-  PMID, or the same title, year and first author); Duplicates lists the
-  ones that are there, and the extra copies go to the trash with Undo.
+  full text as filters; a result's abstract shows when you point at its
+  title, or under it with Abstract; papers already in a library are
+  marked, and one or many are added, to a library and a collection, with
+  their full records (abstract, MeSH headings).
+- Duplicates: the same DOI, PMID or ISBN (books), or the same title,
+  year and first author, unless the two carry different DOIs or PMIDs;
+  similar ones (a year apart, or one copy without authors) listed apart.
+  For the whole library or one collection. Merge keeps the best of each
+  field (the full author list, the full date, the abstract, the full
+  journal title, every identifier), with a choice for each field that
+  differs, and joins tags, collections, notes and files; the other copies
+  go to the trash, and citations of them still find the kept reference.
+  Not duplicates keeps two references apart for good.
+- An import or paste never adds a paper twice and never drops one
+  unseen: the result lists each paper already in the library and the
+  reference it matched, and puts it into the collection you imported
+  into; or the copies are imported to merge later.
 - PDFs are linked from Files, not copied, and open in the PDF workspace;
   in a team's library a file shows only to the people Files lets see it.
 - Search over titles, authors, journals, abstracts, tags, notes, DOIs
@@ -2572,9 +2623,17 @@ web app, phones and desktop apps (CardDAV, CalDAV) see one set of data.
 - Duplicates are cards with the same email address, the same phone number
   (its last nine digits), or nearly the same name. Merging keeps every
   distinct field on the card chosen and deletes the others.
-- Task lists are calendars that hold tasks. A subtask is a task with
-  RELATED-TO pointing at its parent. Completing a repeating task moves it
-  to its next date.
+- Task lists are calendars that hold tasks, so iPhone Reminders,
+  Thunderbird and DAVx5 sync them. A subtask is a task with RELATED-TO
+  pointing at its parent; priority is PRIORITY 1, 5 or 9 as Apple writes
+  it; a due time keeps its time zone; a repeat is an RRULE; a reminder is
+  a VALARM, delivered as a notification and to your phone. A section is
+  X-HEARTH-SECTION, kept even when a phone writes the task back without
+  it. Editing a task in Hearth leaves every other property on it as it
+  was.
+- Completing a repeating task moves it to its next date that has not
+  passed, keeping its wall-clock time across summer time; a reminder set
+  for a moment moves with it.
 
 ## Importing from Nextcloud
 
@@ -3244,9 +3303,15 @@ scripts/gh-test.sh [BRANCH]      the Go suite and the browser suite on GitHub's 
                                  prints each job's result with the failing tests; --go PKGS,
                                  --specs SPECS, --no-go, --no-e2e, --webkit, --no-wait
 scripts/export/public-mirror.sh  the public build copy of a branch (github.com/ifedan-ed/hearth):
-                                 a filtered snapshot, checked for private words, model names,
+                                 a filtered snapshot, checked for private words and model names
+                                 (public-scan.py with public-deny.txt and public-allow.txt: every
+                                 file, path, the branch name, the commit's identity and message),
                                  large files and secrets (gitleaks), pushed as a fast-forward
                                  only (--push); scripts/gh-test.sh runs it
+scripts/export/test-export.sh    the export's own test on tiny made-up repositories: a clean
+                                 tree publishes, each planted hit (a file, a folder name, a binary,
+                                 the engine, the branch name, an identity, a trailer) and a broken
+                                 word list refuse it
 npm run docs:check (in web/)     the manual against the code: every setting in internal/config
                                  in the configuration reference with its default and nothing
                                  more, links and anchors between pages, every picture shown and
@@ -3457,7 +3522,9 @@ damaged and oversized files and holds it to its memory, time and output
 caps; internal/httpapi/notes_test.go
 calls every Notes operation as the owner, as readers and editors of a
 shared notebook and as a stranger, and imports each sample through the
-API. web/e2e/notes.spec.ts draws ink with a pen's pointer events,
+API. web/e2e/notes.spec.ts draws ink with a pen's pointer events
+(web/e2e/notes-ink.spec.ts: palm rejection, the erasers, the lasso, undo
+and a 2,000-stroke drawing, also on the iPhone),
 sketches in Excalidraw, co-edits as two people, clips with the
 bookmarklet and imports, at both widths; web/e2e/notes-onenote.spec.ts
 imports OneNote notebooks, sections and OneDrive downloads in the browser
@@ -3545,8 +3612,8 @@ engine's times (`TABLES_EXPLAIN=1` adds the plans). TestTablesBudgets
 holds a 50,000-row table to its budgets through the API; the race
 detector makes every request several times slower, so the budgets are
 held only without it: `TEST_NO_RACE=1 scripts/test.sh -run
-TestTablesBudgets ./internal/httpapi`, or on the Dell with
-`DELLRUN_NO_RACE=1 dellrun go-test <worktree> ./internal/httpapi -run
+TestTablesBudgets ./internal/httpapi`, or on the test machine with
+`RUNNER_NO_RACE=1 the test runner go-test <worktree> ./internal/httpapi -run
 TestTablesBudgets -v`. web/e2e/tables.spec.ts measures the grid's
 scrolling over 50,000 rows (main-thread time per frame, and the cells in
 the page).

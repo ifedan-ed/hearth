@@ -17,7 +17,7 @@
 //     no index of its own with a second copy of the rules. Folders
 //     encrypted end to end are never read (the server could not anyway;
 //     the tools refuse them by name and leave them out of results).
-//   - Sources are numbered once per chat (citations.go, Soloclef's
+//   - Sources are numbered once per chat (citations.go, another app's
 //     citation registry): a tool result shows "[3] Budget.xlsx", the
 //     model writes [3] after what it took from there, and the web app
 //     turns that into a link to the item.

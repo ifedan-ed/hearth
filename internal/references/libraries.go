@@ -106,6 +106,20 @@ type CollectionEdit struct {
 	Parent int64 `json:"parent,omitempty"`
 }
 
+// checkCollection refuses a collection that is not the library's (0, no
+// collection, passes). Every way of putting records into a collection
+// asks it first: the statement that adds them checks the records'
+// library, not the collection's.
+func (s *Service) checkCollection(ctx context.Context, g Grant, c int64) error {
+	if c == 0 {
+		return nil
+	}
+	if lib, err := s.q.RefCollectionLibrary(ctx, c); err != nil || lib != g.Library {
+		return fault.Invalid("references_collection", "The collection is not in this library")
+	}
+	return nil
+}
+
 func (s *Service) checkParent(ctx context.Context, g Grant, self, parent int64) error {
 	if parent == 0 {
 		return nil

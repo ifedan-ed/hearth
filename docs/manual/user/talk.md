@@ -26,7 +26,8 @@ inside each bubble, and reactions show as small pills under it.
 Select New above the chat list and choose:
 
 - New chat: a direct chat with one person, or a group with several. Find
-  people by name, add them and select Create. A group can have a name.
+  people by name and add them. A group of three or more needs a Group
+  name. Select Start.
 - New conversation: a conversation with a name, a description and a
   picture. It can start with nobody else in it; add people later, or let
   people find it (see below).
@@ -78,7 +79,8 @@ than selecting text. With a mouse, a right click shows them too.
 
 ## Replying to a message
 
-Select Reply on a message to quote it in your answer. Select Cancel
+Select Reply on a message to quote it in your answer. On a touch
+screen, you can also swipe the message to the right. Select Cancel
 reply to write without the quote.
 
 ## Reacting to a message
@@ -97,8 +99,9 @@ To start a thread with a title, select Add (the plus) in the composer,
 then Create a thread.
 
 Replies in a thread do not count towards the chat's unread messages.
-Threads, at the top of the chat list, lists every thread you are in with
-its unread replies. A burst of replies brings one notification, not one
+Threads, at the top of the chat list, lists the threads you are in (those
+on a message you wrote, and those you replied to) with their unread
+replies. A burst of replies brings one notification, not one
 per message.
 
 ## Sharing files and documents
@@ -112,16 +115,16 @@ Select Add (the plus) in the composer:
 - Share from Files: shares one of your files with the chat's members,
   shown as a card.
 - New document, New spreadsheet, New presentation, New text document or
-  New whiteboard: makes the file in Files under Talk, in a folder named
-  after the chat, shares it with everyone in the chat so they can edit it,
-  and opens it over the chat. Closing it, or Back in a document, brings
+  New whiteboard: asks for a name, then makes the file in Files under
+  Talk, in a folder named after the chat, shares it with everyone in the
+  chat so they can edit it, and opens it over the chat. Closing it, or Back in a document, brings
   you back to the chat. The file belongs to the chat's conversation: it
   gets no chat of its own.
+- Create a thread, and Smart picker (see below).
 
 Selecting a file's card in the chat opens it over the chat the same way,
 for anyone in the chat. A whiteboard opens in the drawing editor for
 everyone who may change it; Done saves it and returns to the chat.
-- Create a thread, and Smart picker (see below).
 
 ### Using the smart picker
 
@@ -150,13 +153,15 @@ A voice message shows its waveform. Playback speed switches between 1x,
 
 1. Write the message.
 2. Select Send later, next to Send.
-3. Choose Later today, Tomorrow, Monday, or Custom time.
+3. Choose Later today (at 18:00, offered until 17:00), Tomorrow (at
+   9:00), next Monday (at 9:00), or Custom time.
 
 The message is sealed on your device when you write it, and the server
 sends it at that time, even when every browser is closed. Times follow
 your time zone in Settings.
 
-To manage waiting messages, open Scheduled messages in the chat. There
+To manage waiting messages, select the scheduled messages line above
+the composer, such as "1 scheduled message". There
 you can Edit, Change time, Send now or Delete each one.
 
 ## Making a call

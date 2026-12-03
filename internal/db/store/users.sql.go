@@ -478,12 +478,13 @@ WHERE disabled_at IS NULL
        OR lower(coalesce(email, '')) = lower($1::text)
        OR (kind = 'user' AND (lower(username) LIKE lower($1::text) || '%'
                               OR lower(display_name) LIKE '%' || lower($1::text) || '%')))
-ORDER BY lower(username)
-LIMIT $2
+ORDER BY lower(username), id
+LIMIT $3 OFFSET $2
 `
 
 type SearchPeopleParams struct {
 	Q   string
+	Off int32
 	Lim int32
 }
 
@@ -498,7 +499,7 @@ type SearchPeopleRow struct {
 // accounts found by name. Guests are found only by their exact username or
 // email, so the directory never lists them but they can still be let in.
 func (q *Queries) SearchPeople(ctx context.Context, arg SearchPeopleParams) ([]SearchPeopleRow, error) {
-	rows, err := q.db.Query(ctx, searchPeople, arg.Q, arg.Lim)
+	rows, err := q.db.Query(ctx, searchPeople, arg.Q, arg.Off, arg.Lim)
 	if err != nil {
 		return nil, err
 	}

@@ -1,7 +1,7 @@
 # Contributors in the About window
 
 **About ▸ Contributors** credits everyone who contributed to PdfCraft, and **About ▸ Models** credits
-the AI models named in `Co-Authored-By` trailers.
+the AI models named in commit trailers.
 
 ## Decision
 

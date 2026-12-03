@@ -50,7 +50,7 @@ func control(_, address string, _ syscall.RawConn) error {
 
 // special are address blocks that are not "private" to Go's netip but
 // are no more the open internet: the shared space carrier-grade NAT and
-// a private network use (100.64.0.0/10, which reaches this server's tailnet),
+// a private network use (100.64.0.0/10, which reaches this server's private network),
 // "this network", the IETF protocol block, the benchmarking block, the
 // reserved block, and NAT64's prefixes (which carry an IPv4 address the
 // check would otherwise not see).

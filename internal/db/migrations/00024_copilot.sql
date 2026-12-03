@@ -67,7 +67,7 @@ CREATE TABLE copilot_messages (
 CREATE INDEX copilot_messages_chat ON copilot_messages (chat_id, id);
 
 -- The sources a chat cites, numbered once per chat: [3] stays the same
--- source for the whole conversation (Soloclef's citation registry).
+-- source for the whole conversation (another app's citation registry).
 CREATE TABLE copilot_sources (
     chat_id bigint NOT NULL REFERENCES copilot_chats (id) ON DELETE CASCADE,
     n       integer NOT NULL,

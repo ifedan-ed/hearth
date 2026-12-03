@@ -35,13 +35,13 @@ Restart Hearth after changing them.
 > Note: Without outgoing mail, inviting people, guests and emailed codes
 > are not available.
 
-Administration, Mail server shows these settings as Hearth uses them,
+Administration > Mail server shows these settings as Hearth uses them,
 each with the setting it comes from, and whether a password is set (never
 the password). You cannot change them there: they are part of the
 deployment, so a change means editing the settings and restarting
 Hearth. To check them:
 
-1. Open Administration, Mail server.
+1. Open Administration > Mail server.
 2. In Send test mail to, keep your own address or type another.
 3. Select Send test mail.
 

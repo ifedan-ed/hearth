@@ -164,7 +164,8 @@ function Lanes({ o }: { o: Overview }) {
             <li key={l.name}>
               <span>{l.name}</span>
               <span className="sys-value">{`${num(l.running)} running · ${num(l.waiting)} waiting`}</span>
-              {l.held && <Badge tone="warn">Paused</Badge>}
+              {/* Why its backlog waits: the server's load ("memory 82 %") or the lane's rate. */}
+              {l.held && <Badge tone="warn">{`Paused: ${l.held.replace(/^server busy: /, '')}`}</Badge>}
             </li>
           ))}
         </ul>

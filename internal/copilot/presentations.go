@@ -63,7 +63,7 @@ const (
 	SlidesLaneWidth = 4
 	slideWidth      = 8
 	// defaultSlides is how many slides a presentation has when the person
-	// names no number (Studio's default length in Soloclef too).
+	// names no number (Studio's default length in another app too).
 	defaultSlides = 10
 	// defaultSections is a report's when the person names no number;
 	// defaultPanels an infographic's.
@@ -151,7 +151,7 @@ type chatPresentations struct {
 }
 
 // maxMaterial bounds the material's text, shared fairly among its
-// sources (Start): about 15 000 words, what Soloclef's measured runs read.
+// sources (Start): about 15 000 words, what another app's measured runs read.
 const maxMaterial = 60_000
 
 // Start keeps the request with the chat, with the person's pictures read

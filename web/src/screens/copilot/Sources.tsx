@@ -1,4 +1,4 @@
-// The sources an answer cites, under it, as Soloclef shows them: a
+// The sources an answer cites, under it, as another app shows them: a
 // numbered list in the answer's own numbers (citeorder.ts: 1, 2, 3 in the
 // order the answer cites them, one number per source however often it
 // is cited), each row the source's kind, title and place. A row, like

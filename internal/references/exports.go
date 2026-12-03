@@ -27,8 +27,9 @@ var exportFormats = map[string]ExportFormat{
 	"zoterordf":  {bibfmt.Format("zoterordf"), ".rdf", "application/rdf+xml"},
 }
 
-// ExportScope picks what is exported: the given records, a collection's,
-// or (neither) the whole library.
+// ExportScope picks what is exported: the given records, a collection's
+// with those of the collections under it (as Zotero exports a
+// collection), or (neither) the whole library.
 type ExportScope struct {
 	IDs        []int64
 	Collection int64
@@ -43,7 +44,7 @@ func (s *Service) Export(ctx context.Context, g Grant, format string, sc ExportS
 	}
 	ids := sc.IDs
 	if sc.Collection > 0 {
-		rows, err := s.List(ctx, g, ListQuery{Collection: sc.Collection})
+		rows, err := s.List(ctx, g, ListQuery{Collections: []int64{sc.Collection}, Deep: true})
 		if err != nil {
 			return nil, ef, err
 		}
@@ -72,7 +73,7 @@ func (s *Service) Export(ctx context.Context, g Grant, format string, sc ExportS
 func (s *Service) Bibliography(ctx context.Context, g Grant, collection int64) ([]byte, map[int64]string, error) {
 	var ids []int64
 	if collection > 0 {
-		rows, err := s.List(ctx, g, ListQuery{Collection: collection})
+		rows, err := s.List(ctx, g, ListQuery{Collections: []int64{collection}})
 		if err != nil {
 			return nil, nil, err
 		}

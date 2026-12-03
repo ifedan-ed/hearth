@@ -89,21 +89,20 @@ menu in your files. The owner's copy is not touched.
 ## Creating a public link
 
 1. In the Sharing section, click Create link.
-2. Copy the Link address and send it.
+2. Click Copy beside the link's address, and send it.
 
 Each link has its own settings:
 
 - Access: Can view, Can edit, or for folders Upload only.
 - Expires: an end date. Click No expiry to remove it.
-- Password: click Add to set one, Change to replace it, Remove to take
-  it off.
-- More options for the link:
+- Password: click Add, type the password and click Set. Change replaces
+  it and Remove takes it off.
+- More options for the link (the button beside Delete link):
   - Hide download: visitors can view but not download.
   - Download limit: how many full downloads are allowed (viewing in the
     page does not count).
   - Label: a name for the link, so you can tell several apart.
-
-Click Send link by mail to mail the address to someone.
+  - Send link by mail: mails the address to someone.
 
 A visitor with a password-protected link types the password once per
 browser. Wrong guesses are slowed down, as on the sign-in page.
@@ -115,8 +114,10 @@ Click Delete link. The link stops working at once.
 ### Collecting files with an upload-only link
 
 A folder's link with Access set to Upload only works as a drop box.
-Visitors can upload files but cannot see what is in the folder, and
-their uploads never replace files already there.
+Visitors open the link and select Choose files; each file shows Done
+when it is in. They cannot see what is in the folder, and their uploads
+never replace files already there: a file with a name already taken
+arrives as, for example, "report (2).pdf".
 
 ### Rules your organisation can set
 

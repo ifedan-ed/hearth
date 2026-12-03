@@ -33,7 +33,7 @@ workflow's partial sub-cases and is the first beta item. Gap numbers are kept wh
 references elsewhere stay valid (gap 1, encrypted output Acrobat rejected, closed with #836; gap 4,
 no printing on the web, closed by printing through the browser's print dialog).
 
-Hours are Opus 5.5 agent wall-clock hours. "Doc" names the parity document the gap belongs to.
+Hours are agent wall-clock hours. "Doc" names the parity document the gap belongs to.
 When a gap closes, delete its entry, note it in the [ROADMAP.md](../ROADMAP.md) progress log and
 update the numbers.
 

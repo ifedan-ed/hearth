@@ -69,8 +69,8 @@ this address; keep it on an internal network ([Monitoring](monitoring.md)).
 Default: empty (no link).
 
 The address of a Grafana dashboard that watches this Hearth, for
-example `https://grafana.example.org/d/hearth`. Administration, System
-links to it for anything older than the last hour ([Monitoring](monitoring.md#administration-system)).
+example `https://grafana.example.org/d/hearth`. Administration > System
+links to it for anything older than the last hour ([Monitoring](monitoring.md#viewing-the-system-state)).
 
 ### TRUSTED_PROXIES
 

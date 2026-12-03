@@ -1534,6 +1534,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/signing/mail-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A signing mail's HTML with the given wording, as a page for the preview's frame */
+        get: operations["admin-signing-mail-preview-page"];
+        put?: never;
+        /** A signing mail with the given wording and sample values */
+        post: operations["admin-signing-mail-preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/signing/qtsp-check": {
         parameters: {
             query?: never;
@@ -9341,6 +9359,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/references/libraries/{library}/distinct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say records are not duplicates (or take that back), so they are not grouped again */
+        post: operations["references-distinct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/references/libraries/{library}/duplicates": {
         parameters: {
             query?: never;
@@ -9348,7 +9383,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Records that are the same paper (by DOI, PMID, or title, year and first author) */
+        /** Records that are the same paper (by DOI, PMID, ISBN, or title, year and first author), then those that may be, with their rows */
         get: operations["references-duplicates"];
         put?: never;
         post?: never;
@@ -9401,7 +9436,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Import a reference file: RIS, BibTeX, BibLaTeX, CSL JSON, Zotero RDF, EndNote XML, PubMed XML or MEDLINE, or a .zip of an export with its files */
+        /** Import a reference file: RIS, BibTeX, BibLaTeX, CSL JSON, Zotero RDF, EndNote XML, Refer (.enw), PubMed XML, MEDLINE, Web of Science or CSV, or a .zip of an export with its files */
         post: operations["references-import"];
         delete?: never;
         options?: never;
@@ -9421,6 +9456,40 @@ export interface paths {
         put?: never;
         /** Add a record */
         post: operations["references-item-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/libraries/{library}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge records into one (the others go to the trash, and citations of them find the kept one) */
+        post: operations["references-merge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/libraries/{library}/merge/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What merging these records would do: the one kept, and for each field they disagree on the values with the best picked */
+        post: operations["references-merge-plan"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9506,6 +9575,23 @@ export interface paths {
         };
         /** Search PubMed; papers already in your libraries are marked */
         get: operations["references-pubmed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/pubmed/abstracts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The abstracts of a page of PubMed results, by PMID */
+        get: operations["references-pubmed-abstracts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -12910,6 +12996,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/lists/{list}/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set a list's sections in order; renamed ones carry their tasks, removed ones let theirs go */
+        put: operations["task-sections"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read a quick-add line: the task it makes and where its dates, list, section, labels and priority are */
+        post: operations["task-parse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/quick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a task from a quick-add line ("Call the bank tomorrow 9am #Errands p1") */
+        post: operations["task-quick"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{list}/{uri}": {
         parameters: {
             query?: never;
@@ -14406,6 +14543,7 @@ export interface components {
             refreshSeconds?: number;
             /** Format: date-time */
             refreshedAt?: string;
+            sections: string[];
             sourceUrl?: string;
             /** Format: int64 */
             syncToken: number;
@@ -15161,10 +15299,6 @@ export interface components {
         DeckDueOutBody: {
             cards: components["schemas"]["DeckDueCard"][];
         };
-        DeckFound: {
-            boards: components["schemas"]["DeckBoard"][];
-            cards: components["schemas"]["DeckFoundCard"][];
-        };
         DeckFoundCard: {
             board: string;
             /** Format: int64 */
@@ -15176,6 +15310,11 @@ export interface components {
             snippet?: string;
             stack: string;
             title: string;
+        };
+        DeckFoundPage: {
+            boards: components["schemas"]["DeckBoard"][];
+            cards: components["schemas"]["DeckFoundCard"][];
+            next?: string;
         };
         DeckImported: {
             boards: components["schemas"]["DeckBoard"][];
@@ -16413,10 +16552,11 @@ export interface components {
             /** Format: int64 */
             waiting: number;
         };
-        IndexResult: {
+        IndexSearchPage: {
             hits: components["schemas"]["IndexHit"][];
             /** @enum {string} */
             meaning: "on" | "off" | "unavailable";
+            next?: string;
         };
         IndexSection: {
             heading: string;
@@ -16654,6 +16794,10 @@ export interface components {
         InvitesOutputBody: {
             groups: components["schemas"]["Group"][];
             invites: components["schemas"]["Invite"][];
+        };
+        Item: {
+            from: string;
+            to: string;
         };
         ItemCreateInputBody: {
             data: {
@@ -17093,6 +17237,16 @@ export interface components {
             id: string;
             url: string;
         };
+        MailPreviewInBody: {
+            /** @enum {string} */
+            kind: "invite" | "reminder" | "completed" | "declined" | "cancelled" | "expired" | "owner_completed" | "owner_declined" | "paper";
+            wording: components["schemas"]["Wording"];
+        };
+        MailPreviewOutBody: {
+            html: string;
+            subject: string;
+            text: string;
+        };
         MailProvOutputBody: {
             settings: components["schemas"]["ProvisioningSettings"];
             status: components["schemas"]["ProvisioningStatus"];
@@ -17122,6 +17276,7 @@ export interface components {
             name: string;
         };
         MailSearchOutputBody: {
+            next?: string;
             results: components["schemas"]["FoundMail"][];
         };
         MailSemanticInputBody: {
@@ -17192,6 +17347,12 @@ export interface components {
         };
         MailTestInputBody: {
             to: string;
+        };
+        MailText: {
+            default: components["schemas"]["Wording"];
+            kind: string;
+            label: string;
+            wording: components["schemas"]["Wording"];
         };
         MailTimedOutputBody: {
             timed: components["schemas"]["Timed"][];
@@ -17677,6 +17838,10 @@ export interface components {
             sections: number;
             skipped: string[];
         };
+        NotesSearchOutputBody: {
+            next?: string;
+            pages: components["schemas"]["NotePageRef"][];
+        };
         Notification: {
             /** Format: date-time */
             createdAt: string;
@@ -17962,6 +18127,28 @@ export interface components {
             page: number;
             rect: number[];
         };
+        PDFFieldRules: {
+            custom?: boolean;
+            /** @enum {string} */
+            dateFormat?: "dd/mm/yyyy" | "mm/dd/yyyy" | "yyyy-mm-dd" | "dd.mm.yyyy" | "dd-mm-yyyy" | "";
+            /** Format: int64 */
+            decimals?: number;
+            earliest?: string;
+            hint?: string;
+            /** @enum {string} */
+            kind: "text" | "number" | "date" | "email" | "pattern";
+            latest?: string;
+            /** Format: double */
+            max?: number;
+            /** Format: int64 */
+            maxChars?: number;
+            /** Format: int64 */
+            maxWords?: number;
+            /** Format: double */
+            min?: number;
+            pattern?: string;
+            required?: boolean;
+        };
         PDFFound: {
             /** Format: int64 */
             count: number;
@@ -18087,7 +18274,6 @@ export interface components {
             /** Format: int64 */
             file?: number;
             fill?: boolean;
-            find?: string;
             /** @enum {string} */
             font?: "helvetica" | "times" | "courier" | "";
             /** Format: double */
@@ -18100,7 +18286,7 @@ export interface components {
             mark?: components["schemas"]["PDFStamp"];
             name?: string;
             /** @enum {string} */
-            op: "rotate" | "delete" | "move" | "blank" | "insert" | "edit_block" | "replace" | "image" | "add_text" | "add_image" | "add_field" | "field_props" | "delete_field" | "note" | "stamp" | "flatten" | "watermark" | "header_footer" | "remove_marks" | "crop" | "reverse" | "set_info" | "bookmark" | "attach" | "detach" | "remove" | "turn" | "fit";
+            op: "rotate" | "delete" | "move" | "blank" | "insert" | "edit_block" | "image" | "add_text" | "add_image" | "add_field" | "field_props" | "field_rules" | "delete_field" | "note" | "stamp" | "flatten" | "watermark" | "header_footer" | "remove_marks" | "crop" | "reverse" | "set_info" | "bookmark" | "attach" | "detach" | "remove" | "turn" | "fit";
             options?: string[];
             /** Format: int64 */
             page?: number;
@@ -18116,6 +18302,7 @@ export interface components {
             ranges?: components["schemas"]["PDFTextRange"][];
             rect?: number[];
             required?: boolean;
+            rules?: components["schemas"]["PDFFieldRules"];
             shrink?: boolean;
             /** Format: double */
             size?: number;
@@ -19117,6 +19304,29 @@ export interface components {
             region?: string;
             specs: string;
         };
+        QuickInputBody: {
+            /** Format: int64 */
+            list: number;
+            task?: components["schemas"]["TaskEdit"];
+            text: string;
+            zone: string;
+        };
+        QuickRead: {
+            /** @description 2026-12-03 for a day, else an RFC 3339 time */
+            due?: string;
+            labels?: string[];
+            /** Format: int64 */
+            list: number;
+            /**
+             * Format: int64
+             * @description Only when typed (p1-p4, !!!, !!, !)
+             */
+            priority?: number;
+            rrule?: string;
+            section?: string;
+            spans: components["schemas"]["Span"][];
+            title: string;
+        };
         Quota: {
             /** Format: int64 */
             limit: number;
@@ -19269,6 +19479,11 @@ export interface components {
             /** Format: double */
             y: number;
         };
+        RefAbstractsOutBody: {
+            abstracts: {
+                [key: string]: string;
+            };
+        };
         RefAddedPaper: {
             exists: boolean;
             /** Format: int64 */
@@ -19314,10 +19529,16 @@ export interface components {
             /** Format: int64 */
             count: number;
         };
+        RefDistinctInBody: {
+            ids: number[];
+            undo?: boolean;
+        };
         RefDuplicateGroup: {
             ids: number[];
+            items: components["schemas"]["RefRow"][];
+            possible?: boolean;
             /** @enum {string} */
-            reason: "doi" | "pmid" | "title";
+            reason: "doi" | "pmid" | "isbn" | "title" | "similar";
         };
         RefDuplicatesOutBody: {
             groups: components["schemas"]["RefDuplicateGroup"][];
@@ -19352,10 +19573,13 @@ export interface components {
             added: number;
             /** Format: int64 */
             duplicates: number;
+            existing: components["schemas"]["RefMatch"][];
             /** Format: int64 */
             files: number;
             format: string;
             ids: number[];
+            /** Format: int64 */
+            linked: number;
             problems: string[];
         };
         RefLibrariesOutBody: {
@@ -19398,6 +19622,44 @@ export interface components {
         };
         RefListOutBody: {
             items: components["schemas"]["RefRow"][];
+        };
+        RefMatch: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            reason: "doi" | "pmid" | "isbn" | "title";
+            title: string;
+        };
+        RefMergeField: {
+            field: string;
+            options: components["schemas"]["RefMergeOption"][];
+            /** Format: int64 */
+            pick: number;
+        };
+        RefMergeIDsInBody: {
+            ids: number[];
+            /** Format: int64 */
+            keep?: number;
+        };
+        RefMergeOption: {
+            /** Format: int64 */
+            from: number;
+            value: string;
+        };
+        RefMergePlan: {
+            fields: components["schemas"]["RefMergeField"][];
+            filled: string[];
+            /** Format: int64 */
+            keep: number;
+            records: components["schemas"]["RefRecord"][];
+        };
+        RefMergeRequest: {
+            ids: number[];
+            /** Format: int64 */
+            keep: number;
+            picks?: {
+                [key: string]: number;
+            };
         };
         RefNewRecord: {
             /** Format: int64 */
@@ -19507,6 +19769,7 @@ export interface components {
         };
         RefSearchOutBody: {
             items: components["schemas"]["RefFound"][];
+            next?: string;
         };
         RefSettings: {
             lookups: boolean;
@@ -19912,7 +20175,12 @@ export interface components {
             reason?: string;
             state: string;
         };
+        SearchFilesOutputBody: {
+            items: components["schemas"]["FileItem"][];
+            next?: string;
+        };
         SearchOutputBody: {
+            next?: string;
             people: components["schemas"]["Person"][];
             teams: components["schemas"]["Team"][];
         };
@@ -20344,6 +20612,9 @@ export interface components {
             keepCompletedDays: number;
             /** Format: int64 */
             keepEvidenceDays: number;
+            mailWording?: {
+                [key: string]: components["schemas"]["Wording"];
+            };
             qtspClientId: string;
             qtspUrl: string;
         };
@@ -20353,6 +20624,8 @@ export interface components {
         };
         SigningSettingsView: {
             mail: boolean;
+            mails: components["schemas"]["MailText"][];
+            placeholders: string[];
             qtspSecretSet: boolean;
             settings: components["schemas"]["SigningSettings"];
             timestamps: boolean;
@@ -20471,6 +20744,13 @@ export interface components {
             /** Format: int64 */
             approvals: number;
             spaces: components["schemas"]["Space"][];
+        };
+        Span: {
+            /** Format: int64 */
+            end: number;
+            kind: string;
+            /** Format: int64 */
+            start: number;
         };
         SpeechModel: {
             name: string;
@@ -21794,6 +22074,7 @@ export interface components {
             };
         };
         Task: {
+            alarms?: components["schemas"]["Alarm"][];
             categories: string[];
             /** Format: date-time */
             completed?: string;
@@ -21814,6 +22095,7 @@ export interface components {
             /** Format: int64 */
             priority: number;
             rrule?: string;
+            section?: string;
             start?: string;
             status: string;
             summary: string;
@@ -21832,6 +22114,8 @@ export interface components {
             task: components["schemas"]["TaskEdit"];
         };
         TaskEdit: {
+            /** @description The reminders; an empty list removes them */
+            alarms?: components["schemas"]["Alarm"][];
             categories?: string[];
             description?: string;
             /** @description "" removes it */
@@ -21846,11 +22130,15 @@ export interface components {
             priority?: number;
             /** @description "" stops it repeating */
             rrule?: string;
+            /** @description A section of its list; "" for none */
+            section?: string;
             /** @description "" removes it */
             start?: string;
             /** @enum {string} */
             status?: "NEEDS-ACTION" | "IN-PROCESS" | "COMPLETED" | "CANCELLED";
             summary?: string;
+            /** @description IANA zone timed dates are written in; empty for UTC */
+            zone?: string;
         };
         TaskListsOutputBody: {
             lists: components["schemas"]["Collection"][];
@@ -21858,6 +22146,10 @@ export interface components {
         TaskMoveInputBody: {
             /** Format: int64 */
             to: number;
+        };
+        TaskSectionsInputBody: {
+            renamed?: components["schemas"]["Item"][];
+            sections: string[];
         };
         TaskUpdateInputBody: {
             /** @description The version you edited; empty to overwrite */
@@ -22353,6 +22645,10 @@ export interface components {
             pos: string;
             sense: string;
             words: string[];
+        };
+        Wording: {
+            heading: string;
+            subject: string;
         };
     };
     responses: never;
@@ -25938,6 +26234,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SigningSettingsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-signing-mail-preview-page": {
+        parameters: {
+            query?: {
+                kind?: "invite" | "reminder" | "completed" | "declined" | "cancelled" | "expired" | "owner_completed" | "owner_declined" | "paper";
+                subject?: string;
+                heading?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-signing-mail-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailPreviewInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailPreviewOutBody"];
                 };
             };
             /** @description Error */
@@ -32122,6 +32482,9 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                limit?: number;
+                /** @description The next page: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -32135,7 +32498,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DeckFound"];
+                    "application/json": components["schemas"]["DeckFoundPage"];
                 };
             };
             /** @description Error */
@@ -33479,6 +33842,8 @@ export interface operations {
             query?: {
                 q?: string;
                 limit?: number;
+                /** @description The next page: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -33492,7 +33857,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ItemsOutputBody"];
+                    "application/json": components["schemas"]["SearchFilesOutputBody"];
                 };
             };
             /** @description Error */
@@ -33974,6 +34339,10 @@ export interface operations {
                 limit?: number;
                 /** @description Which finders: both (default), words only, meaning only */
                 match?: "both" | "words" | "meaning" | "";
+                /** @description Paged through (the search's group view): every page ranks the same, deeper lists */
+                paged?: boolean;
+                /** @description The next page of a paged search: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -33987,7 +34356,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["IndexResult"];
+                    "application/json": components["schemas"]["IndexSearchPage"];
                 };
             };
             /** @description Error */
@@ -35162,6 +35531,10 @@ export interface operations {
             query?: {
                 q?: string;
                 limit?: number;
+                /** @description Paged through (the search's Mail group): every page reads the same, deeper lists */
+                paged?: boolean;
+                /** @description The next page of a paged search: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -38080,6 +38453,9 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                limit?: number;
+                /** @description The next page: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -38093,7 +38469,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NPageRefsOutputBody"];
+                    "application/json": components["schemas"]["NotesSearchOutputBody"];
                 };
             };
             /** @description Error */
@@ -43447,9 +43823,47 @@ export interface operations {
             };
         };
     };
-    "references-duplicates": {
+    "references-distinct": {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                library: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefDistinctInBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "references-duplicates": {
+        parameters: {
+            query?: {
+                /** @description Only groups with two records or more in this collection */
+                collection?: number;
+                /** @description With the collections under it */
+                deep?: boolean;
+            };
             header?: never;
             path: {
                 library: number;
@@ -43555,6 +43969,8 @@ export interface operations {
                 /** @description The file's name (its extension helps tell the format) */
                 name: string;
                 collection?: number;
+                /** @description Import records already in the library as copies (to merge later) instead of using the library's */
+                copies?: boolean;
             };
             header?: never;
             path: {
@@ -43589,6 +44005,12 @@ export interface operations {
             query?: {
                 /** @description Only this collection's records */
                 collection?: number;
+                /** @description Only the records in any of these collections (comma-separated ids) */
+                collections?: string;
+                /** @description With the records of the collections under them */
+                deep?: boolean;
+                /** @description Only the records in no collection */
+                unfiled?: boolean;
                 /** @description The library's trash instead */
                 trash?: boolean;
                 /** @description Words, "phrases", a DOI or a PMID */
@@ -43644,6 +44066,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefRecord"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "references-merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefMergeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefRecord"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "references-merge-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefMergeIDsInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefMergePlan"];
                 };
             };
             /** @description Error */
@@ -43895,6 +44387,38 @@ export interface operations {
             };
         };
     };
+    "references-pubmed-abstracts": {
+        parameters: {
+            query: {
+                /** @description Comma-separated PMIDs (at most 100) */
+                pmids: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefAbstractsOutBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "references-resolve": {
         parameters: {
             query?: never;
@@ -43933,6 +44457,8 @@ export interface operations {
             query?: {
                 q?: string;
                 limit?: number;
+                /** @description The next page: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -43964,6 +44490,10 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                /** @description The most people in one page */
+                limit?: number;
+                /** @description The next page: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -51868,6 +52398,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskListsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "task-sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                list: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskSectionsInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "task-parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuickInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuickRead"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "task-quick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuickInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
                 };
             };
             /** @description Error */

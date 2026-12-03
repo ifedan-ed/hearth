@@ -146,6 +146,9 @@ test('the calendar', async ({ page, baseURL }, info) => {
   const asked = page.getByRole('dialog', { name: 'Discard' })
   await expect(asked).toBeVisible()
   await asked.getByRole('button', { name: 'Cancel' }).click()
+  // The question gone first: a key or back pressed while it still closes
+  // went to it, not to the editor (GitHub, run 46915010940).
+  await expect(asked).toBeHidden()
   await expect(fresh.getByLabel('Title')).toHaveValue('Half typed')
   await leave()
   await asked.getByRole('button', { name: 'Discard' }).click()
@@ -253,4 +256,31 @@ test('the calendar', async ({ page, baseURL }, info) => {
   await shot(page, info, 'a4-settings-time-zone')
 
   expect(policy).toEqual([])
+})
+
+// The Discard question asked again right after Cancel: the browser's
+// close event for the question's last closing comes a moment later, and
+// once answered the new question "no" before it was seen (ui.tsx,
+// Dialog). Rounds, because it depends on that moment: before the fix
+// nearly every round failed on GitHub's runners.
+test('the Discard question, asked again at once', async ({ page, baseURL }, info) => {
+  const name = unique(info, 'cdq')
+  await makeUser(baseURL!, name)
+  await signIn(page, name, password)
+  await signedIn(page)
+  await page.goto('/calendar')
+  const phone = isPhone(info)
+  const fresh = page.getByRole('dialog', { name: 'New event' })
+  const asked = page.getByRole('dialog', { name: 'Discard' })
+  const leave = () => (phone ? page.goBack() : page.keyboard.press('Escape'))
+  for (let round = 0; round < 6; round++) {
+    await page.getByRole('main').getByRole('button', { name: 'New event' }).click()
+    await fresh.getByLabel('Title').fill('Half typed')
+    await leave()
+    await asked.getByRole('button', { name: 'Cancel' }).click()
+    await expect(fresh.getByLabel('Title')).toHaveValue('Half typed')
+    await leave()
+    await asked.getByRole('button', { name: 'Discard' }).click()
+    await expect(fresh).toBeHidden()
+  }
 })

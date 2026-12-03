@@ -107,6 +107,8 @@ async function pageWithInk(page: Page) {
   await expect(page.locator('.ink-canvas')).toHaveAttribute('data-strokes', '0')
   await pen(page)
   await expect(page.locator('.ink-canvas')).toHaveAttribute('data-strokes', '1')
+  // The pen turned Draw on; off again, as the rest expects.
+  await page.locator('.note-ink').getByRole('button', { name: 'Drawing', exact: true }).click()
   await editor(page).click()
   await page.keyboard.press('Control+End')
   await page.keyboard.type('Plan below.')

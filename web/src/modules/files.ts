@@ -2,7 +2,7 @@
 // storage, virus scan), file search, and the Files extension points it
 // fills itself: the New menu, the viewer and the details pane's sections.
 import { api, type Schemas } from '../api/client'
-import { lazyNamed, lazyScreen, type HearthModule } from '../shell/modules'
+import { lazyNamed, lazyScreen, pageQuery, type HearthModule } from '../shell/modules'
 import { inFiles, inOverview, inToday } from '../home/views'
 import { isArchive, isMarkdown, pathOf, placeOf, TEXT_MAX } from '../screens/files/paths'
 import { canPickFolders } from '../screens/files/dropcapture'
@@ -56,13 +56,16 @@ export const files: HearthModule = {
   ],
   search: [{
     id: 'files', name: 'Files', order: 20, launcher: true,
-    remote: async (term) => {
-      const f = await api<Schemas['ItemsOutputBody']>('GET', `/files/search?q=${encodeURIComponent(term)}&limit=8`)
-      return (f.items ?? []).map((it) => ({
-        href: '/files/all' + it.path.split('/').map(encodeURIComponent).join('/'), title: it.name,
-        // A file shared with the person but not in their files says so.
-        sub: it.notInMyFiles ? placeOf(it.path) : it.path.slice(0, it.path.lastIndexOf('/')) || '/', icon: it.isDir ? 'folder' : 'file',
-      }))
+    remote: async (term, _ctx, ask) => {
+      const f = await api<Schemas['SearchFilesOutputBody']>('GET', `/files/search?q=${encodeURIComponent(term)}${pageQuery(ask)}`)
+      return {
+        items: (f.items ?? []).map((it) => ({
+          href: '/files/all' + it.path.split('/').map(encodeURIComponent).join('/'), title: it.name,
+          // A file shared with the person but not in their files says so.
+          sub: it.notInMyFiles ? placeOf(it.path) : it.path.slice(0, it.path.lastIndexOf('/')) || '/', icon: it.isDir ? 'folder' : 'file',
+        })),
+        next: f.next,
+      }
     },
   }, {
     // The content index (internal/index): words inside files and notes,
@@ -70,8 +73,8 @@ export const files: HearthModule = {
     // words and titles only: what was typed shows marked in the passage,
     // and half a word typed does not list whatever is nearest in meaning
     // (the Copilot's search uses both).
-    id: 'contents', name: 'In contents', order: 25,
-    remote: async (term) => (await import('../screens/search/contents')).contents(term),
+    id: 'contents', name: 'In contents', order: 25, few: 6,
+    remote: async (term, _ctx, ask) => (await import('../screens/search/contents')).contents(term, ask),
   }],
   fileActions: {
     newFile: [

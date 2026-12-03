@@ -18,7 +18,7 @@ import (
 // together), and the reading of its parts that the placement rules
 // (layout.go) build on.
 //
-// Origin: Soloclef's deliverables (structure.go, its .pptx half),
+// Origin: another app's deliverables (structure.go, its .pptx half),
 // commit b099d1e50, same owner.
 
 // structure is what a structural check found.

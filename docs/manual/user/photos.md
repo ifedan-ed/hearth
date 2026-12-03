@@ -40,8 +40,8 @@ Select a photo to open it.
 - Details shows the date and time with its zone, the file and its
   folder, the size, and the camera, lens and exposure.
 
-The viewer's buttons add the photo to favourites, archive or hide it,
-download it, or delete it.
+The viewer's buttons are Add to favourites, Details, Download and
+Delete. Archive and Hide are at the foot of Details.
 
 ## Marking favourites
 
@@ -50,13 +50,15 @@ Files.
 
 ## Archiving a photo
 
-Select Archive to take a photo out of the timeline. The file stays where
+Select Archive (in a photo's Details, or in the bar when photos are
+selected) to take a photo out of the timeline. The file stays where
 it is. Archived photos are listed under Archive, where Unarchive puts
 them back.
 
 ## Hiding a photo
 
-Select Hide to move a photo to Hidden. Unhide returns it to the
+Select Hide (in a photo's Details, or in the bar when photos are
+selected) to move a photo to Hidden. Unhide returns it to the
 timeline.
 
 > Note: Opening Hidden asks for your password again if you have not
@@ -78,22 +80,26 @@ your Photos folder in Files.
 
 ## Deleting and restoring photos
 
-Delete moves photos to the trash in Files. Trash in Photos shows them as
-pictures: select them and choose Put back, or Delete for good.
+Delete moves photos to the trash in Files. Trash in Photos, at the foot
+of the navigation, shows them as pictures: select Select, pick the
+photos (or Select all), and choose Put back, or Delete for good.
 
 > Note: Photos in the trash are removed for good after the time your
 > organisation keeps deleted files.
 
 ## Choosing which folders Photos shows
 
-1. Open Photos settings.
-2. Under Library, select Add a folder.
-3. Choose a folder: one of your own, a space's library, a folder shared
-   with you or external storage.
+1. Open Photos settings, at the foot of the navigation.
+2. Under Folders, select Add a folder.
+3. In Show a folder in Photos, open the folder you want: one of your
+   own, a space's library, a folder shared with you or external storage.
+4. Select Add.
 
-Each folder in the list has Rescan, to look for changes at once, and
-Stop showing, which takes the folder out of Photos and leaves the files
-where they are. A folder that has gone shows "Not found".
+Each folder in the list has Rescan, to look for changes at once. Folders
+you added also have Stop showing (the cross), which takes the folder
+out of Photos and leaves the files where they are; your Photos folder
+always stays. A folder that has gone shows "Not found". Library shows
+how many photos and videos Photos holds.
 
 Photos keeps up with changes made in Files by itself. Changes made
 outside Hearth, for example on external storage, are found overnight,

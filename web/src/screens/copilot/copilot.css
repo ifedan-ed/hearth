@@ -85,7 +85,7 @@
 
 /* A citation in the text: its number in the answer (citeorder.ts) in a
    small neutral badge, the same as its row's in the list under the
-   answer (Sources.css, .cp-src-n), as Soloclef draws them. It opens the
+   answer (Sources.css, .cp-src-n), as another app draws them. It opens the
    source; on a computer it previews it (Sources.tsx). */
 .cp-cite { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; min-height: 0; height: 18px; padding: 0 4px; margin: 0 1px;
   box-sizing: border-box; border-radius: var(--radius-sm); background: var(--surface-3); color: var(--text) !important; font-size: var(--font-size-200);

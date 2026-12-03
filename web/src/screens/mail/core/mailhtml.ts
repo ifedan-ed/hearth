@@ -97,9 +97,14 @@ function imageHtml(n: DocNode): string {
   return `<img src="${esc(src)}" alt="${esc(String(a.alt ?? ''))}"${size} border="0" style="max-width:100%;${h ? 'height:auto;' : ''}vertical-align:bottom">`
 }
 
+/** The link over a piece of inline content: text, or a picture made a link. */
+const linkOf = (n: DocNode) => n.type === 'text' || n.type === 'image' ? safeHref(n.marks?.find((m) => m.type === 'link')?.attrs?.href) : null
+
 /**
  * Inline content: consecutive runs under one link become one <a>, so a
- * link with a bold word in it is still one link.
+ * link with a bold word in it is still one link. A picture under a link
+ * is inside it too (the editor links a selected picture; once sent
+ * without its link).
  */
 function inline(nodes: DocNode[]): string {
   let out = ''
@@ -111,7 +116,7 @@ function inline(nodes: DocNode[]): string {
     buf = ''
   }
   for (const n of nodes) {
-    const href = n.type === 'text' ? safeHref(n.marks?.find((m) => m.type === 'link')?.attrs?.href) : null
+    const href = linkOf(n)
     if (href !== open) {
       flush()
       open = href
@@ -195,23 +200,30 @@ export function toMailHtml(doc: DocNode, defaults: Defaults): string {
 // ---------------------------------------------------------------------------
 // The plain-text alternative.
 
+/** A picture in the plain text: its description, as mail programs write it. */
+const imageText = (n: DocNode) => `[image: ${String(n.attrs?.alt || 'picture')}]`
+
 function inlineText(nodes: DocNode[]): string {
   let out = ''
   let i = 0
   while (i < nodes.length) {
     const n = nodes[i]
-    const href = n.type === 'text' ? safeHref(n.marks?.find((m) => m.type === 'link')?.attrs?.href) : null
+    const href = linkOf(n)
     if (href) {
-      // A link's words, then its address when the words are not it.
+      // A link's words (a linked picture as its [image: ...]), then its
+      // address when the words are not it.
       let words = ''
-      while (i < nodes.length && nodes[i].type === 'text' && safeHref(nodes[i].marks?.find((m) => m.type === 'link')?.attrs?.href) === href) words += nodes[i++].text ?? ''
+      while (i < nodes.length && linkOf(nodes[i]) === href) {
+        const m = nodes[i++]
+        words += m.type === 'image' ? imageText(m) : m.text ?? ''
+      }
       const bare = href.replace(/^mailto:/i, '')
       out += words.trim() === href || words.trim() === bare ? words : `${words} <${href}>`
       continue
     }
     if (n.type === 'text') out += n.text ?? ''
     else if (n.type === 'hardBreak') out += '\n'
-    else if (n.type === 'image') out += `[image: ${String(n.attrs?.alt || 'picture')}]`
+    else if (n.type === 'image') out += imageText(n)
     i++
   }
   return out

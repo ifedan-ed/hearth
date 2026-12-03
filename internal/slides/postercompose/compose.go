@@ -8,7 +8,7 @@
 // section's last point until it fits, and says so (docs/plans/
 // copilot-decks.md, step P7).
 //
-// Soloclef wrote the whole poster in one call (36 to 45 s live); here the
+// another app wrote the whole poster in one call (36 to 45 s live); here the
 // outline is on screen in seconds and the sections are written at once.
 // Every call has the model's reasoning off.
 //

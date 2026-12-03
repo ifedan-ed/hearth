@@ -12,7 +12,7 @@ import (
 )
 
 // TestInternet: ordinary addresses pass; private, loopback, link-local,
-// the tailnet's shared space, NAT64 and the reserved blocks do not.
+// the private network's shared space, NAT64 and the reserved blocks do not.
 func TestInternet(t *testing.T) {
 	for s, want := range map[string]bool{
 		"8.8.8.8": true, "2606:4700::1111": true, "93.184.216.34": true,
