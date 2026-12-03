@@ -347,9 +347,7 @@ workbook is printed, each within its print area.
 
 1. Open the PDF and click Sign in the bar, or go to the PDF app, then
    Signing > Sign a PDF.
-2. Click on the page where your signature goes. Until you do, a faint
-   copy of it follows the pointer (on a touch screen, it stands on the
-   first page); 1. Where says Not placed.
+2. Under 1. Where, click on the page where your signature goes.
 3. Under 2. Your signature, choose a saved signature, or click New
    signature to make one.
 4. Under 3. Certificate, choose My own certificate, My certificate from

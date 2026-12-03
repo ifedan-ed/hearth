@@ -156,10 +156,16 @@ type Session struct {
 	// App: the phone app's session (Bearer token, AppIdle lifetime, no
 	// overall limit), not a browser's cookie.
 	App bool `json:"app,omitempty"`
-	// Parent is the ID of the app session a web view's session was opened
-	// from (CreateChild); it lives only while that one does. Empty for
-	// every other session.
+	// Parent is the ID of the app session this one was opened from: a web
+	// view's (CreateChild) or another app's handed off (CreateAppChild,
+	// Hearth Talk signed in by Hearth). It lives only while that one does.
+	// Empty for every other session.
 	Parent string `json:"parent,omitempty"`
+	// Client names the app a handed-off session is for ("talk"); empty for
+	// every other session.
+	Client string `json:"client,omitempty"`
+	// Device is the device's name a handed-off session was asked for with.
+	Device string `json:"device,omitempty"`
 	// Due: signed in inside a two-factor policy's grace period.
 	Due *Due `json:"due,omitempty"`
 	// Limits are the person's policy limits, as of PolicyV.
@@ -319,6 +325,25 @@ func (s *Store) CreateChild(ctx context.Context, parent *Session, ip, ua string)
 	now := s.now().UTC()
 	sess := &Session{ID: idOf(token), UserID: parent.UserID, State: Full, CSRF: random(32), CreatedAt: now, LastSeen: now,
 		Method: parent.Method, IP: ip, UserAgent: truncate(ua, 256), Parent: parent.ID}
+	if err := s.save(ctx, sess, true); err != nil {
+		return "", nil, err
+	}
+	return token, sess, nil
+}
+
+// CreateAppChild starts another app's session handed off by an app
+// session (parent): Hearth Talk signed in by the Hearth app on the same
+// device (internal/auth handoff.go). The same person, signed in the same
+// way (Method, the two-factor grace and the policy limits carry over), an
+// app session with its own token and its own row in the person's
+// sessions, never confirmed. It ends when its parent ends (Get, Alive);
+// ending it leaves the parent alone.
+func (s *Store) CreateAppChild(ctx context.Context, parent *Session, client, device, ip, ua string) (string, *Session, error) {
+	token := random(32)
+	now := s.now().UTC()
+	sess := &Session{ID: idOf(token), UserID: parent.UserID, State: Full, CSRF: random(32), CreatedAt: now, LastSeen: now,
+		Method: parent.Method, IP: ip, UserAgent: truncate(ua, 256), App: true, Parent: parent.ID, Client: client,
+		Device: truncate(device, 100), Due: parent.Due, Limits: parent.Limits, PolicyV: parent.PolicyV}
 	if err := s.save(ctx, sess, true); err != nil {
 		return "", nil, err
 	}
@@ -501,13 +526,17 @@ func decode(id string, r valkey.ValkeyResult) (*Session, error) {
 
 // Alive reports whether the session with this ID (not token) still
 // lives: push notifications go only to phones whose sign-in has not ended
-// (internal/push).
+// (internal/push). A child session (a web view's, a handed-off app's)
+// lives only while its parent does.
 func (s *Store) Alive(ctx context.Context, id string) (bool, error) {
 	sess, err := s.byID(ctx, id)
-	if err != nil || sess == nil {
+	if err != nil || sess == nil || s.ttl(sess) <= 0 {
 		return false, err
 	}
-	return s.ttl(sess) > 0, nil
+	if sess.Parent != "" {
+		return s.Alive(ctx, sess.Parent)
+	}
+	return true, nil
 }
 
 // Confirm records that the person just gave their password again.

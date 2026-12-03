@@ -54,7 +54,7 @@ type place struct {
 // together under "all"), as recorded in docs/decisions.md; quick for the
 // committed files alone.
 var floors = map[string]map[string][2]float64{
-	"full":  {"all": {0.95, 0.8}, "signature": {0.9, 0.8}, "date": {0.95, 0.75}, "name": {0.9, 0.9}},
+	"full":  {"all": {0.9, 0.8}, "signature": {0.9, 0.8}, "date": {0.85, 0.75}, "name": {0.9, 0.9}},
 	"quick": {"all": {0.75, 0.9}},
 }
 

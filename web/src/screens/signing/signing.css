@@ -196,6 +196,3 @@
 .sign-mail-subject { padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: var(--font-size-300); overflow-wrap: anywhere; }
 .sign-mail-preview iframe { width: 100%; height: 760px; border: 0; background: var(--surface); }
 @media (max-width: 720px) { .sign-mail-preview iframe { height: 900px; } }
-/* What a press will place, before it is placed (PdfPages' ghost): faint,
-   and never in the way of the press itself. */
-.sign-ghost { opacity: .55; border-style: dotted; pointer-events: none; }

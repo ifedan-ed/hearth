@@ -77,6 +77,10 @@ const (
 	// (internal/auth webticket.go); 256 random bits, so, as a passkey,
 	// counted against the network only.
 	WebTicket = "web_ticket"
+	// AppHandoff: the code an app session gives another app on the same
+	// device (internal/auth handoff.go); 256 random bits, counted against
+	// the network only.
+	AppHandoff = "app_handoff"
 	// Invite: an invitation's link (internal/users invites.go), 256
 	// random bits too, counted against the network only.
 	Invite = "invite"
