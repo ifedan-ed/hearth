@@ -15993,6 +15993,7 @@ export interface components {
             /** @description Open tasks, the soonest due first */
             tasks?: components["schemas"]["Task"][];
             teams?: components["schemas"]["Team"][];
+            uploadFolder?: components["schemas"]["UploadFolder"];
         };
         HomeDevice: {
             app: boolean;

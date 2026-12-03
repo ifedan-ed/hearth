@@ -1,12 +1,16 @@
 // From a link: an address and a folder, then the download's progress
-// while the dialog stays open (closing it leaves the download running:
-// Files' transfers panel and the bell's notification follow it). One
-// dialog for Files' New menu and Home's Upload menu, loaded when chosen.
+// while the dialog stays open. The download is the server's from the
+// moment it is started (a job, internal/linkupload): while it runs the
+// dialog's Close reads "Continue in background" and leaves it running
+// (Files' transfers panel and the bell's notification follow it), and
+// Stop download asks first, then cancels the job (what it received is
+// removed). One dialog for Files' New menu and Home's Upload menu, loaded
+// when chosen.
 import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { Link } from '../../lib/router'
 import { ask, Button, Dialog, ErrorText, Field, useAction } from '../../ui/ui'
-import { cancelLink, linkActive, linkName, startLink, useLinkUpload } from './links'
-import { Bar, stateWords } from './linkrow'
+import { linkActive, linkName, startLink, useLinkUpload } from './links'
+import { Bar, stateWords, StopQuestion } from './linkrow'
 import { folderWords } from './paths'
 import type { NewFileDialogProps } from '../../shell/modules'
 import './link.css'
@@ -23,7 +27,8 @@ export function LinkDialog({ folder: start, onClose }: { folder: string; onClose
     e.preventDefault()
     setId((await startLink(url.trim(), folder)).id)
   })
-  const stop = useAction(async () => { if (id !== null) await cancelLink(id) })
+  // Stop download asks first (StopQuestion), then cancels the job.
+  const [asking, setAsking] = useState(false)
   // An address typed and not sent is asked about before it is lost.
   const guard = () => (id !== null || url.trim() === '' ? true : ask('Discard the link?', 'Discard'))
   return (
@@ -50,14 +55,14 @@ export function LinkDialog({ folder: start, onClose }: { folder: string; onClose
             <span className="lk-state">{stateWords(up)}</span>
             <Bar u={up} />
           </div>
-          <ErrorText error={stop.error} />
           <div className="actions">
             {up.state === 'done' && up.fileId ? <Link className="btn btn-secondary" href={`/files/id/${up.fileId}`} onClick={onClose}><span>Show</span></Link> : null}
-            {linkActive(up) && <Button kind="ghost" busy={stop.busy} disabled={up.state === 'cancelling'} onClick={() => void stop.run()}>Stop</Button>}
-            <Button kind="primary" onClick={onClose}>Close</Button>
+            {linkActive(up) && <Button kind="ghost" disabled={up.state === 'cancelling'} onClick={() => setAsking(true)}>Stop download</Button>}
+            <Button kind="primary" onClick={onClose}>{linkActive(up) ? 'Continue in background' : 'Close'}</Button>
           </div>
         </div>
       )}
+      <StopQuestion u={asking && up && linkActive(up) ? up : null} onClose={() => setAsking(false)} />
       {choosing && (
         <Suspense fallback={null}>
           <PickFolder title="Save to" action="Choose" start={folder} onClose={() => setChoosing(false)} onPick={(f) => { setFolder(f); setChoosing(false) }} />
