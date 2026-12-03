@@ -13,7 +13,7 @@ import { connectDovecot, message, openMail, row, smtpDeliver } from './mail'
 
 /** A screenshot (helpers' shot), attached to the report too, so a run elsewhere brings it back. */
 async function snap(page: Page, info: TestInfo, name: string) {
-  await snap(page, info, name)
+  await shot(page, info, name)
   await info.attach(name, { path: `screenshots/${info.project.name}/${name}.png`, contentType: 'image/png' })
 }
 
