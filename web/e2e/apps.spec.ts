@@ -101,7 +101,9 @@ test('the launcher lists every app once in the one order, with its groups and no
   expect(m.apps.length).toBeLessThanOrEqual(8)
   expect(new Set(m.apps).size).toBe(m.apps.length)
   expect(m.apps.slice(0, lead.length)).toEqual(lead)
-  // The Copilot right after Files, among the first eight (Maintainer, 2026-11-29).
+  // The Copilot right after Files, among the first eight (Maintainer,
+  // 2026-11-29); Spaces stays under All apps (Maintainer, 2026-12-03: the
+  // everyday Spaces tile was taken back).
   if (has.includes('copilot')) expect(m.apps[lead.length]).toBe('Copilot')
   // Under "All apps": every app once, the known ones in their groups (the
   // dashboard, which has none, leads the first).

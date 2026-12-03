@@ -6,28 +6,63 @@
 // is made or a typed value is left, as the field's name is. A field
 // with a script of its own (made in another program) keeps it: only Max
 // characters is offered there.
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Icon } from '../../ui/icons'
 import { Field } from '../../ui/ui'
 import type { PDFOp } from './api'
 import { rulesOps, type FormField } from './form'
 import { dateFormats, patternOf, ruleKinds, summary, type DateFormat, type RuleKind, type Rules } from './rules'
 
-// open and setOpen are kept by the panel: the properties are drawn anew
-// with each version of the file, and the section stays as it was left.
-type Props = { field: FormField; change: (ops: PDFOp[]) => Promise<boolean>; open: boolean; setOpen: (open: boolean) => void }
+// open, setOpen and drafts are kept by the panel: the properties are
+// drawn anew with each version of the file (a remount), and the section
+// stays as it was left, with what was typed in it and not yet left
+// (drafts, by field name: a limit typed while the kind's save was on its
+// way back was lost in WebKit, the version arriving mid-typing).
+type Props = { field: FormField; change: (ops: PDFOp[]) => Promise<boolean>; open: boolean; setOpen: (open: boolean) => void; drafts: Map<string, KeptDraft> }
+
+// RuleDraft is the limits as typed, before they are left; a KeptDraft is
+// one with the file's values it was typed over (base), so a redraw takes
+// the file's value wherever the file changed since (an Undo, say).
+export type RuleDraft = ReturnType<typeof texts>
+export type KeptDraft = { draft: RuleDraft; base: RuleDraft }
+
+// over is draft d moved from file values was to now: a value the file
+// changed is the file's, the others stay as typed.
+function over(d: RuleDraft, was: RuleDraft, now: RuleDraft): RuleDraft {
+  const out = { ...d }
+  for (const k of Object.keys(now) as (keyof RuleDraft)[]) if (now[k] !== was[k]) out[k] = now[k]
+  return out
+}
 
 // A number typed in a limit, or undefined for none.
 const numberOf = (s: string) => (s.trim() === '' || Number.isNaN(Number(s)) ? undefined : Number(s))
 const countOf = (s: string) => Math.max(0, Math.floor(Number(s) || 0))
 
-export function FieldRules({ field, change, open, setOpen }: Props) {
+export function FieldRules({ field, change, open, setOpen, drafts }: Props) {
   const rules: Rules = field.rules ?? { kind: 'text', required: !!field.required }
   // What is typed, before it is left; the file's own when it changes.
-  const [draft, setDraft] = useState(() => texts(rules))
+  const shown = useRef(texts(rules))
+  const [draft, setDraftOnly] = useState<RuleDraft>(() => {
+    const kept = drafts.get(field.name)
+    return kept ? over(kept.draft, kept.base, shown.current) : shown.current
+  })
+  // Every draft is kept with the panel too, so a redraw starts from it.
+  const setDraft = (next: RuleDraft | ((d: RuleDraft) => RuleDraft)) => setDraftOnly((d) => {
+    const v = typeof next === 'function' ? next(d) : next
+    drafts.set(field.name, { draft: v, base: shown.current })
+    return v
+  })
   const [bad, setBad] = useState('')
   const listed = JSON.stringify(rules)
-  useEffect(() => { setDraft(texts(rules)); setBad('') }, [listed])
+  // A new version of the file takes over only the values it changed: a
+  // limit being typed while an earlier change was saving (the kind, the
+  // other limit) is kept, not wiped by the version that change made.
+  useEffect(() => {
+    const next = texts(rules), was = shown.current
+    shown.current = next
+    setDraft((d) => over(d, was, next))
+    setBad('')
+  }, [listed])
   const id = useId()
 
   // A pattern needs its expression before it can be written: the kind is

@@ -3348,6 +3348,10 @@ scripts/gh-test.sh [BRANCH]      the Go suite and the browser suite on GitHub's 
                                  branch to the public build copy, starts the run, waits, and
                                  prints each job's result with the failing tests; --go PKGS,
                                  --specs SPECS, --no-go, --no-e2e, --webkit, --no-wait
+scripts/fullrun/run.py STATE     the whole Go and browser suite (webkit lanes included) at a
+                                 merged commit, started after each merge to main by the
+                                 host's watcher (hearth-fullrun); the report is STATE/latest.md:
+                                 counts, the failures new since the run before, the merges it covers
 scripts/export/public-mirror.sh  the public build copy of a branch (github.com/ifedan-ed/hearth):
                                  a filtered snapshot, checked for private words and model names
                                  (public-scan.py with public-deny.txt and public-allow.txt: every

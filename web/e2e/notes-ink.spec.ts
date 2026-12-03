@@ -12,7 +12,7 @@
 //
 // Screenshots i1-i6 in screenshots/<project>/.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { api, isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { api, isIPhone, isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 import { handwriting } from './inksample'
 
 type Pt = [number, number, number]
@@ -215,10 +215,11 @@ test('notes ink: finger, pen and palm, highlighter, undo, erasers, lasso, kept a
   await tools(page).getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => strokes(page)).toBe(6)
 
-  // A mouse draws in Draw (not on the iPhone or iPad, which have none:
-  // WebKit's emulation of them turns the mouse into touches).
+  // A mouse draws in Draw (not on an iPhone or iPad, which have none:
+  // WebKit's emulation of them turns the mouse into touches; the iphone
+  // project, E2E_WEBKIT's iphone-webkit and ipad-webkit alike).
   await pick(page, 'Pen')
-  const mouse = !['iphone', 'ipad-webkit'].includes(info.project.name)
+  const mouse = !isIPhone(info) && info.project.name !== 'ipad-webkit'
   const total = mouse ? 7 : 6
   if (mouse) {
     const box = (await canvas(page).boundingBox())!
