@@ -1854,6 +1854,7 @@ type SignField struct {
 	H         float64
 	Label     string
 	Value     string
+	Rules     []byte
 }
 
 type SignRequest struct {
@@ -2476,6 +2477,13 @@ type TalkUnlockWrap struct {
 	UserID    int64
 	Wrap      []byte
 	CreatedAt time.Time
+}
+
+type TaskPref struct {
+	UserID      int64
+	InboxID     *int64
+	InboxMade   bool
+	DefaultList *int64
 }
 
 type TblColumn struct {

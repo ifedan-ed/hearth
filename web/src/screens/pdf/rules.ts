@@ -11,10 +11,13 @@ import type { Schemas } from '../../api/client'
 // Rules is pdfops.PDFFieldRules, Required always given. custom: the file
 // has a format or script Hearth did not write; only Required and Max
 // characters are set, the rest is kept.
-export type Rules = Omit<Schemas['PDFFieldRules'], 'required'> & { required: boolean }
+export type Rules = Omit<Schemas['FieldRules'], 'required'> & { required: boolean }
 // RuleKind is a field's content.
 export type RuleKind = Rules['kind']
 export type DateFormat = NonNullable<Rules['dateFormat']>
+// AnyRules: rules as the API lists them (Required may be left out), what
+// the checks read.
+export type AnyRules = Schemas['FieldRules']
 
 export const ruleKinds: { id: RuleKind; label: string }[] = [
   { id: 'text', label: 'Any text' },
@@ -73,11 +76,11 @@ export function showDate(iso: string, f: string): string {
   return `${d}${f[2]}${m}${f[2]}${y}`
 }
 
-const numberRange = (r: Rules) =>
+const numberRange = (r: AnyRules) =>
   r.min != null && r.max != null ? `Enter a number from ${r.min} to ${r.max}.`
     : r.min != null ? `Enter a number of at least ${r.min}.` : `Enter a number of at most ${r.max}.`
 
-const dateRange = (r: Rules) => {
+const dateRange = (r: AnyRules) => {
   const f = r.dateFormat ?? 'dd/mm/yyyy'
   const e = r.earliest ? showDate(r.earliest, f) : '', l = r.latest ? showDate(r.latest, f) : ''
   return e && l ? `Enter a date from ${e} to ${l}.` : e ? `Enter a date on or after ${e}.` : `Enter a date on or before ${l}.`
@@ -85,7 +88,7 @@ const dateRange = (r: Rules) => {
 
 // check is the message for value against r, or '' when it is allowed.
 // An empty value is allowed (Required is checked at Save: missing).
-export function check(r: Rules | undefined, value: string): string {
+export function check(r: AnyRules | undefined, value: string): string {
   const v = trim(value)
   if (!r || v === '' || r.custom) return ''
   if (r.maxChars && chars(value) > r.maxChars) return `Use at most ${plural(r.maxChars, 'character')}.`
@@ -122,7 +125,7 @@ export function check(r: Rules | undefined, value: string): string {
 // accepts says whether typing may turn a field's text into next: a
 // number field takes only what can still become a number, a field with
 // a word limit stops at it. (The rest is checked as the field is left.)
-export function accepts(r: Rules | undefined, next: string): boolean {
+export function accepts(r: AnyRules | undefined, next: string): boolean {
   if (!r || r.custom) return true
   if (r.kind === 'number' && !/^\s*[+-]?\d*\.?\d*\s*$/.test(next)) return false
   if (r.maxWords && words(next) > r.maxWords) return false

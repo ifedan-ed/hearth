@@ -17,6 +17,7 @@ import (
 	"unicode"
 
 	"hearth/internal/fault"
+	"hearth/internal/fieldrules"
 	"hearth/internal/files"
 	"hearth/internal/imageops"
 	"hearth/internal/pdfengine"
@@ -919,12 +920,12 @@ func withRules(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, err
 	}
 	for _, f := range listed.Fields {
-		var lf listedField
+		var lf fieldrules.Listed
 		b, _ := json.Marshal(f)
 		if json.Unmarshal(b, &lf) != nil {
 			continue
 		}
-		if r := ruleOf(lf); r != nil {
+		if r := fieldrules.Of(lf); r != nil {
 			f["rules"], _ = json.Marshal(r)
 		}
 	}

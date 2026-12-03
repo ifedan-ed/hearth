@@ -101,70 +101,123 @@ func (c *Client) capability(ctx context.Context) (string, error) {
 	return "", errors.New("mailprov: the server offers no management API to this key")
 }
 
-// call makes one JMAP method call and decodes its answer into out. A
-// method error, or anything not created, updated or destroyed, is an
-// error naming the method.
-func (c *Client) call(ctx context.Context, method string, args, out any) error {
+// Invocation is one method call of a Batch: the method, its arguments
+// and the id its answer is filed under (a later call of the same batch
+// may name it in a back-reference, "#ids" with resultOf).
+type Invocation struct {
+	Method string
+	Args   any
+	ID     string
+}
+
+// Batch makes several method calls in one request to the server, in
+// order, and returns each answer's arguments by call id. A method error
+// is an error naming the method; anything not created, updated or
+// destroyed is a *SetError. One round trip for what a screen needs
+// (the domains with their keys and tasks, a domain's accounts with their
+// properties) keeps the admin pages as fast as the server.
+func (c *Client) Batch(ctx context.Context, calls ...Invocation) (map[string]json.RawMessage, error) {
 	cp, err := c.capability(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	body, err := json.Marshal(map[string]any{"using": []string{"urn:ietf:params:jmap:core", cp}, "methodCalls": []any{[]any{method, args, "0"}}})
+	list := make([]any, len(calls))
+	for i, x := range calls {
+		list[i] = []any{x.Method, x.Args, x.ID}
+	}
+	body, err := json.Marshal(map[string]any{"using": []string{"urn:ietf:params:jmap:core", cp}, "methodCalls": list})
 	if err != nil {
-		return err
+		return nil, err
+	}
+	names := calls[0].Method
+	if len(calls) > 1 {
+		names += fmt.Sprintf(" and %d more", len(calls)-1)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/jmap/", bytes.NewReader(body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	if res.StatusCode >= 500 {
-		return fmt.Errorf("%w: %s HTTP %d", ErrUnavailable, method, res.StatusCode)
+		return nil, fmt.Errorf("%w: %s HTTP %d", ErrUnavailable, names, res.StatusCode)
 	}
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("mailprov: %s answered HTTP %d", method, res.StatusCode)
+		return nil, fmt.Errorf("mailprov: %s answered HTTP %d", names, res.StatusCode)
 	}
 	var r struct {
 		MethodResponses [][]json.RawMessage `json:"methodResponses"`
 	}
-	if err := json.Unmarshal(raw, &r); err != nil || len(r.MethodResponses) != 1 || len(r.MethodResponses[0]) < 2 {
-		return fmt.Errorf("mailprov: %s: an answer it could not read", method)
+	if err := json.Unmarshal(raw, &r); err != nil || len(r.MethodResponses) == 0 {
+		return nil, fmt.Errorf("mailprov: %s: an answer it could not read", names)
 	}
-	var name string
-	_ = json.Unmarshal(r.MethodResponses[0][0], &name)
-	if name == "error" {
-		var e struct {
-			Type        string `json:"type"`
-			Description string `json:"description"`
+	out := make(map[string]json.RawMessage, len(r.MethodResponses))
+	for _, m := range r.MethodResponses {
+		if len(m) < 3 {
+			return nil, fmt.Errorf("mailprov: %s: an answer it could not read", names)
 		}
-		_ = json.Unmarshal(r.MethodResponses[0][1], &e)
-		return fmt.Errorf("mailprov: %s: %s %s", method, e.Type, e.Description)
-	}
-	var set struct {
-		NotCreated   map[string]setError `json:"notCreated"`
-		NotUpdated   map[string]setError `json:"notUpdated"`
-		NotDestroyed map[string]setError `json:"notDestroyed"`
-	}
-	_ = json.Unmarshal(r.MethodResponses[0][1], &set)
-	for _, m := range []map[string]setError{set.NotCreated, set.NotUpdated, set.NotDestroyed} {
-		for _, e := range m {
-			return &SetError{Method: method, Type: e.Type, Description: e.Description, Properties: e.Properties}
+		var name, id string
+		_ = json.Unmarshal(m[0], &name)
+		_ = json.Unmarshal(m[2], &id)
+		method := name
+		for _, x := range calls {
+			if x.ID == id {
+				method = x.Method
+			}
 		}
+		if name == "error" {
+			var e struct {
+				Type        string `json:"type"`
+				Description string `json:"description"`
+			}
+			_ = json.Unmarshal(m[1], &e)
+			return nil, fmt.Errorf("mailprov: %s: %s %s", method, e.Type, e.Description)
+		}
+		var set struct {
+			NotCreated   map[string]setError `json:"notCreated"`
+			NotUpdated   map[string]setError `json:"notUpdated"`
+			NotDestroyed map[string]setError `json:"notDestroyed"`
+		}
+		_ = json.Unmarshal(m[1], &set)
+		for _, sm := range []map[string]setError{set.NotCreated, set.NotUpdated, set.NotDestroyed} {
+			for _, e := range sm {
+				return nil, &SetError{Method: method, Type: e.Type, Description: e.Description, Properties: e.Properties}
+			}
+		}
+		out[id] = m[1]
 	}
-	if out != nil {
-		return json.Unmarshal(r.MethodResponses[0][1], out)
+	return out, nil
+}
+
+// Call makes one method call and decodes its answer's arguments into out
+// (nil: not read); errors as Batch's.
+func (c *Client) Call(ctx context.Context, method string, args, out any) error {
+	r, err := c.Batch(ctx, Invocation{Method: method, Args: args, ID: "0"})
+	if err != nil {
+		return err
 	}
-	return nil
+	if out == nil {
+		return nil
+	}
+	a, ok := r["0"]
+	if !ok {
+		return fmt.Errorf("mailprov: %s: no answer", method)
+	}
+	return json.Unmarshal(a, out)
+}
+
+// call is Call, as the provisioning's own calls name it.
+func (c *Client) call(ctx context.Context, method string, args, out any) error {
+	return c.Call(ctx, method, args, out)
 }
 
 type setError struct {
@@ -354,6 +407,11 @@ func (c *Client) Name(ctx context.Context, id string) (string, error) {
 func (c *Client) Destroy(ctx context.Context, id string) error {
 	return c.call(ctx, "x:Account/set", map[string]any{"destroy": []string{id}}, nil)
 }
+
+// KeyAccount is the id of the account the API key belongs to (an admin
+// of the mail server): Hearth's own way in, which mail administration
+// never deletes or signs out (its password replaced would end the key).
+func (c *Client) KeyAccount(ctx context.Context) (string, error) { return c.account(ctx) }
 
 // account is the key's own account id (after the session is read).
 func (c *Client) account(ctx context.Context) (string, error) {

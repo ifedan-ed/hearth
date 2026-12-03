@@ -204,3 +204,36 @@ func TestRemindersRoundTrip(t *testing.T) {
 		t.Fatalf("an unknown zone: %d", st)
 	}
 }
+
+// Every account's Inbox is an ordinary VTODO list to iOS: its first
+// PROPFIND of the home lists it; a task added in Hearth with no list is
+// in it, over CalDAV too.
+func TestInboxOverCalDAV(t *testing.T) {
+	e := newEnv(t)
+	ada := e.user("ada", "Ada")
+	home := must(t, e.do(ada, "PROPFIND", "/remote.php/dav/calendars/ada/", `<?xml version="1.0" encoding="UTF-8"?>
+<A:propfind xmlns:A="DAV:" xmlns:B="urn:ietf:params:xml:ns:caldav"><A:prop><A:resourcetype/><A:displayname/><B:supported-calendar-component-set/><A:current-user-privilege-set/></A:prop></A:propfind>`, "Depth", "1"), 207)
+	inbox := responseOf(t, home.body, "/remote.php/dav/calendars/ada/tasks-inbox/")
+	for _, w := range []string{"<d:displayname>Inbox</d:displayname>", `<cal:comp name="VTODO"/>`, "<d:write-content/>"} {
+		if !strings.Contains(inbox, w) {
+			t.Fatalf("inbox lacks %s:\n%s", w, inbox)
+		}
+	}
+	if strings.Contains(inbox, `name="VEVENT"`) {
+		t.Fatalf("the Inbox says it holds events:\n%s", inbox)
+	}
+	st, made := e.api(ada, "POST", "/tasks", map[string]any{"task": map[string]any{"summary": "Renew the passport"}})
+	if st != 201 {
+		t.Fatalf("create: %d %v", st, made)
+	}
+	must(t, e.do(ada, "GET", "/remote.php/dav/calendars/ada/tasks-inbox/"+made["uri"].(string), ""), 200, "SUMMARY:Renew the passport")
+	// Quick add with no list goes there too.
+	st, q := e.api(ada, "POST", "/tasks/quick", map[string]any{"zone": "Europe/London", "text": "Book the dentist p2"})
+	if st != 201 || q["list"] != made["list"] {
+		t.Fatalf("quick: %d %v", st, q)
+	}
+	_, set := e.api(ada, "GET", "/tasks/settings", nil)
+	if set["inbox"] != made["list"] || set["defaultList"] != made["list"] {
+		t.Fatalf("settings: %v", set)
+	}
+}

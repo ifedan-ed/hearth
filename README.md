@@ -303,7 +303,8 @@ How it fits together ([architecture](docs/architecture.md)):
 - Contacts: address books with groups, photos, birthdays, addresses and
   notes; search by name, email or phone; vCard import (2.1, 3.0, 4.0) and
   export; finding and merging duplicates; sharing address books.
-- Tasks: lists with sections, subtasks, due dates and times, priorities
+- Tasks: an Inbox for every account (or another default list of your
+  choice), lists with sections, subtasks, due dates and times, priorities
   1 to 4, repeating tasks, reminders, labels and notes; Today (with what
   is overdue), Upcoming by day, Important and All views; sharing lists.
   Quick add reads a line as it is typed: "Call the bank tomorrow 9am
@@ -514,6 +515,16 @@ mailbox.
   its quota, and connected as the person's own mailbox. When the account
   is deleted the mailbox is locked and kept for the admin's number of
   days, then deleted. Needs MAIL_PROVISION_URL and its key.
+- Hearth Mail administration in Hearth (Administration, Mailboxes:
+  Domains, Mailboxes, Groups, Lists), read and written live through the
+  mail server's management API: domains with their DKIM keys, DNS
+  publishing and the DNS records they need, switched off and on, added
+  and removed; mailboxes with quota and use, aliases (which become From
+  addresses in Mail), new passwords and deletion; group mailboxes and
+  their members; mailing lists and their recipients. A Hearth member's
+  own mailbox keeps its password and is never deleted there, and its
+  domain is never switched off. The mail server's own console is one
+  link away (MAIL_ADMIN_URL).
 - A mail policy, for everyone or per group (Administration, Security;
   the strictest wins): organisation mail only, or only mailboxes on
   allowed domains, beside the person's own. The server refuses a mailbox
@@ -925,7 +936,9 @@ PDFs one worked on lately and the tools that start without a document.
   pattern; most characters, most words; required) are written into the
   PDF as Acrobat's own format and validation scripts and MaxLen, so other
   readers enforce them too; Hearth's filler keeps to them while typing
-  and Save refuses a wrong value. Preview tries the form; Send for signature hands it to
+  and Save refuses a wrong value. A signing request's text fields take
+  the same rules: chosen by the sender, written into the PDF with the
+  field, and kept by the signer's page and the server. Preview tries the form; Send for signature hands it to
   Request signatures. New PDF form in Files starts one from a blank page
   or from a PDF or document.
 - Fill & Sign: a PDF that asks for something says so in a bar ("This
@@ -2652,6 +2665,13 @@ web app, phones and desktop apps (CardDAV, CalDAV) see one set of data.
 - Completing a repeating task moves it to its next date that has not
   passed, keeping its wall-clock time across summer time; a reminder set
   for a moment moves with it.
+- Every account has an Inbox, a list of tasks only, made the first time
+  its calendars are listed (in the browser or by a phone) or a task needs
+  somewhere to go; a list already called Inbox is used instead. A task
+  added with no list goes to the Inbox, or to the default list chosen in
+  Settings, Tasks. A deleted Inbox comes back only when a task needs it.
+- The last calendar with events and the last address book cannot be
+  deleted; lists of tasks only, the Inbox among them, can.
 
 ## Importing from Nextcloud
 
@@ -2982,11 +3002,13 @@ way. The server also gives them:
   build. Requests without the header are never refused for it.
 - Get the apps (Administration): Hearth serves its own app builds from
   APP_RELEASES_DIR, which a release script on the host fills; Hearth
-  only reads it. Each platform's latest build first, older versions
-  below, with version, build, date, size and commit; Android builds
-  download, iOS builds install ad hoc on a registered device.
+  only reads it. Hearth and Hearth Talk each have their own part (named
+  when both have builds); in each, a platform's latest build first, older
+  versions below, with version, build, date, size and commit; Android
+  builds download, iOS builds install ad hoc on a registered device.
 - The folder: `index.json` (`{"schema": 1, "releases": [...]}`, newest
-  first; each release has platform, version, build, commit, date, file,
+  first; each release has app (hearth or talk; none means hearth),
+  platform, version, build, commit, date, file,
   sha256, size, signer, bundleId), `update-android.json` and
   `update-ios.json` (the in-app updater's manifests) each with a `.sig`
   beside it (a base64 Ed25519 signature over the exact bytes), and the
@@ -3102,7 +3124,8 @@ every mistake named.
 | MAIL_GOOGLE_CLIENT_ID, MAIL_GOOGLE_CLIENT_SECRET_FILE | empty | Gmail over IMAP with Google's sign-in; empty: app passwords |
 | MAIL_MICROSOFT_CLIENT_ID, MAIL_MICROSOFT_CLIENT_SECRET_FILE | empty | The same for Outlook and Microsoft 365 |
 | MAIL_ALLOW_PRIVATE_SERVERS | false | Let mailboxes live on private or loopback addresses: tests on one machine only |
-| MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: new members' mailboxes are made there (Administration, Mailboxes). Both or neither |
+| MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: new members' mailboxes are made there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
+| MAIL_ADMIN_URL | empty (no link) | The mail server's own admin console, linked from Administration, Mailboxes, Domains |
 | LITELLM_URL, LITELLM_KEY_FILE | empty (off) | The LiteLLM proxy and Hearth's key, both or neither: Dictate, the Copilot and the Office assistant, the reader's read aloud, and the content index's search by meaning |
 | QDRANT_URL, QDRANT_API_KEY_FILE | empty (off) | Hearth's Qdrant, both or neither: the vector store of the content index's search by meaning (files, notes, mail and the rest). The embedding model is chosen in Administration, Search index |
 | OFFICE_ENGINE_KEY | empty (off) | The key the office engine presents to Hearth's assistant gateway (its aiSettings provider key), at least 32 characters; empty: no assistant |

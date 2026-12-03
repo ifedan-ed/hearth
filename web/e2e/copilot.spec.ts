@@ -136,7 +136,7 @@ test('copilot: actions wait for a yes', async ({ page, baseURL }, info) => {
   await ask(page, "add a task 'Call Sam'")
   const card = log.getByRole('group', { name: 'Add the task "Call Sam"' })
   await expect(card).toBeVisible()
-  await expect(card.getByText('Personal')).toBeVisible()
+  await expect(card.getByText('Inbox')).toBeVisible()
   await shot(page, info, 'p3-copilot-action')
   await card.getByRole('button', { name: 'Confirm' }).click()
   await expect(card.getByText('Done', { exact: true })).toBeVisible()

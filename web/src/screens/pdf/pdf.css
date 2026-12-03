@@ -261,9 +261,13 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
    guide through it (at the foot of the screen on phones, above the
    on-screen keyboard), and the places over the pages. */
 .pdf-needs { display: flex; align-items: center; gap: 10px; padding: 8px 12px; margin: 0 8px 4px; border: 1px solid var(--border); border-radius: var(--radius, 8px);
-  background: var(--surface); color: var(--text); font-size: var(--font-size-300); flex-wrap: wrap; box-shadow: var(--shadow-2); }
-.pdf-needs > svg { color: var(--accent); }
-.pdf-needs > span { flex: 1; min-width: 12em; }
+  background: var(--surface); color: var(--text); font-size: var(--font-size-300); box-shadow: var(--shadow-2); }
+/* One row at every width (a phone's too): the words wrap in their own
+   room, Fill & Sign and Close stay beside them. */
+.pdf-needs > svg { flex: none; color: var(--accent); }
+.pdf-needs > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pdf-needs > .btn, .pdf-needs > .icon-btn { flex: none; }
+@media (max-width: 720px) { .pdf-needs { gap: 8px; padding: 6px 8px 6px 12px; } }
 .pdf-guide { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface); flex-wrap: wrap; }
 .pdf-guide .btn, .pdf-guide .icon-btn { min-height: 44px; min-width: 44px; }
 .pdf-guide-what { flex: 1; min-width: 8em; font-size: var(--font-size-300); color: var(--text); }

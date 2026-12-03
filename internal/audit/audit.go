@@ -86,6 +86,11 @@ const (
 	// MailProvisioningChanged: Administration, Mailboxes saved (details:
 	// the fields).
 	MailProvisioningChanged = "admin.mail_provisioning_changed"
+	// MailAdminChanged: Hearth Mail administered from Administration,
+	// Mailboxes (internal/mailadmin): a domain, mailbox, group or list
+	// added, changed or removed, a password reset (target: the domain or
+	// address; details: the operation and what changed, never a password).
+	MailAdminChanged = "admin.mail_admin_changed"
 	// EmailCodeOn: the person chose emailed codes as their second step.
 	EmailCodeOn = "security.email_code_enabled"
 	// The organisation's identity provider (O10a, internal/sso): its

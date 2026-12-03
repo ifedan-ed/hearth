@@ -3,8 +3,13 @@
 // is saved: dates and repeats, #list, /section, @labels and p1-p4 are
 // marked in the line, and what they mean shows as chips under it.
 // The highlight is a copy of the text behind the field, its words
-// transparent and the marks' backgrounds showing through.
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+// transparent and the marks' backgrounds showing through. The copy is in
+// the flow and gives the box its height; the field lies over it, so a long
+// line wraps onto more lines (a phone shows it from its first word to its
+// last) and grows with its text, the marks wrapping the same way. It is a
+// textarea for the wrapping only: Enter adds the task, and a newline never
+// gets in (a pasted one becomes a space).
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Icon } from '../../ui/icons'
 import { Button } from '../../ui/ui'
 import { dueLabel, priorityName, tapi, type QuickRead } from './tapi'
@@ -19,11 +24,10 @@ export function QuickAdd({ list, placeholder, listName, onAdd, inputRef }: {
   listName: (id: number) => string
   // onAdd makes the task; the reading is the latest for this text, if any.
   onAdd: (text: string, read: QuickRead | null) => void
-  inputRef?: React.RefObject<HTMLInputElement | null>
+  inputRef?: React.RefObject<HTMLTextAreaElement | null>
 }) {
   const [text, setText] = useState('')
   const [read, setRead] = useState<{ text: string; r: QuickRead } | null>(null)
-  const mirror = useRef<HTMLDivElement>(null)
 
   // Read the line when typing pauses; a newer line cancels the older ask.
   useEffect(() => {
@@ -78,9 +82,10 @@ export function QuickAdd({ list, placeholder, listName, onAdd, inputRef }: {
       <div className="tadd-line">
         <Icon name="plus" size={20} />
         <div className="qa-field">
-          <div ref={mirror} className="qa-mirror" aria-hidden="true">{marks}</div>
-          <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label="Add a task" maxLength={1000}
-            enterKeyHint="done" autoComplete="off" onScroll={(e) => { if (mirror.current) mirror.current.scrollLeft = e.currentTarget.scrollLeft }} />
+          <div className="qa-mirror" aria-hidden="true">{marks}</div>
+          <textarea ref={inputRef} value={text} rows={1} onChange={(e) => setText(e.target.value.replace(/[\r\n]+/g, ' '))} placeholder={placeholder}
+            aria-label="Add a task" maxLength={1000} enterKeyHint="done" autoComplete="off" spellCheck={false}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
         </div>
         {text.trim() && <Button kind="primary" type="submit">Add</Button>}
       </div>

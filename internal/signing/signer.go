@@ -31,6 +31,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"hearth/internal/db/store"
+	"hearth/internal/fault"
 )
 
 // LinkSigner is who a link names, resolved, and who opened it (the access
@@ -449,6 +450,16 @@ func (s *Service) SignAsSigner(ctx context.Context, ls *LinkSigner, in SignerInp
 			v = strings.TrimSpace(in.Values[strconv.FormatInt(f.ID, 10)])
 			if v == "" {
 				return SignerView{}, ErrMissingValue
+			}
+			// The field's rules, as the PDF's own script would refuse it.
+			if r := rulesOf(f); r != nil {
+				if msg := r.Check(v); msg != "" {
+					name := f.Label
+					if name == "" {
+						name = "A field"
+					}
+					return SignerView{}, fault.Invalid("breaks_rule", name+": "+msg)
+				}
 			}
 			v = truncate(v, 500)
 		}

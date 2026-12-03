@@ -461,6 +461,15 @@ Required with `MAIL_PROVISION_URL`.
 A file holding an API key of an account on that mail server that may
 make, change and delete accounts.
 
+### MAIL_ADMIN_URL
+
+Default: empty (no link).
+
+The address of the mail server's own administration console, such as
+`https://mail.example.org/admin`. Administration, Mailboxes, Domains
+links to it for the server's settings Hearth does not show (spam
+filtering, TLS, the queue, relays).
+
 ## Virus scan
 
 See [Virus scan](virus-scan.md).

@@ -849,6 +849,232 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/mail/domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Hearth Mail's domains, with their DKIM and DNS state */
+        get: operations["admin-mail-overview"];
+        put?: never;
+        /** Add a domain to Hearth Mail */
+        post: operations["admin-mail-domain-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/domains/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove an empty domain */
+        delete: operations["admin-mail-domain-remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/domains/{id}/contents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A domain's mailboxes, groups and lists */
+        get: operations["admin-mail-domain-contents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/domains/{id}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Switch a domain on or off */
+        put: operations["admin-mail-domain-enable"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/domains/{id}/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a group mailbox on a domain */
+        post: operations["admin-mail-group-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/domains/{id}/lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a mailing list on a domain */
+        post: operations["admin-mail-list-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/domains/{id}/mailboxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a mailbox on a domain */
+        post: operations["admin-mail-mailbox-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/domains/{id}/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The DNS records a domain needs */
+        get: operations["admin-mail-domain-records"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a group mailbox's name, quota and aliases */
+        put: operations["admin-mail-group-change"];
+        post?: never;
+        /** Delete a group mailbox and its mail */
+        delete: operations["admin-mail-group-remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/groups/{id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A group mailbox's members */
+        get: operations["admin-mail-group-members"];
+        /** Set a group mailbox's members by address */
+        put: operations["admin-mail-group-members-set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/lists/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a mailing list's name, aliases and recipients */
+        put: operations["admin-mail-list-change"];
+        post?: never;
+        /** Delete a mailing list */
+        delete: operations["admin-mail-list-remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/mailboxes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a mailbox's name, quota and aliases */
+        put: operations["admin-mail-mailbox-change"];
+        post?: never;
+        /** Delete a mailbox and its mail */
+        delete: operations["admin-mail-mailbox-remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/mailboxes/{id}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Give a mailbox a new password */
+        put: operations["admin-mail-mailbox-password"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/mail/provisioning": {
         parameters: {
             query?: never;
@@ -13035,6 +13261,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your Inbox and the list new tasks go to (the Inbox is made if there is none) */
+        get: operations["task-settings"];
+        /** Choose the list new tasks go to when none is named (0: the Inbox) */
+        put: operations["task-settings-set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{list}/{uri}": {
         parameters: {
             query?: never;
@@ -15858,6 +16102,28 @@ export interface components {
             location?: string;
             message: string;
         };
+        FieldRules: {
+            custom?: boolean;
+            /** @enum {string} */
+            dateFormat?: "dd/mm/yyyy" | "mm/dd/yyyy" | "yyyy-mm-dd" | "dd.mm.yyyy" | "dd-mm-yyyy" | "";
+            /** Format: int64 */
+            decimals?: number;
+            earliest?: string;
+            hint?: string;
+            /** @enum {string} */
+            kind: "text" | "number" | "date" | "email" | "pattern";
+            latest?: string;
+            /** Format: double */
+            max?: number;
+            /** Format: int64 */
+            maxChars?: number;
+            /** Format: int64 */
+            maxWords?: number;
+            /** Format: double */
+            min?: number;
+            pattern?: string;
+            required?: boolean;
+        };
         FileItem: {
             /** Format: int64 */
             comments: number;
@@ -16140,6 +16406,13 @@ export interface components {
             salt1: string;
             salt2?: string;
         };
+        HearthUse: {
+            /** Format: date-time */
+            keptUntil?: string;
+            /** @enum {string} */
+            kind: "member" | "kept" | "key";
+            person?: string;
+        };
         HintCheck: {
             allDay?: boolean;
             /** @enum {string} */
@@ -16247,6 +16520,87 @@ export interface components {
             /** Format: date-time */
             lastSeen: string;
             userAgent: string;
+        };
+        HostedAccountChange: {
+            aliases: string[];
+            fullName: string;
+            /** Format: int64 */
+            quotaMb: number;
+        };
+        HostedAlias: {
+            address: string;
+            enabled: boolean;
+        };
+        HostedContents: {
+            groups: components["schemas"]["HostedGroup"][];
+            lists: components["schemas"]["HostedList"][];
+            mailboxes: components["schemas"]["HostedMailbox"][];
+        };
+        HostedDomain: {
+            /** @enum {string} */
+            dkim: "automatic" | "manual";
+            /** Format: int64 */
+            dkimKeys: number;
+            /** @enum {string} */
+            dns: "automatic" | "manual";
+            enabled: boolean;
+            hearth: boolean;
+            id: string;
+            name: string;
+            /** @enum {string} */
+            publish: "manual" | "published" | "pending" | "failed";
+            publishError?: string;
+        };
+        HostedGroup: {
+            address: string;
+            aliases: components["schemas"]["HostedAlias"][];
+            id: string;
+            name: string;
+            /** Format: int64 */
+            quotaMb: number;
+            /** Format: int64 */
+            usedBytes: number;
+        };
+        HostedList: {
+            address: string;
+            aliases: components["schemas"]["HostedAlias"][];
+            id: string;
+            name: string;
+            recipients: string[];
+        };
+        HostedListChange: {
+            aliases: string[];
+            fullName: string;
+            recipients: string[];
+        };
+        HostedMailbox: {
+            address: string;
+            aliases: components["schemas"]["HostedAlias"][];
+            hearth?: components["schemas"]["HearthUse"];
+            id: string;
+            name: string;
+            /** Format: int64 */
+            quotaMb: number;
+            /** Format: int64 */
+            usedBytes: number;
+        };
+        HostedMember: {
+            address: string;
+            id: string;
+        };
+        HostedOverview: {
+            connected: boolean;
+            consoleUrl?: string;
+            domains: components["schemas"]["HostedDomain"][];
+        };
+        HostedRecord: {
+            name: string;
+            type: string;
+            value: string;
+        };
+        HostedRecords: {
+            records: components["schemas"]["HostedRecord"][];
+            zone: string;
         };
         HubMark: {
             anchor: unknown;
@@ -16597,8 +16951,13 @@ export interface components {
         };
         InstallLinkInputBody: {
             /**
+             * @description Which app's build: hearth or talk; none: Hearth's
+             * @enum {string}
+             */
+            app?: "hearth" | "talk";
+            /**
              * Format: int64
-             * @description The iOS build to install; 0 or none: the latest
+             * @description The iOS build to install; 0 or none: the app's latest
              */
             build?: number;
         };
@@ -17120,6 +17479,12 @@ export interface components {
         MailContactsOutputBody: {
             contacts: components["schemas"]["ContactHit"][];
         };
+        MailDomainAddInputBody: {
+            name: string;
+        };
+        MailDomainEnableInputBody: {
+            enabled: boolean;
+        };
         MailDoneOutputBody: {
             done: boolean;
         };
@@ -17140,6 +17505,15 @@ export interface components {
         };
         MailLinkInputBody: {
             path: string;
+        };
+        MailMembersInputBody: {
+            members: string[];
+        };
+        MailMembersOutputBody: {
+            members: components["schemas"]["HostedMember"][];
+        };
+        MailPasswordInputBody: {
+            password: string;
         };
         MailPathInputBody: {
             path: string;
@@ -17507,6 +17881,24 @@ export interface components {
             /** Format: int64 */
             templateId?: number;
         };
+        NewHostedGroup: {
+            fullName: string;
+            name: string;
+            /** Format: int64 */
+            quotaMb: number;
+        };
+        NewHostedList: {
+            fullName: string;
+            name: string;
+            recipients: string[];
+        };
+        NewHostedMailbox: {
+            fullName: string;
+            name: string;
+            password: string;
+            /** Format: int64 */
+            quotaMb: number;
+        };
         NewMark: {
             anchor: unknown;
             /** @enum {string} */
@@ -17566,6 +17958,7 @@ export interface components {
             /** @enum {string} */
             kind: "signature" | "initials" | "date" | "name" | "text";
             label?: string;
+            rules?: components["schemas"]["FieldRules"];
             /** Format: int64 */
             signer: number;
         };
@@ -18047,28 +18440,6 @@ export interface components {
             page: number;
             rect: number[];
         };
-        PDFFieldRules: {
-            custom?: boolean;
-            /** @enum {string} */
-            dateFormat?: "dd/mm/yyyy" | "mm/dd/yyyy" | "yyyy-mm-dd" | "dd.mm.yyyy" | "dd-mm-yyyy" | "";
-            /** Format: int64 */
-            decimals?: number;
-            earliest?: string;
-            hint?: string;
-            /** @enum {string} */
-            kind: "text" | "number" | "date" | "email" | "pattern";
-            latest?: string;
-            /** Format: double */
-            max?: number;
-            /** Format: int64 */
-            maxChars?: number;
-            /** Format: int64 */
-            maxWords?: number;
-            /** Format: double */
-            min?: number;
-            pattern?: string;
-            required?: boolean;
-        };
         PDFFound: {
             /** Format: int64 */
             count: number;
@@ -18222,7 +18593,7 @@ export interface components {
             ranges?: components["schemas"]["PDFTextRange"][];
             rect?: number[];
             required?: boolean;
-            rules?: components["schemas"]["PDFFieldRules"];
+            rules?: components["schemas"]["FieldRules"];
             shrink?: boolean;
             /** Format: double */
             size?: number;
@@ -19282,7 +19653,7 @@ export interface components {
         };
         QuickInputBody: {
             /** Format: int64 */
-            list: number;
+            list?: number;
             task?: components["schemas"]["TaskEdit"];
             text: string;
             zone: string;
@@ -19764,6 +20135,11 @@ export interface components {
             lines: string[];
         };
         Release: {
+            /**
+             * @description Which app: Hearth or Hearth Talk (an entry written without it is Hearth's)
+             * @enum {string}
+             */
+            app: "hearth" | "talk";
             /**
              * Format: int64
              * @description The build number, rising with every release of a platform
@@ -20383,6 +20759,7 @@ export interface components {
             id: number;
             kind: string;
             label?: string;
+            rules?: components["schemas"]["FieldRules"];
             /** Format: int64 */
             signerId: number;
             value?: string;
@@ -22103,8 +22480,11 @@ export interface components {
             etag?: string;
         };
         TaskCreateInputBody: {
-            /** Format: int64 */
-            list: number;
+            /**
+             * Format: int64
+             * @description 0 or left out: your default list (the Inbox unless you chose another)
+             */
+            list?: number;
             task: components["schemas"]["TaskEdit"];
         };
         TaskEdit: {
@@ -22144,6 +22524,21 @@ export interface components {
         TaskSectionsInputBody: {
             renamed?: components["schemas"]["Item"][];
             sections: string[];
+        };
+        TaskSettings: {
+            /** Format: int64 */
+            chosen: number;
+            /** Format: int64 */
+            defaultList: number;
+            /** Format: int64 */
+            inbox: number;
+        };
+        TaskSettingsInputBody: {
+            /**
+             * Format: int64
+             * @description A task list's id; 0 for the Inbox
+             */
+            defaultList: number;
         };
         TaskUpdateInputBody: {
             /** @description The version you edited; empty to overwrite */
@@ -24546,6 +24941,580 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MailTestAnswer"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostedOverview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-domain-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailDomainAddInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostedDomain"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-domain-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-domain-contents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostedContents"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-domain-enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailDomainEnableInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-group-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewHostedGroup"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostedGroup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-list-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewHostedList"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostedList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-mailbox-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewHostedMailbox"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostedMailbox"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-domain-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostedRecords"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-group-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostedAccountChange"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-group-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-group-members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailMembersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-group-members-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailMembersInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-list-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostedListChange"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-list-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-mailbox-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostedAccountChange"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-mailbox-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-mailbox-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailPasswordInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -52366,6 +53335,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "task-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "task-settings-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskSettingsInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskSettings"];
                 };
             };
             /** @description Error */

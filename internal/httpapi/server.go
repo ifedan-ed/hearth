@@ -46,6 +46,7 @@ import (
 	"hearth/internal/index/filesrc"
 	"hearth/internal/jobs"
 	"hearth/internal/linkupload"
+	"hearth/internal/mailadmin"
 	"hearth/internal/mailapp"
 	"hearth/internal/mailprov"
 	"hearth/internal/mounts"
@@ -154,17 +155,19 @@ type Server struct {
 	sso *sso.Service
 	// mailprov makes new members' Hearth Mail mailboxes.
 	mailprov *mailprov.Service
-	files    *files.Service
-	mounts   *mounts.Service
-	jobs     *jobs.Runner
-	shares   *shares.Service
-	elinks   *elinks.Service
-	pim      *pim.Service
-	mail     *mailapp.Service
-	spaces   *spaces.Service
-	tables   *tables.Service
-	archives *archives.Service
-	links    *linkupload.Service
+	// mailadmin administers Hearth Mail (domains, mailboxes, groups, lists).
+	mailadmin *mailadmin.Service
+	files     *files.Service
+	mounts    *mounts.Service
+	jobs      *jobs.Runner
+	shares    *shares.Service
+	elinks    *elinks.Service
+	pim       *pim.Service
+	mail      *mailapp.Service
+	spaces    *spaces.Service
+	tables    *tables.Service
+	archives  *archives.Service
+	links     *linkupload.Service
 	// notebook is Notes (internal/notes); notes is the notifications.
 	notebook   *notes.Service
 	notes      *notifications.Service
@@ -211,11 +214,13 @@ type Deps struct {
 	SSO *sso.Service
 	// MailProv makes new members' Hearth Mail mailboxes (internal/mailprov).
 	MailProv *mailprov.Service
-	Teams    *teams.Service
-	Theming  *theming.Service
-	Dictate  *dictate.Service
-	Reader   *reader.Service
-	Office   *office.Service
+	// MailAdmin administers Hearth Mail (internal/mailadmin).
+	MailAdmin *mailadmin.Service
+	Teams     *teams.Service
+	Theming   *theming.Service
+	Dictate   *dictate.Service
+	Reader    *reader.Service
+	Office    *office.Service
 	// Proofing is the LanguageTool client (nil: not set up).
 	Proofing *proofing.Client
 	// ProfileSigner is the profile signer's client (nil: not set up).
@@ -288,7 +293,7 @@ type Deps struct {
 
 // New builds the API on mux.
 func New(mux *http.ServeMux, d Deps) *Server {
-	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, photos: d.Photos, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, tables: d.Tables, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
+	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, photos: d.Photos, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, tables: d.Tables, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
 		hub: d.Hub, scanner: d.ScanWatch, errors: d.ClientErrors, log: d.Log, cookieName: CookieName(d.Config),
 		feed: d.Feed, draining: d.Draining}
 	s.releases = appreleases.New(d.Config.AppReleasesDir)
@@ -316,6 +321,7 @@ func New(mux *http.ServeMux, d Deps) *Server {
 	s.registerSCIMAdmin()
 	s.registerSSO()
 	s.registerMailProvisioning()
+	s.registerMailAdmin()
 	s.registerAdminSpaces()
 	s.registerMounts()
 	s.registerJobs()

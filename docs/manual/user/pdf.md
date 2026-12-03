@@ -409,7 +409,10 @@ Certificates (in Signing) holds the certificate your signatures use:
 6. Under Fields, choose who a field is For and which Field (Signature,
    Initials, Date, Name or Text), then click on the page to place it.
    Drag a placed field to move it; select it to give it to another signer
-   or Remove it.
+   or Remove it. A Text field also takes a Name, which the signer sees,
+   and a Content: Any text, Number, Date, Email or Pattern, with its
+   limits. The signer cannot sign until the answer fits, and the rules
+   go into the PDF with the field.
 7. Click Send. It is available once every signer has a signature field.
 
 ![Request signatures: the signers on the left, the fields on the pages.](../images/pdf-request.png)
