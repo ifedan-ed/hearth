@@ -975,6 +975,15 @@ type MailBlob struct {
 	ExpiresAt time.Time
 }
 
+type MailDevicePassword struct {
+	ID            int64
+	AppPasswordID *int64
+	Address       string
+	RemoteAccount string
+	CredentialID  string
+	CreatedAt     time.Time
+}
+
 type MailIndexAccount struct {
 	AccountID    int64
 	UserID       int64
@@ -1022,6 +1031,7 @@ type MailProvisioning struct {
 	QuotaMb       int32
 	RetentionDays int32
 	UpdatedAt     time.Time
+	MailInProfile bool
 }
 
 type MailSignature struct {
@@ -1517,6 +1527,7 @@ type PushDevice struct {
 	ApnsEnvironment *string
 	CreatedAt       time.Time
 	LastUsedAt      time.Time
+	Kind            string
 }
 
 type ReaderBookmark struct {

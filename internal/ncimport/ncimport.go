@@ -211,6 +211,11 @@ func (r *run) list(ctx context.Context) error {
 			r.rep.Available = append(r.rep.Available, importkit.Listed{Kind: kind, Name: coll.Name, Items: len(objs)})
 		}
 	}
+	// A source without notes or files (the mail server's) lists only its
+	// calendars and address books.
+	if r.src.Notes() == nil {
+		return nil
+	}
 	ns, err := r.src.Notes().Notes(ctx)
 	switch {
 	case errors.Is(err, ErrNoNotesApp):
@@ -219,6 +224,9 @@ func (r *run) list(ctx context.Context) error {
 		return fmt.Errorf("listing notes: %w", err)
 	default:
 		r.rep.Available = append(r.rep.Available, importkit.Listed{Kind: kindNote, Name: "Notes", Items: len(ns)})
+	}
+	if r.src.Files() == nil {
+		return nil
 	}
 	return r.topFolders(ctx)
 }

@@ -2268,6 +2268,14 @@ server address alone, with your username and an app password:
   that lasts ten minutes, on Android as a system account with no other
   app needed. Revoking that app password (in the app or in Settings)
   disconnects them.
+- With Mail in phone profiles on (Administration, Mailboxes), the
+  profile also sets up the phone's Mail app with the person's Hearth Mail
+  mailboxes over Exchange ActiveSync (push): the app lists the mailboxes
+  they have in Hearth that live on Hearth Mail, their own ticked, and
+  each one chosen gets an app password of its own on the mail server.
+  Downloading again with another choice replaces the installed profile.
+  Revoking the profile's app password revokes its mail passwords too.
+  Other mailboxes (Gmail and the like) are never put in the profile.
 - The profile is signed when the server runs the profile signer (below),
   so iOS and macOS show it as Verified with the server's name instead of
   Unsigned.
@@ -2679,6 +2687,20 @@ hearth import nextcloud --url https://cloud.example.org --nc-user alice \
 - Inside the container: `docker exec -i hearth /hearth import nextcloud
   ... --password-file /dev/stdin < app-password.txt`.
 
+## Importing from the old mail server
+
+`hearth import mailserver` copies one mail account's calendars and
+contacts from the mail server that ran before Hearth Mail (it kept
+CalDAV and CardDAV of its own under `/dav/`; Hearth Mail keeps none)
+into one Hearth account, with the same copier as the Nextcloud import.
+The mail server is only read; empty calendars and address books are
+left out; running it again copies only what changed.
+
+```
+docker exec -i hearth /hearth import mailserver --url https://mail.example.org \
+  --account ada@example.org --password-file /dev/stdin --user ada --copy < password.txt
+```
+
 ## Importing from Immich
 
 `hearth import immich` copies one Immich account's photos and videos into
@@ -3021,6 +3043,7 @@ every mistake named.
 | CONFIRM_MINUTES | 30 | How long a password confirmation lasts |
 | APP_SESSION_IDLE_DAYS | 180 | The phone app's sign-in ends after this long unused; in use it never ends |
 | PUSH_APNS_KEY_FILE, PUSH_APNS_KEY_ID, PUSH_APNS_TEAM_ID, PUSH_APNS_TOPIC | empty (iPhone push off) | Apple's push service: the team's .p8 key (a file), its key ID, the team ID and the app's bundle ID; set all or none |
+| PUSH_APNS_VOIP_TOPIC | empty (calls ring only an open iPhone app) | Hearth Talk's VoIP topic (its bundle ID and `.voip`), for calls that ring a closed iPhone; needs the other PUSH_APNS_* settings |
 | PUSH_FCM_SERVICE_ACCOUNT_FILE | empty (Android push off) | A Google service account's JSON key for Firebase Cloud Messaging |
 | NATIVE_MIN_BUILD_IOS, NATIVE_MIN_BUILD_MACOS, NATIVE_MIN_BUILD_ANDROID | 0 (any) | The oldest build of each native app the API still serves (the iPad app counts as iOS); an older one is answered 426 `app_update_required` |
 | APP_RELEASES_DIR | (none: no builds served) | The folder of Hearth's own native app builds (index.json, the updater's signed manifests, the builds), read only; an absolute path |
@@ -3234,6 +3257,9 @@ hearth audit verify [--file EXPORT.jsonl]
 hearth import nextcloud --url URL --nc-user ID --password-file FILE --user NAME --copy
       [--calendars] [--contacts] [--notes] [--files PATH]... [--max-bytes N] [--dry-run] [--report FILE]
                                  copy a Nextcloud account into a Hearth account
+hearth import mailserver --url URL --account ADDRESS --password-file FILE --user NAME --copy [--dry-run]
+                                 copy a mail account's calendars and contacts from the
+                                 old mail server's DAV into a Hearth account
                                  ("Importing from Nextcloud")
 hearth import immich --url URL --key-file FILE --user NAME [--copy] [--albums] [--people]
       [--max-bytes N] [--dry-run] [--report FILE]

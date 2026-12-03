@@ -1,7 +1,9 @@
 // Package mobileconfig writes the Apple configuration profile that sets
 // up an iPhone's, iPad's or Mac's own Contacts, Calendar and Reminders
 // against Hearth's CardDAV and CalDAV (the native app's "Contacts and
-// calendars" setting; internal/httpapi davaccounts.go). It is pure: the
+// calendars" setting; internal/httpapi davaccounts.go), and, when the
+// person has a Hearth Mail mailbox and mail in profiles is on, its Mail
+// app against that mailbox over Exchange ActiveSync (push). It is pure: the
 // caller gives the server's address, the account and the app password,
 // and gets the profile's bytes, an unsigned XML property list.
 //
@@ -36,6 +38,22 @@ type DAVProfile struct {
 	Password string
 	// AppPasswordID is the app password's id, the seed of the UUIDs.
 	AppPasswordID int64
+	// Mail is the Hearth Mail mailboxes the person chose, each an
+	// Exchange ActiveSync account (push, the phone's own Mail app); none:
+	// the profile carries contacts and calendars only.
+	Mail []Exchange
+}
+
+// Exchange is a Hearth Mail mailbox for the profile's Exchange
+// ActiveSync account. Only mail is switched on in it: contacts and
+// calendars come from Hearth's CardDAV and CalDAV accounts beside it.
+type Exchange struct {
+	// Host is Hearth Mail's host name (it serves ActiveSync over HTTPS).
+	Host string
+	// Email is the mailbox's address, also its sign-in name.
+	Email string
+	// Password is an app password of the mailbox made for this profile.
+	Password string
 }
 
 // MediaType is what the profile is served as; Safari offers to install
@@ -125,8 +143,36 @@ func DAV(p DAVProfile) ([]byte, error) {
 			{"PayloadDisplayName", p.Name + " " + map[string]string{"CardDAV": "contacts", "CalDAV": "calendars"}[kind]},
 		}
 	}
+	content := []any{account("CardDAV", "com.apple.carddav.account"), account("CalDAV", "com.apple.caldav.account")}
+	for _, m := range p.Mail {
+		if m.Host == "" || m.Email == "" || m.Password == "" {
+			return nil, fmt.Errorf("mobileconfig: mail without a host, address or password")
+		}
+		// Each mailbox's identifier and UUID name its address: the same
+		// choice gives the same payloads, so a new download replaces them.
+		content = append(content, dict{
+			{"EmailAddress", m.Email},
+			{"Host", m.Host},
+			{"SSL", true},
+			{"UserName", m.Email},
+			{"Password", m.Password},
+			// Mail only: Hearth's CardDAV and CalDAV accounts above carry
+			// contacts, calendars and tasks, so the Exchange account must
+			// not show them a second time.
+			{"EnableMail", true},
+			{"EnableContacts", false},
+			{"EnableCalendars", false},
+			{"EnableReminders", false},
+			{"EnableNotes", false},
+			{"PayloadType", "com.apple.eas.account"},
+			{"PayloadVersion", 1},
+			{"PayloadIdentifier", id + ".mail." + strings.ToLower(m.Email)},
+			{"PayloadUUID", stableUUID(e.host, p.AppPasswordID, "Exchange "+strings.ToLower(m.Email))},
+			{"PayloadDisplayName", m.Email},
+		})
+	}
 	root := dict{
-		{"PayloadContent", []any{account("CardDAV", "com.apple.carddav.account"), account("CalDAV", "com.apple.caldav.account")}},
+		{"PayloadContent", content},
 		{"PayloadDisplayName", p.Name},
 		{"PayloadIdentifier", id},
 		{"PayloadType", "Configuration"},

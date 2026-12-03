@@ -37,16 +37,73 @@ could be copied, with the sizes of the top-level folders.
   --dry-run        say what would be copied, write nothing
   --report FILE    also write the report as JSON to FILE`
 
-// importCommand is `hearth import nextcloud` (internal/ncimport) and
-// `hearth import immich` (immich.go, internal/photoimport).
+const mailServerUsage = `usage: hearth import mailserver --url URL --account ADDRESS --password-file FILE --user HEARTH_USER --copy [--dry-run]
+
+Copies one mail account's calendars and contacts from the mail server
+(the CalDAV and CardDAV the server before Hearth Mail kept, under /dav/)
+into one Hearth account, before the switch to Hearth Mail, which keeps
+none. The mail server is only read. Empty calendars and address books
+are left out; a second run copies only what changed.
+
+  --url            the mail server's address (https://mail.example.org)
+  --account        the mail account's address (its sign-in name)
+  --password-file  a file holding that account's password or an app
+                   password of it (/dev/stdin to give it on standard input)
+  --user           the Hearth account to copy into
+  --copy           copy (the one mode there is)
+  --dry-run        say what would be copied, write nothing`
+
+// importCommand is `hearth import nextcloud` (internal/ncimport),
+// `hearth import mailserver` (the same importer, the mail server's DAV)
+// and `hearth import immich` (immich.go, internal/photoimport).
 func importCommand(args []string) error {
 	switch {
 	case len(args) > 0 && args[0] == "nextcloud":
 		return importNextcloud(args[1:])
+	case len(args) > 0 && args[0] == "mailserver":
+		return importMailServer(args[1:])
 	case len(args) > 0 && args[0] == "immich":
 		return importImmich(args[1:])
 	}
-	return errors.New(importUsage + "\n\n" + immichUsage)
+	return errors.New(importUsage + "\n\n" + mailServerUsage + "\n\n" + immichUsage)
+}
+
+// importMailServer is `hearth import mailserver`: the account's calendars
+// and contacts from the mail server's DAV, through the Nextcloud
+// importer's copier (its ledger makes a rerun copy only what changed).
+func importMailServer(args []string) error {
+	fl := flag.NewFlagSet("import mailserver", flag.ContinueOnError)
+	fl.Usage = func() { fmt.Fprintln(fl.Output(), mailServerUsage) }
+	base := fl.String("url", "", "")
+	account := fl.String("account", "", "")
+	passFile := fl.String("password-file", "", "")
+	user := fl.String("user", "", "")
+	copyMode := fl.Bool("copy", false, "")
+	opt := ncimport.Options{Calendars: true, Contacts: true}
+	fl.BoolVar(&opt.DryRun, "dry-run", false, "")
+	if err := fl.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	switch {
+	case fl.NArg() > 0:
+		return fmt.Errorf("unexpected %q\n%s", fl.Arg(0), mailServerUsage)
+	case *base == "" || *account == "" || *passFile == "" || *user == "":
+		return errors.New("--url, --account, --password-file and --user are all needed\n" + mailServerUsage)
+	case !*copyMode:
+		return errors.New("--copy is needed (the one mode there is)\n" + mailServerUsage)
+	}
+	secret, err := readSecret("--password-file", *passFile)
+	if err != nil {
+		return err
+	}
+	client, err := ncimport.NewClient(*base, *account, secret, ncimport.Parallel, nil)
+	if err != nil {
+		return err
+	}
+	return runImport(ncimport.NewMailServer(client), *user, opt, "")
 }
 
 // importNextcloud is `hearth import nextcloud`.
@@ -96,6 +153,12 @@ func importNextcloud(args []string) error {
 	if err != nil {
 		return err
 	}
+	return runImport(ncimport.NewNextcloud(client), *user, opt, *reportFile)
+}
+
+// runImport copies src into the Hearth account named user and prints the
+// report (also as JSON to reportFile when one is given).
+func runImport(src ncimport.Source, user string, opt ncimport.Options, reportFile string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	a, err := openApp(ctx)
@@ -105,9 +168,9 @@ func importNextcloud(args []string) error {
 	if err != nil {
 		return err
 	}
-	u, err := a.Users.ByUsername(ctx, *user)
+	u, err := a.Users.ByUsername(ctx, user)
 	if f, ok := fault.As(err); ok && f.Status == 404 {
-		return fmt.Errorf("no Hearth account %q", *user)
+		return fmt.Errorf("no Hearth account %q", user)
 	}
 	if err != nil {
 		return err
@@ -120,12 +183,12 @@ func importNextcloud(args []string) error {
 		storageDir = a.Config.Storage.Dir
 	}
 	im := ncimport.New(ncimport.Deps{Pool: a.Pool, PIM: a.PIM, Files: a.Files, Notes: a.Notes, Log: a.Log, StorageDir: storageDir})
-	rep, runErr := im.Run(ctx, ncimport.NewNextcloud(client), ncimport.Account{ID: u.ID, Username: u.Username, Email: u.Email,
+	rep, runErr := im.Run(ctx, src, ncimport.Account{ID: u.ID, Username: u.Username, Email: u.Email,
 		DisplayName: u.DisplayName}, opt)
 	if rep != nil {
 		rep.WriteText(os.Stdout)
-		if *reportFile != "" {
-			if err := writeJSON(*reportFile, rep); err != nil {
+		if reportFile != "" {
+			if err := writeJSON(reportFile, rep); err != nil {
 				return err
 			}
 		}

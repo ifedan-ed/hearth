@@ -45,11 +45,18 @@ func (q *Queries) DeletePushDevicesOfSession(ctx context.Context, sessionID stri
 }
 
 const listPushDevices = `-- name: ListPushDevices :many
-SELECT id, user_id, session_id, platform, token, apns_environment, created_at, last_used_at FROM push_devices WHERE user_id = $1 ORDER BY id
+SELECT id, user_id, session_id, platform, token, apns_environment, created_at, last_used_at, kind FROM push_devices WHERE user_id = $1 AND kind = $2 ORDER BY id
 `
 
-func (q *Queries) ListPushDevices(ctx context.Context, userID int64) ([]PushDevice, error) {
-	rows, err := q.db.Query(ctx, listPushDevices, userID)
+type ListPushDevicesParams struct {
+	UserID int64
+	Kind   string
+}
+
+// A person's phones of one kind: alert tokens for notifications, voip
+// tokens for calls.
+func (q *Queries) ListPushDevices(ctx context.Context, arg ListPushDevicesParams) ([]PushDevice, error) {
+	rows, err := q.db.Query(ctx, listPushDevices, arg.UserID, arg.Kind)
 	if err != nil {
 		return nil, err
 	}
@@ -66,6 +73,7 @@ func (q *Queries) ListPushDevices(ctx context.Context, userID int64) ([]PushDevi
 			&i.ApnsEnvironment,
 			&i.CreatedAt,
 			&i.LastUsedAt,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -87,11 +95,11 @@ func (q *Queries) TouchPushDevice(ctx context.Context, id int64) error {
 }
 
 const upsertPushDevice = `-- name: UpsertPushDevice :one
-INSERT INTO push_devices (user_id, session_id, platform, token, apns_environment)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO push_devices (user_id, session_id, platform, token, apns_environment, kind)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, session_id = EXCLUDED.session_id,
-    platform = EXCLUDED.platform, apns_environment = EXCLUDED.apns_environment, last_used_at = now()
-RETURNING id, user_id, session_id, platform, token, apns_environment, created_at, last_used_at
+    platform = EXCLUDED.platform, apns_environment = EXCLUDED.apns_environment, kind = EXCLUDED.kind, last_used_at = now()
+RETURNING id, user_id, session_id, platform, token, apns_environment, created_at, last_used_at, kind
 `
 
 type UpsertPushDeviceParams struct {
@@ -100,6 +108,7 @@ type UpsertPushDeviceParams struct {
 	Platform        string
 	Token           string
 	ApnsEnvironment *string
+	Kind            string
 }
 
 // A token moves to whoever registers it last: a phone signed into another
@@ -111,6 +120,7 @@ func (q *Queries) UpsertPushDevice(ctx context.Context, arg UpsertPushDevicePara
 		arg.Platform,
 		arg.Token,
 		arg.ApnsEnvironment,
+		arg.Kind,
 	)
 	var i PushDevice
 	err := row.Scan(
@@ -122,6 +132,7 @@ func (q *Queries) UpsertPushDevice(ctx context.Context, arg UpsertPushDevicePara
 		&i.ApnsEnvironment,
 		&i.CreatedAt,
 		&i.LastUsedAt,
+		&i.Kind,
 	)
 	return i, err
 }

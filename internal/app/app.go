@@ -809,7 +809,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	})
 	if cfg.Talk.Enabled {
 		a.Talk = talk.New(talk.Deps{Pool: a.Pool, KV: a.KV, Box: box, Hub: a.Hub, SealedCopyDefault: cfg.Talk.SealedCopyDefault,
-			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Jobs: a.Jobs, Log: a.Log})
+			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Log: a.Log})
 		// A file's chat keeps only those who can read the file.
 		fileaccess.New(a.Pool, a.Talk, a.Files, a.Jobs, a.Log).Register()
 		a.registerTalkJobs()
@@ -1340,7 +1340,8 @@ func (p *previews) Generate(ctx context.Context, mime string, src files.PreviewS
 func openPush(c config.Push, pool *pgxpool.Pool, sessions *session.Store, themes *theming.Service, log *slog.Logger) (*push.Service, error) {
 	d := push.Deps{Pool: pool, Sessions: sessions, Theming: themes, Log: log}
 	if c.APNsKey != "" {
-		a, err := push.NewAPNs(push.APNsConfig{Key: c.APNsKey, KeyID: c.APNsKeyID, TeamID: c.APNsTeamID, Topic: c.APNsTopic})
+		a, err := push.NewAPNs(push.APNsConfig{Key: c.APNsKey, KeyID: c.APNsKeyID, TeamID: c.APNsTeamID, Topic: c.APNsTopic,
+			VoIPTopic: c.APNsVoIPTopic})
 		if err != nil {
 			return nil, err
 		}

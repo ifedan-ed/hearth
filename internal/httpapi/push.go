@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 
@@ -18,6 +19,10 @@ type pushDevice struct {
 		// Environment is required for an iPhone (which APNs service its
 		// build's tokens belong to) and must be left out for Android.
 		Environment string `json:"environment,omitempty" enum:"production,development" doc:"iOS only: production (App Store, TestFlight, ad hoc builds) or development"`
+		// Kind: alert (notifications, the default) or voip (Hearth Talk's
+		// calls: the PushKit token on an iPhone, the Talk app's FCM token
+		// on Android).
+		Kind string `json:"kind,omitempty" enum:"alert,voip" default:"alert" doc:"alert: notifications; voip: calls ringing Hearth Talk (the PushKit token on iOS)"`
 	}
 }
 
@@ -54,7 +59,7 @@ func (s *Server) registerPush() {
 			if err != nil {
 				return nil, err
 			}
-			return nil, s.push.Register(ctx, p.User.ID, p.Session.ID, in.Body.Platform, in.Body.Token, in.Body.Environment)
+			return nil, s.push.Register(ctx, p.User.ID, p.Session.ID, in.Body.Platform, in.Body.Token, in.Body.Environment, cmp.Or(in.Body.Kind, push.KindAlert))
 		})
 	register(s, huma.Operation{OperationID: "push-unregister", Method: http.MethodDelete, Path: "/push/devices", Tags: tags,
 		Summary: "Stop push notifications to this phone", DefaultStatus: 204}, Browser,

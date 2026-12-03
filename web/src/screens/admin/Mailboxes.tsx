@@ -58,6 +58,11 @@ export function Mailboxes() {
         <Field label="Keep a deleted member's mail (days)" type="number" inputMode="numeric" min={0} max={3650} value={f.retentionDays}
           onChange={(e) => set({ retentionDays: Math.max(0, Math.min(3650, Math.floor(Number(e.target.value) || 0))) })} />
       </div>
+      <div className="setting">
+        <span className="setting-label"><strong>Mail in phone profiles</strong></span>
+        <Switch label="Mail in phone profiles" checked={!!f.mailInProfile} disabled={!st.connected}
+          onChange={(mailInProfile) => set({ mailInProfile })} />
+      </div>
       <ErrorText error={save.error} />
       <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
     </form>

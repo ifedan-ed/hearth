@@ -1,10 +1,16 @@
 package mailprov_test
 
 import (
+	"bufio"
 	"context"
+	"crypto/tls"
 	"errors"
+	"fmt"
+	"net"
 	"os"
+	"strings"
 	"testing"
+	"time"
 
 	"hearth/internal/mailprov"
 )
@@ -63,6 +69,44 @@ func TestClient(t *testing.T) {
 	}
 }
 
+// TestAppPasswords: a device's own password on an account, made by the
+// management key, signs in to IMAP while the account's password stays;
+// revoked, it no longer does, and revoking it again is fine.
+func TestAppPasswords(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	dom, err := c.DomainID(ctx, "example.org")
+	if err != nil || dom == "" {
+		t.Fatalf("domain: %q %v", dom, err)
+	}
+	id, err := c.Create(ctx, mailprov.Account{Name: "prov.apppw", DomainID: dom, Password: "Aa1!a-long-password-here",
+		ExternalID: "hearth:999011", Description: "App Password Test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Destroy(context.Background(), id) })
+	ap, err := c.CreateAppPassword(ctx, id, "Dan's iPhone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("app password %s, secret of %d characters", ap.ID, len(ap.Secret))
+	if !imapLogin(t, "prov.apppw@example.org", "Aa1!a-long-password-here") {
+		t.Fatal("the account's password does not sign in")
+	}
+	if !imapLogin(t, "prov.apppw@example.org", ap.Secret) {
+		t.Fatal("the app password does not sign in")
+	}
+	if err := c.RevokeAppPassword(ctx, id, ap.ID); err != nil {
+		t.Fatal(err)
+	}
+	if imapLogin(t, "prov.apppw@example.org", ap.Secret) {
+		t.Fatal("a revoked app password still signs in")
+	}
+	if err := c.RevokeAppPassword(ctx, id, ap.ID); err != nil {
+		t.Fatalf("revoking again: %v", err)
+	}
+}
+
 func TestLocalPart(t *testing.T) {
 	for _, c := range []struct{ pattern, name, user, want string }{
 		{"first.last", "Ada Lovelace", "ada", "ada.lovelace"},
@@ -114,5 +158,55 @@ func TestHolds(t *testing.T) {
 	}
 	if err := c.Destroy(ctx, id); err != nil {
 		t.Fatalf("destroyed after the release: %v", err)
+	}
+}
+
+// imapLogin says whether the throwaway server's IMAP takes the user and
+// password (LOGIN over its plain test port).
+func imapLogin(t *testing.T, user, password string) bool {
+	t.Helper()
+	addr := os.Getenv("MAIL_TEST_IMAP")
+	if addr == "" {
+		t.Skip("needs the throwaway mail server's IMAP")
+	}
+	conn, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
+	r := bufio.NewReader(conn)
+	if _, err := r.ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	// The server takes no LOGIN in the clear: STARTTLS first, as a phone
+	// does (the test server's certificate is its own).
+	fmt.Fprintf(conn, "a0 STARTTLS\r\n")
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(line, "a0 ") {
+			if !strings.HasPrefix(line, "a0 OK") {
+				t.Fatalf("STARTTLS: %s", line)
+			}
+			break
+		}
+	}
+	tc := tls.Client(conn, &tls.Config{InsecureSkipVerify: true}) //nolint:gosec // the throwaway server's own certificate
+	conn = tc
+	r = bufio.NewReader(tc)
+	quote := func(s string) string { return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"` }
+	fmt.Fprintf(conn, "a1 LOGIN %s %s\r\n", quote(user), quote(password))
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(line, "a1 ") {
+			t.Logf("IMAP LOGIN %s: %s", user, strings.TrimSpace(line))
+			return strings.HasPrefix(line, "a1 OK")
+		}
 	}
 }

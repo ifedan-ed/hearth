@@ -1030,6 +1030,13 @@ Required with `PUSH_APNS_KEY_FILE`.
 
 The app's bundle ID.
 
+### PUSH_APNS_VOIP_TOPIC
+
+Default: empty (calls do not ring a closed iPhone).
+
+Hearth Talk's VoIP topic: its bundle ID followed by `.voip`. Needs the
+other `PUSH_APNS_*` settings.
+
 ### PUSH_FCM_SERVICE_ACCOUNT_FILE
 
 Default: empty (no Android push).

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -127,7 +128,7 @@ func TestDAVProfile(t *testing.T) {
 		want := map[string]any{
 			kind + "AccountDescription": "Hearth", kind + "HostName": "cloud.example.com", kind + "Port": 443, kind + "UseSSL": true,
 			kind + "Username": "dan", kind + "Password": "ABCDE-FGHIJ", kind + "PrincipalURL": "/remote.php/dav/principals/users/dan/",
-			"PayloadType": map[string]string{"CardDAV": "com.apple.carddav.account", "CalDAV": "com.apple.caldav.account"}[kind],
+			"PayloadType":    map[string]string{"CardDAV": "com.apple.carddav.account", "CalDAV": "com.apple.caldav.account"}[kind],
 			"PayloadVersion": 1,
 		}
 		for k, v := range want {
@@ -197,5 +198,44 @@ func TestDAVProfileStableUUIDs(t *testing.T) {
 		if a[i] != b[i] || a[i] == c[i] {
 			t.Fatalf("uuids %v %v %v", a, b, c)
 		}
+	}
+}
+
+// Each chosen mailbox is an Exchange account with mail on and contacts,
+// calendars, reminders and notes off (the DAV accounts carry those), named
+// by its address, so the same choice replaces the same payloads.
+func TestDAVProfileMail(t *testing.T) {
+	mail := []Exchange{{Host: "mail.example.com", Email: "dan@example.com", Password: "pw-1"},
+		{Host: "mail.example.com", Email: "Office@example.com", Password: "pw-2"}}
+	raw, err := DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "ABCDE",
+		AppPasswordID: 7, Mail: mail})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := parse(t, raw)["PayloadContent"].([]any)
+	if len(content) != 4 {
+		t.Fatalf("payloads: %d", len(content))
+	}
+	for i, m := range mail {
+		c := content[2+i].(map[string]any)
+		want := map[string]any{"PayloadType": "com.apple.eas.account", "EmailAddress": m.Email, "UserName": m.Email,
+			"Host": "mail.example.com", "SSL": true, "Password": m.Password, "EnableMail": true, "EnableContacts": false,
+			"EnableCalendars": false, "EnableReminders": false, "EnableNotes": false, "PayloadDisplayName": m.Email,
+			"PayloadIdentifier": "com.example.cloud.dav.dan.mail." + strings.ToLower(m.Email)}
+		for k, v := range want {
+			if c[k] != v {
+				t.Errorf("mailbox %d %s = %v, want %v", i, k, c[k], v)
+			}
+		}
+		if !uuidShape.MatchString(c["PayloadUUID"].(string)) {
+			t.Errorf("mailbox %d UUID %v", i, c["PayloadUUID"])
+		}
+	}
+	if content[2].(map[string]any)["PayloadUUID"] == content[3].(map[string]any)["PayloadUUID"] {
+		t.Error("two mailboxes share a UUID")
+	}
+	if _, err := DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "x",
+		Mail: []Exchange{{Host: "mail.example.com", Email: "dan@example.com"}}}); err == nil {
+		t.Error("a mailbox without its password was written")
 	}
 }

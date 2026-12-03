@@ -60,7 +60,10 @@ type ProvisioningSettings struct {
 	QuotaMB int `json:"quotaMb" minimum:"0" maximum:"10485760"`
 	// RetentionDays: how long a deleted member's mail is kept (locked)
 	// before it is deleted; 0: deleted with the account.
-	RetentionDays int       `json:"retentionDays" minimum:"0" maximum:"3650"`
+	RetentionDays int `json:"retentionDays" minimum:"0" maximum:"3650"`
+	// MailInProfile: the phone profile offers the person's Hearth Mail
+	// mailboxes as Exchange ActiveSync accounts (profilemail.go).
+	MailInProfile bool      `json:"mailInProfile,omitempty" required:"false"`
 	UpdatedAt     time.Time `json:"updatedAt,omitzero" readOnly:"true"`
 }
 
@@ -96,6 +99,9 @@ func New(d Deps) *Service { return &Service{d: d} }
 const (
 	kindProvision = "mail.provision"
 	kindRetained  = "mail.retained"
+	// kindDeviceSweep revokes the mailbox passwords of profiles whose
+	// Hearth app password is gone (profilemail.go).
+	kindDeviceSweep = "mail.device-sweep"
 )
 
 // RegisterJobs gives the scheduler the provisioning and the hourly
@@ -112,6 +118,9 @@ func (s *Service) RegisterJobs(r *jobs.Runner) {
 	}})
 	r.Register(jobs.Kind{Name: kindRetained, Every: time.Hour, Timeout: 10 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 		return s.Retained(ctx)
+	}})
+	r.Register(jobs.Kind{Name: kindDeviceSweep, Every: 5 * time.Minute, Timeout: 2 * time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		return s.SweepDevicePasswords(ctx)
 	}})
 	s.registerHoldJobs(r)
 }
@@ -141,7 +150,7 @@ func (s *Service) Get(ctx context.Context) (ProvisioningSettings, ProvisioningSt
 		return ProvisioningSettings{Pattern: PatternFirstLast, RetentionDays: 30}, st, nil
 	}
 	return ProvisioningSettings{Enabled: row.Enabled, Domain: row.Domain, Pattern: row.Pattern, QuotaMB: int(row.QuotaMb),
-		RetentionDays: int(row.RetentionDays), UpdatedAt: row.UpdatedAt}, st, nil
+		RetentionDays: int(row.RetentionDays), MailInProfile: row.MailInProfile, UpdatedAt: row.UpdatedAt}, st, nil
 }
 
 var (
@@ -182,8 +191,12 @@ func (s *Service) Save(ctx context.Context, actor audit.Actor, in ProvisioningSe
 			}
 			return err
 		}
+		if err := q.SetMailInProfile(ctx, in.MailInProfile); err != nil {
+			return err
+		}
 		return audit.Record(ctx, q, actor, audit.MailProvisioningChanged, audit.Target{Type: "mail", Name: in.Domain},
-			map[string]any{"enabled": in.Enabled, "pattern": in.Pattern, "quotaMb": in.QuotaMB, "retentionDays": in.RetentionDays})
+			map[string]any{"enabled": in.Enabled, "pattern": in.Pattern, "quotaMb": in.QuotaMB, "retentionDays": in.RetentionDays,
+				"mailInProfile": in.MailInProfile})
 	})
 	if err != nil {
 		return ProvisioningSettings{}, err

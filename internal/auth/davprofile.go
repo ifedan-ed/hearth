@@ -63,6 +63,9 @@ type davProfileRecord struct {
 	UserID        int64  `json:"uid"`
 	AppPasswordID int64  `json:"ap"`
 	Sealed        []byte `json:"sealed"`
+	// Mailboxes are the person's mail accounts (ids) chosen for the
+	// profile's Exchange accounts; their passwords are made at download.
+	Mailboxes []int64 `json:"mail,omitempty"`
 }
 
 // DavProfile is what a link opens: whose account, which app password and
@@ -71,6 +74,8 @@ type DavProfile struct {
 	UserID        int64
 	AppPasswordID int64
 	Secret        string
+	// Mailboxes chosen for the profile (mail account ids), in order.
+	Mailboxes []int64
 }
 
 // davProfileKey is the link's place in Valkey: the token's SHA-256, never
@@ -89,7 +94,7 @@ func davProfileContext(key string, apID int64) string {
 // DavProfileLink keeps an app password's secret for one download of a
 // profile and returns the link's token. Only the native app's own session
 // may make one (the API's access rule says so too).
-func (s *Service) DavProfileLink(ctx context.Context, app *session.Session, apID int64, secret string) (string, error) {
+func (s *Service) DavProfileLink(ctx context.Context, app *session.Session, apID int64, secret string, mailboxes []int64) (string, error) {
 	if app == nil || !app.App || app.State != session.Full {
 		return "", ErrAppOnly
 	}
@@ -101,7 +106,7 @@ func (s *Service) DavProfileLink(ctx context.Context, app *session.Session, apID
 	if err != nil {
 		return "", err
 	}
-	raw, err := json.Marshal(davProfileRecord{UserID: app.UserID, AppPasswordID: apID, Sealed: sealed})
+	raw, err := json.Marshal(davProfileRecord{UserID: app.UserID, AppPasswordID: apID, Sealed: sealed, Mailboxes: mailboxes})
 	if err != nil {
 		return "", err
 	}
@@ -130,7 +135,7 @@ func (s *Service) TakeDavProfile(ctx context.Context, c Client, token string, al
 		if ok, err := alive(rec.UserID, rec.AppPasswordID); err != nil || !ok {
 			return ok || err != nil, err
 		}
-		out = DavProfile{UserID: rec.UserID, AppPasswordID: rec.AppPasswordID, Secret: string(secret)}
+		out = DavProfile{UserID: rec.UserID, AppPasswordID: rec.AppPasswordID, Secret: string(secret), Mailboxes: rec.Mailboxes}
 		return true, nil
 	})
 	return out, err

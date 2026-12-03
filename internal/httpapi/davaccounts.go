@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"hearth/internal/auth"
 	"hearth/internal/fault"
+	"hearth/internal/mailprov"
 	"hearth/internal/mobileconfig"
 )
 
@@ -42,6 +44,21 @@ type davAccountCreateOutput struct {
 		LoginName string `json:"loginName" doc:"The account's user name for DAV"`
 		Password  string `json:"password" doc:"The app password's secret, shown this once"`
 		DavURL    string `json:"davUrl" doc:"The DAV root, absolute: the public origin and /remote.php/dav/"`
+	}
+}
+
+// davProfileInput is the device and the Hearth Mail mailboxes chosen for
+// the profile (native-dav-profile-mailboxes lists those offered).
+type davProfileInput struct {
+	Body struct {
+		Device    string  `json:"device" minLength:"1" maxLength:"40" doc:"The device's name, shown in the app password's name: Contacts and calendars (<device>)"`
+		Mailboxes []int64 `json:"mailboxes,omitempty" maxItems:"20" doc:"Mail account ids from native-dav-profile-mailboxes, each an Exchange account in the profile"`
+	}
+}
+
+type davProfileMailboxesOutput struct {
+	Body struct {
+		Mailboxes []mailprov.ProfileMailbox `json:"mailboxes" doc:"The person's Hearth Mail mailboxes the profile may carry; empty when mail in profiles is off"`
 	}
 }
 
@@ -135,16 +152,45 @@ func (s *Server) registerDavAccounts() {
 			return out, nil
 		})
 
+	register(s, huma.Operation{OperationID: "native-dav-profile-mailboxes", Method: http.MethodGet, Path: "/native/dav-profile/mailboxes", Tags: tags,
+		Summary: "The Hearth Mail mailboxes a profile may carry",
+		Description: "The person's mailboxes on Hearth Mail (their own first, chosen), to choose from before native-dav-profile; " +
+			"other mailboxes (Gmail and the like) are never offered. Empty when an admin has not switched mail in profiles on." + appOnly}, AppSession,
+		func(ctx context.Context, _ *empty) (*davProfileMailboxesOutput, error) {
+			out := &davProfileMailboxesOutput{}
+			list, err := s.mailprov.ProfileMailboxes(ctx, muser(principal(ctx)))
+			if out.Body.Mailboxes = list; list == nil {
+				out.Body.Mailboxes = []mailprov.ProfileMailbox{}
+			}
+			return out, err
+		})
 	register(s, huma.Operation{OperationID: "native-dav-profile", Method: http.MethodPost, Path: "/native/dav-profile", Tags: tags,
 		DefaultStatus: http.StatusCreated, Summary: "A one-time link to a contacts and calendars profile (iPhone, iPad, Mac)",
 		Description: "Makes an app password as native-dav-account-create does and a link that downloads, once and within expiresIn seconds, " +
-			"an Apple configuration profile with a CardDAV and a CalDAV account using it." + appOnly}, AppSession,
-		func(ctx context.Context, in *davDeviceInput) (*davProfileOutput, error) {
+			"an Apple configuration profile with a CardDAV and a CalDAV account using it, and an Exchange ActiveSync account for each chosen " +
+			"Hearth Mail mailbox, with an app password of that mailbox made at download. The profile's identifier is the same for every download, " +
+			"so installing a new one replaces the old. 422 when a chosen mailbox is not offered." + appOnly}, AppSession,
+		func(ctx context.Context, in *davProfileInput) (*davProfileOutput, error) {
+			if len(in.Body.Mailboxes) > 0 {
+				offered, err := s.mailprov.ProfileMailboxes(ctx, muser(principal(ctx)))
+				if err != nil {
+					return nil, err
+				}
+				ok := map[int64]bool{}
+				for _, m := range offered {
+					ok[m.ID] = true
+				}
+				for _, id := range in.Body.Mailboxes {
+					if !ok[id] {
+						return nil, fault.Invalid("mailboxes", "That mailbox cannot go into the profile")
+					}
+				}
+			}
 			ap, secret, err := s.davAccount(ctx, in.Body.Device)
 			if err != nil {
 				return nil, err
 			}
-			token, err := s.auth.DavProfileLink(ctx, principal(ctx).Session, ap.ID, secret)
+			token, err := s.auth.DavProfileLink(ctx, principal(ctx).Session, ap.ID, secret, in.Body.Mailboxes)
 			if err != nil {
 				return nil, err
 			}
@@ -162,8 +208,10 @@ func (s *Server) registerDavAccounts() {
 			"Signed (CMS signed-data, the same media type) when the profile signer signs now (Administration, Profile signing); unsigned otherwise.",
 		Responses: map[string]*huma.Response{"200": {Description: "The profile", Content: map[string]*huma.MediaType{mobileconfig.MediaType: {}}}}}, Public,
 		func(ctx context.Context, in *davProfileDownloadInput) (*davProfileDownloadOutput, error) {
+			var ap auth.AppPassword
 			p, err := s.auth.TakeDavProfile(ctx, clientOf(ctx), in.Token, func(uid, apID int64) (bool, error) {
-				_, err := s.auth.GetAppPassword(ctx, uid, apID)
+				var err error
+				ap, err = s.auth.GetAppPassword(ctx, uid, apID)
 				if errors.Is(err, fault.NotFound) {
 					return false, nil
 				}
@@ -186,7 +234,20 @@ func (s *Server) registerDavAccounts() {
 			if err != nil {
 				return nil, err
 			}
-			body, err := mobileconfig.DAV(mobileconfig.DAVProfile{Origin: s.cfg.PublicURL, Name: name, Username: u.Username, Password: p.Secret, AppPasswordID: p.AppPasswordID})
+			// The chosen mailboxes' passwords are made now, when the profile
+			// is written, and tied to its app password (internal/mailprov).
+			device := strings.TrimSuffix(strings.TrimPrefix(ap.Name, auth.DavAccountPrefix+" ("), ")")
+			boxes, err := s.mailprov.DeviceMailboxes(ctx, mailUser(u.ID, u.Username, u.Email, u.DisplayName, u.Kind), p.AppPasswordID, p.Mailboxes, device)
+			if err != nil {
+				s.log.WarnContext(ctx, "dav profile: the mailboxes' passwords were not made", "err", err)
+				return davProfileExpiredPage(), nil
+			}
+			mail := make([]mobileconfig.Exchange, len(boxes))
+			for i, b := range boxes {
+				mail[i] = mobileconfig.Exchange{Host: b.Host, Email: b.Address, Password: b.Password}
+			}
+			body, err := mobileconfig.DAV(mobileconfig.DAVProfile{Origin: s.cfg.PublicURL, Name: name, Username: u.Username, Password: p.Secret,
+				AppPasswordID: p.AppPasswordID, Mail: mail})
 			if err != nil {
 				return nil, err
 			}
@@ -211,6 +272,11 @@ func (s *Server) registerDavAccounts() {
 		DefaultStatus: http.StatusNoContent, Summary: "Revoke one of the person's app passwords",
 		Description: "The caller's own only (404 otherwise)." + appOnly}, AppSession,
 		func(ctx context.Context, in *idPath) (*empty, error) {
-			return &empty{}, s.auth.RevokeAppPassword(ctx, principal(ctx).User.ID, in.ID)
+			if err := s.auth.RevokeAppPassword(ctx, principal(ctx).User.ID, in.ID); err != nil {
+				return nil, err
+			}
+			// Its profile's mailbox passwords stop now, not at the next sweep.
+			s.mailprov.Kick(ctx)
+			return &empty{}, nil
 		})
 }

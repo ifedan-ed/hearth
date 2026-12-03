@@ -37,3 +37,20 @@ DELETE FROM mail_provisioned WHERE id = $1;
 -- name: CountProvisioned :one
 SELECT count(*) FILTER (WHERE delete_at IS NULL)::bigint AS active, count(*) FILTER (WHERE delete_at IS NOT NULL)::bigint AS kept
 FROM mail_provisioned;
+
+-- name: SetMailInProfile :exec
+UPDATE mail_provisioning SET mail_in_profile = $1, updated_at = now();
+
+-- name: AddMailDevicePassword :one
+INSERT INTO mail_device_passwords (app_password_id, address, remote_account, credential_id)
+VALUES ($1, $2, $3, $4) RETURNING *;
+
+-- name: GoneMailDevicePasswords :many
+-- Mailbox passwords whose profile's app password is gone: to revoke.
+SELECT * FROM mail_device_passwords WHERE app_password_id IS NULL ORDER BY id LIMIT 100;
+
+-- name: DeleteMailDevicePassword :exec
+DELETE FROM mail_device_passwords WHERE id = $1;
+
+-- name: MailDevicePasswordsOf :many
+SELECT * FROM mail_device_passwords WHERE app_password_id = $1 ORDER BY id;

@@ -10,6 +10,37 @@ import (
 	"time"
 )
 
+const addMailDevicePassword = `-- name: AddMailDevicePassword :one
+INSERT INTO mail_device_passwords (app_password_id, address, remote_account, credential_id)
+VALUES ($1, $2, $3, $4) RETURNING id, app_password_id, address, remote_account, credential_id, created_at
+`
+
+type AddMailDevicePasswordParams struct {
+	AppPasswordID *int64
+	Address       string
+	RemoteAccount string
+	CredentialID  string
+}
+
+func (q *Queries) AddMailDevicePassword(ctx context.Context, arg AddMailDevicePasswordParams) (MailDevicePassword, error) {
+	row := q.db.QueryRow(ctx, addMailDevicePassword,
+		arg.AppPasswordID,
+		arg.Address,
+		arg.RemoteAccount,
+		arg.CredentialID,
+	)
+	var i MailDevicePassword
+	err := row.Scan(
+		&i.ID,
+		&i.AppPasswordID,
+		&i.Address,
+		&i.RemoteAccount,
+		&i.CredentialID,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const addProvisioned = `-- name: AddProvisioned :one
 INSERT INTO mail_provisioned (user_id, address, remote_id) VALUES ($1, $2, $3) RETURNING id, user_id, address, remote_id, created_at, delete_at, locked
 `
@@ -50,6 +81,15 @@ func (q *Queries) CountProvisioned(ctx context.Context) (CountProvisionedRow, er
 	var i CountProvisionedRow
 	err := row.Scan(&i.Active, &i.Kept)
 	return i, err
+}
+
+const deleteMailDevicePassword = `-- name: DeleteMailDevicePassword :exec
+DELETE FROM mail_device_passwords WHERE id = $1
+`
+
+func (q *Queries) DeleteMailDevicePassword(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, deleteMailDevicePassword, id)
+	return err
 }
 
 const deleteProvisioned = `-- name: DeleteProvisioned :exec
@@ -93,9 +133,72 @@ func (q *Queries) DueProvisioned(ctx context.Context) ([]MailProvisioned, error)
 	return items, nil
 }
 
+const goneMailDevicePasswords = `-- name: GoneMailDevicePasswords :many
+SELECT id, app_password_id, address, remote_account, credential_id, created_at FROM mail_device_passwords WHERE app_password_id IS NULL ORDER BY id LIMIT 100
+`
+
+// Mailbox passwords whose profile's app password is gone: to revoke.
+func (q *Queries) GoneMailDevicePasswords(ctx context.Context) ([]MailDevicePassword, error) {
+	rows, err := q.db.Query(ctx, goneMailDevicePasswords)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailDevicePassword{}
+	for rows.Next() {
+		var i MailDevicePassword
+		if err := rows.Scan(
+			&i.ID,
+			&i.AppPasswordID,
+			&i.Address,
+			&i.RemoteAccount,
+			&i.CredentialID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mailDevicePasswordsOf = `-- name: MailDevicePasswordsOf :many
+SELECT id, app_password_id, address, remote_account, credential_id, created_at FROM mail_device_passwords WHERE app_password_id = $1 ORDER BY id
+`
+
+func (q *Queries) MailDevicePasswordsOf(ctx context.Context, appPasswordID *int64) ([]MailDevicePassword, error) {
+	rows, err := q.db.Query(ctx, mailDevicePasswordsOf, appPasswordID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailDevicePassword{}
+	for rows.Next() {
+		var i MailDevicePassword
+		if err := rows.Scan(
+			&i.ID,
+			&i.AppPasswordID,
+			&i.Address,
+			&i.RemoteAccount,
+			&i.CredentialID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const mailProvisioning = `-- name: MailProvisioning :many
 
-SELECT id, enabled, domain, pattern, quota_mb, retention_days, updated_at FROM mail_provisioning
+SELECT id, enabled, domain, pattern, quota_mb, retention_days, updated_at, mail_in_profile FROM mail_provisioning
 `
 
 // Mailboxes Hearth makes on Hearth Mail for new members (internal/mailprov).
@@ -117,6 +220,7 @@ func (q *Queries) MailProvisioning(ctx context.Context) ([]MailProvisioning, err
 			&i.QuotaMb,
 			&i.RetentionDays,
 			&i.UpdatedAt,
+			&i.MailInProfile,
 		); err != nil {
 			return nil, err
 		}
@@ -177,7 +281,7 @@ INSERT INTO mail_provisioning (id, enabled, domain, pattern, quota_mb, retention
 VALUES (true, $1, $2, $3, $4, $5, now())
 ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled, domain = excluded.domain, pattern = excluded.pattern,
     quota_mb = excluded.quota_mb, retention_days = excluded.retention_days, updated_at = now()
-RETURNING id, enabled, domain, pattern, quota_mb, retention_days, updated_at
+RETURNING id, enabled, domain, pattern, quota_mb, retention_days, updated_at, mail_in_profile
 `
 
 type SaveMailProvisioningParams struct {
@@ -205,8 +309,18 @@ func (q *Queries) SaveMailProvisioning(ctx context.Context, arg SaveMailProvisio
 		&i.QuotaMb,
 		&i.RetentionDays,
 		&i.UpdatedAt,
+		&i.MailInProfile,
 	)
 	return i, err
+}
+
+const setMailInProfile = `-- name: SetMailInProfile :exec
+UPDATE mail_provisioning SET mail_in_profile = $1, updated_at = now()
+`
+
+func (q *Queries) SetMailInProfile(ctx context.Context, mailInProfile bool) error {
+	_, err := q.db.Exec(ctx, setMailInProfile, mailInProfile)
+	return err
 }
 
 const setProvisionedLocked = `-- name: SetProvisionedLocked :exec

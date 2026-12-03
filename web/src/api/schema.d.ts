@@ -6357,9 +6357,29 @@ export interface paths {
         put?: never;
         /**
          * A one-time link to a contacts and calendars profile (iPhone, iPad, Mac)
-         * @description Makes an app password as native-dav-account-create does and a link that downloads, once and within expiresIn seconds, an Apple configuration profile with a CardDAV and a CalDAV account using it. Only the native app's own session (Bearer, signed in with X-Hearth-Client: app); a browser or an app password gets 403 app_only.
+         * @description Makes an app password as native-dav-account-create does and a link that downloads, once and within expiresIn seconds, an Apple configuration profile with a CardDAV and a CalDAV account using it, and an Exchange ActiveSync account for each chosen Hearth Mail mailbox, with an app password of that mailbox made at download. The profile's identifier is the same for every download, so installing a new one replaces the old. 422 when a chosen mailbox is not offered. Only the native app's own session (Bearer, signed in with X-Hearth-Client: app); a browser or an app password gets 403 app_only.
          */
         post: operations["native-dav-profile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/native/dav-profile/mailboxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Hearth Mail mailboxes a profile may carry
+         * @description The person's mailboxes on Hearth Mail (their own first, chosen), to choose from before native-dav-profile; other mailboxes (Gmail and the like) are never offered. Empty when an admin has not switched mail in profiles on. Only the native app's own session (Bearer, signed in with X-Hearth-Client: app); a browser or an app password gets 403 app_only.
+         */
+        get: operations["native-dav-profile-mailboxes"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -14885,6 +14905,16 @@ export interface components {
             /** @description The device's name, shown in the app password's name: Contacts and calendars (<device>) */
             device: string;
         };
+        DavProfileInputBody: {
+            /** @description The device's name, shown in the app password's name: Contacts and calendars (<device>) */
+            device: string;
+            /** @description Mail account ids from native-dav-profile-mailboxes, each an Exchange account in the profile */
+            mailboxes?: number[];
+        };
+        DavProfileMailboxesOutputBody: {
+            /** @description The person's Hearth Mail mailboxes the profile may carry; empty when mail in profiles is off */
+            mailboxes: components["schemas"]["ProfileMailbox"][];
+        };
         DavProfileOutputBody: {
             /**
              * Format: int64
@@ -18663,6 +18693,12 @@ export interface components {
             displayName?: string;
             email?: string;
         };
+        ProfileMailbox: {
+            address: string;
+            chosen: boolean;
+            /** Format: int64 */
+            id: number;
+        };
         ProfileSigningModeInputBody: {
             /** @enum {string} */
             mode: "domain" | "uploaded" | "off";
@@ -18791,6 +18827,7 @@ export interface components {
         ProvisioningSettings: {
             domain: string;
             enabled: boolean;
+            mailInProfile?: boolean;
             /** @enum {string} */
             pattern: "first.last" | "firstlast" | "flast" | "first" | "username";
             /** Format: int64 */
@@ -18922,6 +18959,12 @@ export interface components {
              * @enum {string}
              */
             environment?: "production" | "development";
+            /**
+             * @description alert: notifications; voip: calls ringing Hearth Talk (the PushKit token on iOS)
+             * @default alert
+             * @enum {string}
+             */
+            kind: "alert" | "voip";
             /** @enum {string} */
             platform: "ios" | "android";
             /** @description The APNs device token (hex) or the FCM registration token */
@@ -36742,7 +36785,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DavDeviceInputBody"];
+                "application/json": components["schemas"]["DavProfileInputBody"];
             };
         };
         responses: {
@@ -36753,6 +36796,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DavProfileOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "native-dav-profile-mailboxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DavProfileMailboxesOutputBody"];
                 };
             };
             /** @description Error */

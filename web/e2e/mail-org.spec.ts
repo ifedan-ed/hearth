@@ -24,9 +24,12 @@ test('an admin sets up a mailbox for every new member', async ({ page, baseURL }
   await page.getByLabel('Quota (GB)').fill('2')
   await page.getByLabel("Keep a deleted member's mail (days)").fill('30')
   await page.getByRole('switch', { name: 'A mailbox for every new member' }).click()
+  await page.getByRole('switch', { name: 'Mail in phone profiles' }).click()
   await shot(page, info, 'mailorg-mailboxes')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved')).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('switch', { name: 'Mail in phone profiles' })).toBeChecked()
   // A domain the server does not host is refused.
   await page.getByLabel('Domain').fill('nowhere.example')
   await page.getByRole('button', { name: 'Save', exact: true }).click()

@@ -253,6 +253,87 @@ func (c *Client) SetPassword(ctx context.Context, id, password string) error {
 		"credentials": map[string]any{"0": map[string]any{"@type": "Password", "secret": password}}}}}, nil)
 }
 
+// AppPassword is a password of its own on an account for one device's
+// mail app (a phone's IMAP and SMTP sign-in): the server makes the
+// secret, answers it once, and it is revoked alone, leaving the person's
+// password and every other device as they are.
+type AppPassword struct {
+	// ID is the credential's id on the account (to revoke it).
+	ID string
+	// Secret is the password, answered this once.
+	Secret string
+}
+
+// CreateAppPassword makes an app password on the account (the key acts
+// for that account: the registry's AppPassword objects are the
+// account's own).
+func (c *Client) CreateAppPassword(ctx context.Context, accountID, description string) (AppPassword, error) {
+	var r struct {
+		Created map[string]struct {
+			ID     json.RawMessage `json:"id"`
+			Secret string          `json:"secret"`
+		} `json:"created"`
+	}
+	args := map[string]any{"accountId": accountID, "create": map[string]any{"p": map[string]any{"description": description,
+		"permissions": map[string]any{"@type": "Inherit"}}}}
+	if err := c.call(ctx, "x:AppPassword/set", args, &r); err != nil {
+		return AppPassword{}, err
+	}
+	got := r.Created["p"]
+	id := strings.Trim(string(got.ID), `"`)
+	if id == "" || got.Secret == "" {
+		return AppPassword{}, errors.New("mailprov: the app password was made without an id or a secret")
+	}
+	return AppPassword{ID: id, Secret: got.Secret}, nil
+}
+
+// RevokeAppPassword removes one app password of the account; one already
+// gone is fine.
+func (c *Client) RevokeAppPassword(ctx context.Context, accountID, id string) error {
+	err := c.call(ctx, "x:AppPassword/set", map[string]any{"accountId": accountID, "destroy": []string{id}}, nil)
+	var se *SetError
+	if errors.As(err, &se) && se.Type == "notFound" {
+		return nil
+	}
+	return err
+}
+
+// AccountByAddress is the id of the user account whose address is
+// local@domain on the mail server, "" when there is none. Accounts are
+// found by name (the local part) and then by their domain, as the server
+// queries no address.
+func (c *Client) AccountByAddress(ctx context.Context, local, domain string) (string, error) {
+	domainID, err := c.DomainID(ctx, domain)
+	if err != nil || domainID == "" {
+		return "", err
+	}
+	var q struct {
+		IDs []string `json:"ids"`
+	}
+	if err := c.call(ctx, "x:Account/query", map[string]any{"filter": map[string]any{"name": strings.ToLower(local)}}, &q); err != nil {
+		return "", err
+	}
+	if len(q.IDs) == 0 {
+		return "", nil
+	}
+	var r struct {
+		List []struct {
+			ID       string `json:"id"`
+			Name     string `json:"name"`
+			DomainID string `json:"domainId"`
+		} `json:"list"`
+	}
+	if err := c.call(ctx, "x:Account/get", map[string]any{"ids": q.IDs, "properties": []string{"name", "domainId"}}, &r); err != nil {
+		return "", err
+	}
+	for _, a := range r.List {
+		if a.DomainID == domainID && strings.EqualFold(a.Name, local) {
+			return a.ID, nil
+		}
+	}
+	return "", nil
+}
+
 // Name is an account's name (its address's local part).
 func (c *Client) Name(ctx context.Context, id string) (string, error) {
 	var r struct {

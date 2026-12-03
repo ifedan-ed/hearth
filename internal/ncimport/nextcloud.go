@@ -24,10 +24,25 @@ import (
 type nextcloud struct {
 	c    *Client
 	user string
+	// homes is where the account's calendars and address books are:
+	// Nextcloud's own tree, or the mail server's (mailserver.go).
+	homes davHomes
+}
+
+// davHomes names a DAV server's calendar and address book homes for an
+// escaped user name.
+type davHomes struct {
+	calendars, addressBooks func(user string) string
+}
+
+// nextcloudHomes is Nextcloud's DAV tree (/remote.php/dav/...).
+var nextcloudHomes = davHomes{
+	calendars:    func(u string) string { return "/remote.php/dav/calendars/" + u + "/" },
+	addressBooks: func(u string) string { return "/remote.php/dav/addressbooks/users/" + u + "/" },
 }
 
 // NewNextcloud is the Source for one Nextcloud account.
-func NewNextcloud(c *Client) Source { return &nextcloud{c: c, user: c.user} }
+func NewNextcloud(c *Client) Source { return &nextcloud{c: c, user: c.user, homes: nextcloudHomes} }
 
 func (n *nextcloud) ID() string { return n.c.base + " " + n.user }
 
@@ -43,9 +58,9 @@ func (n *nextcloud) home(kind string) string {
 	u := url.PathEscape(n.user)
 	switch kind {
 	case kindCalendar:
-		return "/remote.php/dav/calendars/" + u + "/"
+		return n.homes.calendars(u)
 	case kindAddressBook:
-		return "/remote.php/dav/addressbooks/users/" + u + "/"
+		return n.homes.addressBooks(u)
 	}
 	return "/remote.php/dav/files/" + u
 }

@@ -28,6 +28,7 @@ import (
 	"hearth/internal/events"
 	"hearth/internal/fault"
 	"hearth/internal/imageops"
+	"hearth/internal/push"
 	"hearth/internal/secretbox"
 )
 
@@ -58,6 +59,10 @@ type Deps struct {
 	// Notify puts a ringing call under the people's bell (and on their
 	// phones); internal/notifications.
 	Notify Notifier
+	// Phones rings Hearth Talk on people's phones, closed apps included
+	// (internal/push: APNs VoIP and high-priority FCM, straight from
+	// Hearth); nil: calls ring open apps and tabs only.
+	Phones Phones
 	// Jobs runs what is due later: messages sent later (scheduled.go) and
 	// the word to a thread's people (threads.go).
 	Jobs Jobs
@@ -73,6 +78,12 @@ type Jobs interface {
 // Notifier is what Talk asks of Hearth's notifications.
 type Notifier interface {
 	Notify(ctx context.Context, q *store.Queries, userID int64, kind, subject, link string) (func(), error)
+}
+
+// Phones is what Talk asks of Hearth's push: a call's state to people's
+// Talk apps (push.Service.Call). It never waits, and carries no key.
+type Phones interface {
+	Call(users []int64, c push.Call)
 }
 
 // TwoFactor is what Talk asks of Hearth's sign-in.
