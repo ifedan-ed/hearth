@@ -552,7 +552,7 @@ span.list-main { cursor: default; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; overflow-x: auto; }
 /* Fluent's tab list: the open tab semibold over a 3px rounded accent bar
    inset from its edges; a grey bar on hover. */
-.tabs a, .tabs button { position: relative; padding: 10px 12px; color: var(--text); border: 0; background: none; cursor: pointer; white-space: nowrap; flex: none; }
+.tabs a, .tabs button { position: relative; padding: 10px 12px; color: var(--text); border: 0; background: none; cursor: pointer; white-space: nowrap; }
 .tabs a::after, .tabs button::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 3px; border-radius: var(--radius-pill); }
 .tabs a:hover::after, .tabs button:hover::after { background: var(--border-strong); }
 .tabs a.active, .tabs button[aria-selected='true'] { font-weight: 600; }

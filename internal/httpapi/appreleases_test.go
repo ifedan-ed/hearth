@@ -42,6 +42,15 @@ func releasesDir(t *testing.T) (string, map[string][]byte, []byte) {
 		entries = append(entries, fmt.Sprintf(`{"platform":%q,"version":%q,"build":%d,"commit":"abc1234","date":"2026-11-29T12:00:00Z","file":%q,"sha256":%q,"size":%d,"signer":"AA:BB","bundleId":"com.maintainer.hearth"}`,
 			platform, version, build, f, hex.EncodeToString(sum[:]), len(builds[f])))
 	}
+	// Hearth Talk's first build, listed beside Hearth's with its own number.
+	talk := []byte(strings.Repeat("talk ipa ", 100))
+	builds["ios/talk-0.1.0-1.ipa"] = talk
+	if err := os.WriteFile(filepath.Join(dir, "ios", "talk-0.1.0-1.ipa"), talk, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	talkSum := sha256.Sum256(talk)
+	entries = append(entries, fmt.Sprintf(`{"app":"talk","platform":"ios","version":"0.1.0","build":1,"commit":"abc1234","date":"2026-12-03T12:00:00Z","file":"ios/talk-0.1.0-1.ipa","sha256":%q,"size":%d,"signer":"AA:BB","bundleId":"com.maintainer.hearth.talk"}`,
+		hex.EncodeToString(talkSum[:]), len(talk)))
 	// A file beside the builds that the index does not list.
 	_ = os.WriteFile(filepath.Join(dir, "android", "unlisted.apk"), []byte("x"), 0o644)
 	if err := os.WriteFile(filepath.Join(dir, "index.json"), []byte(`{"schema":1,"releases":[`+strings.Join(entries, ",")+`]}`), 0o644); err != nil {
@@ -83,7 +92,10 @@ func TestAppReleasesAccess(t *testing.T) {
 
 	list := must(t, admin.do("GET", "/api/v1/apps/native/releases", nil), 200)
 	rs, _ := list.body["releases"].([]any)
-	if len(rs) != 3 || rs[0].(map[string]any)["file"] != "android/hearth-1.3.0-9.apk" || rs[1].(map[string]any)["platform"] != "ios" {
+	// Hearth's three entries (written with no app, listed as Hearth's) and
+	// Talk's one.
+	if len(rs) != 4 || rs[0].(map[string]any)["file"] != "android/hearth-1.3.0-9.apk" || rs[1].(map[string]any)["platform"] != "ios" ||
+		rs[0].(map[string]any)["app"] != "hearth" || rs[3].(map[string]any)["app"] != "talk" {
 		t.Fatalf("list: %s", list.raw)
 	}
 	must(t, person.do("GET", "/api/v1/apps/native/releases", nil), 403)
@@ -197,6 +209,17 @@ func TestAppReleasesInstall(t *testing.T) {
 	if res.StatusCode != 200 || string(body) != string(builds["ios/hearth-1.3.0-9.ipa"]) || res.Header.Get("Content-Type") != "application/octet-stream" {
 		t.Fatalf("ipa: %d %d bytes", res.StatusCode, len(body))
 	}
+	// Hearth Talk's build installs by its app's own number, under its own
+	// name; Hearth's build 1 does not exist.
+	r = must(t, app.do("POST", "/api/v1/apps/native/releases/ios/install-link", map[string]any{"app": "talk", "build": 1}), 200)
+	talkLink, _ := r.body["url"].(string)
+	talkManifest, _ := url.QueryUnescape(strings.TrimPrefix(talkLink, lead))
+	res, body = bareGet(t, "http"+strings.TrimPrefix(talkManifest, "https"))
+	if res.StatusCode != 200 || !strings.Contains(string(body), "<string>com.maintainer.hearth.talk</string>") || !strings.Contains(string(body), "<string>Hearth Talk</string>") {
+		t.Fatalf("talk manifest.plist: %d %s", res.StatusCode, body)
+	}
+	must(t, app.do("POST", "/api/v1/apps/native/releases/ios/install-link", map[string]any{"build": 1}), 404)
+	must(t, app.do("POST", "/api/v1/apps/native/releases/ios/install-link", map[string]any{"app": "mail"}), 422)
 	// A token changed by one character, or made up, opens nothing.
 	token := strings.TrimSuffix(strings.TrimPrefix(plain, e.base+"/app-install/"), "/manifest.plist")
 	flip := []byte(token)

@@ -222,25 +222,6 @@ func TestVaultwardenPublicURL(t *testing.T) {
 	}
 }
 
-// MAIL_ADMIN_URL: empty by default (no console link), an http(s) address
-// as given, anything else refused by name.
-func TestMailAdminURL(t *testing.T) {
-	m := base()
-	if c, err := load(env(m), files(key)); err != nil || c.Mailboxes.AdminURL != "" {
-		t.Fatalf("default: %+v %v", c, err)
-	}
-	m["MAIL_ADMIN_URL"] = "https://mail.example.org/admin"
-	if c, err := load(env(m), files(key)); err != nil || c.Mailboxes.AdminURL != "https://mail.example.org/admin" {
-		t.Fatalf("set: %+v %v", c, err)
-	}
-	for _, raw := range []string{"mail.example.org", "ftp://mail.example.org", "https://"} {
-		m["MAIL_ADMIN_URL"] = raw
-		if _, err := load(env(m), files(key)); err == nil || !strings.Contains(err.Error(), "MAIL_ADMIN_URL") {
-			t.Fatalf("%s accepted: %v", raw, err)
-		}
-	}
-}
-
 // HEARTH_ROLE: all by default (tests, small installs), web or jobs for
 // the two containers of a split deploy, and nothing else.
 func TestRole(t *testing.T) {

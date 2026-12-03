@@ -414,10 +414,6 @@ type Mailboxes struct {
 	// (internal/mailprov; docs/plans/organisations.md). Both or neither;
 	// neither: mailboxes are connected by an admin (`hearth mail native`).
 	ProvisionURL, ProvisionToken string
-	// MAIL_ADMIN_URL: the mail server's own admin console (its web
-	// address), linked from Administration, Mailboxes for the settings
-	// Hearth leaves to it (spam, TLS, the queue, relays). Empty: no link.
-	AdminURL string
 }
 
 // PDF is Hearth's PDF engine, hearth-pdf (pdf/, internal/pdfengine): the
@@ -1058,11 +1054,6 @@ func (r *reader) mailboxes() Mailboxes {
 		m.ProvisionURL = strings.TrimRight(m.ProvisionURL, "/")
 		if m.ProvisionToken == "" {
 			r.fail("MAIL_PROVISION_URL is set without MAIL_PROVISION_TOKEN_FILE")
-		}
-	}
-	if m.AdminURL = r.str("MAIL_ADMIN_URL", ""); m.AdminURL != "" {
-		if u, err := url.Parse(m.AdminURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-			r.fail("MAIL_ADMIN_URL must be the mail server's console address, like https://mail.example.org/admin")
 		}
 	}
 	return m
