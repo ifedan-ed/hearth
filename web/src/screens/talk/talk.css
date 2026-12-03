@@ -218,8 +218,9 @@
   .talk-compose-box textarea { font-size: var(--font-size-400); }
   /* The home bar's room, but not over the keyboard: what is not seen of
      the window (100dvh less --vv-h) is the keyboard, wherever Safari has
-     panned (--kb alone shrinks to 0 as it pans). */
-  .talk-composer { padding: 6px 8px calc(8px + max(0px, var(--safe-bottom) - (100 * var(--dvh) - var(--vv-h, 100 * var(--dvh))))); }
+     panned (--kb alone shrinks to 0 as it pans); --kb too, for a keyboard
+     told only through it (the phone audit's). */
+  .talk-composer { padding: 6px 8px calc(8px + max(0px, var(--safe-bottom) - max(var(--kb), 100 * var(--dvh) - var(--vv-h, 100 * var(--dvh))))); }
   .talk-compose-row > .talk-plus, .talk-round { width: 44px; height: 44px; }
   /* An open chat is the whole screen, as a phone's chat apps: Hearth's bar
      gives way to the chat's own header (Back, who, calls), and the layer
@@ -227,11 +228,15 @@
      keyboard pushes the composer up. It was the window's height less the
      keyboard from where Safari had panned to: each pan put the composer
      that much further under the keyboard, Safari panned again to show it,
-     and the chat followed every pan ("vibrating"). A drag on the header
+     and the chat followed every pan ("vibrating"). Its foot is also never
+     below the window less --kb from where what is seen starts: on a phone
+     that is the same line (lib/viewport.ts writes --kb as the window less
+     what is seen and the pan), and a keyboard told through --kb alone, as
+     the phone audit simulates one, is cleared too. A drag on the header
      pans nothing (touch-action; pinching still zooms), so only the
      messages scroll. */
   body:has(.app-frame.talk.has-room) .topbar { display: none; }
-  .app-frame.talk.has-room { position: fixed; z-index: 1; left: 0; right: 0; top: var(--vv-top); height: var(--vv-h, calc(100 * var(--dvh))); min-height: 0;
+  .app-frame.talk.has-room { position: fixed; z-index: 1; left: 0; right: 0; top: var(--vv-top); height: min(var(--vv-h, 100 * var(--dvh)), 100 * var(--dvh) - var(--vv-top) - var(--kb)); min-height: 0;
     margin: 0; border-radius: 0; padding: 0 var(--safe-right) 0 var(--safe-left); }
   .app-frame.talk.has-room .talk-body { height: 100%; }
   .talk-room-head { padding-top: calc(6px + var(--safe-top)); border-bottom-color: var(--border); touch-action: pinch-zoom; }

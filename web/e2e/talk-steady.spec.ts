@@ -184,6 +184,16 @@ test('phones: the keyboard keeps the composer in view and the chat still', async
   const closing = await measure(ben.page, () => keyboard(ben.page, 0), 800)
   still('the keyboard shutting', closing)
   await fits('keyboard shut')
+  // A keyboard told only through --kb (as the phone audit simulates one)
+  // is cleared too.
+  const foot = await ben.page.evaluate(async () => {
+    document.documentElement.style.setProperty('--kb', '300px')
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const b = document.querySelector('.talk-composer')!.getBoundingClientRect().bottom
+    document.documentElement.style.removeProperty('--kb')
+    return Math.round(innerHeight - b)
+  })
+  expect(foot, 'the composer clears a keyboard told through --kb').toBeGreaterThanOrEqual(300)
   await ada.ctx.close()
   await ben.ctx.close()
 })
