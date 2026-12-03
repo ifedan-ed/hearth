@@ -295,6 +295,12 @@ SELECT * FROM copilot_folders WHERE id = $1 AND user_id = $2;
 UPDATE copilot_folders SET name = @name, parent_id = sqlc.narg(parent_id), position = @position, updated_at = now()
 WHERE id = @id AND user_id = @user_id RETURNING *;
 
+-- A folder's project: its instructions and files (Project in a chat
+-- folder's menu).
+-- name: SetCopilotFolderProject :one
+UPDATE copilot_folders SET instructions = @instructions, files = @files, updated_at = now()
+WHERE id = @id AND user_id = @user_id RETURNING *;
+
 -- name: DeleteCopilotFolder :execrows
 DELETE FROM copilot_folders WHERE id = $1 AND user_id = $2;
 

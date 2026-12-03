@@ -1308,6 +1308,11 @@ may use it: set up, switched on in Administration, and not for guests.
 - It searches inside your files and notes by words and meaning
   ("Search inside files and notes"), beside finding files by name.
 - In the panel, "this folder" means the folder you have open.
+- Instructions for every chat and a memory between chats (asked to
+  remember or forget; shown, edited and switched off in Settings,
+  Copilot).
+- Projects: a chat folder with instructions and files that every chat in
+  it (and in folders inside it) is given; New chat in a folder's menu.
 - Chats are kept, renamed, pinned, put in folders, archived and deleted
   (with Undo) from the history. A chat can be shared by link: anyone signed in to Hearth with the link reads it, and
   no one but you can continue it.

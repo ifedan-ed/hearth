@@ -198,7 +198,7 @@ func New(d Deps) *Service {
 		Index: d.Index, Shares: d.Shares, Users: d.Users, LLM: d.LLM, Web: d.Web,
 		Literature: d.Literature, Preprints: d.Preprints, References: d.References,
 		Sched: d.Sched, Notes: d.Notes, PDF: d.PDF, Signing: d.Signing, Documents: d.Documents, Origin: d.Origin, Pictures: d.Pictures, Images: d.Images,
-		Reader: d.Reader, PDFPages: d.PDFPages, Log: d.Log})...)
+		Reader: d.Reader, PDFPages: d.PDFPages, Memory: memoryStore{q: store.New(d.Pool)}, Log: d.Log})...)
 	if err != nil {
 		panic("copilot: " + err.Error())
 	}

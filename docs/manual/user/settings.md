@@ -90,6 +90,9 @@ See [Talk](talk.md).
 - Show steps: how the steps the Copilot took are shown: Summary (one
   line while it works, and Summary under the answer), Listed (above each
   answer) or Hidden.
+- Instructions: what the Copilot is told in every chat.
+- Use memory and Memory: whether the Copilot remembers things between
+  chats, and what it remembers.
 - Read answers aloud and Voice: the voice for answers read aloud. "My
   Reader voice" uses the voice you chose for the reader.
 - Uses: which parts of your account the Copilot may read: Mail, Files,

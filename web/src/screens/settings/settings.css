@@ -74,6 +74,9 @@
    that the first page would have to name. */
 .cp-settings .setting { flex-wrap: wrap; }
 .cp-settings select { max-width: 100%; min-width: 0; }
+/* The person's texts the Copilot reads every turn (instructions, memory): their words, not code. */
+.cp-text-setting textarea { font-family: inherit; font-size: inherit; }
+.cp-text-setting .actions { justify-content: flex-end; }
 /* The limits' fields are wide enough for "No limit" at phone size. */
 .cp-limits .quota-input { width: 120px; }
 /* Theming's live preview of the sign-in design (admin/SigninPreview.tsx):

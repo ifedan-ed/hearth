@@ -946,7 +946,7 @@ const createCopilotFolder = `-- name: CreateCopilotFolder :one
 INSERT INTO copilot_folders (user_id, parent_id, name, position)
 VALUES ($1, $2, $3,
         coalesce((SELECT max(position) + 1 FROM copilot_folders WHERE user_id = $1 AND parent_id IS NOT DISTINCT FROM $2), 0))
-RETURNING id, user_id, parent_id, name, position, created_at, updated_at
+RETURNING id, user_id, parent_id, name, position, created_at, updated_at, instructions, files
 `
 
 type CreateCopilotFolderParams struct {
@@ -966,6 +966,8 @@ func (q *Queries) CreateCopilotFolder(ctx context.Context, arg CreateCopilotFold
 		&i.Position,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Instructions,
+		&i.Files,
 	)
 	return i, err
 }
@@ -1167,7 +1169,7 @@ func (q *Queries) GetCopilotChat(ctx context.Context, arg GetCopilotChatParams) 
 }
 
 const getCopilotFolder = `-- name: GetCopilotFolder :one
-SELECT id, user_id, parent_id, name, position, created_at, updated_at FROM copilot_folders WHERE id = $1 AND user_id = $2
+SELECT id, user_id, parent_id, name, position, created_at, updated_at, instructions, files FROM copilot_folders WHERE id = $1 AND user_id = $2
 `
 
 type GetCopilotFolderParams struct {
@@ -1186,6 +1188,8 @@ func (q *Queries) GetCopilotFolder(ctx context.Context, arg GetCopilotFolderPara
 		&i.Position,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Instructions,
+		&i.Files,
 	)
 	return i, err
 }
@@ -1498,7 +1502,7 @@ func (q *Queries) ListCopilotDrafts(ctx context.Context, arg ListCopilotDraftsPa
 
 const listCopilotFolders = `-- name: ListCopilotFolders :many
 
-SELECT id, user_id, parent_id, name, position, created_at, updated_at FROM copilot_folders WHERE user_id = $1 ORDER BY parent_id NULLS FIRST, position, name, id
+SELECT id, user_id, parent_id, name, position, created_at, updated_at, instructions, files FROM copilot_folders WHERE user_id = $1 ORDER BY parent_id NULLS FIRST, position, name, id
 `
 
 // Folders.
@@ -1519,6 +1523,8 @@ func (q *Queries) ListCopilotFolders(ctx context.Context, userID int64) ([]Copil
 			&i.Position,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Instructions,
+			&i.Files,
 		); err != nil {
 			return nil, err
 		}
@@ -1884,6 +1890,42 @@ func (q *Queries) SetCopilotAutoTitle(ctx context.Context, arg SetCopilotAutoTit
 	return result.RowsAffected(), nil
 }
 
+const setCopilotFolderProject = `-- name: SetCopilotFolderProject :one
+UPDATE copilot_folders SET instructions = $1, files = $2, updated_at = now()
+WHERE id = $3 AND user_id = $4 RETURNING id, user_id, parent_id, name, position, created_at, updated_at, instructions, files
+`
+
+type SetCopilotFolderProjectParams struct {
+	Instructions string
+	Files        []byte
+	ID           int64
+	UserID       int64
+}
+
+// A folder's project: its instructions and files (Project in a chat
+// folder's menu).
+func (q *Queries) SetCopilotFolderProject(ctx context.Context, arg SetCopilotFolderProjectParams) (CopilotFolder, error) {
+	row := q.db.QueryRow(ctx, setCopilotFolderProject,
+		arg.Instructions,
+		arg.Files,
+		arg.ID,
+		arg.UserID,
+	)
+	var i CopilotFolder
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.ParentID,
+		&i.Name,
+		&i.Position,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Instructions,
+		&i.Files,
+	)
+	return i, err
+}
+
 const setCopilotLeaf = `-- name: SetCopilotLeaf :execrows
 UPDATE copilot_chats c SET leaf_run = $1::bigint WHERE c.id = $2::bigint AND c.user_id = $3::bigint
   AND EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = $1::bigint AND x.chat_id = c.id)
@@ -2061,7 +2103,7 @@ func (q *Queries) StartCopilotChat(ctx context.Context, arg StartCopilotChatPara
 
 const updateCopilotFolder = `-- name: UpdateCopilotFolder :one
 UPDATE copilot_folders SET name = $1, parent_id = $2, position = $3, updated_at = now()
-WHERE id = $4 AND user_id = $5 RETURNING id, user_id, parent_id, name, position, created_at, updated_at
+WHERE id = $4 AND user_id = $5 RETURNING id, user_id, parent_id, name, position, created_at, updated_at, instructions, files
 `
 
 type UpdateCopilotFolderParams struct {
@@ -2089,6 +2131,8 @@ func (q *Queries) UpdateCopilotFolder(ctx context.Context, arg UpdateCopilotFold
 		&i.Position,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Instructions,
+		&i.Files,
 	)
 	return i, err
 }
