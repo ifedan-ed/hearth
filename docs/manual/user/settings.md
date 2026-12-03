@@ -95,6 +95,9 @@ See [Talk](talk.md).
 - Uses: which parts of your account the Copilot may read: Mail, Files,
   "Calendar, contacts and tasks" and Notes. Switch one off and the
   Copilot neither searches nor reads it.
+- Draft replies to new mail: the Copilot writes a reply to each new
+  message that needs one and leaves it in Drafts for you; nothing is
+  sent. Shown while Mail is on.
 
 > Note: Some of these appear only when your organisation allows them.
 

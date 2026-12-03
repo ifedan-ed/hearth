@@ -84,6 +84,19 @@ func (q *Queries) AddCopilotSource(ctx context.Context, arg AddCopilotSourcePara
 	return err
 }
 
+const copilotDraftsOn = `-- name: CopilotDraftsOn :one
+SELECT coalesce((SELECT draft_replies AND use_mail FROM user_copilot WHERE user_id = $1), false)::boolean
+`
+
+// Whether a person has the Copilot draft replies to new mail (asked as
+// mail arrives, before any work is queued).
+func (q *Queries) CopilotDraftsOn(ctx context.Context, userID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, copilotDraftsOn, userID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const copilotTurnSettings = `-- name: CopilotTurnSettings :one
 SELECT s.id, s.copilot_enabled, s.office_enabled, s.model, s.updated_at, s.tool_limits, s.title_model, s.web_search, s.image_model, s.people_models, s.people_image_models, coalesce(u.model, '')::text AS personal_model,
        coalesce(u.make_pictures, false)::boolean AS personal_make_pictures, coalesce(u.image_model, 'instance')::text AS personal_image_model, coalesce(u.web_search, true)::boolean AS personal_web_search,
@@ -94,7 +107,8 @@ SELECT s.id, s.copilot_enabled, s.office_enabled, s.model, s.updated_at, s.tool_
        -- The organisation's AI policy covering the person (O8), in this
        -- same statement: off, the model lists to intersect, web search
        -- off, the areas kept out.
-       pol.copilot_off AS policy_off, pol.models AS policy_models, pol.no_web AS policy_no_web, pol.areas AS policy_areas
+       pol.copilot_off AS policy_off, pol.models AS policy_models, pol.no_web AS policy_no_web, pol.areas AS policy_areas,
+       coalesce(u.draft_replies, false)::boolean AS draft_replies
 FROM ai_settings s LEFT JOIN user_copilot u ON u.user_id = $2::bigint
 CROSS JOIN LATERAL (
     SELECT coalesce(bool_or(p.copilot_off), false)::boolean AS copilot_off,
@@ -138,6 +152,7 @@ type CopilotTurnSettingsRow struct {
 	PolicyModels         []byte
 	PolicyNoWeb          bool
 	PolicyAreas          []string
+	DraftReplies         bool
 }
 
 // What a turn starts with, in one statement (the first token waits for
@@ -172,6 +187,7 @@ func (q *Queries) CopilotTurnSettings(ctx context.Context, arg CopilotTurnSettin
 		&i.PolicyModels,
 		&i.PolicyNoWeb,
 		&i.PolicyAreas,
+		&i.DraftReplies,
 	)
 	return i, err
 }
@@ -268,7 +284,7 @@ func (q *Queries) GetCopilotAction(ctx context.Context, arg GetCopilotActionPara
 }
 
 const getUserCopilot = `-- name: GetUserCopilot :one
-SELECT user_id, model, updated_at, make_pictures, image_model, web_search, voice_model, voice, use_mail, use_files, use_calendar, use_notes, steps FROM user_copilot WHERE user_id = $1
+SELECT user_id, model, updated_at, make_pictures, image_model, web_search, voice_model, voice, use_mail, use_files, use_calendar, use_notes, steps, draft_replies FROM user_copilot WHERE user_id = $1
 `
 
 func (q *Queries) GetUserCopilot(ctx context.Context, userID int64) (UserCopilot, error) {
@@ -288,6 +304,7 @@ func (q *Queries) GetUserCopilot(ctx context.Context, userID int64) (UserCopilot
 		&i.UseCalendar,
 		&i.UseNotes,
 		&i.Steps,
+		&i.DraftReplies,
 	)
 	return i, err
 }
@@ -375,12 +392,13 @@ func (q *Queries) PendingCopilotActions(ctx context.Context, runID *int64) (int6
 }
 
 const putUserCopilot = `-- name: PutUserCopilot :exec
-INSERT INTO user_copilot (user_id, model, make_pictures, image_model, web_search, voice_model, voice, use_mail, use_files, use_calendar, use_notes, steps)
+INSERT INTO user_copilot (user_id, model, make_pictures, image_model, web_search, voice_model, voice, use_mail, use_files, use_calendar, use_notes, steps,
+        draft_replies)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
-        $8, $9, $10, $11, $12)
+        $8, $9, $10, $11, $12, $13)
 ON CONFLICT (user_id) DO UPDATE SET model = excluded.model, make_pictures = excluded.make_pictures, image_model = excluded.image_model, web_search = excluded.web_search,
     voice_model = excluded.voice_model, voice = excluded.voice, use_mail = excluded.use_mail, use_files = excluded.use_files,
-    use_calendar = excluded.use_calendar, use_notes = excluded.use_notes, steps = excluded.steps, updated_at = now()
+    use_calendar = excluded.use_calendar, use_notes = excluded.use_notes, steps = excluded.steps, draft_replies = excluded.draft_replies, updated_at = now()
 `
 
 type PutUserCopilotParams struct {
@@ -396,6 +414,7 @@ type PutUserCopilotParams struct {
 	UseCalendar  bool
 	UseNotes     bool
 	Steps        string
+	DraftReplies bool
 }
 
 // A person's whole settings (the service reads them, applies a change
@@ -414,6 +433,7 @@ func (q *Queries) PutUserCopilot(ctx context.Context, arg PutUserCopilotParams) 
 		arg.UseCalendar,
 		arg.UseNotes,
 		arg.Steps,
+		arg.DraftReplies,
 	)
 	return err
 }

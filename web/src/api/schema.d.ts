@@ -15109,6 +15109,7 @@ export interface components {
         };
         CopilotChange: {
             calendar?: boolean;
+            draftReplies?: boolean;
             files?: boolean;
             imageModel?: string;
             mail?: boolean;
@@ -15245,6 +15246,7 @@ export interface components {
             calendar: boolean;
             defaultImageModel: string;
             defaultModel: string;
+            draftReplies: boolean;
             files: boolean;
             imageModel: string;
             imageModels: string[];

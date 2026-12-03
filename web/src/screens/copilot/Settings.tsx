@@ -97,6 +97,12 @@ export function Personal() {
             <Switch checked={d[key]} onChange={(v) => run({ [key]: v })} label={label} />
           </div>
         ))}
+        {d.mail && (
+          <div className="setting">
+            <span className="setting-label"><strong>Draft replies to new mail</strong></span>
+            <Switch checked={d.draftReplies} onChange={(v) => run({ draftReplies: v })} label="Draft replies to new mail" />
+          </div>
+        )}
       </section>
       <ErrorText error={save.error} />
     </div>

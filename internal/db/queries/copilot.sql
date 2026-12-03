@@ -37,7 +37,8 @@ SELECT s.*, coalesce(u.model, '')::text AS personal_model,
        -- The organisation's AI policy covering the person (O8), in this
        -- same statement: off, the model lists to intersect, web search
        -- off, the areas kept out.
-       pol.copilot_off AS policy_off, pol.models AS policy_models, pol.no_web AS policy_no_web, pol.areas AS policy_areas
+       pol.copilot_off AS policy_off, pol.models AS policy_models, pol.no_web AS policy_no_web, pol.areas AS policy_areas,
+       coalesce(u.draft_replies, false)::boolean AS draft_replies
 FROM ai_settings s LEFT JOIN user_copilot u ON u.user_id = @user_id::bigint
 CROSS JOIN LATERAL (
     SELECT coalesce(bool_or(p.copilot_off), false)::boolean AS copilot_off,
@@ -65,12 +66,18 @@ SELECT * FROM user_copilot WHERE user_id = $1;
 -- name: PutUserCopilot :exec
 -- A person's whole settings (the service reads them, applies a change
 -- and writes them back).
-INSERT INTO user_copilot (user_id, model, make_pictures, image_model, web_search, voice_model, voice, use_mail, use_files, use_calendar, use_notes, steps)
+INSERT INTO user_copilot (user_id, model, make_pictures, image_model, web_search, voice_model, voice, use_mail, use_files, use_calendar, use_notes, steps,
+        draft_replies)
 VALUES (sqlc.arg(user_id), sqlc.arg(model), sqlc.arg(make_pictures), sqlc.arg(image_model), sqlc.arg(web_search), sqlc.arg(voice_model), sqlc.arg(voice),
-        sqlc.arg(use_mail), sqlc.arg(use_files), sqlc.arg(use_calendar), sqlc.arg(use_notes), sqlc.arg(steps))
+        sqlc.arg(use_mail), sqlc.arg(use_files), sqlc.arg(use_calendar), sqlc.arg(use_notes), sqlc.arg(steps), sqlc.arg(draft_replies))
 ON CONFLICT (user_id) DO UPDATE SET model = excluded.model, make_pictures = excluded.make_pictures, image_model = excluded.image_model, web_search = excluded.web_search,
     voice_model = excluded.voice_model, voice = excluded.voice, use_mail = excluded.use_mail, use_files = excluded.use_files,
-    use_calendar = excluded.use_calendar, use_notes = excluded.use_notes, steps = excluded.steps, updated_at = now();
+    use_calendar = excluded.use_calendar, use_notes = excluded.use_notes, steps = excluded.steps, draft_replies = excluded.draft_replies, updated_at = now();
+
+-- Whether a person has the Copilot draft replies to new mail (asked as
+-- mail arrives, before any work is queued).
+-- name: CopilotDraftsOn :one
+SELECT coalesce((SELECT draft_replies AND use_mail FROM user_copilot WHERE user_id = $1), false)::boolean;
 
 -- name: SetCopilotPeopleModels :exec
 -- What people may choose besides the defaults.

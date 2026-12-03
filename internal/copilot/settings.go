@@ -110,6 +110,9 @@ type CopilotSettings struct {
 	// the list; StepsExpanded, the list; StepsHidden, the answer alone
 	// (the steps behind the answer's menu).
 	Steps string `json:"steps" enum:"collapsed,expanded,hidden"`
+	// DraftReplies: the Copilot drafts a reply to each new message that
+	// needs one, into Drafts, never sending (drafts.go).
+	DraftReplies bool `json:"draftReplies"`
 	Access
 }
 
@@ -138,13 +141,14 @@ type CopilotChange struct {
 	ImageModel   *string `json:"imageModel,omitempty" maxLength:"200"`
 	WebSearch    *bool   `json:"webSearch,omitempty"`
 	// VoiceModel and Voice change together.
-	VoiceModel *string `json:"voiceModel,omitempty" maxLength:"200"`
-	Voice      *string `json:"voice,omitempty" maxLength:"64"`
-	Steps      *string `json:"steps,omitempty" enum:"collapsed,expanded,hidden"`
-	Mail       *bool   `json:"mail,omitempty"`
-	Files      *bool   `json:"files,omitempty"`
-	Calendar   *bool   `json:"calendar,omitempty"`
-	Notes      *bool   `json:"notes,omitempty"`
+	VoiceModel   *string `json:"voiceModel,omitempty" maxLength:"200"`
+	Voice        *string `json:"voice,omitempty" maxLength:"64"`
+	Steps        *string `json:"steps,omitempty" enum:"collapsed,expanded,hidden"`
+	DraftReplies *bool   `json:"draftReplies,omitempty"`
+	Mail         *bool   `json:"mail,omitempty"`
+	Files        *bool   `json:"files,omitempty"`
+	Calendar     *bool   `json:"calendar,omitempty"`
+	Notes        *bool   `json:"notes,omitempty"`
 }
 
 // VoiceReader in a person's voice model means "my Reader voice".
@@ -413,7 +417,7 @@ func (s *Service) For(ctx context.Context, userID int64) (CopilotSettings, error
 	return CopilotSettings{Available: s.llm.Enabled() && row.CopilotEnabled && !pol.CopilotOff, Model: u.Model, DefaultModel: row.Model,
 		Models: models, MakePictures: u.MakePictures, ImageModel: u.ImageModel, DefaultImageModel: row.ImageModel,
 		ImageModels: others(row.PeopleImageModels, row.ImageModel), WebSearch: u.WebSearch, WebSearchPossible: row.WebSearch != "" && !pol.NoWebSearch,
-		VoiceModel: u.VoiceModel, Voice: u.Voice, Steps: u.Steps,
+		VoiceModel: u.VoiceModel, Voice: u.Voice, Steps: u.Steps, DraftReplies: u.DraftReplies,
 		Access: Access{Mail: u.UseMail, Files: u.UseFiles, Calendar: u.UseCalendar, Notes: u.UseNotes}}, nil
 }
 
@@ -482,14 +486,14 @@ func (s *Service) SetPersonal(ctx context.Context, userID int64, c CopilotChange
 	for _, f := range []struct {
 		in  *bool
 		out *bool
-	}{{c.MakePictures, &u.MakePictures}, {c.WebSearch, &u.WebSearch}, {c.Mail, &u.UseMail}, {c.Files, &u.UseFiles}, {c.Calendar, &u.UseCalendar}, {c.Notes, &u.UseNotes}} {
+	}{{c.DraftReplies, &u.DraftReplies}, {c.MakePictures, &u.MakePictures}, {c.WebSearch, &u.WebSearch}, {c.Mail, &u.UseMail}, {c.Files, &u.UseFiles}, {c.Calendar, &u.UseCalendar}, {c.Notes, &u.UseNotes}} {
 		if f.in != nil {
 			*f.out = *f.in
 		}
 	}
 	if err := s.q.PutUserCopilot(ctx, store.PutUserCopilotParams{UserID: userID, Model: u.Model, MakePictures: u.MakePictures, ImageModel: u.ImageModel,
 		WebSearch: u.WebSearch, VoiceModel: u.VoiceModel, Voice: u.Voice, UseMail: u.UseMail, UseFiles: u.UseFiles,
-		UseCalendar: u.UseCalendar, UseNotes: u.UseNotes, Steps: u.Steps}); err != nil {
+		UseCalendar: u.UseCalendar, UseNotes: u.UseNotes, Steps: u.Steps, DraftReplies: u.DraftReplies}); err != nil {
 		return CopilotSettings{}, err
 	}
 	return s.For(ctx, userID)
@@ -528,6 +532,9 @@ type turnConfig struct {
 	// it only while pictures are on (the person's default, or the
 	// chat's, Pictures).
 	pictureModel string
+	// draftReplies: the person has the Copilot draft replies to new mail
+	// (with mail theirs to use, under the policy).
+	draftReplies bool
 }
 
 // underPolicy narrows a turn to the organisation's AI policy: off is
@@ -610,7 +617,7 @@ func (s *Service) turnSettings(ctx context.Context, p Person, key string) (turnC
 		return turnConfig{}, ErrDisabled
 	}
 	c := turnConfig{model: row.Model, titleModel: row.TitleModel, sentIn: row.SentIn, tools: map[string]string{SettingWebSearch: row.WebSearch, SettingImageModel: row.ImageModel},
-		models: append([]string{row.Model}, row.PeopleModels...)}
+		models: append([]string{row.Model}, row.PeopleModels...), draftReplies: row.DraftReplies}
 	// The person's choices, each within what the admins allow now: a
 	// choice the admins have since taken off their list is the default
 	// again.
@@ -645,6 +652,9 @@ func (s *Service) turnSettings(ctx context.Context, p Person, key string) (turnC
 		use[area] = false
 	}
 	row.UseFiles, row.UseNotes = use["files"], use["notes"]
+	// Drafted replies read the person's mail: only while mail is theirs
+	// to use, under the policy too.
+	c.draftReplies = c.draftReplies && use["mail"]
 	for area, on := range use {
 		if on {
 			continue

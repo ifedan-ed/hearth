@@ -2717,6 +2717,7 @@ type UserCopilot struct {
 	UseCalendar  bool
 	UseNotes     bool
 	Steps        string
+	DraftReplies bool
 }
 
 type UserDictate struct {

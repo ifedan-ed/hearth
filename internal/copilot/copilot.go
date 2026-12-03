@@ -171,7 +171,10 @@ type Service struct {
 	// person's tabs (presentations.go).
 	kv   valkey.Client
 	jobs *jobs.Runner
-	hub  *events.Hub
+	// mail and users serve the replies drafted as mail arrives (drafts.go).
+	mail  *mailapp.Service
+	users *users.Service
+	hub   *events.Hub
 	// accentOf and logoOf are the organisation's colour and logo
 	// (Deps.Accent, Deps.Logo); images the picture engine, which scales
 	// and draws a presentation's pictures (art.go).
@@ -206,7 +209,7 @@ func New(d Deps) *Service {
 		tools: reg, run: tool.NewRunner(tool.Slots, d.Log), stops: newStopper(d.KV, d.Log), now: time.Now,
 		docs: documents.Deps{Files: d.Files, PDF: d.Documents, Origin: d.Origin}, kv: d.KV, jobs: d.Jobs, hub: d.Hub, accentOf: d.Accent,
 		logoOf: d.Logo, images: d.Images, checkVoice: d.CheckVoice,
-		reader: d.Reader, pdfPages: d.PDFPages}
+		reader: d.Reader, pdfPages: d.PDFPages, mail: d.Mail, users: d.Users}
 	if s.inst == nil {
 		s.inst = func(context.Context) string { return "Hearth" }
 	}
