@@ -6,7 +6,7 @@
 // Pages are named by a model, which a page or a mail it read can steer,
 // so every fetch is held to the open internet: each connection's address
 // is checked as it is dialled (netguard.InternetDialer: private,
-// loopback, link-local, the tailnet's shared space and the rest are
+// loopback, link-local, the private network's shared space and the rest are
 // refused, a redirect's target and a DNS name that changes its answer
 // included). No cookies are kept or sent, at most five redirects are
 // followed, only http and https, at most 2 MB a page in 20 seconds.

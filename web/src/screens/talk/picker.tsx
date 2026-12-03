@@ -109,7 +109,7 @@ function Search({ provider, onPick }: { provider: SearchProvider; onPick: (r: Se
     setFound(null)
     const ctx = { user: boot.user, apps: boot.apps.map((a) => a.id), registry }
     const t = setTimeout(() => {
-      void Promise.resolve(provider.local ? provider.local(term, ctx) : provider.remote?.(term, ctx) ?? []).then((r) => live && setFound(r)).catch(() => live && setFound([]))
+      void Promise.resolve(provider.local ? provider.local(term, ctx) : provider.remote?.(term, ctx, { limit: provider.few ?? 8 }).then((p) => p.items) ?? []).then((r) => live && setFound(r)).catch(() => live && setFound([]))
     }, 250)
     return () => {
       live = false

@@ -81,7 +81,7 @@ func readAll(t *testing.T, d *Download) ([]byte, error) {
 // the deployment's judge (netguard.Internet and this machine's own
 // networks): loopback, RFC 1918, link-local and the metadata service's
 // addresses, carrier-grade NAT (a cloud's metadata at 100.100.100.200,
-// the tailnet), "this network", the reserved blocks, IPv6 loopback,
+// the private network), "this network", the reserved blocks, IPv6 loopback,
 // link-local and unique-local (fd00:ec2::254 is a metadata address),
 // IPv4 mapped into IPv6, NAT64, and the Docker networks Hearth's
 // container is on.

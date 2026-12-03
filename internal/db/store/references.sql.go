@@ -1717,13 +1717,14 @@ FROM ref_items i JOIN ref_libraries l ON l.id = i.library_id
 WHERE i.library_id = ANY($2::bigint[]) AND i.deleted_at IS NULL
   AND (i.search @@ websearch_to_tsquery('english', $1::text)
        OR i.doi = lower($1::text) OR i.pmid = $1::text)
-ORDER BY rank DESC, i.year DESC NULLS LAST
-LIMIT $3::int
+ORDER BY rank DESC, i.year DESC NULLS LAST, i.id DESC
+LIMIT $4::int OFFSET $3::int
 `
 
 type RefSearchParams struct {
 	Query     string
 	Libraries []int64
+	Off       int32
 	Max       int32
 }
 
@@ -1743,9 +1744,15 @@ type RefSearchRow struct {
 }
 
 // Records matching words across the person's libraries, best first (the
-// header's search, the editor's search).
+// header's search and its References group, the editor's search), a page
+// of the order at a time: the id ends it, so no record comes twice.
 func (q *Queries) RefSearch(ctx context.Context, arg RefSearchParams) ([]RefSearchRow, error) {
-	rows, err := q.db.Query(ctx, refSearch, arg.Query, arg.Libraries, arg.Max)
+	rows, err := q.db.Query(ctx, refSearch,
+		arg.Query,
+		arg.Libraries,
+		arg.Off,
+		arg.Max,
+	)
 	if err != nil {
 		return nil, err
 	}

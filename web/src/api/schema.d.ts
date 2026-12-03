@@ -15073,10 +15073,6 @@ export interface components {
         DeckDueOutBody: {
             cards: components["schemas"]["DeckDueCard"][];
         };
-        DeckFound: {
-            boards: components["schemas"]["DeckBoard"][];
-            cards: components["schemas"]["DeckFoundCard"][];
-        };
         DeckFoundCard: {
             board: string;
             /** Format: int64 */
@@ -15088,6 +15084,11 @@ export interface components {
             snippet?: string;
             stack: string;
             title: string;
+        };
+        DeckFoundPage: {
+            boards: components["schemas"]["DeckBoard"][];
+            cards: components["schemas"]["DeckFoundCard"][];
+            next?: string;
         };
         DeckImported: {
             boards: components["schemas"]["DeckBoard"][];
@@ -16237,10 +16238,11 @@ export interface components {
             /** Format: int64 */
             waiting: number;
         };
-        IndexResult: {
+        IndexSearchPage: {
             hits: components["schemas"]["IndexHit"][];
             /** @enum {string} */
             meaning: "on" | "off" | "unavailable";
+            next?: string;
         };
         IndexSection: {
             heading: string;
@@ -16945,6 +16947,7 @@ export interface components {
             name: string;
         };
         MailSearchOutputBody: {
+            next?: string;
             results: components["schemas"]["FoundMail"][];
         };
         MailSemanticInputBody: {
@@ -17487,6 +17490,10 @@ export interface components {
             /** Format: int64 */
             sections: number;
             skipped: string[];
+        };
+        NotesSearchOutputBody: {
+            next?: string;
+            pages: components["schemas"]["NotePageRef"][];
         };
         Notification: {
             /** Format: date-time */
@@ -19415,6 +19422,7 @@ export interface components {
         };
         RefSearchOutBody: {
             items: components["schemas"]["RefFound"][];
+            next?: string;
         };
         RefSettings: {
             lookups: boolean;
@@ -19820,7 +19828,12 @@ export interface components {
             reason?: string;
             state: string;
         };
+        SearchFilesOutputBody: {
+            items: components["schemas"]["FileItem"][];
+            next?: string;
+        };
         SearchOutputBody: {
+            next?: string;
             people: components["schemas"]["Person"][];
             teams: components["schemas"]["Team"][];
         };
@@ -31548,6 +31561,9 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                limit?: number;
+                /** @description The next page: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -31561,7 +31577,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DeckFound"];
+                    "application/json": components["schemas"]["DeckFoundPage"];
                 };
             };
             /** @description Error */
@@ -32905,6 +32921,8 @@ export interface operations {
             query?: {
                 q?: string;
                 limit?: number;
+                /** @description The next page: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -32918,7 +32936,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ItemsOutputBody"];
+                    "application/json": components["schemas"]["SearchFilesOutputBody"];
                 };
             };
             /** @description Error */
@@ -33400,6 +33418,10 @@ export interface operations {
                 limit?: number;
                 /** @description Which finders: both (default), words only, meaning only */
                 match?: "both" | "words" | "meaning" | "";
+                /** @description Paged through (the search's group view): every page ranks the same, deeper lists */
+                paged?: boolean;
+                /** @description The next page of a paged search: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -33413,7 +33435,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["IndexResult"];
+                    "application/json": components["schemas"]["IndexSearchPage"];
                 };
             };
             /** @description Error */
@@ -34588,6 +34610,10 @@ export interface operations {
             query?: {
                 q?: string;
                 limit?: number;
+                /** @description Paged through (the search's Mail group): every page reads the same, deeper lists */
+                paged?: boolean;
+                /** @description The next page of a paged search: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -37506,6 +37532,9 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                limit?: number;
+                /** @description The next page: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -37519,7 +37548,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NPageRefsOutputBody"];
+                    "application/json": components["schemas"]["NotesSearchOutputBody"];
                 };
             };
             /** @description Error */
@@ -43507,6 +43536,8 @@ export interface operations {
             query?: {
                 q?: string;
                 limit?: number;
+                /** @description The next page: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -43538,6 +43569,10 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                /** @description The most people in one page */
+                limit?: number;
+                /** @description The next page: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;

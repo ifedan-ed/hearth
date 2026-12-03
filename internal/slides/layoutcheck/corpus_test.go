@@ -99,7 +99,7 @@ func TestTheCorpusIsDrawnAsLaidOut(t *testing.T) {
 // The check is proven to catch faults in a real office program: a
 // presentation a model's python-pptx program once made, with a line
 // through text, words over each other, 9 pt type, faint text, a picture
-// off the slide and text under a card (Soloclef's
+// off the slide and text under a card (another app's
 // TestTheLayoutRulesStillCatchAFaultyDeck).
 func TestTheCheckCatchesAFaultyDeck(t *testing.T) {
 	programs := converters(t)

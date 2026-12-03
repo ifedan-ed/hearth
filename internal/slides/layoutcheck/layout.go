@@ -19,7 +19,7 @@ import (
 // exact, repeatable and costs microseconds, where a model looking at a
 // picture is none of the three. This is the way another app holds its own
 // themes (tools-go internal/pptxcheck). It reads any deck, not only the
-// ones soloclef_studio/deckrender draws (a deck a model's program built,
+// ones studio/deckrender draws (a deck a model's program built,
 // which is what these rules were first written for: placeholders inherit
 // from their layout and master, colours come from the theme, and shapes can
 // sit inside groups), so the rules stay an independent check of the

@@ -3,8 +3,8 @@
 // app, its section on Home, the header's search, its
 // settings (the web clipper, imports) and the opener that sends a page's
 // file from Files to Notes.
-import { api } from '../api/client'
-import { lazyNamed, lazyScreen, type HearthModule, type SearchResult } from '../shell/modules'
+import { api, type Schemas } from '../api/client'
+import { lazyNamed, lazyScreen, pageQuery, type HearthModule, type SearchResult } from '../shell/modules'
 import { inFiles, inToday } from '../home/views'
 
 // A page's file: /Notebooks/<notebook>/<section>/<page>.md in one's own
@@ -17,9 +17,9 @@ export const notes: HearthModule = {
   sections: [{ id: 'notes', title: 'Notes', icon: 'notes', views: { files: inFiles('side', 50, 'Notes'), today: inToday('side', 20, 'Notes') } }],
   search: [{
     id: 'notes', name: 'Notes', order: 30,
-    remote: async (term) => {
-      const r = await api<{ pages: { id: string; title: string; notebook: string; section: string; snippet?: string }[] }>('GET', `/notes/search?q=${encodeURIComponent(term)}`)
-      return (r.pages ?? []).slice(0, 8).map((p): SearchResult => ({ href: `/notes/p/${p.id}`, title: p.title, sub: `${p.notebook} › ${p.section}`, icon: 'notes' }))
+    remote: async (term, _ctx, ask) => {
+      const r = await api<Schemas['NotesSearchOutputBody']>('GET', `/notes/search?q=${encodeURIComponent(term)}${pageQuery(ask)}`)
+      return { items: (r.pages ?? []).map((p): SearchResult => ({ href: `/notes/p/${p.id}`, title: p.title, sub: `${p.notebook} › ${p.section}`, icon: 'notes' })), next: r.next }
     },
   }],
   settings: [

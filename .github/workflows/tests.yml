@@ -1,7 +1,7 @@
 # Hearth's whole test suite on GitHub's runners, in parallel: the Go suite
 # in shards (scripts/ci/go-plan.py) and the browser suite in shards per
 # Playwright project, against the same test services, engines and
-# switches as a complete local run (web/e2e/README.md) or a dellrun job.
+# switches as a complete local run (web/e2e/README.md) or a the test runner job.
 # Runs on the public build copy (scripts/export/public-mirror.sh);
 # scripts/gh-test.sh exports a branch, starts this and prints the result.
 #

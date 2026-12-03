@@ -48,8 +48,8 @@ WHERE disabled_at IS NULL
        OR lower(coalesce(email, '')) = lower(sqlc.arg(q)::text)
        OR (kind = 'user' AND (lower(username) LIKE lower(sqlc.arg(q)::text) || '%'
                               OR lower(display_name) LIKE '%' || lower(sqlc.arg(q)::text) || '%')))
-ORDER BY lower(username)
-LIMIT sqlc.arg(lim);
+ORDER BY lower(username), id
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
 -- name: UpdateProfile :one
 -- A changed address is no longer proven for emailed codes

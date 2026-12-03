@@ -13,7 +13,7 @@ import (
 
 // The chat-completions shape, and nothing wider: every model is reached
 // through LiteLLM, which speaks it. The streaming reader follows
-// Soloclef's openaicompat adapter (soloclef_agent/model/openaicompat):
+// another app's openaicompat adapter (agent/model/openaicompat):
 // tool calls are put together from their fragments by order of first
 // appearance, and a stream that ends before the model said it finished is
 // an error, never half an answer stored as a whole one.

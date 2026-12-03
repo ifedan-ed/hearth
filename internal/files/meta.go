@@ -156,27 +156,62 @@ func (s *Service) keysOf(ctx context.Context, u User) ([]string, error) {
 
 // Search finds files and folders by name across everything one can see
 // that Hearth has listed (external storage is searched as far as it was
-// browsed).
+// browsed): the first page of SearchPage.
 func (s *Service) Search(ctx context.Context, u User, q string, limit int32) ([]Node, error) {
+	out, _, err := s.SearchPage(ctx, u, q, limit, nil)
+	return out, err
+}
+
+// NameCursor is where a name search goes on from: the order's key of the
+// last row of the page before (an exact name, its time, its id).
+type NameCursor struct {
+	Exact bool      `json:"e"`
+	Mtime time.Time `json:"m"`
+	ID    int64     `json:"i"`
+}
+
+// SearchPage is one page of a search by name: up to limit entries after
+// the cursor (nil: from the start), and the cursor of the next page (nil
+// when this is the last). The mount table narrows the statement itself
+// (SearchNamesPage: each storage only inside the roots one sees it at),
+// so a page is one statement whatever is shared, and the pages of one
+// search neither repeat nor skip an entry.
+func (s *Service) SearchPage(ctx context.Context, u User, q string, limit int32, after *NameCursor) ([]Node, *NameCursor, error) {
 	q = strings.TrimSpace(q)
 	if q == "" {
-		return []Node{}, nil
+		return []Node{}, nil, nil
 	}
-	keys, err := s.keysOf(ctx, u)
+	ms, err := s.mountsOf(ctx, u)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	// Over-fetch: entries of shared storages outside the shared folder are
-	// dropped by visible.
-	rows, err := store.New(s.pool).SearchNames(ctx, store.SearchNamesParams{Keys: keys, Q: likeEscape(q), Lim: limit * 3})
+	keys, roots := make([]string, len(ms)), make([]string, len(ms))
+	for i, m := range ms {
+		keys[i], roots[i] = m.key, m.root
+	}
+	arg := store.SearchNamesPageParams{Keys: keys, Roots: roots, Pattern: likeEscape(q), Name: q, Lim: limit + 1}
+	if after != nil {
+		arg.After, arg.AfterExact, arg.AfterMtime, arg.AfterID = true, after.Exact, after.Mtime, after.ID
+	}
+	rows, err := store.New(s.pool).SearchNamesPage(ctx, arg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out, err := s.visible(ctx, u, rows)
-	if len(out) > int(limit) {
-		out = out[:limit]
+	// One row more than the page says whether there is a next one.
+	var next *NameCursor
+	if len(rows) > int(limit) {
+		rows = rows[:limit]
+		last := rows[len(rows)-1]
+		next = &NameCursor{Exact: last.Exact, Mtime: last.FsEntry.Mtime, ID: last.FsEntry.ID}
 	}
-	return out, err
+	entries := make([]store.FsEntry, len(rows))
+	for i, r := range rows {
+		entries[i] = r.FsEntry
+	}
+	// visible places each row under its mount (and keeps the one rule
+	// for what is seen); the statement has already left out the rest.
+	out, err := s.visible(ctx, u, entries)
+	return out, next, err
 }
 
 // likeEscape stops % and _ typed in a search acting as wildcards.

@@ -8,7 +8,7 @@
 // So the provider's prompt cache holds the material after the first call,
 // and the slides, written side by side, each pay for it once.
 //
-// Written for Hearth (Soloclef's deckspec Instructions and Schema asked
+// Written for Hearth (another app's deckspec Instructions and Schema asked
 // for a whole deck in one tool argument; here an outline comes first and
 // each slide is its own short call).
 package prompt

@@ -11,9 +11,9 @@ import (
 	"testing"
 )
 
-// Ported from Soloclef's deliverables (layout_test.go), b099d1e50.
+// Ported from another app's deliverables (layout_test.go), b099d1e50.
 
-// The live deck "Apollo 11 in brief" (made by Soloclef's pipeline, 2026-11-12)
+// The live deck "Apollo 11 in brief" (made by another app's pipeline, 2026-11-12)
 // and the words LibreOffice drew for it (pdftotext -bbox-layout in the
 // sandbox image). A model's look passed it; on slide 1 a gold staircase line
 // runs through the footer's source text and through the label "the moon".

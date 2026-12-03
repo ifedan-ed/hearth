@@ -8,7 +8,7 @@
 # service's name in .forgejo/workflows/ci.yml. Nothing in it is secret.
 #
 # Then load it into the CI runner's own Docker (runner README, "Images"):
-#   docker save hearth-mailtest-stalwart:1 | docker exec -i -e DOCKER_HOST=unix:///run/user/1000/docker.sock forgejo-runner-dind docker load
+#   docker save hearth-mailtest-stalwart:1 | docker exec -i -e DOCKER_HOST=unix:///run/user/1000/docker.sock runner-dind docker load
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 base=stalwartlabs/stalwart:v1.0

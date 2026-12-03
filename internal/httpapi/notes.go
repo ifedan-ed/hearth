@@ -16,6 +16,7 @@ import (
 
 	"hearth/internal/fault"
 	"hearth/internal/notes"
+	"hearth/internal/searchpage"
 )
 
 // maxImportFile bounds one uploaded export (a large Evernote notebook with
@@ -160,7 +161,17 @@ type nViewersOutput struct {
 }
 
 type notesSearchInput struct {
-	Q string `query:"q" maxLength:"200"`
+	Q      string `query:"q" maxLength:"200"`
+	Limit  int    `query:"limit" minimum:"1" maximum:"50" default:"20"`
+	Cursor string `query:"cursor" maxLength:"200" doc:"The next page: the answer's next, as it was"`
+}
+
+// notesSearchOutput is a page of a search; next asks for the one after.
+type notesSearchOutput struct {
+	Body struct {
+		Pages []notes.NotePageRef `json:"pages"`
+		Next  string              `json:"next,omitempty"`
+	}
 }
 
 type nPageRefsOutput struct {
@@ -353,10 +364,14 @@ func (s *Server) registerNotes() {
 	// Finding pages.
 	register(s, reg(huma.Operation{OperationID: "notes-search", Method: http.MethodGet, Path: "/notes/search",
 		Summary: "Pages whose words or title match"}), Device,
-		func(ctx context.Context, in *notesSearchInput) (*nPageRefsOutput, error) {
-			list, err := s.notebook.Search(ctx, fuser(principal(ctx)), in.Q, 20)
-			out := &nPageRefsOutput{}
-			out.Body.Pages = list
+		func(ctx context.Context, in *notesSearchInput) (*notesSearchOutput, error) {
+			at, err := searchpage.At(in.Cursor)
+			if err != nil {
+				return nil, err
+			}
+			list, next, more, err := s.notebook.SearchPage(ctx, fuser(principal(ctx)), in.Q, in.Limit, at)
+			out := &notesSearchOutput{}
+			out.Body.Pages, out.Body.Next = list, searchpage.Next(next, more)
 			return out, err
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-recent", Method: http.MethodGet, Path: "/notes/recent",

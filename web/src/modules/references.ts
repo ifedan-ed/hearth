@@ -14,7 +14,7 @@ export const references: HearthModule = {
   ],
   search: [{
     id: 'references', name: 'References', order: 34,
-    remote: async (term) => (await import('../screens/references/headerSearch')).searchRecords(term),
+    remote: async (term, _ctx, ask) => (await import('../screens/references/headerSearch')).searchRecords(term, ask),
   }],
   describe: (path) => {
     const m = /\/r\/(\d+)/.exec(path)

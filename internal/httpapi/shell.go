@@ -14,6 +14,7 @@ import (
 
 	"hearth/internal/changes"
 	"hearth/internal/events"
+	"hearth/internal/searchpage"
 	"hearth/internal/talk"
 	"hearth/internal/teams"
 	"hearth/internal/users"
@@ -24,13 +25,18 @@ import (
 const pingEvery = 25 * time.Second
 
 type searchInput struct {
-	Q string `query:"q" maxLength:"100"`
+	Q      string `query:"q" maxLength:"100"`
+	Limit  int    `query:"limit" minimum:"1" maximum:"50" default:"8" doc:"The most people in one page"`
+	Cursor string `query:"cursor" maxLength:"200" doc:"The next page: the answer's next, as it was"`
 }
 
 type searchOutput struct {
 	Body struct {
 		People []users.Person `json:"people"`
-		Teams  []teams.Team   `json:"teams"`
+		// Teams are one's own teams (a short list) on the first page only.
+		Teams []teams.Team `json:"teams"`
+		// Next asks for the people after this page (absent: the last).
+		Next string `json:"next,omitempty"`
 	}
 }
 
@@ -64,16 +70,20 @@ func (s *Server) registerShell() {
 			out := &searchOutput{}
 			out.Body.People, out.Body.Teams = []users.Person{}, []teams.Team{}
 			q := strings.ToLower(strings.TrimSpace(in.Q))
-			if q == "" {
-				return out, nil
+			at, err := searchpage.At(in.Cursor)
+			if q == "" || err != nil {
+				return out, err
 			}
 			// Guests see no directory: only what they were let into.
 			if p.User.Kind != users.KindGuest {
-				people, err := s.users.SearchPeople(ctx, q, 8)
+				people, next, more, err := s.users.SearchPeoplePage(ctx, q, in.Limit, at)
 				if err != nil {
 					return nil, err
 				}
-				out.Body.People = people
+				out.Body.People, out.Body.Next = people, searchpage.Next(next, more)
+			}
+			if at > 0 {
+				return out, nil
 			}
 			mine, err := s.teams.Mine(ctx, p.User.ID)
 			if err != nil {

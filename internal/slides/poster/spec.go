@@ -22,7 +22,7 @@
 // This package knows nothing of models, artifacts or storage: it is the
 // poster's content, its layout and its drawing.
 //
-// Origin: Soloclef's posterrender, commit b099d1e50, same owner (step P7
+// Origin: another app's posterrender, commit b099d1e50, same owner (step P7
 // of docs/plans/copilot-decks.md); Hearth's own from then on. Changed: the
 // theme colours, fonts and figures are Hearth's (internal/slides/layout,
 // fonts, internal/figures), text is glyph outlines rather than embedded

@@ -68,7 +68,7 @@ func get(t *testing.T, url string, into any) {
 
 func shareMsg(t *testing.T, to string) Message {
 	exp := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
-	msg, err := ShareMessage(to, Share{Sharer: "Maintainer", SharerEmail: "daniel@example.org", Item: "Holiday photos",
+	msg, err := ShareMessage(to, Share{Sharer: "Maintainer", SharerEmail: "maintainer@example.org", Item: "Holiday photos",
 		Folder: true, Link: "https://hearth.example.org/s/AbC123", Expires: &exp, Password: true, Note: "From the trip <3"})
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestDeliverToMailpit(t *testing.T) {
 		t.Errorf("note not escaped in HTML:\n%s", html)
 	}
 	replyTo, _ := json.Marshal(got["ReplyTo"])
-	if !strings.Contains(string(replyTo), "daniel@example.org") {
+	if !strings.Contains(string(replyTo), "maintainer@example.org") {
 		t.Errorf("reply-to %s", replyTo)
 	}
 }

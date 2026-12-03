@@ -5,7 +5,7 @@
 //! that is said out loud and pinned as it is: an expected value below is *what PdfCraft does today*,
 //! not a claim that it is right. Each such place carries a `NOTE` comment naming the alternative a
 //! reader could reasonably choose, so a later fix shows up as a changed expectation here rather than a
-//! silent edit. (app-agents.md rule 13 and `CLAUDE.md` Fidelity: no crash, and never repair silently.)
+//! silent edit. (app-agents.md rule 13 and `AGENTS.md` Fidelity: no crash, and never repair silently.)
 //!
 //! The shapes come from two directions: bytes written by hand (a file we did not make, including
 //! tokens our typed API cannot even express — a three-number quadrilateral or an unknown keyword), and
@@ -562,7 +562,7 @@ fn an_attachment_needs_a_name_and_leaves_nothing_behind_when_it_has_none() {
 /// measure is what any particular viewer then shows a user — the null entry was observed, not a
 /// renderer's behaviour.
 /// Meanwhile our own `repair_log()` stays empty, which contradicts this project's rule that
-/// dropped or repaired data must be recorded (`CLAUDE.md`, Fidelity). None of these probe files
+/// dropped or repaired data must be recorded (`AGENTS.md`, Fidelity). None of these probe files
 /// is committed: any sample PDF would need its own `ATTRIBUTION.toml` entry (clean-room.md and licences.md),
 /// which this change avoids — regenerate them from the `file` bytes bound below and re-measure.
 ///

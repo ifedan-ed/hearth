@@ -10,6 +10,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/ncbi"
+	"hearth/internal/searchpage"
 )
 
 // Found is a record found by a search across the person's libraries,
@@ -46,19 +47,30 @@ func (s *Service) readable(ctx context.Context, a Actor) ([]int64, error) {
 }
 
 // Search finds records matching words in all the person's libraries,
-// best first (the header's search and the editor's).
+// best first (the header's search and the editor's): the first page of
+// SearchPage.
 func (s *Service) Search(ctx context.Context, a Actor, words string, limit int) ([]Found, error) {
+	out, _, _, err := s.SearchPage(ctx, a, words, limit, 0)
+	return out, err
+}
+
+// SearchPage is one page of a search from place at in its order (the
+// libraries the person reads narrow the statement itself), where the next
+// page starts and whether there is one.
+func (s *Service) SearchPage(ctx context.Context, a Actor, words string, limit, at int) ([]Found, int, bool, error) {
 	words = strings.TrimSpace(words)
 	if words == "" {
-		return []Found{}, nil
+		return []Found{}, 0, false, nil
 	}
 	libs, err := s.readable(ctx, a)
 	if err != nil {
-		return nil, err
+		return nil, 0, false, err
 	}
-	rows, err := s.q.RefSearch(ctx, store.RefSearchParams{Libraries: libs, Query: words, Max: int32(limit)})
+	rows, next, more, err := searchpage.Page(at, limit, func(off, n int) ([]store.RefSearchRow, error) {
+		return s.q.RefSearch(ctx, store.RefSearchParams{Libraries: libs, Query: words, Off: int32(off), Max: int32(n)})
+	}, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, false, err
 	}
 	out := make([]Found, 0, len(rows))
 	for _, r := range rows {
@@ -68,11 +80,11 @@ func (s *Service) Search(ctx context.Context, a Actor, words string, limit int) 
 			f.Year = int(*r.Year)
 		}
 		if err := json.Unmarshal(r.Csl, &f.CSL); err != nil {
-			return nil, err
+			return nil, 0, false, err
 		}
 		out = append(out, f)
 	}
-	return out, nil
+	return out, next, more, nil
 }
 
 // Paper is a PubMed search result, and the person's records of it.

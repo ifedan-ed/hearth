@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/ci/setup-runner.sh - ready a GitHub runner (ubuntu-24.04) for
-# Hearth's scripts, as the Dell's runner image (dellrun) readies its
+# Hearth's scripts, as the test machine's runner image (the test runner) readies its
 # container: the programs the Go tests and the test server call, and a
 # loadwait that only runs its command.
 #

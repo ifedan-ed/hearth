@@ -14,7 +14,7 @@ import (
 // cannot count characters, and a limit it can keep is one that is not
 // refused.
 //
-// Origin: Soloclef's deckspec Instructions (b099d1e50), less themes,
+// Origin: another app's deckspec Instructions (b099d1e50), less themes,
 // narration and the source list, which Hearth does not ask the model for.
 func Guide() string {
 	var b strings.Builder

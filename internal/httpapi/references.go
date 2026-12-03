@@ -21,6 +21,7 @@ import (
 	"hearth/internal/fault"
 	"hearth/internal/ncbi"
 	"hearth/internal/references"
+	"hearth/internal/searchpage"
 )
 
 func refActor(p *Principal) references.Actor {
@@ -206,12 +207,15 @@ type refLinkIn struct {
 }
 type refLinkOut struct{ Body references.LinkedFile }
 type refSearchIn struct {
-	Q     string `query:"q" maxLength:"500"`
-	Limit int    `query:"limit" minimum:"1" maximum:"100" default:"20"`
+	Q      string `query:"q" maxLength:"500"`
+	Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"20"`
+	Cursor string `query:"cursor" maxLength:"200" doc:"The next page: the answer's next, as it was"`
 }
 type refSearchOut struct {
 	Body struct {
 		Items []references.Found `json:"items"`
+		// Next asks for the page after this one (absent: the last).
+		Next string `json:"next,omitempty"`
 	}
 }
 type refPubMedIn struct {
@@ -259,9 +263,13 @@ func (s *Server) registerReferences() {
 		})
 	register(s, reg("references-search", http.MethodGet, "/references/search", "Records matching words in all your libraries, best first"), Browser,
 		func(ctx context.Context, in *refSearchIn) (*refSearchOut, error) {
-			list, err := s.refs.Search(ctx, actor(ctx), in.Q, in.Limit)
+			at, err := searchpage.At(in.Cursor)
+			if err != nil {
+				return nil, err
+			}
+			list, next, more, err := s.refs.SearchPage(ctx, actor(ctx), in.Q, in.Limit, at)
 			out := &refSearchOut{}
-			out.Body.Items = list
+			out.Body.Items, out.Body.Next = list, searchpage.Next(next, more)
 			return out, err
 		})
 	register(s, reg("references-pubmed", http.MethodGet, "/references/pubmed", "Search PubMed; papers already in your libraries are marked"), Browser,
