@@ -16,7 +16,7 @@ type Theme struct {
 const DefaultTheme = "hearth"
 
 // Themes is the catalogue, Hearth's own first. The next six are another app
-// Tools' palettes, the last three the looks Soloclef's video dialog
+// Tools' palettes, the last three the looks another app's video dialog
 // offered.
 var Themes = []Theme{
 	{DefaultTheme, "Hearth", "white page, near-black slate text, neutral cards, one accent in the organisation's colour; calm, for any audience"},

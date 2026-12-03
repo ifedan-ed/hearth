@@ -165,7 +165,13 @@ function SpaceRoute({ ctx, rest }: { ctx: SpaceCtx; rest: string }) {
 // (they add to it from Contents).
 function SpaceNav({ ctx, rest }: { ctx: SpaceCtx; rest: string }) {
   const { space, contents } = ctx
+  // A page's address is /pages/<id> whatever its kind, so a news post
+  // lights News and a wiki page Wiki, as their lists do (a news post lit
+  // Pages).
+  const open = /^\/pages\/(\d+)/.exec(rest)
+  const kind = open ? contents.pages.find((p) => p.id === Number(open[1]))?.kind : undefined
   const at = (r: string) => rest === r || rest.startsWith(r + '/')
+  const inPages = kind ? kind === 'page' : at('/pages')
   const manage = can(space.level, 'full')
   const tables = contents.lists.filter((l) => l.template !== 'form')
   const forms = contents.lists.filter((l) => l.template === 'form')
@@ -190,9 +196,9 @@ function SpaceNav({ ctx, rest }: { ctx: SpaceCtx; rest: string }) {
       ))}
       {contents.libraries.length === 0 && add('library')}
       <NavCaption title="Pages" />
-      <NavItem name="Pages" icon="pageEdit" href={spaceHref(space.slug, '/pages')} active={at('/pages')} />
-      <NavItem name="News" icon="news" href={spaceHref(space.slug, '/news')} active={at('/news')} />
-      <NavItem name="Wiki" icon="wiki" href={spaceHref(space.slug, '/wiki')} active={at('/wiki')} />
+      <NavItem name="Pages" icon="pageEdit" href={spaceHref(space.slug, '/pages')} active={inPages} />
+      <NavItem name="News" icon="news" href={spaceHref(space.slug, '/news')} active={at('/news') || kind === 'news'} />
+      <NavItem name="Wiki" icon="wiki" href={spaceHref(space.slug, '/wiki')} active={at('/wiki') || kind === 'wiki'} />
       {(tables.length > 0 || manage) && <NavCaption title="Tables" />}
       {tables.map((l) => (
         <NavItem key={l.id} name={l.title} icon="table" href={listHref(space.slug, l.id)} active={at(`/lists/${l.id}`)} />
@@ -214,10 +220,16 @@ function SpaceNav({ ctx, rest }: { ctx: SpaceCtx; rest: string }) {
 
 // SpaceHeader heads every screen of a space: the hub's bar when it joined
 // one, the space's name, a communication space's links along the top, and
-// search within the space.
+// search within the space. On a phone it is one row (the name on one
+// line, search as a button that opens the search screen with its field):
+// the field and the sub line under the name took a third of the screen
+// before any content.
 function SpaceHeader({ ctx }: { ctx: SpaceCtx }) {
   const { space, hub } = ctx
   const [q, setQ] = useState('')
+  // "Team space of Garden Club" says the name twice when the space is
+  // named after its team, as a team's own space is.
+  const team = space.teamName && space.teamName !== space.title ? ` of ${space.teamName}` : ''
   return (
     <header className="space-header">
       {hub && (
@@ -232,7 +244,7 @@ function SpaceHeader({ ctx }: { ctx: SpaceCtx }) {
         <div className="space-head-text">
           <h1 className="space-title"><Link href={spaceHref(space.slug)}>{space.title}</Link></h1>
           <span className="muted space-sub">
-            {space.kind === 'team' ? `Team space${space.teamName ? ` of ${space.teamName}` : ''}` : 'Space'}
+            {space.kind === 'team' ? `Team space${team}` : 'Space'}
             {space.isHub && ' · Hub'}
             {space.hubTitle && !hub && ` · ${space.hubTitle}`}
           </span>
@@ -241,6 +253,9 @@ function SpaceHeader({ ctx }: { ctx: SpaceCtx }) {
           <Icon name="search" size={18} />
           <input aria-label={`Search ${space.title}`} placeholder="Search this space" value={q} onChange={(e) => setQ(e.target.value)} />
         </form>
+        <Link href={spaceHref(space.slug, '/search')} className="icon-btn space-search-btn" aria-label="Search this space" title="Search this space">
+          <Icon name="search" />
+        </Link>
       </div>
       {space.kind === 'communication' && space.nav.length > 0 && (
         <nav className="space-topnav" aria-label="Space links">
@@ -253,16 +268,18 @@ function SpaceHeader({ ctx }: { ctx: SpaceCtx }) {
 
 // SpacePage is a space screen's body: a title row with actions, then the
 // content. Screens of a space use it in place of ui's Page (the space
-// header already holds the navigation toggle).
-export function SpacePage({ title, actions, children, wide }: { title: ReactNode; actions?: ReactNode; children: ReactNode; wide?: boolean }) {
+// header already holds the navigation toggle). quiet keeps the title for
+// screen readers only (the space's published home page, whose name the
+// space header already says), leaving the row to the actions, or nothing.
+export function SpacePage({ title, actions, children, wide, quiet }: { title: ReactNode; actions?: ReactNode; children: ReactNode; wide?: boolean; quiet?: boolean }) {
   const { space } = useSpace()
   useEffect(() => {
     document.title = `${typeof title === 'string' ? title + ' - ' : ''}${space.title} - Hearth`
   }, [title, space.title])
   return (
     <div className={`space-page${wide ? ' wide' : ''}`}>
-      <div className="space-page-head">
-        <h2>{title}</h2>
+      <div className={`space-page-head${quiet ? ' quiet' : ''}${quiet && !actions ? ' empty' : ''}`}>
+        <h2 className={quiet ? 'sr-only' : undefined}>{title}</h2>
         {actions && <div className="space-page-actions">{actions}</div>}
       </div>
       {children}

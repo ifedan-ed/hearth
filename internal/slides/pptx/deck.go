@@ -10,7 +10,7 @@ import (
 )
 
 // template is python-pptx's default template (via another app and
-// Soloclef), set to 16:9, less its printer settings, thumbnail and author:
+// another app), set to 16:9, less its printer settings, thumbnail and author:
 // the master, the layouts, the theme and the notes master a deck refers
 // to.
 //

@@ -6,8 +6,6 @@
 .lib-viewbar { display: flex; align-items: center; gap: 4px; margin-left: auto; min-width: 0; }
 .lib-viewbar select { min-height: 34px; max-width: 220px; min-width: 0; }
 .lib-upload-error { flex-basis: 100%; order: 10; }
-.lib-alert { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
-.lib-alert select { min-height: 34px; }
 
 .lib-crumbs { display: flex; align-items: center; flex-wrap: wrap; min-height: 36px; margin-bottom: 4px; color: var(--muted); }
 .lib-crumbs button { border: 0; background: none; color: var(--text); font: inherit; padding: 4px 8px; border-radius: var(--radius-sm); cursor: pointer; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -51,10 +49,9 @@
   .lib-table .c-more { display: none; }
   .lib-table td.c-name { width: auto; max-width: 0; }
   /* The view's name keeps room to be read ("All documents" was cut to
-     "All docum"); the alerts wrap under it when the row is full. */
+     "All docum"). */
   .lib-viewbar { flex-basis: 100%; margin-left: 0; flex-wrap: wrap; }
   .lib-viewbar > select:first-child { flex: 1 1 10rem; max-width: none; }
-  .lib-alert select { max-width: 130px; }
 }
 
 /* The drop area: the whole library (its overlay sits over it). */

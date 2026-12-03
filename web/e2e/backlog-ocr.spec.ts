@@ -8,7 +8,7 @@
 // works. Skipped without the variable, so the everyday run never makes
 // the backlog. Named to sort first: one run of it with the speed specs
 // (--workers 1) makes the backlog and then measures while it is read,
-// which is how scripts/ocr-speed.sh and a run on the Dell do it.
+// which is how scripts/ocr-speed.sh and a run on the test machine do it.
 import { expect, test } from '@playwright/test'
 import { adminPassword, api, makeUser, password, unique } from './helpers'
 

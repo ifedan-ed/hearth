@@ -33,12 +33,12 @@ Approved Trust List) are out of scope: 23 such features are tracked as `na` in
 | **Ready for real work**, mainstream practitioner | **≈ 55%** (range 50–60%) | estimated ([split below](#mainstream-practitioner-vs-full-acrobat-pro)) |
 | **Ready for real work**, essentials user | **≈ 66%** (range 60–70%) | estimated ([below](#essentials-user)) |
 | **Stage** | **alpha** (passes the core-workflow gate) | see [Stage](#stage) |
-| Remaining to beta | ≈ 400–700 Opus 5.5 agent-hours | estimated |
-| Remaining to full parity | ≈ 780–1,400 Opus 5.5 agent-hours | estimated |
+| Remaining to beta | ≈ 400–700 agent-hours | estimated |
+| Remaining to full parity | ≈ 780–1,400 agent-hours | estimated |
 
 ### Readiness by audience
 
-| Audience | Ready | Opus 5.5 agent-hours to ≈ 95% | Work that dominates |
+| Audience | Ready | agent-hours to ≈ 95% | Work that dominates |
 |---|---|---|---|
 | Full Acrobat Pro (ready for real work) | ≈ 50% | ≈ 780–1,400 h (≈ 300–550 h wall clock with 3–5 agents; 60–70% parallelizes) | Own renderer and fidelity harness, editing existing content, OCR and Office conversion, Preflight and PDF/A/X/UA, accessibility tagging, signatures for institutions |
 | Mainstream practitioner | ≈ 55% | ≈ 500–900 h (≈ 200–400 h wall clock; ≈ 60% parallelizes) | Rendering fidelity, editing existing text (CJK, RTL, subsets), conversion (Word layout, Excel, PowerPoint, Office→PDF), OCR languages, the bug backlog |
@@ -179,7 +179,7 @@ calling PdfCraft a replacement for Acrobat Pro yet.
 
 ## By dimension
 
-Hours are Opus 5.5 agent wall-clock hours, low–high. Rows marked *within features* are part of the
+Hours are agent wall-clock hours, low–high. Rows marked *within features* are part of the
 features total and are shown for orientation; the others add to it.
 
 | Dimension | Ready | Weight | Remaining (h) | Counted | Evidence | Doc |

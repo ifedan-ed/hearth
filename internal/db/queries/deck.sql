@@ -303,7 +303,8 @@ WHERE c.id = $1;
 
 -- Search -------------------------------------------------------------------
 
--- Cards on boards a person may read matching words, best first.
+-- Cards on boards a person may read matching words, best first, a page
+-- of the order at a time (the id ends it: no card twice, none skipped).
 -- name: SearchDeckCards :many
 SELECT c.id, c.board_id, c.title, left(c.description, 200)::text AS snippet, b.title AS board_title, s.title AS stack_title, c.due_at
 FROM deck_cards c
@@ -316,8 +317,8 @@ WHERE c.deleted_at IS NULL AND s.deleted_at IS NULL AND b.deleted_at IS NULL
               (a.kind = 'user' AND a.subject_id = sqlc.arg(user_id)::bigint)
            OR (a.kind = 'group' AND a.subject_id IN (SELECT group_id FROM group_members WHERE user_id = sqlc.arg(user_id)::bigint))
            OR (a.kind = 'team' AND a.subject_id IN (SELECT team_id FROM team_members WHERE user_id = sqlc.arg(user_id)::bigint)))))
-ORDER BY ts_rank(c.search, to_tsquery('simple', sqlc.arg(query)::text)) DESC, c.updated_at DESC
-LIMIT sqlc.arg(lim);
+ORDER BY ts_rank(c.search, to_tsquery('simple', sqlc.arg(query)::text)) DESC, c.updated_at DESC, c.id DESC
+LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
 -- Comments -----------------------------------------------------------------
 

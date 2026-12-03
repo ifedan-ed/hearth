@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!DOCTYPE eSpellResult PUBLIC "-//NLM//DTD eSpellResult, 23 November 2004//EN" "https://www.ncbi.nlm.nih.gov/entrez/query/DTD/eSpell.dtd">
+<eSpellResult>
+	<Database>pubmed</Database>
+	<Query>rheumatik hart desease childen</Query>
+	<CorrectedQuery>rheumatic heart disease children</CorrectedQuery>
+	<SpelledQuery><Original></Original><Replaced>rheumatic</Replaced><Original> </Original><Replaced>heart</Replaced><Original> </Original><Replaced>disease</Replaced><Original> </Original><Replaced>children</Replaced></SpelledQuery>
+	<ERROR/>
+</eSpellResult>

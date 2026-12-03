@@ -1,7 +1,7 @@
 // The manual's screenshots (docs/manual/images): every screen the user
 // and administration guides show, with made-up sample data only, light
 // theme, on a computer (1440x900). Only when DESIGN_SHOTS=docs (the
-// switch dellrun passes through); the pictures go to screenshots/docs/,
+// switch the test runner passes through); the pictures go to screenshots/docs/,
 // and scripts/docs-images.mjs copies those the manual shows into
 // docs/manual/images.
 //

@@ -10828,7 +10828,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Who is in a space, with their roles */
+        /** Who is in a space: its people with their roles, and the grants that put them there */
         get: operations["space-members"];
         put?: never;
         post?: never;
@@ -13964,9 +13964,6 @@ export interface components {
         "BodyStruct { Hits ListSpaceHit \"json:\\\"hits\\\"\" }Body": {
             hits: components["schemas"]["SpaceHit"][];
         };
-        "BodyStruct { Members ListGrant \"json:\\\"members\\\"\" }Body": {
-            members: components["schemas"]["Grant"][];
-        };
         "BodyStruct { News ListNewsItem \"json:\\\"news\\\"\" }Body": {
             news: components["schemas"]["NewsItem"][];
         };
@@ -15091,10 +15088,6 @@ export interface components {
         DeckDueOutBody: {
             cards: components["schemas"]["DeckDueCard"][];
         };
-        DeckFound: {
-            boards: components["schemas"]["DeckBoard"][];
-            cards: components["schemas"]["DeckFoundCard"][];
-        };
         DeckFoundCard: {
             board: string;
             /** Format: int64 */
@@ -15106,6 +15099,11 @@ export interface components {
             snippet?: string;
             stack: string;
             title: string;
+        };
+        DeckFoundPage: {
+            boards: components["schemas"]["DeckBoard"][];
+            cards: components["schemas"]["DeckFoundCard"][];
+            next?: string;
         };
         DeckImported: {
             boards: components["schemas"]["DeckBoard"][];
@@ -16010,6 +16008,7 @@ export interface components {
             /** @description Open tasks, the soonest due first */
             tasks?: components["schemas"]["Task"][];
             teams?: components["schemas"]["Team"][];
+            uploadFolder?: components["schemas"]["UploadFolder"];
         };
         HomeDevice: {
             app: boolean;
@@ -16255,10 +16254,11 @@ export interface components {
             /** Format: int64 */
             waiting: number;
         };
-        IndexResult: {
+        IndexSearchPage: {
             hits: components["schemas"]["IndexHit"][];
             /** @enum {string} */
             meaning: "on" | "off" | "unavailable";
+            next?: string;
         };
         IndexSection: {
             heading: string;
@@ -16742,6 +16742,7 @@ export interface components {
         ListOutputBody: {
             children: components["schemas"]["FileItem"][];
             folder: components["schemas"]["FileItem"];
+            links?: components["schemas"]["LinkUpload"][];
             quota: components["schemas"]["Quota"];
         };
         ListPage: {
@@ -16963,6 +16964,7 @@ export interface components {
             name: string;
         };
         MailSearchOutputBody: {
+            next?: string;
             results: components["schemas"]["FoundMail"][];
         };
         MailSemanticInputBody: {
@@ -17084,6 +17086,10 @@ export interface components {
         MemberInputBody: {
             /** @enum {string} */
             role: "owner" | "admin" | "member";
+        };
+        MemberList: {
+            members: components["schemas"]["Grant"][];
+            people: components["schemas"]["ScopeMember"][];
         };
         MergeInputBody: {
             /** @description The first is kept */
@@ -17505,6 +17511,10 @@ export interface components {
             /** Format: int64 */
             sections: number;
             skipped: string[];
+        };
+        NotesSearchOutputBody: {
+            next?: string;
+            pages: components["schemas"]["NotePageRef"][];
         };
         Notification: {
             /** Format: date-time */
@@ -19379,6 +19389,7 @@ export interface components {
         };
         RefPubMedResults: {
             papers: components["schemas"]["RefPaper"][];
+            suggestion?: string;
             /** Format: int64 */
             total: number;
             translation?: string;
@@ -19433,6 +19444,7 @@ export interface components {
         };
         RefSearchOutBody: {
             items: components["schemas"]["RefFound"][];
+            next?: string;
         };
         RefSettings: {
             lookups: boolean;
@@ -19832,13 +19844,26 @@ export interface components {
         ScimTokenOutputBody: {
             token: string;
         };
+        ScopeMember: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            level: "read" | "edit" | "full";
+            name: string;
+            username: string;
+        };
         Search: {
             found: components["schemas"]["Found"][];
             more: boolean;
             reason?: string;
             state: string;
         };
+        SearchFilesOutputBody: {
+            items: components["schemas"]["FileItem"][];
+            next?: string;
+        };
         SearchOutputBody: {
+            next?: string;
             people: components["schemas"]["Person"][];
             teams: components["schemas"]["Team"][];
         };
@@ -31584,6 +31609,9 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                limit?: number;
+                /** @description The next page: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -31597,7 +31625,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DeckFound"];
+                    "application/json": components["schemas"]["DeckFoundPage"];
                 };
             };
             /** @description Error */
@@ -32802,6 +32830,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of an earlier listing: 304 when it still holds */
                 "If-None-Match"?: string;
+                /** @description Also answer one's unfinished downloads from links (links) */
+                "X-Hearth-Links"?: boolean;
             };
             path?: never;
             cookie?: never;
@@ -32941,6 +32971,8 @@ export interface operations {
             query?: {
                 q?: string;
                 limit?: number;
+                /** @description The next page: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -32954,7 +32986,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ItemsOutputBody"];
+                    "application/json": components["schemas"]["SearchFilesOutputBody"];
                 };
             };
             /** @description Error */
@@ -33436,6 +33468,10 @@ export interface operations {
                 limit?: number;
                 /** @description Which finders: both (default), words only, meaning only */
                 match?: "both" | "words" | "meaning" | "";
+                /** @description Paged through (the search's group view): every page ranks the same, deeper lists */
+                paged?: boolean;
+                /** @description The next page of a paged search: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -33449,7 +33485,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["IndexResult"];
+                    "application/json": components["schemas"]["IndexSearchPage"];
                 };
             };
             /** @description Error */
@@ -34624,6 +34660,10 @@ export interface operations {
             query?: {
                 q?: string;
                 limit?: number;
+                /** @description Paged through (the search's Mail group): every page reads the same, deeper lists */
+                paged?: boolean;
+                /** @description The next page of a paged search: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -37542,6 +37582,9 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                limit?: number;
+                /** @description The next page: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -37555,7 +37598,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NPageRefsOutputBody"];
+                    "application/json": components["schemas"]["NotesSearchOutputBody"];
                 };
             };
             /** @description Error */
@@ -43543,6 +43586,8 @@ export interface operations {
             query?: {
                 q?: string;
                 limit?: number;
+                /** @description The next page: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -43574,6 +43619,10 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                /** @description The most people in one page */
+                limit?: number;
+                /** @description The next page: the answer's next, as it was */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -46840,7 +46889,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BodyStruct { Members ListGrant \"json:\\\"members\\\"\" }Body"];
+                    "application/json": components["schemas"]["MemberList"];
                 };
             };
             /** @description Error */

@@ -14,10 +14,10 @@ import (
 // "hearth" is Hearth's own calm default, drawn in the organisation's
 // accent (hearthPalette). The next six are another app' themes
 // (deck-themes.json: Clinical Blue, Teaching Amber, Case File, Swiss Grid,
-// Signal, Grand Rounds Night); the last three are the looks Soloclef's
+// Signal, Grand Rounds Night); the last three are the looks another app's
 // video dialog named.
 //
-// Origin: Soloclef's deckrender (palette.go), commit b099d1e50, same
+// Origin: another app's deckrender (palette.go), commit b099d1e50, same
 // owner; the hearth theme is Hearth's.
 type palette struct {
 	paper, ink, muted, rule string

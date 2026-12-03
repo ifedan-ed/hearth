@@ -261,6 +261,48 @@ func (q *Queries) ListLinkUploads(ctx context.Context, arg ListLinkUploadsParams
 	return items, nil
 }
 
+const listUnfinishedLinkUploads = `-- name: ListUnfinishedLinkUploads :many
+SELECT id, user_id, url, folder_id, name, file_id, state, received, total, error, created_at, finished_at FROM link_uploads WHERE user_id = $1 AND state IN ('queued', 'running', 'cancelling')
+ORDER BY id
+`
+
+// A person's downloads still waiting or running, oldest first: what Files'
+// transfers panel shows when it opens (folded into its first listing).
+// The person's rows through link_uploads_user (a week's at most), the
+// state filtered on them.
+func (q *Queries) ListUnfinishedLinkUploads(ctx context.Context, userID int64) ([]LinkUpload, error) {
+	rows, err := q.db.Query(ctx, listUnfinishedLinkUploads, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LinkUpload{}
+	for rows.Next() {
+		var i LinkUpload
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Url,
+			&i.FolderID,
+			&i.Name,
+			&i.FileID,
+			&i.State,
+			&i.Received,
+			&i.Total,
+			&i.Error,
+			&i.CreatedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockLinkUploadsOf = `-- name: LockLinkUploadsOf :exec
 
 SELECT pg_advisory_xact_lock(7340301, $1::int)

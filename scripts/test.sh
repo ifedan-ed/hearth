@@ -138,7 +138,7 @@ fi
 
 race=-race
 [ "$(go env CGO_ENABLED)" = 1 ] || race=
-# TEST_NO_RACE=1 (dellrun's DELLRUN_NO_RACE=1): without the race detector,
+# TEST_NO_RACE=1 (the test runner's RUNNER_NO_RACE=1): without the race detector,
 # for speed budgets it would distort (TestTablesBudgets). Everyday runs
 # keep -race.
 [ "${TEST_NO_RACE:-}" = 1 ] && race=

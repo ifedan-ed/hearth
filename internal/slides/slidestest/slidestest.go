@@ -1,5 +1,5 @@
 // Package slidestest holds the presentations the slides packages are
-// tested on: two written decks (Soloclef's clinical and photosynthesis
+// tested on: two written decks (another app's clinical and photosynthesis
 // samples) and a generated corpus of every theme and every kind, its texts
 // as long as the layout lets them be, with long words, web addresses,
 // right-to-left and other scripts. The same bytes every run; made-up text
@@ -18,7 +18,7 @@ import (
 //go:embed testdata/*.json
 var testdata embed.FS
 
-// Asthma is the clinical deck a Soloclef video once failed on: figures
+// Asthma is the clinical deck a another app video once failed on: figures
 // that are words, a long institution's name, a rate written as a change, a
 // web address wider than the slide.
 func Asthma() spec.Deck { return load("asthma.json") }

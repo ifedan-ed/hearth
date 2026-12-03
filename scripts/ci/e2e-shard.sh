@@ -5,7 +5,7 @@
 # workflow passes --project and --shard).
 #
 # This is web/e2e/README.md's "A complete local run" in one script, the
-# steps dellrun's Playwright job takes too: the services come from
+# steps the test runner's Playwright job takes too: the services come from
 # scripts/test.sh --keep (Postgres, Valkey, S3 (Silo), Vaultwarden, Qdrant,
 # the inbuxa mail server, and Dovecot with its SMTP for Hearth's own
 # mail), and the stand-in model, timestamp authority and clamd from their

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Ported from Soloclef's deckspec tests (b099d1e50), less narration and
+// Ported from another app's deckspec tests (b099d1e50), less narration and
 // the schema (written by package prompt here), plus Hearth's own: a slide
 // checked alone, the chat's source numbers.
 

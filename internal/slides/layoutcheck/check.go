@@ -16,7 +16,7 @@
 // no filled shape hiding text; nothing under 12 pt and no body under
 // 16 pt; text that reads against what it sits on (WCAG 2.1).
 //
-// Origin: Soloclef's deliverables (layout.go, layout_rules.go and the
+// Origin: another app's deliverables (layout.go, layout_rules.go and the
 // .pptx half of structure.go), commit b099d1e50, same owner; Hearth's own
 // from then on. Changed: a package of its own with one entry point,
 // Check, and the two converters a test calls.

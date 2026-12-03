@@ -20,8 +20,13 @@ func TestSlugsKeysTeasers(t *testing.T) {
 		t.Errorf("long slug: %q", got)
 	}
 	md := "## Big news\n\nWe **shipped** the [new space](https://x.org) and `code`.\n\n- one\n- two"
-	if got := teaser(md, 200); got != "Big news We shipped the new space and code. one two" {
+	if got := teaser(md, 200); got != "Big news · We shipped the new space and code. one · two" {
 		t.Errorf("teaser: %q", got)
+	}
+	// Lines wrapped inside a paragraph join with a space; list items with
+	// a mark between them, but not after a stop.
+	if got := teaser("Saturday 17 April.\n- Plant sale: Chi\n- Tours: Ben\n\nTea and\ncake", 200); got != "Saturday 17 April. Plant sale: Chi · Tours: Ben · Tea and cake" {
+		t.Errorf("teaser of a list: %q", got)
 	}
 	if got := teaser(strings.Repeat("word ", 100), 20); !strings.HasSuffix(got, "…") || len([]rune(got)) > 21 {
 		t.Errorf("short teaser: %q", got)

@@ -105,6 +105,23 @@ func TestSpacesTeamSpaceAndAppMenu(t *testing.T) {
 	must(t, w.stranger.do("GET", w.base, nil), 404)
 	must(t, w.stranger.do("GET", "/api/v1/space-at/crew", nil), 404)
 
+	// Members lists people, not only the grants: the team's grants are
+	// opened into its owner and member, each once with their strongest
+	// role (the owner is both in the team and its owners), and the
+	// visitor named on the space; the stranger is not in it.
+	m := must(t, w.visitor.do("GET", w.base+"/members", nil), 200)
+	got := map[string]string{}
+	for _, p := range m.body["people"].([]any) {
+		pp := p.(map[string]any)
+		got[pp["username"].(string)] = pp["level"].(string)
+	}
+	if want := map[string]string{"olive": "full", "milo": "edit", "vera": "read"}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("members' people %v, want %v", got, want)
+	}
+	if len(m.body["members"].([]any)) != 3 {
+		t.Errorf("members' grants: %s", m.raw)
+	}
+
 	// The app menu: Spaces for people in a team with a space or given a
 	// space; not for the stranger.
 	for c, want := range map[*client]bool{w.owner: true, w.member: true, w.visitor: true, w.stranger: false} {

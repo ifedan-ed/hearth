@@ -207,13 +207,17 @@ How it fits together ([architecture](docs/architecture.md)):
   is dropped on); an overlay names where the drop goes.
 - Upload from a link (Files' New menu and Home's Upload menu): paste an
   address and the server downloads the file into the folder in the
-  background, its progress in Files' uploads panel and a notification
-  when it is done or failed. Only http and https addresses on the open
-  internet (never this server's own networks, followed through at most
-  five redirects); the name from the answer or the address, its
+  background, whether or not the page stays open; its progress in the
+  dialog (Continue in background, or Stop download after a question) and
+  in Files' uploads panel, and a notification when it is done or failed.
+  A deploy or restart runs it again from the start; one that takes
+  longer than three hours fails with that reason. Only http and https
+  addresses on the open internet (never this server's own networks,
+  nor IPv6 forms that tunnel back to them, followed through at most five
+  redirects, every address pinned as it was judged); the name from the answer or the address, its
   content checked against its extension; at most 5 GB (Administration,
   Uploads from links) and the folder's free space; three at a time per
-  person; scanned and indexed as any upload, and in the audit log.
+  person and four at once across the server (more wait, shown as Waiting); scanned and indexed as any upload, and in the audit log.
 - Selecting in every list (Files, its trash and other views, the
   pickers, Photos, Mail, Notes' pages, Spaces' libraries and lists,
   References), as in
@@ -1036,6 +1040,14 @@ of it; each result says what it is and opens in its own app.
   matched words marked in the passage; a PDF opens at the passage's page.
   The header matches the words typed; the Copilot searches by words and
   meaning.
+- The search page (/search) shows one group of results at a time (Files,
+  Mail, In contents, Notes, Deck, References, Teams and people, Spaces,
+  Passwords, Settings) with Load more, reached from each group's Show
+  all in the header's search box. The term and the group are in the
+  address, so back, forward and reloading keep them. Every group pages
+  in its own query (Files by a keyset on name, time and id; the others by
+  place in their ranked order), and the search API's routes take a
+  `limit` and a `cursor` and answer with `next`.
 - Spaces' published pages (pages, news, wiki) and the rows of tables (a
   space's lists and your own tables) are found the same way, by the
   people who may read them, and open in their space or table. Drafts and
@@ -1954,8 +1966,9 @@ own alternative to Zotero.
   MEDLINE .nbib, Web of Science, Zotero or Scopus CSV, or a .zip of a
   Zotero export with its files), or by hand.
 - Search PubMed from References, with years, publication types and free
-  full text as filters; a result's abstract shows when you point at its
-  title, or under it with Abstract; papers already in a library are
+  full text as filters; a search that finds little offers PubMed's own
+  spelling ("Did you mean"); a result's abstract shows when you point at
+  its title, or under it with Abstract; papers already in a library are
   marked, and one or many are added, to a library and a collection, with
   their full records (abstract, MeSH headings).
 - Duplicates: the same DOI, PMID or ISBN (books), or the same title,
@@ -2870,9 +2883,9 @@ and in its second line on a touch screen, in every layout's lists of
 files.
 
 Upload is a menu: files, a folder, a file from a link, and Choose folder
-for one upload elsewhere. Uploads go to the upload folder chosen in
-Settings, Files (or in Customize): the top of your files until you pick
-another.
+for one upload elsewhere. Uploads go to the upload folder, shown beside
+Upload and changed there with the folder picker (also in Settings, Files
+and Customize): the top of your files until you pick another.
 
 A new account sees its first steps instead of empty boxes. Customize
 orders and hides the sections, one choice for all three layouts, kept
@@ -3292,9 +3305,15 @@ scripts/gh-test.sh [BRANCH]      the Go suite and the browser suite on GitHub's 
                                  prints each job's result with the failing tests; --go PKGS,
                                  --specs SPECS, --no-go, --no-e2e, --webkit, --no-wait
 scripts/export/public-mirror.sh  the public build copy of a branch (github.com/ifedan-ed/hearth):
-                                 a filtered snapshot, checked for private words, model names,
+                                 a filtered snapshot, checked for private words and model names
+                                 (public-scan.py with public-deny.txt and public-allow.txt: every
+                                 file, path, the branch name, the commit's identity and message),
                                  large files and secrets (gitleaks), pushed as a fast-forward
                                  only (--push); scripts/gh-test.sh runs it
+scripts/export/test-export.sh    the export's own test on tiny made-up repositories: a clean
+                                 tree publishes, each planted hit (a file, a folder name, a binary,
+                                 the engine, the branch name, an identity, a trailer) and a broken
+                                 word list refuse it
 npm run docs:check (in web/)     the manual against the code: every setting in internal/config
                                  in the configuration reference with its default and nothing
                                  more, links and anchors between pages, every picture shown and
@@ -3595,8 +3614,8 @@ engine's times (`TABLES_EXPLAIN=1` adds the plans). TestTablesBudgets
 holds a 50,000-row table to its budgets through the API; the race
 detector makes every request several times slower, so the budgets are
 held only without it: `TEST_NO_RACE=1 scripts/test.sh -run
-TestTablesBudgets ./internal/httpapi`, or on the Dell with
-`DELLRUN_NO_RACE=1 dellrun go-test <worktree> ./internal/httpapi -run
+TestTablesBudgets ./internal/httpapi`, or on the test machine with
+`RUNNER_NO_RACE=1 the test runner go-test <worktree> ./internal/httpapi -run
 TestTablesBudgets -v`. web/e2e/tables.spec.ts measures the grid's
 scrolling over 50,000 rows (main-thread time per frame, and the cells in
 the page).

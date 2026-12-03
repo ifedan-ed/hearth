@@ -76,15 +76,27 @@ export type FirstStep = { id: string; label: string; icon: IconName; order: numb
 export type SearchResult = { href: string; title: string; sub?: string; icon: IconName; snippet?: Snippet }
 export type Snippet = { text: string; marks: [number, number][] }
 
+// One page of a provider's results; next asks for the page after it
+// (absent on the last). The token is the server's, handed back as it was.
+export type SearchPage = { items: SearchResult[]; next?: string }
+// What a page asks of a provider: how many, from where (the next of the
+// page before), and paged: asked by the search's group view, which pages
+// on (a provider whose order is fused from several lists, Mail and the
+// contents, then ranks the same deeper lists for every page).
+export type PageAsk = { limit: number; cursor?: string; paged?: boolean }
+
 // A search provider: `local` answers at once while typing (no request);
-// `remote` is asked after a pause. Results are listed by provider order.
+// `remote` is asked after a pause, a page at a time. Results are listed by
+// provider order; the header and the search's All view show `few` of
+// each (default 8), its group view (/search?group=<id>) pages through all.
 export type SearchProvider = {
   id: string
   // The heading its results are grouped under.
   name: string
   order: number
+  few?: number
   local?: (term: string, ctx: SearchContext) => SearchResult[]
-  remote?: (term: string, ctx: SearchContext) => Promise<SearchResult[]>
+  remote?: (term: string, ctx: SearchContext, ask: PageAsk) => Promise<SearchPage>
   // Also asked by the launcher's find field (shell/Launcher.tsx), which
   // looks for places to go: apps and, through the providers that set
   // this, the things inside them (Files' provider does).

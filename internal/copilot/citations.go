@@ -49,8 +49,8 @@ func showOf(kind, ref string) string {
 	return "/files/id/" + id
 }
 
-// citations numbers a chat's sources from one sequence, as Soloclef's
-// citation registry does (soloclef_agent/citation): the number the model
+// citations numbers a chat's sources from one sequence, as another app's
+// citation registry does (agent/citation): the number the model
 // writes ("[3]") must keep meaning the same source for as long as text
 // citing it exists, so a source keeps its first number for the whole
 // chat, and tools running side by side draw from the same sequence.

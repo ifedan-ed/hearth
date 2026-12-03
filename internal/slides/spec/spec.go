@@ -8,7 +8,7 @@
 // (CheckSlide, Check) and what a presentation says as text (Markdown). It
 // draws nothing.
 //
-// Origin: Soloclef's deckspec, commit b099d1e50, same owner (the idea
+// Origin: another app's deckspec, commit b099d1e50, same owner (the idea
 // itself is another app': a model writes typed slides, trusted code
 // draws them). Hearth's own from then on. Changed: a slide is checked on
 // its own, so slides written side by side can each be checked as they

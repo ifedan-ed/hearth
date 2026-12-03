@@ -13,6 +13,7 @@ import (
 
 	"hearth/internal/index"
 	"hearth/internal/index/filesrc"
+	"hearth/internal/searchpage"
 	"hearth/internal/signals"
 )
 
@@ -44,9 +45,17 @@ type indexSearchInput struct {
 	Folder  string `query:"folder" maxLength:"4000" doc:"Only inside this folder of yours"`
 	Limit   int    `query:"limit" minimum:"1" maximum:"50" default:"10"`
 	Match   string `query:"match" enum:"both,words,meaning," doc:"Which finders: both (default), words only, meaning only"`
+	Paged   bool   `query:"paged" doc:"Paged through (the search's group view): every page ranks the same, deeper lists"`
+	Cursor  string `query:"cursor" maxLength:"200" doc:"The next page of a paged search: the answer's next, as it was"`
 }
 
-type indexSearchOutput struct{ Body index.Result }
+// indexSearchPage is a page of hits; next asks for the page after it.
+type indexSearchPage struct {
+	index.Result
+	Next string `json:"next,omitempty"`
+}
+
+type indexSearchOutput struct{ Body indexSearchPage }
 
 type indexStatusOutput struct{ Body index.Status }
 
@@ -75,7 +84,12 @@ func (s *Server) registerIndex() {
 	}
 	register(s, op("index-search", http.MethodGet, "/index/search", "Search the contents of everything you can read"), Member,
 		func(ctx context.Context, in *indexSearchInput) (*indexSearchOutput, error) {
-			q := index.Query{Text: in.Q, Folder: in.Folder, Limit: in.Limit, Match: in.Match}
+			at, err := searchpage.At(in.Cursor)
+			if err != nil {
+				return nil, err
+			}
+			// A cursor is only ever a paged search's.
+			q := index.Query{Text: in.Q, Folder: in.Folder, Limit: in.Limit, Match: in.Match, Offset: at, Paged: in.Paged || in.Cursor != ""}
 			if in.Kind != "" {
 				q.Kinds = []string{in.Kind}
 			} else if in.Without != "" {
@@ -84,7 +98,7 @@ func (s *Server) registerIndex() {
 			start := time.Now()
 			res, err := s.content.Search(ctx, viewer(principal(ctx)), q)
 			s.log.DebugContext(ctx, "index search", "ms", time.Since(start).Milliseconds(), "hits", len(res.Hits), "meaning", res.Meaning)
-			return &indexSearchOutput{Body: res}, err
+			return &indexSearchOutput{Body: indexSearchPage{Result: res, Next: searchpage.Next(res.End, res.More)}}, err
 		})
 	register(s, op("admin-index", http.MethodGet, "/admin/index", "The content index's settings and state"), Admin,
 		func(ctx context.Context, _ *empty) (*indexStatusOutput, error) {

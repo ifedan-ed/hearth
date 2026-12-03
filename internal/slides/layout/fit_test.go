@@ -11,11 +11,11 @@ import (
 	"hearth/internal/slides/spec"
 )
 
-// Ported from Soloclef's deckrender tests (b099d1e50: fit_test.go,
+// Ported from another app's deckrender tests (b099d1e50: fit_test.go,
 // render_test.go), less video frames and counting numbers, with the .pptx
 // half moved to package pptx's tests; plus Hearth's own below.
 
-// The clinical deck is the one a Soloclef video failed on (14 Nov 2026):
+// The clinical deck is the one a another app video failed on (14 Nov 2026):
 // figures whose values are words ("Radiographs", "Bronchodilators"), a
 // long institution's name, a rate written as a change ("11.2 → 4.6 per
 // 1000"), labels like "Post-intervention", and an address wider than the

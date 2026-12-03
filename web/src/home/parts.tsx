@@ -4,7 +4,7 @@
 // storage meter, dates, the Upload action and a new account's first
 // steps.
 import { mdiArrowRight, mdiCheckCircle, mdiClose, mdiCloudUploadOutline, mdiCircleOutline, mdiFileDocumentOutline, mdiFileExcelOutline, mdiFileImageOutline, mdiFileMusicOutline, mdiFileOutline,
-  mdiFilePdfBox, mdiFilePowerpointOutline, mdiFileVideoOutline, mdiFolder, mdiFolderAccount, mdiLanguageMarkdownOutline, mdiZipBoxOutline } from './glyphs'
+  mdiFilePdfBox, mdiFilePowerpointOutline, mdiFileVideoOutline, mdiFolder, mdiFolderAccount, mdiFolderOutline, mdiLanguageMarkdownOutline, mdiZipBoxOutline } from './glyphs'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Boot, type Schemas } from '../api/client'
 import { captureDrop, pickFolder, type Captured, type DirHandle } from '../screens/files/dropcapture'
@@ -236,11 +236,22 @@ export function StorageBar({ s, tall }: { s: Schemas['StorageUse']; tall?: boole
 
 type Folder = Schemas['UploadFolder']
 
-// The person's upload folder (Settings, Files), asked for on the first
-// upload of the page and kept for the rest of it (Customize sets it anew).
+// The person's upload folder (Settings, Files), kept for the page: it
+// comes with Home's data for the layouts with Upload (shown beside the
+// button), else it is asked for on the first upload; Customize and the
+// folder beside Upload set it anew.
 let folderAsked: Promise<Folder> | null = null
+// Who shows it (the folder beside Upload) hears when it is set anew.
+const folderShown = new Set<(f: Folder) => void>()
 export const uploadFolder = () => (folderAsked ??= api<Folder>('GET', '/me/upload-folder').catch((e) => { folderAsked = null; throw e }))
-export const setUploadFolder = (f: Folder) => { folderAsked = Promise.resolve(f) }
+export const setUploadFolder = (f: Folder) => {
+  folderAsked = Promise.resolve(f)
+  folderShown.forEach((show) => show(f))
+}
+
+// placeName is a folder's path as Home words it: "Files" for the top,
+// else its folders ("Documents › Taxes").
+export const placeName = (path: string) => (path === '/' ? 'Files' : path.split('/').filter(Boolean).join(' › '))
 
 // The menu and its dialogs (home/upload.tsx), fetched on the first press;
 // the uploader (home/uploader.tsx: Files' queue and panel), on the first
@@ -258,8 +269,11 @@ type What = { files: File[] } | { drop: Captured[] } | { handle: DirHandle }
 // chosen for this once), through Files' uploader: chunked and resumable,
 // a folder as one row with its progress, Cancel and Retry, a name already
 // there asked about once. left counts files still going, for the button;
-// failed says when the upload folder is gone.
-export function useUpload(onDone: () => void, droppable = true) {
+// failed says when the upload folder is gone. known is the upload folder
+// as Home's data gave it (none on Today, which has no Upload): shown
+// beside the button and changed there (changeFolder: the folder picker,
+// saved to the same setting as Settings, Files and Customize).
+export function useUpload(onDone: () => void, droppable = true, known?: Folder) {
   const input = useRef<HTMLInputElement>(null)
   const dirInput = useRef<HTMLInputElement>(null)
   const [left, setLeft] = useState(0)
@@ -269,6 +283,16 @@ export function useUpload(onDone: () => void, droppable = true) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [Menu, setMenuChunk] = useState<typeof import('./upload')['UploadMenu'] | null>(null)
   const [Uploader, setUploader] = useState<typeof import('./uploader')['HomeUploader'] | null>(null)
+  // The upload folder shown beside Upload: Home's data's, then what the
+  // person chose here. Home's data is the page's freshest word on it.
+  const [folder, setFolder] = useState<Folder | null>(known ?? null)
+  useEffect(() => {
+    folderShown.add(setFolder)
+    return () => { folderShown.delete(setFolder) }
+  }, [])
+  useEffect(() => { if (known) setUploadFolder(known) }, [known])
+  const [choosing, setChoosing] = useState(false)
+  const [Chooser, setChooser] = useState<typeof import('./upload')['UploadFolderPicker'] | null>(null)
   // The uploader's send, once it is mounted; what came before it waits.
   const sender = useRef<Send | null>(null)
   const waiting = useRef<{ what: What; dir: string }[]>([])
@@ -309,19 +333,18 @@ export function useUpload(onDone: () => void, droppable = true) {
   // Files and folders dropped anywhere on Home, into the upload folder
   // (or the one chosen for once), which the overlay names.
   const zone = useFileDrop((dt) => void drop(dt), droppable)
-  const [where, setWhere] = useState<Folder | null>(null)
   useEffect(() => {
-    if (zone.over !== null && !where) void uploadFolder().then(setWhere, () => {})
-  }, [zone.over, where])
+    if (zone.over !== null && !folder) void uploadFolder().then(setFolder, () => {})
+  }, [zone.over, folder])
   const [Overlay, setOverlay] = useState<typeof import('../ui/dropzone')['DropOverlay'] | null>(null)
   useEffect(() => {
     if (zone.over !== null && !Overlay) void overlayChunk().then((m) => setOverlay(() => m.DropOverlay))
   }, [zone.over, Overlay])
   useMoreIcons(zone.over !== null)
-  const dest = once ?? (where && !where.gone ? where.path : null)
+  const dest = once ?? (folder && !folder.gone ? folder.path : null)
   // Until its chunk is here (a moment after the drag starts; the drop
   // itself never waits for it) the overlay is not drawn.
-  const overlay = zone.over !== null && Overlay ? <Overlay fixed text={dest === null ? 'Upload' : `Upload to ${dest === '/' ? 'Files' : dest.split('/').filter(Boolean).join(' › ')}`} /> : null
+  const overlay = zone.over !== null && Overlay ? <Overlay fixed text={dest === null ? 'Upload' : `Upload to ${placeName(dest)}`} /> : null
   const pick = () => input.current?.click()
   // open shows the menu under the button, fetching it the first time.
   const open = (el: HTMLElement) => {
@@ -332,7 +355,21 @@ export function useUpload(onDone: () => void, droppable = true) {
   const menuNode = menu && Menu
     ? <Menu at={menu} close={() => setMenu(null)} once={once} setOnce={setOnce} pickFiles={pick} pickFolder={() => pickFolder(dirInput.current, (h) => void put({ handle: h }))} />
     : null
-  return { field, left, failed, pick, send, drop, open, menu: menuNode, once, clearOnce: () => setOnce(null), area: zone.area, over: zone.over !== null, overlay }
+  // changeFolder opens the folder picker (in the menu's chunk, fetched
+  // on the first press); the folder picked is saved as the setting.
+  const changeFolder = () => {
+    setChoosing(true)
+    if (!Chooser) void menuChunk().then((m) => setChooser(() => m.UploadFolderPicker))
+  }
+  const chosen = (f: Folder) => {
+    setFailed('')
+    setUploadFolder(f)
+  }
+  const chooser = choosing && Chooser
+    ? <Chooser start={folder && !folder.gone ? folder.path : '/'} onClose={() => setChoosing(false)} onSaved={chosen} onFailed={setFailed} />
+    : null
+  return { field, left, failed, pick, send, drop, open, menu: menuNode, once, clearOnce: () => setOnce(null), area: zone.area, over: zone.over !== null, overlay,
+    folder, changeFolder, chooser }
 }
 
 function go(s: Send, what: What, dir: string) {
@@ -343,21 +380,30 @@ export type Upload = ReturnType<typeof useUpload>
 
 // UploadButton is Home's Upload: the button that opens the menu (Upload
 // files, Upload a folder, From a link, Choose folder), what is still
-// going, what failed, and the folder chosen for this once.
+// going, what failed, and where the next upload goes: the folder chosen
+// for this once (with its ✕), else the upload folder, which a press
+// changes.
 export function UploadButton({ upload }: { upload: Upload }) {
   return (
     <>
       <button type="button" className="hm-act primary" aria-haspopup="menu" aria-busy={upload.left > 0} onClick={(e) => upload.open(e.currentTarget)}>
         <Glyph d={mdiCloudUploadOutline} /><span>{upload.left > 0 ? `Uploading ${upload.left}` : 'Upload'}</span>
       </button>
-      {upload.once && (
+      {upload.once ? (
         <span className="hm-once">
-          <span className="hm-once-name" title={upload.once}>{upload.once === '/' ? 'Files' : upload.once.split('/').filter(Boolean).join(' › ')}</span>
+          <span className="hm-once-name" title={upload.once}>{placeName(upload.once)}</span>
           <button type="button" className="hm-once-x" aria-label="Upload to the usual folder" onClick={upload.clearOnce}><Glyph d={mdiClose} size={16} /></button>
         </span>
+      ) : upload.folder && (
+        <button type="button" className={`hm-dest${upload.folder.gone ? ' gone' : ''}`} aria-label={`Upload folder: ${upload.folder.gone ? 'Folder not found' : placeName(upload.folder.path)}`}
+          title={upload.folder.gone ? undefined : upload.folder.path} onClick={upload.changeFolder}>
+          <Glyph d={mdiFolderOutline} size={16} />
+          <span className="hm-dest-name">{upload.folder.gone ? 'Folder not found' : placeName(upload.folder.path)}</span>
+        </button>
       )}
       {upload.failed && <span className="hm-failed" role="alert">{upload.failed}</span>}
       {upload.menu}
+      {upload.chooser}
     </>
   )
 }

@@ -10,7 +10,7 @@
 // character the slide's fonts lack (Arabic, Chinese), plain text in the
 // viewer's own sans-serif, which shapes it.
 //
-// Origin: Soloclef's deckrender (tosvg.go), commit b099d1e50, same owner;
+// Origin: another app's deckrender (tosvg.go), commit b099d1e50, same owner;
 // Hearth's own from then on. Changed: no animation (a still, not a
 // video's frames), and text as glyph outlines instead of font names a
 // rasteriser had to find.
