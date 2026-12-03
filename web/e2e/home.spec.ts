@@ -137,7 +137,9 @@ test('Overview: figures and panels; the same page is Settings, Account', async (
   await noSidewaysScroll(page)
   await shot(page, info, 'home-overview')
 
-  await expect(page.getByRole('button', { name: 'Upload' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Upload', exact: true })).toBeVisible()
+  // Where uploads go, beside Upload (a press changes it).
+  await expect(page.getByRole('button', { name: 'Upload folder: Files' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Customize' })).toBeVisible()
 
   // Settings, Account is the same component with the same sections, but
@@ -148,7 +150,7 @@ test('Overview: figures and panels; the same page is Settings, Account', async (
   await expect(page.getByRole('heading', { level: 1, name: 'Account' })).toBeVisible()
   await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toHaveCount(0)
   await expect(region(page, 'Storage')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Upload' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Upload/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Customize' })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Devices' })).toHaveCount(0)
   const figure = page.locator('.hmb-stats > div', { hasText: 'Devices signed in' })

@@ -420,6 +420,13 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// The sharing policy (O5): judged at making and every opening.
 	a.PolicyCache = orgpolicy.NewCache(a.Pool, a.Auth.Sessions().CachedPolicyVersion)
 	sh.SetPolicy(a.PolicyCache)
+	// A notebook shared with someone opens in their Notes from the bell.
+	sh.SetNotifyLink(func(n files.Node, id int64) string {
+		if notes.IsNotebook(n) {
+			return fmt.Sprintf("/notes/shared/%d", id)
+		}
+		return ""
+	})
 	// End-to-end public links (internal/elinks), under the same policy.
 	a.ELinks = elinks.New(a.Pool, a.Files, thr, cfg.MasterKey)
 	a.ELinks.SetPolicy(a.PolicyCache)

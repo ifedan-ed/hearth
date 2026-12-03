@@ -18,6 +18,7 @@ import { useRegistry } from '../../shell/registry'
 import { ask, Button, Empty, ErrorText, IconButton, Switch, toast } from '../../ui/ui'
 import { Details, paneSections } from './Details'
 import { can, download, filesApi, P, urls, type Item, type Quota } from './fapi'
+import { seedLinks, wantLinks } from './links'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { FileIcon, FolderPicker, NameDialog, ShareMark, VirusMark } from './parts'
 import { basename, crumbs, folderWords, isArchive, join, kindOf, parent, routeOf, size, uniqueName } from './paths'
@@ -191,7 +192,12 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     const n = ++loads.current.asked
     const current = () => d === shownDir.current && n > loads.current.applied
     try {
-      const r = await filesApi.list(d)
+      const withLinks = wantLinks()
+      const r = await filesApi.list(d, withLinks)
+      // The downloads from links already going (the transfers panel's
+      // rows) come with the first listing; kept even when this answer is
+      // no longer the folder on screen.
+      if (withLinks) seedLinks(r.links)
       if (!current()) return
       loads.current.applied = n
       listedDir.current = d

@@ -67,6 +67,40 @@ func TestNotPlaces(t *testing.T) {
 	}
 }
 
+// TestWrappedDateLabel: "Requested Lease Start" over "Date" (HUD-52517's
+// item 3, found on live 2026-12-02) is one label, an answer of its own:
+// no date of signing, and so no place taken from the box above it (that
+// form's "Name of Public Housing Agency"). A "Date" under a line that is
+// a label of its own, or ends with a colon, still stands alone.
+func TestWrappedDateLabel(t *testing.T) {
+	box := []Rect{{29, 147, 29, 147}}
+	p := page([]Line{
+		{"1.", Rect{29, 105, 37, 118}},
+		{"Name of Public Housing Agency (PHA)", Rect{38, 106, 185, 118}},
+		{"3.", Rect{29, 147, 37, 160}},
+		{"Requested Lease Start", Rect{38, 148, 127, 160}},
+		{"Date", Rect{38, 159, 58, 170}},
+	}, box...)
+	if got := suggest(p, nil, nil); len(got) != 0 {
+		t.Fatalf("a wrapped answer date: %+v", got)
+	}
+	if got := continued([]Line{{"Signature of tenant", Rect{72, 680, 180, 690}}, {"Date", Rect{72, 691, 92, 701}}}, 1); got != "" {
+		t.Errorf("a signature label over Date is not one label: %q", got)
+	}
+	if got := continued([]Line{{"Lease start:", Rect{72, 680, 140, 690}}, {"Date", Rect{72, 691, 92, 701}}}, 1); got != "" {
+		t.Errorf("a line ended by a colon is a label of its own: %q", got)
+	}
+	for _, above := range []Line{{"Requested Lease Start", Rect{38, 148, 127, 160}}, {"3. Requested Lease Start", Rect{29, 147, 127, 160}}} {
+		if got := continued([]Line{above, {"Date", Rect{38, 159, 58, 170}}}, 1); got != above.Text {
+			t.Errorf("continued: %q", got)
+		}
+	}
+	// A line far to the left (another column) is not continued.
+	if got := continued([]Line{{"Requested Lease Start", Rect{0, 148, 30, 160}}, {"Date", Rect{38, 159, 58, 170}}}, 1); got != "" {
+		t.Errorf("another column: %q", got)
+	}
+}
+
 func TestInitialsBox(t *testing.T) {
 	p := page([]Line{{"Initials", Rect{72, 700, 110, 710}}})
 	p.Boxes = []Rect{{116, 696, 150, 714}}

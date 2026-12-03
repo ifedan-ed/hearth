@@ -91,6 +91,10 @@ listed under not added.
    publication types.
 4. Click Search.
 
+If a search finds nothing or only a few papers and PubMed knows a better
+spelling of your words, Hearth shows Did you mean with that spelling.
+Click it to search again with it.
+
 Point at a result's title to read the start of its abstract. Click
 Abstract under a result to read all of it; on a phone, tap Abstract.
 

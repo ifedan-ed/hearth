@@ -20,6 +20,7 @@ import (
 	"hearth/internal/fault"
 	"hearth/internal/files"
 	"hearth/internal/htmlpage"
+	"hearth/internal/linkupload"
 	"hearth/internal/searchpage"
 	"hearth/internal/versiondiff"
 )
@@ -115,6 +116,10 @@ type itemOutput struct{ Body FileItem }
 type listInput struct {
 	Path        string `query:"path" maxLength:"4096" doc:"Path in one's tree, e.g. /Docs/a.pdf"`
 	IfNoneMatch string `header:"If-None-Match" maxLength:"200" doc:"The ETag of an earlier listing: 304 when it still holds"`
+	// Links asks for one's downloads from links still waiting or running
+	// beside the listing: the web's Files sends it on its first listing of
+	// a page only, so other listings (and other clients) cost nothing more.
+	Links bool `header:"X-Hearth-Links" doc:"Also answer one's unfinished downloads from links (links)"`
 }
 
 // listOutput is a folder and its children. ETag validates what the apps
@@ -130,6 +135,9 @@ type listOutputBody struct {
 	Folder   FileItem    `json:"folder"`
 	Children []FileItem  `json:"children"`
 	Quota    files.Quota `json:"quota"`
+	// Links is one's downloads from links still waiting or running, when
+	// asked for (X-Hearth-Links); not part of the ETag.
+	Links []linkupload.LinkUpload `json:"links,omitempty"`
 }
 
 // listValidator is the strong validator of a listing: SHA-256 over the
@@ -580,10 +588,18 @@ func (s *Server) registerFiles() {
 			if err != nil {
 				return nil, err
 			}
+			body := &listOutputBody{Folder: all[0], Children: all[1:], Quota: q}
+			if in.Links && s.links != nil && !u.Guest {
+				// Never a 304 then: the downloads are not in the ETag.
+				if body.Links, err = s.links.Unfinished(ctx, u); err != nil {
+					return nil, err
+				}
+				return &listOutput{Status: http.StatusOK, ETag: tag, Body: body}, nil
+			}
 			if in.IfNoneMatch == tag {
 				return &listOutput{Status: http.StatusNotModified, ETag: tag}, nil
 			}
-			return &listOutput{Status: http.StatusOK, ETag: tag, Body: &listOutputBody{Folder: all[0], Children: all[1:], Quota: q}}, nil
+			return &listOutput{Status: http.StatusOK, ETag: tag, Body: body}, nil
 		})
 
 	register(s, reg(huma.Operation{OperationID: "files-stat", Method: http.MethodGet, Path: "/files/stat", Summary: "One file or folder"}), Device,

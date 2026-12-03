@@ -5,7 +5,6 @@
 import { useId, useState, type KeyboardEvent } from 'react'
 import type { Schemas } from '../../../api/client'
 import { ask, Badge, Button } from '../../../ui/ui'
-import { fileSize } from '../../mail/core/format'
 
 export type Overview = Schemas['HostedOverview']
 export type Domain = Schemas['HostedDomain']
@@ -19,9 +18,25 @@ export const gbOf = (mb: number) => (mb ? String(Math.round((mb / 1024) * 10) / 
 /** What a quota field holds, as megabytes (0 for none). */
 export const mbOf = (gb: string) => Math.max(0, Math.round(Number(gb) * 1024) || 0)
 
+/**
+ * A size in the units people read (12 MB, 1.5 GB). Kept here rather than
+ * imported from Mail's helpers: that import tied this chunk to Mail's and
+ * grew the first page's list of chunks to fetch.
+ */
+function size(bytes: number) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let v = bytes
+  let u = 0
+  while (v >= 1024 && u < units.length - 1) {
+    v /= 1024
+    u++
+  }
+  return u === 0 ? `${v} B` : `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[u]}`
+}
+
 /** Use and quota in one phrase: "12 MB of 2 GB", or the use alone. */
 export function usage(usedBytes: number, quotaMb: number) {
-  return quotaMb ? `${fileSize(usedBytes)} of ${fileSize(quotaMb * 1024 * 1024)}` : fileSize(usedBytes)
+  return quotaMb ? `${size(usedBytes)} of ${size(quotaMb * 1024 * 1024)}` : size(usedBytes)
 }
 
 /** A guard for an editor's Dialog: closes at once unless something changed. */

@@ -80,6 +80,14 @@ export default function Editor({ path }: ScreenProps) {
       setError(e)
     }
   }
+  // In a native app (lib/inApp.ts) the app's own top bar has the way back
+  // and the file's name (from the page's title), so this bar's name and
+  // its "Best on a computer" note would only repeat it on a second line.
+  // There the bar shows only for a step the app's bar lacks: Edit on a
+  // document opened to read, Repair a copy after a failed load. Versions
+  // and Share stay reachable from the editor's own File menu (onVersions,
+  // onShare below).
+  const bar = !inApp || session?.mode === 'view' || failed
   const editNow = () => {
     history.replaceState(null, '', location.pathname)
     setView(false)
@@ -91,18 +99,19 @@ export default function Editor({ path }: ScreenProps) {
     // the page's background).
     <AppFrame className="office">
       <div className="office-content">
-        <div className="office-bar">
-          {/* In a native app the app's own bar has the way back (lib/inApp.ts). */}
+        {bar && <div className="office-bar">
           {!inApp && <IconButton icon="back" label={fromChat ? 'Back to chat' : from ? 'Back' : 'Back to files'} onClick={back} />}
-          <span className="office-name" title={name}>{name}</span>
+          {!inApp && <span className="office-name" title={name}>{name}</span>}
           {session?.mode === 'view' && <span className="office-badge">{session.secure ? 'Secure view' : 'Read only'}</span>}
-          {session?.mode === 'edit' && <PhoneNote />}
+          {!inApp && session?.mode === 'edit' && <PhoneNote />}
           <span className="office-spacer" />
-          {failed && <Button kind="primary" icon="repair" onClick={() => setRepairing(true)}>Repair a copy</Button>}
-          {session?.mode === 'view' && session.canEdit && <Button kind="primary" icon="pencil" onClick={editNow}>Edit</Button>}
+          {/* Named on the button itself: office.css hides the words on a
+              phone, and the icon alone has no name. */}
+          {failed && <Button kind="primary" icon="repair" aria-label="Repair a copy" title="Repair a copy" onClick={() => setRepairing(true)}>Repair a copy</Button>}
+          {session?.mode === 'view' && session.canEdit && <Button kind="primary" icon="pencil" aria-label="Edit" title="Edit" onClick={editNow}>Edit</Button>}
           {session && <IconButton icon="restore" label="Versions" onClick={() => void details('versions')} />}
           {session && <IconButton icon="share" label="Share" onClick={() => void details('sharing')} />}
-        </div>
+        </div>}
         <ErrorText error={error} />
         {session && <OfficeFrame session={session} standby={standby} addins onClose={back} onShare={() => void details('sharing')}
           onVersions={() => void details('versions')} onRename={(n) => setName(n + name.slice(name.lastIndexOf('.')))}

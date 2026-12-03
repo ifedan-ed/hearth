@@ -254,6 +254,11 @@ func TestNotesEveryEndpointChecksAccess(t *testing.T) {
 	if r := must(t, w.eve.do("GET", "/api/v1/notes/notebooks", nil), 200); !strings.Contains(string(r.raw), `"shared":true`) || !strings.Contains(string(r.raw), `"canEdit":false`) {
 		t.Fatalf("eve's notebooks: %s", r.raw)
 	}
+	// Her bell's notice opens it in Notes (/notes/shared/<share>), not in
+	// Files' Shared view.
+	if r := must(t, w.eve.do("GET", "/api/v1/notifications", nil), 200); !strings.Contains(string(r.raw), `"link":"/notes/shared/`) {
+		t.Fatalf("eve's notice of the shared notebook: %s", r.raw)
+	}
 
 	fresh := func(kind string) string {
 		switch kind {

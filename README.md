@@ -207,13 +207,17 @@ How it fits together ([architecture](docs/architecture.md)):
   is dropped on); an overlay names where the drop goes.
 - Upload from a link (Files' New menu and Home's Upload menu): paste an
   address and the server downloads the file into the folder in the
-  background, its progress in Files' uploads panel and a notification
-  when it is done or failed. Only http and https addresses on the open
-  internet (never this server's own networks, followed through at most
-  five redirects); the name from the answer or the address, its
+  background, whether or not the page stays open; its progress in the
+  dialog (Continue in background, or Stop download after a question) and
+  in Files' uploads panel, and a notification when it is done or failed.
+  A deploy or restart runs it again from the start; one that takes
+  longer than three hours fails with that reason. Only http and https
+  addresses on the open internet (never this server's own networks,
+  nor IPv6 forms that tunnel back to them, followed through at most five
+  redirects, every address pinned as it was judged); the name from the answer or the address, its
   content checked against its extension; at most 5 GB (Administration,
   Uploads from links) and the folder's free space; three at a time per
-  person; scanned and indexed as any upload, and in the audit log.
+  person and four at once across the server (more wait, shown as Waiting); scanned and indexed as any upload, and in the audit log.
 - Selecting in every list (Files, its trash and other views, the
   pickers, Photos, Mail, Notes' pages, Spaces' libraries and lists,
   References), as in
@@ -1971,8 +1975,9 @@ own alternative to Zotero.
   MEDLINE .nbib, Web of Science, Zotero or Scopus CSV, or a .zip of a
   Zotero export with its files), or by hand.
 - Search PubMed from References, with years, publication types and free
-  full text as filters; a result's abstract shows when you point at its
-  title, or under it with Abstract; papers already in a library are
+  full text as filters; a search that finds little offers PubMed's own
+  spelling ("Did you mean"); a result's abstract shows when you point at
+  its title, or under it with Abstract; papers already in a library are
   marked, and one or many are added, to a library and a collection, with
   their full records (abstract, MeSH headings).
 - Duplicates: the same DOI, PMID or ISBN (books), or the same title,
@@ -2880,9 +2885,9 @@ and in its second line on a touch screen, in every layout's lists of
 files.
 
 Upload is a menu: files, a folder, a file from a link, and Choose folder
-for one upload elsewhere. Uploads go to the upload folder chosen in
-Settings, Files (or in Customize): the top of your files until you pick
-another.
+for one upload elsewhere. Uploads go to the upload folder, shown beside
+Upload and changed there with the folder picker (also in Settings, Files
+and Customize): the top of your files until you pick another.
 
 A new account sees its first steps instead of empty boxes. Customize
 orders and hides the sections, one choice for all three layouts, kept

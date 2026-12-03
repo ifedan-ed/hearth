@@ -416,14 +416,9 @@ func (s *Server) registerSpaces() {
 				Hits []spaces.SpaceHit `json:"hits"`
 			}{hits}, err)
 		})
-	register(s, op("space-members", http.MethodGet, "/spaces/{id}/members", "Who is in a space, with their roles"), Browser,
-		func(ctx context.Context, in *idPath) (*body[struct {
-			Members []acl.Grant `json:"members"`
-		}], error) {
-			m, err := s.spaces.Members(ctx, who(ctx), in.ID)
-			return out(struct {
-				Members []acl.Grant `json:"members"`
-			}{m}, err)
+	register(s, op("space-members", http.MethodGet, "/spaces/{id}/members", "Who is in a space: its people with their roles, and the grants that put them there"), Browser,
+		func(ctx context.Context, in *idPath) (*body[spaces.MemberList], error) {
+			return out(s.spaces.Members(ctx, who(ctx), in.ID))
 		})
 	register(s, op("space-permissions", http.MethodGet, "/spaces/{id}/permissions", "Who may do what with a space or part of it (full control)"), Browser,
 		func(ctx context.Context, in *permsQuery) (*body[spaces.Permissions], error) {
