@@ -102,7 +102,7 @@ export default defineConfig({
     // The reader's canvas cap on an iPad's 2x screen (reader-speed.spec).
     // Office's add-in panels closing, with the microphone let go, in
     // Safari's engine and Firefox too (office-addins-close.spec).
-    { name: 'ipad-webkit', testMatch: /(reader-speed|drop)\.spec\.ts/, use: { ...devices['iPad Pro 11'] } },
+    { name: 'ipad-webkit', testMatch: /(reader-speed|drop|notes-ink)\.spec\.ts/, use: { ...devices['iPad Pro 11'] } },
     { name: 'desktop-webkit', testMatch: /(pdf-textedit(-draw)?|pdf-book|signin-designs|office-addins-close|signing-mails)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
     // The PDF Edit mode's clicks in Firefox too (Maintainer edits there):
     // pointer and focus events come in another order than in Chromium.

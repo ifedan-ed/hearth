@@ -114,8 +114,10 @@ Click Delete link. The link stops working at once.
 ### Collecting files with an upload-only link
 
 A folder's link with Access set to Upload only works as a drop box.
-Visitors can upload files but cannot see what is in the folder, and
-their uploads never replace files already there.
+Visitors open the link and select Choose files; each file shows Done
+when it is in. They cannot see what is in the folder, and their uploads
+never replace files already there: a file with a name already taken
+arrives as, for example, "report (2).pdf".
 
 ### Rules your organisation can set
 

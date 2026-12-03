@@ -1592,13 +1592,16 @@ Notebooks, sections and pages, as OneNote has them, in the Notes app.
   highlight, lists, to-do lists, quotes, code, tables, links), pictures
   and files pasted or dropped in, stylus ink and sketches.
 - Ink is drawn on the page: a pen draws at any time, with its pressure
-  (its eraser end erases); a mouse or finger draws once Draw is on.
-  Once a pen has been used, a resting hand or finger never draws: it
-  scrolls the page. Smooth strokes from the pen's pressure, drawn at the
-  screen's rate on long pages.
-- Ink tools: pen and highlighter in five colours and three widths, an
-  eraser for whole strokes or only the part under it, a lasso to select,
-  move and delete strokes, undo and redo. Drawings are kept as vector
+  (its eraser end erases); a mouse or one finger draws once Draw is on,
+  and two fingers scroll and zoom. A hand resting on the screen while
+  the pen writes leaves no mark, and Pen only leaves drawing to the pen.
+  Strokes are smoothed and taper at their ends; a finger's or mouse's
+  line is thinner when drawn fast, a pen's follows its pressure. Drawn
+  at the screen's rate on long pages, and sharp at any zoom.
+- Ink tools in one row: pen and highlighter (five colours and three
+  widths each, under the colour button), an eraser for whole strokes or
+  only the part under it, a lasso to select, move and delete strokes,
+  undo and redo. Drawings are kept as vector
   strokes with their points and pressure. A drawing keeps its size
   beside the text at any window width, and is scaled down only where it
   does not fit.

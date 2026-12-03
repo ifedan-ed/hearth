@@ -80,22 +80,26 @@ your Photos folder in Files.
 
 ## Deleting and restoring photos
 
-Delete moves photos to the trash in Files. Trash in Photos shows them as
-pictures: select them and choose Put back, or Delete for good.
+Delete moves photos to the trash in Files. Trash in Photos, at the foot
+of the navigation, shows them as pictures: select Select, pick the
+photos (or Select all), and choose Put back, or Delete for good.
 
 > Note: Photos in the trash are removed for good after the time your
 > organisation keeps deleted files.
 
 ## Choosing which folders Photos shows
 
-1. Open Photos settings.
-2. Under Library, select Add a folder.
-3. Choose a folder: one of your own, a space's library, a folder shared
-   with you or external storage.
+1. Open Photos settings, at the foot of the navigation.
+2. Under Folders, select Add a folder.
+3. In Show a folder in Photos, open the folder you want: one of your
+   own, a space's library, a folder shared with you or external storage.
+4. Select Add.
 
-Each folder in the list has Rescan, to look for changes at once, and
-Stop showing, which takes the folder out of Photos and leaves the files
-where they are. A folder that has gone shows "Not found".
+Each folder in the list has Rescan, to look for changes at once. Folders
+you added also have Stop showing (the cross), which takes the folder
+out of Photos and leaves the files where they are; your Photos folder
+always stays. A folder that has gone shows "Not found". Library shows
+how many photos and videos Photos holds.
 
 Photos keeps up with changes made in Files by itself. Changes made
 outside Hearth, for example on external storage, are found overnight,

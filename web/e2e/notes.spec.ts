@@ -98,7 +98,10 @@ test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async 
   // mouse draws in Draw.
   await page.getByRole('button', { name: 'Ink (draw with a pen)' }).click()
   const canvas = page.getByRole('img', { name: 'Ink drawing' })
-  await expect(canvas).toBeVisible()
+  // The ink editor in place (the page's editor may make the block's view
+  // again first: events sent to the view it replaced reach nothing). A pen
+  // before the editor has loaded is notes-ink.spec's.
+  await expect(canvas).toHaveClass(/tool-/, { timeout: 15_000 })
   await canvas.evaluate((el) => {
     const r = el.getBoundingClientRect()
     const ev = (type: string, x: number, y: number, pressure: number) => el.dispatchEvent(new PointerEvent(type, {
@@ -112,7 +115,7 @@ test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async 
   await expect(canvas).toHaveAttribute('data-strokes', '1', { timeout: 20_000 })
   // The pen put the drawing in Draw, so the mouse draws too.
   const ink = page.locator('.note-ink')
-  await expect(ink.getByRole('button', { name: 'Drawing', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(ink.getByRole('button', { name: 'Draw', exact: true })).toHaveAttribute('aria-pressed', 'true')
   const box = (await canvas.boundingBox())!
   await page.mouse.move(box.x + 60, box.y + 120)
   await page.mouse.down()
@@ -127,7 +130,7 @@ test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async 
   // The picture is still there: the drawing went in after it.
   await expect(page.locator('.note-image img')).toHaveCount(1)
   await shot(page, info, 'n2-ink')
-  await ink.getByRole('button', { name: 'Drawing', exact: true }).click()
+  await ink.getByRole('button', { name: 'Draw', exact: true }).click()
 
   // A sketch in Excalidraw: a rectangle, then Done; the page shows it.
   await page.getByRole('button', { name: 'Sketch', exact: true }).click()

@@ -62,7 +62,7 @@ export const inkColors = ['#1d1d1f', '#0070ad', '#c90000', '#066e03', '#7a3cc4']
 export const inkColorNames = ['Black', 'Blue', 'Red', 'Green', 'Purple']
 export const highlightColors = ['#ffd400', '#7bd148', '#ff7eb6', '#5ec8ff', '#ffa14a']
 export const highlightColorNames = ['Yellow', 'Green', 'Pink', 'Blue', 'Orange']
-export const penWidths = [2, 4, 7]
+export const penWidths = [1.5, 3, 5]
 export const highlightWidths = [12, 18, 28]
 export const widthNames = ['Thin', 'Medium', 'Thick']
 
@@ -71,12 +71,46 @@ export function strokeID(): string {
   return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 }
 
-// outline is a stroke's filled shape as SVG path data. A pen's real
-// pressure thins and swells the line; a stroke without it (simulate) gets
-// perfect-freehand's pressure from its speed instead. live is for the
-// stroke still being drawn: its end is left open, as more points come.
+// outlinePoints is a stroke's filled shape as a polygon, by the pen it
+// was drawn with (the look Saber's pens have, learnt by using it, built
+// on perfect-freehand's outline):
+//   - a pen with real pressure: the pressure thins and swells the line
+//     (a light touch still leaves a line), short tapers at both ends;
+//   - a finger or a mouse (simulate): pressure from the hand's speed, so
+//     a quick stroke is thinner than a slow one, as with a fountain pen,
+//     and both ends taper to a point over a few widths instead of ending
+//     in a round blob;
+//   - a highlighter: an even width, round ends, see-through.
+// live is the stroke still being drawn: its end is left open (no taper
+// yet), as more points come; the taper appears when the pen lifts.
+export function outlinePoints(s: Stroke, simulate: boolean, live = false): number[][] {
+  const common = { smoothing: 0.62, streamline: 0.5, last: !live }
+  if (s.hl) return getStroke(s.p, { ...common, size: s.s, thinning: 0, streamline: 0.6, simulatePressure: false })
+  // perfect-freehand's width runs from size x (1 - thinning) at no
+  // pressure to size x (1 + thinning) at full pressure; the size given is
+  // set so the strongest line is 1.2 times the pen's width and an average
+  // one about its width, never a line twice as thick as chosen.
+  const thinning = simulate ? 0.5 : 0.65
+  const size = (s.s * 1.2) / (1 + thinning)
+  if (simulate) {
+    return getStroke(s.p, {
+      ...common, size, thinning, simulatePressure: true,
+      start: { taper: s.s * 3, easing: (t) => t * (2 - t) },
+      end: { taper: live ? 0 : s.s * 5, easing: (t) => t * (2 - t) },
+    })
+  }
+  return getStroke(s.p, {
+    ...common, size, thinning, simulatePressure: false,
+    start: { taper: s.s * 1.5 },
+    end: { taper: live ? 0 : s.s * 2.5 },
+  })
+}
+
+// outline is outlinePoints as SVG path data: quadratic curves through the
+// polygon's midpoints, so the edge is smooth at any zoom (the drawing is
+// SVG: vectors, never a picture scaled up).
 export function outline(s: Stroke, simulate: boolean, live = false): string {
-  const pts = getStroke(s.p, { size: s.s, thinning: s.hl ? 0 : 0.55, smoothing: 0.5, streamline: 0.45, simulatePressure: simulate, last: !live })
+  const pts = outlinePoints(s, simulate, live)
   if (pts.length < 2) return ''
   const r = (n: number) => Math.round(n * 10) / 10
   let d = `M${r(pts[0][0])},${r(pts[0][1])} Q`

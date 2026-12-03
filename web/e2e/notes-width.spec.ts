@@ -105,10 +105,11 @@ async function pageWithInk(page: Page) {
   }
   await page.getByRole('button', { name: 'Ink (draw with a pen)' }).click()
   await expect(page.locator('.ink-canvas')).toHaveAttribute('data-strokes', '0')
+  await expect(page.locator('.ink-canvas')).toHaveClass(/tool-/, { timeout: 15_000 })
   await pen(page)
   await expect(page.locator('.ink-canvas')).toHaveAttribute('data-strokes', '1')
   // The pen turned Draw on; off again, as the rest expects.
-  await page.locator('.note-ink').getByRole('button', { name: 'Drawing', exact: true }).click()
+  await page.locator('.note-ink').getByRole('button', { name: 'Draw', exact: true }).click()
   await editor(page).click()
   await page.keyboard.press('Control+End')
   await page.keyboard.type('Plan below.')
@@ -192,7 +193,7 @@ test('notes: drawings keep their size and place at every width', async ({ page, 
   const drawing = await geometry(page)
   expect(drawing.shown).toBeCloseTo(drawing.column, 0)
   for (let i = 0; i < 4; i++) expect(Math.abs(drawing.stroke[i] - first.stroke[i])).toBeLessThan(2)
-  await ink.getByRole('button', { name: 'Drawing', exact: true }).click()
+  await ink.getByRole('button', { name: 'Draw', exact: true }).click()
 
   // An imported OneNote drawing (343 px wide) at its own size: never
   // stretched to the column, smaller only on a phone.

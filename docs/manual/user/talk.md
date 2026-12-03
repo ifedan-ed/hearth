@@ -26,7 +26,8 @@ inside each bubble, and reactions show as small pills under it.
 Select New above the chat list and choose:
 
 - New chat: a direct chat with one person, or a group with several. Find
-  people by name, add them and select Create. A group can have a name.
+  people by name and add them. A group of three or more needs a Group
+  name. Select Start.
 - New conversation: a conversation with a name, a description and a
   picture. It can start with nobody else in it; add people later, or let
   people find it (see below).

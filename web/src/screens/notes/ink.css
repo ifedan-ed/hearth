@@ -10,7 +10,7 @@
 .ink-ed { outline: 1px dashed transparent; outline-offset: 0; border-radius: var(--radius-sm); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .ink-ed:focus { outline-style: dashed; }
 .note-ink:hover .ink-ed, .ink-ed.drawing, .note-ink.selected .ink-ed { outline-color: var(--border-dark); }
-.ink-tools { display: flex; align-items: center; gap: 4px; padding: 2px 4px; opacity: 0; transition: opacity var(--duration-fast); flex-wrap: wrap; }
+.ink-tools { position: relative; display: flex; align-items: center; gap: 2px; padding: 2px 4px; opacity: 0; transition: opacity var(--duration-fast); flex-wrap: wrap; }
 .note-ink:hover .ink-tools, .ink-ed.drawing .ink-tools, .note-ink:focus-within .ink-tools, .note-ink.selected .ink-tools { opacity: 1; }
 /* Touch screens: the ink tools always show (no hover to bring them out). */
 @media (hover: none) { .ink-tools { opacity: 1; } }
@@ -20,13 +20,15 @@
    every control there (after .ink-btn, whose 30 px it overrides). */
 @media (pointer: coarse) { .ink-btn { min-height: 44px; } }
 
-/* A finger scrolls over a drawing; in Draw the drawing takes every touch
-   (the editor scrolls for a finger once a pen has been used), except
-   where the browser tells a stylus from a finger (pen-pans): there
-   fingers scroll and pinch natively and only the pen draws. */
+/* A finger scrolls over a drawing. In Draw one finger is the drawing's
+   (it draws) and two are the browser's (scroll and zoom: pinch-zoom
+   allows both); with Pen only, fingers scroll natively where the browser
+   tells a stylus from a finger (stylus-known), and through the editor's
+   own scroll elsewhere. */
 .ink-canvas { display: block; width: 100%; height: auto; touch-action: pan-y pinch-zoom; }
-.ink-ed.drawing .ink-canvas { touch-action: none; cursor: crosshair; background: repeating-linear-gradient(to bottom, transparent 0 31px, color-mix(in srgb, var(--border) 70%, transparent) 31px 32px); }
-.ink-ed.drawing.pen-pans .ink-canvas { touch-action: pan-y pinch-zoom; }
+.ink-ed.drawing .ink-canvas { touch-action: pinch-zoom; cursor: crosshair; background: repeating-linear-gradient(to bottom, transparent 0 31px, color-mix(in srgb, var(--border) 70%, transparent) 31px 32px); }
+.ink-ed.drawing.pen-only .ink-canvas { touch-action: none; }
+.ink-ed.drawing.pen-only.stylus-known .ink-canvas { touch-action: pan-x pan-y pinch-zoom; }
 .ink-loading { position: absolute; inset: 0; display: grid; place-items: center; }
 /* Black and near-black ink (the pen's, an imported OneNote drawing's) is
    drawn in the text's colour on a dark page; other colours as drawn. */

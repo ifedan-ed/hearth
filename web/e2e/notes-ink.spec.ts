@@ -13,6 +13,7 @@
 // Screenshots i1-i6 in screenshots/<project>/.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { api, isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { handwriting } from './inksample'
 
 type Pt = [number, number, number]
 
@@ -23,18 +24,18 @@ const tools = (page: Page) => page.locator('.note-ink').first().getByRole('toolb
 // pointer sends one gesture to the drawing: down at the first point,
 // moves through the rest, up at the last. Points are in the drawing's own
 // units, with pressure; kind is the pointer's type.
-async function pointer(page: Page, kind: 'pen' | 'touch', pts: Pt[], opts: { id?: number; up?: boolean; down?: boolean } = {}) {
-  await canvas(page).evaluate((el: SVGSVGElement, { kind, pts, id, up, down }) => {
+async function pointer(page: Page, kind: 'pen' | 'touch', pts: Pt[], opts: { id?: number; up?: boolean; down?: boolean; size?: number } = {}) {
+  await canvas(page).evaluate((el: SVGSVGElement, { kind, pts, id, up, down, size }) => {
     const r = el.getBoundingClientRect()
     const k = r.width / el.viewBox.baseVal.width
     const ev = (type: string, [x, y, p]: number[]) => el.dispatchEvent(new PointerEvent(type, {
       pointerType: kind, pointerId: id, isPrimary: true, pressure: type === 'pointerup' ? 0 : p, clientX: r.left + x * k, clientY: r.top + y * k,
-      bubbles: true, cancelable: true, composed: true, buttons: type === 'pointerup' ? 0 : 1, width: kind === 'touch' ? 20 : 1, height: kind === 'touch' ? 20 : 1,
+      bubbles: true, cancelable: true, composed: true, buttons: type === 'pointerup' ? 0 : 1, width: size, height: size,
     }))
     if (down) ev('pointerdown', pts[0])
     for (const p of pts.slice(1)) ev('pointermove', p)
     if (up) ev('pointerup', pts[pts.length - 1])
-  }, { kind, pts, id: opts.id ?? (kind === 'pen' ? 7 : 20), up: opts.up ?? true, down: opts.down ?? true })
+  }, { kind, pts, id: opts.id ?? (kind === 'pen' ? 7 : 20), up: opts.up ?? true, down: opts.down ?? true, size: opts.size ?? (kind === 'touch' ? 16 : 1) })
 }
 
 // wave is a line of handwriting-like points from (x, y), with the pen's
@@ -54,7 +55,7 @@ async function newPageWithInk(page: Page, baseURL: string, login: string) {
   await page.goto(`/notes/p/${p.id}`)
   const ed = page.getByRole('textbox', { name: 'Page text' })
   await ed.click()
-  await page.keyboard.type('Ward round, drawn by hand:')
+  await page.keyboard.type('Garden plan, drawn by hand:')
   await page.keyboard.press('Enter')
   await page.getByRole('button', { name: 'Ink (draw with a pen)' }).click()
   await ready(page)
@@ -80,11 +81,33 @@ async function inkFile(page: Page) {
   })
 }
 
+async function redo(page: Page) {
+  const b = tools(page).getByRole('button', { name: 'Redo' })
+  if (await b.isVisible()) await b.click()
+  else await more(page, 'Redo')
+}
+
 async function pick(page: Page, name: string) {
   await tools(page).getByRole('button', { name, exact: true }).click()
 }
 
-test('notes ink: pen, palm, highlighter, undo, erasers, lasso, kept as strokes', async ({ page, baseURL }, info: TestInfo) => {
+// style opens the chosen pen's colour and width panel (or the eraser's
+// options) and returns it.
+async function style(page: Page, name = 'Colour and width') {
+  const b = tools(page).getByRole('button', { name, exact: true })
+  if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click()
+  const panel = tools(page).getByRole('group', { name, exact: true })
+  await expect(panel).toBeVisible()
+  return panel
+}
+
+// more runs an item of the drawing's More menu.
+async function more(page: Page, item: string) {
+  await tools(page).getByRole('button', { name: 'More ink actions' }).click()
+  await page.getByRole('menu').getByRole(/Pen only/.test(item) ? 'menuitemcheckbox' : 'menuitem', { name: item }).click()
+}
+
+test('notes ink: finger, pen and palm, highlighter, undo, erasers, lasso, kept as strokes', async ({ page, baseURL }, info: TestInfo) => {
   test.setTimeout(180_000)
   const policy = watchPolicy(page)
   const login = unique(info, 'ink')
@@ -95,53 +118,82 @@ test('notes ink: pen, palm, highlighter, undo, erasers, lasso, kept as strokes',
   const id = await newPageWithInk(page, baseURL!, login)
   await expect(page.locator('.note-ink')).toBeVisible()
 
-  // Draw on: a finger draws while no pen has been used. A pen landing
-  // while that finger stroke is under way shows it was a palm: the hand's
-  // stroke goes and the pen's stays.
+  // In Draw one finger draws, as a pen does.
   await tools(page).getByRole('button', { name: 'Draw', exact: true }).click()
-  await pointer(page, 'touch', line(40, 200, 200, 210), { up: false })
-  await pointer(page, 'pen', wave(30, 60), { id: 7 })
-  await pointer(page, 'touch', line(200, 210, 220, 210), { down: false })
+  await expect(tools(page).getByRole('button', { name: 'Draw', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await pointer(page, 'touch', line(40, 200, 200, 210), { id: 20 })
   await expect.poll(() => strokes(page)).toBe(1)
-  // From now on a finger never draws, in Draw or not.
-  await pointer(page, 'touch', line(40, 150, 300, 160))
+  // A pen landing on a finger's stroke under way: that was the hand, so
+  // its stroke goes and the pen's stays.
+  await pointer(page, 'touch', line(40, 230, 200, 235), { id: 21, up: false })
+  await pointer(page, 'pen', wave(30, 60), { id: 7 })
+  await pointer(page, 'touch', line(200, 235, 220, 235), { id: 21, down: false })
+  await expect.poll(() => strokes(page)).toBe(2)
+  // Two fingers are a scroll or a zoom: no stroke, not even the first
+  // finger's.
+  await pointer(page, 'touch', line(40, 240, 120, 240), { id: 22, up: false })
+  await pointer(page, 'touch', line(60, 260, 140, 250), { id: 23 })
+  await pointer(page, 'touch', line(120, 240, 200, 240), { id: 22, down: false })
+  // A palm (a touch far larger than a fingertip) never draws.
+  await pointer(page, 'touch', line(40, 250, 200, 255), { id: 24, size: 70 })
   await page.waitForTimeout(100)
-  expect(await strokes(page)).toBe(1)
-  await expect(tools(page).getByRole('button', { name: 'Drawing', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  expect(await strokes(page)).toBe(2)
+  // While the pen is down, a resting hand leaves no mark.
+  await pointer(page, 'pen', line(40, 255, 100, 255), { id: 8, up: false })
+  await pointer(page, 'touch', line(150, 265, 250, 265), { id: 25 })
+  await pointer(page, 'pen', line(100, 255, 160, 258), { id: 8, down: false })
+  await expect.poll(() => strokes(page)).toBe(3)
+  // Pen only (remembered on the device): a finger scrolls, never draws.
+  await more(page, 'Pen only')
+  await expect(page.locator('.ink-ed')).toHaveClass(/pen-only/)
+  await pointer(page, 'touch', line(40, 180, 200, 185), { id: 26 })
+  await page.waitForTimeout(100)
+  expect(await strokes(page)).toBe(3)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('hearth.notes.ink') ?? '{}').penOnly)).toBe(true)
+  await more(page, 'Pen only')
+  await expect(page.locator('.ink-ed')).not.toHaveClass(/pen-only/)
+  // In Draw the drawing leaves two-finger gestures to the browser.
+  expect(await canvas(page).evaluate((el) => getComputedStyle(el).touchAction)).toBe('pinch-zoom')
 
   // A second pen line in red, thick; a highlighter over the first.
-  await tools(page).getByRole('button', { name: 'Red', exact: true }).click()
-  await tools(page).getByRole('button', { name: 'Thick', exact: true }).click()
+  const panel = await style(page)
+  await panel.getByRole('button', { name: 'Red', exact: true }).click()
+  await panel.getByRole('button', { name: 'Thick', exact: true }).click()
+  await shot(page, info, 'i0-colours')
+  await page.keyboard.press('Escape')
+  await expect(panel).toBeHidden()
   await pointer(page, 'pen', wave(30, 140, 24, 10))
   await pick(page, 'Highlighter')
   await pointer(page, 'pen', line(20, 60, 270, 60, 20, 0.5))
-  await expect.poll(() => strokes(page)).toBe(3)
+  await expect.poll(() => strokes(page)).toBe(5)
   expect(await canvas(page).locator('path[data-id][fill="#c90000"]').count()).toBe(1)
   expect(await canvas(page).locator('path[data-id][fill-opacity="0.35"]').count()).toBe(1)
   await shot(page, info, 'i1-pen-highlighter')
 
-  // Undo and redo.
+  // Undo and redo (Redo is in More on a narrow drawing).
   await tools(page).getByRole('button', { name: 'Undo' }).click()
-  await expect.poll(() => strokes(page)).toBe(2)
-  await tools(page).getByRole('button', { name: 'Redo' }).click()
-  await expect.poll(() => strokes(page)).toBe(3)
+  await expect.poll(() => strokes(page)).toBe(4)
+  await redo(page)
+  await expect.poll(() => strokes(page)).toBe(5)
 
   // The stroke eraser takes the red line whole.
   await pick(page, 'Eraser')
-  await tools(page).getByRole('button', { name: 'Whole strokes' }).click()
+  await (await style(page, 'Eraser options')).getByRole('button', { name: 'Whole strokes' }).click()
+  await page.keyboard.press('Escape')
   await pointer(page, 'pen', line(100, 110, 100, 170, 8))
-  await expect.poll(() => strokes(page)).toBe(2)
+  await expect.poll(() => strokes(page)).toBe(4)
   expect(await canvas(page).locator('path[data-id][fill="#c90000"]').count()).toBe(0)
   // The cutting eraser splits the first line in two (and the
   // highlighter over it).
-  await tools(page).getByRole('button', { name: 'Part' }).click()
+  await (await style(page, 'Eraser options')).getByRole('button', { name: 'Part' }).click()
+  await page.keyboard.press('Escape')
   await pointer(page, 'pen', line(150, 30, 150, 90, 8))
-  await expect.poll(() => strokes(page)).toBe(4)
+  await expect.poll(() => strokes(page)).toBe(6)
   await shot(page, info, 'i2-erased')
   await tools(page).getByRole('button', { name: 'Undo' }).click()
-  await expect.poll(() => strokes(page)).toBe(2)
-  await tools(page).getByRole('button', { name: 'Redo' }).click()
   await expect.poll(() => strokes(page)).toBe(4)
+  await redo(page)
+  await expect.poll(() => strokes(page)).toBe(6)
 
   // The lasso: a loop round the left half's strokes takes them; dragged,
   // they move; Delete takes them away and Undo brings them back.
@@ -156,18 +208,18 @@ test('notes ink: pen, palm, highlighter, undo, erasers, lasso, kept as strokes',
   await pointer(page, 'pen', line(60, 60, 120, 100, 10))
   await expect.poll(async () => Math.round(((await sel.boundingBox())!.x - before.x) / k)).toBe(60)
   expect(Math.round(((await sel.boundingBox())!.y - before.y) / k)).toBe(40)
-  expect(await strokes(page)).toBe(4)
+  expect(await strokes(page)).toBe(6)
   await shot(page, info, 'i3-lasso')
-  await tools(page).getByRole('button', { name: 'Delete' }).click()
-  await expect.poll(() => strokes(page)).toBe(2)
-  await tools(page).getByRole('button', { name: 'Undo' }).click()
+  await tools(page).getByRole('button', { name: 'Delete selection' }).click()
   await expect.poll(() => strokes(page)).toBe(4)
+  await tools(page).getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => strokes(page)).toBe(6)
 
-  // A mouse draws in Draw (not on the iPhone, which has none: WebKit's
-  // phone emulation turns the mouse into touches).
+  // A mouse draws in Draw (not on the iPhone or iPad, which have none:
+  // WebKit's emulation of them turns the mouse into touches).
   await pick(page, 'Pen')
-  const mouse = info.project.name !== 'iphone'
-  const total = mouse ? 5 : 4
+  const mouse = !['iphone', 'ipad-webkit'].includes(info.project.name)
+  const total = mouse ? 7 : 6
   if (mouse) {
     const box = (await canvas(page).boundingBox())!
     await page.mouse.move(box.x + 40, box.y + 230)
@@ -184,8 +236,9 @@ test('notes ink: pen, palm, highlighter, undo, erasers, lasso, kept as strokes',
   for (const s of file.meta.strokes) for (const p of s.p) expect(p.length).toBe(3)
   const pressures = file.meta.strokes.flatMap((s) => s.p.map((p) => p[2]))
   expect(new Set(pressures).size).toBeGreaterThan(5)
-  // Only the mouse's stroke has no pressure (a pen at 0.5 is kept as 0.51).
-  expect(file.meta.strokes.filter((s) => s.p.every((p) => p[2] === 0.5))).toHaveLength(mouse ? 1 : 0)
+  // The finger's and the mouse's strokes have no pressure (a pen at 0.5
+  // is kept as 0.51).
+  expect(file.meta.strokes.filter((s) => s.p.every((p) => p[2] === 0.5))).toHaveLength(mouse ? 2 : 1)
   expect((file.text.match(/<path /g) ?? []).length).toBe(total)
 
   // After a reload the drawing is the same strokes.
@@ -296,4 +349,72 @@ test('notes ink: drawing on a drawing of 2,000 strokes touches only the live str
   expect(counts.added, 'putting the stroke down adds its one path').toBeLessThanOrEqual(2)
   expect(counts.touched, 'and touches no other').toBeLessThanOrEqual(1)
   await expect.poll(() => strokes(page)).toBe(2001)
+})
+
+test('notes ink: a finger stroke is thinner when fast, tapered, and the handwriting sample', async ({ page, baseURL }, info: TestInfo) => {
+  const login = unique(info, 'inkh')
+  await makeUser(baseURL!, login)
+  await signIn(page, login, password)
+  await signedIn(page)
+  await newPageWithInk(page, baseURL!, login)
+  await tools(page).getByRole('button', { name: 'Draw', exact: true }).click()
+  // The same straight line drawn slowly (points close together) and fast
+  // (far apart): the fast one is thinner, as with a fountain pen.
+  const slow = Array.from({ length: 201 }, (_, i) => [40 + i, 230, 0.5] as Pt)
+  const fast = Array.from({ length: 17 }, (_, i) => [40 + i * 12.5, 260, 0.5] as Pt)
+  await pointer(page, 'touch', slow, { id: 31 })
+  await pointer(page, 'touch', fast, { id: 32 })
+  await expect.poll(() => strokes(page)).toBe(2)
+  const heights = await canvas(page).evaluate((el) => [...el.querySelectorAll<SVGPathElement>('path[data-id]')].map((p) => p.getBBox().height))
+  expect(heights[1]).toBeLessThan(heights[0] * 0.85)
+  // Its ends taper: the outline's first point is within a unit of where
+  // the finger came down, not a round blob's width before it.
+  const start = await canvas(page).evaluate((el) => {
+    const d = el.querySelector('path[data-id]')!.getAttribute('d')!
+    return d.slice(1, d.indexOf(' ')).split(',').map(Number)
+  })
+  expect(Math.abs(start[0] - 40)).toBeLessThan(3)
+  // The handwriting sample, with a finger and then a pen, for the eye.
+  await tools(page).getByRole('button', { name: 'Undo' }).click()
+  await tools(page).getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => strokes(page)).toBe(0)
+  for (const [n, s] of handwriting(12, 30, 34).entries()) await pointer(page, 'touch', s, { id: 40 + n })
+  for (const [n, s] of handwriting(12, 130, 34).entries()) await pointer(page, 'pen', s, { id: 60 + n })
+  await expect.poll(() => strokes(page)).toBe(12)
+  await page.locator('.note-ink').first().screenshot({ path: `screenshots/${info.project.name}/i5-handwriting.png` })
+})
+
+test('notes ink: two fingers scroll the page and never draw', async ({ page, baseURL, browserName }, info: TestInfo) => {
+  test.skip(browserName !== 'chromium' || !isPhone(info), 'real two-finger touches through Chromium\'s input (phone)')
+  const login = unique(info, 'ink2f')
+  await makeUser(baseURL!, login)
+  await signIn(page, login, password)
+  await signedIn(page)
+  await newPageWithInk(page, baseURL!, login)
+  await tools(page).getByRole('button', { name: 'Draw', exact: true }).click()
+  // A drawing taller than the screen, so the page can scroll.
+  for (let i = 0; i < 4; i++) await more(page, 'Make the drawing taller')
+  const box = (await canvas(page).boundingBox())!
+  const cdp = await page.context().newCDPSession(page)
+  const scrolled = () => page.evaluate(() => {
+    let n = document.scrollingElement!.scrollTop
+    for (const el of document.querySelectorAll<HTMLElement>('.app-content, .notes-page, .note-scroll, main')) n += el.scrollTop
+    return n
+  })
+  const before = await scrolled()
+  const x = box.x + 120, y = Math.min(box.y + 500, 700)
+  const touch = (type: string, dy: number) => cdp.send('Input.dispatchTouchEvent', {
+    type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: y - dy, id: 1 }, { x: x + 80, y: y - dy, id: 2 }],
+  })
+  await touch('touchStart', 0)
+  for (let i = 1; i <= 12; i++) await touch('touchMove', i * 25)
+  await touch('touchEnd', 300)
+  await page.waitForTimeout(400)
+  expect(await strokes(page)).toBe(0)
+  expect(await scrolled()).toBeGreaterThan(before + 50)
+  // One finger, the same way, draws.
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: box.y + 60, id: 3 }] })
+  for (let i = 1; i <= 10; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + i * 15, y: box.y + 60 + (i % 3) * 4, id: 3 }] })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await expect.poll(() => strokes(page)).toBe(1)
 })
