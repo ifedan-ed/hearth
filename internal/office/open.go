@@ -53,6 +53,10 @@ type OpenRequest struct {
 	// Dark: the page is drawn dark now (for the person's "as Hearth"
 	// theme).
 	Dark bool `json:"dark,omitempty"`
+	// App: the open is in Hearth's native apps (the web's lib/inApp.ts),
+	// whose own top bar shows the file's name; the engine's header then
+	// leaves it out, so the name is seen once.
+	App bool `json:"app,omitempty"`
 	// Page: send the engine's edit page with the session (page.go), for an
 	// editor kept ready that will run it; only for editing on a computer.
 	// It locks the file as an open does: ask only when the document opens.
@@ -284,7 +288,7 @@ func (s *Service) open(ctx context.Context, a *Access, pers store.UserOffice, in
 	u.RawQuery = q.Encode()
 	secure, text := s.secureView(ctx, a)
 	dark := pers.Theme == "dark" || pers.Theme == "hearth" && in.Dark
-	cfg, err := s.docsAPIConfig(ctx, set, pers, a.Person, dark, secure, text)
+	cfg, err := s.docsAPIConfig(ctx, set, pers, a.Person, look{dark: dark, app: in.App, secure: secure, mark: text})
 	if err != nil {
 		return OfficeSession{}, err
 	}
@@ -321,14 +325,26 @@ func contains(list []string, v string) bool {
 	return false
 }
 
+// look is how one open's editor is drawn, beside the person's own
+// settings: the theme, the native app's frame, secure view's watermark.
+type look struct {
+	// dark: the editor's dark theme.
+	dark bool
+	// app: in Hearth's native apps (OpenRequest.App).
+	app bool
+	// secure: secure view, with mark as the watermark's text.
+	secure bool
+	mark   string
+}
+
 // docsAPIConfig is Hearth Office's open settings (docs_api_config, merged
 // by the engine's WOPI page into the editor's own configuration; the
 // permissions it sets itself from CheckFileInfo come after, so this can
 // only take rights away, never add them).
-func (s *Service) docsAPIConfig(ctx context.Context, set OfficeSettings, pers store.UserOffice, person *store.User, dark, secure bool, text string) (string, error) {
+func (s *Service) docsAPIConfig(ctx context.Context, set OfficeSettings, pers store.UserOffice, person *store.User, l look) (string, error) {
 	s.writeThemes(ctx)
 	theme := "theme-hearth-light"
-	if dark {
+	if l.dark {
 		theme = "theme-hearth-dark"
 	}
 	custom := map[string]any{
@@ -339,6 +355,13 @@ func (s *Service) docsAPIConfig(ctx context.Context, set OfficeSettings, pers st
 		"compactToolbar": pers.Interface == "compact",
 		"hideRightMenu":  true,
 		"feedback":       false,
+	}
+	if l.app {
+		// The app's own bar already shows the file's name (from the page's
+		// title): the engine's header, on a phone its blue bar over the
+		// document, keeps only its buttons (reader and edit, co-editors,
+		// the menu). An engine setting, so no change to the engine.
+		custom["toolbarHideFileName"] = true
 	}
 	if s.theming != nil {
 		if inst, err := s.theming.Effective(ctx, 0); err == nil {
@@ -363,9 +386,9 @@ func (s *Service) docsAPIConfig(ctx context.Context, set OfficeSettings, pers st
 	}
 	editor["plugins"] = plugins
 	cfg := map[string]any{"editorConfig": editor}
-	if secure {
+	if l.secure {
 		cfg["document"] = map[string]any{
-			"options":     map[string]any{"watermark": watermarkShape(text)},
+			"options":     map[string]any{"watermark": watermarkShape(l.mark)},
 			"permissions": map[string]any{"download": false, "print": false},
 		}
 	}

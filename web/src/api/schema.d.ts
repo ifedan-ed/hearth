@@ -17695,6 +17695,7 @@ export interface components {
             y?: number;
         };
         OpenRequest: {
+            app?: boolean;
             dark?: boolean;
             /**
              * Format: int64
@@ -18900,6 +18901,7 @@ export interface components {
             items: components["schemas"]["PublicItem"][];
         };
         PublicOfficeInputBody: {
+            app?: boolean;
             dark?: boolean;
             /**
              * Format: int64
