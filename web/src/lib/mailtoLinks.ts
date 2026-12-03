@@ -35,7 +35,8 @@ export function followMailtoLinks(doc: Document, open: (link: string, newTab: bo
     // The target may be a node of a frame's document (a mail's body),
     // from another window: no instanceof here.
     const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLElement | null | undefined
-    const href = a?.getAttribute('href')?.trim() ?? ''
+    // A mail's body keeps the link in data-mailto (screens/mail/Frame.tsx).
+    const href = (a?.getAttribute('data-mailto') ?? a?.getAttribute('href'))?.trim() ?? ''
     if (!/^mailto:/i.test(href) || e.defaultPrevented || e.button > 1 || a!.isContentEditable) return
     e.preventDefault()
     open(href, e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey)

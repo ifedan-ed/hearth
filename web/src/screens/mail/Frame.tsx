@@ -5,7 +5,7 @@
 // The frame grows to its content's height, and wide newsletters are
 // scaled down to fit instead of scrolling sideways.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { followMailtoLinks, openMailto } from '../../lib/mailtoLinks'
+import { composeHref, followMailtoLinks, openMailto } from '../../lib/mailtoLinks'
 import { Icon } from '../../ui/icons'
 import { composeFromMailto } from './core/composer'
 import { fillFrame, prepareHtml, prepareText, type FrameTheme } from './core/html'
@@ -87,7 +87,16 @@ export function Frame({ email }: { email: Email }) {
       // A mailto: link in the message opens the composer here (in a new
       // tab with Ctrl or the middle button), never the system's mail
       // program: the frame is a document of its own, so the shell's
-      // listener does not hear it.
+      // listener does not hear it. WebKit runs no listener in a frame
+      // without scripts, so each such link also points at the composer's
+      // address for the whole tab, which it follows there instead.
+      for (const a of doc.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+        const href = a.getAttribute('href')!.trim()
+        if (!/^mailto:/i.test(href)) continue
+        a.dataset.mailto = href
+        a.setAttribute('href', composeHref(href))
+        a.setAttribute('target', '_top')
+      }
       stopLinks?.()
       stopLinks = followMailtoLinks(doc, (link, newTab) => (newTab ? openMailto(link, true) : void composeFromMailto(link)))
       resize?.disconnect()
@@ -121,7 +130,7 @@ export function Frame({ email }: { email: Email }) {
           one: changing a frame's address adds to the tab's history, and
           Back would then step the frame back instead of leaving the mail. */}
       <iframe key={remote ? 'remote' : 'local'} ref={ref} title="Message" src={remote ? '/mail-frame?remote=1' : '/mail-frame'}
-        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" style={{ height }} />
+        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation" referrerPolicy="no-referrer" style={{ height }} />
     </div>
   )
 }

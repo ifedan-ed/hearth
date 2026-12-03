@@ -71,7 +71,10 @@ export function prepareHtml(raw: string, cids: Record<string, string> = {}, allo
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     const el = node as Element
     if (!el.getAttribute) return
-    if (el.tagName === 'A' && el.getAttribute('href')) {
+    // Every link (and image map area) opens a new tab: the frame may
+    // navigate the page itself only by the links Frame.tsx rewrites for
+    // mailto: (allow-top-navigation-by-user-activation).
+    if ((el.tagName === 'A' || el.tagName === 'AREA') && el.getAttribute('href')) {
       el.setAttribute('target', '_blank')
       el.setAttribute('rel', 'noopener noreferrer')
     }
