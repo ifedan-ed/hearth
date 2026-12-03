@@ -68,3 +68,11 @@ SELECT folder_id FROM user_upload_folder WHERE user_id = $1;
 -- name: SetUploadFolder :exec
 INSERT INTO user_upload_folder (user_id, folder_id) VALUES ($1, $2)
 ON CONFLICT (user_id) DO UPDATE SET folder_id = EXCLUDED.folder_id, updated_at = now();
+
+-- name: ListUnfinishedLinkUploads :many
+-- A person's downloads still waiting or running, oldest first: what Files'
+-- transfers panel shows when it opens (folded into its first listing).
+-- The person's rows through link_uploads_user (a week's at most), the
+-- state filtered on them.
+SELECT * FROM link_uploads WHERE user_id = $1 AND state IN ('queued', 'running', 'cancelling')
+ORDER BY id;

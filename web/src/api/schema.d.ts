@@ -16733,6 +16733,7 @@ export interface components {
         ListOutputBody: {
             children: components["schemas"]["FileItem"][];
             folder: components["schemas"]["FileItem"];
+            links?: components["schemas"]["LinkUpload"][];
             quota: components["schemas"]["Quota"];
         };
         ListPage: {
@@ -32801,6 +32802,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of an earlier listing: 304 when it still holds */
                 "If-None-Match"?: string;
+                /** @description Also answer one's unfinished downloads from links (links) */
+                "X-Hearth-Links"?: boolean;
             };
             path?: never;
             cookie?: never;
