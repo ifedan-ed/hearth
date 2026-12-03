@@ -330,7 +330,7 @@ test('a request\'s text field with rules', async ({ page, baseURL, browser }, in
   await clickPage(page, 1, 0.3, 0.8)
   await page.getByLabel('Field', { exact: true }).selectOption('text')
   await clickPage(page, 1, 0.3, 0.6)
-  await page.locator('.sign-box', { hasText: 'Text' }).first().click()
+  await page.locator('.sign-box:not(.sign-ghost)', { hasText: 'Text' }).first().click()
   const picked = page.getByLabel('Selected field')
   await picked.getByLabel('Name').fill('Email address')
   await picked.getByLabel('Content').selectOption('email')
