@@ -169,7 +169,11 @@ button.ref-file:hover { background: var(--surface-2); }
   /* 16 px gutters (docs/design.md, "Phone", rule 10); the head's 8 px on
      the left is for the navigation's button. */
   .ref-head { padding-right: 16px; }
-  .ref-search { flex-basis: calc(100% - 8px); margin-left: 8px; max-width: none; order: 3; }
+  /* The list's search takes its own line under the title; scoped to the
+     list's head, so PubMed's search row keeps its field first and Search
+     after it (the order once put the button first on phones). */
+  .ref-head .ref-search { flex-basis: calc(100% - 8px); margin-left: 8px; max-width: none; order: 3; }
+  .ref-pm-terms { height: 44px; }
   .ref-title { flex: 1; }
   .ref-page > :not(.ref-head) { margin-left: 16px; margin-right: 16px; }
   .ref-pm-row .btn { flex: none; }

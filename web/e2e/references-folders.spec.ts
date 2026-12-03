@@ -234,6 +234,12 @@ test('PubMed: a misspelt search offers Did you mean, which searches again', asyn
   await signedIn(page)
   await page.goto('/references/pubmed')
   const search = page.getByRole('search', { name: 'PubMed' })
+  // The field comes first and Search after it, at every width (a phone
+  // rule of the list's head once put the button first).
+  const field = await page.getByLabel('Search PubMed').boundingBox()
+  const button = await search.getByRole('button', { name: 'Search', exact: true }).boundingBox()
+  expect(field!.x).toBeLessThan(button!.x)
+  expect(Math.abs(field!.y + field!.height / 2 - (button!.y + button!.height / 2))).toBeLessThan(4)
   await page.getByLabel('Search PubMed').fill('rheumatik hart desease childen')
   await search.getByRole('button', { name: 'Search', exact: true }).click()
   const fix = page.getByRole('button', { name: 'rheumatic heart disease children' })
