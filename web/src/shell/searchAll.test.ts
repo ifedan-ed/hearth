@@ -2,7 +2,8 @@
 // a failing or empty provider left out, and the search page's addresses.
 import { describe, expect, it } from 'vitest'
 import { Registry, type SearchContext, type SearchProvider, type SearchResult } from './modules'
-import { allGroups, groupHref, localGroups } from './searchAll'
+import { groupHref, localGroups } from './searchAll'
+import { allGroups } from '../screens/search/remotes'
 
 const hit = (n: number): SearchResult => ({ href: `/x/${n}`, title: `Hit ${n}`, icon: 'file' })
 const ctx = { user: { id: 1 }, apps: [], registry: new Registry([]) } as unknown as SearchContext

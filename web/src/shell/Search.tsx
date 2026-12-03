@@ -11,8 +11,12 @@ import { registry } from '../modules'
 import { Icon, useMoreIcons } from '../ui/icons'
 import { IconButton } from '../ui/ui'
 import { marked } from './marked'
-import { allGroups, groupHref, localGroups, type Group } from './searchAll'
+import { groupHref, localGroups, type Group } from './searchAll'
 
+
+// warm fetches the asking chunk (screens/search/remotes.ts) when the box
+// takes the focus, so the first search waits for no code.
+const warm = () => void import('../screens/search/remotes').catch(() => {})
 
 // Search asks every module's search providers (modules/*.ts): the local
 // ones at each key, the remote ones together after a pause in typing.
@@ -45,6 +49,8 @@ export function Search({ boot }: { boot: Boot }) {
     setGroups(localGroups(providers, term, ctx))
     // Wait for a pause in typing, then ask every provider at once.
     const t = setTimeout(async () => {
+      // The asking code is a chunk of its own, fetched with the first search.
+      const { allGroups } = await import('../screens/search/remotes')
       setGroups(await allGroups(providers, term, ctx))
       setSel(0)
     }, 150)
@@ -96,7 +102,7 @@ export function Search({ boot }: { boot: Boot }) {
       <label className="search-box">
         <Icon name="search" size={20} />
         <input ref={input} type="search" placeholder="Search" aria-label="Search" value={q} onChange={(e) => { setQ(e.target.value); setOpen(true) }}
-          onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => { setOpen(false); if (!q) setExpanded(false) }, 150)} onKeyDown={key}
+          onFocus={() => { setOpen(true); warm() }} onBlur={() => setTimeout(() => { setOpen(false); if (!q) setExpanded(false) }, 150)} onKeyDown={key}
           role="combobox" aria-expanded={open && rows.length > 0} aria-controls="search-results" autoComplete="off" />
         <span className="kbd hide-phone" aria-hidden>/</span>
       </label>
