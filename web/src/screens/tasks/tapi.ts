@@ -7,6 +7,7 @@ export type Task = Schemas['Task']
 export type TaskEdit = Schemas['TaskEdit']
 export type Alarm = Schemas['Alarm']
 export type QuickRead = Schemas['QuickRead']
+export type TaskSettings = Schemas['TaskSettings']
 export type Sort = 'manual' | 'due' | 'priority' | 'title'
 
 // zone is the zone the screen shows times in (the browser's): what "9am"
@@ -26,6 +27,9 @@ export const tapi = {
   // Quick add: read a line (its highlights) and make a task from it.
   parse: (list: number, text: string, signal?: AbortSignal) => api<QuickRead>('POST', '/tasks/parse', { list, text, zone: zone() }, { signal }),
   quick: (list: number, text: string, task: TaskEdit) => api<Task>('POST', '/tasks/quick', { list, text, zone: zone(), task }),
+  // The Inbox, and the list new tasks go to when none is named.
+  settings: () => api<TaskSettings>('GET', '/tasks/settings'),
+  setDefault: (list: number) => api<TaskSettings>('PUT', '/tasks/settings', { defaultList: list }),
   sections: (list: number, sections: string[], renamed: { from: string; to: string }[] = []) =>
     api<Schemas['Collection']>('PUT', `/tasks/lists/${list}/sections`, { sections, renamed }),
 }

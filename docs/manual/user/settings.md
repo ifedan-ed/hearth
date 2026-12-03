@@ -184,6 +184,13 @@ Every browser and app signed in to your account, with its address and
 when it was last used. See [Signing out](getting-started.md#signing-out)
 and [Wiping a lost or stolen device](privacy.md#wiping-a-lost-or-stolen-device).
 
+## Tasks
+
+Default list: where a new task goes when you add it from Today or
+Upcoming, or when no list is named. It is your Inbox unless you choose
+another list. If the list you chose is deleted, or you can no longer add
+to it, new tasks go to the Inbox again. See [Tasks](tasks.md).
+
 ## Files
 
 Upload folder: where Home's Upload button and uploads from a link put

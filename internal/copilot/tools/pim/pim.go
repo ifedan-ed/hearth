@@ -349,7 +349,7 @@ func (m module) createTask() *tool.Tool {
 		Name:        "create_task",
 		Title:       "Add a task",
 		Kind:        tool.Action,
-		Description: "Add a task to one of the person's task lists (the first they own unless another is named).",
+		Description: "Add a task to one of the person's task lists (their default list, the Inbox unless they chose another, unless one is named).",
 		Params: `{"type":"object","properties":{"title":{"type":"string"},"due":{"type":"string","description":"2026-11-30, or 2026-11-30T17:00 local time"},` +
 			`"notes":{"type":"string"},"list":{"type":"integer","description":"A task list id"}},"required":["title"]}`,
 		Access: write, Cites: []string{"task"},
@@ -459,19 +459,20 @@ func (m module) eventCalendar(ctx context.Context, p tool.Person, id int64) (pim
 }
 
 // taskList is the list a new task goes in: the one named (writable) or
-// the first the person owns.
+// the person's default list.
 func (m module) taskList(ctx context.Context, p tool.Person, id int64) (pimsvc.Collection, error) {
+	if id == 0 {
+		// None named: the person's default list (their Inbox unless they chose another).
+		return m.PIM.DefaultTaskList(ctx, p.PIM)
+	}
 	lists, err := m.PIM.TaskLists(ctx, p.PIM)
 	if err != nil {
 		return pimsvc.Collection{}, err
 	}
 	for _, l := range lists {
-		if (id != 0 && l.ID == id && l.Writable) || (id == 0 && l.Owned && l.Writable && l.SourceURL == "") {
+		if l.ID == id && l.Writable {
 			return l, nil
 		}
 	}
-	if id != 0 {
-		return pimsvc.Collection{}, tool.Refuse("you cannot add tasks to that list")
-	}
-	return pimsvc.Collection{}, tool.Refuse("you have no task list")
+	return pimsvc.Collection{}, tool.Refuse("you cannot add tasks to that list")
 }
