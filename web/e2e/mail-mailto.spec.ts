@@ -13,7 +13,7 @@ import { connectDovecot, message, openMail, row, smtpDeliver } from './mail'
 
 /** The composer's chips of one field (To, Cc, Bcc), by their full address. */
 const chips = (compose: Locator, field: string) =>
-  compose.locator('.mail-rcpt').filter({ has: compose.getByRole('combobox', { name: field, exact: true }) }).locator('.mail-chip-addr')
+  compose.locator('.mail-rcpt').filter({ has: compose.page().getByRole('combobox', { name: field, exact: true }) }).locator('.mail-chip-addr')
 
 /** The composer's text, line by line, as the editor shows it. */
 const lines = (compose: Locator) => compose.getByRole('textbox', { name: 'Message' }).evaluate((el) => (el as HTMLElement).innerText.split('\n'))
