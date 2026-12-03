@@ -790,7 +790,7 @@ test('notes, teams, spaces', async ({ page, baseURL }, info) => {
     // Pressed in the page, as a finger does: Playwright's click scrolls
     // every box up to the page itself first, which a tap never does.
     await ink.getByRole('button', { name: 'Draw', exact: true }).evaluate((b: HTMLButtonElement) => b.click())
-    await expect(ink.getByRole('button', { name: 'Drawing', exact: true })).toBeVisible()
+    await expect(ink.getByRole('button', { name: 'Draw', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await w.step('notes-ink')
   })
   await w.dialog('notes-import', async () => {

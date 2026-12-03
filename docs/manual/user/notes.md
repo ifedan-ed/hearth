@@ -52,23 +52,29 @@ on a Mac).
 
 On a tablet with a pen, write on the page: the pen draws at any time,
 with its pressure, and its eraser end erases. With a mouse or a finger,
-click Draw first; it reads Drawing while it is on.
+click Draw first; the button shows a tick while Draw is on, and clicking
+it again ends drawing.
 
-Once you have used a pen, your fingers no longer draw: a hand resting on
-the screen leaves no marks, and a finger scrolls the page.
+In Draw, one finger draws and two fingers scroll or zoom the page. A
+hand resting on the screen while the pen writes leaves no marks. To draw
+with the pen only and scroll with a finger, choose Pen only in the
+drawing's More menu; this device remembers it.
 
 The tools while drawing:
 
-- Pen and Highlighter, each with five colours and Thin, Medium or Thick.
-  The highlighter lies under the pen's lines.
-- Eraser: Whole strokes takes every stroke it touches; Part erases only
-  what is under it and leaves the rest of the stroke.
+- Pen and Highlighter. Click the colour button (or the chosen tool
+  again) for five colours and Thin, Medium or Thick. The highlighter lies
+  under the pen's lines.
+- Eraser: its options button chooses Whole strokes, which takes every
+  stroke it touches, or Part, which erases only what is under it.
 - Lasso: draw a loop round strokes to select them, drag the selection to
-  move it, or click Delete.
-- Undo and Redo, also Ctrl+Z and Ctrl+Shift+Z.
+  move it, or click Delete selection.
+- Undo and Redo, also Ctrl+Z and Ctrl+Shift+Z. On a narrow screen Redo
+  is in the More menu.
 
-A drawing keeps its size beside the text at any window width. Make the
-drawing taller adds room; Remove the drawing deletes it.
+A drawing keeps its size beside the text at any window width. The More
+menu has Make the drawing taller, which adds room, and Remove the
+drawing.
 
 ## Organising pages
 

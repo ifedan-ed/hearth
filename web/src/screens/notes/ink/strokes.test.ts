@@ -1,7 +1,7 @@
 // The ink editor's stroke logic: the eraser (whole and cutting), the
 // lasso, moving, undo and redo, the palm rule, and the points kept.
 import { describe, expect, it } from 'vitest'
-import { fromSVG, merge, outline, toSVG, emptyInk, type Ink, type Point, type Stroke } from '../ink'
+import { fromSVG, merge, outline, outlinePoints, toSVG, emptyInk, type Ink, type Point, type Stroke } from '../ink'
 import { History, addPoint, applyOp, combine, eraseWhole, erasePart, inside, lassoPick, mayDraw, moveOp, pressureOf, samples } from './strokes'
 
 // line is a stroke along x at height y, a point every step units.
@@ -137,19 +137,27 @@ describe('undo and redo', () => {
 })
 
 describe('palm rejection', () => {
-  const off = { drawing: false, penSeen: false, penDown: false }
+  const off = { drawing: false, penOnly: false, penDown: false, touches: 1, contact: 0 }
   it('lets a pen draw at any time, a mouse once Draw is on', () => {
     expect(mayDraw('pen', off)).toBe(true)
     expect(mayDraw('mouse', off)).toBe(false)
     expect(mayDraw('mouse', { ...off, drawing: true })).toBe(true)
   })
-  it('lets a finger draw until a pen has been used, then never', () => {
+  it('lets one finger draw in Draw, as a pen does', () => {
     expect(mayDraw('touch', { ...off, drawing: true })).toBe(true)
-    expect(mayDraw('touch', { ...off, drawing: true, penSeen: true })).toBe(false)
     expect(mayDraw('touch', off)).toBe(false)
   })
+  it('never lets two fingers or a palm draw', () => {
+    expect(mayDraw('touch', { ...off, drawing: true, touches: 2 })).toBe(false)
+    expect(mayDraw('touch', { ...off, drawing: true, contact: 60 })).toBe(false)
+  })
+  it('lets no finger draw with Pen only', () => {
+    expect(mayDraw('touch', { ...off, drawing: true, penOnly: true })).toBe(false)
+    expect(mayDraw('pen', { ...off, drawing: true, penOnly: true })).toBe(true)
+  })
   it('lets nothing but the pen draw while the pen is down', () => {
-    expect(mayDraw('mouse', { drawing: true, penSeen: true, penDown: true })).toBe(false)
+    expect(mayDraw('touch', { ...off, drawing: true, penDown: true })).toBe(false)
+    expect(mayDraw('mouse', { ...off, drawing: true, penDown: true })).toBe(false)
   })
 })
 
@@ -193,5 +201,51 @@ describe('merging with others\' saves', () => {
     const m = merge(file, mine, new Set(['mine']), new Set(['kept']))
     expect(m.strokes.map((s) => s.id).sort()).toEqual(['mine', 'theirs'])
     expect(m.h).toBe(500)
+  })
+})
+
+describe('stroke shape', () => {
+  // width is a stroke outline's mean width: its area over its length.
+  const width = (s: Stroke, simulate: boolean) => {
+    const poly = outlinePoints(s, simulate)
+    let a = 0
+    for (let i = 0; i < poly.length; i++) {
+      const [x0, y0] = poly[i], [x1, y1] = poly[(i + 1) % poly.length]
+      a += x0 * y1 - x1 * y0
+    }
+    return Math.abs(a / 2) / Math.hypot(s.p[s.p.length - 1][0] - s.p[0][0], s.p[s.p.length - 1][1] - s.p[0][1])
+  }
+  const straight = (step: number, pressure = 0.5): Stroke => {
+    const p: Point[] = []
+    for (let x = 0; x <= 300; x += step) p.push([x, 0, pressure])
+    return { id: 's', c: '#1d1d1f', s: 4, p }
+  }
+  it('is thinner for a fast finger stroke than a slow one, never a hairline', () => {
+    const slow = width(straight(1), true), fast = width(straight(12), true), faster = width(straight(25), true)
+    expect(fast).toBeLessThan(slow * 0.85)
+    // At least 60% of the chosen width (4), however fast.
+    expect(faster).toBeGreaterThan(4 * 0.6)
+  })
+  it('gives a finger about the weight of a pen at the same width', () => {
+    const finger = width(straight(4), true), pen = width(straight(4, 0.6), false)
+    expect(Math.abs(finger - pen) / pen).toBeLessThan(0.15)
+  })
+  it('follows a pen\'s real pressure', () => {
+    expect(width(straight(3, 0.2), false)).toBeLessThan(width(straight(3, 0.9), false) * 0.8)
+  })
+  it('tapers a finger stroke to a point at both ends', () => {
+    const poly = outlinePoints(straight(3), true)
+    // The outline near each end is narrower than in the middle.
+    const at = (x: number) => {
+      const ys = poly.filter(([px]) => Math.abs(px - x) < 1.5).map(([, y]) => Math.abs(y))
+      return ys.length ? Math.max(...ys) : 0
+    }
+    expect(at(1)).toBeLessThan(at(150) * 0.6)
+    expect(at(298)).toBeLessThan(at(150) * 0.6)
+  })
+  it('keeps a highlighter even', () => {
+    expect(width(straight(1, 0.5), false)).toBeGreaterThan(0)
+    const hl = (step: number) => width({ ...straight(step), s: 18, hl: true }, false)
+    expect(Math.abs(hl(1) - hl(12)) / hl(1)).toBeLessThan(0.1)
   })
 })

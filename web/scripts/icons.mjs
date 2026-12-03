@@ -204,6 +204,7 @@ const icons = {
   sketch: 'mdiDrawing',
   eraser: 'mdiEraser',
   lasso: 'mdiLasso',
+  eraserPart: 'mdiEraserVariant',
   undo: 'mdiUndo',
   redo: 'mdiRedo',
   notebook: 'mdiNotebookOutline',

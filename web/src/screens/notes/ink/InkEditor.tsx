@@ -12,12 +12,15 @@
 // the points the pen gave between two frames, so fast writing keeps its
 // shape) and predicted events (drawn ahead for the frame, never kept).
 //
-// Palm rejection (strokes.ts mayDraw). Once a pen has been used, a finger
-// never draws: it scrolls the page. Where the browser says which touches
-// are a stylus (Safari's Touch.touchType), fingers scroll natively over a
-// drawing in Draw and the pen's own touches are held from scrolling;
-// elsewhere the drawing takes every touch and a finger scrolls the page
-// through scrollBy, with a glide.
+// Fingers and palms (strokes.ts mayDraw), as in Saber. In Draw one finger
+// draws as a pen does; two fingers scroll and zoom the page (the drawing
+// leaves two-finger gestures to the browser: touch-action pinch-zoom), and
+// a finger stroke a second finger joins is dropped. While a pen is down,
+// no touch draws, and a touch as large as a palm never does. Pen only (in
+// the More menu, remembered on the device) leaves drawing to the pen and
+// one finger scrolls: natively where Safari tells a stylus from a finger
+// (Touch.touchType; the pen's touches are held from scrolling), elsewhere
+// through scrollBy with a glide.
 //
 // Saving. Every change is an Op (strokes.ts); the strokes added and taken
 // away since the last save are kept, and half a second after the pen
@@ -27,6 +30,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent } from 'react'
 import { on } from '../../../lib/events'
 import { Icon } from '../../../ui/icons'
+import { RowMenu } from '../../../ui/rowmenu'
 import { IconButton, toast } from '../../../ui/ui'
 import type { Ink, Point, Stroke } from '../ink'
 import type { InkKit } from '../inkpaths'
@@ -47,12 +51,12 @@ export type Start = {
 export type EditorProps = { kit: InkKit; path: string; initial: Ink; start?: Start; onStarted: () => void; onShown: (ink: Ink) => void; onRemove: () => void }
 
 type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso'
-type Prefs = { tool: Tool; pen: [number, number]; hl: [number, number]; whole: boolean }
+type Prefs = { tool: Tool; pen: [number, number]; hl: [number, number]; whole: boolean; penOnly: boolean }
 
 // The tools and their look, remembered on this device.
 const prefsKey = 'hearth.notes.ink'
 function readPrefs(kit: InkKit): Prefs {
-  const d: Prefs = { tool: 'pen', pen: [0, 1], hl: [0, 1], whole: true }
+  const d: Prefs = { tool: 'pen', pen: [0, 1], hl: [0, 1], whole: true, penOnly: false }
   try {
     const p = JSON.parse(localStorage.getItem(prefsKey) ?? '{}') as Partial<Prefs>
     const ok = (v: unknown, n: number) => Array.isArray(v) && v.length === 2 && v[0] >= 0 && v[0] < n && v[1] >= 0 && v[1] < 3
@@ -61,6 +65,7 @@ function readPrefs(kit: InkKit): Prefs {
       pen: ok(p.pen, kit.inkColors.length) ? p.pen! : d.pen,
       hl: ok(p.hl, kit.highlightColors.length) ? p.hl! : d.hl,
       whole: typeof p.whole === 'boolean' ? p.whole : d.whole,
+      penOnly: typeof p.penOnly === 'boolean' ? p.penOnly : d.penOnly,
     }
   } catch {
     return d
@@ -70,9 +75,15 @@ function writePrefs(p: Prefs) {
   try { localStorage.setItem(prefsKey, JSON.stringify(p)) } catch { /* private mode: not remembered */ }
 }
 
-// Whether a pen has been used on this page: from then on fingers scroll.
-// One for every drawing on the page, as a hand rests across blocks.
-let penSeen = false
+// The fingers on any drawing now, by pointer id: a second finger makes a
+// two-finger gesture (scroll and zoom), never a stroke. One for the page,
+// as a hand rests across blocks.
+const touches = new Set<number>()
+const lifted = (e: PointerEvent) => { if (e.pointerType === 'touch') touches.delete(e.pointerId) }
+if (typeof window !== 'undefined') {
+  addEventListener('pointerup', lifted, true)
+  addEventListener('pointercancel', lifted, true)
+}
 // Safari says which touches are a stylus; with that, fingers may scroll
 // natively over a drawing while the pen's touches are held.
 const stylusKnown = typeof Touch !== 'undefined' && 'touchType' in Touch.prototype
@@ -117,6 +128,12 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
   const [sel, setSel] = useState<string[]>([])
   const selRef = useRef<string[]>([])
   selRef.current = sel
+  // The colour and width panel (pop) under its button, and the More menu.
+  const [pop, setPop] = useState(false)
+  const [popLeft, setPopLeft] = useState(0)
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const styleBtn = useRef<HTMLButtonElement>(null)
+  const popEl = useRef<HTMLDivElement>(null)
   const history = useRef(new History())
   const [, setSteps] = useState(0)
   const bump = () => setSteps((n) => n + 1)
@@ -406,21 +423,24 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
   const down = (e: RPointerEvent<SVGSVGElement>) => {
     const type = e.pointerType
     const g = gesture.current
-    if (type === 'pen') penSeen = true
+    setPop(false)
+    if (type === 'touch') touches.add(e.pointerId)
     if (g) {
-      // A pen coming down while a palm or finger was drawing: that stroke
-      // was the hand's, so it goes; the pen draws.
-      if (type === 'pen' && g.kind === 'draw' && g.type !== 'pen') finish(g, true, true)
-      else return
+      // A pen landing on a finger's stroke: that stroke was the hand's.
+      // A second finger joining one: the two are a scroll or a zoom.
+      // Either way the finger's stroke goes.
+      if (g.kind === 'draw' && g.type === 'touch' && (type === 'pen' || type === 'touch')) finish(g, true, true)
+      if (type !== 'pen') return
     }
     if (type === 'pen' && !drawingRef.current) {
       roomier()
       setDrawing(true)
     }
-    if (!mayDraw(type, { drawing: drawingRef.current, penSeen, penDown: false })) {
-      // A finger on a drawing in Draw, after a pen: it scrolls the page
-      // (natively where the browser knows stylus from finger).
-      if (type === 'touch' && drawingRef.current && !stylusKnown) {
+    const contact = Math.max(e.width || 0, e.height || 0)
+    if (!mayDraw(type, { drawing: drawingRef.current, penOnly: prefsRef.current.penOnly, penDown: false, touches: type === 'touch' ? touches.size : 0, contact })) {
+      // Pen only: one finger scrolls the page (natively where the browser
+      // tells stylus from finger).
+      if (type === 'touch' && drawingRef.current && prefsRef.current.penOnly && !stylusKnown && touches.size === 1) {
         e.preventDefault()
         begin({ kind: 'pan', id: e.pointerId, el: scroller(svg.current!), y: e.clientY, t: e.timeStamp, v: 0 })
       }
@@ -463,7 +483,6 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
     }
     if (!pen || pen.taken) return
     pen.taken = true
-    penSeen = true
     roomier()
     setDrawing(true)
     const stroke = newStroke(kit, prefsRef.current.tool === 'highlighter' ? prefsRef.current : { ...prefsRef.current, tool: 'pen' }, null)
@@ -495,6 +514,25 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
     }
   }, [])
 
+  // The panel sits under its button, inside the toolbar's width; a press
+  // outside it or Escape closes it.
+  useLayoutEffect(() => {
+    if (!pop) return
+    const b = styleBtn.current, p = popEl.current
+    const bar = p?.parentElement
+    if (!b || !p || !bar) return
+    setPopLeft(Math.max(0, Math.min(b.offsetLeft, bar.clientWidth - p.offsetWidth)))
+  }, [pop, prefs.tool])
+  useEffect(() => {
+    if (!pop) return
+    const away = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (!popEl.current?.contains(t) && !root.current?.querySelector('.ink-tools')?.contains(t)) setPop(false)
+    }
+    addEventListener('pointerdown', away, true)
+    return () => removeEventListener('pointerdown', away, true)
+  }, [pop])
+
   const deleteSelection = () => {
     record({ add: [], remove: selected() })
     setSel([])
@@ -512,13 +550,17 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
       e.preventDefault()
       deleteSelection()
     } else if (e.key === 'Escape') {
-      if (selRef.current.length) setSel([])
+      if (pop) setPop(false)
+      else if (selRef.current.length) setSel([])
       else if (drawingRef.current) setDrawing(false)
     }
   }
 
   const tool = prefs.tool
   const pick = (t: Tool) => {
+    // A second press on the chosen pen opens its colours and widths.
+    if (t === prefsRef.current.tool && t !== 'lasso') setPop(!pop)
+    else setPop(false)
     setPrefs({ tool: t })
     if (t !== 'lasso') setSel([])
   }
@@ -533,11 +575,16 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
   const style = tool === 'highlighter' ? prefs.hl : prefs.pen
   const setStyle = (v: [number, number]) => setPrefs(tool === 'highlighter' ? { hl: v } : { pen: v })
 
+  const styleLabel = tool === 'eraser' ? 'Eraser options' : 'Colour and width'
+  const more = (b: HTMLElement) => {
+    const r = b.getBoundingClientRect()
+    setMenu({ x: r.right - 220, y: r.bottom + 4 })
+  }
   return (
-    <div ref={root} className={`ink-ed${drawing ? ' drawing' : ''}${stylusKnown && penSeen ? ' pen-pans' : ''}`} tabIndex={drawing ? -1 : undefined} onKeyDown={keys}>
+    <div ref={root} className={`ink-ed${drawing ? ' drawing' : ''}${prefs.penOnly ? ' pen-only' : ''}${stylusKnown ? ' stylus-known' : ''}`} tabIndex={drawing ? -1 : undefined} onKeyDown={keys}>
       <div className="ink-tools" role="toolbar" aria-label="Ink">
-        <button type="button" className={`ink-btn${drawing ? ' on' : ''}`} aria-pressed={drawing} onClick={toggleDrawing}>
-          <Icon name="ink" size={18} /> {drawing ? 'Drawing' : 'Draw'}
+        <button type="button" className={drawing ? 'ink-tool ink-done' : 'ink-btn'} aria-pressed={drawing} aria-label="Draw" title={drawing ? 'Done drawing' : 'Draw'} onClick={toggleDrawing}>
+          <Icon name={drawing ? 'check' : 'ink'} size={20} />{!drawing && <span>Draw</span>}
         </button>
         {drawing && (
           <>
@@ -548,41 +595,58 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
                 </button>
               ))}
             </span>
-            {(tool === 'pen' || tool === 'highlighter') && (
+            {tool === 'lasso' ? (
+              <button type="button" className="ink-tool" aria-label="Delete selection" title="Delete selection" disabled={!selStrokes.length} onClick={deleteSelection}>
+                <Icon name="trash" size={20} />
+              </button>
+            ) : (
+              <button ref={styleBtn} type="button" className={`ink-tool ink-style${pop ? ' on' : ''}`} aria-label={styleLabel} title={styleLabel} aria-expanded={pop} onClick={() => setPop(!pop)}>
+                {tool === 'eraser'
+                  ? <Icon name={prefs.whole ? 'eraser' : 'eraserPart'} size={20} />
+                  : <span className="ink-dot" style={{ background: colours[style[0]], width: dotSize(widths[style[1]], tool), height: dotSize(widths[style[1]], tool) }} />}
+              </button>
+            )}
+            <IconButton icon="undo" label="Undo" disabled={!history.current.canUndo} onClick={undo} />
+            <IconButton icon="redo" label="Redo" className="icon-btn ink-redo" disabled={!history.current.canRedo} onClick={redo} />
+          </>
+        )}
+        <span className="grow" />
+        <IconButton icon="more" label="More ink actions" aria-haspopup="menu" onClick={(e) => more(e.currentTarget)} />
+        {pop && drawing && tool !== 'lasso' && (
+          <div ref={popEl} className="popover ink-pop" data-surface="popover" role="group" aria-label={styleLabel} style={{ left: popLeft }}>
+            {tool === 'eraser' ? (
+              <div className="ink-pop-row">
+                <button type="button" className={`ink-btn${prefs.whole ? ' on' : ''}`} aria-pressed={prefs.whole} onClick={() => setPrefs({ whole: true })}>Whole strokes</button>
+                <button type="button" className={`ink-btn${prefs.whole ? '' : ' on'}`} aria-pressed={!prefs.whole} onClick={() => setPrefs({ whole: false })}>Part</button>
+              </div>
+            ) : (
               <>
-                <span className="ink-group" role="group" aria-label="Colour">
+                <div className="ink-pop-row" role="group" aria-label="Colour">
                   {colours.map((c, i) => (
                     <button key={c} type="button" className={`ink-color${style[0] === i ? ' on' : ''}`} aria-label={names[i]} aria-pressed={style[0] === i} title={names[i]}
                       onClick={() => setStyle([i, style[1]])}><span style={{ background: c }} /></button>
                   ))}
-                </span>
-                <span className="ink-group" role="group" aria-label="Width">
+                </div>
+                <div className="ink-pop-row" role="group" aria-label="Width">
                   {widths.map((s, i) => (
                     <button key={s} type="button" className={`ink-width${style[1] === i ? ' on' : ''}`} aria-label={widthNames[i]} aria-pressed={style[1] === i} title={widthNames[i]}
-                      onClick={() => setStyle([style[0], i])}><span style={{ width: Math.min(20, Math.max(3, s * (tool === 'highlighter' ? 0.7 : 1.6))), height: Math.min(20, Math.max(3, s * (tool === 'highlighter' ? 0.7 : 1.6))) }} /></button>
+                      onClick={() => setStyle([style[0], i])}><span style={{ width: dotSize(s, tool), height: dotSize(s, tool) }} /></button>
                   ))}
-                </span>
+                </div>
               </>
             )}
-            {tool === 'eraser' && (
-              <span className="ink-group" role="group" aria-label="Eraser">
-                <button type="button" className={`ink-btn${prefs.whole ? ' on' : ''}`} aria-pressed={prefs.whole} onClick={() => setPrefs({ whole: true })}>Whole strokes</button>
-                <button type="button" className={`ink-btn${prefs.whole ? '' : ' on'}`} aria-pressed={!prefs.whole} onClick={() => setPrefs({ whole: false })}>Part</button>
-              </span>
-            )}
-            {tool === 'lasso' && selStrokes.length > 0 && (
-              <button type="button" className="ink-btn" onClick={deleteSelection}><Icon name="trash" size={18} /> Delete</button>
-            )}
-            <span className="ink-group">
-              <IconButton icon="undo" label="Undo" disabled={!history.current.canUndo} onClick={undo} />
-              <IconButton icon="redo" label="Redo" disabled={!history.current.canRedo} onClick={redo} />
-            </span>
-          </>
+          </div>
         )}
-        <span className="grow" />
-        <IconButton icon="chevronDown" label="Make the drawing taller" onClick={taller} />
-        <IconButton icon="trash" label="Remove the drawing" onClick={onRemove} />
       </div>
+      {menu && (
+        <RowMenu at={menu} close={() => setMenu(null)} actions={[
+          { label: 'Redo', icon: 'redo', run: redo, hidden: !drawing || !history.current.canRedo },
+          { label: 'Pen only', icon: 'pencil', checked: prefs.penOnly, run: () => setPrefs({ penOnly: !prefsRef.current.penOnly }) },
+          'sep',
+          { label: 'Make the drawing taller', icon: 'chevronDown', run: taller },
+          { label: 'Remove the drawing', icon: 'trash', danger: true, run: onRemove },
+        ]} />
+      )}
       {/* Drawn at its natural size, smaller only when the column is
           narrower (ink.ts, "Coordinates"). */}
       <svg ref={svg} className={`ink-canvas tool-${tool}`} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMinYMin meet" role="img" aria-label="Ink drawing"
@@ -609,6 +673,11 @@ function newStroke(kit: InkKit, p: Prefs, first: Point | null): Stroke {
   const [ci, wi] = hl ? p.hl : p.pen
   return { id: kit.strokeID(), c: (hl ? kit.highlightColors : kit.inkColors)[ci], s: (hl ? kit.highlightWidths : kit.penWidths)[wi], p: first ? [first] : [], ...(hl ? { hl: true } : {}) }
 }
+
+// dotSize is how large a width's dot is drawn in the toolbar: the pen's
+// widths a little larger than drawn, the highlighter's smaller, so every
+// dot fits its button.
+const dotSize = (w: number, tool: Tool) => Math.min(20, Math.max(4, w * (tool === 'highlighter' ? 0.7 : 2.4)))
 
 // within says whether a point is on a selection's box (with a margin for
 // the finger).

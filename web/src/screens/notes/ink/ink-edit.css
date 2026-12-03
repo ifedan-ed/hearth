@@ -1,5 +1,17 @@
 /* The ink editor's tools and marks (InkEditor.tsx), loaded with it. */
-.ink-group { display: inline-flex; align-items: center; gap: 2px; padding-left: 4px; margin-left: 2px; border-left: 1px solid var(--border); }
+.ink-group { display: inline-flex; align-items: center; gap: 2px; }
+/* The toolbar is one row wherever it fits (Redo moves to More below
+   400 px); the drawing is its container. */
+.ink-ed { container-type: inline-size; }
+@container (max-width: 400px) { .ink-redo { display: none; } }
+/* Done: the size and shape of the tools beside it, in the accent. */
+.ink-tool.ink-done { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.ink-tool.ink-done:hover { background: var(--accent-hover); }
+/* The chosen colour and width, drawn as a dot on its button. */
+.ink-dot { display: block; border-radius: 50%; box-shadow: 0 0 0 1px var(--border-dark); }
+/* The colour and width panel under its button. */
+.ink-pop { top: calc(100% + 4px); right: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.ink-pop-row { display: flex; align-items: center; gap: 4px; }
 .ink-tool { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--text); padding: 0; cursor: pointer; }
 .ink-tool:hover { background: var(--surface-2); }
 .ink-tool.on { background: var(--accent-soft); color: var(--accent-soft-text); border-color: var(--accent); }
@@ -11,6 +23,9 @@
 /* On touch screens every tool is a 44 px target (styles.css gives the
    buttons their size); the swatches keep their drawn size inside it. */
 @media (pointer: coarse) {
+  /* Eight 44 px buttons in one row on a 390 px phone: no gaps. */
+  .ink-ed.drawing .ink-tools, .ink-ed.drawing .ink-group { gap: 0; }
+  .ink-ed.drawing .ink-tools { padding-left: 0; padding-right: 0; }
   .ink-tool { width: 44px; height: 44px; }
   .ink-color span { width: 24px; height: 24px; }
 }

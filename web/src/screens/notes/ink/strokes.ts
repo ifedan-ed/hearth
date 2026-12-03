@@ -281,16 +281,31 @@ export function addPoint(points: Point[], p: Point): boolean {
   return true
 }
 
-// Who may draw (palm rejection). A pen always draws. A mouse draws once
-// Draw is on. A finger draws once Draw is on only until a pen has been
-// used on the page: from then on a hand resting on the screen, or a
-// finger, scrolls the page and never leaves a mark, as in Saber and
-// OneNote. While a pen stroke is under way no finger draws at all.
-export type Palm = { drawing: boolean; penSeen: boolean; penDown: boolean }
+// Who may draw (palm rejection), as Saber has it. A pen always draws. A
+// mouse draws once Draw is on. One finger draws in Draw too, unless the
+// person chose Pen only; two fingers never draw (they scroll and zoom the
+// page), and neither does a touch as large as a palm. While a pen is on
+// the screen nothing else draws: the hand holding it rests there.
+export type Palm = {
+  drawing: boolean
+  // penOnly: the person's choice that only a pen draws (fingers scroll).
+  penOnly: boolean
+  // penDown: a pen stroke is under way.
+  penDown: boolean
+  // touches: the fingers on the drawing now, this one included.
+  touches: number
+  // contact: the touch's size in CSS pixels (its larger side), 0 when
+  // the browser does not say.
+  contact: number
+}
+
+// palmContact is the contact size from which a touch is a palm, not a
+// finger: a fingertip is about 10 to 20 CSS pixels across.
+export const palmContact = 44
 
 export function mayDraw(pointerType: string, palm: Palm): boolean {
   if (pointerType === 'pen') return true
   if (palm.penDown) return false
-  if (pointerType === 'touch') return palm.drawing && !palm.penSeen
+  if (pointerType === 'touch') return palm.drawing && !palm.penOnly && palm.touches <= 1 && palm.contact < palmContact
   return palm.drawing
 }
