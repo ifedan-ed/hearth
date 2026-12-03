@@ -150,6 +150,10 @@ export async function signOut(page: Page) {
 // isPhone reports whether the test runs at phone width (the Chromium
 // phone and the WebKit iPhones).
 export const isPhone = (info: TestInfo) => (info.project.use.viewport?.width ?? 1440) < 720
+// isIPhone: an iPhone project in WebKit, the everyday iphone one or
+// E2E_WEBKIT's iphone-webkit (and the audit's iphone-*): no mouse, no
+// folder picking, iOS's own rules.
+export const isIPhone = (info: TestInfo) => info.project.name.startsWith('iphone')
 
 // sendChat sends what is typed in a Copilot composer or an edited
 // question (scope: the box holding its Send button), as the app reads the

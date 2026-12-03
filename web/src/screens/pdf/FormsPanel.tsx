@@ -421,7 +421,7 @@ function FieldProps({ field, phone, size, change, rename, resize, duplicate, rem
           setRequired(on)
           void change([{ op: 'field_props', field: field.name, required: on }]).then((ok) => { if (!ok) setRequired(!on) })
         }} /> Required</label>
-      {field.type === 'text' && <FieldRules field={field} change={change} open={rulesOpen} setOpen={setRulesOpen} />}
+      {field.type === 'text' && <FieldRules key={field.name} field={field} change={change} open={rulesOpen} setOpen={setRulesOpen} />}
       {k === 'combo' && (
         <div className="field">
           <label htmlFor={id}>Choices</label>

@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs'
 import { chromium, expect, test } from '@playwright/test'
 import { dropFiles, dropTree, holdDrag, stopDrag } from './drop'
-import { isPhone, shot, uploadFile } from './helpers'
+import { isPhone, shot, uploadFile, isIPhone } from './helpers'
 import { pair as makePair, plus } from './talkpair'
 
 // pair: Ada and Ben in a chat (talkpair.ts); mic gives both the microphone.
@@ -168,7 +168,7 @@ test('talk: the smart picker from "/"', async ({ browser, baseURL }, info) => {
 })
 
 test('talk: a voice message, recorded, sent and played', async ({ browser, baseURL }, info) => {
-  test.skip(info.project.name === 'iphone', 'the WebKit test below')
+  test.skip(isIPhone(info), 'the WebKit test below')
   test.setTimeout(150_000)
   void browser
   // Chromium with its stand-in microphone (a beep), as talk-calls.spec.
@@ -196,7 +196,7 @@ test('talk: a voice message, recorded, sent and played', async ({ browser, baseU
 // Everything else is WebKit's own: the microphone, the AudioContext the
 // waveform is measured with, sealing, and playing the AAC back.
 test('talk: a voice message on WebKit, recorded as AAC in MP4 and played', async ({ browser, baseURL }, info) => {
-  test.skip(info.project.name !== 'iphone', 'WebKit')
+  test.skip(!isIPhone(info), 'WebKit')
   test.setTimeout(150_000)
   const aac = readFileSync(new URL('./fixtures/voice-aac.m4a', import.meta.url)).toString('base64')
   const { ada, ben } = await pair(browser, baseURL!, info, 'vw', true)

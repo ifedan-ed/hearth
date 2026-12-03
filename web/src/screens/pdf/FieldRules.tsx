@@ -6,7 +6,7 @@
 // is made or a typed value is left, as the field's name is. A field
 // with a script of its own (made in another program) keeps it: only Max
 // characters is offered there.
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Icon } from '../../ui/icons'
 import { Field } from '../../ui/ui'
 import type { PDFOp } from './api'
@@ -14,7 +14,8 @@ import { rulesOps, type FormField } from './form'
 import { dateFormats, patternOf, ruleKinds, summary, type DateFormat, type RuleKind, type Rules } from './rules'
 
 // open and setOpen are kept by the panel: the properties are drawn anew
-// with each version of the file, and the section stays as it was left.
+// with each version of the file, and the section stays as it was left. The
+// panel keys it by the field's name, so another field starts afresh.
 type Props = { field: FormField; change: (ops: PDFOp[]) => Promise<boolean>; open: boolean; setOpen: (open: boolean) => void }
 
 // A number typed in a limit, or undefined for none.
@@ -27,7 +28,22 @@ export function FieldRules({ field, change, open, setOpen }: Props) {
   const [draft, setDraft] = useState(() => texts(rules))
   const [bad, setBad] = useState('')
   const listed = JSON.stringify(rules)
-  useEffect(() => { setDraft(texts(rules)); setBad('') }, [listed])
+  // A new version of the file takes over only the values it changed: a
+  // limit being typed while an earlier change was saving (the kind, the
+  // other limit) is kept, not wiped by the version that change made
+  // (seen in WebKit: Minimum typed while the number kind's save came
+  // back was lost).
+  const shown = useRef(texts(rules))
+  useEffect(() => {
+    const next = texts(rules), was = shown.current
+    shown.current = next
+    setDraft((d) => {
+      const out = { ...d }
+      for (const k of Object.keys(next) as (keyof typeof next)[]) if (next[k] !== was[k]) out[k] = next[k]
+      return out
+    })
+    setBad('')
+  }, [listed])
   const id = useId()
 
   // A pattern needs its expression before it can be written: the kind is

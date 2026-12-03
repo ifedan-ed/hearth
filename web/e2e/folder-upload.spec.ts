@@ -14,7 +14,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { api, makeUser, password, shot, signedIn, signIn, unique } from './helpers'
+import { api, makeUser, password, shot, signedIn, signIn, unique, isIPhone } from './helpers'
 import { dropTree, type Tree } from './drop'
 
 async function list(baseURL: string, login: string, path: string): Promise<{ name: string; isDir: boolean }[]> {
@@ -104,7 +104,7 @@ test('Files: a folder picked with the folder input; Cancel stops a folder', asyn
   await makeUser(baseURL!, name)
   await files(page, name)
   const folderInput = page.getByLabel('Choose a folder')
-  if (info.project.name === 'iphone') {
+  if (isIPhone(info)) {
     // No folder picking on iOS: the New menu does not offer it.
     await page.locator('.app-frame').getByRole('button', { name: 'New', exact: true }).first().click()
     await expect(page.getByRole('menuitem', { name: 'Upload files' })).toBeVisible()
@@ -156,7 +156,7 @@ test('Home: a folder dropped goes to the upload folder through the same uploader
   // The menu offers a folder only where the browser can pick one.
   await page.locator('.hm').getByRole('button', { name: 'Upload', exact: true }).click()
   await expect(page.getByRole('menuitem', { name: 'Upload files' })).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: 'Upload a folder' })).toHaveCount(info.project.name === 'iphone' ? 0 : 1)
+  await expect(page.getByRole('menuitem', { name: 'Upload a folder' })).toHaveCount(isIPhone(info) ? 0 : 1)
   await page.keyboard.press('Escape')
   await dropTree(page, '.hm', [nested])
   await expect(page.getByRole('region', { name: 'Transfers' }).getByRole('listitem', { name: 'Trip' })).toContainText('5 files', { timeout: 30_000 })
