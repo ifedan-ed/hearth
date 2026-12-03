@@ -95,8 +95,8 @@ func (s *Service) startFrom(ctx context.Context, q *store.Queries, a access, n N
 
 // PageLook is a page's emoji and template mark.
 type PageLook struct {
-	Icon       string `json:"icon" maxLength:"16"`
-	IsTemplate bool   `json:"isTemplate"`
+	Icon       string `json:"icon,omitempty" maxLength:"16"`
+	IsTemplate bool   `json:"isTemplate,omitempty"`
 }
 
 // SetPageLook sets a page's emoji and, for a wiki page, whether it is a
@@ -241,8 +241,10 @@ func (s *Service) trashed(ctx context.Context, q *store.Queries, actor Actor, sp
 	if err != nil {
 		return access{}, store.SpacePage{}, err
 	}
+	// As editable: a reader of the page is refused, one who never saw it
+	// (no rights, or a page never published) does not learn it exists.
 	lv := a.at(r.ScopeID)
-	if lv < acl.Edit {
+	if lv < acl.Edit && r.PubContent == nil {
 		lv = acl.None
 	}
 	return a, r, acl.Need(lv, want)

@@ -18394,8 +18394,8 @@ export interface components {
             pages: components["schemas"]["PageInfo"][];
         };
         PageLook: {
-            icon: string;
-            isTemplate: boolean;
+            icon?: string;
+            isTemplate?: boolean;
         };
         PageMove: {
             /** Format: int64 */

@@ -211,6 +211,7 @@ func TestSpacesEveryEndpointChecksLevels(t *testing.T) {
 	pageID := num(t, must(t, o.do("POST", b+"/pages", map[string]any{"kind": "page", "title": "About", "content": map[string]any{"blocks": []any{}}}), 201).body, "id")
 	must(t, o.do("POST", fmt.Sprintf("%s/pages/%d/publish", b, pageID), map[string]any{}), 200)
 	pg := fmt.Sprintf("%s/pages/%d", b, pageID)
+	wk := fmt.Sprintf("%s/pages/%d", b, num(t, must(t, o.do("POST", b+"/pages", map[string]any{"kind": "wiki", "title": "Wiki one", "content": map[string]any{"blocks": []any{}}}), 201).body, "id"))
 	col := num(t, must(t, o.do("POST", b+"/columns", map[string]any{"listId": list, "title": "Notes", "kind": "note", "settings": map[string]any{}}), 201).body, "id")
 	view := num(t, must(t, o.do("POST", b+"/views", map[string]any{"listId": list, "title": "Mine", "columns": []string{"title"}, "filters": []any{}, "sort": []any{}}), 201).body, "id")
 	versions := must(t, o.do("GET", lb+"/versions?path=/a.txt", nil), 200).body["versions"].([]any)
@@ -237,6 +238,11 @@ func TestSpacesEveryEndpointChecksLevels(t *testing.T) {
 			return name
 		}
 		panic(kind)
+	}
+	trashed := func() string { // a published page in the trash
+		id := fresh("page")
+		must(t, o.do("DELETE", b+"/pages/"+id, nil), 204)
+		return id
 	}
 	grants := func() []any {
 		return must(t, o.do("GET", b+"/permissions?kind=space&object="+itoa(w.space), nil), 200).body["grants"].([]any)
@@ -334,6 +340,19 @@ func TestSpacesEveryEndpointChecksLevels(t *testing.T) {
 		{method: "GET", path: b + "/approvals?target=item&object=" + itoa(item), min: "read"},
 		{method: "GET", path: b + "/alerts", min: "read"},
 		{method: "PUT", path: b + "/alerts", body: map[string]any{"listId": list, "frequency": "daily"}, min: "read"},
+		// The wiki as Collectives, and publishing to the web.
+		{method: "GET", path: pg + "/export?format=md", min: "read"},
+		{method: "PUT", path: wk + "/look", body: map[string]any{"icon": "📘", "isTemplate": false}, min: "edit"},
+		{method: "POST", path: wk + "/move", body: map[string]any{"parentId": 0, "index": 0}, min: "edit"},
+		{method: "GET", path: b + "/trash", min: "edit"},
+		{method: "POST", path: b + "/trash/{fresh}/restore", min: "edit", before: func(*client) (string, any) { return b + "/trash/" + trashed() + "/restore", nil }},
+		{method: "DELETE", path: b + "/trash/{fresh}", min: "full", before: func(*client) (string, any) { return b + "/trash/" + trashed(), nil }},
+		{method: "GET", path: b + "/public-links", min: "full"},
+		{method: "POST", path: b + "/public-links", body: map[string]any{"kind": "wiki"}, min: "full"},
+		{method: "DELETE", path: b + "/public-links/{fresh}", min: "full", before: func(*client) (string, any) {
+			l := must(t, o.do("POST", b+"/public-links", map[string]any{"kind": "space"}), 201)
+			return b + "/public-links/" + itoa(num(t, l.body, "id")), nil
+		}},
 	}
 	rank := map[string]int{"read": 1, "edit": 2, "full": 3}
 	people := []struct {
