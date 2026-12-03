@@ -29,6 +29,8 @@ async function person(baseURL: string, name: string, layout: Layout) {
   await a.call('POST', '/tasks', { list: cal, task: { summary: 'Send the invoice', due: soon.toISOString().slice(0, 10) } })
   await a.call('POST', '/tasks', { list: cal, task: { summary: 'Renew the passport', due: new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10) } })
   await a.call('PUT', '/files/favourite', { path: '/Plan.txt', on: true })
+  // A team, which brings its space: Your spaces lists it on every layout.
+  await a.call('POST', '/teams', { name: `Garden ${name}` })
   await a.call('POST', '/shares', { path: '/Budget.csv', type: 'user', withId: other.id, permissions: 31 })
   await a.call('POST', '/shares', { path: '/Plan.txt', type: 'link', permissions: 1 })
   await a.call('PUT', '/me/theming', { ...(await a.call('GET', '/me/theming')), homeLayout: layout })
@@ -83,6 +85,7 @@ test('Files first: recent files with who did what, the day, storage; no request 
   await expect(region(page, 'Agenda').getByRole('link', { name: /Budget review/ })).toContainText('Room 2')
   await expect(region(page, 'Tasks').getByRole('link', { name: /Renew the passport/ })).toBeVisible()
   await expect(region(page, 'Storage')).toContainText('used')
+  await expect(region(page, 'Your spaces').getByRole('link', { name: new RegExp(`Garden ${name}`) })).toHaveAttribute('href', /^\/spaces\//)
   // Its data came with the page: nothing was asked for it, and the old
   // per-widget addresses are gone.
   expect(asked.filter((p) => p === '/api/v1/home' || p === '/api/v1/me/home' || p.startsWith('/api/v1/dashboard'))).toEqual([])
@@ -134,6 +137,7 @@ test('Overview: figures and panels; the same page is Settings, Account', async (
   await expect(region(page, 'Devices')).toContainText('This device')
   await expect(region(page, 'Calendar').getByRole('link', { name: 'Budget review' })).toBeVisible()
   await expect(region(page, 'Tasks')).toContainText('1 overdue')
+  await expect(region(page, 'Your spaces').getByRole('link', { name: new RegExp(`Garden ${name}`) })).toBeVisible()
   await noSidewaysScroll(page)
   await shot(page, info, 'home-overview')
 
@@ -176,6 +180,7 @@ test('Today: what is next, to do, the files; the counted line', async ({ page, b
   // A late task says when it was due, marked late.
   await expect(region(page, 'To do').getByRole('link', { name: /Renew the passport/ }).locator('.hm-due')).toHaveClass(/late/)
   await expect(region(page, 'Pick up where you left off').getByRole('link', { name: /Plan\.txt/ })).toBeVisible()
+  await expect(region(page, 'Your spaces').getByRole('link', { name: new RegExp(`Garden ${name}`) })).toBeVisible()
   await noSidewaysScroll(page)
   await shot(page, info, 'home-today')
   await next.getByRole('link', { name: /Budget review/ }).click()
@@ -192,6 +197,8 @@ for (const layout of ['files', 'overview', 'today'] as const) {
     await expect(steps.getByRole('button', { name: /Upload your first files/ })).toBeVisible()
     // A step leads into its app, where things are made.
     await expect(steps.getByRole('link', { name: /Add an event/ })).toHaveAttribute('href', '/calendar')
+    // In no space: no Your spaces at all, not an empty box.
+    await expect(region(page, 'Your spaces')).toHaveCount(0)
     await noSidewaysScroll(page)
     await shot(page, info, `home-${layout}-new`)
     // A first file ticks its step.

@@ -8,7 +8,7 @@ import { device } from '../../lib/format'
 import { Link } from '../../lib/router'
 import type { SectionProps } from '../../shell/modules'
 import { Avatar } from '../../ui/ui'
-import { activityLine, bytes, clock, dayName, daysOff, distinct, dueDate, eventHref, eventKey, fileHref, FileMark, Glyph, kindNames, None, shortDate, since, StorageBar, taskHref } from '../parts'
+import { activityLine, bytes, clock, dayName, daysOff, distinct, dueDate, eventHref, eventKey, fileHref, FileMark, Glyph, kindNames, None, shortDate, since, SpaceList, StorageBar, taskHref } from '../parts'
 
 // Panel is one section of the overview: a bordered box with its name, an
 // optional note (a count that needs attention) and one link.
@@ -130,6 +130,16 @@ export function Teams({ data }: SectionProps) {
         <thead><tr><th>Team</th><th className="num">Members</th></tr></thead>
         <tbody>{data.teams.slice(0, 4).map((t) => <tr key={t.id}><td><Link href={`/teams/${t.id}`} className="hmb-item"><span className="hm-name">{t.name}</span></Link></td><td className="num hm-muted">{t.members}</td></tr>)}</tbody>
       </table>
+    </Panel>
+  )
+}
+
+// Spaces: one's spaces, a tap from Home (none: no panel at all).
+export function Spaces({ data }: SectionProps) {
+  if (!data.spaces?.length) return null
+  return (
+    <Panel id="spaces" title="Your spaces" href="/spaces" link="All">
+      <SpaceList spaces={data.spaces} max={4} />
     </Panel>
   )
 }

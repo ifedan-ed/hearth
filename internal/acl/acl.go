@@ -165,6 +165,30 @@ func Levels(ctx context.Context, q *store.Queries, who Subject, scopes []int64) 
 	return out, nil
 }
 
+// ScopeMember is someone a scope gives a level to, with the strongest level
+// any of their grants gives: one row of a space's Members.
+type ScopeMember struct {
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+	Name     string `json:"name"`
+	Level    string `json:"level" enum:"read,edit,full"`
+}
+
+// People are the people a scope reaches through grants to them, their
+// groups and teams, each once (ScopePeople): "everyone" is left out, as it
+// is no list of people.
+func People(ctx context.Context, q *store.Queries, scope int64) ([]ScopeMember, error) {
+	rows, err := q.ScopePeople(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ScopeMember, len(rows))
+	for i, r := range rows {
+		out[i] = ScopeMember{ID: r.ID, Username: r.Username, Name: r.Name, Level: Level(r.Level).String()}
+	}
+	return out, nil
+}
+
 // UsersAt are the people a scope gives at least a level to, by name, group
 // or team (not "everyone": that is not a list of people): who is asked to
 // approve, who hears of a change.

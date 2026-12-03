@@ -111,9 +111,15 @@ test('spaces: menu, home, hub, settings, access, sections, members, contents, se
   await expect(sn.getByRole('link', { name: 'New table' })).toBeVisible()
   await shot(page, info, 'spaces-05b-sections')
   await sn.getByRole('link', { name: 'Members' }).click()
-  const members = page.getByRole('list', { name: 'Members' })
+  // People, each once with their strongest role (the team's grants opened
+  // into its owner and member), then the grants they come through.
+  const members = page.getByRole('list', { name: 'People' })
   await expect(members.getByRole('listitem').filter({ hasText: 'Rita Reader' })).toContainText('Can view')
-  await expect(members.getByRole('listitem').filter({ hasText: 'Team owners and admins' })).toContainText('Can manage')
+  await expect(members.getByRole('listitem').filter({ hasText: 'Olive Owner' })).toContainText('Can manage')
+  await expect(members.getByRole('listitem').filter({ hasText: 'Milo Member' })).toContainText('Can edit')
+  await expect(members.getByRole('listitem').filter({ hasText: 'Olive Owner' })).toHaveCount(1)
+  const through = page.getByRole('list', { name: 'Access through' })
+  await expect(through.getByRole('listitem').filter({ hasText: "Team's owners and admins" })).toContainText('Can manage')
   await shot(page, info, 'spaces-05c-members')
 
   // Contents, and search within the space.
@@ -122,9 +128,20 @@ test('spaces: menu, home, hub, settings, access, sections, members, contents, se
   await expect(table.getByRole('link', { name: 'Documents' })).toBeVisible()
   await expect(table.getByRole('link', { name: 'Home' })).toBeVisible()
   await shot(page, info, 'spaces-06-contents')
-  await page.getByLabel(`Search ${team.name}`).fill('welcome')
-  await page.getByLabel(`Search ${team.name}`).press('Enter')
+  // A computer searches from the header's field; a phone from its search
+  // button, which opens the search screen with its own field.
+  if (page.viewportSize()!.width < 720) {
+    await expect(page.getByLabel(`Search ${team.name}`)).toBeHidden()
+    await page.getByRole('link', { name: 'Search this space' }).click()
+    await expect(page.getByRole('heading', { name: 'Search', level: 2 })).toBeVisible()
+    await page.getByLabel('Search for').fill('welcome')
+    await page.getByLabel('Search for').press('Enter')
+  } else {
+    await page.getByLabel(`Search ${team.name}`).fill('welcome')
+    await page.getByLabel(`Search ${team.name}`).press('Enter')
+  }
   await expect(page.getByRole('heading', { name: /Results for/ })).toBeVisible()
+  await expect(page.getByLabel('Search for')).toHaveValue('welcome')
   await expect(page.locator('.space-hits').getByRole('link', { name: 'Home' })).toBeVisible()
   await shot(page, info, 'spaces-07-search')
 

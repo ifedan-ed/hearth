@@ -185,6 +185,55 @@ func (q *Queries) ScopeGrants(ctx context.Context, scopeID int64) ([]ScopeGrants
 	return items, nil
 }
 
+const scopePeople = `-- name: ScopePeople :many
+SELECT u.id, u.username, COALESCE(NULLIF(u.display_name, ''), u.username)::text AS name, max(g.level)::smallint AS level
+FROM acl_grants g JOIN users u ON (
+       (g.kind = 'user' AND u.id = g.principal_id)
+    OR (g.kind = 'group' AND u.id IN (SELECT user_id FROM group_members WHERE group_id = g.principal_id))
+    OR (g.kind = 'team' AND u.id IN (SELECT user_id FROM team_members WHERE team_id = g.principal_id))
+    OR (g.kind = 'team_admins' AND u.id IN (SELECT user_id FROM team_members WHERE team_id = g.principal_id AND role IN ('owner', 'admin'))))
+WHERE g.scope_id = $1 AND u.disabled_at IS NULL
+GROUP BY u.id, u.username, u.display_name
+ORDER BY max(g.level) DESC, lower(COALESCE(NULLIF(u.display_name, ''), u.username))
+LIMIT 500
+`
+
+type ScopePeopleRow struct {
+	ID       int64
+	Username string
+	Name     string
+	Level    int16
+}
+
+// The people a scope gives a level to, each once with the strongest level
+// any of their grants gives (by name, group, team or a team's owners and
+// admins; "everyone" is not a list of people), by name: who is in a space,
+// for its Members screen. Capped, as a long list is read by its search.
+func (q *Queries) ScopePeople(ctx context.Context, scopeID int64) ([]ScopePeopleRow, error) {
+	rows, err := q.db.Query(ctx, scopePeople, scopeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ScopePeopleRow{}
+	for rows.Next() {
+		var i ScopePeopleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.Name,
+			&i.Level,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const scopeUsers = `-- name: ScopeUsers :many
 SELECT DISTINCT u.id FROM acl_grants g JOIN users u ON (
        (g.kind = 'user' AND u.id = g.principal_id)

@@ -446,3 +446,22 @@ export function FirstSteps({ steps, data, title, pick }: { steps: Step[]; data: 
     </section>
   )
 }
+
+// SpaceList is one's spaces as Home lists them in every layout: each a
+// row with its mark (the space's first letter, as Spaces draws it) and
+// name, opening the space. Maintainer (2026-12-02): "Spaces only show up in
+// settings?": they are one tap from Home for anyone in one.
+export function SpaceList({ spaces, max }: { spaces: NonNullable<HomeData['spaces']>; max: number }) {
+  return (
+    <ul className="hm-list hm-spaces">
+      {spaces.slice(0, max).map((s) => (
+        <li key={s.slug}>
+          <Link href={`/spaces/${s.slug}`} className="hm-line">
+            <span className="hm-space-mark" aria-hidden>{s.title.slice(0, 1).toUpperCase()}</span>
+            <span className="hm-two"><span className="hm-name">{s.title}</span><span className="hm-sub">{s.isHub ? 'Hub' : s.kind === 'team' ? 'Team space' : 'Space'}</span></span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  )
+}
