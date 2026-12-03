@@ -378,3 +378,39 @@ func TestSpaceWikiTreeTemplatesTrash(t *testing.T) {
 		t.Fatalf("pages left: %d %v", left, err)
 	}
 }
+
+// A space made for a use (a club) starts with its lists, wiki pages and a
+// home page showing what is new, coming up and to do; a team's space is
+// set up for one later.
+func TestSpaceUses(t *testing.T) {
+	w := newSpaceWorld(t)
+	r := must(t, w.owner.do("POST", "/api/v1/spaces", map[string]any{"title": "Chess club", "template": "club"}), 201)
+	base := fmt.Sprintf("/api/v1/spaces/%d", num(t, r.body, "id"))
+	c := must(t, w.owner.do("GET", base+"/contents", nil), 200)
+	got := map[string]bool{}
+	for _, l := range list(c, "lists") {
+		got[obj(l)["title"].(string)] = true
+	}
+	for _, want := range []string{"Events", "To do", "Members"} {
+		if !got[want] {
+			t.Errorf("club lacks list %s: %s", want, c.raw)
+		}
+	}
+	wiki := list(must(t, w.owner.do("GET", base+"/pages?kind=wiki", nil), 200), "pages")
+	if len(wiki) != 2 {
+		t.Errorf("club wiki: %v", wiki)
+	}
+	home := must(t, w.owner.do("GET", "/api/v1/space-at/"+r.body["slug"].(string), nil), 200)
+	for _, want := range []string{"What's new", "Coming up", "To do", "Latest files"} {
+		if !strings.Contains(string(home.raw), want) {
+			t.Errorf("club home lacks %s", want)
+		}
+	}
+	// The team's space, set up as a family's: managers only.
+	must(t, w.member.do("POST", w.base+"/set-up", map[string]any{"use": "family"}), 403)
+	must(t, w.owner.do("POST", w.base+"/set-up", map[string]any{"use": "family"}), 200)
+	home = must(t, w.owner.do("GET", "/api/v1/space-at/"+w.slug, nil), 200)
+	if !strings.Contains(string(home.raw), "Chores") && !strings.Contains(string(home.raw), "Coming up") {
+		t.Errorf("family home: %s", home.raw)
+	}
+}

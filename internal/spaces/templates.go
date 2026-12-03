@@ -17,7 +17,7 @@ func validTemplate(kind, template string) bool {
 	case "team":
 		return template == "team"
 	case "communication":
-		return template == "topic" || template == "showcase" || template == "blank"
+		return template == "topic" || template == "showcase" || template == "blank" || isUse(template)
 	}
 	return false
 }
@@ -56,6 +56,13 @@ func (s *Service) applyTemplate(ctx context.Context, q *store.Queries, space sto
 			{ID: "news", Kind: "news", Span: 3, Title: "Stories", Scope: "space", Limit: 6},
 		}
 	default:
+		if isUse(space.Template) {
+			// A family, club, project or class (uses.go).
+			if blocks, err = s.applyUse(ctx, q, space, space.Template, lib.ID, creator); err != nil {
+				return err
+			}
+			break
+		}
 		blocks = []Block{{ID: "welcome", Kind: "text", Span: 3, Text: welcome}}
 	}
 	page, err := s.makePage(ctx, q, space, "page", "Home", 0, Content{Blocks: blocks}, creator, look{})

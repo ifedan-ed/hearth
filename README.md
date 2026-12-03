@@ -394,6 +394,9 @@ How it is built: [docs/spaces.md](docs/spaces.md).
 - The wiki, as Nextcloud Collectives: a tree in your own order (drag, or
   Move), an emoji per page, templates, [[links]] with Linked from, a
   trash kept for 30 days, and PDF or Markdown downloads with subpages.
+- Ready spaces: Club, Family, Project or Class make a space with its
+  lists, wiki pages and a home page of what is new, coming up and to do;
+  a team's space links the team's chat.
 - Publish to the web: a whole space, its wiki or a page with its
   subpages as a read-only public link, with an optional password and
   end date, taken down at any time; clean pages with their own

@@ -3181,6 +3181,19 @@ func (q *Queries) SpacesByScopes(ctx context.Context, scopes []int64) ([]SpacesB
 	return items, nil
 }
 
+const teamChatRoom = `-- name: TeamChatRoom :one
+SELECT id FROM talk_rooms WHERE open_team = $1 ORDER BY last_at DESC NULLS LAST, id DESC LIMIT 1
+`
+
+// The team's chat: the newest Talk group open to the team (its members
+// join it from the space).
+func (q *Queries) TeamChatRoom(ctx context.Context, openTeam *int64) (int64, error) {
+	row := q.db.QueryRow(ctx, teamChatRoom, openTeam)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const teamsWithoutSpace = `-- name: TeamsWithoutSpace :many
 SELECT t.id, t.name, t.description, t.created_by FROM teams t
 WHERE NOT EXISTS (SELECT 1 FROM spaces s WHERE s.team_id = t.id) ORDER BY t.id

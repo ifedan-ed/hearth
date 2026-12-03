@@ -64,7 +64,9 @@ func (a Sharing) OfficeMarked() bool {
 }
 
 // limitsLinks says whether the policy can stop a link.
-func (a Sharing) limitsLinks() bool { return a.NoLinks || a.NoPublish || a.LinkPassword || a.LinkDays > 0 }
+func (a Sharing) limitsLinks() bool {
+	return a.NoLinks || a.NoPublish || a.LinkPassword || a.LinkDays > 0
+}
 
 // Publishes says whether the people may publish spaces to the web.
 func (a Sharing) Publishes() bool { return !a.NoLinks && !a.NoPublish }

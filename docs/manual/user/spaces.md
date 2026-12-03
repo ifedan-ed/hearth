@@ -34,8 +34,10 @@ which takes you back to the list.
 1. In Spaces, click New space. In no space yet, open Files, choose
    Spaces and click New space there.
 2. Type a Name and, if you like, a Description.
-3. Under Design, choose Topic, Showcase or Blank. The design sets out
-   the first home page; you can change it later.
+3. Under Design, choose what it is for: Club, Family, Project or Class
+   make the lists, wiki pages and home page that use needs (what is new,
+   what is coming up, what is to do, the latest files). Topic, Showcase
+   and Blank set out a plain first home page. You can change it later.
 4. Tick Everyone may read it (not guests) for an intranet-style space.
    Leave it off to choose readers yourself.
 5. Click Create.
@@ -62,6 +64,9 @@ use the space's permissions unless they are given their own.
 Managers open Settings in the space's navigation:
 
 - Title and description.
+- Set up for: Club, Family, Project or Class adds that use's lists and
+  wiki pages and gives the space a new home page. Useful for a team's
+  space, which starts plain.
 - Sharing: Members who can edit may share lets editors share the
   space's files with others. Managers always may.
 - Pages: Pages and news need an owner's approval before they are

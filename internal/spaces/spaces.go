@@ -265,6 +265,9 @@ type Home struct {
 	Space Space  `json:"space"`
 	Hub   *Space `json:"hub,omitempty"`
 	Page  *Page  `json:"page,omitempty"`
+	// ChatRoomID: a team space's chat in Talk (a group open to the
+	// team), shown as Chat in the space's navigation.
+	ChatRoomID int64 `json:"chatRoomId,omitempty"`
 }
 
 // At opens a space by its address, with its hub and home page.
@@ -292,6 +295,13 @@ func (s *Service) At(ctx context.Context, actor Actor, slug string) (Home, error
 			// itself may not be readable, so its level is not told.
 			h.Level = ""
 			out.Hub = &h
+		}
+	}
+	if row.TeamID != nil {
+		if id, err := q.TeamChatRoom(ctx, row.TeamID); err == nil {
+			out.ChatRoomID = id
+		} else if !db.NotFound(err) {
+			return Home{}, err
 		}
 	}
 	if row.HomePageID != nil {
@@ -337,8 +347,9 @@ type NewSpace struct {
 	Title       string `json:"title" maxLength:"100"`
 	Description string `json:"description,omitempty" maxLength:"1000"`
 	// Template: topic (news, events, links), showcase (pictures and
-	// text) or blank.
-	Template string `json:"template" enum:"topic,showcase,blank"`
+	// text), blank, or a use made ready (uses.go): family, club,
+	// project, class.
+	Template string `json:"template" enum:"topic,showcase,blank,family,club,project,class"`
 	// Everyone: every account (not guests) may read it, as an intranet.
 	Everyone bool `json:"everyone,omitempty"`
 }

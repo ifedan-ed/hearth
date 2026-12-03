@@ -167,3 +167,28 @@ test('wiki tree, templates, trash and publishing to the web', async ({ page, bro
   await w.ctx.close()
   await o.dispose()
 })
+
+// A space made for a use is ready at once: a club's home shows what is
+// new, coming up and to do, with its lists and wiki in the navigation.
+test('a ready club space', async ({ page, baseURL }, info) => {
+  const who = unique(info, 'wkc')
+  await makeUser(baseURL!, who, { displayName: 'Cora Club' })
+  // In a team, so Spaces is in the launcher.
+  const a = await api(baseURL!, who, password)
+  await a.call('POST', '/teams', { name: `Board ${who}` })
+  await a.dispose()
+  const policy = watchPolicy(page)
+  await signIn(page, who, password)
+  await signedIn(page)
+  await page.goto('/spaces')
+  await page.getByRole('button', { name: 'New space' }).click()
+  const d = page.getByRole('dialog', { name: 'New space' })
+  await d.getByLabel('Name').fill(`Chess club ${who}`)
+  await d.getByLabel('Club').check()
+  await shot(page, info, 'spaces-club-01-new')
+  await d.getByRole('button', { name: 'Create' }).click()
+  await expect(page.getByRole('heading', { name: 'Coming up' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'To do' })).toBeVisible()
+  await shot(page, info, 'spaces-club-02-home')
+  expect(policy).toEqual([])
+})

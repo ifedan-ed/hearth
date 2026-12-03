@@ -164,6 +164,13 @@ type publicLinkList struct {
 	Links []spaces.PublicLink `json:"links"`
 }
 
+type setUpInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		Use string `json:"use" enum:"family,club,project,class"`
+	}
+}
+
 type trashList struct {
 	Pages []spaces.TrashedPage `json:"pages"`
 }
@@ -582,6 +589,11 @@ func (s *Server) registerSpaces() {
 	register(s, op("space-trash-purge", http.MethodDelete, "/spaces/{id}/trash/{page}", "Delete a page in the trash for good (full control)"), Browser,
 		func(ctx context.Context, in *pagePath) (*empty, error) {
 			return &empty{}, s.spaces.PurgePage(ctx, who(ctx), in.ID, in.Page)
+		})
+
+	register(s, op("space-set-up", http.MethodPost, "/spaces/{id}/set-up", "Make a space ready for a use: a family, club, project or class (full control)"), Browser,
+		func(ctx context.Context, in *setUpInput) (*body[spaces.Space], error) {
+			return out(s.spaces.SetUp(ctx, who(ctx), in.ID, in.Body.Use))
 		})
 
 	// ------------------------------------------ published to the web --

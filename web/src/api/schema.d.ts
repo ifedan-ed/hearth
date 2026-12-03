@@ -11158,6 +11158,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/spaces/{id}/set-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a space ready for a use: a family, club, project or class (full control) */
+        post: operations["space-set-up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/spaces/{id}/signoffs": {
         parameters: {
             query?: never;
@@ -16184,6 +16201,8 @@ export interface components {
             spaces: components["schemas"]["SpaceHold"][];
         };
         Home: {
+            /** Format: int64 */
+            chatRoomId?: number;
             hub?: components["schemas"]["Space"];
             page?: components["schemas"]["Page"];
             space: components["schemas"]["Space"];
@@ -17574,7 +17593,7 @@ export interface components {
             description?: string;
             everyone?: boolean;
             /** @enum {string} */
-            template: "topic" | "showcase" | "blank";
+            template: "topic" | "showcase" | "blank" | "family" | "club" | "project" | "class";
             title: string;
         };
         NewsItem: {
@@ -20204,6 +20223,10 @@ export interface components {
             lastSeen: string;
             method: string;
             userAgent: string;
+        };
+        SetUpInputBody: {
+            /** @enum {string} */
+            use: "family" | "club" | "project" | "class";
         };
         Settings: {
             /** @enum {string} */
@@ -47945,6 +47968,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BodyStruct { Hits ListSpaceHit \"json:\\\"hits\\\"\" }Body"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-set-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetUpInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Space"];
                 };
             };
             /** @description Error */

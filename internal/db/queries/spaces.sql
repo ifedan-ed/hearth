@@ -268,6 +268,11 @@ FROM space_pages
 WHERE space_id = $1 AND deleted_at IS NULL AND pub_content IS NOT NULL
 ORDER BY sort_order, lower(COALESCE(pub_title, title)), id;
 
+-- The team's chat: the newest Talk group open to the team (its members
+-- join it from the space).
+-- name: TeamChatRoom :one
+SELECT id FROM talk_rooms WHERE open_team = $1 ORDER BY last_at DESC NULLS LAST, id DESC LIMIT 1;
+
 -- name: PageSpace :one
 SELECT space_id FROM space_pages WHERE id = $1 AND deleted_at IS NULL;
 

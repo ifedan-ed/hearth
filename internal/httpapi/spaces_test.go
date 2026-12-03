@@ -340,6 +340,7 @@ func TestSpacesEveryEndpointChecksLevels(t *testing.T) {
 		{method: "GET", path: b + "/approvals?target=item&object=" + itoa(item), min: "read"},
 		{method: "GET", path: b + "/alerts", min: "read"},
 		{method: "PUT", path: b + "/alerts", body: map[string]any{"listId": list, "frequency": "daily"}, min: "read"},
+		{method: "POST", path: b + "/set-up", body: map[string]any{"use": "club"}, min: "full"},
 		// The wiki as Collectives, and publishing to the web.
 		{method: "GET", path: pg + "/export?format=md", min: "read"},
 		{method: "PUT", path: wk + "/look", body: map[string]any{"icon": "📘", "isTemplate": false}, min: "edit"},
