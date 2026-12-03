@@ -41,7 +41,7 @@ type taskOutput struct{ Body pim.Task }
 
 type taskCreateInput struct {
 	Body struct {
-		List int64        `json:"list"`
+		List int64        `json:"list,omitempty" doc:"0 or left out: your default list (the Inbox unless you chose another)"`
 		Task pim.TaskEdit `json:"task"`
 	}
 }
@@ -72,6 +72,14 @@ type taskDeleteInput struct {
 	Children bool   `query:"children" doc:"Delete its subtasks too (else they move up a level)"`
 }
 
+type taskSettingsOutput struct{ Body pim.TaskSettings }
+
+type taskSettingsInput struct {
+	Body struct {
+		DefaultList int64 `json:"defaultList" doc:"A task list's id; 0 for the Inbox"`
+	}
+}
+
 type taskSectionsInput struct {
 	List int64 `path:"list"`
 	Body struct {
@@ -96,8 +104,9 @@ type taskMoveInput struct {
 type quickInput struct {
 	Body struct {
 		Text string `json:"text" maxLength:"1000"`
-		// List is where the task goes unless the line names one (#list).
-		List int64 `json:"list"`
+		// List is where the task goes unless the line names one (#list); 0
+		// for the person's default list.
+		List int64 `json:"list,omitempty"`
 		// Zone is the zone the person sees times in (the browser's): "9am"
 		// is nine there.
 		Zone string `json:"zone" maxLength:"64"`
@@ -132,6 +141,14 @@ func (s *Server) readQuick(ctx context.Context, u pim.User, text string, listID 
 	lists, err := s.pim.TaskLists(ctx, u)
 	if err != nil {
 		return quickRead{}, pim.Collection{}, quickadd.Result{}, err
+	}
+	if listID == 0 {
+		// No list named: the person's default (the Inbox unless they chose another).
+		d, err := s.pim.DefaultTaskList(ctx, u)
+		if err != nil {
+			return quickRead{}, pim.Collection{}, quickadd.Result{}, err
+		}
+		listID = d.ID
 	}
 	var target pim.Collection
 	names := quickadd.Names{}
@@ -215,7 +232,13 @@ func (s *Server) registerTasks() {
 		Summary: "Add a task", DefaultStatus: 201}, Device,
 		func(ctx context.Context, in *taskCreateInput) (*taskOutput, error) {
 			u := puser(principal(ctx))
-			l, err := s.pim.Collection(ctx, u, in.Body.List)
+			var l pim.Collection
+			var err error
+			if in.Body.List == 0 {
+				l, err = s.pim.DefaultTaskList(ctx, u)
+			} else {
+				l, err = s.pim.Collection(ctx, u, in.Body.List)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -267,6 +290,20 @@ func (s *Server) registerTasks() {
 			}
 			t, err := s.pim.CreateTask(ctx, u, target, e)
 			return &taskOutput{Body: t}, err
+		})
+
+	register(s, huma.Operation{OperationID: "task-settings", Method: http.MethodGet, Path: "/tasks/settings", Tags: tags,
+		Summary: "Your Inbox and the list new tasks go to (the Inbox is made if there is none)"}, Device,
+		func(ctx context.Context, _ *empty) (*taskSettingsOutput, error) {
+			out, err := s.pim.TaskSettingsOf(ctx, puser(principal(ctx)))
+			return &taskSettingsOutput{Body: out}, err
+		})
+
+	register(s, huma.Operation{OperationID: "task-settings-set", Method: http.MethodPut, Path: "/tasks/settings", Tags: tags,
+		Summary: "Choose the list new tasks go to when none is named (0: the Inbox)"}, Device,
+		func(ctx context.Context, in *taskSettingsInput) (*taskSettingsOutput, error) {
+			out, err := s.pim.SetDefaultTaskList(ctx, puser(principal(ctx)), in.Body.DefaultList)
+			return &taskSettingsOutput{Body: out}, err
 		})
 
 	register(s, huma.Operation{OperationID: "task-sections", Method: http.MethodPut, Path: "/tasks/lists/{list}/sections", Tags: tags,

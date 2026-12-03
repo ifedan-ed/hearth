@@ -76,7 +76,7 @@ func TestDefaults(t *testing.T) {
 	e := newEnv(t)
 	a := e.user("ada")
 	all, err := e.p.Collections(e.ctx, a, "")
-	if err != nil || len(all) != 2 {
+	if err != nil || len(all) != 3 { // Personal, Contacts and the Inbox
 		t.Fatalf("%v %v", all, err)
 	}
 	c := e.cal(a, pim.DefaultCalendar)
