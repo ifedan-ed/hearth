@@ -21,8 +21,9 @@ import { arraySource, SelectionBar, SelectMark, useBarAtFoot, useSelection, type
 import { ask, Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { iconOf, kindOf, size } from '../files/paths'
 import { ColumnDialog, formatValue, groupItems, ValueView, ValuesForm, ViewDialog, type Names } from '../tables/columns'
+import { AlertButton } from './alerts'
 import { SpacePermissionsDialog } from './perms'
-import { can, docURL, libraryBuiltIns, libraryHref, previewURL, uploadDoc, type Alert, type Approval, type Column, type Doc, type Folder, type Library, type SpaceView } from './sapi'
+import { can, docURL, libraryBuiltIns, libraryHref, previewURL, uploadDoc, type Approval, type Column, type Doc, type Folder, type Library, type SpaceView } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
 import './library.css'
 import '../../ui/shared.css'
@@ -60,6 +61,7 @@ export default function LibraryScreen({ ctx, libraryId, path, file }: { ctx: Spa
   return (
     <SpacePage wide title={lib.title} actions={
       <>
+        <AlertButton space={space.id} target={{ libraryId }} />
         {full && <IconButton icon="shield" label="Library permissions" onClick={() => setDialog('perms')} />}
         {full && <IconButton icon="settings" label="Library settings" onClick={() => setDialog('settings')} />}
       </>
@@ -78,7 +80,6 @@ export default function LibraryScreen({ ctx, libraryId, path, file }: { ctx: Spa
           </select>
           {full && view && <IconButton icon="pencil" label="Edit view" onClick={() => setDialog('view')} />}
           {full && <IconButton icon="plus" label="Create view" onClick={() => setDialog('newview')} />}
-          <AlertMe space={space.id} libraryId={libraryId} />
           {enter && <IconButton icon="select" label="Select" onClick={enter} />}
         </span>
       </div>
@@ -293,27 +294,6 @@ function NewFolder({ open, onClose, space, lib, folder, onDone }: { open: boolea
         <div className="actions"><Button kind="primary" type="submit" busy={make.busy}>Create</Button></div>
       </form>
     </Dialog>
-  )
-}
-
-// AlertMe is one's alert on the library: off, at once, or daily.
-function AlertMe({ space, libraryId }: { space: number; libraryId: number }) {
-  const { data, reload } = useData(() => api<{ alerts: Alert[] }>('GET', `/spaces/${space}/alerts`), [space])
-  const current = data?.alerts.find((a) => a.libraryId === libraryId)?.frequency ?? ''
-  const set = useAction(async (frequency: string) => {
-    await api('PUT', `/spaces/${space}/alerts`, { libraryId, frequency })
-    await reload()
-    toast(frequency ? 'Alert set' : 'Alert removed')
-  })
-  return (
-    <label className="lib-alert">
-      <Icon name="bell" size={18} />
-      <select aria-label="Alert me" value={current} disabled={!data || set.busy} onChange={(e) => void set.run(e.target.value)}>
-        <option value="">No alerts</option>
-        <option value="now">Alert me at once</option>
-        <option value="daily">Daily summary</option>
-      </select>
-    </label>
   )
 }
 

@@ -107,6 +107,9 @@ type Service struct {
 	storages StorageAccess
 	// policy is the people's policies (policy.go; O5); nil: none.
 	policy *orgpolicy.Cache
+	// linkFor, when set, gives a share's notification an app's own
+	// address for what was shared (SetNotifyLink); "" keeps Files' Shared.
+	linkFor func(item files.Node, shareID int64) string
 	// davOK caches correct link passwords of WebDAV clients (OpenDAV).
 	davMu sync.Mutex
 	davOK map[string]davEntry
@@ -386,7 +389,7 @@ func (s *Service) Create(ctx context.Context, actor files.User, r Request) (Shar
 			return Share{}, err
 		}
 		s.files.Invalidate(recipients...)
-		s.notify(ctx, actor, item, recipients)
+		s.notify(ctx, actor, item, row.ID, recipients)
 		if guest != nil {
 			// A guest hears by mail: they have no Hearth open to see the
 			// bell. The share stands if the mail fails; it says so.
@@ -502,10 +505,22 @@ func (s *Service) applyOptions(pw **string, exp **time.Time, limit **int32, hide
 	return nil
 }
 
-// notify tells the recipients under the bell.
-func (s *Service) notify(ctx context.Context, actor files.User, item files.Node, who []int64) {
+// SetNotifyLink lets an app open what was shared from the bell (Notes:
+// a shared notebook opens in Notes, not in Files' Shared view). Set once
+// at start, before any share is made.
+func (s *Service) SetNotifyLink(f func(item files.Node, shareID int64) string) { s.linkFor = f }
+
+// notify tells the recipients under the bell. The link is the app's own
+// for the item when one claims it (SetNotifyLink), else Files' Shared.
+func (s *Service) notify(ctx context.Context, actor files.User, item files.Node, shareID int64, who []int64) {
 	if s.notes == nil {
 		return
+	}
+	link := "/files/shared"
+	if s.linkFor != nil {
+		if l := s.linkFor(item, shareID); l != "" {
+			link = l
+		}
 	}
 	name := actor.Username
 	if u, err := store.New(s.pool).GetUser(ctx, actor.ID); err == nil && u.DisplayName != "" {
@@ -515,7 +530,7 @@ func (s *Service) notify(ctx context.Context, actor files.User, item files.Node,
 		if uid == actor.ID {
 			continue
 		}
-		announce, err := s.notes.Notify(ctx, nil, uid, notifications.KindShare, name+" shared "+item.Name+" with you", "/files/shared")
+		announce, err := s.notes.Notify(ctx, nil, uid, notifications.KindShare, name+" shared "+item.Name+" with you", link)
 		if err != nil {
 			s.log.ErrorContext(ctx, "share notification failed", "err", err)
 			continue

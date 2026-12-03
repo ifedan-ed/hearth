@@ -153,6 +153,13 @@ func kindOf(key, p string, isDir bool) string {
 
 const resourceDir = "_resources"
 
+// IsNotebook says whether a node, as its owner sees it, is a notebook: a
+// folder of their own straight under /Notebooks (kindOf's rule). Shares
+// use it to open a shared notebook in Notes from the bell.
+func IsNotebook(n files.Node) bool {
+	return n.IsDir && n.Mount == "" && !n.Foreign && kindOf("home:", strings.TrimPrefix(n.Path, "/"), true) == "notebook"
+}
+
 var badName = regexp.MustCompile(`[/\\\x00-\x1f]`)
 
 // cleanName makes a page title, notebook or section name into a file

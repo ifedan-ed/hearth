@@ -88,8 +88,13 @@ function PageView({ ctx, page, onChanged }: { ctx: SpaceCtx; page: Page; onChang
     navigate(spaceHref(ctx.space.slug, page.kind === 'news' ? '/news' : '/pages'))
   })
   const submitting = ctx.space.pageApproval && !full
+  // The space's home, published, reads as the space itself: no "Home"
+  // title and version line over it (the space header names it; editors
+  // see the version in Version history). A draft or a page waiting for
+  // approval still says so.
+  const quiet = page.isHome && page.state === 'published'
   return (
-    <SpacePage title={page.title} actions={edit && (
+    <SpacePage title={page.title} quiet={quiet} actions={edit && (
       <>
         <Button kind="primary" icon="pencil" onClick={() => navigate(here(page, ctx.space.slug, true))}>Edit</Button>
         {page.state === 'draft' && <Button icon="send" busy={act.busy} onClick={() => void publish()}>{submitting ? 'Submit for approval' : 'Publish'}</Button>}
@@ -99,7 +104,7 @@ function PageView({ ctx, page, onChanged }: { ctx: SpaceCtx; page: Page; onChang
         {!page.isHome && <IconButton icon="trash" label="Delete page" onClick={() => void del()} />}
       </>
     )}>
-      <PageState page={page} />
+      {!quiet && <PageState page={page} />}
       {page.state === 'pending' && full && <p className="pg-note"><Link href="/spaces/approvals">Approvals</Link></p>}
       <ErrorText error={act.error} />
       <div className="pg-grid">

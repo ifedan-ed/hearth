@@ -1,4 +1,5 @@
-// Signing a PDF oneself: click where the signature goes, pick one's
+// Signing a PDF oneself: place the signature (its ghost follows the
+// pointer, or stands on the first page on a touch screen), pick one's
 // signature, choose a certificate or none (then the signature is a
 // picture only, as Fill & Sign), and sign. The signed file replaces the
 // original (which stays as a version) or is saved beside it.
@@ -8,7 +9,7 @@
 // folded to a bar (the signature, the certificate, Sign) and opened by a
 // tap on it, so Sign is always in reach and nothing has to be scrolled
 // past to reach the page.
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useData } from '../../lib/data'
 import { Link, navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
@@ -48,8 +49,6 @@ function Signer({ file }: { file: number }) {
   const [adding, setAdding] = useState(false)
   // The phone's step sheet: folded to its bar, or open.
   const [open, setOpen] = useState(false)
-  // A finger taps; a mouse clicks.
-  const touch = useMemo(() => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches, [])
   useUsable(ref.data !== null || ref.error !== null)
 
   const sigs = (marks.data ?? []).filter((m) => m.role === 'signature')
@@ -88,7 +87,7 @@ function Signer({ file }: { file: number }) {
           </div>
           <div className="stack">
             <h2>1. Where</h2>
-            <p className="muted">{box ? `Page ${box.page}` : `${touch ? 'Tap' : 'Click'} on the page where your signature goes.`}</p>
+            <p className="muted">{box ? `Page ${box.page}` : 'Not placed'}</p>
           </div>
           <div className="stack">
             <h2>2. Your signature</h2>
@@ -125,14 +124,17 @@ function Signer({ file }: { file: number }) {
           <button type="button" className="sign-self-summary" aria-expanded={open} aria-controls="sign-steps" onClick={() => setOpen(!open)}>
             {chosen ? <img src={markURL(chosen)} alt="Your signature" /> : <span className="sign-self-none">No signature</span>}
             <span className="sign-self-text">
-              <span>{box ? `Page ${box.page}` : `${touch ? 'Tap' : 'Click'} to place`}</span>
+              <span>{box ? `Page ${box.page}` : 'Not placed'}</span>
               <span className="muted small">{certName}</span>
             </span>
             <Icon name={open ? 'chevronDown' : 'chevronUp'} />
           </button>
           {signButton}
         </div>
+        {/* Until it is placed, the signature (or its word) stands on the page
+            as a faint ghost where a press would put it: no sentence says so. */}
         <PdfPages url={urls.content(ref.data.path)} placing onPlace={place}
+          ghost={box ? undefined : { w: W, h: H, children: chosen ? <img src={markURL(chosen)} alt="" /> : <span>Signature</span> }}
           placed={box && chosen ? [{ key: 'me', box, className: 'mine', children: <img src={markURL(chosen)} alt="Your signature here" />, onMove: setBox, keep: true }]
             : box ? [{ key: 'me', box, className: 'mine', children: <span>Signature</span>, onMove: setBox, keep: true }] : []} />
       </div>

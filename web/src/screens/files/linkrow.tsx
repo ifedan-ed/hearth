@@ -1,8 +1,9 @@
 // An upload from a link drawn small: its bar and its state in words,
-// shared by the link dialog and Files' transfers panel (so the panel does
-// not bring the dialog with it).
+// and the question before it is stopped, shared by the link dialog and
+// Files' transfers panel (so the panel does not bring the dialog with it).
+import { Button, Dialog, ErrorText, useAction } from '../../ui/ui'
 import { size } from './paths'
-import { linkActive, type LinkUpload } from './links'
+import { cancelLink, linkActive, linkName, type LinkUpload } from './links'
 
 type Up = LinkUpload
 
@@ -28,4 +29,26 @@ export function stateWords(u: Up): string {
     case 'failed': return u.error || 'Failed'
   }
   return u.total > 0 ? `${size(u.received)} of ${size(u.total)}` : size(u.received)
+}
+
+/** StopQuestion asks before a download is stopped (u: the one asked
+ *  about, null when closed). Its answers say what each does, Keep
+ *  downloading and Stop download, never a "Cancel" that could be read as
+ *  either; Stop download cancels the job on the server, which removes
+ *  what it received. */
+export function StopQuestion({ u, onClose }: { u: Up | null; onClose: () => void }) {
+  const stop = useAction(async () => {
+    if (u) await cancelLink(u.id)
+    onClose()
+  })
+  return (
+    <Dialog open={u !== null} title="Stop download" onClose={onClose}>
+      {u && <p>Stop downloading {linkName(u)}?</p>}
+      <ErrorText error={stop.error} />
+      <div className="actions">
+        <Button onClick={onClose} autoFocus>Keep downloading</Button>
+        <Button kind="danger" busy={stop.busy} onClick={() => void stop.run()}>Stop download</Button>
+      </div>
+    </Dialog>
+  )
 }

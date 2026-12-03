@@ -690,18 +690,31 @@ func freeSlug(ctx context.Context, q *store.Queries, title string) (string, erro
 	}
 }
 
-// Members is who is in a space (its own scope's grants, with names),
-// strongest first: the one place that says who is in, shown to everyone
-// in it. Restricted libraries, lists and pages keep lists of their own,
-// which only their managers see (Permissions).
-func (s *Service) Members(ctx context.Context, actor Actor, id int64) ([]acl.Grant, error) {
+// MemberList is who is in a space: the people (each grant to a group or
+// team opened into its members, each person once with their strongest
+// role), and the grants themselves, which say how they are in.
+type MemberList struct {
+	People []acl.ScopeMember `json:"people"`
+	Grants []acl.Grant  `json:"members"`
+}
+
+// Members is who is in a space (its own scope), strongest first: the one
+// place that says who is in, shown to everyone in it. Restricted
+// libraries, lists and pages keep lists of their own, which only their
+// managers see (Permissions).
+func (s *Service) Members(ctx context.Context, actor Actor, id int64) (MemberList, error) {
 	q := store.New(s.pool)
 	a, err := s.open(ctx, q, actor, id)
 	if err != nil {
-		return nil, err
+		return MemberList{}, err
 	}
 	if err := acl.Need(a.at(), acl.Read); err != nil {
-		return nil, err
+		return MemberList{}, err
 	}
-	return acl.Grants(ctx, q, a.space.ScopeID)
+	grants, err := acl.Grants(ctx, q, a.space.ScopeID)
+	if err != nil {
+		return MemberList{}, err
+	}
+	people, err := acl.People(ctx, q, a.space.ScopeID)
+	return MemberList{People: people, Grants: grants}, err
 }

@@ -5,6 +5,10 @@
 // to one of its collections, with their full PubMed records (abstract,
 // MeSH); a paper already there joins the collection.
 //
+// Spelling: a search that finds fewer than five papers comes back with
+// PubMed's own spelling of the terms when it has one (ESpell, asked by the
+// server only then); "Did you mean ..." searches again with it.
+//
 // Abstracts: once a page of results shows, one request reads that page's
 // abstracts (the results never wait for it). On a computer, pointing at a
 // title (or the keyboard's focus on it) shows the first lines in a
@@ -38,6 +42,7 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
   const [asked, setAsked] = useState<PubMedQuery | null>(null)
   const [papers, setPapers] = useState<Paper[] | null>(null)
   const [total, setTotal] = useState(0)
+  const [suggestion, setSuggestion] = useState('')
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [error, setError] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
@@ -75,6 +80,7 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
     try {
       const r = await rapi.pubmed(q)
       setTotal(r.total)
+      if (!more) setSuggestion(r.suggestion ?? '')
       setPapers(more ? [...(papers ?? []), ...r.papers] : r.papers)
       setAsked(q)
       if (!more) { setPicked(new Set()); setOpened(new Set()) }
@@ -158,6 +164,12 @@ export function PubMedView({ libs, onAdded }: { libs: Library[]; onAdded: () => 
         </div>
       </form>
       <ErrorText error={error ?? add.error} />
+      {suggestion && asked && !loading && (
+        <p className="ref-pm-spell">Did you mean <button type="button" className="ref-link" onClick={() => {
+          setTerms(suggestion)
+          void run({ ...asked, q: suggestion, offset: 0 })
+        }}>{suggestion}</button>?</p>
+      )}
       {papers !== null && (
         <div className="ref-pm-bar">
           <span className="muted">{total === 1 ? '1 result' : `${total.toLocaleString()} results`}</span>

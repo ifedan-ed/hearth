@@ -10828,7 +10828,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Who is in a space, with their roles */
+        /** Who is in a space: its people with their roles, and the grants that put them there */
         get: operations["space-members"];
         put?: never;
         post?: never;
@@ -13946,9 +13946,6 @@ export interface components {
         "BodyStruct { Hits ListSpaceHit \"json:\\\"hits\\\"\" }Body": {
             hits: components["schemas"]["SpaceHit"][];
         };
-        "BodyStruct { Members ListGrant \"json:\\\"members\\\"\" }Body": {
-            members: components["schemas"]["Grant"][];
-        };
         "BodyStruct { News ListNewsItem \"json:\\\"news\\\"\" }Body": {
             news: components["schemas"]["NewsItem"][];
         };
@@ -15993,6 +15990,7 @@ export interface components {
             /** @description Open tasks, the soonest due first */
             tasks?: components["schemas"]["Task"][];
             teams?: components["schemas"]["Team"][];
+            uploadFolder?: components["schemas"]["UploadFolder"];
         };
         HomeDevice: {
             app: boolean;
@@ -16726,6 +16724,7 @@ export interface components {
         ListOutputBody: {
             children: components["schemas"]["FileItem"][];
             folder: components["schemas"]["FileItem"];
+            links?: components["schemas"]["LinkUpload"][];
             quota: components["schemas"]["Quota"];
         };
         ListPage: {
@@ -17069,6 +17068,10 @@ export interface components {
         MemberInputBody: {
             /** @enum {string} */
             role: "owner" | "admin" | "member";
+        };
+        MemberList: {
+            members: components["schemas"]["Grant"][];
+            people: components["schemas"]["ScopeMember"][];
         };
         MergeInputBody: {
             /** @description The first is kept */
@@ -19374,6 +19377,7 @@ export interface components {
         };
         RefPubMedResults: {
             papers: components["schemas"]["RefPaper"][];
+            suggestion?: string;
             /** Format: int64 */
             total: number;
             translation?: string;
@@ -19827,6 +19831,14 @@ export interface components {
         };
         ScimTokenOutputBody: {
             token: string;
+        };
+        ScopeMember: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            level: "read" | "edit" | "full";
+            name: string;
+            username: string;
         };
         Search: {
             found: components["schemas"]["Found"][];
@@ -32788,6 +32800,8 @@ export interface operations {
             header?: {
                 /** @description The ETag of an earlier listing: 304 when it still holds */
                 "If-None-Match"?: string;
+                /** @description Also answer one's unfinished downloads from links (links) */
+                "X-Hearth-Links"?: boolean;
             };
             path?: never;
             cookie?: never;
@@ -46845,7 +46859,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BodyStruct { Members ListGrant \"json:\\\"members\\\"\" }Body"];
+                    "application/json": components["schemas"]["MemberList"];
                 };
             };
             /** @description Error */
