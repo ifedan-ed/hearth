@@ -1281,7 +1281,8 @@ may use it: set up, switched on in Administration, and not for guests.
   saved as a copy or as a new version (the old one kept). SVGs are
   cleaned of scripts, links and outside references, and shown as
   pictures.
-- Figures: charts, plots, flowcharts, timelines, tables, concept maps and
+- Figures: charts (pies, histograms, heat maps), plots, flowcharts,
+  timelines, Gantt charts, sequence diagrams, tables, concept maps and
   more, drawn in the chat for light and dark pages and saved as a new SVG
   in the Copilot folder; a PNG, a dark version or a copy in another
   folder after a Confirm.
