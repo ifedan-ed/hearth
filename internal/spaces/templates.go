@@ -58,7 +58,7 @@ func (s *Service) applyTemplate(ctx context.Context, q *store.Queries, space sto
 	default:
 		blocks = []Block{{ID: "welcome", Kind: "text", Span: 3, Text: welcome}}
 	}
-	page, err := s.makePage(ctx, q, space, "page", "Home", 0, Content{Blocks: blocks}, creator)
+	page, err := s.makePage(ctx, q, space, "page", "Home", 0, Content{Blocks: blocks}, creator, look{})
 	if err != nil {
 		return err
 	}

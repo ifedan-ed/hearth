@@ -15,7 +15,6 @@ import { Badge, Button, Dialog, ErrorText, Field, Loading, useAction } from '../
 import { Maker, type Made } from './Maker'
 import { PdfPages } from './PdfPages'
 import { base64Of, fieldWords, linkDocURL, linkRecordURL, sapi, statusWords, type FieldKind, type SignerView } from './sapi'
-import { check } from '../pdf/rules'
 import './signing.css'
 import '../../ui/sheet.css'
 
@@ -48,9 +47,7 @@ export default function SignLink({ token }: { token: string }) {
   const showDoc = ['consent', 'sign', 'waiting', 'signed', 'done'].includes(view.step)
   const signing = view.step === 'sign'
   const texts = view.fields.filter((f) => f.kind === 'text')
-  // Every text answered, and as its rules ask (the PDF's own script and
-  // the server would refuse it otherwise).
-  const ready = !!draft.mark && texts.every((f) => { const v = (draft.values[String(f.id)] ?? '').trim(); return v && !check(f.rules, v) })
+  const ready = !!draft.mark && texts.every((f) => (draft.values[String(f.id)] ?? '').trim())
   const signButton = (cls: string) => (
     <Button kind="primary" className={cls} busy={sign.busy} disabled={!ready} onClick={() => void sign.run()}>Sign</Button>
   )
@@ -225,16 +222,10 @@ function SignStep({ view, draft, setDraft, children }: { view: SignerView; draft
         </div>
       ) : <Maker onMade={(m) => setDraft({ ...draft, mark: m })} />}
       {needsInitials && <Field label="Your initials" value={draft.initials} maxLength={10} placeholder="From your name if left empty" onChange={(e) => setDraft({ ...draft, initials: e.target.value })} />}
-      {texts.map((f) => {
-        const v = draft.values[String(f.id)] ?? ''
-        // The field's rule says what is wrong as soon as there is a value.
-        const wrong = v.trim() ? check(f.rules, v) : ''
-        return (
-          <Field key={f.id} label={f.label || 'Text'} value={v} maxLength={f.rules?.maxChars || 500} error={wrong || undefined}
-            inputMode={f.rules?.kind === 'number' ? 'decimal' : f.rules?.kind === 'email' ? 'email' : undefined}
-            onChange={(e) => setDraft({ ...draft, values: { ...draft.values, [String(f.id)]: e.target.value } })} />
-        )
-      })}
+      {texts.map((f) => (
+        <Field key={f.id} label={f.label || 'Text'} value={draft.values[String(f.id)] ?? ''} maxLength={500}
+          onChange={(e) => setDraft({ ...draft, values: { ...draft.values, [String(f.id)]: e.target.value } })} />
+      ))}
       {pages.length > 0 && <p className="muted small">{pages.length === 1 ? 'Signature on page ' : 'Signature on pages '}{pages.join(', ')}</p>}
       {children}
     </div>

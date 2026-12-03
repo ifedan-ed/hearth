@@ -143,11 +143,50 @@ in the space.
 ## Using the wiki
 
 Wiki pages form a tree. Click New wiki page, choose where it goes (Top
-level or under another page) and write in Markdown.
+level or under another page) and, if you like, a Template: Meeting
+notes, Decision, How-to, Project brief, or one of the space's own
+templates. Write in Markdown.
 
 Link to another wiki page by its title in double brackets, such as
 `[[Onboarding]]`. Linked from lists the pages that link to the one you
-are reading.
+are reading, and Subpages the pages under it.
+
+- Order: on a computer, drag a page in the tree above or below another,
+  or onto it to put it underneath. On a phone, open the page, choose
+  More, then Move, and pick Under and Place.
+- Find a page: type in the field above the tree.
+- Emoji: More, then Add emoji.
+- Templates: More, then Template makes the page one. Templates are
+  listed at the foot of the tree, for editors only.
+- Download: More, then Download PDF or Download Markdown, with the
+  subpages if the page has any.
+- Trash: deleting a page moves it, and the pages under it, to the
+  Trash at the foot of the tree. Restore brings them back. After 30
+  days they are deleted for good; managers can delete them sooner.
+
+## Publishing to the web
+
+You can give anyone a link to read a whole space, its wiki, or one page
+with the pages under it. They need no account, and they can read but not
+change anything.
+
+1. For a page: open it, choose More, then Publish to web (on other pages,
+   the globe button). For the whole space or its wiki: Settings, then
+   Publish space or Publish wiki.
+2. Add a Password and an end date (Ends) if you like.
+3. Click Create link and copy the link.
+
+The link shows only published pages. Drafts, templates, pages in the
+trash and pages with permissions of their own are never shown, and
+neither are files, lists, news feeds or calendars from the space, except
+pictures placed on a published page. Readers get the pages' navigation
+and a search of the published pages.
+
+To stop a link, click Take down beside it, in the same dialog or under
+Published to the web in Settings, which lists every link of the space.
+
+> Note: Managers can publish. People who can edit can publish when the
+> space lets members share. Your organisation may turn publishing off.
 
 ## Using lists and forms
 

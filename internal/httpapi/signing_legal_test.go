@@ -25,9 +25,7 @@ import (
 	"time"
 
 	"hearth/internal/db/store"
-	"hearth/internal/fieldrules"
 	"hearth/internal/files"
-	"hearth/internal/pdfengine"
 	"hearth/internal/pdfengine/pdftest"
 )
 
@@ -578,82 +576,4 @@ func TestSigningLegalArtefacts(t *testing.T) {
 	}
 	e.app.Signing.SetClock(time.Now)
 	save(id1, "one-link-blta-renewed")
-}
-
-// TestSigningFieldRules: a request's text field with rules (an email
-// address, at most 40 characters): refused for any other field kind and
-// for rules that cannot be written; shown to the signer; written into the
-// signed PDF where the engine reads them back; a wrong answer refused
-// with the rule's words, a right one signed.
-func TestSigningFieldRules(t *testing.T) {
-	e, _, _ := signingEnv(t)
-	owner := e.user("olga", false, "user")
-	oc, dc := e.client(), e.client()
-	must(t, oc.signin("olga", pw), 200)
-	fu := files.User{ID: owner.ID, Username: "olga"}
-	doc := e.textPDF(fu, "/Form.pdf", "Form")
-	req := func(field map[string]any) resp {
-		return oc.do("POST", "/api/v1/signing/requests", map[string]any{"fileId": doc.ID, "ordered": true, "message": "", "signers": []any{map[string]any{"name": "Lee", "email": "lee@example.org", "verify": "link"}},
-			"fields": []any{map[string]any{"signer": 0, "kind": "signature", "box": map[string]any{"page": 1, "x": 60, "y": 600, "w": 180, "h": 50}}, field}})
-	}
-	box := map[string]any{"page": 1, "x": 60, "y": 500, "w": 200, "h": 22}
-	must(t, req(map[string]any{"signer": 0, "kind": "date", "box": box, "rules": map[string]any{"kind": "email"}}), 422)
-	must(t, req(map[string]any{"signer": 0, "kind": "text", "box": box, "rules": map[string]any{"kind": "pattern", "pattern": "(?i)x"}}), 422)
-	r := must(t, req(map[string]any{"signer": 0, "kind": "text", "box": box, "label": "Email", "rules": map[string]any{"kind": "email", "maxChars": 40}}), 200)
-	l := r.body["signers"].([]any)[0].(map[string]any)["link"].(string)
-	base := "/api/v1/sign/" + l[strings.LastIndex(l, "/")+1:]
-	must(t, dc.do("POST", base+"/consent", nil), 200)
-	v := must(t, dc.do("GET", base, nil), 200)
-	var textID string
-	for _, f := range v.body["fields"].([]any) {
-		f := f.(map[string]any)
-		if f["kind"] == "text" {
-			textID = fmt.Sprint(int64(f["id"].(float64)))
-			if rr, _ := f["rules"].(map[string]any); rr["kind"] != "email" || rr["required"] != true {
-				t.Fatalf("the signer's field rules: %v", f)
-			}
-		}
-	}
-	sign := func(value string) resp {
-		return dc.do("POST", base+"/sign", map[string]any{"source": "image", "signature": signaturePNG(), "values": map[string]string{textID: value}})
-	}
-	if bad := sign("not an address"); bad.status != 422 || !strings.Contains(string(bad.raw), "Email: Enter an email address") {
-		t.Fatalf("a wrong answer: %d %s", bad.status, bad.raw)
-	}
-	must(t, sign("lee@example.org"), 200)
-	// In the signed PDF: the field keeps its rules (script, MaxLen, flag).
-	id := int64(r.body["id"].(float64))
-	got := must(t, oc.do("GET", fmt.Sprintf("/api/v1/signing/requests/%d", id), nil), 200)
-	if got.body["status"] != "completed" {
-		t.Fatalf("status: %s", got.raw)
-	}
-	pdf := download(t, oc, got.body["resultPath"].(string))
-	j, err := e.app.PDF.NewJob()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer j.Close()
-	_ = j.PutBytes("in.pdf", pdf)
-	rep, err := j.Run(context.Background(), []pdfengine.Step{{Tool: "doc_open", Args: map[string]any{"path": "in.pdf"}}, {Tool: "form_fields", Args: map[string]any{"doc": 1}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var listed struct {
-		Fields []struct {
-			fieldrules.Listed
-			Name string `json:"name"`
-		} `json:"fields"`
-	}
-	if err := rep.First(1, &listed); err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, f := range listed.Fields {
-		if r := fieldrules.Of(f.Listed); r != nil && r.Kind == "email" && r.MaxChars == 40 && r.Required {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("no field with the rules in the signed PDF: %+v", listed.Fields)
-	}
 }

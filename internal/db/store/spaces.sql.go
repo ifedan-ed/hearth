@@ -518,22 +518,28 @@ func (q *Queries) CreateLibrary(ctx context.Context, arg CreateLibraryParams) (S
 
 const createPage = `-- name: CreatePage :one
 
-INSERT INTO space_pages (space_id, kind, parent_id, slug, title, content, draft_text, created_by, modified_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8) RETURNING id, space_id, kind, parent_id, slug, title, content, state, major, minor, pub_title, pub_content, published_at, published_by, pub_text, draft_text, scope_id, created_by, created_at, modified_by, modified_at
+INSERT INTO space_pages (space_id, kind, parent_id, slug, title, content, draft_text, created_by, modified_by, icon, is_template, sort_order)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10,
+        (SELECT COALESCE(max(o.sort_order), 0) + 1 FROM space_pages o
+         WHERE o.space_id = $1 AND o.kind = $2 AND o.parent_id IS NOT DISTINCT FROM $3))
+RETURNING id, space_id, kind, parent_id, slug, title, content, state, major, minor, pub_title, pub_content, published_at, published_by, pub_text, draft_text, scope_id, created_by, created_at, modified_by, modified_at, sort_order, icon, is_template, deleted_at, deleted_by
 `
 
 type CreatePageParams struct {
-	SpaceID   int64
-	Kind      string
-	ParentID  *int64
-	Slug      string
-	Title     string
-	Content   []byte
-	DraftText string
-	CreatedBy *int64
+	SpaceID    int64
+	Kind       string
+	ParentID   *int64
+	Slug       string
+	Title      string
+	Content    []byte
+	DraftText  string
+	CreatedBy  *int64
+	Icon       string
+	IsTemplate bool
 }
 
 // ------------------------------------------------------------------ pages --
+// A new page goes last among its siblings (the wiki's order).
 func (q *Queries) CreatePage(ctx context.Context, arg CreatePageParams) (SpacePage, error) {
 	row := q.db.QueryRow(ctx, createPage,
 		arg.SpaceID,
@@ -544,6 +550,8 @@ func (q *Queries) CreatePage(ctx context.Context, arg CreatePageParams) (SpacePa
 		arg.Content,
 		arg.DraftText,
 		arg.CreatedBy,
+		arg.Icon,
+		arg.IsTemplate,
 	)
 	var i SpacePage
 	err := row.Scan(
@@ -568,6 +576,11 @@ func (q *Queries) CreatePage(ctx context.Context, arg CreatePageParams) (SpacePa
 		&i.CreatedAt,
 		&i.ModifiedBy,
 		&i.ModifiedAt,
+		&i.SortOrder,
+		&i.Icon,
+		&i.IsTemplate,
+		&i.DeletedAt,
+		&i.DeletedBy,
 	)
 	return i, err
 }
@@ -716,6 +729,15 @@ func (q *Queries) DeletePage(ctx context.Context, arg DeletePageParams) error {
 	return err
 }
 
+const deletePagePublicLinks = `-- name: DeletePagePublicLinks :exec
+DELETE FROM public_links WHERE kind = 'page' AND target_id = ANY($1::bigint[])
+`
+
+func (q *Queries) DeletePagePublicLinks(ctx context.Context, ids []int64) error {
+	_, err := q.db.Exec(ctx, deletePagePublicLinks, ids)
+	return err
+}
+
 const deleteSpace = `-- name: DeleteSpace :exec
 DELETE FROM spaces WHERE id = $1
 `
@@ -725,12 +747,33 @@ func (q *Queries) DeleteSpace(ctx context.Context, id int64) error {
 	return err
 }
 
+const deleteSpacePublicLinks = `-- name: DeleteSpacePublicLinks :exec
+DELETE FROM public_links l
+WHERE (l.kind IN ('space', 'wiki') AND l.target_id = $1)
+   OR (l.kind = 'page' AND l.target_id IN (SELECT p.id FROM space_pages p WHERE p.space_id = $1))
+`
+
+func (q *Queries) DeleteSpacePublicLinks(ctx context.Context, spaceID int64) error {
+	_, err := q.db.Exec(ctx, deleteSpacePublicLinks, spaceID)
+	return err
+}
+
 const deleteView = `-- name: DeleteView :exec
 DELETE FROM space_views WHERE id = $1
 `
 
 func (q *Queries) DeleteView(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, deleteView, id)
+	return err
+}
+
+const detachFromTrashedParent = `-- name: DetachFromTrashedParent :exec
+UPDATE space_pages p SET parent_id = NULL
+WHERE p.id = $1 AND EXISTS (SELECT 1 FROM space_pages par WHERE par.id = p.parent_id AND par.deleted_at IS NOT NULL)
+`
+
+func (q *Queries) DetachFromTrashedParent(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, detachFromTrashedParent, id)
 	return err
 }
 
@@ -936,6 +979,39 @@ func (q *Queries) EnsureDocMeta(ctx context.Context, arg EnsureDocMetaParams) (S
 	return i, err
 }
 
+const expiredPageTrash = `-- name: ExpiredPageTrash :many
+SELECT p.id, p.space_id FROM space_pages p
+WHERE p.deleted_at < $1
+  AND NOT EXISTS (SELECT 1 FROM space_pages par WHERE par.id = p.parent_id AND par.deleted_at IS NOT NULL)
+ORDER BY p.deleted_at LIMIT 200
+`
+
+type ExpiredPageTrashRow struct {
+	ID      int64
+	SpaceID int64
+}
+
+// Deletions older than the trash keeps (by their first page).
+func (q *Queries) ExpiredPageTrash(ctx context.Context, before *time.Time) ([]ExpiredPageTrashRow, error) {
+	rows, err := q.db.Query(ctx, expiredPageTrash, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ExpiredPageTrashRow{}
+	for rows.Next() {
+		var i ExpiredPageTrashRow
+		if err := rows.Scan(&i.ID, &i.SpaceID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const filesLibraries = `-- name: FilesLibraries :many
 SELECT l.id, l.title, l.scope_id, l.storage_key, l.quota_bytes, l.content_approval, s.id AS space_id, s.title AS space_title,
        s.scope_id AS space_scope_id, s.members_share,
@@ -1090,7 +1166,7 @@ func (q *Queries) GetLibrary(ctx context.Context, arg GetLibraryParams) (SpaceLi
 }
 
 const getPage = `-- name: GetPage :one
-SELECT id, space_id, kind, parent_id, slug, title, content, state, major, minor, pub_title, pub_content, published_at, published_by, pub_text, draft_text, scope_id, created_by, created_at, modified_by, modified_at FROM space_pages WHERE id = $1 AND space_id = $2
+SELECT id, space_id, kind, parent_id, slug, title, content, state, major, minor, pub_title, pub_content, published_at, published_by, pub_text, draft_text, scope_id, created_by, created_at, modified_by, modified_at, sort_order, icon, is_template, deleted_at, deleted_by FROM space_pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL
 `
 
 type GetPageParams struct {
@@ -1098,6 +1174,8 @@ type GetPageParams struct {
 	SpaceID int64
 }
 
+// Pages in the trash (deleted_at set) are left out of every read but the
+// trash's own.
 func (q *Queries) GetPage(ctx context.Context, arg GetPageParams) (SpacePage, error) {
 	row := q.db.QueryRow(ctx, getPage, arg.ID, arg.SpaceID)
 	var i SpacePage
@@ -1123,12 +1201,17 @@ func (q *Queries) GetPage(ctx context.Context, arg GetPageParams) (SpacePage, er
 		&i.CreatedAt,
 		&i.ModifiedBy,
 		&i.ModifiedAt,
+		&i.SortOrder,
+		&i.Icon,
+		&i.IsTemplate,
+		&i.DeletedAt,
+		&i.DeletedBy,
 	)
 	return i, err
 }
 
 const getPageBySlug = `-- name: GetPageBySlug :one
-SELECT id, space_id, kind, parent_id, slug, title, content, state, major, minor, pub_title, pub_content, published_at, published_by, pub_text, draft_text, scope_id, created_by, created_at, modified_by, modified_at FROM space_pages WHERE space_id = $1 AND slug = $2
+SELECT id, space_id, kind, parent_id, slug, title, content, state, major, minor, pub_title, pub_content, published_at, published_by, pub_text, draft_text, scope_id, created_by, created_at, modified_by, modified_at, sort_order, icon, is_template, deleted_at, deleted_by FROM space_pages WHERE space_id = $1 AND slug = $2 AND deleted_at IS NULL
 `
 
 type GetPageBySlugParams struct {
@@ -1161,6 +1244,11 @@ func (q *Queries) GetPageBySlug(ctx context.Context, arg GetPageBySlugParams) (S
 		&i.CreatedAt,
 		&i.ModifiedBy,
 		&i.ModifiedAt,
+		&i.SortOrder,
+		&i.Icon,
+		&i.IsTemplate,
+		&i.DeletedAt,
+		&i.DeletedBy,
 	)
 	return i, err
 }
@@ -1217,6 +1305,49 @@ func (q *Queries) GetSpaceBySlug(ctx context.Context, slug string) (Space, error
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.MembersShare,
+	)
+	return i, err
+}
+
+const getTrashedPage = `-- name: GetTrashedPage :one
+SELECT id, space_id, kind, parent_id, slug, title, content, state, major, minor, pub_title, pub_content, published_at, published_by, pub_text, draft_text, scope_id, created_by, created_at, modified_by, modified_at, sort_order, icon, is_template, deleted_at, deleted_by FROM space_pages WHERE id = $1 AND space_id = $2 AND deleted_at IS NOT NULL
+`
+
+type GetTrashedPageParams struct {
+	ID      int64
+	SpaceID int64
+}
+
+func (q *Queries) GetTrashedPage(ctx context.Context, arg GetTrashedPageParams) (SpacePage, error) {
+	row := q.db.QueryRow(ctx, getTrashedPage, arg.ID, arg.SpaceID)
+	var i SpacePage
+	err := row.Scan(
+		&i.ID,
+		&i.SpaceID,
+		&i.Kind,
+		&i.ParentID,
+		&i.Slug,
+		&i.Title,
+		&i.Content,
+		&i.State,
+		&i.Major,
+		&i.Minor,
+		&i.PubTitle,
+		&i.PubContent,
+		&i.PublishedAt,
+		&i.PublishedBy,
+		&i.PubText,
+		&i.DraftText,
+		&i.ScopeID,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.ModifiedBy,
+		&i.ModifiedAt,
+		&i.SortOrder,
+		&i.Icon,
+		&i.IsTemplate,
+		&i.DeletedAt,
+		&i.DeletedBy,
 	)
 	return i, err
 }
@@ -1506,9 +1637,9 @@ func (q *Queries) ListLibraries(ctx context.Context, spaceID int64) ([]SpaceLibr
 
 const listPages = `-- name: ListPages :many
 SELECT id, space_id, kind, parent_id, slug, title, state, major, minor, pub_title, published_at, scope_id,
-       created_by, created_at, modified_by, modified_at,
+       created_by, created_at, modified_by, modified_at, sort_order, icon, is_template,
        (pub_content IS NOT NULL)::boolean AS has_published
-FROM space_pages WHERE space_id = $1 AND ($2::text = '' OR kind = $2::text)
+FROM space_pages WHERE space_id = $1 AND deleted_at IS NULL AND ($2::text = '' OR kind = $2::text)
 ORDER BY CASE WHEN kind = 'news' THEN 0 ELSE 1 END, COALESCE(published_at, modified_at) DESC, lower(title)
 `
 
@@ -1534,6 +1665,9 @@ type ListPagesRow struct {
 	CreatedAt    time.Time
 	ModifiedBy   *int64
 	ModifiedAt   time.Time
+	SortOrder    int32
+	Icon         string
+	IsTemplate   bool
 	HasPublished bool
 }
 
@@ -1563,6 +1697,9 @@ func (q *Queries) ListPages(ctx context.Context, arg ListPagesParams) ([]ListPag
 			&i.CreatedAt,
 			&i.ModifiedBy,
 			&i.ModifiedAt,
+			&i.SortOrder,
+			&i.Icon,
+			&i.IsTemplate,
 			&i.HasPublished,
 		); err != nil {
 			return nil, err
@@ -1726,7 +1863,7 @@ SELECT p.id, p.space_id, p.slug, p.pub_title, p.pub_text, p.pub_content, p.publi
        COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS author,
        s.title AS space_title, s.slug AS space_slug
 FROM space_pages p JOIN spaces s ON s.id = p.space_id LEFT JOIN users u ON u.id = p.published_by
-WHERE p.kind = 'news' AND p.pub_content IS NOT NULL
+WHERE p.kind = 'news' AND p.pub_content IS NOT NULL AND p.deleted_at IS NULL
   AND ($1::bigint[] = '{}' OR p.space_id = ANY($1::bigint[]))
   AND COALESCE(p.scope_id, s.scope_id) = ANY($2::bigint[])
 ORDER BY p.published_at DESC LIMIT $3
@@ -1827,6 +1964,17 @@ func (q *Queries) PageSlugTaken(ctx context.Context, arg PageSlugTakenParams) (b
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const pageSpace = `-- name: PageSpace :one
+SELECT space_id FROM space_pages WHERE id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) PageSpace(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRow(ctx, pageSpace, id)
+	var space_id int64
+	err := row.Scan(&space_id)
+	return space_id, err
 }
 
 const pageVersion = `-- name: PageVersion :one
@@ -1939,7 +2087,7 @@ const publishPage = `-- name: PublishPage :one
 UPDATE space_pages SET state = 'published', major = $3, minor = 0, pub_title = title, pub_content = content,
        pub_text = draft_text, published_at = COALESCE(CASE WHEN kind = 'news' THEN published_at END, now()),
        published_by = $4, modified_at = now()
-WHERE id = $1 AND space_id = $2 RETURNING id, space_id, kind, parent_id, slug, title, content, state, major, minor, pub_title, pub_content, published_at, published_by, pub_text, draft_text, scope_id, created_by, created_at, modified_by, modified_at
+WHERE id = $1 AND space_id = $2 RETURNING id, space_id, kind, parent_id, slug, title, content, state, major, minor, pub_title, pub_content, published_at, published_by, pub_text, draft_text, scope_id, created_by, created_at, modified_by, modified_at, sort_order, icon, is_template, deleted_at, deleted_by
 `
 
 type PublishPageParams struct {
@@ -1979,6 +2127,84 @@ func (q *Queries) PublishPage(ctx context.Context, arg PublishPageParams) (Space
 		&i.CreatedAt,
 		&i.ModifiedBy,
 		&i.ModifiedAt,
+		&i.SortOrder,
+		&i.Icon,
+		&i.IsTemplate,
+		&i.DeletedAt,
+		&i.DeletedBy,
+	)
+	return i, err
+}
+
+const publishedBacklinks = `-- name: PublishedBacklinks :many
+SELECT id FROM space_pages
+WHERE id = ANY($1::bigint[]) AND id <> $2 AND deleted_at IS NULL
+  AND position(lower('[[' || $3::text || ']]') in lower(pub_text)) > 0
+`
+
+type PublishedBacklinksParams struct {
+	Ids   []int64
+	ID    int64
+	Title string
+}
+
+// Pages among the given ones whose published text links to a title.
+func (q *Queries) PublishedBacklinks(ctx context.Context, arg PublishedBacklinksParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, publishedBacklinks, arg.Ids, arg.ID, arg.Title)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const publishedPage = `-- name: PublishedPage :one
+SELECT p.id, p.kind, p.slug, COALESCE(p.pub_title, p.title)::text AS title, p.icon, p.pub_content, p.published_at,
+       COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS published_by
+FROM space_pages p LEFT JOIN users u ON u.id = p.published_by
+WHERE p.id = $1 AND p.space_id = $2 AND p.deleted_at IS NULL AND p.pub_content IS NOT NULL
+`
+
+type PublishedPageParams struct {
+	ID      int64
+	SpaceID int64
+}
+
+type PublishedPageRow struct {
+	ID          int64
+	Kind        string
+	Slug        string
+	Title       string
+	Icon        string
+	PubContent  []byte
+	PublishedAt *time.Time
+	PublishedBy string
+}
+
+// A published page's content and who published it, for a public link.
+func (q *Queries) PublishedPage(ctx context.Context, arg PublishedPageParams) (PublishedPageRow, error) {
+	row := q.db.QueryRow(ctx, publishedPage, arg.ID, arg.SpaceID)
+	var i PublishedPageRow
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Slug,
+		&i.Title,
+		&i.Icon,
+		&i.PubContent,
+		&i.PublishedAt,
+		&i.PublishedBy,
 	)
 	return i, err
 }
@@ -1987,7 +2213,7 @@ const publishedPages = `-- name: PublishedPages :many
 SELECT p.id, p.space_id, p.kind, p.pub_title, p.pub_text, p.published_at, p.modified_at, p.major, p.scope_id,
        s.slug AS space_slug, s.title AS space_title, s.scope_id AS space_scope
 FROM space_pages p JOIN spaces s ON s.id = p.space_id
-WHERE p.id = ANY($1::bigint[]) AND p.pub_content IS NOT NULL
+WHERE p.id = ANY($1::bigint[]) AND p.pub_content IS NOT NULL AND p.deleted_at IS NULL
 `
 
 type PublishedPagesRow struct {
@@ -2033,6 +2259,97 @@ func (q *Queries) PublishedPages(ctx context.Context, ids []int64) ([]PublishedP
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const publishedTree = `-- name: PublishedTree :many
+
+SELECT id, kind, parent_id, slug, COALESCE(pub_title, title)::text AS title, icon, scope_id, sort_order, is_template,
+       published_at
+FROM space_pages
+WHERE space_id = $1 AND deleted_at IS NULL AND pub_content IS NOT NULL
+ORDER BY sort_order, lower(COALESCE(pub_title, title)), id
+`
+
+type PublishedTreeRow struct {
+	ID          int64
+	Kind        string
+	ParentID    *int64
+	Slug        string
+	Title       string
+	Icon        string
+	ScopeID     *int64
+	SortOrder   int32
+	IsTemplate  bool
+	PublishedAt *time.Time
+}
+
+// -------------------------------------------------- published to the web --
+// Every page of a space readers could see (published, not in the trash),
+// with what a public link decides on: internal/spaces publish.go chooses
+// which of them one link shows.
+func (q *Queries) PublishedTree(ctx context.Context, spaceID int64) ([]PublishedTreeRow, error) {
+	rows, err := q.db.Query(ctx, publishedTree, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PublishedTreeRow{}
+	for rows.Next() {
+		var i PublishedTreeRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.ParentID,
+			&i.Slug,
+			&i.Title,
+			&i.Icon,
+			&i.ScopeID,
+			&i.SortOrder,
+			&i.IsTemplate,
+			&i.PublishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const purgePageTree = `-- name: PurgePageTree :many
+WITH RECURSIVE t AS (
+    SELECT p.id FROM space_pages p WHERE p.id = $1 AND p.space_id = $2 AND p.deleted_at IS NOT NULL
+    UNION ALL
+    SELECT c.id FROM space_pages c JOIN t ON c.parent_id = t.id)
+DELETE FROM space_pages p USING t WHERE p.id = t.id RETURNING p.id
+`
+
+type PurgePageTreeParams struct {
+	ID      int64
+	SpaceID int64
+}
+
+// Deletes a trashed page and everything under it for good.
+func (q *Queries) PurgePageTree(ctx context.Context, arg PurgePageTreeParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, purgePageTree, arg.ID, arg.SpaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -2116,10 +2433,45 @@ func (q *Queries) RemoveColumnFromViews(ctx context.Context, arg RemoveColumnFro
 	return err
 }
 
+const restorePageTree = `-- name: RestorePageTree :many
+WITH RECURSIVE r AS (
+    SELECT p.id, p.deleted_at FROM space_pages p WHERE p.id = $1 AND p.space_id = $2 AND p.deleted_at IS NOT NULL
+    UNION ALL
+    SELECT c.id, c.deleted_at FROM space_pages c JOIN r ON c.parent_id = r.id WHERE c.deleted_at = r.deleted_at)
+UPDATE space_pages p SET deleted_at = NULL, deleted_by = NULL FROM r WHERE p.id = r.id RETURNING p.id
+`
+
+type RestorePageTreeParams struct {
+	ID      int64
+	SpaceID int64
+}
+
+// Brings back a page and the pages deleted with it; a page whose parent
+// is still in the trash comes back at the top.
+func (q *Queries) RestorePageTree(ctx context.Context, arg RestorePageTreeParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, restorePageTree, arg.ID, arg.SpaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const saveDraft = `-- name: SaveDraft :one
 UPDATE space_pages SET title = $3, content = $4, draft_text = $5, parent_id = $6, state = 'draft',
        major = $7, minor = $8, modified_by = $9, modified_at = now()
-WHERE id = $1 AND space_id = $2 RETURNING id, space_id, kind, parent_id, slug, title, content, state, major, minor, pub_title, pub_content, published_at, published_by, pub_text, draft_text, scope_id, created_by, created_at, modified_by, modified_at
+WHERE id = $1 AND space_id = $2 RETURNING id, space_id, kind, parent_id, slug, title, content, state, major, minor, pub_title, pub_content, published_at, published_by, pub_text, draft_text, scope_id, created_by, created_at, modified_by, modified_at, sort_order, icon, is_template, deleted_at, deleted_by
 `
 
 type SaveDraftParams struct {
@@ -2169,6 +2521,11 @@ func (q *Queries) SaveDraft(ctx context.Context, arg SaveDraftParams) (SpacePage
 		&i.CreatedAt,
 		&i.ModifiedBy,
 		&i.ModifiedAt,
+		&i.SortOrder,
+		&i.Icon,
+		&i.IsTemplate,
+		&i.DeletedAt,
+		&i.DeletedBy,
 	)
 	return i, err
 }
@@ -2268,7 +2625,7 @@ const searchPages = `-- name: SearchPages :many
 SELECT id, kind, slug, title, pub_title, scope_id, (pub_content IS NOT NULL)::boolean AS has_published,
        left(CASE WHEN $1::boolean THEN draft_text ELSE pub_text END, 200)::text AS snippet
 FROM space_pages
-WHERE space_id = $2::bigint AND (
+WHERE space_id = $2::bigint AND deleted_at IS NULL AND (
     CASE WHEN $1::boolean THEN lower(title) || ' ' || lower(draft_text)
          ELSE lower(COALESCE(pub_title, '')) || ' ' || lower(pub_text) END) LIKE '%' || $3::text || '%'
 ORDER BY modified_at DESC LIMIT 30
@@ -2310,6 +2667,44 @@ func (q *Queries) SearchPages(ctx context.Context, arg SearchPagesParams) ([]Sea
 			&i.HasPublished,
 			&i.Snippet,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchPublished = `-- name: SearchPublished :many
+SELECT id, left(pub_text, 240)::text AS snippet FROM space_pages
+WHERE id = ANY($1::bigint[]) AND deleted_at IS NULL AND pub_content IS NOT NULL
+  AND (lower(COALESCE(pub_title, '')) || ' ' || lower(pub_text)) LIKE '%' || $2::text || '%' ESCAPE '\'
+ORDER BY published_at DESC LIMIT 30
+`
+
+type SearchPublishedParams struct {
+	Ids []int64
+	Q   string
+}
+
+type SearchPublishedRow struct {
+	ID      int64
+	Snippet string
+}
+
+// Words in the published title or text of the pages a link shows.
+func (q *Queries) SearchPublished(ctx context.Context, arg SearchPublishedParams) ([]SearchPublishedRow, error) {
+	rows, err := q.db.Query(ctx, searchPublished, arg.Ids, arg.Q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchPublishedRow{}
+	for rows.Next() {
+		var i SearchPublishedRow
+		if err := rows.Scan(&i.ID, &i.Snippet); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2432,6 +2827,44 @@ func (q *Queries) SetLibraryScope(ctx context.Context, arg SetLibraryScopeParams
 	return err
 }
 
+const setPageLook = `-- name: SetPageLook :exec
+
+UPDATE space_pages SET icon = $3, is_template = $4 WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL
+`
+
+type SetPageLookParams struct {
+	ID         int64
+	SpaceID    int64
+	Icon       string
+	IsTemplate bool
+}
+
+// ------------------------------------------------- the wiki's tree, trash --
+func (q *Queries) SetPageLook(ctx context.Context, arg SetPageLookParams) error {
+	_, err := q.db.Exec(ctx, setPageLook,
+		arg.ID,
+		arg.SpaceID,
+		arg.Icon,
+		arg.IsTemplate,
+	)
+	return err
+}
+
+const setPageParent = `-- name: SetPageParent :exec
+UPDATE space_pages SET parent_id = $3 WHERE id = $1 AND space_id = $2 AND deleted_at IS NULL
+`
+
+type SetPageParentParams struct {
+	ID       int64
+	SpaceID  int64
+	ParentID *int64
+}
+
+func (q *Queries) SetPageParent(ctx context.Context, arg SetPageParentParams) error {
+	_, err := q.db.Exec(ctx, setPageParent, arg.ID, arg.SpaceID, arg.ParentID)
+	return err
+}
+
 const setPageScope = `-- name: SetPageScope :exec
 UPDATE space_pages SET scope_id = $3 WHERE id = $1 AND space_id = $2
 `
@@ -2487,6 +2920,23 @@ func (q *Queries) SetScopeSpace(ctx context.Context, arg SetScopeSpaceParams) (i
 	return result.RowsAffected(), nil
 }
 
+const setSortOrder = `-- name: SetSortOrder :exec
+UPDATE space_pages p SET sort_order = o.n::int
+FROM unnest($2::bigint[]) WITH ORDINALITY AS o(id, n)
+WHERE p.id = o.id AND p.space_id = $1
+`
+
+type SetSortOrderParams struct {
+	SpaceID int64
+	Ids     []int64
+}
+
+// Numbers pages 1, 2, 3... in the order given (one statement per move).
+func (q *Queries) SetSortOrder(ctx context.Context, arg SetSortOrderParams) error {
+	_, err := q.db.Exec(ctx, setSortOrder, arg.SpaceID, arg.Ids)
+	return err
+}
+
 const setSpaceHome = `-- name: SetSpaceHome :exec
 UPDATE spaces SET home_page_id = $2 WHERE id = $1
 `
@@ -2513,7 +2963,7 @@ func (q *Queries) SlugTaken(ctx context.Context, slug string) (bool, error) {
 }
 
 const spaceCounts = `-- name: SpaceCounts :one
-SELECT (SELECT count(*) FROM space_pages p WHERE p.space_id = $1)::bigint AS pages,
+SELECT (SELECT count(*) FROM space_pages p WHERE p.space_id = $1 AND p.deleted_at IS NULL)::bigint AS pages,
        (SELECT count(*) FROM space_libraries l WHERE l.space_id = $1)::bigint AS libraries,
        (SELECT count(*) FROM tbl_tables x WHERE x.space_id = $1)::bigint AS lists
 `
@@ -2557,6 +3007,62 @@ func (q *Queries) SpaceOfTeam(ctx context.Context, teamID *int64) (Space, error)
 		&i.MembersShare,
 	)
 	return i, err
+}
+
+const spacePublicLinks = `-- name: SpacePublicLinks :many
+SELECT l.id, l.token, l.kind, l.target_id, (l.password_hash IS NOT NULL)::boolean AS has_password, l.expires_at, l.created_at,
+       l.created_by, COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS maker, COALESCE(p.title, '')::text AS page_title
+FROM public_links l
+LEFT JOIN space_pages p ON l.kind = 'page' AND p.id = l.target_id
+LEFT JOIN users u ON u.id = l.created_by
+WHERE (l.kind IN ('space', 'wiki') AND l.target_id = $1) OR (l.kind = 'page' AND p.space_id = $1)
+ORDER BY l.created_at DESC
+`
+
+type SpacePublicLinksRow struct {
+	ID          int64
+	Token       string
+	Kind        string
+	TargetID    int64
+	HasPassword bool
+	ExpiresAt   *time.Time
+	CreatedAt   time.Time
+	CreatedBy   *int64
+	Maker       string
+	PageTitle   string
+}
+
+// A space's public links (its own, its wiki's and its pages'), newest
+// first, with their makers' names and the pages' titles.
+func (q *Queries) SpacePublicLinks(ctx context.Context, spaceID int64) ([]SpacePublicLinksRow, error) {
+	rows, err := q.db.Query(ctx, spacePublicLinks, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SpacePublicLinksRow{}
+	for rows.Next() {
+		var i SpacePublicLinksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Token,
+			&i.Kind,
+			&i.TargetID,
+			&i.HasPassword,
+			&i.ExpiresAt,
+			&i.CreatedAt,
+			&i.CreatedBy,
+			&i.Maker,
+			&i.PageTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const spaceScopeLevels = `-- name: SpaceScopeLevels :many
@@ -2701,6 +3207,95 @@ func (q *Queries) TeamsWithoutSpace(ctx context.Context) ([]TeamsWithoutSpaceRow
 			&i.Name,
 			&i.Description,
 			&i.CreatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const trashPageTree = `-- name: TrashPageTree :many
+WITH RECURSIVE t AS (
+    SELECT p.id FROM space_pages p WHERE p.id = $2 AND p.space_id = $3 AND p.deleted_at IS NULL
+    UNION ALL
+    SELECT c.id FROM space_pages c JOIN t ON c.parent_id = t.id WHERE c.deleted_at IS NULL)
+UPDATE space_pages p SET deleted_at = now(), deleted_by = $1 FROM t WHERE p.id = t.id RETURNING p.id
+`
+
+type TrashPageTreeParams struct {
+	By      *int64
+	ID      int64
+	SpaceID int64
+}
+
+// Moves a page and every page under it to the trash, at one instant
+// (the instant names the deletion: restoring brings back what went with it).
+func (q *Queries) TrashPageTree(ctx context.Context, arg TrashPageTreeParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, trashPageTree, arg.By, arg.ID, arg.SpaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const trashedPages = `-- name: TrashedPages :many
+SELECT p.id, p.kind, p.title, p.icon, p.scope_id, p.deleted_at::timestamptz AS deleted_at,
+       COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS deleted_by_name,
+       (SELECT count(*) FROM space_pages c WHERE c.space_id = p.space_id AND c.deleted_at = p.deleted_at)::bigint AS pages
+FROM space_pages p
+LEFT JOIN space_pages par ON par.id = p.parent_id
+LEFT JOIN users u ON u.id = p.deleted_by
+WHERE p.space_id = $1 AND p.deleted_at IS NOT NULL AND (par.id IS NULL OR par.deleted_at IS DISTINCT FROM p.deleted_at)
+ORDER BY p.deleted_at DESC, p.id
+`
+
+type TrashedPagesRow struct {
+	ID            int64
+	Kind          string
+	Title         string
+	Icon          string
+	ScopeID       *int64
+	DeletedAt     time.Time
+	DeletedByName string
+	Pages         int64
+}
+
+// The trash: each deletion once, by the page that was deleted (pages
+// that went with it are counted, not listed).
+func (q *Queries) TrashedPages(ctx context.Context, spaceID int64) ([]TrashedPagesRow, error) {
+	rows, err := q.db.Query(ctx, trashedPages, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TrashedPagesRow{}
+	for rows.Next() {
+		var i TrashedPagesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Title,
+			&i.Icon,
+			&i.ScopeID,
+			&i.DeletedAt,
+			&i.DeletedByName,
+			&i.Pages,
 		); err != nil {
 			return nil, err
 		}
@@ -2877,8 +3472,8 @@ func (q *Queries) UserNames(ctx context.Context, ids []int64) ([]UserNamesRow, e
 }
 
 const wikiBacklinks = `-- name: WikiBacklinks :many
-SELECT id, slug, title, scope_id FROM space_pages
-WHERE space_id = $1 AND kind = 'wiki' AND id <> $2 AND position(lower('[[' || $3::text || ']]') in lower(draft_text)) > 0
+SELECT id, slug, title, icon, scope_id FROM space_pages
+WHERE space_id = $1 AND kind = 'wiki' AND id <> $2 AND deleted_at IS NULL AND position(lower('[[' || $3::text || ']]') in lower(draft_text)) > 0
 ORDER BY lower(title)
 `
 
@@ -2892,6 +3487,7 @@ type WikiBacklinksRow struct {
 	ID      int64
 	Slug    string
 	Title   string
+	Icon    string
 	ScopeID *int64
 }
 
@@ -2909,11 +3505,45 @@ func (q *Queries) WikiBacklinks(ctx context.Context, arg WikiBacklinksParams) ([
 			&i.ID,
 			&i.Slug,
 			&i.Title,
+			&i.Icon,
 			&i.ScopeID,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const wikiSiblings = `-- name: WikiSiblings :many
+SELECT id FROM space_pages
+WHERE space_id = $1 AND kind = 'wiki' AND parent_id IS NOT DISTINCT FROM $2 AND deleted_at IS NULL AND NOT is_template
+ORDER BY sort_order, lower(title), id
+`
+
+type WikiSiblingsParams struct {
+	SpaceID  int64
+	ParentID *int64
+}
+
+// A wiki parent's children in their order (parent NULL: the top);
+// templates are listed apart and keep their own numbers.
+func (q *Queries) WikiSiblings(ctx context.Context, arg WikiSiblingsParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, wikiSiblings, arg.SpaceID, arg.ParentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

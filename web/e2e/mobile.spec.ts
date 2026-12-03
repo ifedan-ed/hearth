@@ -768,6 +768,44 @@ test('appointments: pages, editor, bookings, polls, the public pages', async ({ 
   w.done()
 })
 
+test('a space published to the web', async ({ baseURL, browser }, info) => {
+  // Its own team and space (internal/spaces publish.go); not on live,
+  // where it would leave a team behind in someone's account.
+  test.skip(!!live, 'makes a team')
+  const who = unique(info, 'mobpub')
+  await makeUser(baseURL!, who, { displayName: 'Morgan Featherstonehaugh-Whitley' })
+  const a = await api(baseURL!, who, password)
+  const team = (await a.call('POST', '/teams', { name: 'The regional planning and infrastructure coordination office' })).team
+  const space = await a.call('GET', `/space-of-team/${team.id}`)
+  const sp = `/spaces/${space.id}`
+  const text = (t: string) => ({ blocks: [{ id: 'wiki', kind: 'text', span: 3, text: t }] })
+  const top = await a.call('POST', `${sp}/pages`, { kind: 'wiki', title: 'How we plan roads, bridges and footpaths across the northern districts',
+    content: text('## Before you start\nRead [[Glossary]]. A long word: Donaudampfschifffahrtsgesellschaftskapitän.\n\n| Step | Who | When |\n| --- | --- | --- |\n| Survey the ground and the drainage | Engineers | Spring |\n\n```\nsome-long-command --with-a-very-long-flag-name=value-that-does-not-wrap\n```') })
+  await a.call('POST', `${sp}/pages`, { kind: 'wiki', title: 'Glossary', parentId: top.id, content: text('Words we use.') })
+  await a.call('PUT', `${sp}/pages/${top.id}/look`, { icon: '🛣️', isTemplate: false })
+  const open = await a.call('POST', `${sp}/public-links`, { kind: 'wiki' })
+  const locked = await a.call('POST', `${sp}/public-links`, { kind: 'page', pageId: top.id, password: 'a long test password' })
+  await a.dispose()
+  const ctx = await browser.newContext({ ...info.project.use, baseURL })
+  const pub = await ctx.newPage()
+  const pw = new Walk(pub, info)
+  await pw.part('published space', async () => {
+    await pub.goto(open.path)
+    await pw.step('published-contents')
+    await pub.goto(`${open.path}/${top.slug}`)
+    await expect(pub.getByRole('heading', { level: 1 })).toBeVisible()
+    await pw.step('published-page')
+    await pub.locator('.nav-phone summary').click().catch(() => {})
+    await pw.step('published-nav')
+    await pub.goto(`${open.path}?q=bridges`)
+    await pw.step('published-search')
+    await pub.goto(locked.path)
+    await pw.step('published-password')
+  })
+  await ctx.close()
+  pw.done()
+})
+
 test('notes, teams, spaces', async ({ page, baseURL }, info) => {
   const w = new Walk(page, info)
   const s = await start(page, baseURL!, info)

@@ -736,7 +736,7 @@ func (q *Queries) IndexFilesUnder(ctx context.Context, arg IndexFilesUnderParams
 const indexGonePages = `-- name: IndexGonePages :many
 SELECT d.ref FROM index_docs d
 WHERE d.kind = 'page' AND NOT EXISTS (
-    SELECT 1 FROM space_pages p WHERE p.id = d.ref::bigint AND p.pub_content IS NOT NULL)
+    SELECT 1 FROM space_pages p WHERE p.id = d.ref::bigint AND p.pub_content IS NOT NULL AND p.deleted_at IS NULL)
 `
 
 // Documents of space pages that are gone (deleted, or their space was).
@@ -1281,7 +1281,7 @@ func (q *Queries) IndexStaleFiles(ctx context.Context, arg IndexStaleFilesParams
 const indexStalePages = `-- name: IndexStalePages :many
 SELECT p.id FROM space_pages p
 LEFT JOIN index_docs d ON d.kind = 'page' AND d.ref = p.id::text
-WHERE p.pub_content IS NOT NULL AND p.id > $1
+WHERE p.pub_content IS NOT NULL AND p.deleted_at IS NULL AND p.id > $1
   AND ($2::boolean OR d.id IS NULL OR d.etag <> p.major::text)
 ORDER BY p.id LIMIT $3
 `

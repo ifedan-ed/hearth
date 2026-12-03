@@ -332,8 +332,9 @@ How it fits together ([architecture](docs/architecture.md)):
   pages, and task and event descriptions. See "Dictate" below.
 - Spaces, as SharePoint: a space with every team, communication spaces and
   hubs, pages built from blocks with drafts, versions and approval, news,
-  wiki pages, document libraries and lists with columns, views and
-  permissions, approvals. See "Spaces" below.
+  a wiki in place of Nextcloud Collectives, publishing to the web,
+  document libraries and lists with columns, views and permissions,
+  approvals. See "Spaces" below.
 - Tables, as Microsoft Lists and Airtable: tables of one's own or shared,
   a grid that types like a spreadsheet, views with filters, sorts,
   grouping and a summary row, choices in colours; a space's lists are
@@ -390,6 +391,14 @@ How it is built: [docs/spaces.md](docs/spaces.md).
   everyone in the space; managers change it with Manage access.
 - Members may share: a space's switch letting people who can edit share
   its files too (managers always may).
+- The wiki, as Nextcloud Collectives: a tree in your own order (drag, or
+  Move), an emoji per page, templates, [[links]] with Linked from, a
+  trash kept for 30 days, and PDF or Markdown downloads with subpages.
+- Publish to the web: a whole space, its wiki or a page with its
+  subpages as a read-only public link, with an optional password and
+  end date, taken down at any time; clean pages with their own
+  navigation and search, readable on a phone. An organisation policy can
+  turn publishing off.
 - In Files: Spaces lists the libraries of every space one is in, viewers
   too (read only); each opens as a folder at the top of one's files and
   syncs. A library under content approval shows there to its editors
@@ -913,9 +922,7 @@ PDFs one worked on lately and the tools that start without a document.
   pattern; most characters, most words; required) are written into the
   PDF as Acrobat's own format and validation scripts and MaxLen, so other
   readers enforce them too; Hearth's filler keeps to them while typing
-  and Save refuses a wrong value. A signing request's text fields take
-  the same rules: chosen by the sender, written into the PDF with the
-  field, and kept by the signer's page and the server. Preview tries the form; Send for signature hands it to
+  and Save refuses a wrong value. Preview tries the form; Send for signature hands it to
   Request signatures. New PDF form in Files starts one from a blank page
   or from a PDF or document.
 - Fill & Sign: a PDF that asks for something says so in a bar ("This

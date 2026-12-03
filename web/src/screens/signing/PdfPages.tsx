@@ -68,7 +68,7 @@ type PageSize = { w: number; h: number }
 // Ghost is what a press will place, shown before it is placed: a faint
 // box of its size (in points) that follows the pointer where there is
 // one to hover with, and stands in the middle of the first page on a
-// touch screen until something is placed. It is the page's own way of saying where a press goes,
+// touch screen. It is the page's own way of saying where a press goes,
 // instead of a sentence about it (AGENTS.md, "Screen text").
 export type Ghost = { w: number; h: number; children: ReactNode }
 
@@ -168,9 +168,7 @@ export function PdfPages({ url, placed, onPlace, placing, ghost }: {
               {ghost && (() => {
                 // Centred on the pointer (or the first page's middle on a
                 // touch screen) and kept on the page, as the press will place it.
-                // (On a touch screen only until the first press has placed
-                // something: after that the boxes on the page say it.)
-                const at = hovers ? (hover?.page === i + 1 ? hover : null) : (i === 0 && placed.length === 0 ? { x: s.w / 2, y: s.h / 2 } : null)
+                const at = hovers ? (hover?.page === i + 1 ? hover : null) : (i === 0 ? { x: s.w / 2, y: s.h / 2 } : null)
                 if (!at) return null
                 const w = Math.min(ghost.w, s.w), h = Math.min(ghost.h, s.h)
                 const x = Math.max(0, Math.min(s.w - w, at.x - w / 2)), y = Math.max(0, Math.min(s.h - h, at.y - h / 2))

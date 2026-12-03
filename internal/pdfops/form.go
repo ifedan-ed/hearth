@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"hearth/internal/fault"
-	"hearth/internal/fieldrules"
 	"hearth/internal/files"
 	"hearth/internal/pdfdetect"
 	"hearth/internal/pdfengine"
@@ -78,7 +77,7 @@ func (s *Service) FormFields(ctx context.Context, u files.User, id int64) (PDFFo
 	}
 	var ff struct {
 		Fields []struct {
-			fieldrules.Listed
+			listedField
 			Name     string            `json:"name"`
 			Tooltip  string            `json:"tooltip"`
 			Value    json.RawMessage   `json:"value"`
@@ -97,7 +96,7 @@ func (s *Service) FormFields(ctx context.Context, u files.User, id int64) (PDFFo
 	idx := map[int][]int{}
 	for _, f := range ff.Fields {
 		pf := PDFFormField{Name: f.Name, Type: f.Type, Label: strings.TrimSpace(f.Tooltip), Value: f.Value, ReadOnly: f.ReadOnly,
-			Required: f.Required, MaxLen: f.MaxLen, Options: optionNames(f.Options), Editable: f.Editable, Rules: fieldrules.Of(f.Listed)}
+			Required: f.Required, MaxLen: f.MaxLen, Options: optionNames(f.Options), Editable: f.Editable, Rules: ruleOf(f.listedField)}
 		if len(pf.Value) == 0 {
 			pf.Value = json.RawMessage("null")
 		}
@@ -275,7 +274,7 @@ func (s *Service) FillForm(ctx context.Context, u files.User, id int64, etag str
 	}
 	var listed struct {
 		Fields []struct {
-			fieldrules.Listed
+			listedField
 			Name string `json:"name"`
 		} `json:"fields"`
 	}
@@ -284,7 +283,7 @@ func (s *Service) FillForm(ctx context.Context, u files.User, id int64, etag str
 	}
 	for _, f := range listed.Fields {
 		v, ok := values[f.Name].(string)
-		if r := fieldrules.Of(f.Listed); ok && r != nil {
+		if r := ruleOf(f.listedField); ok && r != nil {
 			if msg := r.Check(v); msg != "" {
 				return PDFDoc{}, fault.Invalid("breaks_rule", f.Name+": "+msg)
 			}

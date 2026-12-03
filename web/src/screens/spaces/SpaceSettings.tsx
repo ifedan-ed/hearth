@@ -1,13 +1,14 @@
 // A space's settings (full control): the name and description, whether
 // members may share its files, page approval, hubs, the navigation's
-// links, its access (Manage access), and deleting a space that is no
-// team's.
+// links, its access (Manage access), its pages published to the web,
+// and deleting a space that is no team's.
 import { useEffect, useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { ask, Button, ErrorText, Field, IconButton, toast, useAction } from '../../ui/ui'
 import { SpacePermissionsDialog } from './perms'
+import { SpaceLinks } from './publish'
 import type { Link as SpaceLink, Space } from './sapi'
 import { SpacePage, type SpaceCtx } from './SpacesScreen'
 
@@ -90,6 +91,8 @@ export default function SpaceSettings({ ctx }: { ctx: SpaceCtx }) {
           <Button kind="primary" type="submit" busy={save.busy}>Save</Button>
         </div>
       </form>
+      {/* Outside the form: its dialog has a form of its own. */}
+      <div className="space-settings"><SpaceLinks space={space} /></div>
       <SpacePermissionsDialog open={perms} onClose={() => setPerms(false)} space={space.id} object={{ kind: 'space', id: space.id }} title={space.title} />
     </SpacePage>
   )

@@ -99,8 +99,8 @@ func (q *Queries) AddSignEvent(ctx context.Context, arg AddSignEventParams) erro
 }
 
 const addSignField = `-- name: AddSignField :one
-INSERT INTO sign_fields (request_id, signer_id, kind, page, x, y, w, h, label, rules)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, request_id, signer_id, kind, page, x, y, w, h, label, value, rules
+INSERT INTO sign_fields (request_id, signer_id, kind, page, x, y, w, h, label)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, request_id, signer_id, kind, page, x, y, w, h, label, value
 `
 
 type AddSignFieldParams struct {
@@ -113,7 +113,6 @@ type AddSignFieldParams struct {
 	W         float64
 	H         float64
 	Label     string
-	Rules     []byte
 }
 
 func (q *Queries) AddSignField(ctx context.Context, arg AddSignFieldParams) (SignField, error) {
@@ -127,7 +126,6 @@ func (q *Queries) AddSignField(ctx context.Context, arg AddSignFieldParams) (Sig
 		arg.W,
 		arg.H,
 		arg.Label,
-		arg.Rules,
 	)
 	var i SignField
 	err := row.Scan(
@@ -142,7 +140,6 @@ func (q *Queries) AddSignField(ctx context.Context, arg AddSignFieldParams) (Sig
 		&i.H,
 		&i.Label,
 		&i.Value,
-		&i.Rules,
 	)
 	return i, err
 }
@@ -922,7 +919,7 @@ func (q *Queries) ListSignEvents(ctx context.Context, requestID int64) ([]SignEv
 }
 
 const listSignFields = `-- name: ListSignFields :many
-SELECT id, request_id, signer_id, kind, page, x, y, w, h, label, value, rules FROM sign_fields WHERE request_id = $1 ORDER BY signer_id, page, id
+SELECT id, request_id, signer_id, kind, page, x, y, w, h, label, value FROM sign_fields WHERE request_id = $1 ORDER BY signer_id, page, id
 `
 
 func (q *Queries) ListSignFields(ctx context.Context, requestID int64) ([]SignField, error) {
@@ -946,7 +943,6 @@ func (q *Queries) ListSignFields(ctx context.Context, requestID int64) ([]SignFi
 			&i.H,
 			&i.Label,
 			&i.Value,
-			&i.Rules,
 		); err != nil {
 			return nil, err
 		}

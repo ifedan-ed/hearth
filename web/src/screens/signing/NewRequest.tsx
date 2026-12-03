@@ -20,8 +20,6 @@ import { PdfPicker } from './Picker'
 import { currentBoot } from '../../lib/boot'
 import { fieldWords, fileRef, sapi, verifyWords, type Box, type FieldKind } from './sapi'
 import { autoFields, needsApi, type Needs } from '../pdf/needs'
-import type { Rules } from '../pdf/rules'
-import { RequestRules } from './RequestRules'
 
 export default function NewRequest({ file }: { file: number }) {
   if (!file) {
@@ -39,8 +37,7 @@ type SignerRow = { hearth: boolean; username: string; name: string; email: strin
 // signer is -1 for a field found in the document that nobody has yet;
 // role is the party the layout named for it ("Tenant"); auto: placed from
 // the analysis and not changed since (it follows the number of signers).
-// rules: a text field's rules (RequestRules), sent with the request.
-type Placed = { signer: number; kind: FieldKind; box: Box; label: string; role?: string; auto?: boolean; rules?: Rules }
+type Placed = { signer: number; kind: FieldKind; box: Box; label: string; role?: string; auto?: boolean }
 
 // Field sizes in points, as each kind usually needs.
 const size: Record<FieldKind, [number, number]> = { signature: [170, 50], initials: [60, 30], date: [110, 22], name: [160, 22], text: [160, 22] }
@@ -87,7 +84,7 @@ function Compose({ file }: { file: number }) {
     const r = await sapi.create({
       fileId: file, ordered, message: message.trim() || undefined, expiresDays: expires, remindDays: remind,
       signers: signers.map((s) => (s.hearth ? { username: s.username.trim(), verify: s.verify } : { name: s.name.trim(), email: s.email.trim(), verify: s.verify })),
-      fields: fields.map((f) => ({ signer: f.signer, kind: f.kind, box: f.box, label: f.label || undefined, rules: f.kind === 'text' ? f.rules : undefined })),
+      fields: fields.map((f) => ({ signer: f.signer, kind: f.kind, box: f.box, label: f.label || undefined })),
     })
     navigate(`/pdf/signing/requests/${r.id}`)
   })
@@ -166,7 +163,7 @@ function Compose({ file }: { file: number }) {
               <select aria-label="Field" value={kind} onChange={(e) => setKind(e.target.value as FieldKind)}>{(Object.keys(fieldWords) as FieldKind[]).map((k) => <option key={k} value={k}>{fieldWords[k]}</option>)}</select>
             </label>
           </div>
-          <p className="muted">{fields.length} placed.</p>
+          <p className="muted">Click on the page to place the field. {fields.length} placed.</p>
           {sel && picked !== null && (
             <div className="sign-picked stack" aria-label="Selected field">
               <div className="field-pair">
@@ -178,12 +175,6 @@ function Compose({ file }: { file: number }) {
                 </label>
                 <Button icon="trash" onClick={() => { setFields(fields.filter((_, j) => j !== picked)); setPicked(null) }}>Remove</Button>
               </div>
-              {sel.kind === 'text' && (
-                <>
-                  <Field label="Name" value={sel.label} maxLength={100} onChange={(e) => change(picked, { label: e.target.value })} />
-                  <RequestRules key={picked} rules={sel.rules} onChange={(rules) => change(picked, { rules })} />
-                </>
-              )}
             </div>
           )}
           {unassigned > 0 && <p className="muted">{unassigned === 1 ? '1 field has' : `${unassigned} fields have`} no signer yet.</p>}
@@ -191,9 +182,7 @@ function Compose({ file }: { file: number }) {
           <ErrorText error={send.error} />
           <Button kind="primary" busy={send.busy} disabled={missing >= 0 || incomplete || unassigned > 0} onClick={() => void send.run()}>Send</Button>
         </aside>
-        {/* The chosen kind's ghost shows where a press puts it: no sentence says so. */}
         <PdfPages url={urls.content(ref.data.path)} placing onPlace={place}
-          ghost={{ w: size[kind][0], h: size[kind][1], children: <span>{fieldWords[kind]}</span> }}
           placed={fields.map((f, i) => ({
             key: String(i), box: f.box, className: (f.signer < 0 ? 'unassigned' : `signer-${f.signer % 6}`) + (picked === i ? ' picked' : ''),
             title: f.signer < 0 ? `${fieldWords[f.kind]}, no signer yet` : `${fieldWords[f.kind]} for ${label(f.signer)}`,

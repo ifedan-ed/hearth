@@ -338,7 +338,7 @@ WHERE d.scope >= 'pim:' AND d.scope < 'pim;'
 -- document's etag); every published page when all is set. In pages by id.
 SELECT p.id FROM space_pages p
 LEFT JOIN index_docs d ON d.kind = 'page' AND d.ref = p.id::text
-WHERE p.pub_content IS NOT NULL AND p.id > sqlc.arg(after)
+WHERE p.pub_content IS NOT NULL AND p.deleted_at IS NULL AND p.id > sqlc.arg(after)
   AND (sqlc.arg(every)::boolean OR d.id IS NULL OR d.etag <> p.major::text)
 ORDER BY p.id LIMIT sqlc.arg(lim);
 
@@ -346,7 +346,7 @@ ORDER BY p.id LIMIT sqlc.arg(lim);
 -- Documents of space pages that are gone (deleted, or their space was).
 SELECT d.ref FROM index_docs d
 WHERE d.kind = 'page' AND NOT EXISTS (
-    SELECT 1 FROM space_pages p WHERE p.id = d.ref::bigint AND p.pub_content IS NOT NULL);
+    SELECT 1 FROM space_pages p WHERE p.id = d.ref::bigint AND p.pub_content IS NOT NULL AND p.deleted_at IS NULL);
 
 -- name: IndexStaleRows :many
 -- Table rows a reader can see that the index does not hold as they are

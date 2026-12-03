@@ -142,8 +142,8 @@ UPDATE sign_signers SET token_hash = $2 WHERE id = $1;
 UPDATE sign_signers SET last_reminded_at = now() WHERE id = $1;
 
 -- name: AddSignField :one
-INSERT INTO sign_fields (request_id, signer_id, kind, page, x, y, w, h, label, rules)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *;
+INSERT INTO sign_fields (request_id, signer_id, kind, page, x, y, w, h, label)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *;
 
 -- name: ListSignFields :many
 SELECT * FROM sign_fields WHERE request_id = $1 ORDER BY signer_id, page, id;
