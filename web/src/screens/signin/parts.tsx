@@ -5,6 +5,7 @@
 // for screen readers and what password managers see are the same in all.
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentType, type FormEvent, type InputHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { ApiError } from '../../api/client'
+import { returnPath } from '../../lib/signinReturn'
 import { theming } from '../../lib/theming'
 import { methodTitles, type GuestFlow, type Method, type SecondFlow, type SigninLink, type SignInFlow } from './flow'
 import './signin.css'
@@ -284,9 +285,10 @@ export function SignInForm({ flow, staging, Frame, onCode, sso, notice }: { flow
 }
 
 // ssoStart is the provider's round trip, coming back to where the page is
-// (a path of this space; the server checks it again).
+// (a path of this space; the server checks it again; lib/signinReturn.ts
+// keeps one too long to carry).
 function ssoStart(): string {
-  const back = location.pathname + location.search
+  const back = returnPath()
   return '/api/v1/auth/sso/start' + (back !== '/' ? `?next=${encodeURIComponent(back)}` : '')
 }
 

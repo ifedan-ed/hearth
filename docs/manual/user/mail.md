@@ -158,7 +158,22 @@ saved". Select Discard to throw a draft away.
 
 A reply is sent from the address the message was sent to. A new message
 is sent from the selected mailbox, or from your Hearth Mail address when
-All mailboxes is selected. Use From to pick another address.
+All mailboxes is selected. A message started from an email link comes
+from your Hearth Mail address (or your first mailbox). Use From to pick
+another address.
+
+### Email links
+
+An email link (mailto:) anywhere in Hearth opens a new message in Mail:
+in a message, a contact, a file, Talk, Spaces, Notes or the Copilot's
+answers. Everything the link gives is filled in: the recipients, Cc and
+Bcc, the subject and the text, line by line. Hold Ctrl (Cmd on a Mac)
+to open it in a new tab.
+
+To have email links in other websites and programs open Hearth too,
+select Use Hearth under Email links in Mail settings and accept your
+browser's question. If you are signed out, you sign in first and the
+message is waiting.
 
 ### Formatting a message
 
@@ -265,8 +280,8 @@ Select Mail settings at the foot of Mail's navigation.
 - Writing: signatures, and the default font and size.
 - Notifications: Desktop notifications for new mail. Your browser asks
   for permission the first time.
-- Email links: Use Hearth makes Hearth open the mailto: links you click
-  in your browser.
+- Email links: Use Hearth makes your browser open email links from
+  other websites and programs in Hearth ("Email links" above).
 - Search by meaning: on or off for your mail, with each mailbox's
   progress.
 

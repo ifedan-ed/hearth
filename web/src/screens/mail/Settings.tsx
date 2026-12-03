@@ -155,7 +155,8 @@ function Main() {
           <h2 id="mail-set-links">Email links</h2>
           <div className="mail-set-row">
             <span className="mail-set-text"><span className="mail-set-name">Open email links in Hearth</span>{asked && <span className="muted">Asked</span>}</span>
-            <Button onClick={() => { registerHandler(`${location.origin}/mail`); setAsked(true) }}>Use Hearth</Button>
+            {/* Offered once: the browser keeps the answer in its own settings. */}
+            {!asked && <Button onClick={() => { registerHandler(location.origin); setAsked(true) }}>Use Hearth</Button>}
           </div>
         </section>
       )}

@@ -17,7 +17,6 @@ import {
 } from './state'
 import { withLocalRoles } from './mailboxes'
 import { dropAccountRows, openEmail, openHome, openMailbox, refreshAccount, roleMailbox, showPreloaded, useFirstScreen } from './store'
-import { composeFromMailto } from './composer'
 import { startIndexStatus } from './indexStatus'
 import { adoptServerSignatures, reloadSignatures } from './signatures'
 
@@ -30,8 +29,9 @@ let stopLive: (() => void) | null = null
 /**
  * Start from what the page (or GET /mail/boot) brought: accounts, their
  * sessions and the inboxes of the view that was open last, so the list
- * draws without a request. `params` are the address's query: a mailto:
- * handed over by the browser, a result to open, a sign-in coming back.
+ * draws without a request. `params` are the address's query: a result
+ * to open, a sign-in coming back. A message to write (/mail/compose) is
+ * the screen's, once mail has started (Mail.tsx).
  */
 export async function boot(initial: nc.MailBoot, params: URLSearchParams): Promise<void> {
   state.semanticAvailable = initial.semanticAvailable
@@ -46,9 +46,7 @@ export async function boot(initial: nc.MailBoot, params: URLSearchParams): Promi
   state.composeFont = initial.composeFont
   state.composeSize = initial.composeSize
   state.error = params.get('connectError') ?? ''
-  const mailto = params.get('mailto')
   const openRef = params.get('open')
-  const composeTo = params.get('to')
 
   for (const a of state.accounts) {
     const session = initial.sessions[a.id]
@@ -83,8 +81,6 @@ export async function boot(initial: nc.MailBoot, params: URLSearchParams): Promi
   startIndexStatus()
   // Each address's own signature on its server comes into Hearth once.
   for (const a of connectedAccounts()) void adoptServerSignatures(a)
-  if (mailto && connectedAccounts().length) composeFromMailto(mailto)
-  else if (composeTo && connectedAccounts().length) composeFromMailto(`mailto:${composeTo}`)
   if (openRef && account(openRef.split(':')[0])?.connected) void openEmail(openRef)
 }
 

@@ -7,6 +7,7 @@ import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, setHooks, type Boot } from './api/client'
 import { forgetDeviceKeys } from './lib/devicekeys'
 import { connect, disconnect, on } from './lib/events'
+import { followInApp } from './lib/mailtoLinks'
 import { Link, navigate, usePath } from './lib/router'
 import { registry } from './modules'
 import { setMailRoute, setScheduleRoute } from './people/routes'
@@ -42,6 +43,9 @@ export function Shell({ boot, setBoot }: ShellProps) {
   const [mailUnread, setMailUnread] = useState(boot.mailUnread ?? 0)
   useEffect(() => setUnreadTitle(mailUnread), [mailUnread])
   const [confirming, setConfirming] = useState<((ok: boolean) => void) | null>(null)
+  // mailto: links on every screen open Mail's composer, when the person
+  // has Mail (lib/mailtoLinks.ts); without it the browser does as usual.
+  useEffect(() => (registry.moduleFor('/mail', boot) ? followInApp() : undefined), [])
   useEffect(() => {
     setHooks({
       confirm: () => new Promise<boolean>((resolve) => setConfirming(() => resolve)),
