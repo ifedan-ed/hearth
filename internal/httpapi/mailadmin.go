@@ -1,0 +1,193 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"hearth/internal/mailadmin"
+)
+
+// Administration, Mailboxes (internal/mailadmin): Hearth Mail's domains,
+// mailboxes, groups and lists, read and written live on the mail server
+// through its management API. Reading is an admin's; every change needs
+// a fresh confirmation and is audited.
+
+type mailOverviewOutput struct{ Body mailadmin.HostedOverview }
+
+type mailDomainPath struct {
+	ID string `path:"id" maxLength:"64"`
+}
+
+type mailDomainAddInput struct {
+	Body struct {
+		Name string `json:"name" minLength:"1" maxLength:"253"`
+	}
+}
+
+type mailDomainOutput struct{ Body mailadmin.HostedDomain }
+
+type mailDomainEnableInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body struct {
+		Enabled bool `json:"enabled"`
+	}
+}
+
+type mailRecordsOutput struct{ Body mailadmin.HostedRecords }
+
+type mailContentsOutput struct{ Body mailadmin.HostedContents }
+
+type mailNewMailboxInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body mailadmin.NewHostedMailbox
+}
+
+type mailMailboxOutput struct{ Body mailadmin.HostedMailbox }
+
+type mailAccountChangeInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body mailadmin.HostedAccountChange
+}
+
+type mailPasswordInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body struct {
+		Password string `json:"password" minLength:"8" maxLength:"256"`
+	}
+}
+
+type mailNewGroupInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body mailadmin.NewHostedGroup
+}
+
+type mailGroupOutput struct{ Body mailadmin.HostedGroup }
+
+type mailMembersOutput struct {
+	Body struct {
+		Members []mailadmin.HostedMember `json:"members"`
+	}
+}
+
+type mailMembersInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body struct {
+		Members []string `json:"members" maxItems:"5000"`
+	}
+}
+
+type mailNewListInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body mailadmin.NewHostedList
+}
+
+type mailListOutput struct{ Body mailadmin.HostedList }
+
+type mailListChangeInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body mailadmin.HostedListChange
+}
+
+func (s *Server) registerMailAdmin() {
+	tags := []string{"Administration"}
+	op := func(id, method, path, summary string) huma.Operation {
+		o := huma.Operation{OperationID: id, Method: method, Path: path, Tags: tags, Summary: summary}
+		if method == http.MethodPost {
+			o.DefaultStatus = http.StatusCreated
+		}
+		return o
+	}
+	m := s.mailadmin
+
+	// Domains.
+	register(s, op("admin-mail-overview", http.MethodGet, "/admin/mail/domains", "Hearth Mail's domains, with their DKIM and DNS state"), Admin,
+		func(ctx context.Context, _ *empty) (*mailOverviewOutput, error) {
+			o, err := m.Overview(ctx)
+			return &mailOverviewOutput{Body: o}, err
+		})
+	register(s, op("admin-mail-domain-add", http.MethodPost, "/admin/mail/domains", "Add a domain to Hearth Mail"), AdminFresh,
+		func(ctx context.Context, in *mailDomainAddInput) (*mailDomainOutput, error) {
+			d, err := m.AddDomain(ctx, actor(principal(ctx)), in.Body.Name)
+			return &mailDomainOutput{Body: d}, err
+		})
+	register(s, op("admin-mail-domain-enable", http.MethodPut, "/admin/mail/domains/{id}/enabled", "Switch a domain on or off"), AdminFresh,
+		func(ctx context.Context, in *mailDomainEnableInput) (*empty, error) {
+			return &empty{}, m.SetDomainEnabled(ctx, actor(principal(ctx)), in.ID, in.Body.Enabled)
+		})
+	register(s, op("admin-mail-domain-remove", http.MethodDelete, "/admin/mail/domains/{id}", "Remove an empty domain"), AdminFresh,
+		func(ctx context.Context, in *mailDomainPath) (*empty, error) {
+			return &empty{}, m.RemoveDomain(ctx, actor(principal(ctx)), in.ID)
+		})
+	register(s, op("admin-mail-domain-records", http.MethodGet, "/admin/mail/domains/{id}/records", "The DNS records a domain needs"), Admin,
+		func(ctx context.Context, in *mailDomainPath) (*mailRecordsOutput, error) {
+			r, err := m.DomainRecords(ctx, in.ID)
+			return &mailRecordsOutput{Body: r}, err
+		})
+	register(s, op("admin-mail-domain-contents", http.MethodGet, "/admin/mail/domains/{id}/contents", "A domain's mailboxes, groups and lists"), Admin,
+		func(ctx context.Context, in *mailDomainPath) (*mailContentsOutput, error) {
+			c, err := m.Contents(ctx, in.ID)
+			return &mailContentsOutput{Body: c}, err
+		})
+
+	// Mailboxes.
+	register(s, op("admin-mail-mailbox-add", http.MethodPost, "/admin/mail/domains/{id}/mailboxes", "Make a mailbox on a domain"), AdminFresh,
+		func(ctx context.Context, in *mailNewMailboxInput) (*mailMailboxOutput, error) {
+			b, err := m.CreateMailbox(ctx, actor(principal(ctx)), in.ID, in.Body)
+			return &mailMailboxOutput{Body: b}, err
+		})
+	register(s, op("admin-mail-mailbox-change", http.MethodPut, "/admin/mail/mailboxes/{id}", "Change a mailbox's name, quota and aliases"), AdminFresh,
+		func(ctx context.Context, in *mailAccountChangeInput) (*empty, error) {
+			return &empty{}, m.UpdateMailbox(ctx, actor(principal(ctx)), in.ID, in.Body)
+		})
+	register(s, op("admin-mail-mailbox-password", http.MethodPut, "/admin/mail/mailboxes/{id}/password", "Give a mailbox a new password"), AdminFresh,
+		func(ctx context.Context, in *mailPasswordInput) (*empty, error) {
+			return &empty{}, m.SetPassword(ctx, actor(principal(ctx)), in.ID, in.Body.Password)
+		})
+	register(s, op("admin-mail-mailbox-remove", http.MethodDelete, "/admin/mail/mailboxes/{id}", "Delete a mailbox and its mail"), AdminFresh,
+		func(ctx context.Context, in *mailDomainPath) (*empty, error) {
+			return &empty{}, m.DeleteMailbox(ctx, actor(principal(ctx)), in.ID)
+		})
+
+	// Group mailboxes.
+	register(s, op("admin-mail-group-add", http.MethodPost, "/admin/mail/domains/{id}/groups", "Make a group mailbox on a domain"), AdminFresh,
+		func(ctx context.Context, in *mailNewGroupInput) (*mailGroupOutput, error) {
+			g, err := m.CreateGroup(ctx, actor(principal(ctx)), in.ID, in.Body)
+			return &mailGroupOutput{Body: g}, err
+		})
+	register(s, op("admin-mail-group-change", http.MethodPut, "/admin/mail/groups/{id}", "Change a group mailbox's name, quota and aliases"), AdminFresh,
+		func(ctx context.Context, in *mailAccountChangeInput) (*empty, error) {
+			return &empty{}, m.UpdateGroup(ctx, actor(principal(ctx)), in.ID, in.Body)
+		})
+	register(s, op("admin-mail-group-members", http.MethodGet, "/admin/mail/groups/{id}/members", "A group mailbox's members"), Admin,
+		func(ctx context.Context, in *mailDomainPath) (*mailMembersOutput, error) {
+			list, err := m.GroupMembers(ctx, in.ID)
+			out := &mailMembersOutput{}
+			out.Body.Members = list
+			return out, err
+		})
+	register(s, op("admin-mail-group-members-set", http.MethodPut, "/admin/mail/groups/{id}/members", "Set a group mailbox's members by address"), AdminFresh,
+		func(ctx context.Context, in *mailMembersInput) (*empty, error) {
+			return &empty{}, m.SetGroupMembers(ctx, actor(principal(ctx)), in.ID, in.Body.Members)
+		})
+	register(s, op("admin-mail-group-remove", http.MethodDelete, "/admin/mail/groups/{id}", "Delete a group mailbox and its mail"), AdminFresh,
+		func(ctx context.Context, in *mailDomainPath) (*empty, error) {
+			return &empty{}, m.DeleteGroup(ctx, actor(principal(ctx)), in.ID)
+		})
+
+	// Mailing lists.
+	register(s, op("admin-mail-list-add", http.MethodPost, "/admin/mail/domains/{id}/lists", "Make a mailing list on a domain"), AdminFresh,
+		func(ctx context.Context, in *mailNewListInput) (*mailListOutput, error) {
+			l, err := m.CreateList(ctx, actor(principal(ctx)), in.ID, in.Body)
+			return &mailListOutput{Body: l}, err
+		})
+	register(s, op("admin-mail-list-change", http.MethodPut, "/admin/mail/lists/{id}", "Change a mailing list's name, aliases and recipients"), AdminFresh,
+		func(ctx context.Context, in *mailListChangeInput) (*empty, error) {
+			return &empty{}, m.UpdateList(ctx, actor(principal(ctx)), in.ID, in.Body)
+		})
+	register(s, op("admin-mail-list-remove", http.MethodDelete, "/admin/mail/lists/{id}", "Delete a mailing list"), AdminFresh,
+		func(ctx context.Context, in *mailDomainPath) (*empty, error) {
+			return &empty{}, m.DeleteList(ctx, actor(principal(ctx)), in.ID)
+		})
+}

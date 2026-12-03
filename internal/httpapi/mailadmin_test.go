@@ -1,0 +1,323 @@
+package httpapi_test
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+
+	"hearth/internal/audit"
+	"hearth/internal/config"
+	"hearth/internal/mailapp"
+	"hearth/internal/mailprov"
+)
+
+// TestMailAdminNotConnected: without Hearth Mail's address and key the
+// page says so and every change is refused; people who are not admins
+// are refused before that.
+func TestMailAdminNotConnected(t *testing.T) {
+	e := newEnv(t)
+	e.user("boss", true, "")
+	e.user("pat", false, "")
+	admin := e.client()
+	must(t, admin.signin("boss", pw), 200)
+	r := must(t, admin.do("GET", "/api/v1/admin/mail/domains", nil), 200)
+	if r.body["connected"] != false || len(r.body["domains"].([]any)) != 0 || r.body["consoleUrl"] != nil {
+		t.Fatal(r.raw)
+	}
+	if r := must(t, admin.do("POST", "/api/v1/admin/mail/domains", map[string]string{"name": "example.org"}), 409); r.code() != "mail_not_connected" {
+		t.Fatal(r.raw)
+	}
+	pat := e.client()
+	must(t, pat.signin("pat", pw), 200)
+	must(t, pat.do("GET", "/api/v1/admin/mail/domains", nil), 403)
+}
+
+// TestMailAdmin: an admin's mail administration against the throwaway
+// mail server (scripts/mail-server.sh, its admin's API key): a domain of
+// its own (added, its DNS records, switched off and on, removed once
+// empty), a mailbox (made, quota, aliases that become sending
+// identities, a new password that keeps working), a group mailbox and
+// its members, a mailing list; Hearth's own mailboxes (the key's
+// account, a member's native mailbox) keep their passwords and are never
+// deleted, and their domain is never switched off. Everything made on
+// the shared server is removed, also when the test fails.
+func TestMailAdmin(t *testing.T) {
+	url, tok := os.Getenv("MAIL_TEST_JMAP_URL"), os.Getenv("MAIL_TEST_ADMIN_TOKEN")
+	if url == "" || tok == "" {
+		t.Skip("needs the throwaway mail server (scripts/mail-server.sh) with its API key")
+	}
+	e := newEnv(t, func(c *config.Config) {
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok,
+			AdminURL: "https://mail.example.org/console"}
+	})
+	ctx := context.Background()
+	e.user("boss", true, "")
+	admin := e.client()
+	must(t, admin.signin("boss", pw), 200)
+	remote := mailprov.NewClient(url, tok, nil)
+	suffix := make([]byte, 4)
+	_, _ = rand.Read(suffix)
+	dom := "adm-" + hex.EncodeToString(suffix) + ".test"
+
+	// The page's top: connected, the console's address, the server's own
+	// domain marked as Hearth's (the key's account is on it).
+	over := must(t, admin.do("GET", "/api/v1/admin/mail/domains", nil), 200)
+	if over.body["connected"] != true || over.body["consoleUrl"] != "https://mail.example.org/console" {
+		t.Fatal(over.raw)
+	}
+	if d := findBy(over.body["domains"], "name", "example.org"); d == nil || d["hearth"] != true || d["publish"] != "manual" {
+		t.Fatalf("example.org: %v", d)
+	}
+
+	// A domain of the test's own.
+	d := must(t, admin.do("POST", "/api/v1/admin/mail/domains", map[string]string{"name": " " + strings.ToUpper(dom) + " "}), 201)
+	domID := d.body["id"].(string)
+	t.Cleanup(func() { wipeDomain(t, remote, domID) })
+	if d.body["name"] != dom || d.body["enabled"] != true || d.body["dkim"] != "automatic" || d.body["dns"] != "manual" || d.body["hearth"] != false {
+		t.Fatal(d.raw)
+	}
+	t.Logf("a new domain has %v DKIM keys signing", d.body["dkimKeys"])
+	if r := must(t, admin.do("POST", "/api/v1/admin/mail/domains", map[string]string{"name": dom}), 409); r.code() != "mail_taken" {
+		t.Fatal(r.raw)
+	}
+	must(t, admin.do("POST", "/api/v1/admin/mail/domains", map[string]string{"name": "not a domain"}), 422)
+	recs := must(t, admin.do("GET", "/api/v1/admin/mail/domains/"+domID+"/records", nil), 200)
+	if mx := findBy(recs.body["records"], "type", "MX"); mx == nil || mx["name"] != dom || !strings.Contains(recs.body["zone"].(string), dom+". IN MX") {
+		t.Fatalf("records: %s", recs.raw)
+	}
+
+	// A mailbox: made, refused twice, then quota and aliases.
+	base := "/api/v1/admin/mail/domains/" + domID
+	must(t, admin.do("POST", base+"/mailboxes", map[string]any{"name": "bad name", "fullName": "", "password": "a-long-password-1", "quotaMb": 0}), 422)
+	mb := must(t, admin.do("POST", base+"/mailboxes", map[string]any{"name": "Ann", "fullName": "Ann Example", "password": "a-long-password-1", "quotaMb": 100}), 201)
+	annID, ann := mb.body["id"].(string), "ann@"+dom
+	if mb.body["address"] != ann {
+		t.Fatal(mb.raw)
+	}
+	must(t, admin.do("POST", base+"/mailboxes", map[string]any{"name": "ann", "fullName": "", "password": "a-long-password-1", "quotaMb": 0}), 409)
+	must(t, admin.do("PUT", "/api/v1/admin/mail/mailboxes/"+annID, map[string]any{"fullName": "Ann E", "quotaMb": 200, "aliases": []string{"info@elsewhere.example"}}), 422)
+	must(t, admin.do("PUT", "/api/v1/admin/mail/mailboxes/"+annID, map[string]any{"fullName": "Ann E", "quotaMb": 200, "aliases": []string{"Info@" + dom, "help@" + dom}}), 204)
+	box := findBy(must(t, admin.do("GET", base+"/contents", nil), 200).body["mailboxes"], "address", ann)
+	if box == nil || box["name"] != "Ann E" || box["quotaMb"] != float64(200) || len(box["aliases"].([]any)) != 2 || box["hearth"] != nil {
+		t.Fatalf("mailbox: %v", box)
+	}
+	// The aliases are addresses Ann may send as: the server made them
+	// identities.
+	if ids := identities(t, url, ann, "a-long-password-1"); !ids["info@"+dom] || !ids["help@"+dom] || !ids[ann] {
+		t.Fatalf("identities: %v", ids)
+	}
+	// A new password: the old one stops, the new one works.
+	must(t, admin.do("PUT", "/api/v1/admin/mail/mailboxes/"+annID+"/password", map[string]string{"password": "short"}), 422)
+	must(t, admin.do("PUT", "/api/v1/admin/mail/mailboxes/"+annID+"/password", map[string]string{"password": "a-new-password-22"}), 204)
+	if jmapStatus(url, ann, "a-new-password-22") != 200 || jmapStatus(url, ann, "a-long-password-1") == 200 {
+		t.Fatal("the new password is not the one that works")
+	}
+	// Removing an alias keeps the other.
+	must(t, admin.do("PUT", "/api/v1/admin/mail/mailboxes/"+annID, map[string]any{"fullName": "Ann E", "quotaMb": 0, "aliases": []string{"help@" + dom}}), 204)
+	box = findBy(must(t, admin.do("GET", base+"/contents", nil), 200).body["mailboxes"], "address", ann)
+	if al := box["aliases"].([]any); len(al) != 1 || al[0].(map[string]any)["address"] != "help@"+dom || box["quotaMb"] != float64(0) {
+		t.Fatalf("after: %v", box)
+	}
+
+	// A group mailbox and its members.
+	g := must(t, admin.do("POST", base+"/groups", map[string]any{"name": "ward", "fullName": "Ward", "quotaMb": 50}), 201)
+	gid := g.body["id"].(string)
+	must(t, admin.do("PUT", "/api/v1/admin/mail/groups/"+gid+"/members", map[string]any{"members": []string{"nobody@" + dom}}), 422)
+	must(t, admin.do("PUT", "/api/v1/admin/mail/groups/"+gid+"/members", map[string]any{"members": []string{ann}}), 204)
+	mem := must(t, admin.do("GET", "/api/v1/admin/mail/groups/"+gid+"/members", nil), 200).body["members"].([]any)
+	if len(mem) != 1 || mem[0].(map[string]any)["address"] != ann {
+		t.Fatalf("members: %v", mem)
+	}
+	must(t, admin.do("PUT", "/api/v1/admin/mail/groups/"+gid, map[string]any{"fullName": "Ward 4", "quotaMb": 60, "aliases": []string{"ward4@" + dom}}), 204)
+	if gr := findBy(must(t, admin.do("GET", base+"/contents", nil), 200).body["groups"], "id", gid); gr == nil || gr["name"] != "Ward 4" || gr["quotaMb"] != float64(60) {
+		t.Fatalf("group: %v", gr)
+	}
+	// A mailbox id is not a group's and the other way round.
+	must(t, admin.do("PUT", "/api/v1/admin/mail/groups/"+annID, map[string]any{"fullName": "", "quotaMb": 0, "aliases": []string{}}), 404)
+	must(t, admin.do("DELETE", "/api/v1/admin/mail/mailboxes/"+gid, nil), 404)
+
+	// A mailing list.
+	must(t, admin.do("POST", base+"/lists", map[string]any{"name": "all", "fullName": "", "recipients": []string{"Ann <x@y.org>"}}), 422)
+	l := must(t, admin.do("POST", base+"/lists", map[string]any{"name": "all", "fullName": "Everyone", "recipients": []string{ann, "outside@example.net"}}), 201)
+	lid := l.body["id"].(string)
+	must(t, admin.do("PUT", "/api/v1/admin/mail/lists/"+lid, map[string]any{"fullName": "Everyone here", "aliases": []string{"everyone@" + dom}, "recipients": []string{ann}}), 204)
+	if li := findBy(must(t, admin.do("GET", base+"/contents", nil), 200).body["lists"], "id", lid); li == nil || li["name"] != "Everyone here" || len(li["recipients"].([]any)) != 1 || len(li["aliases"].([]any)) != 1 {
+		t.Fatalf("list: %v", li)
+	}
+
+	// Not empty: not removed. Switched off and on.
+	if r := must(t, admin.do("DELETE", "/api/v1/admin/mail/domains/"+domID, nil), 409); r.code() != "mail_domain_not_empty" {
+		t.Fatal(r.raw)
+	}
+	must(t, admin.do("PUT", "/api/v1/admin/mail/domains/"+domID+"/enabled", map[string]bool{"enabled": false}), 204)
+	if d := findBy(must(t, admin.do("GET", "/api/v1/admin/mail/domains", nil), 200).body["domains"], "id", domID); d["enabled"] != false {
+		t.Fatalf("off: %v", d)
+	}
+	must(t, admin.do("PUT", "/api/v1/admin/mail/domains/"+domID+"/enabled", map[string]bool{"enabled": true}), 204)
+
+	// Hearth's own: the key's account...
+	key, err := remote.KeyAccount(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := must(t, admin.do("PUT", "/api/v1/admin/mail/mailboxes/"+key+"/password", map[string]string{"password": "a-new-password-22"}), 409); r.code() != "mail_hearth_key" {
+		t.Fatal(r.raw)
+	}
+	must(t, admin.do("DELETE", "/api/v1/admin/mail/mailboxes/"+key, nil), 409)
+	if r := must(t, admin.do("PUT", "/api/v1/admin/mail/domains/"+findBy(over.body["domains"], "name", "example.org")["id"].(string)+"/enabled", map[string]bool{"enabled": false}), 409); r.code() != "mail_domain_hearth" {
+		t.Fatal(r.raw)
+	}
+	// ... and a member's own mailbox: Ann becomes Hearth member Ann's
+	// native mailbox.
+	member := e.user("ann", false, "")
+	mu := mailapp.User{ID: member.ID, Username: member.Username}
+	native, err := e.app.Mail.SetNative(ctx, mu, url, ann, "a-new-password-22")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Mail Hearth sends for her (the Copilot's) goes out as her own
+	// address, not an alias or her group's address, though the server
+	// lists those as identities too.
+	if from, err := e.app.Mail.SenderOf(ctx, mu, native.ID); err != nil || from.Identity.Email != ann || !from.Own["help@"+dom] || !from.Own["ward@"+dom] {
+		t.Fatalf("sender: %+v %v", from, err)
+	}
+	box = findBy(must(t, admin.do("GET", base+"/contents", nil), 200).body["mailboxes"], "address", ann)
+	if h, _ := box["hearth"].(map[string]any); h == nil || h["kind"] != "member" || h["person"] != "ann" {
+		t.Fatalf("member's mailbox: %v", box)
+	}
+	if r := must(t, admin.do("PUT", "/api/v1/admin/mail/mailboxes/"+annID+"/password", map[string]string{"password": "another-password-3"}), 409); r.code() != "mail_hearth_member" {
+		t.Fatal(r.raw)
+	}
+	must(t, admin.do("DELETE", "/api/v1/admin/mail/mailboxes/"+annID, nil), 409)
+	if r := must(t, admin.do("PUT", "/api/v1/admin/mail/domains/"+domID+"/enabled", map[string]bool{"enabled": false}), 409); r.code() != "mail_domain_hearth" {
+		t.Fatal(r.raw)
+	}
+	// Its name, quota and aliases are the admin's still; Hearth's sign-in
+	// to it still works.
+	must(t, admin.do("PUT", "/api/v1/admin/mail/mailboxes/"+annID, map[string]any{"fullName": "Ann", "quotaMb": 0, "aliases": []string{}}), 204)
+	if jmapStatus(url, ann, "a-new-password-22") != 200 {
+		t.Fatal("Hearth's sign-in to the member's mailbox broke")
+	}
+	if err := e.app.Users.Delete(ctx, audit.Actor{Name: "test"}, member.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Taken down again, through the page.
+	must(t, admin.do("DELETE", "/api/v1/admin/mail/lists/"+lid, nil), 204)
+	must(t, admin.do("DELETE", "/api/v1/admin/mail/groups/"+gid, nil), 204)
+	must(t, admin.do("DELETE", "/api/v1/admin/mail/mailboxes/"+annID, nil), 204)
+	must(t, admin.do("DELETE", "/api/v1/admin/mail/domains/"+domID, nil), 204)
+	if d := findBy(must(t, admin.do("GET", "/api/v1/admin/mail/domains", nil), 200).body["domains"], "id", domID); d != nil {
+		t.Fatalf("still there: %v", d)
+	}
+	var changes int
+	if err := e.app.Pool.QueryRow(ctx, "SELECT count(*) FROM audit_log WHERE action = $1", audit.MailAdminChanged).Scan(&changes); err != nil || changes < 15 {
+		t.Fatalf("audited %d %v", changes, err)
+	}
+}
+
+// findBy is the object in a JSON list whose field has the value.
+func findBy(list any, field string, value any) map[string]any {
+	items, _ := list.([]any)
+	for _, x := range items {
+		if m, ok := x.(map[string]any); ok && m[field] == value {
+			return m
+		}
+	}
+	return nil
+}
+
+// jmapStatus is the answer to the mailbox's JMAP session with a
+// password (the throwaway server takes them: INBUXA_HTTP_BASIC_AUTH).
+func jmapStatus(base, login, password string) int {
+	req, _ := http.NewRequest("GET", base+"/jmap/session", nil)
+	req.SetBasicAuth(login, password)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0
+	}
+	res.Body.Close()
+	return res.StatusCode
+}
+
+// identities are the addresses a mailbox may send as (Identity/get).
+func identities(t *testing.T, base, login, password string) map[string]bool {
+	t.Helper()
+	// The mailbox's own account id, from its session.
+	sreq, _ := http.NewRequest("GET", base+"/jmap/session", nil)
+	sreq.SetBasicAuth(login, password)
+	sres, err := http.DefaultClient.Do(sreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sess struct {
+		PrimaryAccounts map[string]string `json:"primaryAccounts"`
+	}
+	_ = json.NewDecoder(sres.Body).Decode(&sess)
+	sres.Body.Close()
+	acct, _ := json.Marshal(sess.PrimaryAccounts["urn:ietf:params:jmap:mail"])
+	body := `{"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:mail","urn:ietf:params:jmap:submission"],"methodCalls":[["Identity/get",{"accountId":` + string(acct) + `},"i"]]}`
+	req, _ := http.NewRequest("POST", base+"/jmap/", strings.NewReader(body))
+	req.SetBasicAuth(login, password)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var r struct {
+		MethodResponses [][]json.RawMessage `json:"methodResponses"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&r); err != nil || len(r.MethodResponses) != 1 {
+		t.Fatalf("identities: %v", err)
+	}
+	var got struct {
+		List []struct {
+			Email string `json:"email"`
+		}
+	}
+	_ = json.Unmarshal(r.MethodResponses[0][1], &got)
+	out := map[string]bool{}
+	for _, i := range got.List {
+		out[strings.ToLower(i.Email)] = true
+	}
+	return out
+}
+
+// wipeDomain removes a test's domain from the shared throwaway server
+// with everything on it, whatever state a failed test left it in: the
+// next test (and the next run's) must not find it.
+func wipeDomain(t *testing.T, c *mailprov.Client, id string) {
+	ctx := context.Background()
+	var accts, keys struct{ IDs []string }
+	_ = c.Call(ctx, "x:Account/query", map[string]any{"filter": map[string]any{"domainId": id}}, &accts)
+	var lists struct {
+		List []struct {
+			ID       string `json:"id"`
+			DomainID string `json:"domainId"`
+		}
+	}
+	_ = c.Call(ctx, "x:MailingList/get", map[string]any{"ids": nil, "properties": []string{"domainId"}}, &lists)
+	for _, l := range lists.List {
+		if l.DomainID == id {
+			_ = c.Call(ctx, "x:MailingList/set", map[string]any{"destroy": []string{l.ID}}, nil)
+		}
+	}
+	if len(accts.IDs) > 0 {
+		_ = c.Call(ctx, "x:Account/set", map[string]any{"destroy": accts.IDs}, nil)
+	}
+	_ = c.Call(ctx, "x:DkimSignature/query", map[string]any{"filter": map[string]any{"domainId": id}}, &keys)
+	if len(keys.IDs) > 0 {
+		_ = c.Call(ctx, "x:DkimSignature/set", map[string]any{"destroy": keys.IDs}, nil)
+	}
+	_ = c.Call(ctx, "x:Domain/set", map[string]any{"destroy": []string{id}}, nil)
+	var left struct{ List []any }
+	if err := c.Call(ctx, "x:Domain/get", map[string]any{"ids": []string{id}, "properties": []string{"name"}}, &left); err == nil && len(left.List) > 0 {
+		t.Errorf("the test domain %s is still on the mail server", id)
+	}
+}

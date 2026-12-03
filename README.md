@@ -502,6 +502,16 @@ mailbox.
   its quota, and connected as the person's own mailbox. When the account
   is deleted the mailbox is locked and kept for the admin's number of
   days, then deleted. Needs MAIL_PROVISION_URL and its key.
+- Hearth Mail administration in Hearth (Administration, Mailboxes:
+  Domains, Mailboxes, Groups, Lists), read and written live through the
+  mail server's management API: domains with their DKIM keys, DNS
+  publishing and the DNS records they need, switched off and on, added
+  and removed; mailboxes with quota and use, aliases (which become From
+  addresses in Mail), new passwords and deletion; group mailboxes and
+  their members; mailing lists and their recipients. A Hearth member's
+  own mailbox keeps its password and is never deleted there, and its
+  domain is never switched off. The mail server's own console is one
+  link away (MAIL_ADMIN_URL).
 - A mail policy, for everyone or per group (Administration, Security;
   the strictest wins): organisation mail only, or only mailboxes on
   allowed domains, beside the person's own. The server refuses a mailbox
@@ -3092,7 +3102,8 @@ every mistake named.
 | MAIL_GOOGLE_CLIENT_ID, MAIL_GOOGLE_CLIENT_SECRET_FILE | empty | Gmail over IMAP with Google's sign-in; empty: app passwords |
 | MAIL_MICROSOFT_CLIENT_ID, MAIL_MICROSOFT_CLIENT_SECRET_FILE | empty | The same for Outlook and Microsoft 365 |
 | MAIL_ALLOW_PRIVATE_SERVERS | false | Let mailboxes live on private or loopback addresses: tests on one machine only |
-| MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: new members' mailboxes are made there (Administration, Mailboxes). Both or neither |
+| MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: new members' mailboxes are made there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
+| MAIL_ADMIN_URL | empty (no link) | The mail server's own admin console, linked from Administration, Mailboxes, Domains |
 | LITELLM_URL, LITELLM_KEY_FILE | empty (off) | The LiteLLM proxy and Hearth's key, both or neither: Dictate, the Copilot and the Office assistant, the reader's read aloud, and the content index's search by meaning |
 | QDRANT_URL, QDRANT_API_KEY_FILE | empty (off) | Hearth's Qdrant, both or neither: the vector store of the content index's search by meaning (files, notes, mail and the rest). The embedding model is chosen in Administration, Search index |
 | OFFICE_ENGINE_KEY | empty (off) | The key the office engine presents to Hearth's assistant gateway (its aiSettings provider key), at least 32 characters; empty: no assistant |

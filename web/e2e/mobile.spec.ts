@@ -1086,5 +1086,14 @@ test('settings and administration: every section', async ({ page, baseURL }, inf
     await page.goto('/admin/users')
     await page.getByRole('button', { name: /New (user|account)/ }).first().click()
   })
+  // Hearth Mail's administration (with the throwaway mail server's key):
+  // a mailbox editor as a page on a phone.
+  if (process.env.MAIL_TEST_ADMIN_TOKEN) {
+    await w.dialog('admin-mail-new-mailbox', async () => {
+      await page.goto('/admin/mailboxes')
+      await page.getByRole('tablist', { name: 'Mailboxes' }).getByRole('tab', { name: 'Mailboxes' }).click()
+      await page.getByRole('button', { name: 'New mailbox' }).click()
+    })
+  }
   w.done()
 })
