@@ -205,35 +205,25 @@ func pptx(data []byte) (string, error) {
 // isSlideNumber: notes pages often hold only the slide's number.
 func isSlideNumber(s string) bool { _, err := strconv.Atoi(strings.TrimSpace(s)); return err == nil }
 
-// xlsx: each sheet by name, one row a line, cells by tabs. Shared strings
-// are looked up; numbers are written as stored.
+// xlsx: each sheet by name, one row a line, cells by tabs in their
+// columns (grid.go: an empty cell keeps its tab, so a value stays under
+// its heading). Shared strings are looked up; numbers are written as
+// stored; empty rows are left out.
 func xlsx(data []byte) (string, error) {
-	z, err := parts(data)
+	sheets, err := xlsxGrids(data)
 	if err != nil {
 		return "", err
 	}
-	var shared []string
-	if x, err := open(z, "xl/sharedStrings.xml"); err != nil {
-		return "", err
-	} else if x != nil {
-		shared = sharedStrings(x)
-	}
-	names := sheetNames(z)
-	sheets := numbered(z, "xl/worksheets/sheet")
-	if len(sheets) == 0 {
-		return "", errNotOffice
-	}
 	var b strings.Builder
-	for i, s := range sheets {
-		x, err := open(z, s)
-		if err != nil {
-			return "", err
+	for _, sh := range sheets {
+		b.WriteString("--- " + sh.Name + " ---\n")
+		for _, row := range sh.Rows {
+			line := strings.Join(row, "\t")
+			if strings.TrimSpace(line) != "" {
+				b.WriteString(line + "\n")
+			}
 		}
-		name := "Sheet " + strconv.Itoa(i+1)
-		if i < len(names) {
-			name = names[i]
-		}
-		b.WriteString("--- " + name + " ---\n" + sheetText(x, shared) + "\n")
+		b.WriteString("\n")
 	}
 	return b.String(), nil
 }
@@ -294,66 +284,6 @@ func sheetNames(z *zip.Reader) []string {
 				if a.Name.Local == "name" {
 					out = append(out, a.Value)
 				}
-			}
-		}
-	}
-}
-
-// sheetText is one worksheet: a line per row, a tab between cells.
-func sheetText(data []byte, shared []string) string {
-	d := xml.NewDecoder(bytes.NewReader(data))
-	d.Strict = false
-	var b strings.Builder
-	var row []string
-	cellType, val := "", ""
-	inV, inT := false, false
-	for {
-		tok, err := d.Token()
-		if err != nil {
-			return b.String()
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			switch t.Name.Local {
-			case "row":
-				row = row[:0]
-			case "c":
-				cellType, val = "", ""
-				for _, a := range t.Attr {
-					if a.Name.Local == "t" {
-						cellType = a.Value
-					}
-				}
-			case "v":
-				inV = true
-			case "t":
-				inT = true
-			}
-		case xml.EndElement:
-			switch t.Name.Local {
-			case "v":
-				inV = false
-			case "t":
-				inT = false
-			case "c":
-				if cellType == "s" {
-					if n, err := strconv.Atoi(strings.TrimSpace(val)); err == nil && n >= 0 && n < len(shared) {
-						val = shared[n]
-					}
-				}
-				row = append(row, val)
-			case "row":
-				// Trailing empty cells carry nothing.
-				for len(row) > 0 && strings.TrimSpace(row[len(row)-1]) == "" {
-					row = row[:len(row)-1]
-				}
-				if len(row) > 0 {
-					b.WriteString(strings.Join(row, "\t") + "\n")
-				}
-			}
-		case xml.CharData:
-			if inV || inT {
-				val += string(t)
 			}
 		}
 	}

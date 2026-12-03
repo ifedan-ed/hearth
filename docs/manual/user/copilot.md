@@ -131,7 +131,8 @@ out.
   are drawn in the chat and saved as SVG files in your Copilot folder. Ask for a PNG
   or another folder, and confirm.
 - Charts from your data: "chart sales by region from /Reports/sales.csv"
-  draws a chart from a CSV or TSV file and saves it as an SVG file in
+  draws a chart from a CSV or TSV file, or from a sheet of an Excel or
+  OpenDocument spreadsheet ("from the Sales sheet of budget.xlsx") and saves it as an SVG file in
   your Copilot folder. The numbers are read from the file itself; rows
   with the same category can be summed, averaged or counted.
 - Interactive pages: "make a quiz on ...", "make a loan calculator" or
