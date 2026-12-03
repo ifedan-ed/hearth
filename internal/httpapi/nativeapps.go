@@ -178,6 +178,28 @@ type nativeInfoOutput struct {
 
 var errBadNext = fault.New(422, "invalid", "next must be a path of this space")
 
+// appHandoffInput asks for a code that signs another app in.
+type appHandoffInput struct {
+	Body struct {
+		Client     string `json:"client" enum:"talk" doc:"The app to sign in"`
+		DeviceName string `json:"deviceName" maxLength:"100" doc:"The device's name, shown in the person's sessions"`
+		Platform   string `json:"platform" enum:"ios,ipados,macos,android"`
+	}
+}
+
+type appHandoffOutput struct {
+	Body struct {
+		Code      string `json:"code"`
+		ExpiresIn int    `json:"expiresIn" doc:"Seconds the code waits to be exchanged"`
+	}
+}
+
+type appHandoffExchangeInput struct {
+	Body struct {
+		Code string `json:"code" maxLength:"64"`
+	}
+}
+
 func (s *Server) registerNativeApps() {
 	tags := []string{"Native apps"}
 	register(s, huma.Operation{OperationID: "apps-native", Method: http.MethodGet, Path: "/apps/native", Tags: tags,
@@ -206,6 +228,35 @@ func (s *Server) registerNativeApps() {
 			out := &webTicketOutput{}
 			out.Body.Ticket, out.Body.ExpiresIn = ticket, int(auth.WebTicketTTL.Seconds())
 			return out, nil
+		})
+
+	register(s, huma.Operation{OperationID: "app-handoff", Method: http.MethodPost, Path: "/auth/app-handoff", Tags: []string{"Sign-in"},
+		DefaultStatus: http.StatusCreated, Summary: "A one-time code that signs another Hearth app in on this device",
+		Description: "Only the Hearth app's own session (Bearer, X-Hearth-Client: app), never one handed off itself. The code works once, " +
+			"within expiresIn seconds, at POST /api/v1/auth/app-handoff/exchange, and makes a session of that app's own, which ends " +
+			"when this one ends. Recorded in the audit log."}, AppSession,
+		func(ctx context.Context, in *appHandoffInput) (*appHandoffOutput, error) {
+			code, err := s.auth.AppHandoff(ctx, principal(ctx).Session, in.Body.Client, in.Body.DeviceName, in.Body.Platform)
+			if err != nil {
+				return nil, err
+			}
+			out := &appHandoffOutput{}
+			out.Body.Code, out.Body.ExpiresIn = code, int(auth.AppHandoffTTL.Seconds())
+			return out, nil
+		})
+
+	register(s, huma.Operation{OperationID: "app-handoff-exchange", Method: http.MethodPost, Path: "/auth/app-handoff/exchange", Tags: []string{"Sign-in"},
+		Summary: "Another Hearth app signs in with a handoff code",
+		Description: "From the app the code was made for (X-Hearth-Client: app; a browser gets 403 app_only). Answers as a sign-in does, " +
+			"with a new app session of its own (its token in the body). A code that is unknown, used or expired, or whose session ended, " +
+			"answers 401 handoff_refused. Recorded in the audit log."}, Public,
+		func(ctx context.Context, in *appHandoffExchangeInput) (*signinOutput, error) {
+			res, err := s.auth.ExchangeAppHandoff(ctx, clientOf(ctx), in.Body.Code)
+			countSignin("app_handoff", err)
+			if err != nil {
+				return nil, err
+			}
+			return s.signedIn(ctx, res)
 		})
 
 	register(s, huma.Operation{OperationID: "web-ticket-exchange", Method: http.MethodPost, Path: "/auth/web-ticket/exchange", Tags: []string{"Sign-in"},

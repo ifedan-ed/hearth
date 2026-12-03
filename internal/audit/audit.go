@@ -25,7 +25,12 @@ const (
 	SecondFactorFail = "signin.second_factor_failed"
 	// WebViewFromApp: the native app opened a web screen signed in, with
 	// a one-time ticket (internal/auth, webticket.go).
-	WebViewFromApp    = "signin.web_view_from_app"
+	WebViewFromApp = "signin.web_view_from_app"
+	// AppHandoffMade: an app session made a code to sign another app in
+	// (Hearth Talk by Hearth; internal/auth, handoff.go);
+	// AppFromHandoff: that app signed in with it.
+	AppHandoffMade    = "signin.app_handoff"
+	AppFromHandoff    = "signin.app_from_handoff"
 	PasswordChanged   = "security.password_changed"
 	PasswordConfirmed = "security.password_confirmed"
 	TOTPEnabled       = "security.totp_enabled"

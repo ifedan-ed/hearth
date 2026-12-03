@@ -201,6 +201,13 @@ The apps stay signed in while they are used. An app's sign-in ends only:
 
 Each app shows in the person's Sessions list.
 
+Hearth Talk, the separate chat and calls app, is signed in by the Hearth
+app on the same phone: the person signs in once. Talk's sign-in shows in
+the Sessions list as its own row, marked as Talk's. Signing the Hearth app
+out, or ending its session from the list, also signs Talk out; signing
+Talk out leaves the Hearth app signed in. Each hand-off is in the audit
+log.
+
 ## Sending push notifications
 
 Notifications reach phones as push notifications, sent straight from

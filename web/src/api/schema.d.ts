@@ -1960,6 +1960,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/app-handoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A one-time code that signs another Hearth app in on this device
+         * @description Only the Hearth app's own session (Bearer, X-Hearth-Client: app), never one handed off itself. The code works once, within expiresIn seconds, at POST /api/v1/auth/app-handoff/exchange, and makes a session of that app's own, which ends when this one ends. Recorded in the audit log.
+         */
+        post: operations["app-handoff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/app-handoff/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Another Hearth app signs in with a handoff code
+         * @description From the app the code was made for (X-Hearth-Client: app; a browser gets 403 app_only). Answers as a sign-in does, with a new app session of its own (its token in the body). A code that is unknown, used or expired, or whose session ended, answers 401 handoff_refused. Recorded in the audit log.
+         */
+        post: operations["app-handoff-exchange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/confirm": {
         parameters: {
             query?: never;
@@ -13465,6 +13505,28 @@ export interface components {
             name: string;
             path: string;
         };
+        AppHandoffExchangeInputBody: {
+            code: string;
+        };
+        AppHandoffInputBody: {
+            /**
+             * @description The app to sign in
+             * @enum {string}
+             */
+            client: "talk";
+            /** @description The device's name, shown in the person's sessions */
+            deviceName: string;
+            /** @enum {string} */
+            platform: "ios" | "ipados" | "macos" | "android";
+        };
+        AppHandoffOutputBody: {
+            code: string;
+            /**
+             * Format: int64
+             * @description Seconds the code waits to be exchanged
+             */
+            expiresIn: number;
+        };
         AppPassword: {
             /** Format: date-time */
             createdAt: string;
@@ -19935,9 +19997,12 @@ export interface components {
         };
         SessionInfo: {
             app: boolean;
+            client?: string;
             /** Format: date-time */
             createdAt: string;
             current: boolean;
+            device?: string;
+            from?: string;
             id: string;
             ip: string;
             /** Format: date-time */
@@ -26864,6 +26929,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppReportOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "app-handoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppHandoffInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppHandoffOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "app-handoff-exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppHandoffExchangeInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Boot"];
                 };
             };
             /** @description Error */
