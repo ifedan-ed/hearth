@@ -52,6 +52,10 @@ type Props = {
   onStop: () => void
   // writing: an answer is being written (Send becomes Stop).
   writing: boolean
+  // settled: the last answer is in the chat as the server keeps it (its
+  // words end a moment before): a queued question waits for this, so it
+  // follows that answer rather than the chat as it was.
+  settled: boolean
   disabled?: boolean
   offline?: boolean
   // dropZone: where dropped files are taken (the whole chat column).
@@ -69,7 +73,7 @@ type Props = {
 
 let drafts = 0
 
-export function Composer({ onSend, onStop, writing, disabled, offline, dropZone, branching, onUnbranch, onEditLast, autoFocus, field: given }: Props) {
+export function Composer({ onSend, onStop, writing, settled, disabled, offline, dropZone, branching, onUnbranch, onEditLast, autoFocus, field: given }: Props) {
   // hasText: the field holds more than spaces (its text is the field's).
   const [hasText, setHasText] = useState(false)
   const [files, setFiles] = useState<Draft[]>([])
@@ -179,12 +183,12 @@ export function Composer({ onSend, onStop, writing, disabled, offline, dropZone,
     }
     kept.files.forEach((f) => f.local && URL.revokeObjectURL(f.local))
   }
-  // The answer ended: the queued question goes now.
+  // The answer ended and is settled in the chat: the queued question goes now.
   useEffect(() => {
-    if (writing || !queued) return
+    if (writing || !settled || !queued) return
     setQueued(null)
     void ask(queued.q, queued.kept)
-  }, [writing, queued])
+  }, [writing, settled, queued])
 
   const touch = useRef(touchScreen())
   const key = (e: KeyboardEvent<HTMLTextAreaElement>) => {
