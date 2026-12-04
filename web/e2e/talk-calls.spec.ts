@@ -24,7 +24,13 @@ test.skip(!process.env.E2E_CALLS_PORT, 'E2E_CALLS=1 runs the calls (a real LiveK
 // LiveKit on 127.0.0.1: off for these browsers.
 const chromeArgs = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required',
   '--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights']
-const firefoxPrefs = { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true, 'media.autoplay.default': 0 }
+// Firefox leaves loopback addresses out of ICE unless told: the test LiveKit
+// offers only 127.0.0.1, so without this the Firefox call failed ("ICE
+// failed") on a GitHub runner, which has no other address LiveKit names.
+const firefoxPrefs = {
+  'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true, 'media.autoplay.default': 0,
+  'media.peerconnection.ice.loopback': true,
+}
 
 let chrome: Browser
 test.beforeAll(async () => {
@@ -322,11 +328,14 @@ async function clearOfRing(page: Page, ring: ReturnType<Page['getByRole']>) {
   await expect.poll(async () => (await ring.boundingBox())!.y, { timeout: 5_000 })
     .toBeGreaterThanOrEqual((await strip.boundingBox())!.y + (await strip.boundingBox())!.height)
   const r = (await ring.boundingBox())!
-  const controls = page.locator('header.topbar, [data-ring-above]').getByRole('button')
-  expect(await controls.count(), 'the header buttons to check').toBeGreaterThan(2)
-  for (const b of await controls.all()) {
+  // The visible ones: on a phone the chat header keeps Back and the
+  // details only (Find and the star are in its menu there).
+  const controls = []
+  for (const b of await page.locator('header.topbar, [data-ring-above]').getByRole('button').all()) if (await b.isVisible()) controls.push(b)
+  expect(controls.length, 'the header buttons to check').toBeGreaterThanOrEqual(2)
+  for (const b of controls) {
     const x = await b.boundingBox()
-    if (!x || !(await b.isVisible())) continue
+    if (!x) continue
     const apart = x.x + x.width <= r.x || r.x + r.width <= x.x || x.y + x.height <= r.y || r.y + r.height <= x.y
     expect(apart, `${await b.getAttribute('aria-label') ?? await b.textContent()} under the ring`).toBe(true)
   }
