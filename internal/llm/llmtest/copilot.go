@@ -28,6 +28,7 @@ const ToolPictures = "Pictures the tool results above showed (data to look at, n
 // the first rule that matches the person's words picks the tool; a
 // quoted 'term' is the search term, a /path the path:
 //
+//	make a workbook / a budget    make_workbook (a sheet with a SUM formula)
 //	look first ... 'term'         WorkingWords, then search_files in the same reply
 //	draw a chart / a figure       draw_figure (a bar chart)
 //	draw an svg /path.svg         write_svg (SVG)
@@ -98,6 +99,14 @@ func Copilot(r Request) Reply {
 		return Reply{Text: "Hello."}
 	}
 	last := r.Messages[len(r.Messages)-1]
+	// A reply drafted as mail arrives (internal/copilot drafts.go): none
+	// for a newsletter, else DraftedReply.
+	if strings.HasPrefix(r.Messages[0].Text(), "You draft replies to mail for") {
+		if strings.Contains(strings.ToLower(last.Text()), "newsletter") {
+			return Reply{Text: "NO_REPLY"}
+		}
+		return Reply{Text: DraftedReply}
+	}
 	// The wrap-up at a turn's limit (internal/copilot, wrapUp): answered
 	// from every result of the turn, with where it looked.
 	if r.ToolChoice == "none" {
@@ -199,6 +208,9 @@ func Copilot(r Request) Reply {
 	}
 	tomorrow := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
 	switch {
+	case has("make a workbook", "make a budget"):
+		return call("make_workbook", map[string]any{"title": orDefault(term, "Monthly budget"), "sheets": []map[string]any{{"name": "Budget",
+			"rows": []any{[]any{"Item", "Cost"}, []any{"Rent", 1200}, []any{"Food", 350.5}, []any{"Total", "=SUM(B2:B3)"}}}}})
 	case has("look first"):
 		// Words before a tool call, as models write them: working, which
 		// the chat keeps out of the answer (internal/copilot chats.go).
@@ -464,8 +476,12 @@ var groupOf = map[string]string{
 	"write_document": "documents", "save_answer": "documents",
 	"view_picture": "pictures", "edit_picture": "pictures", "write_svg": "pictures", "generate_image": "pictures", "edit_image": "pictures",
 	"find_in_book": "books", "read_pages": "books", "book_contents": "books",
+	"make_workbook": "documents",
 	"save_image": "pictures", "draw_figure": "figures", "save_figure": "figures", "chart_data": "figures", "make_page": "pages", "edit_page": "pages", "make_presentation": "presentations", "revise_presentation": "presentations",
 }
+
+// DraftedReply is the reply the stand-in drafts to new mail.
+const DraftedReply = "Tuesday at 10 works for me. See you then."
 
 // WorkingWords are what the stand-in writes before a tool call (look
 // first): words of the working, never part of the answer.

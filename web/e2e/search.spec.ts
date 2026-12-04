@@ -171,7 +171,7 @@ test('mail is in the one index, listed once in the header and opened in Mail', a
 
   // Cy switches the search of their mail off in Settings, Search: gone at once.
   await page.goto('/settings/search')
-  const mail = page.getByRole('switch', { name: 'Mail' })
+  const mail = page.getByRole('switch', { name: 'Mail', exact: true })
   await expect(mail).toHaveAttribute('aria-checked', 'true')
   await shot(page, info, 'search-06-settings-mail')
   await mail.click()

@@ -28,6 +28,10 @@ You can open the Copilot in two ways:
 The answer is written as it comes, already formatted. Click Stop (or
 press Esc) to end it early; what was written so far is kept.
 
+You can write your next question while an answer is being written. Send
+puts it in a queue, shown above the field, and it is sent as soon as the
+answer ends. Click the cross on it to take it back.
+
 General questions are answered from the model's own knowledge. Your own
 files, mail and the rest are used only when the question is about them,
 for example "my files", "this folder", a file you name or attach, or
@@ -122,6 +126,8 @@ out.
   appears within seconds, then each slide. Ask for changes in the chat
   ("make slide 4 a timeline", "take out slide 6"). Click Save to Files,
   then Open in Office, or Download.
+- Workbooks: "make a budget for my trip as a spreadsheet" makes an Excel
+  workbook with sheets and formulas and saves it in your Copilot folder.
 - Reports: "write a report on ..." makes a Word document with numbered
   headings, tables, figures and references.
 - Infographics: "make an infographic of ..." makes a poster you can save
@@ -248,6 +254,22 @@ Go to Settings > Copilot:
 - Read answers aloud and Voice: the voice for Read aloud.
 - Uses: whether the Copilot may use your Mail, Files, Calendar, contacts
   and tasks, and Notes. Each is on until you switch it off.
+- Draft replies to new mail: see "Replies waiting in Drafts" below. Off
+  until you switch it on.
+
+### Replies waiting in Drafts
+
+With Draft replies to new mail on, the Copilot reads each new message
+that reaches your inbox. When it needs an answer from you, a short reply
+waits in Drafts, addressed to the sender and in the same conversation,
+when you open the message. Newsletters, notifications, mailing lists and
+mail from no-reply addresses get none.
+
+Nothing is sent: open the draft, change what you want and send it, or
+delete it. Where the Copilot cannot know something, such as a time, it
+leaves a gap in square brackets for you to fill.
+
+> Note: Only mail that arrives after you switch it on gets a draft.
 
 Each change applies from your next question.
 

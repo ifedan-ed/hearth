@@ -266,6 +266,8 @@ function detail(r: Row): string {
     const checked = rep.filesChecked as number | undefined
     return checked !== undefined ? `${rep.tables ?? 0} tables · ${rep.filesMatched ?? 0}/${checked} files` : ''
   }
+  // A restore of calendars and contacts makes collections, not a folder.
+  if (rep.collections !== undefined) return `${rep.collections} calendars and address books · ${rep.items ?? 0} items`
   const files = rep.files as number | undefined
   return files !== undefined ? `${files} files · ${rep.folder ?? ''}` : ''
 }

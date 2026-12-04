@@ -14,7 +14,9 @@ import (
 
 const syncUsage = "usage: hearth sync new-epoch\n" +
 	"       hearth sync status\n" +
-	"       hearth sync changes --user NAME --mount ID [--cursor C] [--limit N]"
+	"       hearth sync changes --user NAME --mount ID [--cursor C] [--limit N]\n" +
+	"       hearth sync intents\n" +
+	"       hearth sync settle --intent ID [--drop]"
 
 // syncCommand is the sync feed's upkeep and checks (internal/changes):
 //
@@ -27,6 +29,12 @@ const syncUsage = "usage: hearth sync new-epoch\n" +
 //	changes    one mount's feed as a person sees it, from a cursor or from
 //	           a fresh listing's cursor when none is given: the check a
 //	           deploy runs with a temporary account, printing JSON
+//	intents    the file operations recovery cannot finish (their places
+//	           answer 503), tried once more, with why and the paths in the
+//	           primary store to look at, as JSON (docs/sync-server.md 12)
+//	settle     one of them: tried again once what stopped it is put
+//	           right, or with --drop given up after the bytes are put back
+//	           where its rows say they are
 func syncCommand(args []string) error {
 	if len(args) == 0 {
 		return errors.New(syncUsage)
@@ -61,6 +69,21 @@ func syncCommand(args []string) error {
 		return printJSON(st)
 	case "changes":
 		return syncChanges(ctx, args[1:])
+	case "intents":
+		a, err := openApp(ctx)
+		if a != nil {
+			defer a.Close()
+		}
+		if err != nil {
+			return err
+		}
+		stuck, err := a.Files.StuckIntents(ctx)
+		if err != nil {
+			return err
+		}
+		return printJSON(stuck)
+	case "settle":
+		return syncSettle(ctx, args[1:])
 	}
 	return errors.New(syncUsage)
 }
@@ -114,4 +137,33 @@ func printJSON(v any) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
+}
+
+// syncSettle is `hearth sync settle --intent ID [--drop]`.
+func syncSettle(ctx context.Context, args []string) error {
+	fl := flag.NewFlagSet("sync settle", flag.ContinueOnError)
+	id := fl.Int64("intent", 0, "the operation's id, as `hearth sync intents` lists it (required)")
+	drop := fl.Bool("drop", false, "give the operation up: only after putting its bytes back where its rows say they are")
+	if err := fl.Parse(args); err != nil {
+		return err
+	}
+	if *id <= 0 || fl.NArg() > 0 {
+		return errors.New(syncUsage)
+	}
+	a, err := openApp(ctx)
+	if a != nil {
+		defer a.Close()
+	}
+	if err != nil {
+		return err
+	}
+	if err := a.Files.SettleIntent(ctx, *id, *drop); err != nil {
+		return err
+	}
+	if *drop {
+		fmt.Printf("operation %d given up; its places answer again\n", *id)
+	} else {
+		fmt.Printf("operation %d finished\n", *id)
+	}
+	return nil
 }

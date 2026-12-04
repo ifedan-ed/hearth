@@ -77,6 +77,20 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
   await finished(/^Restore test · /, tests)
   await shot(page, info, 'backups-2-history')
 
+  // A restore needs a recent sign-in (CONFIRM_MINUTES is 1 in the test
+  // server): on a slow machine the minute has passed when one is asked
+  // for, and the password is asked again over the dialog, which stays
+  // open until the restore is queued.
+  const prompt = page.getByRole('dialog', { name: 'Confirm your password' })
+  const confirmIfAsked = async () => {
+    await expect.poll(async () => (await prompt.isVisible()) || !(await dialog.isVisible()), { timeout: 30_000 }).toBe(true)
+    if (await prompt.isVisible()) {
+      await prompt.getByLabel('Password').fill(adminPassword())
+      await prompt.getByRole('button', { name: 'Confirm' }).click()
+      await expect(dialog).toBeHidden()
+    }
+  }
+
   // Restore the person's Reports folder into their own files.
   await page.getByRole('button', { name: 'Restore files' }).click()
   const dialog = page.getByRole('dialog', { name: 'Restore files' })
@@ -87,6 +101,7 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
   await shot(page, info, 'backups-3-restore')
   const restores = await before(/^Restore · /)
   await dialog.getByRole('button', { name: 'Restore Reports' }).click()
+  await confirmIfAsked()
   await finished(/^Restore · /, restores)
 
   // The person finds the folder beside their own, the files in it.
@@ -107,7 +122,10 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
   await shot(page, info, 'backups-4-restore-calendars')
   const pimRestores = await before(/^Restore · /)
   await dialog.getByRole('button', { name: 'Restore calendars and contacts' }).click()
+  await confirmIfAsked()
   await finished(/^Restore · /, pimRestores)
+  await expect(rows(/^Restore · /).first()).toContainText('calendars and address books')
+  await shot(page, info, 'backups-5-restored-calendars')
   const colls = ((await (await ctx.get('/api/v1/pim/collections')).json()).collections as { name: string, kind: string }[])
   expect(colls.filter((c) => /^Personal \(backup \d{4}-\d{2}-\d{2}\)$/.test(c.name)), colls.map((c) => c.name).join(', ')).toHaveLength(1)
   expect(colls.filter((c) => c.kind === 'addressbook')).toHaveLength(2)

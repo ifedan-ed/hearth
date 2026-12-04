@@ -164,7 +164,9 @@ throwaway places:
 - a twelfth of the repository's data, read and checked, so the whole
   repository is read about every three months.
 
-Administrators get a notification when a backup or a restore test fails.
+Administrators get a notification and an email (to the address on their
+account, when the server's outgoing mail is set up) when a backup or a
+restore test fails.
 
 ## Restoring files for one person
 

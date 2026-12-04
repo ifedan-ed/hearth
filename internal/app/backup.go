@@ -23,7 +23,9 @@ func (a *App) openBackup(box *secretbox.Box) {
 	a.Backup = backup.New(backup.Deps{Pool: a.Pool, Box: box, Keyring: a.Keyring, Files: a.Files, Jobs: a.Jobs, Notes: a.notes,
 		PIM: a.PIM, Log: a.Log, Config: cfg.Backup, MasterKey: cfg.MasterKey, DatabaseURL: cfg.DatabaseURL, Zone: cfg.Jobs.TimeZone,
 		Release: observe.Release(),
-		Admins:  func(ctx context.Context) ([]int64, error) { return store.New(a.Pool).ActiveAdminIDs(ctx) }})
+		Admins:  func(ctx context.Context) ([]int64, error) { return store.New(a.Pool).ActiveAdminIDs(ctx) },
+		Mailer:  a.Mailer, Origin: cfg.Origin(),
+		AdminEmails: func(ctx context.Context) ([]string, error) { return store.New(a.Pool).DigestAdminEmails(ctx) }})
 	DeclareBackupParts(a.Backup, cfg, a.Pool, a.KV)
 	a.Backup.Register()
 	// Personal backups: each person's copies to their own storage; their
