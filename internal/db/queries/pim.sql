@@ -1,8 +1,12 @@
 -- Calendars, address books and tasks (internal/pim).
 
 -- name: CreateCollection :one
+-- An address already taken returns no row (pgx.ErrNoRows) instead of a
+-- unique violation: two first requests of a new account both making its
+-- Personal calendar is ordinary, not an error worth Postgres' log.
 INSERT INTO pim_collections (owner_id, kind, uri, name, description, color, sort_order, timezone, components, source_url, refresh_seconds)
 VALUES (@owner_id, @kind, @uri, @name, @description, @color, @sort_order, @timezone, @components::text[], @source_url, @refresh_seconds)
+ON CONFLICT (owner_id, kind, uri) DO NOTHING
 RETURNING *;
 
 -- name: GetCollection :one

@@ -67,10 +67,10 @@ func hasGuests(cal *ical.Calendar, org string) bool {
 // BeforeStore is the pim Guard. On an organizer's event it fills in what
 // scheduling needs (ORGANIZER when missing, SEQUENCE when the event
 // changed, DTSTAMP, SCHEDULE-STATUS per attendee); on an attendee's copy
-// it refuses changes that are not theirs to make. A migrated copy is
-// stored untouched (pim.OriginMigration).
+// it refuses changes that are not theirs to make. A migrated copy or an
+// imported file is stored untouched (pim.Silent).
 func (s *Service) BeforeStore(ctx context.Context, actor pim.User, coll pim.Collection, old *pim.Object, data []byte, origin string) ([]byte, error) {
-	if origin == originScheduling || origin == originSubscription || origin == "move" || origin == pim.OriginMigration ||
+	if origin == originScheduling || origin == originSubscription || origin == "move" || pim.Silent(origin) ||
 		coll.Kind != pim.KindCalendar {
 		return data, nil
 	}

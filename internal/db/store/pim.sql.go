@@ -264,6 +264,7 @@ const createCollection = `-- name: CreateCollection :one
 
 INSERT INTO pim_collections (owner_id, kind, uri, name, description, color, sort_order, timezone, components, source_url, refresh_seconds)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[], $10, $11)
+ON CONFLICT (owner_id, kind, uri) DO NOTHING
 RETURNING id, owner_id, kind, uri, name, description, color, sort_order, timezone, components, sync_token, source_url, refresh_seconds, refreshed_at, refresh_error, publish_token, created_at, updated_at, task_sections
 `
 
@@ -282,6 +283,9 @@ type CreateCollectionParams struct {
 }
 
 // Calendars, address books and tasks (internal/pim).
+// An address already taken returns no row (pgx.ErrNoRows) instead of a
+// unique violation: two first requests of a new account both making its
+// Personal calendar is ordinary, not an error worth Postgres' log.
 func (q *Queries) CreateCollection(ctx context.Context, arg CreateCollectionParams) (PimCollection, error) {
 	row := q.db.QueryRow(ctx, createCollection,
 		arg.OwnerID,

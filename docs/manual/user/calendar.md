@@ -93,6 +93,10 @@ To import, select Import at the foot of the navigation, or Import in a
 calendar's Actions. Choose an .ics file and the calendar to put the
 events Into.
 
+An import sends nothing: attendees of a meeting you organize are not
+invited, and organizers of a meeting you were invited to get no answer.
+Reminders still ahead ring as usual.
+
 To export, select Export in a calendar's Actions. Hearth downloads the
 calendar as one .ics file.
 
