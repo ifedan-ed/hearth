@@ -218,6 +218,8 @@ func TestSpaceCommentsModeration(t *testing.T) {
 		must(t, ad.do("PUT", "/api/v1/admin/moderation", bad), 200)
 	})
 	t.Run("allow, hold, refuse", func(t *testing.T) {
+		// Milo already has notices (the news post was published); count from here.
+		before := w.unread(t, w.member)
 		must(t, post(w.visitor, "Lovely idea"), 201)
 		held := must(t, post(w.visitor, "@milo cheap "+llmtest.HoldWord, w.memberID), 201)
 		if held.body["held"] != true {
@@ -244,7 +246,7 @@ func TestSpaceCommentsModeration(t *testing.T) {
 				t.Errorf("held comment shown: %v, want %v", found, want)
 			}
 		}
-		if w.unread(t, w.member) != 0 {
+		if w.unread(t, w.member) != before {
 			t.Fatal("a held comment's mention was told")
 		}
 		// The queue: the space's managers and the admins.
@@ -262,7 +264,7 @@ func TestSpaceCommentsModeration(t *testing.T) {
 		must(t, w.member.do("POST", "/api/v1/space-comments/"+id+"/review", map[string]any{"approve": true}), 404)
 		must(t, w.owner.do("POST", "/api/v1/space-comments/"+id+"/review", map[string]any{"approve": true}), 204)
 		must(t, w.owner.do("POST", "/api/v1/space-comments/"+id+"/review", map[string]any{"approve": true}), 409)
-		if w.unread(t, w.member) != 1 {
+		if w.unread(t, w.member) != before+1 {
 			t.Fatal("the approved comment's mention was not told")
 		}
 		// An admin rejects one from Administration.
