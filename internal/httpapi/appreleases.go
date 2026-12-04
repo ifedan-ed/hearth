@@ -68,7 +68,18 @@ type releasesOutput struct {
 }
 
 type releasePlatformInput struct {
-	Platform string `path:"platform" enum:"android,ios"`
+	Platform string `path:"platform" enum:"android,ios,windows,macos,linux"`
+}
+
+// desktopRelease is a request for a desktop platform's manifest or for a
+// file in a desktop platform's folder: what a sync token may read here
+// (DeviceOrDesktopSync). It is decided from the path alone, before the
+// handler runs; the file must still be one index.json lists.
+func desktopRelease(ctx huma.Context) bool {
+	if p := ctx.Param("platform"); p != "" {
+		return appreleases.Desktop(p)
+	}
+	return appreleases.DesktopFile(ctx.Param("path"))
 }
 
 type releaseLatestOutput struct {
@@ -114,9 +125,10 @@ func (s *Server) registerAppReleases() {
 		})
 
 	register(s, huma.Operation{OperationID: "native-release-latest", Method: http.MethodGet, Path: "/apps/native/releases/{platform}/latest", Tags: tags,
-		Summary:     "The in-app updater's signed manifest for a platform",
-		Description: "The manifest is passed on byte for byte; the app checks the signature with its built-in public key. 404 when the platform has none."},
-		Device,
+		Summary: "The in-app updater's signed manifest for a platform",
+		Description: "The manifest is passed on byte for byte; the app checks the signature with its built-in public key. 404 when the platform has none. " +
+			"A sync device's token reads the desktop platforms' (windows, macos, linux) and no other."},
+		DeviceOrDesktopSync,
 		func(ctx context.Context, in *releasePlatformInput) (*releaseLatestOutput, error) {
 			m, sig, err := s.releases.Manifest(in.Platform)
 			if err != nil {
@@ -128,10 +140,11 @@ func (s *Server) registerAppReleases() {
 		})
 
 	register(s, huma.Operation{OperationID: "native-release-download", Method: http.MethodGet, Path: "/apps/native/release-files/{path...}", Tags: tags,
-		Summary:     "A native app build (Range supported)",
-		Description: "Only a path index.json lists; any other is 404. An .apk is application/vnd.android.package-archive, an .ipa application/octet-stream.",
-		Responses:   map[string]*huma.Response{"200": {Description: "The build's bytes"}, "206": {Description: "A range of them"}}},
-		Device,
+		Summary: "A native app build (Range supported)",
+		Description: "Only a path index.json lists; any other is 404. An .apk is application/vnd.android.package-archive, an .ipa and a desktop build application/octet-stream. " +
+			"A sync device's token reads only files under windows/, macos/ and linux/.",
+		Responses: map[string]*huma.Response{"200": {Description: "The build's bytes"}, "206": {Description: "A range of them"}}},
+		DeviceOrDesktopSync,
 		func(ctx context.Context, in *releaseFileInput) (*huma.StreamResponse, error) {
 			r, err := s.releases.Find(in.Path)
 			if err != nil {

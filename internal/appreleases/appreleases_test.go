@@ -63,8 +63,12 @@ func writeIndex(t *testing.T, dir string, rs ...Release) {
 
 func TestParseIndex(t *testing.T) {
 	good := `{"platform":"android","version":"1.3.0","build":9,"commit":"abc","date":"2026-11-29T12:00:00Z","file":"android/hearth-1.3.0-9.apk","sha256":"` + strings.Repeat("ab", 32) + `","size":10}`
+	// The desktop app's builds need no bundle id (only iOS's installer
+	// does).
+	desktop := `{"platform":"windows","version":"1","build":1,"file":"windows/a.msix","sha256":"` + strings.Repeat("ab", 32) + `","size":1}`
 	bad := []string{
-		`{"platform":"windows","version":"1","build":1,"file":"windows/a.exe","sha256":"` + strings.Repeat("ab", 32) + `","size":1}`,
+		`{"platform":"symbian","version":"1","build":1,"file":"symbian/a.sis","sha256":"` + strings.Repeat("ab", 32) + `","size":1}`,
+		`{"platform":"windows","version":"1","build":1,"file":"linux/a.AppImage","sha256":"` + strings.Repeat("ab", 32) + `","size":1}`,
 		`{"platform":"android","version":"1","build":1,"file":"android/../index.json","sha256":"` + strings.Repeat("ab", 32) + `","size":1}`,
 		`{"platform":"android","version":"1","build":1,"file":"/etc/passwd","sha256":"` + strings.Repeat("ab", 32) + `","size":1}`,
 		`{"platform":"android","version":"1","build":1,"file":"ios/a.ipa","sha256":"` + strings.Repeat("ab", 32) + `","size":1}`,
@@ -73,11 +77,11 @@ func TestParseIndex(t *testing.T) {
 		`{"platform":"android","version":"1","build":0,"file":"android/a.apk","sha256":"` + strings.Repeat("ab", 32) + `","size":1}`,
 		`{"app":"mail","platform":"android","version":"1","build":1,"file":"android/a.apk","sha256":"` + strings.Repeat("ab", 32) + `","size":1}`,
 	}
-	list, dropped, err := ParseIndex([]byte(`{"schema":1,"releases":[` + good + "," + strings.Join(bad, ",") + `]}`))
+	list, dropped, err := ParseIndex([]byte(`{"schema":1,"releases":[` + good + "," + desktop + "," + strings.Join(bad, ",") + `]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 1 || dropped != len(bad) || list[0].Build != 9 || list[0].Date.IsZero() || list[0].App != AppHearth {
+	if len(list) != 2 || dropped != len(bad) || list[0].Build != 9 || list[0].Date.IsZero() || list[0].App != AppHearth || list[1].Platform != Windows {
 		t.Fatalf("list %+v dropped %d", list, dropped)
 	}
 	if _, _, err := ParseIndex([]byte(`{"schema":2,"releases":[]}`)); err == nil {
@@ -96,6 +100,26 @@ func TestSafePath(t *testing.T) {
 	} {
 		if SafePath(p) != want {
 			t.Errorf("SafePath(%q) = %v", p, !want)
+		}
+	}
+}
+
+// Only a clean path inside a desktop platform's own folder is a desktop
+// file: what a sync token may ask for.
+func TestDesktopFile(t *testing.T) {
+	for p, want := range map[string]bool{
+		"windows/hearth-1.0.0-1.msix": true, "macos/hearth.dmg": true, "linux/x/hearth.AppImage": true,
+		"android/a.apk": false, "ios/a.ipa": false, "windows": false, "windows/": false, "linux/../ios/a.ipa": false,
+		"windows/../index.json": false, "../windows/a": false, "/linux/a": false, "macos//a": false, "update-linux.json": false,
+		"Windows/a.msix": false, "linux\\a": false,
+	} {
+		if DesktopFile(p) != want {
+			t.Errorf("DesktopFile(%q) = %v", p, !want)
+		}
+	}
+	for p, want := range map[string]bool{Windows: true, MacOS: true, Linux: true, Android: false, IOS: false, "": false, "ipados": false} {
+		if Desktop(p) != want {
+			t.Errorf("Desktop(%q) = %v", p, !want)
 		}
 	}
 }
@@ -200,6 +224,16 @@ func TestManifestExactBytes(t *testing.T) {
 	}
 	if _, _, err := s.Manifest(IOS); !errors.Is(err, ErrNone) {
 		t.Fatalf("ios: %v", err)
+	}
+	// A desktop platform's manifest is read the same way.
+	if err := os.WriteFile(filepath.Join(dir, "update-linux.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "update-linux.json.sig"), []byte(sig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m, got, err := s.Manifest(Linux); err != nil || !bytes.Equal(m, raw) || got != sig {
+		t.Fatalf("linux manifest %q sig %q err %v", m, got, err)
 	}
 	if _, _, err := s.Manifest("../index"); !errors.Is(err, ErrNone) {
 		t.Fatalf("odd platform: %v", err)

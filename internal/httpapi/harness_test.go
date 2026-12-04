@@ -208,9 +208,9 @@ func must(t *testing.T, r resp, status int) resp {
 	return r
 }
 
-// shareTo shares as c with the person in body's withId and adds the share
-// to that person's files (Add to My files): since step S6 a new share is
-// listed under Shared until its recipient adds it.
+// shareTo shares as c with the person in body's withId and settles the
+// share's place in that person's files (Add to My files answers where a
+// share placed at once already is).
 func shareTo(t *testing.T, c *client, body map[string]any) resp {
 	t.Helper()
 	r := must(t, c.do("POST", "/api/v1/shares", body), 201)

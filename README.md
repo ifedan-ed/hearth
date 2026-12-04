@@ -249,7 +249,8 @@ How it fits together ([architecture](docs/architecture.md)):
   deduplicated with restic, to a folder, S3 (MinIO), Backblaze B2,
   Scaleway or SFTP; nightly, kept by days, weeks, months and years;
   tested every week by a real restore into a throwaway copy; restored
-  whole, for one person or for one folder (see Backups).
+  whole, for one person or for one folder (see Backups). A failed backup
+  or restore test is emailed to the admins.
 - Personal backups (Settings, Backups): each person copies all their
   files, or folders they choose, to their own S3, WebDAV, Nextcloud,
   SFTP, Google Drive or OneDrive, as plain files or encrypted to their
@@ -268,12 +269,13 @@ How it fits together ([architecture](docs/architecture.md)):
   can still be sent by mail on its own.
 - Shared, in three tabs: what others share with you, what you share
   with people, and your links, each with Remove. Something new shared
-  with you waits there until you add it to your files, where it then
-  syncs. It never hides something of your own with the same name: it
-  arrives as "Team (2)", and the same holds for a space's library and
-  an external storage. Before that it already opens from there, and search, the
-  Copilot, Recent and References find it, marked "Shared with you", as
-  Google Drive does. Lists mark shared
+  with you is in your files at once, where it syncs, as in Nextcloud;
+  in Settings, Files you can have each one wait under Shared until you
+  add it instead. It never hides something of your own with the same
+  name: it arrives as "Team (2)", and the same holds for a space's
+  library and an external storage. One that waits already opens from
+  Shared, and search, the Copilot, Recent and References find it,
+  marked "Shared with you", as Google Drive does. Lists mark shared
   items with a people mark, and a globe for those anyone with a link
   can open.
 - Public links: a password, an expiry date, a download limit, hidden
@@ -3039,17 +3041,23 @@ way. The server also gives them:
   first; each release has app (hearth or talk; none means hearth),
   platform, version, build, commit, date, file,
   sha256, size, signer, bundleId), `update-android.json` and
-  `update-ios.json` (the in-app updater's manifests) each with a `.sig`
-  beside it (a base64 Ed25519 signature over the exact bytes), and the
-  builds under `android/` and `ios/`. The index is replaced by a rename
+  `update-ios.json` (the in-app updater's manifests; the desktop app's are
+  `update-windows.json`, `update-macos.json` and `update-linux.json`) each
+  with a `.sig` beside it (a base64 Ed25519 signature over the exact
+  bytes), and the builds under `android/` and `ios/` (the desktop app's
+  under `windows/`, `macos/` and `linux/`; they need no bundleId). The index is replaced by a rename
   and read again when it changes.
 - The API: `GET /api/v1/apps/native/releases` (admins: the index's
-  releases); `GET /api/v1/apps/native/releases/{android|ios}/latest`
+  releases); `GET /api/v1/apps/native/releases/{android|ios|windows|macos|linux}/latest`
   (anyone signed in, the apps' tokens too: `{"manifest", "signature"}`,
   the manifest's exact bytes in base64, or 404);
   `GET /api/v1/apps/native/release-files/{path}` (anyone signed in: a
   path the index lists, also as one escaped segment, with ranges; any
-  other path is 404); `POST /api/v1/apps/native/releases/ios/install-link`
+  other path is 404). A sync device's token reads these two for the
+  desktop platforms only (windows, macos, linux: their manifests and
+  files under their folders), as the desktop app updates through its
+  sync service; any other platform or path is 403 to it (`x-access`
+  device-or-desktop-sync); `POST /api/v1/apps/native/releases/ios/install-link`
   (anyone signed in, `{"build"}` optional: `{"url":
   "itms-services://...", "expiresAt"}`). The link's manifest,
   `/app-install/{token}/manifest.plist`, and its IPA,

@@ -8,11 +8,18 @@
 // the PDF on the server with the same compiler and fonts
 // (../ExportPDF.tsx).
 //
+// Opened at its own address (/typst/<id>, Route.tsx) too: there `edit`
+// starts in the editor (a document just made), and in a native app's web
+// view (lib/inApp.ts) the app's own bar has the way back and the name, so
+// this bar keeps only what the app's lacks: Edit, View, Cite and Export.
+// Details and Download are the app's own there.
+//
 // This file and the preview load when a .typ file opens (modules/typst.ts
 // registers it as a lazy opener); the editor (CodeMirror) only when Edit
 // is pressed; the compiler's WebAssembly in the worker, cached by the
 // browser after its first use.
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { inApp } from '../../../lib/inApp'
 import { useMedia } from '../../../lib/media'
 import type { OpenWithProps } from '../../../shell/modules'
 import { IconButton, Loading } from '../../../ui/ui'
@@ -40,7 +47,9 @@ const Cite = lazy(() => citing().then((m) => ({ default: m.Cite })))
 // wide: the editor shows its preview beside the source.
 const WIDE = '(min-width: 900px)'
 
-export function TypstFile({ item, items, onOpen, onClose, onDetails }: OpenWithProps) {
+// edit: start in the editor once the text has loaded (where the person
+// may change it).
+export function TypstFile({ item, items, onOpen, onClose, onDetails, edit }: OpenWithProps & { edit?: boolean }) {
   const f = useTextFile({ item, items, onOpen, onClose, mime: 'text/plain' })
   const { file, editing } = f
   const [tab, setTab] = useState<'write' | 'preview'>('write')
@@ -115,15 +124,24 @@ export function TypstFile({ item, items, onOpen, onClose, onDetails }: OpenWithP
     requestAnimationFrame(() => editor.current?.goto(d.line, d.column))
   }
 
+  // Once: View afterwards stays on the pages.
+  const editAsked = useRef(edit)
+  useEffect(() => {
+    if (!editAsked.current || !file || !editable) return
+    editAsked.current = false
+    startEditing()
+    // startEditing is made anew each render; the text's arrival decides.
+  }, [file, editable])
+
   const showEditor = editing && (wide || tab === 'write')
   const showPreview = !editing || wide || tab === 'preview'
   const errors = compiled.diagnostics.filter((d) => d.severity === 'error')
 
   return (
     <div className="viewer md-viewer ty-viewer" role="dialog" aria-modal="true" aria-label={item.name}>
-      <div className="viewer-bar">
-        <IconButton icon="x" label="Close" onClick={() => void f.leave(onClose)} />
-        <span className="vname">{item.name}</span>
+      <div className={inApp ? 'viewer-bar ty-app-bar' : 'viewer-bar'}>
+        {!inApp && <IconButton icon="x" label="Close" onClick={() => void f.leave(onClose)} />}
+        {!inApp && <span className="vname">{item.name}</span>}
         {editing ? (
           <>
             <IconButton icon="quote" label="Cite" onClick={() => setCiteOpen(true)} />
@@ -133,8 +151,8 @@ export function TypstFile({ item, items, onOpen, onClose, onDetails }: OpenWithP
           editable && file && <IconButton icon="pencil" label="Edit" onClick={startEditing} />
         )}
         <ExportPDF item={item} dirty={f.dirty} more />
-        <IconButton icon="info" label="Details" onClick={() => onDetails(item)} />
-        <IconButton icon="download" label="Download" onClick={() => download(urls.content(item.path, true))} />
+        {!inApp && <IconButton icon="info" label="Details" onClick={() => onDetails(item)} />}
+        {!inApp && <IconButton icon="download" label="Download" onClick={() => download(urls.content(item.path, true))} />}
       </div>
       {citeOpen && (
         <Suspense fallback={null}>

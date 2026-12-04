@@ -43,6 +43,14 @@ export function CallStrip({ room, me }: { room: Room; me: number }) {
   // another of the person's devices.
   const inCall = useSyncExternalStore(subscribe, () => getState().inCall)
   const inIt = inCall === c.id || c.people.includes(me)
+  // Ringing here: the call layer's ring (Layer.tsx) already offers Answer
+  // for this very call, and on a computer it stands over the strip's right
+  // end, where Join sits (go-live check, 2026-12-04). The strip gives way
+  // while it rings, so there is one way in and nothing pressable under
+  // the ring; Join comes back once the ring is answered elsewhere,
+  // declined or given up.
+  const ringing = useSyncExternalStore(subscribe, () => getState().ringing)
+  const ringsHere = ringing.some((r) => r.call.id === c.id)
   return (
     <div className="talk-call-strip" role="status" aria-label={c.video ? 'Video call going on' : 'Call going on'}>
       <Icon name={c.video ? 'video' : 'phone'} size={18} />
@@ -50,7 +58,7 @@ export function CallStrip({ room, me }: { room: Room; me: number }) {
         {c.people.slice(0, 5).map((u) => <Avatar key={u} name={nameOf(u) || '?'} size={24} />)}
         <span className="talk-call-count">{c.people.length ? c.people.map(nameOf).filter(Boolean).slice(0, 3).join(', ') + (c.people.length > 3 ? ` +${c.people.length - 3}` : '') : 'Calling'}</span>
       </span>
-      {!inIt && <Button kind="primary" onPointerEnter={warm(loadCall)} onClick={() => void loadCall().then((m) => m.joinCall(room.id, c, c.video))}>Join</Button>}
+      {!inIt && !ringsHere && <Button kind="primary" onPointerEnter={warm(loadCall)} onClick={() => void loadCall().then((m) => m.joinCall(room.id, c, c.video))}>Join</Button>}
     </div>
   )
 }

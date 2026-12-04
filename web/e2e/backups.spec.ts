@@ -1,7 +1,8 @@
 // Administration, Backups: a target set up and checked, the schedule and
 // what is kept saved, a backup run and tested from the page, one person's
-// folder restored into a new "Restored" folder of their files, and the
-// restore kit downloaded. Needs restic (scripts/fetch-restic.sh); skipped
+// folder restored into a new "Restored" folder of their files, their
+// calendars and contacts restored beside their own, and the restore kit
+// downloaded. Needs restic (scripts/fetch-restic.sh); skipped
 // without it, as the page then says backups are off.
 import { expect, request, test } from '@playwright/test'
 import { adminPassword, isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
@@ -24,6 +25,8 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
     const r = await ctx.put(`/api/v1/files/content?path=${encodeURIComponent(p)}`, { data: body, headers: { 'X-CSRF-Token': csrf } })
     expect(r.status(), await r.text()).toBeLessThan(300)
   }
+  // Their first listing makes their calendar and address book.
+  expect((await ctx.get('/api/v1/pim/collections')).status()).toBe(200)
 
   await signIn(page, 'admin', adminPassword())
   await signedIn(page)
@@ -74,6 +77,20 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
   await finished(/^Restore test · /, tests)
   await shot(page, info, 'backups-2-history')
 
+  // A restore needs a recent sign-in (CONFIRM_MINUTES is 1 in the test
+  // server): on a slow machine the minute has passed when one is asked
+  // for, and the password is asked again over the dialog, which stays
+  // open until the restore is queued.
+  const prompt = page.getByRole('dialog', { name: 'Confirm your password' })
+  const confirmIfAsked = async () => {
+    await expect.poll(async () => (await prompt.isVisible()) || !(await dialog.isVisible()), { timeout: 30_000 }).toBe(true)
+    if (await prompt.isVisible()) {
+      await prompt.getByLabel('Password').fill(adminPassword())
+      await prompt.getByRole('button', { name: 'Confirm' }).click()
+      await expect(dialog).toBeHidden()
+    }
+  }
+
   // Restore the person's Reports folder into their own files.
   await page.getByRole('button', { name: 'Restore files' }).click()
   const dialog = page.getByRole('dialog', { name: 'Restore files' })
@@ -84,6 +101,7 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
   await shot(page, info, 'backups-3-restore')
   const restores = await before(/^Restore · /)
   await dialog.getByRole('button', { name: 'Restore Reports' }).click()
+  await confirmIfAsked()
   await finished(/^Restore · /, restores)
 
   // The person finds the folder beside their own, the files in it.
@@ -94,6 +112,23 @@ test('admin sets up backups, backs up, tests and restores a folder', async ({ pa
   expect(restored, names.join(', ')).toBeTruthy()
   const back = await ctx.get(`/api/v1/files/content?path=${encodeURIComponent(`/${restored}/q2.md`)}`)
   expect(await back.text()).toBe('# Quarter two')
+
+  // Their calendars and contacts, beside their own.
+  await page.getByRole('button', { name: 'Restore files' }).click()
+  await dialog.getByLabel('Files of', { exact: true }).selectOption({ label: `${who[0].toUpperCase()}${who.slice(1)} (${who})` })
+  await dialog.getByLabel('Restore', { exact: true }).selectOption({ label: 'Calendars and contacts' })
+  await expect(dialog.getByText('q1.md')).toHaveCount(0)
+  await expect(dialog.getByLabel('Into the calendars and contacts of')).not.toHaveValue('0')
+  await shot(page, info, 'backups-4-restore-calendars')
+  const pimRestores = await before(/^Restore · /)
+  await dialog.getByRole('button', { name: 'Restore calendars and contacts' }).click()
+  await confirmIfAsked()
+  await finished(/^Restore · /, pimRestores)
+  await expect(rows(/^Restore · /).first()).toContainText('calendars and address books')
+  await shot(page, info, 'backups-5-restored-calendars')
+  const colls = ((await (await ctx.get('/api/v1/pim/collections')).json()).collections as { name: string, kind: string }[])
+  expect(colls.filter((c) => /^Personal \(backup \d{4}-\d{2}-\d{2}\)$/.test(c.name)), colls.map((c) => c.name).join(', ')).toHaveLength(1)
+  expect(colls.filter((c) => c.kind === 'addressbook')).toHaveLength(2)
   await ctx.dispose()
 
   // The restore kit downloads.

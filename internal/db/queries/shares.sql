@@ -126,3 +126,15 @@ ORDER BY length(e.path), s.id;
 -- name: MembershipsOf :many
 SELECT 'group'::text AS kind, gm.group_id AS id FROM group_members gm WHERE gm.user_id = sqlc.arg(user_id)::bigint
 UNION ALL SELECT 'team'::text, tm.team_id FROM team_members tm WHERE tm.user_id = sqlc.arg(user_id)::bigint;
+
+-- ------------------------------------------------------ share settings --
+
+-- Whether a person adds received shares to their files by hand (Files'
+-- Shared, Add to My files) instead of having them placed at once. No
+-- row: placed at once.
+-- name: ShareAddManually :one
+SELECT coalesce((SELECT add_manually FROM share_prefs WHERE user_id = $1), false)::boolean;
+
+-- name: SetShareAddManually :exec
+INSERT INTO share_prefs (user_id, add_manually) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET add_manually = EXCLUDED.add_manually;

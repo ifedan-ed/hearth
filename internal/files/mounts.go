@@ -335,14 +335,16 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 		m := &mount{key: sh.StorageKey, backend: b, root: sh.ItemPath, perm: perm, kind: MountShare,
 			versioned: versioned, shareID: sh.ID, itemID: sh.FileID, owner: owner, quotaKey: qk, limit: -1,
 			ownerKey: ownerKey, ownerName: ownerName}
-		// Not yet in the person's files: a share made since step S6
-		// (docs/plans/sharing-and-sites.md) is listed under Shared until
-		// they choose Add to My files (PlaceShare). Older shares, and
-		// everything shared with a guest (who has no files of their own
-		// to keep it apart from), are placed when first seen, as before.
-		// Such a share is still reachable, apart from the tree, so search,
-		// Recent, References and opening by id find it (pending).
-		if (sh.MountPath == nil || *sh.MountPath == "") && !sh.AutoPlace && !u.Guest {
+		// A share not placed yet goes into the person's files when first
+		// seen, as in Nextcloud (2026-12-04), under its name or the first
+		// free " (2)" beside it. Only a person who chose to add shares by
+		// hand (share_prefs) has it wait under Shared until Add to My
+		// files (PlaceShare); never a guest (no files of their own to
+		// keep it apart from) or a share from before step S6
+		// (auto_place). A waiting share is still reachable, apart from
+		// the tree, so search, Recent, References and opening by id find
+		// it (pending).
+		if (sh.MountPath == nil || *sh.MountPath == "") && sh.AddManually && !sh.AutoPlace && !u.Guest {
 			m.point, m.pending = PendingPoint(sh.ID, sh.ItemName), true
 			list = append(list, m)
 			continue

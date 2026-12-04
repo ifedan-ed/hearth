@@ -294,8 +294,9 @@ func (s *Service) Create(ctx context.Context, actor files.User, r Request) (Shar
 		}
 		r.Type, r.WithID = TypeUser, inv.User.ID
 	}
-	// AutoPlace false: listed under Shared until each recipient adds it
-	// (step S6), but for a guest, whom mounts.go places at once.
+	// AutoPlace false: each recipient's own choice decides (share_prefs):
+	// placed in their files at once by default, or waiting under Shared
+	// until they add it; a guest's is placed at once (mounts.go).
 	p := store.CreateShareRowParams{OwnerID: actor.ID, FileID: item.ID, ShareType: r.Type, Permissions: int32(perm), AutoPlace: false}
 	var recipients []int64
 	var guest *store.User

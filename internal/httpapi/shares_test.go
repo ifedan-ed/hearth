@@ -41,20 +41,46 @@ func TestSharingAPI(t *testing.T) {
 	if s.body["withName"] != "Eve" && s.body["with"] != "eve" {
 		t.Fatalf("share: %s", s.raw)
 	}
-	// Listed under Shared, not in her files until she adds it (step S6).
-	if r := must(t, ev.do("GET", "/api/v1/files/list?path=/", nil), 200); strings.Contains(string(r.raw), `"name":"Trip"`) {
-		t.Fatalf("placed before Add to My files: %s", r.raw)
+	// In her files at once, as in Nextcloud: the web, WebDAV (an app
+	// password, as a sync client) and Shared, With you all show it there.
+	if r := must(t, ev.do("GET", "/api/v1/files/list?path=/", nil), 200); !strings.Contains(string(r.raw), `"name":"Trip"`) {
+		t.Fatalf("eve's root: %s", r.raw)
 	}
-	if r := must(t, ev.do("GET", "/api/v1/shares/with-me", nil), 200); !strings.Contains(string(r.raw), `"name":"Trip"`) || strings.Contains(string(r.raw), `"path"`) {
+	ap := must(t, ev.do("POST", "/api/v1/me/app-passwords", map[string]string{"name": "sync"}), 200)
+	dav := e.client()
+	dav.origin, dav.basic = "", []string{"eve", ap.body["secret"].(string)}
+	if res, b := dav.raw("PROPFIND", "/remote.php/dav/files/eve/", nil, map[string]string{"Depth": "1"}); res.StatusCode != 207 || !strings.Contains(string(b), "/remote.php/dav/files/eve/Trip/") {
+		t.Fatalf("WebDAV: %d %s", res.StatusCode, b)
+	}
+	if r := must(t, ev.do("GET", "/api/v1/shares/with-me", nil), 200); !strings.Contains(string(r.raw), `"path":"/Trip"`) {
 		t.Fatalf("eve's Shared: %s", r.raw)
 	}
 	must(t, d.do("POST", "/api/v1/shares/"+itoa(sid)+"/place", nil), 404) // not dan's to add
 	if r := must(t, ev.do("POST", "/api/v1/shares/"+itoa(sid)+"/place", nil), 200); r.body["path"] != "/Trip" || r.body["mount"] != "share" {
 		t.Fatalf("placed: %s", r.raw)
 	}
-	if r := must(t, ev.do("GET", "/api/v1/files/list?path=/", nil), 200); !strings.Contains(string(r.raw), `"name":"Trip"`) {
-		t.Fatalf("eve's root: %s", r.raw)
+
+	// Eve chooses to add shares by hand: the next one waits under Shared
+	// until she adds it. Guests have no such setting.
+	if r := must(t, ev.do("GET", "/api/v1/me/share-settings", nil), 200); r.body["addManually"] != false {
+		t.Fatalf("settings: %s", r.raw)
 	}
+	if r := must(t, ev.do("PUT", "/api/v1/me/share-settings", map[string]any{"addManually": true}), 200); r.body["addManually"] != true {
+		t.Fatalf("saved: %s", r.raw)
+	}
+	must(t, g.do("GET", "/api/v1/me/share-settings", nil), 403)
+	must(t, d.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Later"}), 201)
+	later := must(t, d.do("POST", "/api/v1/shares", map[string]any{"path": "/Later", "type": "user", "withId": eve.ID, "permissions": 1}), 201)
+	if r := must(t, ev.do("GET", "/api/v1/files/list?path=/", nil), 200); strings.Contains(string(r.raw), `"name":"Later"`) {
+		t.Fatalf("placed while eve adds by hand: %s", r.raw)
+	}
+	if res, b := dav.raw("PROPFIND", "/remote.php/dav/files/eve/", nil, map[string]string{"Depth": "1"}); res.StatusCode != 207 || strings.Contains(string(b), "/Later/") {
+		t.Fatalf("WebDAV, waiting: %d %s", res.StatusCode, b)
+	}
+	if r := must(t, ev.do("POST", "/api/v1/shares/"+itoa(int64(later.body["id"].(float64)))+"/place", nil), 200); r.body["path"] != "/Later" {
+		t.Fatalf("added: %s", r.raw)
+	}
+	must(t, d.do("DELETE", "/api/v1/shares/"+itoa(int64(later.body["id"].(float64))), nil), 204)
 	// Eve sees no share list of dan's item, and cannot change his share.
 	if r := must(t, ev.do("GET", "/api/v1/shares?path=/Trip", nil), 200); len(r.body["shares"].([]any)) != 0 {
 		t.Fatalf("eve sees dan's shares: %s", r.raw)

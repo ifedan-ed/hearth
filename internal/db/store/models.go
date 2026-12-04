@@ -1810,6 +1810,11 @@ type ShareMount struct {
 	Hidden  bool
 }
 
+type SharePref struct {
+	UserID      int64
+	AddManually bool
+}
+
 type SignCode struct {
 	ID          int64
 	SignerID    int64

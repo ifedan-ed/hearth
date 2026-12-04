@@ -2168,7 +2168,7 @@ export interface paths {
         };
         /**
          * A native app build (Range supported)
-         * @description Only a path index.json lists; any other is 404. An .apk is application/vnd.android.package-archive, an .ipa application/octet-stream.
+         * @description Only a path index.json lists; any other is 404. An .apk is application/vnd.android.package-archive, an .ipa and a desktop build application/octet-stream. A sync device's token reads only files under windows/, macos/ and linux/.
          */
         get: operations["native-release-download"];
         put?: never;
@@ -2225,7 +2225,7 @@ export interface paths {
         };
         /**
          * The in-app updater's signed manifest for a platform
-         * @description The manifest is passed on byte for byte; the app checks the signature with its built-in public key. 404 when the platform has none.
+         * @description The manifest is passed on byte for byte; the app checks the signature with its built-in public key. 404 when the platform has none. A sync device's token reads the desktop platforms' (windows, macos, linux) and no other.
          */
         get: operations["native-release-latest"];
         put?: never;
@@ -6511,6 +6511,24 @@ export interface paths {
         post?: never;
         /** Sign out another browser (id "others": all but this one) */
         delete: operations["session-revoke"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/share-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How shares from others reach one's files */
+        get: operations["me-share-settings"];
+        /** Choose whether shares from others go into one's files at once */
+        put: operations["me-share-settings-set"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -20485,7 +20503,7 @@ export interface components {
             /** @description Its path in the releases folder, e.g. android/hearth-1.3.0-9.apk; the download's {path} */
             file: string;
             /** @enum {string} */
-            platform: "android" | "ios";
+            platform: "android" | "ios" | "windows" | "macos" | "linux";
             /** @description The file's SHA-256, hex */
             sha256: string;
             /** @description The signing certificate's SHA-256, colon hex */
@@ -20619,6 +20637,8 @@ export interface components {
             path: string;
             run: string;
             storage: string;
+            /** @enum {string} */
+            what?: "files" | "pim";
         };
         RestoreKit: {
             dataPassword: string;
@@ -21018,6 +21038,9 @@ export interface components {
             with?: string;
             /** Format: int64 */
             withId?: number;
+        };
+        ShareSettings: {
+            addManually: boolean;
         };
         SharedOut: {
             /** Format: date-time */
@@ -28779,7 +28802,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                platform: "android" | "ios";
+                platform: "android" | "ios" | "windows" | "macos" | "linux";
             };
             cookie?: never;
         };
@@ -38400,6 +38423,68 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "me-share-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "me-share-settings-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareSettings"];
+                };
             };
             /** @description Error */
             default: {
