@@ -512,7 +512,7 @@ func (s *Server) knownCookie(token string) http.Cookie {
 }
 
 // sessionCookie sets the session cookie: HttpOnly (no script reads it),
-// SameSite=Lax (not sent on other spaces' requests that change things), and
+// SameSite=Lax (not sent on other sites' requests that change things), and
 // Secure with the __Host- prefix on https. Max-Age is the session's longest
 // life, so the browser keeps it across restarts; the server ends the
 // session sooner when it goes unused. An empty token clears the cookie.

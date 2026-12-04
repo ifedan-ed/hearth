@@ -2,9 +2,11 @@ package auth
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base32"
+	"encoding/binary"
 	"strings"
 	"time"
 
@@ -141,11 +143,45 @@ func (s *Service) DisableTOTP(ctx context.Context, userID int64) error {
 
 // -------------------------------------------------------- backup codes --
 
-const backupCodeCount = 10
+// Backup codes are second factors kept for the day the phone is lost.
+// Ten of them, each 80 random bits shown as xxxx-xxxx-xxxx-xxxx, kept
+// only as an HMAC-SHA-256 under a key derived from the master key, with
+// the account's id in the message (backup_codes.version 2): a copy of
+// the database alone neither shows a code nor lets one be searched for,
+// and the same code on two accounts has two hashes.
+//
+// Codes made before 2026-12-04 were 50 bits kept as a bare SHA-256
+// (version 1), which a database copy gave up to an offline search in
+// hours. They keep working until used or replaced: the row's version
+// says which rule it was made by, and a typed code is checked against a
+// row only by that rule (UseBackupCode).
+const (
+	backupCodeCount = 10
+	// backupCodeBytes random bytes make a code: 10 bytes, 16 letters.
+	backupCodeBytes = 10
+)
 
-func backupHash(code string) []byte {
+// backupHashV1 is the hash of the codes made before 2026-12-04.
+func backupHashV1(code string) []byte {
 	sum := sha256.Sum256([]byte(normalizeCode(code)))
 	return sum[:]
+}
+
+// backupHash is a code's hash as it is kept now (version 2).
+func (s *Service) backupHash(userID int64, code string) []byte {
+	m := hmac.New(sha256.New, s.backupKey)
+	var id [8]byte
+	binary.BigEndian.PutUint64(id[:], uint64(userID))
+	m.Write(id[:])
+	m.Write([]byte(normalizeCode(code)))
+	return m.Sum(nil)
+}
+
+// useBackupCode uses up the account's unused code that was typed, if it
+// is one: true when it was.
+func (s *Service) useBackupCode(ctx context.Context, userID int64, code string) (bool, error) {
+	n, err := store.New(s.pool).UseBackupCode(ctx, store.UseBackupCodeParams{UserID: userID, HashV1: backupHashV1(code), HashV2: s.backupHash(userID, code)})
+	return n > 0, err
 }
 
 // BackupCodeStatus is how many backup codes are left.
@@ -166,20 +202,20 @@ func (s *Service) ensureBackupCodes(ctx context.Context, q *store.Queries, userI
 	if err != nil || c.Total > 0 {
 		return nil, err
 	}
-	return replaceBackupCodes(ctx, q, userID)
+	return s.replaceBackupCodes(ctx, q, userID)
 }
 
-// replaceBackupCodes throws away old codes and makes ten new ones, each 50
-// random bits shown as xxxxx-xxxxx.
-func replaceBackupCodes(ctx context.Context, q *store.Queries, userID int64) ([]string, error) {
+// replaceBackupCodes throws away old codes (of either version) and makes
+// ten new ones.
+func (s *Service) replaceBackupCodes(ctx context.Context, q *store.Queries, userID int64) ([]string, error) {
 	if err := q.DeleteBackupCodes(ctx, userID); err != nil {
 		return nil, err
 	}
 	codes := make([]string, backupCodeCount)
 	for i := range codes {
-		raw := randomCode(7)[:10]
-		codes[i] = group(raw, 5)
-		if err := q.InsertBackupCode(ctx, store.InsertBackupCodeParams{UserID: userID, CodeHash: backupHash(raw)}); err != nil {
+		raw := randomCode(backupCodeBytes)
+		codes[i] = group(raw, 4)
+		if err := q.InsertBackupCode(ctx, store.InsertBackupCodeParams{UserID: userID, CodeHash: s.backupHash(userID, raw)}); err != nil {
 			return nil, err
 		}
 	}
@@ -195,7 +231,7 @@ func (s *Service) RegenerateBackupCodes(ctx context.Context, userID int64) ([]st
 	}
 	var codes []string
 	err = s.inTx(ctx, func(q *store.Queries) error {
-		if codes, err = replaceBackupCodes(ctx, q, userID); err != nil {
+		if codes, err = s.replaceBackupCodes(ctx, q, userID); err != nil {
 			return err
 		}
 		return audit.Record(ctx, q, actorOf(row), audit.BackupCodesMade, target(row), nil)

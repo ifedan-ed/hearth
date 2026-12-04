@@ -61,11 +61,13 @@ type Service struct {
 	tries    *tries.Counter
 	// knownKey signs known devices' tokens (known.go).
 	knownKey []byte
-	box      *secretbox.Box
-	webauthn *webauthn.WebAuthn
-	hub      *events.Hub
-	notes    *notifications.Service
-	log      *slog.Logger
+	// backupKey keys backup codes' hashes (security.go).
+	backupKey []byte
+	box       *secretbox.Box
+	webauthn  *webauthn.WebAuthn
+	hub       *events.Hub
+	notes     *notifications.Service
+	log       *slog.Logger
 	// confirm is how long a password confirmation stays good.
 	confirm time.Duration
 	// syncIdleDays: a sync device unused this long ends
@@ -125,7 +127,12 @@ func New(d Deps) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{clock: time.Now, pool: d.Pool, kv: d.KV, hasher: d.Hasher, sessions: d.Sessions, tries: d.Tries, knownKey: knownKey, box: d.Box,
+	// Backup codes' hashes are keyed (security.go).
+	backupKey, err := hkdf.Key(sha256.New, d.MasterKey, nil, "hearth backup codes", 32)
+	if err != nil {
+		return nil, err
+	}
+	s := &Service{clock: time.Now, pool: d.Pool, kv: d.KV, hasher: d.Hasher, sessions: d.Sessions, tries: d.Tries, knownKey: knownKey, backupKey: backupKey, box: d.Box,
 		webauthn: wa, hub: d.Hub, notes: d.Notes, log: d.Log, confirm: d.Confirm, syncIdleDays: d.SyncIdleDays, dummyHash: dummy, origin: d.Origin}
 	// Sessions take an organisation's limits again after a policy changes
 	// (docs/plans/organisations.md, O3; policy.go).

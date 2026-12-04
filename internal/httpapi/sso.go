@@ -44,7 +44,7 @@ func cookieValue(header, name string) string {
 }
 
 type ssoStartInput struct {
-	Next    string `query:"next" maxLength:"2048" doc:"Where to land after signing in, a path of this space"`
+	Next    string `query:"next" maxLength:"2048" doc:"Where to land after signing in, a path of this site"`
 	Confirm bool   `query:"confirm" doc:"A signed-in browser confirms by signing in at the provider again"`
 }
 
@@ -105,6 +105,7 @@ type ssoLinkInput struct {
 	Body struct {
 		Ticket   string `json:"ticket" maxLength:"64"`
 		Password string `json:"password" maxLength:"1024"`
+		Code     string `json:"code,omitempty" maxLength:"32" doc:"For an account with an authenticator app or a passkey (secondStep in the link's info): a code from the app, or a backup code"`
 		Verifier string `json:"verifier,omitempty" maxLength:"128" doc:"The app's verifier, for a link the app began"`
 	}
 }
@@ -124,12 +125,12 @@ type ssoAdminOutput struct {
 		Status   sso.ProviderStatus   `json:"status"`
 		// RedirectURI and LogoutURI are to be registered at the
 		// provider.
-		RedirectURI string        `json:"redirectUri"`
-		LogoutURI   string        `json:"logoutUri"`
+		RedirectURI string `json:"redirectUri"`
+		LogoutURI   string `json:"logoutUri"`
 		// FrontchannelURI: the front-channel logout address, for a
 		// provider that has no back-channel logout (Entra).
-		FrontchannelURI string `json:"frontchannelUri"`
-		Groups      []users.Group `json:"groups"`
+		FrontchannelURI string        `json:"frontchannelUri"`
+		Groups          []users.Group `json:"groups"`
 		// SP is Hearth as a SAML service provider: its metadata and
 		// addresses, to give a SAML provider.
 		SP sso.SPInfo `json:"sp"`
@@ -258,9 +259,10 @@ func (s *Server) registerSSO() {
 		})
 
 	register(s, huma.Operation{OperationID: "sso-link", Method: http.MethodPost, Path: "/auth/sso/link", Tags: tags,
-		Summary: "Link an existing account to the provider with its password, once, and sign in"}, Public,
+		Summary:     "Link an existing account to the provider with its password, once, and sign in",
+		Description: "An account with an authenticator app or a passkey also gives a code (401 second_step_required without one, wrong_code for a wrong one)."}, Public,
 		func(ctx context.Context, in *ssoLinkInput) (*signinOutput, error) {
-			res, err := s.sso.ConfirmLink(ctx, clientOf(ctx), in.Body.Ticket, in.Body.Password, in.Body.Verifier)
+			res, err := s.sso.ConfirmLink(ctx, clientOf(ctx), in.Body.Ticket, in.Body.Password, in.Body.Code, in.Body.Verifier)
 			countSignin("sso_link", err)
 			if err != nil {
 				return nil, err

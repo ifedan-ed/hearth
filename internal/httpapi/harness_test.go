@@ -103,6 +103,23 @@ func (e *env) user(name string, admin bool, kind string) users.User {
 	return u
 }
 
+// setProfile gives an account its display name and address on trust, as
+// an admin's tools and the directory do (users.UpdateProfile). A person's
+// own request cannot: a new address of theirs waits for its mailed code
+// (TestOwnAddressNeedsItsCode).
+func (e *env) setProfile(username, displayName, email string) users.User {
+	e.t.Helper()
+	ctx := context.Background()
+	u, err := e.app.Users.ByUsername(ctx, username)
+	if err == nil {
+		u, err = e.app.Users.UpdateProfile(ctx, u.ID, displayName, email)
+	}
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return u
+}
+
 // client is one browser: its own cookies and CSRF token.
 type client struct {
 	e      *env

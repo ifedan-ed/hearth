@@ -26,16 +26,24 @@ import (
 // person grants access, and polls (POST /login/v2/poll) until it receives
 // the app password made for it. The poll token is stored only hashed; the
 // flow lasts 20 minutes and its answer can be fetched once.
+//
+// Anyone can start a flow and send its page to someone else, and the page
+// names the app only from what the starter's own request said. So a grant
+// is never one click: the person gives their password on this page every
+// time, however lately they confirmed it elsewhere. And the app password
+// waits for the poll sealed with the master key (auth
+// SealWaitingAppPassword): Valkey's data alone holds no working secret.
 
 const flowTTL = 20 * time.Minute
 
 // flowState is a flow in Valkey.
 type flowState struct {
-	Login       string `json:"login"`  // the page's token
-	Client      string `json:"client"` // the app, from its User-Agent
-	Granted     bool   `json:"granted"`
-	LoginName   string `json:"loginName,omitempty"`
-	AppPassword string `json:"appPassword,omitempty"`
+	Login     string `json:"login"`  // the page's token
+	Client    string `json:"client"` // the app, from its User-Agent
+	Granted   bool   `json:"granted"`
+	LoginName string `json:"loginName,omitempty"`
+	// Sealed is the app password, sealed for this flow's poll key.
+	Sealed []byte `json:"sealed,omitempty"`
 }
 
 func pollKey(hash string) string   { return kv.Prefix + "lf:poll:" + hash }
@@ -104,9 +112,20 @@ func (h *Handler) flowPoll(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// Answered once only.
-	_ = h.kv.Do(r.Context(), h.kv.B().Del().Key(pollKey(hash), loginKey(st.Login)).Build()).Error()
-	writeJSON(w, http.StatusOK, map[string]string{"server": h.cfg.Origin(), "loginName": st.LoginName, "appPassword": st.AppPassword})
+	// Answered once only: the poll that removes the record is the one
+	// that is answered.
+	if n, err := h.kv.Do(r.Context(), h.kv.B().Del().Key(pollKey(hash)).Build()).AsInt64(); err != nil || n != 1 {
+		http.NotFound(w, r)
+		return
+	}
+	_ = h.kv.Do(r.Context(), h.kv.B().Del().Key(loginKey(st.Login)).Build()).Error()
+	secret, err := h.auth.OpenWaitingAppPassword(st.Sealed, pollKey(hash))
+	if err != nil {
+		h.log.ErrorContext(r.Context(), "login flow: the waiting app password does not open", "err", err)
+		http.NotFound(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"server": h.cfg.Origin(), "loginName": st.LoginName, "appPassword": secret})
 }
 
 // flow loads a flow by its page token.
@@ -142,7 +161,7 @@ type flowView struct {
 	Action   string
 	CSRF     string
 	Signin   string // set when the person must sign in first
-	Confirm  bool   // ask for the password (an app password is a security change)
+	Confirm  bool   // ask for the password: always, for an account that has one
 	Error    string
 	Done     bool
 	NotFound bool
@@ -162,7 +181,12 @@ func (h *Handler) flowPage(w http.ResponseWriter, r *http.Request) {
 		h.render(w, r, http.StatusOK, flowView{Client: st.Client, Signin: "/?then=" + r.URL.Path})
 		return
 	}
-	h.render(w, r, http.StatusOK, flowView{Client: st.Client, Action: r.URL.Path, CSRF: sess.CSRF, Confirm: !h.auth.Confirmed(sess)})
+	row, err := h.users.Get(r.Context(), sess.UserID)
+	if err != nil {
+		http.Error(w, "error", http.StatusInternalServerError)
+		return
+	}
+	h.render(w, r, http.StatusOK, flowView{Client: st.Client, Action: r.URL.Path, CSRF: sess.CSRF, Confirm: !row.NoPassword})
 }
 
 func (h *Handler) flowGrant(w http.ResponseWriter, r *http.Request) {
@@ -182,21 +206,32 @@ func (h *Handler) flowGrant(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "request refused", http.StatusForbidden)
 		return
 	}
-	view := flowView{Client: st.Client, Action: r.URL.Path, CSRF: sess.CSRF}
-	if !h.auth.Confirmed(sess) {
+	row, err := h.users.Get(r.Context(), sess.UserID)
+	if err != nil {
+		http.Error(w, "error", http.StatusInternalServerError)
+		return
+	}
+	view := flowView{Client: st.Client, Action: r.URL.Path, CSRF: sess.CSRF, Confirm: !row.NoPassword}
+	switch {
+	case !row.NoPassword:
+		// The password, here and now: a recent confirmation elsewhere
+		// does not stand for it (see the top of this file). Counted as
+		// every password try is.
 		ip := httpapi.ClientIP(r, h.cfg.TrustedProxies)
 		if !ip.IsValid() {
 			ip = netip.IPv4Unspecified()
 		}
 		if err := h.auth.ConfirmPassword(r.Context(), auth.Client{IP: ip, UserAgent: r.UserAgent()}, sess, r.FormValue("password")); err != nil {
-			view.Confirm, view.Error = true, "Wrong password"
+			view.Error = "Wrong password"
 			h.render(w, r, http.StatusOK, view)
 			return
 		}
-	}
-	row, err := h.users.Get(r.Context(), sess.UserID)
-	if err != nil {
-		http.Error(w, "error", http.StatusInternalServerError)
+	case !h.auth.Confirmed(sess):
+		// An account of the organisation's identity provider has no
+		// password to give: its confirmation is the provider's fresh
+		// sign-in (internal/sso), which the web app asks for.
+		view.Error = "Sign in again, then open this link once more"
+		h.render(w, r, http.StatusOK, view)
 		return
 	}
 	_, secret, err := h.auth.CreateAppPassword(r.Context(), sess.UserID, st.Client)
@@ -205,7 +240,13 @@ func (h *Handler) flowGrant(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "error", http.StatusInternalServerError)
 		return
 	}
-	st.Granted, st.LoginName, st.AppPassword = true, row.Username, secret
+	sealed, err := h.auth.SealWaitingAppPassword(secret, pollKey(hash))
+	if err != nil {
+		h.log.ErrorContext(r.Context(), "login flow: sealing failed", "err", err)
+		http.Error(w, "error", http.StatusInternalServerError)
+		return
+	}
+	st.Granted, st.LoginName, st.Sealed = true, row.Username, sealed
 	raw, _ := json.Marshal(st)
 	if err := h.kv.Do(r.Context(), h.kv.B().Set().Key(pollKey(hash)).Value(string(raw)).Px(flowTTL).Build()).Error(); err != nil && !valkey.IsValkeyNil(err) {
 		http.Error(w, "error", http.StatusInternalServerError)
@@ -215,7 +256,7 @@ func (h *Handler) flowGrant(w http.ResponseWriter, r *http.Request) {
 }
 
 // The page: Hearth's look, labels and controls only. Its stylesheet is
-// served beside it (the space's policy allows no inline styles).
+// served beside it (the site's policy allows no inline styles).
 var flowTemplate = template.Must(template.New("flow").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark"><title>Connect - Hearth</title>

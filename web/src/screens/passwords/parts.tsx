@@ -12,8 +12,8 @@ import { current, touch } from './session'
 export const TYPE_ICON: Record<number, IconName> = { 1: 'key', 2: 'note', 3: 'creditCard', 4: 'idCard' }
 
 // ItemPicture is a tile with the item's type icon, or for a login the
-// first letter of its space in a colour from the space's name (no icons are
-// fetched from elsewhere: the page loads nothing from other spaces).
+// first letter of its site in a colour from the site's name (no icons are
+// fetched from elsewhere: the page loads nothing from other sites).
 export function ItemPicture({ item, size = 36 }: { item: Item; size?: number }) {
   const host = item.login?.uris[0] ? hostOf(item.login.uris[0].uri).replace(/^www\./, '') : ''
   if (item.type === NOTE || item.type === CARD || item.type === IDENTITY || !host) {

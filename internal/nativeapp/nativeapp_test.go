@@ -28,7 +28,7 @@ func TestAndroidOrigin(t *testing.T) {
 
 // Apple's file has both parts in the current form, and no pattern that
 // takes the API or WebDAV into the app.
-func TestAppleAppSpaceAssociation(t *testing.T) {
+func TestAppleAppSiteAssociation(t *testing.T) {
 	var doc struct {
 		Applinks struct {
 			Details []struct {
@@ -40,7 +40,7 @@ func TestAppleAppSpaceAssociation(t *testing.T) {
 			Apps []string `json:"apps"`
 		} `json:"webcredentials"`
 	}
-	if err := json.Unmarshal(AppleAppSpaceAssociation(), &doc); err != nil {
+	if err := json.Unmarshal(AppleAppSiteAssociation(), &doc); err != nil {
 		t.Fatal(err)
 	}
 	if len(doc.Webcredentials.Apps) != 1 || doc.Webcredentials.Apps[0] != "BCNM824X74.com.maintainer.hearth" {

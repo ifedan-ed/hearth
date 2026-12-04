@@ -69,7 +69,7 @@ const ImageBlock = Node.create<{ ctx: PageCtx | null }>({
           fig.append(img)
         } else {
           // A picture elsewhere on the web is not loaded (the page loads
-          // nothing from other spaces): its description stands in.
+          // nothing from other sites): its description stands in.
           const span = document.createElement('span')
           span.className = 'note-image-missing'
           span.textContent = alt || src || 'Picture'
@@ -176,7 +176,7 @@ const MarkdownChip = Node.create({
 
 // Pasting and dropping: files become pictures or attachments stored
 // beside the page; HTML is cleaned by DOMPurify into nodes and parsed by
-// the schema (pictures from other spaces left out).
+// the schema (pictures from other sites left out).
 function pasteFiles(view: EditorView, files: File[], ctx: PageCtx, at?: number) {
   const { schema } = view.state
   for (const f of files) {

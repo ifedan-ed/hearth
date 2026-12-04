@@ -20,7 +20,23 @@ type userOutput struct{ Body users.User }
 type profileInput struct {
 	Body struct {
 		DisplayName string `json:"displayName,omitempty" maxLength:"128"`
-		Email       string `json:"email,omitempty" maxLength:"254"`
+		Email       string `json:"email,omitempty" maxLength:"254" doc:"The address one has, none to take it away, or a new one: that one is not set but mailed a code (pendingEmail in the answer)"`
+	}
+}
+
+// profileOutput is the account after one's own edit, and the new address
+// that waits for its mailed code, when one was typed.
+type profileOutput struct{ Body OwnProfile }
+
+// OwnProfile is the account, with the address that is not its own yet.
+type OwnProfile struct {
+	users.User
+	PendingEmail string `json:"pendingEmail,omitempty" doc:"A new address that was mailed a code: it becomes the account's with POST /me/email/confirm"`
+}
+
+type emailConfirmInput struct {
+	Body struct {
+		Code string `json:"code" minLength:"6" maxLength:"16" doc:"The six-digit code mailed to the new address"`
 	}
 }
 
@@ -128,9 +144,45 @@ func (s *Server) security(ctx context.Context, p *Principal) (*securityOutput, e
 func (s *Server) registerSettings() {
 	tags := []string{"Settings"}
 	register(s, huma.Operation{OperationID: "update-profile", Method: http.MethodPatch, Path: "/me/profile", Tags: tags,
-		Summary: "Change one's display name and email"}, Browser,
-		func(ctx context.Context, in *profileInput) (*userOutput, error) {
-			u, err := s.users.UpdateProfile(ctx, principal(ctx).User.ID, in.Body.DisplayName, in.Body.Email)
+		Summary: "Change one's display name and email",
+		Description: "The display name is saved at once. A new address is never saved here: a six-digit code is mailed to it (ten minutes, once), " +
+			"the answer names it as pendingEmail, and POST /me/email/confirm with the code makes it the account's. " +
+			"Guests cannot change their address (403 guest_address); an address of another account is 409 email_taken; " +
+			"503 mail_off when the server sends no mail."}, Browser,
+		func(ctx context.Context, in *profileInput) (*profileOutput, error) {
+			p := principal(ctx)
+			// The address is judged, and its code mailed, before the name
+			// is saved: a refusal changes nothing.
+			edit, err := s.users.OwnAddressEdit(ctx, p.User.ID, in.Body.Email)
+			if err != nil {
+				return nil, err
+			}
+			if edit.Confirm != "" {
+				if err := s.auth.BeginEmailChange(ctx, p.Session, edit.Confirm); err != nil {
+					return nil, err
+				}
+			}
+			u, err := s.users.UpdateOwnProfile(ctx, p.User.ID, in.Body.DisplayName, edit.Clear)
+			if err != nil {
+				return nil, err
+			}
+			out := &profileOutput{}
+			out.Body.User, out.Body.PendingEmail = u, edit.Confirm
+			return out, nil
+		})
+
+	// MemberFresh: an address is an identity (a share with an address,
+	// an invitation, a certificate), so the session that takes a new one
+	// has confirmed its password lately, and is no guest's.
+	register(s, huma.Operation{OperationID: "confirm-email", Method: http.MethodPost, Path: "/me/email/confirm", Tags: tags,
+		Summary:     "Make the new address one's own with the code mailed to it",
+		Description: "The code PATCH /me/profile mailed, from the session that asked. The address it replaces is sent a notice. 401 wrong_code; 409 email_taken."}, MemberFresh,
+		func(ctx context.Context, in *emailConfirmInput) (*userOutput, error) {
+			p := principal(ctx)
+			if err := s.auth.ConfirmEmailChange(ctx, clientOf(ctx), p.Session, in.Body.Code); err != nil {
+				return nil, err
+			}
+			u, err := s.users.Get(ctx, p.User.ID)
 			return &userOutput{Body: u}, err
 		})
 

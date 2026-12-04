@@ -2,10 +2,7 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
-	"fmt"
-	"math/big"
 	"strconv"
 	"strings"
 	"time"
@@ -302,11 +299,10 @@ func (s *Service) SendMailCode(ctx context.Context, sess *session.Session) error
 	case err != nil:
 		return err
 	}
-	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	code, err := mailedCode()
 	if err != nil {
 		return err
 	}
-	code := fmt.Sprintf("%06d", n.Int64())
 	// Bound to the session that asked: a code mailed for one sign-in
 	// never completes another.
 	if err := s.kv.Do(ctx, s.kv.B().Hset().Key(mailCodeKey(row.ID)).FieldValue().FieldValue("hash", hashCode(code)).FieldValue("sess", sess.ID).Build()).Error(); err != nil {

@@ -443,7 +443,7 @@ func (s *Service) Notified(ctx context.Context, n IncomingNotification) error {
 			return ocmError(403, "RESOURCE_NOT_FOUND")
 		}
 		row, err := q.GetShare(ctx, id)
-		if err != nil || row.ShareType != TypeRemote || row.Token == nil || *row.Token != secret {
+		if err != nil || row.ShareType != TypeRemote || row.Token == nil || !sameSecret(*row.Token, secret) {
 			return ocmError(403, "RESOURCE_NOT_FOUND")
 		}
 		if n.NotificationType != "SHARE_ACCEPTED" {
@@ -458,7 +458,7 @@ func (s *Service) Notified(ctx context.Context, n IncomingNotification) error {
 		found := false
 		for _, r := range rows {
 			plain, err := s.box.Open(r.SecretEnc, remoteSecretContext(r.UserID))
-			if err != nil || string(plain) != secret {
+			if err != nil || !sameSecret(string(plain), secret) {
 				continue
 			}
 			found = true

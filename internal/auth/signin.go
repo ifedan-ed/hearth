@@ -226,32 +226,60 @@ func (s *Service) TOTP(ctx context.Context, c Client, pending *session.Session, 
 	if err != nil {
 		return Result{}, err
 	}
+	if err := s.takeTOTP(ctx, c, row, code); err != nil {
+		return Result{}, err
+	}
+	return s.signIn(ctx, c, row, session.SigninPasswordTOTP, pending)
+}
+
+// takeTOTP checks a code from the account's authenticator app, counted
+// as every code is; each code works once.
+func (s *Service) takeTOTP(ctx context.Context, c Client, row store.User, code string) error {
 	if row.TotpSecretEnc == nil {
-		return Result{}, errWrongTwo
+		return errWrongTwo
 	}
 	try, err := s.accountTry(ctx, c, tries.TOTP, row)
 	if err != nil {
-		return Result{}, err
+		return err
 	}
 	secret, err := s.box.Open(row.TotpSecretEnc, totpContext(row.ID))
 	if err != nil {
 		try.Void(ctx)
-		return Result{}, err
+		return err
 	}
 	step, ok := totp.Check(secret, code, now())
 	if !ok {
-		return Result{}, s.secondFailed(ctx, try, row, MethodTOTP)
+		return s.secondFailed(ctx, try, row, MethodTOTP)
 	}
 	n, err := store.New(s.pool).UseTOTPStep(ctx, store.UseTOTPStepParams{ID: row.ID, Step: step})
 	if err != nil {
 		try.Void(ctx)
-		return Result{}, err
+		return err
 	}
 	if n == 0 { // that code (or a later one) was used already
-		return Result{}, s.secondFailed(ctx, try, row, MethodTOTP)
+		return s.secondFailed(ctx, try, row, MethodTOTP)
 	}
 	try.Right(ctx)
-	return s.signIn(ctx, c, row, session.SigninPasswordTOTP, pending)
+	return nil
+}
+
+// takeBackupCode uses up one of the account's backup codes, counted as
+// every code is.
+func (s *Service) takeBackupCode(ctx context.Context, c Client, row store.User, code string) error {
+	try, err := s.accountTry(ctx, c, tries.BackupCode, row)
+	if err != nil {
+		return err
+	}
+	used, err := s.useBackupCode(ctx, row.ID, code)
+	if err != nil {
+		try.Void(ctx)
+		return err
+	}
+	if !used {
+		return s.secondFailed(ctx, try, row, MethodBackupCode)
+	}
+	try.Right(ctx)
+	return nil
 }
 
 // BackupCode completes a pending sign-in with a one-time backup code.
@@ -260,19 +288,9 @@ func (s *Service) BackupCode(ctx context.Context, c Client, pending *session.Ses
 	if err != nil {
 		return Result{}, err
 	}
-	try, err := s.accountTry(ctx, c, tries.BackupCode, row)
-	if err != nil {
+	if err := s.takeBackupCode(ctx, c, row, code); err != nil {
 		return Result{}, err
 	}
-	n, err := store.New(s.pool).UseBackupCode(ctx, store.UseBackupCodeParams{UserID: row.ID, CodeHash: backupHash(code)})
-	if err != nil {
-		try.Void(ctx)
-		return Result{}, err
-	}
-	if n == 0 {
-		return Result{}, s.secondFailed(ctx, try, row, MethodBackupCode)
-	}
-	try.Right(ctx)
 	res, err := s.signIn(ctx, c, row, session.SigninPasswordBackupCode, pending)
 	if err == nil {
 		s.NotifySecurity(ctx, row.ID, "A backup code was used to sign in")
@@ -343,6 +361,49 @@ func (s *Service) CheckAccountPassword(ctx context.Context, c Client, userID int
 	}
 	return s.checkPassword(ctx, c, row, pw, "link", errWrongOwn)
 }
+
+// OwnSecondStep says whether an account has a second step of its own
+// that a password alone must not get around: an authenticator app or a
+// passkey. (Emailed codes prove a mailbox, which is what the provider
+// vouched for already.)
+func (s *Service) OwnSecondStep(ctx context.Context, userID int64) (bool, error) {
+	row, err := s.user(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	if row.TotpEnabledAt != nil {
+		return true, nil
+	}
+	keys, err := store.New(s.pool).ListPasskeys(ctx, row.ID)
+	return len(keys) > 0, err
+}
+
+// CheckAccountSecondStep checks the account's own second step outside a
+// session, beside CheckAccountPassword: a code from its authenticator
+// app (six digits) or one of its backup codes, which is used up. A
+// passkey cannot be asked for there, so an account with passkeys only
+// gives a backup code. Counted as the same codes are at sign-in.
+func (s *Service) CheckAccountSecondStep(ctx context.Context, c Client, userID int64, code string) error {
+	row, err := s.user(ctx, userID)
+	if err != nil {
+		return err
+	}
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return errSecondStepNeeded
+	}
+	if row.TotpEnabledAt != nil && len(code) == 6 && strings.Trim(code, "0123456789") == "" {
+		return s.takeTOTP(ctx, c, row, code)
+	}
+	if err := s.takeBackupCode(ctx, c, row, code); err != nil {
+		return err
+	}
+	s.NotifySecurity(ctx, row.ID, "A backup code was used to link your account")
+	return nil
+}
+
+// errSecondStepNeeded asks for the code that was left out.
+var errSecondStepNeeded = fault.New(401, "second_step_required", "Enter a code from your authenticator app or a backup code")
 
 // Confirmed reports whether sess confirmed the password recently enough.
 func (s *Service) Confirmed(sess *session.Session) bool {

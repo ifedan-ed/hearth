@@ -219,7 +219,7 @@ async function seed(baseURL: string, info: TestInfo) {
   const space = await a.call('GET', `/space-of-team/${team.id}`)
   // A live account is seeded again after a failed test (a new worker): names made once per seeding.
   const nb = await a.call('POST', '/notes/notebooks', { name: live ? `Field notes ${Date.now().toString(36)}` : 'Field notes' })
-  const page = await a.call('POST', `/notes/sections/${nb.sections[0].id}/pages`, { title: 'Minutes of the space visit' })
+  const page = await a.call('POST', `/notes/sections/${nb.sections[0].id}/pages`, { title: 'Minutes of the site visit' })
   // A signing request to someone outside Hearth: the link's page (not on
   // live, where it would mail the signer).
   const req = live ? {} : await a.call('POST', '/signing/requests', {

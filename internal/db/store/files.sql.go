@@ -684,11 +684,17 @@ func (q *Queries) ExpiredTrash(ctx context.Context, deletedAt time.Time) ([]Tras
 const externalMountsOfUser = `-- name: ExternalMountsOfUser :many
 SELECT id, owner_id, name, kind, params, secret_enc, read_only, group_ids, created_at FROM external_mounts
 WHERE owner_id = $1::bigint
-   OR (owner_id IS NULL AND (cardinality(group_ids) = 0
+   OR (owner_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = $1::bigint AND u.kind = 'guest')
+       AND (cardinality(group_ids) = 0
        OR group_ids && ARRAY(SELECT group_id FROM group_members WHERE user_id = $1::bigint)))
 ORDER BY lower(name)
 `
 
+// The outside storages in a person's tree: their own, and the admin's
+// (no owner) offered to everyone or to a group of theirs. A guest sees
+// only what is shared with them (00001_accounts.sql), so never an admin's
+// storage, also not one "offered to everyone": everyone is the members.
 func (q *Queries) ExternalMountsOfUser(ctx context.Context, userID int64) ([]ExternalMount, error) {
 	rows, err := q.db.Query(ctx, externalMountsOfUser, userID)
 	if err != nil {

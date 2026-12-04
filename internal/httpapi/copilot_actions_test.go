@@ -356,7 +356,7 @@ func TestCopilotMailActions(t *testing.T) {
 		return r.body["primaryAccounts"].(map[string]any)["urn:ietf:params:jmap:mail"].(string)
 	}
 	ada, _ := e.person("ada")
-	must(t, ada.do("PATCH", "/api/v1/me/profile", map[string]string{"email": users[0].login}), 200)
+	e.setProfile("ada", "", users[0].login)
 	bob, _ := e.person("bob")
 	sam, _ := e.person("sam")
 	a1, b1, s1 := connect(ada, users[0]), connect(bob, users[1]), connect(sam, users[2])

@@ -234,7 +234,7 @@ func (s *Server) registerSigning() {
 			return &certsOutput{Body: c}, err
 		})
 	register(s, huma.Operation{OperationID: "signing-certificate-issue", Method: http.MethodPost, Path: "/signing/certificates/hearth", Tags: tags,
-		Summary: "Get a certificate from Hearth's authority (replaces and revokes the last one)"}, Fresh,
+		Summary: "Get a certificate from Hearth's authority (replaces and revokes the last one)"}, MemberFresh,
 		func(ctx context.Context, _ *struct{}) (*certsOutput, error) {
 			c, err := s.signing.IssuePersonal(ctx, suser(principal(ctx)))
 			return &certsOutput{Body: c}, err

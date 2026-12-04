@@ -34,7 +34,7 @@ func TestAppSignin(t *testing.T) {
 	if !strings.Contains(string(sec.raw), `"app":true`) {
 		t.Fatalf("app session not marked: %s", sec.raw)
 	}
-	// Another space's page cannot use it either: Origin is still checked.
+	// Another site's page cannot use it either: Origin is still checked.
 	req, _ := http.NewRequest("POST", e.base+"/api/v1/teams", strings.NewReader(`{"name":"x"}`))
 	req.Header.Set("Authorization", "Bearer "+a.bearer)
 	req.Header.Set("Origin", "https://evil.example")

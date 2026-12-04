@@ -200,7 +200,7 @@ type pmBook struct {
 
 // ParsePubMedXML reads efetch's PubMed XML (PubmedArticleSet), journal
 // articles and book chapters alike. It is exported for the library's
-// import of PubMed XML files saved from PubMed's own space.
+// import of PubMed XML files saved from PubMed's own site.
 func ParsePubMedXML(body []byte) ([]Record, error) {
 	var set pmArticleSet
 	d := xml.NewDecoder(bytes.NewReader(body))

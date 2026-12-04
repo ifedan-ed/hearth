@@ -38,7 +38,7 @@ func TestSigningNamesInOtherScripts(t *testing.T) {
 		u := e.user(username, false, "user")
 		c := e.client()
 		must(t, c.signin(username, pw), 200)
-		must(t, c.do("PATCH", "/api/v1/me/profile", map[string]string{"displayName": name, "email": username + "@example.org"}), 200)
+		e.setProfile(username, name, username+"@example.org")
 		fu := files.User{ID: u.ID, Username: username}
 		doc := e.textPDF(fu, "/Contract.pdf", "Contract\nThe parties agree.")
 		must(t, c.do("POST", "/api/v1/signing/marks", map[string]any{"role": "signature", "source": "drawn", "png": signaturePNG()}), 200)

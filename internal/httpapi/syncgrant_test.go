@@ -127,7 +127,7 @@ func TestCBrowser(t *testing.T) {
 	}
 	forged = *b
 	forged.origin = "https://elsewhere.example"
-	must(t, forged.do("POST", door(g, connect), allow), 403) // another space's page
+	must(t, forged.do("POST", door(g, connect), allow), 403) // another site's page
 	// A browser grant takes no code: said, not ignored, and nothing changes.
 	must(t, b.do("POST", door(g, connect), codeOf("KXTR-4492")), 422)
 	// Allow is a POST with a body and nothing else: reading the page, or

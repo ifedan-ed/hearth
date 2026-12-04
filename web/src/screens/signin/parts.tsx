@@ -285,7 +285,7 @@ export function SignInForm({ flow, staging, Frame, onCode, sso, notice }: { flow
 }
 
 // ssoStart is the provider's round trip, coming back to where the page is
-// (a path of this space; the server checks it again; lib/signinReturn.ts
+// (a path of this site; the server checks it again; lib/signinReturn.ts
 // keeps one too long to carry).
 function ssoStart(): string {
   const back = returnPath()
@@ -314,7 +314,7 @@ export function SecondForm({ flow, Frame }: { flow: SecondFlow; Frame: Frame }) 
         <form className="sx-form" onSubmit={flow.submit}>
           {/* key: a fresh field (and its focus) for each method. */}
           <Text key={flow.method} className={totp ? 'sx-code' : ''} label="Code" name="code" required autoFocus
-            inputMode={totp ? 'numeric' : 'text'} autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} maxLength={totp ? 6 : 16}
+            inputMode={totp ? 'numeric' : 'text'} autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} maxLength={totp ? 6 : 32}
             aria-invalid={flow.error ? true : undefined}
             value={flow.code} onChange={(e) => flow.setCode(totp ? e.target.value.replace(/\D/g, '').slice(0, 6) : e.target.value)} />
           <Notice error={flow.error} />

@@ -5,7 +5,7 @@
 // tables, quotes, alignment, and pictures that came with the text. What
 // goes: fonts, sizes and colours (the person's own font and size apply,
 // as Outlook's "merge formatting"), classes, Office's XML and its
-// conditional comments, Google's wrapper, and pictures on other spaces
+// conditional comments, Google's wrapper, and pictures on other sites
 // (the page may load pictures from Hearth only, so they could not even be
 // shown here).
 //

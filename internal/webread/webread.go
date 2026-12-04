@@ -124,7 +124,7 @@ func (r *Reader) Read(ctx context.Context, raw string) (Page, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode >= 400 {
-		return Page{}, fmt.Errorf("the space answered %d %s", res.StatusCode, http.StatusText(res.StatusCode))
+		return Page{}, fmt.Errorf("the site answered %d %s", res.StatusCode, http.StatusText(res.StatusCode))
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, MaxBytes+1))
 	if err != nil {

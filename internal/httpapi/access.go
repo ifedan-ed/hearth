@@ -291,17 +291,17 @@ func (s *Server) accessMiddleware(ctx huma.Context, next func(huma.Context)) {
 		return
 	}
 	// A changing request must come from Hearth's own pages. Browsers send
-	// Origin on every such request; a request from another space is
+	// Origin on every such request; a request from another site is
 	// refused whatever it carries. No Origin at all is a non-browser
 	// client, which has no ambient cookie to abuse... unless it sends one,
 	// and then the CSRF token below is still required.
 	if unsafeMethod(ctx.Method()) {
 		if o := ctx.Header("Origin"); o != "" && o != s.cfg.Origin() {
-			s.writeErr(ctx, errCrossSpace)
+			s.writeErr(ctx, errCrossSite)
 			return
 		}
-		if ctx.Header("Sec-Fetch-Space") == "cross-site" {
-			s.writeErr(ctx, errCrossSpace)
+		if ctx.Header("Sec-Fetch-Site") == "cross-site" {
+			s.writeErr(ctx, errCrossSite)
 			return
 		}
 	}
@@ -351,9 +351,9 @@ func (s *Server) accessMiddleware(ctx huma.Context, next func(huma.Context)) {
 	}
 	// The CSRF token guards the cookie, which a browser sends by itself; a
 	// Bearer token is only ever sent by the app's own code, so a page on
-	// another space cannot make a request carry it.
+	// another site cannot make a request carry it.
 	if sess != nil && !bearer && unsafeMethod(ctx.Method()) {
-		// The session's own token, which a page on another space cannot read.
+		// The session's own token, which a page on another site cannot read.
 		if subtle.ConstantTimeCompare([]byte(ctx.Header("X-CSRF-Token")), []byte(sess.CSRF)) != 1 {
 			s.writeErr(ctx, errCSRF)
 			return
@@ -599,9 +599,9 @@ func (s *Server) requestSession(ctx huma.Context) (*session.Session, bool, error
 }
 
 var (
-	errCrossSpace = fault.New(403, "cross_space", "Request refused")
-	errCSRF       = fault.New(403, "csrf", "Reload the page and try again")
-	errConfirm    = fault.New(403, "confirm_required", "Confirm your password")
+	errCrossSite = fault.New(403, "cross_site", "Request refused")
+	errCSRF      = fault.New(403, "csrf", "Reload the page and try again")
+	errConfirm   = fault.New(403, "confirm_required", "Confirm your password")
 )
 
 // resolve finds the signed-in account: a full browser session, or (where

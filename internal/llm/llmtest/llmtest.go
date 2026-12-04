@@ -294,7 +294,7 @@ func (s *Server) LastTools() string {
 // and /audio/speech (speech.go).
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The pages its web search finds are served without a key, as any
-	// web space (WebPages).
+	// web site (WebPages).
 	if strings.HasPrefix(r.URL.Path, "/web/") {
 		page, ok := WebPages[strings.TrimPrefix(r.URL.Path, "/web/")]
 		if !ok {

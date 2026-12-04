@@ -17,8 +17,8 @@ func TestCalendarAPI(t *testing.T) {
 	a, b := e.client(), e.client()
 	must(t, a.signin("ada", pw), 200)
 	must(t, b.signin("bob", pw), 200)
-	must(t, a.do("PATCH", "/api/v1/me/profile", map[string]string{"displayName": "Ada", "email": "ada@example.org"}), 200)
-	bobID := int(must(t, b.do("PATCH", "/api/v1/me/profile", map[string]string{"displayName": "Bob Builder", "email": "bob@example.org"}), 200).body["id"].(float64))
+	e.setProfile("ada", "Ada", "ada@example.org")
+	bobID := int(e.setProfile("bob", "Bob Builder", "bob@example.org").ID)
 
 	cals := must(t, a.do("GET", "/api/v1/pim/collections?kind=calendar", nil), 200).body["collections"].([]any)
 	cal := int(cals[0].(map[string]any)["id"].(float64))

@@ -19,25 +19,55 @@ export function Profile({ boot, setBoot }: ScreenProps) {
   const u = boot.user!
   const [displayName, setDisplayName] = useState(u.displayName)
   const [email, setEmail] = useState(u.email)
+  // A new address is not the account's until the code mailed to it comes
+  // back: pending is that address, while its code is awaited.
+  const [pending, setPending] = useState('')
+  const [code, setCode] = useState('')
   useUsable()
   const save = useAction(async () => {
-    const user = await api<Schemas['User']>('PATCH', '/me/profile', { displayName, email })
+    const { pendingEmail, ...user } = await api<Schemas['OwnProfile']>('PATCH', '/me/profile', { displayName, email })
     setBoot({ ...boot, user })
+    setPending(pendingEmail ?? '')
+    setCode('')
+    if (!pendingEmail) toast('Saved')
+  })
+  const confirm = useAction(async () => {
+    const user = await api<Schemas['User']>('POST', '/me/email/confirm', { code })
+    setBoot({ ...boot, user })
+    setEmail(user.email)
+    setPending('')
     toast('Saved')
   })
   const submit = (e: FormEvent) => {
     e.preventDefault()
     void save.run()
   }
+  const submitCode = (e: FormEvent) => {
+    e.preventDefault()
+    void confirm.run()
+  }
   return (
-    <form className="stack narrow" onSubmit={submit}>
-      {/* The username cannot change: shown as text, not as a field one cannot type in. */}
-      <div className="field"><span className="field-name">Username</span><span className="field-value">{u.username}</span></div>
-      <Field label="Display name" maxLength={128} value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" />
-      <Field label="Email" type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
-      <ErrorText error={save.error} />
-      <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
-    </form>
+    <div className="stack narrow">
+      <form className="stack" onSubmit={submit}>
+        {/* The username cannot change: shown as text, not as a field one cannot type in. */}
+        <div className="field"><span className="field-name">Username</span><span className="field-value">{u.username}</span></div>
+        <Field label="Display name" maxLength={128} value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" />
+        {/* Nor can a guest's address: it is what was shared with. */}
+        {u.kind === 'guest'
+          ? <div className="field"><span className="field-name">Email</span><span className="field-value">{u.email}</span></div>
+          : <Field label="Email" type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />}
+        <ErrorText error={save.error} />
+        <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
+      </form>
+      {pending && (
+        <form className="stack" onSubmit={submitCode}>
+          <Field label={`Code sent to ${pending}`} inputMode="numeric" autoComplete="one-time-code" maxLength={6} required autoFocus
+            value={code} onChange={(e) => setCode(e.target.value)} />
+          <ErrorText error={confirm.error} />
+          <div className="actions"><Button kind="primary" type="submit" busy={confirm.busy}>Confirm</Button></div>
+        </form>
+      )}
+    </div>
   )
 }
 

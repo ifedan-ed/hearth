@@ -205,7 +205,7 @@ func (q *Queries) GetAppPassword(ctx context.Context, arg GetAppPasswordParams) 
 }
 
 const insertBackupCode = `-- name: InsertBackupCode :exec
-INSERT INTO backup_codes (user_id, code_hash) VALUES ($1, $2)
+INSERT INTO backup_codes (user_id, code_hash, version) VALUES ($1, $2, 2)
 `
 
 type InsertBackupCodeParams struct {
@@ -213,6 +213,7 @@ type InsertBackupCodeParams struct {
 	CodeHash []byte
 }
 
+// New codes are version 2 (migration 00143; auth security.go).
 func (q *Queries) InsertBackupCode(ctx context.Context, arg InsertBackupCodeParams) error {
 	_, err := q.db.Exec(ctx, insertBackupCode, arg.UserID, arg.CodeHash)
 	return err
@@ -332,16 +333,22 @@ func (q *Queries) UpdatePasskeyUse(ctx context.Context, arg UpdatePasskeyUsePara
 }
 
 const useBackupCode = `-- name: UseBackupCode :execrows
-UPDATE backup_codes SET used_at = now() WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL
+UPDATE backup_codes SET used_at = now()
+WHERE user_id = $1 AND used_at IS NULL
+  AND ((version = 1 AND code_hash = $2::bytea) OR (version = 2 AND code_hash = $3::bytea))
 `
 
 type UseBackupCodeParams struct {
-	UserID   int64
-	CodeHash []byte
+	UserID int64
+	HashV1 []byte
+	HashV2 []byte
 }
 
+// A typed code is hashed both ways and each hash is held against rows of
+// its own version only: the row's marker decides the rule, never a guess
+// from what was typed.
 func (q *Queries) UseBackupCode(ctx context.Context, arg UseBackupCodeParams) (int64, error) {
-	result, err := q.db.Exec(ctx, useBackupCode, arg.UserID, arg.CodeHash)
+	result, err := q.db.Exec(ctx, useBackupCode, arg.UserID, arg.HashV1, arg.HashV2)
 	if err != nil {
 		return 0, err
 	}

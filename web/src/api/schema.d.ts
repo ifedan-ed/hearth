@@ -2716,7 +2716,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Link an existing account to the provider with its password, once, and sign in */
+        /**
+         * Link an existing account to the provider with its password, once, and sign in
+         * @description An account with an authenticator app or a passkey also gives a code (401 second_step_required without one, wrong_code for a wrong one).
+         */
         post: operations["sso-link"];
         delete?: never;
         options?: never;
@@ -2829,7 +2832,7 @@ export interface paths {
         put?: never;
         /**
          * The web view's sign-in with a ticket (a form post)
-         * @description A top-level form post (fields ticket and next) from the app's web view. A good ticket sets the browser session cookie and answers 303 to next (a path of this space; otherwise /, also when it is missing). A ticket that is unknown, used or expired answers 303 to / (the sign-in page) with no cookie and no detail. No CSRF token; a post from another space is refused (403 cross_space).
+         * @description A top-level form post (fields ticket and next) from the app's web view. A good ticket sets the browser session cookie and answers 303 to next (a path of this site; otherwise /, also when it is missing). A ticket that is unknown, used or expired answers 303 to / (the sign-in page) with no cookie and no detail. No CSRF token; a post from another site is refused (403 cross_site).
          */
         post: operations["web-ticket-exchange"];
         delete?: never;
@@ -6099,6 +6102,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/email/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the new address one's own with the code mailed to it
+         * @description The code PATCH /me/profile mailed, from the session that asked. The address it replaces is sent a notice. 401 wrong_code; 409 email_taken.
+         */
+        post: operations["confirm-email"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/home": {
         parameters: {
             query?: never;
@@ -6372,7 +6395,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change one's display name and email */
+        /**
+         * Change one's display name and email
+         * @description The display name is saved at once. A new address is never saved here: a six-digit code is mailed to it (ten minutes, once), the answer names it as pendingEmail, and POST /me/email/confirm with the code makes it the account's. Guests cannot change their address (403 guest_address); an address of another account is 409 email_taken; 503 mail_off when the server sends no mail.
+         */
         patch: operations["update-profile"];
         trace?: never;
     };
@@ -16056,6 +16082,10 @@ export interface components {
         ElinksOutputBody: {
             links: components["schemas"]["ELink"][];
         };
+        EmailConfirmInputBody: {
+            /** @description The six-digit code mailed to the new address */
+            code: string;
+        };
         EngineAddrs: {
             internalUrl: string;
             url: string;
@@ -17337,6 +17367,7 @@ export interface components {
         };
         LinkAccount: {
             provider: string;
+            secondStep?: boolean;
             username: string;
         };
         LinkInfo: {
@@ -18450,6 +18481,29 @@ export interface components {
             settings: components["schemas"]["Plan"];
             zone: string;
         };
+        OwnProfile: {
+            /** Format: date-time */
+            createdAt: string;
+            disabled: boolean;
+            displayName: string;
+            email: string;
+            groupAdmin: boolean;
+            groups: components["schemas"]["Group"][];
+            /** Format: int64 */
+            id: number;
+            isAdmin: boolean;
+            /** @enum {string} */
+            kind: "user" | "guest";
+            /** Format: date-time */
+            lastLoginAt?: string;
+            noPassword?: boolean;
+            /** @description A new address that was mailed a code: it becomes the account's with POST /me/email/confirm */
+            pendingEmail?: string;
+            /** Format: int64 */
+            quota: number;
+            twoFactor: boolean;
+            username: string;
+        };
         PDFAttachment: {
             comment: boolean;
             description?: string;
@@ -19388,6 +19442,7 @@ export interface components {
         };
         ProfileInputBody: {
             displayName?: string;
+            /** @description The address one has, none to take it away, or a new one: that one is not set but mailed a code (pendingEmail in the answer) */
             email?: string;
         };
         ProfileMailbox: {
@@ -21233,6 +21288,8 @@ export interface components {
             ticket: string;
         };
         SsoLinkInputBody: {
+            /** @description For an account with an authenticator app or a passkey (secondStep in the link's info): a code from the app, or a backup code */
+            code?: string;
             password: string;
             ticket: string;
             /** @description The app's verifier, for a link the app began */
@@ -23088,7 +23145,7 @@ export interface components {
             text?: string;
         };
         WebTicketInputBody: {
-            /** @description Where the web view lands after the exchange, a path of this space (default /) */
+            /** @description Where the web view lands after the exchange, a path of this site (default /) */
             next?: string;
         };
         WebTicketOutputBody: {
@@ -29339,7 +29396,7 @@ export interface operations {
     "sso-start": {
         parameters: {
             query?: {
-                /** @description Where to land after signing in, a path of this space */
+                /** @description Where to land after signing in, a path of this site */
                 next?: string;
                 /** @description A signed-in browser confirms by signing in at the provider again */
                 confirm?: boolean;
@@ -36974,6 +37031,39 @@ export interface operations {
             };
         };
     };
+    "confirm-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailConfirmInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "me-home": {
         parameters: {
             query?: never;
@@ -37611,7 +37701,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["OwnProfile"];
                 };
             };
             /** @description Error */

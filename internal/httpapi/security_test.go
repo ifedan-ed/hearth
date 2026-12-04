@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"encoding/base32"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -69,15 +70,36 @@ func TestCSRF(t *testing.T) {
 	c.csrf = token
 	must(t, c.do("PATCH", "/api/v1/me/profile", map[string]string{"displayName": "D"}), 200)
 
-	// Another space's page is refused outright, even with the token, and so
+	// Another site's page is refused outright, even with the token, and so
 	// is a sign-in posted from it (login CSRF).
 	c.origin = "https://evil.example"
-	if r := must(t, c.do("PATCH", "/api/v1/me/profile", map[string]string{"displayName": "E"}), 403); r.code() != "cross_space" {
+	if r := must(t, c.do("PATCH", "/api/v1/me/profile", map[string]string{"displayName": "E"}), 403); r.code() != "cross_site" {
 		t.Fatal(r.code())
 	}
 	other := e.client()
 	other.origin = "https://evil.example"
 	must(t, other.signin("dan", pw), 403)
+	// So is a changing request the browser itself marks as another
+	// site's (Sec-Fetch-Site), whatever Origin it carries or lacks: with
+	// the session's cookie and the right token, and no Origin at all.
+	// (The check read a header no browser sends, "Sec-Fetch-Space", from
+	// 2026-11-28 until the identity audit of 2026-12-04.)
+	req, err := http.NewRequest("PATCH", e.base+"/api/v1/me/profile", strings.NewReader(`{"displayName":"F"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", token)
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	res, err := c.hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 403 || !strings.Contains(string(body), "cross_site") {
+		t.Fatalf("Sec-Fetch-Site cross-site: %d %s", res.StatusCode, body)
+	}
 	// Reading needs no token.
 	c.origin = e.base
 	c.csrf = ""

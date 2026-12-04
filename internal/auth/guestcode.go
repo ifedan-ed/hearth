@@ -7,8 +7,6 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
-	"fmt"
-	"math/big"
 	"net/url"
 	"strconv"
 	"strings"
@@ -124,11 +122,10 @@ func (s *Service) GuestCodeStart(ctx context.Context, c Client, address string) 
 	case err != nil:
 		return "", err
 	}
-	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	code, err := mailedCode()
 	if err != nil {
 		return "", err
 	}
-	code := fmt.Sprintf("%06d", n.Int64())
 	// The state is kept beside the code's hash, so a link's completion can
 	// be held to the sign-in it came from (GuestCodeFinish).
 	if err := s.kv.Do(ctx, s.kv.B().Hset().Key(guestCodeKey(row.ID)).FieldValue().FieldValue("hash", hashCode(code)).FieldValue("state", state).Build()).Error(); err != nil {

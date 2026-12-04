@@ -490,7 +490,7 @@ func (s *Server) registerMail() {
 				hctx.SetHeader("Content-Type", typ)
 				hctx.SetHeader("Content-Disposition", contentDisposition(kind, name))
 				// A mail's part is someone's and from someone else: never in
-				// a shared cache, and never run as a page of this space.
+				// a shared cache, and never run as a page of this site.
 				hctx.SetHeader("Cache-Control", "private, max-age=3600")
 				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
 				hctx.SetStatus(http.StatusOK)

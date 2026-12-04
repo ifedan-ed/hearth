@@ -380,23 +380,49 @@ func TestLoginFlowV2(t *testing.T) {
 	if forged.StatusCode != 403 {
 		t.Fatalf("forged grant: %d", forged.StatusCode)
 	}
-	gr, _ := http.NewRequest("POST", flow.Login, strings.NewReader(url.Values{"csrf": {boot.CSRF}}.Encode()))
-	gr.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	gr.Header.Set("Origin", e.base)
-	done, err := browser.Do(gr)
-	if err != nil || done.StatusCode != 200 {
-		t.Fatalf("grant: %v %v", err, done)
+	grant := func(form url.Values) string {
+		t.Helper()
+		gr, _ := http.NewRequest("POST", flow.Login, strings.NewReader(form.Encode()))
+		gr.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		gr.Header.Set("Origin", e.base)
+		done, err := browser.Do(gr)
+		if err != nil || done.StatusCode != 200 {
+			t.Fatalf("grant: %v %v", err, done)
+		}
+		defer done.Body.Close()
+		db, _ := io.ReadAll(done.Body)
+		return string(db)
 	}
-	db, _ := io.ReadAll(done.Body)
-	done.Body.Close()
-	if !strings.Contains(string(db), "Connected") {
-		t.Fatalf("after grant: %s", db)
+	// Never one click: the session signed in a moment ago (its password
+	// confirmation is fresh), and the page still asks for the password.
+	// Anyone can start a flow and send its link (the identity audit of
+	// 2026-12-04, item 5).
+	if !strings.Contains(string(b), `name="password"`) {
+		t.Fatalf("the grant page asks for no password: %s", b)
 	}
+	if body := grant(url.Values{"csrf": {boot.CSRF}}); strings.Contains(body, "Connected") || !strings.Contains(body, "Wrong password") {
+		t.Fatalf("granted without the password: %s", body)
+	}
+	want(t, poll(), 404)
+	if body := grant(url.Values{"csrf": {boot.CSRF}, "password": {pw}}); !strings.Contains(body, "Connected") {
+		t.Fatalf("after grant: %s", body)
+	}
+	// What waits for the poll holds no working secret: the record is read
+	// here and compared with the app password the poll then answers.
+	ctx := context.Background()
+	keys, err := e.app.KV.Do(ctx, e.app.KV.B().Keys().Pattern("*lf:poll:*").Build()).AsStrSlice()
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("the flow's record: %v %v", keys, err)
+	}
+	waiting, _ := e.app.KV.Do(ctx, e.app.KV.B().Get().Key(keys[0]).Build()).ToString()
 	p := want(t, poll(), 200)
 	var cred struct{ Server, LoginName, AppPassword string }
 	_ = json.Unmarshal([]byte(p.body), &cred)
 	if cred.LoginName != "dan" || cred.AppPassword == "" || cred.Server != e.base {
 		t.Fatalf("poll: %s", p.body)
+	}
+	if !strings.Contains(waiting, `"granted":true`) || strings.Contains(waiting, cred.AppPassword) {
+		t.Fatalf("the app password waited in Valkey in clear: %s", waiting)
 	}
 	want(t, poll(), 404) // once only
 	want(t, e.do("PROPFIND", "/remote.php/dav/files/dan/", cred.LoginName, cred.AppPassword, "", map[string]string{"Depth": "0"}), 207)

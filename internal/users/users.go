@@ -394,7 +394,81 @@ func (s *Service) SearchPeoplePage(ctx context.Context, query string, limit, at 
 	return out, next, more, nil
 }
 
-// UpdateProfile changes a person's own display name and email.
+// AddressEdit is what a person's own edit of their address comes to:
+// nothing (both zero: the address they have), taking it away (Clear), or
+// a new one that must be confirmed before it is theirs (Confirm).
+type AddressEdit struct {
+	Clear   bool
+	Confirm string
+}
+
+// errGuestAddress refuses a guest's change of address: a guest is their
+// address (it is how they sign in and what was shared with).
+var errGuestAddress = fault.New(403, "guest_address", "A guest's address cannot be changed")
+
+// OwnAddressEdit judges the address a person typed into their own
+// profile. An account's address is an identity elsewhere (a share "with
+// an address" lands in the account that holds it, as do calendar
+// invitations, the directory's users and the signing certificate), so a
+// person never sets one by typing it: a new address is only named here,
+// for the code mailed to it (auth.BeginEmailChange). Guests change
+// nothing; an address another account holds is refused now, and again
+// when it is written.
+func (s *Service) OwnAddressEdit(ctx context.Context, id int64, email string) (AddressEdit, error) {
+	next, err := cleanEmail(email)
+	if err != nil {
+		return AddressEdit{}, err
+	}
+	q := store.New(s.pool)
+	row, err := q.GetUser(ctx, id)
+	if err != nil {
+		if db.NotFound(err) {
+			return AddressEdit{}, fault.NotFound
+		}
+		return AddressEdit{}, err
+	}
+	have := ""
+	if row.Email != nil {
+		have = *row.Email
+	}
+	switch {
+	case next == nil && have == "", next != nil && strings.EqualFold(*next, have):
+		return AddressEdit{}, nil
+	case row.Kind == KindGuest:
+		return AddressEdit{}, errGuestAddress
+	case next == nil:
+		return AddressEdit{Clear: true}, nil
+	}
+	taken, err := q.EmailTaken(ctx, store.EmailTakenParams{Email: *next, ID: id})
+	if err != nil {
+		return AddressEdit{}, err
+	}
+	if taken {
+		return AddressEdit{}, fault.Conflict("email_taken", "Email already in use")
+	}
+	return AddressEdit{Confirm: *next}, nil
+}
+
+// UpdateOwnProfile is a person's own edit: the display name, and the
+// address only to take it away (OwnAddressEdit's Clear).
+func (s *Service) UpdateOwnProfile(ctx context.Context, id int64, displayName string, clearEmail bool) (User, error) {
+	displayName = strings.TrimSpace(displayName)
+	if utf8.RuneCountInString(displayName) > 128 {
+		return User{}, fault.Invalid("name_too_long", "Use at most 128 characters")
+	}
+	if _, err := store.New(s.pool).UpdateOwnProfile(ctx, store.UpdateOwnProfileParams{ID: id, DisplayName: displayName, Clear: clearEmail}); err != nil {
+		if db.NotFound(err) {
+			return User{}, fault.NotFound
+		}
+		return User{}, conflictOrInvalid(err)
+	}
+	return s.Get(ctx, id)
+}
+
+// UpdateProfile writes a display name and an address on trust: for the
+// directory (SCIM) and an admin's tools, which speak for the
+// organisation. Never for a person's own request, which goes through
+// OwnAddressEdit and UpdateOwnProfile.
 func (s *Service) UpdateProfile(ctx context.Context, id int64, displayName, email string) (User, error) {
 	e, err := cleanEmail(email)
 	if err != nil {

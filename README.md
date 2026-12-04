@@ -49,6 +49,9 @@ How it fits together ([architecture](docs/architecture.md)):
 
 - Accounts with a username or email and a password (argon2id).
 - Two-factor sign-in: an authenticator app (TOTP), passkeys, backup codes.
+- A new email address becomes the account's only with the code mailed to
+  it; the old address is told. Guests keep the address they were invited
+  with.
 - Passkey sign-in without a password.
 - App passwords, one per device, each revocable.
 - Sessions: a list of signed-in browsers and phone apps, sign out one or
@@ -3002,7 +3005,7 @@ bound to the app's session, so signing out stops the pushes.
 Hearth's native apps (iPhone, iPad and Mac; Android) sign in the same
 way. The server also gives them:
 
-- Passkeys and links: `/.well-known/apple-app-space-association` and
+- Passkeys and links: `/.well-known/apple-app-site-association` and
   `/.well-known/assetlinks.json` name the apps (Apple team BCNM824X74,
   bundle and package com.maintainer.hearth, the Android signing key), so
   the systems offer Hearth's passkeys and saved passwords in the apps
@@ -3023,7 +3026,7 @@ way. The server also gives them:
   Bearer session only) answers `201 {"ticket", "expiresIn": 60}`; the
   app's web view posts the ticket as a form (`ticket`, `next`) to
   `POST /api/v1/auth/web-ticket/exchange`, which sets the ordinary
-  session cookie and answers 303 to `next` (a path of this space). A
+  session cookie and answers 303 to `next` (a path of this site). A
   ticket works once within 60 seconds; a refused one lands on the
   sign-in page. The web view's session ends with the app's sign-in.
 - Web screens in the app's frame: the web view's user agent ends with
@@ -3256,7 +3259,8 @@ needs (internal/storage/external lists the fields for the forms):
 | Nextcloud or Hearth | the server's address, a username and an app password |
 | Google Drive, OneDrive, Dropbox | an OAuth client (ID and secret), then connecting the account |
 
-Any mount can be read-only. Passwords, keys and tokens are stored sealed
+An admin's mount is for everyone or for chosen groups; guests never get
+one. Any mount can be read-only. Passwords, keys and tokens are stored sealed
 with the master key. Names with characters SMB and OneDrive refuse
 (: * ? " < > |) are stored the way macOS stores them and read back as
 typed.

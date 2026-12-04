@@ -92,8 +92,8 @@ type signinRec struct {
 	Values  []string `json:"g,omitempty"`
 	// Over: the groups claim overflowed (Entra's groups overage); the
 	// mapped groups stay as they are.
-	Over bool `json:"o,omitempty"`
-	Next    string   `json:"next,omitempty"`
+	Over bool   `json:"o,omitempty"`
+	Next string `json:"next,omitempty"`
 }
 
 func hashHex(s string) string {
@@ -514,6 +514,9 @@ func (s *Service) syncGroups(ctx context.Context, a *active, userID int64, value
 type LinkAccount struct {
 	Username string `json:"username"`
 	Provider string `json:"provider"`
+	// SecondStep: the account has an authenticator app or a passkey, so
+	// linking asks for a code beside the password (ConfirmLink).
+	SecondStep bool `json:"secondStep,omitempty"`
 }
 
 var errTicket = fault.New(404, "sso_link_gone", "Sign in through your organisation again")
@@ -549,7 +552,11 @@ func (s *Service) Link(ctx context.Context, c auth.Client, ticket string) (LinkA
 	if err != nil {
 		return LinkAccount{}, errOr(err, errTicket)
 	}
-	return LinkAccount{Username: row.Username, Provider: a.row.Name}, nil
+	second, err := s.d.Auth.OwnSecondStep(ctx, row.ID)
+	if err != nil {
+		return LinkAccount{}, err
+	}
+	return LinkAccount{Username: row.Username, Provider: a.row.Name, SecondStep: second}, nil
 }
 
 func errOr(err, other error) error {
@@ -562,7 +569,15 @@ func errOr(err, other error) error {
 // ConfirmLink links an existing account to the provider's subject once
 // its owner gave its password (counted as a password try), and signs in.
 // The app's ticket needs its verifier too.
-func (s *Service) ConfirmLink(ctx context.Context, c auth.Client, ticket, password, verifier string) (auth.Result, error) {
+//
+// From the link on the provider alone signs this account in, so the link
+// asks for everything a sign-in to the account asks: with an
+// authenticator app or a passkey set up, the password is not enough and
+// code is a code from the app or a backup code (auth
+// CheckAccountSecondStep). Without that, someone holding the password
+// and a provider identity with the same verified address walked around
+// the account's second step for good (the identity audit of 2026-12-04).
+func (s *Service) ConfirmLink(ctx context.Context, c auth.Client, ticket, password, code, verifier string) (auth.Result, error) {
 	var rec signinRec
 	err := s.ticket(ctx, c, linkKey(ticket), false, &rec, func() bool {
 		return rec.App == c.App && (!rec.App || subtle.ConstantTimeCompare([]byte(oidc.Challenge(verifier)), []byte(rec.Challenge)) == 1)
@@ -576,6 +591,15 @@ func (s *Service) ConfirmLink(ctx context.Context, c auth.Client, ticket, passwo
 	}
 	if err := s.d.Auth.CheckAccountPassword(ctx, c, rec.UserID, password); err != nil {
 		return auth.Result{}, err
+	}
+	second, err := s.d.Auth.OwnSecondStep(ctx, rec.UserID)
+	if err != nil {
+		return auth.Result{}, err
+	}
+	if second {
+		if err := s.d.Auth.CheckAccountSecondStep(ctx, c, rec.UserID, code); err != nil {
+			return auth.Result{}, err
+		}
 	}
 	// The ticket is used up only by the right password: two tabs racing
 	// end with one link (the table's unique keys) and one refusal.

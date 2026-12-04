@@ -34,7 +34,7 @@ type Piece = { text: string; final: boolean }
 /** micError says why the microphone could not be had, for the person. */
 export function micError(e: unknown): string {
   const name = e instanceof DOMException ? e.name : ''
-  if (name === 'NotAllowedError' || name === 'SecurityError') return 'Microphone access was refused. Allow it for this space in the browser to dictate.'
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'Microphone access was refused. Allow it for this site in the browser to dictate.'
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No microphone was found.'
   if (name === 'NotReadableError') return 'The microphone is in use by another app.'
   if (!navigator.mediaDevices?.getUserMedia) return 'This browser cannot record here (it needs https).'

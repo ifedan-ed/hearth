@@ -244,7 +244,9 @@ groups. Accounts made through the provider have no Hearth password.
 
 When an existing Hearth account has the same verified address, the
 person is asked for their Hearth password once, on a "Link and sign in"
-page. From then on the provider's sign-in opens that account.
+page. A person who set up an authenticator app or a passkey in Hearth is
+also asked for a code: one from the app, or a backup code. From then on
+the provider's sign-in opens that account.
 
 ### Mapping groups from the provider
 

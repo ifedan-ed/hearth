@@ -418,10 +418,16 @@ SELECT coalesce(EXISTS (SELECT 1 FROM share_mounts m WHERE m.user_id = sqlc.arg(
 -- name: PathsWithEntries :many
 SELECT path FROM fs_entries WHERE storage_key = $1 AND path = ANY(sqlc.arg(paths)::text[]);
 
+-- The outside storages in a person's tree: their own, and the admin's
+-- (no owner) offered to everyone or to a group of theirs. A guest sees
+-- only what is shared with them (00001_accounts.sql), so never an admin's
+-- storage, also not one "offered to everyone": everyone is the members.
 -- name: ExternalMountsOfUser :many
 SELECT * FROM external_mounts
 WHERE owner_id = sqlc.arg(user_id)::bigint
-   OR (owner_id IS NULL AND (cardinality(group_ids) = 0
+   OR (owner_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = sqlc.arg(user_id)::bigint AND u.kind = 'guest')
+       AND (cardinality(group_ids) = 0
        OR group_ids && ARRAY(SELECT group_id FROM group_members WHERE user_id = sqlc.arg(user_id)::bigint)))
 ORDER BY lower(name);
 

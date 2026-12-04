@@ -51,6 +51,26 @@ WHERE disabled_at IS NULL
 ORDER BY lower(username), id
 LIMIT sqlc.arg(lim) OFFSET sqlc.arg(off);
 
+-- A person's own profile edit: the display name, and the address only
+-- to take it away (clear). A new address is never written here: it is
+-- confirmed first (SetConfirmedEmail; internal/auth emailchange.go).
+-- name: UpdateOwnProfile :one
+UPDATE users SET display_name = sqlc.arg(display_name), updated_at = now(),
+    email = CASE WHEN sqlc.arg(clear)::bool THEN NULL ELSE email END,
+    email_code_at = CASE WHEN sqlc.arg(clear)::bool THEN NULL ELSE email_code_at END
+WHERE id = sqlc.arg(id) RETURNING *;
+
+-- Whether another account holds this address.
+-- name: EmailTaken :one
+SELECT EXISTS (SELECT 1 FROM users WHERE lower(email) = lower(sqlc.arg(email)::text) AND id <> sqlc.arg(id)::bigint);
+
+-- The address a member proved with the code mailed to it. Emailed codes
+-- (email_code_at) stay on: the proof they need is the one just given.
+-- name: SetConfirmedEmail :execrows
+UPDATE users SET email = sqlc.arg(email)::text, updated_at = now() WHERE id = sqlc.arg(id) AND kind = 'user';
+
+-- The trusted write of a name and address: an admin's tools and the
+-- directory (SCIM), never a person's own request (UpdateOwnProfile).
 -- name: UpdateProfile :one
 -- A changed address is no longer proven for emailed codes
 -- (email_code_at; docs/plans/organisations.md, O2).

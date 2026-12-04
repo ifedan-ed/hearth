@@ -148,6 +148,23 @@ func (q *Queries) DisableTOTP(ctx context.Context, id int64) error {
 	return err
 }
 
+const emailTaken = `-- name: EmailTaken :one
+SELECT EXISTS (SELECT 1 FROM users WHERE lower(email) = lower($1::text) AND id <> $2::bigint)
+`
+
+type EmailTakenParams struct {
+	Email string
+	ID    int64
+}
+
+// Whether another account holds this address.
+func (q *Queries) EmailTaken(ctx context.Context, arg EmailTakenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, emailTaken, arg.Email, arg.ID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const enableByProvider = `-- name: EnableByProvider :execrows
 UPDATE users SET disabled_at = NULL, disabled_by = NULL, updated_at = now()
 WHERE id = $1 AND disabled_by = 'provider'
@@ -545,6 +562,25 @@ func (q *Queries) SearchPeople(ctx context.Context, arg SearchPeopleParams) ([]S
 	return items, nil
 }
 
+const setConfirmedEmail = `-- name: SetConfirmedEmail :execrows
+UPDATE users SET email = $1::text, updated_at = now() WHERE id = $2 AND kind = 'user'
+`
+
+type SetConfirmedEmailParams struct {
+	Email string
+	ID    int64
+}
+
+// The address a member proved with the code mailed to it. Emailed codes
+// (email_code_at) stay on: the proof they need is the one just given.
+func (q *Queries) SetConfirmedEmail(ctx context.Context, arg SetConfirmedEmailParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setConfirmedEmail, arg.Email, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setPassword = `-- name: SetPassword :exec
 UPDATE users SET password_hash = $2, password_changed_at = now(), updated_at = now() WHERE id = $1
 `
@@ -640,6 +676,53 @@ func (q *Queries) TouchLogin(ctx context.Context, id int64) error {
 	return err
 }
 
+const updateOwnProfile = `-- name: UpdateOwnProfile :one
+UPDATE users SET display_name = $1, updated_at = now(),
+    email = CASE WHEN $2::bool THEN NULL ELSE email END,
+    email_code_at = CASE WHEN $2::bool THEN NULL ELSE email_code_at END
+WHERE id = $3 RETURNING id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at
+`
+
+type UpdateOwnProfileParams struct {
+	DisplayName string
+	Clear       bool
+	ID          int64
+}
+
+// A person's own profile edit: the display name, and the address only
+// to take it away (clear). A new address is never written here: it is
+// confirmed first (SetConfirmedEmail; internal/auth emailchange.go).
+func (q *Queries) UpdateOwnProfile(ctx context.Context, arg UpdateOwnProfileParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateOwnProfile, arg.DisplayName, arg.Clear, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.Email,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.Kind,
+		&i.IsAdmin,
+		&i.DisabledAt,
+		&i.WebauthnHandle,
+		&i.TotpSecretEnc,
+		&i.TotpPendingEnc,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.PasswordChangedAt,
+		&i.LastLoginAt,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.QuotaBytes,
+		&i.Timezone,
+		&i.EmailCodeAt,
+		&i.DisabledBy,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
 const updateProfile = `-- name: UpdateProfile :one
 UPDATE users SET display_name = $2, email = $3, updated_at = now(),
     email_code_at = CASE WHEN lower(email) IS DISTINCT FROM lower($3) THEN NULL ELSE email_code_at END
@@ -652,6 +735,8 @@ type UpdateProfileParams struct {
 	Email       *string
 }
 
+// The trusted write of a name and address: an admin's tools and the
+// directory (SCIM), never a person's own request (UpdateOwnProfile).
 // A changed address is no longer proven for emailed codes
 // (email_code_at; docs/plans/organisations.md, O2).
 func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) (User, error) {

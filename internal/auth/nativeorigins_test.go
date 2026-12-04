@@ -12,7 +12,7 @@ import (
 // The relying party accepts a passkey's client data from the web's own
 // origin (browsers, and the Apple apps through webcredentials) and from
 // the Android app's signing key (Credential Manager's origin), and from
-// nothing else: another app's key, another space.
+// nothing else: another app's key, another site.
 func TestPasskeyOriginsIncludeTheAndroidApp(t *testing.T) {
 	fast := password.Params{MemoryKiB: 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
 	s, err := New(Deps{Hasher: password.NewHasher(fast, 1, ""), Origin: "https://hearth.example.com", RPID: "hearth.example.com"})

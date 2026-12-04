@@ -53,7 +53,7 @@ type Deps struct {
 	Images *imageops.Engine
 	// Xkcd is where xkcd's comics come from (zero: xkcd.com; tests set a
 	// stand-in).
-	Xkcd XkcdSpace
+	Xkcd XkcdSite
 	// LiveKit carries calls (calls.go); nil: no calls on this server.
 	LiveKit *LiveKit
 	// Notify puts a ringing call under the people's bell (and on their

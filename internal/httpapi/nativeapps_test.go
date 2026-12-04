@@ -33,8 +33,8 @@ func TestAssociationFiles(t *testing.T) {
 	e := newEnv(t)
 	hc := noFollow()
 	for path, want := range map[string][]byte{
-		"/.well-known/apple-app-space-association": nativeapp.AppleAppSpaceAssociation(),
-		"/.well-known/assetlinks.json":             nativeapp.AssetLinks(),
+		"/.well-known/apple-app-site-association": nativeapp.AppleAppSiteAssociation(),
+		"/.well-known/assetlinks.json":            nativeapp.AssetLinks(),
 	} {
 		res, err := hc.Get(e.base + path)
 		if err != nil {
@@ -143,12 +143,12 @@ func TestNativeMinimumBuild(t *testing.T) {
 }
 
 // exchange posts a ticket as the app's web view does: a top-level form
-// post, no CSRF token, Sec-Fetch-Space none.
+// post, no CSRF token, Sec-Fetch-Site none.
 func exchange(t *testing.T, e *env, hc *http.Client, form url.Values, hdr map[string]string) *http.Response {
 	t.Helper()
 	req, _ := http.NewRequest("POST", e.base+"/api/v1/auth/web-ticket/exchange", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Sec-Fetch-Space", "none")
+	req.Header.Set("Sec-Fetch-Site", "none")
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
@@ -209,7 +209,7 @@ func TestWebTicket(t *testing.T) {
 		t.Fatalf("browser: %s", r.raw)
 	}
 	must(t, e.client().do("POST", "/api/v1/auth/web-ticket", nil), 401)
-	// next must be a path of this space.
+	// next must be a path of this site.
 	for _, bad := range []string{"//evil.example/x", "https://evil.example", "/\\evil.example", "files"} {
 		must(t, a.do("POST", "/api/v1/auth/web-ticket", map[string]string{"next": bad}), 422)
 	}
@@ -221,7 +221,7 @@ func TestWebTicket(t *testing.T) {
 	if res.StatusCode != 303 || res.Header.Get("Location") != "/files/all/Docs" || ck == nil || !ck.HttpOnly || ck.SameSite != http.SameSiteLaxMode {
 		t.Fatalf("exchange: %d %v", res.StatusCode, res.Header)
 	}
-	// Never framed (the ticket page must not be put inside another space's).
+	// Never framed (the ticket page must not be put inside another site's).
 	if res.Header.Get("X-Frame-Options") != "DENY" || !strings.Contains(res.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 		t.Fatalf("framable: %v", res.Header)
 	}
@@ -322,17 +322,17 @@ func TestWebTicket(t *testing.T) {
 	must(t, me(t, e, wv), 401)
 }
 
-// Another space's page cannot post a ticket (it would sign the visitor in
+// Another site's page cannot post a ticket (it would sign the visitor in
 // to the ticket's account); the app's own navigations can, with Origin
 // absent or "null".
-func TestWebTicketCrossSpace(t *testing.T) {
+func TestWebTicketCrossSite(t *testing.T) {
 	e := newEnv(t)
 	e.user("dan", false, "user")
 	a := e.appClient()
 	must(t, a.signin("dan", pw), 200)
 	for _, hdr := range []map[string]string{
-		{"Sec-Fetch-Space": "cross-site"},
-		{"Sec-Fetch-Space": "same-site"},
+		{"Sec-Fetch-Site": "cross-site"},
+		{"Sec-Fetch-Site": "same-site"},
 		{"Origin": "https://evil.example"},
 		// No credentials come with a web view's post.
 		{"Authorization": "Bearer hsd_x"},
@@ -347,7 +347,7 @@ func TestWebTicketCrossSpace(t *testing.T) {
 			t.Fatalf("%v: the refused post took the ticket", hdr)
 		}
 	}
-	for _, hdr := range []map[string]string{{"Origin": "null"}, {"Origin": e.base, "Sec-Fetch-Space": "same-origin"}, {"Sec-Fetch-Space": ""}} {
+	for _, hdr := range []map[string]string{{"Origin": "null"}, {"Origin": e.base, "Sec-Fetch-Site": "same-origin"}, {"Sec-Fetch-Site": ""}} {
 		tk := ticketOf(t, must(t, a.do("POST", "/api/v1/auth/web-ticket", nil), 201))
 		if res := exchange(t, e, noFollow(), url.Values{"ticket": {tk}}, hdr); res.StatusCode != 303 || sessionCookie(res) == nil {
 			t.Fatalf("%v: %d", hdr, res.StatusCode)

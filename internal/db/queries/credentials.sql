@@ -27,11 +27,17 @@ DELETE FROM app_passwords WHERE user_id = $1;
 -- name: DeleteBackupCodes :exec
 DELETE FROM backup_codes WHERE user_id = $1;
 
+-- New codes are version 2 (migration 00143; auth security.go).
 -- name: InsertBackupCode :exec
-INSERT INTO backup_codes (user_id, code_hash) VALUES ($1, $2);
+INSERT INTO backup_codes (user_id, code_hash, version) VALUES ($1, $2, 2);
 
+-- A typed code is hashed both ways and each hash is held against rows of
+-- its own version only: the row's marker decides the rule, never a guess
+-- from what was typed.
 -- name: UseBackupCode :execrows
-UPDATE backup_codes SET used_at = now() WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL;
+UPDATE backup_codes SET used_at = now()
+WHERE user_id = sqlc.arg(user_id) AND used_at IS NULL
+  AND ((version = 1 AND code_hash = sqlc.arg(hash_v1)::bytea) OR (version = 2 AND code_hash = sqlc.arg(hash_v2)::bytea));
 
 -- name: CountBackupCodes :one
 SELECT count(*) FILTER (WHERE used_at IS NULL)::bigint AS unused, count(*)::bigint AS total FROM backup_codes WHERE user_id = $1;

@@ -607,7 +607,7 @@ func TestCopilotMail(t *testing.T) {
 		return int(r.body["account"].(map[string]any)["id"].(float64))
 	}
 	ada, _ := e.person("ada")
-	must(t, ada.do("PATCH", "/api/v1/me/profile", map[string]string{"email": users[0].login}), 200)
+	e.setProfile("ada", "", users[0].login)
 	bob, _ := e.person("bob")
 	sender, _ := e.person("sam")
 	a1 := connect(ada, users[0])

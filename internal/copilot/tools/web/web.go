@@ -69,7 +69,7 @@ var access = tool.Access{Area: "web", Check: "none of the person's data: LiteLLM
 
 func (m module) on() bool { return m.LLM != nil && m.Reader != nil }
 
-// host is a page's space, for the source's detail line.
+// host is a page's site, for the source's detail line.
 func host(u string) string {
 	p, err := url.Parse(u)
 	if err != nil {

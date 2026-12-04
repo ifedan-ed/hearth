@@ -205,6 +205,7 @@ type BackupCode struct {
 	UserID   int64
 	CodeHash []byte
 	UsedAt   *time.Time
+	Version  int16
 }
 
 type BackupRun struct {

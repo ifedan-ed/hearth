@@ -149,7 +149,7 @@ func TestMailAPI(t *testing.T) {
 	c := e.client()
 	must(t, c.signin("ada", pw), 200)
 	// Her Hearth address is her first mailbox's, as Maintainer's is his.
-	must(t, c.do("PATCH", "/api/v1/me/profile", map[string]string{"displayName": "Ada Lovelace", "email": users[0].login}), 200)
+	e.setProfile("ada", "Ada Lovelace", users[0].login)
 
 	// A guest has no mail.
 	g := e.client()

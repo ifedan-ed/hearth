@@ -57,11 +57,11 @@ var linkPaths = []map[string]any{
 	{"/": "/app/signin/*", "comment": "a sign-in link of a sign-in begun in the app"},
 }
 
-// AppleAppSpaceAssociation is /.well-known/apple-app-space-association:
+// AppleAppSiteAssociation is /.well-known/apple-app-site-association:
 // passkeys and saved passwords for the app (webcredentials) and the
 // links it opens (applinks), in Apple's current form ("details" with
 // "appIDs" and "components").
-func AppleAppSpaceAssociation() []byte {
+func AppleAppSiteAssociation() []byte {
 	doc := map[string]any{
 		"applinks": map[string]any{
 			"details": []any{map[string]any{"appIDs": []string{AppleAppID}, "components": linkPaths}},

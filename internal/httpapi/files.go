@@ -729,7 +729,7 @@ func (s *Server) registerFiles() {
 				hctx.SetHeader("ETag", `"`+n.ETag+`"`)
 				hctx.SetHeader("Last-Modified", n.MTime.UTC().Format(http.TimeFormat))
 				// The file is someone's: never in a shared cache; and never
-				// run as a page of this space.
+				// run as a page of this site.
 				hctx.SetHeader("Cache-Control", "private, no-cache")
 				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
 				if in.Page && !in.Download && htmlpage.Is(n.Name) {

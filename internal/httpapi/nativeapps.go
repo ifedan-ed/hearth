@@ -40,7 +40,7 @@ func (s *Server) MountNativeApps(mux *http.ServeMux) {
 			_, _ = w.Write(body)
 		}
 	}
-	mux.HandleFunc("GET /.well-known/apple-app-space-association", serve(nativeapp.AppleAppSpaceAssociation()))
+	mux.HandleFunc("GET /.well-known/apple-app-site-association", serve(nativeapp.AppleAppSiteAssociation()))
 	mux.HandleFunc("GET /.well-known/assetlinks.json", serve(nativeapp.AssetLinks()))
 	// iOS's installer's addresses for ad hoc builds (appreleases.go).
 	s.mountAppInstall(mux)
@@ -88,20 +88,20 @@ func (s *Server) NativeApps(next http.Handler) http.Handler {
 // ticketDoorAccess admits the web view's ticket exchange. The ticket is
 // the secret, so no CSRF token is asked (the web view has none yet) and
 // no session is needed. What is still refused is a post from another
-// space's page (Sec-Fetch-Space cross-site or same-site, or another
+// site's page (Sec-Fetch-Site cross-site or same-site, or another
 // Origin): it could sign a person's browser in to someone else's
 // account with that someone's ticket. The app's own post is a
 // navigation it starts itself (WKWebView's load of a POST request,
-// Android's WebView.postUrl), which browsers send with Sec-Fetch-Space
+// Android's WebView.postUrl), which browsers send with Sec-Fetch-Site
 // none and no Origin or Origin "null".
 func (s *Server) ticketDoorAccess(ctx huma.Context, next func(huma.Context)) {
-	switch ctx.Header("Sec-Fetch-Space") {
+	switch ctx.Header("Sec-Fetch-Site") {
 	case "cross-site", "same-site":
-		s.writeErr(ctx, errCrossSpace)
+		s.writeErr(ctx, errCrossSite)
 		return
 	}
 	if o := ctx.Header("Origin"); o != "" && o != "null" && o != s.cfg.Origin() {
-		s.writeErr(ctx, errCrossSpace)
+		s.writeErr(ctx, errCrossSite)
 		return
 	}
 	// A web view sends no credentials of its own here: a sync token, an
@@ -122,7 +122,7 @@ func (s *Server) ticketDoorAccess(ctx huma.Context, next func(huma.Context)) {
 }
 
 // safeNext is where a web view may land after the exchange: a path on
-// this space, never another space's address ("//host", "/\host", which
+// this site, never another site's address ("//host", "/\host", which
 // browsers read as one), nothing with control characters, and short.
 // "" when next is none of that.
 func safeNext(next string) string {
@@ -147,7 +147,7 @@ const signInPage = "/"
 
 type webTicketInput struct {
 	Body *struct {
-		Next string `json:"next,omitempty" maxLength:"2048" doc:"Where the web view lands after the exchange, a path of this space (default /)"`
+		Next string `json:"next,omitempty" maxLength:"2048" doc:"Where the web view lands after the exchange, a path of this site (default /)"`
 	} `required:"false"`
 }
 
@@ -176,7 +176,7 @@ type nativeInfoOutput struct {
 	}
 }
 
-var errBadNext = fault.New(422, "invalid", "next must be a path of this space")
+var errBadNext = fault.New(422, "invalid", "next must be a path of this site")
 
 // appHandoffInput asks for a code that signs another app in.
 type appHandoffInput struct {
@@ -262,8 +262,8 @@ func (s *Server) registerNativeApps() {
 	register(s, huma.Operation{OperationID: "web-ticket-exchange", Method: http.MethodPost, Path: "/auth/web-ticket/exchange", Tags: []string{"Sign-in"},
 		MaxBodyBytes: 4 << 10, DefaultStatus: http.StatusSeeOther, Summary: "The web view's sign-in with a ticket (a form post)",
 		Description: "A top-level form post (fields ticket and next) from the app's web view. A good ticket sets the browser session cookie " +
-			"and answers 303 to next (a path of this space; otherwise /, also when it is missing). A ticket that is unknown, used or expired " +
-			"answers 303 to / (the sign-in page) with no cookie and no detail. No CSRF token; a post from another space is refused (403 cross_space)."},
+			"and answers 303 to next (a path of this site; otherwise /, also when it is missing). A ticket that is unknown, used or expired " +
+			"answers 303 to / (the sign-in page) with no cookie and no detail. No CSRF token; a post from another site is refused (403 cross_site)."},
 		WebTicketDoor,
 		func(ctx context.Context, in *webTicketExchangeInput) (*webTicketExchangeOutput, error) {
 			form, _ := url.ParseQuery(string(in.RawBody))

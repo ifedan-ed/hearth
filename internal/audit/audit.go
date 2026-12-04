@@ -97,6 +97,9 @@ const (
 	MailAdminChanged = "admin.mail_admin_changed"
 	// EmailCodeOn: the person chose emailed codes as their second step.
 	EmailCodeOn = "security.email_code_enabled"
+	// A person's own address, changed with the code mailed to the new
+	// one (auth emailchange.go); the addresses in its details are masked.
+	EmailChanged = "security.email_changed"
 	// The organisation's identity provider (O10a, internal/sso): its
 	// settings saved (details: the fields, never the secret); an account
 	// linked to a provider's subject (details: how), made at a first

@@ -780,8 +780,8 @@ test('speed: unlock and the first list of 1,000 items', async ({ page }, info) =
   test.setTimeout(300_000)
   await newUserWithVault(page, info, 'pwspeed', false)
   const items = Array.from({ length: 1000 }, (_, i) => ({
-    type: 1, name: `Fake space ${String(i).padStart(4, '0')}`, notes: i % 3 ? null : 'made up', favorite: i % 50 === 0,
-    login: { username: `user${i}@example.test`, password: `Fake-${i}-pass-word`, totp: null, uris: [{ uri: `https://space${i}.example.test`, match: null }] },
+    type: 1, name: `Fake site ${String(i).padStart(4, '0')}`, notes: i % 3 ? null : 'made up', favorite: i % 50 === 0,
+    login: { username: `user${i}@example.test`, password: `Fake-${i}-pass-word`, totp: null, uris: [{ uri: `https://site${i}.example.test`, match: null }] },
     fields: [{ name: 'Fake', value: String(i), type: 0 }],
   }))
   await (await navOf(page)).getByRole('link', { name: 'Passwords settings' }).click()
@@ -794,7 +794,7 @@ test('speed: unlock and the first list of 1,000 items', async ({ page }, info) =
     await page.getByLabel('Vault password').fill(VAULT_PW)
     const t0 = Date.now()
     await page.getByRole('button', { name: 'Unlock with vault password' }).click()
-    await expect(page.getByRole('list', { name: 'Items' }).getByRole('link', { name: /Fake space 0000/ })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('list', { name: 'Items' }).getByRole('link', { name: /Fake site 0000/ })).toBeVisible({ timeout: 30_000 })
     times.push(Date.now() - t0)
     await (await navOf(page)).getByRole('button', { name: 'Lock' }).click()
   }
@@ -811,7 +811,7 @@ test('speed: unlock and the first list of 1,000 items', async ({ page }, info) =
   for (let i = 0; i < 3; i++) {
     const t0 = Date.now()
     await page.getByRole('button', { name: 'Unlock', exact: true }).click()
-    await expect(page.getByRole('list', { name: 'Items' }).getByRole('link', { name: /Fake space 0000/ })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('list', { name: 'Items' }).getByRole('link', { name: /Fake site 0000/ })).toBeVisible({ timeout: 30_000 })
     bySignin.push(Date.now() - t0)
     await (await navOf(page)).getByRole('button', { name: 'Lock' }).click()
   }

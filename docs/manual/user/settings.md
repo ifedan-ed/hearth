@@ -33,6 +33,18 @@ Your username is shown but cannot be changed. You can change:
 
 Select Save to keep your changes.
 
+A new email address is yours only after you confirm it:
+
+1. Type the address and select Save. Hearth mails a six-digit code to
+   the new address.
+2. Type the code in the field that appears and select Confirm. Hearth
+   may ask for your password first.
+
+The code works once, for ten minutes; select Save again for a new one.
+Your old address gets a message saying the address was changed. Guests
+cannot change their address, and on a server that sends no mail only an
+administrator can set one.
+
 ## Password
 
 See [Changing your password](getting-started.md#changing-your-password).

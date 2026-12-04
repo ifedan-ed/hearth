@@ -199,7 +199,7 @@ function Card({ s, at }: { s: ChatSource; at: DOMRect }) {
   )
 }
 
-// host is a web address's space, for the card ("pubmed.ncbi.nlm.nih.gov").
+// host is a web address's site, for the card ("pubmed.ncbi.nlm.nih.gov").
 function host(link: string): string {
   try {
     return new URL(link).host

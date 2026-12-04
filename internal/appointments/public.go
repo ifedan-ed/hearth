@@ -616,7 +616,7 @@ func (s *Service) servePoll(w http.ResponseWriter, r *http.Request) {
 // page it came from with that zone.
 func (s *Service) serveZones(w http.ResponseWriter, r *http.Request) {
 	to, err := url.Parse(r.URL.Query().Get("to"))
-	// Only back to a public page of this space: never an open redirect.
+	// Only back to a public page of this site: never an open redirect.
 	if err != nil || to.IsAbs() || to.Host != "" || !strings.HasPrefix(to.Path, "/p/") || strings.HasPrefix(to.Path, "//") {
 		s.message(w, r, http.StatusNotFound, "Not found", "")
 		return
