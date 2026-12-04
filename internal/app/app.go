@@ -753,6 +753,9 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 			}
 			return "Hearth"
 		}})
+	// New mail is told to the Copilot, which drafts replies for those who
+	// asked it to (copilot/drafts.go; the job kind is in registerJobs).
+	a.Mail.OnArrival(a.Copilot.MailArrived)
 	if a.Office, err = office.New(office.Deps{Pool: a.Pool, KV: a.KV, Files: a.Files, Shares: a.Shares, Theming: a.themes,
 		MasterKey: cfg.MasterKey, Origin: cfg.Origin(), LiteLLMURL: cfg.LiteLLM.URL, LiteLLMKey: cfg.LiteLLM.Key, Assistant: a.Copilot,
 		EngineKey: cfg.Office.EngineKey, SharedDir: cfg.Office.SharedDir, Proofing: cfg.Office.LanguageToolURL != "", JWTSecret: cfg.Office.JWTSecret, Log: a.Log}); err != nil {
@@ -1183,6 +1186,11 @@ func (a *App) registerJobs() {
 	a.Jobs.AddLane(jobs.Lane{Name: copilot.SlidesLane, Width: copilot.SlidesLaneWidth})
 	a.Jobs.Register(jobs.Kind{Name: copilot.PresentationKind, Lane: copilot.SlidesLane, Timeout: copilot.PresentationTimeout, MaxAttempts: 3,
 		Handler: func(ctx context.Context, raw json.RawMessage) error { return a.Copilot.MakePresentation(ctx, raw) }})
+	// Replies the Copilot drafts as mail arrives, for those who asked it
+	// to (copilot/drafts.go): the watcher tells, a lane of one drafts.
+	a.Jobs.AddLane(jobs.Lane{Name: copilot.DraftsLane, Width: copilot.DraftsLaneWidth})
+	a.Jobs.Register(jobs.Kind{Name: copilot.DraftKind, Lane: copilot.DraftsLane, Timeout: copilot.DraftTimeout, MaxAttempts: 2,
+		Handler: func(ctx context.Context, raw json.RawMessage) error { return a.Copilot.DraftReply(ctx, raw) }})
 	a.Jobs.Register(jobs.Kind{Name: "copilot.drafts_expiry", Every: time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error {
 		return a.Copilot.ExpireDrafts(ctx)
 	}})

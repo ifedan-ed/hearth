@@ -1140,6 +1140,10 @@ may use it: set up, switched on in Administration, and not for guests.
 
 ![The Copilot beside Files: "this folder" read after a Confirm, the answer citing both files](docs/screenshots/copilot-panel.png)
 
+- Replies waiting in Drafts: with "Draft replies to new mail" on, each
+  new message that needs an answer gets a short reply in Drafts,
+  threaded to it, before it is opened. Newsletters, lists and no-reply
+  senders are skipped; nothing is ever sent.
 - It reads with your own permissions and nothing more: your files and
   those shared with you, your mailboxes, your calendars, address books
   and task lists and those shared with you, and the spaces you may read.
@@ -1286,6 +1290,8 @@ may use it: set up, switched on in Administration, and not for guests.
   more, drawn in the chat for light and dark pages and saved as a new SVG
   in the Copilot folder; a PNG, a dark version or a copy in another
   folder after a Confirm.
+- Workbooks: Excel workbooks the Copilot builds, with several sheets and
+  formulas worked out when opened, saved in the Copilot folder.
 - Charts from your data: a bar, line, area or scatter chart from a CSV or
   TSV file or a sheet of an .xlsx or .ods workbook, its numbers read from the file (rows with the same category
   summed, averaged or counted; the largest few), never retyped.
@@ -1314,6 +1320,8 @@ may use it: set up, switched on in Administration, and not for guests.
   Copilot).
 - Projects: a chat folder with instructions and files that every chat in
   it (and in folders inside it) is given; New chat in a folder's menu.
+- A question written while an answer is written waits its turn and is
+  sent when the answer ends (taken back from its chip).
 - Chats are kept, renamed, pinned, put in folders, archived and deleted
   (with Undo) from the history. A chat can be shared by link: anyone signed in to Hearth with the link reads it, and
   no one but you can continue it.
@@ -3289,6 +3297,8 @@ hearth index set [--on|--off] [--embed-model NAME [--min-score X]|--no-embed] [-
 hearth index show                the content index's settings, counts and queue
 hearth index queue --type MIME   queues every file of a type for reading (once, when the
                                  index learns a new kind: application/epub+zip)
+hearth index ocr-retry           reads again the scans and pictures whose text
+                                 recognition failed (after the cause is fixed)
 hearth digest preview --to ADDRESS
                                  the weekly summary for admins, sent to one address now
 hearth digest show               the weekly summary's settings, recipients and next time
