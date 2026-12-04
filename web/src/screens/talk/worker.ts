@@ -19,6 +19,7 @@ import init, { WasmTalk, talkPrfUnwrap, talkPrfWrap } from '../../crypt/pkg/hear
 import wasmUrl from '../../crypt/pkg/hearth_crypt_wasm_bg.wasm?url'
 
 import type { Rich } from './media/types'
+import { isPlain, plainOpen, plainSeal } from './plain'
 
 const ready = init({ module_or_path: wasmUrl })
 
@@ -36,7 +37,7 @@ export type Sealedmsg = { room: number; seq: number; sender: number; gen: number
 // payload: what the sender's device sealed (docs/talk-format.md,
 // "Messages"); fields a reader does not know are kept and ignored.
 export type Opened = { seq: number; room: number; ok: boolean; kind: number; ref: number; client: string; payload?: Payload }
-export type Payload = { v?: number; text?: string; emoji?: string; on?: boolean; bot?: string; for?: number; notice?: string; video?: boolean; n?: number; title?: string; reply?: { seq: number; from: string; text: string } } & Rich
+export type Payload = { v?: number; text?: string; emoji?: string; on?: boolean; bot?: string; botName?: string; from?: string; guest?: boolean; failed?: boolean; for?: number; notice?: string; video?: boolean; n?: number; title?: string; reply?: { seq: number; from: string; text: string } } & Rich
 
 let ring: WasmTalk | null = null
 let device: Device | null = null
@@ -158,6 +159,13 @@ async function post(path: string, csrf: string, body?: unknown) {
 async function credHash(id: string): Promise<string> {
   const raw = Uint8Array.from(atob(id.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((id.length + 3) % 4)), (c) => c.charCodeAt(0))
   return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)))
+}
+
+// sealAs writes a message as the person: in the clear in a Standard room
+// (generation 0), sealed by the core otherwise.
+function sealAs(kind: number, room: number, gen: number, ref: number, client: Uint8Array, payload: unknown): Uint8Array {
+  if (gen === 0) return plainSeal({ kind, room, sender: device!.user, ref, client }, payload)
+  return need().seal(kind, room, gen, ref, client, enc.encode(JSON.stringify(payload)))
 }
 
 function need(): WasmTalk {
@@ -309,18 +317,29 @@ const calls = {
     return { failed, keysTo: dev.keysTo }
   },
 
-  // Opens messages in one crossing into the core.
+  // Opens messages: a Standard room's are read here (plain.ts), the
+  // sealed ones in one crossing into the core.
   async open(a: { messages: Sealedmsg[] }): Promise<Opened[]> {
-    const r = need()
     const bodies = a.messages.map((m) => b64(m.body))
-    const size = bodies.reduce((n, b) => n + b.length, 0)
-    const buf = new Uint8Array(size)
-    let at = 0
-    for (const b of bodies) {
-      buf.set(b, at)
-      at += b.length
+    const sealed = bodies.map((b, i) => [b, i] as const).filter(([b]) => !isPlain(b))
+    type Res = { k?: number; r?: number; p?: Opened['payload'] & { key?: string }; e?: string }
+    const res: Res[] = bodies.map((b) => {
+      if (!isPlain(b)) return {}
+      const o = plainOpen(b)
+      return o ? { k: o.head.kind, r: o.head.ref, p: o.payload as Res['p'] } : { e: 'bad' }
+    })
+    if (sealed.length) {
+      const r = need()
+      const size = sealed.reduce((n, [b]) => n + b.length, 0)
+      const buf = new Uint8Array(size)
+      let at = 0
+      for (const [b] of sealed) {
+        buf.set(b, at)
+        at += b.length
+      }
+      const got = JSON.parse(r.openMany(buf, Uint32Array.from(sealed, ([b]) => b.length))) as Res[]
+      sealed.forEach(([, i], j) => (res[i] = got[j]))
     }
-    const res = JSON.parse(r.openMany(buf, Uint32Array.from(bodies, (b) => b.length))) as Array<{ k?: number; r?: number; p?: Opened['payload'] & { key?: string }; e?: string }>
     res.forEach((x, i) => {
       if (x.k === 5 && (x.p?.notice === 'call' || x.p?.notice === 'callkey') && typeof x.p.key === 'string') {
         const raw = b64(x.p.key)
@@ -335,11 +354,10 @@ const calls = {
   },
 
   // Seals a payload as the person: the sealed bytes and the client id.
+  // Generation 0 is a Standard room's, written in the clear.
   async seal(a: { room: number; gen: number; kind: number; ref: number; payload: unknown; client?: string }) {
-    const r = need()
     const client = a.client ? Uint8Array.from(a.client.match(/../g)!, (h) => parseInt(h, 16)) : crypto.getRandomValues(new Uint8Array(16))
-    const body = r.seal(a.kind, a.room, a.gen, a.ref, client, enc.encode(JSON.stringify(a.payload)))
-    return { body: tob64(body), client: hex(client) }
+    return { body: tob64(sealAs(a.kind, a.room, a.gen, a.ref, client, a.payload)), client: hex(client) }
   },
 
   // Calls' keys (callcrypt.ts, its own chunk inside the worker, fetched
@@ -420,7 +438,7 @@ const calls = {
 // kit is what joincrypt.ts works with: the keyring, the device's keys and
 // the keystore, as this worker holds them.
 function kit() {
-  return { ring: need(), device: device!, seal, store, post, b64, tob64, hex, signers: calls.signers, open: calls.open, callKeys, pendingCall }
+  return { ring: need(), device: device!, sealAs, seal, store, post, b64, tob64, hex, signers: calls.signers, open: calls.open, callKeys, pendingCall }
 }
 export type Kit = ReturnType<typeof kit>
 

@@ -2,8 +2,13 @@
 
 Talk is chat and calls between the people in your organisation. You can
 have direct chats, groups, open conversations that anyone can join, and
-voice and video calls. Messages are encrypted on your device before they
-are sent, so the server stores only sealed messages it cannot read.
+voice and video calls. A chat is Encrypted or Standard:
+
+- Encrypted: messages are encrypted on your device before they are
+  sent, so the server stores only sealed messages it cannot read.
+- Standard: the server can read the messages, so it can search them,
+  let guests in by a link and answer for the Copilot. A Standard chat
+  shows an open lock next to its name.
 
 This page covers:
 
@@ -12,6 +17,7 @@ This page covers:
 - sharing files and sending messages later;
 - calls;
 - a file's chat and the Copilot in a chat;
+- Standard chats, their search and their guests;
 - encryption and your devices.
 
 > Note: Talk is in the launcher only when your administrator has turned
@@ -36,8 +42,13 @@ Select New above the chat list and choose:
 - Note to self: a chat with only you in it, for notes, links and
   pictures.
 
+When you start a chat or a conversation, Kind chooses Encrypted or
+Standard. A direct chat starts as Encrypted, and a group or a
+conversation as Standard. The kind cannot be changed later.
+
 To narrow the list to the chats that match, type in Search chats above
-it.
+it. Messages that match in your Standard chats are listed above the
+chats; select one to open its chat.
 
 ## Opening a conversation to others
 
@@ -48,6 +59,12 @@ or A team.
 To give a conversation an address that any signed-in member can join
 by, select Make a link under Link. New link replaces the address, and
 Remove link ends it.
+
+In a Standard conversation, the link also lets in guests who have no
+account: they type a name and then read and write in the chat. Guests
+are listed under Members with "Guest" next to their name, and the owner
+can remove them. New link or Remove link shuts out every guest who came
+by the old link.
 
 People who join a conversation read its history from before they joined.
 
@@ -223,11 +240,31 @@ Copilot is in the chat.
 Type `@Copilot` followed by a question, or "summarise", and the answer
 appears in the chat.
 
-> Note: Only your device opens the recent messages, up to 50, and hands
-> them over for that one question. Nothing is kept. In a chat the
-> Copilot is not in, `@Copilot` sends nothing anywhere.
+In a Standard chat with the Copilot in it, a message's actions also have
+Draft reply: the Copilot writes a reply into your message field, and
+nothing is sent until you send it.
+
+> Note: In an Encrypted chat, only your device opens the recent
+> messages, up to 50, and hands them over for that one question. In a
+> Standard chat, the server reads them. Nothing is kept either way. In a
+> chat the Copilot is not in, `@Copilot` sends nothing anywhere.
+
+## Standard chats
+
+A Standard chat works like any other, with these differences:
+
+- Search chats and the search at the top of the page find its messages.
+- People who join later read the whole history at once.
+- Guests can join by its link (see Opening a conversation to others).
+- The Copilot answers from the server, so its answer appears even when
+  the person who asked has closed Talk.
+
+Messages from the Copilot and from bots show their name with a small
+icon instead of a picture.
 
 ## Encryption and your devices
+
+Everything in this section is about Encrypted chats.
 
 There are no keys or recovery phrases to manage. When you sign in on a
 new device, your earlier messages open there too: by default Hearth

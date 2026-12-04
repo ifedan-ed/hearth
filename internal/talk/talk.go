@@ -63,6 +63,9 @@ type Deps struct {
 	// (internal/push: APNs VoIP and high-priority FCM, straight from
 	// Hearth); nil: calls ring open apps and tabs only.
 	Phones Phones
+	// Asker is the Copilot answering in Standard rooms (standard.go); nil:
+	// no Copilot on this server.
+	Asker Asker
 	// Jobs runs what is due later: messages sent later (scheduled.go) and
 	// the word to a thread's people (threads.go).
 	Jobs Jobs
@@ -171,6 +174,9 @@ type event struct {
 	Following []int64 `json:"following,omitempty"`
 	// Root: a thread's root (t "thread_read": the person read it).
 	Root int64 `json:"root,omitempty"`
+	// Bot: with "typing", the one writing is the server's ("copilot")
+	// rather than a person (standard.go).
+	Bot string `json:"bot,omitempty"`
 }
 
 // publish sends one Talk event to people, logging a failure: the stream

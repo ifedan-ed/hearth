@@ -83,7 +83,7 @@ func (q *Queries) TalkRoomName(ctx context.Context, id int64) (TalkRoomNameRow, 
 const talkSchedule = `-- name: TalkSchedule :one
 INSERT INTO talk_scheduled (room_id, sender_id, client_id, ref, gen, body, send_at)
 SELECT $1, $2, $3, $4, $5, $6, $7
-WHERE EXISTS (SELECT 1 FROM talk_rooms r WHERE r.id = $1 AND r.gen = $5)
+WHERE EXISTS (SELECT 1 FROM talk_rooms r WHERE r.id = $1 AND r.gen = $5 AND r.standard = ($5::integer = 0))
 ON CONFLICT (room_id, sender_id, client_id) DO UPDATE SET updated_at = now()
 RETURNING id, send_at
 `
@@ -104,7 +104,7 @@ type TalkScheduleRow struct {
 }
 
 // A message to send later, in the room's current generation (the device
-// seals it now). Gives its id and time; the same message again (a resend
+// seals it now; generation 0 is a Standard room's, in the clear). Gives its id and time; the same message again (a resend
 // after a lost answer) gives the one kept.
 func (q *Queries) TalkSchedule(ctx context.Context, arg TalkScheduleParams) (TalkScheduleRow, error) {
 	row := q.db.QueryRow(ctx, talkSchedule,

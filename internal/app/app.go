@@ -826,7 +826,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	})
 	if cfg.Talk.Enabled {
 		a.Talk = talk.New(talk.Deps{Pool: a.Pool, KV: a.KV, Box: box, Hub: a.Hub, SealedCopyDefault: cfg.Talk.SealedCopyDefault,
-			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Log: a.Log})
+			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Log: a.Log})
 		// A file's chat keeps only those who can read the file.
 		fileaccess.New(a.Pool, a.Talk, a.Files, a.Jobs, a.Log).Register()
 		a.registerTalkJobs()
@@ -1121,6 +1121,13 @@ func (a *App) registerTalkJobs() {
 	// to a thread's people a little after a burst of replies
 	// (internal/talk scheduled.go, threads.go).
 	a.Jobs.Register(jobs.Kind{Name: talk.ReleaseKind, Timeout: time.Minute, Handler: a.Talk.ReleaseJob})
+	// The Copilot's answers in Standard rooms (internal/talk standard.go),
+	// and guests by link nobody has seen for a month (guests.go).
+	a.Jobs.Register(jobs.Kind{Name: talk.CopilotKind, Timeout: 3 * time.Minute, MaxAttempts: 2, Handler: a.Talk.CopilotJob})
+	a.Jobs.Register(jobs.Kind{Name: "talk.guests_gone", Every: 24 * time.Hour, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		_, err := a.Talk.GuestsGone(ctx)
+		return err
+	}})
 	a.Jobs.Register(jobs.Kind{Name: talk.ReleaseDueKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 		n, err := a.Talk.ReleaseDue(ctx)
 		if n > 0 {

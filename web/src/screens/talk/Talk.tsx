@@ -39,6 +39,8 @@ const warm = (load: () => Promise<unknown>) => () => { load().catch(() => {}) }
 // fetched when a button that opens them is first pointed at or focused,
 // so they are there by the press.
 const loadPicker = () => import('./reacting')
+// The list search's message matches (Standard chats, on the server).
+const FoundMessages = lazy(() => import('./found'))
 const EmojiHost = lazy(loadPicker)
 
 // The chat's details and New chat are their own chunk (panels.tsx),
@@ -134,7 +136,8 @@ export default function Talk({ boot, path }: ScreenProps) {
   const user = boot.user!
   const m = match('/talk/r/:id', path)
   const roomId = m ? Number(m.id) : null
-  const link = match('/talk/join/:token', path)?.token
+  // A Standard chat's guest address opened signed in joins as a member.
+  const link = match('/talk/join/:token', path)?.token ?? match('/talk/guest/:token', path)?.token
   const threads = path === '/talk/threads'
   const st = useTalk()
   const [making, setMaking] = useState<MakingWhat | null>(null)
@@ -206,6 +209,7 @@ function RoomList({ rooms, status, error, selected, threads, onNew }: {
         {threadUnread > 0 && <span className="talk-unread" aria-label={`${threadUnread} unread`}>{threadUnread > 99 ? '99+' : threadUnread}</span>}
       </Link>
       {status === 'error' && <div className="talk-list-error"><ErrorText error={new Error(error)} /><Button onClick={() => location.reload()}>Try again</Button></div>}
+      {q.trim() && <Suspense fallback={null}><FoundMessages q={q.trim()} /></Suspense>}
       {(status === 'opening' || status === 'idle') && !rooms.length ? <ListSkeleton /> : shown.length === 0 && status === 'ready' ? (
         <div className="talk-list-empty"><Empty icon="chat" text={q ? 'No chat matches' : 'No chats yet'}>{!q && <Button kind="primary" icon="plus" aria-haspopup="menu" onClick={onNew}>New</Button>}</Empty></div>
       ) : (
@@ -238,13 +242,14 @@ function ListSkeleton() {
 // unread count. Memoised: a message elsewhere does not redraw it.
 const RoomRow = memo(function RoomRow({ r, active }: { r: Room; active: boolean }) {
   const name = roomName(r)
-  const line = r.typing.length ? 'typing…' : r.waiting ? 'Waiting for a member to share the keys' : r.preview ? `${r.previewMine ? 'You: ' : ''}${plainText(r.preview)}` : ''
+  const line = r.typing.length ? typingLine(r) : r.waiting ? 'Waiting for a member to share the keys' : r.preview ? `${r.previewMine ? 'You: ' : ''}${plainText(r.preview)}` : ''
   return (
     <Link href={`/talk/r/${r.id}`} role="listitem" className={`talk-row${active ? ' active' : ''}${r.unread > 0 ? ' unread' : ''}`} aria-current={active ? 'true' : undefined}>
       <RoomAvatar r={r} size={44} />
       <span className="talk-row-text">
         <span className="talk-row-top">
           <span className="talk-row-name">{name}</span>
+          {r.standard && <span className="talk-kind-mark" title="Standard"><Icon name="lockOpen" size={14} label="Standard" /></span>}
           {r.favourite && <Icon name="starFilled" size={14} />}
           {r.last && <time className="talk-row-time" dateTime={r.lastAt}>{shortTime(r.lastAt)}</time>}
         </span>
@@ -316,10 +321,14 @@ export function shortTime(iso: string): string {
   return d.toLocaleDateString([], { day: 'numeric', month: 'short' })
 }
 
+// typingLine is who is writing, as the list and the header say it: the
+// Copilot answering in a Standard room is "user" 0.
+const typingLine = (r: Room) => (r.typing.includes(0) ? 'Copilot is writing…' : 'typing…')
+
 // presenceLine is what a direct chat's header says under the name.
 function presenceLine(r: Room): string {
   const p = r.peer?.presence
-  if (r.typing.length) return 'typing…'
+  if (r.typing.length) return typingLine(r)
   if (r.kind === 'self') return ''
   if (r.kind !== 'direct') return r.members === 1 ? '1 member' : `${r.members} members`
   if (!p || !p.state) return ''
@@ -343,6 +352,12 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
     setQuote(q)
     requestAnimationFrame(() => composer.current?.focus())
   }, [])
+  // The Copilot's draft of a reply to a message, into the composer (a
+  // Standard room the Copilot is in; bot.ts).
+  const onDraft = useCallback((seq: number) => {
+    const el = composer.current
+    if (el) void import('./bot').then((b) => b.draftReply(room.id, seq, el)).catch((e: Error) => toast(e.message || 'No draft'))
+  }, [room.id])
   // The thread open beside the chat (?thread=<root>), or a new one.
   const search = useSearch()
   const linked = Number(new URLSearchParams(search).get('thread')) || 0
@@ -397,7 +412,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         <div className="talk-room-who" onPointerEnter={warm(loadPanels)} onClick={() => setDetails(true)}>
           <RoomAvatar r={room} size={40} />
           <span className="talk-room-title">
-            <h1>{roomName(room)}</h1>
+            <h1>{roomName(room)}{room.standard && <span className="talk-kind-mark" title="Standard"><Icon name="lockOpen" size={16} label="Standard" /></span>}</h1>
             <span className="talk-room-sub">{presenceLine(room)}</span>
           </span>
         </div>
@@ -422,7 +437,8 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
       )}
       {calls && room.call && <Suspense fallback={null}><CallStrip room={room} me={me} /></Suspense>}
       <Messages room={room} me={me} msgs={msgs.messages} calls={msgs.calls} reacts={msgs.reacts} more={msgs.more} loading={msgs.loading} onMore={onMore}
-        onThread={room.kind === 'file' ? undefined : openThreadAt} onQuote={onQuote} find={finding ?? ''} embedded={embedded} />
+        onThread={room.kind === 'file' ? undefined : openThreadAt} onQuote={onQuote} find={finding ?? ''} embedded={embedded}
+        onDraft={copilot && room.standard && room.copilot ? onDraft : undefined} />
       {room.waiting && <div className="talk-waiting" role="status">Waiting for a member to share the keys</div>}
       {room.scheduled > 0 && (
         <button type="button" className="talk-scheduled-bar" onPointerEnter={warm(loadLater)} onFocus={warm(loadLater)} onClick={() => setScheduled(true)}>
@@ -472,9 +488,9 @@ const GROUP_GAP = 5 * 60_000
 // an older page added above moves nothing; each row's size is kept by the
 // browser once drawn (content-visibility), so long histories scroll at
 // full speed.
-function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThread, onQuote, find, embedded }: {
+function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThread, onQuote, find, embedded, onDraft }: {
   room: Room; me: number; msgs: Msg[]; calls: Map<number, Call>; reacts: Map<number, Reaction[]>; more: boolean; loading: boolean; onMore: (seq: number, at: DOMRect) => void
-  onThread?: (root: number) => void; onQuote: (q: Quote) => void; find: string; embedded?: boolean
+  onThread?: (root: number) => void; onQuote: (q: Quote) => void; find: string; embedded?: boolean; onDraft?: (seq: number) => void
 }) {
   // On a touch screen a tap on a message shows its reaction button (no
   // hover there); one message at a time.
@@ -549,10 +565,11 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
         {!loading && !msgs.length && !find && !embedded && <div className="talk-start"><RoomAvatar r={room} size={64} /><strong>{roomName(room)}</strong></div>}
         {!hold && rows.map(({ m, first, last, day, grid }) => (
           <MessageRow key={rowKey(m)} m={m} mine={m.sender === me} first={first} last={last} day={day} grid={grid}
-            name={m.bot || m.notice ? askedBy(m) : room.kind !== 'direct' ? names.get(m.sender) ?? '' : ''} onRetry={() => void send(room.id, m.text)}
+            name={m.sender <= 0 ? m.botName || m.from || '' : m.bot || m.notice ? askedBy(m) : room.kind !== 'direct' ? names.get(m.sender) ?? '' : ''} onRetry={() => void send(room.id, m.text)}
             reacts={m.seq ? reacts.get(m.seq) : undefined} me={me} room={room.id} active={active === m.seq} setActive={setActive} onMore={onMore}
             call={m.notice === 'call' ? calls.get(m.seq) : undefined} onThread={onThread} onQuote={onQuote} avatar={avatars}
-            read={m.sender === me && !!m.seq && peerRead >= m.seq} from={room.kind === 'direct' && m.sender !== me ? roomName(room) : undefined} />
+            read={m.sender === me && !!m.seq && peerRead >= m.seq} from={room.kind === 'direct' && m.sender !== me ? roomName(room) : undefined}
+            onDraft={m.sender !== me ? onDraft : undefined} />
         ))}
       </div>
     </div>
@@ -630,12 +647,14 @@ export function useNames(room: Room): Map<number, string> {
 // avatar, in a group); grid: pictures sent right after this one, drawn
 // with it; read: the other person of a direct chat has read it; onQuote:
 // a reply quoting it is offered.
-export const MessageRow = memo(function MessageRow({ m, mine, first, last = true, day, name, onRetry, reacts, me, room, active, setActive, onMore, call, onThread, onQuote, avatar, read, grid, from }: {
+export const MessageRow = memo(function MessageRow({ m, mine, first, last = true, day, name, onRetry, reacts, me, room, active, setActive, onMore, call, onThread, onQuote, avatar, read, grid, from, onDraft }: {
   m: Msg; mine: boolean; first: boolean; last?: boolean; day: string | null; name: string; onRetry: () => void
   reacts?: Reaction[]; me: number; room: number; active: boolean; setActive: (seq: number) => void; onMore: (seq: number, at: DOMRect) => void
   call?: Call; onThread?: (root: number) => void; onQuote?: (q: Quote) => void; avatar?: boolean; read?: boolean; grid?: Msg[]
   // from: the writer's name where the row shows none (a direct chat's), for a quote.
   from?: string
+  // onDraft: the Copilot may draft a reply to it (a Standard room's).
+  onDraft?: (seq: number) => void
 }) {
   const time = new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   const canReact = !!m.seq && !m.pending && m.ok
@@ -647,6 +666,9 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   // Swiping a message to the right on a touch screen replies quoting it.
   const quoteIt = () => onQuote?.({ seq: m.seq, from: mine ? 'You' : name || from || 'Message', text: plainText(m.text || (m.rich ? 'Attachment' : '')).slice(0, 140) })
   const swipe = useSwipeReply(canReact && !!onQuote && m.bot !== 'copilot' ? quoteIt : undefined)
+  // byServer: written by the server in a Standard room (the Copilot, a
+  // bot, a command's output; sender 0), named by the message itself.
+  const byServer = m.sender === 0 && !!m.bot
   // Holding a message (a right click with a mouse) shows its actions, on
   // anyone's message, as a tap does.
   const hold = useHold(canReact ? () => setActive(m.seq) : undefined)
@@ -657,6 +679,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
       <>
         {day && <div className="talk-day" role="separator"><span>{day}</span></div>}
         {m.notice === 'copilot' && <div className="talk-notice" role="note" data-anchor><Icon name="sparkles" size={14} />{`${who} turned Copilot ${m.on ? 'on' : 'off'}`}</div>}
+        {byServer && m.text && <div className="talk-notice" role="note" data-anchor><Icon name="bot" size={14} />{m.text}</div>}
         {/* The line's chunk loads with the first call in a chat: until
             then the same line without its state, so nothing moves. */}
         {m.notice === 'call' && (
@@ -667,10 +690,11 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
       </>
     )
   }
-  const showAvatar = !!avatar && !mine && m.bot !== 'copilot'
-  // The Copilot's answer stands on the left, named as the Copilot's and
-  // asked by whoever's device sent it.
-  const bot = m.bot === 'copilot'
+  const showAvatar = !!avatar && !mine && m.bot !== 'copilot' && !byServer
+  // The Copilot's answer stands on the left, named as the Copilot's and,
+  // in an Encrypted room, asked by whoever's device sent it; a Standard
+  // room's server-written messages (byServer) the same, named as sent.
+  const bot = m.bot === 'copilot' || byServer
   const side = mine && !bot
   return (
     <>
@@ -678,8 +702,9 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
       <div className={`talk-msg${side ? ' mine' : ''}${first || bot ? ' first' : ''}${last ? ' last' : ''}${m.pending ? ' pending' : ''}${active ? ' active' : ''}${bot ? ' bot' : ''}${showAvatar ? ' with-av' : ''}`} data-seq={m.seq || undefined} data-anchor
         tabIndex={canReact ? 0 : undefined} onPointerEnter={(e) => e.pointerType === 'mouse' && setHot(true)} onPointerLeave={() => setHot(false)}
         onFocus={() => setHot(true)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setHot(false)}>
-        {bot ? <div className="talk-msg-name"><Icon name="sparkles" size={14} />Copilot<span className="talk-asked">{`asked by ${name}`}</span></div>
-          : first && !mine && (name || avatar) && <div className="talk-msg-name">{name || '\u00a0'}</div>}
+        {byServer ? <div className="talk-msg-name"><Icon name={m.bot === 'copilot' ? 'sparkles' : 'bot'} size={14} />{name || 'Bot'}</div>
+          : bot ? <div className="talk-msg-name"><Icon name="sparkles" size={14} />Copilot<span className="talk-asked">{`asked by ${name}`}</span></div>
+          : first && !mine && (name || avatar) && <div className="talk-msg-name">{name || '\u00a0'}{m.guest && <span className="talk-asked">Guest</span>}</div>}
         <div className="talk-msg-line" ref={swipe.ref} {...swipe.handlers} {...hold}>
           {swipe.ready && <span className="talk-swipe-mark" aria-hidden><Icon name="reply" size={18} /></span>}
           {showAvatar && last && <span className="talk-msg-av" aria-hidden><Avatar name={name || '?'} size={28} /></span>}
@@ -695,7 +720,8 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
                 {[m, ...grid].map((g) => <RichSlot key={rowKey(g)} room={room} rich={g.rich!} />)}
               </span>
             ) : m.rich && <RichSlot room={room} rich={m.rich} />}
-            {m.ok ? m.text && <MessageText text={m.text} /> : <span className="talk-unreadable">This message could not be opened</span>}
+            {!m.ok ? <span className="talk-unreadable">This message could not be opened</span>
+              : m.refused ? <span className="talk-unreadable">{m.text}</span> : m.text && <MessageText text={m.text} />}
             {m.thread && m.thread.replies > 0 && onThread && (
               <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} onPointerEnter={warm(loadThread)} onFocus={warm(loadThread)} onClick={() => onThread(m.seq)}>
                 <Icon name="comment" size={16} />{m.thread.replies === 1 ? '1 reply' : `${m.thread.replies} replies`}
@@ -715,6 +741,8 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
                 onClick={() => (setActive(0), quoteIt())} />}
               {onThread && !bot && <IconButton icon="comment" label="Reply in thread" className="icon-btn talk-react-btn"
                 onPointerEnter={warm(loadThread)} onFocus={warm(loadThread)} onClick={() => (setActive(0), onThread(m.seq))} />}
+              {onDraft && m.ok && m.text && m.bot !== 'copilot' && <IconButton icon="sparkles" label="Draft reply" className="icon-btn talk-react-btn"
+                onClick={() => (setActive(0), onDraft(m.seq))} />}
               {m.ok && m.text && <IconButton icon="copy" label="Copy" className="icon-btn talk-react-btn" onClick={() => (setActive(0), void copyText(m.text))} />}
             </span>
           )}

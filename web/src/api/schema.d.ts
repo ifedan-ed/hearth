@@ -12370,6 +12370,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/guest/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A page of the guest's chat, back from a point or after one */
+        get: operations["talk-guest-messages"];
+        put?: never;
+        /** A guest writes in their chat */
+        post: operations["talk-guest-send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/guest/room": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The chat a guest is in, with the names of the people in it */
+        get: operations["talk-guest-room"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/guest/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a Standard chat's link shows a visitor before they type a name */
+        get: operations["talk-guest-peek"];
+        put?: never;
+        /** Come into a Standard chat by its link as a guest, under a name: gives the guest's token */
+        post: operations["talk-guest-join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/identities": {
         parameters: {
             query?: never;
@@ -12780,6 +12833,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/rooms/{room}/copilot/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A draft reply to a message of a Standard chat the Copilot is in, streamed to the person only (nothing sent or kept) */
+        post: operations["talk-copilot-draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/rooms/{room}/favourite": {
         parameters: {
             query?: never;
@@ -12792,6 +12862,23 @@ export interface paths {
         put: operations["talk-favourite"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/rooms/{room}/guests/{guest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take a guest out of a chat (its owner) */
+        delete: operations["talk-remove-guest"];
         options?: never;
         head?: never;
         patch?: never;
@@ -13033,6 +13120,23 @@ export interface paths {
         put?: never;
         /** Tell the room the person is typing */
         post: operations["talk-typing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Messages holding the words in the person's Standard chats, newest first (Encrypted chats are searched on the device) */
+        get: operations["talk-search"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -22062,16 +22166,43 @@ export interface components {
             name?: string;
             /** @description Who can find a group and join it by themselves */
             open?: components["schemas"]["TalkOpenness"];
+            /** @description Standard (the server can read it: search, history for later joiners, guests by link, Copilot, bots) or Encrypted; fixed once made. Left out: Encrypted for a direct chat, Standard for a group */
+            standard?: boolean;
         };
         TalkCreatedOutputBody: {
             /** Format: int64 */
             id: number;
         };
         TalkDetails: {
+            guests: components["schemas"]["TalkGuest"][];
             members: components["schemas"]["TalkMember"][];
+        };
+        TalkDraftInputBody: {
+            /** @description What the reply should say, if the person said */
+            hint?: string;
+            /**
+             * Format: int64
+             * @description The message to answer
+             */
+            seq: number;
         };
         TalkFavouriteInputBody: {
             on: boolean;
+        };
+        TalkFound: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            room: number;
+            roomKind: string;
+            roomName: string;
+            /** Format: int64 */
+            sender: number;
+            /** Format: int64 */
+            seq: number;
+            snippet: string;
+            /** Format: int64 */
+            thread?: number;
         };
         TalkGenKey: {
             /** Format: int32 */
@@ -22085,6 +22216,34 @@ export interface components {
         };
         TalkGifsInputBody: {
             on: boolean;
+        };
+        TalkGuest: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        TalkGuestJoinInputBody: {
+            name: string;
+        };
+        TalkGuestRoom: {
+            description: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            people: {
+                [key: string]: string;
+            };
+        };
+        TalkGuestSendInputBody: {
+            /** @description 16 random bytes in hex, made by the page, so a resend lands once */
+            client: string;
+            reply?: components["schemas"]["TalkQuote"];
+            text: string;
+        };
+        TalkGuestSession: {
+            guest: components["schemas"]["TalkGuest"];
+            room: components["schemas"]["TalkGuestRoom"];
+            token: string;
         };
         TalkIDOutputBody: {
             /** Format: int64 */
@@ -22293,6 +22452,12 @@ export interface components {
             /** Format: int64 */
             user: number;
         };
+        TalkQuote: {
+            from: string;
+            /** Format: int64 */
+            seq: number;
+            text: string;
+        };
         TalkReadInputBody: {
             /** Format: int64 */
             seq: number;
@@ -22351,6 +22516,7 @@ export interface components {
             scheduled: number;
             /** Format: int64 */
             scheduledStale: number;
+            standard: boolean;
             /** Format: int64 */
             threadUnread: number;
             /** Format: int64 */
@@ -22389,6 +22555,10 @@ export interface components {
         TalkScheduledListOutputBody: {
             scheduled: components["schemas"]["TalkScheduled"][];
             signers: components["schemas"]["TalkSigner"][];
+        };
+        TalkSearchOutputBody: {
+            found: components["schemas"]["TalkFound"][];
+            next?: string;
         };
         TalkSectionsOutputBody: {
             sections: components["schemas"]["IndexSection"][];
@@ -51510,6 +51680,172 @@ export interface operations {
             };
         };
     };
+    "talk-guest-messages": {
+        parameters: {
+            query?: {
+                /** @description Messages before this sequence number, newest first; 0 for the newest */
+                before?: number;
+                /** @description Messages after this sequence number, oldest first; -1 for before */
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-guest-send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkGuestSendInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkSent"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-guest-room": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkGuestRoom"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-guest-peek": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkOpenRoom"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-guest-join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkGuestJoinInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkGuestSession"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "talk-identities": {
         parameters: {
             query?: never;
@@ -52348,6 +52684,41 @@ export interface operations {
             };
         };
     };
+    "talk-copilot-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkDraftInputBody"];
+            };
+        };
+        responses: {
+            /** @description Server-sent events, one JSON TurnEvent per data line */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["TurnEvent"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "talk-favourite": {
         parameters: {
             query?: never;
@@ -52362,6 +52733,36 @@ export interface operations {
                 "application/json": components["schemas"]["TalkFavouriteInputBody"];
             };
         };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-remove-guest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+                guest: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description No Content */
             204: {
@@ -52961,6 +53362,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-search": {
+        parameters: {
+            query?: {
+                /** @description The words */
+                q?: string;
+                /** @description Only this room (0: every Standard room of the person's) */
+                room?: number;
+                limit?: number;
+                /** @description The last page's next, for the page after it */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkSearchOutputBody"];
+                };
             };
             /** @description Error */
             default: {

@@ -619,6 +619,14 @@ not been reviewed by an outside party yet.
 - Messages are sealed in the browser by Hearth's crypto core (Rust, as
   WebAssembly, in a worker) and opened there; the server stores and orders
   sealed bytes only.
+- Two kinds of chat ([plan](docs/plans/talk-standard.md)): Encrypted, as
+  above, and Standard, which the server can read. Direct chats start
+  Encrypted, groups and conversations Standard; the kind is chosen when
+  the chat is made and never changes. Standard chats get search across
+  chats on the server, full history for whoever joins, guests by link
+  with no account (a name, then read and write; a new link shuts them
+  out), and the Copilot answering on the server, with a Draft reply
+  action on any message.
 - Nothing to manage: signing in on a new device opens every earlier
   message, with no key, recovery phrase or device check. By default Hearth
   keeps a sealed copy of each person's key (TALK_SEALED_COPY_DEFAULT), so

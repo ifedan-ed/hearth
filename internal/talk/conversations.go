@@ -101,7 +101,7 @@ func (s *Service) createGroup(ctx context.Context, p Person, n NewRoom, members 
 			return err
 		}
 		if id, err = q.TalkCreateGroup(ctx, store.TalkCreateGroupParams{Name: name, Description: description, CreatedBy: &p.ID,
-			Members: int32(len(members) + 1), OpenOrg: n.Open.Org, OpenTeam: teamArg(n.Open)}); err != nil {
+			Members: int32(len(members) + 1), OpenOrg: n.Open.Org, OpenTeam: teamArg(n.Open), Standard: n.standardOf()}); err != nil {
 			return err
 		}
 		if err := q.TalkAddMember(ctx, store.TalkAddMemberParams{RoomID: id, UserID: p.ID, Role: "owner"}); err != nil {

@@ -2331,6 +2331,16 @@ type TalkGeneration struct {
 	CreatedAt   time.Time
 }
 
+type TalkGuest struct {
+	ID        int64
+	RoomID    int64
+	Name      string
+	TokenHash []byte
+	Link      string
+	CreatedAt time.Time
+	SeenAt    time.Time
+}
+
 type TalkIdentity struct {
 	UserID         int64
 	Pgen           int32
@@ -2374,6 +2384,7 @@ type TalkMessage struct {
 	Body      []byte
 	CreatedAt time.Time
 	Num       int64
+	Words     *string
 }
 
 type TalkRoom struct {
@@ -2396,6 +2407,7 @@ type TalkRoom struct {
 	OpenTeam    *int64
 	LinkToken   *string
 	PictureAt   *time.Time
+	Standard    bool
 }
 
 type TalkRoomCopy struct {

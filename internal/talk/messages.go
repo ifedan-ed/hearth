@@ -67,7 +67,21 @@ type Sent struct {
 // room's current one; and delivers it to every member's open tabs. A
 // reply in a thread (a written message whose ref names a root) must name
 // a written message of the chat itself.
+//
+// A Standard room's message (in the clear, plain.go) is checked for its
+// layout, its header and a payload a member may send; it carries no
+// generation.
 func (s *Service) Send(ctx context.Context, p Person, room int64, body []byte, gen *NewGeneration) (Sent, error) {
+	if IsPlain(body) {
+		if gen != nil {
+			return Sent{}, ErrBadMessage
+		}
+		pl, err := checkPlain(p, room, body)
+		if err != nil {
+			return Sent{}, err
+		}
+		return s.sendPlain(ctx, p.ID, false, pl, body)
+	}
 	h, key, err := s.checkSealed(ctx, p, room, body)
 	if err != nil {
 		return Sent{}, err
@@ -76,13 +90,8 @@ func (s *Service) Send(ctx context.Context, p Person, room int64, body []byte, g
 	// is never removed) is refused while the sender is under a legal hold
 	// (O7), so their devices keep showing what was said. Only deletions
 	// ask: a written message's send keeps its statements.
-	if h.Kind == KindDelete {
-		if held, err := store.New(s.d.Pool).UserHeld(ctx, p.ID); err != nil || held {
-			if err != nil {
-				return Sent{}, err
-			}
-			return Sent{}, ErrHeld
-		}
+	if err := s.notHeld(ctx, p.ID, h.Kind); err != nil {
+		return Sent{}, err
 	}
 	params := store.TalkSendParams{RoomID: room, Gen: h.Generation, SenderID: p.ID, ClientID: h.Client, Kind: h.Kind, Ref: h.Ref, Body: body}
 	var row store.TalkSendRow
@@ -104,8 +113,84 @@ func (s *Service) Send(ctx context.Context, p Person, room int64, body []byte, g
 		return Sent{}, err
 	}
 	fp, _ := Fingerprint(key.PublicBundle)
-	s.delivered(ctx, Signer{User: p.ID, Pgen: key.Pgen, Key: SignerKey(key.PublicBundle), Fingerprint: fp}, h, body, row)
+	s.delivered(ctx, &Signer{User: p.ID, Pgen: key.Pgen, Key: SignerKey(key.PublicBundle), Fingerprint: fp}, h, body, row)
 	return Sent{Seq: row.Seq, At: row.CreatedAt}, nil
+}
+
+// notHeld refuses a deletion (a tombstone naming a message; the message
+// itself is never removed) while the sender is under a legal hold (O7),
+// so their devices keep showing what was said. Only deletions ask: a
+// written message's send keeps its statements.
+func (s *Service) notHeld(ctx context.Context, user int64, kind int16) error {
+	if kind != KindDelete || user <= 0 {
+		return nil
+	}
+	held, err := store.New(s.d.Pool).UserHeld(ctx, user)
+	if err != nil {
+		return err
+	}
+	if held {
+		return ErrHeld
+	}
+	return nil
+}
+
+// checkPlain is what the server checks of a member's message to a
+// Standard room: its layout, that its header names this room and this
+// sender, and that its payload carries nothing only the server writes.
+func checkPlain(p Person, room int64, body []byte) (Plain, error) {
+	pl, ok := ParsePlain(body)
+	if !ok || pl.Head.Room != room || pl.Head.Sender != p.ID || !fromMember(pl.Payload) {
+		return Plain{}, ErrBadMessage
+	}
+	return pl, nil
+}
+
+// sendPlain stores a Standard room's message in one statement (two for an
+// edit or a deletion, which take the message's old words out of the
+// search) and delivers it. system: the server wrote it (a bot, the
+// Copilot, a guest), so the sender is no member.
+func (s *Service) sendPlain(ctx context.Context, sender int64, system bool, pl Plain, body []byte) (Sent, error) {
+	h := pl.Head
+	if err := s.notHeld(ctx, sender, h.Kind); err != nil {
+		return Sent{}, err
+	}
+	params := store.TalkSendParams{RoomID: h.Room, Gen: 0, SenderID: sender, ClientID: h.Client, Kind: h.Kind, Ref: h.Ref, Body: body,
+		Standard: true, System: system, Words: Words(h.Kind, pl.Payload)}
+	var row store.TalkSendRow
+	var err error
+	if (h.Kind == KindEdit || h.Kind == KindDelete) && h.Ref > 0 {
+		err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
+			if row, err = q.TalkSend(ctx, params); err != nil {
+				return err
+			}
+			return q.TalkClearWords(ctx, store.TalkClearWordsParams{RoomID: h.Room, Ref: h.Ref, Seq: row.Seq})
+		})
+	} else {
+		row, err = store.New(s.d.Pool).TalkSend(ctx, params)
+	}
+	switch {
+	case db.IsUniqueViolation(err) || (err != nil && db.NotFound(err)):
+		return s.resent(ctx, Person{ID: sender}, h.Room, h, body, err)
+	case err != nil:
+		return Sent{}, err
+	}
+	s.delivered(ctx, nil, h, body, row)
+	if !system {
+		s.copilotAsked(ctx, h, pl.Payload, row.Seq)
+	}
+	return Sent{Seq: row.Seq, At: row.CreatedAt}, nil
+}
+
+// checkAny checks a message of either kind (a sealed one, or a Standard
+// room's in the clear, which has no signing key): what a message to send
+// later may be.
+func (s *Service) checkAny(ctx context.Context, p Person, room int64, body []byte) (Head, store.TalkSenderKeyRow, error) {
+	if IsPlain(body) {
+		pl, err := checkPlain(p, room, body)
+		return pl.Head, store.TalkSenderKeyRow{}, err
+	}
+	return s.checkSealed(ctx, p, room, body)
 }
 
 // checkSealed is what the server checks of a sealed message before
@@ -133,9 +218,12 @@ func (s *Service) checkSealed(ctx context.Context, p Person, room int64, body []
 // delivered tells the room's members of a message just stored (with its
 // thread's count and who is in it, for a reply) and, for a reply, has
 // the thread's people told a little later (threads.go).
-func (s *Service) delivered(ctx context.Context, signer Signer, h Head, body []byte, row store.TalkSendRow) {
+//
+// signer is the sender's signing key for a sealed message, nil for a
+// Standard room's.
+func (s *Service) delivered(ctx context.Context, signer *Signer, h Head, body []byte, row store.TalkSendRow) {
 	ev := event{T: "message", Room: h.Room, Message: &Message{Room: h.Room, Seq: row.Seq, Sender: h.Sender,
-		Kind: h.Kind, Ref: h.Ref, Gen: h.Generation, At: row.CreatedAt, Body: body}, Signer: &signer}
+		Kind: h.Kind, Ref: h.Ref, Gen: h.Generation, At: row.CreatedAt, Body: body}, Signer: signer}
 	if row.Replies > 0 {
 		ev.Replies, ev.Following = row.Replies, row.Following
 		s.replied(ctx, h.Room, h.Ref)
@@ -166,8 +254,24 @@ func (s *Service) resent(ctx context.Context, p Person, room int64, h Head, body
 			return Sent{}, err
 		}
 	}
-	if _, err := q.TalkMemberRole(ctx, store.TalkMemberRoleParams{RoomID: room, UserID: p.ID}); err != nil {
+	r, err := q.TalkRoom(ctx, room)
+	if err != nil {
 		return Sent{}, orNoRoomIfMissing(err)
+	}
+	// A sealed message to a Standard room, or one in the clear to an
+	// Encrypted room: never sent, whatever the keys.
+	if r.Standard != IsPlain(body) {
+		return Sent{}, ErrBadMessage
+	}
+	if p.ID > 0 && !r.Standard {
+		if _, err := q.TalkMemberRole(ctx, store.TalkMemberRoleParams{RoomID: room, UserID: p.ID}); err != nil {
+			return Sent{}, orNoRoomIfMissing(err)
+		}
+	}
+	if r.Standard {
+		// Nothing about keys can stop a Standard room's message: the
+		// sender is not (or no longer) in it.
+		return Sent{}, ErrNoRoom
 	}
 	return Sent{}, ErrStale
 }

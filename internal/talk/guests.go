@@ -1,0 +1,263 @@
+package talk
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"hearth/internal/db"
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
+	"hearth/internal/publink"
+)
+
+// Guests by link (docs/plans/talk-standard.md, "Guests"): a Standard
+// group's link opens it to anyone, with no account. The visitor types a
+// name and gets a token their browser keeps (only its SHA-256 is stored);
+// with it they read the chat, its whole history, and write in it. The
+// server writes a guest's messages itself, in the clear, with the guest's
+// id negated as the sender and their name in the payload's "from", so
+// the name stays on their messages after the guest is gone.
+//
+// A guest belongs to one room. A new link, or none, shuts every guest of
+// the old one out (TalkSetAccess deletes them); so does the room's owner
+// removing them, and a month unseen (GuestsGone).
+//
+// Guests take part in the chat itself, not its threads, reactions or
+// calls; they have no event stream and ask for what is new.
+
+// guestMessages is how many messages a guest may send in a minute: far
+// more than a person types, far fewer than a script.
+const guestMessages = 30
+
+// MaxGuestName bounds a guest's name, in characters.
+const MaxGuestName = 100
+
+var (
+	ErrNoGuest      = fault.New(401, "talk_no_guest", "Open the chat's link again")
+	ErrBadGuestName = fault.Invalid("talk_bad_guest_name", "Type a name (at most 100 characters)")
+	ErrGuestBusy    = fault.New(429, "talk_guest_busy", "Too many at once; try again in a few minutes")
+)
+
+// guestAllow is the one control on a chat's link (as every public page's,
+// internal/publink): at most publink.Limit guests joining by one link in
+// its window, and guestMessages messages a minute from one guest.
+func (s *Service) guestAllow(ctx context.Context, key string) error {
+	l := publink.NewLimiter(s.d.KV, "talkguest")
+	if strings.HasPrefix(key, "send:") {
+		l = publink.NewLimiterOf(s.d.KV, "talkguest", guestMessages, time.Minute)
+	}
+	ok, err := l.Allow(ctx, key)
+	if err != nil {
+		s.d.Log.WarnContext(ctx, "talk: guest limit not counted", "err", err)
+	}
+	if !ok {
+		return ErrGuestBusy
+	}
+	return nil
+}
+
+// Guest is a guest of a room, as its details show them.
+type Guest struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// GuestSession is a guest's way in: the token to send with each request
+// (header X-Talk-Guest) and who they are.
+type GuestSession struct {
+	Token string    `json:"token"`
+	Guest Guest     `json:"guest"`
+	Room  GuestRoom `json:"room"`
+}
+
+// GuestRoom is what a guest sees of the room: its name and description,
+// and the names of everyone who writes in it, members and guests, by
+// sender id (guests' negated), so the page names each message.
+type GuestRoom struct {
+	ID          int64            `json:"id"`
+	Name        string           `json:"name"`
+	Description string           `json:"description"`
+	People      map[int64]string `json:"people"`
+}
+
+// GuestOf is a guest who sent their token, with the room they are in.
+type GuestOf struct {
+	Guest
+	Room int64
+}
+
+func guestHash(token string) []byte {
+	h := sha256.Sum256([]byte(token))
+	return h[:]
+}
+
+// LinkRoom is the Standard group a link opens to guests, and what the
+// link's page shows before a name is typed. ErrNotJoinable otherwise,
+// the same answer as a link that is not there.
+func (s *Service) LinkRoom(ctx context.Context, link string) (OpenRoom, error) {
+	q := store.New(s.d.Pool)
+	id, err := q.TalkRoomByLink(ctx, &link)
+	if db.NotFound(err) {
+		return OpenRoom{}, ErrNotJoinable
+	}
+	if err != nil {
+		return OpenRoom{}, err
+	}
+	r, err := q.TalkRoom(ctx, id)
+	if err != nil {
+		return OpenRoom{}, orNoRoomIfMissing(err)
+	}
+	if !r.Standard || r.Kind != "group" {
+		return OpenRoom{}, ErrNotJoinable
+	}
+	return OpenRoom{ID: r.ID, Name: r.Name, Description: r.Description, Members: r.Members, Picture: pictureStamp(r.PictureAt)}, nil
+}
+
+// GuestJoin lets a visitor with a Standard group's link in under the
+// name they typed, and gives them their token.
+func (s *Service) GuestJoin(ctx context.Context, link, name string) (GuestSession, error) {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" || utf8.RuneCountInString(name) > MaxGuestName {
+		return GuestSession{}, ErrBadGuestName
+	}
+	room, err := s.LinkRoom(ctx, link)
+	if err != nil {
+		return GuestSession{}, err
+	}
+	if err := s.guestAllow(ctx, "join:"+strconv.FormatInt(room.ID, 10)); err != nil {
+		return GuestSession{}, err
+	}
+	raw := make([]byte, 32)
+	_, _ = rand.Read(raw)
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	row, err := store.New(s.d.Pool).TalkGuestAdd(ctx, store.TalkGuestAddParams{RoomID: room.ID, Name: name, TokenHash: guestHash(token), Link: link})
+	if err != nil {
+		return GuestSession{}, err
+	}
+	if err := s.tellMembers(ctx, room.ID); err != nil {
+		return GuestSession{}, err
+	}
+	g := GuestOf{Guest: Guest{ID: row.ID, Name: name}, Room: room.ID}
+	view, err := s.GuestView(ctx, g)
+	return GuestSession{Token: token, Guest: g.Guest, Room: view}, err
+}
+
+// GuestByToken is the guest a token belongs to, while their room is
+// still Standard and its link the one they came by; ErrNoGuest otherwise.
+func (s *Service) GuestByToken(ctx context.Context, token string) (GuestOf, error) {
+	if token == "" || len(token) > 64 {
+		return GuestOf{}, ErrNoGuest
+	}
+	q := store.New(s.d.Pool)
+	g, err := q.TalkGuestByToken(ctx, guestHash(token))
+	if db.NotFound(err) {
+		return GuestOf{}, ErrNoGuest
+	}
+	if err != nil {
+		return GuestOf{}, err
+	}
+	// At most one write a minute (the statement's own condition).
+	if err := q.TalkGuestSeen(ctx, g.ID); err != nil {
+		return GuestOf{}, err
+	}
+	return GuestOf{Guest: Guest{ID: g.ID, Name: g.Name}, Room: g.RoomID}, nil
+}
+
+// GuestView is the room as its guest sees it: name, description and the
+// names of the people in it (members and guests).
+func (s *Service) GuestView(ctx context.Context, g GuestOf) (GuestRoom, error) {
+	q := store.New(s.d.Pool)
+	r, err := q.TalkRoom(ctx, g.Room)
+	if err != nil {
+		return GuestRoom{}, orNoRoomIfMissing(err)
+	}
+	out := GuestRoom{ID: r.ID, Name: r.Name, Description: r.Description, People: map[int64]string{}}
+	d, err := s.RoomDetails(ctx, g.Room)
+	if err != nil {
+		return GuestRoom{}, err
+	}
+	for _, m := range d.Members {
+		out.People[m.User] = displayName(m.DisplayName, m.Username)
+	}
+	for _, x := range d.Guests {
+		out.People[-x.ID] = x.Name
+	}
+	return out, nil
+}
+
+func displayName(display, username string) string {
+	if display != "" {
+		return display
+	}
+	return username
+}
+
+// GuestMessages is a page of the chat for its guest: the same pages a
+// member reads (no thread of their own to count).
+func (s *Service) GuestMessages(ctx context.Context, g GuestOf, before, after int64, limit int) (Page, error) {
+	return s.Messages(ctx, 0, g.Room, before, after, limit)
+}
+
+// GuestSend writes a guest's message into their room: text, and a reply's
+// quote, under the guest's name. client is the 16 bytes their page made,
+// so a resend lands once.
+func (s *Service) GuestSend(ctx context.Context, g GuestOf, text string, reply *Quote, client []byte) (Sent, error) {
+	text = strings.TrimSpace(text)
+	if text == "" || len(client) != 16 {
+		return Sent{}, ErrBadMessage
+	}
+	if err := s.guestAllow(ctx, "send:"+strconv.FormatInt(g.ID, 10)); err != nil {
+		return Sent{}, err
+	}
+	payload := map[string]any{"v": 1, "text": text, "from": g.Name, "guest": true}
+	if reply != nil {
+		payload["reply"] = reply
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return Sent{}, err
+	}
+	h := Head{Kind: KindMessage, Room: g.Room, Sender: -g.ID, Client: client}
+	body := PlainMessage(h, b)
+	pl, ok := ParsePlain(body)
+	if !ok {
+		return Sent{}, ErrBadMessage
+	}
+	return s.sendPlain(ctx, -g.ID, true, pl, body)
+}
+
+// Quote is a reply's quote of the message it answers (docs/talk-format.md,
+// "Replies").
+type Quote struct {
+	Seq  int64  `json:"seq" minimum:"1"`
+	From string `json:"from" maxLength:"200"`
+	Text string `json:"text" maxLength:"600"`
+}
+
+// RemoveGuest takes a guest out of a room (its owner).
+func (s *Service) RemoveGuest(ctx context.Context, role string, room, guest int64) error {
+	if role != "owner" {
+		return ErrNotAllowed
+	}
+	n, err := store.New(s.d.Pool).TalkRemoveGuest(ctx, store.TalkRemoveGuestParams{RoomID: room, ID: guest})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNoRoom
+	}
+	return s.tellMembers(ctx, room)
+}
+
+// GuestsGone removes guests nobody has seen for a month (a daily job);
+// their messages stay, named.
+func (s *Service) GuestsGone(ctx context.Context) (int64, error) {
+	return store.New(s.d.Pool).TalkGuestsGone(ctx)
+}

@@ -93,3 +93,30 @@ export async function allGroups(providers: SearchProvider[], term: string, ctx: 
   }))
   return found.filter((g): g is Group => !!g && g.items.length > 0)
 }
+
+// snippetOf turns a passage with its matched words between << and >> (as
+// Postgres marks them, Talk's search) into the text and its marks.
+export function snippetOf(marked: string): { text: string; marks: [number, number][] } {
+  let text = ''
+  const marks: [number, number][] = []
+  for (const part of marked.split(/(<<.*?>>)/s)) {
+    if (part.startsWith('<<') && part.endsWith('>>')) {
+      const w = part.slice(2, -2)
+      marks.push([text.length, text.length + w.length])
+      text += w
+    } else text += part
+  }
+  return { text, marks }
+}
+
+// talk: messages in the person's Standard chats (Encrypted ones are
+// sealed; the chat's own Find searches them on the device).
+export async function talk(term: string, ask: PageAsk): Promise<SearchPage> {
+  const r = await api<Schemas['TalkSearchOutputBody']>('GET', `/talk/search?q=${q(term)}&limit=${ask.limit}${ask.cursor ? `&cursor=${encodeURIComponent(ask.cursor)}` : ''}`)
+  return {
+    items: (r.found ?? []).map((f): SearchResult => ({
+      href: `/talk/r/${f.room}${f.thread ? `?thread=${f.thread}` : ''}`, title: f.roomName || 'Chat', sub: 'Talk', icon: 'chat', snippet: snippetOf(f.snippet),
+    })),
+    next: r.next,
+  }
+}
