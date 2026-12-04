@@ -242,3 +242,39 @@ func TestDataSearchesSayWhen(t *testing.T) {
 		}
 	}
 }
+
+// TestReadsThatWait: the read tools that can carry the model's writing
+// to a server a stranger chose, or keep it for later chats, hold their
+// call for the person when its text may not be theirs (tool.Hold;
+// docs/decisions.md, "Injected text: the Copilot's reads that wait"),
+// and only tools whose every result is Hearth's own words are Fixed. A
+// new tool of either kind is added here on purpose, after a look at
+// what it sends or returns.
+func TestReadsThatWait(t *testing.T) {
+	reg, err := tool.NewRegistry(tools.All(tools.Deps{})...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var holds, fixed []string
+	for _, tl := range reg.All() {
+		if tl.Hold != nil {
+			holds = append(holds, tl.Name)
+		}
+		if tl.Fixed {
+			fixed = append(fixed, tl.Name)
+		}
+	}
+	slices.Sort(holds)
+	slices.Sort(fixed)
+	if want := []string{"update_memory", "web_read"}; !slices.Equal(holds, want) {
+		t.Errorf("tools with a Hold: %v, want %v", holds, want)
+	}
+	if want := []string{"load_tools", "update_memory"}; !slices.Equal(fixed, want) {
+		t.Errorf("Fixed tools: %v, want %v", fixed, want)
+	}
+	// The model is told, so it searches rather than guesses an address.
+	d, _ := reg.Declaration("web_read")
+	if !strings.Contains(d.Description, "exactly as the person wrote them or as web_search listed them") {
+		t.Errorf("web_read does not say which addresses are read at once: %s", d.Description)
+	}
+}

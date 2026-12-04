@@ -283,6 +283,11 @@ type Call struct {
 	// Chat is the conversation the call is part of, for a tool that
 	// works on the chat itself (save_answer); nil outside a chat.
 	Chat Chat
+	// Origin is where the turn's text came from (origin.go): the
+	// addresses the person wrote or a web search listed, and whether the
+	// turn has read anything but the person's own words. A tool with a
+	// Hold decides by it; nil where a call has no chat, which holds.
+	Origin *Origin
 	// Open is the book the question is about without naming it: the file
 	// the person has open where they asked (the reader or the PDF
 	// workspace beside the Copilot's panel), else the one book attached
@@ -431,6 +436,23 @@ type Tool struct {
 	// still in the full list.
 	DidOne, DidMany string
 	Quiet           bool
+	// Fixed: its result is Hearth's own fixed words (the names of the
+	// tools loaded, a guide, "the memory now reads as you gave it"),
+	// never text from a file, a message, a page or a model. A turn that
+	// has called only such tools has read nothing but the person's own
+	// messages (Origin.Outside); any other tool's result counts as
+	// outside text, so a new tool is on the careful side unless it says
+	// otherwise here.
+	Fixed bool
+	// Hold, on a read tool whose call can carry text out of Hearth (a
+	// page read at an address) or keep it for later chats (the memory),
+	// says whether this call must wait for the person's Confirm, and
+	// what the card shows: exactly what will be used. It decides from
+	// the call's arguments and c.Origin alone and must not fail; held
+	// false, the call runs at once like any read. It is asked when the
+	// model calls, never again: once confirmed, the stored arguments run
+	// as the person saw them. Actions have none (they always confirm).
+	Hold func(c *Call) (p Proposal, held bool)
 	// Propose, on an action, checks the arguments as the person, may
 	// complete them (the default calendar) and says what will be done. It
 	// runs when the model asks and again just before the confirmed run,
@@ -502,6 +524,12 @@ func (t *Tool) Validate() error {
 	case Action:
 		if t.Propose == nil {
 			bad("an action needs its confirmation (Propose)")
+		}
+		if t.Hold != nil {
+			bad("an action always confirms: Hold is for read tools")
+		}
+		if t.Fixed {
+			bad("an action's result is not fixed words (Fixed)")
 		}
 	default:
 		bad("kind %d", t.Kind)

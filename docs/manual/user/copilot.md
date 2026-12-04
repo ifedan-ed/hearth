@@ -174,6 +174,12 @@ the web for things that change, such as news and prices, and cites each
 page with its link. A page you name is read even with web search off.
 It can also search PubMed and open full texts of research papers.
 
+Pages at addresses you wrote in the chat, or that a web search listed,
+are read straight away. Before reading a page at any other address the
+Copilot shows you the whole address and waits for Confirm or Decline.
+Text inside a mail, a file or a page can ask the Copilot to open an
+address with your data in it; check the address before you confirm.
+
 You can switch web search off for yourself in Settings > Copilot.
 
 ## Editing questions and choosing models
@@ -237,6 +243,11 @@ language to answer in or what you do.
 The Copilot can also remember things between chats. Ask it to remember
 something ("remember that I prefer short answers") or to forget it. Its
 memory is shown in Settings > Copilot, where you can change or empty it.
+
+When you ask it to remember something, it does so straight away. If it
+has just read a file, a message or a web page in the same answer, it
+shows you what the memory would say and waits for Confirm or Decline,
+so nothing written in what it read is remembered without you.
 
 ## Changing your Copilot settings
 

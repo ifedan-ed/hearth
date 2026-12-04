@@ -115,3 +115,17 @@ func (r *citations) numberOf(kind, ref string) int {
 	}
 	return 0
 }
+
+// refsOf are the refs of the chat's sources of one kind (the addresses
+// of its web sources).
+func (r *citations) refsOf(kind string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, s := range r.list {
+		if s.Kind == kind {
+			out = append(out, s.ref)
+		}
+	}
+	return out
+}

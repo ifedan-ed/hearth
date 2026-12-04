@@ -1274,7 +1274,10 @@ may use it: set up, switched on in Administration, and not for guests.
   in LiteLLM), the Copilot searches the web and reads pages and PDFs, each
   cited with its link. Pages are fetched from the open internet only,
   never from the server's own network, without cookies. A page you name is
-  read even with web search off.
+  read even with web search off. A page at an address you did not write
+  and no search listed is read only after a Confirm that shows the whole
+  address, so text in a mail or file cannot have your data sent
+  somewhere.
 - Literature: PubMed (with your own NCBI key from References, if you set
   one), open full texts from PMC, arXiv, preprint servers (medRxiv,
   bioRxiv and others through Europe PMC), a paper by DOI, PMID, PMCID or
@@ -1319,7 +1322,8 @@ may use it: set up, switched on in Administration, and not for guests.
 - In the panel, "this folder" means the folder you have open.
 - Instructions for every chat and a memory between chats (asked to
   remember or forget; shown, edited and switched off in Settings,
-  Copilot).
+  Copilot). After the Copilot has read a file, a message or a page in
+  the same turn, a change to the memory is shown for a Confirm first.
 - Projects: a chat folder with instructions and files that every chat in
   it (and in folders inside it) is given; New chat in a folder's menu.
 - A question written while an answer is written waits its turn and is

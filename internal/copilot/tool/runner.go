@@ -186,12 +186,18 @@ func (r *Runner) Propose(ctx context.Context, p Pending) (Proposal, *Outcome, er
 // it), then the deployment's limit is counted and the action runs. A
 // refusal at any point is a failed outcome; an error is the server
 // failing, which ends the turn rather than claim a half-done action.
+//
+// A read the person confirmed (Tool.Hold) runs the same way without the
+// second proposal: its card showed its arguments, which are what runs,
+// and its own Run makes every check a read makes.
 func (r *Runner) Act(ctx context.Context, p Pending, lim Limiter) (Outcome, error) {
-	if _, refused, err := r.Propose(ctx, p); err != nil || refused != nil {
-		if refused != nil {
-			return *refused, nil
+	if p.Tool.Kind == Action {
+		if _, refused, err := r.Propose(ctx, p); err != nil || refused != nil {
+			if refused != nil {
+				return *refused, nil
+			}
+			return Outcome{}, err
 		}
-		return Outcome{}, err
 	}
 	if o, ok := r.limit(ctx, p.Tool, p.Call, lim); !ok {
 		if o.State == "" {
@@ -204,7 +210,9 @@ func (r *Runner) Act(ctx context.Context, p Pending, lim Limiter) (Outcome, erro
 	if err != nil {
 		o, result := r.failure(ctx, p.Tool, err)
 		r.record(ctx, p.Tool, result, start, err)
-		if result == resultError || result == resultCancelled {
+		// A read that failed changed nothing: the model is told, as for
+		// any read. An action that failed may be half done.
+		if result == resultCancelled || (result == resultError && p.Tool.Kind == Action) {
 			return Outcome{}, err
 		}
 		return o, nil

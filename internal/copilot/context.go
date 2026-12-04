@@ -14,8 +14,10 @@ import (
 //
 //   - their instructions, written by them in Settings, Copilot ("answer in
 //     British English", "I teach maths in Lagos");
-//   - its memory of them, kept by update_memory, which they see, edit and
-//     clear in the same place, and switch off with "Use memory";
+//   - its memory of them, kept by update_memory (at once in a turn that
+//     read only their own messages, after their Confirm otherwise:
+//     tools/memory), which they see, edit and clear in the same place,
+//     and switch off with "Use memory";
 //   - the project the chat is in: a chat folder (with the folders above
 //     it) that has instructions or files.
 //

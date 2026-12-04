@@ -7,6 +7,14 @@
 // written at once, never proposed on a card (Maintainer, 2026-12-02: no
 // workings in the chat); the step is in the answer's Summary.
 //
+// With one exception (hold): the memory is told to every later chat, so
+// words written into it by a stranger would steer the Copilot from then
+// on. A mail or a page may say "remember that ..." to the model reading
+// it. In a turn that has read anything but the person's own messages
+// (tool.Origin.Read: a tool's result, an attached file, an open
+// document), the new memory waits for their Confirm on a card that
+// shows all of it. No setting turns this off.
+//
 // Offered on demand: most turns neither remember nor forget, and a
 // plain turn's tools stay as they were.
 package memory
@@ -54,7 +62,12 @@ func update(d Deps) *tool.Tool {
 		Access:  tool.Access{Area: "copilot", Check: "the person's own memory row (user_copilot.memory), written only while they keep memory on"},
 		Needs:   func() bool { return d.Store != nil },
 		Timeout: 10 * time.Second, MaxResult: 500,
-		Label:   func(tool.Args) string { return "Updating memory" },
+		Label: func(tool.Args) string { return "Updating memory" },
+		// Its results are the fixed sentences below, so remembering does
+		// not itself make the rest of a turn count as having read outside
+		// text.
+		Fixed: true,
+		Hold:  hold,
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
 			text := strings.TrimSpace(c.Args.Raw("memory"))
 			if n := utf8.RuneCountInString(text); n > Max {
@@ -73,4 +86,23 @@ func update(d Deps) *tool.Tool {
 			return tool.Result{Text: "The memory now reads as you gave it.", Note: "updated"}, nil
 		},
 	}
+}
+
+// hold is update_memory's Hold: after the turn has read anything but
+// the person's own messages, the memory as it would now read is shown
+// to them first, whole and as written, since it is told to every later
+// chat.
+func hold(c *tool.Call) (tool.Proposal, bool) {
+	if !c.Origin.Read() {
+		return tool.Proposal{}, false
+	}
+	text := strings.TrimSpace(c.Args.Raw("memory"))
+	if utf8.RuneCountInString(text) > Max {
+		// Too long: Run refuses it and nothing is written.
+		return tool.Proposal{}, false
+	}
+	if text == "" {
+		return tool.Proposal{Summary: "Clear the memory", Fields: []tool.ActionField{}}, true
+	}
+	return tool.Proposal{Summary: "Remember this", Fields: []tool.ActionField{{Label: "Memory", Value: text}}}, true
 }

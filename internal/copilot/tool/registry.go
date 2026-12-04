@@ -143,6 +143,8 @@ func (r *Registry) loader(lines []string) *Tool {
 		Parallel: true, Timeout: 5 * time.Second, MaxResult: 4000,
 		Label: func(Args) string { return "Getting more tools" },
 		Quiet: true,
+		// Its result names tools, in Hearth's own words.
+		Fixed: true,
 		Run: func(_ context.Context, c *Call) (Result, error) {
 			var names []string
 			for _, g := range c.Args.Strs("groups") {

@@ -358,6 +358,9 @@ type turn struct {
 	// question is the person's question this step answers, as the branch
 	// holds it (a tool may hold the model to what the person said).
 	question string
+	// origin is where the text the model has read came from, as of this
+	// step (origin.go): what a tool with a Hold decides by.
+	origin *tool.Origin
 }
 
 // Decide runs (yes) or declines a proposed action and goes on with its
@@ -443,8 +446,10 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 // limit): its state, the text for the model, the note and link for the
 // person.
 func (s *Service) runAction(ctx context.Context, p Person, model string, lim tool.Limiter, settings map[string]string, cites *citations, pics tool.Pictures, pages tool.Pages, a store.CopilotAction) (state, text, note, link string, err error) {
+	// A read that was held for the person's Confirm (tool.Hold) is run
+	// from its card like an action.
 	t, ok := s.tools.Offered(a.Tool, settings)
-	if !ok || t.Kind != tool.Action {
+	if !ok || (t.Kind != tool.Action && t.Hold == nil) {
 		return "failed", "Could not: that action is not offered any more.", "not offered", "", nil
 	}
 	var args tool.Args
@@ -559,6 +564,7 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 		}
 		offer := offerFor(s.tools, rows, tn.settings, extra...)
 		tn.question = lastQuestion(rows)
+		tn.origin = originOf(s.tools, rows, cites, tn.document != nil)
 		msgs, attached, err := h.history(ctx, rows, cites)
 		if err != nil {
 			return s.broke(bg, ctx, tn, totals, start, err, end)
@@ -800,6 +806,7 @@ func (s *Service) step(ctx context.Context, tn turn, cites *citations, pics tool
 		}
 		p := tool.Pending{Tool: t, Call: &tool.Call{Person: tn.p, Args: args, Model: tn.model.Name, Settings: tn.settings, Sources: cites,
 			Chat: turnChat{s: s, run: tn.run, cites: cites}, Pictures: pics, Pages: chatPages{s: s, chat: tn.chatID, user: tn.p.ID}, Open: defaultBook(tn.open, tn.attached),
+			Origin: tn.origin,
 			Presentations: chatPresentations{s: s, chat: tn.chatID, user: tn.p.ID, model: tn.model.Name, author: tn.p.Name,
 				imageModel: tn.settings[SettingImageModel], question: tn.question}}}
 		if t.Kind == tool.Action {
@@ -814,17 +821,24 @@ func (s *Service) step(ctx context.Context, tn turn, cites *citations, pics tool
 				emit(TurnEvent{Type: "step", Step: &st})
 				continue
 			}
-			argsRaw, _ := json.Marshal(p.Call.Args)
-			fields, _ := json.Marshal(prop.Fields)
-			a, err := s.q.AddCopilotAction(ctx, store.AddCopilotActionParams{ChatID: tn.chatID, RunID: &tn.run, ToolCallID: tc.ID, Tool: tc.Name, Args: argsRaw,
-				Summary: prop.Summary, Fields: fields})
-			if err != nil {
+			if err := s.propose(ctx, tn, tc, p, prop, emit); err != nil {
 				return false, err
 			}
-			av := s.actionView(a)
-			emit(TurnEvent{Type: "action", Action: &av})
 			waiting = true
 			continue
+		}
+		// A read that could carry text out of Hearth or keep it for later
+		// chats waits for the person when the text may not be theirs
+		// (tool.Hold): the same card as an action, and nothing runs
+		// before their Confirm.
+		if t.Hold != nil {
+			if prop, held := t.Hold(p.Call); held {
+				if err := s.propose(ctx, tn, tc, p, prop, emit); err != nil {
+					return false, err
+				}
+				waiting = true
+				continue
+			}
 		}
 		st := stepOf(t, tc.ID, args, "running")
 		emit(TurnEvent{Type: "step", Step: &st})
@@ -852,6 +866,21 @@ func (s *Service) step(ctx context.Context, tn turn, cites *citations, pics tool
 		}
 	}
 	return waiting, s.store(context.WithoutCancel(ctx), tn, calls, results)
+}
+
+// propose keeps a call as a proposal for the person to decide (an
+// action, or a read that is held) and shows its card.
+func (s *Service) propose(ctx context.Context, tn turn, tc storedCall, p tool.Pending, prop tool.Proposal, emit Emit) error {
+	argsRaw, _ := json.Marshal(p.Call.Args)
+	fields, _ := json.Marshal(prop.Fields)
+	a, err := s.q.AddCopilotAction(ctx, store.AddCopilotActionParams{ChatID: tn.chatID, RunID: &tn.run, ToolCallID: tc.ID, Tool: tc.Name, Args: argsRaw,
+		Summary: prop.Summary, Fields: fields})
+	if err != nil {
+		return err
+	}
+	av := s.actionView(a)
+	emit(TurnEvent{Type: "action", Action: &av})
+	return nil
 }
 
 // store keeps a step's results, each under its call (nil: none, an

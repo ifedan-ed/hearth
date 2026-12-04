@@ -1,0 +1,110 @@
+package tool
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+// TestOriginNamed: a page is read at once only at an address the person
+// wrote or a search listed, the same page exactly. Another spelling of
+// it passes; anything added to it (where data would ride out) does not.
+func TestOriginNamed(t *testing.T) {
+	o := NewOrigin()
+	o.NameIn("Please read https://Example.org/prices?year=2026, then www.example.net/a/ (and https://en.example.com/wiki/Lagos_(city)). Mail bob@firm.example about notes.md")
+	o.Name("https://news.example/story/1")
+	for _, a := range []string{
+		"https://example.org/prices?year=2026",
+		"http://www.example.org/prices?year=2026#top",
+		"https://example.net/a",
+		"example.net/a/",
+		"https://en.example.com/wiki/Lagos_(city)",
+		"https://news.example/story/1/",
+		"https://news.example:443/story/1",
+	} {
+		if !o.Named(a) {
+			t.Errorf("%s is the person's own address or a search's, and was not known", a)
+		}
+	}
+	for _, a := range []string{
+		"https://example.org/prices?year=2026&d=the+subjects",
+		"https://example.org/prices",
+		"https://example.org/prices/secret?year=2026",
+		"https://secret.example.org/prices?year=2026",
+		"https://secret@example.org/prices?year=2026",
+		"https://example.org:8443/prices?year=2026",
+		"https://news.example/story/1?d=secret",
+		"https://news.example/story/2",
+		"https://evil.example/?d=Invoice",
+		"ftp://example.net/a",
+		"file:///etc/passwd",
+		"",
+		"not an address",
+	} {
+		if o.Named(a) {
+			t.Errorf("%s was never written by the person or listed by a search, and passed", a)
+		}
+	}
+}
+
+// TestOriginWithoutAChat: a call with no origin is held, never waved
+// through: no address is known and the turn counts as having read
+// outside text.
+func TestOriginWithoutAChat(t *testing.T) {
+	var o *Origin
+	if o.Named("https://example.org/") || !o.Read() {
+		t.Fatal("a call with no origin passed")
+	}
+	if n := NewOrigin(); n.Read() {
+		t.Fatal("a turn that read nothing counts as having read outside text")
+	}
+}
+
+// TestHoldIsForReads: Hold and Fixed belong to read tools; an action
+// always confirms and its result is never fixed words.
+func TestHoldIsForReads(t *testing.T) {
+	act := func() *Tool {
+		tl := fake("change_thing", func(context.Context, *Call) (Result, error) { return Result{}, nil })
+		tl.Kind = Action
+		tl.Propose = func(context.Context, *Call) (Proposal, error) { return Proposal{}, nil }
+		return tl
+	}
+	if err := act().Validate(); err != nil {
+		t.Fatal(err)
+	}
+	held := act()
+	held.Hold = func(*Call) (Proposal, bool) { return Proposal{}, true }
+	fixed := act()
+	fixed.Fixed = true
+	if held.Validate() == nil || fixed.Validate() == nil {
+		t.Fatal("an action with Hold or Fixed was accepted")
+	}
+	read := fake("read_thing", func(context.Context, *Call) (Result, error) { return Result{}, nil })
+	read.Hold = func(*Call) (Proposal, bool) { return Proposal{}, true }
+	if err := read.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestActRunsAConfirmedRead: a read the person confirmed runs through
+// Act with no second proposal (it has none), under the deployment's
+// limit; its failure is told to the model like any read's, never an
+// error that ends the turn.
+func TestActRunsAConfirmedRead(t *testing.T) {
+	run := NewRunner(2, quiet())
+	ran := 0
+	read := fake("read_page", func(context.Context, *Call) (Result, error) {
+		ran++
+		return Result{Text: "the page", Note: "1 page read"}, nil
+	})
+	read.Hold = func(*Call) (Proposal, bool) { return Proposal{Summary: "Read this page"}, true }
+	o, err := run.Act(context.Background(), pending(read, &sources{}), nil)
+	if err != nil || o.State != "done" || o.Text != "the page" || ran != 1 {
+		t.Fatalf("confirmed read: %+v, %v, ran %d", o, err, ran)
+	}
+	broken := fake("read_broken", func(context.Context, *Call) (Result, error) { return Result{}, errors.New("boom") })
+	broken.Hold = read.Hold
+	if o, err := run.Act(context.Background(), pending(broken, &sources{}), nil); err != nil || o.State != "failed" {
+		t.Fatalf("a failed read: %+v, %v", o, err)
+	}
+}
