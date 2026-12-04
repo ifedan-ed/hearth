@@ -187,11 +187,18 @@ const OriginMigration = "migration"
 // organizer an answer) again. Reminders still follow it, from now on only.
 const OriginImport = "import"
 
+// OriginRestore marks calendars and contacts brought back from a backup
+// (internal/backup): what they say happened long ago, so they schedule
+// nothing either.
+const OriginRestore = "restore"
+
 // Silent says whether a change from origin is stored as it came and sends
-// no scheduling message (invitation, answer, cancellation): copies and
-// imports. internal/pim/sched holds both its guard and its hook to it, so
+// no scheduling message (invitation, answer, cancellation): copies,
+// imports and restores. internal/pim/sched holds both its guard and its hook to it, so
 // a new way to bring data in is made quiet in one place.
-func Silent(origin string) bool { return origin == OriginMigration || origin == OriginImport }
+func Silent(origin string) bool {
+	return origin == OriginMigration || origin == OriginImport || origin == OriginRestore
+}
 
 // Hook runs after a change is committed. Errors are logged, not returned:
 // the change has happened.

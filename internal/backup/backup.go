@@ -41,6 +41,7 @@ import (
 	"hearth/internal/jobs"
 	hmail "hearth/internal/mail"
 	"hearth/internal/notifications"
+	"hearth/internal/pim"
 	"hearth/internal/secretbox"
 )
 
@@ -103,8 +104,11 @@ type Deps struct {
 	Files   *files.Service
 	Jobs    *jobs.Runner
 	Notes   *notifications.Service
-	Log     *slog.Logger
-	Config  config.Backup
+	// PIM receives restored calendars and contacts; nil: such a restore
+	// is refused.
+	PIM    *pim.Service
+	Log    *slog.Logger
+	Config config.Backup
 	// MasterKey is the key itself (for its encrypted copy).
 	MasterKey []byte
 	// DatabaseURL is the server's own, for the restore test's throwaway
