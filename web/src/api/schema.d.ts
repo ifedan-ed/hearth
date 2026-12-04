@@ -2098,7 +2098,7 @@ export interface paths {
         };
         /**
          * A native app build (Range supported)
-         * @description Only a path index.json lists; any other is 404. An .apk is application/vnd.android.package-archive, an .ipa application/octet-stream.
+         * @description Only a path index.json lists; any other is 404. An .apk is application/vnd.android.package-archive, an .ipa and a desktop build application/octet-stream. A sync device's token reads only files under windows/, macos/ and linux/.
          */
         get: operations["native-release-download"];
         put?: never;
@@ -2155,7 +2155,7 @@ export interface paths {
         };
         /**
          * The in-app updater's signed manifest for a platform
-         * @description The manifest is passed on byte for byte; the app checks the signature with its built-in public key. 404 when the platform has none.
+         * @description The manifest is passed on byte for byte; the app checks the signature with its built-in public key. 404 when the platform has none. A sync device's token reads the desktop platforms' (windows, macos, linux) and no other.
          */
         get: operations["native-release-latest"];
         put?: never;
@@ -20226,7 +20226,7 @@ export interface components {
             /** @description Its path in the releases folder, e.g. android/hearth-1.3.0-9.apk; the download's {path} */
             file: string;
             /** @enum {string} */
-            platform: "android" | "ios";
+            platform: "android" | "ios" | "windows" | "macos" | "linux";
             /** @description The file's SHA-256, hex */
             sha256: string;
             /** @description The signing certificate's SHA-256, colon hex */
@@ -28166,7 +28166,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                platform: "android" | "ios";
+                platform: "android" | "ios" | "windows" | "macos" | "linux";
             };
             cookie?: never;
         };
