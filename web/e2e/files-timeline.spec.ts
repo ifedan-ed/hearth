@@ -14,6 +14,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:
 import { join } from 'node:path'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { api, gotoSettings, isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
+import { connectDovecot, openMail } from './mail'
 import { client } from './selection-setup'
 import { person, plus } from './talkpair'
 
@@ -316,12 +317,13 @@ test('Immich: connect in Settings, pick in Notes and Talk, send from Files', asy
   const who = await api(baseURL!, name, password)
   const nb = await who.call('POST', '/notes/notebooks', { name: 'Trips' })
   await page.goto(`/notes`)
-  await expect(page.getByText('Trips').first()).toBeVisible()
+  // The notebooks are in the side list (a closed drawer on a phone).
+  await expect(page.getByText('Trips').first()).toBeAttached()
   await who.dispose()
   const toolbar = page.getByRole('toolbar', { name: 'Formatting' })
-  if (!(await toolbar.isVisible().catch(() => false))) {
-    await page.getByRole('button', { name: /New page/ }).first().click()
-  }
+  const newPage = page.getByRole('button', { name: /New page/ }).filter({ visible: true }).first()
+  await expect(toolbar.or(newPage).first()).toBeVisible({ timeout: 15_000 })
+  if (!(await toolbar.isVisible())) await newPage.click()
   await expect(toolbar).toBeVisible({ timeout: 15_000 })
   await toolbar.getByRole('button', { name: 'From Immich' }).click()
   const picker = page.getByRole('dialog', { name: 'From Immich' })
@@ -389,4 +391,31 @@ test('Immich: connect in Settings, pick in Notes and Talk, send from Files', asy
   await page.getByRole('button', { name: 'Disconnect' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click()
   await expect(page.getByLabel('API key')).toBeVisible()
+})
+
+// Mail: Attach from Immich in the composer adds the photo as an
+// attachment, uploaded like any other (the throwaway Dovecot,
+// MAIL_TEST_DOVECOT=1; skipped without it).
+test('Immich: attach in Mail', async ({ page, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const who = unique(info, 'fml')
+  await makeUser(baseURL!, who, { displayName: 'Mo Mail' })
+  await connectDovecot(baseURL!, who, password, [`${who}@dovecot.test`])
+  const a = await api(baseURL!, who, password)
+  const st = await a.call('GET', '/immich')
+  await a.call('PUT', '/immich', { url: st.defaultUrl, key: IMMICH_KEY })
+  await a.dispose()
+  await signIn(page, who, password)
+  await signedIn(page)
+  await openMail(page)
+  await (isPhone(info) ? page.getByRole('main').getByRole('button', { name: 'New message' }) : page.getByRole('navigation', { name: 'Folders' }).getByRole('button', { name: 'New message' })).click()
+  const compose = page.getByRole('dialog', { name: 'New message' })
+  await compose.getByRole('button', { name: 'Attach from Immich' }).click()
+  const picker = page.getByRole('dialog', { name: 'From Immich' })
+  await expect(picker.locator('.im-tile img.in').first()).toBeVisible({ timeout: 20_000 })
+  await picker.locator('.im-tile').nth(0).click()
+  await picker.getByRole('button', { name: 'Attach 1' }).click()
+  await expect(picker).toBeHidden()
+  await expect(compose.locator('.mail-attach.ready')).toHaveCount(1, { timeout: 30_000 })
+  await shot(page, info, 'fim-10-mail-attached')
 })

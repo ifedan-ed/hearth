@@ -65,7 +65,7 @@
 .ph-viewer .icon-btn { color: var(--on-colour); }
 .ph-viewer .icon-btn:hover { background: var(--on-media-hover); }
 .ph-viewer-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
-.ph-viewer-title span { font-weight: 600; }
+.ph-viewer-title span { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ph-viewer-title small { opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ph-viewer-actions { display: flex; gap: 2px; }
 .ph-stage { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; user-select: none; }

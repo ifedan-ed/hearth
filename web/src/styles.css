@@ -385,7 +385,9 @@ select { width: auto; padding-right: 28px; }
 .dialog-body { padding: 8px 24px 24px; }
 .dialog-body > p { margin-top: 0; }
 
-.toasts { position: fixed; top: calc(var(--bar) + 12px); right: max(16px, var(--safe-right)); display: flex; flex-direction: column; gap: 8px; z-index: 70; pointer-events: none; }
+/* Above full-screen layers (the photo viewer 900, the sketch 1000): an Undo
+   toast raised from inside one must be seen and pressed there. */
+.toasts { position: fixed; top: calc(var(--bar) + 12px); right: max(16px, var(--safe-right)); display: flex; flex-direction: column; gap: 8px; z-index: 1100; pointer-events: none; }
 .toast { background: var(--surface-raised); color: var(--text); padding: 12px 16px; border-radius: var(--radius); border: 1px solid var(--border-dark); box-shadow: var(--shadow-8); font-size: var(--font-size-300); }
 .toast.with-action { display: flex; align-items: center; gap: 16px; pointer-events: auto; }
 .toast.with-action button { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; padding: 4px 6px; border-radius: var(--radius-sm); }

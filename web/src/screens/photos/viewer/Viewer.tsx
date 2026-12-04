@@ -16,6 +16,7 @@ import { IconButton, ask, toast } from '../../../ui/ui'
 import { RowMenu } from '../../../ui/rowmenu'
 import { Link } from '../../../lib/router'
 import { currentBoot } from '../../../lib/boot'
+import { usePhone } from '../../../lib/media'
 import { can, download, filesApi, P, urls, type Item } from '../../files/fapi'
 import { immichApi } from '../../immich/api'
 import { F, photosApi, tierURL, type Details, type Library } from '../api'
@@ -208,6 +209,8 @@ export function Viewer({ lib, index, onIndex, onClose, onChanged }: Props) {
   const fav = item ? (item.flags & F.favourite) !== 0 : false
   const video = item ? (item.flags & F.video) !== 0 : false
   const d = details
+  // On a phone the bar holds the date and five buttons; Download goes to More.
+  const phone = usePhone()
   const transform = `translate(${pan.x + drag.x}px, ${pan.y + drag.y}px) scale(${zoom})`
   return (
     <div className={`ph-viewer${info ? ' with-info' : ''}`} role="dialog" aria-modal="true" aria-label="Photo">
@@ -221,7 +224,7 @@ export function Viewer({ lib, index, onIndex, onClose, onChanged }: Props) {
             onClick={() => act(fav ? 'unfavourite' : 'favourite', fav ? 'Removed from favourites' : 'Added to favourites')} />
           {d?.editable && !video && editable(d.mime) && currentBoot()?.pictures && <IconButton icon="tune" label="Edit" onClick={() => void edit()} />}
           <IconButton icon="info" label="Details" aria-pressed={info} onClick={toggleInfo} />
-          {d && <IconButton icon="download" label="Download" onClick={() => download(urls.content(d.path, true))} />}
+          {d && !phone && <IconButton icon="download" label="Download" onClick={() => download(urls.content(d.path, true))} />}
           {d?.editable && <IconButton icon="trash" label="Delete" onClick={() => act('delete', 'Moved to the trash')} />}
           {d && <IconButton icon="more" label="More" aria-haspopup="menu"
             onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore({ x: r.right - 220, y: r.bottom + 4 }) }} />}
@@ -281,6 +284,7 @@ export function Viewer({ lib, index, onIndex, onClose, onChanged }: Props) {
         (item.flags & F.hidden)
           ? { label: 'Unhide', icon: 'eye', run: () => void mark('unhide', 'No longer hidden', 'hide') }
           : { label: 'Hide', icon: 'hidden', run: () => void mark('hide', 'Hidden', 'unhide') },
+        { label: 'Download', icon: 'download', hidden: !phone || !d, run: () => d && download(urls.content(d.path, true)) },
         { label: 'Send to Immich', icon: 'upload', hidden: !immich, run: () => void toImmich(false) },
         { label: 'Open in Immich', icon: 'openInNew', hidden: !immich, run: () => void toImmich(true) },
       ]} />}
