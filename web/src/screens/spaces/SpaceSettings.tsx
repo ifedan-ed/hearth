@@ -1,5 +1,6 @@
 // A space's settings (full control): the name and description, whether
-// members may share its files, page approval, hubs, the navigation's
+// members may share its files, page approval, who may comment under its
+// pages and whether comments are moderated, hubs, the navigation's
 // links, its access (Manage access), its pages published to the web,
 // and deleting a space that is no team's.
 import { useEffect, useState, type FormEvent } from 'react'
@@ -50,6 +51,8 @@ export default function SpaceSettings({ ctx }: { ctx: SpaceCtx }) {
   const [description, setDescription] = useState(space.description)
   const [pageApproval, setPageApproval] = useState(space.pageApproval)
   const [membersShare, setMembersShare] = useState(space.membersShare)
+  const [comments, setComments] = useState(space.comments)
+  const [moderation, setModeration] = useState(space.moderation)
   const [isHub, setIsHub] = useState(space.isHub)
   const [hubId, setHubId] = useState(space.hubId ?? 0)
   const [nav, setNav] = useState<SpaceLink[]>(space.nav)
@@ -60,7 +63,7 @@ export default function SpaceSettings({ ctx }: { ctx: SpaceCtx }) {
     api<{ spaces: Space[] }>('GET', '/spaces/hubs').then((r) => setHubs(r.spaces.filter((h) => h.id !== space.id)), () => setHubs([]))
   }, [space.id])
   const save = useAction(async () => {
-    await api<Space>('PUT', `/spaces/${space.id}`, { title, description, nav: nav.filter((l) => l.title || l.url), pageApproval, membersShare, isHub, hubId: isHub ? 0 : hubId })
+    await api<Space>('PUT', `/spaces/${space.id}`, { title, description, nav: nav.filter((l) => l.title || l.url), pageApproval, membersShare, comments, moderation, isHub, hubId: isHub ? 0 : hubId })
     await ctx.reloadSpace()
     toast('Saved')
   })
@@ -90,6 +93,27 @@ export default function SpaceSettings({ ctx }: { ctx: SpaceCtx }) {
         <section className="stack">
           <h3>Pages</h3>
           <label className="check-row"><input type="checkbox" checked={pageApproval} onChange={(e) => setPageApproval(e.target.checked)} />Pages and news need an owner's approval before they are published</label>
+        </section>
+        <section className="stack">
+          <h3>Comments</h3>
+          <div className="field">
+            <label htmlFor="space-comments">Who may comment</label>
+            <select id="space-comments" value={comments} onChange={(e) => setComments(e.target.value as Space['comments'])}>
+              <option value="readers">Everyone who can view</option>
+              <option value="members">Members</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+          {comments !== 'off' && (
+            <div className="field">
+              <label htmlFor="space-moderation">Moderation</label>
+              <select id="space-moderation" value={moderation} onChange={(e) => setModeration(e.target.value as Space['moderation'])}>
+                <option value="default">Organisation setting</option>
+                <option value="on">On</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
+          )}
         </section>
         <section className="stack">
           <h3>Hub</h3>

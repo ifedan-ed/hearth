@@ -392,7 +392,7 @@ test('deck: sharing with another person, and live changes both ways', async ({ b
   await bs.getByLabel('New comment').pressSequentially('Which colour, @Ann')
   await other.getByRole('listbox', { name: 'Mention' }).getByRole('option', { name: /Ann Owner/ }).click()
   await bs.getByRole('button', { name: 'Post' }).click()
-  await expect(bs.locator('.deck-mention')).toHaveText('@Ann Owner')
+  await expect(bs.locator('.mention')).toHaveText('@Ann Owner')
   await page.getByRole('button', { name: /Notifications/ }).click()
   await expect(page.getByText(/mentioned you on the card/)).toBeVisible()
   await page.keyboard.press('Escape')

@@ -67,7 +67,7 @@ SELECT EXISTS (SELECT 1 FROM spaces WHERE slug = $1);
 
 -- name: UpdateSpace :exec
 UPDATE spaces SET title = $2, description = $3, nav = $4, page_approval = $5, is_hub = $6, hub_id = $7,
-    members_share = $8 WHERE id = $1;
+    members_share = $8, comments = $9, moderation = $10 WHERE id = $1;
 
 -- name: SetSpaceHome :exec
 UPDATE spaces SET home_page_id = $2 WHERE id = $1;
@@ -161,7 +161,9 @@ SELECT * FROM space_page_versions WHERE page_id = $1 AND major = $2 AND minor = 
 -- name: NewsFeed :many
 SELECT p.id, p.space_id, p.slug, p.pub_title, p.pub_text, p.pub_content, p.published_at,
        COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS author,
-       s.title AS space_title, s.slug AS space_slug
+       s.title AS space_title, s.slug AS space_slug,
+       CASE WHEN s.comments = 'off' THEN 0 ELSE
+           (SELECT count(*) FROM comments c WHERE c.kind = 'page' AND c.target_id = p.id AND NOT c.held) END::int AS comments
 FROM space_pages p JOIN spaces s ON s.id = p.space_id LEFT JOIN users u ON u.id = p.published_by
 WHERE p.kind = 'news' AND p.pub_content IS NOT NULL AND p.deleted_at IS NULL
   AND (sqlc.arg(only_spaces)::bigint[] = '{}' OR p.space_id = ANY(sqlc.arg(only_spaces)::bigint[]))
@@ -608,3 +610,31 @@ ORDER BY l.space_id, l.id;
 
 -- name: SetLibraryQuota :exec
 UPDATE space_libraries SET quota_bytes = $2 WHERE id = $1;
+
+-- ------------------------------------------------- comments under pages --
+
+-- A page's comment with what the review needs of its page and space.
+-- name: PageCommentOf :one
+SELECT c.id, c.target_id AS page_id, p.space_id, c.held
+FROM comments c JOIN space_pages p ON p.id = c.target_id
+WHERE c.id = $1 AND c.kind = 'page' AND p.deleted_at IS NULL;
+
+-- Held comments waiting for review: in the scopes given (the pages one
+-- manages), or everywhere (admins).
+-- name: HeldPageComments :many
+SELECT c.id, c.body, c.scores, c.created_at, c.parent_id,
+       COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS author_name,
+       p.id AS page_id, p.kind AS page_kind, COALESCE(p.pub_title, p.title)::text AS page_title,
+       s.id AS space_id, s.slug AS space_slug, s.title AS space_title
+FROM comments c
+JOIN space_pages p ON c.kind = 'page' AND p.id = c.target_id AND p.deleted_at IS NULL
+JOIN spaces s ON s.id = p.space_id
+LEFT JOIN users u ON u.id = c.author_id
+WHERE c.held AND (@everywhere::boolean OR COALESCE(p.scope_id, s.scope_id) = ANY(@scopes::bigint[]))
+ORDER BY c.id LIMIT 200;
+
+-- name: CountHeldPageComments :one
+SELECT count(*) FROM comments c
+JOIN space_pages p ON c.kind = 'page' AND p.id = c.target_id AND p.deleted_at IS NULL
+JOIN spaces s ON s.id = p.space_id
+WHERE c.held AND COALESCE(p.scope_id, s.scope_id) = ANY(@scopes::bigint[]);

@@ -14,9 +14,10 @@ import { DictateButton } from '../../ui/dictate/Dictate'
 import { Icon } from '../../ui/icons'
 import { AppSidebar } from '../../ui/layout'
 import { Markdown } from '../../ui/markdown'
+import { mentionAt, MentionList, withMentions } from '../../ui/mentions'
 import { ask, Avatar, Button, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { activityText } from './activity'
-import { checklist, dapi, dueState, textOn, toggleItem, type Activity, type Attachment, type BoardView, type Card, type Comment, type Person, type Subject } from './dapi'
+import { checklist, dapi, dueState, textOn, toggleItem, type Activity, type Attachment, type BoardView, type Card, type Comment, type Subject } from './dapi'
 import { FilesPicker } from './dialogs'
 import '../../ui/shared.css'
 
@@ -334,12 +335,6 @@ function Attachments({ card, tick, canEdit }: { card: Card; tick: number; canEdi
   )
 }
 
-// mentionAt finds the "@name" being typed just before the caret.
-function mentionAt(text: string, caret: number): { start: number; q: string } | null {
-  const m = /(?:^|\s)@([A-Za-z0-9._-]*)$/.exec(text.slice(0, caret))
-  return m ? { start: caret - m[1].length - 1, q: m[1].toLowerCase() } : null
-}
-
 function Comments({ card, view, me, tick }: { card: Card; view: BoardView; me: number; tick: number }) {
   const [list, setList] = useState<Comment[] | null>(null)
   const [body, setBody] = useState('')
@@ -375,7 +370,7 @@ function Comments({ card, view, me, tick }: { card: Card; view: BoardView; me: n
   return (
     <div className="deck-comments">
       <form className="deck-comment-box" onSubmit={(e) => { e.preventDefault(); void send() }}>
-        <div className="deck-mention-wrap">
+        <div className="mention-wrap">
           <textarea ref={box} aria-label="New comment" placeholder="Comment, @ to mention" maxLength={10000} value={body}
             onChange={(e) => { setBody(e.target.value); setMention(mentionAt(e.target.value, e.target.selectionStart)) }}
             onKeyDown={(e) => {
@@ -421,7 +416,7 @@ function Comments({ card, view, me, tick }: { card: Card; view: BoardView; me: n
                     <textarea aria-label="Comment" value={editing.body} onChange={(e) => setEditing({ id: c.id, body: e.target.value })} />
                     <div className="row"><Button type="submit" kind="primary">Save</Button><Button type="button" onClick={() => setEditing(null)}>Cancel</Button></div>
                   </form>
-                ) : <p className="deck-comment-body">{withMentions(c)}</p>}
+                ) : <p className="deck-comment-body">{withMentions(c.body, new Map(c.mentions.map((m) => [m.username.toLowerCase(), m.name])))}</p>}
               </div>
             </li>
           ))}
@@ -429,28 +424,6 @@ function Comments({ card, view, me, tick }: { card: Card; view: BoardView; me: n
       )}
     </div>
   )
-}
-
-function MentionList({ people, onPick }: { people: Person[]; onPick: (p: Person) => void }) {
-  return (
-    <ul className="deck-mentions" role="listbox" aria-label="Mention">
-      {people.map((p) => (
-        <li key={p.id} role="option" aria-selected={false} onMouseDown={(e) => { e.preventDefault(); onPick(p) }}>
-          <Avatar name={p.name} size={22} />{p.name}
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-// withMentions draws a comment with each @mention of a board member
-// marked (as text, never as HTML).
-function withMentions(c: Comment): ReactNode[] {
-  const names = new Map(c.mentions.map((m) => [m.username.toLowerCase(), m.name]))
-  return c.body.split(/(@[A-Za-z0-9._-]+)/g).map((part, i) => {
-    const who = part.startsWith('@') ? names.get(part.slice(1).toLowerCase()) : undefined
-    return who ? <span key={i} className="deck-mention" title={part}>@{who}</span> : <Fragment key={i}>{part}</Fragment>
-  })
 }
 
 function History({ card, tick }: { card: Card; tick: number }) {

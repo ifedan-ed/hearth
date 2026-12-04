@@ -3,7 +3,8 @@
 // and edit it in place (?edit=1): add blocks, set their width and
 // settings, move and remove them, then save a draft (a minor version) or
 // publish (a major one), or submit it for approval where the space asks
-// for it. Version history, permissions and "make home page" are here too.
+// for it. Version history, permissions and "make home page" are here too,
+// and the comments under the page (comments.tsx).
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../../../api/client'
 import { Link, navigate, useSearch } from '../../../lib/router'
@@ -16,6 +17,7 @@ import { PublishDialog, mayPublish } from '../publish'
 import { can, pageHref, spaceHref, type Block, type Page } from '../sapi'
 import { SpacePage, type SpaceCtx } from '../SpacesScreen'
 import { BlockSettings, blockKinds, blockName, BlockView, newBlock } from './blocks'
+import { PageComments } from './comments'
 import { VersionsPanel } from './versions'
 import './pages.css'
 
@@ -113,6 +115,7 @@ function PageView({ ctx, page, onChanged }: { ctx: SpaceCtx; page: Page; onChang
       <div className="pg-grid">
         {(page.content.blocks ?? []).map((b) => <div key={b.id} className={`pg-blk span-${b.span || 3} kind-${b.kind}`}><BlockView block={b} ctx={ctx} /></div>)}
       </div>
+      {!page.isHome && <PageComments space={ctx.space.id} page={page.id} />}
       {versions && <VersionsPanel ctx={ctx} page={page} onClose={() => setVersions(false)}
         onRestored={(p) => { onChanged(p); setVersions(false); toast(`Restored as version ${p.version}`) }} />}
       <SpacePermissionsDialog open={perms} onClose={() => setPerms(false)} space={ctx.space.id} object={{ kind: 'page', id: page.id }} title={page.title} />

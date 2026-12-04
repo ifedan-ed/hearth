@@ -1,0 +1,36 @@
+/* Comments under a page (comments.tsx): a section under the page's
+   content, threads with their replies indented, reaction chips, the
+   reactions' row, and a held comment's tint and review buttons. Tokens
+   from styles.css only. */
+.pc { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border); max-width: 760px; }
+.pc-title { display: flex; align-items: center; gap: 8px; font-size: var(--font-size-400); margin: 0 0 12px; }
+.pc-count { font-size: var(--font-size-200); font-weight: 600; color: var(--muted); }
+.pc-compose { margin-bottom: 16px; }
+.pc-box { width: 100%; box-sizing: border-box; min-height: 44px; resize: vertical; }
+.pc-threads, .pc-replies { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.pc-threads { gap: 20px; }
+.pc-thread { display: flex; flex-direction: column; gap: 8px; }
+.pc-replies { margin-left: 40px; }
+.pc-reply-open { margin-left: 36px; }
+.pc-comment { display: flex; gap: 8px; align-items: flex-start; }
+.pc-comment.held { background: var(--surface-2); border-radius: var(--radius); padding: 8px; }
+.pc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.pc-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 32px; }
+.pc-head strong { font-weight: 600; }
+.pc-head time { color: var(--muted); font-size: var(--font-size-200); }
+.pc-head .icon-btn { margin-left: auto; }
+.pc-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pc-scores { margin: 0; font-size: var(--font-size-200); }
+.pc-reactions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.pc-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-200); cursor: pointer; }
+.pc-chip.mine { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-soft-text); }
+.pc-pick { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); align-self: flex-start; }
+.pc-pick button { width: 44px; height: 44px; border: 0; border-radius: var(--radius-sm); background: transparent; font-size: var(--font-size-500); cursor: pointer; }
+.pc-pick button:hover, .pc-pick button.mine { background: var(--accent-soft); }
+.pc-review { justify-content: flex-start; }
+
+@media (max-width: 600px) {
+  .pc-replies { margin-left: 20px; }
+  .pc-reply-open { margin-left: 16px; }
+  .pc-chip { min-height: 44px; }
+}

@@ -1,11 +1,13 @@
 // Approvals: what waits for one's answer (approve or reject, with a
-// comment), and what one asked for, with each approver's answer.
+// comment), what one asked for, with each approver's answer, and the
+// comments held for review on pages one manages (HeldComments).
 import { useState } from 'react'
 import { api } from '../../api/client'
 import { useData } from '../../lib/data'
 import { Link } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { Badge, Button, Empty, ErrorText, Loading, Page, toast, useAction } from '../../ui/ui'
+import { HeldRow, type HeldComment } from './held'
 import type { Approval } from './sapi'
 
 const purpose: Record<string, string> = { publish: 'Publish', content: 'Approve', signoff: 'Sign off' }
@@ -15,7 +17,9 @@ const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle
 
 export default function Approvals({ onChanged }: { onChanged: () => void }) {
   const { data, reload } = useData(() => api<{ approvals: Approval[] }>('GET', '/space-approvals'))
-  useUsable(data !== null)
+  const held = useData(() => api<{ comments: HeldComment[] }>('GET', '/space-comments/held'))
+  useUsable(data !== null && held.data !== null)
+  const heldList = held.data?.comments ?? []
   const mine = data?.approvals.filter((a) => a.mine) ?? []
   const rest = data?.approvals.filter((a) => !a.mine) ?? []
   const changed = () => {
@@ -24,8 +28,10 @@ export default function Approvals({ onChanged }: { onChanged: () => void }) {
   }
   return (
     <Page title="Approvals">
-      {!data ? <Loading /> : data.approvals.length === 0 ? <Empty icon="approve" text="Nothing to approve" /> : (
+      {!data || !held.data ? <Loading /> : data.approvals.length === 0 && heldList.length === 0 ? <Empty icon="approve" text="Nothing to approve" /> : (
         <>
+          {heldList.length > 0 && <h2 className="space-section">Comments</h2>}
+          {heldList.map((c) => <HeldRow key={c.id} c={c} api="/space-comments" onChanged={() => { void held.reload(); onChanged() }} />)}
           {mine.length > 0 && <h2 className="space-section">Waiting for you</h2>}
           {mine.map((a) => <ApprovalRow key={a.id} a={a} onChanged={changed} />)}
           {rest.length > 0 && <h2 className="space-section">Others</h2>}

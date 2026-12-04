@@ -19,6 +19,7 @@ import { PublishDialog, mayPublish } from '../publish'
 import { can, spaceHref, type Page, type PageInfo } from '../sapi'
 import { SpacePage, type SpaceCtx } from '../SpacesScreen'
 import { Markdown, wikiResolver } from '../../../ui/markdown'
+import { PageComments } from './comments'
 import { VersionsPanel } from './versions'
 import { WikiTrash } from './WikiTrash'
 import './pages.css'
@@ -256,6 +257,7 @@ function WikiPage({ ctx, id, pages, editing, onChanged, onMoved, onSubpage }: {
           <ul>{page.backlinks!.map((b) => <li key={b.id}><Link href={wikiHref(space.slug, b.id)}>{b.icon && `${b.icon} `}{b.title}</Link></li>)}</ul>
         </aside>
       )}
+      {!page.isTemplate && <PageComments space={space.id} page={page.id} />}
       {menu && <RowMenu at={menu} actions={actions} close={() => setMenu(null)} />}
       {emojiAt && (
         <Suspense fallback={null}>

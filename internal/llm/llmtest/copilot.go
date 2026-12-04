@@ -97,6 +97,9 @@ func Copilot(r Request) Reply {
 	if len(r.Messages) == 0 {
 		return Reply{Text: "Hello."}
 	}
+	if rep, ok := moderation(r); ok {
+		return rep
+	}
 	last := r.Messages[len(r.Messages)-1]
 	// The wrap-up at a turn's limit (internal/copilot, wrapUp): answered
 	// from every result of the turn, with where it looked.

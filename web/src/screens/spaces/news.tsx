@@ -1,4 +1,5 @@
-// News cards: a post's picture, title, teaser, space and date, as
+// News cards: a post's picture, title, teaser, space, date and how many
+// comments it has, as
 // SharePoint's news web part shows them. Used by the Spaces home, a space's
 // News screen and the news block.
 import { Link } from '../../lib/router'
@@ -18,7 +19,10 @@ export function NewsCards({ news, showSpace = true }: { news: NewsItem[]; showSp
           <span className="news-card-body">
             <h3>{n.title}</h3>
             {n.teaser && <p>{n.teaser}</p>}
-            <span className="news-meta">{showSpace ? `${n.spaceTitle} · ` : ''}{n.author ? `${n.author} · ` : ''}{when.format(new Date(n.publishedAt))}</span>
+            <span className="news-meta">
+              {showSpace ? `${n.spaceTitle} · ` : ''}{n.author ? `${n.author} · ` : ''}{when.format(new Date(n.publishedAt))}
+              {n.comments > 0 && <span className="news-comments" aria-label={`${n.comments} comments`}><Icon name="comment" size={14} />{n.comments}</span>}
+            </span>
           </span>
         </Link>
       ))}

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"hearth/internal/config"
 	"hearth/internal/files"
 )
 
@@ -63,8 +64,8 @@ type spaceWorld struct {
 	base                             string
 }
 
-func newSpaceWorld(t *testing.T) *spaceWorld {
-	e := newEnv(t)
+func newSpaceWorld(t *testing.T, tweak ...func(*config.Config)) *spaceWorld {
+	e := newEnv(t, tweak...)
 	w := &spaceWorld{e: e}
 	w.ownerID = e.user("olive", false, "user").ID
 	w.memberID = e.user("milo", false, "user").ID

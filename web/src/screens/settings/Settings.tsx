@@ -1,4 +1,4 @@
-// Settings sections of the core: profile, password, two-factor and
+// Settings sections of the core: profile (with mentions by mail), password, two-factor and
 // passkeys, app passwords, sessions and the time zone.
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../api/client'
@@ -8,7 +8,7 @@ import { useUsable } from '../../lib/usable'
 import * as webauthn from '../../lib/webauthn'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon } from '../../ui/icons'
-import { ask, Badge, Button, Copy, Dialog, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
+import { ask, Badge, Button, Copy, Dialog, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
 import './settings.css'
 import '../../ui/sheet.css'
 
@@ -37,7 +37,25 @@ export function Profile({ boot, setBoot }: ScreenProps) {
       <Field label="Email" type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
       <ErrorText error={save.error} />
       <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
+      <MentionMail />
     </form>
+  )
+}
+
+// MentionMail is whether a mention in a comment is mailed as well as
+// shown under the bell (internal/notifications, Prefs); saved at once.
+function MentionMail() {
+  const { data, setData } = useData(() => api<Schemas['NotificationPrefs']>('GET', '/me/notification-prefs'))
+  const save = useAction(async (on: boolean) => setData(await api<Schemas['NotificationPrefs']>('PUT', '/me/notification-prefs', { mailMentions: on })))
+  if (!data) return null
+  return (
+    <>
+      <div className="setting">
+        <span className="setting-label"><strong>Email me mentions</strong></span>
+        <Switch label="Email me mentions" checked={data.mailMentions} disabled={save.busy} onChange={(on) => void save.run(on)} />
+      </div>
+      <ErrorText error={save.error} />
+    </>
   )
 }
 
