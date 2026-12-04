@@ -27,6 +27,14 @@ type MailText struct {
 	HTML bool   `json:"html"`
 	// Attachments are the attached files' names.
 	Attachments []string `json:"attachments"`
+	// ReplyTo is where replies go, when the sender named it.
+	ReplyTo []jmap.Address `json:"replyTo,omitempty"`
+	// MessageID and References thread a reply to it (Draft.InReplyTo).
+	MessageID  []string `json:"-"`
+	References []string `json:"-"`
+	// ListID: a mailing list's (List-Id): a reply to a list is rarely
+	// one to draft.
+	ListID string `json:"-"`
 }
 
 var errNoMail = fault.New(404, "not_found", "That message is not in your mail")
@@ -39,8 +47,9 @@ func (s *Service) ReadMail(ctx context.Context, u User, account int64, emailID s
 		return MailText{}, err
 	}
 	r, _, err := s.run(ctx, a, jmap.Call("Email/get", map[string]any{
-		"ids":        []string{emailID},
-		"properties": []string{"id", "subject", "from", "to", "cc", "receivedAt", "preview", "textBody", "attachments", "bodyValues"},
+		"ids": []string{emailID},
+		"properties": []string{"id", "subject", "from", "to", "cc", "replyTo", "receivedAt", "preview", "textBody", "attachments", "bodyValues",
+			"messageId", "references", "header:List-Id:asText"},
 		// Text parts only: an HTML-only message's HTML is in textBody.
 		"fetchTextBodyValues": true, "maxBodyValueBytes": 200000,
 	}, "g"))
@@ -57,7 +66,10 @@ func (s *Service) ReadMail(ctx context.Context, u User, account int64, emailID s
 	e := g.List[0]
 	text, html := e.Text()
 	out := MailText{Account: account, EmailID: e.ID, Subject: e.Subject, From: e.From, To: e.To, Cc: e.Cc, ReceivedAt: e.ReceivedAt,
-		Text: text, HTML: html, Attachments: []string{}}
+		Text: text, HTML: html, Attachments: []string{}, MessageID: e.MessageID, References: e.References, ListID: listIDOf(r)}
+	if len(e.ReplyTo) > 0 {
+		out.ReplyTo = e.ReplyTo
+	}
 	for _, p := range e.Attachments {
 		if p.Name != "" {
 			out.Attachments = append(out.Attachments, p.Name)
@@ -66,12 +78,29 @@ func (s *Service) ReadMail(ctx context.Context, u User, account int64, emailID s
 	return out, nil
 }
 
-// Draft is a message to save in Drafts, plain text.
+// Draft is a message to save in Drafts, plain text. InReplyTo and
+// References (the replied-to message's ids) thread it as a reply.
 type Draft struct {
-	To      []jmap.Address
-	Cc      []jmap.Address
-	Subject string
-	Text    string
+	To         []jmap.Address
+	Cc         []jmap.Address
+	Subject    string
+	Text       string
+	InReplyTo  []string
+	References []string
+}
+
+// listIDOf is the List-Id header the Email/get "g" asked for ("" when
+// none).
+func listIDOf(r *jmap.Response) string {
+	var g struct {
+		List []map[string]json.RawMessage
+	}
+	if r.Get("g", &g) != nil || len(g.List) == 0 {
+		return ""
+	}
+	var v string
+	_ = json.Unmarshal(g.List[0]["header:List-Id:asText"], &v)
+	return strings.TrimSpace(v)
 }
 
 // SaveDraft puts a draft in the mailbox's Drafts folder, from the
@@ -119,6 +148,10 @@ func (s *Service) SaveDraft(ctx context.Context, u User, account int64, d Draft)
 	}
 	if len(d.Cc) > 0 {
 		email["cc"] = d.Cc
+	}
+	if len(d.InReplyTo) > 0 {
+		email["inReplyTo"] = d.InReplyTo
+		email["references"] = append(append([]string(nil), d.References...), d.InReplyTo...)
 	}
 	r, _, err = s.run(ctx, a, jmap.Call("Email/set", map[string]any{"create": map[string]any{"draft": email}}, "s"))
 	if err != nil {

@@ -3,12 +3,14 @@ package ocrtext
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -157,4 +159,58 @@ func encode(t *testing.T, m image.Image, format string) []byte {
 		t.Fatal(err)
 	}
 	return b.Bytes()
+}
+
+// TestRecogniseALargeScan: a long scanned PDF (letter pages at 300 dpi,
+// each a picture of forty lines of text) is read a page a job as the
+// index reads it, every page by the small model under the server's
+// limits (the PDF engine's 1.5 GB, the helper's 2 GB), and each page's
+// words come back for the index to make findable. The processes' peak
+// memory is logged (2026-12-04: the reading of 22 pages had failed out of
+// memory).
+func TestRecogniseALargeScan(t *testing.T) {
+	ocr, pdf, img := engines(t)
+	r := New(ocr, pdf, img)
+	ctx := context.Background()
+	const pages = 12
+	j, err := pdf.NewJob()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Close()
+	// A word for each page (digits read as letters now and then: 0 and O).
+	words := strings.Fields("ALPHA BRAVO CHARLIE DELTA ECHO FOXTROT GOLF HOTEL INDIA JULIET KILO LIMA")
+	var names []string
+	for p := range pages {
+		var lines []string
+		for i := range 40 {
+			lines = append(lines, fmt.Sprintf("%s LINE %d THE WARD ROUND STARTS AT EIGHT", words[p], i+1))
+		}
+		name := fmt.Sprintf("p%02d.png", p+1)
+		if err := j.PutBytes(name, ocrtest.Page(t, 2550, 3300, 3, lines...)); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	if _, err := j.Run(ctx, []pdfengine.Step{{Tool: "doc_create_multiple", Args: map[string]any{"paths": names, "out": "scan.pdf"}}}); err != nil {
+		t.Fatal(err)
+	}
+	scan, err := j.ReadFile("scan.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	for n := 1; n <= pages; n++ {
+		rd, err := r.Recognise(ctx, "scan.pdf", "application/pdf", scan, n, "small")
+		if err != nil {
+			t.Fatalf("page %d: %v", n, err)
+		}
+		want := words[n-1] + " LINE 39"
+		if rd.Pages != pages || rd.Model != "small" || !strings.Contains(rd.Text, want) || !strings.Contains(rd.Text, "WARD ROUND") {
+			t.Fatalf("page %d: %d pages, %s, %q", n, rd.Pages, rd.Model, rd.Text)
+		}
+	}
+	var ru syscall.Rusage
+	_ = syscall.Getrusage(syscall.RUSAGE_CHILDREN, &ru)
+	t.Logf("%d pages in %v; the engines' peak resident memory %d MB", pages, time.Since(start).Round(time.Second), ru.Maxrss/1024)
 }

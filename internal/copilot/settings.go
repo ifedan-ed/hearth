@@ -116,6 +116,9 @@ type CopilotSettings struct {
 	Instructions string `json:"instructions"`
 	Memory       string `json:"memory"`
 	MemoryOn     bool   `json:"memoryOn"`
+	// DraftReplies: the Copilot drafts a reply to each new message that
+	// needs one, into Drafts, never sending (drafts.go).
+	DraftReplies bool `json:"draftReplies"`
 	Access
 }
 
@@ -144,9 +147,10 @@ type CopilotChange struct {
 	ImageModel   *string `json:"imageModel,omitempty" maxLength:"200"`
 	WebSearch    *bool   `json:"webSearch,omitempty"`
 	// VoiceModel and Voice change together.
-	VoiceModel *string `json:"voiceModel,omitempty" maxLength:"200"`
-	Voice      *string `json:"voice,omitempty" maxLength:"64"`
-	Steps      *string `json:"steps,omitempty" enum:"collapsed,expanded,hidden"`
+	VoiceModel   *string `json:"voiceModel,omitempty" maxLength:"200"`
+	Voice        *string `json:"voice,omitempty" maxLength:"64"`
+	Steps        *string `json:"steps,omitempty" enum:"collapsed,expanded,hidden"`
+	DraftReplies *bool   `json:"draftReplies,omitempty"`
 	// Instructions and Memory are the whole new texts (at most
 	// MaxContextText characters each); "" empties one.
 	Instructions *string `json:"instructions,omitempty" maxLength:"4000"`
@@ -425,7 +429,8 @@ func (s *Service) For(ctx context.Context, userID int64) (CopilotSettings, error
 		Models: models, MakePictures: u.MakePictures, ImageModel: u.ImageModel, DefaultImageModel: row.ImageModel,
 		ImageModels: others(row.PeopleImageModels, row.ImageModel), WebSearch: u.WebSearch, WebSearchPossible: row.WebSearch != "" && !pol.NoWebSearch,
 		VoiceModel: u.VoiceModel, Voice: u.Voice, Steps: u.Steps, Instructions: u.Instructions, Memory: u.Memory, MemoryOn: u.MemoryOn,
-		Access: Access{Mail: u.UseMail, Files: u.UseFiles, Calendar: u.UseCalendar, Notes: u.UseNotes}}, nil
+		DraftReplies: u.DraftReplies,
+		Access:       Access{Mail: u.UseMail, Files: u.UseFiles, Calendar: u.UseCalendar, Notes: u.UseNotes}}, nil
 }
 
 // others is an allowed list without the default (which the screens show
@@ -499,14 +504,15 @@ func (s *Service) SetPersonal(ctx context.Context, userID int64, c CopilotChange
 	for _, f := range []struct {
 		in  *bool
 		out *bool
-	}{{c.MemoryOn, &u.MemoryOn}, {c.MakePictures, &u.MakePictures}, {c.WebSearch, &u.WebSearch}, {c.Mail, &u.UseMail}, {c.Files, &u.UseFiles}, {c.Calendar, &u.UseCalendar}, {c.Notes, &u.UseNotes}} {
+	}{{c.MemoryOn, &u.MemoryOn}, {c.DraftReplies, &u.DraftReplies}, {c.MakePictures, &u.MakePictures}, {c.WebSearch, &u.WebSearch}, {c.Mail, &u.UseMail}, {c.Files, &u.UseFiles}, {c.Calendar, &u.UseCalendar}, {c.Notes, &u.UseNotes}} {
 		if f.in != nil {
 			*f.out = *f.in
 		}
 	}
 	if err := s.q.PutUserCopilot(ctx, store.PutUserCopilotParams{UserID: userID, Model: u.Model, MakePictures: u.MakePictures, ImageModel: u.ImageModel,
 		WebSearch: u.WebSearch, VoiceModel: u.VoiceModel, Voice: u.Voice, UseMail: u.UseMail, UseFiles: u.UseFiles,
-		UseCalendar: u.UseCalendar, UseNotes: u.UseNotes, Steps: u.Steps, Instructions: u.Instructions, Memory: u.Memory, MemoryOn: u.MemoryOn}); err != nil {
+		UseCalendar: u.UseCalendar, UseNotes: u.UseNotes, Steps: u.Steps, Instructions: u.Instructions, Memory: u.Memory, MemoryOn: u.MemoryOn,
+		DraftReplies: u.DraftReplies}); err != nil {
 		return CopilotSettings{}, err
 	}
 	return s.For(ctx, userID)
@@ -548,6 +554,9 @@ type turnConfig struct {
 	// person is what the turn tells the model of the person and the
 	// chat's project (context.go).
 	person personContext
+	// draftReplies: the person has the Copilot draft replies to new mail
+	// (with mail theirs to use, under the policy).
+	draftReplies bool
 }
 
 // underPolicy narrows a turn to the organisation's AI policy: off is
@@ -632,7 +641,7 @@ func (s *Service) turnSettings(ctx context.Context, p Person, key string, chatID
 		return turnConfig{}, ErrDisabled
 	}
 	c := turnConfig{model: row.Model, titleModel: row.TitleModel, sentIn: row.SentIn, tools: map[string]string{SettingWebSearch: row.WebSearch, SettingImageModel: row.ImageModel},
-		models: append([]string{row.Model}, row.PeopleModels...),
+		models: append([]string{row.Model}, row.PeopleModels...), draftReplies: row.DraftReplies,
 		person: personContext{instructions: row.PersonalInstructions, memoryOn: row.MemoryOn, memory: row.Memory,
 			project: row.ProjectNames, projectRules: row.ProjectInstructions, projectFiles: projectFilesOf(row.ProjectFiles)}}
 	if !c.person.memoryOn {
@@ -673,6 +682,9 @@ func (s *Service) turnSettings(ctx context.Context, p Person, key string, chatID
 		use[area] = false
 	}
 	row.UseFiles, row.UseNotes = use["files"], use["notes"]
+	// Drafted replies read the person's mail: only while mail is theirs
+	// to use, under the policy too.
+	c.draftReplies = c.draftReplies && use["mail"]
 	for area, on := range use {
 		if on {
 			continue

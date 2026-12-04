@@ -186,14 +186,14 @@ func (s *Service) notifyAs(ctx context.Context, userID int64, kind, subject, lin
 }
 
 // Changed is the pim Hook: scheduling first, then reminders. Moves, its
-// own writes and migrated copies (pim.OriginMigration) schedule nothing;
+// own writes, migrated copies and imports (pim.Silent) schedule nothing;
 // reminders are planned for every change, and only ever after now, so a
 // copied past event never rings.
 func (s *Service) Changed(ctx context.Context, c pim.Change) {
 	if c.Collection.Kind != pim.KindCalendar {
 		return
 	}
-	if c.Origin != originScheduling && c.Origin != "move" && c.Origin != pim.OriginMigration {
+	if c.Origin != originScheduling && c.Origin != "move" && !pim.Silent(c.Origin) {
 		if err := s.schedule(ctx, c); err != nil {
 			s.log.WarnContext(ctx, "scheduling failed", "collection", c.Collection.ID, "err", err)
 		}

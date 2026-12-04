@@ -254,6 +254,23 @@ SELECT EXISTS (SELECT 1 FROM index_texts WHERE ocr_wanted AND NOT ocr_again)::bo
 -- Texts being read again now.
 SELECT count(*)::bigint FROM index_texts WHERE ocr_again;
 
+-- name: RetryFailedIndexOCR :many
+-- Texts whose recognition failed for good (a reader that crashed or ran
+-- out of memory) wait for it again from their first page, for `hearth
+-- index ocr-retry` after the cause is fixed. A text too large to read is
+-- left failed: reading it again would only fail again. The hashes come
+-- back so their documents are indexed again (waiting, page 1 queued).
+WITH gone AS (
+    DELETE FROM index_ocr_pages p USING index_texts t
+    WHERE p.hash = t.hash AND t.state = 'failed' AND t.ocr AND t.reason LIKE 'text recognition: %'
+      AND t.reason <> 'text recognition: ' || sqlc.arg(too_big)::text
+)
+UPDATE index_texts SET state = 'none', reason = '', ocr_wanted = true, ocr_again = false, ocr_done = 0, ocr_pages = 0,
+    ocr_models = '{}', ocr_reread_at = NULL, read_at = now()
+WHERE state = 'failed' AND ocr AND reason LIKE 'text recognition: %'
+  AND reason <> 'text recognition: ' || sqlc.arg(too_big)::text
+RETURNING hash;
+
 -- name: GiveUpIndexOCRAgain :execrows
 -- Reading a text again is given up (the server is busy, or a page
 -- failed): it keeps its old text and readers, and waits a day.

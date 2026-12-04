@@ -109,6 +109,9 @@ type Service struct {
 	// index is mail's place in the content index (internal/index/
 	// mailsrc); nil: this server has none (tests without one).
 	index *mailsrc.Source
+	// arrived is told of new mail worth a notification (OnArrival: the
+	// Copilot's drafted replies); nil: nobody is.
+	arrived func(ctx context.Context, userID, account int64, mails []NewMail)
 
 	mu    sync.Mutex
 	conns map[int64]*connEntry

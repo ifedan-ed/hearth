@@ -15,6 +15,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/jobs"
+	"hearth/internal/secretbox"
 )
 
 // Plan is the admins' choices, as the page shows and sends them.
@@ -262,4 +263,10 @@ func (s *Service) Check(ctx context.Context) (string, error) {
 		}
 	}
 	return "ok", nil
+}
+
+// SealedColumns is the backup target's secrets sealed with the master key
+// (internal/reseal).
+var SealedColumns = []secretbox.Column{
+	{Table: "backup_settings", Column: "secret_sealed", Context: secretbox.Fixed(sealContext)},
 }

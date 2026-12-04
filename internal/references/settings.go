@@ -11,6 +11,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/ncbi"
+	"hearth/internal/secretbox"
 )
 
 // Settings are a person's own References settings as the screen shows
@@ -80,4 +81,10 @@ func (s *Service) SetSettings(ctx context.Context, a Actor, in SettingsChange) (
 		return Settings{}, err
 	}
 	return s.Settings(ctx, a)
+}
+
+// SealedColumns is a person's NCBI key sealed with the master key
+// (internal/reseal).
+var SealedColumns = []secretbox.Column{
+	{Table: "ref_user_settings", Column: "ncbi_key", Fields: []string{"user_id"}, Context: secretbox.ByID(sealContext)},
 }

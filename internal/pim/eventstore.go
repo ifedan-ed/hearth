@@ -670,7 +670,7 @@ func (s *Service) ImportICS(ctx context.Context, u User, coll Collection, data [
 		} else if len(uri) > 200 || eventURISafe.MatchString(uid) {
 			uri = newUID() + ".ics"
 		}
-		_, created, err := s.PutObject(ctx, u, coll, uri, text, Put{Origin: "import"})
+		_, created, err := s.PutObject(ctx, u, coll, uri, text, Put{Origin: OriginImport})
 		if err != nil {
 			msg := err.Error()
 			if inv, ok := AsInvalid(err); ok {

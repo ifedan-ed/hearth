@@ -10,20 +10,22 @@ import (
 	xsheets "hearth/internal/sheets"
 )
 
-// A workbook: one sheet per Markdown table, named after the heading
-// above it (or "Table N"), the header row bold and frozen, numbers
-// stored as numbers (so they sum and sort), every other cell as text
-// written in the cell itself (inline strings: no shared-string table to
-// keep in step).
+// A workbook: one sheet per Markdown table (Save as, Excel), or the
+// sheets the Copilot's make_workbook gives (Workbook): each named (a
+// table after the heading above it, or "Table N"), the header row bold
+// and frozen, numbers stored as numbers (so they sum and sort), a cell
+// starting with "=" as a formula the spreadsheet works out when opened,
+// every other cell as text written in the cell itself (inline strings:
+// no shared-string table to keep in step).
 
-// sheet is one table as rows of cells.
-type sheet struct {
-	name string
-	rows [][]string
+// Sheet is one sheet: its name and its rows, the first the header.
+type Sheet struct {
+	Name string
+	Rows [][]string
 }
 
 func xlsx(title string, doc ast.Node, src []byte) ([]byte, error) {
-	var sheets []sheet
+	var sheets []Sheet
 	heading := ""
 	for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
 		switch v := n.(type) {
@@ -38,22 +40,29 @@ func xlsx(title string, doc ast.Node, src []byte) ([]byte, error) {
 				}
 				rows = append(rows, row)
 			}
-			sheets = append(sheets, sheet{name: heading, rows: rows})
+			sheets = append(sheets, Sheet{Name: heading, Rows: rows})
 			heading = ""
 		}
 	}
 	if len(sheets) == 0 {
 		return nil, ErrNoTable
 	}
+	return Workbook(title, sheets)
+}
+
+// Workbook writes sheets as an .xlsx titled title; names are made valid
+// and unique ("Table N" for an empty one).
+func Workbook(title string, sheets []Sheet) ([]byte, error) {
+	sheets = append([]Sheet(nil), sheets...)
 	names := map[string]bool{}
 	for i := range sheets {
-		sheets[i].name = xsheets.Name(sheets[i].name, "Table "+strconv.Itoa(i+1), names)
+		sheets[i].Name = xsheets.Name(sheets[i].Name, "Table "+strconv.Itoa(i+1), names)
 	}
 	var books, rels, types strings.Builder
 	parts := [][2]string{{"[Content_Types].xml", ""}, {"_rels/.rels", rootRels(officeDocRel, "xl/workbook.xml")}, {"docProps/core.xml", core(title)}}
 	for i, s := range sheets {
 		n := strconv.Itoa(i + 1)
-		books.WriteString(`<sheet name="` + attr(s.name) + `" sheetId="` + n + `" r:id="rId` + n + `"/>`)
+		books.WriteString(`<sheet name="` + attr(s.Name) + `" sheetId="` + n + `" r:id="rId` + n + `"/>`)
 		rels.WriteString(`<Relationship Id="rId` + n + `" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet` + n + `.xml"/>`)
 		types.WriteString(`<Override PartName="/xl/worksheets/sheet` + n + `.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`)
 		parts = append(parts, [2]string{"xl/worksheets/sheet" + n + ".xml", s.xml()})
@@ -67,7 +76,10 @@ func xlsx(title string, doc ast.Node, src []byte) ([]byte, error) {
 	k := strconv.Itoa(len(sheets) + 1)
 	parts = append(parts,
 		[2]string{"xl/workbook.xml", xmlHead + `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" ` +
-			`xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` + books.String() + `</sheets></workbook>`},
+			`xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` + books.String() + `</sheets>` +
+			// Formulas are written without their results: the
+			// spreadsheet works them all out as it opens the file.
+			`<calcPr fullCalcOnLoad="1"/></workbook>`},
 		[2]string{"xl/_rels/workbook.xml.rels", xmlHead + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` + rels.String() +
 			`<Relationship Id="rId` + k + `" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
 		[2]string{"xl/styles.xml", xlsxStyles})
@@ -91,9 +103,9 @@ func number(s string) (string, bool) {
 
 // xml is the sheet's part: the header row frozen, columns as wide as
 // their longest cell (within bounds).
-func (s sheet) xml() string {
+func (s Sheet) xml() string {
 	cols := 0
-	for _, r := range s.rows {
+	for _, r := range s.Rows {
 		cols = max(cols, len(r))
 	}
 	var b strings.Builder
@@ -103,7 +115,7 @@ func (s sheet) xml() string {
 		b.WriteString(`<cols>`)
 		for c := range cols {
 			w := 8
-			for _, r := range s.rows {
+			for _, r := range s.Rows {
 				if c < len(r) {
 					w = max(w, len([]rune(r[c]))+2)
 				}
@@ -113,13 +125,17 @@ func (s sheet) xml() string {
 		b.WriteString(`</cols>`)
 	}
 	b.WriteString(`<sheetData>`)
-	for i, r := range s.rows {
+	for i, r := range s.Rows {
 		fmt.Fprintf(&b, `<row r="%d">`, i+1)
 		for j, v := range r {
 			ref := column(j) + strconv.Itoa(i+1)
 			style := ""
 			if i == 0 {
 				style = ` s="1"`
+			}
+			if f, ok := strings.CutPrefix(v, "="); ok && i > 0 && f != "" {
+				fmt.Fprintf(&b, `<c r="%s"><f>%s</f></c>`, ref, esc(f))
+				continue
 			}
 			if n, ok := number(v); ok && i > 0 {
 				fmt.Fprintf(&b, `<c r="%s"><v>%s</v></c>`, ref, n)

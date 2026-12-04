@@ -84,6 +84,19 @@ func (q *Queries) AddCopilotSource(ctx context.Context, arg AddCopilotSourcePara
 	return err
 }
 
+const copilotDraftsOn = `-- name: CopilotDraftsOn :one
+SELECT coalesce((SELECT draft_replies AND use_mail FROM user_copilot WHERE user_id = $1), false)::boolean
+`
+
+// Whether a person has the Copilot draft replies to new mail (asked as
+// mail arrives, before any work is queued).
+func (q *Queries) CopilotDraftsOn(ctx context.Context, userID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, copilotDraftsOn, userID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const copilotTurnSettings = `-- name: CopilotTurnSettings :one
 WITH RECURSIVE chain AS (
     SELECT f.id, f.parent_id, f.name, f.instructions, f.files, 0 AS depth FROM copilot_folders f
@@ -109,7 +122,8 @@ SELECT s.id, s.copilot_enabled, s.office_enabled, s.model, s.updated_at, s.tool_
        coalesce(u.memory_on, true)::boolean AS memory_on,
        -- The project the chat is in (its folder and the folders above
        -- it, outermost first): their names, instructions and files.
-       proj.names AS project_names, proj.instructions AS project_instructions, proj.files AS project_files
+       proj.names AS project_names, proj.instructions AS project_instructions, proj.files AS project_files,
+       coalesce(u.draft_replies, false)::boolean AS draft_replies
 FROM ai_settings s LEFT JOIN user_copilot u ON u.user_id = $2::bigint
 CROSS JOIN LATERAL (
     SELECT coalesce(array_agg(chain.name ORDER BY chain.depth DESC), '{}')::text[] AS names,
@@ -167,6 +181,7 @@ type CopilotTurnSettingsRow struct {
 	ProjectNames         []string
 	ProjectInstructions  string
 	ProjectFiles         []byte
+	DraftReplies         bool
 }
 
 // What a turn starts with, in one statement (the first token waits for
@@ -212,6 +227,7 @@ func (q *Queries) CopilotTurnSettings(ctx context.Context, arg CopilotTurnSettin
 		&i.ProjectNames,
 		&i.ProjectInstructions,
 		&i.ProjectFiles,
+		&i.DraftReplies,
 	)
 	return i, err
 }
@@ -308,7 +324,7 @@ func (q *Queries) GetCopilotAction(ctx context.Context, arg GetCopilotActionPara
 }
 
 const getUserCopilot = `-- name: GetUserCopilot :one
-SELECT user_id, model, updated_at, make_pictures, image_model, web_search, voice_model, voice, use_mail, use_files, use_calendar, use_notes, steps, instructions, memory, memory_on FROM user_copilot WHERE user_id = $1
+SELECT user_id, model, updated_at, make_pictures, image_model, web_search, voice_model, voice, use_mail, use_files, use_calendar, use_notes, steps, instructions, memory, memory_on, draft_replies FROM user_copilot WHERE user_id = $1
 `
 
 func (q *Queries) GetUserCopilot(ctx context.Context, userID int64) (UserCopilot, error) {
@@ -331,6 +347,7 @@ func (q *Queries) GetUserCopilot(ctx context.Context, userID int64) (UserCopilot
 		&i.Instructions,
 		&i.Memory,
 		&i.MemoryOn,
+		&i.DraftReplies,
 	)
 	return i, err
 }
@@ -419,14 +436,14 @@ func (q *Queries) PendingCopilotActions(ctx context.Context, runID *int64) (int6
 
 const putUserCopilot = `-- name: PutUserCopilot :exec
 INSERT INTO user_copilot (user_id, model, make_pictures, image_model, web_search, voice_model, voice, use_mail, use_files, use_calendar, use_notes, steps,
-        instructions, memory, memory_on)
+        instructions, memory, memory_on, draft_replies)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
         $8, $9, $10, $11, $12,
-        $13, $14, $15)
+        $13, $14, $15, $16)
 ON CONFLICT (user_id) DO UPDATE SET model = excluded.model, make_pictures = excluded.make_pictures, image_model = excluded.image_model, web_search = excluded.web_search,
     voice_model = excluded.voice_model, voice = excluded.voice, use_mail = excluded.use_mail, use_files = excluded.use_files,
     use_calendar = excluded.use_calendar, use_notes = excluded.use_notes, steps = excluded.steps,
-    instructions = excluded.instructions, memory = excluded.memory, memory_on = excluded.memory_on, updated_at = now()
+    instructions = excluded.instructions, memory = excluded.memory, memory_on = excluded.memory_on, draft_replies = excluded.draft_replies, updated_at = now()
 `
 
 type PutUserCopilotParams struct {
@@ -445,6 +462,7 @@ type PutUserCopilotParams struct {
 	Instructions string
 	Memory       string
 	MemoryOn     bool
+	DraftReplies bool
 }
 
 // A person's whole settings (the service reads them, applies a change
@@ -466,6 +484,7 @@ func (q *Queries) PutUserCopilot(ctx context.Context, arg PutUserCopilotParams) 
 		arg.Instructions,
 		arg.Memory,
 		arg.MemoryOn,
+		arg.DraftReplies,
 	)
 	return err
 }

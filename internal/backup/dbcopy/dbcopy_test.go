@@ -155,3 +155,39 @@ func TestDamagedStream(t *testing.T) {
 		}
 	}
 }
+
+// TestLoadTables: only the named tables come back, row for row, with the
+// rest left empty; a table the schema lacks is refused.
+func TestLoadTables(t *testing.T) {
+	ctx := context.Background()
+	src := testenv.Postgres(t)
+	fill(t, ctx, src)
+	var buf bytes.Buffer
+	if _, err := dbcopy.Dump(ctx, src, &buf); err != nil {
+		t.Fatal(err)
+	}
+	dst, _ := testenv.FreshDatabase(t)
+	// fs_entries points at nothing loaded (its parent rows are loaded, the
+	// storage's owners are not): the foreign keys stay dropped.
+	sum, err := dbcopy.LoadTables(ctx, dst, bytes.NewReader(buf.Bytes()), "fs_entries", "theming")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sum.Tables) != 2 {
+		t.Fatalf("loaded %+v", sum.Tables)
+	}
+	want, have := fingerprints(t, ctx, src), fingerprints(t, ctx, dst)
+	for _, n := range []string{"fs_entries", "theming"} {
+		if have[n] != want[n] {
+			t.Errorf("%s differs", n)
+		}
+	}
+	var users int
+	if err := dst.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&users); err != nil || users != 0 {
+		t.Fatalf("users loaded too: %d %v", users, err)
+	}
+	other, _ := testenv.FreshDatabase(t)
+	if _, err := dbcopy.LoadTables(ctx, other, bytes.NewReader(buf.Bytes()), "no_such_table"); err == nil {
+		t.Fatal("a table the schema lacks was accepted")
+	}
+}

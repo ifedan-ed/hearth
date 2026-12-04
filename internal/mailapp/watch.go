@@ -45,6 +45,14 @@ const (
 	maxNotify = 20
 )
 
+// OnArrival names who is told of new mail worth a notification (the
+// Copilot, which drafts replies for those who asked it to): with the
+// person, the account and the messages, from the watcher's own loop, so
+// it must only queue work, never do it there. Set once at start-up.
+func (s *Service) OnArrival(fn func(ctx context.Context, userID, account int64, mails []NewMail)) {
+	s.arrived = fn
+}
+
 // NewMail is one arrived message as a notification needs it.
 type NewMail struct {
 	ID       string        `json:"id"`
@@ -368,6 +376,9 @@ func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) erro
 	}
 	st.primed = true
 	if fresh := notifiable(created, roles, st.own); len(fresh) > 0 {
+		if s.arrived != nil {
+			s.arrived(ctx, a.userID, a.ID, fresh)
+		}
 		ev := newEvent{Account: a.ID, Emails: fresh}
 		if len(fresh) > maxNotify {
 			ev.Emails, ev.More = fresh[:maxNotify], len(fresh)-maxNotify

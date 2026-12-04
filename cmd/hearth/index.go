@@ -9,7 +9,7 @@ import (
 	"hearth/internal/index"
 )
 
-const indexUsage = "usage: hearth index set [--on|--off] [--embed-model NAME [--min-score X]|--no-embed] [--rate-day N] [--rate-night N]\n       hearth index show\n       hearth index queue --type MIME"
+const indexUsage = "usage: hearth index set [--on|--off] [--embed-model NAME [--min-score X]|--no-embed] [--rate-day N] [--rate-night N]\n       hearth index show\n       hearth index queue --type MIME\n       hearth index ocr-retry"
 
 // indexCommand sets the content index's settings from the command line
 // (a new deploy, a test server, the evaluation) or shows them with the
@@ -17,9 +17,14 @@ const indexUsage = "usage: hearth index set [--on|--off] [--embed-model NAME [--
 // index. A flag left out keeps the setting as it is. `queue --type`
 // queues every file of a type for reading (a kind the index has just
 // learned to read, such as EPUB books, application/epub+zip).
+// `ocr-retry` reads again the texts whose recognition failed for good,
+// once the cause is fixed (index.Service.RetryFailedOCR).
 func indexCommand(args []string) error {
 	if len(args) > 0 && args[0] == "queue" {
 		return indexQueue(args[1:])
+	}
+	if len(args) == 1 && args[0] == "ocr-retry" {
+		return indexOCRRetry()
 	}
 	if len(args) == 0 || (args[0] != "set" && args[0] != "show") {
 		return errors.New(indexUsage)
@@ -120,5 +125,23 @@ func indexQueue(args []string) error {
 		return err
 	}
 	fmt.Printf("queued %d files of type %s\n", n, *mime)
+	return nil
+}
+
+// indexOCRRetry reads again the texts whose recognition failed for good.
+func indexOCRRetry() error {
+	ctx := context.Background()
+	a, err := openApp(ctx)
+	if a != nil {
+		defer a.Close()
+	}
+	if err != nil {
+		return err
+	}
+	n, err := a.Content.RetryFailedOCR(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%d texts wait for text recognition again\n", n)
 	return nil
 }
