@@ -33,7 +33,10 @@ func TestRestoreCalendarsAndContacts(t *testing.T) {
 	meeting := crlf("BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//t//EN\nBEGIN:VEVENT\nUID:plan-1\nDTSTAMP:20261101T000000Z\n" +
 		"DTSTART:20301101T090000Z\nDURATION:PT1H\nSUMMARY:Planning\nORGANIZER:mailto:cara@example.org\n" +
 		"ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:dan@example.org\nEND:VEVENT\nEND:VCALENDAR\n")
-	if _, _, err := w.a.PIM.PutObject(w.ctx, cara, cal, "plan-1.ics", meeting, pim.Put{IfNoneMatch: true, Origin: "web"}); err != nil {
+	// Stored as scheduling wrote it (SCHEDULE-STATUS, DTSTAMP): that text
+	// is what the restore must bring back.
+	stored, _, err := w.a.PIM.PutObject(w.ctx, cara, cal, "plan-1.ics", meeting, pim.Put{IfNoneMatch: true, Origin: "web"})
+	if err != nil {
 		t.Fatal(err)
 	}
 	invited, err := w.a.PIM.CopiesOf(w.ctx, dan.ID, "plan-1")
@@ -101,7 +104,7 @@ func TestRestoreCalendarsAndContacts(t *testing.T) {
 		t.Fatalf("restored collections not found: %+v", after)
 	}
 	back, err := w.a.PIM.ObjectByUID(w.ctx, cara, restoredCal, "plan-1")
-	if err != nil || back.Data != string(meeting) {
+	if err != nil || back.Data != stored.Data {
 		t.Fatalf("the restored meeting differs (%v):\n%s", err, back.Data)
 	}
 	if c, err := w.a.PIM.ObjectByUID(w.ctx, cara, restoredBook, "card-1"); err != nil || c.Data != string(card) {

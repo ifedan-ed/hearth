@@ -276,7 +276,8 @@ func begin(ctx context.Context, pool *pgxpool.Pool, r io.Reader) (*frameReader, 
 // running Hearth on. The other tables' data is read past; the foreign
 // keys are dropped and stay so (most tables they point at are not
 // there), the tables' triggers stay off and no later migration runs, so a
-// reader names the columns it reads. Each loaded table's row count and
+// reader names the columns it reads. Names without a schema are in
+// public. Each loaded table's row count and
 // checksum are checked as Load checks them.
 func LoadTables(ctx context.Context, pool *pgxpool.Pool, r io.Reader, names ...string) (Summary, error) {
 	fr, sum, err := begin(ctx, pool, r)
@@ -300,6 +301,10 @@ func loadSome(ctx context.Context, tx pgx.Tx, fr *frameReader, sum *Summary, nam
 	}
 	want := map[string]Table{}
 	for _, n := range names {
+		// The stream names tables with their schema (public.users).
+		if !strings.Contains(n, ".") {
+			n = "public." + n
+		}
 		for _, t := range tables {
 			if t.Name == n {
 				want[n] = t
