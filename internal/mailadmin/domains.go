@@ -14,11 +14,20 @@ import (
 )
 
 // HostedOverview is the top of Administration, Mailboxes: whether Hearth Mail
-// is connected, its console's address, and the domains it hosts.
+// is connected, whether its console opens from here, and the domains it
+// hosts.
 type HostedOverview struct {
-	Connected  bool           `json:"connected"`
-	ConsoleURL string         `json:"consoleUrl,omitempty"`
-	Domains    []HostedDomain `json:"domains"`
+	Connected bool `json:"connected"`
+	// Console: the mail server's own console opens through Hearth
+	// (POST /admin/mail-console/open). It rides here so the page needs no
+	// request of its own to know.
+	Console bool           `json:"console"`
+	Domains []HostedDomain `json:"domains"`
+	// DNSProviders: the provider accounts the server publishes DNS
+	// records through; DNSKinds: the providers that can be connected
+	// here. Both ride here: the page asks once.
+	DNSProviders []DNSProvider `json:"dnsProviders"`
+	DNSKinds     []string      `json:"dnsKinds"`
 }
 
 // HostedDomain is one domain the mail server hosts, as the admin needs it day
@@ -35,6 +44,8 @@ type HostedDomain struct {
 	// DNS: the server publishes the domain's records itself through a DNS
 	// provider (automatic), or someone adds them by hand (manual).
 	DNS string `json:"dns" enum:"automatic,manual"`
+	// DNSProvider: the provider account that publishes them (automatic).
+	DNSProvider string `json:"dnsProvider,omitempty"`
 	// Publish is where automatic publishing stands: published (nothing
 	// waiting), pending (waiting or being tried again), failed (with
 	// PublishError, the server's reason); manual for manual DNS.
@@ -69,7 +80,8 @@ type domainJSON struct {
 		Type string `json:"@type"`
 	} `json:"dkimManagement"`
 	DNS struct {
-		Type string `json:"@type"`
+		Type     string `json:"@type"`
+		ServerID string `json:"dnsServerId"`
 	} `json:"dnsManagement"`
 }
 
@@ -87,7 +99,7 @@ type taskJSON struct {
 // one request to the server (domains, signatures, the key's account, and
 // the publishing tasks waiting and failed).
 func (s *Service) Overview(ctx context.Context) (HostedOverview, error) {
-	out := HostedOverview{Connected: s.d.Client != nil, ConsoleURL: s.d.ConsoleURL, Domains: []HostedDomain{}}
+	out := HostedOverview{Connected: s.d.Client != nil, Console: s.d.Console, Domains: []HostedDomain{}, DNSProviders: []DNSProvider{}, DNSKinds: dnsKinds}
 	c, err := s.client()
 	if err != nil {
 		return out, nil
@@ -104,6 +116,7 @@ func (s *Service) Overview(ctx context.Context) (HostedOverview, error) {
 			"properties": []string{"name", "isEnabled", "dkimManagement", "dnsManagement"}}},
 		mailprov.Invocation{Method: "x:DkimSignature/get", ID: "k", Args: map[string]any{"ids": nil, "properties": []string{"domainId", "stage"}}},
 		mailprov.Invocation{Method: "x:Account/get", ID: "a", Args: map[string]any{"ids": []string{key}, "properties": []string{"domainId"}}},
+		mailprov.Invocation{Method: "x:DnsServer/get", ID: "p", Args: map[string]any{"ids": nil, "properties": dnsServerProps}},
 		mailprov.Invocation{Method: "x:Task/query", ID: "tq", Args: map[string]any{"filter": map[string]any{"@type": "DnsManagement"}}},
 		mailprov.Invocation{Method: "x:Task/get", ID: "t", Args: map[string]any{"#ids": ref("tq", "x:Task/query")}},
 		mailprov.Invocation{Method: "x:Task/query", ID: "fq", Args: map[string]any{"filter": map[string]any{"@type": "DnsManagement", "status": "Failed"}}},
@@ -125,11 +138,13 @@ func (s *Service) Overview(ctx context.Context) (HostedOverview, error) {
 		}
 	}
 	var tasks, failed struct{ List []taskJSON }
-	for id, into := range map[string]any{"d": &doms, "k": &keys, "a": &keyAcct, "t": &tasks, "f": &failed} {
+	var servers struct{ List []dnsServerJSON }
+	for id, into := range map[string]any{"d": &doms, "k": &keys, "a": &keyAcct, "t": &tasks, "f": &failed, "p": &servers} {
 		if err := json.Unmarshal(r[id], into); err != nil {
 			return out, err
 		}
 	}
+	out.DNSProviders = providersOf(servers.List)
 	signing := map[string]int{}
 	for _, k := range keys.List {
 		if k.Stage == "active" {
@@ -145,7 +160,7 @@ func (s *Service) Overview(ctx context.Context) (HostedOverview, error) {
 	}
 	for _, d := range doms.List {
 		dom := HostedDomain{ID: d.ID, Name: d.Name, Enabled: d.IsEnabled, DKIM: strings.ToLower(d.DKIM.Type), DKIMKeys: signing[d.ID],
-			DNS: strings.ToLower(d.DNS.Type), Hearth: inUse.ids[d.ID] || inUse.names[strings.ToLower(d.Name)]}
+			DNS: strings.ToLower(d.DNS.Type), DNSProvider: d.DNS.ServerID, Hearth: inUse.ids[d.ID] || inUse.names[strings.ToLower(d.Name)]}
 		dom.Publish, dom.PublishError = publishState(dom.DNS, d.ID, tasks.List, failed.List)
 		out.Domains = append(out.Domains, dom)
 	}

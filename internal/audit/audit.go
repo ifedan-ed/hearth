@@ -183,6 +183,16 @@ const (
 	TalkRoomCopy = "talk.room_copy"
 )
 
+// Hearth Mail's admin console through Hearth (internal/mailconsole): an
+// admin let through the console's gate (the browser's gate cookie made;
+// details: none), and an admin signed in to the console as the mail
+// server's admin account (details: the account and the assertion's id,
+// which the mail server's log names too).
+const (
+	MailConsoleOpened = "admin.mail_console_opened"
+	MailConsoleSignin = "admin.mail_console_signin"
+)
+
 // TalkRoomTarget names a Talk room as a target (by id only: a room's
 // name is the members' words).
 func TalkRoomTarget(id int64) Target {

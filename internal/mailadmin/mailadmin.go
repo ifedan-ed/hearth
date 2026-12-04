@@ -9,7 +9,7 @@
 // x:Account, x:MailingList, x:DkimSignature, x:Task): nothing of the
 // server is copied into Hearth's database. Deep server settings (spam,
 // TLS, the queue, relays) stay in the mail server's own console, which
-// the page links to (MAIL_ADMIN_URL).
+// the page opens with the admin's Hearth sign-in (internal/mailconsole).
 //
 // Hearth's own use of the server is guarded here, never left to the
 // admin's care: a Hearth member's own mailbox (their native mailbox, or
@@ -43,9 +43,10 @@ type Deps struct {
 	// Client is Hearth Mail's management API; nil: not connected here
 	// (MAIL_PROVISION_URL and its key unset).
 	Client *mailprov.Client
-	// ConsoleURL is the mail server's own admin console (MAIL_ADMIN_URL);
-	// empty: no link.
-	ConsoleURL string
+	// Console says whether the mail server's own admin console opens
+	// through Hearth (MAIL_CONSOLE_*; internal/mailconsole): the page
+	// shows its button.
+	Console bool
 	Log        *slog.Logger
 }
 

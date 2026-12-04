@@ -470,14 +470,32 @@ Required with `MAIL_PROVISION_URL`.
 A file holding an API key of an account on that mail server that may
 make, change and delete accounts.
 
-### MAIL_ADMIN_URL
+### MAIL_CONSOLE_URL
 
-Default: empty (no link).
+Default: empty (no Server console button).
 
 The address of the mail server's own administration console, such as
-`https://mail.example.org/admin`. Administration, Mailboxes, Domains
-links to it for the server's settings Hearth does not show (spam
-filtering, TLS, the queue, relays).
+`https://mail-admin.example.org`: https, a host of its own (never
+Hearth's), no path. With it and the two settings below, Administration,
+Mailboxes, Domains has a Server console button that opens the console
+with your Hearth sign-in and no second one; see
+[Mailboxes](mailboxes.md#opening-the-mail-servers-own-console). All
+three or none.
+
+### MAIL_CONSOLE_ACCOUNT
+
+Required with `MAIL_CONSOLE_URL`.
+
+The administrator account on the mail server that the console is signed
+in as, by its address, such as `admin@example.org`.
+
+### MAIL_CONSOLE_SIGNING_KEY_FILE
+
+Required with `MAIL_CONSOLE_URL`.
+
+A file holding Hearth's Ed25519 private key (PEM), made with `openssl
+genpkey -algorithm ed25519`. The mail server is given the matching
+public key.
 
 ## Virus scan
 

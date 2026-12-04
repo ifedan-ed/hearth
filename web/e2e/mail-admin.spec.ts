@@ -58,10 +58,9 @@ test('an admin runs Hearth Mail: domains, mailboxes, aliases, groups, lists', as
     await page.goto('/admin/mailboxes')
     await expect(page.getByRole('heading', { name: 'Mailboxes', level: 1 })).toBeVisible()
 
-    // Domains: the list, a domain's state and records, the console link.
+    // Domains: the list, a domain's state and records.
     await tab(page, 'Domains')
     await expect(page.getByRole('button', { name: new RegExp(dom.name.replace(/\./g, '\\.')) })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Server console' })).toHaveAttribute('href', /^http/)
     await fits(page)
     await shot(page, info, 'mailadm-domains')
     await page.getByRole('button', { name: new RegExp(dom.name.replace(/\./g, '\\.')) }).click()

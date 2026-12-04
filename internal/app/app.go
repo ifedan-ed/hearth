@@ -65,6 +65,7 @@ import (
 	"hearth/internal/mail"
 	"hearth/internal/mailadmin"
 	"hearth/internal/mailapp"
+	"hearth/internal/mailconsole"
 	"hearth/internal/mailprov"
 	"hearth/internal/mounts"
 	"hearth/internal/ncapi"
@@ -662,7 +663,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// The same management API for an admin's day-to-day mail
 	// administration (domains, mailboxes, groups, lists), read and written
 	// live on the server.
-	a.MailAdmin = mailadmin.New(mailadmin.Deps{Pool: a.Pool, Client: mailAdmin, ConsoleURL: cfg.Mailboxes.AdminURL, Log: a.Log})
+	a.MailAdmin = mailadmin.New(mailadmin.Deps{Pool: a.Pool, Client: mailAdmin, Console: cfg.MailConsole.On(), Log: a.Log})
 	// A person's legal hold reaches their Hearth Mail mailbox as a hold
 	// of the mail server's own (O7; mailprov holds.go).
 	a.Policies.OnHold(a.MailProv.HoldChanged)
@@ -983,7 +984,8 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
 		Spaces: a.Spaces, Tables: a.Tables, Archives: a.Archives, Links: a.Links, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
 		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
-		Feed: a.Feed, Draining: a.draining.Load})
+		MailConsole: mailconsole.New(a.Config, a.KV),
+		Feed:        a.Feed, Draining: a.draining.Load})
 	page, err := web.New(webFiles, func(r *http.Request) web.Page {
 		b := api.BootFor(r)
 		p := web.Page{Data: b, Theme: b.Theming}

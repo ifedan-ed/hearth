@@ -1,24 +1,38 @@
 // Administration, Mailboxes, Domains: the domains Hearth Mail hosts, each
 // with its state (on or off, DKIM, DNS publishing), the DNS records it
-// needs, switching it off and on, and removing an empty one. The mail
-// server's own console, for everything else, is one link here.
-import { useState } from 'react'
+// needs, switching it off and on, and removing an empty one; and the DNS
+// provider accounts the server publishes records through, with which of
+// them (or none) publishes each domain's. The mail
+// server's own console, for everything else, opens from a button here
+// with the admin's Hearth sign-in: no second one.
+import { useId, useState } from 'react'
 import { api, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { Icon } from '../../../ui/icons'
-import { ask, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, Loading, Switch, toast, useAction } from '../../../ui/ui'
+import { ask, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../../ui/ui'
 import type { Domain, Overview } from './parts'
 
 export function Domains({ overview, reload }: { overview: Overview; reload: () => Promise<void> }) {
   const [name, setName] = useState('')
-  const [open, setOpen] = useState<Domain | null>(null)
+  // The open domain by id, read from the list each time: what the dialog
+  // shows follows a change made in it (its DNS publishing and state).
+  const [openId, setOpenId] = useState<string | null>(null)
   const add = useAction(async () => {
     await api('POST', '/admin/mail/domains', { name })
     setName('')
     await reload()
     toast('Domain added')
   })
+  // The server answers the console's address with a one-time ticket, and
+  // this tab goes there: a new tab opened after the answer would be
+  // blocked as a pop-up. An old confirmation asks for the password first
+  // (api's confirm prompt).
+  const console_ = useAction(async () => {
+    const { url } = await api<Schemas['MailConsoleOpenOutputBody']>('POST', '/admin/mail-console/open')
+    location.assign(url)
+  })
   const list = overview.domains ?? []
+  const open = list.find((d) => d.id === openId) ?? null
   return (
     <div className="stack">
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void add.run() }}>
@@ -31,7 +45,7 @@ export function Domains({ overview, reload }: { overview: Overview; reload: () =
         <ul className="list">
           {list.map((d) => (
             <li key={d.id}>
-              <button className="list-main" onClick={() => setOpen(d)}>
+              <button className="list-main" onClick={() => setOpenId(d.id)}>
                 <span className="list-icon"><Icon name="globe" /></span>
                 <span className="list-text">
                   <span className="list-title">{d.name}</span>
@@ -46,12 +60,14 @@ export function Domains({ overview, reload }: { overview: Overview; reload: () =
           ))}
         </ul>
       )}
-      {overview.consoleUrl && (
-        <a className="btn btn-secondary mailadm-console" href={overview.consoleUrl} target="_blank" rel="noopener noreferrer">
-          <Icon name="openInNew" size={18} /><span>Server console</span>
-        </a>
+      {overview.connected && <DnsProviders overview={overview} reload={reload} />}
+      {overview.console && (
+        <>
+          <Button className="mailadm-console" icon="openInNew" busy={console_.busy} onClick={() => void console_.run()}>Server console</Button>
+          <ErrorText error={console_.error} />
+        </>
       )}
-      <DomainDialog domain={open} onClose={() => setOpen(null)} onChanged={async (gone) => { await reload(); if (gone) setOpen(null) }} />
+      <DomainDialog domain={open} providers={overview.dnsProviders ?? []} onClose={() => setOpenId(null)} onChanged={async (gone) => { if (gone) setOpenId(null); await reload() }} />
     </div>
   )
 }
@@ -68,12 +84,16 @@ function PublishBadge({ d }: { d: Domain }) {
 // records it needs (each with a copy button, and the whole zone file),
 // and Remove for an empty domain. A domain Hearth's own mailboxes need is
 // never switched off or removed (the server refuses it too).
-function DomainDialog({ domain, onClose, onChanged }: { domain: Domain | null; onClose: () => void; onChanged: (gone: boolean) => Promise<void> }) {
+function DomainDialog({ domain, providers, onClose, onChanged }: {
+  domain: Domain | null; providers: Provider[]; onClose: () => void; onChanged: (gone: boolean) => Promise<void>
+}) {
   const records = useData(async () => (domain ? api<Schemas['HostedRecords']>('GET', `/admin/mail/domains/${domain.id}/records`) : null), [domain?.id])
   const [enabled, setEnabled] = useState<boolean | null>(null)
+  const dnsId = useId()
   const act = useAction(async (fn: () => Promise<void>) => fn())
   if (!domain) return <Dialog open={false} title="" onClose={onClose}>{null}</Dialog>
   const on = enabled ?? domain.enabled
+  const publisher = domain.dnsProvider ?? ''
   const close = () => { setEnabled(null); act.setError(null); onClose() }
   return (
     <Dialog open title={domain.name} onClose={close} wide page="back">
@@ -86,6 +106,21 @@ function DomainDialog({ domain, onClose, onChanged }: { domain: Domain | null; o
             await onChanged(false)
           })} />
         </div>
+        {(providers.length > 0 || publisher) && (
+          <div className="field">
+            <label htmlFor={dnsId}>DNS publishing</label>
+            <select id={dnsId} value={publisher} disabled={act.busy} onChange={(e) => {
+              const to = e.target.value
+              void act.run(async () => {
+                await api('PUT', `/admin/mail/domains/${domain.id}/dns`, { provider: to })
+                await onChanged(false)
+              })
+            }}>
+              <option value="">Manual</option>
+              {providers.map((p) => <option key={p.id} value={p.id}>{providerName(p)}</option>)}
+            </select>
+          </div>
+        )}
         <dl className="mailadm-facts">
           <dt>DKIM</dt><dd>{`${domain.dkim === 'automatic' ? 'Automatic' : 'Manual'} · ${domain.dkimKeys} ${domain.dkimKeys === 1 ? 'key' : 'keys'}`}</dd>
           <dt>DNS</dt><dd>{domain.dns === 'automatic' ? `Automatic · ${domain.publish === 'failed' ? 'failed' : domain.publish}` : 'Manual'}</dd>
@@ -120,6 +155,68 @@ function DomainDialog({ domain, onClose, onChanged }: { domain: Domain | null; o
         )}
       </div>
     </Dialog>
+  )
+}
+
+type Provider = Schemas['DNSProvider']
+
+/** A provider account as it is listed: the provider, then the account's name. */
+const providerName = (p: Provider) => (p.name ? `${p.kind} · ${p.name}` : p.kind)
+
+// DnsProviders are the DNS provider accounts the mail server publishes
+// through: the list, each removable once no domain uses it (the server
+// refuses otherwise), and a form to connect one. The token is sent once
+// and never shown again: the box is cleared and nothing reads it back.
+function DnsProviders({ overview, reload }: { overview: Overview; reload: () => Promise<void> }) {
+  const kinds = overview.dnsKinds ?? []
+  const [kind, setKind] = useState(kinds[0] ?? '')
+  const [name, setName] = useState('')
+  const [token, setToken] = useState('')
+  const kindId = useId()
+  const add = useAction(async () => {
+    await api('POST', '/admin/mail/dns-providers', { kind, name, token })
+    setName('')
+    setToken('')
+    await reload()
+    toast('DNS provider connected')
+  })
+  const remove = useAction(async (p: Provider) => {
+    if (!(await ask(`Remove ${providerName(p)}?`, 'Remove'))) return
+    await api('DELETE', `/admin/mail/dns-providers/${p.id}`)
+    await reload()
+    toast('DNS provider removed')
+  })
+  const list = overview.dnsProviders ?? []
+  return (
+    <section aria-label="DNS providers" className="stack">
+      <div className="mailadm-section-head"><h3>DNS providers</h3></div>
+      {list.length > 0 && (
+        <ul className="list">
+          {list.map((p) => (
+            <li key={p.id}>
+              <span className="list-main">
+                <span className="list-icon"><Icon name="globe" /></span>
+                <span className="list-text"><span className="list-title">{providerName(p)}</span></span>
+              </span>
+              <IconButton icon="trash" label={`Remove ${providerName(p)}`} disabled={remove.busy} onClick={() => void remove.run(p)} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <ErrorText error={remove.error} />
+      <form className="inline-form mailadm-provider" onSubmit={(e) => { e.preventDefault(); void add.run() }}>
+        <div className="field">
+          <label htmlFor={kindId}>Provider</label>
+          <select id={kindId} value={kind} onChange={(e) => setKind(e.target.value)}>
+            {kinds.map((k) => <option key={k} value={k}>{k}</option>)}
+          </select>
+        </div>
+        <Field label="Name" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+        <Field label="Token" required type="password" autoComplete="off" maxLength={2048} value={token} onChange={(e) => setToken(e.target.value)} />
+        <Button icon="plus" type="submit" busy={add.busy}>Connect</Button>
+      </form>
+      <ErrorText error={add.error} />
+    </section>
   )
 }
 

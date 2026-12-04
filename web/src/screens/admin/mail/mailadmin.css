@@ -10,7 +10,7 @@
 }
 
 /* The server's console: a link, at the foot of Domains. */
-.mailadm-console { align-self: flex-start; text-decoration: none; }
+.mailadm-console { align-self: flex-start; }
 
 /* A domain's state: names and values in two columns. */
 .mailadm-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
@@ -40,3 +40,4 @@
 .mailadm-add input { flex: 1; min-width: 0; }
 
 .mailadm-use { margin: 0; font-size: var(--font-size-300); }
+.mailadm-provider { flex-wrap: wrap; }

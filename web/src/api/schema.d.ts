@@ -537,6 +537,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/forward-auth": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The reverse proxy's forward_auth for the mail server's admin console
+         * @description Reads only the console's gate cookie. 204: the session the cookie names is still signed in and an admin's; 401: no gate or the session ended; 403: no longer an admin. No body, no parameters.
+         */
+        get: operations["mail-console-forward-auth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/groups": {
         parameters: {
             query?: never;
@@ -833,6 +853,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/mail-console/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open the mail server's admin console: a one-time ticket through its gate
+         * @description Answers the console's address with a ticket; sending the browser there sets the gate cookie on the console's host.
+         */
+        post: operations["mail-console-open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail-console/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sign the console in to the mail server with an assertion
+         * @description A top-level navigation from the mail server's authorization endpoint, carrying the console's authorization request. For an admin's session that came through the console's gate: 303 to the console's host with that request and a signed, one-use assertion for the configured mail server account. For one that did not: 303 to Administration, where the console is opened.
+         */
+        get: operations["mail-console-sign-in"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/mail-server": {
         parameters: {
             query?: never;
@@ -862,6 +922,40 @@ export interface paths {
         /** Send a test message and give the mail server's answer */
         post: operations["admin-mail-server-test"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/dns-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Connect a DNS provider account for automatic publishing */
+        post: operations["admin-mail-dns-provider-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/dns-providers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a DNS provider account no domain publishes through */
+        delete: operations["admin-mail-dns-provider-remove"];
         options?: never;
         head?: never;
         patch?: never;
@@ -912,6 +1006,23 @@ export interface paths {
         /** A domain's mailboxes, groups and lists */
         get: operations["admin-mail-domain-contents"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/domains/{id}/dns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Publish a domain's DNS records through a provider, or by hand */
+        put: operations["admin-mail-domain-dns"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5427,6 +5538,26 @@ export interface paths {
          * @description Every link that cannot be used answers the same 404, counted as a wrong try.
          */
         post: operations["invite-open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mail-console/enter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The console's host hands back the gate ticket
+         * @description Reached on the console's host (/.hearth/enter, which the proxy sends here). Sets the gate cookie for that host and answers 303 to the console's start page; an unknown, used or late ticket is 401.
+         */
+        get: operations["mail-console-enter"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -15636,6 +15767,11 @@ export interface components {
             mode: "rest" | "e2ee" | "none";
             path: string;
         };
+        DNSProvider: {
+            id: string;
+            kind: string;
+            name: string;
+        };
         DavAccountCreateOutputBody: {
             /** @description The DAV root, absolute: the public origin and /remote.php/dav/ */
             davUrl: string;
@@ -16857,6 +16993,7 @@ export interface components {
             dkimKeys: number;
             /** @enum {string} */
             dns: "automatic" | "manual";
+            dnsProvider?: string;
             enabled: boolean;
             hearth: boolean;
             id: string;
@@ -16904,7 +17041,9 @@ export interface components {
         };
         HostedOverview: {
             connected: boolean;
-            consoleUrl?: string;
+            console: boolean;
+            dnsKinds: string[];
+            dnsProviders: components["schemas"]["DNSProvider"][];
             domains: components["schemas"]["HostedDomain"][];
         };
         HostedRecord: {
@@ -17850,11 +17989,18 @@ export interface components {
             /** Format: int32 */
             size: number;
         };
+        MailConsoleOpenOutputBody: {
+            /** @description Where to send the browser: the console's host, with a one-time ticket good for a minute */
+            url: string;
+        };
         MailContactsOutputBody: {
             contacts: components["schemas"]["ContactHit"][];
         };
         MailDomainAddInputBody: {
             name: string;
+        };
+        MailDomainDNSInputBody: {
+            provider: string;
         };
         MailDomainEnableInputBody: {
             enabled: boolean;
@@ -18246,6 +18392,11 @@ export interface components {
             required?: boolean;
             settings?: components["schemas"]["ColumnSettings"];
             title: string;
+        };
+        NewDNSProvider: {
+            kind: string;
+            name: string;
+            token: string;
         };
         NewDocument: {
             folder: string;
@@ -18757,6 +18908,8 @@ export interface components {
         OwnProfile: {
             /** Format: date-time */
             createdAt: string;
+            /** Format: date-time */
+            deletedAt?: string;
             disabled: boolean;
             displayName: string;
             email: string;
@@ -24622,6 +24775,33 @@ export interface operations {
             };
         };
     };
+    "mail-console-forward-auth": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "admin-groups": {
         parameters: {
             query?: never;
@@ -25360,6 +25540,75 @@ export interface operations {
             };
         };
     };
+    "mail-console-open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailConsoleOpenOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-console-sign-in": {
+        parameters: {
+            query?: {
+                response_type?: string;
+                client_id?: string;
+                redirect_uri?: string;
+                state?: string;
+                code_challenge?: string;
+                code_challenge_method?: string;
+                scope?: string;
+                nonce?: string;
+                theme?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description See Other */
+            303: {
+                headers: {
+                    "Cache-Control"?: string;
+                    Location?: string;
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "admin-mail-server": {
         parameters: {
             query?: never;
@@ -25410,6 +25659,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MailTestAnswer"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-dns-provider-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDNSProvider"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DNSProvider"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-dns-provider-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -25532,6 +25843,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HostedContents"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-domain-dns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailDomainDNSInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -35812,6 +36156,38 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["InviteOpened"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-console-enter": {
+        parameters: {
+            query?: {
+                ticket?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description See Other */
+            303: {
+                headers: {
+                    "Cache-Control"?: string;
+                    Location?: string;
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

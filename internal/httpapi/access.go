@@ -112,6 +112,9 @@ const (
 	// (syncaccess.go): no cookies, a version header, the device.
 	levelSyncOpen
 	levelSync
+	// levelMailConsoleGate: the mail console's gate cookie, for the
+	// reverse proxy's forward_auth (mailconsole.go).
+	levelMailConsoleGate
 )
 
 // The access levels operations use.
@@ -317,6 +320,9 @@ func (s *Server) accessMiddleware(ctx huma.Context, next func(huma.Context)) {
 		return
 	case levelSyncOpen, levelSync:
 		s.syncAccess(ctx, a, next)
+		return
+	case levelMailConsoleGate:
+		s.mailConsoleGateAccess(ctx, next)
 		return
 	case levelEngine:
 		presented, _ := strings.CutPrefix(ctx.Header("Authorization"), "Bearer ")

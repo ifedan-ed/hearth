@@ -49,6 +49,7 @@ import (
 	"hearth/internal/linkupload"
 	"hearth/internal/mailadmin"
 	"hearth/internal/mailapp"
+	"hearth/internal/mailconsole"
 	"hearth/internal/mailprov"
 	"hearth/internal/mounts"
 	"hearth/internal/notes"
@@ -193,6 +194,9 @@ type Server struct {
 	installTokens *appreleases.Tokens
 	// appReports is the native apps' problem reports (nativeapps.go).
 	appReports *appreports.Service
+	// mailConsole is Hearth Mail's admin console through Hearth
+	// (mailconsole.go); nil when MAIL_CONSOLE_* is not set.
+	mailConsole *mailconsole.Service
 	// instanceID is read once (syncaccess.go).
 	instanceMu sync.Mutex
 	instanceID string
@@ -293,6 +297,8 @@ type Deps struct {
 	Feed *changes.Feed
 	// Draining reports a graceful stop in progress (internal/app).
 	Draining func() bool
+	// MailConsole: Hearth Mail's admin console through Hearth (nil: off).
+	MailConsole *mailconsole.Service
 }
 
 // New builds the API on mux.
@@ -300,6 +306,7 @@ func New(mux *http.ServeMux, d Deps) *Server {
 	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, photos: d.Photos, immich: d.Immich, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, tables: d.Tables, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
 		hub: d.Hub, scanner: d.ScanWatch, errors: d.ClientErrors, log: d.Log, cookieName: CookieName(d.Config),
 		feed: d.Feed, draining: d.Draining}
+	s.mailConsole = d.MailConsole
 	s.releases = appreleases.New(d.Config.AppReleasesDir)
 	if len(d.Config.MasterKey) > 0 {
 		var err error
@@ -326,6 +333,7 @@ func New(mux *http.ServeMux, d Deps) *Server {
 	s.registerSSO()
 	s.registerMailProvisioning()
 	s.registerMailAdmin()
+	s.registerMailConsole()
 	s.registerAdminSpaces()
 	s.registerMounts()
 	s.registerJobs()

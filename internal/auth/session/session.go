@@ -399,7 +399,18 @@ func (s *Store) Get(ctx context.Context, token string) (*Session, error) {
 	if token == "" || len(token) > 128 {
 		return nil, nil
 	}
-	sess, pv, err := s.withPolicy(ctx, idOf(token))
+	return s.GetByID(ctx, idOf(token))
+}
+
+// GetByID is Get for a session named by its ID (the token's SHA-256),
+// for what keeps a reference to a session without its token (the mail
+// console's gate, internal/mailconsole): the same expiry, policy and
+// parent checks, so it ends exactly when the session does.
+func (s *Store) GetByID(ctx context.Context, id string) (*Session, error) {
+	if len(id) != sha256.Size*2 {
+		return nil, nil
+	}
+	sess, pv, err := s.withPolicy(ctx, id)
 	if err != nil || sess == nil {
 		return nil, err
 	}

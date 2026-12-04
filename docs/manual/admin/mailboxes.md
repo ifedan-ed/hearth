@@ -144,8 +144,8 @@ With Hearth Mail connected, Administration > Mailboxes has the tabs
 Domains, Mailboxes, Groups and Lists beside New members. Everything there
 is read from and written to the mail server as you work: Hearth keeps no
 copy of it. The mail server's other settings (spam filtering, TLS, the
-queue, relays) stay in its own console; set `MAIL_ADMIN_URL` to show a
-Server console link at the foot of Domains.
+queue, relays) stay in its own console, which opens from Server console
+at the foot of Domains.
 
 > Note: Hearth looks after the mailboxes it relies on. A member's own
 > mailbox, and one kept after a member was deleted, are marked Member or
@@ -168,6 +168,27 @@ The list shows each domain's DKIM signing (automatic or manual) and DNS
 (automatic or manual). For automatic DNS, a badge shows whether the
 records are published, pending, or failed; the domain's page shows the
 server's reason for a failure.
+
+### Publishing DNS records automatically
+
+The mail server can add a domain's records at your DNS provider itself
+and keep them current.
+
+1. Open the Domains tab.
+2. Under DNS providers, choose the Provider, type a Name for the account
+   and its API Token, and select Connect. For Cloudflare, make the token
+   with permission to edit the zone's DNS.
+3. Select the domain, and under DNS publishing choose the account.
+
+To go back to adding records by hand, choose Manual. To remove an
+account, first set every domain that uses it to Manual, then select its
+Remove button.
+
+> Note: The token is kept on the mail server only. Hearth never shows it
+> again; to change it, remove the account and connect it again.
+
+Providers that need more than one token are set up in the mail server's
+own console.
 
 To stop the server taking mail for a domain, turn off Enabled. To remove
 a domain, first delete its mailboxes, group mailboxes and mailing lists,
@@ -206,6 +227,22 @@ elsewhere.
 2. Type the Address and Name, add Recipients, and select Make.
 
 Select a list to change its Name, Aliases and Recipients.
+
+### Opening the mail server's own console
+
+1. Open the Domains tab.
+2. Select Server console at its foot. If you last confirmed your password
+   a while ago, Hearth asks for it first.
+
+The console opens signed in as the mail server's administrator: there is
+no second sign-in. It is open only to Hearth's admins, and closes when
+you sign out of Hearth.
+
+The button shows when the console is set up to open through Hearth: the
+three `MAIL_CONSOLE_*` settings in
+[Configuration](configuration.md#mail_console_url), the mail server's own
+settings, and the console's site in the reverse proxy. The README's
+"Hearth Mail's admin console" lists the steps.
 
 ## Limiting the mailboxes people add
 

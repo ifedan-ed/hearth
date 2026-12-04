@@ -531,8 +531,14 @@ mailbox.
   addresses in Mail), new passwords and deletion; group mailboxes and
   their members; mailing lists and their recipients. A Hearth member's
   own mailbox keeps its password and is never deleted there, and its
-  domain is never switched off. The mail server's own console is one
-  link away (MAIL_ADMIN_URL).
+  domain is never switched off. Automatic DNS publishing is set up
+  there too: connect a DNS provider account (Cloudflare and the other
+  providers the mail server reaches with one API token) and choose, per
+  domain, that account or Manual. The token is sent to the mail server
+  once; Hearth does not store it, read it back, log it or audit it. The
+  mail server's own console opens
+  from a button there with the admin's Hearth sign-in and no second one
+  ("Hearth Mail's admin console", below).
 - A mail policy, for everyone or per group (Administration, Security;
   the strictest wins): organisation mail only, or only mailboxes on
   allowed domains, beside the person's own. The server refuses a mailbox
@@ -606,6 +612,88 @@ get calendars and contacts from Hearth through Hearth Mail's ActiveSync.
 Recipients and the directory come from Hearth Contacts on every client,
 mail programs sign in with Hearth app passwords, and mail joins Hearth's
 shared search ([the plan](docs/mail-integration.md)).
+
+### Hearth Mail's admin console
+
+Hearth's admins open the mail server's own admin console from
+Administration, Mailboxes, Domains (Server console) and are signed in
+there with no second sign-in. Nobody else reaches a page of it.
+
+- The console's site is behind Hearth: the reverse proxy asks Hearth
+  before serving any of it (forward_auth to `GET
+  /api/v1/admin/forward-auth`). Hearth answers by its own session, on
+  every request: signing out of Hearth, or no longer being an admin,
+  closes the console at once. When Hearth cannot be asked, nothing is
+  served.
+- Server console asks for a one-time ticket (your password again when it
+  was last confirmed more than CONFIRM_MINUTES ago) and sends the browser
+  to the console's host, where the ticket becomes a cookie for that host
+  alone. The cookie names the Hearth session and never holds it; Hearth's
+  own cookie never reaches the console's host.
+- No second password: the mail server sends the console's sign-in to
+  Hearth, and Hearth answers, only for an admin who came in through the
+  button, with a statement signed with its Ed25519 key: good once and for
+  60 seconds, for this one sign-in request, naming the mail server
+  administrator account in MAIL_CONSOLE_ACCOUNT. The mail server checks
+  it and signs the console in. The mail server's own password page is
+  refused for the console, so the two ways are never open together.
+- The console's session with the mail server lasts one access token (an
+  hour by default) and cannot be renewed without Hearth, so it ends
+  within that time of the Hearth session ending. The console's pages
+  themselves close at once.
+- Each opening and each sign-in is in Hearth's audit log
+  (admin.mail_console_opened, admin.mail_console_signin with the account
+  and the statement's id); the mail server logs the sign-in with the same
+  id.
+
+Setting it up (example hosts; the console has a host of its own):
+
+1. Make the key pair. The private key stays with Hearth, the public key
+   goes to the mail server:
+
+       openssl genpkey -algorithm ed25519 -out mail-console.key
+       openssl pkey -in mail-console.key -pubout -out hearth-console.pub
+
+2. On the mail server: `INBUXA_CONSOLE_SIGNIN=hearth`,
+   `INBUXA_ADMIN_URL=https://mail-admin.example.org`,
+   `INBUXA_CONSOLE_HEARTH_URL=https://hearth.example.org` and
+   `INBUXA_CONSOLE_HEARTH_KEY_FILE` (the public key). Hearth Mail's README
+   and its deploy/compose/README.md have the details.
+3. In Hearth: `MAIL_CONSOLE_URL=https://mail-admin.example.org`,
+   `MAIL_CONSOLE_ACCOUNT` (an administrator account on the mail server, by
+   its address) and `MAIL_CONSOLE_SIGNING_KEY_FILE` (the private key).
+4. The console's site in the reverse proxy (Caddy), and nothing else
+   publishing the console's pages:
+
+       mail-admin.example.org {
+           # The ticket from Hearth's button becomes the gate's cookie.
+           handle /.hearth/enter {
+               rewrite * /api/v1/mail-console/enter
+               reverse_proxy hearth:8080
+           }
+           handle {
+               # Hearth is asked before anything else is served.
+               forward_auth hearth:8080 {
+                   uri /api/v1/admin/forward-auth
+                   @closed status 401
+                   handle_response @closed {
+                       redir * https://hearth.example.org/admin/mailboxes 302
+                   }
+               }
+               # Hearth's signed statement goes to the mail server.
+               handle /.hearth/authorize {
+                   rewrite * /login
+                   reverse_proxy mail:8080
+               }
+               handle {
+                   reverse_proxy console:8080
+               }
+           }
+       }
+
+Start the mail server first, then Hearth, then load the proxy's site.
+Without the three MAIL_CONSOLE_* settings Hearth shows no button and
+signs nothing.
 
 ## Talk
 
@@ -3215,7 +3303,7 @@ every mistake named.
 | MAIL_PRIVATE_SERVERS | empty | Mail servers on your own network that mailboxes may be on, by host name or address as people type it, comma-separated; every other mail server must be on the internet |
 | MAIL_ALLOW_PRIVATE_SERVERS | false | Let mailboxes live on private or loopback addresses: tests on one machine only |
 | MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: new members' mailboxes are made there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
-| MAIL_ADMIN_URL | empty (no link) | The mail server's own admin console, linked from Administration, Mailboxes, Domains |
+| MAIL_CONSOLE_URL, MAIL_CONSOLE_ACCOUNT, MAIL_CONSOLE_SIGNING_KEY_FILE | empty (off) | Hearth Mail's admin console opened from Administration with the admin's Hearth sign-in (Mail, "Hearth Mail's admin console"): the console's address (https, a host of its own, no path), the mail server administrator account it signs in as (an address), and a file with Hearth's Ed25519 private key (PEM). All three or none |
 | LITELLM_URL, LITELLM_KEY_FILE | empty (off) | The LiteLLM proxy and Hearth's key, both or neither: Dictate, the Copilot and the Office assistant, the reader's read aloud, and the content index's search by meaning |
 | QDRANT_URL, QDRANT_API_KEY_FILE | empty (off) | Hearth's Qdrant, both or neither: the vector store of the content index's search by meaning (files, notes, mail and the rest). The embedding model is chosen in Administration, Search index |
 | OFFICE_ENGINE_KEY | empty (off) | The key the office engine presents to Hearth's assistant gateway (its aiSettings provider key), at least 32 characters; empty: no assistant |

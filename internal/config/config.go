@@ -77,6 +77,9 @@ type Config struct {
 	Push      Push
 	// ProfileSigner is the profile signer (cmd/hearth-signer).
 	ProfileSigner ProfileSigner
+	// MailConsole is Hearth Mail's admin console signed in through
+	// Hearth (mailconsole.go).
+	MailConsole MailConsole
 	// NativeMinBuilds: NATIVE_MIN_BUILD_IOS (the iPhone and iPad app),
 	// NATIVE_MIN_BUILD_MACOS and NATIVE_MIN_BUILD_ANDROID, the oldest
 	// build of each native app the API still serves (default 0: any). An
@@ -435,10 +438,6 @@ type Mailboxes struct {
 	// (internal/mailprov; docs/plans/organisations.md). Both or neither;
 	// neither: mailboxes are connected by an admin (`hearth mail native`).
 	ProvisionURL, ProvisionToken string
-	// MAIL_ADMIN_URL: the mail server's own admin console (its web
-	// address), linked from Administration, Mailboxes for the settings
-	// Hearth leaves to it (spam, TLS, the queue, relays). Empty: no link.
-	AdminURL string
 }
 
 // PDF is Hearth's PDF engine, hearth-pdf (pdf/, internal/pdfengine): the
@@ -824,6 +823,7 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	}
 	c.Mail = r.mail()
 	c.Mailboxes = r.mailboxes()
+	c.MailConsole = r.mailConsole(c.PublicURL)
 	c.LiteLLM = r.litellm()
 	c.Qdrant = r.qdrant()
 	c.ProfileSigner = r.profileSigner()
@@ -1080,11 +1080,6 @@ func (r *reader) mailboxes() Mailboxes {
 		m.ProvisionURL = strings.TrimRight(m.ProvisionURL, "/")
 		if m.ProvisionToken == "" {
 			r.fail("MAIL_PROVISION_URL is set without MAIL_PROVISION_TOKEN_FILE")
-		}
-	}
-	if m.AdminURL = r.str("MAIL_ADMIN_URL", ""); m.AdminURL != "" {
-		if u, err := url.Parse(m.AdminURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-			r.fail("MAIL_ADMIN_URL must be the mail server's console address, like https://mail.example.org/admin")
 		}
 	}
 	return m

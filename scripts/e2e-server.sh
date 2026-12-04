@@ -124,9 +124,12 @@ if [ -n "${MAIL_TEST_JMAP_URL:-}" ]; then
   if [ -n "${MAIL_TEST_ADMIN_TOKEN:-}" ]; then
     printf '%s' "$MAIL_TEST_ADMIN_TOKEN" > "$work/mail-admin.key"
     export MAIL_PROVISION_URL=$MAIL_TEST_JMAP_URL MAIL_PROVISION_TOKEN_FILE=$work/mail-admin.key
-    # The mail server's console link on Administration, Mailboxes: the
-    # throwaway server's own address stands in for it.
-    export MAIL_ADMIN_URL=$MAIL_TEST_JMAP_URL/
+  fi
+  # The mail server's admin console behind Hearth, when mail-server.sh
+  # set it up (MAIL_TEST_CONSOLE=1): its address through the gate, the
+  # account it signs in as, and Hearth's key of the run.
+  if [ -n "${MAIL_TEST_CONSOLE_URL:-}" ]; then
+    export MAIL_CONSOLE_URL=$MAIL_TEST_CONSOLE_URL MAIL_CONSOLE_ACCOUNT=$MAIL_TEST_CONSOLE_ACCOUNT MAIL_CONSOLE_SIGNING_KEY_FILE=$MAIL_TEST_CONSOLE_KEY_FILE
   fi
   # Mail's search by meaning is the content index's (its embedding model
   # is the index's admin setting): the throwaway Qdrant given for the

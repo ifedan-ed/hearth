@@ -35,6 +35,19 @@ type mailDomainEnableInput struct {
 	}
 }
 
+type mailDomainDNSInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body struct {
+		// Provider: the DNS provider account that publishes the domain's
+		// records; empty for records added by hand.
+		Provider string `json:"provider" maxLength:"64"`
+	}
+}
+
+type mailDNSProviderInput struct{ Body mailadmin.NewDNSProvider }
+
+type mailDNSProviderOutput struct{ Body mailadmin.DNSProvider }
+
 type mailRecordsOutput struct{ Body mailadmin.HostedRecords }
 
 type mailContentsOutput struct{ Body mailadmin.HostedContents }
@@ -115,6 +128,21 @@ func (s *Server) registerMailAdmin() {
 	register(s, op("admin-mail-domain-enable", http.MethodPut, "/admin/mail/domains/{id}/enabled", "Switch a domain on or off"), AdminFresh,
 		func(ctx context.Context, in *mailDomainEnableInput) (*empty, error) {
 			return &empty{}, m.SetDomainEnabled(ctx, actor(principal(ctx)), in.ID, in.Body.Enabled)
+		})
+	register(s, op("admin-mail-domain-dns", http.MethodPut, "/admin/mail/domains/{id}/dns", "Publish a domain's DNS records through a provider, or by hand"), AdminFresh,
+		func(ctx context.Context, in *mailDomainDNSInput) (*empty, error) {
+			return &empty{}, m.SetDomainDNS(ctx, actor(principal(ctx)), in.ID, in.Body.Provider)
+		})
+	// DNS providers. The token goes in and never comes out: no route
+	// here answers it.
+	register(s, op("admin-mail-dns-provider-add", http.MethodPost, "/admin/mail/dns-providers", "Connect a DNS provider account for automatic publishing"), AdminFresh,
+		func(ctx context.Context, in *mailDNSProviderInput) (*mailDNSProviderOutput, error) {
+			p, err := m.AddDNSProvider(ctx, actor(principal(ctx)), in.Body)
+			return &mailDNSProviderOutput{Body: p}, err
+		})
+	register(s, op("admin-mail-dns-provider-remove", http.MethodDelete, "/admin/mail/dns-providers/{id}", "Remove a DNS provider account no domain publishes through"), AdminFresh,
+		func(ctx context.Context, in *mailDomainPath) (*empty, error) {
+			return &empty{}, m.RemoveDNSProvider(ctx, actor(principal(ctx)), in.ID)
 		})
 	register(s, op("admin-mail-domain-remove", http.MethodDelete, "/admin/mail/domains/{id}", "Remove an empty domain"), AdminFresh,
 		func(ctx context.Context, in *mailDomainPath) (*empty, error) {

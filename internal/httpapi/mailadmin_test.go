@@ -26,7 +26,7 @@ func TestMailAdminNotConnected(t *testing.T) {
 	admin := e.client()
 	must(t, admin.signin("boss", pw), 200)
 	r := must(t, admin.do("GET", "/api/v1/admin/mail/domains", nil), 200)
-	if r.body["connected"] != false || len(r.body["domains"].([]any)) != 0 || r.body["consoleUrl"] != nil {
+	if r.body["connected"] != false || len(r.body["domains"].([]any)) != 0 || r.body["console"] != false {
 		t.Fatal(r.raw)
 	}
 	if r := must(t, admin.do("POST", "/api/v1/admin/mail/domains", map[string]string{"name": "example.org"}), 409); r.code() != "mail_not_connected" {
@@ -52,8 +52,7 @@ func TestMailAdmin(t *testing.T) {
 		t.Skip("needs the throwaway mail server (scripts/mail-server.sh) with its API key")
 	}
 	e := newEnv(t, func(c *config.Config) {
-		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok,
-			AdminURL: "https://mail.example.org/console"}
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok}
 	})
 	ctx := context.Background()
 	e.user("boss", true, "")
@@ -64,10 +63,10 @@ func TestMailAdmin(t *testing.T) {
 	_, _ = rand.Read(suffix)
 	dom := "adm-" + hex.EncodeToString(suffix) + ".test"
 
-	// The page's top: connected, the console's address, the server's own
+	// The page's top: connected, no console set up here, the server's own
 	// domain marked as Hearth's (the key's account is on it).
 	over := must(t, admin.do("GET", "/api/v1/admin/mail/domains", nil), 200)
-	if over.body["connected"] != true || over.body["consoleUrl"] != "https://mail.example.org/console" {
+	if over.body["connected"] != true || over.body["console"] != false {
 		t.Fatal(over.raw)
 	}
 	if d := findBy(over.body["domains"], "name", "example.org"); d == nil || d["hearth"] != true || d["publish"] != "manual" {
@@ -319,5 +318,113 @@ func wipeDomain(t *testing.T, c *mailprov.Client, id string) {
 	var left struct{ List []any }
 	if err := c.Call(ctx, "x:Domain/get", map[string]any{"ids": []string{id}, "properties": []string{"name"}}, &left); err == nil && len(left.List) > 0 {
 		t.Errorf("the test domain %s is still on the mail server", id)
+	}
+}
+
+// TestMailAdminDNS: automatic DNS publishing set up from Hearth against
+// the throwaway mail server: a provider account connected with its token
+// (a made-up one: nothing real is published), listed without the token
+// ever coming back or reaching the audit log, a domain switched to
+// publishing through it and back to manual, and the account removed only
+// once no domain uses it. Everything made is removed.
+func TestMailAdminDNS(t *testing.T) {
+	url, tok := os.Getenv("MAIL_TEST_JMAP_URL"), os.Getenv("MAIL_TEST_ADMIN_TOKEN")
+	if url == "" || tok == "" {
+		t.Skip("needs the throwaway mail server (scripts/mail-server.sh) with its API key")
+	}
+	e := newEnv(t, func(c *config.Config) {
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok}
+	})
+	ctx := context.Background()
+	e.user("boss", true, "")
+	e.user("pat", false, "")
+	admin := e.client()
+	must(t, admin.signin("boss", pw), 200)
+	remote := mailprov.NewClient(url, tok, nil)
+	random := make([]byte, 20)
+	_, _ = rand.Read(random)
+	dom, token := "dns-"+hex.EncodeToString(random[:4])+".test", "tok-"+hex.EncodeToString(random[4:])
+
+	// The page's top names the providers that can be connected,
+	// Cloudflare first.
+	over := must(t, admin.do("GET", "/api/v1/admin/mail/domains", nil), 200)
+	if kinds := over.body["dnsKinds"].([]any); len(kinds) < 5 || kinds[0] != "Cloudflare" {
+		t.Fatalf("kinds: %v", over.body["dnsKinds"])
+	}
+
+	// Refused: someone who is not an admin, a provider not on the list, no token.
+	pat := e.client()
+	must(t, pat.signin("pat", pw), 200)
+	must(t, pat.do("POST", "/api/v1/admin/mail/dns-providers", map[string]string{"kind": "Cloudflare", "name": "x", "token": token}), 403)
+	if r := must(t, admin.do("POST", "/api/v1/admin/mail/dns-providers", map[string]string{"kind": "Tsig", "name": "x", "token": token}), 422); r.code() != "mail_dns_kind" {
+		t.Fatal(r.raw)
+	}
+	must(t, admin.do("POST", "/api/v1/admin/mail/dns-providers", map[string]string{"kind": "Cloudflare", "name": "x", "token": "   "}), 422)
+
+	// Connected: the answer and the list name it, never its token.
+	name := "Test " + hex.EncodeToString(random[:4])
+	made := must(t, admin.do("POST", "/api/v1/admin/mail/dns-providers", map[string]string{"kind": "Cloudflare", "name": " " + name + " ", "token": " " + token + " "}), 201)
+	provID := made.body["id"].(string)
+	t.Cleanup(func() { _ = remote.Call(ctx, "x:DnsServer/set", map[string]any{"destroy": []string{provID}}, nil) })
+	if made.body["kind"] != "Cloudflare" || made.body["name"] != name || strings.Contains(string(made.raw), token) {
+		t.Fatal(made.raw)
+	}
+	over = must(t, admin.do("GET", "/api/v1/admin/mail/domains", nil), 200)
+	if p := findBy(over.body["dnsProviders"], "id", provID); p == nil || p["kind"] != "Cloudflare" || p["name"] != name || len(p) != 3 {
+		t.Fatalf("provider: %v", p)
+	}
+	if strings.Contains(string(over.raw), token) {
+		t.Fatal("the token came back")
+	}
+	// What the server itself answers for the secret, to its own key (it
+	// masks it): Hearth does not ask for it at all.
+	var held struct {
+		List []struct {
+			Secret struct {
+				Secret string `json:"secret"`
+			} `json:"secret"`
+		}
+	}
+	if err := remote.Call(ctx, "x:DnsServer/get", map[string]any{"ids": []string{provID}}, &held); err != nil || len(held.List) != 1 {
+		t.Fatalf("the server's provider: %v %+v", err, held)
+	}
+	t.Logf("the server answers its own key the secret as %q", strings.Replace(held.List[0].Secret.Secret, token, "<the token>", 1))
+
+	// A domain publishes through it, and goes back to manual.
+	d := must(t, admin.do("POST", "/api/v1/admin/mail/domains", map[string]string{"name": dom}), 201)
+	domID := d.body["id"].(string)
+	t.Cleanup(func() {
+		_ = remote.Call(ctx, "x:Domain/set", map[string]any{"update": map[string]any{domID: map[string]any{"dnsManagement": map[string]any{"@type": "Manual"}}}}, nil)
+		wipeDomain(t, remote, domID)
+	})
+	must(t, admin.do("PUT", "/api/v1/admin/mail/domains/"+domID+"/dns", map[string]string{"provider": "nope"}), 404)
+	must(t, pat.do("PUT", "/api/v1/admin/mail/domains/"+domID+"/dns", map[string]string{"provider": provID}), 403)
+	must(t, admin.do("PUT", "/api/v1/admin/mail/domains/"+domID+"/dns", map[string]string{"provider": provID}), 204)
+	got := findBy(must(t, admin.do("GET", "/api/v1/admin/mail/domains", nil), 200).body["domains"], "id", domID)
+	if got == nil || got["dns"] != "automatic" || got["dnsProvider"] != provID || got["publish"] == "manual" {
+		t.Fatalf("automatic: %v", got)
+	}
+	t.Logf("publishing with a made-up token stands at %v (%v)", got["publish"], got["publishError"])
+	// In use: not removed.
+	if r := must(t, admin.do("DELETE", "/api/v1/admin/mail/dns-providers/"+provID, nil), 409); r.code() != "mail_in_use" {
+		t.Fatal(r.raw)
+	}
+	must(t, admin.do("PUT", "/api/v1/admin/mail/domains/"+domID+"/dns", map[string]string{"provider": ""}), 204)
+	got = findBy(must(t, admin.do("GET", "/api/v1/admin/mail/domains", nil), 200).body["domains"], "id", domID)
+	if got == nil || got["dns"] != "manual" || got["dnsProvider"] != nil || got["publish"] != "manual" {
+		t.Fatalf("manual again: %v", got)
+	}
+	must(t, admin.do("DELETE", "/api/v1/admin/mail/dns-providers/"+provID, nil), 204)
+	must(t, admin.do("DELETE", "/api/v1/admin/mail/dns-providers/"+provID, nil), 404)
+	if p := findBy(must(t, admin.do("GET", "/api/v1/admin/mail/domains", nil), 200).body["dnsProviders"], "id", provID); p != nil {
+		t.Fatalf("still listed: %v", p)
+	}
+
+	// Audited (connect, automatic, manual, remove), and the token is in none of it.
+	var changes, leaked int
+	if err := e.app.Pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE details->>'op' IN ('dns.provider.add','dns.provider.remove','domain.dns')),
+		count(*) FILTER (WHERE details::text LIKE '%' || $2 || '%' OR target_name LIKE '%' || $2 || '%')
+		FROM audit_log WHERE action = $1`, audit.MailAdminChanged, token).Scan(&changes, &leaked); err != nil || changes != 4 || leaked != 0 {
+		t.Fatalf("audit: %d changes, %d with the token, %v", changes, leaked, err)
 	}
 }
