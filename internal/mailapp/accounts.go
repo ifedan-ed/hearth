@@ -15,6 +15,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/jmap"
+	"hearth/internal/secretbox"
 )
 
 // Kinds and sign-ins of an account (mail_accounts.kind, .auth).
@@ -367,4 +368,10 @@ func parseRef(ref string) (int64, error) {
 		return 0, fmt.Errorf("bad account %q", ref)
 	}
 	return id, nil
+}
+
+// SealedColumns is the mail account secret sealed with the master key
+// (internal/reseal).
+var SealedColumns = []secretbox.Column{
+	{Table: "mail_accounts", Column: "secret", Fields: []string{"id"}, Context: secretbox.ByID(sealContext)},
 }

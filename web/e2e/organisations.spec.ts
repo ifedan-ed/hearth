@@ -499,7 +499,9 @@ test('an admin keeps deleted files and puts a legal hold on a member', async ({ 
     await page.goto('/admin/users')
     await page.getByLabel('Search users').fill(t.who)
     await page.getByRole('button', { name: new RegExp(t.who) }).first().click()
-    const ud = page.getByRole('dialog', { name: new RegExp(t.who) })
+    // The dialog is titled with the display name, which capitalises the
+    // username: matched without case.
+    const ud = page.getByRole('dialog', { name: new RegExp(t.who, 'i') })
     await ud.getByRole('button', { name: 'Delete user' }).click()
     await page.getByRole('dialog', { name: 'Delete user' }).getByRole('button', { name: 'Delete user' }).click()
     await expect(page.getByText(/^Kept until /)).toBeVisible()

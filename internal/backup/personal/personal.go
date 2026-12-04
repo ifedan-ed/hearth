@@ -433,3 +433,9 @@ func (s *Service) SaveRefreshToken(ctx context.Context, userID, id int64, token 
 	}
 	return "/settings/backups?connected=" + r.Name, nil
 }
+
+// SealedColumns is a personal backup target's secret sealed with the
+// master key (internal/reseal).
+var SealedColumns = []secretbox.Column{
+	{Table: "personal_backups", Column: "secret_sealed", Fields: []string{"id"}, Context: secretbox.ByID(secretContext)},
+}

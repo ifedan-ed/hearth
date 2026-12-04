@@ -249,7 +249,8 @@ How it fits together ([architecture](docs/architecture.md)):
   deduplicated with restic, to a folder, S3 (MinIO), Backblaze B2,
   Scaleway or SFTP; nightly, kept by days, weeks, months and years;
   tested every week by a real restore into a throwaway copy; restored
-  whole, for one person or for one folder (see Backups).
+  whole, for one person or for one folder (see Backups). A failed backup
+  or restore test is emailed to the admins.
 - Personal backups (Settings, Backups): each person copies all their
   files, or folders they choose, to their own S3, WebDAV, Nextcloud,
   SFTP, Google Drive or OneDrive, as plain files or encrypted to their
