@@ -494,3 +494,9 @@ func (s *Service) finishFor(ctx context.Context, st oauthState, code string) (st
 	}
 	return o.SaveRefreshToken(ctx, st.UserID, st.MountID, tok.RefreshToken)
 }
+
+// SealedColumns is the external storage secret sealed with the master key
+// (internal/reseal).
+var SealedColumns = []secretbox.Column{
+	{Table: "external_mounts", Column: "secret_enc", Fields: []string{"id"}, Context: secretbox.ByID(secretContext)},
+}

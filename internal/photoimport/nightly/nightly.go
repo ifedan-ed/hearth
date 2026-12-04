@@ -225,3 +225,13 @@ func (s *Service) importOne(ctx context.Context, row store.PhotoImportSourceRow)
 	return s.d.Importer.Run(ctx, src, photoimport.Account{ID: row.UserID, Username: row.Username},
 		photoimport.Options{Copy: true, Albums: row.Albums, People: row.People})
 }
+
+// SealedColumns is the photo source's key sealed with the master key,
+// bound to its account and address (internal/reseal).
+var SealedColumns = []secretbox.Column{{
+	Table: "photo_import_sources", Column: "key_sealed", Fields: []string{"user_id", "url"},
+	Context: func(f []string) (string, error) {
+		user, err := strconv.ParseInt(f[0], 10, 64)
+		return sealContext(user, f[1]), err
+	},
+}}
