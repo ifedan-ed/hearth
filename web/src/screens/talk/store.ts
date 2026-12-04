@@ -185,9 +185,13 @@ function toMsg(w: { seq: number; sender: number; at: string; kind: number; threa
   if (p?.title) m.title = p.title
   if (p?.reply && typeof p.reply.seq === 'number') m.reply = { seq: p.reply.seq, from: String(p.reply.from ?? ''), text: String(p.reply.text ?? '') }
   if (typeof p?.bot === 'string') m.bot = p.bot
-  if (typeof p?.botName === 'string') m.botName = p.botName
-  if (typeof p?.from === 'string') m.from = p.from
-  if (p?.guest === true) m.guest = true
+  // A name in the payload counts only on a message no member sent (the
+  // server's: a bot, a guest); a member is named by their account.
+  if (w.sender <= 0) {
+    if (typeof p?.botName === 'string') m.botName = p.botName
+    if (typeof p?.from === 'string') m.from = p.from
+    if (p?.guest === true) m.guest = true
+  }
   if (p?.failed === true && m.bot) m.refused = true
   if (w.sender === 0 && p?.poll) m.poll = pollOf(p.poll)
   if (p && (p.gif || p.pic || p.file || p.voice || p.card)) m.rich = richOf(p)
@@ -415,6 +419,10 @@ async function take(list: List) {
       if (opened === room) void openRoom(room)
     }
   }
+  // Each room's kind is what this device knows it as (kinds.ts), learned
+  // at first sight and after the keys above: never the list's word of the
+  // moment, so a room cannot be turned Standard from outside.
+  const standard = new Set(list.rooms.length ? await call('rooms', { rooms: list.rooms.map((r) => ({ id: r.id, standard: r.standard })) }) : [])
   const lasts = list.rooms.filter((r) => r.last).map((r) => r.last!)
   const lines = lasts.length ? await call('open', { messages: lasts }) : []
   const byRoom = new Map(lines.map((o) => [o.room, o]))
@@ -422,7 +430,7 @@ async function take(list: List) {
   const rooms = list.rooms.map((r): Room => {
     const o = byRoom.get(r.id)
     return {
-      ...r, preview: o?.ok ? lineOf(o.payload) : r.last ? 'Message' : '', previewMine: r.last?.sender === state.me,
+      ...r, standard: standard.has(r.id), preview: o?.ok ? lineOf(o.payload) : r.last ? 'Message' : '', previewMine: r.last?.sender === state.me,
       typing: prev.get(r.id)?.typing ?? [],
       // A list asked for before a call's end came after it: not going on.
       call: r.call && endedCalls.has(r.call.id) ? undefined : r.call,
@@ -1069,7 +1077,9 @@ function watchAway() {
 }
 
 // sealGen is the generation a room's next message is written in: 0 in a
-// Standard room (in the clear, no keys); in an Encrypted one the current,
+// Standard room (in the clear, no keys; r.standard is the device's own
+// record of the kind, take above, and the worker refuses generation 0 in
+// any other room); in an Encrypted one the current,
 // or the next when it must be made first (a new room, someone left).
 export const sealGen = (r: RoomView) => (r.standard ? 0 : r.gen < 1 || r.rotate ? r.gen + 1 : r.gen)
 

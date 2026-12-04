@@ -66,7 +66,9 @@ type Sent struct {
 // sender's current identity signed it and that its generation is the
 // room's current one; and delivers it to every member's open tabs. A
 // reply in a thread (a written message whose ref names a root) must name
-// a written message of the chat itself.
+// a written message of the chat itself, and an edit or a deletion a
+// message the sender wrote (ErrNotYours otherwise, in both kinds of room:
+// TalkSend's own condition).
 //
 // A Standard room's message (in the clear, plain.go) is checked for its
 // layout, its header and a payload a member may send; it carries no
@@ -254,6 +256,17 @@ func (s *Service) resent(ctx context.Context, p Person, room int64, h Head, body
 		if _, err := q.TalkThreadRoot(ctx, store.TalkThreadRootParams{RoomID: room, Seq: h.Ref}); db.NotFound(err) {
 			return Sent{}, ErrNoThread
 		} else if err != nil {
+			return Sent{}, err
+		}
+	}
+	// An edit or a deletion of a message that is not the sender's own, or
+	// of none: TalkSend stores neither.
+	if h.Kind == KindEdit || h.Kind == KindDelete {
+		m, err := q.TalkMessageAt(ctx, store.TalkMessageAtParams{RoomID: room, Seq: h.Ref})
+		if db.NotFound(err) || (err == nil && m.SenderID != p.ID) {
+			return Sent{}, ErrNotYours
+		}
+		if err != nil {
 			return Sent{}, err
 		}
 	}

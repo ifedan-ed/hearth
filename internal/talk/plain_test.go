@@ -56,3 +56,51 @@ func TestPlainMessage(t *testing.T) {
 		t.Errorf("a file's words: %v", w)
 	}
 }
+
+// TestFromMemberAnySpelling: a member's payload carries no field only the
+// server writes, in any spelling Go's JSON decoding (ReadBody) would read
+// as one: that decoding matches names without regard to case, folding as
+// strings.EqualFold does (the long s for "s" too).
+func TestFromMemberAnySpelling(t *testing.T) {
+	for _, p := range []string{`{"v":1,"From":"Maintainer"}`, `{"v":1,"FROM":"Maintainer"}`, `{"v":1,"BotName":"CI"}`, `{"v":1,"botname":"CI"}`,
+		`{"v":1,"Bot":"copilot"}`, `{"v":1,"GUEST":true}`, "{\"v\":1,\"gue\u017ft\":true}", `{"v":1,"from":"a","From":"b"}`} {
+		if fromMember([]byte(p)) {
+			t.Errorf("%s: taken as a member's", p)
+		}
+		// Each is refused because a reader would take it: the test's own check.
+		if b := ReadBody([]byte(p)); b.From == "" && b.BotName == "" && b.Bot == "" && !strings.Contains(strings.ToLower(p), "gue") {
+			t.Errorf("%s: no reader takes it, the case proves nothing", p)
+		}
+	}
+	for _, p := range []string{`{"v":1,"text":"from the bot, a guest"}`, `{"v":1,"fromage":"x","reply":{"seq":1,"from":"Ada","text":"hi"}}`} {
+		if !fromMember([]byte(p)) {
+			t.Errorf("%s: refused", p)
+		}
+	}
+}
+
+// TestWriter: who wrote a message is the sender the server stored. A
+// member's payload names nobody; a guest's and a bot's names are marked.
+func TestWriter(t *testing.T) {
+	posing := Body{From: "Maintainer", BotName: "Maintainer", Bot: "copilot"}
+	for _, c := range []struct {
+		sender int64
+		b      Body
+		member string
+		want   string
+	}{
+		{7, posing, "alice", "alice"},
+		{7, posing, "", "Someone"},
+		{-3, Body{From: "Maintainer"}, "", "Maintainer (guest)"},
+		{-3, Body{From: "Maintainer", BotName: "CI", Bot: "copilot"}, "", "Maintainer (guest)"},
+		{-3, Body{}, "", "Guest"},
+		{0, Body{Bot: "webhook", BotName: "Maintainer"}, "", "Maintainer (bot)"},
+		{0, Body{Bot: "copilot", BotName: "Copilot"}, "", "Copilot"},
+		{0, Body{From: "Ben Okafor"}, "", "Ben Okafor"},
+		{0, Body{}, "", "Bot"},
+	} {
+		if got := Writer(c.sender, c.b, c.member); got != c.want {
+			t.Errorf("Writer(%d, %+v, %q) = %q, want %q", c.sender, c.b, c.member, got, c.want)
+		}
+	}
+}

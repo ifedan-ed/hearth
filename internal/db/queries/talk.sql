@@ -142,7 +142,12 @@ SELECT seq, created_at FROM talk_messages WHERE room_id = $1 AND sender_id = $2 
 -- Gives the members to deliver to and, for a reply, the thread's replies
 -- and who is in it. No row: not a member, the generation is not current,
 -- the room is of the other kind (standard: a Standard room's message in
--- the clear, else a sealed one), or the root is not a message of the chat.
+-- the clear, else a sealed one), the root is not a message of the chat,
+-- or an edit (kind 2) or a deletion (3) names a message that is not the
+-- sender's own: checked here, in the statement that stores it, so no
+-- member can change or take away what another wrote (a room's owner
+-- neither; the header's kind, ref and sender are readable in both kinds
+-- of room).
 -- system: the server writes it (a bot, the Copilot, a guest), only in a
 -- Standard room (internal/talk checks), so the sender is no member; words
 -- is a Standard room's message for the search (NULL otherwise).
@@ -154,6 +159,8 @@ WITH r AS (
       AND (@system::boolean OR EXISTS (SELECT 1 FROM talk_members em WHERE em.room_id = @room_id AND em.user_id = @sender_id))
       AND (@kind::smallint <> 1 OR @ref::bigint = 0 OR EXISTS (
           SELECT 1 FROM talk_messages rt WHERE rt.room_id = @room_id AND rt.seq = @ref::bigint AND rt.kind = 1 AND rt.ref = 0))
+      AND (@kind::smallint NOT IN (2, 3) OR EXISTS (
+          SELECT 1 FROM talk_messages own WHERE own.room_id = @room_id AND own.seq = @ref::bigint AND own.sender_id = @sender_id))
     RETURNING tr.last_seq, tr.msgs
 ), ins AS (
     INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, ref, gen, body, num, words)

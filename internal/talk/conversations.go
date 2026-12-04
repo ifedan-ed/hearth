@@ -150,8 +150,17 @@ func (s *Service) NoteToSelf(ctx context.Context, p Person) (int64, error) {
 	return id, nil
 }
 
-// SetAbout names and describes a group again (any member, as renaming).
-func (s *Service) SetAbout(ctx context.Context, room int64, name, description string) error {
+// SetAbout names and describes a group again: any member with an account
+// of the organisation's own, never a guest's (guest: the person's account
+// is one). The name, description and picture are what an open
+// conversation shows the whole organisation in Browse and what its link
+// shows a visitor (docs/plans/talk.md, section 4a), so someone from
+// outside, who can neither find such a conversation nor join it by its
+// link, does not write them either.
+func (s *Service) SetAbout(ctx context.Context, guest bool, room int64, name, description string) error {
+	if guest {
+		return ErrNotForGuests
+	}
 	name, description, err := checkAbout(name, description)
 	if err != nil {
 		return err
@@ -500,7 +509,10 @@ const pictureSide = 256
 
 // UploadPicture makes a picture someone sent a group's: decoded and made
 // small by the picture engine only (never decoded here), then kept.
-func (s *Service) UploadPicture(ctx context.Context, room int64, src io.Reader) error {
+func (s *Service) UploadPicture(ctx context.Context, guest bool, room int64, src io.Reader) error {
+	if guest {
+		return ErrNotForGuests
+	}
 	if s.d.Images == nil {
 		return ErrNoPictures
 	}
@@ -512,12 +524,15 @@ func (s *Service) UploadPicture(ctx context.Context, room int64, src io.Reader) 
 }
 
 // RemovePicture takes a group's picture away.
-func (s *Service) RemovePicture(ctx context.Context, room int64) error {
+func (s *Service) RemovePicture(ctx context.Context, guest bool, room int64) error {
+	if guest {
+		return ErrNotForGuests
+	}
 	return s.setPicture(ctx, room, "", nil)
 }
 
 // setPicture keeps a group's picture, made small already; nil takes it
-// away. Any member, as renaming.
+// away. Any member but a guest, as renaming (SetAbout says why).
 func (s *Service) setPicture(ctx context.Context, room int64, mime string, data []byte) error {
 	q := store.New(s.d.Pool)
 	r, err := q.TalkRoom(ctx, room)

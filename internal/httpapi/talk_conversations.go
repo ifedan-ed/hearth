@@ -171,13 +171,13 @@ func (s *Server) registerTalkConversations(need func() error) {
 			if err != nil {
 				return nil, err
 			}
-			return nil, s.talk.UploadPicture(ctx, in.Room, bytes.NewReader(data))
+			return nil, s.talk.UploadPicture(ctx, guestOf(ctx), in.Room, bytes.NewReader(data))
 		})
 
 	register(s, huma.Operation{OperationID: "talk-delete-picture", Method: http.MethodDelete, Path: "/talk/rooms/{room}/picture", Tags: tags,
 		Summary: "Take a group's picture away", DefaultStatus: 204}, TalkRoom,
 		func(ctx context.Context, in *talkRoomPath) (*empty, error) {
-			return nil, s.talk.RemovePicture(ctx, in.Room)
+			return nil, s.talk.RemovePicture(ctx, guestOf(ctx), in.Room)
 		})
 
 	register(s, huma.Operation{OperationID: "talk-picture", Method: http.MethodGet, Path: "/talk/pictures/{room}", Tags: tags,

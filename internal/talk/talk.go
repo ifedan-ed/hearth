@@ -146,11 +146,17 @@ var (
 	ErrBadMessage = fault.Invalid("talk_bad_message", "The message is not valid")
 	// ErrHeld: a person under a legal hold (O7) deletes no message;
 	// their sealed messages stay as they are.
-	ErrHeld         = fault.New(403, "legal_hold", "Your organisation keeps your messages: they cannot be deleted")
+	ErrHeld = fault.New(403, "legal_hold", "Your organisation keeps your messages: they cannot be deleted")
+	// ErrNotYours: an edit or a deletion names a message someone else
+	// wrote, or none.
+	ErrNotYours     = fault.New(403, "talk_not_yours", "Only your own messages can be changed")
 	ErrStale        = fault.Conflict("talk_stale_keys", "The chat's keys changed; send again")
 	ErrNoSealedCopy = fault.New(409, "talk_no_sealed_copy", "Open your messages with your passkey")
 	ErrNeedsTwo     = fault.New(403, "talk_needs_two_factor", "This sign-in did not use two-factor")
 	ErrNotAllowed   = fault.New(403, "talk_not_allowed", "Only the chat's owner can do that")
+	// ErrNotForGuests: a guest's account changes no group's name,
+	// description or picture.
+	ErrNotForGuests = fault.New(403, "talk_not_for_guests", "A guest cannot change that")
 	ErrBadMembers   = fault.Invalid("talk_bad_members", "Choose people to chat with")
 	ErrBadName      = fault.Invalid("talk_bad_name", "Name the chat (at most 200 characters)")
 	ErrCopilotOff   = fault.New(403, "talk_copilot_off", "Copilot is off in this chat")

@@ -32,9 +32,11 @@ import (
 // Guests take part in the chat itself, not its threads, reactions or
 // calls; they have no event stream and ask for what is new.
 
-// guestMessages is how many messages a guest may send in a minute: far
-// more than a person types, far fewer than a script.
-const guestMessages = 30
+// guestMessages is how many messages all of a room's guests together may
+// send in a minute: more than a lively chat's guests type, far fewer than
+// a script. Counted per room, not per guest: a link makes as many guests
+// as its holder asks for, so a count per guest bounds nothing.
+const guestMessages = 60
 
 // MaxGuestName bounds a guest's name, in characters.
 const MaxGuestName = 100
@@ -47,7 +49,8 @@ var (
 
 // guestAllow is the one control on a chat's link (as every public page's,
 // internal/publink): at most publink.Limit guests joining by one link in
-// its window, and guestMessages messages a minute from one guest.
+// its window, and guestMessages messages a minute from a room's guests
+// together (key "send:<room>").
 func (s *Service) guestAllow(ctx context.Context, key string) error {
 	l := publink.NewLimiter(s.d.KV, "talkguest")
 	if strings.HasPrefix(key, "send:") {
@@ -199,10 +202,41 @@ func displayName(display, username string) string {
 	return username
 }
 
-// GuestMessages is a page of the chat for its guest: the same pages a
-// member reads (no thread of their own to count).
+// GuestMessages is a page of the chat for its guest, as Messages pages it
+// (before a point, newest first, or after one, oldest first), but only
+// what a guest's page shows: written messages and their edits and
+// deletions (kinds 1 to 3). Reactions and notices never leave by a guest
+// route: a call's notice carries the call's media key (docs/talk-format.md,
+// "Calls"), which is for the room's members.
 func (s *Service) GuestMessages(ctx context.Context, g GuestOf, before, after int64, limit int) (Page, error) {
-	return s.Messages(ctx, 0, g.Room, before, after, limit)
+	q := store.New(s.d.Pool)
+	out := Page{Messages: []Message{}, Signers: []Signer{}}
+	// add takes one row more than the page holds as the sign of more.
+	add := func(i int, seq, sender int64, kind int16, ref int64, body []byte, at time.Time) {
+		if i == limit {
+			out.More = true
+			return
+		}
+		out.Messages = append(out.Messages, Message{Room: g.Room, Seq: seq, Sender: sender, Kind: kind, Ref: ref, At: at, Body: body})
+	}
+	if after >= 0 {
+		rows, err := q.TalkGuestMessagesAfter(ctx, store.TalkGuestMessagesAfterParams{RoomID: g.Room, Seq: after, Lim: int32(limit + 1)})
+		if err != nil {
+			return Page{}, err
+		}
+		for i, r := range rows {
+			add(i, r.Seq, r.SenderID, r.Kind, r.Ref, r.Body, r.CreatedAt)
+		}
+		return out, nil
+	}
+	rows, err := q.TalkGuestMessagesBefore(ctx, store.TalkGuestMessagesBeforeParams{RoomID: g.Room, Seq: before, Lim: int32(limit + 1)})
+	if err != nil {
+		return Page{}, err
+	}
+	for i, r := range rows {
+		add(i, r.Seq, r.SenderID, r.Kind, r.Ref, r.Body, r.CreatedAt)
+	}
+	return out, nil
 }
 
 // GuestSend writes a guest's message into their room: text, and a reply's
@@ -213,7 +247,7 @@ func (s *Service) GuestSend(ctx context.Context, g GuestOf, text string, reply *
 	if text == "" || len(client) != 16 {
 		return Sent{}, ErrBadMessage
 	}
-	if err := s.guestAllow(ctx, "send:"+strconv.FormatInt(g.ID, 10)); err != nil {
+	if err := s.guestAllow(ctx, "send:"+strconv.FormatInt(g.Room, 10)); err != nil {
 		return Sent{}, err
 	}
 	payload := map[string]any{"v": 1, "text": text, "from": g.Name, "guest": true}

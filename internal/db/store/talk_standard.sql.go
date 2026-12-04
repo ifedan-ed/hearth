@@ -34,7 +34,6 @@ func (q *Queries) TalkClearWords(ctx context.Context, arg TalkClearWordsParams) 
 }
 
 const talkGuestAdd = `-- name: TalkGuestAdd :one
-
 INSERT INTO talk_guests (room_id, name, token_hash, link) VALUES ($1, $2, $3, $4) RETURNING id, created_at
 `
 
@@ -50,7 +49,6 @@ type TalkGuestAddRow struct {
 	CreatedAt time.Time
 }
 
-// Guests by a link (guests.go).
 func (q *Queries) TalkGuestAdd(ctx context.Context, arg TalkGuestAddParams) (TalkGuestAddRow, error) {
 	row := q.db.QueryRow(ctx, talkGuestAdd,
 		arg.RoomID,
@@ -90,6 +88,106 @@ func (q *Queries) TalkGuestByToken(ctx context.Context, tokenHash []byte) (TalkG
 		&i.Description,
 	)
 	return i, err
+}
+
+const talkGuestMessagesAfter = `-- name: TalkGuestMessagesAfter :many
+SELECT seq, sender_id, kind, ref, body, created_at FROM talk_messages
+WHERE room_id = $1 AND seq > $2 AND kind IN (1, 2, 3) AND NOT (kind = 1 AND ref > 0) ORDER BY seq LIMIT $3
+`
+
+type TalkGuestMessagesAfterParams struct {
+	RoomID int64
+	Seq    int64
+	Lim    int32
+}
+
+type TalkGuestMessagesAfterRow struct {
+	Seq       int64
+	SenderID  int64
+	Kind      int16
+	Ref       int64
+	Body      []byte
+	CreatedAt time.Time
+}
+
+func (q *Queries) TalkGuestMessagesAfter(ctx context.Context, arg TalkGuestMessagesAfterParams) ([]TalkGuestMessagesAfterRow, error) {
+	rows, err := q.db.Query(ctx, talkGuestMessagesAfter, arg.RoomID, arg.Seq, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkGuestMessagesAfterRow{}
+	for rows.Next() {
+		var i TalkGuestMessagesAfterRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.SenderID,
+			&i.Kind,
+			&i.Ref,
+			&i.Body,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const talkGuestMessagesBefore = `-- name: TalkGuestMessagesBefore :many
+
+SELECT seq, sender_id, kind, ref, body, created_at FROM talk_messages
+WHERE room_id = $1 AND seq < $2 AND kind IN (1, 2, 3) AND NOT (kind = 1 AND ref > 0) ORDER BY seq DESC LIMIT $3
+`
+
+type TalkGuestMessagesBeforeParams struct {
+	RoomID int64
+	Seq    int64
+	Lim    int32
+}
+
+type TalkGuestMessagesBeforeRow struct {
+	Seq       int64
+	SenderID  int64
+	Kind      int16
+	Ref       int64
+	Body      []byte
+	CreatedAt time.Time
+}
+
+// Guests by a link (guests.go).
+// A guest's pages of the chat, as TalkMessagesBefore and TalkMessagesAfter
+// page it (one range of the primary key, replies in threads left out),
+// but only written messages and their edits and deletions: a reaction or
+// a notice (a call's carries its media key) is never read out to a guest.
+func (q *Queries) TalkGuestMessagesBefore(ctx context.Context, arg TalkGuestMessagesBeforeParams) ([]TalkGuestMessagesBeforeRow, error) {
+	rows, err := q.db.Query(ctx, talkGuestMessagesBefore, arg.RoomID, arg.Seq, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkGuestMessagesBeforeRow{}
+	for rows.Next() {
+		var i TalkGuestMessagesBeforeRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.SenderID,
+			&i.Kind,
+			&i.Ref,
+			&i.Body,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const talkGuestNames = `-- name: TalkGuestNames :many

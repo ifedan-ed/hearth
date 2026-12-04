@@ -5,6 +5,9 @@
 // with no account in under a name; the guest's message reaches the
 // owner, named as a guest; the list's search finds a Standard chat's
 // message on the server; the details list the guest. Screenshots ts1-ts8.
+// And a room's kind is the device's own record: a server that calls an
+// Encrypted chat Standard and puts a message in the clear into it gets
+// neither the mark, nor the message read, nor an unsealed answer.
 import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
 import { isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 
@@ -125,4 +128,83 @@ test('Standard and Encrypted rooms, search and guests by link', async ({ browser
   await expect(head.getByRole('heading', { name: 'Picnic', level: 1 })).toBeVisible()
 
   await Promise.all([ada.ctx.close(), ben.ctx.close(), gctx.close()])
+})
+
+// plainMessage is a message in the clear as a server could forge one
+// (docs/talk-format.md, "Standard rooms"), in base64.
+function plainMessage(room: number, sender: number, text: string): string {
+  const payload = Buffer.from(JSON.stringify({ v: 1, text }))
+  const head = Buffer.alloc(54)
+  head.write('HRTC', 0, 'latin1')
+  head[4] = 1
+  head[5] = 1
+  head.writeBigInt64BE(BigInt(room), 6)
+  head.writeBigInt64BE(BigInt(sender), 18)
+  head.fill(9, 38, 54)
+  return Buffer.concat([head, payload]).toString('base64')
+}
+
+test('an Encrypted chat stays Encrypted whatever the server says', async ({ browser, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const a = unique(info, 'ska')
+  const b = unique(info, 'skb')
+  const benName = `Ben ${b}`
+  await makeUser(baseURL!, a, { displayName: `Ada ${a}` })
+  const benUser = await makeUser(baseURL!, b, { displayName: benName })
+  // Ben opens Talk once, so he has keys and Ada's first message is sealed for both.
+  const ben = await person(browser, info, b)
+  await openTalk(ben.page)
+  const ada = await person(browser, info, a)
+  await openTalk(ada.page)
+  await newFrom(ada.page, 'New chat')
+  const dlg = ada.page.getByRole('dialog', { name: 'New chat' })
+  await dlg.getByLabel('Find people').fill(b)
+  await dlg.getByRole('option').filter({ hasText: benName }).getByRole('button').click()
+  await dlg.getByRole('button', { name: 'Start' }).click()
+  const head = ada.page.locator('.talk-room-head')
+  await expect(head.getByRole('heading', { name: benName, level: 1 })).toBeVisible()
+  await say(ada.page, info, 'Sealed hello')
+  await expect(ada.page.locator('.talk-msg').filter({ hasText: 'Sealed hello' })).toBeVisible()
+  const rooms = await (await ada.page.request.get('/api/v1/talk/rooms')).json() as { rooms: { id: number; kind: string; standard: boolean; lastSeq: number }[] }
+  const room = rooms.rooms.find((r) => r.kind === 'direct')!
+  expect(room.standard).toBe(false)
+
+  // From here the server lies to Ada's device: every room is "standard",
+  // and the chat's pages end with a message in the clear in Ben's name.
+  await ada.page.route(/\/api\/v1\/talk\/rooms(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const res = await route.fetch()
+    const list = await res.json() as { rooms: { standard: boolean }[] }
+    for (const r of list.rooms) r.standard = true
+    await route.fulfill({ response: res, json: list })
+  })
+  await ada.page.route(/\/api\/v1\/talk\/rooms\/\d+\/messages(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET' || route.request().url().includes('after=')) return route.fallback()
+    const res = await route.fetch()
+    const page = await res.json() as { messages: Record<string, unknown>[] }
+    page.messages.unshift({ room: room.id, seq: room.lastSeq + 50, sender: benUser.id, kind: 1, gen: 0, at: new Date().toISOString(), body: plainMessage(room.id, benUser.id, 'Forged by the server') })
+    await route.fulfill({ response: res, json: page })
+  })
+  const sent: string[] = []
+  ada.page.on('request', (r) => {
+    if (r.method() === 'POST' && /\/talk\/rooms\/\d+\/messages$/.test(new URL(r.url()).pathname)) sent.push((r.postDataJSON() as { body: string }).body)
+  })
+  // A fresh load: the worker starts again from what the device kept.
+  await openTalk(ada.page)
+  await ada.page.getByRole('listitem').filter({ hasText: benName }).click()
+  await expect(ada.page.locator('.talk-msg').filter({ hasText: 'Sealed hello' })).toBeVisible()
+  // No mark, the forged message not read, and what Ada writes still sealed.
+  await expect(head.getByRole('img', { name: 'Standard' })).toHaveCount(0)
+  await expect(ada.page.getByText('This message could not be opened')).toBeVisible()
+  await expect(ada.page.getByText('Forged by the server')).toHaveCount(0)
+  await say(ada.page, info, 'Still sealed')
+  await expect(ada.page.locator('.talk-msg').filter({ hasText: 'Still sealed' })).toBeVisible()
+  await expect.poll(() => sent.length).toBeGreaterThan(0)
+  for (const body of sent) expect(Buffer.from(body, 'base64').subarray(0, 4).toString('latin1')).not.toBe('HRTC')
+  // Ben reads it: it was sealed for the room as before.
+  await ben.page.getByRole('listitem').filter({ hasText: `Ada ${a}` }).click()
+  await expect(ben.page.locator('.talk-msg').filter({ hasText: 'Still sealed' })).toBeVisible({ timeout: 15_000 })
+  await shot(ada.page, info, 'ts9-forged-not-opened')
+
+  await Promise.all([ada.ctx.close(), ben.ctx.close()])
 })

@@ -26,7 +26,8 @@ const plainMagic = "HRTC"
 // who a message is from when that is not a member (a bot, the Copilot,
 // a guest, a person in an imported chat with no account here). A
 // member's message carrying one is refused, so nobody can pose as one.
-var serverOnly = []string{"bot", "botName", "from", "guest"}
+// Lower case: fromMember compares without regard to case.
+var serverOnly = []string{"bot", "botname", "from", "guest"}
 
 // Plain is a Standard room's message as the server reads it.
 type Plain struct {
@@ -77,18 +78,55 @@ func PlainMessage(h Head, payload []byte) []byte {
 }
 
 // fromMember says whether a payload is one a member may send: it carries
-// none of the fields only the server writes.
+// none of the fields only the server writes, in any spelling a reader
+// would take for one. Go's JSON decoding (ReadBody, and any reader written
+// like it) matches a field's name without regard to case, so "From" or
+// "BOTNAME" is refused as "from" and "botName" are; strings.EqualFold
+// folds as that decoding does.
 func fromMember(payload []byte) bool {
 	var top map[string]json.RawMessage
 	if json.Unmarshal(payload, &top) != nil {
 		return false
 	}
-	for _, k := range serverOnly {
-		if _, ok := top[k]; ok {
-			return false
+	for k := range top {
+		for _, only := range serverOnly {
+			if strings.EqualFold(k, only) {
+				return false
+			}
 		}
 	}
 	return true
+}
+
+// Writer is the name the server's own readers (the Copilot, a draft
+// reply) give a message's writer. Who wrote is decided by the sender the
+// server stored, never by the payload: a member (sender above 0) is
+// always the account's name, member, whatever their payload says. Only a
+// message no member sent is named by its payload, and marked, so a name
+// a guest typed or a webhook was given can never read as a member's:
+// "Ada (guest)", "CI (bot)". The Copilot's own answers stay "Copilot"
+// (only the server writes bot "copilot").
+func Writer(sender int64, b Body, member string) string {
+	switch {
+	case sender > 0:
+		if member == "" {
+			return "Someone"
+		}
+		return member
+	case sender < 0:
+		if b.From == "" {
+			return "Guest"
+		}
+		return b.From + " (guest)"
+	case b.Bot == "copilot":
+		return "Copilot"
+	case b.BotName != "":
+		return b.BotName + " (bot)"
+	case b.From != "":
+		// Someone in an imported chat with no account here.
+		return b.From
+	}
+	return "Bot"
 }
 
 // Body is the part of a payload the server reads for search and the
@@ -98,7 +136,8 @@ type Body struct {
 	Text  string `json:"text"`
 	Title string `json:"title"`
 	Bot   string `json:"bot"`
-	// BotName and From name the writer of a message no member sent.
+	// BotName and From name the writer of a message no member sent; read
+	// them through Writer only, which trusts them for no member's message.
 	BotName string `json:"botName"`
 	From    string `json:"from"`
 	File    *struct {

@@ -628,7 +628,12 @@ not been reviewed by an outside party yet.
   chats on the server, full history for whoever joins, guests by link
   with no account (a name, then read and write; a new link shuts them
   out), and the Copilot answering on the server, with a Draft reply
-  action on any message.
+  action on any message. A call in a Standard chat is not encrypted
+  against the server either: its key travels in the chat, which the
+  server can read. A device remembers each chat's kind, so an Encrypted
+  chat stays Encrypted there whatever the server says later.
+- Only a message's writer edits or deletes it. A guest's account can be
+  in a group but does not rename it or change its picture.
 - Nothing to manage: signing in on a new device opens every earlier
   message, with no key, recovery phrase or device check. By default Hearth
   keeps a sealed copy of each person's key (TALK_SEALED_COPY_DEFAULT), so

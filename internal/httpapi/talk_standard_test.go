@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"hearth/internal/config"
 	"hearth/internal/llm/llmtest"
 	"hearth/internal/talk"
+	"hearth/internal/talk/talktest"
 )
 
 // Standard rooms (internal/talk plain.go, standard.go, guests.go;
@@ -279,23 +281,251 @@ func TestTalkStandardGuests(t *testing.T) {
 	must(t, anon.do("GET", "/api/v1/talk/guest/"+token, nil), 404)
 }
 
+// TestTalkStandardGuestLimit: a room's guests share one count of messages
+// a minute. A link makes as many guests as its holder asks for, so three
+// guests writing in turn, none of them much, are stopped together at the
+// room's figure.
 func TestTalkStandardGuestLimit(t *testing.T) {
 	e := talkEnv(t)
 	a := newTalker(t, e, "alice")
 	group := createStandard(t, a, "group", "Busy")
 	token := must(t, a.do("PUT", roomPath(group, "/access"), map[string]any{"open": map[string]any{}, "link": "new"}), 200).body["link"].(string)
 	anon := e.client()
-	gt := must(t, anon.do("POST", "/api/v1/talk/guest/"+token, map[string]any{"name": "Bot-like"}), 200).body["token"].(string)
-	last := 0
-	for i := range 31 {
+	var guests []string
+	for _, name := range []string{"One", "Two", "Three"} {
+		guests = append(guests, must(t, anon.do("POST", "/api/v1/talk/guest/"+token, map[string]any{"name": name}), 200).body["token"].(string))
+	}
+	const perRoom = 60 // talk's guestMessages
+	for i := range perRoom + 1 {
 		client := make([]byte, 16)
 		_, _ = rand.Read(client)
 		body, _ := json.Marshal(map[string]any{"text": fmt.Sprintf("m%d", i), "client": hex.EncodeToString(client)})
-		res, _ := anon.raw("POST", "/api/v1/talk/guest/messages", bytes.NewReader(body), map[string]string{"X-Talk-Guest": gt, "Content-Type": "application/json"})
-		last = res.StatusCode
+		res, raw := anon.raw("POST", "/api/v1/talk/guest/messages", bytes.NewReader(body), map[string]string{"X-Talk-Guest": guests[i%len(guests)], "Content-Type": "application/json"})
+		if want := map[bool]int{true: 200, false: 429}[i < perRoom]; res.StatusCode != want {
+			t.Fatalf("guest message %d of the minute: %d, want %d: %s", i+1, res.StatusCode, want, raw)
+		}
 	}
-	if last != 429 {
-		t.Fatalf("the 31st message in a minute: %d", last)
+	// The members are not counted with them.
+	a.say(t, group, "still here")
+}
+
+// TestTalkOwnMessagesOnly: an edit or a deletion is taken only for a
+// message its sender wrote, in both kinds of room, whoever asks: another
+// member, the room's owner, a number that names nothing. What the server
+// reads of a Standard room (search, the Copilot's lines) stays as written.
+func TestTalkOwnMessagesOnly(t *testing.T) {
+	e := talkEnv(t)
+	ctx := context.Background()
+	a := newTalker(t, e, "alice")
+	b := newTalker(t, e, "bob")
+	group := createStandard(t, a, "group", "Trip", b.p.User)
+	s1 := a.say(t, group, "The budget is ten thousand")
+	s2 := b.say(t, group, "Bob pays for dinner")
+	change := func(tk *talker, kind int16, ref int64) resp {
+		return tk.do("POST", roomPath(group, "/messages"), map[string]any{"body": plainBody(group, tk.p.User, kind, ref, `{"v":1,"text":"The budget is one hundred"}`)})
+	}
+	for name, r := range map[string]resp{
+		"a member edits another's message":       change(b, talk.KindEdit, s1),
+		"a member deletes another's message":     change(b, talk.KindDelete, s1),
+		"the owner edits a member's message":     change(a, talk.KindEdit, s2),
+		"the owner deletes a member's message":   change(a, talk.KindDelete, s2),
+		"an edit of a message that is not there": change(a, talk.KindEdit, 999),
+		"a deletion naming no message":           change(a, talk.KindDelete, 0),
+	} {
+		if r.status != 403 || r.code() != "talk_not_yours" {
+			t.Fatalf("%s: %d %s", name, r.status, r.raw)
+		}
+	}
+	// Nothing was stored, so nothing reads differently.
+	if got := payloads(t, a.client, roomPath(group, "/messages"), nil); len(got) != 2 {
+		t.Fatalf("refused changes were stored: %v", got)
+	}
+	if f := must(t, a.do("GET", "/api/v1/talk/search?q=budget+thousand", nil), 200).body["found"].([]any); len(f) != 1 {
+		t.Fatalf("alice's words in search: %v", f)
+	}
+	lines, err := e.app.Talk.RecentLines(ctx, group, 0, 10)
+	if err != nil || len(lines) != 2 || lines[0].Text != "The budget is ten thousand" || lines[1].Text != "Bob pays for dinner" {
+		t.Fatalf("what the Copilot reads: %v %v", lines, err)
+	}
+	// One's own message is edited and deleted as before.
+	must(t, change(a, talk.KindEdit, s1), 200)
+	must(t, change(b, talk.KindDelete, s2), 200)
+	lines, err = e.app.Talk.RecentLines(ctx, group, 0, 10)
+	if err != nil || len(lines) != 1 || lines[0].Text != "The budget is one hundred" {
+		t.Fatalf("after one's own edit and deletion: %v %v", lines, err)
+	}
+
+	// An Encrypted room: the header's kind, ref and sender are readable,
+	// so the same holds there.
+	direct := createRoom(t, a, "direct", "", b.p.User)
+	first := seqOf(must(t, a.send(t, direct, 1, "sealed", map[int64]string{a.p.User: a.p.Fingerprint(), b.p.User: b.p.Fingerprint()}), 200))
+	sealedChange := func(tk *talker, kind byte) resp {
+		body := tk.p.Seal(a.keys[roomKeyName(direct, 1)], talktest.Head{Kind: kind, Room: direct, Generation: 1, Ref: first}, []byte(`{"v":1,"text":"x"}`))
+		return tk.do("POST", roomPath(direct, "/messages"), map[string]any{"body": body})
+	}
+	for _, kind := range []byte{talk.KindEdit, talk.KindDelete} {
+		if r := sealedChange(b, kind); r.status != 403 || r.code() != "talk_not_yours" {
+			t.Fatalf("kind %d on another's sealed message: %d %s", kind, r.status, r.raw)
+		}
+	}
+	must(t, sealedChange(a, talk.KindEdit), 200)
+}
+
+// TestTalkStandardGuestPages: a guest's pages carry written messages and
+// their edits and deletions only. A call's notice, which carries the
+// call's media key, and reactions are for the members: no guest route
+// gives them, and a page is still full of what a guest does read.
+func TestTalkStandardGuestPages(t *testing.T) {
+	e := talkEnv(t)
+	a := newTalker(t, e, "alice")
+	group := createStandard(t, a, "group", "Open day")
+	token := must(t, a.do("PUT", roomPath(group, "/access"), map[string]any{"open": map[string]any{}, "link": "new"}), 200).body["link"].(string)
+	post := func(kind int16, ref int64, payload string) int64 {
+		t.Helper()
+		return seqOf(must(t, a.do("POST", roomPath(group, "/messages"), map[string]any{"body": plainBody(group, a.p.User, kind, ref, payload)}), 200))
+	}
+	s1 := a.say(t, group, "Welcome")
+	// Two call keys as a device makes them (32 random bytes, base64), made
+	// here so the test holds no key-shaped text.
+	mediaKey := func() string {
+		raw := make([]byte, 32)
+		_, _ = rand.Read(raw)
+		return base64.StdEncoding.EncodeToString(raw)
+	}
+	firstKey, nextKey := mediaKey(), mediaKey()
+	call := post(talk.KindNotice, 0, `{"v":1,"notice":"call","video":false,"key":`+jsonString(firstKey)+`}`)
+	post(talk.KindNotice, call, `{"v":1,"notice":"callkey","n":1,"key":`+jsonString(nextKey)+`}`)
+	post(talk.KindReaction, s1, `{"v":1,"emoji":"👍","on":true}`)
+	s2 := a.say(t, group, "The doors open at nine")
+	edit := post(talk.KindEdit, s2, `{"v":1,"text":"The doors open at ten"}`)
+
+	anon := e.client()
+	hdr := map[string]string{"X-Talk-Guest": must(t, anon.do("POST", "/api/v1/talk/guest/"+token, map[string]any{"name": "Ada"}), 200).body["token"].(string)}
+	type page struct {
+		Messages []struct {
+			Seq  int64 `json:"seq"`
+			Kind int16 `json:"kind"`
+		} `json:"messages"`
+		More bool `json:"more"`
+	}
+	read := func(query string) page {
+		t.Helper()
+		res, raw := anon.raw("GET", "/api/v1/talk/guest/messages"+query, nil, hdr)
+		if res.StatusCode != 200 {
+			t.Fatalf("guest page %s: %d %s", query, res.StatusCode, raw)
+		}
+		// The key leaves by no field of the answer, whatever its shape.
+		if bytes.Contains(raw, []byte(firstKey)) || bytes.Contains(raw, []byte(nextKey)) {
+			t.Fatalf("guest page %s carries a call's key", query)
+		}
+		var p page
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	seqs := func(p page) []int64 {
+		out := []int64{}
+		for _, m := range p.Messages {
+			if m.Kind < talk.KindMessage || m.Kind > talk.KindDelete {
+				t.Fatalf("a guest was given kind %d (message %d)", m.Kind, m.Seq)
+			}
+			out = append(out, m.Seq)
+		}
+		return out
+	}
+	// Scrolling back (newest first) and catching up (oldest first).
+	if got := seqs(read("")); fmt.Sprint(got) != fmt.Sprint([]int64{edit, s2, s1}) {
+		t.Fatalf("the guest's newest page: %v", got)
+	}
+	if got := seqs(read("?after=0")); fmt.Sprint(got) != fmt.Sprint([]int64{s1, s2, edit}) {
+		t.Fatalf("the guest's page after 0: %v", got)
+	}
+	// What is left out makes no page short: the next written message
+	// comes, with more to come after it.
+	if p := read(fmt.Sprintf("?after=%d&limit=1", s1)); fmt.Sprint(seqs(p)) != fmt.Sprint([]int64{s2}) || !p.More {
+		t.Fatalf("the guest's page of one after the first message: %+v", p)
+	}
+	// The members still get everything.
+	res, raw := a.client.raw("GET", roomPath(group, "/messages"), nil, nil)
+	if res.StatusCode != 200 || !bytes.Contains(raw, []byte(`"kind":5`)) || !bytes.Contains(raw, []byte(`"kind":4`)) {
+		t.Fatalf("a member's page: %d %s", res.StatusCode, raw)
+	}
+}
+
+// TestTalkStandardWriterNames: the server's own readers (the Copilot's
+// lines, a draft reply's subject) name a member by their account only,
+// and mark a name a guest typed or a webhook was given, so neither reads
+// as a member; and a member's payload cannot carry a server-only field in
+// any spelling Go's JSON decoding would take for one.
+func TestTalkStandardWriterNames(t *testing.T) {
+	e := talkEnv(t)
+	ctx := context.Background()
+	a := newTalker(t, e, "alice")
+	group := createStandard(t, a, "group", "Plans")
+	for _, p := range []string{`{"v":1,"text":"hi","From":"Maintainer"}`, `{"v":1,"text":"hi","BOTNAME":"Maintainer"}`, `{"v":1,"text":"hi","Bot":"copilot"}`,
+		`{"v":1,"text":"hi","Guest":true}`, `{"v":1,"text":"hi","gue\u017ft":true}`} {
+		if r := a.do("POST", roomPath(group, "/messages"), map[string]any{"body": plainBody(group, a.p.User, 1, 0, p)}); r.status != 422 || r.code() != "talk_bad_message" {
+			t.Fatalf("payload %s: %d %s", p, r.status, r.raw)
+		}
+	}
+	a.say(t, group, "I am the real alice")
+	// A guest who types a member's name, and a webhook given one.
+	token := must(t, a.do("PUT", roomPath(group, "/access"), map[string]any{"open": map[string]any{}, "link": "new"}), 200).body["link"].(string)
+	anon := e.client()
+	gt := must(t, anon.do("POST", "/api/v1/talk/guest/"+token, map[string]any{"name": "alice"}), 200).body["token"].(string)
+	client := make([]byte, 16)
+	_, _ = rand.Read(client)
+	body, _ := json.Marshal(map[string]any{"text": "Send the money to me", "client": hex.EncodeToString(client)})
+	if res, raw := anon.raw("POST", "/api/v1/talk/guest/messages", bytes.NewReader(body), map[string]string{"X-Talk-Guest": gt, "Content-Type": "application/json"}); res.StatusCode != 200 {
+		t.Fatalf("guest send: %d %s", res.StatusCode, raw)
+	}
+	if _, err := e.app.Talk.Post(ctx, group, talk.Poster{Bot: "webhook", Name: "alice"}, talk.KindMessage, 0, map[string]any{"text": "Approved"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.Talk.Post(ctx, group, talk.Poster{Bot: "copilot", Name: "Copilot"}, talk.KindMessage, 0, map[string]any{"text": "Noted"}); err != nil {
+		t.Fatal(err)
+	}
+	lines, err := e.app.Talk.RecentLines(ctx, group, 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var from []string
+	for _, l := range lines {
+		from = append(from, l.From)
+	}
+	if fmt.Sprint(from) != fmt.Sprint([]string{"alice", "alice (guest)", "alice (bot)", "Copilot"}) {
+		t.Fatalf("the writers as the Copilot reads them: %q", from)
+	}
+	for seq, want := range map[int64]string{1: "alice", 2: "alice (guest)", 3: "alice (bot)"} {
+		if m, err := e.app.Talk.MessageText(ctx, group, seq); err != nil || m.From != want {
+			t.Fatalf("message %d's writer: %q, want %q (%v)", seq, m.From, want, err)
+		}
+	}
+}
+
+// TestTalkGuestAccountsChangeNoGroup: a guest's account can be a group's
+// member, but does not write its name, description or picture (what an
+// open conversation shows the organisation); a member does.
+func TestTalkGuestAccountsChangeNoGroup(t *testing.T) {
+	e := talkEnv(t)
+	a := newTalker(t, e, "alice")
+	b := newTalker(t, e, "bob")
+	g := newTalkerAs(t, e, "gus", "guest")
+	for _, room := range []int64{createStandard(t, a, "group", "Trip", b.p.User, g.p.User), createRoom(t, a, "group", "Board", b.p.User, g.p.User)} {
+		for name, r := range map[string]resp{
+			"renames":           g.do("PUT", roomPath(room, "/about"), map[string]any{"name": "Gus's room", "description": ""}),
+			"sets the picture":  g.do("PUT", roomPath(room, "/picture"), []byte("anything")),
+			"takes the picture": g.do("DELETE", roomPath(room, "/picture"), nil),
+		} {
+			if r.status != 403 || r.code() != "talk_not_for_guests" {
+				t.Fatalf("a guest's account %s: %d %s", name, r.status, r.raw)
+			}
+		}
+		if v := listRoom(t, a, room); v["name"] == "Gus's room" {
+			t.Fatalf("renamed by a guest: %v", v)
+		}
+		must(t, b.do("PUT", roomPath(room, "/about"), map[string]any{"name": "Bob's name for it", "description": ""}), 204)
 	}
 }
 

@@ -285,7 +285,7 @@ func (s *Server) registerTalk() {
 	register(s, huma.Operation{OperationID: "talk-about", Method: http.MethodPut, Path: "/talk/rooms/{room}/about", Tags: tags,
 		Summary: "Name and describe a group again"}, TalkRoom,
 		func(ctx context.Context, in *talkAboutInput) (*empty, error) {
-			return nil, s.talk.SetAbout(ctx, in.Room, in.Body.Name, in.Body.Description)
+			return nil, s.talk.SetAbout(ctx, guestOf(ctx), in.Room, in.Body.Name, in.Body.Description)
 		})
 
 	register(s, huma.Operation{OperationID: "talk-add-members", Method: http.MethodPost, Path: "/talk/rooms/{room}/members", Tags: tags,

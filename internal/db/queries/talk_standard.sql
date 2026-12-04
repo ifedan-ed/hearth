@@ -48,6 +48,18 @@ SELECT id, username, display_name FROM users WHERE id = ANY(@ids::bigint[]);
 
 -- Guests by a link (guests.go).
 
+-- A guest's pages of the chat, as TalkMessagesBefore and TalkMessagesAfter
+-- page it (one range of the primary key, replies in threads left out),
+-- but only written messages and their edits and deletions: a reaction or
+-- a notice (a call's carries its media key) is never read out to a guest.
+-- name: TalkGuestMessagesBefore :many
+SELECT seq, sender_id, kind, ref, body, created_at FROM talk_messages
+WHERE room_id = @room_id AND seq < @seq AND kind IN (1, 2, 3) AND NOT (kind = 1 AND ref > 0) ORDER BY seq DESC LIMIT @lim;
+
+-- name: TalkGuestMessagesAfter :many
+SELECT seq, sender_id, kind, ref, body, created_at FROM talk_messages
+WHERE room_id = @room_id AND seq > @seq AND kind IN (1, 2, 3) AND NOT (kind = 1 AND ref > 0) ORDER BY seq LIMIT @lim;
+
 -- name: TalkGuestAdd :one
 INSERT INTO talk_guests (room_id, name, token_hash, link) VALUES ($1, $2, $3, $4) RETURNING id, created_at;
 

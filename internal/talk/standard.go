@@ -147,7 +147,11 @@ func (s *Service) RecentLines(ctx context.Context, room, upto int64, limit int) 
 	if err != nil {
 		return nil, err
 	}
-	gone, edited := map[int64]bool{}, map[int64]string{}
+	// A deletion or an edit counts only from the message's own writer
+	// (TalkSend stores no other; held here too, so nothing read to the
+	// Copilot depends on that alone): kept by the message and its sender.
+	type by struct{ seq, sender int64 }
+	gone, edited := map[by]bool{}, map[by]string{}
 	var ids []int64
 	type line struct {
 		seq, sender int64
@@ -163,17 +167,18 @@ func (s *Service) RecentLines(ctx context.Context, room, upto int64, limit int) 
 		b := ReadBody(pl.Payload)
 		switch r.Kind {
 		case KindDelete:
-			gone[r.Ref] = true
+			gone[by{r.Ref, r.SenderID}] = true
 		case KindEdit:
 			// Newest first: the first edit seen is the last made.
-			if _, ok := edited[r.Ref]; !ok {
-				edited[r.Ref] = b.Text
+			if _, ok := edited[by{r.Ref, r.SenderID}]; !ok {
+				edited[by{r.Ref, r.SenderID}] = b.Text
 			}
 		default:
-			if gone[r.Seq] || len(kept) == limit {
+			own := by{r.Seq, r.SenderID}
+			if gone[own] || len(kept) == limit {
 				continue
 			}
-			if t, ok := edited[r.Seq]; ok {
+			if t, ok := edited[own]; ok {
 				b.Text = t
 			}
 			kept = append(kept, line{r.Seq, r.SenderID, r.CreatedAt, b})
@@ -195,15 +200,7 @@ func (s *Service) RecentLines(ctx context.Context, room, upto int64, limit int) 
 	out := make([]ChatLine, 0, len(kept))
 	for i := len(kept) - 1; i >= 0; i-- {
 		l := kept[i]
-		from := names[l.sender]
-		switch {
-		case l.b.BotName != "":
-			from = l.b.BotName
-		case l.b.From != "":
-			from = l.b.From
-		case from == "":
-			from = "Someone"
-		}
+		from := Writer(l.sender, l.b, names[l.sender])
 		text := strings.TrimSpace(strings.Join([]string{l.b.Title, l.b.Text}, " "))
 		if text == "" {
 			if w := Words(KindMessage, mustJSON(l.b)); w != nil {
@@ -239,7 +236,7 @@ func mustJSON(v any) []byte {
 }
 
 // MessageText is one Standard room message's text and its writer's name
-// (a draft reply's subject).
+// as Writer gives it (a draft reply's subject).
 func (s *Service) MessageText(ctx context.Context, room, seq int64) (ChatLine, error) {
 	q := store.New(s.d.Pool)
 	r, err := q.TalkMessageAt(ctx, store.TalkMessageAtParams{RoomID: room, Seq: seq})
@@ -254,20 +251,17 @@ func (s *Service) MessageText(ctx context.Context, room, seq int64) (ChatLine, e
 		return ChatLine{}, ErrNotStandard
 	}
 	b := ReadBody(pl.Payload)
-	from := b.BotName
-	if from == "" {
-		from = b.From
-	}
-	if from == "" && r.SenderID > 0 {
+	member := ""
+	if r.SenderID > 0 {
 		people, err := q.TalkNames(ctx, []int64{r.SenderID})
 		if err != nil {
 			return ChatLine{}, err
 		}
 		if len(people) == 1 {
-			from = displayName(people[0].DisplayName, people[0].Username)
+			member = displayName(people[0].DisplayName, people[0].Username)
 		}
 	}
-	return ChatLine{From: from, At: r.CreatedAt, Text: b.Text}, nil
+	return ChatLine{From: Writer(r.SenderID, b, member), At: r.CreatedAt, Text: b.Text}, nil
 }
 
 // The Copilot in a Standard room. The server can read the chat, so it

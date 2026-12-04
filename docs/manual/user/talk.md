@@ -186,6 +186,10 @@ you can Edit, Change time, Send now or Delete each one.
 
 Select Call for a voice call, or Video call, in the chat's header.
 
+> Note: In a Standard chat the server can read a call's key, as it can
+> read the chat's messages. For a call that the server cannot open, call
+> from an Encrypted chat.
+
 The others' Hearth rings on whatever screen they have open, with a
 browser notification when the tab is in the background and a
 notification under the bell. They select Answer or Decline.

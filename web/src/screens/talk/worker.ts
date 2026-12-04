@@ -19,7 +19,8 @@ import init, { WasmTalk, talkPrfUnwrap, talkPrfWrap } from '../../crypt/pkg/hear
 import wasmUrl from '../../crypt/pkg/hearth_crypt_wasm_bg.wasm?url'
 
 import type { Rich } from './media/types'
-import { isPlain, plainOpen, plainSeal } from './plain'
+import { Kinds } from './kinds'
+import { isPlain } from './plain'
 
 const ready = init({ module_or_path: wasmUrl })
 
@@ -54,6 +55,12 @@ const remembered = new Map<string, string>()
 export type CallKey = { raw: Uint8Array; n: number }
 const callKeys = new Map<string, CallKey>()
 const pendingCall = new Map<string, CallKey>()
+// kinds: each room's kind as this device knows it (kinds.ts), never the
+// server's word of the moment. Kept in the keystore's kv as "kind/<room>"
+// (true: Standard); a room with keys in roomkeys is Encrypted whatever
+// that says.
+const kinds = new Kinds()
+const kindKey = (room: number) => `kind/${room}`
 
 function b64(s: string): Uint8Array {
   return Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
@@ -114,6 +121,7 @@ async function unseal(key: CryptoKey, s: Sealed): Promise<Uint8Array> {
 // wipe forgets everything this browser kept of Talk.
 async function wipe() {
   remembered.clear()
+  kinds.clear()
   callKeys.clear()
   pendingCall.clear()
   ring?.free()
@@ -161,10 +169,11 @@ async function credHash(id: string): Promise<string> {
   return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)))
 }
 
-// sealAs writes a message as the person: in the clear in a Standard room
-// (generation 0), sealed by the core otherwise.
+// sealAs writes a message as the person: in the clear (generation 0) only
+// in a room this device knows as Standard, where kinds.seal refuses any
+// other; sealed by the core otherwise.
 function sealAs(kind: number, room: number, gen: number, ref: number, client: Uint8Array, payload: unknown): Uint8Array {
-  if (gen === 0) return plainSeal({ kind, room, sender: device!.user, ref, client }, payload)
+  if (gen === 0) return kinds.seal({ kind, room, sender: device!.user, ref, client }, payload)
   return need().seal(kind, room, gen, ref, client, enc.encode(JSON.stringify(payload)))
 }
 
@@ -187,6 +196,10 @@ const calls = {
       unlock.fill(0)
       for (const id of dev.identities) r.addSigner(a.user, id.pgen, id.public.subarray(5 + 1216))
       const [keys, signers] = await Promise.all([all<Sealed>('roomkeys'), all<SignerRec>('signers')])
+      const kv = await store('kv')
+      const kept = IDBKeyRange.bound('kind/', 'kind0', false, true)
+      const [rooms, std] = await Promise.all([req(kv.getAllKeys(kept)), req(kv.getAll(kept))])
+      rooms.forEach((k, i) => kinds.learn(Number(String(k).slice(5)), std[i] === true))
       for (const [k, s] of signers) {
         const [u, p] = k.split('/').map(Number)
         r.addSigner(u, p, s.key)
@@ -196,6 +209,7 @@ const calls = {
       for (const [k, raw] of opened) {
         const [room, gen] = k.split('/').map(Number)
         r.addRoomKey(room, gen, raw)
+        kinds.hold(room)
         raw.fill(0)
       }
       ring = r
@@ -303,6 +317,7 @@ const calls = {
       try {
         const raw = r.openGeneration(b64(k.wrap), k.room, k.gen, k.creator, k.creatorPgen, b64(k.commitment), b64(k.signature))
         kept.push([`${k.room}/${k.gen}`, await seal(dev.key, raw)])
+        kinds.hold(k.room)
         raw.fill(0)
       } catch {
         failed.push({ room: k.room, gen: k.gen })
@@ -317,15 +332,48 @@ const calls = {
     return { failed, keysTo: dev.keysTo }
   },
 
-  // Opens messages: a Standard room's are read here (plain.ts), the
-  // sealed ones in one crossing into the core.
+  // The rooms of the person's list with the kind the server gives each:
+  // a room not seen before is learned and kept (unless another tab kept
+  // it, or keys of it, first: then that holds). Gives the rooms that are
+  // Standard on this device, which is what the page goes by.
+  async rooms(a: { rooms: Array<{ id: number; standard: boolean }> }): Promise<number[]> {
+    const fresh = a.rooms.filter((r) => !kinds.known(r.id))
+    if (fresh.length) {
+      const t = (await db()).transaction(['kv', 'roomkeys'], 'readwrite')
+      const kv = t.objectStore('kv')
+      // Every step inside the requests' own handlers, so the one
+      // transaction reads and writes each room (WebKit closes one that
+      // waits on anything else).
+      for (const r of fresh) {
+        const held = t.objectStore('roomkeys').getKey(IDBKeyRange.bound(`${r.id}/`, `${r.id}0`, false, true))
+        held.onsuccess = () => {
+          if (held.result !== undefined) return kinds.hold(r.id)
+          const had = kv.get(kindKey(r.id))
+          had.onsuccess = () => {
+            if (had.result === undefined) kv.put(r.standard, kindKey(r.id))
+            kinds.learn(r.id, (had.result as boolean | undefined) ?? r.standard)
+          }
+        }
+      }
+      await new Promise((resolve, reject) => {
+        t.oncomplete = resolve
+        t.onerror = t.onabort = () => reject(t.error)
+      })
+    }
+    return a.rooms.filter((r) => kinds.standard(r.id)).map((r) => r.id)
+  },
+
+  // Opens messages: one in the clear is read here, in a room known as
+  // Standard only (kinds.ts; anywhere else it does not open, so neither
+  // its words nor a call's key in it are taken); the sealed ones in one
+  // crossing into the core.
   async open(a: { messages: Sealedmsg[] }): Promise<Opened[]> {
     const bodies = a.messages.map((m) => b64(m.body))
     const sealed = bodies.map((b, i) => [b, i] as const).filter(([b]) => !isPlain(b))
     type Res = { k?: number; r?: number; p?: Opened['payload'] & { key?: string }; e?: string }
-    const res: Res[] = bodies.map((b) => {
+    const res: Res[] = bodies.map((b, i) => {
       if (!isPlain(b)) return {}
-      const o = plainOpen(b)
+      const o = kinds.open(a.messages[i].room, b)
       return o ? { k: o.head.kind, r: o.head.ref, p: o.payload as Res['p'] } : { e: 'bad' }
     })
     if (sealed.length) {
@@ -382,6 +430,7 @@ const calls = {
     const kept = await seal(device!.key, raw)
     raw.fill(0)
     await req((await store('roomkeys', 'readwrite')).put(kept, `${a.room}/${a.gen}`))
+    kinds.hold(a.room)
     return { gen: a.gen, commitment: g.commitment, signature: g.signature, wraps }
   },
 
@@ -438,7 +487,7 @@ const calls = {
 // kit is what joincrypt.ts works with: the keyring, the device's keys and
 // the keystore, as this worker holds them.
 function kit() {
-  return { ring: need(), device: device!, sealAs, seal, store, post, b64, tob64, hex, signers: calls.signers, open: calls.open, callKeys, pendingCall }
+  return { ring: need(), device: device!, sealAs, seal, store, post, b64, tob64, hex, signers: calls.signers, open: calls.open, callKeys, pendingCall, kinds }
 }
 export type Kit = ReturnType<typeof kit>
 
