@@ -204,6 +204,8 @@ test('calls: a video call, encrypted end to end, both ways', async ({ baseURL },
   await ada.page.getByRole('button', { name: 'Video call' }).click()
   const ring = ben.page.getByRole('alertdialog', { name: `Video call from ${adaName}` })
   await expect(ring).toBeVisible({ timeout: 20_000 })
+  // Over Files the ring stands under Files' own top row (New and the rest).
+  await clearOfBars(ben.page, ring, ben.page.locator('.files-head'))
   await shot(ben.page, info, 'c0-ringing')
   await expect(ada.page.getByRole('dialog', { name: `Call: ${benName}` }).getByRole('status')).toHaveText('Calling')
   await ring.getByRole('button', { name: 'Answer' }).click()
@@ -325,15 +327,23 @@ async function clearOfRing(page: Page, ring: ReturnType<Page['getByRole']>) {
   const strip = page.locator('.talk-call-strip')
   await expect(strip).toBeVisible({ timeout: 10_000 })
   await expect(strip.getByRole('button', { name: 'Join' })).toHaveCount(0)
-  // The ring's place follows the page once a frame (Layer.tsx).
-  await expect.poll(async () => (await ring.boundingBox())!.y, { timeout: 5_000 })
-    .toBeGreaterThanOrEqual((await strip.boundingBox())!.y + (await strip.boundingBox())!.height)
+  await clearOfBars(page, ring, strip)
+}
+
+// clearOfBars waits for the ring to settle under a screen's lowest top bar
+// (the ring's place follows the page once a frame, Layer.tsx), then checks
+// that no button in view in the page's top bars (the frame's header, the
+// marked bars, the screen's own row) lies under it.
+async function clearOfBars(page: Page, ring: ReturnType<Page['getByRole']>, lowest: ReturnType<Page['locator']>) {
+  await expect(lowest).toBeVisible({ timeout: 10_000 })
+  const bar = (await lowest.boundingBox())!
+  await expect.poll(async () => (await ring.boundingBox())!.y, { timeout: 5_000 }).toBeGreaterThanOrEqual(bar.y + bar.height)
   const r = (await ring.boundingBox())!
   // The visible ones: on a phone the chat header keeps Back and the
   // details only (Find and the star are in its menu there).
   const controls = []
-  for (const b of await page.locator('header.topbar, [data-ring-above]').getByRole('button').all()) if (await b.isVisible()) controls.push(b)
-  expect(controls.length, 'the header buttons to check').toBeGreaterThanOrEqual(2)
+  for (const b of await page.locator('header.topbar, [data-ring-above], .files-head').getByRole('button').all()) if (await b.isVisible()) controls.push(b)
+  expect(controls.length, 'the top bars\' buttons to check').toBeGreaterThanOrEqual(2)
   for (const b of controls) {
     const x = await b.boundingBox()
     if (!x) continue

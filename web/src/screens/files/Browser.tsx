@@ -579,7 +579,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       onDrop={(e) => writable && void onDrop(e)}
       onClick={(e) => { if (e.target === e.currentTarget) sel.clear() }}
     >
-      <div className="files-head">
+      <div className="files-head" data-ring-above>
         <NavToggle />
         {writable && <Button kind="primary" icon="plus" className="files-new" aria-haspopup="menu"
           onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }) }}>New</Button>}

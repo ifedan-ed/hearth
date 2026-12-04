@@ -40,14 +40,26 @@ function Layer() {
 // (go-live check, 2026-12-04: over a chat's Call, Find, star and info).
 const CLEAR = 'header.topbar, [data-ring-above]'
 
-// clearTop is the lowest bottom edge of the visible marked bars in the
+// rowOf is the top row a screen's navigation toggle (ui/layout.tsx
+// NavToggle) stands in: its highest ancestor still no taller than about
+// one row. Most screens put their own buttons there (Files' New, view and
+// sort), so they need no mark of their own.
+function rowOf(toggle: Element): Element {
+  const row = toggle.getBoundingClientRect().height * 2.5
+  let el = toggle
+  while (el.parentElement && el.parentElement.getBoundingClientRect().height <= row) el = el.parentElement
+  return el
+}
+
+// clearTop is the lowest bottom edge of the visible top bars in the
 // page's top half, plus a gap: where the ring's top goes. A bar further
 // down (a sheet's own head) is not the page's top and is left out.
 // With no bar in view it is undefined: the stylesheet's place stands,
 // which keeps clear of a phone's notch.
 function clearTop(): number | undefined {
+  const bars = [...document.querySelectorAll(CLEAR), ...[...document.querySelectorAll('.nav-toggle')].map(rowOf)]
   let y = 0
-  for (const el of document.querySelectorAll(CLEAR)) {
+  for (const el of bars) {
     const r = el.getBoundingClientRect()
     if (r.height > 0 && r.bottom > 0 && r.top < innerHeight / 2) y = Math.max(y, r.bottom)
   }
