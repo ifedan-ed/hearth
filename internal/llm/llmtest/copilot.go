@@ -99,6 +99,14 @@ func Copilot(r Request) Reply {
 		return Reply{Text: "Hello."}
 	}
 	last := r.Messages[len(r.Messages)-1]
+	// A reply drafted as mail arrives (internal/copilot drafts.go): none
+	// for a newsletter, else DraftedReply.
+	if strings.HasPrefix(r.Messages[0].Text(), "You draft replies to mail for") {
+		if strings.Contains(strings.ToLower(last.Text()), "newsletter") {
+			return Reply{Text: "NO_REPLY"}
+		}
+		return Reply{Text: DraftedReply}
+	}
 	// The wrap-up at a turn's limit (internal/copilot, wrapUp): answered
 	// from every result of the turn, with where it looked.
 	if r.ToolChoice == "none" {
@@ -471,6 +479,9 @@ var groupOf = map[string]string{
 	"make_workbook": "documents",
 	"save_image": "pictures", "draw_figure": "figures", "save_figure": "figures", "chart_data": "figures", "make_page": "pages", "edit_page": "pages", "make_presentation": "presentations", "revise_presentation": "presentations",
 }
+
+// DraftedReply is the reply the stand-in drafts to new mail.
+const DraftedReply = "Tuesday at 10 works for me. See you then."
 
 // WorkingWords are what the stand-in writes before a tool call (look
 // first): words of the working, never part of the answer.

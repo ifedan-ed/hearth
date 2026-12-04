@@ -52,7 +52,8 @@ SELECT s.*, coalesce(u.model, '')::text AS personal_model,
        coalesce(u.memory_on, true)::boolean AS memory_on,
        -- The project the chat is in (its folder and the folders above
        -- it, outermost first): their names, instructions and files.
-       proj.names AS project_names, proj.instructions AS project_instructions, proj.files AS project_files
+       proj.names AS project_names, proj.instructions AS project_instructions, proj.files AS project_files,
+       coalesce(u.draft_replies, false)::boolean AS draft_replies
 FROM ai_settings s LEFT JOIN user_copilot u ON u.user_id = @user_id::bigint
 CROSS JOIN LATERAL (
     SELECT coalesce(array_agg(chain.name ORDER BY chain.depth DESC), '{}')::text[] AS names,
@@ -87,14 +88,14 @@ SELECT * FROM user_copilot WHERE user_id = $1;
 -- A person's whole settings (the service reads them, applies a change
 -- and writes them back).
 INSERT INTO user_copilot (user_id, model, make_pictures, image_model, web_search, voice_model, voice, use_mail, use_files, use_calendar, use_notes, steps,
-        instructions, memory, memory_on)
+        instructions, memory, memory_on, draft_replies)
 VALUES (sqlc.arg(user_id), sqlc.arg(model), sqlc.arg(make_pictures), sqlc.arg(image_model), sqlc.arg(web_search), sqlc.arg(voice_model), sqlc.arg(voice),
         sqlc.arg(use_mail), sqlc.arg(use_files), sqlc.arg(use_calendar), sqlc.arg(use_notes), sqlc.arg(steps),
-        sqlc.arg(instructions), sqlc.arg(memory), sqlc.arg(memory_on))
+        sqlc.arg(instructions), sqlc.arg(memory), sqlc.arg(memory_on), sqlc.arg(draft_replies))
 ON CONFLICT (user_id) DO UPDATE SET model = excluded.model, make_pictures = excluded.make_pictures, image_model = excluded.image_model, web_search = excluded.web_search,
     voice_model = excluded.voice_model, voice = excluded.voice, use_mail = excluded.use_mail, use_files = excluded.use_files,
     use_calendar = excluded.use_calendar, use_notes = excluded.use_notes, steps = excluded.steps,
-    instructions = excluded.instructions, memory = excluded.memory, memory_on = excluded.memory_on, updated_at = now();
+    instructions = excluded.instructions, memory = excluded.memory, memory_on = excluded.memory_on, draft_replies = excluded.draft_replies, updated_at = now();
 
 -- The Copilot's memory of a person (update_memory): the whole text, only
 -- while they keep memory on (a turn read memory_on, but they may switch it
@@ -102,6 +103,11 @@ ON CONFLICT (user_id) DO UPDATE SET model = excluded.model, make_pictures = excl
 -- name: SetCopilotMemory :execrows
 INSERT INTO user_copilot (user_id, memory) VALUES (@user_id, @memory)
 ON CONFLICT (user_id) DO UPDATE SET memory = excluded.memory, updated_at = now() WHERE user_copilot.memory_on;
+
+-- Whether a person has the Copilot draft replies to new mail (asked as
+-- mail arrives, before any work is queued).
+-- name: CopilotDraftsOn :one
+SELECT coalesce((SELECT draft_replies AND use_mail FROM user_copilot WHERE user_id = $1), false)::boolean;
 
 -- name: SetCopilotPeopleModels :exec
 -- What people may choose besides the defaults.

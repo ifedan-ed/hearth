@@ -1140,6 +1140,10 @@ may use it: set up, switched on in Administration, and not for guests.
 
 ![The Copilot beside Files: "this folder" read after a Confirm, the answer citing both files](docs/screenshots/copilot-panel.png)
 
+- Replies waiting in Drafts: with "Draft replies to new mail" on, each
+  new message that needs an answer gets a short reply in Drafts,
+  threaded to it, before it is opened. Newsletters, lists and no-reply
+  senders are skipped; nothing is ever sent.
 - It reads with your own permissions and nothing more: your files and
   those shared with you, your mailboxes, your calendars, address books
   and task lists and those shared with you, and the spaces you may read.

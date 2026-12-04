@@ -254,6 +254,22 @@ Go to Settings > Copilot:
 - Read answers aloud and Voice: the voice for Read aloud.
 - Uses: whether the Copilot may use your Mail, Files, Calendar, contacts
   and tasks, and Notes. Each is on until you switch it off.
+- Draft replies to new mail: see "Replies waiting in Drafts" below. Off
+  until you switch it on.
+
+### Replies waiting in Drafts
+
+With Draft replies to new mail on, the Copilot reads each new message
+that reaches your inbox. When it needs an answer from you, a short reply
+waits in Drafts, addressed to the sender and in the same conversation,
+when you open the message. Newsletters, notifications, mailing lists and
+mail from no-reply addresses get none.
+
+Nothing is sent: open the draft, change what you want and send it, or
+delete it. Where the Copilot cannot know something, such as a time, it
+leaves a gap in square brackets for you to fill.
+
+> Note: Only mail that arrives after you switch it on gets a draft.
 
 Each change applies from your next question.
 

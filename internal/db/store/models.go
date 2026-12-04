@@ -2722,6 +2722,7 @@ type UserCopilot struct {
 	Instructions string
 	Memory       string
 	MemoryOn     bool
+	DraftReplies bool
 }
 
 type UserDictate struct {
