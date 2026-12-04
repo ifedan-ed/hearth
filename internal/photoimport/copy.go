@@ -363,19 +363,26 @@ func (r *run) contentHash(ctx context.Context, id int64) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// folder makes a month folder (and its year) once per run.
+// folder makes a month folder, and any folder above it that is missing,
+// once per run.
 func (c *copier) folder(ctx context.Context, dir string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.dirs[dir] {
 		return nil
 	}
-	for _, d := range []string{path.Dir(dir), dir} {
-		if _, err := c.r.d.Files.Mkdir(ctx, c.r.acct.files(), d); err != nil && !errors.Is(err, files.ErrExists) {
+	// Every folder down from the top (/Photos itself may not exist yet:
+	// nothing makes it but the import), each made once per run.
+	var chain []string
+	for d := dir; d != "/" && d != "." && !c.dirs[d]; d = path.Dir(d) {
+		chain = append(chain, d)
+	}
+	for i := len(chain) - 1; i >= 0; i-- {
+		if _, err := c.r.d.Files.Mkdir(ctx, c.r.acct.files(), chain[i]); err != nil && !errors.Is(err, files.ErrExists) {
 			return err
 		}
+		c.dirs[chain[i]] = true
 	}
-	c.dirs[dir] = true
 	return nil
 }
 
