@@ -267,6 +267,7 @@ test('calls: a video call, encrypted end to end, both ways', async ({ baseURL },
 
 test('calls: Chromium and Firefox in one call', async ({ baseURL }, info) => {
   test.skip(isPhone(info), 'Firefox has no phone size here')
+  test.skip(!!process.env.GITHUB_ACTIONS, 'Firefox never reaches the test LiveKit on a GitHub runner (docs/todo.md, Tests on GitHub)')
   test.setTimeout(180_000)
   const a = unique(info, 'cf')
   const b = unique(info, 'cg')
