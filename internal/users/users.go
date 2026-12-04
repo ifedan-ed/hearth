@@ -61,9 +61,6 @@ type User struct {
 	// NoPassword: made through the organisation's identity provider,
 	// with no password of its own (internal/sso).
 	NoPassword bool `json:"noPassword,omitempty"`
-	// DeletedAt: deleted under a retention policy and waiting, disabled,
-	// for the kept days to pass (Delete); enabling it undoes the deletion.
-	DeletedAt *time.Time `json:"deletedAt,omitempty"`
 }
 
 // Group is a group's name and id, and whether the person it is listed
@@ -87,7 +84,7 @@ func (u User) Name() string {
 func FromRow(r store.User, twoFactor bool) User {
 	u := User{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, Kind: r.Kind, IsAdmin: r.IsAdmin,
 		Disabled: r.DisabledAt != nil, TwoFactor: twoFactor || r.TotpEnabledAt != nil, LastLoginAt: r.LastLoginAt,
-		CreatedAt: r.CreatedAt, Groups: []Group{}, Quota: -1, NoPassword: r.PasswordHash == password.None, DeletedAt: r.DeletedAt}
+		CreatedAt: r.CreatedAt, Groups: []Group{}, Quota: -1, NoPassword: r.PasswordHash == password.None}
 	if r.QuotaBytes != nil {
 		u.Quota = *r.QuotaBytes
 	}
@@ -589,139 +586,33 @@ func (s *Service) SetAdmin(ctx context.Context, actor audit.Actor, id int64, adm
 // ErrHeld refuses to delete an account under a legal hold.
 var ErrHeld = fault.Conflict("legal_hold", "A legal hold is on this person: release it first")
 
-// Deletion is what Delete did: the account is gone, or, under a retention
-// policy, it waits disabled until KeptUntil and goes then.
-type Deletion struct {
-	KeptUntil *time.Time `json:"keptUntil,omitempty"`
-}
-
 // Delete removes an account and everything it holds. Teams it alone owned
 // pass to their next admin or member, and are removed if nobody is left.
 //
-// When a retention policy keeps the person's deleted files
-// (security_policies.keep_days, O7), deleting the account at once would
-// delete their trash and versions within the kept days; the account is
-// disabled and marked instead (MarkUserDeleted), and FinishDeletions
-// removes it when the days have passed. Enabling it again undoes the
-// deletion. A legal hold refuses the deletion outright.
-func (s *Service) Delete(ctx context.Context, actor audit.Actor, id int64) (Deletion, error) {
-	return s.delete(ctx, actor, id, false)
-}
-
-// DeleteNow removes an account at once, whatever the kept days: the
-// operator's `hearth user delete --now`, for accounts whose files need no
-// keeping (a temporary test account). A legal hold still refuses it.
-func (s *Service) DeleteNow(ctx context.Context, actor audit.Actor, id int64) error {
-	_, err := s.delete(ctx, actor, id, true)
-	return err
-}
-
-func (s *Service) delete(ctx context.Context, actor audit.Actor, id int64, now bool) (Deletion, error) {
+// The order makes a failure safe to retry: the checks, then the person's
+// sessions end (nothing new arrives meanwhile), then the removers delete
+// their files and the like, and only then the account row goes (its
+// other rows go with it through the foreign keys). A remover that fails
+// leaves the account in place, to be deleted again.
+func (s *Service) Delete(ctx context.Context, actor audit.Actor, id int64) error {
 	if actor.ID == id {
-		return Deletion{}, fault.Conflict("delete_self", "You cannot delete your own account here")
+		return fault.Conflict("delete_self", "You cannot delete your own account here")
 	}
 	q := store.New(s.pool)
 	row, err := load(ctx, q, id)
 	if err != nil {
-		return Deletion{}, err
+		return err
 	}
 	if err := keepAnAdmin(ctx, q, row); err != nil {
-		return Deletion{}, err
+		return err
 	}
 	// A legal hold keeps everything of the person, the account with it
 	// (docs/plans/organisations.md, O7).
-	r, err := q.RetentionOf(ctx, id)
-	if err != nil {
-		return Deletion{}, err
-	}
-	if r.Held {
-		return Deletion{}, ErrHeld
-	}
-	if !now && r.KeepDays > 0 {
-		since := time.Now()
-		if row.DeletedAt != nil {
-			since = *row.DeletedAt
-		}
-		if until := since.AddDate(0, 0, int(r.KeepDays)); time.Now().Before(until) {
-			return Deletion{KeptUntil: &until}, s.keep(ctx, actor, row, until)
-		}
-	}
-	return Deletion{}, s.purge(ctx, actor, id)
-}
-
-// keep disables an account and marks it deleted, to be removed by
-// FinishDeletions once until has passed. Marking it again changes
-// nothing: the first deletion's time stands.
-func (s *Service) keep(ctx context.Context, actor audit.Actor, row store.User, until time.Time) error {
-	if row.DeletedAt != nil {
-		return nil
-	}
-	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
-		row, err := load(ctx, q, row.ID)
-		if err != nil {
-			return err
-		}
-		if err := keepAnAdmin(ctx, q, row); err != nil {
-			return err
-		}
-		if _, err := q.MarkUserDeleted(ctx, row.ID); err != nil {
-			return err
-		}
-		return audit.Record(ctx, q, actor, audit.UserDeletionKept, audit.UserTarget(row.ID, row.Username),
-			map[string]any{"keptUntil": until.UTC().Format(time.RFC3339)})
-	})
-	if err != nil {
+	if r, err := q.RetentionOf(ctx, id); err != nil {
 		return err
+	} else if r.Held {
+		return ErrHeld
 	}
-	if err := s.sessions.EndSyncDevices(ctx, row.ID); err != nil {
-		return err
-	}
-	if err := s.sessions.EndSessions(ctx, row.ID, ""); err != nil {
-		return err
-	}
-	for _, t := range s.toggles {
-		if err := t(ctx, row.ID, true); err != nil {
-			return fmt.Errorf("account %d disabled for deletion, but: %w", row.ID, err)
-		}
-	}
-	return nil
-}
-
-// FinishDeletions removes the accounts deleted under a retention policy
-// whose kept days have passed since their deletion (the daily
-// users.finish_deletions). The days are read again each time, so a
-// shorter or longer policy, or a legal hold put on meanwhile, counts.
-func (s *Service) FinishDeletions(ctx context.Context) (int, error) {
-	q := store.New(s.pool)
-	waiting, err := q.UsersWaitingDeletion(ctx)
-	if err != nil {
-		return 0, err
-	}
-	done := 0
-	for _, w := range waiting {
-		r, err := q.RetentionOf(ctx, w.ID)
-		if err != nil {
-			return done, err
-		}
-		if r.Held || time.Now().Before(w.DeletedAt.AddDate(0, 0, int(r.KeepDays))) {
-			continue
-		}
-		if err := s.purge(ctx, audit.Actor{Name: "retention"}, w.ID); err != nil {
-			return done, fmt.Errorf("finishing the deletion of %s: %w", w.Username, err)
-		}
-		done++
-	}
-	return done, nil
-}
-
-// purge removes an account and everything it holds, now.
-//
-// The order makes a failure safe to retry: the person's sessions end
-// (nothing new arrives meanwhile), then the removers delete their files
-// and the like, and only then the account row goes (its other rows go
-// with it through the foreign keys). A remover that fails leaves the
-// account in place, to be deleted again.
-func (s *Service) purge(ctx context.Context, actor audit.Actor, id int64) error {
 	if err := s.sessions.EndSessions(ctx, id, ""); err != nil {
 		return err
 	}
@@ -730,7 +621,7 @@ func (s *Service) purge(ctx context.Context, actor audit.Actor, id int64) error 
 			return fmt.Errorf("delete account %d: %w", id, err)
 		}
 	}
-	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
+	err = db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		row, err := load(ctx, q, id)
 		if err != nil {
 			return err

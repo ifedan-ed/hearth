@@ -353,7 +353,7 @@ func TestIndexReadWhole(t *testing.T) {
 		t.Fatal("bob read alice's document")
 	}
 	// A deleted account's documents are forgotten at once.
-	if _, err := e.app.Users.Delete(ctx, audit.Actor{Name: "test"}, e.idOf("alice")); err != nil {
+	if err := e.app.Users.Delete(ctx, audit.Actor{Name: "test"}, e.idOf("alice")); err != nil {
 		t.Fatal(err)
 	}
 	var left int

@@ -2708,7 +2708,6 @@ type User struct {
 	Timezone          string
 	EmailCodeAt       *time.Time
 	DisabledBy        *string
-	DeletedAt         *time.Time
 }
 
 type UserCopilot struct {

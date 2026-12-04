@@ -2208,6 +2208,12 @@ apps, file managers and rclone work against it unchanged:
   accepted there.
 - Chunked uploads (Nextcloud's, up to 50 MiB a chunk), locks, favourites
   and custom properties work; litmus passes every suite.
+- Times, as on Nextcloud: `X-OC-Mtime: <Unix seconds>` on a PUT sets the
+  file's time; a PROPPATCH of `{DAV:}lastmodified` (Unix seconds) sets a
+  file's or a folder's. A folder's time moves on again when something in
+  it changes (a file's time being set included), so a client copying a
+  tree sets folders last, deepest first. A bad value
+  refuses the whole PROPPATCH (409).
 
 ## The sync API (Hearth's own sync engine)
 
@@ -2306,6 +2312,11 @@ server address alone, with your username and an app password:
   and Nextcloud's ways) and publishing work from the apps.
 - A calendar as one file: open its address in a browser signed in, or
   GET it (`.ics` for calendars, `.vcf` for address books).
+- Bringing in records (a copy from another server, a restored backup):
+  `X-Hearth-Import: true` on a PUT or DELETE of an event, task or card
+  stores it exactly as sent and schedules nothing, as a .ics import: no
+  invitation, update, answer or cancellation goes to anyone. Reminders
+  still ring, from now on only.
 - The Hearth app sets up the phone's own Contacts, Calendar and
   Reminders itself, with an app password of their own ("Contacts and
   calendars (<device>)"), never your account password: on an iPhone,

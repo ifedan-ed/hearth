@@ -179,13 +179,8 @@ Wipe all my devices.
 Select Delete user and confirm. This removes the account with its files,
 versions, previews, trash, shares and sessions.
 
-> Warning: Deleting an account cannot be undone, except while it is
-> kept for a retention policy (below).
+> Warning: Deleting an account cannot be undone.
 
-- If a [security policy](retention.md#keeping-deleted-files-longer)
-  keeps the person's deleted files, the account is disabled and marked
-  Deleted instead, with everything in it, and removed once that many days
-  have passed. Until then, Undo in the account's details gives it back.
 - You cannot delete yourself, or the last admin.
 - An account under a [legal hold](retention.md#placing-a-legal-hold-on-people)
   cannot be deleted until the hold is released.
@@ -197,9 +192,6 @@ To delete an account from the command line, run:
 ```sh
 docker compose exec hearth /hearth user delete --username <username>
 ```
-
-Add `--now` to delete it at once even within a policy's kept days (for
-example a test account); a legal hold still refuses it.
 
 ## Managing groups
 

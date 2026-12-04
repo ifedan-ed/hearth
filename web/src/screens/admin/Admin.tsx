@@ -66,7 +66,7 @@ function Users({ me }: { me: User }) {
               <span className="badges">
                 {u.isAdmin && <Badge tone="accent">Admin</Badge>}
                 {u.kind === 'guest' && <Badge>Guest</Badge>}
-                {u.deletedAt ? <Badge tone="warn">Deleted</Badge> : u.disabled && <Badge tone="warn">Disabled</Badge>}
+                {u.disabled && <Badge tone="warn">Disabled</Badge>}
                 {u.twoFactor && <Badge tone="ok">2FA</Badge>}
               </span>
               <span className="muted list-meta hide-phone">{u.lastLoginAt ? ago(u.lastLoginAt) : 'Never signed in'}</span>
@@ -172,17 +172,10 @@ function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | nul
           </div>
         </div>
         <ErrorText error={act.error} />
-        {user.deletedAt ? (
-          <div className="setting">
-            <span>Deleted {when(user.deletedAt)}</span>
-            <Button onClick={() => patch({ disabled: false })}>Undo</Button>
-          </div>
-        ) : (
-          <div className="setting">
-            <span>Disabled</span>
-            <Switch checked={user.disabled} label="Disabled" disabled={self} onChange={(v) => patch({ disabled: v })} />
-          </div>
-        )}
+        <div className="setting">
+          <span>Disabled</span>
+          <Switch checked={user.disabled} label="Disabled" disabled={self} onChange={(v) => patch({ disabled: v })} />
+        </div>
         {user.kind !== 'guest' && (
           <div className="setting">
             <span>Admin</span>
@@ -225,18 +218,11 @@ function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | nul
             })}>Wipe</Button>
           </div>
         )}
-        {!self && !user.deletedAt && (
+        {!self && (
           <div className="danger-zone">
             <Button kind="danger" icon="trash" onClick={() => act.run(async () => {
               if (!(await ask(`Delete ${user.username} and everything theirs?`, 'Delete user'))) return
-              // Under a retention policy the account waits, disabled, until
-              // its kept days pass (users.Delete): it stays in the list.
-              const d = await api<Schemas['Deletion'] | undefined>('DELETE', `/admin/users/${user.id}`)
-              if (d?.keptUntil) {
-                toast(`Kept until ${when(d.keptUntil)}`)
-                onChanged(await api<User>('GET', `/admin/users/${user.id}`))
-                return
-              }
+              await api('DELETE', `/admin/users/${user.id}`)
               toast('User deleted')
               onChanged(null)
             })}>Delete user</Button>
@@ -340,7 +326,6 @@ const SIGNIN_WORDS: Record<string, string> = {
   'identity.account_created': 'Account made at first sign-in', 'identity.disabled_by_provider': 'Disabled by the organisation',
   'identity.enabled_by_provider': 'Enabled by the organisation', 'admin.sso_changed': 'Organisation sign-in changed',
   'admin.mail_provisioning_changed': 'Mailboxes changed',
-  'admin.user_deletion_kept': 'User deleted, kept for the retention days',
 }
 
 function actionText(a: string) {

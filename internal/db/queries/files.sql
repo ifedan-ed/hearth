@@ -612,3 +612,18 @@ SELECT coalesce((SELECT path FROM share_mounts WHERE share_id = $1 AND user_id =
 
 -- name: RemoteMountOf :one
 SELECT coalesce((SELECT mount_path FROM remote_shares WHERE id = $1), '')::text;
+
+-- A folder's time, set as given (a copy from another server keeps the
+-- folder's own time): the row only, with the storage's next change
+-- number. A folder's time on the backend is never compared (agrees).
+-- name: SetDirTime :one
+WITH e AS (
+    SELECT id, storage_key FROM fs_entries WHERE id = sqlc.arg(id)::bigint AND is_dir FOR UPDATE
+), num AS (
+    INSERT INTO fs_feed_heads AS h (storage_key, seq) SELECT e.storage_key, 1 FROM e WHERE NOT starts_with(e.storage_key, 'trash:')
+    ON CONFLICT (storage_key) DO UPDATE SET seq = h.seq + 1
+    RETURNING h.seq
+)
+UPDATE fs_entries f SET mtime = sqlc.arg(mtime)::timestamptz, change_seq = coalesce((SELECT seq FROM num), f.change_seq), updated_at = now()
+FROM e WHERE f.id = e.id
+RETURNING f.*;

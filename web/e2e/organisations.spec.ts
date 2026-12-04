@@ -493,26 +493,6 @@ test('an admin keeps deleted files and puts a legal hold on a member', async ({ 
     await row.getByRole('button', { name: 'Release' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Release' }).click()
     await expect(row).toHaveCount(0)
-
-    // Deleted while the policy keeps their deleted files: the account
-    // waits, disabled, until the days pass, and Undo brings it back.
-    await page.goto('/admin/users')
-    await page.getByLabel('Search users').fill(t.who)
-    await page.getByRole('button', { name: new RegExp(t.who) }).first().click()
-    // The dialog is titled with the display name, which capitalises the
-    // username: matched without case.
-    const ud = page.getByRole('dialog', { name: new RegExp(t.who, 'i') })
-    await ud.getByRole('button', { name: 'Delete user' }).click()
-    await page.getByRole('dialog', { name: 'Delete user' }).getByRole('button', { name: 'Delete user' }).click()
-    await expect(page.getByText(/^Kept until /)).toBeVisible()
-    await expect(ud.getByText(/^Deleted /)).toBeVisible()
-    await expect(ud.getByRole('button', { name: 'Delete user' })).toHaveCount(0)
-    await shot(page, info, 'org-user-deletion-kept')
-    await ud.getByRole('button', { name: 'Close' }).click()
-    await expect(page.getByRole('listitem').filter({ hasText: t.who }).getByText('Deleted', { exact: true })).toBeVisible()
-    await page.getByRole('button', { name: new RegExp(t.who) }).first().click()
-    await ud.getByRole('button', { name: 'Undo' }).click()
-    await expect(ud.getByRole('switch', { name: 'Disabled' })).toHaveAttribute('aria-checked', 'false')
   } finally {
     await t.admin.call('DELETE', `/admin/security/policies/${t.id}`).catch(() => {})
     await t.admin.dispose()

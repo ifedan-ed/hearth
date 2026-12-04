@@ -1312,15 +1312,6 @@ func (a *App) registerJobs() {
 		}
 		return err
 	}})
-	// Daily: accounts deleted under a retention policy go once its kept
-	// days have passed (users.Delete).
-	a.Jobs.Register(jobs.Kind{Name: "users.finish_deletions", Every: 24 * time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error {
-		n, err := a.Users.FinishDeletions(ctx)
-		if n > 0 {
-			a.Log.InfoContext(ctx, "accounts deleted after their kept days", "accounts", n)
-		}
-		return err
-	}})
 	// Daily: guests with no sign-in for GUEST_IDLE_DAYS are switched off,
 	// and whoever shares with them told.
 	guestIdle := a.guestIdle

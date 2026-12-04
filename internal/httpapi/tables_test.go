@@ -148,7 +148,7 @@ func TestTablesOwnerDeleted(t *testing.T) {
 	grants := append(list(perm, "grants"), map[string]any{"kind": "user", "id": gone.ID, "level": "edit"})
 	must(t, s.do("PUT", fmt.Sprintf("/api/v1/tables/%d/permissions", theirs), map[string]any{"grants": grants}), 200)
 	must(t, g.do("POST", fmt.Sprintf("/api/v1/tables/%d/rows", theirs), map[string]any{"rows": []any{map[string]any{"title": "b"}}}), 201)
-	if _, err := e.app.Users.Delete(context.Background(), audit.Actor{Name: "command line"}, gone.ID); err != nil {
+	if err := e.app.Users.Delete(context.Background(), audit.Actor{Name: "command line"}, gone.ID); err != nil {
 		t.Fatalf("deleting the account: %v", err)
 	}
 	if n := len(list(must(t, s.do("GET", fmt.Sprintf("/api/v1/tables/%d/rows", theirs), nil), 200), "rows")); n != 1 {

@@ -107,7 +107,7 @@ func TestDeleteAccountRemovesData(t *testing.T) {
 	if err != nil || u.ID != eve.ID {
 		t.Fatalf("by username: %v %v", u, err)
 	}
-	if _, err := e.app.Users.Delete(ctx, audit.Actor{Name: "command line"}, u.ID); err != nil {
+	if err := e.app.Users.Delete(ctx, audit.Actor{Name: "command line"}, u.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "users", strconv.FormatInt(eve.ID, 10))); !os.IsNotExist(err) {
@@ -115,7 +115,7 @@ func TestDeleteAccountRemovesData(t *testing.T) {
 	}
 	// The last admin stays, files and all.
 	root, _ := e.app.Users.ByUsername(ctx, "root")
-	if _, err := e.app.Users.Delete(ctx, audit.Actor{Name: "command line"}, root.ID); err == nil {
+	if err := e.app.Users.Delete(ctx, audit.Actor{Name: "command line"}, root.ID); err == nil {
 		t.Fatal("the last admin deleted")
 	}
 }
