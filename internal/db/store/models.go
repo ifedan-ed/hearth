@@ -2338,6 +2338,29 @@ type TalkAttachment struct {
 	CreatedAt  time.Time
 }
 
+type TalkBot struct {
+	ID           int64
+	Kind         string
+	Name         string
+	Enabled      bool
+	RoomID       *int64
+	TokenHash    []byte
+	Url          *string
+	SecretSealed []byte
+	AllowPrivate bool
+	AnyRoom      bool
+	PerMinute    int32
+	CreatedBy    *int64
+	CreatedAt    time.Time
+}
+
+type TalkBotRoom struct {
+	BotID   int64
+	RoomID  int64
+	AddedBy *int64
+	AddedAt time.Time
+}
+
 type TalkCall struct {
 	ID         int64
 	RoomID     int64
@@ -2360,6 +2383,16 @@ type TalkGeneration struct {
 	Commitment  []byte
 	Signature   []byte
 	CreatedAt   time.Time
+}
+
+type TalkGuest struct {
+	ID        int64
+	RoomID    int64
+	Name      string
+	TokenHash []byte
+	Link      string
+	CreatedAt time.Time
+	SeenAt    time.Time
 }
 
 type TalkIdentity struct {
@@ -2405,6 +2438,7 @@ type TalkMessage struct {
 	Body      []byte
 	CreatedAt time.Time
 	Num       int64
+	Words     *string
 }
 
 type TalkRoom struct {
@@ -2427,6 +2461,7 @@ type TalkRoom struct {
 	OpenTeam    *int64
 	LinkToken   *string
 	PictureAt   *time.Time
+	Standard    bool
 }
 
 type TalkRoomCopy struct {

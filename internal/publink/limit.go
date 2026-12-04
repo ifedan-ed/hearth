@@ -26,22 +26,31 @@ const (
 type Limiter struct {
 	kv     valkey.Client
 	prefix string
+	limit  int64
+	window time.Duration
 }
 
 // NewLimiter makes a limiter whose keys are the module's own (appt for
-// Appointments, link for public_links).
+// Appointments, link for public_links), at Limit in Window.
 func NewLimiter(c valkey.Client, module string) *Limiter {
-	return &Limiter{kv: c, prefix: kv.Prefix + module + ":rl:"}
+	return NewLimiterOf(c, module, Limit, Window)
+}
+
+// NewLimiterOf makes a limiter with its own count and window, for what
+// comes faster than forms by its nature (a chat's messages, a bot's
+// posts).
+func NewLimiterOf(c valkey.Client, module string, limit int64, window time.Duration) *Limiter {
+	return &Limiter{kv: c, prefix: kv.Prefix + module + ":rl:", limit: limit, window: window}
 }
 
 // Allow counts one submission to key and says whether it is within the
 // limit. The window starts at the first (NX: later ones do not extend it).
 func (l *Limiter) Allow(ctx context.Context, key string) (bool, error) {
 	k := l.prefix + key
-	res := l.kv.DoMulti(ctx, l.kv.B().Incr().Key(k).Build(), l.kv.B().Pexpire().Key(k).Milliseconds(Window.Milliseconds()).Nx().Build())
+	res := l.kv.DoMulti(ctx, l.kv.B().Incr().Key(k).Build(), l.kv.B().Pexpire().Key(k).Milliseconds(l.window.Milliseconds()).Nx().Build())
 	n, err := res[0].AsInt64()
 	if err != nil {
 		return true, err
 	}
-	return n <= Limit, nil
+	return n <= l.limit, nil
 }

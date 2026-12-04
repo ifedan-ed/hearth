@@ -2,8 +2,13 @@
 
 Talk is chat and calls between the people in your organisation. You can
 have direct chats, groups, open conversations that anyone can join, and
-voice and video calls. Messages are encrypted on your device before they
-are sent, so the server stores only sealed messages it cannot read.
+voice and video calls. A chat is Encrypted or Standard:
+
+- Encrypted: messages are encrypted on your device before they are
+  sent, so the server stores only sealed messages it cannot read.
+- Standard: the server can read the messages, so it can search them,
+  let guests in by a link and answer for the Copilot. A Standard chat
+  shows an open lock next to its name.
 
 This page covers:
 
@@ -12,6 +17,8 @@ This page covers:
 - sharing files and sending messages later;
 - calls;
 - a file's chat and the Copilot in a chat;
+- Standard chats, their search and their guests;
+- bots, polls and reminders;
 - encryption and your devices.
 
 > Note: Talk is in the launcher only when your administrator has turned
@@ -36,8 +43,13 @@ Select New above the chat list and choose:
 - Note to self: a chat with only you in it, for notes, links and
   pictures.
 
+When you start a chat or a conversation, Kind chooses Encrypted or
+Standard. A direct chat starts as Encrypted, and a group or a
+conversation as Standard. The kind cannot be changed later.
+
 To narrow the list to the chats that match, type in Search chats above
-it.
+it. Messages that match in your Standard chats are listed above the
+chats; select one to open its chat.
 
 ## Opening a conversation to others
 
@@ -48,6 +60,12 @@ or A team.
 To give a conversation an address that any signed-in member can join
 by, select Make a link under Link. New link replaces the address, and
 Remove link ends it.
+
+In a Standard conversation, the link also lets in guests who have no
+account: they type a name and then read and write in the chat. Guests
+are listed under Members with "Guest" next to their name, and the owner
+can remove them. New link or Remove link shuts out every guest who came
+by the old link.
 
 People who join a conversation read its history from before they joined.
 
@@ -168,6 +186,10 @@ you can Edit, Change time, Send now or Delete each one.
 
 Select Call for a voice call, or Video call, in the chat's header.
 
+> Note: In a Standard chat the server can read a call's key, as it can
+> read the chat's messages. For a call that the server cannot open, call
+> from an Encrypted chat.
+
 The others' Hearth rings on whatever screen they have open, with a
 browser notification when the tab is in the background and a
 notification under the bell. They select Answer or Decline.
@@ -223,11 +245,129 @@ Copilot is in the chat.
 Type `@Copilot` followed by a question, or "summarise", and the answer
 appears in the chat.
 
-> Note: Only your device opens the recent messages, up to 50, and hands
-> them over for that one question. Nothing is kept. In a chat the
-> Copilot is not in, `@Copilot` sends nothing anywhere.
+In a Standard chat with the Copilot in it, a message's actions also have
+Draft reply: the Copilot writes a reply into your message field, and
+nothing is sent until you send it.
+
+> Note: In an Encrypted chat, only your device opens the recent
+> messages, up to 50, and hands them over for that one question. In a
+> Standard chat, the server reads them. Nothing is kept either way. In a
+> chat the Copilot is not in, `@Copilot` sends nothing anywhere.
+
+## Standard chats
+
+A Standard chat works like any other, with these differences:
+
+- Search chats and the search at the top of the page find its messages.
+- People who join later read the whole history at once.
+- Guests can join by its link (see Opening a conversation to others).
+- The Copilot answers from the server, so its answer appears even when
+  the person who asked has closed Talk.
+
+Messages from the Copilot and from bots show their name with a small
+icon instead of a picture.
+
+## Bots, polls and reminders
+
+Bots post into Standard chats only. Encrypted chats have no bots and no
+commands, because the server cannot read them.
+
+### Polls
+
+Type `/poll` followed by a question and its options, separated by `|`:
+
+```
+/poll Lunch on Friday? | Pizza | Sushi | Salads
+```
+
+A poll has 2 to 10 options. Select an option to vote; select another to
+move your vote, or the same one again to take it back. Each person has
+one vote.
+
+### Reminders
+
+Type `/remind`, who it is for, when, and what:
+
+```
+/remind me in 10m Call the printer company
+/remind here at 15:00 Stand-up
+/remind me tomorrow Send the report
+```
+
+- `me` reminds only you, as a notification.
+- `here` posts the reminder into the chat.
+- When can be `in` a number of minutes (`m`), hours (`h`) or days
+  (`d`), `at` a time today (or tomorrow when that time has passed), or
+  `tomorrow`, optionally followed by `at` and a time (9:00 if not given).
+
+Commands are sent to the server, not into the chat. A command that is
+not understood is shown only to you, and its text stays in the message
+field to fix. Type / in an empty message field to pick Poll or Reminder
+from the smart picker.
+
+### Webhooks
+
+A webhook lets another service, such as a build server or a monitor,
+post into a chat. In a group you own, open Chat details > Bots, give
+the webhook a name, and select Make. Copy the address: it is shown only
+this once. If you lose it, delete the webhook and make a new one.
+
+The service sends a POST request with a JSON body to the address:
+
+```
+curl -X POST -H 'Content-Type: application/json' \
+  -d '{"text": "Build 412 passed"}' \
+  https://hearth.example.com/api/v1/talk/hooks/<token>
+```
+
+`text` is required and may use the same formatting as a message. `name`
+is optional and replaces the webhook's name on that message. The
+message shows the name with a Bot mark.
+
+### Bots that answer
+
+Your administrator can set up a bot that is sent the messages of the
+chats it is in and answers in them. If the administrator allows it, a
+group's owner adds or removes such a bot in Chat details > Bots. Chat
+details > Bots lists every bot in the chat, so everyone can see who is
+sent their messages.
+
+Each message is sent to the bot's address as a POST request with this
+JSON body:
+
+```json
+{"bot": 3, "room": 42, "seq": 1187, "thread": 0,
+ "sender": {"id": 7, "name": "Ada Lovelace"},
+ "text": "deploy status?", "at": "2026-12-04T09:30:00Z"}
+```
+
+`thread` is the message's thread, or 0 when it is not in one. A `200`
+answer with a JSON body `{"text": "..."}` is posted back into the chat
+(in the same thread); any other answer posts nothing.
+
+The request carries two headers: `X-Hearth-Timestamp` (seconds since
+1970) and `X-Hearth-Signature`, which is `sha256=` followed by the
+hex HMAC-SHA256 of the timestamp, a dot and the body, keyed with the
+bot's signing secret. Check it before trusting a request, and refuse
+old timestamps. In Python:
+
+```python
+import hashlib, hmac, time
+
+def verified(secret: bytes, headers, body: bytes) -> bool:
+    ts = headers["X-Hearth-Timestamp"]
+    if abs(time.time() - int(ts)) > 300:
+        return False
+    want = "sha256=" + hmac.new(secret, ts.encode() + b"." + body,
+                                hashlib.sha256).hexdigest()
+    return hmac.compare_digest(want, headers["X-Hearth-Signature"])
+```
+
+Use the body's raw bytes, as received, not a re-encoded copy.
 
 ## Encryption and your devices
+
+Everything in this section is about Encrypted chats.
 
 There are no keys or recovery phrases to manage. When you sign in on a
 new device, your earlier messages open there too: by default Hearth

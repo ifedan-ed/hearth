@@ -280,7 +280,13 @@ func (s *Service) signers(ctx context.Context, want map[[2]int64]bool) ([]Signer
 	}
 	users, pgens := make([]int64, 0, len(want)), make([]int32, 0, len(want))
 	for k := range want {
-		users, pgens = append(users, k[0]), append(pgens, int32(k[1]))
+		// pgen 0: a Standard room's message, which nobody signs.
+		if k[1] > 0 {
+			users, pgens = append(users, k[0]), append(pgens, int32(k[1]))
+		}
+	}
+	if len(users) == 0 {
+		return []Signer{}, nil
 	}
 	rows, err := store.New(s.d.Pool).TalkSigners(ctx, store.TalkSignersParams{Users: users, Pgens: pgens})
 	if err != nil {

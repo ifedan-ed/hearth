@@ -76,6 +76,7 @@ import (
 	"hearth/internal/spaces"
 	"hearth/internal/tables"
 	"hearth/internal/talk"
+	"hearth/internal/talkbots"
 	"hearth/internal/teams"
 	"hearth/internal/theming"
 	"hearth/internal/translate"
@@ -124,8 +125,10 @@ type Server struct {
 	profileSigner *signerclient.Client
 	// passwords is nil when Vaultwarden is not set up.
 	passwords *passwords.Service
-	// talk is Hearth's chat; nil with TALK off.
-	talk *talk.Service
+	// talk is Hearth's chat; nil with TALK off. talkbots is its bots
+	// (nil with Talk).
+	talk     *talk.Service
+	talkbots *talkbots.Service
 	// photos is nil when PHOTOS=off.
 	photos *photos.Service
 	immich *immichlive.Service
@@ -258,6 +261,7 @@ type Deps struct {
 	PersonalBackup *personal.Service
 	Passwords      *passwords.Service
 	Talk           *talk.Service
+	TalkBots       *talkbots.Service
 	Photos         *photos.Service
 	// Immich is people's own Immich, live in Photos; nil with Photos off.
 	Immich    *immichlive.Service
@@ -303,7 +307,7 @@ type Deps struct {
 
 // New builds the API on mux.
 func New(mux *http.ServeMux, d Deps) *Server {
-	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, photos: d.Photos, immich: d.Immich, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, tables: d.Tables, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
+	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, talkbots: d.TalkBots, photos: d.Photos, immich: d.Immich, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, tables: d.Tables, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
 		hub: d.Hub, scanner: d.ScanWatch, errors: d.ClientErrors, log: d.Log, cookieName: CookieName(d.Config),
 		feed: d.Feed, draining: d.Draining}
 	s.mailConsole = d.MailConsole
@@ -454,9 +458,13 @@ func schemaName(t reflect.Type, hint string) string {
 	if t.PkgPath() == "hearth/internal/csl" && t.Name() != "" {
 		return "CSL" + huma.DefaultSchemaNamer(t, hint)
 	}
-	// Talk's (Me, Message, Page, Member, ...) likewise, named for Talk.
+	// Talk's (Me, Message, Page, Member, ...) likewise, named for Talk,
+	// and its bots' (Bot, Room, Secret, Command, ...) for Talk's bots.
 	if t.PkgPath() == "hearth/internal/talk" && t.Name() != "" {
 		return "Talk" + huma.DefaultSchemaNamer(t, hint)
+	}
+	if t.PkgPath() == "hearth/internal/talkbots" && t.Name() != "" {
+		return "TalkBots" + huma.DefaultSchemaNamer(t, hint)
 	}
 	// So are the content index's (Result, Hit, Status, Settings...).
 	if (t.PkgPath() == "hearth/internal/index" || t.PkgPath() == "hearth/internal/index/filesrc") && t.Name() != "" {

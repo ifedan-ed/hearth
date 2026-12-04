@@ -54,12 +54,12 @@ RETURNING tm.user_id, t.replies - tm.read_replies AS unread;
 SELECT kind, name FROM talk_rooms WHERE id = $1;
 
 -- A message to send later, in the room's current generation (the device
--- seals it now). Gives its id and time; the same message again (a resend
+-- seals it now; generation 0 is a Standard room's, in the clear). Gives its id and time; the same message again (a resend
 -- after a lost answer) gives the one kept.
 -- name: TalkSchedule :one
 INSERT INTO talk_scheduled (room_id, sender_id, client_id, ref, gen, body, send_at)
 SELECT @room_id, @sender_id, @client_id, @ref, @gen, @body, @send_at
-WHERE EXISTS (SELECT 1 FROM talk_rooms r WHERE r.id = @room_id AND r.gen = @gen)
+WHERE EXISTS (SELECT 1 FROM talk_rooms r WHERE r.id = @room_id AND r.gen = @gen AND r.standard = (@gen::integer = 0))
 ON CONFLICT (room_id, sender_id, client_id) DO UPDATE SET updated_at = now()
 RETURNING id, send_at;
 

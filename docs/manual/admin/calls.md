@@ -9,6 +9,7 @@ This page covers:
 
 - turning Talk on;
 - GIFs and stickers;
+- bots and webhooks;
 - installing LiveKit for calls, with TURN and the firewall;
 - checking that calls work.
 
@@ -50,6 +51,48 @@ GIPHY's developer site.
 > Note: The browser searches GIPHY directly, as GIPHY requires, so the
 > key is given to signed-in browsers and the page allows GIPHY's
 > addresses.
+
+## Managing bots
+
+Bots post into Standard group chats only; Encrypted chats refuse them.
+Administration > Talk > Bots lists every bot. Select New bot and choose
+its kind:
+
+- Webhook: another service posts into one chat through a secret
+  address. Choose the chat. The address is shown once when the webhook
+  is made; it works until the webhook is turned off, deleted or given a
+  new address.
+- Outgoing bot: Hearth sends each member's message in the bot's chats
+  to its address, signed with the bot's secret, and posts the bot's
+  answer back. Choose its chats, or turn on Owners may add it to any
+  chat so that group owners add it themselves from Chat details > Bots.
+  The signing secret is shown once.
+
+Owners of a group can also make webhooks for their own chat in Chat
+details > Bots.
+
+For each bot you can:
+
+- turn it off (its webhook address then answers as if it did not
+  exist, and an outgoing bot is sent nothing);
+- change its name, chats, address and limit (pencil);
+- make a new address or secret (key); the old one stops working at once;
+- delete it.
+
+Messages a minute limits how many messages a bot posts (default 20).
+Requests over the limit are refused, and the first refusal each minute
+is written to the audit log.
+
+An outgoing bot's address must be on the internet: Hearth refuses
+private and local addresses unless Private network is on for that bot.
+Requests time out after 10 seconds and are tried three times at most;
+an answer of 4xx or a redirect is not tried again. Failed deliveries
+are written to the audit log with their reason, never with the
+address, the secret or the message.
+
+Every change to a bot, and each bot added to or removed from a chat,
+is written to the audit log. Users' side, including how a bot checks
+the signature, is in [Talk](../user/talk.md#bots-that-answer).
 
 ## Setting up calls
 

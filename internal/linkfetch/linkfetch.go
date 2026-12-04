@@ -1,6 +1,7 @@
 // Package linkfetch downloads a file from an address a person pasted
-// (Files' and Home's "From a link", internal/linkupload), held to the
-// open internet.
+// (Files' and Home's "From a link", internal/linkupload), and posts to an
+// address an admin set (Talk's outgoing bots, internal/talkbots), held to
+// the open internet.
 //
 // The address is the person's to choose, so it is hostile input: a name
 // may point at this server's own networks (Postgres, Valkey, the office
@@ -32,6 +33,7 @@ package linkfetch
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -224,6 +226,91 @@ func (p *pins) of(ctx context.Context, host string) (netip.Addr, error) {
 	return p.m[host], nil
 }
 
+// transport is one fetch's own transport: every host resolved once
+// through p and judged, the connection made to that pinned address and
+// judged again as the socket connects, no proxy, no compression, no
+// connection kept for another fetch.
+func (f *Fetcher) transport(p *pins) *http.Transport {
+	dialer := &net.Dialer{Timeout: DialTimeout, Control: func(_, address string, _ syscall.RawConn) error {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return err
+		}
+		ip, err := netip.ParseAddr(host)
+		if err != nil || !f.ok(ip) {
+			return ErrPrivate
+		}
+		return nil
+	}}
+	return &http.Transport{
+		// No proxy: with one, the address dialled would be the proxy's.
+		Proxy: nil,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ip, err := p.of(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		},
+		TLSHandshakeTimeout:    TLSTimeout,
+		ResponseHeaderTimeout:  HeaderTimeout,
+		DisableCompression:     true,
+		DisableKeepAlives:      true,
+		MaxResponseHeaderBytes: 64 << 10,
+	}
+}
+
+// ErrTooLong: an answer to Post longer than its caller takes.
+var ErrTooLong = fault.Invalid("link_too_long", "The answer was too long")
+
+// Post sends body to an address with POST (Talk's outgoing bots: an
+// address an admin set, held to the same rules as a person's link) and
+// gives the answer's status and body, at most max bytes. It follows no
+// redirect: a 3xx comes back as the status. The caller's context bounds
+// the whole exchange; the errors are the refusals above, never one that
+// carries the address (it may hold a secret).
+func (f *Fetcher) Post(ctx context.Context, raw string, header http.Header, body []byte, max int64) (int, []byte, error) {
+	u, err := f.Check(raw)
+	if err != nil {
+		return 0, nil, err
+	}
+	client := &http.Client{Transport: f.transport(&pins{f: f, m: map[string]netip.Addr{}}),
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
+	if err != nil {
+		return 0, nil, ErrAddress
+	}
+	for k, v := range header {
+		req.Header[k] = v
+	}
+	req.Header.Set("User-Agent", f.agent)
+	res, err := client.Do(req)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return 0, nil, ErrSlow
+		}
+		return 0, nil, refusal(err)
+	}
+	defer res.Body.Close()
+	if res.ContentLength > max {
+		return res.StatusCode, nil, ErrTooLong
+	}
+	out, err := io.ReadAll(io.LimitReader(res.Body, max+1))
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return res.StatusCode, nil, ErrSlow
+	case err != nil:
+		return res.StatusCode, nil, ErrBroken
+	case int64(len(out)) > max:
+		return res.StatusCode, nil, ErrTooLong
+	}
+	return res.StatusCode, out, nil
+}
+
 // Download is an answer being read: the file's name, its kind as its
 // first bytes show it, the size announced (-1 when not), and the body,
 // cut at the limit. Close it.
@@ -248,37 +335,7 @@ func (f *Fetcher) Open(ctx context.Context, raw string, max int64, over error) (
 	// fetch (its cause says why).
 	ctx, cancel := context.WithCancelCause(ctx)
 	p := &pins{f: f, m: map[string]netip.Addr{}}
-	dialer := &net.Dialer{Timeout: DialTimeout, Control: func(_, address string, _ syscall.RawConn) error {
-		host, _, err := net.SplitHostPort(address)
-		if err != nil {
-			return err
-		}
-		ip, err := netip.ParseAddr(host)
-		if err != nil || !f.ok(ip) {
-			return ErrPrivate
-		}
-		return nil
-	}}
-	tr := &http.Transport{
-		// No proxy: with one, the address dialled would be the proxy's.
-		Proxy: nil,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			ip, err := p.of(ctx, host)
-			if err != nil {
-				return nil, err
-			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
-		},
-		TLSHandshakeTimeout:    TLSTimeout,
-		ResponseHeaderTimeout:  HeaderTimeout,
-		DisableCompression:     true,
-		DisableKeepAlives:      true,
-		MaxResponseHeaderBytes: 64 << 10,
-	}
+	tr := f.transport(p)
 	client := &http.Client{Transport: tr, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) > MaxRedirects {
 			return ErrRedirects

@@ -17,6 +17,11 @@ export const talk: HearthModule = {
   fileActions: {
     details: [{ id: 'chat', label: 'Chat', order: 15, accepts: (it) => on() && !it.isDir && !it.crypt, component: lazyNamed(() => import('../screens/talk/FileChat'), 'FileChat') }],
   },
+  // Messages in Standard chats, searched on the server.
+  search: [{
+    id: 'talk', name: 'Talk', order: 15,
+    remote: async (term, _ctx, ask) => (await import('../screens/search/remotes')).talk(term, ask),
+  }],
   // GIPHY's switch and the sticker packs.
   admin: [{ id: 'talk', title: 'Talk', icon: 'chat', order: 47, component: lazyScreen(() => import('../screens/talk/Admin')) }],
 }

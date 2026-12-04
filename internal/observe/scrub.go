@@ -43,7 +43,10 @@ func classOf(key string) keyClass {
 	case "path", "dir", "name", "filename", "title", "subject", "to", "from", "email",
 		"username", "login", "q", "query", "user", "text":
 		return pseudonymous
-	case "token", "secret", "password", "authorization", "cookie":
+	case "token", "secret", "password", "authorization", "cookie",
+		// A bot's address may carry a secret of its own, and a delivery's
+		// signature is made with one (internal/talkbots).
+		"url", "signature":
 		return secret
 	case "err", "reason", "body", "message", "error":
 		return text

@@ -63,6 +63,9 @@ type Deps struct {
 	// (internal/push: APNs VoIP and high-priority FCM, straight from
 	// Hearth); nil: calls ring open apps and tabs only.
 	Phones Phones
+	// Asker is the Copilot answering in Standard rooms (standard.go); nil:
+	// no Copilot on this server.
+	Asker Asker
 	// Jobs runs what is due later: messages sent later (scheduled.go) and
 	// the word to a thread's people (threads.go).
 	Jobs Jobs
@@ -95,7 +98,28 @@ type TwoFactor interface {
 type Service struct {
 	d        Deps
 	presence *Presence
+	// watch hears of members' written messages in Standard rooms (Talk's
+	// outgoing bots, internal/talkbots); nil: nobody listens.
+	watch Watcher
 }
+
+// Watcher hears of each written message a member sends into a Standard
+// room, after it is stored. It must not be slow: it runs on the send's
+// request, so it only queues work (internal/talkbots queues a job per
+// bot to tell, and nothing when the room has none).
+type Watcher interface {
+	MemberWrote(ctx context.Context, w Written)
+}
+
+// Written is a member's written message as a Watcher hears of it.
+type Written struct {
+	Room, Seq, Sender int64
+	// Ref is the thread's root for a reply, 0 in the chat.
+	Ref int64
+}
+
+// Watch sets the one Watcher; called once at start, before any request.
+func (s *Service) Watch(w Watcher) { s.watch = w }
 
 // New makes the Service.
 func New(d Deps) *Service {
@@ -122,11 +146,17 @@ var (
 	ErrBadMessage = fault.Invalid("talk_bad_message", "The message is not valid")
 	// ErrHeld: a person under a legal hold (O7) deletes no message;
 	// their sealed messages stay as they are.
-	ErrHeld         = fault.New(403, "legal_hold", "Your organisation keeps your messages: they cannot be deleted")
+	ErrHeld = fault.New(403, "legal_hold", "Your organisation keeps your messages: they cannot be deleted")
+	// ErrNotYours: an edit or a deletion names a message someone else
+	// wrote, or none.
+	ErrNotYours     = fault.New(403, "talk_not_yours", "Only your own messages can be changed")
 	ErrStale        = fault.Conflict("talk_stale_keys", "The chat's keys changed; send again")
 	ErrNoSealedCopy = fault.New(409, "talk_no_sealed_copy", "Open your messages with your passkey")
 	ErrNeedsTwo     = fault.New(403, "talk_needs_two_factor", "This sign-in did not use two-factor")
 	ErrNotAllowed   = fault.New(403, "talk_not_allowed", "Only the chat's owner can do that")
+	// ErrNotForGuests: a guest's account changes no group's name,
+	// description or picture.
+	ErrNotForGuests = fault.New(403, "talk_not_for_guests", "A guest cannot change that")
 	ErrBadMembers   = fault.Invalid("talk_bad_members", "Choose people to chat with")
 	ErrBadName      = fault.Invalid("talk_bad_name", "Name the chat (at most 200 characters)")
 	ErrCopilotOff   = fault.New(403, "talk_copilot_off", "Copilot is off in this chat")
@@ -171,6 +201,9 @@ type event struct {
 	Following []int64 `json:"following,omitempty"`
 	// Root: a thread's root (t "thread_read": the person read it).
 	Root int64 `json:"root,omitempty"`
+	// Bot: with "typing", the one writing is the server's ("copilot")
+	// rather than a person (standard.go).
+	Bot string `json:"bot,omitempty"`
 }
 
 // publish sends one Talk event to people, logging a failure: the stream

@@ -569,6 +569,8 @@ test('talk: conversations without people, Note to self, open ones and links', as
   await dlg.getByLabel('Name').fill(topic)
   await dlg.getByLabel('Description').fill('Weekend plans')
   await dlg.getByLabel('Who can find it').selectOption({ label: 'Everyone' })
+  // Encrypted: this test follows the sealed copy of the room's keys.
+  await dlg.getByRole('tab', { name: 'Encrypted' }).click()
   if (pictures) await dlg.locator('input[type=file]').setInputFiles({ name: 'p.png', mimeType: 'image/png', buffer: PNG })
   await shot(ada.page, info, 'tc2-new-conversation')
   await dlg.getByRole('button', { name: 'Create' }).click()

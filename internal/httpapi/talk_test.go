@@ -91,9 +91,24 @@ func (tk *talker) react(t *testing.T, room int64, gen int32, seq int64, emoji st
 
 func jsonString(s string) string { b, _ := json.Marshal(s); return string(b) }
 
+// createRoom makes an Encrypted room (sealed messages, as these tests
+// send); createStandard a Standard one.
 func createRoom(t *testing.T, c *talker, kind, name string, members ...int64) int64 {
 	t.Helper()
-	r := must(t, c.do("POST", "/api/v1/talk/rooms", map[string]any{"kind": kind, "name": name, "members": members}), 200)
+	return makeRoom(t, c, kind, name, false, members)
+}
+
+func createStandard(t *testing.T, c *talker, kind, name string, members ...int64) int64 {
+	t.Helper()
+	return makeRoom(t, c, kind, name, true, members)
+}
+
+func makeRoom(t *testing.T, c *talker, kind, name string, standard bool, members []int64) int64 {
+	t.Helper()
+	if members == nil {
+		members = []int64{}
+	}
+	r := must(t, c.do("POST", "/api/v1/talk/rooms", map[string]any{"kind": kind, "name": name, "members": members, "standard": standard}), 200)
 	return int64(r.body["id"].(float64))
 }
 

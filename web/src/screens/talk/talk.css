@@ -29,6 +29,22 @@
 .talk-row-top .icon { flex: none; color: var(--favourite); }
 .talk-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-300); font-weight: 600; }
 .talk-row-time { flex: none; font-size: var(--font-size-200); color: var(--muted); }
+/* The list search's message matches (Standard chats, from the server). */
+.talk-found-msgs { display: flex; flex-direction: column; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+.talk-found-h { margin: 8px 16px 4px; font-size: var(--font-size-200); font-weight: 600; color: var(--muted); }
+.talk-found-msg { display: flex; flex-direction: column; gap: 2px; padding: 8px 16px; min-height: 44px; color: var(--text); text-decoration: none; }
+.talk-found-msg:hover { background: var(--surface-2); }
+.talk-found-snip { font-size: var(--font-size-200); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-found-snip mark { background: none; color: var(--text); font-weight: 600; }
+/* A Standard room's mark (the server can read it): an open lock in the
+   muted colour, after the name in the list and the chat's header. */
+.talk-kind-mark { display: inline-flex; flex: none; color: var(--muted); }
+.talk-row-top .talk-kind-mark .icon { color: var(--muted); }
+.talk-room-title h1 .talk-kind-mark { margin-left: 4px; vertical-align: -2px; }
+/* A new room's kind: its label over the segmented choice. */
+.talk-kind-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-size-200); color: var(--muted); }
+.talk-kind-field .segmented { align-self: flex-start; }
+.talk-kind-field .segmented button { display: inline-flex; align-items: center; gap: 6px; }
 .talk-row.unread .talk-row-time { color: var(--accent); font-weight: 600; }
 .talk-row-line { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--font-size-300); min-height: 1.2em; }
 .talk-row.unread .talk-row-line { color: var(--text); font-weight: 600; }

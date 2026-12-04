@@ -31,6 +31,7 @@ import { on } from '../../lib/events'
 import { takePrf } from '../../lib/prf'
 import { call, csrf, TalkCryptError } from './crypt'
 import { mediaKind, type Rich } from './media/types'
+import { pollOf, type PollData } from './bots/poll'
 import type { Opened, Payload } from './worker'
 
 type RoomView = Schemas['TalkRoomView']
@@ -55,6 +56,17 @@ export type Msg = {
   // device of the member who asked (shown as the Copilot's, asked by
   // them); notice: a line about the room ("copilot", with on).
   bot?: string
+  // botName: the name of what the server wrote it as (a bot, the
+  // Copilot in a Standard room; sender 0); from: the writer's name when no
+  // member wrote it (a guest, someone in an imported chat); guest: a
+  // guest by link wrote it; refused: the Copilot could not answer.
+  botName?: string
+  from?: string
+  guest?: boolean
+  refused?: boolean
+  // poll: a /poll's question and options, voted on by reactions
+  // (bots/poll.ts).
+  poll?: PollData
   notice?: string
   on?: boolean
   // rich: a GIF, a sealed picture or a comic (media/types.ts).
@@ -172,7 +184,16 @@ function toMsg(w: { seq: number; sender: number; at: string; kind: number; threa
   if (w.thread) m.thread = w.thread
   if (p?.title) m.title = p.title
   if (p?.reply && typeof p.reply.seq === 'number') m.reply = { seq: p.reply.seq, from: String(p.reply.from ?? ''), text: String(p.reply.text ?? '') }
-  if (p?.bot === 'copilot') m.bot = 'copilot'
+  if (typeof p?.bot === 'string') m.bot = p.bot
+  // A name in the payload counts only on a message no member sent (the
+  // server's: a bot, a guest); a member is named by their account.
+  if (w.sender <= 0) {
+    if (typeof p?.botName === 'string') m.botName = p.botName
+    if (typeof p?.from === 'string') m.from = p.from
+    if (p?.guest === true) m.guest = true
+  }
+  if (p?.failed === true && m.bot) m.refused = true
+  if (w.sender === 0 && p?.poll) m.poll = pollOf(p.poll)
   if (p && (p.gif || p.pic || p.file || p.voice || p.card)) m.rich = richOf(p)
   if (w.kind === KIND_NOTICE && p?.notice) {
     m.notice = p.notice
@@ -398,6 +419,10 @@ async function take(list: List) {
       if (opened === room) void openRoom(room)
     }
   }
+  // Each room's kind is what this device knows it as (kinds.ts), learned
+  // at first sight and after the keys above: never the list's word of the
+  // moment, so a room cannot be turned Standard from outside.
+  const standard = new Set(list.rooms.length ? await call('rooms', { rooms: list.rooms.map((r) => ({ id: r.id, standard: r.standard })) }) : [])
   const lasts = list.rooms.filter((r) => r.last).map((r) => r.last!)
   const lines = lasts.length ? await call('open', { messages: lasts }) : []
   const byRoom = new Map(lines.map((o) => [o.room, o]))
@@ -405,7 +430,7 @@ async function take(list: List) {
   const rooms = list.rooms.map((r): Room => {
     const o = byRoom.get(r.id)
     return {
-      ...r, preview: o?.ok ? lineOf(o.payload) : r.last ? 'Message' : '', previewMine: r.last?.sender === state.me,
+      ...r, standard: standard.has(r.id), preview: o?.ok ? lineOf(o.payload) : r.last ? 'Message' : '', previewMine: r.last?.sender === state.me,
       typing: prev.get(r.id)?.typing ?? [],
       // A list asked for before a call's end came after it: not going on.
       call: r.call && endedCalls.has(r.call.id) ? undefined : r.call,
@@ -673,8 +698,8 @@ export async function send(id: number, text: string, extra: { bot?: string; for?
       // left): the generation is made before sealing, with the message.
       // Read in turn, so two first messages never make a generation each.
       const now = state.rooms.find((r) => r.id === id) ?? room
-      const gen = now.gen < 1 || now.rotate ? now.gen + 1 : now.gen
-      const generation = gen !== now.gen ? await makeGeneration(id, gen) : undefined
+      const gen = sealGen(now)
+      const generation = gen !== 0 && gen !== now.gen ? await makeGeneration(id, gen) : undefined
       const sealed = await call('seal', { room: id, gen, kind: 1, ref: thread, payload: { v: 1, text, ...extra }, client })
       await call('outboxPut', { client, room: id, body: sealed.body, at: Date.now(), media: rich && mediaKind(rich) })
       return await deliver(id, client, sealed.body, generation, thread, rich && mediaKind(rich))
@@ -683,9 +708,10 @@ export async function send(id: number, text: string, extra: { bot?: string; for?
       return undefined
     }
   })
-  // "@Copilot ..." in a room the Copilot is in: the answer is asked for
-  // once the question is in the room (bot.ts, its own chunk).
-  if (sent && !extra.bot && room.copilot && asksCopilot(text)) void import('./bot').then((b) => b.answer(id, text, sent!))
+  // "@Copilot ..." in an Encrypted room the Copilot is in: this device
+  // asks for the answer once the question is in the room (bot.ts, its own
+  // chunk). In a Standard room the server answers by itself.
+  if (sent && !extra.bot && room.copilot && !room.standard && asksCopilot(text)) void import('./bot').then((b) => b.answer(id, text, sent!))
   return sent
 }
 
@@ -750,7 +776,7 @@ export const me = () => state.me
 export async function react(id: number, seq: number, emoji: string) {
   await startPromise
   const room = state.rooms.find((r) => r.id === id)
-  if (!room || room.gen < 1 || room.rotate || !seq) return
+  if (!room || !canWrite(room) || !seq) return
   const mine = roomState(id).reacts.get(seq)?.some((r) => r.emoji === emoji && r.users.includes(state.me))
   const on = !mine
   // Shown with a sequence number between the newest held and the next,
@@ -759,7 +785,7 @@ export async function react(id: number, seq: number, emoji: string) {
   const show = (v: boolean, at: number) => setRoom(id, { reacts: fold(id, [{ seq: at, sender: state.me, ref: seq, emoji, on: v }], roomState(id).reacts) })
   show(on, local)
   try {
-    const sealed = await call('seal', { room: id, gen: room.gen, kind: KIND_REACTION, ref: seq, payload: { v: 1, emoji, on } })
+    const sealed = await call('seal', { room: id, gen: room.standard ? 0 : room.gen, kind: KIND_REACTION, ref: seq, payload: { v: 1, emoji, on } })
     await call('outboxPut', { client: sealed.client, room: id, body: sealed.body, at: Date.now() })
     await deliver(id, sealed.client, sealed.body)
   } catch {
@@ -886,6 +912,8 @@ export type TalkEvent = {
   call?: Call; ring?: boolean; rekey?: boolean; declined?: number
   // A reply's thread: its replies now and who is in it; a thread read.
   replies?: number; following?: number[]; root?: number
+  // bot: with typing, the server's Copilot writes (Standard rooms).
+  bot?: string
 }
 
 async function onMessage(ev: TalkEvent) {
@@ -933,6 +961,8 @@ async function onMessage(ev: TalkEvent) {
 }
 
 function onTyping(ev: TalkEvent) {
+  // The Copilot writing in a Standard room is "user" 0.
+  if (ev.bot) ev = { ...ev, user: 0 }
   const key = `${ev.room}/${ev.user}`
   clearTimeout(typingTimers.get(key))
   const set = (on: boolean) =>
@@ -1046,12 +1076,25 @@ function watchAway() {
   active()
 }
 
+// sealGen is the generation a room's next message is written in: 0 in a
+// Standard room (in the clear, no keys; r.standard is the device's own
+// record of the kind, take above, and the worker refuses generation 0 in
+// any other room); in an Encrypted one the current,
+// or the next when it must be made first (a new room, someone left).
+export const sealGen = (r: RoomView) => (r.standard ? 0 : r.gen < 1 || r.rotate ? r.gen + 1 : r.gen)
+
+// canWrite: a message that makes no generation (a reaction, a notice) can
+// go now: always in a Standard room, in an Encrypted one once it has keys
+// that need not move on.
+export const canWrite = (r: RoomView) => r.standard || (r.gen >= 1 && !r.rotate)
+
 // joinable: people can join the room by themselves (open, or a link).
 export const joinable = (r: RoomView) => r.open.org || !!r.open.team || !!r.link
 
 // startChat opens (or finds) a direct room or makes a group.
-export async function startChat(kind: 'direct' | 'group', members: number[], name = '') {
-  const r = await api<{ id: number }>('POST', '/talk/rooms', { kind, members, name })
+// standard: the room's kind as chosen (undefined: the kind's default).
+export async function startChat(kind: 'direct' | 'group', members: number[], name = '', standard?: boolean) {
+  const r = await api<{ id: number }>('POST', '/talk/rooms', { kind, members, name, ...(standard === undefined ? {} : { standard }) })
   await refresh()
   return r.id
 }
@@ -1066,8 +1109,8 @@ export async function sendCallNotice(id: number, ref: number, payload: { notice:
   await startPromise
   const room = state.rooms.find((r) => r.id === id)
   if (!room) throw new Error('That chat is not there')
-  const gen = room.gen < 1 || room.rotate ? room.gen + 1 : room.gen
-  const generation = gen !== room.gen ? await makeGeneration(id, gen) : undefined
+  const gen = sealGen(room)
+  const generation = gen !== 0 && gen !== room.gen ? await makeGeneration(id, gen) : undefined
   const sealed = await call('callSeal', { room: id, gen, ref, payload })
   const sent = await api<Schemas['TalkSent']>('POST', `/talk/rooms/${id}/messages`, { body: sealed.body, ...(generation ? { generation } : {}) })
   if (generation) {
@@ -1087,8 +1130,8 @@ export async function sendNotice(id: number, payload: Record<string, unknown>) {
   // After the room's messages written before it (inOrder).
   await inOrder(id, async () => {
     const room = state.rooms.find((r) => r.id === id)
-    if (!room || room.gen < 1 || room.rotate) return
-    const sealed = await call('seal', { room: id, gen: room.gen, kind: KIND_NOTICE, ref: 0, payload: { v: 1, ...payload } })
+    if (!room || !canWrite(room)) return
+    const sealed = await call('seal', { room: id, gen: room.standard ? 0 : room.gen, kind: KIND_NOTICE, ref: 0, payload: { v: 1, ...payload } })
     await call('outboxPut', { client: sealed.client, room: id, body: sealed.body, at: Date.now() })
     await deliver(id, sealed.client, sealed.body)
   })

@@ -110,6 +110,7 @@ import (
 	"hearth/internal/tables"
 	"hearth/internal/talk"
 	"hearth/internal/talk/fileaccess"
+	"hearth/internal/talkbots"
 	"hearth/internal/teams"
 	"hearth/internal/theming"
 	"hearth/internal/translate"
@@ -276,8 +277,10 @@ type App struct {
 	// Passwords is the vault accounts on Hearth's Vaultwarden
 	// (internal/passwords); nil when VAULTWARDEN_* is not set.
 	Passwords *passwords.Service
-	// Talk is Hearth's chat; nil with TALK off.
-	Talk *talk.Service
+	// Talk is Hearth's chat; nil with TALK off. TalkBots is its bots
+	// (webhooks, outgoing bots, commands), nil with Talk.
+	Talk     *talk.Service
+	TalkBots *talkbots.Service
 	// Photos is nil when PHOTOS=off.
 	Photos *photos.Service
 	// Immich is people's own Immich, connected in Settings
@@ -848,9 +851,14 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	})
 	if cfg.Talk.Enabled {
 		a.Talk = talk.New(talk.Deps{Pool: a.Pool, KV: a.KV, Box: box, Hub: a.Hub, SealedCopyDefault: cfg.Talk.SealedCopyDefault,
-			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Log: a.Log})
+			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Log: a.Log})
 		// A file's chat keeps only those who can read the file.
 		fileaccess.New(a.Pool, a.Talk, a.Files, a.Jobs, a.Log).Register()
+		// Bots reach their addresses through the link fetcher's rules:
+		// the open internet, or any address for a bot an admin allowed
+		// on a private network.
+		a.TalkBots = talkbots.New(talkbots.Deps{Pool: a.Pool, KV: a.KV, Box: box, Talk: a.Talk, Jobs: a.Jobs, Notify: a.notes,
+			Fetch: linkfetch.New(cfg.Files.LinkAllowPrivate), Private: linkfetch.New(true), Log: a.Log})
 		a.registerTalkJobs()
 	}
 	// The weekly summary for admins, through the same mail as invitations,
@@ -983,7 +991,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 	}
 	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
 		Spaces: a.Spaces, Tables: a.Tables, Archives: a.Archives, Links: a.Links, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
-		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
+		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, TalkBots: a.TalkBots, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
 		MailConsole: mailconsole.New(a.Config, a.KV),
 		Feed:        a.Feed, Draining: a.draining.Load})
 	page, err := web.New(webFiles, func(r *http.Request) web.Page {
@@ -1144,6 +1152,18 @@ func (a *App) registerTalkJobs() {
 	// to a thread's people a little after a burst of replies
 	// (internal/talk scheduled.go, threads.go).
 	a.Jobs.Register(jobs.Kind{Name: talk.ReleaseKind, Timeout: time.Minute, Handler: a.Talk.ReleaseJob})
+	// The Copilot's answers in Standard rooms (internal/talk standard.go),
+	// and guests by link nobody has seen for a month (guests.go).
+	// Talk's bots (internal/talkbots): a message to an outgoing bot, its
+	// tries bounded and a failure in the audit log; a reminder due.
+	a.Jobs.Register(jobs.Kind{Name: talkbots.DeliverKind, Timeout: time.Minute, MaxAttempts: talkbots.DeliverAttempts,
+		Handler: a.TalkBots.DeliverJob, OnFail: a.TalkBots.DeliverFailed})
+	a.Jobs.Register(jobs.Kind{Name: talkbots.RemindKind, Timeout: time.Minute, MaxAttempts: 3, Handler: a.TalkBots.RemindJob})
+	a.Jobs.Register(jobs.Kind{Name: talk.CopilotKind, Timeout: 3 * time.Minute, MaxAttempts: 2, Handler: a.Talk.CopilotJob})
+	a.Jobs.Register(jobs.Kind{Name: "talk.guests_gone", Every: 24 * time.Hour, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		_, err := a.Talk.GuestsGone(ctx)
+		return err
+	}})
 	a.Jobs.Register(jobs.Kind{Name: talk.ReleaseDueKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
 		n, err := a.Talk.ReleaseDue(ctx)
 		if n > 0 {
