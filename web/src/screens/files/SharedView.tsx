@@ -84,8 +84,9 @@ function Row({ name, isDir, mime, sub, at, onOpen, children }: {
 // own place under SHARED, which opens without adding it.
 const openAt = (p: string, s: Incoming) => navigate(s.isDir ? routeOf(p) : `${routeOf(parent(p))}?details=${s.fileId}`)
 
-// WithYou lists what reaches one. Something not in one's files yet (new
-// since step S6, or removed from them) has Add to My files, which puts it
+// WithYou lists what reaches one. Something not in one's files (removed
+// from them, or waiting because one adds shares by hand: Settings, Files)
+// has Add to My files, which puts it
 // at the top of one's files, where it opens and syncs, under a numbered
 // name when something there has its own.
 function WithYou() {

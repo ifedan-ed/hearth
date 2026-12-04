@@ -62,9 +62,10 @@ export async function uploadFile(baseURL: string, login: string, path: string, d
   return id
 }
 
-// placeShare is the recipient's Add to My files (Files, Shared): since
-// step S6 a share is listed under Shared and is in the recipient's files
-// only once they add it. login signs in with the shared test password.
+// placeShare is the recipient's Add to My files (Files, Shared): a share
+// is in their files at once unless they add shares by hand, and then it
+// answers where it is; specs call it so the share's place is settled
+// before they go on. login signs in with the shared test password.
 export async function placeShare(baseURL: string, login: string, shareId: number) {
   const r = await api(baseURL, login, password)
   await r.call('POST', `/shares/${shareId}/place`)

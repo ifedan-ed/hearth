@@ -438,6 +438,21 @@ func (q *Queries) SearchTeamsOfUser(ctx context.Context, arg SearchTeamsOfUserPa
 	return items, nil
 }
 
+const setShareAddManually = `-- name: SetShareAddManually :exec
+INSERT INTO share_prefs (user_id, add_manually) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET add_manually = EXCLUDED.add_manually
+`
+
+type SetShareAddManuallyParams struct {
+	UserID      int64
+	AddManually bool
+}
+
+func (q *Queries) SetShareAddManually(ctx context.Context, arg SetShareAddManuallyParams) error {
+	_, err := q.db.Exec(ctx, setShareAddManually, arg.UserID, arg.AddManually)
+	return err
+}
+
 const setShareRemoteID = `-- name: SetShareRemoteID :exec
 UPDATE shares SET remote_id = $2 WHERE id = $1
 `
@@ -450,6 +465,22 @@ type SetShareRemoteIDParams struct {
 func (q *Queries) SetShareRemoteID(ctx context.Context, arg SetShareRemoteIDParams) error {
 	_, err := q.db.Exec(ctx, setShareRemoteID, arg.ID, arg.RemoteID)
 	return err
+}
+
+const shareAddManually = `-- name: ShareAddManually :one
+
+SELECT coalesce((SELECT add_manually FROM share_prefs WHERE user_id = $1), false)::boolean
+`
+
+// ------------------------------------------------------ share settings --
+// Whether a person adds received shares to their files by hand (Files'
+// Shared, Add to My files) instead of having them placed at once. No
+// row: placed at once.
+func (q *Queries) ShareAddManually(ctx context.Context, userID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, shareAddManually, userID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const shareExists = `-- name: ShareExists :one
