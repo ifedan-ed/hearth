@@ -43,8 +43,9 @@ WHERE a.user_id = $1;
 -- name: TalkMemberRole :one
 SELECT role FROM talk_members WHERE room_id = $1 AND user_id = $2;
 
+-- A Standard room is made with nothing to rotate: it has no keys.
 -- name: TalkCreateRoom :one
-INSERT INTO talk_rooms (kind, name, direct_key, created_by, members) VALUES ($1, $2, $3, $4, $5) RETURNING *;
+INSERT INTO talk_rooms (kind, name, direct_key, created_by, members, standard, rotate) VALUES ($1, $2, $3, $4, $5, @standard, NOT @standard::boolean) RETURNING *;
 
 -- A file's room, locked while someone joins it.
 -- name: TalkFileRoom :one
@@ -67,8 +68,9 @@ UPDATE talk_rooms SET members = (SELECT count(*) FROM talk_members WHERE room_id
 DELETE FROM talk_members WHERE room_id = $1 AND user_id = $2;
 
 -- A member left or was removed: the next sender makes a new generation.
+-- A Standard room has no keys, so nothing moves on.
 -- name: TalkMarkRotate :exec
-UPDATE talk_rooms SET rotate = true WHERE id = $1;
+UPDATE talk_rooms SET rotate = true WHERE id = $1 AND NOT standard;
 
 -- name: TalkRoom :one
 SELECT * FROM talk_rooms WHERE id = $1;
@@ -139,19 +141,23 @@ SELECT seq, created_at FROM talk_messages WHERE room_id = $1 AND sender_id = $2 
 -- and has read it, its root's writer is in it from the first reply.
 -- Gives the members to deliver to and, for a reply, the thread's replies
 -- and who is in it. No row: not a member, the generation is not current,
--- or the root is not a message of the chat.
+-- the room is of the other kind (standard: a Standard room's message in
+-- the clear, else a sealed one), or the root is not a message of the chat.
+-- system: the server writes it (a bot, the Copilot, a guest), only in a
+-- Standard room (internal/talk checks), so the sender is no member; words
+-- is a Standard room's message for the search (NULL otherwise).
 -- name: TalkSend :one
 WITH r AS (
     UPDATE talk_rooms tr SET last_seq = tr.last_seq + 1, msgs = tr.msgs + (@kind::smallint = 1 AND @ref::bigint = 0)::int,
         last_at = CASE WHEN @kind::smallint = 1 AND @ref::bigint = 0 THEN now() ELSE tr.last_at END
-    WHERE tr.id = @room_id AND tr.gen = @gen AND NOT tr.rotate
-      AND EXISTS (SELECT 1 FROM talk_members em WHERE em.room_id = @room_id AND em.user_id = @sender_id)
+    WHERE tr.id = @room_id AND tr.gen = @gen AND NOT tr.rotate AND tr.standard = @standard::boolean
+      AND (@system::boolean OR EXISTS (SELECT 1 FROM talk_members em WHERE em.room_id = @room_id AND em.user_id = @sender_id))
       AND (@kind::smallint <> 1 OR @ref::bigint = 0 OR EXISTS (
           SELECT 1 FROM talk_messages rt WHERE rt.room_id = @room_id AND rt.seq = @ref::bigint AND rt.kind = 1 AND rt.ref = 0))
     RETURNING tr.last_seq, tr.msgs
 ), ins AS (
-    INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, ref, gen, body, num)
-    SELECT @room_id, r.last_seq, @sender_id, @client_id, @kind::smallint, @ref::bigint, @gen, @body, r.msgs FROM r
+    INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, ref, gen, body, num, words)
+    SELECT @room_id, r.last_seq, @sender_id, @client_id, @kind::smallint, @ref::bigint, @gen, @body, r.msgs, sqlc.narg(words)::text FROM r
     RETURNING talk_messages.seq, talk_messages.created_at, talk_messages.num
 ), rd AS (
     UPDATE talk_members rm SET read_seq = (SELECT ins.seq FROM ins), read_msgs = (SELECT ins.num FROM ins)
@@ -221,7 +227,7 @@ FROM t WHERE m.room_id = @room_id AND m.user_id = @user_id RETURNING m.read_seq,
 -- other person of a direct room and whether the person still lacks its
 -- keys: one statement for the whole list.
 -- name: TalkRoomList :many
-SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, m.read_seq, m.role, r.msgs, m.read_msgs, r.copilot, r.file_id,
+SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, m.read_seq, m.role, r.msgs, m.read_msgs, r.copilot, r.file_id, r.standard,
        r.description, r.open_org, r.open_team, r.link_token, r.picture_at,
        coalesce(lm.seq, 0)::bigint AS last_msg_seq, coalesce(lm.sender_id, 0)::bigint AS last_sender, lm.body AS last_body,
        coalesce(lm.created_at, r.created_at) AS last_msg_at,
@@ -347,8 +353,8 @@ SELECT EXISTS (SELECT 1 FROM talk_room_keys WHERE room_id = $1 AND gen = $2 AND 
 -- sealed copy.
 
 -- name: TalkCreateGroup :one
-INSERT INTO talk_rooms (kind, name, description, created_by, members, open_org, open_team)
-VALUES ('group', @name, @description, @created_by, @members, @open_org, sqlc.narg(open_team)) RETURNING id;
+INSERT INTO talk_rooms (kind, name, description, created_by, members, open_org, open_team, standard, rotate)
+VALUES ('group', @name, @description, @created_by, @members, @open_org, sqlc.narg(open_team), @standard, NOT @standard::boolean) RETURNING id;
 
 -- The person's Note to self, made once (direct_key 'self:<id>').
 -- name: TalkCreateSelf :one
@@ -359,13 +365,16 @@ ON CONFLICT (direct_key) DO NOTHING RETURNING id;
 UPDATE talk_rooms SET name = $2, description = $3 WHERE id = $1;
 
 -- Who can find a group and its link. Not joinable any more: its sealed
--- copies go in the same statement.
+-- copies go in the same statement; and so do the guests who came by a
+-- link that is no longer the room's.
 -- name: TalkSetAccess :exec
 WITH r AS (
-    UPDATE talk_rooms SET open_org = @open_org, open_team = sqlc.narg(open_team), link_token = sqlc.narg(link_token)
-    WHERE id = @id RETURNING id, (open_org OR open_team IS NOT NULL OR link_token IS NOT NULL) AS joinable
+    UPDATE talk_rooms t SET open_org = @open_org, open_team = sqlc.narg(open_team), link_token = sqlc.narg(link_token)
+    WHERE t.id = @id RETURNING t.id, t.link_token, (t.open_org OR t.open_team IS NOT NULL OR t.link_token IS NOT NULL) AS joinable
+), c AS (
+    DELETE FROM talk_room_copies c USING r WHERE c.room_id = r.id AND NOT r.joinable
 )
-DELETE FROM talk_room_copies c USING r WHERE c.room_id = r.id AND NOT r.joinable;
+DELETE FROM talk_guests g USING r WHERE g.room_id = r.id AND g.link IS DISTINCT FROM r.link_token;
 
 -- Whether the person is in a team (an open conversation's team).
 -- name: TalkInTeam :one
@@ -395,7 +404,7 @@ LIMIT @lim;
 
 -- What a joiner may see of a room before joining, and whether they may.
 -- name: TalkJoinable :one
-SELECT r.id, r.kind, r.name, r.description, r.members, r.picture_at, r.gen, r.open_org, r.open_team, r.link_token,
+SELECT r.id, r.kind, r.name, r.description, r.members, r.picture_at, r.gen, r.open_org, r.open_team, r.link_token, r.standard,
        (r.open_team IS NOT NULL AND EXISTS (SELECT 1 FROM team_members tm WHERE tm.team_id = r.open_team AND tm.user_id = @user_id))::boolean AS in_team,
        EXISTS (SELECT 1 FROM talk_members m WHERE m.room_id = r.id AND m.user_id = @user_id)::boolean AS member
 FROM talk_rooms r WHERE r.id = @id;

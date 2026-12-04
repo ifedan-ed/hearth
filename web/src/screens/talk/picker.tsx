@@ -15,6 +15,7 @@ import { useRegistry } from '../../shell/registry'
 import { Icon, type IconName } from '../../ui/icons'
 import { Button, Dialog, Empty, ErrorText, Loading, toast, useAction } from '../../ui/ui'
 import { shareIntoChat, shareWithMembers } from './attach'
+import { COMMANDS } from './bots/commands'
 import { call } from './crypt'
 import { drop, make, usePicture, watch } from './making'
 import type { Card } from './media/types'
@@ -34,7 +35,11 @@ const searched = ['notes', 'deck', 'spaces']
 const IMAGE: Provider = { id: 'image', name: 'AI image', icon: 'sparkles' }
 
 // start: open at a provider (the chat's picture chip opens AI image).
-export default function SmartPicker({ room, thread = 0, onClose, onGifs, start }: { room: Room; thread?: number; onClose: () => void; onGifs?: () => void; start?: 'image' }) {
+// onCommand: in a Standard chat, the commands are offered too, and
+// picking one puts it into the composer to finish (bots/commands.ts).
+export default function SmartPicker({ room, thread = 0, onClose, onGifs, start, onCommand }: {
+  room: Room; thread?: number; onClose: () => void; onGifs?: () => void; start?: 'image'; onCommand?: (text: string) => void
+}) {
   const registry = useRegistry()
   const boot = currentBoot()
   const [q, setQ] = useState('')
@@ -42,6 +47,7 @@ export default function SmartPicker({ room, thread = 0, onClose, onGifs, start }
   const providers = useMemo((): Provider[] => {
     const found = boot ? registry.search(boot).filter((p) => searched.includes(p.id)) : []
     return [
+      ...(onCommand ? COMMANDS.map((c): Provider => ({ id: `cmd:${c.id}`, name: c.name, icon: c.id === 'poll' ? 'poll' : 'scheduled' })) : []),
       ...(onGifs ? [{ id: 'gifs', name: 'GIFs and stickers', icon: 'gif' as IconName }] : []),
       ...(boot?.copilot ? [IMAGE] : []),
       { id: 'section', name: 'Link to office document section', icon: 'doc' },
@@ -49,10 +55,14 @@ export default function SmartPicker({ room, thread = 0, onClose, onGifs, start }
       { id: 'talk', name: 'Talk conversations', icon: 'chat' },
       ...found.map((p): Provider => ({ id: p.id, name: p.name, icon: p.id === 'notes' ? 'notes' : p.id === 'deck' ? 'deck' : 'spaces', search: p })),
     ]
-  }, [registry, boot, onGifs])
+  }, [registry, boot, onGifs, onCommand])
   const shown = providers.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase()))
   const pick = (p: Provider) => {
-    if (p.id === 'gifs') {
+    const cmd = COMMANDS.find((c) => p.id === `cmd:${c.id}`)
+    if (cmd) {
+      onClose()
+      onCommand?.(cmd.start)
+    } else if (p.id === 'gifs') {
       onClose()
       onGifs?.()
     } else setOpen(p)

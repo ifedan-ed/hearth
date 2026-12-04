@@ -176,6 +176,20 @@ const (
 	TalkRoomCopy = "talk.room_copy"
 )
 
+// Talk's bots (internal/talkbots): a bot made, changed or deleted, its
+// secret made anew, an outgoing bot put into or taken out of a room by
+// its owner, and a post or delivery that failed (with why, never the
+// bot's address or a message). The target is the bot.
+const (
+	TalkBotMade     = "talk.bot_created"
+	TalkBotChanged  = "talk.bot_changed"
+	TalkBotDeleted  = "talk.bot_deleted"
+	TalkBotSecret   = "talk.bot_secret_new"
+	TalkBotRoomIn   = "talk.bot_room_added"
+	TalkBotRoomOut  = "talk.bot_room_removed"
+	TalkBotPostFail = "talk.bot_post_failed"
+)
+
 // TalkRoomTarget names a Talk room as a target (by id only: a room's
 // name is the members' words).
 func TalkRoomTarget(id int64) Target {

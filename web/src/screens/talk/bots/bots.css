@@ -1,0 +1,41 @@
+/* Talk's bots (bots/Message.tsx, RoomBots.tsx, AdminBots.tsx): the bot
+   mark beside a bot's name, a poll's options with their counts, and the
+   lists of bots in a chat's details and in Administration. */
+.talk-bot-mark {
+  margin-left: 4px; padding: 0 4px; border-radius: var(--radius-xs); background: var(--surface-2);
+  border: 1px solid var(--border); color: var(--muted); font-size: var(--font-size-100); font-weight: 600; line-height: 1.4;
+}
+.talk-poll { display: flex; flex-direction: column; gap: 4px; min-width: min(260px, 60vw); }
+.talk-poll-q { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+.talk-poll-opt {
+  position: relative; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; overflow: hidden;
+  border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--surface); color: inherit;
+  font: inherit; text-align: left; cursor: pointer;
+}
+.talk-poll-opt:hover { background: var(--surface-2); }
+.talk-poll-opt[aria-pressed="true"] { border-color: var(--accent); }
+.talk-poll-fill { position: absolute; inset: 0 auto 0 0; background: var(--accent-soft); pointer-events: none; }
+.talk-poll-e, .talk-poll-o, .talk-poll-n { position: relative; }
+.talk-poll-o { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.talk-poll-n { font-weight: 600; font-variant-numeric: tabular-nums; }
+.talk-poll-total { font-size: var(--font-size-200); color: var(--muted); }
+
+/* A chat's bots, in its details. */
+.talk-bots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.talk-bots li { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 4px; }
+.talk-bots-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-bots-note { font-size: var(--font-size-200); color: var(--muted); }
+
+/* Administration, Talk, Bots. */
+.talk-admin-bots-head { display: flex; align-items: center; gap: 8px; }
+.talk-admin-bots-head h2 { flex: 1; }
+.talk-admin-bot {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px;
+  border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--surface);
+}
+.talk-admin-bot-main { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.talk-admin-bot-main strong { overflow-wrap: anywhere; }
+.talk-admin-bot-sub { font-size: var(--font-size-200); color: var(--muted); overflow-wrap: anywhere; }
+.talk-admin-bot-acts { display: flex; align-items: center; gap: 4px; }
+.talk-admin-rooms { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow: auto; }
+.talk-admin-rooms label { display: flex; align-items: center; gap: 8px; min-height: 44px; }

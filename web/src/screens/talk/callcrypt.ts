@@ -9,7 +9,6 @@ import type { Kit, Sealedmsg } from './worker'
 
 type Signer = { user: number; pgen: number; key: string; fingerprint: string }
 
-const enc = new TextEncoder()
 
 // callSeal makes a new key and seals it into a call notice: a call's first
 // ("call", ref 0) or the next after someone was taken out ("callkey", ref
@@ -18,7 +17,7 @@ const enc = new TextEncoder()
 export function callSeal(k: Kit, a: { room: number; gen: number; ref: number; payload: { notice: 'call' | 'callkey'; video?: boolean; n?: number } }) {
   const raw = crypto.getRandomValues(new Uint8Array(32))
   const client = crypto.getRandomValues(new Uint8Array(16))
-  const body = k.ring.seal(5, a.room, a.gen, a.ref, client, enc.encode(JSON.stringify({ v: 1, ...a.payload, key: k.tob64(raw) })))
+  const body = k.sealAs(5, a.room, a.gen, a.ref, client, { v: 1, ...a.payload, key: k.tob64(raw) })
   k.pendingCall.set(k.hex(client), { raw, n: a.payload.notice === 'call' ? 0 : a.payload.n ?? 0 })
   return { body: k.tob64(body), client: k.hex(client) }
 }

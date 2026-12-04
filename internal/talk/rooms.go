@@ -42,6 +42,22 @@ type NewRoom struct {
 	Members []int64
 	// Open: who can find a group and join it by themselves.
 	Open Openness
+	// Standard: the room's kind (plain.go), chosen when it is made and
+	// never changed. Nil takes the kind's default (StandardByDefault).
+	Standard *bool
+}
+
+// StandardByDefault is a new room's kind when the maker chose none
+// (Maintainer, 2026-12-04): a one-to-one chat is Encrypted; a group, and so
+// one open to a team, is Standard.
+func StandardByDefault(kind string) bool { return kind == "group" }
+
+// standardOf is the kind a new room is made as.
+func (n NewRoom) standardOf() bool {
+	if n.Standard != nil {
+		return *n.Standard
+	}
+	return StandardByDefault(n.Kind)
 }
 
 // directKey is the one key of a pair's direct room.
@@ -83,7 +99,7 @@ func (s *Service) CreateRoom(ctx context.Context, p Person, n NewRoom) (int64, e
 	}
 	var id int64
 	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		r, err := q.TalkCreateRoom(ctx, store.TalkCreateRoomParams{Kind: "direct", DirectKey: &dk, CreatedBy: &p.ID, Members: 2})
+		r, err := q.TalkCreateRoom(ctx, store.TalkCreateRoomParams{Kind: "direct", DirectKey: &dk, CreatedBy: &p.ID, Members: 2, Standard: n.standardOf()})
 		if err != nil {
 			return err
 		}
@@ -117,9 +133,11 @@ type Member struct {
 	Pending bool `json:"pending"`
 }
 
-// Details is a room's members (the first 500, by name).
+// Details is a room's members (the first 500, by name) and, in a
+// Standard room, the guests who came by its link (guests.go).
 type Details struct {
 	Members []Member `json:"members"`
+	Guests  []Guest  `json:"guests"`
 }
 
 // RoomDetails gives a room's members.
@@ -128,12 +146,16 @@ func (s *Service) RoomDetails(ctx context.Context, room int64) (Details, error) 
 	if err != nil {
 		return Details{}, err
 	}
-	out := Details{Members: make([]Member, len(rows))}
+	out := Details{Members: make([]Member, len(rows)), Guests: []Guest{}}
 	for i, r := range rows {
 		out.Members[i] = Member{User: r.UserID, Username: r.Username, DisplayName: r.DisplayName, Guest: r.Kind == "guest",
 			Role: r.Role, ReadSeq: r.ReadSeq, Pending: !r.HasKeys}
 	}
-	return out, nil
+	guests, err := store.New(s.d.Pool).TalkGuests(ctx, store.TalkGuestsParams{RoomID: room, Limit: 500})
+	for _, g := range guests {
+		out.Guests = append(out.Guests, Guest{ID: g.ID, Name: g.Name})
+	}
+	return out, err
 }
 
 // GenWrap is a room key generation wrapped for one person.
@@ -378,6 +400,9 @@ type RoomView struct {
 	Waiting bool `json:"waiting"`
 	// Copilot: the Copilot is in this room (copilot.go).
 	Copilot bool `json:"copilot"`
+	// Standard: the server can read this room (plain.go); otherwise it is
+	// Encrypted. Fixed when the room is made.
+	Standard bool `json:"standard"`
 	// File: the file a "file" room is the chat of (files.go).
 	File int64 `json:"file,omitempty"`
 	// Description, Open, Link and Picture: a group's (conversations.go).
@@ -460,7 +485,7 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 	var peers []int64
 	for i, r := range rows {
 		v := RoomView{ID: r.ID, Kind: r.Kind, Name: r.Name, Gen: r.Gen, Rotate: r.Rotate, LastSeq: r.LastSeq, LastAt: r.LastAt,
-			Members: r.Members, ReadSeq: r.ReadSeq, Msgs: r.Msgs, Unread: max(0, r.Msgs-r.ReadMsgs), Role: r.Role, Waiting: r.Waiting, Copilot: r.Copilot,
+			Members: r.Members, ReadSeq: r.ReadSeq, Msgs: r.Msgs, Unread: max(0, r.Msgs-r.ReadMsgs), Role: r.Role, Waiting: r.Waiting, Copilot: r.Copilot, Standard: r.Standard,
 			ThreadUnread: max(0, r.ThreadUnread), Scheduled: r.Scheduled, ScheduledStale: r.ScheduledStale,
 			Favourite: r.Favourite, PeerRead: r.PeerRead}
 		if r.FileID != nil {

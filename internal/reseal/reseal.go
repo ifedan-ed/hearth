@@ -34,6 +34,7 @@ import (
 	"hearth/internal/signing"
 	"hearth/internal/sso"
 	"hearth/internal/talk"
+	"hearth/internal/talkbots"
 )
 
 // Columns is every database column sealed with the master key or a key
@@ -44,7 +45,7 @@ func Columns() []secretbox.Column {
 		atrest.SealedColumns, auth.SealedColumns, backup.SealedColumns, personal.SealedColumns,
 		mailapp.SealedColumns, mounts.SealedColumns, office.SealedColumns, passwords.SealedColumns,
 		nightly.SealedColumns, references.SealedColumns, shares.SealedColumns, signing.SealedColumns,
-		sso.SealedColumns, talk.SealedColumns,
+		sso.SealedColumns, talk.SealedColumns, talkbots.SealedColumns,
 	} {
 		out = append(out, cs...)
 	}

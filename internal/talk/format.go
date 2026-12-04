@@ -81,7 +81,12 @@ func ParseMessage(m []byte) (Head, bool) {
 
 // HeadOf reads the header of a message already stored (it was checked on
 // receipt), for the senders of a page.
+// A Standard room's message gives its header too (pgen 0: no signer).
 func HeadOf(m []byte) Head {
+	if IsPlain(m) {
+		pl, _ := ParsePlain(m)
+		return pl.Head
+	}
 	h, _ := ParseMessage(m)
 	return h
 }

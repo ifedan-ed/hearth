@@ -619,6 +619,14 @@ not been reviewed by an outside party yet.
 - Messages are sealed in the browser by Hearth's crypto core (Rust, as
   WebAssembly, in a worker) and opened there; the server stores and orders
   sealed bytes only.
+- Two kinds of chat ([plan](docs/plans/talk-standard.md)): Encrypted, as
+  above, and Standard, which the server can read. Direct chats start
+  Encrypted, groups and conversations Standard; the kind is chosen when
+  the chat is made and never changes. Standard chats get search across
+  chats on the server, full history for whoever joins, guests by link
+  with no account (a name, then read and write; a new link shuts them
+  out), and the Copilot answering on the server, with a Draft reply
+  action on any message.
 - Nothing to manage: signing in on a new device opens every earlier
   message, with no key, recovery phrase or device check. By default Hearth
   keeps a sealed copy of each person's key (TALK_SEALED_COPY_DEFAULT), so
@@ -685,6 +693,12 @@ not been reviewed by an outside party yet.
   switched off, the file deleted or moved away) is taken out, and the
   next message goes under a new key they never get. A daily check
   (talk.file_access_sweep) catches anything else.
+- Bots in Standard chats: webhooks that post into a chat from another
+  service through a secret address, outgoing bots that are sent each
+  message (signed with HMAC-SHA256) and answer in the chat, `/poll` with
+  votes as reactions, and `/remind` for you or the chat. Admins manage
+  bots, their chats and limits in Administration, Talk; group owners add
+  webhooks and allowed bots in the chat's details.
 - Voice and video calls from any chat or conversation, one person or a
   group: mute, camera off, switching between a phone's cameras, sharing a
   screen from a computer, raising a hand, choosing the microphone, camera

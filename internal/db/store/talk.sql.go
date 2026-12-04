@@ -202,8 +202,8 @@ func (q *Queries) TalkCreateFileRoom(ctx context.Context, arg TalkCreateFileRoom
 
 const talkCreateGroup = `-- name: TalkCreateGroup :one
 
-INSERT INTO talk_rooms (kind, name, description, created_by, members, open_org, open_team)
-VALUES ('group', $1, $2, $3, $4, $5, $6) RETURNING id
+INSERT INTO talk_rooms (kind, name, description, created_by, members, open_org, open_team, standard, rotate)
+VALUES ('group', $1, $2, $3, $4, $5, $6, $7, NOT $7::boolean) RETURNING id
 `
 
 type TalkCreateGroupParams struct {
@@ -213,6 +213,7 @@ type TalkCreateGroupParams struct {
 	Members     int32
 	OpenOrg     bool
 	OpenTeam    *int64
+	Standard    bool
 }
 
 // Conversations (docs/plans/talk.md, section 4a): Note to self, open
@@ -226,6 +227,7 @@ func (q *Queries) TalkCreateGroup(ctx context.Context, arg TalkCreateGroupParams
 		arg.Members,
 		arg.OpenOrg,
 		arg.OpenTeam,
+		arg.Standard,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -233,7 +235,7 @@ func (q *Queries) TalkCreateGroup(ctx context.Context, arg TalkCreateGroupParams
 }
 
 const talkCreateRoom = `-- name: TalkCreateRoom :one
-INSERT INTO talk_rooms (kind, name, direct_key, created_by, members) VALUES ($1, $2, $3, $4, $5) RETURNING id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at
+INSERT INTO talk_rooms (kind, name, direct_key, created_by, members, standard, rotate) VALUES ($1, $2, $3, $4, $5, $6, NOT $6::boolean) RETURNING id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard
 `
 
 type TalkCreateRoomParams struct {
@@ -242,8 +244,10 @@ type TalkCreateRoomParams struct {
 	DirectKey *string
 	CreatedBy *int64
 	Members   int32
+	Standard  bool
 }
 
+// A Standard room is made with nothing to rotate: it has no keys.
 func (q *Queries) TalkCreateRoom(ctx context.Context, arg TalkCreateRoomParams) (TalkRoom, error) {
 	row := q.db.QueryRow(ctx, talkCreateRoom,
 		arg.Kind,
@@ -251,6 +255,7 @@ func (q *Queries) TalkCreateRoom(ctx context.Context, arg TalkCreateRoomParams) 
 		arg.DirectKey,
 		arg.CreatedBy,
 		arg.Members,
+		arg.Standard,
 	)
 	var i TalkRoom
 	err := row.Scan(
@@ -273,6 +278,7 @@ func (q *Queries) TalkCreateRoom(ctx context.Context, arg TalkCreateRoomParams) 
 		&i.OpenTeam,
 		&i.LinkToken,
 		&i.PictureAt,
+		&i.Standard,
 	)
 	return i, err
 }
@@ -673,7 +679,7 @@ func (q *Queries) TalkInsertRoomKey(ctx context.Context, arg TalkInsertRoomKeyPa
 }
 
 const talkJoinable = `-- name: TalkJoinable :one
-SELECT r.id, r.kind, r.name, r.description, r.members, r.picture_at, r.gen, r.open_org, r.open_team, r.link_token,
+SELECT r.id, r.kind, r.name, r.description, r.members, r.picture_at, r.gen, r.open_org, r.open_team, r.link_token, r.standard,
        (r.open_team IS NOT NULL AND EXISTS (SELECT 1 FROM team_members tm WHERE tm.team_id = r.open_team AND tm.user_id = $1))::boolean AS in_team,
        EXISTS (SELECT 1 FROM talk_members m WHERE m.room_id = r.id AND m.user_id = $1)::boolean AS member
 FROM talk_rooms r WHERE r.id = $2
@@ -695,6 +701,7 @@ type TalkJoinableRow struct {
 	OpenOrg     bool
 	OpenTeam    *int64
 	LinkToken   *string
+	Standard    bool
 	InTeam      bool
 	Member      bool
 }
@@ -714,6 +721,7 @@ func (q *Queries) TalkJoinable(ctx context.Context, arg TalkJoinableParams) (Tal
 		&i.OpenOrg,
 		&i.OpenTeam,
 		&i.LinkToken,
+		&i.Standard,
 		&i.InTeam,
 		&i.Member,
 	)
@@ -765,10 +773,11 @@ func (q *Queries) TalkMarkRead(ctx context.Context, arg TalkMarkReadParams) (Tal
 }
 
 const talkMarkRotate = `-- name: TalkMarkRotate :exec
-UPDATE talk_rooms SET rotate = true WHERE id = $1
+UPDATE talk_rooms SET rotate = true WHERE id = $1 AND NOT standard
 `
 
 // A member left or was removed: the next sender makes a new generation.
+// A Standard room has no keys, so nothing moves on.
 func (q *Queries) TalkMarkRotate(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, talkMarkRotate, id)
 	return err
@@ -1531,7 +1540,7 @@ func (q *Queries) TalkRequestKeys(ctx context.Context, userID int64) ([]int64, e
 }
 
 const talkRoom = `-- name: TalkRoom :one
-SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at FROM talk_rooms WHERE id = $1
+SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard FROM talk_rooms WHERE id = $1
 `
 
 func (q *Queries) TalkRoom(ctx context.Context, id int64) (TalkRoom, error) {
@@ -1557,6 +1566,7 @@ func (q *Queries) TalkRoom(ctx context.Context, id int64) (TalkRoom, error) {
 		&i.OpenTeam,
 		&i.LinkToken,
 		&i.PictureAt,
+		&i.Standard,
 	)
 	return i, err
 }
@@ -1584,7 +1594,7 @@ func (q *Queries) TalkRoomCopilot(ctx context.Context, id int64) (bool, error) {
 }
 
 const talkRoomForUpdate = `-- name: TalkRoomForUpdate :one
-SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at FROM talk_rooms WHERE id = $1 FOR UPDATE
+SELECT id, kind, name, direct_key, created_by, gen, rotate, last_seq, last_at, members, created_at, msgs, copilot, file_id, description, open_org, open_team, link_token, picture_at, standard FROM talk_rooms WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) TalkRoomForUpdate(ctx context.Context, id int64) (TalkRoom, error) {
@@ -1610,6 +1620,7 @@ func (q *Queries) TalkRoomForUpdate(ctx context.Context, id int64) (TalkRoom, er
 		&i.OpenTeam,
 		&i.LinkToken,
 		&i.PictureAt,
+		&i.Standard,
 	)
 	return i, err
 }
@@ -1668,7 +1679,7 @@ func (q *Queries) TalkRoomKeysAfter(ctx context.Context, arg TalkRoomKeysAfterPa
 }
 
 const talkRoomList = `-- name: TalkRoomList :many
-SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, m.read_seq, m.role, r.msgs, m.read_msgs, r.copilot, r.file_id,
+SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, m.read_seq, m.role, r.msgs, m.read_msgs, r.copilot, r.file_id, r.standard,
        r.description, r.open_org, r.open_team, r.link_token, r.picture_at,
        coalesce(lm.seq, 0)::bigint AS last_msg_seq, coalesce(lm.sender_id, 0)::bigint AS last_sender, lm.body AS last_body,
        coalesce(lm.created_at, r.created_at) AS last_msg_at,
@@ -1708,6 +1719,7 @@ type TalkRoomListRow struct {
 	ReadMsgs        int64
 	Copilot         bool
 	FileID          *int64
+	Standard        bool
 	Description     string
 	OpenOrg         bool
 	OpenTeam        *int64
@@ -1755,6 +1767,7 @@ func (q *Queries) TalkRoomList(ctx context.Context, userID int64) ([]TalkRoomLis
 			&i.ReadMsgs,
 			&i.Copilot,
 			&i.FileID,
+			&i.Standard,
 			&i.Description,
 			&i.OpenOrg,
 			&i.OpenTeam,
@@ -1857,14 +1870,14 @@ const talkSend = `-- name: TalkSend :one
 WITH r AS (
     UPDATE talk_rooms tr SET last_seq = tr.last_seq + 1, msgs = tr.msgs + ($4::smallint = 1 AND $2::bigint = 0)::int,
         last_at = CASE WHEN $4::smallint = 1 AND $2::bigint = 0 THEN now() ELSE tr.last_at END
-    WHERE tr.id = $1 AND tr.gen = $5 AND NOT tr.rotate
-      AND EXISTS (SELECT 1 FROM talk_members em WHERE em.room_id = $1 AND em.user_id = $3)
+    WHERE tr.id = $1 AND tr.gen = $5 AND NOT tr.rotate AND tr.standard = $6::boolean
+      AND ($7::boolean OR EXISTS (SELECT 1 FROM talk_members em WHERE em.room_id = $1 AND em.user_id = $3))
       AND ($4::smallint <> 1 OR $2::bigint = 0 OR EXISTS (
           SELECT 1 FROM talk_messages rt WHERE rt.room_id = $1 AND rt.seq = $2::bigint AND rt.kind = 1 AND rt.ref = 0))
     RETURNING tr.last_seq, tr.msgs
 ), ins AS (
-    INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, ref, gen, body, num)
-    SELECT $1, r.last_seq, $3, $6, $4::smallint, $2::bigint, $5, $7, r.msgs FROM r
+    INSERT INTO talk_messages (room_id, seq, sender_id, client_id, kind, ref, gen, body, num, words)
+    SELECT $1, r.last_seq, $3, $8, $4::smallint, $2::bigint, $5, $9, r.msgs, $10::text FROM r
     RETURNING talk_messages.seq, talk_messages.created_at, talk_messages.num
 ), rd AS (
     UPDATE talk_members rm SET read_seq = (SELECT ins.seq FROM ins), read_msgs = (SELECT ins.num FROM ins)
@@ -1901,8 +1914,11 @@ type TalkSendParams struct {
 	SenderID int64
 	Kind     int16
 	Gen      int32
+	Standard bool
+	System   bool
 	ClientID []byte
 	Body     []byte
+	Words    *string
 }
 
 type TalkSendRow struct {
@@ -1924,7 +1940,11 @@ type TalkSendRow struct {
 // and has read it, its root's writer is in it from the first reply.
 // Gives the members to deliver to and, for a reply, the thread's replies
 // and who is in it. No row: not a member, the generation is not current,
-// or the root is not a message of the chat.
+// the room is of the other kind (standard: a Standard room's message in
+// the clear, else a sealed one), or the root is not a message of the chat.
+// system: the server writes it (a bot, the Copilot, a guest), only in a
+// Standard room (internal/talk checks), so the sender is no member; words
+// is a Standard room's message for the search (NULL otherwise).
 func (q *Queries) TalkSend(ctx context.Context, arg TalkSendParams) (TalkSendRow, error) {
 	row := q.db.QueryRow(ctx, talkSend,
 		arg.RoomID,
@@ -1932,8 +1952,11 @@ func (q *Queries) TalkSend(ctx context.Context, arg TalkSendParams) (TalkSendRow
 		arg.SenderID,
 		arg.Kind,
 		arg.Gen,
+		arg.Standard,
+		arg.System,
 		arg.ClientID,
 		arg.Body,
+		arg.Words,
 	)
 	var i TalkSendRow
 	err := row.Scan(
@@ -1983,10 +2006,12 @@ func (q *Queries) TalkSetAbout(ctx context.Context, arg TalkSetAboutParams) erro
 
 const talkSetAccess = `-- name: TalkSetAccess :exec
 WITH r AS (
-    UPDATE talk_rooms SET open_org = $1, open_team = $2, link_token = $3
-    WHERE id = $4 RETURNING id, (open_org OR open_team IS NOT NULL OR link_token IS NOT NULL) AS joinable
+    UPDATE talk_rooms t SET open_org = $1, open_team = $2, link_token = $3
+    WHERE t.id = $4 RETURNING t.id, t.link_token, (t.open_org OR t.open_team IS NOT NULL OR t.link_token IS NOT NULL) AS joinable
+), c AS (
+    DELETE FROM talk_room_copies c USING r WHERE c.room_id = r.id AND NOT r.joinable
 )
-DELETE FROM talk_room_copies c USING r WHERE c.room_id = r.id AND NOT r.joinable
+DELETE FROM talk_guests g USING r WHERE g.room_id = r.id AND g.link IS DISTINCT FROM r.link_token
 `
 
 type TalkSetAccessParams struct {
@@ -1997,7 +2022,8 @@ type TalkSetAccessParams struct {
 }
 
 // Who can find a group and its link. Not joinable any more: its sealed
-// copies go in the same statement.
+// copies go in the same statement; and so do the guests who came by a
+// link that is no longer the room's.
 func (q *Queries) TalkSetAccess(ctx context.Context, arg TalkSetAccessParams) error {
 	_, err := q.db.Exec(ctx, talkSetAccess,
 		arg.OpenOrg,

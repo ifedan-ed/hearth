@@ -151,6 +151,9 @@ const icons = {
   folderInput: 'mdiFolderMoveOutline',
   imageOff: 'mdiImageOffOutline',
   scheduled: 'mdiClockTimeFourOutline',
+  // Talk's bots: the mark on a bot's message, and a poll.
+  bot: 'mdiRobotOutline',
+  poll: 'mdiPoll',
   sendLater: 'mdiSendClockOutline',
   quota: 'mdiChartPie',
   // The readers (phase 6).

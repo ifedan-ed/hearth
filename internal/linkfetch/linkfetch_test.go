@@ -458,3 +458,51 @@ func qe(s string) string {
 	r := strings.NewReplacer("%", "%25", " ", "%20", ";", "%3B", "\"", "%22", "=", "%3D", "'", "%27", "&", "%26", "\x01", "%01")
 	return r.Replace(s)
 }
+
+// TestPost: Post (Talk's outgoing bots) sends the body and headers and
+// reads the answer within its limit; it is held to the same judge as a
+// download (a name or an address off the internet is refused before
+// anything is sent), follows no redirect, and gives back no error that
+// carries the address.
+func TestPost(t *testing.T) {
+	var got atomic.Value
+	port := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/hook":
+			b, _ := io.ReadAll(r.Body)
+			got.Store(r.Method + " " + r.Header.Get("X-Test") + " " + string(b))
+			_, _ = w.Write([]byte(`{"text":"hi"}`))
+		case "/away":
+			http.Redirect(w, r, "http://10.0.0.1/", http.StatusTemporaryRedirect)
+		case "/long":
+			_, _ = w.Write([]byte(strings.Repeat("x", 100)))
+		case "/slow":
+			time.Sleep(300 * time.Millisecond)
+		}
+	})
+	d := &dns{answers: map[string][]netip.Addr{"bot.test": addrs("127.0.0.1"), "inside.test": addrs("127.0.0.2")}}
+	f := NewWith(judge, d.lookup, time.Second)
+	ctx := context.Background()
+	h := http.Header{"X-Test": {"yes"}}
+	status, body, err := f.Post(ctx, "http://bot.test:"+port+"/hook?secret=s3cr3t", h, []byte(`{"a":1}`), 64)
+	if err != nil || status != 200 || string(body) != `{"text":"hi"}` || got.Load() != `POST yes {"a":1}` {
+		t.Fatalf("post: %d %q %v (server saw %v)", status, body, err, got.Load())
+	}
+	if status, _, err := f.Post(ctx, "http://bot.test:"+port+"/away", nil, nil, 64); err != nil || status != http.StatusTemporaryRedirect {
+		t.Fatalf("a redirect is not followed: %d %v", status, err)
+	}
+	if _, _, err := f.Post(ctx, "http://bot.test:"+port+"/long", nil, nil, 10); !errors.Is(err, ErrTooLong) {
+		t.Fatalf("long answer: %v", err)
+	}
+	for _, u := range []string{"http://inside.test:" + port + "/hook?secret=s3cr3t", "http://127.0.0.2:" + port + "/hook?secret=s3cr3t"} {
+		_, _, err := f.Post(ctx, u, nil, nil, 64)
+		if !errors.Is(err, ErrPrivate) || strings.Contains(err.Error(), "s3cr3t") {
+			t.Fatalf("%s: %v", u, err)
+		}
+	}
+	short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	if _, _, err := f.Post(short, "http://bot.test:"+port+"/slow?secret=s3cr3t", nil, nil, 64); !errors.Is(err, ErrSlow) || strings.Contains(err.Error(), "s3cr3t") {
+		t.Fatalf("slow: %v", err)
+	}
+}

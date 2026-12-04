@@ -24,6 +24,10 @@ const ELink = lazyScreen(() => import('./screens/elink/ELink'))
 // A signer's link (/sign/<token>) is its own page too, signed in or not.
 const SignLink = lazyScreen(() => import('./screens/signing/SignLink'))
 const signToken = /^\/sign\/([A-Za-z0-9_-]{20,100})$/.exec(location.pathname)?.[1]
+// A Standard chat's link for guests (/talk/guest/<token>): its own small
+// page for someone signed out (signed in, Talk opens it as a join link).
+const TalkGuest = lazyScreen(() => import('./screens/talk/guest/Guest'))
+const guestLink = /^\/talk\/guest\/([\w-]{22})$/.exec(location.pathname)?.[1]
 
 // A confirmation through the organisation's provider ends at
 // /signin/sso/done in the window the confirmation opened: it tells the
@@ -59,6 +63,7 @@ export function App({ initial }: { initial: Boot }) {
   // A mailed sign-in link opened while already signed in: nothing to do
   // but drop its code from the address bar.
   if (initial.signedIn && /^\/(app\/)?signin\/code$/.test(location.pathname)) history.replaceState(null, '', '/')
+  if (guestLink && !boot.signedIn && !boot.pending) return <Suspense fallback={null}><TalkGuest link={guestLink} /></Suspense>
   if (signToken) return <Suspense fallback={null}><SignLink token={signToken} /></Suspense>
   if (initial.public) return <Suspense fallback={null}><Public boot={initial.public} /></Suspense>
   if (initial.elink) return <Suspense fallback={null}><ELink boot={initial.elink} /></Suspense>

@@ -72,3 +72,26 @@ export async function answer(room: number, question: string, seq: number) {
   }
   if (text.trim()) await send(room, text.trim(), { bot: 'copilot', for: seq }, client)
 }
+
+// draftReply writes the Copilot's draft of a reply to the message at seq
+// into the composer, as it comes (a Standard room the Copilot is in: the
+// server reads the chat itself, POST /talk/rooms/{room}/copilot/draft).
+// The draft is the person's to change and send; nothing is sent.
+export async function draftReply(room: number, seq: number, field: HTMLTextAreaElement) {
+  const put = (v: string) => {
+    field.value = v
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const before = field.value
+  let text = ''
+  field.focus()
+  try {
+    await streamTurn(`/talk/rooms/${room}/copilot/draft`, { seq }, (e) => {
+      if (e.type === 'text' && e.text) put((text += e.text))
+      else if (e.type === 'error') throw new Error(e.error || 'Copilot could not answer')
+    }, new AbortController().signal)
+  } catch (e) {
+    put(before)
+    throw e
+  }
+}
