@@ -58,6 +58,10 @@ const (
 	VirusDeleted      = "security.virus_deleted"
 	UserCreated       = "admin.user_created"
 	UserDeleted       = "admin.user_deleted"
+	// UserDeletionKept: an account deleted while a retention policy keeps
+	// its deleted files; disabled now, removed when the days have passed
+	// (details: keptUntil).
+	UserDeletionKept  = "admin.user_deletion_kept"
 	UserDisabled      = "admin.user_disabled"
 	UserEnabled       = "admin.user_enabled"
 	UserAdminChanged  = "admin.user_admin_changed"

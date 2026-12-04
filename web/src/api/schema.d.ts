@@ -1855,7 +1855,7 @@ export interface paths {
         get: operations["admin-user"];
         put?: never;
         post?: never;
-        /** Delete an account */
+        /** Delete an account (under a retention policy: disabled until its kept days pass) */
         delete: operations["admin-user-delete"];
         options?: never;
         head?: never;
@@ -15764,6 +15764,10 @@ export interface components {
             /** Format: int32 */
             width: number;
         };
+        Deletion: {
+            /** Format: date-time */
+            keptUntil?: string;
+        };
         DetectedCounts: {
             /** Format: int64 */
             fill: number;
@@ -22921,6 +22925,8 @@ export interface components {
         User: {
             /** Format: date-time */
             createdAt: string;
+            /** Format: date-time */
+            deletedAt?: string;
             disabled: boolean;
             displayName: string;
             email: string;
@@ -27455,12 +27461,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Deletion"];
+                };
             };
             /** @description Error */
             default: {

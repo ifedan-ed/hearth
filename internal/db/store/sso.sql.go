@@ -11,7 +11,7 @@ import (
 )
 
 const accountByEmail = `-- name: AccountByEmail :one
-SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by FROM users WHERE lower(email) = lower($1::text)
+SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at FROM users WHERE lower(email) = lower($1::text)
 `
 
 // The account whose own address this is (addresses are unique without
@@ -42,6 +42,7 @@ func (q *Queries) AccountByEmail(ctx context.Context, email string) (User, error
 		&i.Timezone,
 		&i.EmailCodeAt,
 		&i.DisabledBy,
+		&i.DeletedAt,
 	)
 	return i, err
 }

@@ -170,9 +170,13 @@ func (s *Server) registerAdmin() {
 		})
 
 	register(s, huma.Operation{OperationID: "admin-user-delete", Method: http.MethodDelete, Path: "/admin/users/{id}", Tags: tags,
-		Summary: "Delete an account"}, AdminFresh,
-		func(ctx context.Context, in *idPath) (*empty, error) {
-			return &empty{}, s.users.Delete(ctx, actor(principal(ctx)), in.ID)
+		Summary: "Delete an account (under a retention policy: disabled until its kept days pass)"}, AdminFresh,
+		func(ctx context.Context, in *idPath) (*userDeleteOutput, error) {
+			d, err := s.users.Delete(ctx, actor(principal(ctx)), in.ID)
+			if err != nil || d.KeptUntil == nil {
+				return &userDeleteOutput{Status: http.StatusNoContent}, err
+			}
+			return &userDeleteOutput{Status: http.StatusOK, Body: &d}, nil
 		})
 
 	register(s, huma.Operation{OperationID: "admin-groups", Method: http.MethodGet, Path: "/admin/groups", Tags: tags,
@@ -226,4 +230,11 @@ func (s *Server) registerAdmin() {
 			out.Body.Entries = list
 			return out, err
 		})
+}
+
+// userDeleteOutput is 204 when the account went, or 200 with the day it
+// goes when a retention policy keeps it until then (users.Deletion).
+type userDeleteOutput struct {
+	Status int
+	Body   *users.Deletion
 }
