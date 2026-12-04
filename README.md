@@ -1314,8 +1314,6 @@ may use it: set up, switched on in Administration, and not for guests.
   Copilot).
 - Projects: a chat folder with instructions and files that every chat in
   it (and in folders inside it) is given; New chat in a folder's menu.
-- A question written while an answer is written waits its turn and is
-  sent when the answer ends (taken back from its chip).
 - Chats are kept, renamed, pinned, put in folders, archived and deleted
   (with Undo) from the history. A chat can be shared by link: anyone signed in to Hearth with the link reads it, and
   no one but you can continue it.

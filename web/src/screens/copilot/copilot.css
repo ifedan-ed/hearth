@@ -160,9 +160,6 @@
 .cp-composer-note { margin: 0; font-size: var(--font-size-300); color: var(--warn); }
 .cp-branch-chip { display: flex; align-items: center; gap: 6px; width: fit-content; padding: 0 0 0 10px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--muted); font-size: var(--font-size-300); }
 .cp-branch-chip .icon-btn { width: 30px; height: 30px; }
-/* A question waiting for the answer being written (Composer, queued): one line, ellipsed. */
-.cp-queued { max-width: 100%; }
-.cp-queued span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Files waiting to go with the question. */
 .cp-drafts { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; }
