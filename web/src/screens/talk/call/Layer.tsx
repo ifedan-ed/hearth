@@ -3,7 +3,7 @@
 // between chats and apps. It shows a call ringing (Answer, Decline) and,
 // while a call is on, the call (LiveView.tsx, in the call's chunk with
 // LiveKit's client).
-import { lazy, StrictMode, Suspense, useEffect, useSyncExternalStore } from 'react'
+import { lazy, StrictMode, Suspense, useEffect, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Icon } from '../../../ui/icons'
 import { decline, getState, joinCall, subscribe, type Ringing } from './index'
@@ -20,16 +20,66 @@ export function mountLayer() {
 
 function Layer() {
   const st = useSyncExternalStore(subscribe, getState)
+  const ringTop = useClearTop(st.ringing.length > 0)
   return (
     <>
       {st.ringing.length > 0 && (
-        <div className="call-rings" role="region" aria-label="Incoming calls">
+        <div className="call-rings" role="region" aria-label="Incoming calls" style={{ top: ringTop }}>
           {st.ringing.map((r) => <Ring key={r.call.id} r={r} />)}
         </div>
       )}
       {st.live && <Suspense fallback={null}><LiveView full={st.full} /></Suspense>}
     </>
   )
+}
+
+// CLEAR: what the ring stands below. The frame's header always; a screen
+// marks its own top controls with data-ring-above (Talk's chat header, its
+// find bar and its call strip), so the ring lands in the corner of the
+// content under them, as Teams' and Slack's do, and never over a button
+// (go-live check, 2026-12-04: over a chat's Call, Find, star and info).
+const CLEAR = 'header.topbar, [data-ring-above]'
+
+// clearTop is the lowest bottom edge of the visible marked bars in the
+// page's top half, plus a gap: where the ring's top goes. A bar further
+// down (a sheet's own head) is not the page's top and is left out.
+// With no bar in view it is undefined: the stylesheet's place stands,
+// which keeps clear of a phone's notch.
+function clearTop(): number | undefined {
+  let y = 0
+  for (const el of document.querySelectorAll(CLEAR)) {
+    const r = el.getBoundingClientRect()
+    if (r.height > 0 && r.bottom > 0 && r.top < innerHeight / 2) y = Math.max(y, r.bottom)
+  }
+  return y > 0 ? Math.round(y) + 8 : undefined
+}
+
+// useClearTop follows clearTop while a call rings: on a resize and on any
+// change to the page (a route, the call strip arriving), at most once a
+// frame. Nothing is watched when nothing rings.
+function useClearTop(active: boolean): number | undefined {
+  const [top, setTop] = useState<number>()
+  useEffect(() => {
+    if (!active) return
+    let frame = 0
+    const measure = () => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        setTop(clearTop())
+      })
+    }
+    measure()
+    const seen = new MutationObserver(measure)
+    seen.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] })
+    addEventListener('resize', measure)
+    return () => {
+      seen.disconnect()
+      removeEventListener('resize', measure)
+      cancelAnimationFrame(frame)
+    }
+  }, [active])
+  return top
 }
 
 // Ring is one call ringing: who, and Answer or Decline. A soft tone plays

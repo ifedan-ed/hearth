@@ -9,7 +9,7 @@
 // the call shown in the chat, mute and camera off seen by the other,
 // leaving (which in a direct chat ends it for both), the call's line in
 // the chat. A call between Chromium and Firefox. And every way a call
-// ends. Screenshots c0-c6, ce1-ce3.
+// ends. Screenshots c0-c6, ce0-ce3.
 import { createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -308,6 +308,30 @@ async function over(page: Page, line: RegExp, within: number) {
   await expect(page.locator('.talk-call-line').last()).toHaveText(line, { timeout: within })
 }
 
+// clearOfRing checks that the ring stands over nothing pressable at the
+// page's top: the frame's header and the bars a screen marks with
+// data-ring-above (Talk's chat header with Call, Find, the star and the
+// details; its call strip). Go-live check, 2026-12-04: on a computer the
+// ring covered the strip's Join, then the chat header's buttons. The strip
+// also gives way while it rings: no Join, Answer being the way in.
+async function clearOfRing(page: Page, ring: ReturnType<Page['getByRole']>) {
+  const strip = page.locator('.talk-call-strip')
+  await expect(strip).toBeVisible({ timeout: 10_000 })
+  await expect(strip.getByRole('button', { name: 'Join' })).toHaveCount(0)
+  // The ring's place follows the page once a frame (Layer.tsx).
+  await expect.poll(async () => (await ring.boundingBox())!.y, { timeout: 5_000 })
+    .toBeGreaterThanOrEqual((await strip.boundingBox())!.y + (await strip.boundingBox())!.height)
+  const r = (await ring.boundingBox())!
+  const controls = page.locator('header.topbar, [data-ring-above]').getByRole('button')
+  expect(await controls.count(), 'the header buttons to check').toBeGreaterThan(2)
+  for (const b of await controls.all()) {
+    const x = await b.boundingBox()
+    if (!x || !(await b.isVisible())) continue
+    const apart = x.x + x.width <= r.x || r.x + r.width <= x.x || x.y + x.height <= r.y || r.y + r.height <= x.y
+    expect(apart, `${await b.getAttribute('aria-label') ?? await b.textContent()} under the ring`).toBe(true)
+  }
+}
+
 // Maintainer, 2026-12-03: "ended a call, still showing join etc". Each way a
 // call ends, in a direct chat: the caller hangs up, the one called hangs
 // up, a decline, the caller giving up before an answer, the one called
@@ -338,6 +362,7 @@ test('calls: every way a call ends shows it ended on both sides', async ({ baseU
     await ada.page.getByRole('button', { name: 'Call', exact: true }).click()
     const r = ben.page.getByRole('alertdialog', { name: `Call from ${adaName}` })
     await expect(r).toBeVisible({ timeout: 20_000 })
+    await clearOfRing(ben.page, r)
     return r
   }
   const answered = async (ben: Awaited<ReturnType<typeof benIn>>) => {
@@ -363,8 +388,11 @@ test('calls: every way a call ends shows it ended on both sides', async ({ baseU
   await over(ben.page, length, 5_000)
   await over(ada.page, length, 5_000)
 
-  // Declined: over for both, the caller told so.
-  await (await ring(ben)).getByRole('button', { name: 'Decline' }).click()
+  // Declined: over for both, the caller told so. The ring over the chat
+  // first, as it shows (ce0).
+  const declining = await ring(ben)
+  await shot(ben.page, info, 'ce0-ringing-in-chat')
+  await declining.getByRole('button', { name: 'Decline' }).click()
   await over(ben.page, /^Missed call/, 5_000)
   await over(ada.page, /^Call, no answer/, 5_000)
 
