@@ -2550,6 +2550,10 @@ no file there at all: WebDAV has only the stored bytes to give.
 
 Other servers find Hearth at /ocm-provider/ and /.well-known/ocm and offer
 shares to /ocm/shares; a person here accepts or declines them in Files.
+An offer names its recipient by username. The answer is the same whether
+that account exists or not, an offer that is already there is never
+changed by a second one, and each name takes at most 30 offers in ten
+minutes.
 To share with someone elsewhere, type name@server in the sharing panel.
 
 ## Encryption
@@ -3170,6 +3174,7 @@ every mistake named.
 | MAIL_LINK_THRESHOLD_MB | 10 | Files larger than this go out as share links |
 | MAIL_GOOGLE_CLIENT_ID, MAIL_GOOGLE_CLIENT_SECRET_FILE | empty | Gmail over IMAP with Google's sign-in; empty: app passwords |
 | MAIL_MICROSOFT_CLIENT_ID, MAIL_MICROSOFT_CLIENT_SECRET_FILE | empty | The same for Outlook and Microsoft 365 |
+| MAIL_PRIVATE_SERVERS | empty | Mail servers on your own network that mailboxes may be on, by host name or address as people type it, comma-separated; every other mail server must be on the internet |
 | MAIL_ALLOW_PRIVATE_SERVERS | false | Let mailboxes live on private or loopback addresses: tests on one machine only |
 | MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: new members' mailboxes are made there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
 | MAIL_ADMIN_URL | empty (no link) | The mail server's own admin console, linked from Administration, Mailboxes, Domains |
@@ -3220,6 +3225,7 @@ every mistake named.
 | FEDERATION | on | Sharing with other servers (on or off) |
 | COPILOT_WEB_ALLOW_PRIVATE | false | Let the Copilot read web pages on private and loopback addresses: tests on one machine only |
 | FILES_LINK_ALLOW_PRIVATE | false | Let uploads from a link reach private and loopback addresses: tests on one machine only |
+| EXTERNAL_OWN_ALLOW_PRIVATE | false | Let people's own external storage and personal backup targets be on private and loopback addresses: tests on one machine only |
 | NOTES_CLIP_ALLOW_PRIVATE | false | Let the web clipper fetch clipped pictures from private and loopback addresses: tests on one machine only |
 | NCBI_TOOL | hearth | The program's name sent to NCBI with every PubMed request |
 | NCBI_EMAIL | (none) | The deployment's contact address sent to NCBI: a generic address, not a person's |
@@ -3259,6 +3265,18 @@ needs (internal/storage/external lists the fields for the forms):
 | Nextcloud or Hearth | the server's address, a username and an app password |
 | Google Drive, OneDrive, Dropbox | an OAuth client (ID and secret), then connecting the account |
 
+Storage a person mounts for themselves (Settings, External storage) and
+the target of a personal backup must be on the internet: an address on
+the server's own network (private, loopback, link-local, the shared
+range a private network uses) is refused at every connection, a redirect's too.
+Storage on the local network, a NAS for example, is mounted by an admin
+(Administration, External storage), for everyone or for groups.
+
+What the other side lists is not trusted: an entry named `..` or with a
+slash, a backslash or a control character in its name is left out, and
+a WebDAV listing is read up to 32 MB and for two minutes at most.
+
+Any mount can be read-only. Passwords, keys and tokens are stored sealed
 An admin's mount is for everyone or for chosen groups; guests never get
 one. Any mount can be read-only. Passwords, keys and tokens are stored sealed
 with the master key. Names with characters SMB and OneDrive refuse

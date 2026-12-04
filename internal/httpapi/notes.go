@@ -391,9 +391,11 @@ func (s *Server) registerNotes() {
 			return out, err
 		})
 
-	// Bringing notes in.
+	// Bringing notes in. The clipper makes the server fetch the clip's
+	// pictures from the web: a member's, like uploads from a link (Member,
+	// never Browser, which lets a guest's browser in).
 	register(s, reg(huma.Operation{OperationID: "notes-clip", Method: http.MethodPost, Path: "/notes/clip",
-		Summary: "Make a page from the web clipper's selection or page", DefaultStatus: 201}), Browser,
+		Summary: "Make a page from the web clipper's selection or page", DefaultStatus: 201}), Member,
 		func(ctx context.Context, in *nClipInput) (*nByFileOutput, error) {
 			id, err := s.notebook.ClipPage(ctx, fuser(principal(ctx)), in.Body)
 			out := &nByFileOutput{}

@@ -52,6 +52,9 @@ type Config struct {
 	Root string
 	// Timeout for dialling (10 s when 0).
 	Timeout time.Duration
+	// Dialer, when set, makes the connection (a person's own mount or
+	// backup target: external.OwnDialer, the open internet only).
+	Dialer *net.Dialer
 }
 
 // Backend is an SFTP mount.
@@ -145,7 +148,10 @@ func (o *ops) client(ctx context.Context) (*sftp.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := net.Dialer{Timeout: o.cfg.Timeout}
+	d := &net.Dialer{Timeout: o.cfg.Timeout}
+	if o.cfg.Dialer != nil {
+		d = o.cfg.Dialer
+	}
 	addr := net.JoinHostPort(o.cfg.Host, strconv.Itoa(o.cfg.Port))
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {

@@ -16,7 +16,6 @@ import (
 	"github.com/emersion/go-smtp"
 
 	"hearth/internal/jmap"
-	"hearth/internal/netguard"
 )
 
 // EmailSubmission/set over SMTP. Submissions go out at once: send later
@@ -184,7 +183,7 @@ func recipients(m *message) []string {
 // sendSMTP hands one message to the submission server.
 func (c *Conn) sendSMTP(ctx context.Context, from string, to []string, data []byte) error {
 	s := c.cfg.SMTP
-	raw, err := netguard.Dialer(15*time.Second, c.cfg.AllowPrivate).DialContext(ctx, "tcp", s.addr())
+	raw, err := c.cfg.dial(ctx, s.addr())
 	if err != nil {
 		return fmt.Errorf("the SMTP server is not reachable: %w", err)
 	}

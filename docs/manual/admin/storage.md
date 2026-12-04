@@ -164,6 +164,12 @@ External storage can be added in two places:
 - Settings > External storage: each person adds their own. People
   cannot add a server folder.
 
+Storage on your own network (a NAS, a file server) can only be added in
+Administration. What a person adds for themselves must be on the
+internet: Hearth refuses to connect their mount to a private or local
+address, so nobody can use a mount to read services inside your network.
+The same holds for the targets of people's own backups.
+
 ![Adding a mount in Administration, External storage.](../images/admin-external-storage.png)
 
 To add a mount:
@@ -227,3 +233,7 @@ outside the listed roots can be mounted.
 - Personal backups leave them out.
 - Changes made on the other system appear when someone opens the
   folder, or at the next scan.
+- Entries whose names Hearth cannot use are not shown: `..`, and names
+  with a slash, a backslash or control characters.
+- A WebDAV or Nextcloud folder whose listing is larger than 32 MB (about
+  80,000 entries) or takes more than two minutes cannot be opened.

@@ -3,13 +3,18 @@ package httpapi_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"hearth/internal/config"
 	"hearth/internal/files"
+	"hearth/internal/storage/external"
 )
 
 func TestExternalMounts(t *testing.T) {
@@ -80,5 +85,94 @@ func TestExternalMounts(t *testing.T) {
 	log := must(t, a.do("GET", "/api/v1/admin/audit?limit=200", nil), 200)
 	if strings.Contains(string(log.raw), "very-secret-value") || !strings.Contains(string(log.raw), "mount_created") {
 		t.Fatal("audit log wrong")
+	}
+}
+
+// davStub is a WebDAV server with one empty folder, counting what
+// reaches it.
+func davStub(t *testing.T) (*httptest.Server, *atomic.Int32) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(http.StatusMultiStatus)
+		_, _ = w.Write([]byte(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/</d:href><d:propstat>` +
+			`<d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &hits
+}
+
+// TestOwnMountsReachOnlyTheInternet: a member's own mount naming an
+// address inside the server's network (here: this machine) is never
+// connected to, by the check or by Files, and the check says why. The
+// same address mounted by an admin works: storage on the local network
+// is the admins' to mount.
+func TestOwnMountsReachOnlyTheInternet(t *testing.T) {
+	e := newEnv(t)
+	e.user("admin", true, "user")
+	mem := e.user("mem", false, "user")
+	a, m := e.client(), e.client()
+	must(t, a.signin("admin", pw), 200)
+	must(t, m.signin("mem", pw), 200)
+	dav, hits := davStub(t)
+	in := map[string]any{"name": "Inside", "kind": "webdav", "params": map[string]string{"url": dav.URL}}
+
+	own := must(t, m.do("POST", "/api/v1/me/mounts", in), 201)
+	id := itoa(int64(own.body["id"].(float64)))
+	if st := must(t, m.do("POST", "/api/v1/me/mounts/"+id+"/check", nil), 200); st.body["status"] != external.NotOnInternet {
+		t.Fatalf("a member's mount of a local address: %s", st.raw)
+	}
+	u := files.User{ID: mem.ID, Username: "mem"}
+	// Files opens the mount by itself (the opener reads whose it is):
+	// whatever it answers for a mount that cannot be reached, nothing
+	// arrives at the address.
+	_, _, _ = e.app.Files.List(context.Background(), u, "/Inside")
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("%d requests reached the local address through a member's mount", n)
+	}
+	must(t, m.do("DELETE", "/api/v1/me/mounts/"+id, nil), 204)
+
+	all := must(t, a.do("POST", "/api/v1/admin/mounts", in), 201)
+	aid := itoa(int64(all.body["id"].(float64)))
+	if st := must(t, a.do("POST", "/api/v1/admin/mounts/"+aid+"/check", nil), 200); st.body["status"] != "ok" {
+		t.Fatalf("an admin's mount of a local address: %s", st.raw)
+	}
+	if _, _, err := e.app.Files.List(context.Background(), u, "/Inside"); err != nil || hits.Load() == 0 {
+		t.Fatalf("the admin's mount, as a member: %v (%d requests)", err, hits.Load())
+	}
+}
+
+// TestGuestsMakeNoMounts: external storage is a member's. A guest's
+// browser, freshly signed in, can neither make a mount nor change,
+// connect or remove one.
+func TestGuestsMakeNoMounts(t *testing.T) {
+	e := newEnv(t)
+	e.user("gus", false, "guest")
+	g := e.client()
+	must(t, g.signin("gus", pw), 200)
+	in := map[string]any{"name": "Mine", "kind": "webdav", "params": map[string]string{"url": "https://dav.example.com/"}}
+	must(t, g.do("POST", "/api/v1/me/mounts", in), 403)
+	must(t, g.do("PUT", "/api/v1/me/mounts/1", in), 403)
+	must(t, g.do("POST", "/api/v1/me/mounts/1/connect", nil), 403)
+	must(t, g.do("POST", "/api/v1/me/mounts/1/check", nil), 403)
+	must(t, g.do("DELETE", "/api/v1/me/mounts/1", nil), 403)
+	must(t, g.do("GET", "/api/v1/me/mounts", nil), 403)
+}
+
+// TestMountOAuthCallbackEscapesTheError: the provider's error text goes
+// into the page's address as one escaped value. Unescaped, a link could
+// carry parameters of its own into it ("&connected=...") or a fragment.
+func TestMountOAuthCallbackEscapesTheError(t *testing.T) {
+	e := newEnv(t)
+	e.user("mem", false, "user")
+	m := e.client()
+	must(t, m.signin("mem", pw), 200)
+	m.hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	const text = "access_denied&connected=Forged Name#top"
+	r := must(t, m.do("GET", "/api/v1/mounts/oauth/callback?error="+url.QueryEscape(text), nil), 302)
+	want := "/settings/storage?error=" + url.QueryEscape(text)
+	if got := r.header.Get("Location"); got != want {
+		t.Fatalf("Location %q, want %q", got, want)
 	}
 }

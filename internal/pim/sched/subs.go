@@ -29,9 +29,10 @@ import (
 const maxFeed = 20 << 20
 
 // feedClient is the client for subscriptions; unless allowPrivate (tests
-// on one machine), it connects to public addresses only.
+// on one machine), it connects to addresses on the open internet only
+// (netguard.Internet), each redirect's too.
 func feedClient(allowPrivate bool) *http.Client {
-	d := netguard.Dialer(10*time.Second, allowPrivate)
+	d := netguard.InternetDialer(10*time.Second, allowPrivate)
 	tr := &http.Transport{DialContext: d.DialContext, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second,
 		MaxIdleConnsPerHost: 2}
 	return &http.Client{Transport: tr, Timeout: 60 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {

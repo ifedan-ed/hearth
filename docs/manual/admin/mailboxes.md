@@ -263,8 +263,24 @@ MAIL_OAUTH_CLIENTS=https://mail.example.org=hearth-example-org
 
 - `MAIL_LINK_THRESHOLD_MB` (default 10): attachments larger than this are
   sent as share links.
+- `MAIL_PRIVATE_SERVERS` (default empty): the mail servers on your own
+  network that mailboxes may be on, by host name or address, separated
+  by commas.
 - `MAIL_ALLOW_PRIVATE_SERVERS` (default false): lets mailboxes live on
   private or loopback addresses.
+
+Hearth connects mailboxes only to servers on the internet, so that an
+address someone types cannot make it reach into your network (private,
+local and private network addresses are refused). If your mail server is on the
+same private network as Hearth, name it in `MAIL_PRIVATE_SERVERS`
+exactly as people type it when they add a mailbox:
+
+```
+MAIL_PRIVATE_SERVERS=mail.internal.example.org
+```
+
+Only the hosts listed are reached there. TLS is required as for any
+other server.
 
 > Warning: Leave `MAIL_ALLOW_PRIVATE_SERVERS` off in production. It is for
 > tests on one machine.

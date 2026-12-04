@@ -48,6 +48,10 @@ type Config struct {
 	Timeout time.Duration // 15 s when 0
 	// Conns is how many connections at most are kept open (4 when 0).
 	Conns int
+	// Dialer, when set, makes every connection, the control one and each
+	// transfer's (a person's own mount: external.OwnDialer, the open
+	// internet only).
+	Dialer *net.Dialer
 }
 
 // Backend is an FTP mount.
@@ -110,7 +114,12 @@ const (
 )
 
 func (o *ops) dial(ctx context.Context) (*ftp.ServerConn, error) {
-	opts := []ftp.DialOption{ftp.DialWithContext(ctx), ftp.DialWithTimeout(o.cfg.Timeout)}
+	var opts []ftp.DialOption
+	if o.cfg.Dialer != nil {
+		// First: the timeout below is then set on this dialer's copy.
+		opts = append(opts, ftp.DialWithDialer(*o.cfg.Dialer))
+	}
+	opts = append(opts, ftp.DialWithContext(ctx), ftp.DialWithTimeout(o.cfg.Timeout))
 	if o.cfg.TLS {
 		opts = append(opts, ftp.DialWithExplicitTLS(&tls.Config{ServerName: o.cfg.Host, InsecureSkipVerify: o.cfg.InsecureTLS}))
 	}

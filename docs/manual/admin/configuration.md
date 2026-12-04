@@ -406,6 +406,15 @@ The sender's display name.
 These settings are for the Mail app, where people read their own
 mailboxes. See [Mailboxes and mail policy](mailboxes.md).
 
+### MAIL_PRIVATE_SERVERS
+
+Default: empty.
+
+Mail servers on your own network that mailboxes may be on, by host name
+or address as people type it, separated by commas. Every other mail
+server must be on the internet. See
+[Mailboxes](mailboxes.md#other-mail-settings).
+
 ### MAIL_LINK_THRESHOLD_MB
 
 Default: `10`. Allowed: 1 to 1000.
@@ -1192,6 +1201,13 @@ internal network.
 Default: `false`.
 
 Let Upload from link fetch from private addresses.
+
+### EXTERNAL_OWN_ALLOW_PRIVATE
+
+Default: `false`.
+
+Let people's own external storage and personal backup targets be on
+private addresses. Without it only an admin's mounts reach your network.
 
 ### NOTES_CLIP_ALLOW_PRIVATE
 

@@ -129,3 +129,54 @@ func (m *memOps) Rename(_ context.Context, from, to string, replace bool) error 
 func TestContractOverMemory(t *testing.T) {
 	storagetest.Run(t, func(t *testing.T) storage.Backend { return New(newMem(), storage.Caps{NativeRename: true}) })
 }
+
+// oddOps is a file system whose listings also carry names that are no
+// entry of the folder listed, as a hostile or broken server's may.
+type oddOps struct {
+	*memOps
+	odd []string
+}
+
+func (o oddOps) List(ctx context.Context, dir string) ([]storage.Info, error) {
+	out, err := o.memOps.List(ctx, dir)
+	for _, n := range o.odd {
+		out = append(out, storage.Info{Name: n})
+	}
+	return out, err
+}
+
+// TestListedNamesAreOneEntry: a name from the other side is joined onto
+// the folder's path only when it is one entry of it. "..", a name with a
+// slash or backslash, a control character or bytes that are not UTF-8 are
+// left out of the listing, and removing or copying a folder never follows
+// them out of it.
+func TestListedNamesAreOneEntry(t *testing.T) {
+	ctx := context.Background()
+	m := newMem()
+	b := New(oddOps{memOps: m, odd: []string{"..", ".", "", "../victim.txt", "sub/../../victim.txt", `back\slash`, "ctl\x01", "\xff\xfe"}}, storage.Caps{})
+	if err := b.MakeDir(ctx, "d"); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"victim.txt", "d/kept.txt"} {
+		if _, err := b.Write(ctx, p, strings.NewReader("x"), 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := b.List(ctx, "d")
+	if err != nil || len(list) != 1 || list[0].Path != "d/kept.txt" {
+		t.Fatalf("listing: %+v %v", list, err)
+	}
+	if err := b.Copy(ctx, "d", "e"); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := b.List(ctx, "e"); len(list) != 1 || list[0].Name != "kept.txt" {
+		t.Fatalf("the copy: %+v", list)
+	}
+	// Removing d follows no name out of it: victim.txt, beside it, stays.
+	if err := b.Remove(ctx, "d"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Stat(ctx, "victim.txt"); err != nil {
+		t.Fatalf("removing a folder removed a file outside it: %v", err)
+	}
+}

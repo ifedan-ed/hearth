@@ -5,12 +5,14 @@ import (
 	"context"
 	"crypto/rand"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,7 +41,9 @@ type world struct {
 	bob   files.User
 }
 
-func newWorld(t *testing.T) *world {
+// newWorld opens Hearth for a test. Targets may be on this machine (the
+// throwaway servers are) unless guarded.
+func newWorld(t *testing.T, guarded ...bool) *world {
 	t.Helper()
 	testenv.Postgres(t)
 	testenv.Valkey(t)
@@ -49,7 +53,7 @@ func newWorld(t *testing.T) *world {
 	cfg := &config.Config{PublicURL: u, DatabaseURL: os.Getenv("TEST_DATABASE_URL"), DatabaseMaxConns: 10,
 		ValkeyURL: os.Getenv("TEST_VALKEY_URL"), MasterKey: key, LogLevel: "error",
 		Storage:  config.Storage{Kind: "local", Dir: t.TempDir()},
-		Files:    config.Files{SyncGoneDays: 90, SyncHashRate: 16 << 20, SyncIdleDays: 180, MaxVersions: 50, TrashDays: 30, SyncLineageDir: t.TempDir()},
+		Files:    config.Files{OwnStorageAllowPrivate: len(guarded) == 0, SyncGoneDays: 90, SyncHashRate: 16 << 20, SyncIdleDays: 180, MaxVersions: 50, TrashDays: 30, SyncLineageDir: t.TempDir()},
 		Sessions: config.Sessions{Idle: time.Hour, Max: 24 * time.Hour, Confirm: 30 * time.Minute, AppIdle: time.Hour},
 		Signin:   config.Signin{PerNetwork: 30, Window: 15 * time.Minute, HashesAtOnce: 4},
 		Jobs:     config.Jobs{TimeZone: time.UTC}}
@@ -413,5 +417,40 @@ func TestPermissionsAndSecrets(t *testing.T) {
 	_ = w.a.Pool.QueryRow(w.ctx, `SELECT count(*) FROM notifications WHERE user_id = $1 AND subject LIKE 'Your backup x has failed%'`, w.alice.ID).Scan(&told)
 	if told != 1 {
 		t.Fatalf("told %d times", told)
+	}
+}
+
+// TestTargetsReachOnlyTheInternet: a backup target naming an address
+// inside the server's network (here: this machine) is never connected
+// to, and its check says why.
+func TestTargetsReachOnlyTheInternet(t *testing.T) {
+	w := newWorld(t, true)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var accepted atomic.Int32
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepted.Add(1)
+			c.Close()
+		}
+	}()
+	w.write(w.alice, "/Mine/a.txt", []byte("a"))
+	b, err := w.a.PersonalBackup.Save(w.ctx, w.alice, 0, personal.PersonalBackupInput{Name: "inside", Kind: "webdav", Enabled: true,
+		Params: map[string]string{"url": "http://" + ln.Addr().String() + "/dav"}, Folders: []string{"/Mine"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := w.a.PersonalBackup.Check(w.ctx, w.alice.ID, b.ID); err != nil || st != external.NotOnInternet {
+		t.Fatalf("check: %q %v", st, err)
+	}
+	if n := accepted.Load(); n != 0 {
+		t.Fatalf("%d connections reached this machine", n)
 	}
 }

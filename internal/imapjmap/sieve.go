@@ -14,8 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"hearth/internal/netguard"
 )
 
 // Rules and out of office for IMAP accounts whose server offers
@@ -40,7 +38,7 @@ type sieveSession struct {
 
 func (c *Conn) openSieve(ctx context.Context) (*sieveSession, error) {
 	s := c.cfg.Sieve
-	raw, err := netguard.Dialer(15*time.Second, c.cfg.AllowPrivate).DialContext(ctx, "tcp", s.addr())
+	raw, err := c.cfg.dial(ctx, s.addr())
 	if err != nil {
 		return nil, fmt.Errorf("the ManageSieve server is not reachable: %w", err)
 	}

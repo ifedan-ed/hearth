@@ -40,6 +40,7 @@ import (
 	hmail "hearth/internal/mail"
 	"hearth/internal/notifications"
 	"hearth/internal/orgpolicy"
+	"hearth/internal/publink"
 	"hearth/internal/secretbox"
 	"hearth/internal/users"
 )
@@ -125,6 +126,10 @@ type Federation struct {
 	AllowInsecure bool
 	// HTTP is the client for other servers; nil: built from the above.
 	HTTP *http.Client
+	// Offers is the one control on shares other servers offer (POST
+	// /ocm/shares, which nobody signs in to): the public pages' limiter,
+	// counted per recipient name. Nil: not limited (tests).
+	Offers *publink.Limiter
 }
 
 // Deps is what the Service is built from.

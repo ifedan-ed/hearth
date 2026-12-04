@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"hearth/internal/config"
+	"hearth/internal/publink"
 )
 
 func TestSharingAPI(t *testing.T) {
@@ -213,8 +214,18 @@ func TestOCMEndpoints(t *testing.T) {
 	if r.body["recipientDisplayName"] != "dan" {
 		t.Fatalf("receive: %s", r.raw)
 	}
+	// An offer for nobody is answered like a kept one (the name as
+	// sent), so the route does not say which accounts exist.
 	body["shareWith"] = "nobody@" + host
-	must(t, v.do("POST", "/ocm/shares", body), 400)
+	if r := must(t, v.do("POST", "/ocm/shares", body), 201); r.body["recipientDisplayName"] != "nobody" {
+		t.Fatalf("an offer for nobody: %s", r.raw)
+	}
+	// The one control: past the limit, offers for a name are refused.
+	body["shareWith"] = "flood@" + host
+	for i := 0; i < publink.Limit; i++ {
+		must(t, v.do("POST", "/ocm/shares", body), 201)
+	}
+	must(t, v.do("POST", "/ocm/shares", body), 429)
 	d := e.client()
 	must(t, d.signin("dan", pw), 200)
 	list := must(t, d.do("GET", "/api/v1/shares/remote", nil), 200)
