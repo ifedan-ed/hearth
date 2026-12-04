@@ -10,7 +10,9 @@
 //	index.json                    every release of both apps, newest first
 //	update-<platform>.json        Hearth's updater manifest, exact bytes
 //	update-<platform>.json.sig    its Ed25519 signature, base64, one line
-//	android/..., ios/...          the builds index.json names
+//	android/..., ios/...          the builds index.json names, each under
+//	windows/..., macos/...        its platform's folder
+//	linux/...
 //
 // The manifests are passed on byte for byte and never parsed: the apps
 // check the signature over exactly those bytes. A build is handed out only
@@ -34,11 +36,38 @@ import (
 )
 
 // Platforms are the platforms a release is built for, as index.json and
-// the manifests' names spell them.
+// the manifests' names spell them: the phones, and the desktop app's
+// three systems.
 const (
 	Android = "android"
 	IOS     = "ios"
+	Windows = "windows"
+	MacOS   = "macos"
+	Linux   = "linux"
 )
+
+// platforms is every platform the folder may hold, true for a desktop
+// one. A desktop app updates through its sync service, which holds a
+// sync device's token and no session, so those platforms' manifests and
+// builds are also open to that token (Desktop, DesktopFile).
+var platforms = map[string]bool{Android: false, IOS: false, Windows: true, MacOS: true, Linux: true}
+
+// Known is a platform the folder may hold.
+func Known(platform string) bool {
+	_, ok := platforms[platform]
+	return ok
+}
+
+// Desktop is one of the desktop app's platforms.
+func Desktop(platform string) bool { return platforms[platform] }
+
+// DesktopFile is a safe path inside a desktop platform's folder (the
+// only kind of file a sync token may download). Whether the index lists
+// it is still Find's question.
+func DesktopFile(file string) bool {
+	platform, rest, ok := strings.Cut(file, "/")
+	return ok && rest != "" && Desktop(platform) && SafePath(file)
+}
 
 // Apps are the native apps the folder holds: Hearth, and Hearth Talk (an
 // app of its own, docs/plans in hearth-native). An entry of index.json
@@ -60,7 +89,7 @@ func Title(app string) string { return appTitles[app] }
 // Release is one build in index.json.
 type Release struct {
 	App      string    `json:"app" enum:"hearth,talk" doc:"Which app: Hearth or Hearth Talk (an entry written without it is Hearth's)"`
-	Platform string    `json:"platform" enum:"android,ios"`
+	Platform string    `json:"platform" enum:"android,ios,windows,macos,linux"`
 	Version  string    `json:"version" doc:"The version people see, e.g. 1.3.0"`
 	Build    int       `json:"build" doc:"The build number, rising with every release of a platform"`
 	Commit   string    `json:"commit" doc:"The apps' commit it was built from (short)"`
@@ -167,7 +196,7 @@ func valid(r Release) bool {
 	if _, ok := appTitles[r.App]; !ok {
 		return false
 	}
-	if r.Platform != Android && r.Platform != IOS {
+	if !Known(r.Platform) {
 		return false
 	}
 	if !SafePath(r.File) || !strings.HasPrefix(r.File, r.Platform+"/") {
@@ -277,7 +306,7 @@ func (s *Store) Open(r Release) (*os.File, error) {
 // manifest; an error when the signature is missing or not 64 bytes, since
 // an app would refuse it anyway.
 func (s *Store) Manifest(platform string) (manifest []byte, signature string, err error) {
-	if (platform != Android && platform != IOS) || s.dir == "" {
+	if !Known(platform) || s.dir == "" {
 		return nil, "", ErrNone
 	}
 	name := "update-" + platform + ".json"
@@ -300,7 +329,7 @@ func (s *Store) Manifest(platform string) (manifest []byte, signature string, er
 }
 
 // ContentType is what a build is served as: Android's installer wants
-// its own type for an APK; an IPA is plain bytes to iOS's installer.
+// its own type for an APK; an IPA, and a desktop build, is plain bytes.
 func ContentType(file string) string {
 	if strings.HasSuffix(file, ".apk") {
 		return "application/vnd.android.package-archive"

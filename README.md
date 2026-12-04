@@ -3026,17 +3026,23 @@ way. The server also gives them:
   first; each release has app (hearth or talk; none means hearth),
   platform, version, build, commit, date, file,
   sha256, size, signer, bundleId), `update-android.json` and
-  `update-ios.json` (the in-app updater's manifests) each with a `.sig`
-  beside it (a base64 Ed25519 signature over the exact bytes), and the
-  builds under `android/` and `ios/`. The index is replaced by a rename
+  `update-ios.json` (the in-app updater's manifests; the desktop app's are
+  `update-windows.json`, `update-macos.json` and `update-linux.json`) each
+  with a `.sig` beside it (a base64 Ed25519 signature over the exact
+  bytes), and the builds under `android/` and `ios/` (the desktop app's
+  under `windows/`, `macos/` and `linux/`; they need no bundleId). The index is replaced by a rename
   and read again when it changes.
 - The API: `GET /api/v1/apps/native/releases` (admins: the index's
-  releases); `GET /api/v1/apps/native/releases/{android|ios}/latest`
+  releases); `GET /api/v1/apps/native/releases/{android|ios|windows|macos|linux}/latest`
   (anyone signed in, the apps' tokens too: `{"manifest", "signature"}`,
   the manifest's exact bytes in base64, or 404);
   `GET /api/v1/apps/native/release-files/{path}` (anyone signed in: a
   path the index lists, also as one escaped segment, with ranges; any
-  other path is 404); `POST /api/v1/apps/native/releases/ios/install-link`
+  other path is 404). A sync device's token reads these two for the
+  desktop platforms only (windows, macos, linux: their manifests and
+  files under their folders), as the desktop app updates through its
+  sync service; any other platform or path is 403 to it (`x-access`
+  device-or-desktop-sync); `POST /api/v1/apps/native/releases/ios/install-link`
   (anyone signed in, `{"build"}` optional: `{"url":
   "itms-services://...", "expiresAt"}`). The link's manifest,
   `/app-install/{token}/manifest.plist`, and its IPA,
