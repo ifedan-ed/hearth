@@ -272,3 +272,10 @@ func (s *Service) user(ctx context.Context, id int64) (store.User, error) {
 
 // totpContext binds a sealed TOTP secret to its account (secretbox).
 func totpContext(userID int64) string { return "totp:" + strconv.FormatInt(userID, 10) }
+
+// SealedColumns are the account columns sealed with the master key: the
+// two-factor secret and the one being set up (internal/reseal).
+var SealedColumns = []secretbox.Column{
+	{Table: "users", Column: "totp_secret_enc", Fields: []string{"id"}, Context: secretbox.ByID(totpContext)},
+	{Table: "users", Column: "totp_pending_enc", Fields: []string{"id"}, Context: secretbox.ByID(totpContext)},
+}

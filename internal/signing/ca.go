@@ -37,6 +37,7 @@ import (
 	pkcs12 "software.sslmate.com/src/go-pkcs12"
 
 	"hearth/internal/db/store"
+	"hearth/internal/secretbox"
 )
 
 // CA is the loaded authority.
@@ -72,7 +73,7 @@ func (s *Service) ca(ctx context.Context) (*CA, error) {
 	if err != nil {
 		return nil, err
 	}
-	der, err := s.box.Open(row.KeySealed, "signing:ca")
+	der, err := s.box.Open(row.KeySealed, caContext)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +110,7 @@ func (s *Service) makeCA(ctx context.Context) (store.SigningCa, error) {
 	if err != nil {
 		return store.SigningCa{}, err
 	}
-	sealed, err := s.box.Seal(pk, "signing:ca")
+	sealed, err := s.box.Seal(pk, caContext)
 	if err != nil {
 		return store.SigningCa{}, err
 	}
@@ -171,7 +172,7 @@ func (s *Service) issue(ctx context.Context, kind string, userID *int64, name, e
 		return nil, err
 	}
 	serial := hex.EncodeToString(cert.SerialNumber.Bytes())
-	sealed, err := s.box.Seal(pk, "signing:cert:"+serial)
+	sealed, err := s.box.Seal(pk, certContext(serial))
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +190,7 @@ func (s *Service) open(row store.SigningCert) (*issued, error) {
 	if err != nil {
 		return nil, err
 	}
-	der, err := s.box.Open(row.KeySealed, "signing:cert:"+row.Serial)
+	der, err := s.box.Open(row.KeySealed, certContext(row.Serial))
 	if err != nil {
 		return nil, err
 	}
@@ -386,3 +387,21 @@ func (s *Service) ImportOwn(ctx context.Context, u User, p12 []byte, password st
 func (s *Service) ForgetUser(ctx context.Context, userID int64) error {
 	return s.q.RevokeUserSigningCerts(ctx, &userID)
 }
+
+// SealedColumns are signing's private keys and the QTSP secret, sealed
+// with the master key (internal/reseal).
+var SealedColumns = []secretbox.Column{
+	{Table: "signing_ca", Column: "key_sealed", Context: secretbox.Fixed(caContext)},
+	{Table: "signing_certs", Column: "key_sealed", Fields: []string{"serial"},
+		Context: func(f []string) (string, error) { return certContext(f[0]), nil }},
+	{Table: "signing_settings", Column: "qtsp_secret_sealed", Context: secretbox.Fixed(qtspContext)},
+}
+
+// The contexts signing's sealed values are bound to: the CA's key, one
+// issued certificate's key by its serial, and the QTSP secret.
+const (
+	caContext   = "signing:ca"
+	qtspContext = "signing:qtsp"
+)
+
+func certContext(serial string) string { return "signing:cert:" + serial }
