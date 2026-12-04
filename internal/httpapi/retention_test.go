@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"hearth/internal/audit"
 )
@@ -121,5 +122,93 @@ func TestRetentionPolicy(t *testing.T) {
 	}
 	if !acts[audit.LegalHoldOn] || !acts[audit.LegalHoldOff] {
 		t.Fatalf("holds not audited: %v", acts)
+	}
+}
+
+// TestRetentionKeepsDeletedAccount: deleting someone whose deleted files a
+// policy keeps disables the account and keeps everything until the kept
+// days pass (docs/todo.md: the deletion emptied the trash at once);
+// enabling it undoes the deletion, the daily round finishes it, a legal
+// hold stops the round, and someone no policy covers goes at once.
+func TestRetentionKeepsDeletedAccount(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.user("boss", true, "")
+	nurse := e.user("nurse", false, "user")
+	clerk := e.user("clerk", false, "user")
+	ward := groupID(t, e, "Ward 4")
+	if err := e.app.Users.SetGroups(ctx, audit.Actor{Name: "test"}, nurse.ID, []int64{ward}); err != nil {
+		t.Fatal(err)
+	}
+	admin := e.client()
+	must(t, admin.signin("boss", pw), 200)
+	setPolicy(t, admin, ward, map[string]any{"twoFactor": false, "graceSignins": 0, "graceDays": 0, "keepDays": 30})
+	c := e.client()
+	must(t, c.signin("nurse", pw), 200)
+	must(t, c.put("/a.txt", "notes"), 200)
+	must(t, c.do("DELETE", "/api/v1/files?path="+q("/a.txt"), nil), 204)
+	trashed := func() int {
+		var n int
+		if err := e.app.Pool.QueryRow(ctx, `SELECT count(*) FROM trash_items WHERE owner_key = 'home:' || $1::bigint`, nurse.ID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	finish := func(want int) {
+		t.Helper()
+		if n, err := e.app.Users.FinishDeletions(ctx); err != nil || n != want {
+			t.Fatalf("finished %d deletions (%v), want %d", n, err, want)
+		}
+	}
+	path := "/api/v1/admin/users/" + itoa(nurse.ID)
+
+	r := must(t, admin.do("DELETE", path, nil), 200)
+	until, err := time.Parse(time.RFC3339, r.body["keptUntil"].(string))
+	if err != nil || until.Sub(time.Now().AddDate(0, 0, 30)).Abs() > time.Minute {
+		t.Fatalf("kept until %v (%v)", r.body["keptUntil"], err)
+	}
+	if got := must(t, admin.do("GET", path, nil), 200).body; got["disabled"] != true || got["deletedAt"] == nil {
+		t.Fatalf("after the deletion: %v", got)
+	}
+	must(t, c.do("GET", "/api/v1/trash", nil), 401)
+	if r := e.client().signin("nurse", pw); r.status == 200 {
+		t.Fatal("a deleted account signed in")
+	}
+	if trashed() != 1 {
+		t.Fatal("the trash went with the deletion")
+	}
+	must(t, admin.do("DELETE", path, nil), 200) // again: still kept
+	finish(0)
+
+	// Enabled again: the deletion is undone.
+	if got := must(t, admin.do("PATCH", path, map[string]any{"disabled": false}), 200).body; got["deletedAt"] != nil {
+		t.Fatalf("enabled but still deleted: %v", got)
+	}
+	must(t, e.client().signin("nurse", pw), 200)
+
+	// Deleted again and the days passed: a hold stops the round, its
+	// release lets it finish, and the account goes with its trash.
+	must(t, admin.do("DELETE", path, nil), 200)
+	if _, err := e.app.Pool.Exec(ctx, `UPDATE users SET deleted_at = now() - interval '31 days' WHERE id = $1`, nurse.ID); err != nil {
+		t.Fatal(err)
+	}
+	must(t, admin.do("PUT", "/api/v1/admin/holds/"+itoa(nurse.ID), map[string]any{"reason": "Case 12"}), 204)
+	finish(0)
+	must(t, admin.do("DELETE", "/api/v1/admin/holds/"+itoa(nurse.ID), nil), 204)
+	finish(1)
+	must(t, admin.do("GET", path, nil), 404)
+	if trashed() != 0 {
+		t.Fatal("the trash outlived the account")
+	}
+
+	// No policy covers clerk: gone at once.
+	must(t, admin.do("DELETE", "/api/v1/admin/users/"+itoa(clerk.ID), nil), 204)
+	must(t, admin.do("GET", "/api/v1/admin/users/"+itoa(clerk.ID), nil), 404)
+	acts := map[string]bool{}
+	for _, en := range must(t, admin.do("GET", "/api/v1/admin/audit?prefix=admin.", nil), 200).body["entries"].([]any) {
+		acts[en.(map[string]any)["action"].(string)] = true
+	}
+	if !acts[audit.UserDeletionKept] || !acts[audit.UserDeleted] {
+		t.Fatalf("not audited: %v", acts)
 	}
 }

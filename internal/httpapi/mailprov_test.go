@@ -134,7 +134,7 @@ func TestMailProvisioning(t *testing.T) {
 
 	// Deleted with a retention of 30 days: kept, locked.
 	must(t, admin.do("PUT", "/api/v1/admin/mail/provisioning", map[string]any{"enabled": true, "domain": "example.org", "pattern": "first.last", "quotaMb": 100, "retentionDays": 30}), 200)
-	if err := e.app.Users.Delete(ctx, audit.Actor{Name: "test"}, ada.ID); err != nil {
+	if _, err := e.app.Users.Delete(ctx, audit.Actor{Name: "test"}, ada.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.app.MailProv.Retained(ctx); err != nil {
@@ -163,7 +163,7 @@ func TestMailProvisioning(t *testing.T) {
 	}
 	// Retention 0: the next member's mailbox goes at the next round.
 	must(t, admin.do("PUT", "/api/v1/admin/mail/provisioning", map[string]any{"enabled": true, "domain": "example.org", "pattern": "first.last", "quotaMb": 100, "retentionDays": 0}), 200)
-	if err := e.app.Users.Delete(ctx, audit.Actor{Name: "test"}, ada2.ID); err != nil {
+	if _, err := e.app.Users.Delete(ctx, audit.Actor{Name: "test"}, ada2.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.app.MailProv.Retained(ctx); err != nil {

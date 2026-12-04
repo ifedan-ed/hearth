@@ -203,7 +203,7 @@ func TestMailAdmin(t *testing.T) {
 	if jmapStatus(url, ann, "a-new-password-22") != 200 {
 		t.Fatal("Hearth's sign-in to the member's mailbox broke")
 	}
-	if err := e.app.Users.Delete(ctx, audit.Actor{Name: "test"}, member.ID); err != nil {
+	if _, err := e.app.Users.Delete(ctx, audit.Actor{Name: "test"}, member.ID); err != nil {
 		t.Fatal(err)
 	}
 

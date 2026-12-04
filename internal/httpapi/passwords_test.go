@@ -158,7 +158,7 @@ func TestPasswordsAPI(t *testing.T) {
 	if _, err := e.app.Passwords.Pass(t.Context(), passwords.Person{ID: u.ID, Username: name}, passwords.Call{Method: "GET", Path: "/api/sync"}); !errors.Is(err, passwords.ErrVaultServer) {
 		t.Fatalf("the disabled account's vault still opens: %v", err)
 	}
-	if err := e.app.Users.Delete(t.Context(), audit.Actor{Name: "test"}, u.ID); err != nil {
+	if _, err := e.app.Users.Delete(t.Context(), audit.Actor{Name: "test"}, u.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := vw.UserByEmail(t.Context(), name+"@vault.hearth.test"); !vaultwarden.IsStatus(err, 404) {

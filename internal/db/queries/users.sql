@@ -70,8 +70,22 @@ UPDATE users SET is_admin = $2, updated_at = now() WHERE id = $1;
 
 -- name: SetUserDisabled :exec
 -- An admin's change: whatever disabled the account before, it is now the
--- admin's word (disabled_by cleared).
-UPDATE users SET disabled_at = CASE WHEN sqlc.arg(disabled)::boolean THEN now() END, disabled_by = NULL, updated_at = now() WHERE id = $1;
+-- admin's word (disabled_by cleared). Enabling an account waiting to be
+-- deleted undoes the deletion (deleted_at cleared).
+UPDATE users SET disabled_at = CASE WHEN sqlc.arg(disabled)::boolean THEN now() END, disabled_by = NULL,
+    deleted_at = CASE WHEN sqlc.arg(disabled)::boolean THEN deleted_at END, updated_at = now() WHERE id = $1;
+
+-- name: MarkUserDeleted :one
+-- An account deleted under a retention policy (users.Delete): disabled by
+-- the admin's word and marked, the first deletion's time kept.
+UPDATE users SET disabled_at = coalesce(disabled_at, now()), disabled_by = NULL,
+    deleted_at = coalesce(deleted_at, now()), updated_at = now()
+WHERE id = $1 RETURNING deleted_at::timestamptz;
+
+-- name: UsersWaitingDeletion :many
+-- Accounts deleted under a retention policy, for the daily round that
+-- removes them once their kept days have passed.
+SELECT id, username, deleted_at::timestamptz AS deleted_at FROM users WHERE deleted_at IS NOT NULL ORDER BY id;
 
 -- name: DisableByProvider :execrows
 -- The organisation's provider no longer knows the person (internal/sso):
