@@ -8,7 +8,7 @@
 // (Settings, Files). Fails on any Content Security Policy or Trusted
 // Types violation.
 import { expect, request, test } from '@playwright/test'
-import { api, gotoSettings, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { api, gotoSettings, isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 test('sharing a folder', async ({ page, browser, baseURL }, info) => {
   const owner = unique(info, 'sho')
@@ -172,7 +172,23 @@ test('adding shares by hand', async ({ page, baseURL }, info) => {
   await expect(page.locator('.frow', { hasText: 'Waiting' })).toHaveCount(0)
   await page.goto('/files/shared')
   const row = page.getByRole('list', { name: 'Shared with you' }).getByRole('listitem').filter({ hasText: 'Waiting' })
+  // Who and what role are read whole, and Add to My files stands clear of
+  // them (on a phone it goes under the text): never cut off or overlapped.
+  const sub = row.locator('.shared-sub')
+  await expect(sub).toHaveText(/Hana Owner · Can view/)
+  expect(await sub.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  const add = row.getByRole('button', { name: 'Add to My files' })
+  const [t, b] = [(await row.locator('.shared-text').boundingBox())!, (await add.boundingBox())!]
+  const apart = b.y >= t.y + t.height || b.x >= t.x + t.width
+  expect(apart, `button ${JSON.stringify(b)} over the text ${JSON.stringify(t)}`).toBe(true)
+  if (isPhone(info)) {
+    expect(b.y).toBeGreaterThanOrEqual(t.y + t.height)
+    expect(b.height).toBeGreaterThanOrEqual(44)
+  }
   await shot(page, info, 'shared-with-you-waiting')
+  // In the report too, so the row is looked at from any run (GitHub keeps
+  // no screenshots of passing tests otherwise).
+  await info.attach('shared-with-you-waiting', { path: `screenshots/${info.project.name}/shared-with-you-waiting.png`, contentType: 'image/png' })
   await row.getByRole('button', { name: 'Add to My files' }).click()
   await expect(row.getByRole('button', { name: 'Add to My files' })).toHaveCount(0)
   await page.goto('/files')

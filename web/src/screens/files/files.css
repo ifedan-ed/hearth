@@ -214,10 +214,17 @@ button.shared-name:hover { text-decoration: underline; }
 .shared-sub { color: var(--muted); font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shared-when { color: var(--muted); font-size: var(--font-size-300); white-space: nowrap; }
 .shared-actions { display: flex; gap: 2px; }
+/* Phones: the 16 px gutters; who and what role wrap rather than being
+   cut off, and a labelled button (Add to My files, .shared-row-stack)
+   goes on its own line under the text, where it is a full touch target
+   and leaves the text the row's width. */
 @media (max-width: 720px) {
   .shared-view .shared-tabs { margin: 0 8px 4px; }
-  .shared-row { grid-template-columns: 36px minmax(0, 1fr) auto; padding: 4px 4px 4px 8px; }
+  .shared-row { grid-template-columns: 36px minmax(0, 1fr) auto; padding: 4px 16px; }
   .shared-when { display: none; }
+  .shared-sub { white-space: normal; overflow-wrap: anywhere; }
+  .shared-row-stack { grid-template-columns: 36px minmax(0, 1fr); row-gap: 4px; padding-block: 8px; }
+  .shared-row-stack .shared-actions { grid-column: 2; justify-self: start; }
 }
 
 /* A row brought into view for the person (?select=, a file just made,

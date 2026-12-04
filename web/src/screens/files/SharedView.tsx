@@ -64,11 +64,13 @@ export function SharedView({ tab, guest = false }: { tab: SharedTab; guest?: boo
 
 // Row is one line of a tab: the item's icon, its name over a second line,
 // when, and the row's buttons.
-function Row({ name, isDir, mime, sub, at, onOpen, children }: {
-  name: string; isDir: boolean; mime: string; sub: string; at: string; onOpen?: () => void; children?: React.ReactNode
+// stack: the row's action is a labelled button (Add to My files), which
+// on a phone goes under the text instead of squeezing it (files.css).
+function Row({ name, isDir, mime, sub, at, onOpen, stack, children }: {
+  name: string; isDir: boolean; mime: string; sub: string; at: string; onOpen?: () => void; stack?: boolean; children?: React.ReactNode
 }) {
   return (
-    <li className="shared-row">
+    <li className={stack ? 'shared-row shared-row-stack' : 'shared-row'}>
       <span className={`ficon ${kindOf(mime, isDir)}`}><Icon name={iconOf(mime, isDir)} /></span>
       <span className="shared-text">
         {onOpen ? <button className="link shared-name" onClick={onOpen}>{name}</button> : <span className="shared-name">{name}</span>}
@@ -109,7 +111,7 @@ function WithYou() {
       <ul className="shared-list" aria-label="Shared with you">
         {list.map((s) => (
           <Row key={s.shareId} name={s.name} isDir={s.isDir} mime={s.mime} at={s.sharedAt}
-            sub={`${s.ownerName} · ${roleName[s.role]}`}
+            sub={`${s.ownerName} · ${roleName[s.role]}`} stack={!s.path}
             onOpen={s.path || s.open ? () => openAt(s.path || s.open!, s) : undefined}>
             {!s.path && <Button icon="plus" busy={place.busy} onClick={() => void place.run(s)}>Add to My files</Button>}
           </Row>
