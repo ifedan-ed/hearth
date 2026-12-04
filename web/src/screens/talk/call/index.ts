@@ -21,6 +21,8 @@ export const RING_FOR = 45_000
 export type Ringing = { room: number; call: Call; name: string; video: boolean }
 
 type State = {
+  // ringing: the calls ringing here; a chat's strip offers no Join for
+  // one of them while it rings (lines.tsx), the ring's Answer is the way in.
   ringing: Ringing[]
   // live: a call is starting or going on in this tab (live.ts owns it).
   live: boolean
