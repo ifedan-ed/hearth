@@ -49262,7 +49262,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: number;
+                page: number;
+                comment: number;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -49324,7 +49328,11 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                id: number;
+                page: number;
+                comment: number;
+            };
             cookie?: never;
         };
         requestBody: {

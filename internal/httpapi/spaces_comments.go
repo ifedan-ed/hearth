@@ -31,14 +31,20 @@ type commentPath struct {
 	Comment int64 `path:"comment"`
 }
 
+// The inputs spell out their path fields: Huma does not read them from
+// an embedded (unexported) struct.
 type commentEditInput struct {
-	commentPath
-	Body spaces.NewComment
+	ID      int64 `path:"id"`
+	Page    int64 `path:"page"`
+	Comment int64 `path:"comment"`
+	Body    spaces.NewComment
 }
 
 type reactInput struct {
-	commentPath
-	Body struct {
+	ID      int64 `path:"id"`
+	Page    int64 `path:"page"`
+	Comment int64 `path:"comment"`
+	Body    struct {
 		Reaction string `json:"reaction" enum:"like,love,celebrate,laugh,wow,sad"`
 		On       bool   `json:"on"`
 	}

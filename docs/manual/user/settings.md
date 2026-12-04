@@ -33,6 +33,10 @@ Your username is shown but cannot be changed. You can change:
 
 Select Save to keep your changes.
 
+Email me mentions sends you a mail when someone mentions you in a
+comment, besides the bell and your phones. It is on until you switch it
+off, and needs an email address.
+
 ## Password
 
 See [Changing your password](getting-started.md#changing-your-password).

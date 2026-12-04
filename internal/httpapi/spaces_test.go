@@ -240,6 +240,10 @@ func TestSpacesEveryEndpointChecksLevels(t *testing.T) {
 		}
 		panic(kind)
 	}
+	comment := func(c *client) (string, any) { // a comment of c's own
+		id := num(t, must(t, c.do("POST", wk+"/comments", map[string]any{"body": "Mine"}), 201).body, "id")
+		return wk + "/comments/" + itoa(id), nil
+	}
 	trashed := func() string { // a published page in the trash
 		id := fresh("page")
 		must(t, o.do("DELETE", b+"/pages/"+id, nil), 204)
@@ -349,6 +353,19 @@ func TestSpacesEveryEndpointChecksLevels(t *testing.T) {
 		{method: "GET", path: b + "/trash", min: "edit"},
 		{method: "POST", path: b + "/trash/{fresh}/restore", min: "edit", before: func(*client) (string, any) { return b + "/trash/" + trashed() + "/restore", nil }},
 		{method: "DELETE", path: b + "/trash/{fresh}", min: "full", before: func(*client) (string, any) { return b + "/trash/" + trashed(), nil }},
+		// Comments under the wiki page (readers may comment by default);
+		// a comment is edited or deleted by its author, so each level
+		// tries its own.
+		{method: "GET", path: wk + "/comments", min: "read"},
+		{method: "POST", path: wk + "/comments", body: map[string]any{"body": "Looks good"}, min: "read"},
+		{method: "GET", path: wk + "/comments/people?q=o", min: "read"},
+		{method: "POST", path: wk + "/comments/watch", min: "read"},
+		{method: "PUT", path: wk + "/comments/{fresh}", body: map[string]any{"body": "Looks fine"}, min: "read", before: comment},
+		{method: "DELETE", path: wk + "/comments/{fresh}", min: "read", before: comment},
+		{method: "POST", path: wk + "/comments/{fresh}/react", body: map[string]any{"reaction": "like", "on": true}, min: "read", before: func(*client) (string, any) {
+			p, _ := comment(o)
+			return p + "/react", nil
+		}},
 		{method: "GET", path: b + "/public-links", min: "full"},
 		{method: "POST", path: b + "/public-links", body: map[string]any{"kind": "wiki"}, min: "full"},
 		{method: "DELETE", path: b + "/public-links/{fresh}", min: "full", before: func(*client) (string, any) {

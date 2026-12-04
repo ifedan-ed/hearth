@@ -15,6 +15,8 @@ SELECT id, enabled, model, thresholds, if_down, updated_at FROM comment_moderati
 `
 
 // The admins' settings for moderating comments (internal/moderation).
+// The one row may be missing (a database emptied by tests): reads then
+// use the defaults and the write puts it back.
 func (q *Queries) GetCommentModeration(ctx context.Context) (CommentModeration, error) {
 	row := q.db.QueryRow(ctx, getCommentModeration)
 	var i CommentModeration
@@ -30,8 +32,10 @@ func (q *Queries) GetCommentModeration(ctx context.Context) (CommentModeration, 
 }
 
 const setCommentModeration = `-- name: SetCommentModeration :one
-UPDATE comment_moderation SET enabled = $1, model = $2, thresholds = $3, if_down = $4, updated_at = now()
-WHERE id RETURNING id, enabled, model, thresholds, if_down, updated_at
+INSERT INTO comment_moderation (enabled, model, thresholds, if_down) VALUES ($1, $2, $3, $4)
+ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled, model = EXCLUDED.model,
+    thresholds = EXCLUDED.thresholds, if_down = EXCLUDED.if_down, updated_at = now()
+RETURNING id, enabled, model, thresholds, if_down, updated_at
 `
 
 type SetCommentModerationParams struct {

@@ -28,6 +28,10 @@ You can open the Copilot in two ways:
 The answer is written as it comes, already formatted. Click Stop (or
 press Esc) to end it early; what was written so far is kept.
 
+You can write your next question while an answer is being written. Send
+puts it in a queue, shown above the field, and it is sent as soon as the
+answer ends. Click the cross on it to take it back.
+
 General questions are answered from the model's own knowledge. Your own
 files, mail and the rest are used only when the question is about them,
 for example "my files", "this folder", a file you name or attach, or

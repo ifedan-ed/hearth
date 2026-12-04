@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"hearth/internal/db/store"
@@ -164,6 +165,11 @@ func New(pool *pgxpool.Pool, c *llm.Client, cls Classifier, log *slog.Logger) *S
 // Get is the admins' settings, every category's threshold filled in.
 func (s *Service) Get(ctx context.Context) (Settings, error) {
 	r, err := store.New(s.pool).GetCommentModeration(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The row is gone (a database emptied by tests): the table's
+		// defaults, off. Set puts the row back.
+		return Settings{Model: "", Thresholds: fill(nil), IfDown: DownHold}, nil
+	}
 	if err != nil {
 		return Settings{}, err
 	}

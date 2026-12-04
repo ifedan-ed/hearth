@@ -407,8 +407,21 @@ How it is built: [docs/spaces.md](docs/spaces.md).
   too (read only); each opens as a folder at the top of one's files and
   syncs. A library under content approval shows there to its editors
   only. A file's Sharing section lists who reaches it through the space.
+- Comments under pages, news posts and wiki pages: replies, @mentions
+  (told under the bell, on phones and by mail unless switched off),
+  reactions, editing and deleting one's own, live as others write; a
+  count on news cards. Per space: everyone who can view, members, or off.
+  Never on published web pages.
+- Comment moderation, off until an admin turns it on (a space may turn
+  it on or off for itself): a LiteLLM model scores each comment for
+  abuse, spam, sexual content, violence and self-harm; per category, a
+  score under "allow" posts, one up to "block" is held for the space's
+  managers to approve or reject (in Approvals; admins see every one),
+  and one at "block" or over is refused with a short reason. Reviews are
+  in the audit log.
 - Administration, Spaces: every space with its managers, its libraries'
-  size and quota; add a manager, delete a space that is no team's.
+  size and quota; add a manager, delete a space that is no team's;
+  comment moderation and the comments held for review.
 
 - Select files in a library or items in a list to delete them together.
 - Team spaces (one per team: its owners and admins have full control, its
@@ -1314,6 +1327,8 @@ may use it: set up, switched on in Administration, and not for guests.
   Copilot).
 - Projects: a chat folder with instructions and files that every chat in
   it (and in folders inside it) is given; New chat in a folder's menu.
+- A question written while an answer is written waits its turn and is
+  sent when the answer ends (taken back from its chip).
 - Chats are kept, renamed, pinned, put in folders, archived and deleted
   (with Undo) from the history. A chat can be shared by link: anyone signed in to Hearth with the link reads it, and
   no one but you can continue it.
@@ -3369,8 +3384,10 @@ scripts/gh-test.sh [BRANCH]      the Go suite and the browser suite on GitHub's 
                                  --specs SPECS, --no-go, --no-e2e, --webkit, --no-wait
 scripts/fullrun/run.py STATE     the whole Go and browser suite (webkit lanes included) at a
                                  merged commit, started after each merge to main by the
-                                 host's watcher (hearth-fullrun); the report is STATE/latest.md:
-                                 counts, the failures new since the run before, the merges it covers
+                                 host's watcher (hearth-fullrun); the browser suite in batches of
+                                 10-15 minutes that let other Dell browser runs go between them;
+                                 the report is STATE/latest.md: counts, the failures new since the
+                                 run before, the merges it covers
 scripts/export/public-mirror.sh  the public build copy of a branch (github.com/ifedan-ed/hearth):
                                  a filtered snapshot, checked for private words and model names
                                  (public-scan.py with public-deny.txt and public-allow.txt: every

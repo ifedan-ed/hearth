@@ -1,5 +1,6 @@
 // The composer: the question being written, the files going with it, the
-// model that will answer, and Send (Stop while an answer is written).
+// model that will answer, and Send (Stop while an answer is written and
+// the field is empty; with words, Send queues them for when it ends).
 //
 // - Enter sends and Shift+Enter starts a new line; on a touch screen
 //   Enter is a new line and the button sends, as phone chat apps do.
@@ -51,6 +52,10 @@ type Props = {
   onStop: () => void
   // writing: an answer is being written (Send becomes Stop).
   writing: boolean
+  // settled: the last answer is in the chat as the server keeps it (its
+  // words end a moment before): a queued question waits for this, so it
+  // follows that answer rather than the chat as it was.
+  settled: boolean
   disabled?: boolean
   offline?: boolean
   // dropZone: where dropped files are taken (the whole chat column).
@@ -68,7 +73,7 @@ type Props = {
 
 let drafts = 0
 
-export function Composer({ onSend, onStop, writing, disabled, offline, dropZone, branching, onUnbranch, onEditLast, autoFocus, field: given }: Props) {
+export function Composer({ onSend, onStop, writing, settled, disabled, offline, dropZone, branching, onUnbranch, onEditLast, autoFocus, field: given }: Props) {
   // hasText: the field holds more than spaces (its text is the field's).
   const [hasText, setHasText] = useState(false)
   const [files, setFiles] = useState<Draft[]>([])
@@ -77,6 +82,9 @@ export function Composer({ onSend, onStop, writing, disabled, offline, dropZone,
   // person's setting).
   const [pictures, setPictures] = useState<boolean>()
   const [picking, setPicking] = useState<HTMLElement | null>(null)
+  // queued: a question written while an answer is written, sent as soon
+  // as that answer ends (one at a time; its chip takes it back).
+  const [queued, setQueued] = useState<{ q: Question; kept: { text: string; files: Draft[] } } | null>(null)
   const own = useRef<HTMLTextAreaElement>(null)
   const field = given ?? own
   const input = useRef<HTMLInputElement>(null)
@@ -148,7 +156,8 @@ export function Composer({ onSend, onStop, writing, disabled, offline, dropZone,
 
   const uploading = files.some((f) => !f.att && !f.error)
   const blind = files.some((f) => f.picture && !f.error) && !!models && !sees(models, effective)
-  const ready = hasText && !uploading && !blind && !disabled && !offline && !writing && files.every((f) => !f.error)
+  // While an answer is written, a question can wait its turn (queued).
+  const ready = hasText && !uploading && !blind && !disabled && !offline && !(writing && queued) && files.every((f) => !f.error)
 
   const send = async () => {
     if (!ready) return
@@ -158,6 +167,12 @@ export function Composer({ onSend, onStop, writing, disabled, offline, dropZone,
     setText('')
     setFiles([])
     if (model) used(model)
+    if (writing) return setQueued({ q, kept })
+    await ask(q, kept)
+  }
+
+  // ask sends a question; refused, its words and files come back.
+  const ask = async (q: Question, kept: { text: string; files: Draft[] }) => {
     const why = await onSend(q)
     if (why) {
       // Refused: the words and files come back, unless the person has
@@ -168,6 +183,12 @@ export function Composer({ onSend, onStop, writing, disabled, offline, dropZone,
     }
     kept.files.forEach((f) => f.local && URL.revokeObjectURL(f.local))
   }
+  // The answer ended and is settled in the chat: the queued question goes now.
+  useEffect(() => {
+    if (writing || !settled || !queued) return
+    setQueued(null)
+    void ask(queued.q, queued.kept)
+  }, [writing, settled, queued])
 
   const touch = useRef(touchScreen())
   const key = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -194,6 +215,17 @@ export function Composer({ onSend, onStop, writing, disabled, offline, dropZone,
           <IconButton icon="x" label="Back to the end" onClick={onUnbranch} />
         </div>
       )}
+      {queued && (
+        <div className="cp-branch-chip cp-queued" role="status">
+          <Icon name="clock" size={16} />
+          <span>{queued.q.text}</span>
+          <IconButton icon="x" label="Take back" onClick={() => {
+            setQueued(null)
+            if (!field.current?.value) setText(queued.kept.text)
+            setFiles((xs) => (xs.length ? xs : queued.kept.files))
+          }} />
+        </div>
+      )}
       {files.length > 0 && (
         <ul className="cp-drafts" aria-label="Files to send">
           {files.map((f) => <DraftChip key={f.key} d={f} onRemove={() => drop(f)} />)}
@@ -214,7 +246,7 @@ export function Composer({ onSend, onStop, writing, disabled, offline, dropZone,
         <span className="cp-composer-gap" />
         {offline && <span className="cp-offline" role="status">Offline</span>}
         <Suspense fallback={null}><DictateButton target={field} small /></Suspense>
-        {writing
+        {writing && !hasText
           ? <IconButton icon="stop" label="Stop" className="icon-btn cp-stop" onClick={onStop} />
           : <IconButton icon="send" label="Send" className="icon-btn cp-send" disabled={!ready} onClick={() => void send()} />}
       </div>
