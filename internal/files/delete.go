@@ -61,7 +61,10 @@ func (s *Service) DeleteEntry(ctx context.Context, u User, p string, opt DeleteO
 	if err != nil {
 		return Gone{}, err
 	}
-	if l.inner == "" && l.m.point == "" {
+	if l.user == "/" {
+		// The whole tree: one's own files, or the one item a link's
+		// visitor sees (whose place in its storage is not "", so a test
+		// of that alone let a visitor delete the shared folder itself).
 		return Gone{}, ErrForbidden
 	}
 	if l.isMountRoot() {
@@ -126,6 +129,10 @@ func (s *Service) remove(ctx context.Context, u User, l loc, opt DeleteOptions, 
 			if err != nil {
 				return mapStorageErr(err)
 			} else if was == nil {
+				// Unless it is the store that is gone (storemark.go).
+				if err := s.storeThere(ctx, l.m.key); err != nil {
+					return err
+				}
 				gone.Seq, err = h.forget(ctx, l.m.key, l.inner, e)
 				return err
 			}

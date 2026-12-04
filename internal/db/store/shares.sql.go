@@ -366,6 +366,65 @@ func (q *Queries) RemoteSharesOfUser(ctx context.Context, userID int64) ([]Remot
 	return items, nil
 }
 
+const resharesUnder = `-- name: ResharesUnder :many
+SELECT s.id, s.owner_id, s.file_id, s.share_type, s.permissions, e.path AS item_path, e.is_dir
+FROM shares s
+JOIN fs_entries e ON e.id = s.file_id
+WHERE s.owner_id = ANY($1::bigint[])
+  AND e.storage_key = $2::text
+  AND ($3::text = '' OR e.path = $3::text OR starts_with(e.path, $3::text || '/'))
+  AND e.storage_key <> 'home:' || s.owner_id::text
+ORDER BY s.id
+`
+
+type ResharesUnderParams struct {
+	Makers     []int64
+	StorageKey string
+	Path       string
+}
+
+type ResharesUnderRow struct {
+	ID          int64
+	OwnerID     int64
+	FileID      int64
+	ShareType   string
+	Permissions int32
+	ItemPath    string
+	IsDir       bool
+}
+
+// What these people shared on of an entry, or of anything in it, that is
+// not in their own files: made on the strength of a share that reached
+// them. Judged again when that share goes or narrows (shares derived.go).
+// By the makers' index (shares_owner): a person's own shares are few.
+func (q *Queries) ResharesUnder(ctx context.Context, arg ResharesUnderParams) ([]ResharesUnderRow, error) {
+	rows, err := q.db.Query(ctx, resharesUnder, arg.Makers, arg.StorageKey, arg.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ResharesUnderRow{}
+	for rows.Next() {
+		var i ResharesUnderRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.FileID,
+			&i.ShareType,
+			&i.Permissions,
+			&i.ItemPath,
+			&i.IsDir,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchGroups = `-- name: SearchGroups :many
 SELECT id, name FROM groups WHERE lower(name) LIKE '%' || lower($1::text) || '%' ORDER BY lower(name) LIMIT $2
 `
@@ -450,6 +509,20 @@ type SetShareAddManuallyParams struct {
 
 func (q *Queries) SetShareAddManually(ctx context.Context, arg SetShareAddManuallyParams) error {
 	_, err := q.db.Exec(ctx, setShareAddManually, arg.UserID, arg.AddManually)
+	return err
+}
+
+const setSharePermissions = `-- name: SetSharePermissions :exec
+UPDATE shares SET permissions = $2 WHERE id = $1
+`
+
+type SetSharePermissionsParams struct {
+	ID          int64
+	Permissions int32
+}
+
+func (q *Queries) SetSharePermissions(ctx context.Context, arg SetSharePermissionsParams) error {
+	_, err := q.db.Exec(ctx, setSharePermissions, arg.ID, arg.Permissions)
 	return err
 }
 

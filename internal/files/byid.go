@@ -23,16 +23,39 @@ import (
 // trash, or that the person cannot reach is ErrNotFound alike, so nothing
 // is learnt about other people's entries.
 func (s *Service) PathOfID(ctx context.Context, u User, id int64) (string, store.FsEntry, error) {
-	e, err := store.New(s.pool).GetEntryByID(ctx, id)
-	if db.NotFound(err) {
-		return "", store.FsEntry{}, ErrNotFound
-	}
+	m, e, err := s.reachOfID(ctx, u, id)
 	if err != nil {
 		return "", store.FsEntry{}, err
+	}
+	return userPathOf(m, e.Path), e, nil
+}
+
+// RightsOf is what the person may do with entry id as things are now,
+// through the mount that holds it for them; ErrNotFound when they cannot
+// reach it (PathOfID's rule). What someone shared on is measured against
+// it: a link or reshare never outlives, or exceeds, its maker's own
+// access (internal/shares).
+func (s *Service) RightsOf(ctx context.Context, u User, id int64) (Perm, error) {
+	m, e, err := s.reachOfID(ctx, u, id)
+	if err != nil {
+		return 0, err
+	}
+	return node(m, e).Perm, nil
+}
+
+// reachOfID is the mount through which the person reaches entry id, and
+// the entry; ErrNotFound when there is none they may read through.
+func (s *Service) reachOfID(ctx context.Context, u User, id int64) (*mount, store.FsEntry, error) {
+	e, err := store.New(s.pool).GetEntryByID(ctx, id)
+	if db.NotFound(err) {
+		return nil, store.FsEntry{}, ErrNotFound
+	}
+	if err != nil {
+		return nil, store.FsEntry{}, err
 	}
 	best, err := s.mountOfEntry(ctx, u, e)
 	if err != nil {
-		return "", store.FsEntry{}, err
+		return nil, store.FsEntry{}, err
 	}
 	if best != nil && best.kind == MountShare {
 		// The mount table is cached (per process, for seconds), and a share
@@ -42,14 +65,14 @@ func (s *Service) PathOfID(ctx context.Context, u User, id int64) (string, store
 		if root, err := store.New(s.pool).GetEntryByID(ctx, best.itemID); err != nil || root.StorageKey != best.key || root.Path != best.root {
 			s.Invalidate(u.ID)
 			if best, err = s.mountOfEntry(ctx, u, e); err != nil {
-				return "", store.FsEntry{}, err
+				return nil, store.FsEntry{}, err
 			}
 		}
 	}
 	if best == nil || !best.perm.Has(PermRead) {
-		return "", store.FsEntry{}, ErrNotFound
+		return nil, store.FsEntry{}, ErrNotFound
 	}
-	return userPathOf(best, e.Path), e, nil
+	return best, e, nil
 }
 
 // mountOfEntry is the mount of the person's table whose root is nearest

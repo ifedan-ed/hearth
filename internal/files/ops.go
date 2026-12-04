@@ -21,6 +21,14 @@ func (s *Service) Stat(ctx context.Context, u User, p string) (Node, error) {
 	if err != nil {
 		return Node{}, err
 	}
+	if l.unseen() {
+		return Node{}, ErrForbidden
+	}
+	return s.statAt(ctx, l)
+}
+
+// statAt is Stat once the place is known and may be looked at.
+func (s *Service) statAt(ctx context.Context, l loc) (Node, error) {
 	e, err := s.ensure(ctx, l.m.key, l.m.backend, l.inner)
 	if err != nil {
 		return Node{}, err
@@ -210,7 +218,13 @@ func (s *Service) FreeName(ctx context.Context, u User, dir, name string) (strin
 	base := strings.TrimSuffix(name, ext)
 	cand := name
 	for i := 2; i < 1000; i++ {
-		_, err := s.Stat(ctx, u, path.Join(dir, cand))
+		// Asked of the place itself, not through Stat: an upload-only
+		// link's visitor may not look, yet their upload must not take a
+		// name that is in use (the name chosen is not told to them).
+		l, err := s.resolve(ctx, u, path.Join(dir, cand))
+		if err == nil {
+			_, err = s.statAt(ctx, l)
+		}
 		if errors.Is(err, ErrNotFound) {
 			return cand, nil
 		}

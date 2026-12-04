@@ -265,11 +265,18 @@ type Deps struct {
 // New makes the Service. The primary store must stage, link, replace and
 // move (storage/staging.go): local disk and S3 do, also wrapped for
 // encryption at rest. Anything else is a fault of the program's wiring
-// and stops it at once.
+// and stops it at once. So does a store that is not the one the database
+// describes (ClaimStore, storemark.go): the program asks that first and
+// answers with an error (internal/app); this is the last guard.
 func New(d Deps) *Service {
 	ops, ok := d.Primary.(primaryOps)
 	if !ok || !storage.CanStage(d.Primary) {
 		panic("files: the primary store cannot stage, link, replace and move")
+	}
+	claim, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := ClaimStore(claim, d.Pool, d.Primary); err != nil {
+		panic(err.Error())
 	}
 	// Half the pool at most is ever inside holds: every hold uses one
 	// connection, and what an operation reads besides (hold.go) finds the

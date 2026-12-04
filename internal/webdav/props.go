@@ -152,7 +152,14 @@ func (h *Handler) loadInfo(req *request, nodes []files.Node, wantDead, wantLocks
 		ids = append(ids, n.ID)
 	}
 	var err error
-	if info.extras, err = h.files.ExtrasOf(req.ctx, req.u, ids); err != nil {
+	// A link's visitor acts with the owner's id, and is not the owner:
+	// the owner's stars, tags, comment counts and the kinds of shares on
+	// each item are not shown to them, nor the owner's storage in use.
+	visitor := req.u.Scoped()
+	if visitor {
+		info.extras = files.Extras{Favourite: map[int64]bool{}, Tags: map[int64][]files.Tag{}, Comments: map[int64]int64{}, ShareTypes: map[int64][]string{}}
+		info.quota = files.Quota{Limit: -1}
+	} else if info.extras, err = h.files.ExtrasOf(req.ctx, req.u, ids); err != nil {
 		return info, err
 	}
 	q := store.New(h.pool)
@@ -172,8 +179,10 @@ func (h *Handler) loadInfo(req *request, nodes []files.Node, wantDead, wantLocks
 			info.shares[id] = append(info.shares[id], shareTypeNumbers[k])
 		}
 	}
-	if info.quota, err = h.files.QuotaOf(req.ctx, req.u); err != nil {
-		return info, err
+	if !visitor {
+		if info.quota, err = h.files.QuotaOf(req.ctx, req.u); err != nil {
+			return info, err
+		}
 	}
 	if wantLocks {
 		for _, n := range nodes {
@@ -622,6 +631,9 @@ func (h *Handler) proppatch(req *request, tokens []string) error {
 	failed := false
 	for i, op := range ops {
 		switch {
+		case op.name.ns == nsOC && op.name.local == "favorite" && req.u.Scoped():
+			// The owner's star, not a visitor's to set.
+			status[i], failed = 403, true
 		case op.name.ns == nsOC && op.name.local == "favorite":
 			status[i] = 200
 		case protected[op.name.key()]:

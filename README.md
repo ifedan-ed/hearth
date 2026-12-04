@@ -2210,8 +2210,16 @@ apps, file managers and rclone work against it unchanged:
   (or the older `/remote.php/webdav/`), with your username and an app
   password from Settings, App passwords. Your account password is not
   accepted there.
+- MOVE and COPY never replace a folder the source is in (403), and an
+  overwriting COPY that cannot be made leaves what was at the target.
 - Chunked uploads (Nextcloud's, up to 50 MiB a chunk), locks, favourites
-  and custom properties work; litmus passes every suite.
+  and custom properties work; litmus passes every suite. Chunks waiting
+  to be joined count against the quota, and an upload of no announced
+  length is received only as far as the quota has room.
+- A file fetched over WebDAV is always a download (`Content-Disposition:
+  attachment`, with a sandboxing `Content-Security-Policy`): a browser
+  pointed at a WebDAV address never shows an uploaded HTML or SVG file as
+  a page of the site. Sync clients and file managers are not affected.
 
 ## The sync API (Hearth's own sync engine)
 
@@ -2517,6 +2525,8 @@ that decides who may call it.
 A share points at a file or folder; the person who receives it sees it in
 their own files and may move it or leave it. A share never gives more
 than its maker has, and only someone with the share permission may share.
+What someone shared on, a link included, ends when their own access ends
+and is narrowed when it is narrowed.
 Guests can receive shares but not make them.
 
 Public links open at /s/<token>. A link's password is asked once per
@@ -2524,9 +2534,16 @@ browser; wrong guesses count against the visitor's address and the link,
 as sign-in does. A download limit counts full downloads (and zips); viewing
 in the page does not. An upload-only link (a drop folder) lets visitors
 upload without seeing anything; their files never replace what is there.
+A link's visitor sees none of the owner's stars, tags or share marks,
+cannot set them, and cannot delete or move the shared folder itself.
+An upload through a link says its length first and is held to it, and to
+the room the owner's storage has left, chunk by chunk.
 Nextcloud's apps and other servers read shares over WebDAV at
 /public.php/webdav (the token as user name, the password if any) and
-/public.php/dav/files/<token>/.
+/public.php/dav/files/<token>/. A link's download limit counts there too
+(each file fetched from its start is one download), and a link that
+hides downloads, or whose maker's files are watermarked for links, gives
+no file there at all: WebDAV has only the stored bytes to give.
 
 Other servers find Hearth at /ocm-provider/ and /.well-known/ocm and offer
 shares to /ocm/shares; a person here accepts or declines them in Files.
@@ -3093,7 +3110,7 @@ every mistake named.
 | VALKEY_PASSWORD | (deploy/.env) | Read by deploy/docker-compose.yml only, not by Hearth: hearth-valkey's requirepass, and the password in the compose file's VALKEY_URL |
 | MASTER_KEY_FILE | (required) | File with 32 random bytes (hex or base64); seals TOTP secrets |
 | STORAGE | (required) | local or s3 |
-| STORAGE_DIR | | The folder, with STORAGE=local |
+| STORAGE_DIR | | The folder, with STORAGE=local. Hearth keeps a small file named `.hearth-store` at its top (and at the top of an S3 store) and does not start when the database lists files but the store is empty and has no such file: a disk that is not mounted is never taken for a store whose files were all deleted. While the file is missing, nothing is recorded as deleted |
 | S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY_FILE | | With STORAGE=s3 |
 | S3_REGION, S3_PREFIX | empty | |
 | S3_USE_SSL, S3_PATH_STYLE | true, true | |

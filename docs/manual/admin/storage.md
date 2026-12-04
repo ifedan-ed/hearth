@@ -29,8 +29,16 @@ STORAGE: local
 STORAGE_DIR: /data/files
 ```
 
-The folder must belong to the user the container runs as (65532). Files
-are kept as plain files and folders under it:
+The folder must belong to the user the container runs as (65532). Hearth
+keeps a small file named `.hearth-store` at its top. Do not delete it: it
+is how Hearth tells its store from an empty folder. If the disk that
+holds the folder is not mounted when Hearth starts, Hearth finds no such
+file, does not start, and says so in its log, instead of recording every
+file as deleted. Mount the disk and start it again. (Only if the files
+are truly gone and you want to go on without them: create an empty file
+of that name in the folder.) A bucket carries the same file.
+
+Files are kept as plain files and folders under it:
 
 ```
 users/<id>/files/...         a person's files

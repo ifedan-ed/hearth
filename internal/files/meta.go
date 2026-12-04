@@ -68,6 +68,11 @@ func (s *Service) ExtrasOf(ctx context.Context, u User, ids []int64) (Extras, er
 
 // SetFavourite marks or unmarks a file or folder.
 func (s *Service) SetFavourite(ctx context.Context, u User, p string, on bool) (Node, error) {
+	if u.Scoped() {
+		// A link's visitor acts with the owner's id: the stars are the
+		// owner's own, not the visitor's to set.
+		return Node{}, ErrForbidden
+	}
 	n, err := s.Stat(ctx, u, p)
 	if err != nil {
 		return Node{}, err
@@ -126,6 +131,10 @@ func seenThrough(ms []*mount, e store.FsEntry) *mount {
 
 // Favourites lists one's favourites.
 func (s *Service) Favourites(ctx context.Context, u User) ([]Node, error) {
+	if u.Scoped() {
+		// Not the visitor's (SetFavourite).
+		return []Node{}, nil
+	}
 	ids, err := store.New(s.pool).AllFavourites(ctx, u.ID)
 	if err != nil {
 		return nil, err

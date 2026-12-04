@@ -394,6 +394,13 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// external storage through the mounts service, both made just below (the
 	// files core asks for them only when used).
 	var sh *shares.Service
+	// The store must be the one the database describes before anything
+	// reads it: an empty folder where the files should be (a disk not
+	// mounted) would otherwise be recorded as everything deleted
+	// (internal/files storemark.go).
+	if err := files.ClaimStore(ctx, a.Pool, a.store); err != nil {
+		return a, err
+	}
 	a.Files = files.New(files.Deps{Pool: a.Pool, Primary: a.store, Keyring: a.Keyring, Hub: a.Hub, Log: a.Log, Locks: files.NewLocks(a.KV), Scanner: scanner,
 		External: func(ctx context.Context, m files.ExternalMount) (storage.Backend, error) {
 			return a.Mounts.Opener()(ctx, m)

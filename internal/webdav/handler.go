@@ -111,6 +111,8 @@ type request struct {
 	// upload: the upload id and the chunk name, for kind "uploads".
 	upload string
 	chunk  string
+	// visit is set when the request came through a link (public.go).
+	visit *visit
 }
 
 // ServeHTTP routes a request: who asks, which tree, then the method.

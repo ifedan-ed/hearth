@@ -494,9 +494,13 @@ func previewResponse(data []byte, ctype, tag, ifNoneMatch, cacheControl string) 
 	}}
 }
 
-// contentDisposition names a download for every browser: an ASCII
-// fallback and the real name encoded (RFC 6266, RFC 5987).
-func contentDisposition(kind, name string) string {
+// contentDisposition is ContentDisposition, by its name inside this package.
+func contentDisposition(kind, name string) string { return ContentDisposition(kind, name) }
+
+// ContentDisposition names a download for every browser: an ASCII
+// fallback and the real name encoded (RFC 6266, RFC 5987). Exported for
+// the other door that hands out file bytes (internal/webdav).
+func ContentDisposition(kind, name string) string {
 	ascii := strings.Map(func(r rune) rune {
 		if r < 0x20 || r > 0x7e || r == '"' || r == '\\' {
 			return '_'

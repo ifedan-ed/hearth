@@ -1619,6 +1619,22 @@ func (q *Queries) PathsWithEntries(ctx context.Context, arg PathsWithEntriesPara
 	return items, nil
 }
 
+const primaryStoreListed = `-- name: PrimaryStoreListed :one
+SELECT EXISTS (SELECT 1 FROM fs_entries
+               WHERE path <> '' AND (starts_with(storage_key, 'home:') OR starts_with(storage_key, 'tf:') OR starts_with(storage_key, 'lib:')))
+`
+
+// Whether the database lists anything kept in the primary store (people's
+// files, team folders, libraries): asked once at start, before a store
+// with no mark is taken for the store (files storemark.go). It stops at
+// the first such row.
+func (q *Queries) PrimaryStoreListed(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, primaryStoreListed)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const propagateChange = `-- name: PropagateChange :exec
 UPDATE fs_entries SET etag = $1::text || '-' || fs_entries.id::text, size = greatest(fs_entries.size + $2::bigint, 0),
        mtime = greatest(fs_entries.mtime, now()), updated_at = now()

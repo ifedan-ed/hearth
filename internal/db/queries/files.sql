@@ -337,6 +337,14 @@ WHERE a.user_ids @> ARRAY[sqlc.arg(user_id)::bigint] AND (sqlc.arg(before_id)::b
   AND (sqlc.narg(file_id)::bigint IS NULL OR a.file_id = sqlc.narg(file_id)::bigint)
 ORDER BY a.id DESC LIMIT sqlc.arg(lim);
 
+-- Whether the database lists anything kept in the primary store (people's
+-- files, team folders, libraries): asked once at start, before a store
+-- with no mark is taken for the store (files storemark.go). It stops at
+-- the first such row.
+-- name: PrimaryStoreListed :one
+SELECT EXISTS (SELECT 1 FROM fs_entries
+               WHERE path <> '' AND (starts_with(storage_key, 'home:') OR starts_with(storage_key, 'tf:') OR starts_with(storage_key, 'lib:')));
+
 -- -------------------------------------------------------------- mounts --
 
 -- Shares that reach a person: to them, their groups or their teams, with

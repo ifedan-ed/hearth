@@ -345,6 +345,18 @@ func (h *held) reconcileHeld(ctx context.Context, key string, b storage.Backend,
 		info, err := b.Stat(ctx, p)
 		seen = append(seen, seenPath{path: p, row: row, info: info, err: err})
 	}
+	// A row is about to be removed (its file is not there), or replaced
+	// by another kind of thing: only while the store itself is there. A
+	// disk that is not mounted has none of the files either, and must
+	// never be read as everything deleted (storemark.go).
+	for _, sp := range seen {
+		if sp.row != nil && (errors.Is(sp.err, storage.ErrNotFound) || sp.err == nil && sp.row.IsDir != sp.info.IsDir) {
+			if err := h.s.storeThere(ctx, key); err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
 	// Renamed on the disk by hand: the rows move with their ids, so their
 	// shares, versions and tags stay (renames.go).
 	moved, err := h.renamedOnDisk(ctx, key, b, dir, seen)

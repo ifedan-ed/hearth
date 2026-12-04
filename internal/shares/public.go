@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"net/netip"
 	"path"
-	"strconv"
 	"strings"
 	"time"
 
@@ -51,6 +50,19 @@ func (l *Link) Perm() files.Perm { return files.Perm(l.Share.Permissions) }
 
 // DropOnly: visitors may upload but see nothing.
 func (l *Link) DropOnly() bool { return l.Perm() == files.PermCreate }
+
+// StoredBytesRefused says the link's files are not handed out as they are
+// stored: downloading is switched off for it, or its maker's policy
+// watermarks what links show. Public WebDAV has only the stored bytes to
+// give (a client compares them with the file's version), so it refuses
+// GET for such a link. A federated share is no link: neither applies.
+func (l *Link) StoredBytesRefused() bool {
+	return isLink(l.Share.ShareType) && (l.Share.HideDownload || l.Policy.WatermarkLinks)
+}
+
+// Counted says whether downloads through it count (CountDownload): a
+// link's and a mailed link's do, a federated share's do not.
+func (l *Link) Counted() bool { return isLink(l.Share.ShareType) }
 
 // deriveKey makes a purpose-bound key from the master key.
 func deriveKey(master []byte, purpose string) []byte {
@@ -159,7 +171,21 @@ func (s *Service) open(ctx context.Context, sh store.Share) (*Link, error) {
 	if err != nil || owner.DisabledAt != nil {
 		return nil, ErrLinkGone
 	}
-	u, root, err := s.files.ScopedUser(ctx, files.User{ID: owner.ID, Username: owner.Username}, sh.FileID, files.Perm(sh.Permissions))
+	// A link is its maker's word: it opens only while the maker can still
+	// reach the item and may still share it, and gives no more than the
+	// maker holds now. A link made on a share that has since been taken
+	// back or narrowed, or on a file moved out of it, ends with it.
+	maker := files.User{ID: owner.ID, Username: owner.Username}
+	held, err := s.files.RightsOf(ctx, maker, sh.FileID)
+	if err != nil || !held.Has(files.PermShare) {
+		return nil, ErrLinkGone
+	}
+	perm, ok := narrowed(files.Perm(sh.Permissions), held)
+	if !ok {
+		return nil, ErrLinkGone
+	}
+	sh.Permissions = int32(perm)
+	u, root, err := s.files.ScopedUser(ctx, maker, sh.FileID, perm)
 	if err != nil {
 		return nil, ErrLinkGone
 	}
@@ -216,26 +242,34 @@ func (s *Service) CountDownload(ctx context.Context, l *Link) error {
 	return err
 }
 
-// DropName picks the name an upload to a drop folder gets: the visitor's
-// own, with " (2)", " (3)"... when it is taken (a visitor never overwrites
-// or even learns what is there).
-func (s *Service) DropName(ctx context.Context, l *Link, name string) (string, error) {
+// DropName picks where an upload through a link goes: in folder dir of the
+// shared folder ("/" for its top), under the visitor's own name, with
+// " (2)", " (3)"... when it is taken (a visitor never overwrites or even
+// learns what is there). Only the last part of name counts: a name never
+// chooses the folder.
+func (s *Service) DropName(ctx context.Context, l *Link, dir, name string) (string, error) {
 	name = strings.TrimSpace(path.Base("/" + name))
 	if name == "/" || name == "." || name == "" || len(name) > 250 {
 		return "", files.ErrInvalid
 	}
-	ext := path.Ext(name)
-	base := strings.TrimSuffix(name, ext)
-	candidate := name
-	for i := 2; i < 1000; i++ {
-		if _, err := s.files.Stat(ctx, l.User, "/"+candidate); err == files.ErrNotFound {
-			return "/" + candidate, nil
-		} else if err != nil {
-			return "", err
-		}
-		candidate = base + " (" + strconv.Itoa(i) + ")" + ext
+	dir, err := files.CleanUserPath(dir)
+	if err != nil {
+		return "", err
 	}
-	return "", files.ErrExists
+	if dir != "/" {
+		// A folder of the shared folder, as the visitor sees it.
+		switch n, err := s.files.Stat(ctx, l.User, dir); {
+		case err != nil:
+			return "", err
+		case !n.IsDir:
+			return "", files.ErrNotDir
+		}
+	}
+	free, err := s.files.FreeName(ctx, l.User, dir, name)
+	if err != nil {
+		return "", err
+	}
+	return path.Join(dir, free), nil
 }
 
 // davCache remembers, for a few minutes, the link passwords a WebDAV
@@ -248,16 +282,18 @@ type davEntry struct {
 
 // OpenDAV opens a link, mail or federated share for public WebDAV
 // (internal/webdav.LinkOpener). A federated share's token is its shared
-// secret and has no password.
-func (s *Service) OpenDAV(ctx context.Context, ip netip.Addr, token, password string) (files.User, error) {
+// secret and has no password. The link comes back whole: WebDAV honours
+// its download limit and what it refuses (StoredBytesRefused) as the
+// link's page does.
+func (s *Service) OpenDAV(ctx context.Context, ip netip.Addr, token, password string) (*Link, error) {
 	sh, err := s.lookup(ctx, token)
 	if err != nil {
-		return files.User{}, err
+		return nil, err
 	}
 	switch sh.ShareType {
 	case TypeLink, TypeEmail, TypeRemote:
 	default:
-		return files.User{}, ErrLinkGone
+		return nil, ErrLinkGone
 	}
 	if sh.PasswordHash != nil {
 		key := token + "\x00" + hashText(password)
@@ -268,7 +304,7 @@ func (s *Service) OpenDAV(ctx context.Context, ip netip.Addr, token, password st
 		if !ok || e.cookie != want || time.Now().After(e.expires) {
 			got, err := s.Unlock(ctx, ip, token, password)
 			if err != nil {
-				return files.User{}, err
+				return nil, err
 			}
 			s.davMu.Lock()
 			if len(s.davOK) > 10000 {
@@ -278,11 +314,7 @@ func (s *Service) OpenDAV(ctx context.Context, ip netip.Addr, token, password st
 			s.davMu.Unlock()
 		}
 	}
-	l, err := s.open(ctx, sh)
-	if err != nil {
-		return files.User{}, err
-	}
-	return l.User, nil
+	return s.open(ctx, sh)
 }
 
 func hashText(s string) string {

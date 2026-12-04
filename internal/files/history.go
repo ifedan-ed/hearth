@@ -382,15 +382,21 @@ func (s *Service) RoomIn(ctx context.Context, u User, dir string) (int64, error)
 	if !l.m.perm.Has(PermCreate) {
 		return 0, ErrForbidden
 	}
-	r := s.read()
-	limit := l.m.limit
-	if l.m.kind == MountShare {
-		limit = r.limitOf(ctx, l.m.quotaKey)
+	return s.read().room(ctx, l.m)
+}
+
+// room is how many bytes more the storage behind m may hold before its
+// quota refuses a write (-1: no limit), as checkQuota judges it.
+func (r rows) room(ctx context.Context, m *mount) (int64, error) {
+	limit := m.limit
+	if m.kind == MountShare {
+		// A share counts against its owner's quota (or the library's).
+		limit = r.limitOf(ctx, m.quotaKey)
 	}
 	if limit < 0 {
 		return -1, nil
 	}
-	root, err := r.entry(ctx, l.m.key, "")
+	root, err := r.entry(ctx, m.key, "")
 	if err != nil || root == nil {
 		return limit, err
 	}

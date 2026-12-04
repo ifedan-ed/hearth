@@ -23,6 +23,12 @@ import (
 // streamed, into the target through Write (so versions, quota and the
 // virus scan apply once, to the whole file). A dropped connection loses
 // only the chunk in flight; UploadStatus says which chunks arrived.
+//
+// Waiting chunks are in no storage's count, so each is bounded as it
+// arrives (chunkRoom): by the length the upload announced, and by the
+// room its place has left less what the person's unfinished uploads
+// already hold. A door open to people without an account (a link's
+// uploads) makes the announced length compulsory.
 
 // UploadTTL is how long an unfinished upload is kept.
 const UploadTTL = 24 * time.Hour
@@ -149,12 +155,139 @@ func (s *Service) PutChunkAt(ctx context.Context, u User, id string, offset int6
 	return s.putChunk(ctx, u, id, int(offset), r, size)
 }
 
+// ErrUploadTooLong refuses bytes past the length an upload announced.
+var ErrUploadTooLong = fault.New(413, "upload_too_long", "More was sent than the upload announced")
+
+// putChunk stores one chunk, bounded before and while it is received
+// (chunkRoom): chunks wait in the primary store outside every quota, so an
+// upload that never finishes must not be able to hold more than the file
+// it announced, or more than its place has room for.
 func (s *Service) putChunk(ctx context.Context, u User, id string, n int, r io.Reader, size int64) error {
-	if _, err := s.UploadStatus(ctx, u, id); err != nil {
+	up, err := s.UploadStatus(ctx, u, id)
+	if err != nil {
 		return err
 	}
-	_, err := s.primary.Write(ctx, uploadDir(u.ID, id)+"/"+chunkName(n), r, size)
+	allow, over, err := s.chunkRoom(ctx, u, up, n)
+	if err != nil {
+		return err
+	}
+	var c *capped
+	if allow >= 0 {
+		if size > allow {
+			return over
+		}
+		// The announced length is the sender's word: the body is cut off
+		// where the room ends, whatever it said (or did not say).
+		c = &capped{r: r, left: allow, over: over}
+		r = c
+	}
+	_, err = s.primary.Write(ctx, uploadDir(u.ID, id)+"/"+chunkName(n), r, size)
+	if c != nil && c.hit {
+		return over
+	}
 	return mapStorageErr(err)
+}
+
+// chunkRoom is how many bytes chunk n of up may have (-1: any number) and
+// the refusal for more. Two bounds, the smaller counts: what the upload
+// announced, less its other chunks; and the room its place has left (the
+// person's own files when no place is named yet), less everything the
+// person's unfinished uploads already hold. A file being replaced gives
+// its own size back, as the write will judge it.
+func (s *Service) chunkRoom(ctx context.Context, u User, up Upload, n int) (int64, error, error) {
+	var have int64
+	for _, c := range up.Chunks {
+		if c.N != n {
+			have += c.Size
+		}
+	}
+	allow, over := int64(-1), error(nil)
+	if up.Size >= 0 {
+		allow, over = max(up.Size-have, 0), ErrUploadTooLong
+	}
+	dest := up.Path
+	if dest == "" {
+		dest = "/"
+	}
+	l, err := s.resolve(ctx, u, dest)
+	if err != nil {
+		return 0, nil, err
+	}
+	rd := s.read()
+	room, err := rd.room(ctx, l.m)
+	if err != nil || room < 0 {
+		return allow, over, err
+	}
+	if up.Path != "" {
+		old, err := rd.entry(ctx, l.m.key, l.inner)
+		if err != nil {
+			return 0, nil, err
+		}
+		room += sizeOf(old)
+	}
+	waiting, err := s.uploadsHeld(ctx, u.ID)
+	if err != nil {
+		return 0, nil, err
+	}
+	// This chunk's earlier bytes, if it is sent again, are replaced.
+	for _, c := range up.Chunks {
+		if c.N == n {
+			waiting -= c.Size
+		}
+	}
+	if left := max(room-waiting, 0); allow < 0 || left < allow {
+		allow, over = left, ErrQuota
+	}
+	return allow, over, nil
+}
+
+// uploadsHeld is how many bytes the chunks of a person's unfinished
+// uploads hold in the primary store.
+func (s *Service) uploadsHeld(ctx context.Context, uid int64) (int64, error) {
+	ups, err := s.primary.List(ctx, "uploads/"+strconv.FormatInt(uid, 10))
+	if err != nil {
+		if mapStorageErr(err) == ErrNotFound {
+			return 0, nil
+		}
+		return 0, mapStorageErr(err)
+	}
+	var total int64
+	for _, up := range ups {
+		if !up.IsDir {
+			continue
+		}
+		chunks, err := s.primary.List(ctx, up.Path)
+		if err != nil {
+			// Finished or dropped since it was listed.
+			continue
+		}
+		for _, c := range chunks {
+			if _, err := strconv.Atoi(c.Name); err == nil && !c.IsDir {
+				total += c.Size
+			}
+		}
+	}
+	return total, nil
+}
+
+// capped passes a body on until more than left bytes have come, then
+// fails with over: a sender is held to a bound whatever length it gave.
+type capped struct {
+	r    io.Reader
+	left int64
+	over error
+	// hit says the bound was passed (the store wraps the error it is
+	// given; the caller answers over itself).
+	hit bool
+}
+
+func (c *capped) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if c.left -= int64(n); c.left < 0 {
+		c.hit = true
+		return n, c.over
+	}
+	return n, err
 }
 
 // FinishUpload joins the chunks into dest (the upload's own when dest is

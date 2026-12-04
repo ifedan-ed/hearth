@@ -348,7 +348,7 @@ func TestDownloadLimitAndDropFolder(t *testing.T) {
 	if _, _, err := e.files.Read(e.ctx, link.User, "/secret.txt", 0, -1); !errors.Is(err, files.ErrForbidden) {
 		t.Fatalf("drop read: %v", err)
 	}
-	name, err := e.sh.DropName(e.ctx, link, "secret.txt")
+	name, err := e.sh.DropName(e.ctx, link, "/", "secret.txt")
 	if err != nil || name != "/secret (2).txt" {
 		t.Fatalf("drop name %q %v", name, err)
 	}

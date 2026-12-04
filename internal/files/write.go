@@ -230,6 +230,20 @@ func (w *writing) receive(ctx context.Context, r io.Reader) error {
 	// the scan at once, so a large upload is not read twice. A large body
 	// is watched beside its write (beside.go), so hashing it does not add
 	// to the time the write takes.
+	// A body of no announced length could not be judged against the quota
+	// above: it is received only as far as the place has room (what is
+	// there now gives its size back), not whole and then refused.
+	var bound *capped
+	if w.size < 0 {
+		room, err := s.read().room(ctx, l.m)
+		if err != nil {
+			return err
+		}
+		if room >= 0 {
+			bound = &capped{r: r, left: room + sizeOf(early), over: ErrQuota}
+			r = bound
+		}
+	}
 	w.sumh = sha256.New()
 	w.c = newContent(ctx, s, set, w.sumh)
 	body := watch(r, io.MultiWriter(w.sumh, w.c), w.size)
@@ -249,6 +263,9 @@ func (w *writing) receive(ctx context.Context, r io.Reader) error {
 	// The watchers have seen every byte read before their results count.
 	body.wait()
 	w.settled = s.settle(ctx, w.c, l, err, func(ctx context.Context) (io.ReadCloser, error) { return s.store.ReadStaged(ctx, w.st.Ref) })
+	if bound != nil && bound.hit {
+		return ErrQuota
+	}
 	if err != nil {
 		return mapStorageErr(err)
 	}

@@ -466,6 +466,14 @@ type loc struct {
 // isMountRoot: the path is the top of a mount other than home.
 func (l loc) isMountRoot() bool { return l.m.point != "" && strings.Trim(l.user, "/") == l.m.point }
 
+// unseen: the place is inside a tree its user may add to but not look
+// into (an upload-only link's visitor): nothing below its top is
+// described to them, whether it exists or not, so a guessed name tells
+// nothing of other people's uploads. The top itself is the link's own.
+func (l loc) unseen() bool {
+	return l.m.point == "" && l.m.kind == MountShare && !l.m.perm.Has(PermRead) && l.user != "/"
+}
+
 // resolve finds where a user path lives.
 func (s *Service) resolve(ctx context.Context, u User, userPath string) (loc, error) {
 	m, p, inner, err := s.mountAt(ctx, u, userPath)

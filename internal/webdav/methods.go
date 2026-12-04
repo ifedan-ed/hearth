@@ -16,6 +16,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/files"
+	"hearth/internal/httpapi"
 	"hearth/internal/readaudit"
 )
 
@@ -77,6 +78,10 @@ func mapErr(method string, err error) error {
 		return fault.New(409, "conflict", "A folder in the path is a file")
 	case errors.Is(err, files.ErrInvalid):
 		return fault.New(400, "bad_request", "Not a valid name or path")
+	case errors.Is(err, files.ErrOntoParent):
+		// RFC 4918 9.8.5 and 9.9.4: the source and the destination
+		// overlap.
+		return fault.New(403, "forbidden", "The destination holds the source")
 	case errors.Is(err, files.ErrIntoItself):
 		// The sync API's 409 `into_itself`; WebDAV clients have always had
 		// a 400 for it here.
@@ -108,6 +113,13 @@ func (h *Handler) get(req *request) error {
 		req.w.Header().Set("Allow", allowed)
 		return fault.New(405, "is_folder", "A folder cannot be downloaded here")
 	}
+	// A link that hides downloads, or whose maker's policy watermarks
+	// what links show, gives no stored bytes here (HEAD gives none).
+	if req.r.Method == http.MethodGet {
+		if err := req.visit.refused(); err != nil {
+			return err
+		}
+	}
 	hd := req.w.Header()
 	etag := `"` + n.ETag + `"`
 	hd.Set("ETag", etag)
@@ -117,6 +129,16 @@ func (h *Handler) get(req *request) error {
 	hd.Set("Accept-Ranges", "bytes")
 	hd.Set("Content-Type", n.Mime)
 	hd.Set("X-Content-Type-Options", "nosniff")
+	// A file here may be anyone's: put into a share, or uploaded through a
+	// link by a visitor. A browser sent to its address (a session cookie
+	// is enough for GET, a link needs nothing) must never show it as a
+	// page of Hearth's own origin, where its script would act as the
+	// person signed in: it is downloaded, and if shown all the same, shown
+	// in a sandbox with nothing allowed (as the API's download routes,
+	// internal/httpapi files.go). Sync clients and file managers read the
+	// bytes and ignore both headers; Nextcloud's server sends the same.
+	hd.Set("Content-Disposition", httpapi.ContentDisposition("attachment", n.Name))
+	hd.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	if m := req.r.Header.Get("If-None-Match"); m != "" && etagMatches(m, n.ETag) {
 		req.w.WriteHeader(http.StatusNotModified)
 		return nil
@@ -156,6 +178,13 @@ func (h *Handler) get(req *request) error {
 		return err
 	}
 	defer r.Close()
+	// Through a link, a download counts against its limit as the link's
+	// page counts it; one already used up ends here.
+	if err := req.visit.count(req.ctx, offset); err != nil {
+		hd.Del("Content-Length")
+		hd.Del("Content-Range")
+		return err
+	}
 	if partial {
 		req.w.WriteHeader(http.StatusPartialContent)
 	}
@@ -322,7 +351,14 @@ func (h *Handler) copyMove(req *request, tokens []string) error {
 		return err
 	}
 	if copying && src.IsDir && depth == "0" {
-		// A folder copied without its contents.
+		// A folder copied without its contents. Never onto a folder it
+		// is in: that folder would be deleted to make room (files.Copy
+		// refuses the same).
+		if from, err := files.CleanUserPath(req.path); err == nil {
+			if to, err := files.CleanUserPath(dest); err == nil && files.Under(from, to) {
+				return files.ErrOntoParent
+			}
+		}
 		existed := false
 		if _, err := h.files.Stat(req.ctx, req.u, dest); err == nil {
 			if !overwrite {

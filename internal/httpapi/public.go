@@ -208,7 +208,10 @@ type publicUploadStart struct {
 	Body struct {
 		Name string `json:"name" minLength:"1" maxLength:"250"`
 		Dir  string `json:"dir,omitempty" maxLength:"4096"`
-		Size int64  `json:"size" minimum:"-1"`
+		// Size is the whole file's length, which a visitor must say: the
+		// chunks are held to it (files.PutChunk), so an upload never
+		// finished cannot fill the disk.
+		Size int64 `json:"size" minimum:"0"`
 	}
 }
 
@@ -440,11 +443,13 @@ func (s *Server) registerPublic() {
 			if !l.Root.IsDir || !l.Perm().Has(files.PermCreate) {
 				return nil, files.ErrForbidden
 			}
+			// Into the folder the visitor is in; a drop's visitor sees
+			// no folders, so theirs go to the top.
 			dir := "/"
 			if !l.DropOnly() && in.Body.Dir != "" {
 				dir = in.Body.Dir
 			}
-			dest, err := s.shares.DropName(ctx, l, strings.TrimRight(dir, "/")+"/"+in.Body.Name)
+			dest, err := s.shares.DropName(ctx, l, dir, in.Body.Name)
 			if err != nil {
 				return nil, err
 			}
@@ -470,9 +475,14 @@ func (s *Server) registerPublic() {
 			if err != nil {
 				return nil, err
 			}
+			if !l.Root.IsDir || !l.Perm().Has(files.PermCreate) {
+				return nil, files.ErrForbidden
+			}
 			if !strings.HasPrefix(in.ID, "link-") || in.size > maxPublicChunk {
 				return nil, fault.Invalid("chunk", "Not a valid chunk")
 			}
+			// Held to the length the upload announced and to the room
+			// its folder has left (files.PutChunk).
 			return &empty{}, s.files.PutChunk(ctx, l.User, in.ID, in.N, io.LimitReader(in.body, maxPublicChunk), in.size)
 		})
 

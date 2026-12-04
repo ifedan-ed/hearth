@@ -47,6 +47,23 @@ WHERE id = $1 RETURNING *;
 -- name: DeleteShare :exec
 DELETE FROM shares WHERE id = $1;
 
+-- What these people shared on of an entry, or of anything in it, that is
+-- not in their own files: made on the strength of a share that reached
+-- them. Judged again when that share goes or narrows (shares derived.go).
+-- By the makers' index (shares_owner): a person's own shares are few.
+-- name: ResharesUnder :many
+SELECT s.id, s.owner_id, s.file_id, s.share_type, s.permissions, e.path AS item_path, e.is_dir
+FROM shares s
+JOIN fs_entries e ON e.id = s.file_id
+WHERE s.owner_id = ANY(sqlc.arg(makers)::bigint[])
+  AND e.storage_key = sqlc.arg(storage_key)::text
+  AND (sqlc.arg(path)::text = '' OR e.path = sqlc.arg(path)::text OR starts_with(e.path, sqlc.arg(path)::text || '/'))
+  AND e.storage_key <> 'home:' || s.owner_id::text
+ORDER BY s.id;
+
+-- name: SetSharePermissions :exec
+UPDATE shares SET permissions = $2 WHERE id = $1;
+
 -- Counts one full download; refuses (no row) once the limit is reached.
 -- name: CountDownload :one
 UPDATE shares SET download_count = download_count + 1
