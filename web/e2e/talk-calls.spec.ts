@@ -24,7 +24,13 @@ test.skip(!process.env.E2E_CALLS_PORT, 'E2E_CALLS=1 runs the calls (a real LiveK
 // LiveKit on 127.0.0.1: off for these browsers.
 const chromeArgs = ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required',
   '--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights']
-const firefoxPrefs = { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true, 'media.autoplay.default': 0 }
+// Firefox leaves loopback addresses out of ICE unless told: the test LiveKit
+// offers only 127.0.0.1, so without this the Firefox call failed ("ICE
+// failed") on a GitHub runner, which has no other address LiveKit names.
+const firefoxPrefs = {
+  'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true, 'media.autoplay.default': 0,
+  'media.peerconnection.ice.loopback': true,
+}
 
 let chrome: Browser
 test.beforeAll(async () => {
@@ -198,6 +204,8 @@ test('calls: a video call, encrypted end to end, both ways', async ({ baseURL },
   await ada.page.getByRole('button', { name: 'Video call' }).click()
   const ring = ben.page.getByRole('alertdialog', { name: `Video call from ${adaName}` })
   await expect(ring).toBeVisible({ timeout: 20_000 })
+  // Over Files the ring stands under Files' own top row (New and the rest).
+  await clearOfBars(ben.page, ring, ben.page.locator('.files-head'))
   await shot(ben.page, info, 'c0-ringing')
   await expect(ada.page.getByRole('dialog', { name: `Call: ${benName}` }).getByRole('status')).toHaveText('Calling')
   await ring.getByRole('button', { name: 'Answer' }).click()
@@ -261,6 +269,7 @@ test('calls: a video call, encrypted end to end, both ways', async ({ baseURL },
 
 test('calls: Chromium and Firefox in one call', async ({ baseURL }, info) => {
   test.skip(isPhone(info), 'Firefox has no phone size here')
+  test.skip(!!process.env.GITHUB_ACTIONS, 'Firefox never reaches the test LiveKit on a GitHub runner (docs/todo.md, Tests on GitHub)')
   test.setTimeout(180_000)
   const a = unique(info, 'cf')
   const b = unique(info, 'cg')
@@ -308,16 +317,34 @@ async function over(page: Page, line: RegExp, within: number) {
   await expect(page.locator('.talk-call-line').last()).toHaveText(line, { timeout: within })
 }
 
-// clearOfRing checks that the ring stands over nothing pressable in the
-// open chat's strip of the same call (go-live check, 2026-12-04: on a
-// computer the ring covered Join). The strip gives way while it rings:
-// no Join, Answer being the way in, and no other control under the ring.
+// clearOfRing checks that the ring stands over nothing pressable at the
+// page's top: the frame's header and the bars a screen marks with
+// data-ring-above (Talk's chat header with Call, Find, the star and the
+// details; its call strip). Go-live check, 2026-12-04: on a computer the
+// ring covered the strip's Join, then the chat header's buttons. The strip
+// also gives way while it rings: no Join, Answer being the way in.
 async function clearOfRing(page: Page, ring: ReturnType<Page['getByRole']>) {
   const strip = page.locator('.talk-call-strip')
   await expect(strip).toBeVisible({ timeout: 10_000 })
   await expect(strip.getByRole('button', { name: 'Join' })).toHaveCount(0)
+  await clearOfBars(page, ring, strip)
+}
+
+// clearOfBars waits for the ring to settle under a screen's lowest top bar
+// (the ring's place follows the page once a frame, Layer.tsx), then checks
+// that no button in view in the page's top bars (the frame's header, the
+// marked bars, the screen's own row) lies under it.
+async function clearOfBars(page: Page, ring: ReturnType<Page['getByRole']>, lowest: ReturnType<Page['locator']>) {
+  await expect(lowest).toBeVisible({ timeout: 10_000 })
+  const bar = (await lowest.boundingBox())!
+  await expect.poll(async () => (await ring.boundingBox())!.y, { timeout: 5_000 }).toBeGreaterThanOrEqual(bar.y + bar.height)
   const r = (await ring.boundingBox())!
-  for (const b of await strip.getByRole('button').all()) {
+  // The visible ones: on a phone the chat header keeps Back and the
+  // details only (Find and the star are in its menu there).
+  const controls = []
+  for (const b of await page.locator('header.topbar, [data-ring-above], .files-head').getByRole('button').all()) if (await b.isVisible()) controls.push(b)
+  expect(controls.length, 'the top bars\' buttons to check').toBeGreaterThanOrEqual(2)
+  for (const b of controls) {
     const x = await b.boundingBox()
     if (!x) continue
     const apart = x.x + x.width <= r.x || r.x + r.width <= x.x || x.y + x.height <= r.y || r.y + r.height <= x.y

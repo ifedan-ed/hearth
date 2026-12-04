@@ -390,7 +390,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
     <OpenCard.Provider value={openCard}>
     <div className="talk-room" {...zone.area}>
       {zone.over !== null && <DropOverlay text="Attach" />}
-      {!embedded && <header className="talk-room-head">
+      {!embedded && <header className="talk-room-head" data-ring-above>
         <span className="only-phone"><IconButton icon="chevronLeft" label="Back to chats" className="icon-btn talk-back" onClick={() => navigate('/talk')} /></span>
         {/* The name opens the details too, as a phone's chat apps do (the
             info button is the keyboard's way). */}
@@ -412,7 +412,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         <IconButton icon="info" label="Chat details" aria-pressed={details} onPointerEnter={warm(loadPanels)} onFocus={warm(loadPanels)} onClick={() => setDetails(!details)} />
       </header>}
       {finding !== null && (
-        <div className="talk-find">
+        <div className="talk-find" data-ring-above>
           <div className="search-field">
             <Icon name="search" size={18} />
             <input type="search" autoFocus placeholder="Find in chat" aria-label="Find in chat" value={finding} onChange={(e) => setFinding(e.target.value)}

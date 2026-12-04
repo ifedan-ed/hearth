@@ -52,7 +52,7 @@ export function CallStrip({ room, me }: { room: Room; me: number }) {
   const ringing = useSyncExternalStore(subscribe, () => getState().ringing)
   const ringsHere = ringing.some((r) => r.call.id === c.id)
   return (
-    <div className="talk-call-strip" role="status" aria-label={c.video ? 'Video call going on' : 'Call going on'}>
+    <div className="talk-call-strip" data-ring-above role="status" aria-label={c.video ? 'Video call going on' : 'Call going on'}>
       <Icon name={c.video ? 'video' : 'phone'} size={18} />
       <span className="talk-call-people">
         {c.people.slice(0, 5).map((u) => <Avatar key={u} name={nameOf(u) || '?'} size={24} />)}

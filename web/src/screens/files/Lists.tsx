@@ -23,7 +23,7 @@ export function Head({ title, children, onSelect }: { title: string; children?: 
     document.title = `${title} - Hearth`
   }, [title])
   return (
-    <div className="files-head"><NavToggle /><div className="crumbs"><span aria-current="page">{title}</span></div>
+    <div className="files-head" data-ring-above><NavToggle /><div className="crumbs"><span aria-current="page">{title}</span></div>
       {(children || onSelect) && <div className="files-tools">{children}{onSelect && <IconButton icon="select" label="Select" onClick={onSelect} />}</div>}
     </div>
   )
