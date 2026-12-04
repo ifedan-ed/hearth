@@ -26,14 +26,18 @@
 // away since the last save are kept, and half a second after the pen
 // lifts they are merged into the file as it is now (ink.ts merge), so
 // others' strokes are kept. Another person's save is drawn when its event
-// comes.
+// comes. Each change is also kept on the device at once (pending.ts) until
+// its save lands, and put back when the drawing next opens: a page closed
+// inside that half second, before the save's read answered, lost it.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent } from 'react'
+import { currentBoot } from '../../../lib/boot'
 import { on } from '../../../lib/events'
 import { Icon } from '../../../ui/icons'
 import { RowMenu } from '../../../ui/rowmenu'
 import { IconButton, toast } from '../../../ui/ui'
 import type { Ink, Point, Stroke } from '../ink'
 import type { InkKit } from '../inkpaths'
+import { keep, pendingKey, replay, take } from './pending'
 import { History, addPoint, applyOp, boundsOf, combine, eraseWhole, erasePart, lassoPick, mayDraw, moveOp, noOp, pressureOf, type Box, type Op } from './strokes'
 import './ink-edit.css'
 
@@ -156,6 +160,12 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const chain = useRef<Promise<void>>(Promise.resolve())
   const ownSave = useRef(0)
+  const kept = useMemo(() => pendingKey(currentBoot()?.user?.id ?? 0, path), [path])
+  // keepNow writes what is waiting to the device, synchronously, so a page
+  // closed before the save lands still has it (pending.ts).
+  const keepNow = useCallback(() => {
+    keep(localStorage, kept, inkRef.current, added.current, erased.current, sized.current)
+  }, [kept])
 
   // flush writes what changed since the last save, merged into the file.
   const flush = useCallback(() => {
@@ -169,6 +179,7 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
       const merged = await writeInk(path, inkRef.current, a, e)
       for (const id of a) added.current.delete(id)
       for (const id of e) erased.current.delete(id)
+      keepNow()
       // Others' strokes that came with the merge, drawn now; strokes this
       // tab changed meanwhile stay as this tab has them.
       const cur = inkRef.current
@@ -181,11 +192,24 @@ export default function InkEditor({ kit, path, initial, start, onStarted, onShow
         put({ ...cur, w: Math.max(cur.w, merged.w), h: Math.max(cur.h, merged.h), strokes: [...cur.strokes.filter((s) => !goneIds.has(s.id)), ...theirs] })
       }
     }).catch(() => toast('The ink could not be saved'))
-  }, [path, put])
+  }, [path, put, keepNow])
   const save = useCallback(() => {
+    keepNow()
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(flush, 500)
-  }, [flush])
+  }, [flush, keepNow])
+  // Changes an earlier page kept but could not save: back on the drawing
+  // and saved now, merged into the file as any other change.
+  useEffect(() => {
+    const p = take(localStorage, kept)
+    if (!p) return
+    const r = replay(inkRef.current, p)
+    for (const id of r.added) added.current.add(id)
+    for (const id of r.erased) erased.current.add(id)
+    if (r.sized) sized.current = true
+    put(r.ink)
+    flush()
+  }, [kept, put, flush])
   // Leaving the page or the block: what is waiting is written at once.
   useEffect(() => {
     const away = () => { if (timer.current) flush() }
