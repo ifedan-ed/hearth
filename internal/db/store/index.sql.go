@@ -1540,6 +1540,44 @@ func (q *Queries) RestartIndexFeeds(ctx context.Context) error {
 	return err
 }
 
+const retryFailedIndexOCR = `-- name: RetryFailedIndexOCR :many
+WITH gone AS (
+    DELETE FROM index_ocr_pages p USING index_texts t
+    WHERE p.hash = t.hash AND t.state = 'failed' AND t.ocr AND t.reason LIKE 'text recognition: %'
+      AND t.reason <> 'text recognition: ' || $1::text
+)
+UPDATE index_texts SET state = 'none', reason = '', ocr_wanted = true, ocr_again = false, ocr_done = 0, ocr_pages = 0,
+    ocr_models = '{}', ocr_reread_at = NULL, read_at = now()
+WHERE state = 'failed' AND ocr AND reason LIKE 'text recognition: %'
+  AND reason <> 'text recognition: ' || $1::text
+RETURNING hash
+`
+
+// Texts whose recognition failed for good (a reader that crashed or ran
+// out of memory) wait for it again from their first page, for `hearth
+// index ocr-retry` after the cause is fixed. A text too large to read is
+// left failed: reading it again would only fail again. The hashes come
+// back so their documents are indexed again (waiting, page 1 queued).
+func (q *Queries) RetryFailedIndexOCR(ctx context.Context, tooBig string) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, retryFailedIndexOCR, tooBig)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := [][]byte{}
+	for rows.Next() {
+		var hash []byte
+		if err := rows.Scan(&hash); err != nil {
+			return nil, err
+		}
+		items = append(items, hash)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setIndexDocState = `-- name: SetIndexDocState :exec
 UPDATE index_docs SET state = $3, reason = $4 WHERE kind = $1 AND ref = $2
 `

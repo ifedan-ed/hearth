@@ -3297,6 +3297,8 @@ hearth index set [--on|--off] [--embed-model NAME [--min-score X]|--no-embed] [-
 hearth index show                the content index's settings, counts and queue
 hearth index queue --type MIME   queues every file of a type for reading (once, when the
                                  index learns a new kind: application/epub+zip)
+hearth index ocr-retry           reads again the scans and pictures whose text
+                                 recognition failed (after the cause is fixed)
 hearth digest preview --to ADDRESS
                                  the weekly summary for admins, sent to one address now
 hearth digest show               the weekly summary's settings, recipients and next time

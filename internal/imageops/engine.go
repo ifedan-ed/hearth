@@ -83,16 +83,32 @@ func New(cfg Config) (*Engine, error) {
 	return &Engine{cfg: cfg, runner: r}, nil
 }
 
+// readPixelBytes is the memory one pixel of a picture costs the engine
+// while it is decoded and made smaller: four bytes of RGBA and up to eight
+// of the decoder's own (decode.rs gives the decoder max_pixels x 8).
+const readPixelBytes = 12
+
 // Background is the same engine for work nobody waits on (the index's
 // text recognition): one job at a time in a slot of its own, so it never
 // takes a person's place, at the idle priority, so it never takes their
 // processor time either. Nil stays nil.
+//
+// Its only work is drawing pictures smaller for the text reader
+// (internal/ocrtext, at most 4,000 pixels a side), so it reads pictures
+// as large as its memory can decode rather than the picture tools'
+// limit: a diagram exported at 500 % (13,000 x 12,615, 164 megapixels)
+// failed recognition for good on 2026-11-28 against the 100-megapixel
+// limit, though 3 GB decode it with room to spare. One job at a time
+// keeps that bounded.
 func (e *Engine) Background() *Engine {
 	if e == nil {
 		return nil
 	}
 	cfg := e.cfg
 	cfg.Workers, cfg.Idle = 1, true
+	if cfg.MemoryMB > 0 {
+		cfg.MaxPixels = max(cfg.MaxPixels, int64(cfg.MemoryMB)<<20/readPixelBytes)
+	}
 	bg, err := New(cfg)
 	if err != nil {
 		return nil
