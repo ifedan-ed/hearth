@@ -1980,6 +1980,50 @@ func (q *Queries) SetDirSize(ctx context.Context, arg SetDirSizeParams) error {
 	return err
 }
 
+const setDirTime = `-- name: SetDirTime :one
+WITH e AS (
+    SELECT id, storage_key FROM fs_entries WHERE id = $2::bigint AND is_dir FOR UPDATE
+), num AS (
+    INSERT INTO fs_feed_heads AS h (storage_key, seq) SELECT e.storage_key, 1 FROM e WHERE NOT starts_with(e.storage_key, 'trash:')
+    ON CONFLICT (storage_key) DO UPDATE SET seq = h.seq + 1
+    RETURNING h.seq
+)
+UPDATE fs_entries f SET mtime = $1::timestamptz, change_seq = coalesce((SELECT seq FROM num), f.change_seq), updated_at = now()
+FROM e WHERE f.id = e.id
+RETURNING f.id, f.storage_key, f.path, f.parent_id, f.name, f.is_dir, f.size, f.mtime, f.etag, f.mime, f.updated_at, f.change_seq, f.placed_seq, f.content_hash, f.exec
+`
+
+type SetDirTimeParams struct {
+	Mtime time.Time
+	ID    int64
+}
+
+// A folder's time, set as given (a copy from another server keeps the
+// folder's own time): the row only, with the storage's next change
+// number. A folder's time on the backend is never compared (agrees).
+func (q *Queries) SetDirTime(ctx context.Context, arg SetDirTimeParams) (FsEntry, error) {
+	row := q.db.QueryRow(ctx, setDirTime, arg.Mtime, arg.ID)
+	var i FsEntry
+	err := row.Scan(
+		&i.ID,
+		&i.StorageKey,
+		&i.Path,
+		&i.ParentID,
+		&i.Name,
+		&i.IsDir,
+		&i.Size,
+		&i.Mtime,
+		&i.Etag,
+		&i.Mime,
+		&i.UpdatedAt,
+		&i.ChangeSeq,
+		&i.PlacedSeq,
+		&i.ContentHash,
+		&i.Exec,
+	)
+	return i, err
+}
+
 const setEntryPlace = `-- name: SetEntryPlace :exec
 UPDATE fs_entries SET parent_id = $2, name = $3, mtime = $4, etag = $5 WHERE id = $1
 `

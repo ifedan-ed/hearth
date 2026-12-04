@@ -199,7 +199,7 @@ func (h *Handler) put(req *request) error {
 	if err != nil {
 		return err
 	}
-	put := pim.Put{Origin: "dav", IfMatch: strings.TrimSpace(req.r.Header.Get("If-Match"))}
+	put := pim.Put{Origin: origin(req.r), IfMatch: strings.TrimSpace(req.r.Header.Get("If-Match"))}
 	switch inm := strings.TrimSpace(req.r.Header.Get("If-None-Match")); {
 	case inm == "*":
 		put.IfNoneMatch = true
@@ -229,6 +229,25 @@ func (h *Handler) put(req *request) error {
 	return nil
 }
 
+// ImportHeader marks a write that brings in a record of the past (a copy
+// from another server, a backup restored by a client): "X-Hearth-Import:
+// true" on a PUT or DELETE of a calendar item or card. The text is stored
+// exactly as sent and nothing is scheduled: no invitation, update, answer
+// or cancellation, as for a .ics import (pim.OriginImport); reminders
+// still follow, from now on only. It changes nothing the account could
+// not do with SCHEDULE-AGENT=CLIENT in the text itself, without
+// rewriting the text. README, "CalDAV and CardDAV".
+const ImportHeader = "X-Hearth-Import"
+
+// origin is the pim origin of a write: an import when the request says
+// so (ImportHeader), else the DAV client's own.
+func origin(r *http.Request) string {
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get(ImportHeader)), "true") {
+		return pim.OriginImport
+	}
+	return "dav"
+}
+
 // quickUID finds the UID line of a text without parsing it (for the
 // no-uid-conflict answer only).
 func quickUID(data []byte) string {
@@ -248,7 +267,7 @@ func (h *Handler) delete(req *request) error {
 	}
 	switch r.kind {
 	case kCalObject, kBookObject:
-		err := h.pim.DeleteObject(req.ctx, req.u, r.coll, r.obj, pim.Put{Origin: "dav", IfMatch: strings.TrimSpace(req.r.Header.Get("If-Match")),
+		err := h.pim.DeleteObject(req.ctx, req.u, r.coll, r.obj, pim.Put{Origin: origin(req.r), IfMatch: strings.TrimSpace(req.r.Header.Get("If-Match")),
 			NoScheduleReply: strings.EqualFold(strings.TrimSpace(req.r.Header.Get("Schedule-Reply")), "F")})
 		if errors.Is(err, pim.ErrNotFound) {
 			return errNotHere

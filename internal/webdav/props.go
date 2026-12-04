@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"sort"
 	"strconv"
@@ -629,6 +630,9 @@ func (h *Handler) proppatch(req *request, tokens []string) error {
 	}
 	status := make([]int, len(ops))
 	failed := false
+	// {DAV:}lastmodified sets the time, as on Nextcloud (decoded first, so
+	// a bad value refuses the whole request before anything changes).
+	times := make([]time.Time, len(ops))
 	for i, op := range ops {
 		switch {
 		case op.name.ns == nsOC && op.name.local == "favorite" && req.u.Scoped():
@@ -636,6 +640,16 @@ func (h *Handler) proppatch(req *request, tokens []string) error {
 			status[i], failed = 403, true
 		case op.name.ns == nsOC && op.name.local == "favorite":
 			status[i] = 200
+		case op.name == lastModified:
+			t, ok := unixTime(op.value)
+			switch {
+			case op.remove || !ok:
+				status[i], failed = 409, true
+			case !n.Perm.Has(files.PermUpdate):
+				status[i], failed = 403, true
+			default:
+				status[i], times[i] = 200, t
+			}
 		case protected[op.name.key()]:
 			status[i], failed = 403, true
 		case !n.Perm.Has(files.PermUpdate) && n.MountKind != "":
@@ -646,8 +660,12 @@ func (h *Handler) proppatch(req *request, tokens []string) error {
 	}
 	if !failed {
 		q := store.New(h.pool)
-		for _, op := range ops {
+		for i, op := range ops {
 			switch {
+			case op.name == lastModified:
+				if err := h.setTime(req, n, times[i], tokens); err != nil {
+					return err
+				}
 			case op.name.ns == nsOC && op.name.local == "favorite":
 				on := strings.TrimSpace(op.value) == "1" && !op.remove
 				if _, err := h.files.SetFavourite(req.ctx, req.u, req.path, on); err != nil {
@@ -694,6 +712,41 @@ func (h *Handler) proppatch(req *request, tokens []string) error {
 		}
 		b.WriteString("</d:response>")
 	})
+}
+
+// lastModified is the property a client sets a file's or a folder's time
+// with: Nextcloud's, Unix seconds (README, "WebDAV": file and folder
+// times). getlastmodified stays protected.
+var lastModified = pname{nsDAV, "lastmodified"}
+
+// unixTime reads a lastmodified value: Unix seconds, maybe with a
+// fraction, after 1970.
+func unixTime(v string) (time.Time, bool) {
+	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	if err != nil || f <= 0 || math.IsInf(f, 0) || math.IsNaN(f) {
+		return time.Time{}, false
+	}
+	sec, frac := math.Modf(f)
+	return time.Unix(int64(sec), int64(frac*1e9)).UTC(), true
+}
+
+// setTime gives the item at the request's path the time t: a file's on
+// its storage and in its row (SetMeta), a folder's in its row, where a
+// folder's time lives (files.SetFolderTime). A storage that keeps its own
+// file times (S3) cannot take one, and says so (409) rather than answer
+// as if it had.
+func (h *Handler) setTime(req *request, n files.Node, t time.Time, tokens []string) error {
+	if n.IsDir {
+		return h.files.SetFolderTime(req.ctx, req.u, req.path, t)
+	}
+	d, err := h.files.SetMeta(req.ctx, req.u, req.path, files.MetaOptions{MTime: &t, LockTokens: tokens})
+	if err != nil {
+		return err
+	}
+	if !d.Node.MTime.Equal(t.Truncate(time.Microsecond)) {
+		return fault.New(409, "time_not_kept", "This storage keeps its own file times")
+	}
+	return nil
 }
 
 func contains(xs []string, x string) bool {

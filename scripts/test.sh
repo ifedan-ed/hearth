@@ -23,6 +23,11 @@ export GOTOOLCHAIN=auto
 id=$$
 pg=hearth-test-pg-$id kv=hearth-test-kv-$id s3=hearth-test-s3-$id vw=hearth-test-vw-$id qd=hearth-test-qdrant-$id
 pass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
+# --clients: the real-client proof instead (scripts/test-clients.sh:
+# litmus and nextcloudcmd against a throwaway hearth), so a test machine's
+# runner, which starts this script only, can run it: `the test runner go-test
+# WORKTREE --clients`. It starts its own services, none of those below.
+[ "${1:-}" = --clients ] && { shift; exec scripts/test-clients.sh "$@"; }
 keep=false
 [ "${1:-}" = --keep ] && { keep=true; shift; }
 mailc= maild=
