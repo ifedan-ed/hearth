@@ -27,7 +27,7 @@ for old in "$root"/server.*; do
   rm -rf "$old"
 done
 work=$(mktemp -d "$root/server.XXXXXX")
-trap 'rm -rf "$work"; for p in ${relay_pid:-} ${registry_pid:-} ${standin_pid:-} ${clamd_pid:-} ${tsa_pid:-} ${translate_pid:-} ${livekit_pid:-}; do kill "$p" 2>/dev/null; done; true' EXIT
+trap 'rm -rf "$work"; for p in ${relay_pid:-} ${registry_pid:-} ${standin_pid:-} ${clamd_pid:-} ${tsa_pid:-} ${translate_pid:-} ${livekit_pid:-} ${immich_pid:-}; do kill "$p" 2>/dev/null; done; true' EXIT
 go build -o "$work/hearth" ./cmd/hearth
 # The jail, beside the binary as in the image (cmd/hearth-jail): it
 # confines Typst and sets every engine's limits before it starts.
@@ -232,6 +232,14 @@ translate_pid=$!
 until [ -s "$work/translate.addr" ]; do sleep 0.1; done
 export LIBRETRANSLATE_URL=$(cat "$work/translate.addr")
 "$work/hearth" migrate >/dev/null
+# The stand-in Immich (scripts/standin-immich: a made-up library, on the
+# port the kernel gives it), the admins' default Immich address, so the
+# Immich tests (files-timeline.spec.ts) connect with its key.
+go build -o "$work/standin-immich" ./scripts/standin-immich
+"$work/standin-immich" 127.0.0.1:0 "$work/immich.addr" &
+immich_pid=$!
+until [ -s "$work/immich.addr" ]; do sleep 0.1; done
+"$work/hearth" immich default "http://$(cat "$work/immich.addr")" >/dev/null
 for d in wordnet:wordnet.xml wiktionary-en:kaikki-en.jsonl wiktionary-es:kaikki-es.jsonl wiktionary-fr:kaikki-fr.jsonl; do
   "$work/hearth" dict import "${d%%:*}" --version e2e "internal/dict/testdata/${d#*:}" >/dev/null
 done

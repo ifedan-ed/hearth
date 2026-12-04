@@ -273,15 +273,18 @@ test('the picture editor', async ({ page, baseURL }, info) => {
     await ed.getByRole('button', { name: '50%' }).click()
     await expect(ed.getByTestId('estimate')).toHaveText(/→ \d+(\.\d)? KB · \d+ × \d+/, { timeout: 30_000 })
     await shot(page, info, 'pictures-16-export')
-    // Another format cannot be a new version: Save as copy.
-    await ed.getByRole('button', { name: 'Save as copy' }).click()
+    // Another format cannot replace the file: Save asks only for the
+    // copy's name.
+    await ed.getByRole('button', { name: 'Save', exact: true }).click()
     await page.getByRole('dialog', { name: 'Save as copy' }).getByRole('button', { name: 'Save' }).click()
     await expect(page.getByRole('dialog', { name: 'edit (edited).webp' })).toBeVisible({ timeout: 30_000 })
     await page.keyboard.press('Escape')
     await expect(page.getByRole('button', { name: 'edit (edited).webp', exact: true })).toBeVisible()
   } else {
-    // A phone saves the crop and the colour as a new version.
+    // A phone saves the crop and the colour as a new version: Save asks,
+    // Replace keeps the picture before as a version.
     await ed.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Save' }).getByRole('button', { name: 'Replace' }).click()
     await expect(ed).toHaveCount(0, { timeout: 30_000 })
     const vers = await (await page.request.get('/api/v1/files/versions?path=/edit.jpg')).json()
     expect(vers.versions.length).toBe(1)
@@ -311,7 +314,7 @@ test('the preview matches the saved picture', async ({ page, baseURL }, info) =>
   await page.waitForTimeout(300)
   // The preview's pixels, kept in the page for after the save.
   await ed.locator('canvas.ed-canvas').evaluate(async (c: HTMLCanvasElement) => { (window as unknown as { preview: ImageBitmap }).preview = await createImageBitmap(c) })
-  await ed.getByRole('button', { name: 'Save as copy' }).click()
+  await ed.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByRole('dialog', { name: 'Save as copy' }).getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('dialog', { name: 'm (edited).png' })).toBeVisible({ timeout: 30_000 })
   const diff = await page.evaluate(async () => {
@@ -362,7 +365,7 @@ test('redaction removes the pixels', async ({ page, baseURL }, info) => {
   await page.mouse.up()
   await ed.getByRole('tab', { name: 'Export' }).click()
   await ed.getByRole('radio', { name: 'PNG' }).click()
-  await ed.getByRole('button', { name: 'Save as copy' }).click()
+  await ed.getByRole('button', { name: 'Save', exact: true }).click()
   await page.getByRole('dialog', { name: 'Save as copy' }).getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('dialog', { name: 'r (edited).png' })).toBeVisible({ timeout: 30_000 })
   const left = await page.evaluate(async () => {

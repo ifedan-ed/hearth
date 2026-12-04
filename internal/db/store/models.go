@@ -786,6 +786,23 @@ type IdentityLink struct {
 	CheckedAt  time.Time
 }
 
+type ImmichConnection struct {
+	UserID      int64
+	Url         string
+	Key         []byte
+	ImmichUser  string
+	Name        string
+	Permissions []string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+type ImmichSetting struct {
+	One        bool
+	DefaultUrl string
+	UpdatedAt  time.Time
+}
+
 type ImportItem struct {
 	UserID    int64
 	Source    string
@@ -1293,6 +1310,11 @@ type PhotoAsset struct {
 	IndexedAt        *time.Time
 }
 
+type PhotoCatchup struct {
+	StorageKey string
+	Seq        int64
+}
+
 type PhotoImportAlbum struct {
 	UserID      int64
 	Source      string
@@ -1390,9 +1412,12 @@ type PhotoItem struct {
 type PhotoLibrary struct {
 	UserID    int64
 	Version   int64
-	Faces     *bool
-	Places    *bool
 	CreatedAt time.Time
+}
+
+type PhotoMount struct {
+	UserID     int64
+	StorageKey string
 }
 
 type PhotoSource struct {

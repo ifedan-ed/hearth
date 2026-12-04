@@ -18,15 +18,15 @@ import (
 // photosEnv is Hearth with Photos on and its job runner running. Its
 // tiers are the picture engine's (TEST_IMAGE_ENGINE, which newEnv sets
 // up): pictures are never decoded in the server.
-func photosEnv(t *testing.T) *env {
+func photosEnv(t *testing.T, tweak ...func(*config.Config)) *env {
 	t.Helper()
 	if os.Getenv("TEST_IMAGE_ENGINE") == "" {
 		t.Skip("TEST_IMAGE_ENGINE not set (scripts/build-image-engine.sh)")
 	}
-	e := newEnv(t, func(c *config.Config) {
-		c.Photos = config.Photos{Enabled: true, Faces: "optin", Places: "on", RateDay: 1000, RateNight: 1000}
+	e := newEnv(t, append([]func(*config.Config){func(c *config.Config) {
+		c.Photos = config.Photos{Enabled: true, RateDay: 1000, RateNight: 1000}
 		c.Jobs = config.Jobs{PauseMemory: 100, PauseCPU: 100, TimeZone: time.UTC}
-	})
+	}}, tweak...)...)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() { _ = e.app.Jobs.Run(ctx) }()
@@ -236,9 +236,9 @@ func TestPhotosTimelineAndAccess(t *testing.T) {
 	}
 }
 
-// Moves in Files keep a photo (same id), folders moved out of the Photos
-// folder take their photos out, a rescan finds files written behind
-// Hearth's back, and end-to-end folders are never sources.
+// Moves in Files keep a photo (same id), a folder's timeline narrows to
+// it, a rescan finds files written behind Hearth's back, and end-to-end
+// folders are never sources.
 func TestPhotosFollowFiles(t *testing.T) {
 	e := photosEnv(t)
 	e.user("carol", false, "user")
@@ -253,15 +253,32 @@ func TestPhotosFollowFiles(t *testing.T) {
 	if fmt.Sprint(sorted(before)) != fmt.Sprint(sorted(after)) {
 		t.Fatalf("a move changed the photo: %v -> %v", before, after)
 	}
+	// The whole tree is the library (Files' Timeline view): a folder moved
+	// out of /Photos keeps its photos, and a folder's timeline holds only
+	// what is under it.
 	must(t, c.do("POST", "/api/v1/files/move", map[string]any{"from": "/Photos/x", "to": "/Elsewhere"}), 200)
-	waitIndexed(t, e, c, 1)
-	// The folder added as a source brings them back, read in place.
-	must(t, c.do("POST", "/api/v1/photos/sources", map[string]any{"path": "/Elsewhere"}), 201)
 	waitIndexed(t, e, c, 2)
+	for folder, n := range map[string]float64{"/Elsewhere": 1, "/Photos": 1, "/": 2, "/Nowhere": -1} {
+		r := c.do("GET", "/api/v1/photos/timeline?folder="+url.QueryEscape(folder), nil)
+		if n < 0 {
+			if r.status != 404 {
+				t.Fatalf("a missing folder's timeline: %d", r.status)
+			}
+			continue
+		}
+		if r.status != 200 || r.body["count"].(float64) != n {
+			t.Fatalf("timeline of %s: %d %s", folder, r.status, r.raw)
+		}
+		w := must(t, c.do("GET", fmt.Sprintf("/api/v1/photos/timeline/window?folder=%s&from=0&v=%d", url.QueryEscape(folder), int64(r.body["version"].(float64))), nil), 200)
+		if len(ids(w)) != int(n) {
+			t.Fatalf("window of %s: %s", folder, w.raw)
+		}
+	}
 	// End-to-end folders are never indexed, and never a source.
 	must(t, c.putBytes("/Photos/secret/z.jpg", metatest.Photo{W: 50, H: 50, Seed: 7, Taken: june}.JPEG()), 200)
 	waitIndexed(t, e, c, 3)
 	must(t, c.putBytes("/Vault/v.jpg", metatest.Photo{W: 50, H: 50, Seed: 6, Taken: june}.JPEG()), 200)
+	waitIndexed(t, e, c, 4)
 	for _, p := range []string{"Photos/secret", "Vault"} {
 		if _, err := e.app.Pool.Exec(context.Background(), `INSERT INTO crypt_folders (entry_id, mode, state)
 			SELECT id, 'e2ee', 'on' FROM fs_entries WHERE storage_key = 'home:' || $1::bigint AND path = $2`, e.idOf("carol"), p); err != nil {

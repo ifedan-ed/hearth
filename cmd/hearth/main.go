@@ -36,9 +36,6 @@
 //	hearth sync changes --user NAME --mount ID [--cursor C]
 //	                        read one mount's sync feed as that person sees it
 //	                        (a check; prints JSON)
-//	hearth sync intents     file operations recovery cannot finish, and why
-//	hearth sync settle --intent ID [--drop]
-//	                        finish one again, or give it up (docs/sync-server.md 12)
 //	hearth signing unfinished
 //	                        list signing requests whose record, copies or
 //	                        completion are missing (only reads;
@@ -107,6 +104,7 @@ var commands = []struct {
 	{"signing", signingCommand},
 	{"notes", notesCommand},
 	{"dict", dictCommand},
+	{"immich", immichLinkCommand},
 	{"backup", backupCommand},
 	{"healthcheck", noArgs(healthcheck)},
 }

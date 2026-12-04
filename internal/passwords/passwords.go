@@ -501,10 +501,3 @@ func (s *Service) Holders(ctx context.Context, ids []int64) ([]Holder, error) {
 	}
 	return out, nil
 }
-
-// SealedColumns are a vault account's keys sealed with the master key
-// (internal/reseal).
-var SealedColumns = []secretbox.Column{
-	{Table: "password_accounts", Column: "api_key_sealed", Fields: []string{"user_id"}, Context: secretbox.ByID(apiKeyContext)},
-	{Table: "password_accounts", Column: "user_key_sealed", Fields: []string{"user_id"}, Context: secretbox.ByID(userKeyContext)},
-}

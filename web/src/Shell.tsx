@@ -156,11 +156,37 @@ export function Shell({ boot, setBoot }: ShellProps) {
 // through the organisation's provider (sso), the person may confirm by
 // signing in there again, in a window of its own that reports back
 // (App.tsx, /signin/sso/done); an account without a password of its own
-// confirms only so.
+// confirms only so. Someone with a passkey may use it instead of the
+// password (as opening hidden photos asks, like the iPhone's locked
+// album): the prompt is fetched as the dialog opens, and the button
+// shows only when the server gave one; the browser's prompt itself waits
+// for the press (Safari asks for one).
 function ConfirmPassword({ open, done, sso, noPassword }: { open: boolean; done: (ok: boolean, b?: Boot) => void; sso?: string; noPassword: boolean }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
+  const [passkey, setPasskey] = useState<unknown>(null)
+  // A prompt is good once: fetched as the dialog opens and after a failed try.
+  const prompt = () => api<{ options?: unknown }>('POST', '/auth/confirm/passkey/begin').then((r) => r.options ?? null, () => null)
+  useEffect(() => {
+    if (!open || !('PublicKeyCredential' in window)) return
+    let live = true
+    void prompt().then((o) => live && setPasskey(o))
+    return () => { live = false; setPasskey(null) }
+  }, [open])
+  const byPasskey = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const { get } = await import('./lib/webauthn')
+      done(true, await api<Boot>('POST', '/auth/confirm/passkey/finish', await get(passkey as Parameters<typeof get>[0])))
+    } catch (err) {
+      setError(err instanceof ApiError ? err : null)
+      setPasskey(await prompt())
+    } finally {
+      setBusy(false)
+    }
+  }
   useEffect(() => {
     if (!open || !sso) return
     const heard = (e: MessageEvent) => {
@@ -192,6 +218,7 @@ function ConfirmPassword({ open, done, sso, noPassword }: { open: boolean; done:
         <ErrorText error={error} />
         <div className="actions">
           {sso && <Button kind={noPassword ? 'primary' : undefined} type="button" onClick={viaSSO}>{`Confirm with ${sso}`}</Button>}
+          {passkey !== null && <Button type="button" icon="key" busy={busy} onClick={() => void byPasskey()}>Use a passkey</Button>}
           {!noPassword && <Button kind="primary" type="submit" busy={busy}>Confirm</Button>}
         </div>
       </form>

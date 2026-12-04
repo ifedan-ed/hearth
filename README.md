@@ -219,7 +219,7 @@ How it fits together ([architecture](docs/architecture.md)):
   Uploads from links) and the folder's free space; three at a time per
   person and four at once across the server (more wait, shown as Waiting); scanned and indexed as any upload, and in the audit log.
 - Selecting in every list (Files, its trash and other views, the
-  pickers, Photos, Mail, Notes' pages, Spaces' libraries and lists,
+  pickers, the Timeline view, Mail, Notes' pages, Spaces' libraries and lists,
   References), as in
   Google Drive and OneDrive: no boxes until you hover a row; click the
   box or the icon, Ctrl or Cmd-click, Shift-click for a range, Ctrl or
@@ -249,8 +249,7 @@ How it fits together ([architecture](docs/architecture.md)):
   deduplicated with restic, to a folder, S3 (MinIO), Backblaze B2,
   Scaleway or SFTP; nightly, kept by days, weeks, months and years;
   tested every week by a real restore into a throwaway copy; restored
-  whole, for one person or for one folder (see Backups). A failed backup
-  or restore test is emailed to the admins.
+  whole, for one person or for one folder (see Backups).
 - Personal backups (Settings, Backups): each person copies all their
   files, or folders they choose, to their own S3, WebDAV, Nextcloud,
   SFTP, Google Drive or OneDrive, as plain files or encrypted to their
@@ -358,8 +357,11 @@ How it fits together ([architecture](docs/architecture.md)):
   files. See "Signing" below.
 - Deck: boards of cards in stacks, with labels, assignees, due dates,
   checklists, attachments, comments and sharing. See "Deck" below.
-- Photos: a timeline over the pictures and videos already in Files, with
-  a viewer, favourites, archive, hidden and trash. See "Photos" below.
+- Files' Timeline view: the pictures and videos of a folder (or of all of
+  Files) by the date taken, with a viewer, video playback and editing.
+  See "Timeline" below.
+- Immich: connect your own Immich to pick its photos in Talk, Mail, Notes
+  and Spaces, and send pictures from Files to it. See "Immich" below.
 - Importing from Nextcloud: `hearth import nextcloud` copies an account's
   calendars, task lists, address books, notes and chosen folders (see
   Importing from Nextcloud).
@@ -2059,20 +2061,29 @@ own alternative to Zotero.
 A library of 10,000 references opens, sorts and scrolls without delay:
 the list draws only the rows in view.
 
-## Photos
+## Timeline
 
-A timeline over the pictures and videos you already keep in Hearth. Photos
-are ordinary files: Photos reads them where they are and never copies or
-moves them.
+Files has a Timeline view beside List and Grid: the pictures and videos
+of the open folder and its subfolders, or of all of Files at the top,
+newest first by the date each was taken. Photos are ordinary files, read
+where they are and never copied or moved.
 
-- Shows your Photos folder, and any other folder you add in Photos
-  settings (your own, a space's library, a folder shared with you, external
-  storage), read in place. End-to-end encrypted folders are never read.
-- One timeline of everything, newest first, by the date each photo was
-  taken where it was taken (the camera's zone, or worked out from its GPS
-  clock), in justified rows under day headings. Opens at once, scrolls a
-  hundred thousand photos smoothly, with a scrubber of years and months
-  down the side.
+- A folder's timeline holds what you see in it, as Google Drive and
+  iCloud do: folders shared with you and placed inside it, and spaces'
+  libraries, with the same permissions as the list. External and network
+  storage is left out until you include that mount (a check per mount in
+  the timeline's menu); a mount that does not answer never holds the
+  timeline up: what was read shows, with a quiet note.
+- A picture's date taken and size are read from its headers when it is
+  written (upload, WebDAV, the sync clients, a copy), so it shows at its
+  date at once; nothing is decoded and uploads are not slowed (measured:
+  docs/performance.md). The rest (hashes, camera, small pictures) is made
+  in the background.
+
+- By the date and time each photo was taken where it was taken (the
+  camera's zone, or worked out from its GPS clock), in justified rows
+  under day headings. Opens at once, scrolls a hundred thousand photos
+  smoothly, with a scrubber of years and months down the side.
 - Blurred placeholders (ThumbHash) draw before the pictures arrive;
   pictures come in two sizes made in the background, and at once for
   anything you are looking at.
@@ -2080,27 +2091,53 @@ moves them.
   drag to pan; the original loads when you zoom in. Videos play in place;
   Live Photos play while you press LIVE. Details: date and time with its
   zone, the file and its folder, size, camera, lens and exposure.
+- Edit in the viewer: crop, turn, straighten, light and colour. Save asks
+  Replace (the picture before is kept as a version, and Undo puts it
+  back) or Save as copy (a new file beside it).
 - Live Photos (a still and its video) and RAW files beside their JPEG
   show as one photo, and are deleted and restored together.
-- Favourites (the same as Files' favourites), Videos, Archive (out of
-  the timeline, the file untouched) and Hidden (asks for your password
-  again).
 - Select photos as in every list (a whole day too; a range with Shift;
-  press and hold on a phone): favourite, archive, hide, download, delete.
-- Deleting moves photos to Files' trash; Photos' Trash shows them as
-  pictures to put back or delete for good.
-- Upload from Photos into your Photos folder.
+  press and hold on a phone): favourite, archive, hide, download, send to
+  Immich, delete.
+- Archive and Hide (in the viewer's More and the selection bar) are your
+  own marks and never change the file; each has Undo. The timeline's menu
+  has All, Archived and Hidden; Hidden opens only after you confirm it is
+  you again (a passkey or your password), like the iPhone's locked Hidden
+  album.
 - Keeps up with Files as it changes: uploads, moves, renames, deletes,
-  restores and new versions; a nightly pass finds changes made outside
-  Hearth, and Rescan does it at once.
+  restores and new versions. A small hourly catch-up picks up pictures
+  written straight onto the disk, once Files has seen them; nothing walks
+  anyone's files at night. End-to-end encrypted folders are never read.
 - Background work never loads the server: it pauses while the server is
   busy (80 % memory or 90 % processors by default) and runs faster at
   night; Administration, Jobs shows each lane and why it waits.
+- No faces, places or other recognition.
 
-Photos is listed in the launcher, under Media, for people who have a
-Photos folder or have opened Photos. docs/photos.md is the whole plan;
-albums, phone backup, import from Immich, places, people and search come
-in its later steps.
+The launcher's Photos entry, for people who used Photos before, and the
+old Photos addresses open the Timeline view of all of Files.
+
+## Immich
+
+Connect your own Immich in Settings, Immich, with an API key you make in
+Immich (Account settings, API keys). Nothing is mirrored or indexed:
+every list is read from Immich when you open it, with your own key.
+
+- From Immich in Talk's + menu, Mail's attachments, Notes' toolbar and a
+  Spaces picture block: Photos month by month, Albums and Search (Immich's
+  search by meaning). The chosen photos are added as if picked from the
+  device.
+- Send to Immich on a picture or video in Files (and in the timeline's
+  viewer and selection) uploads it as a new asset; Open in Immich opens
+  it there, found by its checksum.
+- Thumbnails come through Hearth, cached by the browser and on disk
+  (IMMICH_CACHE_DIR), so scrolling back costs Immich nothing.
+- The key needs user.read, asset.read, asset.view, asset.download and
+  album.read; asset.upload for Send to Immich. It is kept encrypted and
+  only ever asks Immich to read, or to add a new asset.
+- Administration, Immich sets the address offered to everyone (it may be
+  the server's own Immich on a private network); `hearth immich default
+  URL` sets it from the command line.
+- Phone backup stays with Immich's own app.
 
 ## Administration, System
 
@@ -3104,7 +3141,7 @@ every mistake named.
 | SIGNIN_WINDOW_MINUTES | 15 | The network count's window, from its first wrong try |
 | PASSWORD_HASHES_AT_ONCE | 4 | argon2 computations at once (64 MiB each) |
 | PHOTOS | on | on or off: the Photos module |
-| PHOTOS_FACES, PHOTOS_PLACES | optin | off, optin (each person turns it on) or on (on until a person turns it off): face recognition and places, for the steps that bring them |
+| IMMICH_CACHE_DIR, IMMICH_CACHE_MB | empty, 512 | Where the Immich picker's thumbnails are kept on disk (empty: none), and the most kept |
 | PHOTOS_RATE_DAY, PHOTOS_RATE_NIGHT | 60, 600 | Background photo jobs each Photos lane may start a minute, by day and in the night window; what someone is looking at is never held back |
 | JOBS_PAUSE_MEMORY_PERCENT, JOBS_PAUSE_CPU_PERCENT | 80, 90 | Background lanes wait while the server's memory or processors are this busy |
 | JOBS_NIGHT_HOURS | 01:00-07:00 | The night window (HH:MM-HH:MM; empty: none) |
@@ -3567,7 +3604,7 @@ sentence through Chromium's fake microphone and need
 127.0.0.1:4000); they print each delay from the end of speech to the final
 words.
 
-Photos' tests use made-up pictures and videos only
+The Timeline's tests use made-up pictures and videos only
 (internal/photos/meta/metatest; `go run ./scripts/photogen samples DIR N`
 writes a set). Its speed budgets are held in the Go suite
 (TestPhotosTimelineBudgets: the spine and a window of a 100,000-photo
@@ -3575,8 +3612,11 @@ library; `PHOTOS_SPEED=1` adds the database's size and the pipeline's
 throughput; BenchmarkTimelineSpine and BenchmarkTimelineWindow for
 `go test -bench`). The browser's scroll test of a 100,000-photo library
 runs with `E2E_PHOTOS_COUNT=100000 npx playwright test e2e/photos-bench.spec.ts`
-before a Photos merge (a heavy run: through loadwait). Photos' browser
-tests run on an iPhone (WebKit) as well as at desktop and phone width.
+before a Timeline merge (a heavy run: through loadwait). The Timeline's
+and Immich's browser tests (web/e2e/files-timeline.spec.ts) run on an
+iPhone (WebKit) as well as at desktop and phone width; Immich's run
+against a stand-in with a made-up library (scripts/standin-immich, started
+by scripts/e2e-server.sh).
 
 The reader's browser tests (web/e2e/reader.spec.ts) read aloud through
 the real LiteLLM with `E2E_LITELLM_KEY_FILE` (skipped without), and with

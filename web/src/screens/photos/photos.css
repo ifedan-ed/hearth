@@ -9,6 +9,12 @@
 .ph-bar-actions { display: flex; align-items: center; gap: 4px; }
 .ph-page > .selbar:not(.foot) { min-height: 52px; border-radius: 0; flex: none; }
 .ph-uploading { color: var(--muted); font-size: var(--font-size-300); margin-right: 6px; }
+/* Files' Timeline view: the view menu and the quiet note above the
+   timeline; while selecting, the selection bar takes its place. */
+.ft-bar { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; flex: none; }
+.ft-mode { font-weight: 600; }
+.ft-note { font-size: var(--font-size-300); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ft-page.selecting > .ft-bar { display: none; }
 .ph-page-body { padding: 8px 24px 64px; overflow-y: auto; flex: 1; min-height: 0; }
 .ph-page-body .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
 

@@ -368,9 +368,9 @@ func (s *Service) ImportVCards(ctx context.Context, u User, coll Collection, dat
 			c.set("N", []vLine{{Name: "N", Value: ";;;;"}})
 		}
 		uri := uriFor(uid, ".vcf")
-		put := Put{IfNoneMatch: true, Origin: OriginImport}
+		put := Put{IfNoneMatch: true, Origin: "import"}
 		if old, err := s.ObjectByUID(ctx, u, coll, uid); err == nil {
-			uri, put = old.URI, Put{IfMatch: old.ETag, Origin: OriginImport}
+			uri, put = old.URI, Put{IfMatch: old.ETag, Origin: "import"}
 		}
 		_, created, err := s.PutObject(ctx, u, coll, uri, c.encode(), put)
 		if err != nil {

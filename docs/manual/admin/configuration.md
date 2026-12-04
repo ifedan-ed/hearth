@@ -976,26 +976,14 @@ an https address. It is shown in the Passwords settings.
 
 ## Photos
 
-The Photos app and its face recognition and places.
+The index behind Files' Timeline view: each picture's date, shape and
+small copies, made in the background.
 
 ### PHOTOS
 
 Default: `on`.
 
-`on` or `off`: the Photos app.
-
-### PHOTOS_FACES
-
-Default: `optin`.
-
-Face recognition: `off`, `optin` (each person turns it on) or `on` (on
-until a person turns it off).
-
-### PHOTOS_PLACES
-
-Default: `optin`.
-
-Places from photos' locations: `off`, `optin` or `on`, as above.
+`on` or `off`: the Timeline view and its index.
 
 ### PHOTOS_RATE_DAY
 
@@ -1009,6 +997,26 @@ day. What someone is looking at is never held back.
 Default: `600`. Allowed: 0 to 100000.
 
 The same, during the night window (`JOBS_NIGHT_HOURS`).
+
+## Immich
+
+People connect their own Immich in Settings, Immich, with their own API
+key; the address offered to them is set in Administration, Immich (or
+with `hearth immich default URL`). Its photos are read live: nothing is
+copied or indexed.
+
+### IMMICH_CACHE_DIR
+
+Default: empty (no disk cache; browsers still keep the pictures).
+
+A folder where the web server keeps the thumbnails it fetched from
+people's Immich for the picker. It can be emptied at any time.
+
+### IMMICH_CACHE_MB
+
+Default: `512`. Allowed: 16 to 1048576.
+
+The most the picture cache holds; the least recently used go first.
 
 ## Phone and desktop apps
 

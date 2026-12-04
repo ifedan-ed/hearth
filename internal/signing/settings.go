@@ -105,7 +105,7 @@ func (s *Service) SetAdminSettings(ctx context.Context, in SigningSettingsInput)
 	if in.QTSPSecret != nil {
 		sealed = []byte{}
 		if *in.QTSPSecret != "" {
-			if sealed, err = s.box.Seal([]byte(*in.QTSPSecret), qtspContext); err != nil {
+			if sealed, err = s.box.Seal([]byte(*in.QTSPSecret), "signing:qtsp"); err != nil {
 				return SigningSettingsView{}, err
 			}
 		}
@@ -142,7 +142,7 @@ func (s *Service) CheckQTSP(ctx context.Context) (QTSPCheck, error) {
 	}
 	secret := []byte{}
 	if len(r.QtspSecretSealed) > 0 {
-		if secret, err = s.box.Open(r.QtspSecretSealed, qtspContext); err != nil {
+		if secret, err = s.box.Open(r.QtspSecretSealed, "signing:qtsp"); err != nil {
 			return QTSPCheck{}, err
 		}
 	}

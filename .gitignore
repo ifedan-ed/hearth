@@ -47,6 +47,3 @@ typst/bin/
 # 2026-11-25 and 2026-11-29).
 /standin-llm
 /*.log
-
-# The go-live check's accounts (scripts/golive-dell.sh writes and removes it).
-/web/golive/run.env

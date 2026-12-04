@@ -42,6 +42,72 @@ const WindowSize = 500
 // ErrStale says the library changed since the spine the caller holds.
 var ErrStale = fault.Conflict("stale", "The library changed; reload the timeline")
 
+// place narrows a timeline to what a folder shows (Files' Timeline
+// view, areas.go): its areas, or the whole library (all of Files, every
+// shown source: the prepared fast path). fars are the external and
+// network mounts in the folder, for the menu and the note.
+type place struct {
+	whole bool
+	areas []area
+	fars  []FarMount
+}
+
+func (p place) cacheTag() string {
+	if p.whole {
+		return ""
+	}
+	var b strings.Builder
+	for _, a := range p.areas {
+		b.WriteString("|" + a.key + "|" + a.inner)
+	}
+	if len(p.areas) == 0 {
+		b.WriteString("|-")
+	}
+	return b.String()
+}
+
+// placeOf is a folder's place: "" and "/" are the whole library (all of
+// Files). A folder must exist; one in external storage is not looked for
+// (it may be down: it shows what was read). indexing also makes sure each
+// area is indexed and marks the offline mounts (a spine's read; a
+// window's needs none of it).
+func (s *Service) placeOf(ctx context.Context, u files.User, folder string, indexing bool) (place, error) {
+	if folder == "" {
+		folder = Root
+	}
+	clean, err := files.CleanUserPath(folder)
+	if err != nil {
+		return place{}, err
+	}
+	areas, fars, err := s.areasOf(ctx, u, clean)
+	if err != nil {
+		return place{}, err
+	}
+	at := place{whole: clean == Root, fars: fars}
+	if !at.whole {
+		if len(areas) > 0 && areas[0].point == clean && !far(areas[0].kind) {
+			n, err := s.files.Stat(ctx, u, clean)
+			if err != nil {
+				return place{}, err
+			}
+			if !n.IsDir {
+				return place{}, ErrNotAFolder
+			}
+		}
+		at.areas = areas
+	}
+	if indexing {
+		offline, err := s.cover(ctx, u, areas)
+		if err != nil {
+			return place{}, err
+		}
+		for i := range at.fars {
+			at.fars[i].Offline = offline[at.fars[i].Point]
+		}
+	}
+	return at, nil
+}
+
 // spine is one view's order for one version.
 type spine struct {
 	version int64
@@ -64,6 +130,11 @@ type TimelineSpine struct {
 	Counts []int32 `json:"counts"`
 	// Shapes is one byte per photo in order (ShapeOf), base64.
 	Shapes string `json:"shapes"`
+	// Mounts are the external and network mounts in the folder: left out
+	// until included, and whether each is offline.
+	Mounts []FarMount `json:"mounts,omitempty"`
+	// First is the first window, when asked for with the spine.
+	First *TimelineWindow `json:"first,omitempty"`
 }
 
 // spineCache keeps recent spines by person, view and version: a bounded
@@ -118,13 +189,13 @@ func (c *spineCache) dropUser(user int64) {
 func (s *Service) Forget(user int64) { s.spines.dropUser(user) }
 
 // spineOf is a view's spine at the library's current version.
-func (s *Service) spineOf(ctx context.Context, u files.User, view string, sources []int64) (*spine, error) {
+func (s *Service) spineOf(ctx context.Context, u files.User, view string, at place, sources []int64) (*spine, error) {
 	q := store.New(s.pool)
 	version, err := q.PhotoLibraryVersion(ctx, u.ID)
 	if err != nil {
 		return nil, ErrNotFound
 	}
-	k := cacheKey(u.ID, view)
+	k := cacheKey(u.ID, view) + at.cacheTag()
 	// Favourites live in Files (a star set there is not a library
 	// change), so that view is never cached.
 	if view != "favourites" {
@@ -134,7 +205,7 @@ func (s *Service) spineOf(ctx context.Context, u files.User, view string, source
 	}
 	// The filter-free timeline is prepared in the database: another
 	// instance (or this one after a restart) reads one row.
-	if view == "" {
+	if view == "" && at.whole {
 		if row, err := q.PhotoPreparedSpine(ctx, u.ID); err == nil && row.Version == version {
 			if sp, err := decodeSpine(row.Data, version); err == nil {
 				s.spines.put(k, sp)
@@ -142,7 +213,7 @@ func (s *Service) spineOf(ctx context.Context, u files.User, view string, source
 			}
 		}
 	}
-	rows, err := s.spineRows(ctx, q, u.ID, view, sources)
+	rows, err := s.spineRows(ctx, q, u.ID, view, at, sources)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +229,7 @@ func (s *Service) spineOf(ctx context.Context, u files.User, view string, source
 	if view != "favourites" {
 		s.spines.put(k, sp)
 	}
-	if view == "" {
+	if view == "" && at.whole {
 		if err := q.SavePhotoSpine(ctx, store.SavePhotoSpineParams{UserID: u.ID, Version: version, Data: encodeSpine(sp)}); err != nil {
 			s.log.WarnContext(ctx, "photos: spine not kept", "err", err)
 		}
@@ -174,9 +245,20 @@ type spineRow struct {
 }
 
 // spineRows reads a view's order with the query made for it.
-func (s *Service) spineRows(ctx context.Context, q *store.Queries, user int64, view string, sources []int64) ([]spineRow, error) {
+func (s *Service) spineRows(ctx context.Context, q *store.Queries, user int64, view string, at place, sources []int64) ([]spineRow, error) {
 	var out []spineRow
 	add := func(id int64, day int32, shape int16) { out = append(out, spineRow{id, day, shape}) }
+	if !at.whole {
+		keys, paths := make([]string, len(at.areas)), make([]string, len(at.areas))
+		for i, a := range at.areas {
+			keys[i], paths[i] = a.key, a.inner
+		}
+		rows, err := q.PhotoSpineIn(ctx, store.PhotoSpineInParams{UserID: user, Sources: sources, View: view, Keys: keys, Paths: paths})
+		for _, r := range rows {
+			add(r.FileID, r.Day, r.Shape)
+		}
+		return out, err
+	}
 	switch view {
 	case "", "videos":
 		rows, err := q.PhotoSpineMain(ctx, store.PhotoSpineMainParams{UserID: user, Sources: sources, VideosOnly: view == "videos"})
@@ -201,21 +283,26 @@ func (s *Service) spineRows(ctx context.Context, q *store.Queries, user int64, v
 }
 
 // Timeline is a person's spine for a view, after checking their sources
-// still stand.
-func (s *Service) Timeline(ctx context.Context, u files.User, view string) (TimelineSpine, error) {
+// still stand; folder narrows it to a folder and its subfolders (Files'
+// Timeline view; "" or "/" is all of Files).
+func (s *Service) Timeline(ctx context.Context, u files.User, view, folder string) (TimelineSpine, error) {
 	if err := s.Open(ctx, u); err != nil {
+		return TimelineSpine{}, err
+	}
+	at, err := s.placeOf(ctx, u, folder, true)
+	if err != nil {
 		return TimelineSpine{}, err
 	}
 	sources, err := s.validate(ctx, u)
 	if err != nil {
 		return TimelineSpine{}, err
 	}
-	sp, err := s.spineOf(ctx, u, view, sources)
+	sp, err := s.spineOf(ctx, u, view, at, sources)
 	if err != nil {
 		return TimelineSpine{}, err
 	}
 	return TimelineSpine{Version: sp.version, Count: len(sp.ids), Days: orEmpty(sp.days), Counts: orEmpty(sp.counts),
-		Shapes: base64.StdEncoding.EncodeToString(sp.shapes)}, nil
+		Shapes: base64.StdEncoding.EncodeToString(sp.shapes), Mounts: at.fars}, nil
 }
 
 func orEmpty(v []int32) []int32 {
@@ -256,16 +343,20 @@ const (
 
 // WindowOf answers a window of a view at a version; ErrStale when the
 // library has changed since (the browser fetches the spine again).
-func (s *Service) WindowOf(ctx context.Context, u files.User, view string, from, count int, version int64) (TimelineWindow, error) {
+func (s *Service) WindowOf(ctx context.Context, u files.User, view, folder string, from, count int, version int64) (TimelineWindow, error) {
 	count = min(max(count, 1), WindowSize)
+	at, err := s.placeOf(ctx, u, folder, false)
+	if err != nil {
+		return TimelineWindow{}, err
+	}
 	// The spine of the caller's version, when this instance has it: then
 	// the version is checked inside the window's own query (one round
 	// trip). Otherwise it is found (or made) at the current version.
 	check := version
-	sp := s.spines.get(cacheKey(u.ID, view), version)
+	sp := s.spines.get(cacheKey(u.ID, view)+at.cacheTag(), version)
 	if sp == nil || view == "favourites" {
 		var err error
-		if sp, err = s.windowSpine(ctx, u, view); err != nil {
+		if sp, err = s.windowSpine(ctx, u, view, at); err != nil {
 			return TimelineWindow{}, err
 		}
 		if sp.version != version && view != "favourites" {
@@ -327,13 +418,13 @@ func (s *Service) WindowOf(ctx context.Context, u files.User, view string, from,
 // windowSpine is the spine a window slices: the cached one when it is
 // still the library's version (the sources were checked when it was
 // made), else made again after checking them.
-func (s *Service) windowSpine(ctx context.Context, u files.User, view string) (*spine, error) {
+func (s *Service) windowSpine(ctx context.Context, u files.User, view string, at place) (*spine, error) {
 	if view != "favourites" {
 		version, err := store.New(s.pool).PhotoLibraryVersion(ctx, u.ID)
 		if err != nil {
 			return nil, ErrNotFound
 		}
-		if sp := s.spines.get(cacheKey(u.ID, view), version); sp != nil {
+		if sp := s.spines.get(cacheKey(u.ID, view)+at.cacheTag(), version); sp != nil {
 			return sp, nil
 		}
 	}
@@ -341,7 +432,7 @@ func (s *Service) windowSpine(ctx context.Context, u files.User, view string) (*
 	if err != nil {
 		return nil, err
 	}
-	return s.spineOf(ctx, u, view, sources)
+	return s.spineOf(ctx, u, view, at, sources)
 }
 
 // tierKey is a short version of a file's etag for tier addresses.

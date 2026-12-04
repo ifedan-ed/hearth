@@ -39,9 +39,7 @@ import (
 	"hearth/internal/config"
 	"hearth/internal/files"
 	"hearth/internal/jobs"
-	hmail "hearth/internal/mail"
 	"hearth/internal/notifications"
-	"hearth/internal/pim"
 	"hearth/internal/secretbox"
 )
 
@@ -104,11 +102,8 @@ type Deps struct {
 	Files   *files.Service
 	Jobs    *jobs.Runner
 	Notes   *notifications.Service
-	// PIM receives restored calendars and contacts; nil: such a restore
-	// is refused.
-	PIM    *pim.Service
-	Log    *slog.Logger
-	Config config.Backup
+	Log     *slog.Logger
+	Config  config.Backup
 	// MasterKey is the key itself (for its encrypted copy).
 	MasterKey []byte
 	// DatabaseURL is the server's own, for the restore test's throwaway
@@ -120,23 +115,8 @@ type Deps struct {
 	Release string
 	// Admins lists the admins to tell of a failure.
 	Admins func(ctx context.Context) ([]int64, error)
-	// Mailer sends a failure to the admins by email as well
-	// (internal/mail; nil or not Enabled: no mail, the notification only).
-	// An admin who is away from Hearth still learns that the night's
-	// backup failed: a notification waits until they open it.
-	Mailer Mailer
-	// AdminEmails lists the active admins' addresses for that mail.
-	AdminEmails func(ctx context.Context) ([]string, error)
-	// Origin is Hearth's public address, for the mail's link.
-	Origin string
 	// Now is the clock (tests set it).
 	Now func() time.Time
-}
-
-// Mailer sends one message (internal/mail.Mailer; a nil *Mailer is off).
-type Mailer interface {
-	Send(ctx context.Context, msg hmail.Message) error
-	Enabled() bool
 }
 
 // Service is the server's backup.

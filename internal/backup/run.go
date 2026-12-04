@@ -17,7 +17,6 @@ import (
 	"hearth/internal/backup/restic"
 	"hearth/internal/db/store"
 	"hearth/internal/jobs"
-	hmail "hearth/internal/mail"
 	"hearth/internal/notifications"
 )
 
@@ -293,9 +292,8 @@ func (s *Service) finish(ctx context.Context, id int64, ref string, report any, 
 	}
 }
 
-// tellFailure notifies every admin, in Hearth and by email, unless the run
-// before this one of the same kind failed too (one notice per stretch of
-// failures).
+// tellFailure notifies every admin, unless the run before this one of the
+// same kind failed too (one notification per stretch of failures).
 func (s *Service) tellFailure(ctx context.Context, kind, text string) {
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
@@ -304,7 +302,6 @@ func (s *Service) tellFailure(ctx context.Context, kind, text string) {
 	if err == nil && len(runs) == 2 && runs[1].State == "failed" {
 		return
 	}
-	s.mailAdmins(fctx, text)
 	if s.d.Admins == nil || s.d.Notes == nil {
 		return
 	}
@@ -320,37 +317,6 @@ func (s *Service) tellFailure(ctx context.Context, kind, text string) {
 			continue
 		}
 		announce()
-	}
-}
-
-// mailAdmins emails text to every active admin with an address, each on
-// their own, through Hearth's outgoing mail. Nothing is sent when mail is
-// not set up; a failed send is logged (the notification still goes).
-func (s *Service) mailAdmins(ctx context.Context, text string) {
-	if s.d.Mailer == nil || !s.d.Mailer.Enabled() || s.d.AdminEmails == nil {
-		return
-	}
-	to, err := s.d.AdminEmails(ctx)
-	if err != nil {
-		s.d.Log.ErrorContext(ctx, "backup: admins not mailed of a failure", "err", err)
-		return
-	}
-	msg := failureMail(s.d.Origin, text)
-	for _, addr := range to {
-		m := msg
-		m.To = addr
-		if err := s.d.Mailer.Send(ctx, m); err != nil {
-			s.d.Log.ErrorContext(ctx, "backup: admin not mailed of a failure", "to", addr, "err", err)
-		}
-	}
-}
-
-// failureMail is the email of one failure: what failed, and where the
-// backups page is.
-func failureMail(origin, text string) hmail.Message {
-	return hmail.Message{
-		Subject: "Hearth backup FAILED",
-		Text:    text + "\n\nBackups: " + origin + "/admin/backups\n",
 	}
 }
 

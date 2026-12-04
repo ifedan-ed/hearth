@@ -103,6 +103,7 @@ type Config struct {
 	Talk           Talk
 	Jobs           Jobs
 	Photos         Photos
+	Immich         Immich
 	Backup         Backup
 
 	// MIGRATE_ON_START: apply database migrations when serving starts
@@ -330,14 +331,22 @@ type Backup struct {
 type Photos struct {
 	// PHOTOS: on or off (default on). Off leaves the module out whole.
 	Enabled bool
-	// PHOTOS_FACES and PHOTOS_PLACES: off, optin (each person turns it
-	// on; the default) or on (on until a person turns it off).
-	Faces, Places string
 	// PHOTOS_RATE_DAY and PHOTOS_RATE_NIGHT: how many backlog jobs a
 	// minute each Photos lane may start, by day and in the night window
 	// (default 60 and 600). What a person is waiting for is never capped
 	// by these.
 	RateDay, RateNight int
+}
+
+// Immich is people's own Immich, connected in Settings
+// (internal/immichlive).
+type Immich struct {
+	// IMMICH_CACHE_DIR: where the web process keeps the thumbnails and
+	// previews it fetched for the Immich picker (internal/immichlive
+	// cache.go); empty keeps none on disk (the browser's cache still
+	// holds them). IMMICH_CACHE_MB: its size (default 512).
+	CacheDir string
+	CacheMB  int
 }
 
 // Translate is the reader's Look up's translation of phrases
@@ -943,11 +952,10 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	}
 	c.Photos = Photos{
 		Enabled:   r.oneOf("PHOTOS", "on", "on", "off") == "on",
-		Faces:     r.oneOf("PHOTOS_FACES", "optin", "off", "optin", "on"),
-		Places:    r.oneOf("PHOTOS_PLACES", "optin", "off", "optin", "on"),
 		RateDay:   r.int("PHOTOS_RATE_DAY", 60, 0, 100000),
 		RateNight: r.int("PHOTOS_RATE_NIGHT", 600, 0, 100000),
 	}
+	c.Immich = Immich{CacheDir: r.str("IMMICH_CACHE_DIR", ""), CacheMB: r.int("IMMICH_CACHE_MB", 512, 16, 1<<20)}
 	if err := r.err(); err != nil {
 		return nil, err
 	}

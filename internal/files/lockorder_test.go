@@ -531,6 +531,7 @@ func TestRenamedWhileFilesAreMade(t *testing.T) {
 // died is what the "process" of TestXBetween
 // dies of.
 
+
 // TestXBetween (docs/sync-api.md 18.7, X-between; docs/sync.md R41): the
 // process stops after the backend step of a move, a delete into the
 // trash and a restore, at the commit of the rows (the crash tests,
@@ -1027,64 +1028,5 @@ func TestLockOrderWithoutHolds(t *testing.T) {
 	wg.Wait()
 	if n := e.svc.DeadlocksMet() + answered.Load(); n != 0 {
 		t.Fatalf("%d deadlocks without holds: some statements lock in another order", n)
-	}
-}
-
-// TestSettleByHand: the operation TestRecoveryKeepsWhatItCannotJudge
-// leaves is listed with its reason, its places answer a 503 that names
-// the command, finishing it again still refuses, and once a person has put
-// the folder back where the rows say it is, giving it up lets the places
-// answer with everything in them.
-func TestSettleByHand(t *testing.T) {
-	p := newTwoPlaces(t, "move")
-	e := p.e
-	e.svc.FailRowsAt(func(point string) error {
-		if point == "commit" {
-			panic(died{})
-		}
-		return nil
-	})
-	func() {
-		defer func() { _ = recover() }()
-		_ = p.run("move")
-	}()
-	e.svc.FailRowsAt(nil)
-	home := "users/" + strconv.FormatInt(p.dan.ID, 10) + "/files"
-	st := e.svc.Primary()
-	if err := st.MakeDir(e.ctx, home+"/dir"); err != nil {
-		t.Fatal(err)
-	}
-	stuck, err := e.svc.StuckIntents(e.ctx)
-	if err != nil || len(stuck) != 1 || stuck[0].Kind != "move" || stuck[0].Reason == "" {
-		t.Fatalf("stuck: %+v %v", stuck, err)
-	}
-	if _, _, err := e.svc.List(e.ctx, p.dan, "/"); err == nil || !strings.Contains(err.Error(), files.SettleCommand) {
-		t.Fatalf("the place's answer does not name the command: %v", err)
-	}
-	if err := e.svc.SettleIntent(e.ctx, stuck[0].ID, false); err == nil {
-		t.Fatal("finished over the hand-made folder")
-	}
-	// The person: the hand-made folder away, the moved one back.
-	if err := st.Remove(e.ctx, home+"/dir"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Rename(e.ctx, home+"/moved", home+"/dir"); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.svc.SettleIntent(e.ctx, stuck[0].ID, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.svc.SettleIntent(e.ctx, stuck[0].ID, true); !errors.Is(err, files.ErrNoIntent) {
-		t.Fatalf("settled twice: %v", err)
-	}
-	if n := e.one(`SELECT count(*) FROM fs_intents`); n != 0 {
-		t.Fatalf("%d intents left", n)
-	}
-	_, kids, err := e.svc.List(e.ctx, p.dan, "/dir")
-	if err != nil || len(kids) != 1 || kids[0].ID != p.f.ID {
-		t.Fatalf("after settling: %v %v", kids, err)
-	}
-	if stuck, err := e.svc.StuckIntents(e.ctx); err != nil || len(stuck) != 0 {
-		t.Fatalf("still stuck: %+v %v", stuck, err)
 	}
 }

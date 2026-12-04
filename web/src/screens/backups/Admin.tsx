@@ -298,16 +298,13 @@ type Detail = Schemas['RunDetail']
 type SnapEntry = Schemas['SnapshotEntry']
 
 // RestoreDialog chooses a backup, whose files (a person, a team folder),
-// which folder, and whose files receive the "Restored" folder; for a
-// person, their calendars and contacts instead, which come back as new
-// calendars and address books beside the receiver's own.
+// which folder, and whose files receive the "Restored" folder.
 function RestoreDialog({ open, onClose, onQueued }: { open: boolean; onClose: () => void; onQueued: () => void }) {
   const runs = useData(async () => (open ? api<Schemas['BackupRunsOutputBody']>('GET', '/admin/backups/runs') : null), [open])
   const people = useData(async () => (open ? api<Schemas['UsersListOutputBody']>('GET', '/admin/users?limit=200') : null), [open])
   const [run, setRun] = useState('')
   const [source, setSource] = useState('')
   const [path, setPath] = useState('')
-  const [what, setWhat] = useState<'files' | 'pim'>('files')
   const [into, setInto] = useState<number>(0)
   useEffect(() => { if (runs.data?.runs[0] && !run) setRun(runs.data.runs[0].run) }, [runs.data, run])
   const info = useData(async () => (open && run ? api<Detail>('GET', `/admin/backups/runs/${encodeURIComponent(run)}`) : null), [open, run])
@@ -315,18 +312,18 @@ function RestoreDialog({ open, onClose, onQueued }: { open: boolean; onClose: ()
     ...(info.data?.homes ?? []).map((h) => ({ key: `home:${h.id}`, label: h.displayName ? `${h.displayName} (${h.username})` : h.username, user: h.username })),
     ...(info.data?.teamFolders ?? []).map((t) => ({ key: `tf:${t.id}`, label: t.name, user: '' })),
   ], [info.data])
-  useEffect(() => { setPath(''); if (!source.startsWith('home:')) setWhat('files') }, [source])
+  useEffect(() => { setPath('') }, [source])
   useEffect(() => {
     // The person whose files they were, when they are still here.
     const s = sources.find((x) => x.key === source)
     const match = people.data?.users.find((u) => u.username === s?.user)
     if (match) setInto(match.id)
   }, [source, sources, people.data])
-  const list = useData(async () => (open && run && source && what === 'files'
+  const list = useData(async () => (open && run && source
     ? api<{ entries: SnapEntry[] }>('GET', `/admin/backups/runs/${encodeURIComponent(run)}/browse?storage=${encodeURIComponent(source)}&path=${encodeURIComponent(path)}`)
-    : null), [open, run, source, path, what])
+    : null), [open, run, source, path])
   const go = useAction(async () => {
-    await api('POST', '/admin/backups/restore', { run, storage: source, path: what === 'files' ? path : '', into, what })
+    await api('POST', '/admin/backups/restore', { run, storage: source, path, into })
     toast('Restore started')
     onQueued()
   })
@@ -347,16 +344,7 @@ function RestoreDialog({ open, onClose, onQueued }: { open: boolean; onClose: ()
             {sources.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </select>
         </div>
-        {source.startsWith('home:') && (
-          <div className="field">
-            <label htmlFor="rs-what">Restore</label>
-            <select id="rs-what" value={what} onChange={(e) => setWhat(e.target.value as 'files' | 'pim')}>
-              <option value="files">Files</option>
-              <option value="pim">Calendars and contacts</option>
-            </select>
-          </div>
-        )}
-        {source && what === 'files' && (
+        {source && (
           <div className="backups-browse" aria-label="Folder">
             <nav className="backups-crumbs">
               <button type="button" className="link" onClick={() => setPath('')}>All</button>
@@ -382,7 +370,7 @@ function RestoreDialog({ open, onClose, onQueued }: { open: boolean; onClose: ()
           </div>
         )}
         <div className="field">
-          <label htmlFor="rs-into">{what === 'pim' ? 'Into the calendars and contacts of' : 'Into the files of'}</label>
+          <label htmlFor="rs-into">Into the files of</label>
           <select id="rs-into" value={into} onChange={(e) => setInto(Number(e.target.value))}>
             <option value={0} disabled>Choose…</option>
             {(people.data?.users ?? []).map((u) => <option key={u.id} value={u.id}>{u.displayName ? `${u.displayName} (${u.username})` : u.username}</option>)}
@@ -393,7 +381,7 @@ function RestoreDialog({ open, onClose, onQueued }: { open: boolean; onClose: ()
           <span className="grow" />
           <Button type="button" onClick={onClose}>Cancel</Button>
           <Button kind="primary" icon="restore" disabled={!run || !source || !into} busy={go.busy} onClick={() => void go.run()}>
-            {what === 'pim' ? 'Restore calendars and contacts' : path ? `Restore ${path.split('/').pop()}` : 'Restore all'}
+            {path ? `Restore ${path.split('/').pop()}` : 'Restore all'}
           </Button>
         </div>
       </div>

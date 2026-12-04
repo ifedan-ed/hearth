@@ -29,6 +29,7 @@ import (
 	"testing"
 	"time"
 
+	"hearth/internal/config"
 	"hearth/internal/files"
 	"hearth/internal/photos/meta/metatest"
 	"hearth/internal/photos/photogen"
@@ -129,7 +130,7 @@ func TestPhotosTimelineBudgets(t *testing.T) {
 	u := files.User{ID: e.idOf("bench"), Username: "bench"}
 	win, ok := within(windowBudget, 15, func() time.Duration {
 		s := time.Now()
-		if _, err := e.app.Photos.WindowOf(ctx, u, "", at[i%3], 500, version); err != nil {
+		if _, err := e.app.Photos.WindowOf(ctx, u, "", "", at[i%3], 500, version); err != nil {
 			t.Fatal(err)
 		}
 		i++
@@ -211,4 +212,61 @@ func TestPhotosPipelineSpeed(t *testing.T) {
 	t.Logf("%d photos of 12 MP (%d KB each), two lanes: read and grid pictures for all in %v (%v a photo); previews too in %v (%v a photo)",
 		n, orig/n>>10, gridAt.Round(time.Millisecond), (gridAt / n).Round(time.Millisecond), all.Round(time.Millisecond), (all / n).Round(time.Millisecond))
 	t.Logf("tiers: grid %d KB, preview %d KB on average", gs/n>>10, ps/n>>10)
+}
+
+// TestPhotosUploadSpeed measures what an upload costs with the person's
+// timeline on: the PUT's own time (the job runner is not running, so only
+// the work done in the request is in it), for camera-sized JPEGs and
+// HEICs. Maintainer, 2026-12-04: reading the date and size when a picture is
+// written must not slow uploads; docs/performance.md has the figures
+// before and after.
+func TestPhotosUploadSpeed(t *testing.T) {
+	if os.Getenv("PHOTOS_SPEED") != "1" {
+		t.Skip("PHOTOS_SPEED=1 runs the measurement")
+	}
+	e := newEnv(t, func(c *config.Config) {
+		c.Photos = config.Photos{Enabled: true, RateDay: 1000, RateNight: 1000}
+	})
+	e.user("up", false, "user")
+	c := e.client()
+	must(t, c.signin("up", pw), 200)
+	spineOf(t, c, "") // the timeline is on: its source covers the home
+	c.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Up"})
+	const n = 30
+	bodies := make([][]byte, n)
+	var size int
+	for i := range bodies {
+		p := metatest.Photo{W: 4032, H: 3024, Seed: uint64(i), Noise: true, Quality: 90, Taken: june.Add(-time.Duration(i) * time.Hour), Offset: "+01:00"}
+		if i%3 == 2 {
+			bodies[i] = p.HEIC(0)
+		} else {
+			bodies[i] = p.JPEG()
+		}
+		size += len(bodies[i])
+	}
+	put := func(i int, round int) time.Duration {
+		ext := ".jpg"
+		if i%3 == 2 {
+			ext = ".heic"
+		}
+		start := time.Now()
+		res, _ := c.raw("PUT", fmt.Sprintf("/api/v1/files/content?path=%%2FUp%%2Fr%d-%02d%s", round, i, ext), bytes.NewReader(bodies[i]), nil)
+		d := time.Since(start)
+		if res.StatusCode != 200 {
+			t.Fatalf("upload: %d", res.StatusCode)
+		}
+		return d
+	}
+	for i := 0; i < 5; i++ {
+		put(i, 9) // warm up
+	}
+	var all []time.Duration
+	for round := 0; round < 3; round++ {
+		for i := range bodies {
+			all = append(all, put(i, round))
+		}
+	}
+	slices.Sort(all)
+	t.Logf("upload of a %d KB picture (JPEG and HEIC, 12 MP), timeline on: median %v, 90th %v (%d uploads)",
+		size/n>>10, all[len(all)/2].Round(10*time.Microsecond), all[len(all)*9/10].Round(10*time.Microsecond), len(all))
 }

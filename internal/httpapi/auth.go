@@ -17,7 +17,6 @@ import (
 	"hearth/internal/mailapp"
 	"hearth/internal/office"
 	"hearth/internal/orgpolicy"
-	"hearth/internal/photos"
 	"hearth/internal/tables"
 	"hearth/internal/theming"
 	"hearth/internal/users"
@@ -92,13 +91,16 @@ type Boot struct {
 	// Copilot: the Copilot is available to this person (set up, on, and
 	// not a guest). It is the header's panel, not an app in Apps.
 	Copilot bool `json:"copilot"`
-	// Photos is the timeline's first data on its page (/photos) only: the
-	// spine and the first window, so the timeline draws with no request.
-	Photos *PhotosBoot `json:"photos,omitempty"`
+	// Immich: the person connected their own Immich (Settings, Immich),
+	// so the pickers and Files offer it with no request of their own.
+	Immich bool `json:"immich,omitempty"`
 	// Pictures says the picture engine is set up (internal/pictures):
 	// thumbnails of every picture kind, the editor, batch actions and
 	// the SVG tools. Without it pictures show as the browser can.
 	Pictures bool `json:"pictures,omitempty"`
+	// Timeline: Files offers its Timeline view (the photo index is on,
+	// and the person is not a guest).
+	Timeline bool `json:"timeline,omitempty"`
 	// Documents: .typ and Markdown files export to PDF on the server
 	// (Typst is set up). The browser's preview of .typ files needs none.
 	Documents bool `json:"documents,omitempty"`
@@ -137,12 +139,6 @@ type PDFBoot struct {
 	Convert bool `json:"convert"`
 	// Codes: signers can be sent email codes (mail is set up).
 	Codes bool `json:"codes"`
-}
-
-// PhotosBoot is the timeline's first screen.
-type PhotosBoot struct {
-	Spine  photos.TimelineSpine  `json:"spine"`
-	Window photos.TimelineWindow `json:"window"`
 }
 
 // apps are the apps a person has: the ones the header's row and the app
@@ -226,7 +222,8 @@ func (s *Server) apps(ctx context.Context, u *users.User) []App {
 		out = append(out, App{ID: "passwords", Name: "Passwords", Path: "/passwords"})
 	}
 	// Photos, for people who use it: they opened it already, or keep a
-	// Photos folder at the top of their files (docs/photos.md 4.15).
+	// Photos folder at the top of their files (docs/photos.md 4.15). It
+	// opens Files' Timeline view of all of Files.
 	if s.photos != nil && u.Kind != users.KindGuest {
 		if on, err := s.photos.UsesPhotos(ctx, u.ID); err != nil {
 			s.log.ErrorContext(ctx, "photos: app menu check failed", "err", err)
@@ -313,18 +310,6 @@ func (s *Server) bootFor(r *http.Request) Boot {
 		s.log.ErrorContext(r.Context(), "first screen data failed", "err", err)
 		return Boot{Apps: []App{}}
 	}
-	if b.SignedIn && s.photos != nil && b.User.Kind != users.KindGuest && r.URL.Path == "/photos" && appListed(b.Apps, "photos") {
-		u := files.User{ID: b.User.ID, Username: b.User.Username}
-		if sp, err := s.photos.Timeline(r.Context(), u, ""); err == nil {
-			pb := &PhotosBoot{Spine: sp}
-			if w, err := s.photos.WindowOf(r.Context(), u, "", 0, photos.WindowSize, sp.Version); err == nil {
-				pb.Window = w
-				b.Photos = pb
-			}
-		} else {
-			s.log.WarnContext(r.Context(), "photos first screen failed", "err", err)
-		}
-	}
 	// The mail screen's own data rides along on its pages only: on any
 	// other page it would cost a mail server round trip for nothing.
 	if b.SignedIn && s.mail != nil && b.User.Kind != users.KindGuest && (r.URL.Path == "/mail" || strings.HasPrefix(r.URL.Path, "/mail/")) {
@@ -402,6 +387,10 @@ func (s *Server) boot(ctx context.Context, sess *session.Session) (Boot, error) 
 		b.PDF = &PDFBoot{OCR: s.pdftools.OCRReady(), Timestamps: s.pdf.TSA() != "", Convert: s.pdftools.Converts(ctx), Codes: s.signing != nil && s.signing.CodesOn()}
 	}
 	b.Pictures = s.pictures.Enabled()
+	b.Timeline = s.photos != nil && u.Kind != users.KindGuest
+	if s.immich != nil && u.Kind != users.KindGuest {
+		b.Immich = s.immich.Connected(ctx, u.ID)
+	}
 	b.Documents = s.documents.Enabled()
 	if s.files != nil {
 		if q, err := s.files.QuotaOf(ctx, files.User{ID: u.ID, Username: u.Username, Guest: u.Kind == "guest"}); err == nil {
@@ -501,6 +490,18 @@ type passkeySigninBegin struct {
 		ID      string                        `json:"id"`
 		Options *protocol.CredentialAssertion `json:"options"`
 	}
+}
+
+// passkeyConfirmBegin is the prompt for confirming with a passkey;
+// Options is absent when the person has none (the password is asked).
+type passkeyConfirmBegin struct {
+	Body struct {
+		Options *protocol.CredentialAssertion `json:"options,omitempty"`
+	}
+}
+
+type passkeyConfirmFinish struct {
+	Body map[string]any
 }
 
 type passwordInput struct {
@@ -661,6 +662,28 @@ func (s *Server) registerAuth() {
 		func(ctx context.Context, in *passwordInput) (*bootOutput, error) {
 			p := principal(ctx)
 			if err := s.auth.ConfirmPassword(ctx, clientOf(ctx), p.Session, in.Body.Password); err != nil {
+				return nil, err
+			}
+			b, err := s.boot(ctx, p.Session)
+			return &bootOutput{Body: b}, err
+		})
+
+	register(s, huma.Operation{OperationID: "confirm-passkey-begin", Method: http.MethodPost, Path: "/auth/confirm/passkey/begin", Tags: tags,
+		Summary: "Confirm it is you with one of your passkeys: start the prompt"}, Browser,
+		func(ctx context.Context, _ *empty) (*passkeyConfirmBegin, error) {
+			opts, ok, err := s.auth.BeginPasskeyConfirm(ctx, principal(ctx).Session)
+			out := &passkeyConfirmBegin{}
+			if ok {
+				out.Body.Options = opts
+			}
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "confirm-passkey-finish", Method: http.MethodPost, Path: "/auth/confirm/passkey/finish", Tags: tags,
+		Summary: "Confirm it is you with one of your passkeys: the passkey's answer"}, Browser,
+		func(ctx context.Context, in *passkeyConfirmFinish) (*bootOutput, error) {
+			p := principal(ctx)
+			if err := s.auth.FinishPasskeyConfirm(ctx, clientOf(ctx), p.Session, raw(in.Body)); err != nil {
 				return nil, err
 			}
 			b, err := s.boot(ctx, p.Session)

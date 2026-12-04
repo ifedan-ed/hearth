@@ -61,24 +61,6 @@ E2E_BASE_URL=https://hearth.example.org MOBILE_LIVE_USER=<temporary account> \
 MOBILE_LIVE_PASSWORD=<its password> npx playwright test --project=iphone-15 --project=iphone-se mobile.spec
 ```
 
-## The go-live check
-
-web/golive/golive.spec.ts walks a running Hearth as a person moving off
-Nextcloud would, with two temporary accounts, at desktop size (Chromium)
-and on an iPhone (WebKit): Office open, edit, save, reopen; a PDF drawn
-on, saved, reopened; Notes text and ink; Talk messages both ways and a
-call; Photos upload and view; a share from one to the other, versions
-and the trash. It has its own config (web/golive.config.ts), so the
-everyday suite never runs it, and it runs on the test machine, never on the
-server:
-
-```sh
-# two accounts, deleted afterwards (AGENTS.md, live checks)
-scripts/golive-dell.sh https://hearth.example.org <file with GOLIVE_A=, GOLIVE_B=, GOLIVE_PASSWORD=>
-```
-
-Screenshots go to web/screenshots/{desktop,iphone}/golive-*.png.
-
 ## Other settings
 
 - E2E_PORT: this run's port; every other test service's port is a free

@@ -246,6 +246,32 @@ func TestEncryptAtRestRulesAndRotation(t *testing.T) {
 	}
 }
 
+func TestReseal(t *testing.T) {
+	pool := testenv.Postgres(t)
+	ctx := context.Background()
+	m1, m2 := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)
+	k1, _ := atrest.NewKeyring(pool, m1)
+	id, key, err := k1.Current(ctx, "home:9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k2, _ := atrest.NewKeyring(pool, m2)
+	if _, err := k2.ByID(ctx, id); err == nil {
+		t.Fatal("opened with the wrong master key")
+	}
+	if n, err := k2.Reseal(ctx, m1); err != nil || n != 1 {
+		t.Fatalf("reseal %d %v", n, err)
+	}
+	k3, _ := atrest.NewKeyring(pool, m2)
+	got, err := k3.ByID(ctx, id)
+	if err != nil || !bytes.Equal(got, key) {
+		t.Fatalf("after reseal: %v", err)
+	}
+	if n, _ := k3.Reseal(ctx, m1); n != 0 {
+		t.Fatal("reseal is not idempotent")
+	}
+}
+
 // fakeIdentity is a person's keys as a device would make them: only the
 // Ed25519 half is real here (the server checks signatures, nothing else).
 type fakeIdentity struct {

@@ -12,10 +12,11 @@ import (
 	"hearth/internal/jobs"
 )
 
-// watcher hears of every change in Files and queues a sync of what
-// changed. It does nothing slow in the request that made the change: one
-// small query (does any source live in this storage?) and, if so, one
-// job.
+// watcher hears of every change in Files. A file just written is put in
+// the timeline straight after the write, from its headers (header.go);
+// anything else (a move, a delete, a folder, a header read that failed or
+// took too long) queues a sync of what changed. Both start with one small
+// query: does any source live in this storage?
 type watcher struct{ s *Service }
 
 // syncJob is a sync's payload: the file or folder that changed, by id
@@ -38,8 +39,32 @@ func (w watcher) Changed(ctx context.Context, _ files.User, key, _ string, actio
 	if err := s.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM photo_sources WHERE storage_key = $1)", key).Scan(&any); err != nil || !any {
 		return
 	}
-	if _, err := s.jobs.EnqueueAt(ctx, kindSync, "e"+itoa(e.ID), syncJob{Entry: e.ID}, time.Now(), jobs.PriorityNormal); err != nil {
-		s.log.WarnContext(ctx, "photos: sync not queued", "entry", e.ID, "err", err)
+	// A file just written is placed beside the request, not in it (the
+	// upload's answer never waits on it), a few at a time; with all of
+	// them busy, or when it fails, the sync job does it.
+	if !e.IsDir && written(action) {
+		select {
+		case s.placing <- struct{}{}:
+			entry := *e
+			go func() {
+				defer func() { <-s.placing }()
+				ctx := context.WithoutCancel(ctx)
+				if err := s.placeNow(ctx, key, entry); err != nil {
+					s.log.InfoContext(ctx, "photos: placed by the sync job instead", "entry", entry.ID, "err", err)
+					s.queueSync(ctx, entry.ID)
+				}
+			}()
+			return
+		default:
+		}
+	}
+	s.queueSync(ctx, e.ID)
+}
+
+// queueSync queues a sync of one changed file or folder.
+func (s *Service) queueSync(ctx context.Context, id int64) {
+	if _, err := s.jobs.EnqueueAt(ctx, kindSync, "e"+itoa(id), syncJob{Entry: id}, time.Now(), jobs.PriorityNormal); err != nil {
+		s.log.WarnContext(ctx, "photos: sync not queued", "entry", id, "err", err)
 	}
 }
 
@@ -60,8 +85,10 @@ func (s *Service) runSync(ctx context.Context, raw json.RawMessage) error {
 	return s.syncTree(ctx, e.StorageKey, e.Path, jobs.PriorityNormal)
 }
 
-// runScan walks one source through Files (which reconciles its records
-// with the disk, so changes made outside Hearth are found), then syncs it.
+// runScan indexes one source from Files' records. External and network
+// storage is walked first through Files (which reconciles its records
+// with what is there: its folders are not all known before); a walk that
+// fails marks the source offline, and what was read before stays.
 func (s *Service) runScan(ctx context.Context, raw json.RawMessage) error {
 	var j scanJob
 	if err := json.Unmarshal(raw, &j); err != nil {
@@ -79,8 +106,19 @@ func (s *Service) runScan(ctx context.Context, raw json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	if err := s.walk(ctx, u, src.Path, 0); err != nil {
-		return err
+	if farKey(src.StorageKey) {
+		if err := s.walk(ctx, u, src.Path, 0); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			s.log.InfoContext(ctx, "photos: source offline", "source", src.ID, "err", err)
+			if err := q.MarkPhotoSourceOffline(ctx, src.ID); err != nil {
+				return err
+			}
+			s.Forget(src.UserID)
+			s.publish(ctx, []int64{src.UserID})
+			return nil
+		}
 	}
 	if err := s.syncTree(ctx, src.StorageKey, src.Root, j.Priority); err != nil {
 		return err
@@ -108,15 +146,63 @@ func (s *Service) walk(ctx context.Context, u files.User, p string, depth int) e
 	return ctx.Err()
 }
 
-// runRescan is the nightly net under the events: every source is walked
-// again, its backlog at bulk priority.
-func (s *Service) runRescan(ctx context.Context, _ json.RawMessage) error {
-	rows, err := store.New(s.pool).AllPhotoSources(ctx)
+// farKey says whether a storage key is external or network storage.
+func farKey(key string) bool {
+	return strings.HasPrefix(key, "ext:") || strings.HasPrefix(key, "remote:")
+}
+
+// catchupMax is how many changed files the catch-up looks at per storage
+// and run: small, the rest waits for the next run.
+const catchupMax = 2000
+
+// runCatchup is the small net under the events (Maintainer, 2026-12-04: no
+// nightly walk of anyone's files): files that changed outside Hearth's
+// write paths (written straight onto the disk, found by Files when it
+// next listed their folder) are synced at bulk priority. It follows each
+// storage's change numbers from where it left off; a storage new to it
+// starts at its newest number, the first index having read the rest.
+func (s *Service) runCatchup(ctx context.Context, _ json.RawMessage) error {
+	q := store.New(s.pool)
+	rows, err := q.PhotoCatchupStorages(ctx)
 	if err != nil {
 		return err
 	}
 	for _, r := range rows {
-		if err := s.queueScan(ctx, r.ID, r.UserID, jobs.PriorityBulk); err != nil {
+		if r.Seq == 0 {
+			head, err := q.PhotoCatchupHead(ctx, r.StorageKey)
+			if err != nil {
+				return err
+			}
+			if err := q.SetPhotoCatchup(ctx, store.SetPhotoCatchupParams{StorageKey: r.StorageKey, Seq: max(head, 1)}); err != nil {
+				return err
+			}
+			continue
+		}
+		changed, err := q.PhotoCatchupChanged(ctx, store.PhotoCatchupChangedParams{StorageKey: r.StorageKey, ChangeSeq: r.Seq, Mimes: mediaTypes, Max: catchupMax})
+		if err != nil || len(changed) == 0 {
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		ids := make([]int64, len(changed))
+		for i, c := range changed {
+			ids[i] = c.ID
+		}
+		stale, err := q.PhotoCatchupStale(ctx, ids)
+		if err != nil {
+			return err
+		}
+		items := make([]jobs.Batch, len(stale))
+		for i, id := range stale {
+			items[i] = jobs.Batch{Key: "e" + itoa(id), Payload: syncJob{Entry: id}}
+		}
+		if len(items) > 0 {
+			if err := s.jobs.EnqueueMany(ctx, kindSync, jobs.PriorityBulk, items); err != nil {
+				return err
+			}
+		}
+		if err := q.SetPhotoCatchup(ctx, store.SetPhotoCatchupParams{StorageKey: r.StorageKey, Seq: changed[len(changed)-1].ChangeSeq}); err != nil {
 			return err
 		}
 	}

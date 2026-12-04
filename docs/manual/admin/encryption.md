@@ -91,14 +91,12 @@ Keep the master key:
 
 Change the master key if you think it has leaked.
 
-`hearth crypt reseal` moves everything sealed with the master key: the
-keys of files encrypted at rest, two-factor secrets, external storage,
-mailbox and backup target passwords, vault keys, signing keys, single
-sign-on secrets and Talk's sealed copies. What it cannot move is short
-lived and made again by itself: links to set up a calendar and contacts
-profile, archive jobs waiting with a password, and sync cursors (the
-apps read the folder again). Signed-in sessions and passwords are not
-touched.
+> Warning: `hearth crypt reseal` moves only the keys of files encrypted
+> at rest. Other secrets sealed with the old key (two-factor secrets,
+> external storage and mailbox passwords, backup target secrets) are
+> not moved and become unreadable: people then set up two-factor again
+> and enter those passwords again. Plan the change, and tell people
+> before you make it.
 
 1. Make a new key file next to the old one, in the folder that is
    mounted at `/run/hearth` (mount the folder rather than the single
@@ -114,7 +112,7 @@ touched.
    docker compose stop hearth hearth-jobs
    ```
 
-3. Move the sealed secrets over to the new key, in a one-off container
+3. Move the at-rest keys over to the new key, in a one-off container
    that is given the new key as its master key:
 
    ```sh
@@ -122,10 +120,7 @@ touched.
      hearth crypt reseal --old-master-key-file /run/hearth/master.key
    ```
 
-   It prints how many values were moved, per kind. It can be run again
-   safely: values already on the new key are left as they are. If any
-   value opens with neither key, it says where and exits with an error;
-   the rest are moved all the same.
+   It prints how many keys were moved.
 
 4. Replace the old file with the new one (keep the old one apart until
    you have checked), and start Hearth again.

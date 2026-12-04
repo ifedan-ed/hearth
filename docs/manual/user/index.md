@@ -30,7 +30,7 @@ settings, and privacy.
 18. [Tasks](tasks.md): task lists.
 19. [Deck](deck.md): boards of cards.
 20. [Talk](talk.md): chat and calls.
-21. [Photos](photos.md): your photo library.
+21. [Photos](photos.md): the Timeline view in Files, and your own Immich.
 22. [Passwords](passwords.md): the password manager.
 23. [Phone apps](phone-apps.md): Hearth on iPhone, iPad and Android, scanning, and your phone's own contacts and calendar.
 24. [Desktop sync](desktop-sync.md): keeping a folder on your computer in step with Hearth.

@@ -5,13 +5,19 @@
 // zooms, a pinch zooms on a phone, and a zoomed picture pans. Videos play
 // in place; a Live Photo plays its moment while pressed. The details
 // panel says when (with the zone it was taken in), where the file is,
-// and what took it.
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
+// and what took it. Edit opens Files' picture editor over it (crop,
+// turn, straighten, light and colour), which saves by Replace or as a
+// copy; with Immich connected, the picture can be sent there or opened
+// there.
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { ApiError } from '../../../api/client'
 import { Icon } from '../../../ui/icons'
 import { IconButton, ask, toast } from '../../../ui/ui'
+import { RowMenu } from '../../../ui/rowmenu'
 import { Link } from '../../../lib/router'
-import { download, urls } from '../../files/fapi'
+import { currentBoot } from '../../../lib/boot'
+import { can, download, filesApi, P, urls, type Item } from '../../files/fapi'
+import { immichApi } from '../../immich/api'
 import { F, photosApi, tierURL, type Details, type Library } from '../api'
 import { clock } from '../timeline/Timeline'
 
@@ -26,6 +32,12 @@ type Props = {
 
 // Types a browser shows by itself (the original, when zoomed in). HEIC
 // only Safari does; elsewhere the preview stays.
+const Editor = lazy(() => import('../../files/image/Editor'))
+
+// Pictures the editor saves in their own format or as a copy (not
+// videos, not RAW).
+const editable = (mime: string) => /^image\/(jpeg|png|webp|avif|heic|heif|tiff)$/.test(mime)
+
 const showable = (mime: string) => /^image\/(jpeg|png|gif|webp|avif|bmp)$/.test(mime) || (mime === 'image/heic' && /Safari/.test(navigator.userAgent) && !/Chrome|Android/.test(navigator.userAgent))
 
 export function Viewer({ lib, index, onIndex, onClose, onChanged }: Props) {
@@ -37,6 +49,8 @@ export function Viewer({ lib, index, onIndex, onClose, onChanged }: Props) {
   const [sharp, setSharp] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [error, setError] = useState('')
+  const [editing, setEditing] = useState<Item | null>(null)
+  const [more, setMore] = useState<{ x: number; y: number } | null>(null)
   const stage = useRef<HTMLDivElement>(null)
 
   // The photo at this index: its window may need fetching first.
@@ -71,7 +85,7 @@ export function Viewer({ lib, index, onIndex, onClose, onChanged }: Props) {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.closest?.('input,textarea')) return
+      if ((e.target as HTMLElement)?.closest?.('input,textarea') || editing) return
       if (e.key === 'ArrowRight') go(1)
       else if (e.key === 'ArrowLeft') go(-1)
       else if (e.key === 'Escape') onClose()
@@ -153,12 +167,48 @@ export function Viewer({ lib, index, onIndex, onClose, onChanged }: Props) {
     }
   }
 
+  // mark archives or hides the photo (or undoes it): marks are the
+  // person's own and never change the file. The viewer closes on it (the
+  // photo leaves this view); Undo puts it back.
+  const mark = async (action: 'archive' | 'unarchive' | 'hide' | 'unhide', note: string, undo: 'archive' | 'unarchive' | 'hide' | 'unhide') => {
+    if (!item) return
+    const id = item.id
+    try {
+      await photosApi.act([id], action)
+      toast(note, { label: 'Undo', run: () => void photosApi.act([id], undo).then(onChanged, () => toast('That did not work')) })
+      onChanged()
+      onClose()
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'That did not work')
+    }
+  }
+
+  const edit = async () => {
+    if (!details) return
+    try {
+      setEditing(await filesApi.stat(details.path))
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Cannot open the editor')
+    }
+  }
+  const toImmich = async (open: boolean) => {
+    if (!details) return
+    const w = open ? window.open('', '_blank') : null
+    try {
+      const r = open ? await immichApi.find(details.id) : await immichApi.send(details.id)
+      if (w) w.location.href = r.url
+      else toast(r.already ? 'Already in Immich' : 'Sent to Immich', { label: 'Open', run: () => void window.open(r.url, '_blank', 'noopener') })
+    } catch (e) {
+      w?.close()
+      toast(e instanceof ApiError ? e.message : 'That did not work')
+    }
+  }
+  const immich = !!currentBoot()?.immich
+
   const fav = item ? (item.flags & F.favourite) !== 0 : false
   const video = item ? (item.flags & F.video) !== 0 : false
   const d = details
   const transform = `translate(${pan.x + drag.x}px, ${pan.y + drag.y}px) scale(${zoom})`
-  const archived = d?.archived ?? false
-  const hidden = d?.hidden ?? false
   return (
     <div className={`ph-viewer${info ? ' with-info' : ''}`} role="dialog" aria-modal="true" aria-label="Photo">
       <div className="ph-viewer-bar">
@@ -169,9 +219,12 @@ export function Viewer({ lib, index, onIndex, onClose, onChanged }: Props) {
         <div className="ph-viewer-actions">
           <IconButton icon={fav ? 'starFilled' : 'star'} label={fav ? 'Remove from favourites' : 'Add to favourites'}
             onClick={() => act(fav ? 'unfavourite' : 'favourite', fav ? 'Removed from favourites' : 'Added to favourites')} />
+          {d?.editable && !video && editable(d.mime) && currentBoot()?.pictures && <IconButton icon="tune" label="Edit" onClick={() => void edit()} />}
           <IconButton icon="info" label="Details" aria-pressed={info} onClick={toggleInfo} />
           {d && <IconButton icon="download" label="Download" onClick={() => download(urls.content(d.path, true))} />}
           {d?.editable && <IconButton icon="trash" label="Delete" onClick={() => act('delete', 'Moved to the trash')} />}
+          {d && <IconButton icon="more" label="More" aria-haspopup="menu"
+            onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore({ x: r.right - 220, y: r.bottom + 4 }) }} />}
         </div>
       </div>
       <div className="ph-stage" ref={stage} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
@@ -216,18 +269,26 @@ export function Viewer({ lib, index, onIndex, onClose, onChanged }: Props) {
           <dl>
             <Row icon="calendar" label={longWhen(d)} sub={zone(d)} />
             <Row icon={video ? 'video' : 'image'} label={d.name} sub={[size(d.size), d.width && d.height ? `${d.width} × ${d.height}` : '', video ? clock(d.durationMs) : ''].filter(Boolean).join(' · ')}
-              link={{ href: '/files' + folderOf(d.path), text: folderOf(d.path) }} />
+              link={{ href: '/files' + folderOf(d.path) + '?view=list&select=' + d.id, text: folderOf(d.path) }} />
             {(d.cameraMake || d.cameraModel) && <Row icon="camera" label={[d.cameraMake, d.cameraModel].filter(Boolean).join(' ')} sub={[d.lens, exposure(d.exif)].filter(Boolean).join(' · ')} />}
           </dl>
-          <div className="ph-info-actions">
-            <button type="button" className="btn btn-secondary" onClick={() => act(archived ? 'unarchive' : 'archive', archived ? 'Back in the timeline' : 'Archived')}>
-              <Icon name="archive" size={18} /><span>{archived ? 'Unarchive' : 'Archive'}</span>
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => act(hidden ? 'unhide' : 'hide', hidden ? 'No longer hidden' : 'Hidden')}>
-              <Icon name="eyeOff" size={18} /><span>{hidden ? 'Unhide' : 'Hide'}</span>
-            </button>
-          </div>
         </aside>
+      )}
+      {more && item && <RowMenu at={more} close={() => setMore(null)} actions={[
+        (item.flags & F.archived)
+          ? { label: 'Unarchive', icon: 'unarchive', run: () => void mark('unarchive', 'Unarchived', 'archive') }
+          : { label: 'Archive', icon: 'archive', run: () => void mark('archive', 'Archived', 'unarchive') },
+        (item.flags & F.hidden)
+          ? { label: 'Unhide', icon: 'eye', run: () => void mark('unhide', 'No longer hidden', 'hide') }
+          : { label: 'Hide', icon: 'hidden', run: () => void mark('hide', 'Hidden', 'unhide') },
+        { label: 'Send to Immich', icon: 'upload', hidden: !immich, run: () => void toImmich(false) },
+        { label: 'Open in Immich', icon: 'openInNew', hidden: !immich, run: () => void toImmich(true) },
+      ]} />}
+      {editing && (
+        <Suspense fallback={null}>
+          <Editor item={editing} writable={can(editing, P.update)} onClose={() => setEditing(null)}
+            onSaved={() => { setEditing(null); onChanged() }} />
+        </Suspense>
       )}
     </div>
   )

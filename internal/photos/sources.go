@@ -2,7 +2,6 @@ package photos
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
@@ -13,14 +12,20 @@ import (
 	"hearth/internal/jobs"
 )
 
-// PhotosFolder is where a person's own photos live (docs/photos.md 2.1).
+// PhotosFolder is where imported photos are placed (internal/photoimport).
 const PhotosFolder = "/Photos"
+
+// Root is a person's whole tree: the one source every library has, so
+// Files' Timeline view works in any folder of their own files.
+const Root = "/"
 
 // PhotoFolder is a folder shown in a person's timeline.
 type PhotoFolder struct {
 	ID   int64  `json:"id"`
 	Path string `json:"path"`
-	// Kind: "photos" (the Photos folder, always there) or "folder".
+	// Kind: "photos" (the person's whole tree, always there) or "folder"
+	// (a folder of another storage: a team folder, a share, an external
+	// storage, added when its timeline was first opened).
 	Kind string `json:"kind"`
 	// State: "ok", or "missing" (the folder or the share is gone).
 	State string `json:"state"`
@@ -44,13 +49,12 @@ func (s *Service) UsesPhotos(ctx context.Context, userID int64) (bool, error) {
 	return store.New(s.pool).UsesPhotos(ctx, store.UsesPhotosParams{UserID: userID, Home: "home:" + itoa(userID)})
 }
 
-// Open makes sure a person's library exists: the library row, the Photos
-// folder (made if it is not there) and its source, scanned the first
-// time. Called when Photos is opened; cheap after the first time.
+// Open makes sure a person's library exists: the library row and the
+// source of their whole tree, scanned the first time (and again after the
+// migration that made the tree the source). Called on every timeline
+// read; one query after the first time.
 func (s *Service) Open(ctx context.Context, u files.User) error {
 	q := store.New(s.pool)
-	// A read first: this runs on every timeline request, and the row
-	// exists after the first.
 	if _, err := q.PhotoLibrary(ctx, u.ID); db.NotFound(err) {
 		if _, err := q.EnsurePhotoLibrary(ctx, u.ID); err != nil {
 			return err
@@ -64,18 +68,30 @@ func (s *Service) Open(ctx context.Context, u files.User) error {
 	}
 	for _, src := range srcs {
 		if src.Kind == "photos" {
+			if src.ScannedAt == nil && s.firstScan(src.ID) {
+				return s.queueScan(ctx, src.ID, u.ID, jobs.PriorityNormal)
+			}
 			return nil
 		}
 	}
-	if _, err := s.files.Stat(ctx, u, PhotosFolder); errors.Is(err, files.ErrNotFound) {
-		if _, err := s.files.Mkdir(ctx, u, PhotosFolder); err != nil && !errors.Is(err, files.ErrExists) {
-			return err
-		}
-	} else if err != nil {
-		return err
-	}
-	_, err = s.addSource(ctx, u, PhotosFolder, "photos")
+	_, err = s.addSource(ctx, u, Root, "photos")
 	return err
+}
+
+// firstScan says whether this process has not yet queued the first scan
+// of a source (queuing again merges into the queued job, but costs a
+// write on every read until the scan ends).
+func (s *Service) firstScan(id int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.scanQueued[id] {
+		return false
+	}
+	if len(s.scanQueued) > 10000 {
+		clear(s.scanQueued)
+	}
+	s.scanQueued[id] = true
+	return true
 }
 
 // Sources lists a person's sources.
@@ -133,14 +149,21 @@ func (s *Service) addSource(ctx context.Context, u files.User, path, kind string
 	if err != nil {
 		return store.PhotoSource{}, err
 	}
-	// One folder never shows twice: no source inside another (a photo
-	// would otherwise belong to two sources and leave with either).
+	// One folder never shows twice: no source inside another of the same
+	// storage (a photo would otherwise belong to two sources and leave with
+	// either). A source inside the new one gives way to it; the new one
+	// inside another is already shown.
 	for _, e := range existing {
-		if e.Path == clean {
+		if e.Path == clean || e.StorageKey != key {
 			continue
 		}
-		if within(clean, e.Path) || within(e.Path, clean) {
+		switch {
+		case innerWithin(inner, e.Root):
 			return store.PhotoSource{}, ErrNested
+		case innerWithin(e.Root, inner):
+			if _, err := s.pool.Exec(ctx, "DELETE FROM photo_sources WHERE id = $1", e.ID); err != nil {
+				return store.PhotoSource{}, err
+			}
 		}
 	}
 	r, err := q.AddPhotoSource(ctx, store.AddPhotoSourceParams{UserID: u.ID, Path: clean, Kind: kind, StorageKey: key, Root: inner})
@@ -151,9 +174,10 @@ func (s *Service) addSource(ctx context.Context, u files.User, path, kind string
 	return r, s.queueScan(ctx, r.ID, u.ID, jobs.PriorityNormal)
 }
 
-// within reports whether path a is b or inside it ("/" holds everything).
-func within(a, b string) bool {
-	return a == b || b == "/" || strings.HasPrefix(a, strings.TrimSuffix(b, "/")+"/")
+// innerWithin reports whether storage path a is b or inside it (""
+// holds everything).
+func innerWithin(a, b string) bool {
+	return b == "" || a == b || strings.HasPrefix(a, b+"/")
 }
 
 // RemoveSource stops showing a folder (not the Photos folder). Its photos
@@ -193,95 +217,56 @@ func (s *Service) queueScan(ctx context.Context, source, user int64, priority in
 	return err
 }
 
-// validate checks a person's sources against their tree as it is now: a
-// share taken away, a folder moved or deleted. A source that no longer
-// resolves to the same place is marked missing (its photos leave the
-// timeline at once) or moved to where it now is, and scanned. At most
-// every half minute per person: the timeline calls it.
+// validate checks a person's sources against their tree as it is now,
+// as Files' mount table has it (a share taken away or moved, an external
+// storage left out of the timeline): a source no area of their tree holds
+// is marked missing (its photos leave the timeline at once); one that is
+// held again is ok and scanned. It opens no storage, so it is cheap
+// enough for every timeline read, and a storage that is down holds
+// nothing up. It gives the sources the timeline shows.
 func (s *Service) validate(ctx context.Context, u files.User) ([]int64, error) {
+	areas, _, err := s.areasOf(ctx, u, Root)
+	if err != nil {
+		return nil, err
+	}
 	q := store.New(s.pool)
 	rows, err := q.PhotoSources(ctx, u.ID)
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	recent := time.Since(s.checked[u.ID]) < 30*time.Second
-	if !recent {
-		s.checked[u.ID] = time.Now()
-	}
-	s.mu.Unlock()
 	var ok []int64
 	for _, r := range rows {
-		state, key, inner := r.State, r.StorageKey, r.Root
-		if !recent {
-			k, in, _, err := s.files.Where(ctx, u, r.Path)
-			n, serr := s.files.Stat(ctx, u, r.Path)
-			switch {
-			case err != nil || serr != nil || !n.IsDir:
-				state = "missing"
-			default:
-				state, key, inner = "ok", k, in
-			}
-			if state != r.State || key != r.StorageKey || inner != r.Root {
-				if err := q.SetPhotoSourcePlace(ctx, store.SetPhotoSourcePlaceParams{ID: r.ID, StorageKey: key, Root: inner, State: state}); err != nil {
-					return nil, err
-				}
-				// What the timeline shows changed without any item changing:
-				// its version moves, so no prepared spine stands.
-				if _, err := s.pool.Exec(ctx, "UPDATE photo_libraries SET version = version + 1 WHERE user_id = $1", u.ID); err != nil {
-					return nil, err
-				}
-				s.Forget(u.ID)
-				if state == "ok" {
-					_ = s.queueScan(ctx, r.ID, u.ID, jobs.PriorityNormal)
-				}
+		held := false
+		for _, a := range areas {
+			if a.key == r.StorageKey && innerWithin(r.Root, a.inner) {
+				held = true
+				break
 			}
 		}
-		if state == "ok" {
+		state := "missing"
+		switch {
+		case held && r.State == "offline":
+			state = "offline"
+		case held:
+			state = "ok"
+		}
+		if state != r.State {
+			if err := q.SetPhotoSourcePlace(ctx, store.SetPhotoSourcePlaceParams{ID: r.ID, StorageKey: r.StorageKey, Root: r.Root, State: state}); err != nil {
+				return nil, err
+			}
+			// What the timeline shows changed without any item changing:
+			// its version moves, so no prepared spine stands.
+			if _, err := s.pool.Exec(ctx, "UPDATE photo_libraries SET version = version + 1 WHERE user_id = $1", u.ID); err != nil {
+				return nil, err
+			}
+			s.Forget(u.ID)
+			if state == "ok" {
+				_ = s.queueScan(ctx, r.ID, u.ID, jobs.PriorityNormal)
+			}
+		}
+		if state != "missing" {
 			ok = append(ok, r.ID)
 		}
 	}
 	return ok, nil
-}
-
-// SetSwitches stores a person's face recognition and places switches
-// (nil: the instance's default).
-func (s *Service) SetSwitches(ctx context.Context, u files.User, faces, places *bool) error {
-	if _, err := store.New(s.pool).EnsurePhotoLibrary(ctx, u.ID); err != nil {
-		return err
-	}
-	return store.New(s.pool).SetPhotoSwitches(ctx, store.SetPhotoSwitchesParams{UserID: u.ID, Faces: faces, Places: places})
-}
-
-// PhotoSwitches are a person's two switches as they apply, and whether the
-// instance offers each.
-type PhotoSwitches struct {
-	Faces         bool `json:"faces"`
-	Places        bool `json:"places"`
-	FacesOffered  bool `json:"facesOffered"`
-	PlacesOffered bool `json:"placesOffered"`
-}
-
-// SwitchesOf reads them.
-func (s *Service) SwitchesOf(ctx context.Context, u files.User) (PhotoSwitches, error) {
-	var faces, places *bool
-	lib, err := store.New(s.pool).PhotoLibrary(ctx, u.ID)
-	if err == nil {
-		faces, places = lib.Faces, lib.Places
-	} else if !db.NotFound(err) {
-		return PhotoSwitches{}, err
-	}
-	pick := func(mode string, own *bool) (bool, bool) {
-		switch {
-		case mode == "off":
-			return false, false
-		case own != nil:
-			return *own, true
-		}
-		return mode == "on", true
-	}
-	var sw PhotoSwitches
-	sw.Faces, sw.FacesOffered = pick(s.cfg.Faces, faces)
-	sw.Places, sw.PlacesOffered = pick(s.cfg.Places, places)
-	return sw, nil
 }

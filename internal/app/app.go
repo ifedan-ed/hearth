@@ -51,6 +51,7 @@ import (
 	"hearth/internal/files"
 	"hearth/internal/httpapi"
 	"hearth/internal/imageops"
+	"hearth/internal/immichlive"
 	"hearth/internal/index"
 	"hearth/internal/index/filesrc"
 	"hearth/internal/index/mailsrc"
@@ -278,6 +279,9 @@ type App struct {
 	Talk *talk.Service
 	// Photos is nil when PHOTOS=off.
 	Photos *photos.Service
+	// Immich is people's own Immich, connected in Settings
+	// (internal/immichlive).
+	Immich *immichlive.Service
 	// PhotoImporter copies photo libraries into Photos
 	// (internal/photoimport); PhotoNightly repeats an Immich import every
 	// night for the accounts an admin set up. Both nil when PHOTOS=off.
@@ -507,12 +511,21 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		return a, err
 	}
 	a.registerScanJobs(night)
+	// A person's own Immich (Settings, Immich): the disk cache of its
+	// pictures is the web process's alone (jobs serve no pictures).
+	var immichCache *immichlive.Cache
+	if cfg.Immich.CacheDir != "" && cfg.Role.Web() {
+		if immichCache, err = immichlive.NewCache(cfg.Immich.CacheDir, int64(cfg.Immich.CacheMB)<<20); err != nil {
+			return a, fmt.Errorf("IMMICH_CACHE_DIR: %w", err)
+		}
+	}
+	a.Immich = immichlive.New(immichlive.Deps{Pool: a.Pool, Box: box, Log: a.Log, Cache: immichCache})
 	// Photos: an index over pictures already in Files, its work in the
 	// job lanes above.
 	if cfg.Photos.Enabled {
 		a.Photos = photos.New(photos.Deps{Pool: a.Pool, Files: a.Files, Jobs: a.Jobs, Hub: a.Hub, Log: a.Log,
 			Previewer: pv,
-			Config: photos.Config{Faces: cfg.Photos.Faces, Places: cfg.Photos.Places, RateDay: cfg.Photos.RateDay,
+			Config: photos.Config{RateDay: cfg.Photos.RateDay,
 				RateNight: cfg.Photos.RateNight, NightHours: night}})
 		a.Photos.Register()
 		storageDir := ""
@@ -959,7 +972,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		webErrs = we
 		a.cleanup = append(a.cleanup, we.Flush)
 	}
-	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
+	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
 		Spaces: a.Spaces, Tables: a.Tables, Archives: a.Archives, Links: a.Links, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
 		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
 		Feed: a.Feed, Draining: a.draining.Load})

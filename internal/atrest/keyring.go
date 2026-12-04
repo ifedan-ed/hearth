@@ -195,12 +195,37 @@ func (k *Keyring) Rotate(ctx context.Context, owner string) error {
 	return k.add(ctx, owner)
 }
 
-// SealedColumns are the at-rest owner keys, sealed with the keyring's key
-// derived from the master key (internal/reseal).
-var SealedColumns = []secretbox.Column{{
-	Table: "crypt_keys", Column: "sealed", Fields: []string{"owner", "encode(id, 'hex')"}, Key: keyringBox,
-	Context: func(f []string) (string, error) {
-		id, err := hex.DecodeString(f[1])
-		return sealContext(f[0], id), err
-	},
-}}
+// Reseal moves every owner key from an old master key to this keyring's
+// (after MASTER_KEY_FILE changed). Keys already sealed with the current
+// master key are left as they are, so it can be run again safely.
+func (k *Keyring) Reseal(ctx context.Context, oldMasterKey []byte) (int, error) {
+	old, err := keyringBox(oldMasterKey)
+	if err != nil {
+		return 0, err
+	}
+	q := store.New(k.pool)
+	rows, err := q.AllCryptKeys(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range rows {
+		c := sealContext(r.Owner, r.ID)
+		if _, err := k.box.Open(r.Sealed, c); err == nil {
+			continue
+		}
+		key, err := old.Open(r.Sealed, c)
+		if err != nil {
+			return n, fmt.Errorf("atrest: key %x opens with neither master key", r.ID)
+		}
+		sealed, err := k.box.Seal(key, c)
+		if err != nil {
+			return n, err
+		}
+		if err := q.ResealCryptKey(ctx, store.ResealCryptKeyParams{ID: r.ID, Sealed: sealed}); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}

@@ -9,7 +9,8 @@
 // a browser window of its own ("Open in a new window": the draft is
 // saved and opened there, so the person can read other mail in the first
 // one while writing). On a phone it is the whole screen.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { currentBoot } from '../../lib/boot'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { EditorTarget } from '../../ui/dictate/editor'
 import { useFileDrop } from '../../lib/filedrop'
@@ -33,6 +34,8 @@ import type { Layout } from './Mail'
 import { AccountDot, WhenDialog } from './parts'
 import { Recipients } from './Recipients'
 import '../../ui/shared.css'
+
+const ImmichPicker = lazy(() => import('../immich/Picker').then((m) => ({ default: m.ImmichPicker })))
 import './composer.css'
 
 const AUTOSAVE_MS = 3000
@@ -50,6 +53,7 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
   const [edits, setEdits] = useState(0)
   const [picking, setPicking] = useState<'send' | 'remind' | null>(null)
   const [files, setFiles] = useState(false)
+  const [immich, setImmich] = useState(false)
   const editor = useRef<EditorHandle>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const saving = useRef<Promise<void> | null>(null)
@@ -263,6 +267,7 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
           }} />
           <IconButton icon="paperclip" label={Number.isFinite(cap) ? `Attach files (up to ${fileSize(cap)})` : 'Attach files'} onClick={() => fileInput.current?.click()} />
           <IconButton icon="folder" label="Attach from Files" onClick={() => setFiles(true)} />
+          {currentBoot()?.immich && <IconButton icon="photos" label="Attach from Immich" onClick={() => setImmich(true)} />}
           <button type="button" className={`icon-btn${draft.remindAt ? ' on' : ''}`} aria-label="Remind me if no reply" title={draft.remindAt ? `Remind me if no reply: ${whenText(draft.remindAt)}` : 'Remind me if no reply'}
             onClick={() => (draft.remindAt ? (composer.draft.remindAt = null) : setPicking('remind'))}>
             <Icon name="bell" size={19} />
@@ -272,6 +277,10 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
         </footer>
       </section>
       {picking && <WhenDialog kind={picking} open onClose={() => setPicking(null)} onPick={(at) => void picked(at)} />}
+      {immich && <Suspense fallback={null}><ImmichPicker action="Attach" onClose={() => setImmich(false)} onPick={(list) => {
+        setImmich(false)
+        addLocalFiles(composer.draft.attachments, list, composer.draft.account)
+      }} /></Suspense>}
       {files && <FilePicker onClose={() => setFiles(false)} onPick={(list, mode) => {
         setFiles(false)
         addHearthFiles(composer.draft.attachments, list.map((f) => ({ path: f.path, basename: f.name, size: f.size, mime: f.mime })), mode, composer.draft.account)

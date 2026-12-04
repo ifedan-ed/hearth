@@ -43,32 +43,19 @@ type RestoreAsk struct {
 	Path string `json:"path" maxLength:"4096"`
 	// Into is the person whose files get the "Restored" folder.
 	Into int64 `json:"into"`
-	// What is "files" (the default) or "pim": a person's calendars, task
-	// lists and address books (Storage "home:<id>"; Path unused), from the
-	// run's database part, as new collections beside Into's own
-	// (pimrestore.go).
-	What string `json:"what,omitempty" enum:"files,pim"`
 }
-
-// whatPIM is RestoreAsk.What for calendars and contacts.
-const whatPIM = "pim"
 
 // PiecesReport is what a restore of a person or folder did.
 type PiecesReport struct {
-	Run      string `json:"run"`
-	Into     string `json:"into"`
-	Folder   string `json:"folder"`
-	Files    int64  `json:"files"`
-	Bytes    int64  `json:"bytes"`
-	EndToEnd int64  `json:"endToEnd"`
-	Closed   int64  `json:"closed"`
-	// Collections and Items: what a restore of calendars and contacts
-	// made (calendars, task lists and address books; their events, tasks
-	// and cards).
-	Collections int64    `json:"collections,omitempty"`
-	Items       int64    `json:"items,omitempty"`
-	Errors      []string `json:"errors,omitempty"`
-	Seconds     float64  `json:"seconds"`
+	Run      string   `json:"run"`
+	Into     string   `json:"into"`
+	Folder   string   `json:"folder"`
+	Files    int64    `json:"files"`
+	Bytes    int64    `json:"bytes"`
+	EndToEnd int64    `json:"endToEnd"`
+	Closed   int64    `json:"closed"`
+	Errors   []string `json:"errors,omitempty"`
+	Seconds  float64  `json:"seconds"`
 }
 
 // QueueRestore checks a request and queues it; the person it goes to is
@@ -79,9 +66,6 @@ func (s *Service) QueueRestore(ctx context.Context, by int64, req RestoreAsk) er
 	}
 	if _, ok := files.StoragePrefix(req.Storage); !ok {
 		return fault.Invalid("invalid_storage", "Not a person's files or a space's library")
-	}
-	if req.What == whatPIM && !strings.HasPrefix(req.Storage, "home:") {
-		return fault.Invalid("invalid_storage", "Calendars and contacts are a person's")
 	}
 	if _, err := cleanRel(req.Path); err != nil {
 		return fault.Invalid("invalid_path", "Not a folder path")
@@ -112,8 +96,7 @@ func (s *Service) restoreJob(ctx context.Context, raw json.RawMessage) error {
 	return nil
 }
 
-// RestorePieces restores one person's files or one folder, or one
-// person's calendars and contacts, now.
+// RestorePieces restores one person's files or one folder now.
 func (s *Service) RestorePieces(ctx context.Context, by *int64, req RestoreAsk) (PiecesReport, error) {
 	started := s.d.Now()
 	rep := PiecesReport{Run: req.Run}
@@ -121,12 +104,7 @@ func (s *Service) RestorePieces(ctx context.Context, by *int64, req RestoreAsk) 
 	if err != nil {
 		return rep, err
 	}
-	var runErr error
-	if req.What == whatPIM {
-		runErr = s.restorePIM(ctx, req, &rep)
-	} else {
-		runErr = s.restorePieces(ctx, req, &rep)
-	}
+	runErr := s.restorePieces(ctx, req, &rep)
 	rep.Seconds = s.d.Now().Sub(started).Seconds()
 	s.finish(ctx, row.ID, rep.Run, rep, runErr)
 	who := []int64{req.Into}
@@ -135,9 +113,6 @@ func (s *Service) RestorePieces(ctx context.Context, by *int64, req RestoreAsk) 
 	}
 	text := "Files restored into " + rep.Folder
 	link := "/files" + rep.Folder
-	if req.What == whatPIM {
-		text, link = fmt.Sprintf("Calendars and contacts restored: %d, with %d items", rep.Collections, rep.Items), "/calendar"
-	}
 	if runErr != nil {
 		text, link = "A restore from the backup failed: "+short(runErr), "/admin/backups"
 	}

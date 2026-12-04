@@ -20,7 +20,6 @@ import (
 	"hearth/internal/files"
 	"hearth/internal/netguard"
 	"hearth/internal/notifications"
-	"hearth/internal/secretbox"
 	"hearth/internal/storage"
 	"hearth/internal/storage/webdav"
 )
@@ -613,10 +612,4 @@ func (s *Service) OpenRemote(ctx context.Context, id int64) (storage.Backend, er
 	return webdav.New(webdav.Config{URL: root, Username: string(secret),
 		// The same guard as every federation request: no private addresses.
 		Transport: s.fed.HTTP.Transport})
-}
-
-// SealedColumns is the secret of shares received from other servers,
-// sealed with the master key (internal/reseal).
-var SealedColumns = []secretbox.Column{
-	{Table: "remote_shares", Column: "secret_enc", Fields: []string{"user_id"}, Context: secretbox.ByID(remoteSecretContext)},
 }

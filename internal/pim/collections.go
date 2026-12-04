@@ -99,11 +99,9 @@ func (s *Service) EnsureDefaults(ctx context.Context, u User) error {
 		if d.kind == KindCalendar {
 			color = "#0082c9"
 		}
-		// Taken: a request beside this one made it first (a new
-		// account's first page asks for calendars and contacts at once).
 		_, err = s.q.CreateCollection(ctx, store.CreateCollectionParams{OwnerID: u.ID, Kind: d.kind, Uri: d.uri, Name: d.name,
 			Color: color, Components: orEmpty(d.comps)})
-		if err != nil && !taken(err) {
+		if err != nil && !isUnique(err) {
 			return err
 		}
 	}
@@ -403,7 +401,7 @@ func (s *Service) CreateCollection(ctx context.Context, u User, n NewCollection)
 		r, err := s.q.CreateCollection(ctx, store.CreateCollectionParams{OwnerID: u.ID, Kind: n.Kind, Uri: uri, Name: n.Name,
 			Description: n.Description, Color: n.Color, SortOrder: n.Order, Timezone: n.TimeZone, Components: orEmpty(n.Components),
 			SourceUrl: n.SourceURL, RefreshSeconds: n.Refresh})
-		if taken(err) {
+		if isUnique(err) {
 			if explicit {
 				return Collection{}, ErrExists
 			}
@@ -630,9 +628,6 @@ func randomToken(n int) string {
 	_, _ = rand.Read(b)
 	return strings.TrimRight(base64.RawURLEncoding.EncodeToString(b), "=")
 }
-
-// taken is CreateCollection's answer for an address already in use.
-func taken(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
 
 func isUnique(err error) bool {
 	var pe *pgconn.PgError
