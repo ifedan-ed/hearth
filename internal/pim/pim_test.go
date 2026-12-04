@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"hearth/internal/audit"
 	"hearth/internal/auth/password"
 	"hearth/internal/db/store"
@@ -23,6 +25,8 @@ type env struct {
 	p   *pim.Service
 	us  *users.Service
 	q   *store.Queries
+	// pool is the test database, for a transaction of a test's own.
+	pool *pgxpool.Pool
 }
 
 type noSessions struct{}
@@ -35,7 +39,7 @@ func newEnv(t *testing.T) *env {
 	fast := password.Params{MemoryKiB: 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
 	hasher := password.NewHasher(fast, 2, "")
 	return &env{t: t, ctx: context.Background(), p: pim.New(pim.Deps{Pool: pool, Log: slog.Default()}),
-		us: users.New(pool, hasher, noSessions{}, notifications.New(pool, nil, nil)), q: store.New(pool)}
+		us: users.New(pool, hasher, noSessions{}, notifications.New(pool, nil, nil)), q: store.New(pool), pool: pool}
 }
 
 func (e *env) user(name string) pim.User {

@@ -181,6 +181,25 @@ type Change struct {
 // only (internal/pim/sched).
 const OriginMigration = "migration"
 
+// OriginImport marks what a person brings in from a file (.ics or .vcf
+// import). It schedules nothing either: a file of meetings is a record of
+// them, not a request to send each attendee an invitation (or each
+// organizer an answer) again. Reminders still follow it, from now on only.
+const OriginImport = "import"
+
+// OriginRestore marks calendars and contacts brought back from a backup
+// (internal/backup): what they say happened long ago, so they schedule
+// nothing either.
+const OriginRestore = "restore"
+
+// Silent says whether a change from origin is stored as it came and sends
+// no scheduling message (invitation, answer, cancellation): copies,
+// imports and restores. internal/pim/sched holds both its guard and its hook to it, so
+// a new way to bring data in is made quiet in one place.
+func Silent(origin string) bool {
+	return origin == OriginMigration || origin == OriginImport || origin == OriginRestore
+}
+
 // Hook runs after a change is committed. Errors are logged, not returned:
 // the change has happened.
 type Hook interface {

@@ -222,31 +222,9 @@ var ErrNotEmpty = errors.New("dbcopy: the database is not empty")
 // migrations up to the stream's version may stay; the database is a
 // throwaway or about to be dropped either way).
 func Load(ctx context.Context, pool *pgxpool.Pool, r io.Reader) (Summary, error) {
-	var n int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace
-		WHERE c.relkind = 'r' AND ns.nspname = 'public'`).Scan(&n); err != nil {
-		return Summary{}, err
-	}
-	if n > 0 {
-		return Summary{}, ErrNotEmpty
-	}
-	fr := newFrameReader(r)
-	var sum Summary
-	if err := fr.expectJSON(frameHeader, &sum.Header); err != nil {
-		return sum, err
-	}
-	if sum.Header.Format != Format {
-		return sum, fmt.Errorf("dbcopy: stream format %q, want %q", sum.Header.Format, Format)
-	}
-	latest, err := db.LatestMigration()
+	fr, sum, err := begin(ctx, pool, r)
 	if err != nil {
 		return sum, err
-	}
-	if sum.Header.Migration > latest {
-		return sum, fmt.Errorf("dbcopy: the backup is of schema %d, newer than this Hearth's %d: restore with the release that made it", sum.Header.Migration, latest)
-	}
-	if err := db.MigrateTo(ctx, pool, sum.Header.Migration); err != nil {
-		return sum, fmt.Errorf("dbcopy: schema %d: %w", sum.Header.Migration, err)
 	}
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		return load(ctx, tx, fr, &sum)
@@ -258,6 +236,130 @@ func Load(ctx context.Context, pool *pgxpool.Pool, r io.Reader) (Summary, error)
 		return sum, fmt.Errorf("dbcopy: migrating the restored data on: %w", err)
 	}
 	return sum, nil
+}
+
+// begin checks that pool's database is empty, reads the stream's header
+// and makes the schema the stream was taken at.
+func begin(ctx context.Context, pool *pgxpool.Pool, r io.Reader) (*frameReader, Summary, error) {
+	var sum Summary
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace
+		WHERE c.relkind = 'r' AND ns.nspname = 'public'`).Scan(&n); err != nil {
+		return nil, sum, err
+	}
+	if n > 0 {
+		return nil, sum, ErrNotEmpty
+	}
+	fr := newFrameReader(r)
+	if err := fr.expectJSON(frameHeader, &sum.Header); err != nil {
+		return nil, sum, err
+	}
+	if sum.Header.Format != Format {
+		return nil, sum, fmt.Errorf("dbcopy: stream format %q, want %q", sum.Header.Format, Format)
+	}
+	latest, err := db.LatestMigration()
+	if err != nil {
+		return nil, sum, err
+	}
+	if sum.Header.Migration > latest {
+		return nil, sum, fmt.Errorf("dbcopy: the backup is of schema %d, newer than this Hearth's %d: restore with the release that made it", sum.Header.Migration, latest)
+	}
+	if err := db.MigrateTo(ctx, pool, sum.Header.Migration); err != nil {
+		return nil, sum, fmt.Errorf("dbcopy: schema %d: %w", sum.Header.Migration, err)
+	}
+	return fr, sum, nil
+}
+
+// LoadTables restores only the named tables of a stream into pool's empty
+// database, at the schema the stream was taken at: for reading some rows
+// back (one person's calendars and contacts, internal/backup), never for
+// running Hearth on. The other tables' data is read past; the foreign
+// keys are dropped and stay so (most tables they point at are not
+// there), the tables' triggers stay off and no later migration runs, so a
+// reader names the columns it reads. Each loaded table's row count and
+// checksum are checked as Load checks them.
+func LoadTables(ctx context.Context, pool *pgxpool.Pool, r io.Reader, names ...string) (Summary, error) {
+	fr, sum, err := begin(ctx, pool, r)
+	if err != nil {
+		return sum, err
+	}
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		return loadSome(ctx, tx, fr, &sum, names)
+	})
+	return sum, err
+}
+
+// loadSome is LoadTables' transaction.
+func loadSome(ctx context.Context, tx pgx.Tx, fr *frameReader, sum *Summary, names []string) error {
+	tables, err := listTables(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if _, err := dropForeignKeys(ctx, tx); err != nil {
+		return err
+	}
+	want := map[string]Table{}
+	for _, n := range names {
+		for _, t := range tables {
+			if t.Name == n {
+				want[n] = t
+			}
+		}
+		if _, ok := want[n]; !ok {
+			return fmt.Errorf("dbcopy: schema %d has no table %s", sum.Header.Migration, n)
+		}
+		if _, err := tx.Exec(ctx, "ALTER TABLE "+n+" DISABLE TRIGGER USER"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "TRUNCATE "+n); err != nil {
+			return err
+		}
+	}
+	for {
+		kind, body, err := fr.next()
+		if err != nil {
+			return err
+		}
+		switch kind {
+		case frameTable:
+			var t Table
+			if err := json.Unmarshal(body, &t); err != nil {
+				return err
+			}
+			here, ok := want[t.Name]
+			if !ok {
+				if _, err := io.Copy(io.Discard, fr.dataReader()); err != nil {
+					return err
+				}
+				if err := fr.expectJSON(frameTableEnd, new(Table)); err != nil {
+					return err
+				}
+				continue
+			}
+			if strings.Join(here.Columns, ",") != strings.Join(t.Columns, ",") {
+				return fmt.Errorf("dbcopy: %s: columns differ from schema %d", t.Name, sum.Header.Migration)
+			}
+			got, err := copyIn(ctx, tx, fr, t)
+			if err != nil {
+				return err
+			}
+			sum.Tables = append(sum.Tables, got)
+			delete(want, t.Name)
+		case frameSequences:
+			// Not needed to read rows back.
+		case frameEnd:
+			if len(want) > 0 {
+				missing := make([]string, 0, len(want))
+				for k := range want {
+					missing = append(missing, k)
+				}
+				return fmt.Errorf("dbcopy: the backup lacks tables %s", strings.Join(missing, ", "))
+			}
+			return nil
+		default:
+			return fmt.Errorf("dbcopy: unexpected frame %q", kind)
+		}
+	}
 }
 
 // load is Load's transaction: switches off, copies, switches back on.
