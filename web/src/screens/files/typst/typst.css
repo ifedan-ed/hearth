@@ -59,3 +59,7 @@
 .pub-stage .ty-public { width: min(1000px, 100%); }
 .pub-viewer-body .ty-public { width: min(1000px, 100%); height: 100%; align-self: stretch; }
 .ty-zoom .icon-btn { color: var(--text); }
+
+/* In a native app's web view the bar has no name (the app's bar has it):
+   its tools sit at the end, where the name would have pushed them. */
+.ty-app-bar { justify-content: flex-end; }
