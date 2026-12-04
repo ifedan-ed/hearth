@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"hearth/internal/copilot/tool"
+	"hearth/internal/extract"
 )
 
 // chart_data: a chart drawn from a table in the person's files (CSV or
@@ -47,7 +48,7 @@ const (
 // dataCharts are the figure types drawn from a table.
 var dataCharts = []string{"bar_chart", "line_chart", "area_chart", "scatter_chart"}
 
-var chartDataParams = `{"type":"object","properties":{"path":{"type":"string","description":"A .csv or .tsv file"},` +
+var chartDataParams = `{"type":"object","properties":{"path":{"type":"string","description":"A .csv, .tsv, .xlsx or .ods file"},"sheet":{"type":"string","description":"A workbook's sheet, by name or number (the first with data by default)"},` +
 	`"type":{"type":"string","enum":["bar_chart","line_chart","area_chart","scatter_chart"]},` +
 	`"x":{"type":"string","description":"The column along the bottom: categories for a bar chart, numbers otherwise"},` +
 	`"y":{"type":"array","items":{"type":"string"},"maxItems":6,"description":"The columns of numbers drawn (not needed to count rows)"},` +
@@ -59,7 +60,7 @@ func (m module) chartData() *tool.Tool {
 	return &tool.Tool{
 		Name:  "chart_data",
 		Title: "Chart a table",
-		Description: "Draw a chart from a table in the person's files (CSV or TSV): Hearth reads the numbers itself, so give columns, never values. " +
+		Description: "Draw a chart from a table in the person's files (CSV, TSV, or an Excel or OpenDocument spreadsheet's sheet): Hearth reads the numbers itself, so give columns, never values. " +
 			"Bar charts take categories in x; line, area and scatter charts numbers. Rows with the same x are combined (sum, mean; count for bars). " +
 			"read_file first if the column names are not known.",
 		Params: chartDataParams,
@@ -86,8 +87,8 @@ func (m module) chartData() *tool.Tool {
 				return tool.Result{}, tool.Refuse(n.Path + " is a folder")
 			}
 			ext := strings.ToLower(path.Ext(n.Name))
-			if ext != ".csv" && ext != ".tsv" && ext != ".txt" {
-				return tool.Result{}, tool.Refuse(n.Name + " is not a CSV or TSV table; for a spreadsheet, read_file it and give its values to draw_figure")
+			if !slices.Contains(tableExts, ext) {
+				return tool.Result{}, tool.Refuse(n.Name + " is not a table this reads (CSV, TSV, .xlsx, .xlsm, .ods); for another file, read_file it and give its values to draw_figure")
 			}
 			if n.Size > maxTableBytes {
 				return tool.Result{}, tool.Refuse(fmt.Sprintf("%s is larger than the %d MB a chart reads", n.Name, maxTableBytes>>20))
@@ -101,7 +102,7 @@ func (m module) chartData() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			t, err := readTable(data, ext)
+			t, err := tableOf(n.Name, ext, c.Args.Str("sheet"), data)
 			if err != nil {
 				return tool.Result{}, tool.Refuse(n.Name + ": " + err.Error())
 			}
@@ -135,6 +136,64 @@ func (m module) chartData() *tool.Tool {
 				Note: "drawn", View: v}, nil
 		},
 	}
+}
+
+// tableExts are the files chart_data reads: text tables, and workbooks
+// read through extract.Grids (each value in its column).
+var tableExts = []string{".csv", ".tsv", ".txt", ".xlsx", ".xlsm", ".ods"}
+
+// tableOf reads a file's table: a workbook's sheet (by name or number,
+// else the first with a header and a row), or a CSV or TSV.
+func tableOf(name, ext, sheet string, data []byte) (table, error) {
+	switch ext {
+	case ".xlsx", ".xlsm", ".ods":
+	default:
+		return readTable(data, ext)
+	}
+	grids, err := extract.Grids(name, data)
+	if err != nil {
+		return table{}, errors.New("the workbook could not be read")
+	}
+	var names []string
+	for i, g := range grids {
+		names = append(names, g.Name)
+		match := sheet == "" || strings.EqualFold(strings.TrimSpace(sheet), g.Name) || sheet == strconv.Itoa(i+1)
+		if !match {
+			continue
+		}
+		if t, ok := gridTable(g.Rows); ok {
+			return t, nil
+		}
+		if sheet != "" {
+			return table{}, fmt.Errorf("the sheet %q has no header with rows under it", g.Name)
+		}
+	}
+	if sheet != "" {
+		return table{}, fmt.Errorf("there is no sheet %q; the sheets are: %s", sheet, strings.Join(names, ", "))
+	}
+	return table{}, errors.New("no sheet has a header with rows under it")
+}
+
+// gridTable is a sheet's table: its first row with anything in it is the
+// header, the rows after it (empty ones left out) the data, each as long
+// as the header.
+func gridTable(rows [][]string) (table, bool) {
+	var t table
+	for _, r := range rows {
+		if strings.TrimSpace(strings.Join(r, "")) == "" {
+			continue
+		}
+		if t.head == nil {
+			for _, c := range r {
+				t.head = append(t.head, strings.TrimSpace(c))
+			}
+			continue
+		}
+		row := make([]string, len(t.head))
+		copy(row, r)
+		t.rows = append(t.rows, row)
+	}
+	return t, t.head != nil && len(t.rows) > 0
 }
 
 // table is a table read from a file: its header and its rows, every row

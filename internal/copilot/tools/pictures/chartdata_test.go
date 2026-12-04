@@ -1,6 +1,8 @@
 package pictures
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -129,4 +131,60 @@ func equalJSON(a, b any) bool {
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)
 	return string(x) == string(y)
+}
+
+// workbook is a small .xlsx: one sheet, its cells at their references.
+func workbook(t *testing.T, sheet string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for name, body := range map[string]string{
+		"xl/workbook.xml":      `<workbook><sheets><sheet name="Notes"/><sheet name="Sales"/></sheets></workbook>`,
+		"xl/sharedStrings.xml": `<sst><si><t>Region</t></si><si><t>Sales</t></si><si><t>North</t></si><si><t>South</t></si><si><t>Units</t></si></sst>`,
+		"xl/worksheets/sheet1.xml": `<worksheet><sheetData></sheetData></worksheet>`,
+		"xl/worksheets/sheet2.xml": sheet,
+	} {
+		f, err := w.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = f.Write([]byte(body))
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// TestChartFromWorkbook: a sheet of an .xlsx is a table with its values
+// in their columns (an empty cell in the middle does not move the rest),
+// the first sheet with data by default, a sheet named or numbered, and
+// one that is not there refused with the sheets' names.
+func TestChartFromWorkbook(t *testing.T) {
+	book := workbook(t, `<worksheet><sheetData>`+
+		`<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>4</v></c><c r="C1" t="s"><v>1</v></c></row>`+
+		`<row r="2"><c r="A2" t="s"><v>2</v></c><c r="C2"><v>1200</v></c></row>`+
+		`<row r="3"><c r="A3" t="s"><v>3</v></c><c r="B3"><v>8</v></c><c r="C3"><v>800</v></c></row>`+
+		`<row r="5"><c r="A5" t="s"><v>2</v></c><c r="B5"><v>5</v></c><c r="C5"><v>1500</v></c></row>`+
+		`</sheetData></worksheet>`)
+	for _, sheet := range []string{"", "Sales", "sales", "2"} {
+		tb, err := tableOf("s.xlsx", ".xlsx", sheet, book)
+		if err != nil {
+			t.Fatalf("sheet %q: %v", sheet, err)
+		}
+		ch, err := tb.chart("bar_chart", "Region", []string{"Sales"}, "sum", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ch.spec["series"].([]map[string]any)[0]["values"]; !equalJSON(got, []float64{2700, 800}) {
+			t.Fatalf("sheet %q: sales %v (a value took its neighbour's column?)", sheet, got)
+		}
+		draws(t, "bar_chart", ch)
+	}
+	if _, err := tableOf("s.xlsx", ".xlsx", "Costs", book); err == nil || !strings.Contains(err.Error(), "Notes, Sales") {
+		t.Fatalf("missing sheet: %v", err)
+	}
+	if _, err := tableOf("s.xlsx", ".xlsx", "Notes", book); err == nil {
+		t.Fatal("an empty sheet read as a table")
+	}
 }

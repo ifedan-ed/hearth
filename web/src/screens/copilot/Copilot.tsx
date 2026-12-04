@@ -60,7 +60,10 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
     was.current = writing
   }, [writing, bump])
 
-  const page = useCallback(() => ({ page: registry.describe('/copilot', boot) }), [registry, boot])
+  // /copilot?folder=N: a new chat in that folder (a folder's New chat),
+  // which its project's instructions and files reach from the first
+  // question.
+  const page = useCallback(() => ({ page: registry.describe('/copilot', boot), folder: Number(new URLSearchParams(location.search).get('folder')) || undefined }), [registry, boot])
   // /copilot?ask=...: a question to start from (Home's "Summarise my
   // day"), put in the field for the person to send or change, never sent
   // by itself: a link must not spend a person's model use. The address

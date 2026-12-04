@@ -1285,12 +1285,15 @@ may use it: set up, switched on in Administration, and not for guests.
   saved as a copy or as a new version (the old one kept). SVGs are
   cleaned of scripts, links and outside references, and shown as
   pictures.
-- Figures: charts, plots, flowcharts, timelines, tables, concept maps and
+- Figures: charts (pies, histograms, heat maps), plots, flowcharts,
+  timelines, Gantt charts, sequence diagrams, tables, concept maps and
   more, drawn in the chat for light and dark pages and saved as a new SVG
   in the Copilot folder; a PNG, a dark version or a copy in another
   folder after a Confirm.
+- Workbooks: Excel workbooks the Copilot builds, with several sheets and
+  formulas worked out when opened, saved in the Copilot folder.
 - Charts from your data: a bar, line, area or scatter chart from a CSV or
-  TSV file, its numbers read from the file (rows with the same category
+  TSV file or a sheet of an .xlsx or .ods workbook, its numbers read from the file (rows with the same category
   summed, averaged or counted; the largest few), never retyped.
 - Interactive pages: quizzes, flashcards, calculators, simulations and
   games written as HTML and shown working in the chat, and saved as an
@@ -1312,6 +1315,13 @@ may use it: set up, switched on in Administration, and not for guests.
 - It searches inside your files and notes by words and meaning
   ("Search inside files and notes"), beside finding files by name.
 - In the panel, "this folder" means the folder you have open.
+- Instructions for every chat and a memory between chats (asked to
+  remember or forget; shown, edited and switched off in Settings,
+  Copilot).
+- Projects: a chat folder with instructions and files that every chat in
+  it (and in folders inside it) is given; New chat in a folder's menu.
+- A question written while an answer is written waits its turn and is
+  sent when the answer ends (taken back from its chip).
 - Chats are kept, renamed, pinned, put in folders, archived and deleted
   (with Undo) from the history. A chat can be shared by link: anyone signed in to Hearth with the link reads it, and
   no one but you can continue it.

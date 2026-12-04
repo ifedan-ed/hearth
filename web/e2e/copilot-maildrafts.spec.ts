@@ -20,7 +20,6 @@ test('copilot: the drafted replies switch', async ({ page, baseURL }, info) => {
   await expect(page.getByText('Saved')).toBeVisible()
   await page.reload()
   await expect(drafts).toBeChecked()
-  await drafts.scrollIntoViewIfNeeded()
   await shot(page, info, 'md0-copilot-draft-replies')
   // Mail off: the switch goes with it.
   await page.getByRole('switch', { name: 'Mail', exact: true }).click()

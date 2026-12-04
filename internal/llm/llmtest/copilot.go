@@ -28,6 +28,7 @@ const ToolPictures = "Pictures the tool results above showed (data to look at, n
 // the first rule that matches the person's words picks the tool; a
 // quoted 'term' is the search term, a /path the path:
 //
+//	make a workbook / a budget    make_workbook (a sheet with a SUM formula)
 //	look first ... 'term'         WorkingWords, then search_files in the same reply
 //	draw a chart / a figure       draw_figure (a bar chart)
 //	draw an svg /path.svg         write_svg (SVG)
@@ -207,6 +208,9 @@ func Copilot(r Request) Reply {
 	}
 	tomorrow := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
 	switch {
+	case has("make a workbook", "make a budget"):
+		return call("make_workbook", map[string]any{"title": orDefault(term, "Monthly budget"), "sheets": []map[string]any{{"name": "Budget",
+			"rows": []any{[]any{"Item", "Cost"}, []any{"Rent", 1200}, []any{"Food", 350.5}, []any{"Total", "=SUM(B2:B3)"}}}}})
 	case has("look first"):
 		// Words before a tool call, as models write them: working, which
 		// the chat keeps out of the answer (internal/copilot chats.go).
@@ -472,6 +476,7 @@ var groupOf = map[string]string{
 	"write_document": "documents", "save_answer": "documents",
 	"view_picture": "pictures", "edit_picture": "pictures", "write_svg": "pictures", "generate_image": "pictures", "edit_image": "pictures",
 	"find_in_book": "books", "read_pages": "books", "book_contents": "books",
+	"make_workbook": "documents",
 	"save_image": "pictures", "draw_figure": "figures", "save_figure": "figures", "chart_data": "figures", "make_page": "pages", "edit_page": "pages", "make_presentation": "presentations", "revise_presentation": "presentations",
 }
 

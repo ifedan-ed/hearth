@@ -2,8 +2,11 @@ package copilot
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -11,6 +14,7 @@ import (
 	"hearth/internal/copilot/tool"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/files"
 )
 
 // Folders for chats: a person's own, nested, in an order they choose.
@@ -25,6 +29,10 @@ type ChatFolder struct {
 	Name     string    `json:"name"`
 	Position int       `json:"position"`
 	Updated  time.Time `json:"updatedAt"`
+	// Instructions and Files make it a project: every chat in it (or in a
+	// folder inside it) is told them (context.go).
+	Instructions string        `json:"instructions,omitempty"`
+	Files        []ProjectFile `json:"files,omitempty"`
 }
 
 // FolderChange is a folder's new name, place and position; nil keeps it.
@@ -39,10 +47,66 @@ var (
 	errFolderName = fault.Invalid("bad_name", "A folder needs a name")
 	errFolderLoop = fault.Invalid("folder_loop", "A folder cannot go inside itself")
 	errFolderDup  = fault.Conflict("folder_exists", "A folder of that name is already there")
+	errProjectBig = fault.Invalid("project_large", "A project's instructions hold at most 4,000 characters")
+	errProjectMax = fault.Invalid("project_files", "A project holds at most 50 files")
+	errProjectE2E = fault.New(403, "encrypted", "A file in a folder encrypted end to end cannot be part of a project: the Copilot cannot read it")
 )
 
+// maxProjectFiles bounds a project's files: their names ride on every
+// turn of its chats.
+const maxProjectFiles = 50
+
+// SetProject makes a folder a project, or changes one: its instructions
+// and its files, by id, each one the person can open (looked up as them;
+// one in an encrypted folder refused, as the Copilot cannot read it), kept
+// with its name and path as they are now. Empty instructions and no files
+// make it an ordinary folder again.
+func (s *Service) SetProject(ctx context.Context, p Person, id int64, instructions string, ids []int64) (ChatFolder, error) {
+	if _, err := s.folderOf(ctx, p.ID, id); err != nil {
+		return ChatFolder{}, err
+	}
+	instructions = strings.TrimSpace(instructions)
+	if utf8.RuneCountInString(instructions) > MaxContextText {
+		return ChatFolder{}, errProjectBig
+	}
+	if len(ids) > maxProjectFiles {
+		return ChatFolder{}, errProjectMax
+	}
+	list := []ProjectFile{}
+	seen := map[int64]bool{}
+	for _, fid := range ids {
+		if seen[fid] {
+			continue
+		}
+		seen[fid] = true
+		path, e, err := s.files.PathOfID(ctx, p.Files, fid)
+		if err != nil {
+			return ChatFolder{}, err
+		}
+		if c, err := s.files.CryptOf(ctx, p.Files, path); err != nil {
+			return ChatFolder{}, err
+		} else if c != nil && c.Mode == files.CryptE2EE {
+			return ChatFolder{}, errProjectE2E
+		}
+		list = append(list, ProjectFile{ID: fid, Name: e.Name, Path: path})
+	}
+	raw, err := json.Marshal(list)
+	if err != nil {
+		return ChatFolder{}, err
+	}
+	r, err := s.q.SetCopilotFolderProject(ctx, store.SetCopilotFolderProjectParams{ID: id, UserID: p.ID, Instructions: instructions, Files: raw})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ChatFolder{}, errNoFolder
+	}
+	if err != nil {
+		return ChatFolder{}, err
+	}
+	return folderOf(r), nil
+}
+
 func folderOf(r store.CopilotFolder) ChatFolder {
-	f := ChatFolder{ID: r.ID, Name: r.Name, Position: int(r.Position), Updated: r.UpdatedAt}
+	f := ChatFolder{ID: r.ID, Name: r.Name, Position: int(r.Position), Updated: r.UpdatedAt, Instructions: r.Instructions}
+	_ = json.Unmarshal(r.Files, &f.Files)
 	if r.ParentID != nil {
 		f.Parent = *r.ParentID
 	}

@@ -28,6 +28,10 @@ You can open the Copilot in two ways:
 The answer is written as it comes, already formatted. Click Stop (or
 press Esc) to end it early; what was written so far is kept.
 
+You can write your next question while an answer is being written. Send
+puts it in a queue, shown above the field, and it is sent as soon as the
+answer ends. Click the cross on it to take it back.
+
 General questions are answered from the model's own knowledge. Your own
 files, mail and the rest are used only when the question is about them,
 for example "my files", "this folder", a file you name or attach, or
@@ -122,15 +126,19 @@ out.
   appears within seconds, then each slide. Ask for changes in the chat
   ("make slide 4 a timeline", "take out slide 6"). Click Save to Files,
   then Open in Office, or Download.
+- Workbooks: "make a budget for my trip as a spreadsheet" makes an Excel
+  workbook with sheets and formulas and saves it in your Copilot folder.
 - Reports: "write a report on ..." makes a Word document with numbered
   headings, tables, figures and references.
 - Infographics: "make an infographic of ..." makes a poster you can save
   as a PNG.
-- Figures: charts, flowcharts, timelines and concept maps are drawn in
-  the chat and saved as SVG files in your Copilot folder. Ask for a PNG
+- Figures: charts (pies, histograms and heat maps among them),
+  flowcharts, timelines, Gantt charts, sequence diagrams and concept maps
+  are drawn in the chat and saved as SVG files in your Copilot folder. Ask for a PNG
   or another folder, and confirm.
 - Charts from your data: "chart sales by region from /Reports/sales.csv"
-  draws a chart from a CSV or TSV file and saves it as an SVG file in
+  draws a chart from a CSV or TSV file, or from a sheet of an Excel or
+  OpenDocument spreadsheet ("from the Sales sheet of budget.xlsx") and saves it as an SVG file in
   your Copilot folder. The numbers are read from the file itself; rows
   with the same category can be summed, averaged or counted.
 - Interactive pages: "make a quiz on ...", "make a loan calculator" or
@@ -205,6 +213,31 @@ looks through your own questions and answers.
 Share link makes a link that anyone signed in to your Hearth can read.
 Nobody else can continue the chat. Choose Stop sharing to end it.
 
+## Working in projects
+
+A chat folder can be a project: instructions and files that every chat
+in it is given, such as "Use metric units" and your garden plan.
+
+1. In the history, open a folder's menu and choose Project.
+2. Write the instructions, and click Add files to choose files.
+3. Click Save.
+
+To start a chat in the project, choose New chat in the folder's menu.
+Chats in a folder inside the project are given its instructions too.
+The Copilot reads a project file when a question needs it.
+
+> Note: A file in a folder encrypted end to end cannot be added to a
+> project, because the Copilot cannot read it.
+
+## Instructions and memory
+
+Your instructions are given to the Copilot in every chat, such as the
+language to answer in or what you do.
+
+The Copilot can also remember things between chats. Ask it to remember
+something ("remember that I prefer short answers") or to forget it. Its
+memory is shown in Settings > Copilot, where you can change or empty it.
+
 ## Changing your Copilot settings
 
 Go to Settings > Copilot:
@@ -214,6 +247,10 @@ Go to Settings > Copilot:
   offers one.
 - Web search: on or off for you.
 - Show steps: Summary, Listed or Hidden.
+- Instructions: what the Copilot should know or do in every chat. Click
+  Save to keep them.
+- Use memory: whether the Copilot remembers things between chats.
+  Memory: what it remembers; change it and click Save, or empty it.
 - Read answers aloud and Voice: the voice for Read aloud.
 - Uses: whether the Copilot may use your Mail, Files, Calendar, contacts
   and tasks, and Notes. Each is on until you switch it off.

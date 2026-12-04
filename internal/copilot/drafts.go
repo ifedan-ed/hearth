@@ -114,7 +114,7 @@ func (s *Service) DraftReply(ctx context.Context, raw json.RawMessage) error {
 	if name == "" {
 		name = u.Username
 	}
-	cfg, err := s.turnSettings(ctx, Person{ID: u.ID, Username: u.Username, Name: name}, "")
+	cfg, err := s.turnSettings(ctx, Person{ID: u.ID, Username: u.Username, Name: name}, "", 0, 0)
 	if errors.Is(err, ErrOff) || (err == nil && !cfg.draftReplies) {
 		return nil
 	}

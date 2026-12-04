@@ -321,6 +321,16 @@ type copilotFolderPath struct {
 	Folder int64 `path:"folder"`
 }
 
+// copilotFolderProjectInput is a folder's project: its instructions and
+// its files by id (empty both: an ordinary folder again).
+type copilotFolderProjectInput struct {
+	Folder int64 `path:"folder"`
+	Body   struct {
+		Instructions string  `json:"instructions" maxLength:"4000"`
+		Files        []int64 `json:"files" maxItems:"50"`
+	}
+}
+
 type copilotFolderChangeInput struct {
 	Folder int64 `path:"folder"`
 	Body   struct {
@@ -814,6 +824,11 @@ func (s *Server) registerCopilot() {
 	register(s, op("copilot-folder-change", http.MethodPatch, "/copilot/folders/{folder}", "Rename, move or reorder a chat folder"), CopilotFolder,
 		func(ctx context.Context, in *copilotFolderChangeInput) (*copilotFolderOutput, error) {
 			f, err := s.copilot.ChangeFolder(ctx, principal(ctx).User.ID, in.Folder, copilot.FolderChange{Name: in.Body.Name, Parent: in.Body.Parent, Position: in.Body.Position})
+			return &copilotFolderOutput{Body: f}, err
+		})
+	register(s, op("copilot-folder-project", http.MethodPut, "/copilot/folders/{folder}/project", "Make a chat folder a project: instructions and files every chat in it is told"), CopilotFolder,
+		func(ctx context.Context, in *copilotFolderProjectInput) (*copilotFolderOutput, error) {
+			f, err := s.copilot.SetProject(ctx, cuser(principal(ctx)), in.Folder, in.Body.Instructions, in.Body.Files)
 			return &copilotFolderOutput{Body: f}, err
 		})
 	register(s, huma.Operation{OperationID: "copilot-folder-delete", Method: http.MethodDelete, Path: "/copilot/folders/{folder}", Tags: tags,

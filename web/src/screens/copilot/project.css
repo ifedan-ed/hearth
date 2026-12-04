@@ -1,0 +1,7 @@
+/* A chat folder's project (HistoryDialogs.tsx, Project): the
+   instructions in the person's own type, the files as a quiet list whose
+   names never push the remove button out of the dialog. */
+.cp-project-text textarea { font-family: inherit; font-size: inherit; }
+.cp-project-files { display: flex; flex-direction: column; gap: 2px; }
+.cp-project-files li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cp-project-file { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

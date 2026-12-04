@@ -84,6 +84,16 @@ export function Personal() {
           <option value="hidden">Hidden</option>
         </select>
       </label>
+      <TextSetting id="cp-instructions" label="Instructions" value={d.instructions} busy={save.busy}
+        placeholder="Answer in British English. I teach maths in Lagos." onSave={(v) => run({ instructions: v })} />
+      <div className="setting">
+        <span className="setting-label"><strong>Use memory</strong></span>
+        <Switch checked={d.memoryOn} onChange={(v) => run({ memoryOn: v })} label="Use memory" />
+      </div>
+      {d.memoryOn && (
+        <TextSetting id="cp-memory" label="Memory" value={d.memory} busy={save.busy} placeholder="Nothing remembered yet"
+          onSave={(v) => run({ memory: v })} />
+      )}
       {voices.data && (
         <VoiceChoice ids="copilot" modelLabel="Read answers aloud" voiceLabel="Voice" models={voices.data}
           model={d.voiceModel === 'reader' ? 'instance' : d.voiceModel} voice={d.voice} busy={save.busy} instance="My Reader voice"
@@ -110,6 +120,33 @@ export function Personal() {
 }
 
 type Change = Schemas['CopilotChange']
+
+/**
+ * TextSetting is a person's text the Copilot reads every turn (their
+ * instructions, its memory of them): a box of at most 4,000 characters
+ * and Save, enabled once it differs from what is saved; an emptied box
+ * saved clears it.
+ */
+function TextSetting({ id, label, value, placeholder, busy, onSave }: {
+  id: string; label: string; value: string; placeholder: string; busy: boolean; onSave: (v: string) => void
+}) {
+  const [text, setText] = useState(value)
+  const [was, setWas] = useState(value)
+  // A save (or another tab's) brings a new value: the box follows it.
+  if (value !== was) {
+    setWas(value)
+    setText(value)
+  }
+  return (
+    <div className="field cp-text-setting">
+      <label htmlFor={id}>{label}</label>
+      <textarea id={id} rows={4} maxLength={4000} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} />
+      <div className="actions">
+        <button type="button" className="btn btn-secondary" disabled={busy || text.trim() === value.trim()} onClick={() => onSave(text)}>Save</button>
+      </div>
+    </div>
+  )
+}
 
 // access are the person's areas the Copilot may reach, each its switch.
 const access: ['mail' | 'files' | 'calendar' | 'notes', string][] = [
