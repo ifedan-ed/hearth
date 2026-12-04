@@ -132,12 +132,10 @@ test('an end-to-end folder shared between two people', async ({ page, browser, b
   await expect(d.getByRole('listitem').filter({ hasText: 'Finn Friend' })).toBeVisible({ timeout: 20_000 })
   await expect(d.getByRole('button', { name: 'Link', exact: true })).toHaveCount(0)
 
-  // The friend adds it to their files from Shared (a share is listed
-  // there until added, step S6), opens it (after unlocking in this tab)
-  // and downloads it.
+  // The friend finds it in their files at once (listed under Shared with
+  // its place), opens it (after unlocking in this tab) and downloads it.
   await fp.goto('/files/shared')
   const withYou = fp.getByRole('list', { name: 'Shared with you' }).getByRole('listitem').filter({ hasText: 'Vault' })
-  await withYou.getByRole('button', { name: 'Add to My files' }).click()
   await expect(withYou.getByRole('button', { name: 'Add to My files' })).toHaveCount(0)
   await withYou.getByRole('button', { name: 'Vault' }).click()
   await expect(fp).toHaveURL(/\/files\/all\/Vault/)

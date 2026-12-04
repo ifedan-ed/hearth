@@ -2169,7 +2169,10 @@ SELECT s.id, s.owner_id, s.file_id, s.share_type, s.permissions, s.created_at, s
        -- Whose files these are (a reshare's maker is not): the person
        -- whose quota the writes count against, for the sync API's owner.
        coalesce(so.username, '')::text AS storage_owner_name, coalesce(so.display_name, '')::text AS storage_owner_display,
-       m.path AS mount_path, coalesce(m.hidden, false) AS hidden
+       m.path AS mount_path, coalesce(m.hidden, false) AS hidden,
+       -- The recipient keeps shares waiting until they add them
+       -- (share_prefs); the same for every row, worked out once.
+       coalesce((SELECT p.add_manually FROM share_prefs p WHERE p.user_id = $1::bigint), false)::boolean AS add_manually
 FROM (SELECT x.id FROM shares x WHERE x.with_user_id = $1::bigint
       UNION SELECT x.id FROM shares x JOIN group_members gm ON gm.group_id = x.with_group_id WHERE gm.user_id = $1::bigint
       UNION SELECT x.id FROM shares x JOIN team_members tm ON tm.team_id = x.with_team_id WHERE tm.user_id = $1::bigint) r
@@ -2205,6 +2208,7 @@ type SharesForUserRow struct {
 	StorageOwnerDisplay string
 	MountPath           *string
 	Hidden              bool
+	AddManually         bool
 }
 
 // -------------------------------------------------------------- mounts --
@@ -2249,6 +2253,7 @@ func (q *Queries) SharesForUser(ctx context.Context, userID int64) ([]SharesForU
 			&i.StorageOwnerDisplay,
 			&i.MountPath,
 			&i.Hidden,
+			&i.AddManually,
 		); err != nil {
 			return nil, err
 		}

@@ -269,12 +269,13 @@ How it fits together ([architecture](docs/architecture.md)):
   can still be sent by mail on its own.
 - Shared, in three tabs: what others share with you, what you share
   with people, and your links, each with Remove. Something new shared
-  with you waits there until you add it to your files, where it then
-  syncs. It never hides something of your own with the same name: it
-  arrives as "Team (2)", and the same holds for a space's library and
-  an external storage. Before that it already opens from there, and search, the
-  Copilot, Recent and References find it, marked "Shared with you", as
-  Google Drive does. Lists mark shared
+  with you is in your files at once, where it syncs, as in Nextcloud;
+  in Settings, Files you can have each one wait under Shared until you
+  add it instead. It never hides something of your own with the same
+  name: it arrives as "Team (2)", and the same holds for a space's
+  library and an external storage. One that waits already opens from
+  Shared, and search, the Copilot, Recent and References find it,
+  marked "Shared with you", as Google Drive does. Lists mark shared
   items with a people mark, and a globe for those anyone with a link
   can open.
 - Public links: a password, an expiry date, a download limit, hidden

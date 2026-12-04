@@ -37,7 +37,7 @@ async function person(baseURL: string, name: string, layout: Layout) {
   const o = await api(baseURL, name + 'o', password)
   const sh = await o.call('POST', '/shares', { path: '/Minutes.txt', type: 'user', withId: u.id, permissions: 1 })
   await o.dispose()
-  // Added to her files (step S6), so it is among her recent files too.
+  // In her files (placed at once; settled here), so among her recent files too.
   await placeShare(baseURL, name, sh.id)
 }
 

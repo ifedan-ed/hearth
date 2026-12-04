@@ -126,6 +126,10 @@ type remoteSharesOutput struct {
 	}
 }
 
+type shareSettingsOutput struct{ Body shares.ShareSettings }
+
+type shareSettingsInput struct{ Body shares.ShareSettings }
+
 type remoteAnswerInput struct {
 	ID     int64  `path:"id"`
 	Answer string `path:"answer" enum:"accept,decline"`
@@ -167,6 +171,20 @@ func (s *Server) registerShares() {
 			out := &incomingOutput{}
 			out.Body.Shares = list
 			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "me-share-settings", Method: http.MethodGet, Path: "/me/share-settings", Tags: tags,
+		Summary: "How shares from others reach one's files"}, Member,
+		func(ctx context.Context, _ *empty) (*shareSettingsOutput, error) {
+			st, err := s.shares.SettingsOf(ctx, fuser(principal(ctx)))
+			return &shareSettingsOutput{Body: st}, err
+		})
+
+	register(s, huma.Operation{OperationID: "me-share-settings-set", Method: http.MethodPut, Path: "/me/share-settings", Tags: tags,
+		Summary: "Choose whether shares from others go into one's files at once"}, Member,
+		func(ctx context.Context, in *shareSettingsInput) (*shareSettingsOutput, error) {
+			st, err := s.shares.SetSettings(ctx, fuser(principal(ctx)), in.Body)
+			return &shareSettingsOutput{Body: st}, err
 		})
 
 	register(s, huma.Operation{OperationID: "share-place", Method: http.MethodPost, Path: "/shares/{id}/place", Tags: tags,

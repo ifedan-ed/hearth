@@ -16,6 +16,13 @@ import (
 // a share appeared before). A share already placed answers where it is; a
 // share removed from one's files (hidden) comes back.
 func (s *Service) PlaceShare(ctx context.Context, u User, shareID int64) (Node, error) {
+	// The table first: it places a share that goes into u's files at once
+	// (share_prefs), so the rows read next say where, and the share is not
+	// placed a second time beside itself.
+	mounts, err := s.mountsOf(ctx, u)
+	if err != nil {
+		return Node{}, err
+	}
 	q := store.New(s.pool)
 	rows, err := q.SharesForUser(ctx, u.ID)
 	if err != nil {
@@ -34,10 +41,6 @@ func (s *Service) PlaceShare(ctx context.Context, u User, shareID int64) (Node, 
 		if n, err := s.Stat(ctx, u, "/"+strings.Trim(*sh.MountPath, "/")); err == nil {
 			return n, nil
 		}
-	}
-	mounts, err := s.mountsOf(ctx, u)
-	if err != nil {
-		return Node{}, err
 	}
 	taken := takenPoints(mounts, nil)
 	// The first free name, judged and recorded under a hold of it, so a
