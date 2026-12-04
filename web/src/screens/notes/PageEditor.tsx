@@ -7,7 +7,7 @@
 // keystroke does not redraw the screen). Saving waits for a pause in
 // typing (1.5 s) and runs beside it; co-editing updates go out in
 // batches, one request at a time.
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { getSchema, type Editor } from '@tiptap/core'
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
 import Collaboration from '@tiptap/extension-collaboration'
@@ -27,6 +27,10 @@ import { extensionsFor, type PageCtx } from './extensions'
 import { emptyInkFile, newInkWidth } from './ink'
 import { napi, resolvePath, type DocJSON, type Page, type PageRef, type Viewer } from './napi'
 import SketchEditor from './SketchLoader'
+import { currentBoot } from '../../lib/boot'
+
+// Photos from the person's own Immich, inserted as pictures (when connected).
+const ImmichPicker = lazy(() => import('../immich/Picker').then((m) => ({ default: m.ImmichPicker })))
 
 const SAVE_AFTER = 1500
 
@@ -122,6 +126,7 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
   }, [])
   const [linkOpen, setLinkOpen] = useState(false)
   const [sketchNew, setSketchNew] = useState(false)
+  const [immich, setImmich] = useState(false)
   const bodyRef = useRef<HTMLDivElement>(null)
   const pictureInput = useRef<HTMLInputElement>(null)
 
@@ -257,7 +262,7 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
       toast('Could not add a drawing')
     }
   }
-  const addPictures = (files: FileList | null) => {
+  const addPictures = (files: FileList | File[] | null) => {
     if (!editor || !files) return
     for (const f of Array.from(files)) {
       void ctx.current.upload(f, f.name).then((src) => {
@@ -281,7 +286,7 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
         <button className="icon-btn" aria-label="Page actions" onClick={onMenu}><Icon name="more" /></button>
       </div>
       {editor && page.canEdit && (
-        <Toolbar editor={editor} onLink={() => setLinkOpen(true)} onPicture={() => pictureInput.current?.click()} onInk={() => void addInk()} onSketch={() => setSketchNew(true)}
+        <Toolbar editor={editor} onLink={() => setLinkOpen(true)} onPicture={() => pictureInput.current?.click()} onImmich={currentBoot()?.immich ? () => setImmich(true) : undefined} onInk={() => void addInk()} onSketch={() => setSketchNew(true)}
           dictate={<DictateButton target={bodyRef} makeTarget={() => new EditorTarget(editor)} />} />
       )}
       <input ref={pictureInput} type="file" multiple hidden onChange={(e) => { addPictures(e.target.files); e.target.value = '' }} />
@@ -294,6 +299,7 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
           <Backlinks refs={page.backlinks} />
         </div>
       </div>
+      {immich && <Suspense fallback={null}><ImmichPicker action="Insert" onClose={() => setImmich(false)} onPick={(files) => { setImmich(false); addPictures(files) }} /></Suspense>}
       {linkOpen && editor && <LinkDialog editor={editor} self={page.id} onClose={() => setLinkOpen(false)} />}
       {sketchNew && editor && (
         <SketchEditor create={async (png) => {
@@ -314,7 +320,7 @@ function insertBlock(editor: Editor, node: DocJSON) {
 
 type Btn = { icon: IconName; label: string; run: () => void; active?: boolean; key?: string }
 
-function Toolbar({ editor, onLink, onPicture, onInk, onSketch, dictate }: { editor: Editor; onLink: () => void; onPicture: () => void; onInk: () => void; onSketch: () => void; dictate: React.ReactNode }) {
+function Toolbar({ editor, onLink, onPicture, onImmich, onInk, onSketch, dictate }: { editor: Editor; onLink: () => void; onPicture: () => void; onImmich?: () => void; onInk: () => void; onSketch: () => void; dictate: React.ReactNode }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -347,6 +353,7 @@ function Toolbar({ editor, onLink, onPicture, onInk, onSketch, dictate }: { edit
     [
       { icon: 'link', label: 'Link to a page', run: onLink },
       { icon: 'picture', label: 'Picture or file', run: onPicture },
+      ...(onImmich ? [{ icon: 'photos' as const, label: 'From Immich', run: onImmich }] : []),
       { icon: 'ink', label: 'Ink (draw with a pen)', run: onInk },
       { icon: 'sketch', label: 'Sketch', run: onSketch },
     ],

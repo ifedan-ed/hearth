@@ -107,6 +107,7 @@ var commands = []struct {
 	{"signing", signingCommand},
 	{"notes", notesCommand},
 	{"dict", dictCommand},
+	{"immich", immichLinkCommand},
 	{"backup", backupCommand},
 	{"healthcheck", noArgs(healthcheck)},
 }

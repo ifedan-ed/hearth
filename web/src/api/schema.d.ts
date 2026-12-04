@@ -660,6 +660,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/immich": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Immich: the default address offered */
+        get: operations["admin-immich"];
+        /** Immich: set the default address (empty: none) */
+        put: operations["admin-immich-set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/index": {
         parameters: {
             query?: never;
@@ -2237,6 +2255,40 @@ export interface paths {
         put?: never;
         /** Confirm the password before security changes */
         post: operations["confirm-password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/confirm/passkey/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm it is you with one of your passkeys: start the prompt */
+        post: operations["confirm-passkey-begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/confirm/passkey/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm it is you with one of your passkeys: the passkey's answer */
+        post: operations["confirm-passkey-finish"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5166,6 +5218,161 @@ export interface paths {
         get: operations["home"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/immich": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The person's Immich connection */
+        get: operations["immich"];
+        /** Connect the person's Immich with their own API key */
+        put: operations["immich-connect"];
+        post?: never;
+        /** Forget the person's Immich connection and key */
+        delete: operations["immich-disconnect"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/immich/albums": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The person's albums */
+        get: operations["immich-albums"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/immich/assets/{asset}/original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A photo's original (a picked photo, attached or inserted) */
+        get: operations["immich-original"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/immich/assets/{asset}/picture/{size}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A photo's thumbnail or preview, cached */
+        get: operations["immich-picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/immich/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where a picture from Files is in Immich (by its checksum) */
+        get: operations["immich-find"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/immich/month": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One month's photos, as parallel arrays */
+        get: operations["immich-month"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/immich/months": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The library's months and their counts (or an album's) */
+        get: operations["immich-months"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/immich/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Immich's search by meaning */
+        get: operations["immich-search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/immich/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a picture or video from Files to Immich, as a new asset */
+        post: operations["immich-send"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8105,6 +8312,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/photos/mounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Show an external or network mount in the timeline, or leave it out */
+        put: operations["photos-mount"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/photos/settings": {
         parameters: {
             query?: never;
@@ -8112,7 +8336,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Photos settings: folders, switches, progress */
+        /** Photos settings: folders and progress */
         get: operations["photos-settings"];
         put?: never;
         post?: never;
@@ -8167,23 +8391,6 @@ export interface paths {
         put?: never;
         /** Read a folder again */
         post: operations["photos-source-rescan"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/photos/switches": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Face recognition and places, on or off */
-        put: operations["photos-switches"];
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -14546,6 +14753,7 @@ export interface components {
             home?: components["schemas"]["HomeBoot"];
             /** Format: int64 */
             idleMinutes?: number;
+            immich?: boolean;
             known?: string;
             mail?: components["schemas"]["MailBoot"];
             /** Format: int64 */
@@ -14553,7 +14761,6 @@ export interface components {
             office?: components["schemas"]["Capabilities"];
             pdf?: components["schemas"]["PDFBoot"];
             pending?: string[];
-            photos?: components["schemas"]["PhotosBoot"];
             pictures?: boolean;
             public?: components["schemas"]["PublicBoot"];
             quota?: components["schemas"]["Quota"];
@@ -14562,6 +14769,7 @@ export interface components {
             signedIn: boolean;
             sso?: components["schemas"]["SSOBoot"];
             theming?: components["schemas"]["Effective"];
+            timeline?: boolean;
             token?: string;
             twoFactorDue?: components["schemas"]["Due"];
             /** Format: int64 */
@@ -16194,6 +16402,12 @@ export interface components {
             /** @description The archive */
             path: string;
         };
+        FarMount: {
+            name: string;
+            offline?: boolean;
+            point: string;
+            shown: boolean;
+        };
         FavouriteInputBody: {
             on: boolean;
             path: string;
@@ -16758,6 +16972,65 @@ export interface components {
             public: string;
             recoveryWrap: string;
             sealedPrivate: string;
+        };
+        ImmichAdminInputBody: {
+            defaultUrl: string;
+        };
+        ImmichAdminOutputBody: {
+            cacheBytes: string;
+            defaultUrl: string;
+        };
+        ImmichAlbum: {
+            /** Format: int64 */
+            count: number;
+            cover?: string;
+            id: string;
+            name: string;
+            shared: boolean;
+        };
+        ImmichAlbumsOutputBody: {
+            albums: components["schemas"]["ImmichAlbum"][];
+        };
+        ImmichConnectInputBody: {
+            key: string;
+            url: string;
+        };
+        ImmichFileInputBody: {
+            /** Format: int64 */
+            file: number;
+        };
+        ImmichItems: {
+            duration: number[];
+            flags: number[];
+            hashes: string[];
+            ids: string[];
+            ratios: number[];
+            stack: number[];
+            taken: number[];
+        };
+        ImmichMonth: {
+            bucket: string;
+            /** Format: int64 */
+            count: number;
+        };
+        ImmichMonthsOutputBody: {
+            months: components["schemas"]["ImmichMonth"][];
+        };
+        ImmichPage: {
+            items: components["schemas"]["ImmichItems"];
+            /** Format: int64 */
+            next: number;
+        };
+        ImmichSentOutputBody: {
+            already: boolean;
+            url: string;
+        };
+        ImmichStatus: {
+            connected: boolean;
+            defaultUrl: string;
+            name?: string;
+            send: boolean;
+            url: string;
         };
         ImportColumn: {
             /** Format: int64 */
@@ -18956,6 +19229,9 @@ export interface components {
             lastUsedAt?: string;
             name: string;
         };
+        PasskeyConfirmBeginBody: {
+            options?: components["schemas"]["CredentialAssertion"];
+        };
         PasskeySigninBeginBody: {
             id: string;
             options: components["schemas"]["CredentialAssertion"];
@@ -19263,30 +19539,19 @@ export interface components {
             scannedAt?: string;
             state: string;
         };
+        PhotoMountInputBody: {
+            folder: string;
+            shown: boolean;
+        };
         PhotoSettingsOutputBody: {
             progress: components["schemas"]["IndexProgress"];
             sources: components["schemas"]["PhotoFolder"][];
-            switches: components["schemas"]["PhotoSwitches"];
         };
         PhotoSourceInputBody: {
             path: string;
         };
-        PhotoSwitches: {
-            faces: boolean;
-            facesOffered: boolean;
-            places: boolean;
-            placesOffered: boolean;
-        };
-        PhotoSwitchesInputBody: {
-            faces?: boolean;
-            places?: boolean;
-        };
         PhotoTrashOutputBody: {
             items: components["schemas"]["DeletedPhoto"][];
-        };
-        PhotosBoot: {
-            spine: components["schemas"]["TimelineSpine"];
-            window: components["schemas"]["TimelineWindow"];
         };
         PictureEditInputBody: {
             /** @description The version the editor opened (required for a new version) */
@@ -22749,6 +23014,8 @@ export interface components {
             count: number;
             counts: number[];
             days: number[];
+            first?: components["schemas"]["TimelineWindow"];
+            mounts?: components["schemas"]["FarMount"][];
             shapes: string;
             /** Format: int64 */
             version: number;
@@ -24685,6 +24952,68 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-immich": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImmichAdminOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-immich-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImmichAdminInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImmichAdminOutputBody"];
+                };
             };
             /** @description Error */
             default: {
@@ -28367,6 +28696,70 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PasswordInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Boot"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "confirm-passkey-begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyConfirmBeginBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "confirm-passkey-finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
             };
         };
         responses: {
@@ -34979,6 +35372,347 @@ export interface operations {
             };
         };
     };
+    immich: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImmichStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "immich-connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImmichConnectInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImmichStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "immich-disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "immich-albums": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImmichAlbumsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "immich-original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "immich-picture": {
+        parameters: {
+            query?: {
+                /** @description The asset's ThumbHash: with it the answer is cached for good */
+                v?: string;
+            };
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                asset: string;
+                size: "thumbnail" | "preview";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                    "image/webp": unknown;
+                };
+            };
+            /** @description Not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "immich-find": {
+        parameters: {
+            query: {
+                file: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImmichSentOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "immich-month": {
+        parameters: {
+            query: {
+                bucket: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImmichItems"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "immich-months": {
+        parameters: {
+            query?: {
+                album?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImmichMonthsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "immich-search": {
+        parameters: {
+            query: {
+                q: string;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImmichPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "immich-send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImmichFileInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImmichSentOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "index-search": {
         parameters: {
             query?: {
@@ -41439,7 +42173,10 @@ export interface operations {
     };
     "photos-hidden-timeline": {
         parameters: {
-            query?: never;
+            query?: {
+                folder?: string;
+                first?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -41469,6 +42206,7 @@ export interface operations {
     "photos-hidden-window": {
         parameters: {
             query?: {
+                folder?: string;
                 from?: number;
                 count?: number;
                 v?: number;
@@ -41487,6 +42225,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TimelineWindow"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "photos-mount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoMountInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -41619,41 +42388,12 @@ export interface operations {
             };
         };
     };
-    "photos-switches": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PhotoSwitchesInputBody"];
-            };
-        };
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     "photos-timeline": {
         parameters: {
             query?: {
                 view?: "" | "favourites" | "videos" | "archive";
+                folder?: string;
+                first?: boolean;
             };
             header?: never;
             path?: never;
@@ -41685,6 +42425,7 @@ export interface operations {
         parameters: {
             query?: {
                 view?: "" | "favourites" | "videos" | "archive";
+                folder?: string;
                 from?: number;
                 count?: number;
                 v?: number;

@@ -3,7 +3,8 @@
 // spreadsheet, presentation or text document and a new whiteboard (made
 // in the person's Talk folder, Talk/<chat>, shared with the chat's members
 // to edit and opened over the chat, so its way back is the chat:
-// opening.tsx), a thread, and the smart picker. Its own chunk, fetched
+// opening.tsx), photos from the person's own Immich (when connected), a
+// thread, and the smart picker. Its own chunk, fetched
 // when the + button is first pointed at or pressed; what each entry opens
 // is a chunk too.
 import { lazy, Suspense, useRef, useState } from 'react'
@@ -24,8 +25,9 @@ const NewSpreadsheet = lazy(() => import('../office/NewDocument').then((m) => ({
 const NewPresentation = lazy(() => import('../office/NewDocument').then((m) => ({ default: m.NewPresentation })))
 const NewMarkdown = lazy(() => import('../files/NewText').then((m) => ({ default: m.NewMarkdownFile })))
 const SmartPicker = lazy(() => import('./picker'))
+const ImmichPicker = lazy(() => import('../immich/Picker').then((m) => ({ default: m.ImmichPicker })))
 
-type Open = 'files' | 'document' | 'spreadsheet' | 'presentation' | 'text' | 'picker' | null
+type Open = 'files' | 'immich' | 'document' | 'spreadsheet' | 'presentation' | 'text' | 'picker' | null
 
 // PlusMenu opens above the + button, then whatever was chosen. onOpen
 // opens a file over the chat (RoomPane's opening.tsx).
@@ -48,7 +50,7 @@ export function PlusMenu({ anchor, room, onClose, onOpen, onThread, onGifs, thre
   }
   const choose = (what: Exclude<Open, null>) => () => {
     choosing.current = true
-    if (what === 'files' || what === 'picker') return setOpen(what)
+    if (what === 'files' || what === 'picker' || what === 'immich') return setOpen(what)
     void run(async () => {
       setFolder(await talkFolder(room.id))
       setOpen(what)
@@ -79,6 +81,7 @@ export function PlusMenu({ anchor, room, onClose, onOpen, onThread, onGifs, thre
   const actions: MenuAction[] = [
     { label: 'Upload from device', icon: 'upload', run: () => ((choosing.current = true), input.current?.click()) },
     { label: 'Share from Files', icon: 'files', run: choose('files') },
+    { label: 'From Immich', icon: 'photos', hidden: !currentBoot()?.immich, run: choose('immich') },
     'sep',
     { label: 'New document', icon: 'doc', hidden: !office, run: choose('document') },
     { label: 'New spreadsheet', icon: 'sheet', hidden: !office, run: choose('spreadsheet') },
@@ -102,6 +105,8 @@ export function PlusMenu({ anchor, room, onClose, onOpen, onThread, onGifs, thre
       <Suspense fallback={null}>
         {open === 'files' && <PickFiles title="Share from Files" action="Share" multiple accept={() => true} onClose={done}
           onPick={(items) => (onClose(), void run(async () => { for (const it of items) await shareIntoChat(room.id, it, thread) }))} />}
+        {open === 'immich' && <ImmichPicker action="Send" onClose={done}
+          onPick={(files) => { onClose(); for (const f of files) void run(() => sendDeviceFile(room.id, f, thread)) }} />}
         {open === 'document' && <NewDocument {...props} onDone={made} />}
         {open === 'spreadsheet' && <NewSpreadsheet {...props} onDone={made} />}
         {open === 'presentation' && <NewPresentation {...props} onDone={made} />}

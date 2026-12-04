@@ -27,9 +27,11 @@ import { DropOverlay } from '../../ui/dropzone'
 import { fromDrop, fromHandle, fromInput, type Source, type Uploader } from './uploads'
 import { captureDrop, pickFolder } from './dropcapture'
 import { useWidth, useWindow } from './virtual'
+import { immichApi, isMedia } from '../immich/api'
 
 // An end-to-end folder has its own view, loaded only when one is opened.
 const E2EEBrowser = lazy(() => import('./E2EEBrowser'))
+const FilesTimeline = lazy(() => import('../photos/FilesTimeline'))
 // Compress and Extract (archives/), loaded when one is chosen.
 const CompressDialog = lazy(() => import('./archives/Compress').then((m) => ({ default: m.CompressDialog })))
 const ExtractDialog = lazy(() => import('./archives/Extract').then((m) => ({ default: m.ExtractDialog })))
@@ -46,7 +48,14 @@ const usePhone = () => useMedia('(max-width: 720px)')
 const FOUND_MS = 1600
 
 type SortKey = 'name' | 'size' | 'mtime'
-type View = 'list' | 'grid'
+// timeline: the pictures and videos of the folder and its subfolders by
+// the date taken (photos/FilesTimeline, loaded when chosen).
+type View = 'list' | 'grid' | 'timeline'
+const VIEWS: { id: View; label: string; icon: 'listView' | 'gridView' | 'photos' }[] = [
+  { id: 'list', label: 'List', icon: 'listView' },
+  { id: 'grid', label: 'Grid', icon: 'gridView' },
+  { id: 'timeline', label: 'Timeline', icon: 'photos' },
+]
 
 function stored<T extends string>(key: string, fallback: T): T {
   try {
@@ -85,7 +94,22 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const [items, setItems] = useState<Item[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>(() => ({ key: stored('hearth-files-sort', 'name') as SortKey, asc: stored('hearth-files-asc', '1') === '1' }))
-  const [view, setView] = useState<View>(() => stored('hearth-files-view', 'list'))
+  // ?view=timeline (Photos' old addresses, a link) chooses the view and
+  // keeps it, as the switch does. Timeline only where the server offers
+  // it (not to guests, nor with the photo index off).
+  const views = useMemo(() => VIEWS.filter((v) => v.id !== 'timeline' || currentBoot()?.timeline), [])
+  const [view, setView] = useState<View>(() => {
+    const asked = new URLSearchParams(location.search).get('view') as View | null
+    if (asked && views.some((v) => v.id === asked)) {
+      store('hearth-files-view', asked)
+      const rest = new URLSearchParams(location.search)
+      rest.delete('view')
+      history.replaceState(history.state, '', location.pathname + (rest.size ? '?' + rest : ''))
+      return asked
+    }
+    const v = stored<View>('hearth-files-view', 'list')
+    return views.some((x) => x.id === v) ? v : 'list'
+  })
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; item: Item } | null>(null)
   const [viewing, setViewing] = useState<Item | null>(null)
   const registry = useRegistry()
@@ -284,7 +308,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     }
   }, [dir, load])
 
-  useUsable(items !== null)
+  // The Timeline view says so itself, when its first rows are laid out.
+  useUsable(items !== null && view !== 'timeline')
   useEffect(() => onReloadable(() => void reload()), [onReloadable, reload])
   // An upload into the folder on screen: its items answer what is already
   // here, without a request.
@@ -483,6 +508,10 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     { label: 'Download', icon: 'download', run: () => download(it.isDir ? urls.zip([it.path], it.name) : urls.content(it.path, true)) },
     { label: it.favourite ? 'Remove from favourites' : 'Add to favourites', icon: 'star', run: () => void favourite(it) },
     { label: 'Details', icon: 'info', run: () => setDetails(it) },
+    // A person's own Immich (Settings, Immich): a picture or video sent
+    // there as a new asset, or opened where Immich already has it.
+    { label: 'Send to Immich', icon: 'upload', hidden: !immich || it.isDir || !isMedia(it.mime), run: () => void sendToImmich(it) },
+    { label: 'Open in Immich', icon: 'openInNew', hidden: !immich || it.isDir || !isMedia(it.mime), run: () => void openInImmich(it) },
     // A file's own chat, when a module gives the file one (Talk).
     { label: 'Chat', icon: 'chat', hidden: !paneSections(registry, it).some((d) => d.id === 'chat'), run: () => { setDetailsAt('chat'); setDetails(it) } },
     'sep',
@@ -496,6 +525,28 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     ...registry.selectionActions([it]).map((a) => ({ label: a.label, icon: a.icon, run: () => setSelAction({ action: a, items: [it] }) })),
     { label: it.mount === 'share' ? 'Leave share' : 'Delete', icon: 'trash', danger: true, run: () => void remove([it]), hidden: !can(it, P.delete) && it.mount !== 'share' },
   ]
+
+  const immich = !!currentBoot()?.immich
+  const sendToImmich = async (it: Item) => {
+    try {
+      const r = await immichApi.send(it.id)
+      toast(r.already ? 'Already in Immich' : 'Sent to Immich', { label: 'Open', run: () => void window.open(r.url, '_blank', 'noopener') })
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Not sent')
+    }
+  }
+  const openInImmich = async (it: Item) => {
+    // Opened at once (a window opened after the answer is blocked as a
+    // pop-up), then sent where Immich has the picture.
+    const w = window.open('', '_blank')
+    try {
+      const r = await immichApi.find(it.id)
+      if (w) w.location.href = r.url
+    } catch (e) {
+      w?.close()
+      toast(e instanceof ApiError ? e.message : 'Not in Immich', { label: 'Send', run: () => void sendToImmich(it) })
+    }
+  }
 
   const rowMenu = (e: MouseEvent, it: Item) => {
     e.preventDefault()
@@ -594,8 +645,11 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
           ))}
         </nav>
         <div className="files-tools">
-          {sorted.length > 0 && <IconButton icon="select" label="Select" className="icon-btn files-wide" onClick={sel.enter} />}
-          <IconButton icon={view === 'list' ? 'gridView' : 'listView'} label={view === 'list' ? 'Grid' : 'List'} className="icon-btn files-view" onClick={() => setViewMode(view === 'list' ? 'grid' : 'list')} />
+          {sorted.length > 0 && view !== 'timeline' && <IconButton icon="select" label="Select" className="icon-btn files-wide" onClick={sel.enter} />}
+          {/* The two other views, one tap each. */}
+          {views.filter((v) => v.id !== view).map((v) => (
+            <IconButton key={v.id} icon={v.icon} label={v.label} className="icon-btn files-view" onClick={() => setViewMode(v.id)} />
+          ))}
           {folder && folder.path !== '/' && <IconButton icon="info" label="Folder details" className="icon-btn files-wide" onClick={() => setDetails(folder)} />}
           {/* On a phone Select and the folder's details share one menu, so the
               open folder's name keeps its room in the row. */}
@@ -606,7 +660,9 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
         <input ref={folderInput} type="file" multiple hidden aria-label="Choose a folder" {...{ webkitdirectory: '' }} onChange={(e) => { void send(fromInput(e.target.files!)); e.target.value = '' }} />
       </div>
 
-      {items === null ? (
+      {view === 'timeline' ? (
+        <Suspense fallback={null}><FilesTimeline dir={dir} /></Suspense>
+      ) : items === null ? (
         <div className="flist" aria-busy="true" aria-label="Loading">
           {Array.from({ length: 8 }, (_, i) => <div key={i} className="frow skeleton-row"><span /><span className="ficon skel" /><span className="skel-line" /></div>)}
         </div>
@@ -675,8 +731,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
 
       {menu && <RowMenu at={menu.at} actions={actions(menu.item)} close={() => setMenu(null)} />}
       {toolsMenu && <RowMenu at={toolsMenu} close={() => setToolsMenu(null)} actions={[
-        { label: 'Select', icon: 'select', run: sel.enter, hidden: sorted.length === 0 },
-        { label: view === 'list' ? 'Grid' : 'List', icon: view === 'list' ? 'gridView' : 'listView', run: () => setViewMode(view === 'list' ? 'grid' : 'list'), hidden: !narrowest },
+        { label: 'Select', icon: 'select', run: sel.enter, hidden: sorted.length === 0 || view === 'timeline' },
+        ...views.map((v) => ({ label: v.label, icon: v.icon, run: () => setViewMode(v.id), hidden: !narrowest || v.id === view })),
         { label: 'Folder details', icon: 'info', run: () => folder && setDetails(folder), hidden: !folder || folder.path === '/' },
       ]} />}
       {newMenu && <RowMenu at={newMenu} actions={registry.newFile(currentBoot()).map((n) => ({ label: n.label, icon: n.icon, run: () => (n.dialog ? setNewDialog(n) : n.run?.(newContext)) }))} close={() => setNewMenu(null)} />}

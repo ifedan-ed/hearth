@@ -371,9 +371,11 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           DENYLIST: ${{ secrets.PUBLIC_DENYLIST }}
+          SPECS: ${{ inputs.specs }}
         run: |
           paths=(web/blob-report)
           [ -d web/test-results ] && paths+=(web/test-results)
+          [ -n "$SPECS" ] && [ -d web/screenshots ] && paths+=(web/screenshots)
           scripts/ci/check-artifacts.py "${paths[@]}"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.check.outcome == 'success' }}
@@ -381,6 +383,15 @@ jobs:
           name: blob-${{ matrix.id }}
           path: web/blob-report
           retention-days: 7
+      # A narrowed run's screenshots (--specs), to look at when the test machine
+      # is busy or full: a whole run's would be too many to keep.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.specs != '' && steps.check.outcome == 'success' }}
+        with:
+          name: shots-${{ matrix.id }}
+          path: web/screenshots
+          retention-days: 7
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: ${{ failure() && steps.check.outcome == 'success' }}
         with:

@@ -115,3 +115,7 @@
   .blk-link-edit input:nth-child(2) { grid-column: 1; }
 }
 .wiki-page .segmented { align-self: flex-start; }
+
+/* The picture block: a library's pictures, or a photo from Immich. */
+.blk-pic-row { gap: 8px; flex-wrap: wrap; }
+.blk-pic-row select { flex: 1; min-width: 0; }

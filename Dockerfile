@@ -276,6 +276,9 @@ COPY typst/fonts/ /usr/local/share/typst/fonts/
 COPY --from=build /hearth /hearth
 COPY --from=build /hearth-jail /hearth-jail
 COPY --from=build --chown=65532:65532 /typst-packages /data/typst-packages
+# The Immich picker's picture cache (IMMICH_CACHE_DIR): a named volume
+# started from this empty folder, so owned by 65532.
+COPY --from=build --chown=65532:65532 /typst-packages /data/immich-cache
 EXPOSE 8080 9090
 ENTRYPOINT ["/hearth"]
 CMD ["serve"]

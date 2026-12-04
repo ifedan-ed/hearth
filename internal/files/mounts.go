@@ -591,3 +591,48 @@ func (s *Service) ScopedUser(ctx context.Context, actor User, fileID int64, perm
 	actor.scope = m
 	return actor, node(m, e), nil
 }
+
+// MountArea is a part of a person's tree in one storage, as the photo
+// timeline reads it: where it appears (Point, a user path), the storage
+// and the folder of it shown there (Root, "" for the storage's top), what
+// kind of mount it is and its name.
+type MountArea struct {
+	Point, Key, Root, Kind, Name string
+}
+
+// MountsAt gives the areas a user folder shows, as listing does: first
+// the folder itself (in the mount that holds it), then every mount placed
+// anywhere below it. It reads the mount table only and opens no storage,
+// so an external storage that is down or slow costs nothing here.
+// Shares not added to one's files are not in it.
+func (s *Service) MountsAt(ctx context.Context, u User, userPath string) ([]MountArea, error) {
+	m, p, inner, err := s.mountAt(ctx, u, userPath)
+	if err != nil {
+		return nil, err
+	}
+	out := []MountArea{{Point: p, Key: m.key, Root: inner, Kind: m.kind, Name: mountLabel(m)}}
+	ms, err := s.mountsOf(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	rel := strings.Trim(p, "/")
+	for _, x := range ms {
+		if x == m || x.point == "" || x.pending {
+			continue
+		}
+		if rel != "" && !strings.HasPrefix(x.point, rel+"/") {
+			continue
+		}
+		out = append(out, MountArea{Point: "/" + x.point, Key: x.key, Root: x.root, Kind: x.kind, Name: mountLabel(x)})
+	}
+	return out, nil
+}
+
+// mountLabel is what a mount is called where it is placed: the last part
+// of its point (the home has none).
+func mountLabel(m *mount) string {
+	if m.point == "" {
+		return ""
+	}
+	return path.Base(m.point)
+}

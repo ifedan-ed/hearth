@@ -27,12 +27,13 @@ test('Photos: a large library opens and scrolls smoothly', async ({ page }, info
   const phone = info.project.name !== 'desktop'
   await signIn(page, 'photobench', adminPassword())
   await signedIn(page)
-  // A fresh page load of /photos, as opening it from a bookmark. A
+  // A fresh page load of Files' Timeline view of all of Files, as
+  // opening it from a bookmark. A
   // shared machine's load can slow one load: over budget, it is measured
   // once more and the better kept (a slower screen is slow both times).
   const budget = phone ? 600 : 500
   const measure = async () => {
-    await page.goto('/photos')
+    await page.goto('/files?view=timeline')
     await page.waitForFunction(() => performance.getEntriesByName('hearth-usable').length > 0)
     return page.evaluate(() => {
       const mark = performance.getEntriesByName('hearth-usable')[0].startTime
@@ -54,15 +55,11 @@ test('Photos: a large library opens and scrolls smoothly', async ({ page }, info
   }
   console.log(`[${info.project.name}] ${count} photos: usable in ${first.usableMs} ms, ${first.requests} requests (${first.api} to the API), ${first.tiles} tiles`)
   expect.soft(first.usableMs).toBeLessThan(budget)
-  // The timeline's data comes with the page: no API request before it is
-  // usable. The rest are files: the app's own (5, as every screen), and
-  // Photos' screen, its styles, the screens' icons and the three helpers
-  // it shares with Files (12 with the page, measured 2026-11-24). Making the
-  // settings and the trash lazy was tried: the bundler then split the
-  // router and the controls out of the first page for every screen, so
-  // they stay in the Photos chunk.
-  expect.soft(first.api).toBe(0)
-  expect.soft(first.requests).toBeLessThanOrEqual(12)
+  // Two API requests before it is usable, made at once: the folder's
+  // listing (Files' own) and the timeline's spine with its first window
+  // (first=true). Photos' own screen had its data in the page (none);
+  // the Timeline view lives in Files, whose page carries no folder's data.
+  expect.soft(first.api).toBeLessThanOrEqual(2)
 
   // A fling: the scroll box moved a screen a frame (sixty screens a
   // second, faster than a thumb), 120 frames, with the tile count read

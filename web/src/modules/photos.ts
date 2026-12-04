@@ -1,13 +1,11 @@
-// Photos (docs/photos.md, roadmap phase 8b): a timeline over the pictures
-// and videos already in Files, in its own app-menu group, Media (Maintainer,
-// 2026-11-24). The server lists it for people who use it (a Photos folder,
-// or Photos opened once: internal/httpapi auth.go). Everything it draws
-// loads when /photos is first opened; nothing is added to the first page
-// but this registration and its icon.
+// Photos: no app of its own any more (Maintainer, 2026-12-04). Its timeline is
+// Files' Timeline view; the app-menu entry (for people who use it:
+// internal/httpapi auth.go) and every old Photos address open that view
+// over all of Files.
 import { lazyScreen, type HearthModule } from '../shell/modules'
 
 export const photos: HearthModule = {
   id: 'photos', name: 'Photos', icon: 'photos', route: '/photos', order: 55, kind: 'app', group: 'media',
-  screen: lazyScreen(() => import('../screens/photos/Screen')),
-  describe: (path) => (path.startsWith('/photos/') ? 'Photos, ' + path.slice(8) : 'Photos, the timeline'),
+  screen: lazyScreen(() => import('../screens/photos/Redirect')),
+  describe: () => 'Files, the timeline',
 }

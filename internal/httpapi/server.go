@@ -42,6 +42,7 @@ import (
 	"hearth/internal/elinks"
 	"hearth/internal/events"
 	"hearth/internal/files"
+	"hearth/internal/immichlive"
 	"hearth/internal/index"
 	"hearth/internal/index/filesrc"
 	"hearth/internal/jobs"
@@ -126,6 +127,7 @@ type Server struct {
 	talk *talk.Service
 	// photos is nil when PHOTOS=off.
 	photos *photos.Service
+	immich *immichlive.Service
 	// content is the content index; contentFiles its files source (a
 	// person's folders kept out).
 	content      *index.Service
@@ -253,9 +255,11 @@ type Deps struct {
 	Passwords      *passwords.Service
 	Talk           *talk.Service
 	Photos         *photos.Service
-	Content        *index.Service
-	Signals        *signals.Service
-	ReadAudit      *readaudit.Service
+	// Immich is people's own Immich, live in Photos; nil with Photos off.
+	Immich    *immichlive.Service
+	Content   *index.Service
+	Signals   *signals.Service
+	ReadAudit *readaudit.Service
 	// AppReports: the native apps' problem reports (internal/appreports).
 	AppReports   *appreports.Service
 	SCIM         *scim.Service
@@ -293,7 +297,7 @@ type Deps struct {
 
 // New builds the API on mux.
 func New(mux *http.ServeMux, d Deps) *Server {
-	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, photos: d.Photos, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, tables: d.Tables, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
+	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, photos: d.Photos, immich: d.Immich, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, tables: d.Tables, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
 		hub: d.Hub, scanner: d.ScanWatch, errors: d.ClientErrors, log: d.Log, cookieName: CookieName(d.Config),
 		feed: d.Feed, draining: d.Draining}
 	s.releases = appreleases.New(d.Config.AppReleasesDir)
@@ -374,6 +378,7 @@ func New(mux *http.ServeMux, d Deps) *Server {
 	s.registerTalkFiles()
 	s.registerDeck()
 	s.registerPhotos()
+	s.registerImmich()
 	s.registerSync()
 	s.registerSecurityDevices()
 	s.registerReferences()

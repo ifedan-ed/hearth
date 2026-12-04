@@ -1,0 +1,46 @@
+// A person's own Immich (internal/httpapi/immich.go): the connection made
+// in Settings, what the picker reads, and Files' Send to Immich and Open
+// in Immich. Every call acts with the person's own key on the server;
+// pictures come through Hearth, cached.
+import { api, type Schemas } from '../../api/client'
+
+export type Status = Schemas['ImmichStatus']
+export type Month = Schemas['ImmichMonth']
+export type Items = Schemas['ImmichItems']
+export type Album = Schemas['ImmichAlbum']
+
+const enc = encodeURIComponent
+
+export const immichApi = {
+  status: () => api<Status>('GET', '/immich'),
+  connect: (url: string, key: string) => api<Status>('PUT', '/immich', { url, key }),
+  disconnect: () => api('DELETE', '/immich'),
+  admin: () => api<Schemas['ImmichAdminOutputBody']>('GET', '/admin/immich'),
+  setDefault: (defaultUrl: string) => api<Schemas['ImmichAdminOutputBody']>('PUT', '/admin/immich', { defaultUrl }),
+  months: (album = '') => api<{ months: Month[] | null }>('GET', `/immich/months${album ? `?album=${album}` : ''}`),
+  month: (bucket: string, album = '') => api<Items>('GET', `/immich/month?bucket=${bucket}${album ? `&album=${album}` : ''}`),
+  albums: () => api<{ albums: Album[] | null }>('GET', '/immich/albums'),
+  search: (q: string, page = 1) => api<Schemas['ImmichPage']>('GET', `/immich/search?q=${enc(q)}&page=${page}`),
+  send: (file: number) => api<{ url: string; already: boolean }>('POST', '/immich/send', { file }),
+  find: (file: number) => api<{ url: string; already: boolean }>('GET', `/immich/find?file=${file}`),
+}
+
+// A thumbnail's address: with its ThumbHash it is kept by the browser for
+// good (a changed picture has another).
+export const thumbURL = (id: string, hash: string, size: 'thumbnail' | 'preview' = 'thumbnail') =>
+  `/api/v1/immich/assets/${id}/picture/${size}${hash ? `?v=${enc(hash)}` : ''}`
+
+// original fetches a picked photo's original as a File, for the target's
+// own upload (Talk, Mail, Notes, Spaces).
+export async function original(id: string): Promise<File> {
+  const r = await fetch(`/api/v1/immich/assets/${id}/original`, { credentials: 'same-origin' })
+  if (!r.ok) throw new Error('Immich did not send the photo')
+  const blob = await r.blob()
+  const cd = r.headers.get('Content-Disposition') ?? ''
+  const m = /filename\*=UTF-8''([^;]+)|filename="([^"]+)"/i.exec(cd)
+  const name = m ? decodeURIComponent(m[1] ?? m[2]) : `${id}.jpg`
+  return new File([blob], name, { type: blob.type || 'image/jpeg' })
+}
+
+// isMedia: what Send to Immich takes.
+export const isMedia = (mime: string) => mime.startsWith('image/') || mime.startsWith('video/')

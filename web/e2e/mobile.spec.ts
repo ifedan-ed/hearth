@@ -559,6 +559,9 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
     }
     await view('Grid')
     await w.step('files-photos-grid')
+    await view('Timeline')
+    await page.waitForTimeout(1200)
+    await w.step('files-photos-timeline')
     await view('List')
   })
   await w.part('picture editor', async () => {

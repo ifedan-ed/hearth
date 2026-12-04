@@ -2,17 +2,21 @@
 // its settings in the page editor. Blocks that show other data (a library,
 // a list, news, events) ask for it themselves, so a page's first answer
 // stays one request and the rest arrive in parallel.
-import { useEffect, useState, type ReactNode } from 'react'
-import { api, type Schemas } from '../../../api/client'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { api, ApiError, type Schemas } from '../../../api/client'
+import { currentBoot } from '../../../lib/boot'
 import { useData } from '../../../lib/data'
 import { Link } from '../../../lib/router'
 import { Icon, type IconName } from '../../../ui/icons'
-import { Avatar, Button, Field, IconButton } from '../../../ui/ui'
+import { Avatar, Button, Field, IconButton, toast } from '../../../ui/ui'
+import { uniqueName } from '../../files/paths'
 import { NewsCards } from '../news'
-import { docURL, libraryHref, listHref, previewURL, type Block, type Folder, type ListPage, type NewsItem } from '../sapi'
+import { docURL, libraryHref, listHref, previewURL, uploadDoc, type Block, type Folder, type ListPage, type NewsItem } from '../sapi'
 import type { SpaceCtx } from '../SpacesScreen'
 import { Markdown } from '../../../ui/markdown'
 import '../../../ui/shared.css'
+
+const ImmichPicker = lazy(() => import('../../immich/Picker').then((m) => ({ default: m.ImmichPicker })))
 
 // The kinds of block, as the "Add a block" menu offers them.
 export const blockKinds: { kind: Block['kind']; name: string; icon: IconName }[] = [
@@ -326,17 +330,34 @@ function LibrarySelect({ libs, value, onChange }: { libs: { id: number; title: s
   )
 }
 
-// PicturePicker lists the pictures at the top of a library.
+// PicturePicker lists the pictures at the top of a library; with Immich
+// connected, a photo from there is put in the library and chosen.
 function PicturePicker({ ctx, lib, value, onChange }: { ctx: SpaceCtx; lib: number; value: string; onChange: (p: string) => void }) {
-  const { data } = useData(() => api<Folder>('GET', `/spaces/${ctx.space.id}/libraries/${lib}?path=/`), [lib])
+  const { data, reload } = useData(() => api<Folder>('GET', `/spaces/${ctx.space.id}/libraries/${lib}?path=/`), [lib])
+  const [immich, setImmich] = useState(false)
   const pics = (data?.items ?? []).filter((d) => !d.isDir && d.mime.startsWith('image/'))
+  const fromImmich = async (f: File) => {
+    setImmich(false)
+    try {
+      const taken = new Set((data?.items ?? []).map((d) => d.name))
+      const doc = await uploadDoc(ctx.space.id, lib, '/' + uniqueName(f.name, taken), f)
+      reload()
+      onChange(doc.path)
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Not added')
+    }
+  }
   return (
     <div className="field">
       <label htmlFor="blk-pic">Picture</label>
-      <select id="blk-pic" value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="" disabled>{pics.length ? 'Pick a picture' : 'No pictures in this library'}</option>
-        {pics.map((d) => <option key={d.id} value={d.path}>{d.name}</option>)}
-      </select>
+      <div className="row blk-pic-row">
+        <select id="blk-pic" value={value} onChange={(e) => onChange(e.target.value)}>
+          <option value="" disabled>{pics.length ? 'Pick a picture' : 'No pictures in this library'}</option>
+          {pics.map((d) => <option key={d.id} value={d.path}>{d.name}</option>)}
+        </select>
+        {currentBoot()?.immich && <Button type="button" icon="photos" onClick={() => setImmich(true)}>From Immich</Button>}
+      </div>
+      {immich && <Suspense fallback={null}><ImmichPicker multiple={false} onClose={() => setImmich(false)} onPick={(files) => void fromImmich(files[0])} /></Suspense>}
     </div>
   )
 }
