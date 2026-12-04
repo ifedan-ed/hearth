@@ -24,6 +24,13 @@ async function hook(baseURL: string, path: string, data: unknown) {
   return r.status()
 }
 
+// snap is shot, with the picture attached to the report too, so a run on
+// GitHub brings it back to be looked at.
+async function snap(page: Page, info: TestInfo, name: string) {
+  await shot(page, info, name)
+  await info.attach(name, { path: `screenshots/${info.project.name}/${name}.png`, contentType: 'image/png' })
+}
+
 async function openTalk(page: Page) {
   await page.goto('/talk')
   await expect(page.getByRole('list', { name: 'Chats' }).or(page.getByText('No chats yet'))).toBeVisible()
@@ -52,13 +59,13 @@ test('talk bots: Administration, Talk, Bots', async ({ page, baseURL }, info) =>
   await dlg.getByLabel('Name', { exact: true }).fill(`CI ${owner}`)
   await dlg.getByLabel('Chats', { exact: true }).fill(owner)
   await dlg.getByRole('radio', { name: chat }).check()
-  await shot(page, info, 'tb1-new-bot')
+  await snap(page, info, 'tb1-new-bot')
   await dlg.getByRole('button', { name: 'Make' }).click()
   // The address, shown this once.
   const shown = page.getByRole('dialog', { name: `CI ${owner}` })
   const address = (await shown.getByLabel('Webhook address').textContent())!
   expect(address).toContain('/api/v1/talk/hooks/')
-  await shot(page, info, 'tb2-hook-address')
+  await snap(page, info, 'tb2-hook-address')
   await shown.getByRole('button', { name: 'Done' }).click()
   const row = bots.getByRole('group', { name: `CI ${owner}` })
   await expect(row).toContainText(`Webhook · ${chat}`)
@@ -69,7 +76,7 @@ test('talk bots: Administration, Talk, Bots', async ({ page, baseURL }, info) =>
   await row.getByRole('switch', { name: `CI ${owner} on` }).click()
   await expect(row.getByRole('switch', { name: `CI ${owner} on` })).toHaveAttribute('aria-checked', 'false')
   expect(await hook(baseURL!, path, { text: 'Build passed' })).toBe(404)
-  await shot(page, info, 'tb3-bots')
+  await snap(page, info, 'tb3-bots')
   // Deleted.
   await row.getByRole('button', { name: `Delete CI ${owner}` }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
@@ -120,7 +127,7 @@ test('talk bots: a webhook message, a poll and the chat\'s bots', async ({ brows
   await expect(poll.getByRole('button', { name: 'Sushi: 1' })).toHaveAttribute('aria-pressed', 'true')
   await expect(poll.getByRole('button', { name: 'Pizza: 0' })).toBeVisible()
   await expect(poll).toContainText('1 vote')
-  await shot(page, info, 'tb4-webhook-and-poll')
+  await snap(page, info, 'tb4-webhook-and-poll')
 
   // An unknown command is refused to the sender, its text kept.
   await send(page, info, '/dance now')
@@ -134,9 +141,9 @@ test('talk bots: a webhook message, a poll and the chat\'s bots', async ({ brows
   await details.getByRole('button', { name: 'Bots' }).click()
   await expect(details.getByRole('list', { name: 'Bots' }).getByRole('listitem').filter({ hasText: 'CI' })).toContainText('Webhook')
   await details.getByLabel('New webhook').fill('Monitor')
-  await details.getByRole('button', { name: 'Make' }).click()
+  await details.getByRole('button', { name: 'Make', exact: true }).click()
   await expect(details.getByLabel('Webhook address')).toContainText('/api/v1/talk/hooks/')
   await details.getByLabel('Webhook address').scrollIntoViewIfNeeded()
-  await shot(page, info, 'tb5-chat-bots')
+  await snap(page, info, 'tb5-chat-bots')
   await ctx.close()
 })
