@@ -93,6 +93,8 @@ test('what is shared with you is found before it is added', async ({ page, baseU
   await indexed(a, 'fluorimetry')
   const sh = (await a.call('POST', '/shares', { path: '/Lab', type: 'user', withId: benU.id, permissions: 1 })) as { id: number }
   const b = await api(baseURL!, ben, password)
+  // Ben adds shares by hand (Settings, Files), so Lab waits under Shared.
+  await b.call('PUT', '/me/share-settings', { addManually: true })
   await indexed(b, 'fluorimetry')
 
   await signIn(page, ben, password)

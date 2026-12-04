@@ -53,6 +53,15 @@ type env struct {
 	pool  *pgxpool.Pool
 }
 
+// byHand has u add received shares to their files by hand (Settings,
+// Files): each waits under Shared until Add to My files.
+func (e *env) byHand(u files.User) {
+	e.t.Helper()
+	if _, err := e.sh.SetSettings(e.ctx, u, shares.ShareSettings{AddManually: true}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 func newEnv(t *testing.T, mailOn bool) *env {
 	pool := testenv.Postgres(t)
 	kv := testenv.Valkey(t)
@@ -108,8 +117,9 @@ func (e *env) read(u files.User, p string) (string, error) {
 
 func perm(p files.Perm) *files.Perm { return &p }
 
-// place is the recipient's Add to My files (step S6: a new share is
-// listed under Shared until they add it).
+// place is the recipient's Add to My files: for a share placed at once
+// it answers where the share already is, for one waiting (byHand) it
+// adds it.
 func (e *env) place(u files.User, shareID int64) {
 	e.t.Helper()
 	if _, err := e.files.PlaceShare(e.ctx, u, shareID); err != nil {

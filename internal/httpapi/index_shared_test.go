@@ -22,6 +22,9 @@ func TestIndexSharedNotAdded(t *testing.T) {
 	must(t, al.signin("alice", pw), 200)
 	must(t, bo.signin("bob", pw), 200)
 	must(t, cy.signin("cy", pw), 200)
+	// Bob adds shares by hand, so Lab waits under Shared (placed at
+	// once, it would be in his files).
+	must(t, bo.do("PUT", "/api/v1/me/share-settings", map[string]any{"addManually": true}), 200)
 	must(t, al.putBytes("/Lab/assay.txt", []byte("The fluorimetry assay protocol for the cohort.")), 200)
 	settle(t, e)
 
