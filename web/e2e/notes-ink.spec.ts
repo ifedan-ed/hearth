@@ -10,7 +10,7 @@
 // drawn changes nothing in the page but its own live path, and putting it
 // down adds one path and touches no other.
 //
-// Screenshots i1-i6 in screenshots/<project>/.
+// Screenshots i1-i7 in screenshots/<project>/.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { api, isIPhone, isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 import { handwriting } from './inksample'
@@ -277,6 +277,50 @@ test('notes ink: a pen before the editor has loaded is not lost', async ({ page,
   await expect.poll(() => strokes(page)).toBe(1)
   const n = await canvas(page).evaluate((el) => (el.querySelector('path[data-id]')?.getAttribute('d') ?? '').length)
   expect(n).toBeGreaterThan(200)
+})
+
+test('notes ink: a stroke is kept when the page is left at once', async ({ page, baseURL }, info: TestInfo) => {
+  // A page reloaded inside the half second before the save, or while the
+  // save's read is out, lost the stroke (seen on an iPhone). The save's
+  // requests for the drawing are held from the pen's lift to the reload,
+  // so the page is surely gone before any of them lands; the next opening
+  // puts the stroke back and saves it (pending.ts).
+  test.setTimeout(120_000)
+  const policy = watchPolicy(page)
+  const login = unique(info, 'inkq')
+  await makeUser(baseURL!, login)
+  await signIn(page, login, password)
+  await signedIn(page)
+  const id = await newPageWithInk(page, baseURL!, login)
+  await expect.poll(async () => (await inkFile(page))?.path ?? null, { timeout: 20_000 }).not.toBeNull()
+  let hold = true
+  const held: import('@playwright/test').Route[] = []
+  await page.route(/\/api\/v1\/files\/content\?path=[^&]*\.ink\.svg/, (route) => {
+    if (hold) held.push(route)
+    else void route.continue()
+  })
+  await pointer(page, 'pen', wave(30, 60))
+  const lifted = Date.now()
+  const committed = page.waitForEvent('framenavigated')
+  const reload = page.reload()
+  expect(Date.now() - lifted, 'the page is left within 100 ms of the lift').toBeLessThan(100)
+  await committed
+  hold = false
+  await reload
+  for (const r of held) await r.abort().catch(() => {})
+  await page.unroute(/\/api\/v1\/files\/content/)
+
+  // Opened again: the stroke is drawn and in the file, and nothing waits.
+  await ready(page)
+  await expect.poll(() => strokes(page)).toBe(1)
+  await expect.poll(async () => (await inkFile(page))?.meta.strokes.length ?? 0, { timeout: 20_000 }).toBe(1)
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('hearth.notes.ink.pending:')).length)).toBe(0)
+  await page.locator('.note-ink').first().scrollIntoViewIfNeeded()
+  await shot(page, info, 'i7-kept-after-quick-reload')
+  await page.goto(`/notes/p/${id}`)
+  await ready(page)
+  await expect.poll(() => strokes(page)).toBe(1)
+  expect(policy).toEqual([])
 })
 
 test('notes ink: drawing on a drawing of 2,000 strokes touches only the live stroke', async ({ page, baseURL }, info: TestInfo) => {
