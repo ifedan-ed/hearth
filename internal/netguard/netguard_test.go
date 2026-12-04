@@ -59,3 +59,63 @@ func TestInternetDialerRefusesLocal(t *testing.T) {
 		t.Fatalf("allowed: %v", err)
 	}
 }
+
+// TestInternetDialerRefusesTheTailnet: the shared range a private network and
+// carrier-grade NAT use is refused before anything is sent. (The older
+// guard, which every caller once used, let it through.)
+func TestInternetDialerRefusesTheTailnet(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	for _, addr := range []string{"100.100.100.100:80", "100.64.0.1:443", "[64:ff9b::a00:5]:80", "[2002:a00:1::1]:80"} {
+		c, err := InternetDialer(time.Second, false).DialContext(ctx, "tcp", addr)
+		if err == nil {
+			c.Close()
+		}
+		if !errors.Is(err, ErrPrivate) {
+			t.Errorf("%s: %v", addr, err)
+		}
+	}
+}
+
+// TestDialerWithHosts: a host the administrator listed is reached where
+// it is, by exactly the name listed (case and a final dot aside); every
+// other name is held to the open internet, also one that resolves to
+// the same private address.
+func TestDialerWithHosts(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	ctx := context.Background()
+	reach := func(dial DialFunc, host string) error {
+		c, err := dial(ctx, "tcp", net.JoinHostPort(host, port))
+		if err == nil {
+			c.Close()
+		}
+		return err
+	}
+	listed := DialerWithHosts(2*time.Second, false, []string{" LocalHost. "})
+	if err := reach(listed, "localhost"); err != nil {
+		t.Fatalf("the listed host: %v", err)
+	}
+	if err := reach(listed, "127.0.0.1"); !errors.Is(err, ErrPrivate) {
+		t.Fatalf("another name for the same address: %v", err)
+	}
+	if err := reach(DialerWithHosts(2*time.Second, false, nil), "localhost"); !errors.Is(err, ErrPrivate) {
+		t.Fatalf("nothing listed: %v", err)
+	}
+	if err := reach(DialerWithHosts(2*time.Second, true, nil), "127.0.0.1"); err != nil {
+		t.Fatalf("tests on one machine: %v", err)
+	}
+}

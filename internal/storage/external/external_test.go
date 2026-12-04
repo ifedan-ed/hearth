@@ -4,13 +4,17 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 
+	"hearth/internal/netguard"
 	"hearth/internal/storage"
 	"hearth/internal/storage/oauthtoken"
 )
@@ -192,5 +196,83 @@ func TestOpenRealServers(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// TestOwnDialerKeepsEveryKindOffTheLocalNetwork: with OwnDialer, no kind
+// that names a server connects to an address on this machine (the stand-in
+// for Hearth's own network): nothing arrives at the listener, and the
+// check's words say why. Without a dialer (an admin's mount) the same
+// settings do connect.
+func TestOwnDialerKeepsEveryKindOffTheLocalNetwork(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var accepted atomic.Int32
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepted.Add(1)
+			c.Close()
+		}
+	}()
+	host, port, _ := net.SplitHostPort(ln.Addr().String())
+	kinds := map[string]Config{
+		"s3": {Kind: "s3", Params: map[string]string{"endpoint": ln.Addr().String(), "bucket": "bucket", "access_key": "a", "use_ssl": "false"},
+			Secret: map[string]string{"secret_key": "s"}},
+		"smb": {Kind: "smb", Params: map[string]string{"host": host, "port": port, "share": "s", "username": "u"},
+			Secret: map[string]string{"password": "p"}},
+		"sftp": {Kind: "sftp", Params: map[string]string{"host": host, "port": port, "username": "u", "insecure_host_key": "true"},
+			Secret: map[string]string{"password": "p"}},
+		"ftp": {Kind: "ftp", Params: map[string]string{"host": host, "port": port, "username": "u"},
+			Secret: map[string]string{"password": "p"}},
+		"webdav":    {Kind: "webdav", Params: map[string]string{"url": "http://" + ln.Addr().String() + "/"}},
+		"nextcloud": {Kind: "nextcloud", Params: map[string]string{"url": "http://" + ln.Addr().String(), "username": "u"}, Secret: map[string]string{"app_password": "p"}},
+	}
+	// Every kind that names a server is here: a new one joins the list.
+	for _, k := range Kinds() {
+		if _, ok := kinds[k.Name]; !ok && k.Name != "local" && !k.OAuth {
+			t.Errorf("kind %q is not tried against the own dialer", k.Name)
+		}
+	}
+	list := func(cfg Config, opts Options) error {
+		// Short: S3's client tries again for a while after a refusal.
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		b, err := Open(ctx, cfg, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c, ok := b.(io.Closer); ok {
+			defer c.Close()
+		}
+		_, err = b.List(ctx, "")
+		return err
+	}
+	for name, cfg := range kinds {
+		err := list(cfg, Options{Dialer: OwnDialer(false)})
+		if err == nil {
+			t.Errorf("%s: listed a server on this machine", name)
+		}
+		// S3's client may end on its own time limit instead; the others
+		// carry the refusal, which the check words for the person.
+		if name != "s3" && (!errors.Is(err, netguard.ErrPrivate) || CheckFailure(err) != NotOnInternet) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if n := accepted.Load(); n != 0 {
+		t.Fatalf("%d connections reached this machine through the own dialer", n)
+	}
+	// An admin's mount (no dialer) reaches the same address.
+	for name, cfg := range kinds {
+		err := list(cfg, Options{})
+		if accepted.Swap(0) == 0 {
+			t.Errorf("%s: an admin's mount did not connect: %v", name, err)
+		}
 	}
 }

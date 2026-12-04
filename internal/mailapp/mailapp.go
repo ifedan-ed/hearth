@@ -100,7 +100,8 @@ type Service struct {
 	cfg    config.Mailboxes
 	origin string
 	// http reaches mail servers, OAuth endpoints and unsubscribe links,
-	// through netguard: never Hearth's own network.
+	// through netguard: never Hearth's own network, but for the mail
+	// servers the administrator listed (MAIL_PRIVATE_SERVERS).
 	transport *http.Transport
 	http      *http.Client
 
@@ -126,8 +127,10 @@ type Service struct {
 
 // New makes the Service.
 func New(d Deps) *Service {
-	dial := netguard.Dialer(10*time.Second, d.Config.AllowPrivate)
-	tr := &http.Transport{DialContext: dial.DialContext, TLSHandshakeTimeout: 10 * time.Second,
+	// The open internet, and the mail servers the administrator listed
+	// on the organisation's own network (MAIL_PRIVATE_SERVERS).
+	dial := netguard.DialerWithHosts(10*time.Second, d.Config.AllowPrivate, d.Config.PrivateServers)
+	tr := &http.Transport{DialContext: dial, TLSHandshakeTimeout: 10 * time.Second,
 		ResponseHeaderTimeout: 60 * time.Second, MaxIdleConnsPerHost: 8, IdleConnTimeout: 90 * time.Second, ForceAttemptHTTP2: true}
 	return &Service{
 		pool: d.Pool, kv: d.KV, box: d.Box, hub: d.Hub, notes: d.Notes, jobs: d.Jobs, pim: d.PIM, files: d.Files, shares: d.Shares,

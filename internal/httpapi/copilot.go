@@ -482,7 +482,7 @@ func (s *Server) registerCopilot() {
 		})
 	register(s, huma.Operation{OperationID: "copilot-speech", Method: http.MethodPost, Path: "/copilot/speech", Tags: tags,
 		Summary:   "A piece of an answer read aloud in your Copilot voice, as audio. Nothing is kept.",
-		Responses: map[string]*huma.Response{"200": {Description: "The audio", Content: map[string]*huma.MediaType{"audio/mpeg": {}, "audio/wav": {}}}}}, Browser,
+		Responses: map[string]*huma.Response{"200": {Description: "The audio", Content: map[string]*huma.MediaType{"audio/mpeg": {}, "audio/wav": {}}}}}, Member,
 		func(ctx context.Context, in *copilotSpeechInput) (*huma.StreamResponse, error) {
 			uid := principal(ctx).User.ID
 			model, voice, err := s.copilot.Voice(ctx, uid)

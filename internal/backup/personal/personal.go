@@ -57,6 +57,11 @@ type Deps struct {
 	Log   *slog.Logger
 	// Zone is the admins' hours' zone (JOBS_TIME_ZONE).
 	Zone *time.Location
+	// AllowPrivate (EXTERNAL_OWN_ALLOW_PRIVATE, tests on one machine)
+	// lets targets be on private addresses; otherwise a target is
+	// reached on the open internet only (external.OwnDialer), as a
+	// person's own mount is.
+	AllowPrivate bool
 	// Open builds a target's backend (external.Open; tests may wrap it).
 	Open func(ctx context.Context, cfg external.Config, save func(name, value string) error) (storage.Backend, error)
 	// Now is the clock (tests set it).
@@ -76,7 +81,7 @@ func New(d Deps) *Service {
 	}
 	if d.Open == nil {
 		d.Open = func(ctx context.Context, cfg external.Config, save func(name, value string) error) (storage.Backend, error) {
-			return external.Open(ctx, cfg, external.Options{SaveSecret: save})
+			return external.Open(ctx, cfg, external.Options{SaveSecret: save, Dialer: external.OwnDialer(d.AllowPrivate)})
 		}
 	}
 	return &Service{d: d}
@@ -380,13 +385,13 @@ func (s *Service) Check(ctx context.Context, userID, id int64) (string, error) {
 	}
 	b, err := s.target(ctx, r)
 	if err != nil {
-		return err.Error(), nil
+		return external.CheckFailure(err), nil
 	}
 	defer closeBackend(b)
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if _, err := b.List(ctx, ""); err != nil {
-		return err.Error(), nil
+		return external.CheckFailure(err), nil
 	}
 	return "ok", nil
 }

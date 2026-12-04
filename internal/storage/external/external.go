@@ -15,11 +15,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
+	"hearth/internal/netguard"
 	"hearth/internal/storage"
 	"hearth/internal/storage/dropbox"
 	"hearth/internal/storage/ftp"
@@ -148,6 +151,36 @@ type Options struct {
 	// SaveSecret stores a secret the provider replaced (a rotated OAuth
 	// refresh token), sealed, for the mount being opened.
 	SaveSecret func(name, value string) error
+	// Dialer, when set, makes every connection to a server the mount
+	// names (S3, SMB, SFTP, FTP, WebDAV, Nextcloud): OwnDialer for
+	// storage a person set up for themselves. Nil is the system's dialer,
+	// which reaches the local network too: the admins' mounts. The cloud
+	// drives call their provider's fixed addresses and do not use it.
+	Dialer *net.Dialer
+}
+
+// OwnDialer is the one rule for storage a person names for themselves
+// (their own mounts, their personal backups' targets): it reaches the
+// open internet only (netguard.Internet), judged at every connection, so
+// neither a name that resolves into Hearth's own network nor a redirect
+// into it gets anywhere. Storage on the local network (a NAS) is mounted
+// by an administrator, for everyone or for a group. allowPrivate
+// (EXTERNAL_OWN_ALLOW_PRIVATE) lifts the rule for tests on one machine.
+func OwnDialer(allowPrivate bool) *net.Dialer {
+	return netguard.InternetDialer(10*time.Second, allowPrivate)
+}
+
+// NotOnInternet is what a check answers when OwnDialer refused the
+// address.
+const NotOnInternet = "This address is not on the internet. Storage on the local network is mounted by an administrator."
+
+// CheckFailure words a failed check of a mount or a backup target for
+// the person who made it.
+func CheckFailure(err error) string {
+	if errors.Is(err, netguard.ErrPrivate) {
+		return NotOnInternet
+	}
+	return err.Error()
 }
 
 func (c Config) get(name string) string {
@@ -271,22 +304,23 @@ func build(ctx context.Context, c Config, opts Options) (storage.Backend, error)
 	case "s3":
 		return s3.New(s3.Config{Endpoint: c.get("endpoint"), Region: c.get("region"), Bucket: c.get("bucket"),
 			Prefix: c.get("prefix"), AccessKey: c.get("access_key"), SecretKey: c.get("secret_key"),
-			UseSSL: c.get("use_ssl") == "" || c.flag("use_ssl"), PathStyle: c.get("path_style") == "" || c.flag("path_style")})
+			UseSSL: c.get("use_ssl") == "" || c.flag("use_ssl"), PathStyle: c.get("path_style") == "" || c.flag("path_style"),
+			Dialer: opts.Dialer})
 	case "smb":
 		return smb.New(smb.Config{Host: c.get("host"), Port: c.num("port"), Share: c.get("share"), Root: c.get("root"),
-			Domain: c.get("domain"), Username: c.get("username"), Password: c.get("password")})
+			Domain: c.get("domain"), Username: c.get("username"), Password: c.get("password"), Dialer: opts.Dialer})
 	case "sftp":
 		return sftp.New(sftp.Config{Host: c.get("host"), Port: c.num("port"), Root: c.get("root"), Username: c.get("username"),
 			Password: c.get("password"), PrivateKey: c.get("private_key"), Passphrase: c.get("passphrase"),
-			HostKey: c.get("host_key"), InsecureHostKey: c.flag("insecure_host_key")})
+			HostKey: c.get("host_key"), InsecureHostKey: c.flag("insecure_host_key"), Dialer: opts.Dialer})
 	case "ftp":
 		return ftp.New(ftp.Config{Host: c.get("host"), Port: c.num("port"), Root: c.get("root"), Username: c.get("username"),
-			Password: c.get("password"), TLS: c.flag("tls"), InsecureTLS: c.flag("insecure_tls")})
+			Password: c.get("password"), TLS: c.flag("tls"), InsecureTLS: c.flag("insecure_tls"), Dialer: opts.Dialer})
 	case "webdav":
 		return webdav.New(webdav.Config{URL: c.get("url"), Username: c.get("username"), Password: c.get("password"),
-			InsecureTLS: c.flag("insecure_tls")})
+			InsecureTLS: c.flag("insecure_tls"), Dialer: opts.Dialer})
 	case "nextcloud":
-		return webdav.NewNextcloud(c.get("url"), c.get("username"), c.get("app_password"), c.get("root"), c.flag("insecure_tls"))
+		return webdav.NewNextcloud(c.get("url"), c.get("username"), c.get("app_password"), c.get("root"), c.flag("insecure_tls"), opts.Dialer)
 	case "gdrive":
 		return gdrive.New(ctx, gdrive.Config{OAuth: oauth(), Root: c.get("root")})
 	case "onedrive":

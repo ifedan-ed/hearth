@@ -416,7 +416,8 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	sh = shares.New(shares.Deps{Pool: a.Pool, Files: a.Files, Notes: a.notes, Hasher: a.hasher, Tries: thr, Box: box,
 		Mailer: mailer, Guests: a.Users,
 		Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey,
-		Federation: shares.Federation{Enabled: cfg.Federation.Enabled, AllowInsecure: cfg.Federation.AllowInsecure}})
+		Federation: shares.Federation{Enabled: cfg.Federation.Enabled, AllowInsecure: cfg.Federation.AllowInsecure,
+			Offers: publink.NewLimiter(a.KV, "ocm")}})
 	a.Shares = sh
 	// The sharing policy (O5): judged at making and every opening.
 	a.PolicyCache = orgpolicy.NewCache(a.Pool, a.Auth.Sessions().CachedPolicyVersion)
@@ -544,7 +545,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Appointments = appointments.New(appointments.Deps{Pool: a.Pool, PIM: a.PIM, Mailer: apptMail, Notes: a.notes, Jobs: a.Jobs,
 		Limit: publink.NewLimiter(a.KV, "appt"), Log: a.Log, Origin: cfg.Origin(), MasterKey: cfg.MasterKey})
 	a.Appointments.Register()
-	a.Mounts = mounts.New(a.Pool, a.KV, box, a.Files, cfg.Files.LocalRoots, cfg.Origin())
+	a.Mounts = mounts.New(a.Pool, a.KV, box, a.Files, cfg.Files.LocalRoots, cfg.Origin(), cfg.Files.OwnStorageAllowPrivate)
 	// Spaces: a space is made with each team, in the team's transaction
 	// (teams made before Spaces get theirs when serving starts).
 	// Tables: the rows engine; a space's lists are its tables, served

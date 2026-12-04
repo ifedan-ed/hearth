@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"net/url"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -63,7 +64,9 @@ func (s *Server) registerMounts() {
 		access Access
 		write  Access
 		admin  bool
-	}{{"/me/mounts", Member, Fresh, false}, {"/admin/mounts", Admin, AdminFresh, true}} {
+		// A person's own mounts are a member's, to read and to change:
+		// MemberFresh, never Fresh, which lets a guest's browser in.
+	}{{"/me/mounts", Member, MemberFresh, false}, {"/admin/mounts", Admin, AdminFresh, true}} {
 		side := side
 		owner := func(ctx context.Context) *int64 {
 			if side.admin {
@@ -129,7 +132,10 @@ func (s *Server) registerMounts() {
 		func(ctx context.Context, in *oauthCallbackInput) (*redirectOutput, error) {
 			p := principal(ctx)
 			if in.Error != "" {
-				return &redirectOutput{Status: http.StatusFound, Location: "/settings/storage?error=" + in.Error}, nil
+				// Escaped: the text is whatever the link carried, and
+				// unescaped it could add parameters of its own to the
+				// page's address ("&connected=...") or a fragment.
+				return &redirectOutput{Status: http.StatusFound, Location: "/settings/storage?error=" + url.QueryEscape(in.Error)}, nil
 			}
 			back, err := s.mounts.Finish(ctx, p.User.ID, p.User.IsAdmin, in.State, in.Code)
 			if err != nil {

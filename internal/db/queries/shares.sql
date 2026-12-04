@@ -78,10 +78,13 @@ SELECT EXISTS (SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2);
 
 -- ---------------------------------------------------- federated (OCM) --
 
+-- An offer already there is left exactly as it is (no row comes back):
+-- the post that brings an offer is not signed in, so it must never
+-- change the name or the secret of a share somebody may have accepted.
 -- name: CreateRemoteShare :one
 INSERT INTO remote_shares (user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-ON CONFLICT (remote_url, remote_share_id, user_id) DO UPDATE SET name = EXCLUDED.name, secret_enc = EXCLUDED.secret_enc
+ON CONFLICT (remote_url, remote_share_id, user_id) DO NOTHING
 RETURNING *;
 
 -- name: GetRemoteShare :one

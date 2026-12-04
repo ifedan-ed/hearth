@@ -31,7 +31,7 @@ func (a *App) openBackup(box *secretbox.Box) {
 	// Personal backups: each person's copies to their own storage; their
 	// cloud drives connect through external storage's consent flow.
 	a.PersonalBackup = personal.New(personal.Deps{Pool: a.Pool, Box: box, Files: a.Files, Jobs: a.Jobs, Notes: a.notes, Log: a.Log,
-		Zone: cfg.Jobs.TimeZone})
+		Zone: cfg.Jobs.TimeZone, AllowPrivate: cfg.Files.OwnStorageAllowPrivate})
 	a.PersonalBackup.Register()
 	a.Mounts.AddOAuthOwner(personalOAuth, a.PersonalBackup)
 }

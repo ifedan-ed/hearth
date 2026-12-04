@@ -1,52 +1,29 @@
 // Package netguard keeps Hearth's outgoing connections to addresses a
-// person names (a calendar feed, a federated server, a mail server, an
-// unsubscribe link) away from Hearth's own network: private, loopback and
-// link-local addresses are refused after the name is resolved, so a name
-// that points at 10.0.0.5 or 127.0.0.1 gets nowhere.
+// person names (a calendar feed, a clipped picture, a federated server, a
+// mail server, their own storage, a link to fetch) away from Hearth's own
+// network: only addresses on the open internet are dialled, judged after
+// the name is resolved, so a name that points at 10.0.0.5, 127.0.0.1 or
+// a private network address gets nowhere.
 //
 // The check is made on the address actually dialled (net.Dialer.Control),
 // not on the name, so DNS rebinding between a check and the connection
-// cannot slip past it. Tests on one machine switch it off explicitly.
+// cannot slip past it, and every redirect's connection is judged too.
+// There is one rule, Internet, for every caller. Tests on one machine
+// switch it off explicitly.
 package netguard
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/netip"
+	"strings"
 	"syscall"
 	"time"
 )
 
 // ErrPrivate is the refusal; callers wrap it with what was being reached.
 var ErrPrivate = errors.New("refusing a private address")
-
-// Public says whether ip is an ordinary address on the internet.
-func Public(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast()
-}
-
-// Dialer is a dialer with the given connect timeout that refuses
-// non-public addresses unless allowPrivate.
-func Dialer(timeout time.Duration, allowPrivate bool) *net.Dialer {
-	d := &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}
-	if !allowPrivate {
-		d.Control = control
-	}
-	return d
-}
-
-func control(_, address string, _ syscall.RawConn) error {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return err
-	}
-	ip, err := netip.ParseAddr(host)
-	if err != nil || !Public(ip) {
-		return ErrPrivate
-	}
-	return nil
-}
 
 // special are address blocks that are not "private" to Go's netip but
 // are no more the open internet: the shared space carrier-grade NAT and
@@ -79,14 +56,13 @@ var special = []netip.Prefix{
 // that IPv4 address.
 var sixToFour = netip.MustParsePrefix("2002::/16")
 
-// Internet says whether ip is on the open internet: Public, and in none
-// of the special blocks; a 6to4 address only when the IPv4 address it
-// carries is. Fetches of pages anyone can name (the Copilot's web
-// reading, a link's download) are held to it; the older callers keep
-// Public, whose meaning their deployments rely on.
+// Internet says whether ip is on the open internet: a global unicast
+// address that is not private, loopback or link-local, and in none of
+// the special blocks; a 6to4 address only when the IPv4 address it
+// carries is.
 func Internet(ip netip.Addr) bool {
 	ip = ip.Unmap()
-	if !Public(ip) {
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
 		return false
 	}
 	for _, p := range special {
@@ -120,4 +96,42 @@ func InternetDialer(timeout time.Duration, allowPrivate bool) *net.Dialer {
 		}
 	}
 	return d
+}
+
+// DialFunc is a dial function as http.Transport.DialContext takes it.
+type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
+
+// DialerWithHosts is InternetDialer's dialling, plus the hosts an
+// administrator listed by name (mail servers on the organisation's own
+// network, MAIL_PRIVATE_SERVERS): a connection to exactly such a host,
+// as the caller names it, is made wherever its name resolves, and every
+// other one is held to Internet. The list is the administrator's alone:
+// a person naming another host that resolves to the same private
+// address is refused, because that name is not on it. With allowPrivate
+// (tests on one machine) nothing is refused.
+func DialerWithHosts(timeout time.Duration, allowPrivate bool, hosts []string) DialFunc {
+	guarded := InternetDialer(timeout, allowPrivate)
+	if len(hosts) == 0 || allowPrivate {
+		return guarded.DialContext
+	}
+	open := &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}
+	listed := make(map[string]bool, len(hosts))
+	for _, h := range hosts {
+		listed[hostKey(h)] = true
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		if listed[hostKey(host)] {
+			return open.DialContext(ctx, network, addr)
+		}
+		return guarded.DialContext(ctx, network, addr)
+	}
+}
+
+// hostKey is a host name as it is compared: lower case, no final dot.
+func hostKey(h string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(h)), ".")
 }

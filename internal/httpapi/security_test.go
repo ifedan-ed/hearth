@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -411,4 +412,51 @@ func TestEveryRouteChecksAccess(t *testing.T) {
 		t.Fatalf("only %d operations checked", checked)
 	}
 	t.Logf("%d operations checked", checked)
+}
+
+// membersOnly are the features guests have no part in, by the start of
+// their paths: every operation under one refuses a guest, whichever
+// access level it was registered with. External storage's write routes
+// were once "fresh" (a guest's browser passes) while its reads were
+// "member"; the Copilot's read-aloud and the web clipper were "browser".
+var membersOnly = []string{"/me/mounts", "/me/backups", "/files/links", "/notes/clip", "/copilot/", "/me/copilot",
+	"/mail/", "/passwords", "/appointments/", "/photos"}
+
+// TestGuestsHaveNoMembersFeatures walks the OpenAPI document: a guest's
+// freshly signed-in browser is refused (403) on every operation of the
+// members' features that is not public, reads and writes alike.
+func TestGuestsHaveNoMembersFeatures(t *testing.T) {
+	e := newEnv(t)
+	e.user("guest", false, "guest")
+	anon, guest := e.client(), e.client()
+	must(t, guest.signin("guest", pw), 200)
+	spec := must(t, anon.do("GET", "/api/v1/openapi.json", nil), 200)
+	param := regexp.MustCompile(`\{[^}]+\}`)
+	seen := map[string]int{}
+	for path, ops := range spec.body["paths"].(map[string]any) {
+		feature := ""
+		for _, pre := range membersOnly {
+			if strings.HasPrefix(path, pre) || path == strings.TrimSuffix(pre, "/") {
+				feature = pre
+			}
+		}
+		if feature == "" {
+			continue
+		}
+		for method, raw := range ops.(map[string]any) {
+			if access, _ := raw.(map[string]any)["x-access"].(string); access == "public" {
+				continue
+			}
+			m := strings.ToUpper(method)
+			if r := guest.do(m, "/api/v1"+param.ReplaceAllString(path, "1"), map[string]any{}); r.status != 403 {
+				t.Errorf("%s %s as a guest: %d", m, path, r.status)
+			}
+			seen[feature]++
+		}
+	}
+	for _, pre := range membersOnly {
+		if seen[pre] == 0 {
+			t.Errorf("no operation found under %s", pre)
+		}
+	}
 }

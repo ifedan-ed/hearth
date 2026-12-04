@@ -203,6 +203,12 @@ type Files struct {
 	// loopback addresses (internal/linkfetch). Tests on one machine only;
 	// never on a deployment.
 	LinkAllowPrivate bool
+	// EXTERNAL_OWN_ALLOW_PRIVATE: let people's own external storage and
+	// personal backup targets be on private and loopback addresses
+	// (external.OwnDialer). Tests on one machine only; never on a
+	// deployment: storage on the local network is an administrator's
+	// mount.
+	OwnStorageAllowPrivate bool
 }
 
 // Sessions are browser sign-ins (internal/auth/session).
@@ -403,6 +409,12 @@ type Mailboxes struct {
 	// MAIL_MICROSOFT_CLIENT_ID and MAIL_MICROSOFT_CLIENT_SECRET_FILE: the
 	// same for Outlook and Microsoft 365.
 	MicrosoftClientID, MicrosoftClientSecret string
+	// MAIL_PRIVATE_SERVERS: the mail servers on the organisation's own
+	// network that mailboxes may be on, by host name or address as people
+	// type it, comma-separated (default: none). Mailboxes otherwise live
+	// on the open internet only: an address someone types must not make
+	// Hearth connect into its own network. TLS is required as everywhere.
+	PrivateServers []string
 	// MAIL_ALLOW_PRIVATE_SERVERS: let mailboxes live on private or
 	// loopback addresses (default false). For tests on one machine only:
 	// otherwise an address someone types could make Hearth connect into
@@ -767,16 +779,17 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	c.TrustedProxies = r.prefixes("TRUSTED_PROXIES")
 	c.Storage = r.storage()
 	c.Files = Files{
-		TrashDays:        r.int("TRASH_DAYS", 30, 1, 3650),
-		MaxVersions:      r.int("MAX_VERSIONS", 50, 1, 1000),
-		ScanEvery:        time.Duration(r.int("FILES_SCAN_MINUTES", 15, 1, 1440)) * time.Minute,
-		LocalRoots:       r.list("EXTERNAL_LOCAL_ROOTS"),
-		SyncGoneDays:     r.int("SYNC_GONE_DAYS", 90, 1, 3650),
-		SyncHashRate:     int64(r.int("SYNC_HASH_MB_PER_S", 16, 1, 1000)) << 20,
-		SyncIdleDays:     r.int("SYNC_TOKEN_IDLE_DAYS", 180, 0, 3650),
-		GuestIdleDays:    r.int("GUEST_IDLE_DAYS", 180, 0, 3650),
-		SyncLineageDir:   r.required("SYNC_LINEAGE_DIR"),
-		LinkAllowPrivate: r.bool("FILES_LINK_ALLOW_PRIVATE", false),
+		TrashDays:              r.int("TRASH_DAYS", 30, 1, 3650),
+		MaxVersions:            r.int("MAX_VERSIONS", 50, 1, 1000),
+		ScanEvery:              time.Duration(r.int("FILES_SCAN_MINUTES", 15, 1, 1440)) * time.Minute,
+		LocalRoots:             r.list("EXTERNAL_LOCAL_ROOTS"),
+		SyncGoneDays:           r.int("SYNC_GONE_DAYS", 90, 1, 3650),
+		SyncHashRate:           int64(r.int("SYNC_HASH_MB_PER_S", 16, 1, 1000)) << 20,
+		SyncIdleDays:           r.int("SYNC_TOKEN_IDLE_DAYS", 180, 0, 3650),
+		GuestIdleDays:          r.int("GUEST_IDLE_DAYS", 180, 0, 3650),
+		SyncLineageDir:         r.required("SYNC_LINEAGE_DIR"),
+		LinkAllowPrivate:       r.bool("FILES_LINK_ALLOW_PRIVATE", false),
+		OwnStorageAllowPrivate: r.bool("EXTERNAL_OWN_ALLOW_PRIVATE", false),
 	}
 	c.Sessions = Sessions{
 		Idle:    time.Duration(r.int("SESSION_IDLE_HOURS", 168, 1, 2160)) * time.Hour,
@@ -1025,9 +1038,10 @@ func (r *reader) mail() Mail {
 // mailboxes reads the mail app's settings.
 func (r *reader) mailboxes() Mailboxes {
 	m := Mailboxes{
-		OAuthClients:  map[string]string{},
-		LinkThreshold: int64(r.int("MAIL_LINK_THRESHOLD_MB", 10, 1, 1000)) << 20,
-		AllowPrivate:  r.bool("MAIL_ALLOW_PRIVATE_SERVERS", false),
+		OAuthClients:   map[string]string{},
+		LinkThreshold:  int64(r.int("MAIL_LINK_THRESHOLD_MB", 10, 1, 1000)) << 20,
+		AllowPrivate:   r.bool("MAIL_ALLOW_PRIVATE_SERVERS", false),
+		PrivateServers: r.list("MAIL_PRIVATE_SERVERS"),
 	}
 	for _, pair := range r.list("MAIL_OAUTH_CLIENTS") {
 		issuer, id, ok := strings.Cut(pair, "=")

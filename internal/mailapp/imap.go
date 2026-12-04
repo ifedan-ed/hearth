@@ -67,6 +67,7 @@ func (s *Service) UseIMAP() {
 			Identities:   []imapjmap.Identity{{Name: im.Name, Email: im.Email}},
 			SentByServer: im.FilesSent,
 			AllowPrivate: s.cfg.AllowPrivate,
+			PrivateHosts: s.cfg.PrivateServers,
 			TLS:          s.imapTLS,
 		}
 		if strings.TrimSpace(im.SieveHost) != "" {

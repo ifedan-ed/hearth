@@ -42,7 +42,7 @@ const createRemoteShare = `-- name: CreateRemoteShare :one
 
 INSERT INTO remote_shares (user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-ON CONFLICT (remote_url, remote_share_id, user_id) DO UPDATE SET name = EXCLUDED.name, secret_enc = EXCLUDED.secret_enc
+ON CONFLICT (remote_url, remote_share_id, user_id) DO NOTHING
 RETURNING id, user_id, remote_url, remote_share_id, owner, sender, name, resource_type, secret_enc, permissions, accepted, mount_path, created_at
 `
 
@@ -59,6 +59,9 @@ type CreateRemoteShareParams struct {
 }
 
 // ---------------------------------------------------- federated (OCM) --
+// An offer already there is left exactly as it is (no row comes back):
+// the post that brings an offer is not signed in, so it must never
+// change the name or the secret of a share somebody may have accepted.
 func (q *Queries) CreateRemoteShare(ctx context.Context, arg CreateRemoteShareParams) (RemoteShare, error) {
 	row := q.db.QueryRow(ctx, createRemoteShare,
 		arg.UserID,

@@ -208,7 +208,7 @@ func New(cfg Config) (*Service, error) {
 	s := &Service{cfg: cfg, http: cfg.HTTP, deploy: cfg.NCBILimiter, crLimit: cfg.CrossrefLimiter, cache: cfg.Cache, perKey: map[string]Limiter{}}
 	if s.http == nil {
 		t := &http.Transport{
-			DialContext:         netguard.Dialer(10*time.Second, cfg.AllowPrivate).DialContext,
+			DialContext:         netguard.InternetDialer(10*time.Second, cfg.AllowPrivate).DialContext,
 			TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second,
 			MaxIdleConnsPerHost: 4, IdleConnTimeout: 90 * time.Second, ForceAttemptHTTP2: true,
 		}

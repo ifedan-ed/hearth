@@ -219,6 +219,9 @@ To add external storage:
 The folder appears in Files. Check tests the connection. Remove takes the
 folder out of Hearth and leaves its files where they are.
 
+The storage must be reachable on the internet. For storage on your
+organisation's own network, ask an administrator to add it.
+
 > Note: Passwords and keys for external storage are stored sealed on the
 > server.
 

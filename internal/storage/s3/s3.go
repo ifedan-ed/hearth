@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"path"
 	"sort"
@@ -47,6 +48,10 @@ type Config struct {
 	// PathStyle: bucket in the path (MinIO and most self-hosted stores)
 	// rather than in the host name (AWS's default).
 	PathStyle bool
+	// Dialer, when set, makes every connection, with no proxy between (a
+	// person's own mount or backup target: external.OwnDialer, the open
+	// internet only). Nil for Hearth's own store.
+	Dialer *net.Dialer
 }
 
 // partSize is the multipart chunk for writes of unknown size. minio-go
@@ -72,12 +77,22 @@ func New(cfg Config) (*Backend, error) {
 	if cfg.PathStyle {
 		lookup = minio.BucketLookupPath
 	}
-	c, err := minio.New(cfg.Endpoint, &minio.Options{
+	opts := &minio.Options{
 		Creds:        credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
 		Secure:       cfg.UseSSL,
 		Region:       cfg.Region,
 		BucketLookup: lookup,
-	})
+	}
+	if cfg.Dialer != nil {
+		tr, err := minio.DefaultTransport(cfg.UseSSL)
+		if err != nil {
+			return nil, fmt.Errorf("s3 storage: %w", err)
+		}
+		tr.Proxy = nil
+		tr.DialContext = cfg.Dialer.DialContext
+		opts.Transport = tr
+	}
+	c, err := minio.New(cfg.Endpoint, opts)
 	if err != nil {
 		return nil, fmt.Errorf("s3 storage: %w", err)
 	}
@@ -205,6 +220,11 @@ func (b *Backend) List(ctx context.Context, raw string) ([]storage.Info, error) 
 		rel := strings.TrimPrefix(obj.Key, prefix)
 		if strings.HasPrefix(rel, storage.StagingDir) {
 			continue // staged bytes are never listed (staging.go)
+		}
+		// A key is any bytes its writer chose: one that is not a
+		// name here ("../", "a//b", a control character) is left out.
+		if !storage.ValidName(strings.TrimSuffix(rel, "/")) {
+			continue
 		}
 		if strings.HasSuffix(rel, "/") {
 			n := strings.TrimSuffix(rel, "/")

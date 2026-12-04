@@ -3,6 +3,8 @@ package shares
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -121,11 +123,12 @@ func (s *Service) Discover() Discovery {
 // --------------------------------------------------------------- client --
 
 // federationClient makes the client for other servers. Unless insecure is
-// set (tests on one machine), it refuses private, loopback and link-local
-// addresses after resolving: a share to user@10.0.0.5 must not make this
-// server call into its own network.
+// set (tests on one machine), it reaches addresses on the open internet
+// only (netguard.Internet), judged after resolving: a share to
+// user@10.0.0.5, or to a name on the private network, must not make this server
+// call into its own network.
 func federationClient(insecure bool) *http.Client {
-	d := netguard.Dialer(10*time.Second, insecure)
+	d := netguard.InternetDialer(10*time.Second, insecure)
 	tr := &http.Transport{DialContext: d.DialContext, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 20 * time.Second,
 		MaxIdleConnsPerHost: 4}
 	return &http.Client{Transport: tr, Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -328,8 +331,44 @@ func ocmError(status int, msg string) error {
 	return fault.New(status, "ocm", msg)
 }
 
+// errTooManyOffers is the limiter's refusal, the same for every name.
+var errTooManyOffers = ocmError(http.StatusTooManyRequests, "Too many shares offered; try again later")
+
+// offerAllowed counts one offer for a recipient name against the one
+// control on the route (Federation.Offers). Every name is counted, an
+// account's or not, so the refusal says nothing about who exists; a
+// limiter that cannot answer lets the offer through.
+func (s *Service) offerAllowed(ctx context.Context, name string) bool {
+	if s.fed.Offers == nil {
+		return true
+	}
+	// Hashed: the name is whatever the caller sent, of any length.
+	sum := sha256.Sum256([]byte(strings.ToLower(name)))
+	ok, err := s.fed.Offers.Allow(ctx, hex.EncodeToString(sum[:16]))
+	if err != nil {
+		s.log.WarnContext(ctx, "federated offers' limit not checked", "err", err)
+		return true
+	}
+	return ok
+}
+
 // Receive records a share another server offers to someone here; they
-// see it once they accept. It returns their display name.
+// see it once they accept. It returns the name to answer with.
+//
+// Whoever posts an offer is not signed in and, in this version of the
+// protocol, not proven to be the server it names. So:
+//   - The recipient is found by username only (never by e-mail
+//     address), and the answer is the same whether the offer was kept
+//     or not: the name as it was sent, never the account's display
+//     name. An unknown, switched-off or guest account, or one whose
+//     policy refuses shares from other servers, is answered like a
+//     real one and nothing is stored. The route tells nobody which
+//     accounts exist.
+//   - An offer that is already there (same server, share id and
+//     recipient) is left as it is, and nobody is told again: a second
+//     post cannot replace the secret of a share someone accepted, nor
+//     fill their notifications.
+//   - Offers are limited per recipient name (offerAllowed).
 func (s *Service) Receive(ctx context.Context, in IncomingShare) (string, error) {
 	if !s.fed.Enabled {
 		return "", ocmError(503, "Server does not support federated cloud sharing")
@@ -361,22 +400,29 @@ func (s *Service) Receive(ctx context.Context, in IncomingShare) (string, error)
 	if err != nil {
 		return "", ocmError(400, "Bad owner")
 	}
-	q := store.New(s.pool)
-	u, err := q.FindUserByLogin(ctx, to.User)
-	if err != nil || u.DisabledAt != nil || u.Kind == "guest" {
-		return "", ocmError(400, "User does not exist")
+	// Everything the offer itself can get wrong is judged before the
+	// recipient is looked up, so no refusal depends on who exists.
+	name := strings.Trim(storage.Name(strings.Trim(in.Name, "/")), " ")
+	if name == "" || name == "." {
+		return "", ocmError(400, "Bad name")
 	}
-	// The recipient's sharing policy (O5): no shares from other servers.
-	if err := s.policedFederation(ctx, u.ID); err != nil {
-		return "", ocmError(403, "Sharing with this user is not allowed")
+	if !s.offerAllowed(ctx, to.User) {
+		return "", errTooManyOffers
+	}
+	q := store.New(s.pool)
+	u, err := q.GetUserByUsername(ctx, to.User)
+	if err != nil && !db.NotFound(err) {
+		return "", err
+	}
+	// Nobody to offer it to, or the recipient's sharing policy (O5)
+	// takes no shares from other servers: answered like a kept offer.
+	if err != nil || u.DisabledAt != nil || u.Kind == "guest" || s.policedFederation(ctx, u.ID) != nil {
+		s.log.InfoContext(ctx, "federated offer dropped: no such recipient, or their policy refuses it", "owner", in.Owner)
+		return to.User, nil
 	}
 	sealed, err := s.box.Seal([]byte(secret), remoteSecretContext(u.ID))
 	if err != nil {
 		return "", err
-	}
-	name := strings.Trim(storage.Name(strings.Trim(in.Name, "/")), " ")
-	if name == "" || name == "." {
-		return "", ocmError(400, "Bad name")
 	}
 	sender := in.SharedByDisplayName
 	if sender == "" {
@@ -387,7 +433,10 @@ func (s *Service) Receive(ctx context.Context, in IncomingShare) (string, error)
 	}
 	if _, err := q.CreateRemoteShare(ctx, store.CreateRemoteShareParams{UserID: u.ID, RemoteUrl: owner.BaseURL(), RemoteShareID: string(in.ProviderID),
 		Owner: in.Owner, Sender: sender, Name: name, ResourceType: in.ResourceType, SecretEnc: sealed,
-		Permissions: int32(files.PermRead | files.PermUpdate | files.PermCreate | files.PermDelete)}); err != nil {
+		Permissions: int32(files.PermRead | files.PermUpdate | files.PermCreate | files.PermDelete)}); db.NotFound(err) {
+		// Already offered: the row stays as it is (CreateRemoteShare).
+		return to.User, nil
+	} else if err != nil {
 		return "", err
 	}
 	if s.notes != nil {
@@ -395,11 +444,7 @@ func (s *Service) Receive(ctx context.Context, in IncomingShare) (string, error)
 			announce()
 		}
 	}
-	display := u.DisplayName
-	if display == "" {
-		display = u.Username
-	}
-	return display, nil
+	return to.User, nil
 }
 
 // sameServer compares server parts of cloud ids, ignoring the scheme.
