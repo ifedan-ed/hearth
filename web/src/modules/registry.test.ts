@@ -51,7 +51,7 @@ describe('the registered modules', () => {
     }
     // What did not move still has its owner.
     for (const [path, id] of [['/reader/12', 'reader'], ['/copilot', 'copilot'], ['/copilot/c/3', 'copilot'], ['/copilot/shared/abc', 'copilot'],
-      ['/pdf', 'pdf'], ['/pdf/12', 'pdf'], ['/office/12', 'office'], ['/files/library', 'files'], ['/pdf/signing/requests/7', 'pdf']]) {
+      ['/pdf', 'pdf'], ['/pdf/12', 'pdf'], ['/office/12', 'office'], ['/typst/12', 'typst'], ['/files/library', 'files'], ['/pdf/signing/requests/7', 'pdf']]) {
       expect(registry.movedTo(path), path).toBeUndefined()
       expect(registry.moduleFor(path, b)?.id, path).toBe(id)
     }

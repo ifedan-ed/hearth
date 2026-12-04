@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, request, test, type Page, type TestInfo } from '@playwright/test'
+import { APP_UA } from './app-mode'
 import { adminPassword, isPhone, makeUser, password, shot, signIn, signOut, signedIn, unique } from './helpers'
 
 const photo = readFileSync(join(import.meta.dirname, 'fixtures', 'photo.png'))
@@ -594,4 +595,52 @@ test('the editor takes the pane\'s colours, light and dark', async ({ page, base
   }
   await page.emulateMedia({ colorScheme: 'light' })
   await a.dispose()
+})
+
+// A document at its own address (/typst/<id>, Route.tsx), as the native
+// apps open one: ?edit=1 starts in the editor; in a browser Close leads
+// to its folder.
+test('a document at its own address, straight into the editor', async ({ page, baseURL }, info) => {
+  const a = await person(baseURL!, info, 'tyr')
+  await a.mkdir('/Own')
+  const { id } = await a.put('/Own/own.typ', '= Own\nSome text.\n')
+  await signIn(page, a.name, password)
+  await signedIn(page)
+  await page.goto(`/typst/${id}?edit=1`)
+  const v = page.getByRole('dialog', { name: 'own.typ' })
+  await expect(v.getByRole('textbox', { name: 'Typst source' })).toBeVisible({ timeout: 30_000 })
+  await expect(page).toHaveTitle('own.typ - Hearth')
+  await shot(page, info, 'typst-route-edit')
+  await v.getByRole('button', { name: 'View' }).click()
+  await pagesDrawn(page, 1)
+  await v.getByRole('button', { name: 'Close' }).click()
+  await expect(page).toHaveURL(/\/files\/all\/Own$/)
+  await a.dispose()
+})
+
+test.describe("in the app's web view", () => {
+  test.use({ userAgent: APP_UA })
+
+  // The app's bar has the way back and the name: this bar keeps Edit,
+  // View, Cite and Export, at its end.
+  test('the bar has no second name, close, details or download', async ({ page, baseURL }, info) => {
+    test.skip(!/phone|iphone/.test(info.project.name), 'the apps open Typst in a web view on phones')
+    const a = await person(baseURL!, info, 'tya')
+    await a.mkdir('/App')
+    const { id } = await a.put('/App/app.typ', '= In the app\nSome text.\n')
+    await signIn(page, a.name, password)
+    await signedIn(page)
+    await page.goto(`/typst/${id}`)
+    const v = page.getByRole('dialog', { name: 'app.typ' })
+    await pagesDrawn(page, 1)
+    const bar = v.locator('.viewer-bar')
+    await expect(bar.getByRole('button', { name: 'Edit' })).toBeVisible()
+    for (const name of ['Close', 'Details', 'Download']) await expect(bar.getByRole('button', { name })).toHaveCount(0)
+    await expect(bar.getByText('app.typ')).toHaveCount(0)
+    await shot(page, info, 'typst-route-app')
+    await bar.getByRole('button', { name: 'Edit' }).click()
+    await expect(v.getByRole('textbox', { name: 'Typst source' })).toBeVisible()
+    await shot(page, info, 'typst-route-app-edit')
+    await a.dispose()
+  })
 })

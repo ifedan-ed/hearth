@@ -5,8 +5,10 @@
 // lives in Files. Everything loads only when used: the opener and the
 // compiler when a .typ file opens, the editor on Edit, the dialog on New.
 // Export to PDF happens on the server and shows when it is set up
-// (Boot.documents; screens/files/ExportPDF.tsx).
-import { lazyNamed, type HearthModule } from '../shell/modules'
+// (Boot.documents; screens/files/ExportPDF.tsx). /typst/<file id> shows
+// one document at its own address, for the native apps' web view
+// (screens/files/typst/Route.tsx).
+import { lazyNamed, lazyScreen, type HearthModule } from '../shell/modules'
 import { TEXT_MAX } from '../screens/files/paths'
 
 const entry = () => import('../screens/files/typst/entry')
@@ -14,7 +16,8 @@ const entry = () => import('../screens/files/typst/entry')
 export const isTypst = (name: string) => /\.typ$/i.test(name)
 
 export const typst: HearthModule = {
-  id: 'typst', name: 'Typst', icon: 'code', order: 97, kind: 'part',
+  id: 'typst', name: 'Typst', icon: 'code', order: 97, kind: 'part', route: '/typst',
+  screen: lazyScreen(() => import('../screens/files/typst/Route')),
   fileActions: {
     newFile: [{ id: 'typst', label: 'New Typst document', icon: 'code', order: 43, dialog: lazyNamed(entry, 'NewTypst') }],
     // Before Markdown (90) and the plain viewer (100). A source too large
