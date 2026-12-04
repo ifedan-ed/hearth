@@ -12,12 +12,6 @@ INSERT INTO crypt_keys (id, owner, sealed) VALUES ($1, $2, $3);
 -- name: RetireCryptKeys :exec
 UPDATE crypt_keys SET retired_at = now() WHERE owner = $1 AND retired_at IS NULL;
 
--- name: AllCryptKeys :many
-SELECT * FROM crypt_keys ORDER BY created_at;
-
--- name: ResealCryptKey :exec
-UPDATE crypt_keys SET sealed = $2 WHERE id = $1;
-
 -- name: CryptKeyOwnerExists :one
 SELECT EXISTS (SELECT 1 FROM crypt_keys WHERE owner = $1);
 

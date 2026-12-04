@@ -20342,6 +20342,8 @@ export interface components {
             path: string;
             run: string;
             storage: string;
+            /** @enum {string} */
+            what?: "files" | "pim";
         };
         RestoreKit: {
             dataPassword: string;

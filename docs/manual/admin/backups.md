@@ -164,7 +164,9 @@ throwaway places:
 - a twelfth of the repository's data, read and checked, so the whole
   repository is read about every three months.
 
-Administrators get a notification when a backup or a restore test fails.
+Administrators get a notification and an email (to the address on their
+account, when the server's outgoing mail is set up) when a backup or a
+restore test fails.
 
 ## Restoring files for one person
 
@@ -180,6 +182,20 @@ source, in that person's files. Nothing already there is overwritten.
 
 > Note: Folders encrypted end to end are not in the restore: only their
 > owner's keys can open them.
+
+## Restoring one person's calendars and contacts
+
+1. Click Restore files.
+2. Choose the Backup.
+3. Under Files of, choose the person.
+4. Under Restore, choose Calendars and contacts.
+5. Under Into the calendars and contacts of, choose who receives them.
+6. Click Restore calendars and contacts.
+
+Each calendar, task list and address book arrives as a new one named
+with "(backup" and the backup's date, beside what the person has now.
+Nothing already there is overwritten, and nobody is sent an invitation.
+Subscriptions and shares are not restored.
 
 ## Restoring a whole server
 
