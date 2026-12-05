@@ -23,7 +23,8 @@ import (
 // CardDAV and CalDAV with an app password of their own, never the
 // person's password. On Apple's systems that is a configuration profile,
 // which Safari (iOS) or the Mac app downloads from an address: the
-// address carries a one-time link, made here from the app's session,
+// address carries a one-time link, made here from the app's session or
+// a signed-in browser (web Settings, opened in Safari on the phone),
 // that lives DavProfileTTL and works once. The profile holds the app
 // password's secret, so what Valkey keeps for the link has the secret
 // sealed with the master key (secretbox): a copy of Valkey's data alone
@@ -92,11 +93,12 @@ func davProfileContext(key string, apID int64) string {
 }
 
 // DavProfileLink keeps an app password's secret for one download of a
-// profile and returns the link's token. Only the native app's own session
-// may make one (the API's access rule says so too).
-func (s *Service) DavProfileLink(ctx context.Context, app *session.Session, apID int64, secret string, mailboxes []int64) (string, error) {
-	if app == nil || !app.App || app.State != session.Full {
-		return "", ErrAppOnly
+// profile and returns the link's token. A fully signed-in session makes
+// one: the native app's, or a browser's whose password was confirmed
+// recently (the API's access rules, AppSession and Fresh, say which).
+func (s *Service) DavProfileLink(ctx context.Context, from *session.Session, apID int64, secret string, mailboxes []int64) (string, error) {
+	if from == nil || from.State != session.Full {
+		return "", fault.Forbidden
 	}
 	b := make([]byte, davProfileBytes)
 	rand.Read(b)
@@ -106,7 +108,7 @@ func (s *Service) DavProfileLink(ctx context.Context, app *session.Session, apID
 	if err != nil {
 		return "", err
 	}
-	raw, err := json.Marshal(davProfileRecord{UserID: app.UserID, AppPasswordID: apID, Sealed: sealed, Mailboxes: mailboxes})
+	raw, err := json.Marshal(davProfileRecord{UserID: from.UserID, AppPasswordID: apID, Sealed: sealed, Mailboxes: mailboxes})
 	if err != nil {
 		return "", err
 	}

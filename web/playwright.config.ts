@@ -95,7 +95,7 @@ export default defineConfig({
     // one press that gives a device the person's files) on an iPhone
     // (WebKit, as iOS Safari): viewing must be flawless on phones
     // (AGENTS.md, Phones).
-    { name: 'iphone', testMatch: /(search|photos(-bench)?|pdf-detect|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|personal-backups|mail-mailboxes|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab)?|app-inset|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs)?|home|sharing|guests|organisations|sso(-saml)?|mail-org|mail-admin|e2ee-links|mail-compose(-shots)?|mail-mailto|pdf-edit|pdf-forms|tables|forms|spaces-wiki|spaces-comments|talk(-threads|-plus|-look|-steady|-standard|-bots)?|link-upload|folder-upload|admin-system|references(-folders)?|notes-ink|tasks)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+    { name: 'iphone', testMatch: /(search|photos(-bench)?|pdf-detect|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|personal-backups|mail-mailboxes|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab)?|app-inset|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs)?|home|sharing|guests|organisations|sso(-saml)?|mail-org|mail-admin|e2ee-links|mail-compose(-shots)?|mail-mailto|pdf-edit|pdf-forms|tables|forms|spaces-wiki|spaces-comments|talk(-threads|-plus|-look|-steady|-standard|-bots)?|link-upload|folder-upload|admin-system|references(-folders)?|notes-ink|tasks|phone-profile)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     // Editing PDF text in place, also in WebKit (Safari's engine) at both
     // widths: text input, selection and input methods differ there. The
     // sign-in designs on a desktop Safari too: every design, every state.
@@ -110,9 +110,7 @@ export default defineConfig({
     ]),
     // The PDF Edit mode's clicks in Firefox too (Maintainer edits there):
     // pointer and focus events come in another order than in Chromium.
-    // (The long one-Edit-mode walk is left out until a picture added from
-    // the picker takes the focus in Firefox: docs/todo.md.)
-    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close)\.spec\.ts/, grepInvert: /one Edit mode: text, pictures/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
     { name: 'phone-webkit', testMatch: /pdf-textedit\.spec\.ts/, use: { ...devices['iPhone 15'], viewport: { width: 390, height: 844 } } },
     { name: 'iphone-15', testMatch: /(mobile|walkthrough)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     { name: 'iphone-se', testMatch: /(mobile|walkthrough)\.spec\.ts/, use: { ...devices['iPhone SE (3rd gen)'] } },

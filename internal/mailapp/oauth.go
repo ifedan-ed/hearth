@@ -329,8 +329,11 @@ func (s *Service) FinishOAuth(ctx context.Context, u User, state, code string) (
 	st := Settings{SessionURL: p.Base + "/.well-known/jmap", OAuth: &p.Client}
 	// Who signed in: the session's username.
 	conn := jmap.NewHTTPConn(st.SessionURL, func(context.Context, bool) (string, error) { return "Bearer " + sec.Access, nil }, s.transport)
-	sess, err := conn.Session(ctx)
+	sess, err := firstSession(ctx, conn)
 	if err != nil {
+		if f := busyFault(err); f != nil {
+			return MailAccount{}, f
+		}
 		return MailAccount{}, fault.New(502, "jmap_session", "The mail server accepted the sign-in but its mailbox did not open: "+err.Error())
 	}
 	return s.save(ctx, u, KindJMAP, AuthOAuth, p.Base, sess.Username, st, sec, false)
@@ -442,9 +445,12 @@ func (s *Service) addWithSecret(ctx context.Context, u User, input, username, se
 	a := MailAccount{Kind: KindJMAP, Auth: auth, Username: username}
 	st := Settings{SessionURL: probe.Server + "/.well-known/jmap"}
 	conn := jmap.NewHTTPConn(st.SessionURL, func(context.Context, bool) (string, error) { return authorization(a, sec), nil }, s.transport)
-	sess, err := conn.Session(ctx)
+	sess, err := firstSession(ctx, conn)
 	if errors.Is(err, jmap.ErrUnauthorized) {
 		return MailAccount{}, fault.New(400, "wrong_secret", "The mail server did not accept this sign-in")
+	}
+	if f := busyFault(err); f != nil {
+		return MailAccount{}, f
 	}
 	if err != nil {
 		return MailAccount{}, fault.New(502, "jmap_session", err.Error())
@@ -453,6 +459,48 @@ func (s *Service) addWithSecret(ctx context.Context, u User, input, username, se
 		username = sess.Username
 	}
 	return s.save(ctx, u, KindJMAP, auth, probe.Server, username, st, sec, native)
+}
+
+// busyWait is the longest a new mailbox's first session waits for a busy
+// mail server (jmap.BusyError) before the person is told it is busy;
+// busyPause is the wait when the server named none.
+const (
+	busyWait  = 5 * time.Second
+	busyPause = time.Second
+)
+
+// firstSession opens a mailbox's session while it is being added. A mail
+// server's limit on requests per sign-in is shared with the person's
+// other apps (a phone, a desktop program), so it can be reached for a
+// moment by no fault of the add: the session is asked once more after
+// the wait the server named (busyPause if none), when that is at most
+// busyWait. A longer wait is not held in the person's request.
+func firstSession(ctx context.Context, conn *jmap.HTTPConn) (*jmap.Session, error) {
+	sess, err := conn.Session(ctx)
+	var busy *jmap.BusyError
+	if !errors.As(err, &busy) || busy.After > busyWait {
+		return sess, err
+	}
+	wait := busy.After
+	if wait == 0 {
+		wait = busyPause
+	}
+	select {
+	case <-time.After(wait):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return conn.Session(ctx)
+}
+
+// busyFault is what the person is told when the mail server is still
+// busy: try again, rather than a server failure that reads as broken.
+func busyFault(err error) error {
+	var busy *jmap.BusyError
+	if !errors.As(err, &busy) {
+		return nil
+	}
+	return fault.New(503, "mail_busy", "The mail server is busy just now. Try again in a minute.")
 }
 
 // AddIMAP adds an IMAP and SMTP mailbox signed in with a password or app

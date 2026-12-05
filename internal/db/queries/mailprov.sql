@@ -161,3 +161,37 @@ FROM users u WHERE p.user_id = u.id AND p.named_for = '';
 -- Every native mailbox's address with its owner, guests included: the
 -- reconcile links by an address only when it is one person's.
 SELECT user_id, lower(username)::text AS address FROM mail_accounts WHERE native;
+
+-- Mail passwords from before (internal/mailprov passwordimport.go,
+-- migration 00199).
+
+-- name: WaitMailPasswordImport :exec
+-- A mailbox linked to its person: its password is to be imported. A
+-- person already imported stays so (revoking never brings it back).
+INSERT INTO mail_password_imports (user_id, address) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET address = excluded.address
+WHERE mail_password_imports.outcome <> 'imported';
+
+-- name: MailPasswordImportsToDo :many
+-- Waiting, and not imported last time (the hash may have changed since).
+SELECT * FROM mail_password_imports WHERE outcome IN ('waiting', 'unsupported') ORDER BY user_id LIMIT 500;
+
+-- name: SetMailPasswordImport :execrows
+-- Never over an import already done: the caller's insert of the app
+-- password is in the same transaction and goes only when this wrote.
+UPDATE mail_password_imports SET outcome = $2, format = $3, updated_at = now()
+WHERE user_id = $1 AND outcome <> 'imported';
+
+-- name: DropMailPasswordImport :exec
+DELETE FROM mail_password_imports WHERE user_id = $1 AND outcome <> 'imported';
+
+-- name: MailPasswordImportCounts :one
+SELECT count(*) FILTER (WHERE outcome = 'imported')::bigint AS imported,
+       count(*) FILTER (WHERE outcome = 'waiting')::bigint AS waiting
+FROM mail_password_imports;
+
+-- name: MailPasswordsNotImported :many
+-- For the admin: whose password was not imported, and why.
+SELECT i.user_id, i.address, i.format, u.username
+FROM mail_password_imports i JOIN users u ON u.id = i.user_id
+WHERE i.outcome = 'unsupported' ORDER BY i.address LIMIT 500;

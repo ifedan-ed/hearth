@@ -12,7 +12,8 @@ Mail, Notes and Spaces, and pictures in Files can be sent to it (see
 ## The Timeline view
 
 1. Open a folder in Files, or stay at the top for all of Files.
-2. Select Timeline at the top right, beside List or Grid.
+2. Select Timeline at the top right, beside List or Grid. On a small
+   phone it is in the menu at the top right.
 
 Files remembers the view you chose. Each picture is placed by the date
 and time it was taken, in the time zone where it was taken.
@@ -75,8 +76,9 @@ Select a photo to open it.
 
 ## Selecting several photos
 
-Select a photo's round mark to start selecting, or press and hold a
-photo on a phone, then select more. The check next to a day's heading
+Select a photo's round mark to start selecting, select Select at the
+top right of the timeline, or press and hold a photo on a phone, then
+select more. The check next to a day's heading
 selects the whole day, and holding Shift selects a range.
 
 The bar that appears has Add to favourites, Archive, Hide, Download,

@@ -156,26 +156,43 @@ test('the bar\'s zoom: buttons, the menu, keys and the wheel, kept per file', as
   expect(await page.evaluate(() => (window as unknown as { taken: boolean[] }).taken)).toEqual([true, true, true, true, true])
 
   // The wheel with Ctrl: a trackpad's pinch is the same. The point under
-  // the cursor stays under it.
+  // the cursor stays under it. The cursor is at the page's middle across:
+  // while the page is narrower than the window it is centred, and grows
+  // from its middle, so a point off the middle cannot stay put sideways
+  // until the page is wider than the window. Chromium's notches come
+  // within one pinch's pause and are laid out once, past that width;
+  // Safari's engine sends them further apart, each laid out on its own,
+  // and the first ones at a centred page moved the point (0.106 of the
+  // page's width).
   const line = await textBox(page, 1, 'line 12')
-  const x = line.left + line.width / 2
+  const pg = (await page.locator('.rpdf-page[data-page="1"]').boundingBox())!
+  const x = pg.x + pg.width / 2
   const y = line.top + line.height / 2
   const before = (await spotUnder(page, x, y))!
-  await page.evaluate(() => { (window as any).wl = []; addEventListener('wheel', (e) => (window as any).wl.push([e.clientX, e.clientY, e.ctrlKey, e.deltaY, e.deltaMode, e.deltaX]), { capture: true }) })
   await page.mouse.move(x, y)
   await page.keyboard.down('Control')
   for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -40)
   await page.keyboard.up('Control')
   await expect.poll(async () => parseInt(await value(page).innerText())).toBeGreaterThan(130)
-  await page.waitForTimeout(1500)
-  console.log('WIPDBG wheel', x, y, JSON.stringify(await page.evaluate(() => (window as any).wl)), JSON.stringify(before), JSON.stringify(await spotUnder(page, x, y)), await page.evaluate(() => { const s = document.querySelector('.reader-scroll')!; return [s.scrollLeft, s.scrollTop, s.scrollWidth, s.clientWidth] }))
   const after = (await spotUnder(page, x, y))!
   expect(after.page).toBe(before.page)
   expect(Math.abs(after.x - before.x)).toBeLessThan(0.01)
   expect(Math.abs(after.y - before.y)).toBeLessThan(0.01)
   expect(await page.evaluate(() => visualViewport?.scale ?? 1)).toBe(1)
 
-  // Kept with the place: a factor, and a fit as a fit.
+  // Kept with the place: a factor, and a fit as a fit. The reload comes
+  // while the place's request is still unanswered (held back here), which
+  // the page's going away drops: leaving sends it again, so it is kept
+  // (Safari's engine reloaded before the answer now and then and found
+  // 100 %).
+  let held = true
+  await page.route(`**/api/v1/reader/${id}/progress`, async (route) => {
+    if (held && route.request().method() === 'PUT') {
+      held = false
+      await new Promise((r) => setTimeout(r, 1500))
+    }
+    await route.continue().catch(() => {})
+  })
   let sent = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith(`/reader/${id}/progress`) && (r.postDataJSON() as { position: { zoom?: unknown } }).position.zoom === 2)
   await pick(page, '200%')
   await sent

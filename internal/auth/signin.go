@@ -511,7 +511,7 @@ func (s *Service) AppPasswordUser(ctx context.Context, c Client, username, secre
 // mail program's account something more than another client's
 // (internal/caldav: the phone's notes).
 func (s *Service) AppPasswordSignin(ctx context.Context, c Client, username, secret string, use Use) (store.User, int64, string, error) {
-	row, ap, err := s.appPassword(ctx, c, username, secret, use, func(q *store.Queries, row store.User) (bool, error) {
+	row, ap, err := s.appPassword(ctx, c, username, secret, use, 0, func(q *store.Queries, row store.User) (bool, error) {
 		name := strings.ToLower(strings.TrimSpace(username))
 		if subtle.ConstantTimeCompare([]byte(strings.ToLower(row.Username)), []byte(name)) == 1 || (row.Email != nil && strings.EqualFold(*row.Email, name)) {
 			return true, nil
@@ -541,8 +541,12 @@ var MailProtocols = []string{"imap", "smtp", "pop3", "sieve", "activesync", "jma
 // password, the account's own password or a password of another scope.
 // A right one is written to the audit log as a sign-in, once a day per
 // app password, protocol and address (recordMailSignin).
+//
+// The owner's imported Mail passwords (the mail server's own password of
+// a linked mailbox, kept as its Argon2id hash; ImportMailPassword) are
+// checked here too, and only here (keptMailPassword).
 func (s *Service) MailSignin(ctx context.Context, c Client, login string, ownerID int64, secret, protocol string) error {
-	row, ap, err := s.appPassword(ctx, c, login, secret, UseMail, func(_ *store.Queries, row store.User) (bool, error) {
+	row, ap, err := s.appPassword(ctx, c, login, secret, UseMail, ownerID, func(_ *store.Queries, row store.User) (bool, error) {
 		return ownerID != 0 && row.ID == ownerID, nil
 	})
 	if err != nil {
@@ -596,17 +600,25 @@ func (s *Service) recordMailSignin(ctx context.Context, c Client, row store.User
 // without counting: every WebDAV request carries one, and it costs no
 // round trip to Valkey. A revoked one is wrong from the next request on:
 // nothing here remembers a right answer.
-func (s *Service) appPassword(ctx context.Context, c Client, name, secret string, use Use, mine func(q *store.Queries, row store.User) (bool, error)) (store.User, store.AppPassword, error) {
+//
+// importedOf is the account whose imported Mail passwords are checked
+// when the secret is none of Hearth's own (MailSignin's mailbox owner; 0
+// for every other caller, which never reads them).
+func (s *Service) appPassword(ctx context.Context, c Client, name, secret string, use Use, importedOf int64, mine func(q *store.Queries, row store.User) (bool, error)) (store.User, store.AppPassword, error) {
 	q := store.New(s.pool)
 	hash := appPasswordHash(secret)
+	subject := "s" + hex.EncodeToString(hash[:16])
 	fail := func() (store.User, store.AppPassword, error) {
-		try, err := s.begin(ctx, c, tries.AppPassword, "s"+hex.EncodeToString(hash[:16]), "", name)
+		try, err := s.begin(ctx, c, tries.AppPassword, subject, "", name)
 		if err != nil {
 			return store.User{}, store.AppPassword{}, err
 		}
-		return store.User{}, store.AppPassword{}, try.Wrong(ctx, fault.New(401, "wrong_credentials", "Wrong username or app password"))
+		return store.User{}, store.AppPassword{}, try.Wrong(ctx, errWrongAppPassword)
 	}
 	ap, err := q.FindAppPassword(ctx, hash)
+	if db.NotFound(err) && importedOf != 0 && use == UseMail {
+		return s.keptMailPassword(ctx, c, q, name, secret, subject, importedOf, mine)
+	}
 	if db.NotFound(err) {
 		return fail()
 	}

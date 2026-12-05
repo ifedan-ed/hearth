@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { collapseQuotes, fillFrame, frameStyle, holdStyles, htmlText, prepareHtml, prepareText, styleText, toEditorFragment } from './html'
+import { collapseQuotes, fillFrame, frameStyle, holdStyles, htmlText, prepareHtml, prepareText, styleText, toFragment } from './html'
 
 const theme = { text: '#111', muted: '#666', link: '#06c', border: '#ccc', font: 'sans-serif' }
 
@@ -70,13 +70,26 @@ describe('frame', () => {
     expect(doc.body.innerHTML).toBe('<p>Hi</p>')
     expect(doc.getElementById('hearth-style')?.textContent).toContain('font:15px')
   })
+  it('holds inline styles until the frame: never a style attribute before, every one inside', () => {
+    // Safari's engine reports each style attribute made under Hearth's page
+    // policy (in DOMPurify's parsing too), so none may exist until the
+    // nodes are in the frame, whose policy allows them.
+    const body = prepareHtml('<div style="font-family:Georgia"><h1 style="color:#123">News</h1><p>Plain</p></div>')
+    expect(body.html).not.toMatch(/\sstyle=/)
+    expect(body.designed).toBe(true)
+    const doc = document.implementation.createHTMLDocument('')
+    fillFrame(doc, body, theme)
+    expect(doc.querySelector('h1')!.getAttribute('style')).toBe('color:#123')
+    expect(doc.querySelector('div')!.getAttribute('style')).toBe('font-family:Georgia')
+    expect(doc.body.querySelector('[hearth-style]')).toBeNull()
+  })
   it('reads the text out of HTML', () => {
     expect(htmlText('<p>One</p><script>x</script><p>Two</p>')).toContain('One')
   })
   it('holds inline styles for the composer: renamed in tags, never in text, still sanitised', () => {
     expect(holdStyles('<p style="color:red">a style="x" b</p><img STYLE = "w" src="x">')).toBe('<p hearth-style="color:red">a style="x" b</p><img hearth-style = "w" src="x">')
     const div = document.createElement('div')
-    div.append(toEditorFragment('<p style="color:#c00" onclick="x()">Hi<script>alert(1)</script></p>'))
+    div.append(toFragment('<p style="color:#c00" onclick="x()">Hi<script>alert(1)</script></p>'))
     const p = div.querySelector('p')!
     expect(p.hasAttribute('style')).toBe(false)
     expect(styleText(p)).toBe('color:#c00')

@@ -805,6 +805,7 @@ func (s *Service) reconcile(ctx context.Context, set store.MailProvisioning, rep
 			return err
 		}
 		rep.Linked++
+		s.queueImport(ctx)
 		if p.NativeAddress == "" && !p.Disabled && p.InGroup {
 			if err := s.tryConnect(ctx, p, a, rep); err != nil {
 				return err
@@ -914,6 +915,14 @@ func (s *Service) record(ctx context.Context, p person, a *DirAccount, own *int3
 		}
 		rep.Links = append(rep.Links, ReconcileLink{Address: address, Person: nameOf(p)})
 		rep.Mailboxes++
+		// A mailbox that was there before Hearth: its password, which its
+		// person already uses, is to be kept (passwordimport.go). One
+		// adopted was made by Hearth, with Hearth's own random password.
+		if how == "linked" {
+			if err := importWait(ctx, q, p.ID, address); err != nil {
+				return err
+			}
+		}
 		return audit.Record(ctx, q, audit.Actor{Name: "Hearth"}, audit.MailLinked, audit.Target{Type: "user", ID: p.ID, Name: nameOf(p)},
 			map[string]any{"address": address, "how": how})
 	})

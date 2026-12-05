@@ -76,8 +76,11 @@ type ProvisioningSettings struct {
 	// before it is deleted; 0: deleted with the account.
 	RetentionDays int `json:"retentionDays" minimum:"0" maximum:"3650"`
 	// MailInProfile: the phone profile offers the person's Hearth Mail
-	// mailboxes as Exchange ActiveSync accounts (profilemail.go).
-	MailInProfile bool `json:"mailInProfile,omitempty" required:"false"`
+	// mailboxes as Exchange ActiveSync accounts (profilemail.go). On by
+	// default (migration 00198). Always answered; a save that leaves it
+	// out keeps it as it is, so a client that does not know the switch
+	// never turns it off unawares.
+	MailInProfile *bool `json:"mailInProfile,omitempty" required:"false"`
 	// GroupID: only this group's members get a mailbox; absent: every
 	// member. Leaving the group takes no mailbox away.
 	GroupID   *int64    `json:"groupId,omitempty" required:"false"`
@@ -160,6 +163,7 @@ func (s *Service) RegisterJobs(r *jobs.Runner) {
 	}})
 	s.registerHoldJobs(r)
 	s.registerReconcile(r)
+	s.registerPasswordImport(r)
 }
 
 // settings is the saved settings (ok false: none).
@@ -184,10 +188,13 @@ func (s *Service) Get(ctx context.Context) (ProvisioningSettings, ProvisioningSt
 	}
 	st.Active, st.Kept = c.Active, c.Kept
 	if !ok {
-		return ProvisioningSettings{Pattern: PatternFirstLast, RetentionDays: 30}, st, nil
+		// Nothing saved yet: the defaults, mail in profiles on as the
+		// column's default makes it at the first save.
+		on := true
+		return ProvisioningSettings{Pattern: PatternFirstLast, RetentionDays: 30, MailInProfile: &on}, st, nil
 	}
 	return ProvisioningSettings{Enabled: row.Enabled, Reconcile: row.Reconcile, Domain: row.Domain, Pattern: row.Pattern, QuotaMB: int(row.QuotaMb),
-		RetentionDays: int(row.RetentionDays), MailInProfile: row.MailInProfile, GroupID: row.GroupID, UpdatedAt: row.UpdatedAt}, st, nil
+		RetentionDays: int(row.RetentionDays), MailInProfile: &row.MailInProfile, GroupID: row.GroupID, UpdatedAt: row.UpdatedAt}, st, nil
 }
 
 var (
@@ -240,8 +247,10 @@ func (s *Service) Save(ctx context.Context, actor audit.Actor, in ProvisioningSe
 			}
 			return err
 		}
-		if err := q.SetMailInProfile(ctx, in.MailInProfile); err != nil {
-			return err
+		if in.MailInProfile != nil {
+			if err := q.SetMailInProfile(ctx, *in.MailInProfile); err != nil {
+				return err
+			}
 		}
 		return audit.Record(ctx, q, actor, audit.MailProvisioningChanged, audit.Target{Type: "mail", Name: in.Domain},
 			map[string]any{"enabled": in.Enabled, "reconcile": in.Reconcile, "pattern": in.Pattern, "quotaMb": in.QuotaMB, "retentionDays": in.RetentionDays,

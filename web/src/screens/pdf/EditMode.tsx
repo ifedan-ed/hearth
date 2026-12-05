@@ -295,7 +295,7 @@ export function useEditMode({ id, etag, on, viewer, phone, change, blocksOf, set
       })
     } else {
       shapes.push({
-        key: 'pic-sel', page: sel.page, box: sel.box, kind: 'picture', label, corners: { keep: true }, onKey, children: ghost,
+        key: 'pic-sel', page: sel.page, box: sel.box, kind: 'picture', label, corners: { keep: true }, onKey, children: ghost, focus: !phone,
         onMove: (b) => setSelected((s) => (s && !s.saving ? { ...s, box: b } : s)), onDone: () => setCommit((n) => n + 1),
       })
     }
