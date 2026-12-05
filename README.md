@@ -4432,12 +4432,21 @@ it on there takes three edits:
 the file on both sides and restart both.
 
 Going back to a Hearth from before app passwords for mail (migration
-00171) on the same database, without restoring the dump: delete the Mail
-app passwords first. The older Hearth knows no scopes and would let a
-Mail password open the person's files:
+00171) on the same database, without restoring the dump: hold the Mail
+app passwords first (deploy/rollback/mail-app-passwords-hold.sql), and
+release them once a newer Hearth runs again
+(mail-app-passwords-release.sql). The older Hearth knows no scopes and
+would let a Mail password open the person's files; held, each keeps its
+row but its stored hash is swapped for a random value, and release puts
+back exactly those. The holds are kept in app_password_holds, so
+Hearth's own backup carries them. ops-ansible's deploy does both by
+itself (its automatic rollback, and a deploy of an older commit: the
+hold before the older image starts, the release after the next passed
+deploy of the server); anything else, such as starting `hearth:previous`
+by hand, needs them by hand (docs/manual/admin/upgrades.md):
 
 ```sh
-docker compose exec -T hearth-postgres psql -U hearth -d hearth -c "DELETE FROM app_passwords WHERE scope = 'mail';"
+docker compose exec -T hearth-postgres psql -U hearth -d hearth < rollback/mail-app-passwords-hold.sql
 ```
 
 Updates go through ops-ansible: `ansible-playbook deploy.yml -e apps=hearth`

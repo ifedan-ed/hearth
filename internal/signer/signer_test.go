@@ -21,9 +21,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/digitorus/pkcs7"
 	"software.sslmate.com/src/go-pkcs12"
@@ -144,6 +146,19 @@ func hearthProfile(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// leaksProfile reports whether log text carries a value from hearthProfile:
+// the app password anywhere, or the user name "ada" as a whole word (alone,
+// or between the slashes of the principal path). A word, not a substring:
+// the certificate fingerprint and profile hash are random hex, and hex can
+// spell "ada" ("0cada4") without anything having leaked.
+func leaksProfile(logs string) bool {
+	if strings.Contains(logs, "s3cret") {
+		return true
+	}
+	words := strings.FieldsFunc(logs, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	return slices.Contains(words, "ada")
 }
 
 // hearthMailProfile is Hearth's profile with two Hearth Mail mailboxes,
@@ -274,6 +289,40 @@ func TestCheckProfileRefuses(t *testing.T) {
 				t.Fatalf("the refusal shows a value: %v", err)
 			}
 		})
+	}
+}
+
+// The audit lines are checked for the profile's values by word, not by
+// substring: a certificate whose fingerprint spells "ada" in its hex (one
+// run in about seventy) signs, and its "domain certificate read" line is not
+// taken for the user name. The leaf is reissued until its fingerprint holds
+// "ada", so the case is met every run rather than by chance.
+func TestSignAuditIgnoresHexThatSpellsTheUserName(t *testing.T) {
+	p := newPKI(t)
+	var leaf *x509.Certificate
+	var key *ecdsa.PrivateKey
+	for i := 0; i < 5000 && (leaf == nil || !strings.Contains((&Identity{Leaf: leaf}).Fingerprint(), "ada")); i++ {
+		leaf, key = p.leaf(domain, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	}
+	fp := (&Identity{Leaf: leaf}).Fingerprint()
+	if !strings.Contains(fp, "ada") {
+		t.Fatalf("no fingerprint with \"ada\" in 5000 certificates: %s", fp)
+	}
+	s, logs := newSigner(t, p, writeFiles(t, t.TempDir(), certPEM(leaf, p.inter), keyPEM(t, key)))
+	if _, err := s.Sign(hearthProfile(t)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), `"fingerprint":"`+fp+`"`) {
+		t.Fatalf("the fingerprint is not in the audit lines, so the case was not met: %s", logs)
+	}
+	if leaksProfile(logs.String()) {
+		t.Fatalf("hex in the fingerprint taken for the user name: %s", logs)
+	}
+	// The same check still catches the user name and password themselves.
+	for _, leak := range []string{`{"user":"ada"}`, `{"path":"/principals/users/ada/"}`, `{"password":"s3cret-app-password"}`} {
+		if !leaksProfile(leak) {
+			t.Errorf("not caught: %s", leak)
+		}
 	}
 }
 
@@ -451,7 +500,7 @@ func TestSignWithDomainCertificate(t *testing.T) {
 	if !strings.Contains(logs.String(), `"msg":"signed"`) || !strings.Contains(logs.String(), `"profile_sha256":"`) {
 		t.Fatalf("no audit line: %s", logs)
 	}
-	if strings.Contains(logs.String(), "s3cret") || strings.Contains(logs.String(), "ada") {
+	if leaksProfile(logs.String()) {
 		t.Fatalf("the audit line carries the profile's contents: %s", logs)
 	}
 

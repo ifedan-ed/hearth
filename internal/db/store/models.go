@@ -59,6 +59,13 @@ type AppPassword struct {
 	Scope      string
 }
 
+type AppPasswordHold struct {
+	ID        int64
+	TokenHash []byte
+	HeldHash  []byte
+	HeldAt    time.Time
+}
+
 type AppReport struct {
 	ID        int64
 	UserID    int64
