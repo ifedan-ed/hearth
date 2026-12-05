@@ -47,7 +47,7 @@ import { layerText } from './layer'
 import { clampZoom, fits, GAP, keepCount, layout, MAX_ZOOM, MIN_ZOOM, near, PAD, pageAt, PHONE_GAP, PHONE_PAD, pointOf, resolveZoom, spotAt, type Layout, type Size, type Spot, type Zoom } from './layout'
 import type { Box } from './order'
 import { useProgress } from './progress'
-import { caretAt, markedWords, showFound, wordsPattern } from './text'
+import { caretAt, foundAround, markedWords, pickFound, showFound, wordsPattern } from './text'
 import type { Found, From, PdfEntry, ReadSource, Segment, Selected, ViewHandle } from './view'
 import { attachZoom, columnAt, type Jump, type Pt } from './zoom'
 
@@ -883,18 +883,18 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
     goToPlace: (p) => {
       if ('page' in p) goTo(p.page, p.at)
     },
-    goToFound: (f) => {
+    goToFound: (f, nth) => {
       if (!f.page) return
       goTo(f.page)
       void ensure(f.page - 1).then(() => {
         const text = drawn.current.get(f.page! - 1)?.text
         const sc = scroller.current
-        const re = wordsPattern(markedWords(f.text, f.marks))
-        if (!text || !sc || !re) return
+        if (!text || !sc) return
         const map = layerText(text)
-        const m = re.exec(map.text)
-        if (!m) return
-        const ranges = map.ranges(m.index, m.index + m[0].length)
+        // This result's own words on the page, not the page's first match.
+        const at = pickFound(map.text, markedWords(f.text, f.marks), foundAround(f.text, f.marks), nth)
+        if (!at) return
+        const ranges = map.ranges(at.start, at.end)
         showFound(ranges)
         const box = ranges[0]?.getBoundingClientRect()
         // A little above the words, but never above their page's top.

@@ -28,6 +28,7 @@ import { asZoom, clampZoom, stepZoom, type Zoom } from './layout'
 import { SelectionBar, STYLE_LOOK } from './SelectionBar'
 import { FindBar } from './FindBar'
 import { flashWhenSeen } from './flash'
+import { foundNth } from './text'
 import type { Entry, Found, From, PdfEntry, Selected, ViewHandle } from './view'
 import { ZoomControl } from './Zoom'
 import './reader.css'
@@ -289,7 +290,7 @@ function Reading({ id }: { id: number }) {
             onStep={(d) => {
               const at = hits.at + d
               setHits({ ...hits, at })
-              view.current?.goToFound(hits.found[at])
+              view.current?.goToFound(hits.found[at], foundNth(hits.found, at))
             }}
             onClose={() => {
               setHits(null)
@@ -330,7 +331,7 @@ function Reading({ id }: { id: number }) {
         <AppSidebar title={PANELS[panel]} label={PANELS[panel]} onClose={() => setPanel('')}>
           {panel === 'find'
             ? <Suspense fallback={<Loading />}><Find id={id} epub={epub} chapters={(opened.chapters ?? []).map((c) => c.title)} local={findLocal}
-              onPick={(found, at, more) => { setHits({ found, at, more }); view.current?.goToFound(found[at]); if (matchMedia('(max-width: 1023px)').matches) setPanel('') }} /></Suspense>
+              onPick={(found, at, more) => { setHits({ found, at, more }); view.current?.goToFound(found[at], foundNth(found, at)); if (matchMedia('(max-width: 1023px)').matches) setPanel('') }} /></Suspense>
             : panel === 'toc'
             ? <Contents entries={epub ? opened.toc ?? [] : outline} onPick={(e) => { view.current?.goToEntry(e); if (matchMedia('(max-width: 1023px)').matches) setPanel('') }} />
             : <>

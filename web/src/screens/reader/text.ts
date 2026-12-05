@@ -132,15 +132,87 @@ function show(name: string, ranges: Range[]) {
 
 // locate is where a search's result is in text: its marked words looked
 // for near the offset the server gave (the server and the browser may
-// count a stray white space differently), else the offset itself.
+// count a stray white space differently), else the offset itself. Of the
+// matches near it, the one nearest the offset: a word that comes twice in
+// a few lines is two results, and each must show its own.
 export function locate(text: string, words: string, offset: number, length: number): { start: number; end: number } {
   const re = wordsPattern(words)
   if (re) {
     const from = Math.max(0, offset - 300)
-    const m = re.exec(text.slice(from, offset + length + 300))
-    if (m) return { start: from + m.index, end: from + m.index + m[0].length }
+    let best: { start: number; end: number } | null = null
+    for (const m of text.slice(from, offset + length + 300).matchAll(new RegExp(re.source, 'giu'))) {
+      const start = from + m.index
+      if (!best || Math.abs(start - offset) < Math.abs(best.start - offset)) best = { start, end: start + m[0].length }
+    }
+    if (best) return best
   }
   return { start: offset, end: offset + length }
+}
+
+// A result's words on a PDF's page. The page's text in the browser
+// (pdf.js's text layer) is not the text the result was found in (the
+// content index's, or pdf.js's text content joined otherwise), so its
+// offset says nothing here. What both share are the words: the words
+// around the match in the result (its text before and after the marked
+// words) are compared with the words around each match on the page, and
+// the closest wins. Where two matches stand in the same words (a repeated
+// line), the result's place among the page's results (nth) decides.
+
+// foundAround is the words a result shows before and after its marked
+// words, without the "…" that says they were cut.
+export function foundAround(text: string, marks: [number, number][] | null): { before: string; after: string } {
+  const m = marks?.[0]
+  if (!m) return { before: '', after: '' }
+  return { before: text.slice(0, m[0]).replace(/^…/, ''), after: text.slice(m[1]).replace(/…$/, '') }
+}
+
+// foundNth is the place, from 0, of result i among the results before it
+// on the same page (or in the same chapter) with the same words.
+export function foundNth(found: { chapter: number; page?: number; text: string; marks: [number, number][] | null }[], i: number): number {
+  const f = found[i]
+  if (!f) return 0
+  const key = (w: string) => w.toLowerCase().replace(/\s+/g, ' ').trim()
+  const words = key(markedWords(f.text, f.marks))
+  let n = 0
+  for (let j = 0; j < i; j++) {
+    const g = found[j]
+    if (g.page === f.page && g.chapter === f.chapter && key(markedWords(g.text, g.marks)) === words) n++
+  }
+  return n
+}
+
+// pickFound is where the words are in text for a result with these words
+// around them (foundAround) and this place among its page's results
+// (foundNth); null when the words are not in text at all.
+export function pickFound(text: string, words: string, around: { before: string; after: string }, nth: number): { start: number; end: number } | null {
+  const re = wordsPattern(words)
+  if (!re) return null
+  const all = [...text.matchAll(new RegExp(re.source, 'giu'))].map((m) => ({ start: m.index, end: m.index + m[0].length }))
+  if (all.length <= 1) return all[0] ?? null
+  // Letters and digits only, in lower case: white space, hyphens and line
+  // ends are where the two texts differ.
+  const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+  const span = 160
+  const before = plain(around.before).slice(-span)
+  const after = plain(around.after).slice(0, span)
+  let best = -1
+  let picked = 0
+  all.forEach((m, i) => {
+    const b = plain(text.slice(Math.max(0, m.start - 2 * span), m.start)).slice(-span)
+    const a = plain(text.slice(m.end, m.end + 2 * span)).slice(0, span)
+    // How many letters before and after agree, read outwards.
+    let k = 0
+    while (k < b.length && k < before.length && b[b.length - 1 - k] === before[before.length - 1 - k]) k++
+    let j = 0
+    while (j < a.length && j < after.length && a[j] === after[j]) j++
+    const score = k + j
+    // A tie goes to the match whose place is nearer nth.
+    if (score > best || (score === best && Math.abs(i - nth) < Math.abs(picked - nth))) {
+      best = score
+      picked = i
+    }
+  })
+  return all[picked]
 }
 
 // markedWords are the words a result's marks pick out of its text.

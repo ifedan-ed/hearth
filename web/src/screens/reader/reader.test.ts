@@ -1,14 +1,15 @@
 // Unit tests for the readers' text sums: offsets that survive wrapping,
 // the pieces read aloud, progress through a book, and a PDF page's
 // reading order (two and three columns, side notes, footnotes, single
-// columns and tables of contents left as they are), and which pictures
-// a dark page keeps natural.
+// columns and tables of contents left as they are), which pictures a
+// dark page keeps natural, and which of a page's matches a search's
+// result shows.
 import { describe, expect, it } from 'vitest'
 import { epubPercent, pdfPercent, sentences } from './api'
 import { isPrint } from './keep'
 import { LayerText } from './layer'
 import { readingOrder, type Box } from './order'
-import { TextMap, wrap } from './text'
+import { foundAround, foundNth, locate, pickFound, TextMap, wrap } from './text'
 
 describe('TextMap and wrap', () => {
   it('finds the same words after marks are wrapped round them', () => {
@@ -220,5 +221,46 @@ describe('isPrint', () => {
     // A pale but coloured sky is no paper.
     expect(isPrint(pixels(100, 0, [200, 225, 250]))).toBe(false)
     expect(isPrint(new Uint8ClampedArray(0))).toBe(false)
+  })
+})
+
+describe('the match a result shows', () => {
+  // A PDF page as pdf.js's text layer has it: the narwhal three times.
+  const page = 'Page 4 of the book.\nA grey narwhal swims past.\nThe sea is calm.\nA spotted narwhal swims past.\nThe sea is calm.\nA grey narwhal swims past.\n'
+  const at = (w: string, n = 0) => { let i = -1; for (let k = 0; k <= n; k++) i = page.indexOf(w, i + 1); return i }
+  // result is a result as Find lists it: words around the marked ones.
+  const result = (text: string, page = 4) => {
+    const i = text.toLowerCase().indexOf('narwhal')
+    return { chapter: 0, page, offset: 0, length: 7, text, marks: [[i, i + 7]] as [number, number][] }
+  }
+
+  it('picks the match whose words around it are the result\'s', () => {
+    // The index's text joins the lines with spaces and is cut ("…").
+    const r = result('…is calm. A spotted narwhal swims past. The sea…')
+    expect(pickFound(page, 'narwhal', foundAround(r.text, r.marks), 0)).toEqual({ start: at('narwhal', 1), end: at('narwhal', 1) + 7 })
+    // Case and line ends do not matter.
+    const q = result('the book. A GREY NARWHAL swims past. The sea is calm.')
+    expect(pickFound(page, 'narwhal', foundAround(q.text, q.marks), 0)!.start).toBe(at('narwhal', 0))
+  })
+
+  it('takes a repeated line by its place among the page\'s results', () => {
+    const found = [result('A grey narwhal swims past.'), result('A spotted narwhal swims past.'), result('A grey narwhal swims past.'), result('A narwhal elsewhere.', 9)]
+    expect(found.map((_, i) => foundNth(found, i))).toEqual([0, 1, 2, 0])
+    // The first and third are the same words: their places tell them apart.
+    expect(pickFound(page, 'narwhal', foundAround(found[0].text, found[0].marks), 0)!.start).toBe(at('narwhal', 0))
+    expect(pickFound(page, 'narwhal', foundAround(found[2].text, found[2].marks), 2)!.start).toBe(at('narwhal', 2))
+    // Words that are on the page once, or not at all.
+    expect(pickFound(page, 'calm', { before: '', after: '' }, 1)!.start).toBe(at('calm', 1))
+    expect(pickFound(page, 'walrus', { before: '', after: '' }, 0)).toBeNull()
+    expect(pickFound('A narwhal.', 'narwhal', { before: 'x', after: 'y' }, 3)).toEqual({ start: 2, end: 9 })
+  })
+
+  it('in a book, takes the match at the server\'s offset, not the first near it', () => {
+    const text = 'One narwhal here. Another narwhal there. A third narwhal.'
+    const second = text.indexOf('narwhal', 5)
+    expect(locate(text, 'narwhal', second, 7)).toEqual({ start: second, end: second + 7 })
+    // A stray white space counted differently: still the nearest.
+    expect(locate(text, 'narwhal', second + 1, 7).start).toBe(second)
+    expect(locate(text, 'narwhal', 0, 7).start).toBe(4)
   })
 })
