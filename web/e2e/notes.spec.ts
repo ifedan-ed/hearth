@@ -305,7 +305,9 @@ test('notes: the formatting toolbar stays below the header on a long page', asyn
   expect(at.top).toBeLessThan(at.headBottom + 2)
   expect(at.covered, 'something covers the toolbar').toBe(false)
   await bar.getByRole('button', { name: 'Bold' }).click()
-  await shot(page, info, 'notes-long-toolbar')
+  // The screen as the person sees it, scrolled (a full-page picture of
+  // the long page is not what this shows).
+  await page.screenshot({ path: `screenshots/${info.project.name}/notes-long-toolbar.png` })
   expect(policy).toEqual([])
 })
 
