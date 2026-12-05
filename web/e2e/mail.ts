@@ -3,7 +3,7 @@
 // them directly over JMAP, and a Hearth person with mailboxes connected.
 // Only the three test mailboxes are ever written to.
 import { expect, request, test, type Page } from '@playwright/test'
-import { api } from './helpers'
+import { adminPassword, api } from './helpers'
 
 export const jmapBase = () => process.env.MAIL_TEST_JMAP_URL ?? ''
 
@@ -113,6 +113,20 @@ export async function connect(baseURL: string, login: string, pw: string, list: 
   }
   await a.dispose()
   return ids
+}
+
+/**
+ * Frees a test mailbox's address for a new Hearth person: an address
+ * belongs to one person, and every project of a run (desktop, phone, the
+ * WebKit lanes) shares the server and the three mailboxes, so the person
+ * an earlier project made with it is deleted first. Deleting also ends
+ * the mailbox following that person kept (internal/mailapp watch.go).
+ */
+export async function freeAddress(baseURL: string, email: string) {
+  const admin = await api(baseURL, 'admin', adminPassword())
+  const { users } = await admin.call('GET', `/admin/users?q=${encodeURIComponent(email)}&limit=200`) as { users: { id: number, email?: string }[] }
+  for (const u of users.filter((x) => x.email?.toLowerCase() === email.toLowerCase())) await admin.call('DELETE', `/admin/users/${u.id}`)
+  await admin.dispose()
 }
 
 /** Wait for the mail screen to be usable. */

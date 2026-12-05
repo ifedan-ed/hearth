@@ -3,7 +3,7 @@
 // width, with screenshots.
 import { expect, test } from '@playwright/test'
 import { api, expectInside, isPhone, makeUser, nav, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
-import { boxes, connect, deliver, jmap, jmapBase, jmapSession, message, needMail, openMail, putFile, row } from './mail'
+import { boxes, connect, deliver, freeAddress, jmap, jmapBase, jmapSession, message, needMail, openMail, putFile, row } from './mail'
 
 test('add a mailbox, read, reply with undo, new mail live', async ({ page, baseURL }, info) => {
   const [one, two] = boxes()
@@ -204,11 +204,13 @@ test('compose: a file from Files, a share link, send later and cancel, snooze an
 
 test('an invitation into Hearth Calendar, Add to calendar', async ({ page, baseURL }, info) => {
   const [first, two, third] = boxes()
-  // A Hearth address belongs to one person: each width invites another mailbox.
   const one = isPhone(info) ? third : first
   const policy = watchPolicy(page)
   const who = unique(info, 'ivy')
-  // Her Hearth address is her mailbox's, as Maintainer's is his.
+  // Her Hearth address is her mailbox's, as Maintainer's is his. An address
+  // belongs to one person, and the other projects of the run made this
+  // test's person with it before.
+  await freeAddress(baseURL!, one.login)
   await makeUser(baseURL!, who, { displayName: 'Ivy Invite', email: one.login })
   await connect(baseURL!, who, password, [one])
   const mark = unique(info, 'i')
@@ -407,11 +409,17 @@ test('sign in to a mailbox with the mail server\'s own page', async ({ page, bas
   await page.locator('input[type=email], input[name=username], input[autocomplete=username], input[type=text]').first().fill(three.login)
   await page.locator('input[type=password]').first().fill(three.password)
   await page.locator('button[type=submit]').first().click()
-  // Some servers ask to confirm the app's access.
-  const allow = page.getByRole('button', { name: /allow|authori[sz]e|accept|continue|grant/i })
-  await Promise.race([page.waitForURL(/\/mail/, { timeout: 15_000 }), allow.first().click({ timeout: 15_000 }).catch(() => {})])
+  // Some servers ask to confirm the app's access; Hearth Mail goes straight
+  // back to Hearth. Either is waited for by polling the page, never by a
+  // click left pending: the way back is a cross-origin navigation, and
+  // WebKit's driver failed a click pending through it with a bare
+  // "Assertion error" after the mailbox was already added (2026-12-05).
+  const allow = page.getByRole('button', { name: /allow|authori[sz]e|accept|grant/i })
+  const folders = page.getByRole('navigation', { name: 'Folders', exact: true, includeHidden: true })
+  await expect(folders.or(allow).first()).toBeAttached({ timeout: 15_000 })
+  if (await allow.count()) await allow.first().click()
   await page.waitForURL(/\/mail/, { timeout: 15_000 })
-  await expect(page.getByRole('navigation', { name: 'Folders', exact: true, includeHidden: true }).getByText(three.login)).toBeAttached({ timeout: 15_000 })
+  await expect(folders.getByText(three.login)).toBeAttached({ timeout: 15_000 })
   await expect(page.getByRole('region', { name: 'Messages' })).toBeVisible()
   await shot(page, info, 'mail-oauth-done')
 })

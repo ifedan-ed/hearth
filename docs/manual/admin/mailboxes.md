@@ -229,28 +229,6 @@ follows by itself. If the new address is taken, nothing changes.
 > Note: Mail programs set up with the old address keep signing in with
 > it.
 
-### Mail in phone profiles
-
-The phone profile (from the Hearth app, or from Settings > App passwords
-on the web) adds each person's Hearth Mail mailboxes to the iPhone's Mail
-app as Exchange accounts, besides contacts and calendars. Every mailbox
-the person has linked in Mail that lives on Hearth Mail and signs in with
-a password is offered and ticked; a profile carries at most 20. On a
-domain where Hearth Mail has Hearth App Passwords Only on, only the
-person's own mailbox is offered, and it signs in with the profile's own
-Hearth password; every other mailbox gets an app password of its own on
-the mail server. Revoking the profile's Hearth app password ends all of
-them.
-
-This is on by default. To switch it off, turn off Mail in phone profiles
-under Administration > Mailboxes, New members, and select Save. Profiles
-then carry contacts and calendars only.
-
-> Note: When you upgrade to the version that made it on by default, a
-> server whose switch was off is turned on, unless the audit log shows an
-> admin once saved it on: then the off was a choice and stays. If your
-> audit log was trimmed since, check the switch after the upgrade.
-
 ### Removing a member's mailbox
 
 When you delete an account, its mailbox is locked at once (a new password
