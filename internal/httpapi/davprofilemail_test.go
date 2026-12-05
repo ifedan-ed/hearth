@@ -120,7 +120,9 @@ func newProfileMail(t *testing.T, channel bool) *profileMail {
 	domID := must(t, admin.do("POST", "/api/v1/admin/mail/domains", map[string]string{"name": p.domain}), 201).body["id"].(string)
 	p.domainID = domID
 	t.Cleanup(func() { wipeDomain(t, p.admin, domID) })
-	settings := map[string]any{"enabled": true, "domain": p.domain, "pattern": "first.last", "quotaMb": 100, "retentionDays": 0}
+	settings := map[string]any{"enabled": true, "domain": p.domain, "pattern": "first.last", "quotaMb": 100, "retentionDays": 0,
+		// Off at first (on is the default now), to see that off offers nothing.
+		"mailInProfile": false}
 	must(t, admin.do("PUT", "/api/v1/admin/mail/provisioning", settings), 200)
 
 	in, err := e.app.Users.Inviter(ctx, users.User{ID: boss.ID, Username: "boss", IsAdmin: true})
@@ -172,7 +174,8 @@ func newProfileMail(t *testing.T, channel bool) *profileMail {
 		m := b.(map[string]any)
 		offered[m["address"].(string)] = m
 	}
-	if len(offered) != 2 || offered[p.native]["chosen"] != true || offered[p.other]["chosen"] != false {
+	// Every offered mailbox comes ticked (up to the profile's twenty).
+	if len(offered) != 2 || offered[p.native]["chosen"] != true || offered[p.other]["chosen"] != true {
 		t.Fatalf("offered: %s", r.raw)
 	}
 	p.nativeID, p.otherID = offered[p.native]["id"].(float64), offered[p.other]["id"].(float64)
@@ -471,6 +474,39 @@ func TestDavProfileMail(t *testing.T) {
 	var left int
 	if err := p.e.app.Pool.QueryRow(context.Background(), "SELECT count(*) FROM mail_device_passwords").Scan(&left); err != nil || left != 0 {
 		t.Fatalf("%d rows left (%v)", left, err)
+	}
+
+	// From web Settings: the same mailboxes offered ticked, the same
+	// signed profile with both Exchange accounts, and the same end when
+	// App passwords revokes it.
+	r := must(t, p.web.do("GET", "/api/v1/me/dav-profile/mailboxes", nil), 200)
+	if boxes := r.body["mailboxes"].([]any); len(boxes) != 2 || boxes[0].(map[string]any)["chosen"] != true || boxes[1].(map[string]any)["chosen"] != true {
+		t.Fatalf("offered on the web: %s", r.raw)
+	}
+	r = must(t, p.web.do("POST", "/api/v1/me/dav-profile", map[string]any{"device": "iPhone", "mailboxes": []float64{p.nativeID, p.otherID}}), 201)
+	webID := int64(r.body["id"].(float64))
+	res, signed := profileGet(t, r.body["url"].(string))
+	if res.StatusCode != 200 {
+		t.Fatalf("web download: %d %s", res.StatusCode, signed)
+	}
+	p7, err := pkcs7.Parse([]byte(signed))
+	if err != nil || p7.Verify() != nil {
+		t.Fatalf("the web profile is not signed: %v", err)
+	}
+	native, other = easPassword(string(p7.Content), p.native), easPassword(string(p7.Content), p.other)
+	for _, box := range []struct{ login, secret string }{{p.native, native}, {p.other, other}} {
+		if code := p.jmapStatus(t, box.login, box.secret); code != 200 {
+			t.Fatalf("%s from the web profile: %d", box.login, code)
+		}
+	}
+	must(t, p.web.do("DELETE", "/api/v1/me/app-passwords/"+itoa(webID), nil), 204)
+	if err := p.e.app.MailProv.SweepDevicePasswords(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, box := range []struct{ login, secret string }{{p.native, native}, {p.other, other}} {
+		if code := p.jmapStatus(t, box.login, box.secret); code != 401 {
+			t.Errorf("after the web revoke %s still answers %d", box.login, code)
+		}
 	}
 }
 
