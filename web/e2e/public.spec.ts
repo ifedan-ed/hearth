@@ -97,17 +97,27 @@ test('an upload-only drop folder', async ({ page, baseURL }, info) => {
   await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
   await expect(page.getByText('private.txt')).toHaveCount(0)
   await shot(page, info, '84-public-drop')
+  // A file larger than one chunk goes as the signed-in uploader sends
+  // it: in chunks that each say where they lie (files/upload.ts).
+  const chunks: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'PUT' && r.url().includes('/uploads/')) chunks.push(new URL(r.url()).search)
+  })
+  const big = Buffer.alloc(21 * 1024 * 1024, 7)
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Choose files' }).click()
   await (await chooser).setFiles([
     { name: 'form.txt', mimeType: 'text/plain', buffer: Buffer.from('filled in') },
     { name: 'private.txt', mimeType: 'text/plain', buffer: Buffer.from('same name') },
+    { name: 'scan.bin', mimeType: 'application/octet-stream', buffer: big },
   ])
-  await expect(page.getByLabel('Uploads').getByText('Done')).toHaveCount(2)
+  await expect(page.getByLabel('Uploads').getByText('Done')).toHaveCount(3, { timeout: 30_000 })
   await shot(page, info, '85-public-drop-done')
-  // Both landed beside what was there; nothing was replaced.
-  const names = ((await o.list("/Inbox")).children as { name: string }[]).map((i) => i.name).sort()
-  expect(names).toEqual(['form.txt', 'private (2).txt', 'private.txt'])
+  expect(chunks.filter((q) => q.startsWith('?offset=')).length).toBeGreaterThanOrEqual(3)
+  // All landed beside what was there; nothing was replaced.
+  const kids = (await o.list('/Inbox')).children as { name: string; size: number }[]
+  expect(kids.map((i) => i.name).sort()).toEqual(['form.txt', 'private (2).txt', 'private.txt', 'scan.bin'])
+  expect(kids.find((i) => i.name === 'scan.bin')?.size).toBe(big.length)
   expect(csp).toEqual([])
   await o.dispose()
 })

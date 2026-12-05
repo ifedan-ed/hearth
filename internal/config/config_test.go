@@ -289,3 +289,55 @@ func TestAppReleasesDir(t *testing.T) {
 		t.Fatalf("a relative path: %v", err)
 	}
 }
+
+// The channel to Hearth Mail: its listener and key together or not at
+// all, the key long enough, and never the public listener's address.
+func TestMailChannel(t *testing.T) {
+	m := base()
+	c, err := load(env(m), files(key))
+	if err != nil || c.MailChannel.Enabled() {
+		t.Fatalf("unset: %+v %v", c.MailChannel, err)
+	}
+	long := strings.Repeat("k", 32)
+	sec := map[string]string{"/k": key["/k"], "/mk": long + "\n", "/short": strings.Repeat("k", 31), "/empty": "\n"}
+	set := func() map[string]string {
+		mm := base()
+		mm["INTERNAL_LISTEN"], mm["MAIL_SERVICE_KEY_FILE"] = "172.31.187.2:8081", "/mk"
+		return mm
+	}
+	if c, err = load(env(set()), files(sec)); err != nil || c.MailChannel != (MailChannel{Listen: "172.31.187.2:8081", Key: long}) {
+		t.Fatalf("set: %+v %v", c.MailChannel, err)
+	}
+	for name, tc := range map[string]struct {
+		change func(map[string]string)
+		says   string
+	}{
+		"no key":          {func(m map[string]string) { delete(m, "MAIL_SERVICE_KEY_FILE") }, "INTERNAL_LISTEN is set without MAIL_SERVICE_KEY_FILE"},
+		"no listener":     {func(m map[string]string) { delete(m, "INTERNAL_LISTEN") }, "MAIL_SERVICE_KEY_FILE is set without INTERNAL_LISTEN"},
+		"short key":       {func(m map[string]string) { m["MAIL_SERVICE_KEY_FILE"] = "/short" }, "shorter than 32"},
+		"empty key":       {func(m map[string]string) { m["MAIL_SERVICE_KEY_FILE"] = "/empty" }, "MAIL_SERVICE_KEY_FILE"},
+		"missing file":    {func(m map[string]string) { m["MAIL_SERVICE_KEY_FILE"] = "/none" }, "MAIL_SERVICE_KEY_FILE"},
+		"not an address":  {func(m map[string]string) { m["INTERNAL_LISTEN"] = "8081" }, "INTERNAL_LISTEN must be"},
+		"public listener": {func(m map[string]string) { m["LISTEN"], m["INTERNAL_LISTEN"] = "10.0.0.2:8080", "10.0.0.2:8080" }, "address of its own"},
+		"metrics listener": {func(m map[string]string) {
+			m["METRICS_LISTEN"], m["INTERNAL_LISTEN"] = "10.0.0.2:9090", "10.0.0.2:9090"
+		}, "address of its own"},
+		// All interfaces, however written, and a name: refused, never served quietly.
+		"no host":     {func(m map[string]string) { m["INTERNAL_LISTEN"] = ":8081" }, "not a name and not all interfaces"},
+		"any IPv4":    {func(m map[string]string) { m["INTERNAL_LISTEN"] = "0.0.0.0:8081" }, "not a name and not all interfaces"},
+		"any IPv6":    {func(m map[string]string) { m["INTERNAL_LISTEN"] = "[::]:8081" }, "not a name and not all interfaces"},
+		"any, mapped": {func(m map[string]string) { m["INTERNAL_LISTEN"] = "[::ffff:0.0.0.0]:8081" }, "not a name and not all interfaces"},
+		"any, zoned":  {func(m map[string]string) { m["INTERNAL_LISTEN"] = "[::%eth0]:8081" }, "not a name and not all interfaces"},
+		"a host name": {func(m map[string]string) { m["INTERNAL_LISTEN"] = "hearth:8081" }, "not a name and not all interfaces"},
+	} {
+		mm := set()
+		tc.change(mm)
+		if _, err := load(env(mm), files(sec)); err == nil || !strings.Contains(err.Error(), tc.says) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		// The key itself is never in a message.
+		if _, err := load(env(mm), files(sec)); err != nil && strings.Contains(err.Error(), "kkkk") {
+			t.Fatalf("%s: the key is in the message: %v", name, err)
+		}
+	}
+}

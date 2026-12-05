@@ -18,7 +18,6 @@ import type { ComposeAttachment } from './compose'
 import * as nc from './api'
 import { client, state } from './state'
 import { upload } from './outgoing'
-import { uploadFile } from '../../files/upload'
 import { urls as filesUrls } from '../../files/fapi'
 
 let counter = 0
@@ -91,10 +90,11 @@ export function limitBroken(size: number, list: ComposeAttachment[], limits: Att
 /**
  * A local file too big to attach: uploaded into the person's "Mail
  * attachments" folder with the ordinary (chunked, resumable) upload,
- * then shared read-only.
+ * then shared read-only. The upload engine is loaded here, on the first
+ * such file, so that opening the composer does not fetch it.
  */
 async function uploadAndShare(file: File, onProgress: (fraction: number) => void): Promise<nc.ShareLink> {
-  const path = await nc.uploadTarget(file.name)
+  const [path, { uploadFile }] = await Promise.all([nc.uploadTarget(file.name), import('../../files/upload')])
   await uploadFile(file, path, { overwrite: false, signal: new AbortController().signal, onProgress: (sent) => onProgress(file.size ? sent / file.size : 1) })
   return nc.createShareLink(path)
 }

@@ -33,7 +33,9 @@ import (
 //	      live event stream's subscription, Copilot stops, the virus
 //	      scanner's watch (its outage notice goes out once), Office's
 //	      shared folder, every mailbox's push stream (it hears of a new
-//	      account in this process at once)
+//	      account in this process at once), the internal listener Hearth
+//	      Mail calls (INTERNAL_LISTEN; it answers from the same data the
+//	      web app does, and is asked while mail is delivered)
 //	jobs  the job runner: every lane and every timed job, the content
 //	      index's backfill, the mail indexer; a health listener only
 //
@@ -136,8 +138,23 @@ func serve() error {
 		// are bounded by their own contexts instead.
 		ErrorLog: slog.NewLogLogger(a.Log.Handler(), slog.LevelWarn),
 	}
-	errc := make(chan error, 1)
+	errc := make(chan error, 2)
 	go func() { errc <- srv.ListenAndServe() }()
+	// Hearth Mail's channel on its own listener (internal/mailchannel):
+	// never on the public one, so publishing Hearth cannot publish it.
+	// Short timeouts: its requests are small questions on a private
+	// network.
+	var internal *http.Server
+	if ch := a.MailChannelHandler(); ch != nil && role.Web() {
+		internal = &http.Server{
+			Addr: cfg.MailChannel.Listen, Handler: ch,
+			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute,
+			MaxHeaderBytes: 64 << 10,
+			ErrorLog:       slog.NewLogLogger(a.Log.Handler(), slog.LevelWarn),
+		}
+		go func() { errc <- internal.ListenAndServe() }()
+		a.Log.Info("mail channel started", "listen", cfg.MailChannel.Listen)
+	}
 	a.Log.Info("hearth started", "role", string(role), "listen", cfg.Listen, "public", cfg.Origin(), "release", observe.Release())
 	select {
 	case err := <-errc:
@@ -152,6 +169,12 @@ func serve() error {
 	shutdown, cancel := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
 	defer cancel()
 	err = srv.Shutdown(shutdown)
+	if internal != nil {
+		// Its requests take milliseconds: the same grace is ample.
+		if ierr := internal.Shutdown(shutdown); ierr != nil {
+			_ = internal.Close()
+		}
+	}
 	// The mail followers end their IDLE and sign out of each server (they
 	// started on ctx's end, alongside the drain); a few seconds at most,
 	// since every LOGOUT has its own deadline.

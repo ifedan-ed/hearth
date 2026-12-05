@@ -36,7 +36,9 @@ import (
 //     what it did before.
 //   - Link and RenameOver leave the source's bytes untouched by any later
 //     change of the other name: every write replaces a file by a new one,
-//     none writes in place.
+//     none writes in place. (Staged bytes put together from parts are
+//     written in place only until they are sealed, which is before they
+//     can have any name: PartStager.)
 //
 // A backend without these (external storage) is written to with plain
 // Write; internal/files says where that is weaker.
@@ -81,6 +83,64 @@ type Stager interface {
 	// publishing it left behind.
 	SweepStaged(ctx context.Context, age time.Duration, keep func(ref string) bool) (int, error)
 }
+
+// PartStager stages bytes that arrive in parts, in any order: an upload
+// sent in chunks is put together where it is staged, every chunk written
+// once at its own place, instead of being kept chunk by chunk and copied
+// into one staged file at its end (docs/performance.md, "Transfer speed":
+// that copy was up to 43% of an upload's time).
+//
+// Invariants, beside the Stager's:
+//
+//   - StageParts gives a reference to room for exactly size bytes. Until
+//     it is sealed the reference names bytes that may still change, the
+//     one exception to "a reference names complete, flushed bytes".
+//   - WritePart returns only after exactly n bytes are stored durably at
+//     off. A part that fails may leave any bytes inside its own range,
+//     never outside it.
+//   - Parts may be written at the same time, by several processes, and a
+//     part may be written again, until the reference is sealed.
+//   - Writers are finished before the bytes are read for their hash:
+//     SealParts returns only when no WritePart of the reference is under
+//     way, in this process or another on the same store, and from then on
+//     every WritePart of it is refused (ErrSealed), also after a restart.
+//     Sealed bytes never change again: only a sealed reference may be
+//     hashed, scanned and given to Publish. The caller seals; a caller
+//     that publishes a reference it did not seal breaks this.
+//   - The staged-bytes sweep takes an unpublished reference as any other,
+//     by its age since the last write.
+type PartStager interface {
+	// StageParts makes room for size staged bytes for the place target.
+	// ok false means bytes for this place cannot be put together here (a
+	// store that seals what goes there): nothing was staged, and the
+	// caller keeps the parts itself.
+	StageParts(ctx context.Context, target string, size int64) (st Staged, ok bool, err error)
+	// WritePart stores the n bytes of r at off of the staged bytes ref.
+	// r giving fewer or more is an error; a range that does not lie
+	// inside the staged bytes is ErrInvalidRange, a reference that is
+	// gone ErrNotFound, one that is sealed ErrSealed.
+	WritePart(ctx context.Context, ref string, off int64, r io.Reader, n int64) error
+	// SealParts ends the writing of ref. It waits, as long as ctx lets
+	// it, until no part is being written; then, with writers shut out,
+	// asks whole whether every part is there. An error of whole is
+	// returned and nothing changes (parts may be written again); nil
+	// seals the reference. Sealing a sealed reference asks whole again
+	// and changes nothing. A reference that is gone is ErrNotFound.
+	SealParts(ctx context.Context, ref string, whole func() error) error
+	// PartsHeld is how many bytes of the store the staged bytes ref hold
+	// now: what was written into them, whole or cut short, never more
+	// than their size. A reference that is gone is ErrNotFound.
+	PartsHeld(ctx context.Context, ref string) (int64, error)
+	// PartsFit says whether bytes StageParts put together may be
+	// published at target as they are: false where what goes there is
+	// sealed at rest (its folder's encryption was turned on since, or the
+	// bytes go to another place than they were staged for).
+	PartsFit(ctx context.Context, target string) (bool, error)
+}
+
+// ErrSealed refuses a part written to staged bytes whose writing has
+// ended (SealParts): they are being hashed, or are published.
+var ErrSealed = errors.New("storage: staged bytes are sealed")
 
 // Linker gives a file's present bytes a second name in one cheap step (a
 // hard link on local disk, a server-side copy on S3): how a version or

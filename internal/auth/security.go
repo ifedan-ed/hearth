@@ -243,11 +243,19 @@ func (s *Service) RegenerateBackupCodes(ctx context.Context, userID int64) ([]st
 
 // AppPassword is one device's password, as listed (never the secret).
 type AppPassword struct {
-	ID         int64      `json:"id"`
-	Name       string     `json:"name"`
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// Scope is what it opens (scope.go): dav (files, calendars and
+	// contacts) or mail (a mail program, with calendars and contacts).
+	Scope      string     `json:"scope" enum:"dav,mail"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	LastUsedIP string     `json:"lastUsedIp"`
+}
+
+// appPasswordOf is a stored app password as it is listed.
+func appPasswordOf(r store.AppPassword) AppPassword {
+	return AppPassword{ID: r.ID, Name: r.Name, Scope: r.Scope, CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt, LastUsedIP: r.LastUsedIp}
 }
 
 // ListAppPasswords lists a person's app passwords.
@@ -258,7 +266,7 @@ func (s *Service) ListAppPasswords(ctx context.Context, userID int64) ([]AppPass
 	}
 	out := make([]AppPassword, len(rows))
 	for i, r := range rows {
-		out[i] = AppPassword{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt, LastUsedIP: r.LastUsedIp}
+		out[i] = appPasswordOf(r)
 	}
 	return out, nil
 }
@@ -274,16 +282,20 @@ func (s *Service) GetAppPassword(ctx context.Context, userID, id int64) (AppPass
 	if err != nil {
 		return AppPassword{}, err
 	}
-	return AppPassword{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt, LastUsedIP: r.LastUsedIp}, nil
+	return appPasswordOf(r), nil
 }
 
 // CreateAppPassword makes an app password for a device and returns it with
 // its secret, which is shown this once: 125 random bits as five groups of
-// five letters and digits, easy to type into a phone.
-func (s *Service) CreateAppPassword(ctx context.Context, userID int64, name string) (AppPassword, string, error) {
+// five letters and digits, easy to type into a phone. scope is what it
+// opens (ScopeDAV or ScopeMail, scope.go), fixed for its life.
+func (s *Service) CreateAppPassword(ctx context.Context, userID int64, name, scope string) (AppPassword, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len([]rune(name)) > 64 {
 		return AppPassword{}, "", fault.Invalid("name", "Use 1 to 64 characters")
+	}
+	if scope != ScopeDAV && scope != ScopeMail {
+		return AppPassword{}, "", errScope
 	}
 	row, err := s.user(ctx, userID)
 	if err != nil {
@@ -292,12 +304,12 @@ func (s *Service) CreateAppPassword(ctx context.Context, userID int64, name stri
 	secret := group(randomCode(16)[:25], 5)
 	var out AppPassword
 	err = s.inTx(ctx, func(q *store.Queries) error {
-		ap, err := q.CreateAppPassword(ctx, store.CreateAppPasswordParams{UserID: userID, Name: name, TokenHash: appPasswordHash(secret)})
+		ap, err := q.CreateAppPassword(ctx, store.CreateAppPasswordParams{UserID: userID, Name: name, TokenHash: appPasswordHash(secret), Scope: scope})
 		if err != nil {
 			return err
 		}
-		out = AppPassword{ID: ap.ID, Name: ap.Name, CreatedAt: ap.CreatedAt}
-		return audit.Record(ctx, q, actorOf(row), audit.AppPasswordMade, target(row), map[string]any{"name": name})
+		out = appPasswordOf(ap)
+		return audit.Record(ctx, q, actorOf(row), audit.AppPasswordMade, target(row), map[string]any{"name": name, "scope": scope})
 	})
 	if err != nil {
 		return AppPassword{}, "", err

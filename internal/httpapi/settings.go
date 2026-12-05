@@ -9,6 +9,8 @@ import (
 
 	"hearth/internal/audit"
 	"hearth/internal/auth"
+	"hearth/internal/db/store"
+	"hearth/internal/fault"
 	"hearth/internal/notifications"
 	"hearth/internal/users"
 )
@@ -54,6 +56,10 @@ type Security struct {
 	BackupCodes  auth.BackupCodeStatus `json:"backupCodes"`
 	AppPasswords []auth.AppPassword    `json:"appPasswords"`
 	Sessions     []auth.SessionInfo    `json:"sessions"`
+	// MailScope: an app password for mail can be made, because the
+	// channel to Hearth Mail is set up and the person has a native
+	// mailbox to sign in to. Settings offers the choice only then.
+	MailScope bool `json:"mailScope"`
 }
 
 type securityOutput struct{ Body Security }
@@ -66,9 +72,12 @@ type codesOutput struct {
 	}
 }
 
-type nameInput struct {
+// appPasswordInput is a new app password: the device's name and what the
+// password opens (auth scope.go).
+type appPasswordInput struct {
 	Body struct {
-		Name string `json:"name" maxLength:"64"`
+		Name  string `json:"name" maxLength:"64"`
+		Scope string `json:"scope,omitempty" enum:"dav,mail" default:"dav" doc:"What it opens: dav (files, calendars and contacts) or mail (a mail program, with calendars and contacts)"`
 	}
 }
 
@@ -138,7 +147,25 @@ func (s *Server) security(ctx context.Context, p *Principal) (*securityOutput, e
 	if out.Body.Sessions, err = s.auth.ListSessions(ctx, p.Session); err != nil {
 		return nil, err
 	}
+	if _, out.Body.MailScope, err = s.mailSignin(ctx, p.User); err != nil {
+		return nil, err
+	}
 	return &out, nil
+}
+
+// mailSignin is the address a person's mail programs sign in with (their
+// native mailbox's), and whether a Mail app password can be used at all:
+// only with the channel to Hearth Mail set up, which asks Hearth about
+// it, and only for a native mailbox, the one rule a sign-in accepts
+// (internal/mailapp owner.go).
+// Guests own no mailbox (internal/mailapp owner.go), even one wrongly
+// connected to them as native.
+func (s *Server) mailSignin(ctx context.Context, u store.User) (string, bool, error) {
+	if !s.cfg.MailChannel.Enabled() || u.Kind == users.KindGuest {
+		return "", false, nil
+	}
+	box, err := s.mail.NativeAddress(ctx, u.ID)
+	return box, box != "", err
 }
 
 func (s *Server) registerSettings() {
@@ -267,14 +294,28 @@ func (s *Server) registerSettings() {
 
 	register(s, huma.Operation{OperationID: "app-password-create", Method: http.MethodPost, Path: "/me/app-passwords", Tags: tags,
 		Summary: "Make an app password for a device (shown once)"}, Fresh,
-		func(ctx context.Context, in *nameInput) (*newAppPasswordOutput, error) {
+		func(ctx context.Context, in *appPasswordInput) (*newAppPasswordOutput, error) {
 			p := principal(ctx)
-			ap, secret, err := s.auth.CreateAppPassword(ctx, p.User.ID, in.Body.Name)
+			// The name to type beside it: the username for files and DAV;
+			// for a mail program the native mailbox's address, without
+			// which a Mail password could never sign in (mailSignin).
+			loginName := p.User.Username
+			if in.Body.Scope == auth.ScopeMail {
+				box, ok, err := s.mailSignin(ctx, p.User)
+				if err != nil {
+					return nil, err
+				}
+				if !ok {
+					return nil, fault.Invalid("scope", "Mail app passwords need a Hearth Mail mailbox")
+				}
+				loginName = box
+			}
+			ap, secret, err := s.auth.CreateAppPassword(ctx, p.User.ID, in.Body.Name, in.Body.Scope)
 			if err != nil {
 				return nil, err
 			}
 			out := &newAppPasswordOutput{}
-			out.Body.AppPassword, out.Body.LoginName, out.Body.Secret = ap, p.User.Username, secret
+			out.Body.AppPassword, out.Body.Secret, out.Body.LoginName = ap, secret, loginName
 			return out, nil
 		})
 

@@ -213,6 +213,9 @@ type publicUploadStart struct {
 		// finished cannot fill the disk.
 		Size int64 `json:"size" minimum:"0"`
 	}
+	// InPlace: every chunk will come with its offset (uploads-start's
+	// inPlace), so the file is put together as the chunks arrive.
+	InPlace bool `query:"inPlace" doc:"Every chunk will be sent with its offset in the file"`
 }
 
 type publicUploadOutput struct {
@@ -227,6 +230,9 @@ type publicChunkInput struct {
 	linkAuth
 	ID string `path:"id" maxLength:"64"`
 	N  int    `path:"n" minimum:"1" maximum:"10000"`
+	// Offset is where the chunk lies in the file, for an upload started
+	// with inPlace (-1: not said).
+	Offset int64 `query:"offset" default:"-1" minimum:"-1" doc:"Where the chunk lies in the file (uploads started with inPlace)"`
 	streamBody
 }
 
@@ -361,7 +367,7 @@ func (s *Server) registerPublic() {
 				hctx.SetHeader("Content-Length", strconv.FormatInt(length, 10))
 				hctx.SetHeader("Accept-Ranges", "bytes")
 				hctx.SetHeader("ETag", `"`+n.ETag+`"`)
-				hctx.SetHeader("Cache-Control", "private, no-cache")
+				hctx.SetHeader("Cache-Control", fileCache(in.Download, partial))
 				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
 				if partial {
 					hctx.SetHeader("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, start+length-1, n.Size))
@@ -456,7 +462,11 @@ func (s *Server) registerPublic() {
 			b := make([]byte, 12)
 			_, _ = rand.Read(b)
 			id := "link-" + hex.EncodeToString(b)
-			if _, err := s.files.StartUpload(ctx, l.User, id, dest, in.Body.Size); err != nil {
+			start := s.files.StartUpload
+			if in.InPlace {
+				start = s.files.StartUploadInPlace
+			}
+			if _, err := start(ctx, l.User, id, dest, in.Body.Size); err != nil {
 				return nil, err
 			}
 			out := &publicUploadOutput{}
@@ -483,7 +493,11 @@ func (s *Server) registerPublic() {
 			}
 			// Held to the length the upload announced and to the room
 			// its folder has left (files.PutChunk).
-			return &empty{}, s.files.PutChunk(ctx, l.User, in.ID, in.N, io.LimitReader(in.body, maxPublicChunk), in.size)
+			body := io.LimitReader(in.body, maxPublicChunk)
+			if in.Offset >= 0 {
+				return &empty{}, s.files.PutPart(ctx, l.User, in.ID, in.N, in.Offset, body, in.size)
+			}
+			return &empty{}, s.files.PutChunk(ctx, l.User, in.ID, in.N, body, in.size)
 		})
 
 	register(s, huma.Operation{OperationID: "public-upload-finish", Method: http.MethodPost, Path: "/public/{token}/uploads/{id}/finish", Tags: tags,

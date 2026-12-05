@@ -53,7 +53,11 @@ How it fits together ([architecture](docs/architecture.md)):
   it; the old address is told. Guests keep the address they were invited
   with.
 - Passkey sign-in without a password.
-- App passwords, one per device, each revocable.
+- App passwords, one per device, each revocable. Each is made for one
+  purpose: Files and DAV (files, the sync apps, calendars and contacts)
+  or Mail (a mail program, with the calendars and contacts of the same
+  phone account, and never files). Mail is offered to people with a
+  Hearth Mail mailbox, once the mail server's channel is set up.
 - Sessions: a list of signed-in browsers and phone apps, sign out one or
   all others.
 - Sign-in and push notifications for the phone app (see The phone app).
@@ -197,7 +201,10 @@ How it fits together ([architecture](docs/architecture.md)):
   is in the list, brought into view and marked, when it is closed.
 - Upload whole folders, picked or dragged onto Files or Home: the
   folders inside are made, empty ones too; the files go up in chunks
-  that resume after a dropped connection; a folder is one row in the
+  that resume after a dropped connection (10 to 48 MiB, larger on a
+  fast line, three at a time per file and four files at once; the
+  server writes each chunk into place, so finishing a large upload does
+  not copy it again); a folder is one row in the
   uploads panel with its count and bytes, Cancel and Retry; a name
   already there is asked about once (merge, keep both or skip); a folder
   of thousands of files is read as it goes up, so the page stays
@@ -282,8 +289,13 @@ How it fits together ([architecture](docs/architecture.md)):
   items with a people mark, and a globe for those anyone with a link
   can open.
 - Public links: a password, an expiry date, a download limit, hidden
-  downloads, a label and a note; upload-only drop folders; links sent by
+  downloads, a label and a note; upload-only drop folders (uploads go up
+  as signed-in ones do: in chunks, several files at once); links sent by
   mail.
+- Saved downloads and ranged requests (a resumed download, a player
+  seeking) are sent with `Cache-Control: no-transform`, so a proxy that
+  compresses (Caddy's `encode`) leaves them alone: the browser shows the
+  size and the time left, and a download can resume.
 - A details pane for every file and folder: the preview and facts, then
   Sharing, Chat (the file's own conversation in Talk), Activity, Versions (compare a version with the current one:
   the changed lines of a text file, a redline of a document or
@@ -536,6 +548,14 @@ mailbox.
   its quota, and connected as the person's own mailbox. When the account
   is deleted the mailbox is locked and kept for the admin's number of
   days, then deleted. Needs MAIL_PROVISION_URL and its key.
+- Hearth Mail asks Hearth what only Hearth knows, over a private channel
+  of its own (never the public address, a shared key on every request):
+  whether a sender is in the recipient's contacts or a member, so the
+  spam filter leaves their mail in the Inbox; and recipients for phones
+  and Outlook (names, words of names and addresses starting with what
+  was typed first, members before contacts among them), with the first
+  20 members' busy times when asked. Needs INTERNAL_LISTEN and
+  MAIL_SERVICE_KEY_FILE (docs/mail-integration.md, section 2).
 - Hearth Mail administration in Hearth (Administration, Mailboxes:
   Domains, Mailboxes, Groups, Lists), read and written live through the
   mail server's management API: domains with their DKIM keys, DNS
@@ -623,8 +643,17 @@ Planned, not built: native integration with Hearth Mail, the suite's
 mail server. Invitations go into Hearth Calendar as they arrive. Phones
 get calendars and contacts from Hearth through Hearth Mail's ActiveSync.
 Recipients and the directory come from Hearth Contacts on every client,
-mail programs sign in with Hearth app passwords, and mail joins Hearth's
-shared search ([the plan](docs/mail-integration.md)).
+and mail joins Hearth's shared search
+([the plan](docs/mail-integration.md)).
+
+Built on Hearth's side: mail programs sign in with a Hearth app password
+made for Mail (Settings, App passwords). Hearth Mail asks Hearth whether
+the password is the mailbox owner's (`POST /internal/mail/auth` on the
+internal listener; the owner is the member whose Hearth Mail mailbox it
+is, never someone whose account address it merely is); the account's own password is never accepted, wrong
+tries are held back as everywhere else in Hearth, each program's sign-in
+is in the audit log once a day with its protocol and address, and a
+revoked password is refused at the next question.
 
 ### Hearth Mail's admin console
 
@@ -3356,6 +3385,7 @@ every mistake named.
 | MAIL_PRIVATE_SERVERS | empty | Mail servers on your own network that mailboxes may be on, by host name or address as people type it, comma-separated; every other mail server must be on the internet |
 | MAIL_ALLOW_PRIVATE_SERVERS | false | Let mailboxes live on private or loopback addresses: tests on one machine only |
 | MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: new members' mailboxes are made there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
+| INTERNAL_LISTEN, MAIL_SERVICE_KEY_FILE | empty (off) | The channel Hearth Mail calls: the IP address and port of a listener of its own (for example `172.31.187.2:8081` on a network only Hearth and the mail server join; never a name, never all interfaces, never LISTEN's or METRICS_LISTEN's, never published) that serves only `/internal/mail/`, and a file with the shared key (32 characters or more, the one Hearth Mail has as INBUXA_HEARTH_KEY_FILE). Both or neither; served by the web role. The public address answers 404 below `/internal/` |
 | MAIL_CONSOLE_URL, MAIL_CONSOLE_ACCOUNT, MAIL_CONSOLE_SIGNING_KEY_FILE | empty (off) | Hearth Mail's admin console opened from Administration with the admin's Hearth sign-in (Mail, "Hearth Mail's admin console"): the console's address (https, a host of its own, no path), the mail server administrator account it signs in as (an address), and a file with Hearth's Ed25519 private key (PEM). All three or none |
 | LITELLM_URL, LITELLM_KEY_FILE | empty (off) | The LiteLLM proxy and Hearth's key, both or neither: Dictate, the Copilot and the Office assistant, the reader's read aloud, and the content index's search by meaning |
 | QDRANT_URL, QDRANT_API_KEY_FILE | empty (off) | Hearth's Qdrant, both or neither: the vector store of the content index's search by meaning (files, notes, mail and the rest). The embedding model is chosen in Administration, Search index |
@@ -3669,7 +3699,13 @@ scripts/mail-server.sh           a throwaway Hearth Mail with three test mailbox
                                  MAIL_TEST_QDRANT=1 a Qdrant for search by meaning,
                                  MAIL_TEST_CONSOLE=1 the server's admin console behind Hearth,
                                  MAIL_TEST_INTERNET=cloudflare lets the server reach Cloudflare's
-                                 API and nothing else (the test of a refused DNS publish)
+                                 API and nothing else (the test of a refused DNS publish),
+                                 MAIL_TEST_HEARTH_URL and MAIL_TEST_HEARTH_KEY (a key file) point
+                                 the server at a Hearth's internal listener (test.sh sets both, on
+                                 the Docker bridge's address; the channel's proofs need
+                                 MAIL_TEST_IMAGE=hearth-mail:<tag>, a build with the channel);
+                                 with them the server's only resolver is a DNS stand-in that
+                                 answers for example.net (SPF, DMARC) and nothing else
 scripts/test-imap.sh             the IMAP connector against Dovecot, with an SMTP server in front
                                  of its LMTP (scripts/mailtest/dovecot.sh)
 scripts/test-passwords.sh        Passwords against Bitwarden's own CLI: a vault Hearth's code
@@ -4296,6 +4332,39 @@ Making mailboxes stays off until an admin switches it on there with a
 domain and address pattern. To replace the key: make a new one for that
 account in inbuxa's console (stalwart.example), write it to both
 places, run the settings deploy, then delete the old key.
+
+The channel Hearth Mail calls (INTERNAL_LISTEN, MAIL_SERVICE_KEY_FILE)
+is not set on live yet. To set it: make a key (`openssl rand -hex 32`)
+as a secrets file of both containers (Hearth's MAIL_SERVICE_KEY_FILE,
+Hearth Mail's INBUXA_HEARTH_KEY_FILE), give the two containers a Docker
+network of their own (internal, nobody else on it), set INTERNAL_LISTEN
+to Hearth's fixed address there (`172.31.187.2:8081`) and Hearth Mail's
+INBUXA_HEARTH_URL to `http://172.31.187.2:8081`, and publish that port
+nowhere: not in Caddy, not as a host port. Hearth refuses a name or a
+listener without its address (`hearth:8081`, `:8081`, `0.0.0.0`): that
+could serve the channel on every network the container joins. The
+commented lines in deploy/docker-compose.yml are the example. Switching
+it on there takes three edits:
+
+- uncomment the `mail-channel` network at the bottom;
+- turn the `hearth` service's `networks:` list into a mapping (each
+  network a key, `{}` for the existing ones) and add
+  `mail-channel: {ipv4_address: 172.31.187.2}`; a list entry cannot
+  carry the address, and without the fixed address INTERNAL_LISTEN
+  names nothing;
+- in the mail server's compose file, join the external network by its
+  full name, the project's name first: `hearth_mail-channel` (the
+  project here is `hearth`). To replace the key, change
+the file on both sides and restart both.
+
+Going back to a Hearth from before app passwords for mail (migration
+00171) on the same database, without restoring the dump: delete the Mail
+app passwords first. The older Hearth knows no scopes and would let a
+Mail password open the person's files:
+
+```sh
+docker compose exec -T hearth-postgres psql -U hearth -d hearth -c "DELETE FROM app_passwords WHERE scope = 'mail';"
+```
 
 Updates go through ops-ansible: `ansible-playbook deploy.yml -e apps=hearth`
 builds the image at a commit, dumps the database, releases and checks

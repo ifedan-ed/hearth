@@ -126,3 +126,61 @@ WHERE p.user_id = sqlc.arg(user_id) AND p.created_at < now() - interval '1 hour'
 -- name: SetMailComposePrefs :exec
 INSERT INTO mail_prefs (user_id, compose_font, compose_size) VALUES ($1, $2, $3)
 ON CONFLICT (user_id) DO UPDATE SET compose_font = EXCLUDED.compose_font, compose_size = EXCLUDED.compose_size, updated_at = now();
+
+-- The channel to Hearth Mail (internal/mailchannel) and Mail's recipient
+-- suggestions: who a mailbox address belongs to, and the directory.
+
+-- name: MailboxOwners :many
+-- The members (enabled, never guests) a mailbox address may belong to:
+-- those whose own (native) Hearth Mail mailbox it is, and the one whose
+-- account address it is. internal/mailapp owner.go picks (the native
+-- mailbox first). Both arms are index lookups (mail_accounts_native_address,
+-- users_email_lower). lower() here only finds the candidates: Go keeps a
+-- row only when the stored address, folded A to Z alone (pim.FoldAddress),
+-- equals the address asked, so a stored lookalike (the Kelvin sign, which
+-- lower() turns into "k") never matches a plain address, nor the other way.
+SELECT u.id, u.username, u.email, u.display_name, true AS native, m.username::text AS stored
+FROM mail_accounts m JOIN users u ON u.id = m.user_id
+WHERE m.native AND lower(m.username) = lower(@address::text) AND u.kind = 'user' AND u.disabled_at IS NULL
+UNION ALL
+SELECT u.id, u.username, u.email, u.display_name, false AS native, u.email::text AS stored
+FROM users u
+WHERE lower(u.email) = lower(@address::text) AND u.kind = 'user' AND u.disabled_at IS NULL;
+
+-- name: NativeMailboxOf :many
+-- A member's own (native) mailbox address, lower case (at most one row:
+-- mail_accounts_native): the name a mail program's app password is sent
+-- under.
+SELECT lower(username)::text AS address FROM mail_accounts WHERE user_id = $1 AND native;
+
+-- name: DirectoryAddresses :many
+-- Which of these addresses belong to a member: their native mailbox or
+-- their account address. The spam filter's "sender is someone here". The
+-- stored address as it is: lower() only finds the candidates, and Go
+-- compares each folded A to Z alone (see MailboxOwners).
+SELECT m.username::text AS address
+FROM mail_accounts m JOIN users u ON u.id = m.user_id
+WHERE m.native AND lower(m.username) = ANY(@addresses::text[]) AND u.kind = 'user' AND u.disabled_at IS NULL
+UNION
+SELECT u.email::text AS address
+FROM users u
+WHERE lower(u.email) = ANY(@addresses::text[]) AND u.kind = 'user' AND u.disabled_at IS NULL;
+
+-- name: DirectoryPeople :many
+-- Members (enabled, never guests) with a mail address, found by the words
+-- typed (lower case): a word of the name, the username or the address
+-- starting with them first, then names merely holding them. The address
+-- is the native mailbox's, else the account's. Unlike SearchPeople this
+-- hands out addresses: it is the directory of a mail program, shown to
+-- members only.
+SELECT u.id, u.display_name, u.username, lower(coalesce(m.username, u.email))::text AS address
+FROM users u LEFT JOIN mail_accounts m ON m.user_id = u.id AND m.native
+WHERE u.kind = 'user' AND u.disabled_at IS NULL AND coalesce(m.username, u.email) IS NOT NULL
+  AND (strpos(lower(u.display_name), @query::text) > 0
+       OR strpos(lower(u.username), @query::text) = 1
+       OR strpos(lower(coalesce(m.username, u.email)), @query::text) = 1)
+ORDER BY (strpos(' ' || lower(u.display_name), ' ' || @query::text) > 0
+          OR strpos(lower(u.username), @query::text) = 1
+          OR strpos(lower(coalesce(m.username, u.email)), @query::text) = 1) DESC,
+         lower(u.display_name), u.id
+LIMIT @lim;

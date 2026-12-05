@@ -227,7 +227,13 @@ type putInput struct {
 }
 
 type uploadStart struct {
-	Body struct {
+	// InPlace: the sender cuts the file itself and gives every chunk's
+	// offset, so the server may put the file together as the chunks
+	// arrive instead of joining them at the finish. In the address, not
+	// the body: a server from before it then takes the same request (it
+	// refuses a body field it does not know) and joins the chunks.
+	InPlace bool `query:"inPlace" doc:"Every chunk will be sent with its offset in the file"`
+	Body    struct {
 		ID   string `json:"id" maxLength:"64" doc:"The client's id for the upload"`
 		Path string `json:"path" maxLength:"4096"`
 		Size int64  `json:"size" minimum:"-1"`
@@ -243,6 +249,9 @@ type uploadID struct {
 type chunkInput struct {
 	ID string `path:"id" maxLength:"64"`
 	N  int    `path:"n" minimum:"1" maximum:"10000"`
+	// Offset is where the chunk lies in the file, for an upload started
+	// with inPlace (-1: not said).
+	Offset int64 `query:"offset" default:"-1" minimum:"-1" doc:"Where the chunk lies in the file (uploads started with inPlace)"`
 	streamBody
 }
 
@@ -552,6 +561,19 @@ func parseRange(h string, size int64) (start, length int64, ok bool, err error) 
 	return 0, size, false, nil
 }
 
+// fileCache is the Cache-Control of a file's bytes: someone's, so never
+// in a shared cache. A file being saved, or fetched in ranges (a resumed
+// download, a player seeking), is also not to be compressed on the way:
+// compressed by the proxy, a text file loses its Content-Length (no size
+// or time left in the browser) and its ranges. Caddy's encode leaves a
+// no-transform answer alone (docs/performance.md, "Transfer speed").
+func fileCache(saved, ranged bool) string {
+	if saved || ranged {
+		return "private, no-cache, no-transform"
+	}
+	return "private, no-cache"
+}
+
 var errRange = fault.New(http.StatusRequestedRangeNotSatisfiable, "range", "Range not satisfiable")
 
 func (s *Server) registerFiles() {
@@ -730,7 +752,7 @@ func (s *Server) registerFiles() {
 				hctx.SetHeader("Last-Modified", n.MTime.UTC().Format(http.TimeFormat))
 				// The file is someone's: never in a shared cache; and never
 				// run as a page of this site.
-				hctx.SetHeader("Cache-Control", "private, no-cache")
+				hctx.SetHeader("Cache-Control", fileCache(in.Download, in.Range != ""))
 				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
 				if in.Page && !in.Download && htmlpage.Is(n.Name) {
 					for k, v := range htmlpage.Headers {
@@ -768,7 +790,11 @@ func (s *Server) registerFiles() {
 
 	register(s, reg(huma.Operation{OperationID: "uploads-start", Method: http.MethodPost, Path: "/files/uploads", Summary: "Start a chunked upload", DefaultStatus: 201}), Device,
 		func(ctx context.Context, in *uploadStart) (*uploadOutput, error) {
-			up, err := s.files.StartUpload(ctx, fuser(principal(ctx)), in.Body.ID, in.Body.Path, in.Body.Size)
+			start := s.files.StartUpload
+			if in.InPlace {
+				start = s.files.StartUploadInPlace
+			}
+			up, err := start(ctx, fuser(principal(ctx)), in.Body.ID, in.Body.Path, in.Body.Size)
 			return &uploadOutput{Body: up}, err
 		})
 
@@ -780,6 +806,9 @@ func (s *Server) registerFiles() {
 
 	register(s, reg(huma.Operation{OperationID: "uploads-chunk", Method: http.MethodPut, Path: "/files/uploads/{id}/{n}", Summary: "Send chunk n"}), Device,
 		func(ctx context.Context, in *chunkInput) (*empty, error) {
+			if in.Offset >= 0 {
+				return &empty{}, s.files.PutPart(ctx, fuser(principal(ctx)), in.ID, in.N, in.Offset, in.body, in.size)
+			}
 			return &empty{}, s.files.PutChunk(ctx, fuser(principal(ctx)), in.ID, in.N, in.body, in.size)
 		})
 

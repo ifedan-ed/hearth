@@ -122,7 +122,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.ext.Options(w, r)
 			return
 		}
-		u, err := h.authenticate(w, r)
+		// Calendars and contacts: an app password made for a mail program
+		// opens them too (auth scope.go); files below, never.
+		u, err := h.authenticate(w, r, auth.UseCalendars)
 		if err != nil {
 			h.fail(w, r, err)
 			return
@@ -139,7 +141,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	u, err := h.authenticate(w, r)
+	u, err := h.authenticate(w, r, auth.UseFiles)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -202,7 +204,7 @@ var (
 // Authenticate is authenticate for the Nextcloud endpoints (internal/ncapi):
 // one way of deciding who asks.
 func (h *Handler) Authenticate(w http.ResponseWriter, r *http.Request) (files.User, error) {
-	return h.authenticate(w, r)
+	return h.authenticate(w, r, auth.UseFiles)
 }
 
 // authenticate decides who a request acts as, in one place: an app
@@ -210,9 +212,11 @@ func (h *Handler) Authenticate(w http.ResponseWriter, r *http.Request) (files.Us
 // a Bearer token, or a signed-in browser session with its CSRF token on
 // anything that changes files (the web app). The
 // account password itself is never accepted here (phase 0's decision: each
-// device has its own revocable password).
-func (h *Handler) authenticate(w http.ResponseWriter, r *http.Request) (files.User, error) {
-	u, err := h.who(w, r)
+// device has its own revocable password). use is what the request is for
+// (files, or calendars and contacts): an app password opens only what
+// its scope reaches.
+func (h *Handler) authenticate(w http.ResponseWriter, r *http.Request, use auth.Use) (files.User, error) {
+	u, err := h.who(w, r, use)
 	if err == nil {
 		// The request's log line names the account by its id (reqctx).
 		reqctx.SetUser(r.Context(), u.ID)
@@ -221,10 +225,10 @@ func (h *Handler) authenticate(w http.ResponseWriter, r *http.Request) (files.Us
 }
 
 // who is authenticate's decision, before the request is told.
-func (h *Handler) who(w http.ResponseWriter, r *http.Request) (files.User, error) {
+func (h *Handler) who(w http.ResponseWriter, r *http.Request, use auth.Use) (files.User, error) {
 	ctx := r.Context()
 	if name, secret, ok := r.BasicAuth(); ok {
-		row, _, err := h.auth.AppPasswordUser(ctx, h.client(r), name, secret)
+		row, _, err := h.auth.AppPasswordUser(ctx, h.client(r), name, secret, use)
 		if err != nil {
 			return files.User{}, err
 		}

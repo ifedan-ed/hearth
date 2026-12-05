@@ -633,7 +633,7 @@ func (s *Server) resolve(ctx huma.Context, sess *session.Session, a Access) (*Pr
 		if !ok {
 			return nil, fault.Unauthorized
 		}
-		row, apID, err := s.auth.AppPasswordUser(ctx.Context(), clientOf(ctx.Context()), user, secret)
+		row, apID, err := s.auth.AppPasswordUser(ctx.Context(), clientOf(ctx.Context()), user, secret, auth.UseFiles)
 		if err != nil {
 			return nil, err
 		}

@@ -246,13 +246,20 @@ function TOTPSetup({ open, onClose, onDone }: { open: boolean; onClose: () => vo
   )
 }
 
+// What an app password opens, as the server stores it and as the screen
+// names it (internal/auth scope.go).
+const scopeNames: Record<Schemas['AppPassword']['scope'], string> = { dav: 'Files and DAV', mail: 'Mail' }
+
 export function AppPasswords() {
   const { data, reload } = useData(() => api<Schemas['Security']>('GET', '/me/security'))
   const [name, setName] = useState('')
+  const [scope, setScope] = useState<Schemas['AppPassword']['scope']>('dav')
   const [made, setMade] = useState<Schemas['NewAppPasswordOutputBody'] | null>(null)
   const create = useAction(async () => {
-    setMade(await api<Schemas['NewAppPasswordOutputBody']>('POST', '/me/app-passwords', { name }))
+    setMade(await api<Schemas['NewAppPasswordOutputBody']>('POST', '/me/app-passwords', { name, scope }))
     setName('')
+    // Back to the usual choice, so the next one is not made for mail unnoticed.
+    setScope('dav')
     await reload()
   })
   const revoke = useAction(async (a: Schemas['AppPassword']) => {
@@ -266,6 +273,16 @@ export function AppPasswords() {
     <div className="stack">
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void create.run() }}>
         <Field label="Device name" required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} placeholder="Laptop" />
+        {/* Mail passwords only where one can sign in: the server says so
+            (the channel to Hearth Mail set up, a native mailbox). */}
+        {data?.mailScope && (
+          <div className="field fit">
+            <label htmlFor="ap-scope">For</label>
+            <select id="ap-scope" value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
+              {Object.entries(scopeNames).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </div>
+        )}
         <Button kind="primary" type="submit" icon="plus" busy={create.busy}>Create</Button>
       </form>
       <ErrorText error={create.error || revoke.error} />
@@ -275,7 +292,7 @@ export function AppPasswords() {
             <li key={a.id}>
               <span className="list-main"><span className="list-icon"><Icon name="key" /></span><span className="list-text">
                 <span className="list-title">{a.name}</span>
-                <span className="muted">{a.lastUsedAt ? `Used ${ago(a.lastUsedAt).toLowerCase()}${a.lastUsedIp ? ' · ' + a.lastUsedIp : ''}` : 'Not used yet'}</span>
+                <span className="muted">{scopeNames[a.scope]} · {a.lastUsedAt ? `Used ${ago(a.lastUsedAt).toLowerCase()}${a.lastUsedIp ? ' · ' + a.lastUsedIp : ''}` : 'Not used yet'}</span>
               </span></span>
               <Button kind="ghost" onClick={() => revoke.run(a)}>Revoke</Button>
             </li>

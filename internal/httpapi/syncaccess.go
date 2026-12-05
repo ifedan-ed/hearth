@@ -178,7 +178,7 @@ func (s *Server) syncPrincipal(ctx huma.Context, a Access) (*Principal, auth.Syn
 		if !ok {
 			return nil, auth.SyncDevice{}, fault.Unauthorized
 		}
-		row, apID, err := s.auth.AppPasswordUser(ctx.Context(), c, user, secret)
+		row, apID, err := s.auth.AppPasswordUser(ctx.Context(), c, user, secret, auth.UseFiles)
 		if err != nil {
 			return nil, auth.SyncDevice{}, err
 		}

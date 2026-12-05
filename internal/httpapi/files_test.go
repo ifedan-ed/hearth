@@ -123,6 +123,42 @@ func TestFilesAPI(t *testing.T) {
 		t.Fatalf("joined %q", b)
 	}
 
+	// A file saved or fetched in ranges tells proxies not to compress it
+	// (it keeps its length and its ranges); one shown in the page may be.
+	for path, want := range map[string]bool{"/api/v1/files/content?download=true&path=" + q("/editor.md"): true, "/api/v1/files/content?path=" + q("/editor.md"): false} {
+		res, _ := c.raw("GET", path, nil, nil)
+		if got := strings.Contains(res.Header.Get("Cache-Control"), "no-transform"); got != want {
+			t.Fatalf("%s: Cache-Control %q", path, res.Header.Get("Cache-Control"))
+		}
+	}
+	if res, _ := c.raw("GET", "/api/v1/files/content?path="+q("/editor.md"), nil, map[string]string{"Range": "bytes=0-1"}); res.StatusCode != 206 || !strings.Contains(res.Header.Get("Cache-Control"), "no-transform") {
+		t.Fatalf("a range: %d, Cache-Control %q", res.StatusCode, res.Header.Get("Cache-Control"))
+	}
+
+	// Chunks that say where they go (the web app's way): put together as
+	// they arrive, in any order; one without its offset is refused.
+	must(t, c.do("POST", "/api/v1/files/uploads?inPlace=true", map[string]any{"id": "u2", "path": "/Docs/placed.bin", "size": 6}), 201)
+	if res, b := c.raw("PUT", "/api/v1/files/uploads/u2/2?offset=3", strings.NewReader("def"), nil); res.StatusCode != 204 {
+		t.Fatalf("chunk with its offset: %d %s", res.StatusCode, b)
+	}
+	if res, _ := c.raw("PUT", "/api/v1/files/uploads/u2/1", strings.NewReader("abc"), nil); res.StatusCode != 422 {
+		t.Fatalf("chunk without its offset: %d", res.StatusCode)
+	}
+	if r := c.do("POST", "/api/v1/files/uploads/u2/finish", map[string]any{"size": 6}); r.status != 409 {
+		t.Fatalf("finish with a chunk missing: %d %s", r.status, r.raw)
+	}
+	c.raw("PUT", "/api/v1/files/uploads/u2/1?offset=0", strings.NewReader("abc"), nil)
+	if st := must(t, c.do("GET", "/api/v1/files/uploads/u2", nil), 200); len(st.body["chunks"].([]any)) != 2 || bytes.Contains(st.raw, []byte("staged")) {
+		t.Fatalf("status: %s", st.raw)
+	}
+	must(t, c.do("POST", "/api/v1/files/uploads/u2/finish", map[string]any{"size": 6, "overwrite": true}), 200)
+	if _, b := c.raw("GET", "/api/v1/files/content?path="+q("/Docs/placed.bin"), nil, nil); string(b) != "abcdef" {
+		t.Fatalf("put together %q", b)
+	}
+	must(t, c.do("DELETE", "/api/v1/files?path="+q("/Docs/placed.bin"), nil), 204)
+	// Emptied, so the trash below holds only what it deletes itself.
+	must(t, c.do("DELETE", "/api/v1/trash", nil), 204)
+
 	// Move, copy, zip.
 	must(t, c.do("POST", "/api/v1/files/move", map[string]any{"from": "/Docs/big.bin", "to": "/big.bin"}), 200)
 	must(t, c.do("POST", "/api/v1/files/copy", map[string]any{"from": "/big.bin", "to": "/Docs/copy.bin"}), 200)

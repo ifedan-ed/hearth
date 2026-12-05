@@ -185,6 +185,19 @@ func New(c valkey.Client, perNetwork int, window time.Duration) *Counter {
 	return &Counter{kv: c, perNetwork: int64(perNetwork), window: window, now: time.Now}
 }
 
+// Window is how long a network's wrong tries are counted
+// (SIGNIN_WINDOW_MINUTES).
+func (c *Counter) Window() time.Duration { return c.window }
+
+// NetworkClosed reports whether the network of ip is at its ceiling of
+// wrong tries now: what a refusal (TooMany) was for, when the caller
+// needs to tell a network held back from one secret held back. A
+// failure to ask counts as not closed.
+func (c *Counter) NetworkClosed(ctx context.Context, ip netip.Addr) bool {
+	n, err := c.kv.Do(ctx, c.kv.B().Get().Key(kv.Prefix+"tries-net:"+Network(ip)).Build()).AsInt64()
+	return err == nil && n >= c.perNetwork
+}
+
 // SetClock replaces the clock (tests).
 func (c *Counter) SetClock(now func() time.Time) { c.now = now }
 

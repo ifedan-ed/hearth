@@ -1,5 +1,5 @@
 -- name: CreateAppPassword :one
-INSERT INTO app_passwords (user_id, name, token_hash) VALUES ($1, $2, $3) RETURNING *;
+INSERT INTO app_passwords (user_id, name, token_hash, scope) VALUES ($1, $2, $3, $4) RETURNING *;
 
 -- name: ListAppPasswords :many
 SELECT * FROM app_passwords WHERE user_id = $1 ORDER BY created_at DESC;

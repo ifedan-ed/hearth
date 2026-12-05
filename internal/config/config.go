@@ -72,9 +72,12 @@ type Config struct {
 	Scan      Scan
 	Mail      Mail
 	Mailboxes Mailboxes
-	LiteLLM   LiteLLM
-	Qdrant    Qdrant
-	Push      Push
+	// MailChannel is the internal listener Hearth Mail calls
+	// (INTERNAL_LISTEN, MAIL_SERVICE_KEY_FILE).
+	MailChannel MailChannel
+	LiteLLM     LiteLLM
+	Qdrant      Qdrant
+	Push        Push
 	// ProfileSigner is the profile signer (cmd/hearth-signer).
 	ProfileSigner ProfileSigner
 	// MailConsole is Hearth Mail's admin console signed in through
@@ -439,6 +442,26 @@ type Mailboxes struct {
 	// neither: mailboxes are connected by an admin (`hearth mail native`).
 	ProvisionURL, ProvisionToken string
 }
+
+// MailChannel is the channel Hearth Mail reaches Hearth by
+// (internal/mailchannel; docs/mail-integration.md, section 2): a listener
+// of its own on the private network, which serves /internal/mail/ and
+// nothing else, and the key every request there carries. The public
+// listener (LISTEN) never serves an /internal/ path.
+type MailChannel struct {
+	// INTERNAL_LISTEN: where the channel is served, an address with its
+	// host, e.g. "172.30.81.2:8081" on a network only Hearth and Hearth
+	// Mail join; never all interfaces, never an address published to the
+	// internet. Empty: there is no channel.
+	Listen string
+	// MAIL_SERVICE_KEY_FILE: a file holding the shared key (32
+	// characters or more), the same one Hearth Mail has as
+	// INBUXA_HEARTH_KEY_FILE. Both settings or neither.
+	Key string
+}
+
+// Enabled reports whether the channel is served.
+func (m MailChannel) Enabled() bool { return m.Listen != "" }
 
 // PDF is Hearth's PDF engine, hearth-pdf (pdf/, internal/pdfengine): the
 // PDF workspace's tools, signing and verifying.
@@ -823,6 +846,7 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	}
 	c.Mail = r.mail()
 	c.Mailboxes = r.mailboxes()
+	c.MailChannel = r.mailChannel(c.Listen, c.MetricsListen)
 	c.MailConsole = r.mailConsole(c.PublicURL)
 	c.LiteLLM = r.litellm()
 	c.Qdrant = r.qdrant()
@@ -1081,6 +1105,48 @@ func (r *reader) mailboxes() Mailboxes {
 		if m.ProvisionToken == "" {
 			r.fail("MAIL_PROVISION_URL is set without MAIL_PROVISION_TOKEN_FILE")
 		}
+	}
+	return m
+}
+
+// mailChannelKeyMin is the shortest shared key accepted: a key is random
+// text made for this (openssl rand -hex 32), never a word someone chose.
+const mailChannelKeyMin = 32
+
+// mailChannel reads the channel's listener and key: both or neither. The
+// listener must be an address of its own: served on the public one, the
+// internal API would be published with it.
+func (r *reader) mailChannel(public, metrics string) MailChannel {
+	listen, keyFile := r.str("INTERNAL_LISTEN", ""), r.str("MAIL_SERVICE_KEY_FILE", "")
+	switch {
+	case listen == "" && keyFile == "":
+		return MailChannel{}
+	case listen == "":
+		r.fail("MAIL_SERVICE_KEY_FILE is set without INTERNAL_LISTEN")
+		return MailChannel{}
+	case keyFile == "":
+		r.fail("INTERNAL_LISTEN is set without MAIL_SERVICE_KEY_FILE")
+		return MailChannel{}
+	}
+	m := MailChannel{Listen: listen, Key: r.secretFile("MAIL_SERVICE_KEY_FILE")}
+	host, port, err := net.SplitHostPort(listen)
+	if n, perr := strconv.Atoi(port); err != nil || perr != nil || n < 1 || n > 65535 {
+		r.fail("INTERNAL_LISTEN must be host:port, like 172.31.187.2:8081 (it is %q)", listen)
+	} else if ip, ipErr := netip.ParseAddr(host); ipErr != nil || ip.WithZone("").Unmap().IsUnspecified() {
+		// All interfaces would put the channel on every network the
+		// container joins, where any neighbour could knock on it: the
+		// address must be named, one network only Hearth and Hearth Mail
+		// share (deploy/docker-compose.yml). A literal address only: a
+		// name could resolve to one on a shared network. Unspecified is
+		// judged without a zone and with an IPv4-mapped address unmapped,
+		// so [::%eth0] and [::ffff:0.0.0.0] are all interfaces too.
+		r.fail("INTERNAL_LISTEN must be an IP address of its own network and a port, not a name and not all interfaces (it is %q)", listen)
+	}
+	if listen == public || (metrics != "" && listen == metrics) {
+		r.fail("INTERNAL_LISTEN must be an address of its own, not LISTEN's or METRICS_LISTEN's (%q)", listen)
+	}
+	if m.Key != "" && len(m.Key) < mailChannelKeyMin {
+		r.fail("MAIL_SERVICE_KEY_FILE: the key is shorter than %d characters", mailChannelKeyMin)
 	}
 	return m
 }

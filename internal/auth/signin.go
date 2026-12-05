@@ -5,7 +5,12 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
+
+	"github.com/valkey-io/valkey-go"
 
 	"hearth/internal/audit"
 	"hearth/internal/auth/password"
@@ -16,6 +21,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/events"
 	"hearth/internal/fault"
+	"hearth/internal/kv"
 )
 
 // Result is where a sign-in step left things: a session (full, or pending
@@ -45,9 +51,51 @@ var (
 func (s *Service) begin(ctx context.Context, c Client, kind, subject, device, name string) (*tries.Try, error) {
 	t, err := s.tries.Begin(ctx, kind, subject, device, c.IP)
 	if f, ok := fault.As(err); ok && f.Status == 429 {
-		_ = s.record(ctx, audit.Actor{}, audit.SigninThrottled, audit.Target{Type: "user", Name: clip(name)}, map[string]any{"kind": kind})
+		s.recordThrottled(ctx, c, kind, subject, device, name)
 	}
 	return t, err
+}
+
+// recordThrottled writes a held-back try to the audit log once per
+// secret's subject, device and network in the tries' window: a phone or
+// mail program still sending a revoked password tries again every few
+// minutes all day, and each try while it is held back would otherwise be
+// a row. The first says it is happening; the rest add nothing. The
+// marker (Valkey, SET NX) stands only once the row is written, so a
+// failed write is tried again by the next held-back try.
+//
+// A network over its ceiling (a stranger's tries only; known devices skip
+// it) is one marker for the network, whatever secret it sends: a bot
+// trying a new password each time would otherwise still write a row per
+// try. The tries held back meanwhile are counted (heldKey) and the count
+// goes into the next row for the same marker, so the volume is kept
+// without a row each; the count lives a day.
+func (s *Service) recordThrottled(ctx context.Context, c Client, kind, subject, device, name string) {
+	by := "secret"
+	key := kv.Prefix + "throttled-audit:" + kind + ":" + subject + ":" + device + ":" + tries.Network(c.IP)
+	if device == "" && s.tries.NetworkClosed(ctx, c.IP) {
+		by, key = "network", kv.Prefix+"throttled-audit:net:"+tries.Network(c.IP)
+	}
+	heldKey := key + ":held"
+	err := s.kv.Do(ctx, s.kv.B().Set().Key(key).Value("1").Nx().Ex(s.tries.Window()).Build()).Error()
+	if valkey.IsValkeyNil(err) {
+		// Already written in this window: counted for the next row.
+		_ = s.kv.DoMulti(ctx, s.kv.B().Incr().Key(heldKey).Build(), s.kv.B().Expire().Key(heldKey).Seconds(int64((24 * time.Hour).Seconds())).Build())
+		return
+	}
+	if err != nil {
+		// Without Valkey the try itself is refused as unavailable before
+		// this; should the marker alone fail, the row is still written.
+		s.log.WarnContext(ctx, "a held-back sign-in's audit marker was not set", "err", err)
+	}
+	held, _ := s.kv.Do(ctx, s.kv.B().Getdel().Key(heldKey).Build()).AsInt64()
+	details := map[string]any{"kind": kind, "by": by, "heldBack": held}
+	if werr := s.record(ctx, audit.Actor{}, audit.SigninThrottled, audit.Target{Type: "user", Name: clip(name)}, details); werr != nil && err == nil {
+		_ = s.kv.Do(ctx, s.kv.B().Del().Key(key).Build()).Error()
+		if held > 0 {
+			_ = s.kv.Do(ctx, s.kv.B().Incrby().Key(heldKey).Increment(held).Build()).Error()
+		}
+	}
 }
 
 // accountTry begins a try at one of an account's own secrets, on the
@@ -444,9 +492,92 @@ func (s *Service) EndSessions(ctx context.Context, userID int64, except string) 
 }
 
 // AppPasswordUser checks a username and app password sent by a device
-// (HTTP Basic) and returns the account and the app password's id. The
-// account's own password is never accepted here: devices get their own,
-// which bypass the second factor and can be revoked one by one.
+// (HTTP Basic) for a use (scope.go: files, or calendars and contacts)
+// and returns the account and the app password's id. The account's own
+// password is never accepted here: devices get their own, which bypass
+// the second factor and can be revoked one by one.
+//
+// The name is the account's username, its address, or the address of
+// its native mailbox: a phone's mail account sends the mailbox's address
+// with its one password, and Hearth Mail passes both on to Hearth's
+// CalDAV and CardDAV.
+func (s *Service) AppPasswordUser(ctx context.Context, c Client, username, secret string, use Use) (store.User, int64, error) {
+	row, ap, err := s.appPassword(ctx, c, username, secret, use, func(q *store.Queries, row store.User) (bool, error) {
+		name := strings.ToLower(strings.TrimSpace(username))
+		if subtle.ConstantTimeCompare([]byte(strings.ToLower(row.Username)), []byte(name)) == 1 || (row.Email != nil && strings.EqualFold(*row.Email, name)) {
+			return true, nil
+		}
+		// Asked only for a name that is neither: every other request
+		// costs no statement more than before.
+		boxes, err := q.NativeMailboxOf(ctx, row.ID)
+		return err == nil && slices.Contains(boxes, name), err
+	})
+	return row, ap.ID, err
+}
+
+// MailProtocols are the ways a mail program signs in, as Hearth Mail
+// names them to MailSignin.
+var MailProtocols = []string{"imap", "smtp", "pop3", "sieve", "activesync", "jmap", "dav"}
+
+// MailSignin checks the password a mail program sent to Hearth Mail
+// (internal/mailchannel, POST /internal/mail/auth): it must be an app
+// password of the member who owns the mailbox signed in to (ownerID,
+// found by mailapp.MailboxOwner; 0 when the login is nobody's mailbox),
+// made with the Mail scope. login is what the program typed (for the
+// log of a throttled try only) and c.IP the program's own address, as
+// Hearth Mail saw it.
+//
+// It is counted, refused and throttled exactly as AppPasswordUser
+// (appPassword below): one refusal for an unknown login, a wrong
+// password, the account's own password or a password of another scope.
+// A right one is written to the audit log as a sign-in, once a day per
+// app password, protocol and address (recordMailSignin).
+func (s *Service) MailSignin(ctx context.Context, c Client, login string, ownerID int64, secret, protocol string) error {
+	row, ap, err := s.appPassword(ctx, c, login, secret, UseMail, func(_ *store.Queries, row store.User) (bool, error) {
+		return ownerID != 0 && row.ID == ownerID, nil
+	})
+	if err != nil {
+		return err
+	}
+	s.recordMailSignin(ctx, c, row, ap, protocol)
+	return nil
+}
+
+// mailSigninEvery is how often one mail program's sign-ins are written
+// to the audit log: a mail program signs in every few minutes, all day,
+// and Hearth Mail asks again whenever its five-minute memory of the
+// answer ends. One entry a day per app password, protocol and address
+// says who reads this mailbox from where without burying the log; a new
+// address or protocol shows at once.
+const mailSigninEvery = 24 * time.Hour
+
+// recordMailSignin writes a mail program's sign-in to the audit log,
+// with the protocol and the program's address, unless the same app
+// password signed in that way from that address within mailSigninEvery
+// (a marker in Valkey). The sign-in itself never waits on this: when
+// the marker cannot be set the entry is left out and the log says so.
+func (s *Service) recordMailSignin(ctx context.Context, c Client, row store.User, ap store.AppPassword, protocol string) {
+	key := kv.Prefix + "mail-signin:" + strconv.FormatInt(ap.ID, 10) + ":" + protocol + ":" + c.ip()
+	err := s.kv.Do(ctx, s.kv.B().Set().Key(key).Value("1").Nx().Ex(mailSigninEvery).Build()).Error()
+	if valkey.IsValkeyNil(err) {
+		return // already recorded in this period
+	}
+	if err != nil {
+		s.log.WarnContext(ctx, "a mail program's sign-in was not written to the audit log", "err", err)
+		return
+	}
+	ctx = audit.WithOrigin(ctx, audit.Origin{IP: c.ip(), UserAgent: "Mail program (" + protocol + ")"})
+	if err := s.record(ctx, actorOf(row), audit.SigninOK, target(row), map[string]any{"method": "app_password", "protocol": protocol, "appPassword": ap.Name}); err != nil {
+		s.log.ErrorContext(ctx, "writing a mail program's sign-in to the audit log failed", "err", err)
+		// The marker goes with the failed row, so the next sign-in writes it.
+		_ = s.kv.Do(ctx, s.kv.B().Del().Key(key).Build()).Error()
+	}
+}
+
+// appPassword is the one check of an app password, whoever asks: the
+// secret must be a stored app password whose scope reaches the use and
+// whose account mine accepts (the name sent with it, or the mailbox it
+// signs in to), and the account must not be disabled.
 //
 // Wrong ones are counted per app password sent (its hash), never per
 // account: a forgotten phone or mail client still sending a revoked one
@@ -454,39 +585,47 @@ func (s *Service) EndSessions(ctx context.Context, userID int64, except string) 
 // sign-in. They count against the network too. An app password is random
 // enough that guessing one is hopeless, so a right one is let through
 // without counting: every WebDAV request carries one, and it costs no
-// round trip to Valkey.
-func (s *Service) AppPasswordUser(ctx context.Context, c Client, username, secret string) (store.User, int64, error) {
+// round trip to Valkey. A revoked one is wrong from the next request on:
+// nothing here remembers a right answer.
+func (s *Service) appPassword(ctx context.Context, c Client, name, secret string, use Use, mine func(q *store.Queries, row store.User) (bool, error)) (store.User, store.AppPassword, error) {
 	q := store.New(s.pool)
 	hash := appPasswordHash(secret)
-	fail := func() (store.User, int64, error) {
-		try, err := s.begin(ctx, c, tries.AppPassword, "s"+hex.EncodeToString(hash[:16]), "", username)
+	fail := func() (store.User, store.AppPassword, error) {
+		try, err := s.begin(ctx, c, tries.AppPassword, "s"+hex.EncodeToString(hash[:16]), "", name)
 		if err != nil {
-			return store.User{}, 0, err
+			return store.User{}, store.AppPassword{}, err
 		}
-		return store.User{}, 0, try.Wrong(ctx, fault.New(401, "wrong_credentials", "Wrong username or app password"))
+		return store.User{}, store.AppPassword{}, try.Wrong(ctx, fault.New(401, "wrong_credentials", "Wrong username or app password"))
 	}
 	ap, err := q.FindAppPassword(ctx, hash)
 	if db.NotFound(err) {
 		return fail()
 	}
 	if err != nil {
-		return store.User{}, 0, err
+		return store.User{}, store.AppPassword{}, err
+	}
+	// A password used where its scope does not reach is a wrong password.
+	if !opens(ap.Scope, use) {
+		return fail()
 	}
 	row, err := q.GetUser(ctx, ap.UserID)
 	if err != nil {
-		return store.User{}, 0, err
+		return store.User{}, store.AppPassword{}, err
 	}
 	// The app password must belong to the account named, so a leaked one is
 	// no use without knowing whose it is, and logs name the right account.
-	if subtle.ConstantTimeCompare([]byte(strings.ToLower(row.Username)), []byte(strings.ToLower(strings.TrimSpace(username)))) != 1 &&
-		(row.Email == nil || !strings.EqualFold(*row.Email, strings.TrimSpace(username))) {
+	ok, err := mine(q, row)
+	if err != nil {
+		return store.User{}, store.AppPassword{}, err
+	}
+	if !ok {
 		return fail()
 	}
 	if row.DisabledAt != nil {
-		return store.User{}, 0, errDisabled
+		return store.User{}, store.AppPassword{}, errDisabled
 	}
 	_ = q.TouchAppPassword(ctx, store.TouchAppPasswordParams{ID: ap.ID, LastUsedIp: c.ip()})
-	return row, ap.ID, nil
+	return row, ap, nil
 }
 
 // appPasswordHash is how an app password is stored.

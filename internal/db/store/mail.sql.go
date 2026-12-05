@@ -158,6 +158,97 @@ func (q *Queries) DeleteNativeMailAccount(ctx context.Context, userID int64) (in
 	return id, err
 }
 
+const directoryAddresses = `-- name: DirectoryAddresses :many
+SELECT m.username::text AS address
+FROM mail_accounts m JOIN users u ON u.id = m.user_id
+WHERE m.native AND lower(m.username) = ANY($1::text[]) AND u.kind = 'user' AND u.disabled_at IS NULL
+UNION
+SELECT u.email::text AS address
+FROM users u
+WHERE lower(u.email) = ANY($1::text[]) AND u.kind = 'user' AND u.disabled_at IS NULL
+`
+
+// Which of these addresses belong to a member: their native mailbox or
+// their account address. The spam filter's "sender is someone here". The
+// stored address as it is: lower() only finds the candidates, and Go
+// compares each folded A to Z alone (see MailboxOwners).
+func (q *Queries) DirectoryAddresses(ctx context.Context, addresses []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, directoryAddresses, addresses)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var address string
+		if err := rows.Scan(&address); err != nil {
+			return nil, err
+		}
+		items = append(items, address)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const directoryPeople = `-- name: DirectoryPeople :many
+SELECT u.id, u.display_name, u.username, lower(coalesce(m.username, u.email))::text AS address
+FROM users u LEFT JOIN mail_accounts m ON m.user_id = u.id AND m.native
+WHERE u.kind = 'user' AND u.disabled_at IS NULL AND coalesce(m.username, u.email) IS NOT NULL
+  AND (strpos(lower(u.display_name), $1::text) > 0
+       OR strpos(lower(u.username), $1::text) = 1
+       OR strpos(lower(coalesce(m.username, u.email)), $1::text) = 1)
+ORDER BY (strpos(' ' || lower(u.display_name), ' ' || $1::text) > 0
+          OR strpos(lower(u.username), $1::text) = 1
+          OR strpos(lower(coalesce(m.username, u.email)), $1::text) = 1) DESC,
+         lower(u.display_name), u.id
+LIMIT $2
+`
+
+type DirectoryPeopleParams struct {
+	Query string
+	Lim   int32
+}
+
+type DirectoryPeopleRow struct {
+	ID          int64
+	DisplayName string
+	Username    string
+	Address     string
+}
+
+// Members (enabled, never guests) with a mail address, found by the words
+// typed (lower case): a word of the name, the username or the address
+// starting with them first, then names merely holding them. The address
+// is the native mailbox's, else the account's. Unlike SearchPeople this
+// hands out addresses: it is the directory of a mail program, shown to
+// members only.
+func (q *Queries) DirectoryPeople(ctx context.Context, arg DirectoryPeopleParams) ([]DirectoryPeopleRow, error) {
+	rows, err := q.db.Query(ctx, directoryPeople, arg.Query, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DirectoryPeopleRow{}
+	for rows.Next() {
+		var i DirectoryPeopleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DisplayName,
+			&i.Username,
+			&i.Address,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const dropUnusedMailSignaturePictures = `-- name: DropUnusedMailSignaturePictures :execrows
 DELETE FROM mail_signature_pictures p
 WHERE p.user_id = $1 AND p.created_at < now() - interval '1 hour'
@@ -367,6 +458,90 @@ func (q *Queries) MailSignatures(ctx context.Context, userID int64) ([]MailSigna
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mailboxOwners = `-- name: MailboxOwners :many
+
+SELECT u.id, u.username, u.email, u.display_name, true AS native, m.username::text AS stored
+FROM mail_accounts m JOIN users u ON u.id = m.user_id
+WHERE m.native AND lower(m.username) = lower($1::text) AND u.kind = 'user' AND u.disabled_at IS NULL
+UNION ALL
+SELECT u.id, u.username, u.email, u.display_name, false AS native, u.email::text AS stored
+FROM users u
+WHERE lower(u.email) = lower($1::text) AND u.kind = 'user' AND u.disabled_at IS NULL
+`
+
+type MailboxOwnersRow struct {
+	ID          int64
+	Username    string
+	Email       *string
+	DisplayName string
+	Native      bool
+	Stored      string
+}
+
+// The channel to Hearth Mail (internal/mailchannel) and Mail's recipient
+// suggestions: who a mailbox address belongs to, and the directory.
+// The members (enabled, never guests) a mailbox address may belong to:
+// those whose own (native) Hearth Mail mailbox it is, and the one whose
+// account address it is. internal/mailapp owner.go picks (the native
+// mailbox first). Both arms are index lookups (mail_accounts_native_address,
+// users_email_lower). lower() here only finds the candidates: Go keeps a
+// row only when the stored address, folded A to Z alone (pim.FoldAddress),
+// equals the address asked, so a stored lookalike (the Kelvin sign, which
+// lower() turns into "k") never matches a plain address, nor the other way.
+func (q *Queries) MailboxOwners(ctx context.Context, address string) ([]MailboxOwnersRow, error) {
+	rows, err := q.db.Query(ctx, mailboxOwners, address)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailboxOwnersRow{}
+	for rows.Next() {
+		var i MailboxOwnersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.Email,
+			&i.DisplayName,
+			&i.Native,
+			&i.Stored,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const nativeMailboxOf = `-- name: NativeMailboxOf :many
+SELECT lower(username)::text AS address FROM mail_accounts WHERE user_id = $1 AND native
+`
+
+// A member's own (native) mailbox address, lower case (at most one row:
+// mail_accounts_native): the name a mail program's app password is sent
+// under.
+func (q *Queries) NativeMailboxOf(ctx context.Context, userID int64) ([]string, error) {
+	rows, err := q.db.Query(ctx, nativeMailboxOf, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var address string
+		if err := rows.Scan(&address); err != nil {
+			return nil, err
+		}
+		items = append(items, address)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

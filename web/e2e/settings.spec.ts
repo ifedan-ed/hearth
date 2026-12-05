@@ -104,6 +104,28 @@ test('app passwords and sessions', async ({ page, browser, baseURL }, info) => {
   await page.getByRole('dialog', { name: 'Revoke' }).getByRole('button', { name: 'Revoke' }).click()
   await expect(page.getByText('No app passwords')).toBeVisible()
 
+  // Mail passwords are offered only to a person with a Hearth Mail
+  // mailbox on a server whose channel to it is set up (mailScope): not
+  // here, so there is no choice.
+  await expect(page.getByLabel('For')).toHaveCount(0)
+  // The choice as such a person sees it (the server's answer changed in
+  // the browser only). The server still decides: it refuses a Mail
+  // password to this person, and the screen says why.
+  await page.route('**/api/v1/me/security', async (route) => {
+    const res = await route.fetch()
+    await route.fulfill({ response: res, json: { ...(await res.json()), mailScope: true } })
+  })
+  await page.reload()
+  await page.getByLabel('Device name').fill('Phone mail')
+  await page.getByLabel('For').selectOption({ label: 'Mail' })
+  await shot(page, info, '35-app-password-scope')
+  await page.getByRole('button', { name: 'Create' }).click()
+  await expect(page.getByText('Mail app passwords need a Hearth Mail mailbox')).toBeVisible()
+  await shot(page, info, '36-app-password-mail-refused')
+  await page.unroute('**/api/v1/me/security')
+  await page.reload()
+  await expect(page.getByText('No app passwords')).toBeVisible()
+
   // A second browser shows in the sessions list and can be signed out.
   const other = await browser.newContext()
   const p2 = await other.newPage()

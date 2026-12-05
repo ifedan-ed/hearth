@@ -236,7 +236,7 @@ test('folders and resumable uploads', async ({ page, baseURL }, info) => {
   const puts: string[] = []
   let failures = 0
   await page.route('**/api/v1/files/uploads/*/*', async (route) => {
-    const n = route.request().url().split('/').pop()!
+    const n = new URL(route.request().url()).pathname.split('/').pop()!
     if (route.request().method() === 'PUT') {
       puts.push(n)
       if (n === '2' && failures < 5) {

@@ -120,7 +120,7 @@ func davProfileExpiredPage() *davProfileDownloadOutput {
 
 // davAccount makes the app password for the device's system accounts.
 func (s *Server) davAccount(ctx context.Context, device string) (auth.AppPassword, string, error) {
-	return s.auth.CreateAppPassword(ctx, principal(ctx).User.ID, auth.DavAccountName(device))
+	return s.auth.CreateAppPassword(ctx, principal(ctx).User.ID, auth.DavAccountName(device), auth.ScopeDAV)
 }
 
 // instanceName is the instance's name as /me reports it (theming), the

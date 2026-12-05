@@ -3,10 +3,11 @@
 // upload-only drop folder. The first screen comes with the page
 // (Boot.public); everything someone wrote shows as text, never HTML.
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
-import { api, ApiError, type Schemas } from '../../api/client'
+import { api, type Schemas } from '../../api/client'
 import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { iconOf, isMarkdown, kindOf, parent } from '../files/paths'
+import { sendChunks } from '../files/upload'
 import { Button, ErrorText, Loading } from '../../ui/ui'
 import { Brand } from '../Brand'
 import { Btn, Notice, Secret, SignedOutPage } from '../signin'
@@ -271,27 +272,19 @@ function Drop({ share }: { share: PublicShare }) {
 
 type Job = { id: number; name: string; done: number; total: number; state: 'sending' | 'done' | 'failed' }
 
-// CHUNK is the size of one upload request: large enough to be quick, small
-// enough that a dropped connection loses little.
-const CHUNK = 8 << 20
+// AT_ONCE files of one drop go up together.
+const AT_ONCE = 4
 
-// sendFile uploads one file in chunks, retrying a chunk that fails.
+// sendFile uploads one file through the link, in chunks as the signed-in
+// uploader sends them (files/upload.ts: a few at a time, sized by the
+// line's speed, each saying where it goes, a failed one sent again). The
+// server names the upload, so it lasts as long as this page.
 async function sendFile(token: string, dir: string, file: File, progress: (n: number) => void) {
   const t = encodeURIComponent(token)
-  const up = await api<{ id: string; path: string }>('POST', `/public/${t}/uploads`, { name: file.name, dir, size: file.size })
-  const chunks = Math.max(1, Math.ceil(file.size / CHUNK))
-  for (let i = 0; i < chunks; i++) {
-    const part = file.slice(i * CHUNK, (i + 1) * CHUNK)
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await api('PUT', `/public/${t}/uploads/${up.id}/${i + 1}`, undefined, { raw: part })
-        break
-      } catch (e) {
-        if (attempt >= 2 || (e instanceof ApiError && e.status < 500 && e.status !== 0)) throw e
-        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)))
-      }
-    }
-    progress(Math.min(file.size, (i + 1) * CHUNK))
+  const up = await api<{ id: string; path: string }>('POST', `/public/${t}/uploads?inPlace=true`, { name: file.name, dir, size: file.size })
+  if (file.size > 0) {
+    await sendChunks(file, { cuts: [], have: [], url: (c) => `/api/v1/public/${t}/uploads/${up.id}/${c.n}?offset=${c.start}` },
+      { signal: new AbortController().signal, onProgress: progress })
   }
   await api('POST', `/public/${t}/uploads/${up.id}/finish`, { size: file.size })
 }
@@ -305,16 +298,22 @@ function Uploader({ share, dir, onDone, compact }: { share: PublicShare; dir: st
     const list = Array.from(files)
     const added = list.map((f) => ({ id: ++counter.current, name: f.name, done: 0, total: f.size, state: 'sending' as const }))
     setJobs((js) => [...added, ...js])
-    for (let i = 0; i < list.length; i++) {
-      const id = added[i].id
-      const patch = (p: Partial<Job>) => setJobs((js) => js.map((j) => (j.id === id ? { ...j, ...p } : j)))
-      try {
-        await sendFile(share.token, dir, list[i], (n) => patch({ done: n }))
-        patch({ state: 'done', done: list[i].size })
-      } catch {
-        patch({ state: 'failed' })
+    // AT_ONCE senders take the files in turn.
+    let next = 0
+    const sender = async () => {
+      while (next < list.length) {
+        const i = next++
+        const id = added[i].id
+        const patch = (p: Partial<Job>) => setJobs((js) => js.map((j) => (j.id === id ? { ...j, ...p } : j)))
+        try {
+          await sendFile(share.token, dir, list[i], (n) => patch({ done: n }))
+          patch({ state: 'done', done: list[i].size })
+        } catch {
+          patch({ state: 'failed' })
+        }
       }
     }
+    await Promise.all(Array.from({ length: Math.min(AT_ONCE, list.length) }, sender))
     onDone()
   }
   const drop = (e: DragEvent) => {

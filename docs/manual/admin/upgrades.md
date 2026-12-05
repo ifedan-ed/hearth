@@ -118,6 +118,15 @@ damaged data. To go back with the dump:
 > store in the meantime stay on disk and are found again by the next
 > scan.
 
+If you start a version from before app passwords for mail on the
+upgraded database without restoring the dump, delete the Mail app
+passwords first. That version knows no scopes and would let a Mail
+password open the person's files:
+
+```sh
+docker compose exec -T hearth-postgres psql -U hearth -d hearth -c "DELETE FROM app_passwords WHERE scope = 'mail';"
+```
+
 ## Migrating Notes' file format
 
 When a new version changes how Notes stores notebooks, bring a person's

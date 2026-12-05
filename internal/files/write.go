@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash"
 	"io"
 	"path"
@@ -175,6 +176,50 @@ func (s *Service) writeAs(ctx context.Context, u User, l loc, r io.Reader, size 
 	return w.finish(ctx)
 }
 
+// writeStaged is WriteEntry for bytes that are staged whole in the primary
+// store already (an upload put together in place): they are read once,
+// for their hash and the scan, and published as they are. Refused, they
+// stay the caller's. Made, they are the file's; or dropped here, when the
+// place took a copy of them (storage that cannot stage) or already had
+// them (an unchanged file). Where what goes to the place is sealed (its
+// folder is encrypted at rest), plain staged bytes cannot be published:
+// they go through the ordinary write, which seals them.
+func (s *Service) writeStaged(ctx context.Context, u User, p string, st storage.Staged, opt WriteOptions) (Done, error) {
+	l, err := s.resolve(ctx, u, p)
+	if err != nil {
+		return Done{}, err
+	}
+	unstage := func() { _ = s.store.Unstage(context.WithoutCancel(ctx), st.Ref) }
+	full, _ := stagingOf(l)
+	fit := false
+	if s.parts != nil {
+		if fit, err = s.parts.PartsFit(ctx, full); err != nil {
+			return Done{}, mapStorageErr(err)
+		}
+	}
+	if !fit {
+		r, err := s.store.ReadStaged(ctx, st.Ref)
+		if err != nil {
+			return Done{}, mapStorageErr(err)
+		}
+		defer r.Close()
+		done, err := s.writeAs(ctx, u, l, r, st.Size, opt, true)
+		if err == nil {
+			unstage()
+		}
+		return done, err
+	}
+	w := &writing{s: s, u: u, l: l, opt: opt, size: st.Size, announce: true}
+	if err := w.adopt(ctx, st); err != nil {
+		return Done{}, err
+	}
+	done, err := w.finish(ctx)
+	if err == nil && !w.handed {
+		unstage()
+	}
+	return done, err
+}
+
 // writing is one write on its way: what the request asked, and what was
 // received of it.
 type writing struct {
@@ -200,6 +245,10 @@ type writing struct {
 	full   string
 	st     storage.Staged
 	handed bool
+	// kept says the staged bytes stay their owner's when the write is
+	// refused (an upload put together in place: its finish may be asked
+	// again), so drop leaves them.
+	kept bool
 	// body, sumh and c are the stream, its hash and the scan's watch; sum
 	// the bytes' SHA-256 once all were read; settled the scan's word.
 	body    io.Reader
@@ -254,11 +303,7 @@ func (w *writing) receive(ctx context.Context, r io.Reader) error {
 	// in the primary store. So a body that is refused (its hash, the
 	// scan) is refused before anything at the place is touched, and no
 	// body is ever received while a place is held.
-	sub, primary := l.m.backend.(*storage.Sub)
-	w.staged, w.full = primary && l.m.versioned, spoolTarget
-	if w.staged {
-		w.full = sub.Full(l.inner)
-	}
+	w.full, w.staged = stagingOf(l)
 	w.st, err = s.store.Stage(ctx, w.full, w.body, w.size)
 	// The watchers have seen every byte read before their results count.
 	body.wait()
@@ -266,6 +311,63 @@ func (w *writing) receive(ctx context.Context, r io.Reader) error {
 	if bound != nil && bound.hit {
 		return ErrQuota
 	}
+	if err != nil {
+		return mapStorageErr(err)
+	}
+	w.received = true
+	if err := w.refusedByScan(ctx, w.settled, early); err != nil {
+		return err
+	}
+	w.sum = w.sumh.Sum(nil)
+	return w.announced()
+}
+
+// stagingOf is where the bytes of a write at l are staged for in the
+// primary store, and whether they are published there (staged) or copied
+// to storage that cannot stage (spooled).
+func stagingOf(l loc) (full string, staged bool) {
+	sub, primary := l.m.backend.(*storage.Sub)
+	if primary && l.m.versioned {
+		return sub.Full(l.inner), true
+	}
+	return spoolTarget, false
+}
+
+// adoptBuffer is the buffer staged bytes are read through for their hash.
+const adoptBuffer = 1 << 20
+
+// adopt is receive for bytes that are staged already, whole and flushed
+// (an upload put together in place, uploads.go): the same checks before,
+// then one read of them for the hash and the scan's watch, and no second
+// copy. A refusal ends here as in receive, and the bytes stay their
+// owner's (kept).
+func (w *writing) adopt(ctx context.Context, st storage.Staged) error {
+	s, l := w.s, w.l
+	early, err := w.early(ctx)
+	if err != nil {
+		return err
+	}
+	set, err := s.ScanSettings(ctx)
+	if err != nil {
+		return err
+	}
+	w.sumh = sha256.New()
+	w.c = newContent(ctx, s, set, w.sumh)
+	w.full, w.staged = stagingOf(l)
+	w.st, w.kept = st, true
+	open := func(ctx context.Context) (io.ReadCloser, error) { return s.store.ReadStaged(ctx, st.Ref) }
+	r, err := open(ctx)
+	if err == nil {
+		var n int64
+		// The reader alone behind a plain io.Reader, so the copy goes
+		// through this buffer whatever shortcuts the file offers.
+		n, err = io.CopyBuffer(io.MultiWriter(w.sumh, w.c), struct{ io.Reader }{r}, make([]byte, adoptBuffer))
+		r.Close()
+		if err == nil && n != st.Size {
+			err = fmt.Errorf("files: staged bytes are %d long, expected %d", n, st.Size)
+		}
+	}
+	w.settled = s.settle(ctx, w.c, l, err, open)
 	if err != nil {
 		return mapStorageErr(err)
 	}
@@ -370,9 +472,10 @@ func (w *writing) restage(ctx context.Context, full string) error {
 	return nil
 }
 
-// drop removes the staged bytes unless an intent took them over.
+// drop removes the staged bytes unless an intent took them over or they
+// are kept for their owner.
 func (w *writing) drop(ctx context.Context) {
-	if w.received && !w.handed {
+	if w.received && !w.handed && !w.kept {
 		w.handed = true
 		_ = w.s.store.Unstage(context.WithoutCancel(ctx), w.st.Ref)
 	}

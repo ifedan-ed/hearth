@@ -17,6 +17,7 @@ import (
 
 	"hearth/internal/app"
 	"hearth/internal/audit"
+	"hearth/internal/auth"
 	"hearth/internal/config"
 	"hearth/internal/db/store"
 	"hearth/internal/files"
@@ -78,7 +79,7 @@ func (e *env) user(name string) (users.User, string) {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	_, secret, err := e.app.Auth.CreateAppPassword(context.Background(), u.ID, "test")
+	_, secret, err := e.app.Auth.CreateAppPassword(context.Background(), u.ID, "test", auth.ScopeDAV)
 	if err != nil {
 		e.t.Fatal(err)
 	}

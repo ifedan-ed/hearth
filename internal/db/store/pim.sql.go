@@ -88,6 +88,96 @@ func (q *Queries) BumpSyncToken(ctx context.Context, id int64) (int64, error) {
 	return sync_token, err
 }
 
+const cardsMatchingText = `-- name: CardsMatchingText :many
+SELECT o.collection_id, o.uri, o.data FROM pim_objects o
+WHERE o.collection_id = ANY($1::bigint[]) AND o.component = 'VCARD'
+  AND strpos(o.search_text, $2::text) > 0
+ORDER BY (strpos(' ' || o.search_text, ' ' || $2::text) > 0) DESC, lower(o.title), o.id
+LIMIT $3
+`
+
+type CardsMatchingTextParams struct {
+	CollectionIds []int64
+	Query         string
+	Lim           int32
+}
+
+type CardsMatchingTextRow struct {
+	CollectionID int64
+	Uri          string
+	Data         string
+}
+
+// Cards in these address books whose search text holds the words typed
+// (lower case), those where a word starts with them first (a name's
+// word, an address): the candidates for recipient suggestions, at most
+// lim, read exactly afterwards (internal/pim addresses.go). strpos, not
+// LIKE: what a person types is never a pattern.
+func (q *Queries) CardsMatchingText(ctx context.Context, arg CardsMatchingTextParams) ([]CardsMatchingTextRow, error) {
+	rows, err := q.db.Query(ctx, cardsMatchingText, arg.CollectionIds, arg.Query, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CardsMatchingTextRow{}
+	for rows.Next() {
+		var i CardsMatchingTextRow
+		if err := rows.Scan(&i.CollectionID, &i.Uri, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const cardsNamingAddresses = `-- name: CardsNamingAddresses :many
+SELECT o.collection_id, o.uri, o.data FROM pim_objects o
+WHERE o.collection_id = ANY($1::bigint[]) AND o.component = 'VCARD'
+  AND EXISTS (SELECT 1 FROM unnest($2::text[]) a WHERE strpos(o.search_text, a) > 0)
+ORDER BY o.collection_id, o.id
+`
+
+type CardsNamingAddressesParams struct {
+	CollectionIds []int64
+	Addresses     []string
+}
+
+type CardsNamingAddressesRow struct {
+	CollectionID int64
+	Uri          string
+	Data         string
+}
+
+// Cards in these address books whose search text holds any of these
+// addresses (lower case, as the search text is): the candidates for "is
+// this sender in my contacts" (internal/pim addresses.go, which then reads
+// each card's EMAIL lines exactly; a note that quotes an address is no
+// contact). Only the candidates' text is read, never every card's: a
+// card's photo can make it megabytes. One pass over the books' rows
+// (pim_objects' collection_id index), a few substring checks per row.
+func (q *Queries) CardsNamingAddresses(ctx context.Context, arg CardsNamingAddressesParams) ([]CardsNamingAddressesRow, error) {
+	rows, err := q.db.Query(ctx, cardsNamingAddresses, arg.CollectionIds, arg.Addresses)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CardsNamingAddressesRow{}
+	for rows.Next() {
+		var i CardsNamingAddressesRow
+		if err := rows.Scan(&i.CollectionID, &i.Uri, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const changesSince = `-- name: ChangesSince :many
 SELECT DISTINCT ON (uri) uri, deleted, token FROM pim_changes
 WHERE collection_id = $1 AND token > $2

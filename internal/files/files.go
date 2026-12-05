@@ -199,6 +199,9 @@ type Service struct {
 	// beyond Backend (hold.go); sections makes their holds.
 	store    primaryOps
 	sections *section.Sections
+	// parts puts an upload's chunks together where they are staged
+	// (uploads.go); nil when the primary store cannot (S3).
+	parts storage.PartStager
 	// clock stands in for time.Now in the tests that need a known instant
 	// (the restored name's minute); nil outside them (now).
 	clock func() time.Time
@@ -288,7 +291,8 @@ func New(d Deps) *Service {
 	if d.Options.MaxVersions <= 0 {
 		d.Options.MaxVersions = 50
 	}
-	return &Service{pool: d.Pool, primary: d.Primary, hub: d.Hub, log: d.Log, scanner: d.Scanner, external: d.External, remote: d.Remote,
+	parts, _ := d.Primary.(storage.PartStager)
+	return &Service{parts: parts, pool: d.Pool, primary: d.Primary, hub: d.Hub, log: d.Log, scanner: d.Scanner, external: d.External, remote: d.Remote,
 		locks: d.Locks, opt: d.Options, keyring: d.Keyring, mounts: map[int64]cachedMounts{}, extBackends: map[int64]storage.Backend{},
 		counting: make(chan struct{}, 2), store: ops, sections: section.New(d.Pool, holds, d.Log), sessions: newSessions(), cuts: newCuts()}
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/emersion/go-vcard"
 
+	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/pim"
 )
@@ -17,6 +18,14 @@ import (
 // Mail and Hearth Contacts are one contact book: recipients come from
 // it, senders are looked up in it, and a sender's signature can fill a
 // card in it (after the person checked what was found).
+//
+// The web composer's suggestions (SearchContacts) and the reader's "in
+// your contacts" (KnownSenders) read the person's contacts only, from an
+// index kept 30 seconds (addressIndex). Hearth Mail's questions over the
+// channel (internal/mailchannel) have their own two below, SearchPeople
+// and KnownAddresses: they add the directory and ask the database for
+// the few cards that match, because a mail server asks about senders the
+// person never typed and nothing kept per person would be warm.
 
 // ContactHit is one address of one contact.
 type ContactHit struct {
@@ -152,6 +161,168 @@ func (s *Service) KnownSenders(ctx context.Context, u User, emails []string) (ma
 	for _, e := range emails {
 		e = strings.ToLower(strings.TrimSpace(e))
 		out[e] = have[e]
+	}
+	return out, nil
+}
+
+// The kinds of a suggested recipient, as the channel's contract names
+// them. KindGroup (groups' mailboxes, step 2) and KindOther ("Other
+// contacts", step 8) join SearchPeople when they exist.
+const (
+	KindPerson  = "person"
+	KindGroup   = "group"
+	KindContact = "contact"
+	KindOther   = "other"
+)
+
+// PersonHit is one recipient suggested to Hearth Mail.
+type PersonHit struct {
+	Name  string
+	Email string
+	Kind  string
+	// UserID is the member's account (KindPerson only), for their busy
+	// times.
+	UserID int64
+}
+
+// maxSuggestions bounds one SearchPeople answer.
+const maxSuggestions = 100
+
+// SearchPeople suggests recipients to a mail program through Hearth
+// Mail (ActiveSync's ResolveRecipients and address list), at most
+// limit: strong matches first (a word of the name, the username or the
+// address starting with the words typed), members of the directory
+// before contacts among them, then the weak ones (the words inside a
+// name or address) in the same order. Guests see no directory. The
+// person's own addresses are never suggested to them. An address is
+// suggested once: a member who is also a contact is the member.
+func (s *Service) SearchPeople(ctx context.Context, u User, typed string, limit int) ([]PersonHit, error) {
+	// Names and usernames are matched lower-cased as Unicode does it
+	// ("Öz" finds Özil); addresses folded A to Z only (pim.FoldAddress).
+	q, qa := strings.ToLower(strings.TrimSpace(typed)), pim.FoldAddress(typed)
+	out := []PersonHit{}
+	if q == "" || limit <= 0 {
+		return out, nil
+	}
+	limit = min(limit, maxSuggestions)
+	var strongDir, weakDir, strongCards, weakCards []PersonHit
+	// Every address of the asking person (their account's and their
+	// native mailbox's), whether or not the search finds their own row:
+	// they are never offered themselves, by a card of theirs neither.
+	own := map[string]bool{}
+	if u.Email != "" {
+		own[pim.FoldAddress(u.Email)] = true
+	}
+	boxes, err := store.New(s.pool).NativeMailboxOf(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range boxes {
+		own[pim.FoldAddress(b)] = true
+	}
+	if !u.Guest {
+		// One more than asked of each group, so the person's own row
+		// never leaves a slot empty.
+		rows, err := store.New(s.pool).DirectoryPeople(ctx, store.DirectoryPeopleParams{Query: q, Lim: int32(limit + 1)})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			if r.ID == u.ID {
+				continue
+			}
+			name := r.DisplayName
+			if name == "" {
+				name = r.Username
+			}
+			h := PersonHit{Name: name, Email: pim.FoldAddress(r.Address), Kind: KindPerson, UserID: r.ID}
+			if strongMatch(q, qa, h.Email, name, r.Username) {
+				strongDir = append(strongDir, h)
+			} else {
+				weakDir = append(weakDir, h)
+			}
+		}
+	}
+	cards, err := s.pim.SuggestCards(ctx, u.ID, q, limit+1)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cards {
+		h := PersonHit{Name: c.Name, Email: c.Email, Kind: KindContact}
+		if strongMatch(q, qa, c.Email, c.Name, "") {
+			strongCards = append(strongCards, h)
+		} else {
+			weakCards = append(weakCards, h)
+		}
+	}
+	seen := own
+	for _, group := range [][]PersonHit{strongDir, strongCards, weakDir, weakCards} {
+		for _, h := range group {
+			e := pim.FoldAddress(h.Email)
+			if seen[e] || len(out) >= limit {
+				continue
+			}
+			seen[e] = true
+			out = append(out, h)
+		}
+	}
+	return out, nil
+}
+
+// strongMatch: the address starts with what was typed folded A to Z
+// (qa), or the username, the name or a word of it with it lower-cased (q).
+func strongMatch(q, qa, address, name, username string) bool {
+	n := strings.ToLower(name)
+	return strings.HasPrefix(pim.FoldAddress(address), qa) || strings.HasPrefix(n, q) || strings.Contains(n, " "+q) ||
+		(username != "" && strings.HasPrefix(strings.ToLower(username), q))
+}
+
+// cleanAddresses is the addresses asked about, folded (pim.FoldAddress),
+// without what is not shaped as an address.
+func cleanAddresses(emails []string) []string {
+	out := make([]string, 0, len(emails))
+	for _, e := range emails {
+		if e = pim.FoldAddress(e); pim.AddressShaped(e) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// KnownAddresses is the addresses among these that the person knows,
+// folded and in the order asked: those in their contacts (their own
+// address books and those shared with them) and, unless the person is a
+// guest, members of the directory. Hearth Mail's spam filter asks it for
+// a sender it would file as Junk. "Other contacts" join here when they
+// exist (step 8).
+func (s *Service) KnownAddresses(ctx context.Context, u User, emails []string) ([]string, error) {
+	asked := cleanAddresses(emails)
+	known := map[string]bool{}
+	cards, err := s.pim.CardsWithAddresses(ctx, u.ID, asked)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cards {
+		known[pim.FoldAddress(c.Email)] = true
+	}
+	if !u.Guest && len(asked) > 0 {
+		members, err := store.New(s.pool).DirectoryAddresses(ctx, asked)
+		if err != nil {
+			return nil, err
+		}
+		// Candidates by lower(); each counts only as itself folded A to
+		// Z, so a member's lookalike address never makes the plain one known.
+		for _, m := range members {
+			known[pim.FoldAddress(m)] = true
+		}
+	}
+	out := []string{}
+	for _, e := range asked {
+		if known[e] {
+			out = append(out, e)
+			// Asked twice, answered once.
+			known[e] = false
+		}
 	}
 	return out, nil
 }

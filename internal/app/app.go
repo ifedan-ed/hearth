@@ -66,6 +66,7 @@ import (
 	"hearth/internal/mail"
 	"hearth/internal/mailadmin"
 	"hearth/internal/mailapp"
+	"hearth/internal/mailchannel"
 	"hearth/internal/mailconsole"
 	"hearth/internal/mailprov"
 	"hearth/internal/mounts"
@@ -1074,6 +1075,14 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 	// Spaces published to the web (/p/s/<token>).
 	site.New(a.Spaces, a.Log, a.Config.Secure()).Mount(mux)
 	mux.Handle("/", page)
+	// The internal API (Hearth Mail's channel, MailChannelHandler) has a
+	// listener of its own: on the public one nothing is served below
+	// /internal/, not even the web app's page.
+	mux.HandleFunc("/internal/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprint(w, `{"error":"not_found"}`)
+	})
 	// Anything else under the API's prefix is a JSON 404, not the web app.
 	mux.HandleFunc(httpapi.Prefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
@@ -1081,6 +1090,17 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		fmt.Fprint(w, `{"status":404,"code":"not_found","message":"Not found"}`)
 	})
 	return api.SecurityHeaders(api.Client(observe.HTTP(a.Log, api.NativeApps(mux)))), nil
+}
+
+// MailChannelHandler is the internal API Hearth Mail calls
+// (internal/mailchannel), for its own listener (INTERNAL_LISTEN); nil
+// when the channel is not set up. It serves /internal/mail/ and nothing
+// else: no web app, no public API, no health check.
+func (a *App) MailChannelHandler() http.Handler {
+	if !a.Config.MailChannel.Enabled() {
+		return nil
+	}
+	return observe.HTTP(a.Log, mailchannel.New(mailchannel.Deps{Key: a.Config.MailChannel.Key, Mail: a.Mail, Calendars: a.PIM, Signin: a.Auth, Log: a.Log}))
 }
 
 // Drain starts a graceful stop: /readyz answers 503 from now on, so the

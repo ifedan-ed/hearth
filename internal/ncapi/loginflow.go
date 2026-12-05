@@ -234,7 +234,7 @@ func (h *Handler) flowGrant(w http.ResponseWriter, r *http.Request) {
 		h.render(w, r, http.StatusOK, view)
 		return
 	}
-	_, secret, err := h.auth.CreateAppPassword(r.Context(), sess.UserID, st.Client)
+	_, secret, err := h.auth.CreateAppPassword(r.Context(), sess.UserID, st.Client, auth.ScopeDAV)
 	if err != nil {
 		h.log.ErrorContext(r.Context(), "login flow: app password failed", "err", err)
 		http.Error(w, "error", http.StatusInternalServerError)

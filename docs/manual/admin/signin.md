@@ -21,7 +21,10 @@ Passwords are stored as argon2id hashes and must be at least ten
 characters long. People add an authenticator app (TOTP), passkeys and
 backup codes under Settings > Two-factor and passkeys, and can sign in
 with a passkey alone. Phone and desktop apps that speak WebDAV, CalDAV or
-CardDAV use app passwords, one per device, each revocable.
+CardDAV use app passwords, one per device, each revocable. An app
+password is made for Files and DAV or for Mail: a Mail password signs a
+mail program in to Hearth Mail and opens the same person's calendars and
+contacts, and never their files.
 
 ### How wrong passwords and codes are held back
 

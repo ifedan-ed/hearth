@@ -46,7 +46,7 @@ expand=false
 [ "${1:-}" = --expand-contract ] && { expand=true; shift; }
 keep=false
 [ "${1:-}" = --keep ] && { keep=true; shift; }
-mailc= maild=
+mailc= maild= chkey=
 cleanup() {
   docker rm -f "$pg" "$kv" "$s3" "$vw" "$qd" >/dev/null 2>&1 || true
   # $mailc is a list (the mail server, and Dovecot or Qdrant when asked for): split
@@ -55,6 +55,7 @@ cleanup() {
   # shellcheck disable=SC2086
   [ -n "$mailc" ] && docker rm -f $mailc >/dev/null 2>&1
   [ -n "$maild" ] && rm -rf "$maild"
+  [ -n "$chkey" ] && rm -f "$chkey"
   true
 }
 $keep || trap cleanup EXIT
@@ -158,9 +159,24 @@ fi
 # every mail test skipped without a word. NO_MAIL_SERVER=1 leaves it out
 # on purpose (the mail tests then skip).
 if [ -z "${NO_MAIL_SERVER:-}" ]; then
-  mailenv=$(scripts/mail-server.sh) || { echo "test.sh: the mail server did not start (scripts/mail-server.sh); NO_MAIL_SERVER=1 runs without it" >&2; exit 1; }
+  # The mail server is told where Hearth's internal listener will be (the
+  # channel, docs/mail-integration.md section 2): a free port on the
+  # Docker bridge's address, which its container reaches and the tests
+  # (on the host's network) can serve, and a key made now. The
+  # internal/httpapi tests listen there for their whole run, as a Hearth
+  # that knows nobody, and the channel's proofs lend it a real Hearth's
+  # channel (TestMailChannelEndToEnd, TestMailAppPasswordEndToEnd; they
+  # need a Hearth Mail build with the channel: MAIL_TEST_IMAGE); a
+  # server without the channel ignores both settings.
+  bridge=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
+  chport=$(python3 -I -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1], 0)); print(s.getsockname()[1])' "$bridge")
+  mkdir -p .work/mail
+  chkey=$(mktemp "$PWD/.work/mail/channel-key.XXXXXX")
+  head -c 32 /dev/urandom | base64 | tr -d '/+=\n' > "$chkey" && chmod 644 "$chkey"
+  mailenv=$(MAIL_TEST_HEARTH_URL="http://$bridge:$chport" MAIL_TEST_HEARTH_KEY="$chkey" scripts/mail-server.sh) || { echo "test.sh: the mail server did not start (scripts/mail-server.sh); NO_MAIL_SERVER=1 runs without it" >&2; exit 1; }
   eval "$mailenv"
   mailc=$MAIL_TEST_CONTAINER maild=$MAIL_TEST_DIR
+  [ -n "${MAIL_TEST_IMAGE:-}" ] || echo "test.sh: note: the mail channel's end-to-end proof (TestMailChannelEndToEnd) is skipped without MAIL_TEST_IMAGE=hearth-mail:<tag> (a Hearth Mail build with the channel)" >&2
 fi
 
 if $keep; then
@@ -171,7 +187,7 @@ if $keep; then
   # OAuth redirects included): a hand-picked list here dropped the
   # Dovecot ones, and their browser tests skipped without a word.
   for v in "${!MAIL_TEST_@}"; do printf 'export %s=%q\n' "$v" "${!v}"; done
-  echo "# remove with: docker rm -f $pg $kv $s3 $vw $qd $mailc; rm -rf $maild"
+  echo "# remove with: docker rm -f $pg $kv $s3 $vw $qd $mailc; rm -rf $maild $chkey"
   exit 0
 fi
 

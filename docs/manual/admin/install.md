@@ -325,7 +325,10 @@ hearth.example.org {
 ```
 
 Caddy gets the certificate, flushes the event stream as it comes and
-sets `X-Forwarded-For` itself.
+sets `X-Forwarded-For` itself. `encode` compresses pages and API answers;
+files being saved and ranged requests come with `Cache-Control:
+no-transform`, which `encode` respects, so they keep their length and
+their ranges.
 
 ### Configuring Traefik
 

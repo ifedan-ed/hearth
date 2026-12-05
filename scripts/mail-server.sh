@@ -44,6 +44,26 @@
 # key) and MAIL_TEST_CONSOLE_DIRECT (the console's pages behind the gate,
 # to prove nothing there signs in without Hearth).
 #
+# With MAIL_TEST_HEARTH_URL and MAIL_TEST_HEARTH_KEY (both or neither) the
+# server is pointed at a Hearth's internal listener, the channel of
+# docs/mail-integration.md, section 2: the URL (http://<address>:<port>,
+# an address the container reaches, so the Docker bridge's, never
+# 127.0.0.1) becomes its INBUXA_HEARTH_URL and the key file (a path here)
+# its INBUXA_HEARTH_KEY_FILE. A test then serves Hearth's channel there
+# with the same key (scripts/test.sh picks both; TestMailChannelEndToEnd).
+# A server built before the channel ignores the two settings.
+#
+# With the channel, the server also gets a DNS stand-in (Unbound, on the
+# Docker bridge) as its only resolver: it answers for example.net, whose
+# SPF allows the bridge's gateway (where connections to the published
+# ports come from) and which publishes DMARC, and "no such name" for
+# every other name, so the server still reaches nothing outside. Mail
+# from an @example.net address sent to MAIL_TEST_MX (port 25, not signed
+# in) is then from a sender verified by DMARC, the kind Hearth Mail asks
+# Hearth about; the channel's proof sends its spam test there
+# (TestMailChannelEndToEnd). Hearth Mail never runs its spam filter on a
+# signed-in sender's mail, so submission cannot prove it.
+#
 # With MAIL_TEST_INTERNET=cloudflare the server can also reach one name,
 # api.cloudflare.com (its address looked up here and given to the
 # container; every other name still resolves to nothing), for the one
@@ -113,7 +133,7 @@ mkdir -p "$root"
 dir=$(mktemp -d "$root/server.XXXXXX")
 mkdir -p "$dir/etc" "$dir/data" && chmod 777 "$dir/etc" "$dir/data"
 boot=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
-fail() { echo "mail-server.sh: $*" >&2; docker logs "$name" 2>&1 | tail -20 >&2; docker rm -f "$name" "$name-console" "$name-gate" >/dev/null 2>&1; rm -rf "$dir"; exit 1; }
+fail() { echo "mail-server.sh: $*" >&2; docker logs "$name" 2>&1 | tail -20 >&2; docker rm -f "$name" "$name-console" "$name-gate" "$name-dns" >/dev/null 2>&1; rm -rf "$dir"; exit 1; }
 
 # MAIL_TEST_BIND: the address to serve on (default 127.0.0.1). The speed
 # comparison uses the Docker bridge's address, so a Nextcloud in a
@@ -129,15 +149,60 @@ s=[socket.socket() for _ in range(6)]
 [x.bind(("'"$bind"'",0)) for x in s]
 print(*[x.getsockname()[1] for x in s])')
 
+# The channel to a Hearth (see the top): both settings or neither, the key
+# file mounted read-only where the server is told to read it.
+channel=()
+if [ -n "${MAIL_TEST_HEARTH_URL:-}" ] || [ -n "${MAIL_TEST_HEARTH_KEY:-}" ]; then
+  [ -n "${MAIL_TEST_HEARTH_URL:-}" ] && [ -n "${MAIL_TEST_HEARTH_KEY:-}" ] || { rm -rf "$dir"; echo "mail-server.sh: MAIL_TEST_HEARTH_URL and MAIL_TEST_HEARTH_KEY go together" >&2; exit 1; }
+  [ -r "$MAIL_TEST_HEARTH_KEY" ] || { rm -rf "$dir"; echo "mail-server.sh: MAIL_TEST_HEARTH_KEY: cannot read $MAIL_TEST_HEARTH_KEY" >&2; exit 1; }
+  channel=(-e INBUXA_HEARTH_URL="$MAIL_TEST_HEARTH_URL" -e INBUXA_HEARTH_KEY_FILE=/run/hearth-channel-key
+    -v "$(realpath "$MAIL_TEST_HEARTH_KEY"):/run/hearth-channel-key:ro")
+fi
+
+# The resolver: none (127.0.0.1, where nothing answers), or with the
+# channel the DNS stand-in described at the top.
+resolver=127.0.0.1
+if [ ${#channel[@]} -gt 0 ]; then
+  gateway=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
+  cat > "$dir/unbound.conf" <<UNBOUND
+server:
+    do-daemonize: no
+    username: ""
+    chroot: ""
+    pidfile: ""
+    logfile: ""
+    use-syslog: no
+    directory: "/tmp"
+    interface: 0.0.0.0
+    port: 53
+    access-control: 0.0.0.0/0 allow
+    do-ip6: no
+    module-config: "iterator"
+    # Every name but the test zone: "no such name" at once.
+    local-zone: "." static
+    local-zone: "example.net." static
+    local-data: 'example.net. 60 IN TXT "v=spf1 ip4:$gateway -all"'
+    local-data: '_dmarc.example.net. 60 IN TXT "v=DMARC1; p=reject"'
+    local-data: "client.example.net. 60 IN A $gateway"
+    local-data-ptr: "$gateway client.example.net."
+UNBOUND
+  chmod 644 "$dir/unbound.conf"
+  docker run -d --name "$name-dns" --user 101:102 --sysctl net.ipv4.ip_unprivileged_port_start=53 --read-only --tmpfs /tmp \
+    --cap-drop ALL --memory 64m -v "$dir/unbound.conf:/etc/unbound/unbound.conf:ro" \
+    klutchell/unbound:v1.26.2@sha256:de8e624f84337bdb2d16540c0b203d5df2a981180421cb50ab4212b67542d8b4 >/dev/null || fail "the DNS stand-in did not start"
+  resolver=$(docker inspect -f '{{(index .NetworkSettings.Networks "bridge").IPAddress}}' "$name-dns" || true)
+  [ -n "$resolver" ] || fail "the DNS stand-in has no address"
+fi
+
 # Both names: Hearth Mail and Inbuxa read INBUXA_*, Stalwart STALWART_*.
 run() {
   docker rm -f "$name" >/dev/null 2>&1 || true
-  docker run -d --name "$name" --dns 127.0.0.1 --add-host github.com:127.0.0.1 \
+  docker run -d --name "$name" --dns "$resolver" --add-host github.com:127.0.0.1 \
     --add-host objects.githubusercontent.com:127.0.0.1 \
     -p $bind:$port:8080 -p $bind:$smtp:587 -p $bind:$imap:143 -p $bind:$mx:25 \
     -e INBUXA_PUBLIC_URL="http://$bind:$port" -e STALWART_PUBLIC_URL="http://$bind:$port" \
     -v "$dir/etc:/etc/inbuxa" -v "$dir/etc:/etc/stalwart" -v "$dir/data:/var/lib/inbuxa" -v "$dir/data:/var/lib/stalwart" \
-    "${internet[@]}" "$@" "$image" >/dev/null
+    "${channel[@]}" "${internet[@]}" "$@" "$image" >/dev/null
   for _ in $(seq 1 60); do curl -sf -o /dev/null "http://$bind:$port/healthz/live" && return; sleep 0.5; done
   fail "the server never came up"
 }
@@ -176,6 +241,7 @@ fi
 # The new listeners open on a restart.
 run -e INBUXA_HTTP_BASIC_AUTH=all -e STALWART_HTTP_BASIC_AUTH=all "${console[@]}"
 containers=$name
+[ ${#channel[@]} -gt 0 ] && containers="$containers $name-dns"
 if [ -n "${MAIL_TEST_CONSOLE:-}" ]; then
   # The console's pages (they call the server's API from the browser), on
   # a port only the gate uses.
@@ -236,6 +302,8 @@ if [ -n "${MAIL_TEST_QDRANT:-}" ]; then
   echo "export MAIL_TEST_QDRANT_URL=http://127.0.0.1:$qp MAIL_TEST_QDRANT_KEY_FILE=$dir/qdrant-key"
 fi
 echo "export MAIL_TEST_CONTAINER='$containers' MAIL_TEST_DIR=$dir"
+# Where the server was told Hearth's channel is, for the test that serves it.
+[ ${#channel[@]} -gt 0 ] && echo "export MAIL_TEST_HEARTH_URL=$MAIL_TEST_HEARTH_URL MAIL_TEST_HEARTH_KEY=$(realpath "$MAIL_TEST_HEARTH_KEY")"
 [ -n "$hearthmail" ] && echo "export MAIL_TEST_HEARTH_MAIL=$hearthmail"
 echo "export MAIL_TEST_JMAP_URL=http://$bind:$port MAIL_TEST_MX=$bind:$mx MAIL_TEST_REDIRECTS='$redirects'"
 # IMAP and submission only where the plain listeners were made.

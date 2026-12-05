@@ -470,6 +470,39 @@ Required with `MAIL_PROVISION_URL`.
 A file holding an API key of an account on that mail server that may
 make, change and delete accounts.
 
+### INTERNAL_LISTEN
+
+Default: empty (no channel for the mail server).
+
+Where Hearth serves the internal API your Hearth Mail server calls: an
+IP address and port, for example `172.31.187.2:8081` on a network only
+Hearth and the mail server join. Hearth does not start with a name
+(`hearth:8081`), `:8081` or `0.0.0.0:8081` (every interface). Through it the mail server asks Hearth whether a sender
+is in the recipient's contacts, and finds recipients for phones.
+
+Only `/internal/mail/` is served there. Use an address of its own, not
+`LISTEN`'s or `METRICS_LISTEN`'s.
+
+> Warning: Never publish this address. Keep it on the internal network
+> that Hearth and the mail server share, and leave it out of the reverse
+> proxy.
+
+In Hearth Mail, set `INBUXA_HEARTH_URL` to this listener, such as
+`http://172.31.187.2:8081`.
+
+A request with a wrong key is refused and logged, at most one line a
+minute for each address, with the number of refusals since the last
+line.
+
+### MAIL_SERVICE_KEY_FILE
+
+Required with `INTERNAL_LISTEN`.
+
+A file holding the key the mail server sends with every request, 32
+characters or more (`openssl rand -hex 32`). Give Hearth Mail the same
+key as `INBUXA_HEARTH_KEY_FILE`. To replace it, change the file on both
+servers and restart both.
+
 ### MAIL_CONSOLE_URL
 
 Default: empty (no Server console button).

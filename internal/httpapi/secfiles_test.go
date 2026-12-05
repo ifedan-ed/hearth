@@ -112,6 +112,23 @@ func TestLinkUploadsAreBounded(t *testing.T) {
 	if res, b := d.raw("GET", "/api/v1/files/content?path="+q("/Drop/a.bin"), nil, nil); res.StatusCode != 200 || string(b) != "hello" {
 		t.Fatalf("the upload: %d %q", res.StatusCode, b)
 	}
+	// The page's way: chunks that say where they go, in any order, held
+	// to the announced length as the others are.
+	up = must(t, v.do("POST", "/api/v1/public/"+drop+"/uploads?inPlace=true", map[string]any{"name": "b.bin", "size": 6}), 201)
+	id = up.body["id"].(string)
+	if res, b := v.raw("PUT", "/api/v1/public/"+drop+"/uploads/"+id+"/2?offset=3", strings.NewReader("def"), nil); res.StatusCode != 204 {
+		t.Fatalf("a chunk with its offset: %d %s", res.StatusCode, b)
+	}
+	if res, b := v.raw("PUT", "/api/v1/public/"+drop+"/uploads/"+id+"/3?offset=6", strings.NewReader("g"), nil); res.StatusCode != 422 {
+		t.Fatalf("a chunk past the announced length: %d %s", res.StatusCode, b)
+	}
+	v.raw("PUT", "/api/v1/public/"+drop+"/uploads/"+id+"/1?offset=0", strings.NewReader("abc"), nil)
+	if r := v.do("POST", "/api/v1/public/"+drop+"/uploads/"+id+"/finish", map[string]any{"size": 6}); r.status/100 != 2 {
+		t.Fatalf("finish: %d %s", r.status, r.raw)
+	}
+	if res, b := d.raw("GET", "/api/v1/files/content?path="+q("/Drop/b.bin"), nil, nil); res.StatusCode != 200 || string(b) != "abcdef" {
+		t.Fatalf("the upload put together: %d %q", res.StatusCode, b)
+	}
 }
 
 // TestSharedOnEndsWithItsSource: what someone shared on from a share (a

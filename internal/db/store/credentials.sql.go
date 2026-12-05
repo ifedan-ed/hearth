@@ -26,17 +26,23 @@ func (q *Queries) CountBackupCodes(ctx context.Context, userID int64) (CountBack
 }
 
 const createAppPassword = `-- name: CreateAppPassword :one
-INSERT INTO app_passwords (user_id, name, token_hash) VALUES ($1, $2, $3) RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip
+INSERT INTO app_passwords (user_id, name, token_hash, scope) VALUES ($1, $2, $3, $4) RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope
 `
 
 type CreateAppPasswordParams struct {
 	UserID    int64
 	Name      string
 	TokenHash []byte
+	Scope     string
 }
 
 func (q *Queries) CreateAppPassword(ctx context.Context, arg CreateAppPasswordParams) (AppPassword, error) {
-	row := q.db.QueryRow(ctx, createAppPassword, arg.UserID, arg.Name, arg.TokenHash)
+	row := q.db.QueryRow(ctx, createAppPassword,
+		arg.UserID,
+		arg.Name,
+		arg.TokenHash,
+		arg.Scope,
+	)
 	var i AppPassword
 	err := row.Scan(
 		&i.ID,
@@ -46,6 +52,7 @@ func (q *Queries) CreateAppPassword(ctx context.Context, arg CreateAppPasswordPa
 		&i.CreatedAt,
 		&i.LastUsedAt,
 		&i.LastUsedIp,
+		&i.Scope,
 	)
 	return i, err
 }
@@ -141,7 +148,7 @@ func (q *Queries) DeletePasskey(ctx context.Context, arg DeletePasskeyParams) (s
 }
 
 const findAppPassword = `-- name: FindAppPassword :one
-SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip FROM app_passwords WHERE token_hash = $1
+SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope FROM app_passwords WHERE token_hash = $1
 `
 
 func (q *Queries) FindAppPassword(ctx context.Context, tokenHash []byte) (AppPassword, error) {
@@ -155,6 +162,7 @@ func (q *Queries) FindAppPassword(ctx context.Context, tokenHash []byte) (AppPas
 		&i.CreatedAt,
 		&i.LastUsedAt,
 		&i.LastUsedIp,
+		&i.Scope,
 	)
 	return i, err
 }
@@ -179,7 +187,7 @@ func (q *Queries) FindPasskey(ctx context.Context, credentialID []byte) (Passkey
 }
 
 const getAppPassword = `-- name: GetAppPassword :one
-SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip FROM app_passwords WHERE id = $1 AND user_id = $2
+SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope FROM app_passwords WHERE id = $1 AND user_id = $2
 `
 
 type GetAppPasswordParams struct {
@@ -200,6 +208,7 @@ func (q *Queries) GetAppPassword(ctx context.Context, arg GetAppPasswordParams) 
 		&i.CreatedAt,
 		&i.LastUsedAt,
 		&i.LastUsedIp,
+		&i.Scope,
 	)
 	return i, err
 }
@@ -220,7 +229,7 @@ func (q *Queries) InsertBackupCode(ctx context.Context, arg InsertBackupCodePara
 }
 
 const listAppPasswords = `-- name: ListAppPasswords :many
-SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip FROM app_passwords WHERE user_id = $1 ORDER BY created_at DESC
+SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope FROM app_passwords WHERE user_id = $1 ORDER BY created_at DESC
 `
 
 func (q *Queries) ListAppPasswords(ctx context.Context, userID int64) ([]AppPassword, error) {
@@ -240,6 +249,7 @@ func (q *Queries) ListAppPasswords(ctx context.Context, userID int64) ([]AppPass
 			&i.CreatedAt,
 			&i.LastUsedAt,
 			&i.LastUsedIp,
+			&i.Scope,
 		); err != nil {
 			return nil, err
 		}

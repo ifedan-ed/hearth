@@ -14818,6 +14818,17 @@ export interface components {
             lastUsedAt?: string;
             lastUsedIp: string;
             name: string;
+            /** @enum {string} */
+            scope: "dav" | "mail";
+        };
+        AppPasswordInputBody: {
+            name: string;
+            /**
+             * @description What it opens: dav (files, calendars and contacts) or mail (a mail program, with calendars and contacts)
+             * @default dav
+             * @enum {string}
+             */
+            scope: "dav" | "mail";
         };
         AppReport: {
             /**
@@ -18900,9 +18911,6 @@ export interface components {
             last: number;
             updates: components["schemas"]["NoteUpdate"][];
         };
-        NameInputBody: {
-            name: string;
-        };
         NativeInfoOutputBody: {
             /**
              * Format: int64
@@ -21660,6 +21668,7 @@ export interface components {
         Security: {
             appPasswords: components["schemas"]["AppPassword"][];
             backupCodes: components["schemas"]["BackupCodeStatus"];
+            mailScope: boolean;
             passkeys: components["schemas"]["Passkey"][];
             sessions: components["schemas"]["SessionInfo"][];
             totp: boolean;
@@ -36402,7 +36411,10 @@ export interface operations {
     };
     "uploads-start": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Every chunk will be sent with its offset in the file */
+                inPlace?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -36533,7 +36545,10 @@ export interface operations {
     };
     "uploads-chunk": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Where the chunk lies in the file (uploads started with inPlace) */
+                offset?: number;
+            };
             header?: never;
             path: {
                 id: string;
@@ -38792,7 +38807,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NameInputBody"];
+                "application/json": components["schemas"]["AppPasswordInputBody"];
             };
         };
         responses: {
@@ -45265,7 +45280,10 @@ export interface operations {
     };
     "public-upload-start": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Every chunk will be sent with its offset in the file */
+                inPlace?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -45331,7 +45349,10 @@ export interface operations {
     };
     "public-upload-chunk": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Where the chunk lies in the file (uploads started with inPlace) */
+                offset?: number;
+            };
             header?: never;
             path: {
                 id: string;

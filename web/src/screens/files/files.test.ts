@@ -1,7 +1,7 @@
 // Unit tests for the Files app's paths and upload planning.
 import { describe, expect, it } from 'vitest'
 import { archiveBase, basename, crumbs, isArchive, iconOf, join, kindOf, parent, pathOf, placeOf, routeOf, size, splitExt, uniqueName, validName } from './paths'
-import { missing, planChunks, resumeKey } from './upload'
+import { chunksOf, missing, resumeKey } from './upload'
 
 describe('paths', () => {
   it('knows the archives Files extracts, as the server does (archive.KindOf)', () => {
@@ -69,14 +69,12 @@ describe('paths', () => {
 })
 
 describe('upload planning', () => {
-  it('cuts a file into numbered chunks', () => {
-    const p = planChunks(25, 10)
-    expect(p).toEqual([{ n: 1, start: 0, end: 10 }, { n: 2, start: 10, end: 20 }, { n: 3, start: 20, end: 25 }])
-    expect(planChunks(20, 10).length).toBe(2)
-    expect(planChunks(0, 10)).toEqual([{ n: 1, start: 0, end: 0 }])
+  it('numbers the chunks a file was cut into', () => {
+    expect(chunksOf([10, 20, 25])).toEqual([{ n: 1, start: 0, end: 10 }, { n: 2, start: 10, end: 20 }, { n: 3, start: 20, end: 25 }])
+    expect(chunksOf([])).toEqual([])
   })
   it('resumes with only the chunks the server lacks', () => {
-    const p = planChunks(25, 10)
+    const p = chunksOf([10, 20, 25])
     // Chunk 2 arrived whole, chunk 1 only partly.
     expect(missing(p, [{ n: 2, size: 10 }, { n: 1, size: 4 }]).map((c) => c.n)).toEqual([1, 3])
     expect(missing(p, [{ n: 1, size: 10 }, { n: 2, size: 10 }, { n: 3, size: 5 }])).toEqual([])

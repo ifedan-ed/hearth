@@ -307,3 +307,28 @@ ORDER BY id LIMIT 1;
 
 -- name: CountOwnEventCalendars :one
 SELECT count(*) FROM pim_collections WHERE owner_id = $1 AND kind = 'calendar' AND components @> ARRAY['VEVENT']::text[];
+
+-- name: CardsNamingAddresses :many
+-- Cards in these address books whose search text holds any of these
+-- addresses (lower case, as the search text is): the candidates for "is
+-- this sender in my contacts" (internal/pim addresses.go, which then reads
+-- each card's EMAIL lines exactly; a note that quotes an address is no
+-- contact). Only the candidates' text is read, never every card's: a
+-- card's photo can make it megabytes. One pass over the books' rows
+-- (pim_objects' collection_id index), a few substring checks per row.
+SELECT o.collection_id, o.uri, o.data FROM pim_objects o
+WHERE o.collection_id = ANY(@collection_ids::bigint[]) AND o.component = 'VCARD'
+  AND EXISTS (SELECT 1 FROM unnest(@addresses::text[]) a WHERE strpos(o.search_text, a) > 0)
+ORDER BY o.collection_id, o.id;
+
+-- name: CardsMatchingText :many
+-- Cards in these address books whose search text holds the words typed
+-- (lower case), those where a word starts with them first (a name's
+-- word, an address): the candidates for recipient suggestions, at most
+-- lim, read exactly afterwards (internal/pim addresses.go). strpos, not
+-- LIKE: what a person types is never a pattern.
+SELECT o.collection_id, o.uri, o.data FROM pim_objects o
+WHERE o.collection_id = ANY(@collection_ids::bigint[]) AND o.component = 'VCARD'
+  AND strpos(o.search_text, @query::text) > 0
+ORDER BY (strpos(' ' || o.search_text, ' ' || @query::text) > 0) DESC, lower(o.title), o.id
+LIMIT @lim;

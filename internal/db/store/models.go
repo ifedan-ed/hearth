@@ -56,6 +56,7 @@ type AppPassword struct {
 	CreatedAt  time.Time
 	LastUsedAt *time.Time
 	LastUsedIp string
+	Scope      string
 }
 
 type AppReport struct {

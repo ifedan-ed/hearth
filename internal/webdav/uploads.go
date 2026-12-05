@@ -2,6 +2,7 @@ package webdav
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -76,6 +77,11 @@ func (h *Handler) uploadStart(req *request) error {
 		dest = d
 	}
 	if _, err := h.files.StartUpload(req.ctx, req.u, req.upload, dest, totalLength(req.r)); err != nil {
+		if errors.Is(err, files.ErrUploadExists) {
+			// MKCOL of a collection that exists (RFC 4918 9.3.1), as
+			// Nextcloud answers a second MKCOL of an upload's folder.
+			return fault.New(405, "exists", "This upload was started already")
+		}
 		return err
 	}
 	req.w.WriteHeader(http.StatusCreated)

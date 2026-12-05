@@ -338,6 +338,8 @@ select { width: auto; padding-right: 28px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .inline-form { display: flex; align-items: flex-end; gap: 8px; }
 .inline-form .field { flex: 1; max-width: 360px; }
+/* A short chooser beside the main field keeps its own width. */
+.inline-form .field.fit { flex: 0 0 auto; }
 .choice { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .choice legend { font-size: var(--font-size-300); padding: 0; margin-bottom: 6px; }
 .choice label { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; cursor: pointer; }

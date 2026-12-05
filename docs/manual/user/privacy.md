@@ -106,7 +106,10 @@ Each place you are signed in has its own session.
 
 - Settings > Sessions lists the browsers and apps signed in.
 - Settings > Devices lists devices connected for sync.
-- Settings > App passwords lists the apps that use an app password.
+- Settings > App passwords lists the apps that use an app password, and
+  what each is for: Files and DAV (files, sync, calendars and contacts)
+  or Mail (a mail program, with its calendars and contacts; it cannot
+  open your files).
 
 Remove anything you do not recognise.
 
