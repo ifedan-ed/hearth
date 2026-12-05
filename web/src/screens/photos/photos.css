@@ -129,6 +129,9 @@
   /* 16 px gutters for the days' titles (docs/design.md, "Phone", rule 10). */
   .ph-page-body { padding: 8px 16px 48px; }
   .ph-day { right: 0; padding: 0 16px; height: 40px; }
+  /* The view menu (All) on the same 16 px edge: at 8 px its button sat
+     inside the phone's gutter (mobile audit, gutter-under-16px). */
+  .ft-bar { padding: 0 16px; }
   .ph-day h3 { font-size: var(--font-size-300); }
   .ph-scrubber { width: 28px; }
   .ph-year { display: none; }
