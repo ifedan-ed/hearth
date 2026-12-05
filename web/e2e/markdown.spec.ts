@@ -2,8 +2,9 @@
 // footnotes, a picture beside the file), edited as text with a preview,
 // saved as a version, a change made meanwhile kept; read-only shares and
 // public links shown formatted without Edit; a hostile file that runs
-// nothing and fetches nothing from elsewhere; a 1 MB file drawn without
-// freezing the page. Desktop and phone width, light and dark.
+// nothing and fetches nothing from elsewhere (a 1 MB file drawn without
+// freezing the page: markdown-speed.spec). Desktop and phone width, light
+// and dark.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, request, test, type Page, type TestInfo } from '@playwright/test'
@@ -185,8 +186,14 @@ test('a Markdown file opens formatted, is edited, saved and versioned', async ({
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  // Unsaved changes are asked about before they are dropped.
-  await openFile(page, '/Trip', 'guide.md')
+  // Unsaved changes are asked about before they are dropped. The file is
+  // opened again from the list on screen, not by loading the page anew:
+  // the save's own reload of the list may still be on its way, and Safari's
+  // engine logs a request a navigation cuts short as a page error ("Fetch
+  // API cannot load ... due to access control checks", GitHub run
+  // 47572648184), which is the test's doing, not Hearth's.
+  await page.getByRole('button', { name: 'guide.md', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'guide.md' }).locator('.md[data-state="done"]')).toBeVisible()
   await page.getByRole('button', { name: 'Edit' }).click()
   await page.getByRole('textbox', { name: 'Markdown' }).fill('changed')
   await page.getByRole('dialog', { name: 'guide.md' }).getByRole('button', { name: 'Close' }).click()
@@ -353,60 +360,4 @@ test('a hostile file runs nothing and fetches nothing from elsewhere', async ({ 
   expect(elsewhere).toEqual([])
   expect(bad).toEqual([])
   await a.dispose()
-})
-
-test('speed: a 1 MB file is drawn without freezing the page', async ({ page, baseURL }, info) => {
-  const a = await person(baseURL!, info, 'mds')
-  const part = '## Section\n\nSome *emphasis* and **bold** text with a [link](https://example.org) and `code`. Lorem ipsum dolor sit amet, consectetur adipiscing elit.\n\n- item one\n- item two\n  - nested\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```js\nconst x = 1\n```\n\n> quote\n\n'
-  let big = '# Big file\n\n'
-  while (big.length < 1024 * 1024) big += part
-  await a.put('/big.md', big)
-  await signIn(page, a.name, password)
-  await signedIn(page)
-  await page.goto('/files')
-  const T = Date.now(); const lap = (s: string) => console.log(`[${info.project.name}] lap ${s} ${Date.now() - T}`)
-  await page.evaluate(() => {
-    const w = window as unknown as { longest: number; longTasks: number; gap: number }
-    w.longest = 0
-    w.longTasks = 0
-    w.gap = 0
-    if (PerformanceObserver.supportedEntryTypes.includes('longtask')) {
-      new PerformanceObserver((l) => {
-        for (const e of l.getEntries()) {
-          w.longest = Math.max(w.longest, e.duration)
-          w.longTasks++
-        }
-      }).observe({ type: 'longtask' })
-    }
-    let last = performance.now()
-    const tick = () => { const now = performance.now(); w.gap = Math.max(w.gap, now - last); last = now; setTimeout(tick, 10) }
-    setTimeout(tick, 10)
-  })
-  const t0 = Date.now()
-  await page.getByRole('button', { name: 'big.md', exact: true }).click()
-  const v = page.getByRole('dialog', { name: 'big.md' })
-  lap('clicked')
-  await expect(v.getByRole('heading', { level: 1, name: 'Big file' })).toBeVisible()
-  const first = Date.now() - t0
-  // Waited for without layout: a visibility check makes the browser lay
-  // out the whole file each time it asks, which is not what a reader does.
-  await page.waitForFunction(() => document.querySelector('.md[data-state="done"]'), undefined, { polling: 250, timeout: 30_000 })
-  const done = Date.now() - t0
-  lap('done')
-  // The page answers while the file is drawn: a scroll goes through.
-  await v.locator('.md-stage').evaluate((e) => e.scrollTo(0, 5000))
-  lap('scrolled')
-  const { longest, longTasks, gap } = await page.evaluate(() => {
-    const w = window as unknown as { longest: number; longTasks: number; gap: number }
-    return { longest: w.longest, longTasks: w.longTasks, gap: w.gap }
-  })
-  lap('read')
-  const sections = await v.locator('h2').count()
-  lap('counted')
-  info.annotations.push({ type: 'speed', description: `1 MB: first part ${first} ms, all ${done} ms, longest task ${Math.round(longest)} ms, ${longTasks} long tasks, ${sections} sections` })
-  console.log(`[${info.project.name}] 1 MB Markdown: first part ${first} ms, all drawn ${done} ms, longest task ${Math.round(longest)} ms, long tasks ${longTasks}, gap ${Math.round(gap)}`)
-  expect(sections).toBeGreaterThan(4000)
-  expect(longest).toBeLessThan(200)
-  await a.dispose()
-  lap('end')
 })
