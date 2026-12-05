@@ -61,10 +61,8 @@ func (q *Queries) AddIndexOCRPage(ctx context.Context, arg AddIndexOCRPageParams
 }
 
 const addIndexParts = `-- name: AddIndexParts :exec
-INSERT INTO index_parts (hash, n, heading, body, tsv)
-SELECT $1::bytea, i - 1, ($2::text[])[i], ($3::text[])[i],
-       setweight(to_tsvector('english', ($2::text[])[i]), 'B') ||
-       setweight(to_tsvector('english', ($3::text[])[i]), 'D')
+INSERT INTO index_parts (hash, n, heading, body)
+SELECT $1::bytea, i - 1, ($2::text[])[i], ($3::text[])[i]
 FROM generate_series(1, cardinality($3::text[])) AS i
 ON CONFLICT (hash, n) DO NOTHING
 `
@@ -75,8 +73,9 @@ type AddIndexPartsParams struct {
 	Bodies   []string
 }
 
-// A text's parts in one statement, each with its words (the heading
-// weighted above the body).
+// A text's parts in one statement. Each part's words (tsv: the heading
+// weighted above the body) are a generated column, computed by Postgres
+// from the two texts (migration 00192), so nothing here names it.
 func (q *Queries) AddIndexParts(ctx context.Context, arg AddIndexPartsParams) error {
 	_, err := q.db.Exec(ctx, addIndexParts, arg.Hash, arg.Headings, arg.Bodies)
 	return err

@@ -102,12 +102,20 @@ SELECT pg_advisory_xact_lock(hashtext('hearth-jobs-lane:' || sqlc.arg(lane)::tex
 SELECT count(*)::int FROM jobs WHERE lane = $1 AND state = 'running' AND locked_until >= now();
 
 -- Claim up to lim jobs of a lane at or above min_priority, highest first.
+--
+-- "The lane is not the empty one" in this and the next two statements
+-- says what is always true of a lane's name, for the planner: the lanes'
+-- index (jobs_lane_due) holds only rows with a lane, and with the lane a
+-- parameter Postgres can prove the index fits only when the statement
+-- says so. Without it the statement could never keep a prepared plan and
+-- was planned again at every call, up to two thirds of the call's time
+-- (docs/performance.md, "The database, second pass").
 -- name: ClaimLaneJobs :many
 UPDATE jobs SET state = 'running', locked_by = sqlc.arg(worker)::text, attempts = attempts + 1,
        locked_until = now() + make_interval(secs => sqlc.arg(lease_seconds)::int)
 WHERE id IN (
     SELECT id FROM jobs
-    WHERE lane = sqlc.arg(lane)::text AND priority >= sqlc.arg(min_priority)::int
+    WHERE lane = sqlc.arg(lane)::text AND lane <> '' AND priority >= sqlc.arg(min_priority)::int
       AND ((state = 'pending' AND run_at <= now()) OR (state = 'running' AND locked_until < now()))
     ORDER BY priority DESC, run_at, id
     LIMIT sqlc.arg(lim)
@@ -126,15 +134,23 @@ ON CONFLICT (lane) DO UPDATE SET used = CASE WHEN job_lane_rates.minute = EXCLUD
 -- What a lane has waiting, due now: at or above a priority, and in all.
 -- name: LaneDue :one
 SELECT count(*) FILTER (WHERE priority >= sqlc.arg(min_priority)::int)::bigint AS urgent, count(*)::bigint AS total
-FROM jobs WHERE lane = sqlc.arg(lane)::text AND state = 'pending' AND run_at <= now();
+FROM jobs WHERE lane = sqlc.arg(lane)::text AND lane <> '' AND state = 'pending' AND run_at <= now();
 
 -- When a lane's next job falls due, if none is due now.
 -- name: LaneNextDue :one
-SELECT coalesce(min(run_at), now() + interval '1 hour')::timestamptz FROM jobs WHERE lane = $1 AND state = 'pending';
+SELECT coalesce(min(run_at), now() + interval '1 hour')::timestamptz FROM jobs WHERE lane = $1 AND lane <> '' AND state = 'pending';
 
--- Admin, Jobs: each lane's jobs by state.
+-- Admin, Jobs, and the metrics: each lane's jobs by state. One branch per
+-- state, each through that state's partial index (jobs_lane_due,
+-- jobs_running, jobs_failed), so the finished jobs, which are nearly all
+-- of the table, are never read; the three states in one WHERE fitted no
+-- index and read every row.
 -- name: LaneCounts :many
-SELECT lane, state, count(*)::bigint AS n FROM jobs WHERE lane <> '' AND state IN ('pending', 'running', 'failed') GROUP BY lane, state;
+SELECT lane, 'pending'::text AS state, count(*)::bigint AS n FROM jobs WHERE state = 'pending' AND lane <> '' GROUP BY lane
+UNION ALL
+SELECT lane, 'running'::text, count(*)::bigint FROM jobs WHERE state = 'running' AND lane <> '' GROUP BY lane
+UNION ALL
+SELECT lane, 'failed'::text, count(*)::bigint FROM jobs WHERE state = 'failed' AND lane <> '' GROUP BY lane;
 
 -- Waiting jobs of kinds whose keys start with a prefix (a mail account's
 -- snoozes and scheduled sends).
@@ -161,6 +177,12 @@ SELECT lane, held FROM job_lane_held WHERE held <> '' AND updated_at > now() - i
 -- Metrics (internal/jobs, metrics.go): per lane (the empty lane is the timed jobs),
 -- the jobs due now and how long the oldest of them has waited past its
 -- time. Read at most every 15 s, by the process that runs the jobs.
+-- The timed jobs and the lanes are asked apart, each through its own
+-- partial index (jobs_due, jobs_lane_due): one WHERE over both fitted
+-- neither and read the whole table.
 -- name: LaneBacklog :many
-SELECT lane, count(*)::bigint AS due, coalesce(extract(epoch FROM now() - min(run_at)), 0)::float8 AS oldest_seconds
-FROM jobs WHERE state = 'pending' AND run_at <= now() GROUP BY lane;
+SELECT ''::text AS lane, count(*)::bigint AS due, coalesce(extract(epoch FROM now() - min(run_at)), 0)::float8 AS oldest_seconds
+FROM jobs WHERE state = 'pending' AND lane = '' AND run_at <= now() HAVING count(*) > 0
+UNION ALL
+SELECT lane, count(*)::bigint, coalesce(extract(epoch FROM now() - min(run_at)), 0)::float8
+FROM jobs WHERE state = 'pending' AND lane <> '' AND run_at <= now() GROUP BY lane;

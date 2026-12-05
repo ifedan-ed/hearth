@@ -25,12 +25,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (hash) DO NOTHING;
 
 -- name: AddIndexParts :exec
--- A text's parts in one statement, each with its words (the heading
--- weighted above the body).
-INSERT INTO index_parts (hash, n, heading, body, tsv)
-SELECT sqlc.arg(hash)::bytea, i - 1, (sqlc.arg(headings)::text[])[i], (sqlc.arg(bodies)::text[])[i],
-       setweight(to_tsvector('english', (sqlc.arg(headings)::text[])[i]), 'B') ||
-       setweight(to_tsvector('english', (sqlc.arg(bodies)::text[])[i]), 'D')
+-- A text's parts in one statement. Each part's words (tsv: the heading
+-- weighted above the body) are a generated column, computed by Postgres
+-- from the two texts (migration 00192), so nothing here names it.
+INSERT INTO index_parts (hash, n, heading, body)
+SELECT sqlc.arg(hash)::bytea, i - 1, (sqlc.arg(headings)::text[])[i], (sqlc.arg(bodies)::text[])[i]
 FROM generate_series(1, cardinality(sqlc.arg(bodies)::text[])) AS i
 ON CONFLICT (hash, n) DO NOTHING;
 

@@ -3666,6 +3666,8 @@ DESIGN_SHOTS=docs npx playwright test docs-shots --project=desktop
                                  node scripts/docs-images.mjs copies them to docs/manual/images
 scripts/dbscale/run.sh           the hot queries' p50/p95 on a filled test Postgres (README,
                                  "Database")
+scripts/dbscale/probe            a migration measured before and after on a filled test
+                                 Postgres, test machines only (README, "Database")
 scripts/test-expand-contract.sh --base-rev REV
                                  the previous release (commit REV; main's head for a branch)
                                  against the schema this tree's migrations make: the lint over
@@ -4266,8 +4268,9 @@ docs/performance.md ("The database at scale").
 - Queries: paths are in the "C" collation; "a folder and everything in
   it" is `starts_with(path, folder || '/')`, which the unique index on
   (storage_key, path) finds as a range. A foreign key gets an index on
-  its column. A query that runs on every request is checked with
-  EXPLAIN (ANALYZE, BUFFERS) on the scale test below (AGENTS.md).
+  its column (a test fails for one without). A query that runs on every
+  request is checked with EXPLAIN (ANALYZE, BUFFERS) on the scale test
+  below (AGENTS.md).
 - The scale test: scripts/dbscale fills a throwaway Postgres with 200
   accounts and 100,000 files (shares, activity, jobs, Notes, the content
   index), then times the hot queries with pgbench:
@@ -4277,6 +4280,12 @@ docs/performance.md ("The database at scale").
   scripts/dbscale/blocks.sql (piped into the container's psql) adds
   block transfer's chunk lists for the queries block_sources,
   block_sources_in and uncut_files.
+- Measuring a migration: scripts/dbscale/probe stops the schema at the
+  migration before a change, fills it, measures, runs the migrations
+  (timing each, which is how long its locks are held at that size) and
+  measures again. On a test machine only:
+  `x86run go-test WORKTREE ./scripts/dbscale/probe -tags dbprobe -run
+  TestProbe -v -timeout 60m`.
 - No pgbouncer: Hearth holds session advisory locks and LISTENs on
   connections of its own, which transaction pooling would break, and
   session pooling would save nothing over pgx's pool (decisions.md).

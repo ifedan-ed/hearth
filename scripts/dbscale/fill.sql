@@ -219,8 +219,9 @@ FROM fs_entries f JOIN plan p ON p.key = f.storage_key
 WHERE NOT f.is_dir AND p.nfiles >= 4000 AND f.mime NOT LIKE 'image/%' AND f.mime NOT LIKE 'audio/%'
 ORDER BY f.id LIMIT 20000;
 INSERT INTO index_texts (hash, state, chars) SELECT hash, 'ready', 3000 FROM idocs;
-INSERT INTO index_parts (hash, n, body, tsv)
-SELECT d.hash, k, t.body, setweight(to_tsvector('english', t.body), 'D')
+-- The parts' words (tsv) are a generated column: Postgres makes them.
+INSERT INTO index_parts (hash, n, body)
+SELECT d.hash, k, t.body
 FROM idocs d CROSS JOIN generate_series(0, 2) k
 CROSS JOIN LATERAL (SELECT string_agg(pg_temp.word(d.id * 7 + k * 1000 + j), ' ') AS body FROM generate_series(1, 150) j) t;
 INSERT INTO index_docs (kind, ref, scope, title, path, mime, doc_date, size, etag, hash, state, title_tsv)
