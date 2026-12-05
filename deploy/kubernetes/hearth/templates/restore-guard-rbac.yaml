@@ -1,0 +1,46 @@
+{{- /*
+The sync restore guard in a ConfigMap (syncRestoreGuard.mode: kubernetes,
+SYNC_RESTORE_GUARD=kubernetes): the server pods' ServiceAccount, allowed to
+read and patch that one ConfigMap and to make it the first time. The API
+cannot limit create to a name, so create covers ConfigMaps of the
+namespace; get and patch are for the guard's object alone. The ConfigMap
+itself is made by Hearth, not by the chart: it is no part of the release,
+so no rollback, reinstall or uninstall brings an old value back or takes
+it away.
+*/ -}}
+{{- if eq (include "hearth.guardMode" .) "kubernetes" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "hearth.name" . }}
+  labels: {{- include "hearth.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "hearth.name" . }}-restore-guard
+  labels: {{- include "hearth.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [{{ .Values.syncRestoreGuard.objectName | quote }}]
+    verbs: [get, patch]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "hearth.name" . }}-restore-guard
+  labels: {{- include "hearth.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "hearth.name" . }}-restore-guard
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "hearth.name" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

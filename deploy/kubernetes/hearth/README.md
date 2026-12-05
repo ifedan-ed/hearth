@@ -56,7 +56,8 @@ Every Hearth setting is an environment variable (the main README,
   and unique.
 
 The chart sets `PUBLIC_URL` (from `publicURL`), `HEARTH_ROLE`, `LISTEN`,
-`METRICS_LISTEN`, `MIGRATE_ON_START`, `SYNC_LINEAGE_DIR`, `SCRATCH_DIR`,
+`METRICS_LISTEN`, `MIGRATE_ON_START`, `SYNC_RESTORE_GUARD` with
+`SYNC_LINEAGE_DIR` or `SYNC_RESTORE_GUARD_CONFIGMAP`, `SCRATCH_DIR`,
 `INTERNAL_LISTEN` and every
 `*_FILE` path itself, and refuses them in `config`: a render fails rather
 than one value silently winning over another.
@@ -187,11 +188,13 @@ These hold today and are the next phase's work (the five folders that
 assume one machine, and the restore guard's volume):
 
 - The restore guard's folder (`syncLineage.claimName`,
-  `SYNC_LINEAGE_DIR`): every web pod mounts one claim, so web pods on
-  several nodes need a ReadWriteMany volume (NFS, CephFS), and flock
-  across machines on it is untested. A cluster alternative without a
-  shared volume is coming; it will add its own small block of values
-  beside `syncLineage`.
+  `SYNC_LINEAGE_DIR`, the default `syncRestoreGuard.mode: folder`):
+  every web pod mounts one claim, so web pods on several nodes need a
+  ReadWriteMany volume (NFS, CephFS), and flock across machines on it is
+  untested. `syncRestoreGuard.mode: kubernetes` needs no volume: Hearth
+  keeps the value in a ConfigMap (`syncRestoreGuard.objectName`) through
+  the API, with a ServiceAccount and Role the chart adds for web; keep
+  that ConfigMap out of backups (it carries Velero's exclude label).
 - Office's shared folder (`OFFICE_SHARED_DIR`): web writes colour themes
   and admins' fonts into a folder the Office engine reads. Not mounted by
   the chart: in a cluster the editor shows its own themes, not the

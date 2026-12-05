@@ -53,7 +53,7 @@ func newEnv(t *testing.T) *env {
 		PublicURL: u, DatabaseURL: os.Getenv("TEST_DATABASE_URL"), DatabaseMaxConns: 10,
 		ValkeyURL: os.Getenv("TEST_VALKEY_URL"), MasterKey: key, LogLevel: "error",
 		Storage:  config.Storage{Kind: "local", Dir: t.TempDir()},
-		Files:    config.Files{SyncGoneDays: 90, SyncHashRate: 16 << 20, SyncLineageDir: t.TempDir()},
+		Files:    config.Files{SyncGoneDays: 90, SyncHashRate: 16 << 20, SyncRestoreGuard: config.RestoreGuardFolder, SyncLineageDir: t.TempDir()},
 		Sessions: config.Sessions{Idle: time.Hour, Max: 24 * time.Hour, Confirm: 30 * time.Minute, AppIdle: 180 * 24 * time.Hour},
 		Signin:   config.Signin{PerNetwork: 1000, Window: 15 * time.Minute, HashesAtOnce: 4},
 	}

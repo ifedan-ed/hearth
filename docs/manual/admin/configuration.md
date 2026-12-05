@@ -272,14 +272,33 @@ Default: `15`. Allowed: 1 to 1440.
 How often Hearth compares its records with the files on disk, to pick
 up changes made outside it.
 
+### SYNC_RESTORE_GUARD
+
+Default: `folder`. Allowed: `folder`, `kubernetes`.
+
+Where Hearth keeps a value that tells it when the database was put back
+from a backup; every sync app then compares its folders again instead of
+trusting its last state. The value must be outside the database and the
+file store, kept out of backups and never written by a restore. `folder`
+keeps it in `SYNC_LINEAGE_DIR`; `kubernetes` keeps it in the ConfigMap
+`SYNC_RESTORE_GUARD_CONFIGMAP`. Setting the other mode's setting as well
+stops the start.
+
 ### SYNC_LINEAGE_DIR
 
-Required.
+Required with `SYNC_RESTORE_GUARD=folder`.
 
-A folder outside the database and the file store, kept out of backups
-and never written by a restore. Hearth keeps a value there that tells it
-when the database was put back from a backup; every sync app then
-compares its folders again instead of trusting its last state.
+The folder for the value above, on the host.
+
+### SYNC_RESTORE_GUARD_CONFIGMAP
+
+Required with `SYNC_RESTORE_GUARD=kubernetes`.
+
+The name of the ConfigMap, in the pod's own namespace, for the value
+above. Hearth makes and renews it with the pod's service account, which
+needs get, create and patch on it (the Helm chart's Role). A refusal
+stops the start. Keep it out of every backup of the namespace and never
+restore it.
 
 ### SYNC_GONE_DAYS
 

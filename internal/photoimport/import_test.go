@@ -149,7 +149,7 @@ func newWorld(t *testing.T) *world {
 	pub, _ := url.Parse("http://localhost:1")
 	cfg := &config.Config{PublicURL: pub, DatabaseURL: os.Getenv("TEST_DATABASE_URL"), DatabaseMaxConns: 10, ValkeyURL: os.Getenv("TEST_VALKEY_URL"),
 		MasterKey: key, LogLevel: "error", Storage: config.Storage{Kind: "local", Dir: t.TempDir()},
-		Files:  config.Files{SyncGoneDays: 90, SyncHashRate: 16 << 20, SyncLineageDir: t.TempDir()},
+		Files:  config.Files{SyncGoneDays: 90, SyncHashRate: 16 << 20, SyncRestoreGuard: config.RestoreGuardFolder, SyncLineageDir: t.TempDir()},
 		Photos: config.Photos{Enabled: true, RateDay: 1000, RateNight: 1000},
 		Jobs:   config.Jobs{PauseMemory: 100, PauseCPU: 100, TimeZone: time.UTC}}
 	ctx, cancel := context.WithCancel(context.Background())

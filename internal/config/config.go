@@ -209,11 +209,22 @@ type Files struct {
 	// has not signed in for this long is switched off and whoever shared
 	// with them told (default 180, 0 to 3650; 0: never).
 	GuestIdleDays int
-	// SYNC_LINEAGE_DIR (required): the sync restore guard's folder, outside
-	// the database and the primary store, never in a backup and never
-	// written by a restore (docs/sync-api.md 6.8). Lost, it costs every
-	// sync device one listing of each folder, never data.
+	// SYNC_RESTORE_GUARD: where the sync restore guard keeps its value
+	// outside the database and the primary store, never in a backup and
+	// never written by a restore (docs/sync-api.md 6.8; internal/changes
+	// outside.go). folder (the default, the Compose install): the folder
+	// SYNC_LINEAGE_DIR. kubernetes (a cluster): the ConfigMap
+	// SYNC_RESTORE_GUARD_CONFIGMAP in the pod's own namespace, through
+	// the cluster's API with the pod's service account. Each mode refuses
+	// the other's setting. Lost, the value costs every sync device one
+	// listing of each folder, never data.
+	SyncRestoreGuard string
+	// SYNC_LINEAGE_DIR: the guard's folder; required with folder, refused
+	// with kubernetes.
 	SyncLineageDir string
+	// SYNC_RESTORE_GUARD_CONFIGMAP: the guard's ConfigMap's name; required
+	// with kubernetes, refused with folder.
+	SyncRestoreGuardConfigMap string
 	// FILES_LINK_ALLOW_PRIVATE: let uploads from a link reach private and
 	// loopback addresses (internal/linkfetch). Tests on one machine only;
 	// never on a deployment.
@@ -827,10 +838,10 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 		SyncHashRate:           int64(r.int("SYNC_HASH_MB_PER_S", 16, 1, 1000)) << 20,
 		SyncIdleDays:           r.int("SYNC_TOKEN_IDLE_DAYS", 180, 0, 3650),
 		GuestIdleDays:          r.int("GUEST_IDLE_DAYS", 180, 0, 3650),
-		SyncLineageDir:         r.required("SYNC_LINEAGE_DIR"),
 		LinkAllowPrivate:       r.bool("FILES_LINK_ALLOW_PRIVATE", false),
 		OwnStorageAllowPrivate: r.bool("EXTERNAL_OWN_ALLOW_PRIVATE", false),
 	}
+	c.Files.SyncRestoreGuard, c.Files.SyncLineageDir, c.Files.SyncRestoreGuardConfigMap = r.restoreGuard()
 	c.Sessions = Sessions{
 		Idle:    time.Duration(r.int("SESSION_IDLE_HOURS", 168, 1, 2160)) * time.Hour,
 		Max:     time.Duration(r.int("SESSION_MAX_DAYS", 30, 1, 365)) * 24 * time.Hour,
@@ -1340,6 +1351,42 @@ func (c *Config) Secure() bool { return c.PublicURL.Scheme == "https" }
 // Origin is the public address's origin ("https://hearth.example"),
 // the only one a changing request may come from.
 func (c *Config) Origin() string { return c.PublicURL.Scheme + "://" + c.PublicURL.Host }
+
+// The sync restore guard's places (SYNC_RESTORE_GUARD).
+const (
+	RestoreGuardFolder     = "folder"
+	RestoreGuardKubernetes = "kubernetes"
+)
+
+// configMapName is a Kubernetes object name (a DNS subdomain).
+var configMapName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$`)
+
+// restoreGuard reads SYNC_RESTORE_GUARD and the one setting its mode
+// needs; the other mode's setting given as well is a mistake, never
+// ignored (no quiet second place for the value).
+func (r *reader) restoreGuard() (mode, dir, configMap string) {
+	mode = r.oneOf("SYNC_RESTORE_GUARD", RestoreGuardFolder, RestoreGuardFolder, RestoreGuardKubernetes)
+	dir, configMap = r.str("SYNC_LINEAGE_DIR", ""), r.str("SYNC_RESTORE_GUARD_CONFIGMAP", "")
+	switch mode {
+	case RestoreGuardFolder:
+		if dir == "" {
+			r.fail("SYNC_LINEAGE_DIR must be set (the sync restore guard's folder; or SYNC_RESTORE_GUARD=kubernetes in a cluster)")
+		}
+		if configMap != "" {
+			r.fail("SYNC_RESTORE_GUARD_CONFIGMAP is set but SYNC_RESTORE_GUARD is folder: set SYNC_RESTORE_GUARD=kubernetes, or remove it")
+		}
+	case RestoreGuardKubernetes:
+		if dir != "" {
+			r.fail("SYNC_LINEAGE_DIR is set but SYNC_RESTORE_GUARD is kubernetes: the guard keeps its value in SYNC_RESTORE_GUARD_CONFIGMAP; remove it")
+		}
+		if configMap == "" {
+			r.fail("SYNC_RESTORE_GUARD_CONFIGMAP must be set with SYNC_RESTORE_GUARD=kubernetes (the ConfigMap's name)")
+		} else if !configMapName.MatchString(configMap) {
+			r.fail("SYNC_RESTORE_GUARD_CONFIGMAP: %q is not a Kubernetes object name (lower-case letters, digits, '-' and '.')", configMap)
+		}
+	}
+	return mode, dir, configMap
+}
 
 func (r *reader) storage() Storage {
 	s := Storage{Kind: r.oneOf("STORAGE", "", "local", "s3")}

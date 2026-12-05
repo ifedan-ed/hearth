@@ -12,8 +12,8 @@
 # (one role), secret ones in `secrets.env` (a variable from a Secret) or
 # `secrets.files` (a *_FILE setting pointed at a file from a Secret). The
 # chart sets these itself and refuses them in `config`: PUBLIC_URL,
-# HEARTH_ROLE, LISTEN, METRICS_LISTEN, MIGRATE_ON_START, SYNC_LINEAGE_DIR
-# and every *_FILE.
+# HEARTH_ROLE, LISTEN, METRICS_LISTEN, MIGRATE_ON_START, SYNC_LINEAGE_DIR,
+# SYNC_RESTORE_GUARD, SYNC_RESTORE_GUARD_CONFIGMAP and every *_FILE.
 
 image:
   repository: hearth
@@ -115,6 +115,22 @@ mailChannel:
 # coming; README.md.)
 syncLineage:
   claimName: ""
+
+# Where the sync restore guard keeps its value (SYNC_RESTORE_GUARD,
+# docs/sync-api.md 6.8). folder: the claim above (syncLineage). kubernetes:
+# a ConfigMap named objectName in the release's namespace, which Hearth
+# makes and renews through the API; the chart then gives the pods a
+# ServiceAccount and a Role allowed get and patch on that one ConfigMap
+# and create of ConfigMaps (the API cannot limit create to a name), and
+# no claim is needed. The ConfigMap is labelled
+# velero.io/exclude-from-backup: keep it out of any other backup of the
+# namespace too, and never restore it. With a NetworkPolicy that
+# enforces ports after the Service's translation, add the API server's
+# own port (often 6443) to networkPolicy.egressPorts.
+syncRestoreGuard:
+  mode: folder
+  objectName: hearth-sync-guard
+
 
 # The web pods: the Service, the Ingress and the HPA point at them.
 web:

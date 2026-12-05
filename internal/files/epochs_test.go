@@ -39,7 +39,7 @@ func newEpochEnv(t *testing.T) *epochEnv {
 	e := newRaceEnv(t)
 	key := make([]byte, 32)
 	rand.Read(key)
-	f, err := changes.New(changes.Deps{Pool: e.pool, Files: e.svc, MasterKey: key, GoneDays: 90, LineageDir: t.TempDir()})
+	f, err := changes.New(changes.Deps{Pool: e.pool, Files: e.svc, MasterKey: key, GoneDays: 90, Outside: changes.FolderOutside(t.TempDir())})
 	if err != nil {
 		t.Fatal(err)
 	}

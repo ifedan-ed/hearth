@@ -292,6 +292,61 @@ func TestAppReleasesDir(t *testing.T) {
 	}
 }
 
+// TestRestoreGuardPlaces (SYNC_RESTORE_GUARD): folder is the default and
+// needs SYNC_LINEAGE_DIR; kubernetes needs a ConfigMap's name; each
+// refuses the other's setting, so the value never has two places.
+func TestRestoreGuardPlaces(t *testing.T) {
+	cases := []struct {
+		name       string
+		set        map[string]string
+		mode, dir  string
+		configMap  string
+		wantErrors []string
+	}{
+		{name: "folder by default", set: map[string]string{}, mode: "folder", dir: "/lineage"},
+		{name: "folder named", set: map[string]string{"SYNC_RESTORE_GUARD": "folder"}, mode: "folder", dir: "/lineage"},
+		{name: "folder without its folder", set: map[string]string{"SYNC_RESTORE_GUARD": "folder", "SYNC_LINEAGE_DIR": ""},
+			wantErrors: []string{"SYNC_LINEAGE_DIR must be set"}},
+		{name: "folder with a ConfigMap", set: map[string]string{"SYNC_RESTORE_GUARD_CONFIGMAP": "hearth-sync-guard"},
+			wantErrors: []string{"SYNC_RESTORE_GUARD_CONFIGMAP is set but SYNC_RESTORE_GUARD is folder"}},
+		{name: "kubernetes", set: map[string]string{"SYNC_RESTORE_GUARD": "kubernetes", "SYNC_LINEAGE_DIR": "", "SYNC_RESTORE_GUARD_CONFIGMAP": "hearth-sync-guard"},
+			mode: "kubernetes", configMap: "hearth-sync-guard"},
+		{name: "kubernetes with a folder too", set: map[string]string{"SYNC_RESTORE_GUARD": "kubernetes", "SYNC_RESTORE_GUARD_CONFIGMAP": "hearth-sync-guard"},
+			wantErrors: []string{"SYNC_LINEAGE_DIR is set but SYNC_RESTORE_GUARD is kubernetes"}},
+		{name: "kubernetes without a name", set: map[string]string{"SYNC_RESTORE_GUARD": "kubernetes", "SYNC_LINEAGE_DIR": ""},
+			wantErrors: []string{"SYNC_RESTORE_GUARD_CONFIGMAP must be set"}},
+		{name: "kubernetes with a bad name", set: map[string]string{"SYNC_RESTORE_GUARD": "kubernetes", "SYNC_LINEAGE_DIR": "", "SYNC_RESTORE_GUARD_CONFIGMAP": "Hearth_Guard"},
+			wantErrors: []string{"not a Kubernetes object name"}},
+		{name: "kubernetes with both wrong", set: map[string]string{"SYNC_RESTORE_GUARD": "kubernetes"},
+			wantErrors: []string{"SYNC_LINEAGE_DIR is set", "SYNC_RESTORE_GUARD_CONFIGMAP must be set"}},
+		{name: "an unknown place", set: map[string]string{"SYNC_RESTORE_GUARD": "nfs"},
+			wantErrors: []string{"SYNC_RESTORE_GUARD must be one of folder, kubernetes"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := base()
+			for k, v := range tc.set {
+				m[k] = v
+			}
+			c, err := load(env(m), files(key))
+			if len(tc.wantErrors) > 0 {
+				for _, want := range tc.wantErrors {
+					if err == nil || !strings.Contains(err.Error(), want) {
+						t.Errorf("want %q in %v", want, err)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f := c.Files; f.SyncRestoreGuard != tc.mode || f.SyncLineageDir != tc.dir || f.SyncRestoreGuardConfigMap != tc.configMap {
+				t.Fatalf("got %q %q %q", f.SyncRestoreGuard, f.SyncLineageDir, f.SyncRestoreGuardConfigMap)
+			}
+		})
+	}
+}
+
 // The channel to Hearth Mail: its listener and key together or not at
 // all, the key long enough, and never the public listener's address.
 func TestMailChannel(t *testing.T) {

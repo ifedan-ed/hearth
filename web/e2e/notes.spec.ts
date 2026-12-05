@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { api, isPhone, makeUser, nav, openApp, password, shot, signIn, signedIn, unique, watchPolicy, placeShare } from './helpers'
+import { api, isPhone, makeUser, nav, openApp, password, shot, signIn, signedIn, signOut, unique, watchPolicy, placeShare } from './helpers'
 
 const sample = (name: string) => fileURLToPath(new URL(`../../internal/notes/importer/testdata/${name}`, import.meta.url))
 
@@ -201,38 +201,63 @@ test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async 
   expect(policy).toEqual([])
 })
 
-// A notebook shared with someone: the bell's notice opens it in Notes,
-// asking to add it to their notes first (it is not in their files yet);
-// once added, the same notice opens it straight away.
+// A notebook shared with someone: the bell's notice opens it in Notes.
+// A share is in one's files at once by default (decisions.md,
+// 2026-12-04, "Received shares go into one's files at once"), so the
+// notice opens the notebook straight away. Someone who adds shares by
+// hand (Files settings) is asked to add it to their notes first; once
+// added, the same notice opens it straight away too.
 test('notes: a shared notebook opens in Notes from its notice', async ({ page, baseURL }, info) => {
   const policy = watchPolicy(page)
   const owner = unique(info, 'nsa')
   const guest = unique(info, 'nsb')
+  const manual = unique(info, 'nsc')
   const g = await makeUser(baseURL!, guest, { displayName: 'Gil Guest' })
+  const m = await makeUser(baseURL!, manual, { displayName: 'Mo Manual' })
   await makeUser(baseURL!, owner, { displayName: 'Ola Owner' })
+  const c = await api(baseURL!, manual, password)
+  await c.call('PUT', '/me/share-settings', { addManually: true })
+  await c.dispose()
   const a = await api(baseURL!, owner, password)
   const nb = await a.call('POST', '/notes/notebooks', { name: 'Plans' })
   await a.call('POST', `/notes/sections/${nb.sections[0].id}/pages`, { title: 'Spring list' })
   await a.call('POST', '/shares', { path: '/Notebooks/Plans', type: 'user', withId: g.id, permissions: 1 })
+  await a.call('POST', '/shares', { path: '/Notebooks/Plans', type: 'user', withId: m.id, permissions: 1 })
   await a.dispose()
-  const b = await api(baseURL!, guest, password)
-  const notice = ((await b.call('GET', '/notifications')).items as { subject: string; link: string }[]).find((n) => n.subject.includes('Plans'))!
-  await b.dispose()
-  expect(notice.link).toMatch(/^\/notes\/shared\/\d+$/)
+  const noticeOf = async (user: string) => {
+    const b = await api(baseURL!, user, password)
+    const n = ((await b.call('GET', '/notifications')).items as { subject: string; link: string }[]).find((x) => x.subject.includes('Plans'))!
+    await b.dispose()
+    expect(n.link).toMatch(/^\/notes\/shared\/\d+$/)
+    return n.link
+  }
+  const opened = async () => {
+    await expect(page).toHaveURL(new RegExp(`/notes/s/${nb.sections[0].id}$`))
+    await expect(page.getByRole('link', { name: /Spring list/ })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Add to my notes' })).toHaveCount(0)
+  }
 
+  // By default: already in the guest's files, so it opens at once.
+  const link = await noticeOf(guest)
   await signIn(page, guest, password)
   await signedIn(page)
-  await page.goto(notice.link)
+  await page.goto(link)
+  await opened()
+  await shot(page, info, 'notes-shared-open')
+  await signOut(page)
+
+  // Adding by hand: asked first, then open; the notice then opens it at once.
+  const manualLink = await noticeOf(manual)
+  await signIn(page, manual, password)
+  await signedIn(page)
+  await page.goto(manualLink)
   const d = page.getByRole('dialog', { name: 'Add to my notes' })
   await expect(d).toContainText('Plans')
   await shot(page, info, 'notes-shared-add')
   await d.getByRole('button', { name: 'Add to my notes' }).click()
-  await expect(page).toHaveURL(new RegExp(`/notes/s/${nb.sections[0].id}$`))
-  await expect(page.getByRole('link', { name: /Spring list/ })).toBeVisible()
-  // Added: the notice opens it at once.
-  await page.goto(notice.link)
-  await expect(page).toHaveURL(new RegExp(`/notes/s/${nb.sections[0].id}$`))
-  await expect(page.getByRole('dialog', { name: 'Add to my notes' })).toHaveCount(0)
+  await opened()
+  await page.goto(manualLink)
+  await opened()
   expect(policy).toEqual([])
 })
 

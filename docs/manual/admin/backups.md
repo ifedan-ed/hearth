@@ -210,7 +210,8 @@ under `/restore`.
 
 1. Install Hearth as in [Installing and updating](install.md), with the
    same settings as the old server, but do not create any users.
-2. Make a new, empty `SYNC_LINEAGE_DIR` folder. Never copy the old one.
+2. Make a new, empty `SYNC_LINEAGE_DIR` folder. Never copy the old one
+   (on Kubernetes: never restore the guard's ConfigMap).
 3. Get the master key back from its copy:
 
    ```sh
@@ -247,6 +248,15 @@ under `/restore`.
 > `MAIL_PROVISION_TOKEN_FILE` unset, or with both switches of
 > Administration > Mailboxes, Members off: Hearth Mail takes it for the
 > same Hearth and it would change that server's mailboxes.
+
+> Note: On Kubernetes with `SYNC_RESTORE_GUARD=kubernetes`, commands that
+> open the whole app (`restore-server`, `hearth sync new-epoch`, `hearth
+> user create`) need the
+> release's service account, as the server does: run them in a server
+> pod (`kubectl exec deploy/<release>-web -- /hearth ...`) or, for
+> `restore-server` with the server scaled to zero, in a one-off pod with
+> `serviceAccountName` set to the release's. `restore-key` needs neither.
+> Never restore the guard's ConfigMap.
 
 ## Backing up by hand
 

@@ -59,6 +59,7 @@ import (
 	"hearth/internal/index/pimsrc"
 	"hearth/internal/index/spacesrc"
 	"hearth/internal/jobs"
+	"hearth/internal/kube"
 	"hearth/internal/kv"
 	"hearth/internal/linkfetch"
 	"hearth/internal/linkupload"
@@ -425,8 +426,12 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		eff, err := orgpolicy.For(ctx, store.New(a.Pool), userID)
 		return eff.E2EE, err
 	})
+	guard, err := restoreGuard(cfg.Files, a.Pool)
+	if err != nil {
+		return a, err
+	}
 	if a.Feed, err = changes.New(changes.Deps{Pool: a.Pool, Files: a.Files, Store: a.store, Hub: a.Hub, MasterKey: cfg.MasterKey,
-		GoneDays: cfg.Files.SyncGoneDays, LineageDir: cfg.Files.SyncLineageDir, Log: a.Log}); err != nil {
+		GoneDays: cfg.Files.SyncGoneDays, Outside: guard, Log: a.Log}); err != nil {
 		return a, err
 	}
 	m := cfg.Mail
@@ -958,6 +963,25 @@ func (a *App) engines() []digest.Engine {
 		out = append(out, digest.Engine{Name: "LiveKit, Talk's calls", Link: "/admin/talk", Check: digest.HTTPCheck(nil, c.APIURL+"/")})
 	}
 	return out
+}
+
+// restoreGuard is the sync restore guard's outside place that
+// SYNC_RESTORE_GUARD names (internal/changes outside.go). In a cluster the
+// client is made from the pod's service account here, at start: a pod
+// without one stops now, and web's first check (cmd/hearth serve) stops
+// it when the API refuses, never a quiet switch to a folder.
+func restoreGuard(c config.Files, pool *pgxpool.Pool) (changes.Outside, error) {
+	switch c.SyncRestoreGuard {
+	case config.RestoreGuardFolder:
+		return changes.FolderOutside(c.SyncLineageDir), nil
+	case config.RestoreGuardKubernetes:
+		api, err := kube.InCluster()
+		if err != nil {
+			return nil, fmt.Errorf("SYNC_RESTORE_GUARD=kubernetes: %w", err)
+		}
+		return changes.KubeOutside(api, c.SyncRestoreGuardConfigMap, pool), nil
+	}
+	return nil, fmt.Errorf("SYNC_RESTORE_GUARD: unknown place %q", c.SyncRestoreGuard)
 }
 
 // openStorage opens the configured file store and proves it answers.

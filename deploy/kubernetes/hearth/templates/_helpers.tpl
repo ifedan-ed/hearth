@@ -29,7 +29,7 @@ never silently lose to the chart's own (env wins over envFrom) or name a
 file nothing mounts. Called once from the ConfigMap.
 */}}
 {{- define "hearth.check" -}}
-{{- $owned := list "PUBLIC_URL" "HEARTH_ROLE" "LISTEN" "METRICS_LISTEN" "MIGRATE_ON_START" "SYNC_LINEAGE_DIR" "INTERNAL_LISTEN" "SCRATCH_DIR" -}}
+{{- $owned := list "PUBLIC_URL" "HEARTH_ROLE" "LISTEN" "METRICS_LISTEN" "MIGRATE_ON_START" "SYNC_LINEAGE_DIR" "SYNC_RESTORE_GUARD" "SYNC_RESTORE_GUARD_CONFIGMAP" "INTERNAL_LISTEN" "SCRATCH_DIR" -}}
 {{- range $where, $m := dict "config" .Values.config "web.config" .Values.web.config "jobs.config" .Values.jobs.config -}}
 {{- range $k, $_ := $m -}}
 {{- if has $k $owned }}{{ fail (printf "%s.%s: the chart sets %s itself" $where $k $k) }}{{ end -}}
@@ -111,10 +111,18 @@ env:
   - name: INTERNAL_LISTEN
     value: "$(POD_IP):{{ $.Values.mailChannel.port }}"
   {{- end }}
+  # Where the sync restore guard keeps its value (syncRestoreGuard.mode).
+  - name: SYNC_RESTORE_GUARD
+    value: {{ include "hearth.guardMode" $ | quote }}
+  {{- if eq (include "hearth.guardMode" $) "folder" }}
   # Web reads and writes the guard's folder (the claim below); the other
   # roles never open it but config requires the setting.
   - name: SYNC_LINEAGE_DIR
     value: /run/hearth/lineage
+  {{- else }}
+  - name: SYNC_RESTORE_GUARD_CONFIGMAP
+    value: {{ $.Values.syncRestoreGuard.objectName | quote }}
+  {{- end }}
   {{- /* The pods take the shared settings from the ConfigMap and their
   role's here; the Job, a hook that runs before the ConfigMap exists on an
   install, takes both here, the role's over the shared. */}}
@@ -216,7 +224,7 @@ volumes:
             requests:
               storage: {{ (index $.Values .role).scratchSize }}
   {{- end }}
-  {{- if eq .role "web" }}
+  {{- if and (eq .role "web") (eq (include "hearth.guardMode" $) "folder") }}
   # The sync restore guard's folder (docs/sync-api.md 6.8): one volume all
   # web pods share, outside Postgres and S3, never backed up or restored.
   - name: lineage
@@ -236,9 +244,35 @@ volumeMounts:
   - {name: immich-cache, mountPath: /data/immich-cache}
   - {name: scratch, mountPath: /data/scratch}
   {{- end }}
-  {{- if eq .role "web" }}
+  {{- if and (eq .role "web") (eq (include "hearth.guardMode" .root) "folder") }}
   - {name: lineage, mountPath: /run/hearth/lineage}
   {{- end }}
+{{- end -}}
+
+{{/*
+The sync restore guard's place (syncRestoreGuard.mode): folder or
+kubernetes, nothing else.
+*/}}
+{{- define "hearth.guardMode" -}}
+{{- $m := .Values.syncRestoreGuard.mode -}}
+{{- if not (has $m (list "folder" "kubernetes")) -}}
+{{- fail (printf "syncRestoreGuard.mode must be folder or kubernetes, not %q" $m) -}}
+{{- end -}}
+{{- $m -}}
+{{- end -}}
+
+{{/*
+The web pods' service account (called with the root): with the guard in
+a ConfigMap, the chart's own (templates/restore-guard-rbac.yaml) with its
+token mounted; otherwise no token at all. Only web runs the guard.
+*/}}
+{{- define "hearth.serviceAccount" -}}
+{{- if eq (include "hearth.guardMode" .) "kubernetes" -}}
+serviceAccountName: {{ include "hearth.name" . }}
+automountServiceAccountToken: true
+{{- else -}}
+automountServiceAccountToken: false
+{{- end -}}
 {{- end -}}
 
 {{/*

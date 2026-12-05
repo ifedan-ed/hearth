@@ -3343,7 +3343,9 @@ every mistake named.
 | SYNC_HASH_MB_PER_S | 16 | How fast files without a content hash, and large files without a chunk list for block transfer, are read in the background (it also waits while the machine is busy) |
 | SYNC_TOKEN_IDLE_DAYS | 180 | A sync device that makes no request for this long is disconnected (0: never) |
 | GUEST_IDLE_DAYS | 180 | A guest (someone outside, invited by address) with no sign-in for this long is switched off, and whoever shared with them told (0: never) |
-| SYNC_LINEAGE_DIR | (required) | A folder outside the database and the file store, kept out of backups and never written by a restore: the sync restore guard's value. A database put back from a backup is found by it and every sync device lists its folders again |
+| SYNC_RESTORE_GUARD | folder | Where the sync restore guard keeps its value, outside the database and the file store: folder (SYNC_LINEAGE_DIR, one machine) or kubernetes (a ConfigMap written through the cluster's API, SYNC_RESTORE_GUARD_CONFIGMAP). A database put back from a backup is found by it and every sync device lists its folders again. Each mode refuses the other's setting. deploy/docker-compose.yml names folder; the default is for older compose files |
+| SYNC_LINEAGE_DIR | (required with folder) | A folder outside the database and the file store, kept out of backups and never written by a restore: the sync restore guard's value |
+| SYNC_RESTORE_GUARD_CONFIGMAP | (required with kubernetes) | The name of the ConfigMap, in the pod's own namespace, that holds the guard's value. Hearth makes it with the pod's service account (get, create, patch) and labels it velero.io/exclude-from-backup; keep it out of every backup and never restore it |
 | EXTERNAL_LOCAL_ROOTS | empty | Server folders admins may mount, comma-separated |
 | CLAMAV_TIMEOUT_SECONDS | 120 | How long clamd may stay silent in a scan (taking a chunk or giving its verdict), not a limit on the whole upload; hearth.example uses 300 for bulk imports |
 | CLAMAV_RETRY_SECONDS | 60 | In strict mode, how long an upload waits for clamd when it does not answer (a signature reload, a restart) before it is refused; 0 refuses at once. Also how long clamd may be silent before admins are told |
@@ -4521,10 +4523,23 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
   it); the migration Job carries its own settings.
 - Hearth Mail's channel (`mailChannel`): web listens on its pod address,
   reachable only by the mail server's pods.
-- The sync restore guard needs a PersistentVolumeClaim of your own
-  (`syncLineage.claimName`), mounted by every web pod and kept out of your
-  backups (SYNC_LINEAGE_DIR): ReadWriteMany when web pods run on several
-  nodes. A cluster alternative without a shared volume is coming.
+- The sync restore guard keeps a value that no restore may bring back.
+  With `syncRestoreGuard.mode: kubernetes` it is a ConfigMap
+  (`syncRestoreGuard.objectName`, SYNC_RESTORE_GUARD=kubernetes) that
+  Hearth makes and renews through the API: the chart gives the web pods
+  a ServiceAccount and a Role allowed get and patch on that one ConfigMap
+  and create of ConfigMaps, and no shared volume is needed. The pods
+  take turns renewing it under a Postgres advisory lock, and every write
+  names the version it read. Keep the ConfigMap out of any backup of the
+  namespace (it carries Velero's exclude label) and never restore it; a
+  restore of the whole cluster's etcd brings it back, so after one run
+  `hearth sync new-epoch`. If your NetworkPolicy enforcement sees the
+  API server's own port, add it (often 6443) to
+  `networkPolicy.egressPorts`. The default, `folder`, needs a
+  PersistentVolumeClaim of your own (`syncLineage.claimName`), mounted
+  by every web pod and kept out of your backups (SYNC_LINEAGE_DIR):
+  ReadWriteMany when web pods run on several nodes; flock on it across
+  machines is not tested.
 - Not yet for clusters: Office's shared themes and fonts, the native apps'
   builds, a Typst mirror shared by the pods and Vaultwarden's folder for
   the backup (the chart's README, "Known limitations").

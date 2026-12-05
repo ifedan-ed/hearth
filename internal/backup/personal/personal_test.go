@@ -53,7 +53,7 @@ func newWorld(t *testing.T, guarded ...bool) *world {
 	cfg := &config.Config{PublicURL: u, DatabaseURL: os.Getenv("TEST_DATABASE_URL"), DatabaseMaxConns: 10,
 		ValkeyURL: os.Getenv("TEST_VALKEY_URL"), MasterKey: key, LogLevel: "error",
 		Storage:  config.Storage{Kind: "local", Dir: t.TempDir()},
-		Files:    config.Files{OwnStorageAllowPrivate: len(guarded) == 0, SyncGoneDays: 90, SyncHashRate: 16 << 20, SyncIdleDays: 180, MaxVersions: 50, TrashDays: 30, SyncLineageDir: t.TempDir()},
+		Files:    config.Files{OwnStorageAllowPrivate: len(guarded) == 0, SyncGoneDays: 90, SyncHashRate: 16 << 20, SyncIdleDays: 180, MaxVersions: 50, TrashDays: 30, SyncRestoreGuard: config.RestoreGuardFolder, SyncLineageDir: t.TempDir()},
 		Sessions: config.Sessions{Idle: time.Hour, Max: 24 * time.Hour, Confirm: 30 * time.Minute, AppIdle: time.Hour},
 		Signin:   config.Signin{PerNetwork: 30, Window: 15 * time.Minute, HashesAtOnce: 4},
 		Jobs:     config.Jobs{TimeZone: time.UTC}}

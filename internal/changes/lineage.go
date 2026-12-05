@@ -4,13 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -26,10 +20,11 @@ import (
 // A database put back from a backup without `hearth sync new-epoch` would
 // hand out again, for other changes, numbers that clients already saw. The
 // guard finds such a database by a random lineage value kept in two
-// places: the database (sync_lineage) and a file in a folder outside the
-// database and the primary store (SYNC_LINEAGE_DIR), which no backup
-// holds and no restore writes. Each check compares the two and, when they
-// agree, writes a new value to both. A restored database brings back a
+// places: the database (sync_lineage) and an outside place apart from the
+// database and the primary store, which no backup holds and no restore
+// writes (outside.go: a file in SYNC_LINEAGE_DIR, or in a cluster a
+// ConfigMap). Each check compares the two and, when they agree, writes a
+// new value to both. A restored database brings back a
 // value the outside file has moved on from; so does one put back under a
 // running server, at the next check. Either way every storage gets a new
 // epoch and the id sequences move on (newEpochs) before the check
@@ -45,19 +40,17 @@ import (
 //     database, then outside as "current"; a check accepts either outside
 //     value, so a process killed between any two writes raises no false
 //     alarm at the next start.
-//   - G4: processes of one instance share the folder and renew one at a
-//     time, under a lock on a file in it (flock).
+//   - G4: processes of one instance share the outside place and renew
+//     one at a time, under its lock (flock on a file of the folder, or a
+//     Postgres advisory lock beside the ConfigMap). Every outside write
+//     names the version the check read, so even a writer outside the
+//     lock never overwrites a value it did not compare
+//     (errOutsideMoved: the check reads again).
 //
 // The guard does not count numbers: a restore of one change is found as
 // surely as one of a million. It replaces the restore mark of every 1000
 // numbers once kept in the primary store, which a restore of fewer numbers
 // passed, and a restore of database and files together brought back.
-
-// lineageFile and lineageLock are the guard's files in SYNC_LINEAGE_DIR.
-const (
-	lineageFile = "lineage.json"
-	lineageLock = "lineage.lock"
-)
 
 // LineageEvery is how often a serving process checks the lineage: twice
 // within the contract's 60 seconds, so one slow check still leaves it
@@ -67,13 +60,6 @@ const LineageEvery = 30 * time.Second
 // withdrawnMark is where the restore mark this guard replaces was kept in
 // the primary store; the first check of a process removes it.
 const withdrawnMark = "sync/restore-mark.json"
-
-// outside is the lineage file's content.
-type outside struct {
-	Current string `json:"current"`
-	// Next is set while a renewal is under way (G3).
-	Next string `json:"next,omitempty"`
-}
 
 // errStopped ends a renewal at a point a test chose (lineageStop).
 var errStopped = errors.New("sync: lineage renewal stopped for a test")
@@ -88,17 +74,17 @@ var errStopped = errors.New("sync: lineage renewal stopped for a test")
 // epochs again. A restart forgets it and alarms once more, which costs a
 // listing, never data.
 func (f *Feed) CheckLineage(ctx context.Context) (bool, error) {
-	dir := f.d.LineageDir
-	unlock, err := lockLineage(dir)
+	place := f.d.Outside
+	unlock, err := place.Lock(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer unlock()
 	f.dropWithdrawnMark(ctx)
 
-	renewed := false
+	renewed, moved := false, errLineageMoved
 	for try := 0; try < lineageTries; try++ {
-		out, present, err := readOutside(dir)
+		out, version, present, err := place.Read(ctx)
 		if err != nil {
 			return renewed, err
 		}
@@ -117,7 +103,7 @@ func (f *Feed) CheckLineage(ctx context.Context) (bool, error) {
 			// A first start: no storage has numbers yet, so nothing a
 			// client holds can be contradicted.
 		case !present:
-			reason = "the restore guard's outside value is missing (" + filepath.Join(dir, lineageFile) + ")"
+			reason = "the restore guard's outside value is missing (" + place.Where() + ")"
 		case inDB == "" || inDB != out.Current && inDB != out.Next:
 			reason = "the database's lineage value is not the one this server last wrote: the database was put back from a backup"
 		}
@@ -131,10 +117,11 @@ func (f *Feed) CheckLineage(ctx context.Context) (bool, error) {
 			}
 			f.alarmed, f.alarmedOn, renewed = true, inDB, true
 		}
-		err = f.renewLineage(ctx, dir, inDB)
-		if errors.Is(err, errLineageMoved) {
-			// The database changed since it was read: read again, and
-			// judge what it holds now.
+		err = f.renewLineage(ctx, place, version, inDB)
+		if errors.Is(err, errLineageMoved) || errors.Is(err, errOutsideMoved) {
+			// The database or the outside value changed since it was
+			// read: read both again, and judge what they hold now.
+			moved = err
 			continue
 		}
 		if err == nil {
@@ -142,11 +129,11 @@ func (f *Feed) CheckLineage(ctx context.Context) (bool, error) {
 		}
 		return renewed, err
 	}
-	return renewed, errLineageMoved
+	return renewed, moved
 }
 
 // lineageTries bounds the checks of one CheckLineage when the database's
-// value keeps changing under it.
+// or the outside value keeps changing under it.
 const lineageTries = 3
 
 // errLineageMoved: the database's lineage value is no longer the one the
@@ -174,15 +161,18 @@ func (f *Feed) RunLineage(ctx context.Context, tick <-chan time.Time) {
 // compared: it stays the outside "current" while "next" is written, so
 // whichever of the two the database holds after a cut, the file names it;
 // and the database's write takes effect only over that value
-// (errLineageMoved otherwise).
-func (f *Feed) renewLineage(ctx context.Context, dir, current string) error {
+// (errLineageMoved otherwise). version is the outside value's as the
+// check read it: each outside write names the one before it
+// (errOutsideMoved when the place moved on).
+func (f *Feed) renewLineage(ctx context.Context, place Outside, version, current string) error {
 	b := make([]byte, 16)
 	rand.Read(b)
 	v := "l_" + hex.EncodeToString(b)
 	if f.lineageStop != nil && f.lineageStop("write") {
 		return errStopped
 	}
-	if err := writeOutside(dir, outside{Current: current, Next: v}); err != nil {
+	version, err := place.Write(ctx, outside{Current: current, Next: v}, version)
+	if err != nil {
 		return err
 	}
 	if f.lineageStop != nil && f.lineageStop("next") {
@@ -190,7 +180,6 @@ func (f *Feed) renewLineage(ctx context.Context, dir, current string) error {
 	}
 	q := store.New(f.d.Pool)
 	var n int64
-	var err error
 	if current == "" {
 		n, err = q.FirstLineage(ctx, v)
 	} else {
@@ -205,7 +194,8 @@ func (f *Feed) renewLineage(ctx context.Context, dir, current string) error {
 	if f.lineageStop != nil && f.lineageStop("database") {
 		return errStopped
 	}
-	return writeOutside(dir, outside{Current: v})
+	_, err = place.Write(ctx, outside{Current: v}, version)
+	return err
 }
 
 // newEpochs gives every storage a new epoch and moves the id sequences
@@ -252,76 +242,4 @@ func (f *Feed) dropWithdrawnMark(ctx context.Context) {
 		return
 	}
 	f.markGone = true
-}
-
-// lockLineage takes the folder's lock (G4); the returned function
-// releases it.
-func lockLineage(dir string) (func(), error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("sync: restore guard folder (SYNC_LINEAGE_DIR): %w", err)
-	}
-	l, err := os.OpenFile(filepath.Join(dir, lineageLock), os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("sync: restore guard folder (SYNC_LINEAGE_DIR): %w", err)
-	}
-	if err := syscall.Flock(int(l.Fd()), syscall.LOCK_EX); err != nil {
-		l.Close()
-		return nil, fmt.Errorf("sync: restore guard lock: %w", err)
-	}
-	return func() {
-		_ = syscall.Flock(int(l.Fd()), syscall.LOCK_UN)
-		l.Close()
-	}, nil
-}
-
-// readOutside reads the outside value; present is false when there is
-// none. An unreadable file is an error, never "missing": a damaged file
-// is for a person to look at, not a reason for new epochs at every check.
-func readOutside(dir string) (outside, bool, error) {
-	name := filepath.Join(dir, lineageFile)
-	raw, err := os.ReadFile(name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return outside{}, false, nil
-	}
-	if err != nil {
-		return outside{}, false, err
-	}
-	var o outside
-	if err := json.Unmarshal(raw, &o); err != nil {
-		return outside{}, false, fmt.Errorf("sync: restore guard file %s: %w", name, err)
-	}
-	return o, o.Current != "" || o.Next != "", nil
-}
-
-// writeOutside replaces the file durably: a new file, flushed, renamed
-// over the old one, and the folder flushed.
-func writeOutside(dir string, o outside) error {
-	raw, err := json.Marshal(o)
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, lineageFile+".*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // a no-op once renamed
-	_, werr := tmp.Write(raw)
-	if werr == nil {
-		werr = tmp.Sync()
-	}
-	if cerr := tmp.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		return werr
-	}
-	if err := os.Rename(tmp.Name(), filepath.Join(dir, lineageFile)); err != nil {
-		return err
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
 }

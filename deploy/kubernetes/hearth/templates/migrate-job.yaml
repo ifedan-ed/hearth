@@ -57,7 +57,7 @@ spec:
           args: [migrate]
           {{- include "hearth.env" (dict "root" . "role" "migrate") | nindent 10 }}
           {{- include "hearth.securityContext" . | nindent 10 }}
-          {{- include "hearth.mounts" (dict "role" "migrate") | nindent 10 }}
+          {{- include "hearth.mounts" (dict "root" . "role" "migrate") | nindent 10 }}
           resources:
             requests: {cpu: 50m, memory: 64Mi}
             limits: {memory: 256Mi}

@@ -547,7 +547,7 @@ func TestCursorRefusals(t *testing.T) {
 	if _, err := w.feed.Changes(w.ctx, ada, "team:1", home.cursor, 0); !errors.Is(err, ErrCursorInvalid) {
 		t.Fatalf("another mount's cursor: %v", err)
 	}
-	other, err := New(Deps{Pool: w.pool, Files: w.files, Store: w.disk, MasterKey: bytes.Repeat([]byte{7}, 32), GoneDays: 90, LineageDir: w.lineage, Log: w.feed.d.Log})
+	other, err := New(Deps{Pool: w.pool, Files: w.files, Store: w.disk, MasterKey: bytes.Repeat([]byte{7}, 32), GoneDays: 90, Outside: w.outside(), Log: w.feed.d.Log})
 	if err != nil {
 		t.Fatal(err)
 	}

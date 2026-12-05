@@ -36,7 +36,11 @@ spec:
         # A changed setting or secret list rolls the pods.
         checksum/config: {{ toJson (list $.Values.config $r.config $.Values.secrets.env $.Values.secrets.files $.Values.secrets.values) | sha256sum }}
     spec:
+      {{- if eq $role "web" }}
+      {{- include "hearth.serviceAccount" $ | nindent 6 }}
+      {{- else }}
       automountServiceAccountToken: false
+      {{- end }}
       terminationGracePeriodSeconds: {{ include "hearth.grace" (dict "root" $ "role" $role) }}
       securityContext:
         fsGroup: 65532
@@ -61,7 +65,7 @@ spec:
             {{- end }}
           {{- include "hearth.env" (dict "root" $ "role" $role) | nindent 10 }}
           {{- include "hearth.securityContext" $ | nindent 10 }}
-          {{- include "hearth.mounts" (dict "role" $role) | nindent 10 }}
+          {{- include "hearth.mounts" (dict "root" $ "role" $role) | nindent 10 }}
           resources: {{- toYaml $r.resources | nindent 12 }}
           startupProbe:
             httpGet: {path: /healthz, port: http}

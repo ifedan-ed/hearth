@@ -503,9 +503,12 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
   rolling update: (most web pods + 1 + jobs pods + 1) x
   (`DATABASE_MAX_CONNS` + 5) + 5. With six web pods, one jobs pod and
   `DATABASE_MAX_CONNS` 10 that is 140.
-- `SYNC_LINEAGE_DIR` needs a volume of your own
-  (`syncLineage.claimName`), mounted by every web pod and kept out of
-  backups: ReadWriteMany when web pods run on several nodes.
+- The sync restore guard: with `syncRestoreGuard.mode: kubernetes` its
+  value is a ConfigMap Hearth makes through the API (the chart adds the
+  ServiceAccount and Role); keep it out of backups. The default,
+  `folder`, needs a volume of your own (`syncLineage.claimName`),
+  mounted by every web pod and kept out of backups: ReadWriteMany when
+  web pods run on several nodes.
 - Plain settings go under `config` (or `web.config` and `jobs.config`
   for one role). Secret ones come from Secrets: variables under
   `secrets.env`, and every `*_FILE` setting under `secrets.files`,
