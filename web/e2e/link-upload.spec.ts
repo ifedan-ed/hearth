@@ -13,7 +13,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type Page } from '@playwright/test'
-import { api, gotoSettings, isPhone, makeUser, password, shot, signedIn, signIn, unique } from './helpers'
+import { api, gotoSettings, makeUser, password, shot, signedIn, signIn, unique } from './helpers'
 
 const BOOK = 'The Project Gutenberg eBook of a test.\nIt was the best of times.\n'
 
@@ -187,9 +187,7 @@ test('Home: From a link downloads into the upload folder in the background', asy
   await expect(d.locator('.lk-where')).toHaveText('Inbox')
   const field = d.getByLabel('Link')
   // 16px on phones, as every field (AGENTS.md, "Phones").
-  // Phone width, not "not Chromium's desktop": desktop Safari keeps the
-  // desktop's 14px like any desktop browser.
-  if (isPhone(info)) expect(parseFloat(await field.evaluate((e) => getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16)
+  if (info.project.name !== 'desktop') expect(parseFloat(await field.evaluate((e) => getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16)
   await field.fill(`${base}/book.txt`)
   await shot(page, info, 'link-dialog')
   await d.getByRole('button', { name: 'Download' }).click()

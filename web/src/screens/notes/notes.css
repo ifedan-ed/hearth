@@ -42,9 +42,13 @@
 .note-where { color: var(--muted); font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .note-status { font-size: var(--font-size-200); color: var(--muted); white-space: nowrap; }
 .note-viewers { display: flex; gap: 2px; }
-/* Sticky below the notch: on a phone the page itself scrolls, and in the
-   app or a home-screen web app the top inset is the status bar's. */
-.note-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 4px 8px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: var(--safe-top); z-index: 2; }
+/* Sticky below the header: the document scrolls with a long page (the
+   frame grows with its content, at every width), and the header stays at
+   the top above everything (shell/header.css, z-index 30). --bar is the
+   header's height with the notch's inset in it, and 0 in the app, whose
+   header is native: at top 0 or --safe-top the toolbar slid under the
+   header and was hidden while a long page was read or edited. */
+.note-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 4px 8px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: var(--bar); z-index: 2; }
 .note-toolbar select { min-height: 32px; }
 .note-tool-group { display: inline-flex; align-items: center; gap: 0; padding-left: 6px; border-left: 1px solid var(--border); }
 .note-toolbar .icon-btn.on { background: var(--accent-soft); color: var(--accent-soft-text); }
