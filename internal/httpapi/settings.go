@@ -333,13 +333,7 @@ func (s *Server) registerSettings() {
 	register(s, huma.Operation{OperationID: "app-password-revoke", Method: http.MethodDelete, Path: "/me/app-passwords/{id}", Tags: tags,
 		Summary: "Revoke an app password"}, Browser,
 		func(ctx context.Context, in *idPath) (*empty, error) {
-			if err := s.auth.RevokeAppPassword(ctx, principal(ctx).User.ID, in.ID); err != nil {
-				return nil, err
-			}
-			// A phone profile's mailbox passwords stop now, not at the
-			// next sweep, as when the app revokes it.
-			s.mailprov.Kick(ctx)
-			return &empty{}, nil
+			return &empty{}, s.auth.RevokeAppPassword(ctx, principal(ctx).User.ID, in.ID)
 		})
 
 	register(s, huma.Operation{OperationID: "session-revoke", Method: http.MethodDelete, Path: "/me/sessions/{id}", Tags: tags,

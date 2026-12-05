@@ -196,10 +196,6 @@ To create an app password:
 The list shows when and from where each app password was last used.
 Select Revoke to stop one; that device is signed out at once.
 
-Phone profile, at the top of App passwords, downloads a profile that
-sets up an iPhone or iPad's Contacts, Calendar, Reminders and Mail in one
-step. See [Phone apps](phone-apps.md#without-the-hearth-app).
-
 If you have a Hearth Mail address, Set up Android makes an app password
 for the mail app on an Android phone. See
 [Mail on Android](phone-apps.md#mail-on-android).

@@ -550,7 +550,7 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
     await fits(w, 'files-picture', page.locator('.viewer img').first())
     await w.step('files-view-picture')
     await page.keyboard.press('Escape')
-    // The view switch: in the row, or in the head's menu at 320 px.
+    // The view switch: in the row, or in the head's menu up to 380 px.
     const view = async (name: string) => {
       const b = page.getByRole('button', { name, exact: true }).locator('visible=true')
       if (await b.count()) return b.click()
