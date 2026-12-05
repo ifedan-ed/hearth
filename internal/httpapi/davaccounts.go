@@ -24,7 +24,11 @@ import (
 // profile downloaded once from a one-time link (native-dav-profile, then
 // native-dav-profile-download), signed by the profile signer when there
 // is one (profilesigning.go). The app reads the password's state and
-// revokes it with the other two operations.
+// revokes it with the other two operations. Web Settings makes the same
+// profile from a signed-in browser whose password was confirmed recently
+// (dav-profile-mailboxes, dav-profile): the same contents, the same
+// one-time link and the same tie to its app password, so revoking that
+// password in App passwords ends it as it does from the app.
 
 // davPath is where Hearth's DAV tree is served (internal/caldav).
 const davPath = "/remote.php/dav/"
@@ -109,16 +113,26 @@ main{max-width:22rem;margin:1rem;padding:2rem;border:1px solid #e0e0e0;border-ra
 h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:0;color:#616161}
 @media (prefers-color-scheme:dark){body{background:#141414;color:#fff}main{background:#1f1f1f;border-color:#3d3d3d}p{color:#adadad}}
 </style></head>
-<body><main><h1>This link has expired</h1><p>Open Hearth and tap Add again.</p></main></body></html>
+<body><main><h1>This link has expired</h1><p>Make a new profile in Hearth.</p></main></body></html>
 `
 
 // davProfileNotSigned is what Safari shows when the signer is set up but
 // did not sign the profile (it refused it or did not answer): the reason
-// is in Hearth's log for the admins, not on the page.
-var davProfileNotSigned = strings.Replace(strings.Replace(davProfileExpired,
-	"<title>Link expired</title>", "<title>Not signed</title>", 1),
-	"<h1>This link has expired</h1><p>Open Hearth and tap Add again.</p>",
-	"<h1>The profile could not be signed</h1><p>Ask your administrator, then tap Add again.</p>", 1)
+// is in Hearth's log for the admins, not on the page. It is the expired
+// page with its title and words changed; mustReplace stops the server at
+// start if those words ever drift apart, rather than show "expired".
+var davProfileNotSigned = mustReplace(mustReplace(davProfileExpired,
+	"<title>Link expired</title>", "<title>Not signed</title>"),
+	"<h1>This link has expired</h1><p>Make a new profile in Hearth.</p>",
+	"<h1>The profile could not be signed</h1><p>Ask your administrator, then make a new profile.</p>")
+
+// mustReplace is s with old replaced once by new; old must be there.
+func mustReplace(s, old, new string) string {
+	if !strings.Contains(s, old) {
+		panic("davaccounts: page text not found: " + old)
+	}
+	return strings.Replace(s, old, new, 1)
+}
 
 // davProfileNotSignedPage answers a download whose profile the signer did
 // not sign.
@@ -150,6 +164,47 @@ func (s *Server) instanceName(ctx context.Context) (string, error) {
 	return in.Name, err
 }
 
+// davProfileMailboxes is the Hearth Mail mailboxes the caller's profile
+// may carry, every one ticked up to the profile's limit
+// (mailprov.ProfileMailboxes); never null.
+func (s *Server) davProfileMailboxes(ctx context.Context) (*davProfileMailboxesOutput, error) {
+	out := &davProfileMailboxesOutput{}
+	list, err := s.mailprov.ProfileMailboxes(ctx, muser(principal(ctx)))
+	if out.Body.Mailboxes = list; list == nil {
+		out.Body.Mailboxes = []mailprov.ProfileMailbox{}
+	}
+	return out, err
+}
+
+// davProfile makes the profile's app password and its one-time link, for
+// the native app and web Settings alike: one place, so both carry the
+// same contents and the same revoke tie. A chosen mailbox that is not
+// offered refuses the whole profile (422).
+func (s *Server) davProfile(ctx context.Context, in *davProfileInput) (*davProfileOutput, error) {
+	// A native mailbox that signs in with Hearth's password makes the
+	// profile's password a Mail one (the rule: mailprov profilemail.go);
+	// a chosen mailbox that is not offered refuses the whole profile.
+	scope, err := s.mailprov.ProfileScope(ctx, muser(principal(ctx)), in.Body.Mailboxes)
+	if errors.Is(err, mailprov.ErrNotOffered) {
+		return nil, fault.Invalid("mailboxes", "That mailbox cannot go into the profile")
+	}
+	if err != nil {
+		return nil, err
+	}
+	ap, secret, err := s.davAccount(ctx, in.Body.Device, scope)
+	if err != nil {
+		return nil, err
+	}
+	token, err := s.auth.DavProfileLink(ctx, principal(ctx).Session, ap.ID, secret, in.Body.Mailboxes)
+	if err != nil {
+		return nil, err
+	}
+	out := &davProfileOutput{}
+	out.Body.ID, out.Body.ExpiresIn = ap.ID, int(auth.DavProfileTTL.Seconds())
+	out.Body.URL = s.cfg.Origin() + Prefix + "/native/dav-profile/" + token
+	return out, nil
+}
+
 func (s *Server) registerDavAccounts() {
 	tags := []string{"Native apps"}
 	const appOnly = " Only the native app's own session (Bearer, signed in with X-Hearth-Client: app); a browser or an app password gets 403 app_only."
@@ -171,15 +226,10 @@ func (s *Server) registerDavAccounts() {
 
 	register(s, huma.Operation{OperationID: "native-dav-profile-mailboxes", Method: http.MethodGet, Path: "/native/dav-profile/mailboxes", Tags: tags,
 		Summary: "The Hearth Mail mailboxes a profile may carry",
-		Description: "The person's mailboxes on Hearth Mail (their own first, chosen), to choose from before native-dav-profile; " +
-			"other mailboxes (Gmail and the like) are never offered. Empty when an admin has not switched mail in profiles on." + appOnly}, AppSession,
+		Description: "The person's mailboxes on Hearth Mail linked in their web Mail (their own first; the first 20 chosen, the rest offered unchosen), to choose from before native-dav-profile; " +
+			"other mailboxes (Gmail and the like) are never offered. Empty when an admin switched mail in profiles off." + appOnly}, AppSession,
 		func(ctx context.Context, _ *empty) (*davProfileMailboxesOutput, error) {
-			out := &davProfileMailboxesOutput{}
-			list, err := s.mailprov.ProfileMailboxes(ctx, muser(principal(ctx)))
-			if out.Body.Mailboxes = list; list == nil {
-				out.Body.Mailboxes = []mailprov.ProfileMailbox{}
-			}
-			return out, err
+			return s.davProfileMailboxes(ctx)
 		})
 	register(s, huma.Operation{OperationID: "native-dav-profile", Method: http.MethodPost, Path: "/native/dav-profile", Tags: tags,
 		DefaultStatus: http.StatusCreated, Summary: "A one-time link to a contacts and calendars profile (iPhone, iPad, Mac)",
@@ -192,27 +242,7 @@ func (s *Server) registerDavAccounts() {
 			"has no CardDAV or CalDAV account. The profile's identifier is the same for every download, " +
 			"so installing a new one replaces the old. 422 when a chosen mailbox is not offered." + appOnly}, AppSession,
 		func(ctx context.Context, in *davProfileInput) (*davProfileOutput, error) {
-			// A native mailbox that signs in with Hearth's password makes the
-			// profile's password a Mail one (the rule: mailprov profilemail.go).
-			scope, err := s.mailprov.ProfileScope(ctx, muser(principal(ctx)), in.Body.Mailboxes)
-			if errors.Is(err, mailprov.ErrNotOffered) {
-				return nil, fault.Invalid("mailboxes", "That mailbox cannot go into the profile")
-			}
-			if err != nil {
-				return nil, err
-			}
-			ap, secret, err := s.davAccount(ctx, in.Body.Device, scope)
-			if err != nil {
-				return nil, err
-			}
-			token, err := s.auth.DavProfileLink(ctx, principal(ctx).Session, ap.ID, secret, in.Body.Mailboxes)
-			if err != nil {
-				return nil, err
-			}
-			out := &davProfileOutput{}
-			out.Body.ID, out.Body.ExpiresIn = ap.ID, int(auth.DavProfileTTL.Seconds())
-			out.Body.URL = s.cfg.Origin() + Prefix + "/native/dav-profile/" + token
-			return out, nil
+			return s.davProfile(ctx, in)
 		})
 
 	register(s, huma.Operation{OperationID: "native-dav-profile-download", Method: http.MethodGet, Path: "/native/dav-profile/{token}", Tags: tags,
@@ -310,5 +340,25 @@ func (s *Server) registerDavAccounts() {
 			// Its profile's mailbox passwords stop now, not at the next sweep.
 			s.mailprov.Kick(ctx)
 			return &empty{}, nil
+		})
+
+	// Web Settings, App passwords: the same profile from a browser (Safari
+	// on the phone opens the link and offers to install it). Reading what
+	// may go in is a signed-in browser's; making one hands out a password,
+	// so it needs a recent password confirmation, as making an app
+	// password does.
+	wtags := []string{"Settings"}
+	register(s, huma.Operation{OperationID: "dav-profile-mailboxes", Method: http.MethodGet, Path: "/me/dav-profile/mailboxes", Tags: wtags,
+		Summary:     "The Hearth Mail mailboxes a phone profile may carry",
+		Description: "As native-dav-profile-mailboxes, for a signed-in browser."}, Browser,
+		func(ctx context.Context, _ *empty) (*davProfileMailboxesOutput, error) {
+			return s.davProfileMailboxes(ctx)
+		})
+	register(s, huma.Operation{OperationID: "dav-profile", Method: http.MethodPost, Path: "/me/dav-profile", Tags: wtags,
+		DefaultStatus: http.StatusCreated, Summary: "A one-time link to a phone profile: contacts, calendars and the chosen mailboxes",
+		Description: "As native-dav-profile, for a signed-in browser whose password was confirmed recently (403 confirm_required otherwise). " +
+			"The link (native-dav-profile-download) works once, within expiresIn seconds."}, Fresh,
+		func(ctx context.Context, in *davProfileInput) (*davProfileOutput, error) {
+			return s.davProfile(ctx, in)
 		})
 }
