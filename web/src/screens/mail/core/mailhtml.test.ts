@@ -80,7 +80,7 @@ describe('the plain-text alternative', () => {
       { type: 'quoted', content: [p(t('On Monday, Ann wrote:')), { type: 'blockquote', content: [p(t('Hi')), p(t('there'))] }] },
     ))
     expect(text).toBe([
-      'Hello site <https://x.org> and https://y.org', '',
+      'Hello space <https://x.org> and https://y.org', '',
       '- one', '- two', '  1. deep',
       'A | B',
       '[image: Plan]',

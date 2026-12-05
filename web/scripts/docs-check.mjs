@@ -1,6 +1,6 @@
 // The manual's check (npm run docs:check, part of npm run lint and CI):
 //
-// 1. Every setting internal/config/config.go reads has an entry in the
+// 1. Every setting internal/config (its non-test files) reads has an entry in the
 //    configuration reference (docs/manual/admin/configuration.md, a
 //    "### NAME" heading), and every entry there is a setting the code
 //    reads, or a compose variable under "Deployment variables". Where the
@@ -83,7 +83,11 @@ function referenceEntries(md) {
 
 function checkSettings() {
   const where = 'admin/configuration.md'
-  const code = configKeys(readFileSync(join(repo, 'internal/config/config.go'), 'utf8'))
+  // Every file of the package, not config.go alone: a setting may be read
+  // in a file of its own (mailconsole.go).
+  const configDir = join(repo, 'internal/config')
+  const code = configKeys(readdirSync(configDir).filter((f) => f.endsWith('.go') && !f.endsWith('_test.go')).sort()
+    .map((f) => readFileSync(join(configDir, f), 'utf8')).join('\n'))
   const ref = referenceEntries(readFileSync(join(manualRoot, 'admin/configuration.md'), 'utf8'))
   for (const [k, defs] of code) {
     const e = ref.get(k)
