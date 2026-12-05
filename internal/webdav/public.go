@@ -10,8 +10,8 @@ import (
 )
 
 // Public WebDAV: a shared item read (and, where the share allows, written)
-// over WebDAV without an account, as Nextcloud serves it to its own apps
-// and to federated servers:
+// over WebDAV without an account, as the sync apps and federated
+// servers ask for it:
 //
 //	/public.php/webdav/...           Basic: the share's token as the user
 //	                                 name, its password (or nothing)

@@ -5,7 +5,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"hearth/internal/notes/doc"
 )
@@ -13,7 +12,7 @@ import (
 // The samples in testdata are real exports: joplin.jex and
 // joplin-markdown.zip were made by Joplin's own terminal app (3.x) from
 // three made-up notes; the .enex files come from evernote2md's tests
-// (MIT, evernote2md-LICENCE); nextcloud-notes.zip is a Nextcloud Notes
+// (MIT, evernote2md-LICENCE); notes-folder.zip is a notes
 // folder as the Notes app keeps it; onenote-page.mht follows OneNote
 // 2016's "Single File Web Page" layout (written by hand: no OneNote here).
 
@@ -137,8 +136,8 @@ func TestMarkdownZips(t *testing.T) {
 		t.Errorf("relative link not made a page link: %v", l)
 	}
 
-	b = read("nextcloud-notes.zip")
-	pages = byTitle(collect(t, func(s Sink) error { return Markdown(zipOf(t, b), "Nextcloud Notes", s) }))
+	b = read("notes-folder.zip")
+	pages = byTitle(collect(t, func(s Sink) error { return Markdown(zipOf(t, b), "Notes folder", s) }))
 	if p := pages["Murmurs"]; p.Section != "Cardiology" || !strings.Contains(md(p), "**1**") {
 		t.Errorf("Murmurs: %q\n%s", p.Section, md(p))
 	}
@@ -183,31 +182,4 @@ func zipOf(t *testing.T, b []byte) Tree {
 		t.Fatal(err)
 	}
 	return z
-}
-
-// One Nextcloud note as the Notes app's API gives it: its category is its
-// section, its date its time, and the picture beside it (in the hidden
-// .attachments folder the app makes) comes along; a link out of the
-// notes folder does not.
-func TestNextcloudNote(t *testing.T) {
-	when := time.Date(2025, 3, 4, 5, 6, 7, 0, time.UTC)
-	asked := []string{}
-	p := Nextcloud(NextcloudNote{Title: "  Ward  round ", Category: "Work/Projects", Modified: when,
-		Content: "# Ward round\n\n![scan](.attachments.42/scan%20one.png)\n\n[secret](../../other.txt)\n"},
-		"Nextcloud Notes", "page-1", func(rel string) ([]byte, bool) {
-			asked = append(asked, rel)
-			return []byte("png"), rel == ".attachments.42/scan one.png"
-		})
-	if p.ID != "page-1" || p.Title != "Ward round" || p.Section != "Work - Projects" || !p.Created.Equal(when) {
-		t.Errorf("page %+v", p)
-	}
-	if f, ok := p.Files[".attachments.42/scan%20one.png"]; !ok || f.Name != "scan one.png" || string(f.Data) != "png" {
-		t.Errorf("files %+v", p.Files)
-	}
-	if len(asked) != 1 {
-		t.Errorf("read %v (a path out of the folder must not be read)", asked)
-	}
-	if p := Nextcloud(NextcloudNote{Title: "", Content: "x"}, "N", "page-2", nil); p.Section != General || p.Title != "Untitled" {
-		t.Errorf("uncategorised: %+v", p)
-	}
 }

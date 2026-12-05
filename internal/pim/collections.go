@@ -20,7 +20,7 @@ import (
 )
 
 // Default collections every account starts with, at the addresses
-// Nextcloud uses (clients that were pointed at Nextcloud find them there).
+// CalDAV and CardDAV clients set up for this kind of server look for.
 const (
 	DefaultCalendar    = "personal"
 	DefaultAddressBook = "contacts"

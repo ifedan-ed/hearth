@@ -49,7 +49,7 @@ function render(md) {
       html({ text }) {
         return esc(text)
       },
-      // Notes and warnings, as the Nextcloud manuals set them: a quote
+      // Notes and warnings, as software manuals commonly set them: a quote
       // that starts "Note:" or "Warning:" becomes a labelled box.
       blockquote({ tokens }) {
         const body = this.parser.parse(tokens)

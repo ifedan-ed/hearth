@@ -112,7 +112,7 @@ Two settings apply to everyone:
 | `TRASH_DAYS` | 30 | Deleted items are kept this many days, then removed for good |
 | `MAX_VERSIONS` | 50 | Versions kept per file, after thinning |
 
-Versions saved close together are thinned, as Nextcloud does: one a
+Versions saved close together are thinned: one a
 minute for the last hour, one an hour for the last day, one a day for
 the last month and one a week after that, up to `MAX_VERSIONS`. A
 version someone has named is never thinned.
@@ -194,7 +194,7 @@ Passwords, keys and tokens are stored sealed with the master key.
 | SFTP | Host, Username, a Password or a Private key (with its Key passphrase), and the Host key fingerprint (SHA256) |
 | FTP / FTPS | Host, Username, Password; TLS (FTPS) for an encrypted connection |
 | WebDAV | Address; Username and Password if the server asks |
-| Nextcloud or Hearth | Server address, Username, App password; Folder for a part of the account |
+| Hearth or compatible server | Server address, Username, App password; Folder for a part of the account |
 | Google Drive, OneDrive, Dropbox | Client ID and Client secret of an OAuth client you register with the provider, then the connection |
 
 For the OAuth providers, register a client in the provider's developer
@@ -205,7 +205,7 @@ https://hearth.example.org/api/v1/mounts/oauth/callback
 ```
 
 > Warning: Accept any host key (SFTP) and Accept any certificate (FTP,
-> WebDAV, Nextcloud) turn off the checks that protect the connection.
+> WebDAV, Hearth or compatible server) turn off the checks that protect the connection.
 > Use them only for a test server on your own network.
 
 Names that SMB and OneDrive refuse (with `: * ? " < > |`) are stored
@@ -235,5 +235,5 @@ outside the listed roots can be mounted.
   folder, or at the next scan.
 - Entries whose names Hearth cannot use are not shown: `..`, and names
   with a slash, a backslash or control characters.
-- A WebDAV or Nextcloud folder whose listing is larger than 32 MB (about
+- A WebDAV folder, or one on a Hearth or compatible server, whose listing is larger than 32 MB (about
   80,000 entries) or takes more than two minutes cannot be opened.

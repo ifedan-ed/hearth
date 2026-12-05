@@ -8,11 +8,11 @@ import (
 	"hearth/internal/files/section"
 )
 
-// SetFolderTime gives a folder the time t, as an importer copying it from
-// another server keeps the folder's own time (internal/ncimport). A
+// SetFolderTime gives a folder the time t, as a client copying it from
+// another server keeps the folder's own time (WebDAV's lastmodified). A
 // folder's time is its row's alone: the backend's is never compared
 // (agrees), and every change inside moves it on again (PropagateChange),
-// so an importer sets it after the folder's contents are written. The
+// so a client sets it after the folder's contents are written. The
 // same time changes nothing; another takes the storage's next change
 // number, under an exclusive hold of the folder's place, as every write
 // of the cache does (cache.go).

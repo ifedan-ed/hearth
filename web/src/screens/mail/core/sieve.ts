@@ -2,7 +2,7 @@
  * Rules and blocked senders as one Sieve script named "tidings".
  *
  * The name stays "tidings" on purpose: the same mailbox is used from
- * Tidings in Nextcloud until the move-over, and both apps read and write
+ * other mail apps, and every app reads and writes
  * one set of rules instead of switching each other's script off.
  *
  * The rules are kept as JSON in a comment at the top of the script, so the

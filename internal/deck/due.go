@@ -17,7 +17,7 @@ import (
 // The jobs Deck runs on the scheduler (internal/jobs).
 const (
 	// jobDue tells a card's assignees when it falls due, at that moment
-	// (not at the next five-minute cron, as Nextcloud's Deck does).
+	// (not at the next tick of a five-minute timer).
 	jobDue = "deck.due"
 	// jobPurge empties boards out of the trash after trashDays.
 	jobPurge = "deck.purge"

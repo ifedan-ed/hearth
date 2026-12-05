@@ -50,7 +50,7 @@ func syncPoints(t *testing.T, e *env, u files.User) map[string]bool {
 	return out
 }
 
-// TestSharePlacedAtOnce (2026-12-04, as Nextcloud): a share to a person,
+// TestSharePlacedAtOnce (2026-12-04): a share to a person,
 // or to a group they are in, is in their files at once, at the top under
 // its name or the first free " (2)" beside their own, listed with its
 // place under Shared and given to their sync clients, with nothing to

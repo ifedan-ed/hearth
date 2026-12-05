@@ -35,11 +35,13 @@ import (
 // The bridge to Hearth's DAV inside ActiveSync is not set up by
 // scripts/mail-server.sh, so that one check reports a skip, not a pass.
 //
-// Needs MAIL_TEST_IMAGE (a Hearth Mail build that asks Hearth about
-// passwords it does not hold); skipped without it.
+// It runs whenever the mail server is a Hearth Mail build
+// (MAIL_TEST_HEARTH_MAIL; the default image, scripts/mail-image, asks
+// Hearth about passwords it does not hold), like TestMailAppPasswordEndToEnd;
+// against another JMAP server or none it is skipped.
 func TestMailClientCheck(t *testing.T) {
-	if os.Getenv("MAIL_TEST_IMAGE") == "" {
-		t.Skip("MAIL_TEST_IMAGE not set: the client check needs a Hearth Mail build that asks Hearth (MAIL_TEST_IMAGE=hearth-mail:<tag> scripts/test.sh)")
+	if os.Getenv("MAIL_TEST_HEARTH_MAIL") == "" {
+		t.Skip("MAIL_TEST_HEARTH_MAIL not set: the client check needs a Hearth Mail build (scripts/test.sh with the default image, scripts/mail-image)")
 	}
 	base, mailboxes := mailTestEnv(t)
 	hearthURL, keyFile := os.Getenv("MAIL_TEST_HEARTH_URL"), os.Getenv("MAIL_TEST_HEARTH_KEY")
@@ -108,12 +110,12 @@ func TestMailClientCheck(t *testing.T) {
 		HTTPBase:        base,
 		// Autoconfig names the TLS ports (993, 465); the throwaway
 		// publishes only its plain listeners, which take STARTTLS.
-		Connect: map[string]string{"993": imapAddr + "/starttls", "465": smtpAddr + "/starttls"},
-		DAVURL:          e.base,
-		Insecure:        true,
-		Logf:            t.Logf,
+		Connect:  map[string]string{"993": imapAddr + "/starttls", "465": smtpAddr + "/starttls"},
+		DAVURL:   e.base,
+		Insecure: true,
+		Logf:     t.Logf,
 	})
-	t.Logf("mail-client-check against %s (%s):\n%s", os.Getenv("MAIL_TEST_IMAGE"), base, report)
+	t.Logf("mail-client-check against %s (%s):\n%s", os.Getenv("MAIL_TEST_HEARTH_MAIL"), base, report)
 	if report.Failed() {
 		t.Fatal("a client check failed (report above)")
 	}

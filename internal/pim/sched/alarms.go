@@ -7,7 +7,7 @@ package sched
 //
 // Who is reminded: the calendar's owner. Attendees have their own copy in
 // their own calendar, with their own alarms; people a calendar is shared
-// with are not reminded of its events (as Nextcloud does by default), so
+// with are not reminded of its events, so
 // sharing a calendar with a group does not set off everyone's phone.
 
 import (

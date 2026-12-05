@@ -1,5 +1,5 @@
-// The speed comparison with Nextcloud (scripts/bench/README.md): the same
-// folders opened in Nextcloud Files and in Hearth's Files, cold (empty
+// The speed benchmarks (scripts/bench/README.md): the same folders opened
+// on the reference server and in Hearth's Files, cold (empty
 // cache) and warm, at desktop and phone width. Not part of the normal test
 // run: npx playwright test -c bench
 import { defineConfig, devices } from '@playwright/test'

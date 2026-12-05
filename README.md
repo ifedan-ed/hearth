@@ -39,7 +39,7 @@ system: its colours, type, spacing, corners, shadows and motion as tokens,
 light, dark and high contrast ([design system](docs/design-system.md);
 admins see every component under Administration, Design system). Admins
 theme it with their organisation's colour, from which the accents are
-made, and the Nextcloud phone and desktop apps take the same colours.
+made, and the desktop and phone sync apps take the same colours.
 
 How it fits together ([architecture](docs/architecture.md)):
 
@@ -258,7 +258,7 @@ How it fits together ([architecture](docs/architecture.md)):
   only), listed under Spaces; a quota per library (Administration,
   Spaces). Admins' team folders became spaces: same files, same storage.
 - External storage as folders: S3, SMB, SFTP, FTP, WebDAV, another
-  Nextcloud or Hearth, server folders, Google Drive, OneDrive, Dropbox;
+  Hearth or compatible server, server folders, Google Drive, OneDrive, Dropbox;
   mounted by admins for everyone or by people for themselves.
 - Primary storage on local disk or any S3.
 - Backups of the whole server (Administration, Backups): encrypted and
@@ -270,8 +270,8 @@ How it fits together ([architecture](docs/architecture.md)):
   running server starts with MAIL_PROVISION_URL or its token unset, or
   with both mailbox switches off.
 - Personal backups (Settings, Backups): each person copies all their
-  files, or folders they choose, to their own S3, WebDAV, Nextcloud,
-  SFTP, Google Drive or OneDrive, as plain files or encrypted to their
+  files, or folders they choose, to their own S3, WebDAV, Hearth or
+  compatible server, SFTP, Google Drive or OneDrive, as plain files or encrypted to their
   own age key.
 - Scheduled jobs that run at their time to the second, once across
   instances, with retries; visible in Admin.
@@ -287,7 +287,7 @@ How it fits together ([architecture](docs/architecture.md)):
   can still be sent by mail on its own.
 - Shared, in three tabs: what others share with you, what you share
   with people, and your links, each with Remove. Something new shared
-  with you is in your files at once, where it syncs, as in Nextcloud;
+  with you is in your files at once, where it syncs;
   in Settings, Files you can have each one wait under Shared until you
   add it instead. It never hides something of your own with the same
   name: it arrives as "Team (2)", and the same holds for a space's
@@ -316,14 +316,14 @@ How it fits together ([architecture](docs/architecture.md)):
   it (their files, a space's library, a share): scrolled to, selected and
   marked, its details beside it on a computer. The address it lands on
   (/files/all/<folder>?select=<id>) can be copied and shared.
-- Sharing with people on other servers (Nextcloud or Hearth) through Open
+- Sharing with people on other servers (Hearth or compatible) through Open
   Cloud Mesh, both ways: shares from elsewhere appear as folders once
   accepted.
 - Metrics for Prometheus, JSON logs (one line per request and per job, no
   personal content), error reports to GlitchTip (README, "Logging and metrics").
-- Nextcloud's stored password hashes are read as they are, for importing
-  accounts later.
-- WebDAV, and the endpoints the Nextcloud desktop and phone apps call
+- Versioned PHP password_hash hashes are read as they are, for importing
+  accounts from other servers.
+- WebDAV, and the endpoints the desktop and phone sync apps call
   (status, capabilities, login flow v2, chunked upload).
 - Contacts: address books with groups, photos, birthdays, addresses and
   notes; search by name, email or phone; vCard import (2.1, 3.0, 4.0) and
@@ -358,7 +358,7 @@ How it fits together ([architecture](docs/architecture.md)):
   pages, and task and event descriptions. See "Dictate" below.
 - Spaces, as SharePoint: a space with every team, communication spaces and
   hubs, pages built from blocks with drafts, versions and approval, news,
-  a wiki in place of Nextcloud Collectives, publishing to the web,
+  a wiki, publishing to the web,
   document libraries and lists with columns, views and permissions,
   approvals. See "Spaces" below.
 - Tables, as Microsoft Lists and Airtable: tables of one's own or shared,
@@ -387,13 +387,10 @@ How it fits together ([architecture](docs/architecture.md)):
   See "Timeline" below.
 - Immich: connect your own Immich to pick its photos in Talk, Mail, Notes
   and Spaces, and send pictures from Files to it. See "Immich" below.
-- Importing from Nextcloud: `hearth import nextcloud` copies an account's
-  calendars, task lists, address books, notes and chosen folders (see
-  Importing from Nextcloud).
 - A change feed of every file change per storage, for Hearth's own sync
   engine ([the plan](docs/sync.md), [the protocol](docs/sync-api.md)). The
-  engine and its HTTP API are not built yet; until then the Nextcloud
-  desktop and phone apps sync.
+  engine and its HTTP API are not built yet; until then the desktop and
+  phone sync apps sync over WebDAV.
 - The Copilot: an assistant beside every app and on a screen of its own,
   answering from your files, mail, calendar, contacts, tasks and spaces
   with links to its sources, and drafting mail, events, tasks and files
@@ -401,8 +398,8 @@ How it fits together ([architecture](docs/architecture.md)):
 - Notes, as OneNote: notebooks, sections and pages with typed text,
   pictures and files, stylus ink and Excalidraw sketches; pages filed in
   several sections, links between pages with backlinks; live co-editing;
-  a web clipper; imports from Joplin, Evernote, OneNote and Nextcloud
-  Notes. Every page is a Markdown file in Files. See "Notes" below.
+  a web clipper; imports from Joplin, Evernote, OneNote and Markdown
+  notes. Every page is a Markdown file in Files. See "Notes" below.
 
 ## Spaces
 
@@ -420,7 +417,7 @@ How it is built: [docs/spaces.md](docs/spaces.md).
   everyone in the space; managers change it with Manage access.
 - Members may share: a space's switch letting people who can edit share
   its files too (managers always may).
-- The wiki, as Nextcloud Collectives: a tree in your own order (drag, or
+- The wiki: a tree in your own order (drag, or
   Move), an emoji per page, templates, [[links]] with Linked from, a
   trash kept for 30 days, and PDF or Markdown downloads with subpages.
 - Ready spaces: Club, Family, Project or Class make a space with its
@@ -470,7 +467,7 @@ How it is built: [docs/spaces.md](docs/spaces.md).
   kept with each file, views with filters, sorting and grouping, check-out
   and check-in, content approval (readers see the last approved version),
   retention and holds. Everyone in the space sees its libraries in Files,
-  so the Nextcloud apps sync them; check-out and holds apply there too.
+  so the desktop and phone sync apps sync them; check-out and holds apply there too.
 - Lists: tables of the space (see "Tables"), drawn in the space with the
   Tables grid: text, notes, numbers, currency, yes/no, dates, choices,
   people, lookups, links, email, phone, ratings and calculated columns;
@@ -1722,7 +1719,7 @@ engine from what Hearth tells it directly.
 
 ## Signing
 
-Signing PDFs, oneself or by others, in place of Nextcloud's LibreSign. It
+Signing PDFs, oneself or by others. It
 is the signing for Office users too. It is part of the PDF app: a section of its navigation (To sign,
 Sent, Request signatures, Sign a PDF, My signatures, Certificates,
 Verify).
@@ -1870,8 +1867,8 @@ Notebooks, sections and pages, as OneNote has them, in the Notes app.
   page's main text when nothing is selected, with its pictures, into the
   section picked.
 - Import (Notes, Import notes): Joplin (.jex), Evernote (.enex), OneNote,
-  a .zip of Markdown files (Nextcloud Notes, Joplin's and Obsidian's
-  Markdown exports), or a Nextcloud Notes folder already in Files. Each
+  Markdown notes in a .zip (Joplin's and Obsidian's Markdown exports
+  too), or a notes folder already in Files. Each
   import makes new notebooks; links between imported notes stay links.
   The upload shows its progress, and the dialog ends on what was imported
   and what could not be.
@@ -1893,7 +1890,7 @@ Notebooks, sections and pages, as OneNote has them, in the Notes app.
 Every page is a Markdown file in its owner's Files, at
 /Notebooks/<notebook>/<section>/<page>.md, with its pictures, ink
 (.ink.svg) and sketches (.excalidraw.png) in the notebook's _resources
-folder, so the Nextcloud desktop and phone apps sync them and any
+folder, so the desktop and phone sync apps sync them and any
 Markdown editor opens them. A page changed in a sync client or in Files
 shows the change the next time it is opened. Versions, trash, quotas and
 sharing are Files' own. Notes are not end-to-end encrypted, so search
@@ -2124,8 +2121,8 @@ open in Bitwarden's own apps and browser extensions.
   once, all in Passwords settings. A security key is added on the vault's
   own address, in a tab Passwords settings opens, because Bitwarden's apps
   use it there.
-- Import from Nextcloud Passwords (its JSON export without a password, or
-  its CSV) and from Bitwarden (JSON, password-protected JSON, JSON
+- Import from a passwords export (JSON without a password, or CSV) and
+  from Bitwarden (JSON, password-protected JSON, JSON
   encrypted for the same account, CSV). Export to Bitwarden's JSON, with a
   password or not encrypted.
 - Bitwarden's apps: Passwords settings shows the server address and your
@@ -2143,7 +2140,7 @@ threat model.
 
 ## Deck
 
-Boards of cards in stacks, as Nextcloud's Deck has them, in the Deck app.
+Boards of cards in stacks, in the Deck app.
 
 - Boards in the navigation: Upcoming cards, All boards, Archived boards,
   Shared with you, and deleted boards with Restore. New, edit (title and
@@ -2173,7 +2170,7 @@ Boards of cards in stacks, as Nextcloud's Deck has them, in the Deck app.
 - Search from the header's search box finds boards and cards; the
   Home's Cards section lists what is due; cards with a due date show in Calendar, in their
   board's colour.
-- Import a board from a Nextcloud Deck export (`occ deck:export`, JSON);
+- Import boards from a Deck JSON export (`occ deck:export`);
   Export writes a board in the same format.
 - The Copilot can find and read your boards and cards, and add a card
   once you confirm.
@@ -2421,12 +2418,12 @@ addresses. "Send a preview now" mails the seven days up to now to your own
 address at once. From the command line: `hearth digest preview --to
 ADDRESS`, `hearth digest show`.
 
-## WebDAV and the Nextcloud apps
+## WebDAV and the sync apps
 
-Hearth answers at the addresses Nextcloud uses, so its desktop and phone
-apps, file managers and rclone work against it unchanged:
+Hearth answers at the addresses the desktop and phone sync apps, file
+managers and rclone expect:
 
-- Server address in the Nextcloud apps: `https://hearth.example`. The
+- Server address in the sync apps: `https://hearth.example`. The
   app opens the browser; sign in there and choose Grant access (login
   flow v2). The app gets its own app password.
 - WebDAV: `https://hearth.example/remote.php/dav/files/<username>/`
@@ -2435,21 +2432,22 @@ apps, file managers and rclone work against it unchanged:
   accepted there.
 - MOVE and COPY never replace a folder the source is in (403), and an
   overwriting COPY that cannot be made leaves what was at the target.
-- Chunked uploads (Nextcloud's), locks, favourites
+- Chunked uploads, locks, favourites
   and custom properties work; litmus passes every suite. Hearth
-  advertises chunks of at most 50 MiB, but the Nextcloud desktop client
+  advertises chunks of at most 50 MiB, but the desktop sync client
   (3.16) does not keep to an advertised size: it sends a file over 100 MiB
   in chunks that start at 100 MiB and grow towards a minute's upload
   each, up to 5 GB. Behind a proxy that caps a request (100 MB is
   common), set the client's own chunk size and limit, both:
   `chunkSize=50000000` and `maxChunkSize=50000000` under `[General]` in
-  nextcloud.cfg (for nextcloudcmd, `OWNCLOUD_CHUNK_SIZE` and
-  `OWNCLOUD_MAX_CHUNK_SIZE`); the limit alone is raised to the chunk
+  the client's config file (for its command-line engine,
+  `OWNCLOUD_CHUNK_SIZE` and `OWNCLOUD_MAX_CHUNK_SIZE`); the limit alone
+  is raised to the chunk
   size. scripts/test-clients.sh shows the client with and without them.
   Chunks waiting
   to be joined count against the quota, and an upload of no announced
   length is received only as far as the quota has room.
-- Times, as on Nextcloud: `X-OC-Mtime: <Unix seconds>` on a PUT sets the
+- Times: `X-OC-Mtime: <Unix seconds>` on a PUT sets the
   file's time; a PROPPATCH of `{DAV:}lastmodified` (Unix seconds) sets a
   file's or a folder's. A folder's time moves on again when something in
   it changes (a file's time being set included), so a client copying a
@@ -2464,7 +2462,7 @@ apps, file managers and rclone work against it unchanged:
 
 Hearth's own desktop and phone sync engine talks to the server through
 `/api/v1/sync/` (docs/sync-api.md is the contract, version 1). The
-Nextcloud apps keep using WebDAV as above, unchanged.
+other desktop and phone sync apps keep using WebDAV as above.
 
 - Discovery: `GET /api/v1/sync/hello` gives the instance's id, the
   contract versions and features spoken, and the limits.
@@ -2551,10 +2549,10 @@ server address alone, with your username and an app password:
   /.well-known/caldav and /.well-known/carddav). For apps that want the
   full address: `https://hearth.example/remote.php/dav/`.
 - Calendars: `/remote.php/dav/calendars/<username>/<calendar>/`; address
-  books: `/remote.php/dav/addressbooks/users/<username>/<book>/`, the same
-  as Nextcloud's, so a device set up against Nextcloud keeps working.
+  books: `/remote.php/dav/addressbooks/users/<username>/<book>/`, the
+  addresses phones and calendar apps already know.
 - Events, tasks, contacts, sync, free/busy, invitations, sharing (Apple's
-  and Nextcloud's ways) and publishing work from the apps.
+  CalendarServer way and the oc:share way) and publishing work from the apps.
 - A calendar as one file: open its address in a browser signed in, or
   GET it (`.ics` for calendars, `.vcf` for address books).
 - Bringing in records (a copy from another server, a restored backup):
@@ -2743,7 +2741,7 @@ internal/app          wiring: connects the services and builds the HTTP handler
 internal/config       every setting, read from the environment
 internal/db           Postgres: migrations (goose), queries (sqlc), store (generated)
 internal/auth         sign-in, two-factor, passkeys, app passwords, sessions
-  password            argon2id, and Nextcloud's hash formats
+  password            argon2id, and versioned PHP password_hash formats (phphash.go)
   totp, session, throttle
 internal/mobileconfig the Apple configuration profile for the system's contacts and calendars
 internal/signer       the profile signer (cmd/hearth-signer): checks and signs that profile; api the wire contract
@@ -2756,7 +2754,7 @@ internal/storage      the storage interface; local and s3 backends; storagetest
 internal/httpapi      the HTTP API on Huma; one access check for every operation
 internal/web          serves the web app with the first screen's data in the page
 internal/webdav       WebDAV (/remote.php/dav/files, uploads, locks, properties)
-internal/ncapi        the other Nextcloud app endpoints (status, capabilities, login flow v2)
+internal/ocs          the sync apps' other endpoints (status, OCS capabilities, login flow v2)
 internal/theming      the instance's and each person's theming, the brand ramp, the theme stylesheet
 internal/observe      logs, metrics, error reports
 web/                  the web app: React, TypeScript, Vite; Playwright tests in web/e2e
@@ -2789,7 +2787,7 @@ A link's visitor sees none of the owner's stars, tags or share marks,
 cannot set them, and cannot delete or move the shared folder itself.
 An upload through a link says its length first and is held to it, and to
 the room the owner's storage has left, chunk by chunk.
-Nextcloud's apps and other servers read shares over WebDAV at
+The sync apps and other servers read shares over WebDAV at
 /public.php/webdav (the token as user name, the password if any) and
 /public.php/dav/files/<token>/. A link's download limit counts there too
 (each file fetched from its start is one download), and a link that
@@ -2827,7 +2825,7 @@ until its owner turns it on. Two levels:
   (not links, groups or teams) by wrapping its key for each; removing
   someone gives the folder a new key for what comes after. Only for an
   empty folder. Not available in end-to-end folders: server previews,
-  search, the Copilot, Office editing and the Nextcloud apps.
+  search, the Copilot, Office editing and the desktop and phone sync apps.
 - Public links in end-to-end folders (Share link on a file or folder, or
   on the folder itself): the key is in the link's address after the #,
   which browsers never send, so the server stores only sealed data. The
@@ -2907,7 +2905,7 @@ backup is the second, independent copy.
 
 Personal backups, in Settings, Backups: each person copies all their own
 files, or folders they choose, to storage of their own: S3 and
-compatible (Backblaze B2, Scaleway, MinIO), WebDAV, Nextcloud, SFTP,
+compatible (Backblaze B2, Scaleway, MinIO), WebDAV, another Hearth or compatible server, SFTP,
 Google Drive, OneDrive (through the same consent flow as external
 storage).
 
@@ -2937,8 +2935,7 @@ web app, phones and desktop apps (CardDAV, CalDAV) see one set of data.
 - A contact is kept as the vCard a client sent. Editing it in Hearth
   rewrites only the fields changed; everything else on the card (labels
   from an iPhone, X- fields) stays exactly as it was.
-- Groups are the card's CATEGORIES, as Nextcloud, DAVx5 and phones use
-  them.
+- Groups are the card's CATEGORIES, as DAVx5 and phones use them.
 - Photos are cropped square and stored in the card. Lists ask for small
   versions, cached by the browser.
 - Import takes vCard 2.1 (old Android and Nokia exports), 3.0 and 4.0. A
@@ -2965,69 +2962,6 @@ web app, phones and desktop apps (CardDAV, CalDAV) see one set of data.
   Settings, Tasks. A deleted Inbox comes back only when a task needs it.
 - The last calendar with events and the last address book cannot be
   deleted; lists of tasks only, the Inbox among them, can.
-
-## Importing from Nextcloud
-
-`hearth import nextcloud` copies one Nextcloud account into one Hearth
-account. It is a copy: Nextcloud is only read, never changed, and what
-changes in Hearth afterwards does not go back to Nextcloud.
-
-```
-hearth import nextcloud --url https://cloud.example.org --nc-user alice \
-    --password-file app-password.txt --user alice --copy \
-    --calendars --contacts --notes --files /Documents --files /Photos
-```
-
-- It signs in with an app password of the Nextcloud account (Settings,
-  Security, "Create new app password"), read from the file given
-  (`/dev/stdin` to pipe it in), never from the command line.
-- With none of `--calendars`, `--contacts`, `--notes`, `--files`, it lists
-  what could be copied: each calendar and address book with its number of
-  items, the notes, and the top-level folders with their sizes.
-- `--dry-run` says what would be copied, with counts and sizes, and writes
-  nothing. `--report FILE` also writes the report as JSON.
-- Calendars, task lists and subscriptions: each becomes its own calendar
-  in Hearth (at the address `nextcloud-<its address>`) with its name,
-  colour, order and time zone; every event and task is kept exactly as
-  Nextcloud stores it, with recurrences, exceptions, reminders,
-  attendees, attachments and categories. Copying sends no invitations,
-  replies or mail to anyone, and no reminder rings for what is past.
-- Address books: each becomes its own address book, every card kept
-  exactly, with photos and groups.
-- Notes: into the notebook "Nextcloud Notes", each category a section,
-  with the pictures they show, their dates, and their star as a
-  favourite.
-- Files: the folders (or files) named with `--files`, to the same paths,
-  with their times, stars, tags, earlier versions (with their dates) and
-  empty folders. Every copied file is checked against what was read.
-  `--max-bytes N` stops before N bytes; the account's quota and the
-  disk's free space are checked first.
-- Not copied: anything shared with the account by someone else (calendars,
-  address books, folders), Nextcloud's generated birthdays calendar and
-  system address book, end-to-end encrypted folders, mail, Talk,
-  Passwords, Deck, and the account's own shares (its files come without
-  them).
-- Running it again copies only what changed in Nextcloud since, and
-  downloads nothing unchanged. It never overwrites or deletes anything it
-  did not make: something already at a destination is left and reported,
-  and a copy changed in Hearth since is kept and reported. A run that was
-  stopped is finished by the next.
-- Inside the container: `docker exec -i hearth /hearth import nextcloud
-  ... --password-file /dev/stdin < app-password.txt`.
-
-## Importing from the old mail server
-
-`hearth import mailserver` copies one mail account's calendars and
-contacts from the mail server that ran before Hearth Mail (it kept
-CalDAV and CardDAV of its own under `/dav/`; Hearth Mail keeps none)
-into one Hearth account, with the same copier as the Nextcloud import.
-The mail server is only read; empty calendars and address books are
-left out; running it again copies only what changed.
-
-```
-docker exec -i hearth /hearth import mailserver --url https://mail.example.org \
-  --account ada@example.org --password-file /dev/stdin --user ada --copy < password.txt
-```
 
 ## Importing from Immich
 
@@ -3155,7 +3089,7 @@ The apps:
 
 ![The launcher: a find field, New, recent apps, the apps and recent files](docs/screenshots/app-menu.png)
 
-Theming, as Nextcloud's theming app:
+Theming:
 
 - Administration, Theming: the name, slogan, primary colour, the sign-in
   design and its background (a colour or an image; the signed-out
@@ -3189,7 +3123,7 @@ Theming, as Nextcloud's theming app:
   "not found" page use the same design.
 - Button and link colours are worked out from the primary colour so text
   on them stays readable, whatever colour is chosen.
-- The Nextcloud apps read the name, colours and logo from the
+- The desktop and phone sync apps read the name, colours and logo from the
   capabilities and colour themselves to match.
 
 | Sign-in: Split | Sign-in: Card | Sign-in: Photo |
@@ -3512,7 +3446,7 @@ needs (internal/storage/external lists the fields for the forms):
 | SFTP | host, username, a password or a private key, and the host key's SHA256 fingerprint |
 | FTP / FTPS | host, username and password; TLS optional |
 | WebDAV | the folder's address; username and password if it asks |
-| Nextcloud or Hearth | the server's address, a username and an app password |
+| Hearth or compatible server | the server's address, a username and an app password |
 | Google Drive, OneDrive, Dropbox | an OAuth client (ID and secret), then connecting the account |
 
 Storage a person mounts for themselves (Settings, External storage) and
@@ -3534,7 +3468,7 @@ with the master key. Names with characters SMB and OneDrive refuse
 typed.
 
 `scripts/test-external.sh` tests every kind against a real server in a
-container (SFTP, Samba, FTP, WebDAV, Nextcloud, and S3 on Silo, the maintained fork of MinIO). Google Drive,
+container (SFTP, Samba, FTP, WebDAV, the reference server for the Hearth or compatible server kind, and S3 on Silo, the maintained fork of MinIO). Google Drive,
 OneDrive and Dropbox are tested against fake copies of their APIs only.
 
 ## Security in the browser
@@ -3610,13 +3544,6 @@ hearth audit verify [--file EXPORT.jsonl]
                                  check the audit log's hash chain in the database, or a
                                  JSON Lines export of the log on its own; exits non-zero
                                  when it does not hold
-hearth import nextcloud --url URL --nc-user ID --password-file FILE --user NAME --copy
-      [--calendars] [--contacts] [--notes] [--files PATH]... [--max-bytes N] [--dry-run] [--report FILE]
-                                 copy a Nextcloud account into a Hearth account
-hearth import mailserver --url URL --account ADDRESS --password-file FILE --user NAME --copy [--dry-run]
-                                 copy a mail account's calendars and contacts from the
-                                 old mail server's DAV into a Hearth account
-                                 ("Importing from Nextcloud")
 hearth import immich --url URL --key-file FILE --user NAME [--copy] [--albums] [--people]
       [--max-bytes N] [--dry-run] [--report FILE]
                                  copy an Immich account's photos into a Hearth
@@ -3722,16 +3649,12 @@ scripts/test-expand-contract.sh --base-rev REV
                                  scripts/test.sh --expand-contract ... starts its Postgres and
                                  Valkey; CI runs it on every branch and push to main
 scripts/test-media.sh            previews, virus scan and mail against a real clamd and mailpit
-scripts/test-federation.sh       sharing both ways with a real Nextcloud 31
+scripts/test-federation.sh       sharing both ways with a real reference server
 scripts/test-dav-clients.sh      real CalDAV/CardDAV clients (python caldav, vdirsyncer) and
-                                 DAVx5's and Thunderbird's request sequences; --nextcloud
-                                 runs them against a Nextcloud 31 as well
+                                 DAVx5's and Thunderbird's request sequences; --reference
+                                 runs them against the reference server as well
 scripts/test-scheduling.sh       invitations, updates, cancellations and replies by mail
                                  through a real mailpit, read back and parsed
-scripts/test-ncimport.sh         `hearth import nextcloud` against a real Nextcloud 35 with
-                                 made-up data: a deep comparison, reruns, changes on both
-                                 sides, a killed run resumed, --max-bytes, no mail sent, and
-                                 Nextcloud unchanged (KEEP=1 leaves it running)
 scripts/test-photoimport.sh      `hearth import immich` against a throwaway Immich 3.4 with a
                                  generated library (COUNT pictures, 3000) seeded through its
                                  API: refused keys, a deep comparison, reruns that download
@@ -3827,7 +3750,8 @@ scripts/test-signing-legal.sh    signed PDFs at every level checked by pyHanko a
                                  validator, and every signing certificate's audit trail, in
                                  containers without network; reports in docs/signing-legal-reports
 scripts/test-external.sh         the external storage backends against real SFTP, SMB, FTP,
-                                 WebDAV, Nextcloud and S3 servers (NO_NEXTCLOUD=1 skips Nextcloud)
+                                 WebDAV, reference and S3 servers (NO_REFERENCE_SERVER=1 skips
+                                 the reference server)
 scripts/test-backup.sh           the backups against real Postgres, Valkey, S3 (Silo), SFTP and WebDAV:
                                  whole-server, person and folder restores compared by checksum and
                                  row counts, the restore test, personal backups plain and age-
@@ -3838,7 +3762,7 @@ scripts/fetch-restic.sh          restic at the image's version into .work/bin (t
 scripts/wopi-validator.sh        Microsoft's WOPI validator against a test Hearth
 scripts/signin-collage.sh        the sign-in page's collage made again from the app's own screens
                                  (sample data, a throwaway server); run when npm test says it is stale
-scripts/sync-proof.sh            the Nextcloud desktop client syncing a folder to a running
+scripts/sync-proof.sh            the desktop sync client syncing a folder to a running
                                  Hearth and back, compared by checksum
 E2E_CALLS=1 npx playwright test talk-calls
                                  Talk's calls through a real LiveKit (the deploy's binary, taken
@@ -3922,7 +3846,7 @@ starts.
   removal.
 
 scripts/test-clients.sh runs litmus (the WebDAV test suite) and the
-Nextcloud desktop client's sync engine (nextcloudcmd) against a throwaway
+desktop sync client's command-line engine against a throwaway
 Hearth, syncing generated files both ways and comparing checksums.
 
 web/e2e/README.md lists every build, service and switch a complete local
@@ -3977,7 +3901,7 @@ Notes' tests: internal/notes/doc checks that every kind of block and
 mark survives Markdown and back unchanged; internal/notes/importer reads
 real exports in its testdata (a Joplin .jex and Markdown export made by
 Joplin's own terminal app, Evernote .enex files from evernote2md's tests,
-a Nextcloud Notes folder, a OneNote-style .mht, and public OneNote files:
+a Markdown notes folder, a OneNote-style .mht, and public OneNote files:
 a notebook package, a real OneNote export, OneDrive downloads and
 Microsoft's protocol test sections, listed in testdata/onenote/NOTICE);
 internal/notes/importer/onenote feeds the OneNote reader cut, randomly
@@ -4189,7 +4113,7 @@ sending one message to the mailbox itself) and as phones do (Autodiscover, Activ
 Sync, JMAP Email/query), then opens the person's calendars and address books on Hearth's CalDAV and
 CardDAV; it prints one line per check and exits 1 when one fails. `--connect 993=HOST:PORT[/starttls],...`,
 `--http` and `--insecure` point it at a throwaway server; TestMailClientCheck runs it against one
-(`MAIL_TEST_IMAGE=hearth-mail:<tag>`). ActiveSync's calendars and contacts are reported as skipped
+in every test run against Hearth Mail. ActiveSync's calendars and contacts are reported as skipped
 unless the mail server's bridge to Hearth is set (`--require-bridge` makes that a failure).
 
 ## Archives
@@ -4631,7 +4555,6 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
   and [its protocol](docs/sync-api.md), [Photos](docs/photos.md), [Notes
   v2](docs/notes-v2.md)
 - [Performance](docs/performance.md): measured speed and the budgets
-- [What it replaces](docs/inventory.md): every app of the current Nextcloud
 - [Architecture](docs/architecture.md): how it is built
 - [Design](docs/design.md): the look, theming, and how to add a module
 - [Decisions](docs/decisions.md): choices made and why

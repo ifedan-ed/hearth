@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # Test the external storage backends against real servers in throwaway
 # containers (random passwords, tmpfs, 127.0.0.1 only), removed on exit:
-# SFTP, SMB (Samba), FTP, WebDAV (rclone), Nextcloud and S3 (Silo, MinIO's maintained fork). The cloud drives
+# SFTP, SMB (Samba), FTP, WebDAV (rclone), the reference server (scripts/lib/reference-server.sh) and S3 (Silo, MinIO's maintained fork). The cloud drives
 # (Google Drive, OneDrive, Dropbox) run against fake APIs in the tests
 # themselves; nothing here talks to the real services.
 #
 #   scripts/test-external.sh                 every storage package
 #   scripts/test-external.sh -run Contract   anything `go test` takes
-#   NO_NEXTCLOUD=1 scripts/test-external.sh  skip the heavy Nextcloud server
+#   NO_REFERENCE_SERVER=1 scripts/test-external.sh  skip the heavy reference server
 set -euo pipefail
 . "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
+# shellcheck source=lib/reference-server.sh
+. scripts/lib/reference-server.sh
 
 id=$$
 pass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
@@ -46,11 +48,10 @@ run hearth-ext-dav-$id -p 127.0.0.1::8080 --tmpfs /data rclone/rclone:1.68.2@sha
 # S3: Silo (MinIO's maintained fork), so the whole storage suite runs here too.
 run hearth-ext-s3-$id -p 127.0.0.1::9000 -e MINIO_ROOT_USER=tester -e MINIO_ROOT_PASSWORD="$pass" --tmpfs /data \
   pgsty/silo:RELEASE.2026-11-12T00-00-00Z server /data
-# Nextcloud: the real server, SQLite, installed at start.
-if [ -z "${NO_NEXTCLOUD:-}" ]; then
-  run hearth-ext-nc-$id -p 127.0.0.1::80 -e SQLITE_DATABASE=nc -e NEXTCLOUD_ADMIN_USER=tester \
-    -e NEXTCLOUD_ADMIN_PASSWORD="$pass" -e NEXTCLOUD_TRUSTED_DOMAINS="127.0.0.1 localhost" \
-    nextcloud:31.0.9-apache@sha256:fdab7bfc1b35255e442ed207bca277a45495fb115f297a97711e0880167f833b
+# The reference server: SQLite, installed at start.
+if [ -z "${NO_REFERENCE_SERVER:-}" ]; then
+  ref_admin tester "$pass" "127.0.0.1 localhost"
+  run hearth-ext-ref-$id -p 127.0.0.1::80 -e SQLITE_DATABASE=ref "${REF_ARGS[@]}" "$REF_IMAGE"
 fi
 
 sftp_port=$(port hearth-ext-sftp-$id 22)
@@ -75,10 +76,10 @@ s3_port=$(port hearth-ext-s3-$id 9000)
 wait_for 60 MinIO curl -fsS "http://127.0.0.1:$s3_port/minio/health/ready"
 export TEST_S3_ENDPOINT=127.0.0.1:$s3_port TEST_S3_ACCESS_KEY=tester TEST_S3_SECRET_KEY="$pass" TEST_S3_BUCKET=hearth-test
 
-if [ -z "${NO_NEXTCLOUD:-}" ]; then
-  nc_port=$(port hearth-ext-nc-$id 80)
-  wait_for 300 Nextcloud sh -c "curl -fsS http://127.0.0.1:$nc_port/status.php | grep -q '\"installed\":true'"
-  export TEST_NEXTCLOUD_URL=http://127.0.0.1:$nc_port TEST_NEXTCLOUD_USER=tester TEST_NEXTCLOUD_PASSWORD="$pass"
+if [ -z "${NO_REFERENCE_SERVER:-}" ]; then
+  ref_port=$(port hearth-ext-ref-$id 80)
+  ref_wait "http://127.0.0.1:$ref_port" 300 1 || { echo "the reference server did not come up" >&2; exit 1; }
+  export TEST_REFERENCE_URL=http://127.0.0.1:$ref_port TEST_REFERENCE_USER=tester TEST_REFERENCE_PASSWORD="$pass"
 fi
 
 go vet ./internal/storage/...

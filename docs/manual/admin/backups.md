@@ -291,7 +291,7 @@ it knew.
 
 In Settings > Backups, each person can copy their own files, or chosen
 folders, to storage of their own: S3 and compatible services, WebDAV,
-Nextcloud, SFTP, Google Drive or OneDrive.
+another Hearth or compatible server, SFTP, Google Drive or OneDrive.
 
 - The copies are plain files laid out as in Hearth. Nothing is restored
   through Hearth; the person browses their own target.

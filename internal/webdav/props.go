@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"hearth/internal/davns"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	"hearth/internal/files"
@@ -20,8 +21,8 @@ import (
 // Namespaces of the properties Hearth knows.
 const (
 	nsDAV = "DAV:"
-	nsOC  = "http://owncloud.org/ns"
-	nsNC  = "http://nextcloud.org/ns"
+	nsOC  = davns.OC
+	nsNC  = davns.NC
 	nsOCS = "http://open-collaboration-services.org/ns"
 )
 
@@ -29,7 +30,7 @@ const (
 var prefixes = map[string]string{nsDAV: "d", nsOC: "oc", nsNC: "nc", nsOCS: "x1"}
 
 // rootNS declares them on every multistatus.
-const rootNS = `xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns" xmlns:s="http://sabredav.org/ns" xmlns:x1="http://open-collaboration-services.org/ns"`
+const rootNS = `xmlns:d="DAV:" xmlns:oc="` + nsOC + `" xmlns:nc="` + nsNC + `" xmlns:s="http://sabredav.org/ns" xmlns:x1="http://open-collaboration-services.org/ns"`
 
 // pname is a property's name.
 type pname struct{ ns, local string }
@@ -45,7 +46,7 @@ func (p pname) tag(extra string) (string, string) {
 }
 
 // allprop is what an allprop PROPFIND (or an empty body) returns: the DAV
-// properties, as Nextcloud does.
+// properties.
 var allprop = []pname{
 	{nsDAV, "getlastmodified"}, {nsDAV, "getcontentlength"}, {nsDAV, "getcontenttype"}, {nsDAV, "resourcetype"},
 	{nsDAV, "getetag"}, {nsDAV, "quota-used-bytes"}, {nsDAV, "quota-available-bytes"}, {nsDAV, "supportedlock"},
@@ -143,7 +144,8 @@ type nodeInfo struct {
 	lock   map[string][]files.Lock
 }
 
-// shareTypeNumbers are Nextcloud's numbers for share kinds.
+// shareTypeNumbers are the share kinds' numbers in oc:share-types, as
+// the sync apps read them.
 var shareTypeNumbers = map[string]int{"user": 0, "group": 1, "link": 3, "email": 4, "remote": 6, "team": 7}
 
 func (h *Handler) loadInfo(req *request, nodes []files.Node, wantDead, wantLocks bool) (nodeInfo, error) {
@@ -197,7 +199,7 @@ func (h *Handler) loadInfo(req *request, nodes []files.Node, wantDead, wantLocks
 	return info, nil
 }
 
-// permString is oc:permissions as Nextcloud writes it.
+// permString is oc:permissions in the letters the sync apps read.
 func permString(n files.Node) string {
 	var b strings.Builder
 	if n.MountKind == files.MountShare {
@@ -275,7 +277,7 @@ func (h *Handler) value(req *request, b *bytes.Buffer, n files.Node, info nodeIn
 			if !n.IsDir {
 				return false
 			}
-			avail := int64(-3) // Nextcloud's "no limit"
+			avail := int64(-3) // "no limit", as the sync apps read it
 			if info.quota.Limit >= 0 && n.MountKind == "" {
 				avail = max(info.quota.Limit-info.quota.Used, 0)
 			}
@@ -445,7 +447,7 @@ func (h *Handler) writeResponse(req *request, b *bytes.Buffer, n files.Node, inf
 }
 
 // propfind answers PROPFIND with depth 0 or 1. Depth infinity is refused,
-// as Nextcloud refuses it: a whole tree in one answer is a cost no client
+// as servers commonly do: a whole tree in one answer is a cost no client
 // needs.
 func (h *Handler) propfind(req *request) error {
 	depth := req.r.Header.Get("Depth")
@@ -630,7 +632,7 @@ func (h *Handler) proppatch(req *request, tokens []string) error {
 	}
 	status := make([]int, len(ops))
 	failed := false
-	// {DAV:}lastmodified sets the time, as on Nextcloud (decoded first, so
+	// {DAV:}lastmodified sets the time (decoded first, so
 	// a bad value refuses the whole request before anything changes).
 	times := make([]time.Time, len(ops))
 	for i, op := range ops {
@@ -715,7 +717,7 @@ func (h *Handler) proppatch(req *request, tokens []string) error {
 }
 
 // lastModified is the property a client sets a file's or a folder's time
-// with: Nextcloud's, Unix seconds (README, "WebDAV": file and folder
+// with: the sync apps', Unix seconds (README, "WebDAV": file and folder
 // times). getlastmodified stays protected.
 var lastModified = pname{nsDAV, "lastmodified"}
 

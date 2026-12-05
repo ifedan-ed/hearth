@@ -167,19 +167,11 @@ type Change struct {
 	Collection Collection
 	Old, New   *Object
 	// Origin says who made it: "dav", "web", "import", "subscription",
-	// "scheduling" (a hook's own writes, which it skips), OriginMigration.
+	// "scheduling" (a hook's own writes, which it skips), "restore".
 	Origin string
 	// NoScheduleReply as in Put.
 	NoScheduleReply bool
 }
-
-// OriginMigration marks a copy brought over from another server (the
-// Nextcloud importer, internal/ncimport). It is stored exactly as it came
-// and schedules nothing: its invitations and answers were sent long ago by
-// the server it came from, and sending them again would mail every
-// attendee of years of meetings. Reminders still follow it, from now on
-// only (internal/pim/sched).
-const OriginMigration = "migration"
 
 // OriginImport marks what a person brings in from a file (.ics or .vcf
 // import). It schedules nothing either: a file of meetings is a record of
@@ -197,7 +189,7 @@ const OriginRestore = "restore"
 // imports and restores. internal/pim/sched holds both its guard and its hook to it, so
 // a new way to bring data in is made quiet in one place.
 func Silent(origin string) bool {
-	return origin == OriginMigration || origin == OriginImport || origin == OriginRestore
+	return origin == OriginImport || origin == OriginRestore
 }
 
 // Hook runs after a change is committed. Errors are logged, not returned:

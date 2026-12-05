@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make the contacts the speed comparison loads into both Nextcloud and
+"""Make the contacts the speed benchmark loads into both the reference server and
 Hearth: N vCard 3.0 cards (default 1000), one in ten with a photo,
 deterministic (same seed, same file), written to the path given.
 

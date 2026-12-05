@@ -66,6 +66,10 @@ def bootstrap(url, password, pg_host=None, pg_password=None):
     if pg_host:
         setup["dataStore"] = {"@type": "PostgreSql", "host": pg_host, "port": 5432, "database": "inbuxa",
                               "authUsername": "inbuxa", "authSecret": {"@type": "Value", "secret": pg_password}}
+        # Its log on stdout, as smoke.py sets it: `docker logs` then has
+        # what the server did (mail-server.sh's fail() shows its tail);
+        # left alone it writes to a file in the throwaway data folder.
+        setup["tracer"] = {"@type": "Stdout", "level": "info", "ansi": False}
     r = j.call("x:Bootstrap/set", {"update": {"singleton": setup}})
     a = r["updated"]["singleton"]
     print(f"{a['username']}:{a['secret']}")

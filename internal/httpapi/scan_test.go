@@ -12,7 +12,7 @@ import (
 
 // The virus scan warns and holds nothing back, through every HTTP route
 // that hands out a file: the files API by path and the zip, WebDAV (the
-// Nextcloud clients' route), a public link's API, listing and WebDAV. A
+// sync apps' route), a public link's API, listing and WebDAV. A
 // file whose check is pending, and a file with a finding, reach everyone
 // who may read it; the finding marks the file in listings and is listed
 // for admins, who ignore it or delete the file (to the trash); its owner
@@ -146,7 +146,7 @@ func TestScanAccessMatrix(t *testing.T) {
 }
 
 // publicDAV is a client of a public link's WebDAV (the token as the
-// user name, Nextcloud's way).
+// user name, as the sync apps send it).
 func publicDAV(e *env, token string) *client {
 	c := e.client()
 	c.origin, c.basic = "", []string{token, ""}

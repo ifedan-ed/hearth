@@ -63,8 +63,8 @@ MOBILE_LIVE_PASSWORD=<its password> npx playwright test --project=iphone-15 --pr
 
 ## The go-live check
 
-web/golive/golive.spec.ts walks a running Hearth as a person moving off
-Nextcloud would, with two temporary accounts, at desktop size (Chromium)
+web/golive/golive.spec.ts walks a running Hearth through what a person
+uses every day, with two temporary accounts, at desktop size (Chromium)
 and on an iPhone (WebKit): Office open, edit, save, reopen; a PDF drawn
 on, saved, reopened; Notes text and ink; Talk messages both ways and a
 call; Photos upload and view; a share from one to the other, versions

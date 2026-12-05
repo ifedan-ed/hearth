@@ -15,10 +15,9 @@ import (
 // Policy says whether a request may leave the process: the one place an
 // importer states what it may send its source. Anything it refuses never
 // reaches the network, whatever code asks, so an importer cannot change
-// the source it copies from (a Nextcloud's files, an Immich library),
-// however it is changed later. Each importer has one (ncimport: reading
-// methods only; Immich: GET and HEAD to the paths it reads, POST to its
-// one search).
+// the source it copies from (an Immich library), however it is changed
+// later. Each importer has one (Immich: GET and HEAD to the paths it
+// reads, POST to its one search).
 type Policy func(method, path string) bool
 
 // ErrWriteMethod is a request the read-only client refused to send.

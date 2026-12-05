@@ -11,7 +11,7 @@ import (
 	"hearth/internal/files"
 )
 
-// serveUpload is Nextcloud's chunked upload, as its clients use it:
+// serveUpload is the sync apps' chunked upload, as they use it:
 //
 //	MKCOL  uploads/<user>/<id>            (Destination: the file; v2)
 //	PUT    uploads/<user>/<id>/<n>        chunk n (v2: 1..10000; older
@@ -79,7 +79,7 @@ func (h *Handler) uploadStart(req *request) error {
 	if _, err := h.files.StartUpload(req.ctx, req.u, req.upload, dest, totalLength(req.r)); err != nil {
 		if errors.Is(err, files.ErrUploadExists) {
 			// MKCOL of a collection that exists (RFC 4918 9.3.1), as
-			// Nextcloud answers a second MKCOL of an upload's folder.
+			// the sync apps expect for a second MKCOL of an upload's folder.
 			return fault.New(405, "exists", "This upload was started already")
 		}
 		return err

@@ -44,7 +44,7 @@ func feedClient(allowPrivate bool) *http.Client {
 }
 
 // feedURLs are the addresses to try: webcal:// is https first, then http
-// (as Apple and Nextcloud do); http(s) is itself.
+// (as Apple's calendar does); http(s) is itself.
 func feedURLs(src string) []string {
 	l := strings.ToLower(src)
 	switch {

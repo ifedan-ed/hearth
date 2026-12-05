@@ -210,7 +210,8 @@ type Request struct {
 	Note          *string
 }
 
-// tokenAlphabet makes 15-character tokens like Nextcloud's.
+// tokenAlphabet makes 15-character tokens with no look-alike characters
+// (no 0, O, 1, l or I), so a link read aloud or typed is not mistaken.
 const tokenAlphabet = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 func newToken() string {

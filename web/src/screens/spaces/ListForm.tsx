@@ -1,4 +1,4 @@
-// A list's form (Nextcloud Forms, merged into lists): the list's name and
+// A list's form (forms are part of lists): the list's name and
 // introduction, the questions the form asks, and its thank-you once sent.
 // Anyone who may add items answers it; with "only their own items" they
 // see just their own answers in the list.

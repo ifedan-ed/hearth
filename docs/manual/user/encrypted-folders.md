@@ -94,7 +94,7 @@ Because the server cannot read the files, these are not available there:
 - search and the Copilot;
 - editing in Office;
 - compressing and extracting archives;
-- the Nextcloud desktop and phone apps.
+- the desktop and phone sync apps.
 
 ## Sharing an end-to-end folder
 

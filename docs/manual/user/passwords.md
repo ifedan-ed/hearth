@@ -164,8 +164,8 @@ Follow the steps in that tab, then return.
 
 In Passwords settings:
 
-- Import reads exports from Nextcloud Passwords (JSON without a
-  password, or CSV) and from Bitwarden (JSON, password-protected JSON,
+- Import reads passwords exports (JSON without a password, or CSV) and
+  exports from Bitwarden (JSON, password-protected JSON,
   JSON encrypted for the same account, or CSV). Choose the file, give its
   password if it has one, and select Import.
 - Export writes your vault in Bitwarden's JSON format, With a password

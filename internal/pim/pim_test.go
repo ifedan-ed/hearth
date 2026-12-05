@@ -74,7 +74,7 @@ func card(uid, fn, mail string) []byte {
 	return []byte("BEGIN:VCARD\r\nVERSION:4.0\r\nUID:" + uid + "\r\nFN:" + fn + "\r\nEMAIL:" + mail + "\r\nTEL:+49 151 2345\r\nEND:VCARD\r\n")
 }
 
-// Every account starts with a calendar and an address book at Nextcloud's
+// Every account starts with a calendar and an address book at the usual
 // addresses; the last of each cannot be deleted.
 func TestDefaults(t *testing.T) {
 	e := newEnv(t)

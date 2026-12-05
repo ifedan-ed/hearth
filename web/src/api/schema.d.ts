@@ -4343,7 +4343,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The board in Nextcloud Deck's JSON export format */
+        /** The board in Deck's JSON export format */
         get: operations["deck-board-export"];
         put?: never;
         post?: never;
@@ -4639,7 +4639,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Bring boards in from a Nextcloud Deck export (JSON) */
+        /** Bring boards in from a Deck export (JSON) */
         post: operations["deck-import"];
         delete?: never;
         options?: never;
@@ -7339,7 +7339,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Import a folder of Markdown notes from your Files (Nextcloud Notes) into a new notebook */
+        /** Import a folder of Markdown notes from your Files into a new notebook */
         post: operations["notes-import-folder"];
         delete?: never;
         options?: never;

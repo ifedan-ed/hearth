@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { encryptText, newSymKey, type Argon2 } from './crypto'
 import { blankItem, HIDDEN, LOGIN, NOTE, TEXT } from './model'
-import { bitwardenCsv, csv, exportPlain, exportProtected, NeedPassword, nextcloudCsv, nextcloudJson, parseImport } from './transfer'
+import { bitwardenCsv, csv, exportPlain, exportProtected, NeedPassword, passwordsAppCsv, passwordsAppJson, parseImport } from './transfer'
 
 const noArgon2: Argon2 = async () => {
   throw new Error('not used')
@@ -17,7 +17,7 @@ describe('CSV', () => {
   })
 })
 
-describe('Nextcloud Passwords', () => {
+describe('Passwords app exports', () => {
   const json = JSON.stringify({
     version: 3, encrypted: false,
     folders: [{ id: 'a', label: 'Fake bank', parent: '00000000-0000-0000-0000-000000000000' }, { id: 'b', label: 'Cards', parent: 'a' }],
@@ -26,7 +26,7 @@ describe('Nextcloud Passwords', () => {
       customFields: [{ label: 'Answer', type: 'secret', value: 'x' }, { label: 'Mail', type: 'email', value: 'a@b.test' }] }],
   })
   it('reads the JSON export: folders as paths, tags and custom fields', () => {
-    const p = nextcloudJson(json)
+    const p = passwordsAppJson(json)
     expect(p.folders).toEqual(['Fake bank/Cards'])
     const it = p.items[0]
     expect(it).toMatchObject({ name: 'Fake bank login', notes: 'n', favorite: true, type: LOGIN })
@@ -38,12 +38,12 @@ describe('Nextcloud Passwords', () => {
     ])
   })
   it('refuses an encrypted export, saying what to do', () => {
-    expect(() => nextcloudJson('{"version":3,"encrypted":true,"passwords":"x"}')).toThrow(/without a password/)
+    expect(() => passwordsAppJson('{"version":3,"encrypted":true,"passwords":"x"}')).toThrow(/without a password/)
   })
   it('reads the predefined CSV', () => {
     const text = '"Label","Username","Password","Notes","Url","Custom Fields","Folder Label","Tag Labels","Favorite","Edited","Id","Revision","Folder Id"\n' +
       '"Fake forum","ada","p2","line 1\nline 2","https://forum.example.test","PIN, secret: 9999\nColour, text: blue","Fake bank","a, b","true","x","y","z","w"\n'
-    const p = nextcloudCsv(text)
+    const p = passwordsAppCsv(text)
     expect(p.folders).toEqual(['Fake bank'])
     expect(p.items[0]).toMatchObject({ name: 'Fake forum', notes: 'line 1\nline 2', favorite: true })
     expect(p.items[0].fields).toEqual([
@@ -100,6 +100,6 @@ describe('Bitwarden', () => {
   })
 
   it('tells what it is not', async () => {
-    await expect(parseImport('x.csv', 'a,b\n1,2\n', open)).rejects.toThrow(/not a Bitwarden or Nextcloud/)
+    await expect(parseImport('x.csv', 'a,b\n1,2\n', open)).rejects.toThrow(/not a Bitwarden or Passwords export/)
   })
 })

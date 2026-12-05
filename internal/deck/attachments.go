@@ -17,8 +17,7 @@ import (
 // file where it is (no copy, no download and upload): the card holds its
 // id and who attached it, and a board member opens it as that person
 // could, for as long as that person still can. Uploading from the device
-// puts the file in the uploader's Files (/Deck/<board>/) and attaches it,
-// as Nextcloud's Deck does.
+// puts the file in the uploader's Files (/Deck/<board>/) and attaches it.
 
 // uploadsRoot is the folder in each person's Files that holds what they
 // upload to cards.

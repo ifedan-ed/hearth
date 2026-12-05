@@ -1,4 +1,4 @@
-// Deck, as Nextcloud's Deck lays it out inside Hearth's frame: the boards
+// Deck inside Hearth's frame: the boards
 // in the left navigation (Upcoming cards, All boards with each board,
 // Archived boards, Shared with you, Deleted boards with undo), the open
 // board's stacks as columns in the content, and a card's or the board's

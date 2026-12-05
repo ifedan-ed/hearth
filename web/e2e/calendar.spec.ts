@@ -187,7 +187,7 @@ test('the calendar', async ({ page, baseURL }, info) => {
   await scope.getByRole('button', { name: 'This event' }).click()
   await expect(page.getByRole('button', { name: /^Standup \(planning\),/ })).toHaveCount(1)
 
-  // Month, agenda, day by keyboard (Nextcloud's keys).
+  // Month, agenda, day by keyboard (m, a, d).
   await page.locator('body').press('m')
   await expect(page.locator('.mv')).toBeVisible()
   await shot(page, info, '94-calendar-month')

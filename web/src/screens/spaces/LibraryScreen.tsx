@@ -1,4 +1,4 @@
-// A document library, as SharePoint's in the Nextcloud frame: the folder's
+// A document library, as SharePoint's, in Hearth's frame: the folder's
 // files through one of the library's views (columns, filters, sort,
 // grouping), with upload, new folder, columns, views, alerts and the
 // library's settings; a file's sidebar holds its properties, check-out and

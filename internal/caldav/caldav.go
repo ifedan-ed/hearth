@@ -1,8 +1,9 @@
 // Package caldav is Hearth's CalDAV (RFC 4791) and CardDAV (RFC 6352)
 // server, with sync-collection (RFC 6578), scheduling's inbox and outbox
 // (RFC 6638), extended MKCOL (RFC 5689) and the read side of WebDAV ACL
-// (RFC 3744). It answers at Nextcloud's addresses, so a phone, Thunderbird
-// or DAVx5 set up against Nextcloud keeps working when pointed at Hearth:
+// (RFC 3744). It answers at the addresses the sync apps and DAV clients
+// look for (/remote.php/dav/...), so a phone, Thunderbird or DAVx5 finds
+// its calendars and address books there:
 //
 //	/remote.php/dav/                                  the root
 //	/remote.php/dav/principals/users/<user>/          a person
@@ -207,7 +208,7 @@ var (
 )
 
 // sharedMark joins a collection's uri and its owner in a sharee's home,
-// as Nextcloud names them.
+// in the form CalDAV clients already know ("<uri>_shared_by_<owner>").
 const sharedMark = "_shared_by_"
 
 // segments splits a path below Base, unescaped.
@@ -402,8 +403,8 @@ func (h *Handler) groupNamed(ctx context.Context, n string) (int64, string, erro
 	return 0, "", errNotHere
 }
 
-// fail answers an error: the status, and the Sabre-style body Nextcloud's
-// clients read (or the RFC precondition element when there is one).
+// fail answers an error: the status, and the Sabre-style body the sync apps
+// read (or the RFC precondition element when there is one).
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var pe *precondition
 	if errors.As(err, &pe) {

@@ -163,7 +163,7 @@
   :root { --dvh: 1dvh; }
 }
 
-/* Dark: Nextcloud's dark theme values. Written twice (the system's
+/* Dark: the dark theme's values. Written twice (the system's
    preference, and the person's own choice in Appearance) because CSS
    cannot share one block. */
 @media (prefers-color-scheme: dark) {
@@ -507,7 +507,7 @@ select { width: auto; padding-right: 28px; }
 .app-sidebar-body { flex: 1; padding: 12px; display: flex; flex-direction: column; gap: 16px; }
 
 /* ------------------------------------------------------------- pages -- */
-/* A page inside a frame (settings, admin, teams): Nextcloud's settings
+/* A page inside a frame (settings, admin, teams): a settings
    column, about 900px wide. Named app-page, not page: pdf.js gives each
    of its PDF pages the class "page", and this column's max-width and
    padding once shrank those drawings under their text and form layers. */
@@ -533,7 +533,7 @@ select { width: auto; padding-right: 28px; }
 .plain-list a { display: inline-flex; align-items: center; gap: 10px; }
 .plain-list a:hover { color: var(--accent); }
 
-/* A list of rows (users, teams, sessions): Nextcloud's list rows, no box. */
+/* A list of rows (users, teams, sessions): plain rows, no box. */
 .list { list-style: none; margin: 0; padding: 0; }
 .list > li { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 10px; border-bottom: 1px solid var(--border); min-height: 56px; border-radius: 0; }
 .list > li:hover { background: var(--surface-2); }
@@ -582,7 +582,7 @@ span.list-main { cursor: default; }
 .side-panel[data-minimised] { visibility: hidden; }
 
 /* ------------------------------------------------- narrow and phone -- */
-/* Below 1024px (Nextcloud's breakpoint) the navigation slides in over the
+/* Below 1024px the navigation slides in over the
    content and the sidebar covers the content. */
 @media (max-width: 1023px) {
   .shell.with-panel .shell-body { margin-right: 0; }
@@ -643,7 +643,7 @@ span.list-main { cursor: default; }
    narrow desktop window keeps its desktop density. Nothing here changes
    a screen used with a mouse. */
 @media (pointer: coarse) {
-  /* 44px targets: Nextcloud's 34px rows and buttons grow to Apple's and
+  /* 44px targets: the 34px rows and buttons grow to Apple's and
      Google's minimum. min-height and min-width only ever enlarge (and do
      nothing to a link inside a sentence, which is inline). */
   :root { --click: 44px; }

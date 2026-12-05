@@ -1,7 +1,7 @@
 // Package personal is personal backups (Settings, Backups): each person
 // copies all of their files, or folders they choose, to storage of their
 // own (S3 and compatible such as Backblaze B2, Scaleway or MinIO; WebDAV;
-// Nextcloud; SFTP; Google Drive; OneDrive), for their own peace of mind.
+// another Hearth or compatible server; SFTP; Google Drive; OneDrive), for their own peace of mind.
 //
 // The copies are plain files the person browses at their target, laid
 // out as in Hearth; there is no restore through Hearth. With an age public
@@ -90,7 +90,7 @@ func New(d Deps) *Service {
 // The kinds a person may back up to: storage that is theirs elsewhere.
 // Not a folder on the server (that is the server's, not theirs), not SMB
 // or FTP (not reachable from outside a network, or unencrypted).
-var allowedKinds = []string{"s3", "webdav", "nextcloud", "sftp", "gdrive", "onedrive"}
+var allowedKinds = []string{"s3", "webdav", external.KindFileServer, "sftp", "gdrive", "onedrive"}
 
 // Kinds lists the kinds with their fields (the read-only switch, which
 // means nothing for a backup, left out).

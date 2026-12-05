@@ -350,7 +350,7 @@ func TestF9(t *testing.T) {
 // stored hash is the SHA-256 of what a read returns. The doors are the
 // files service's calls the HTTP layers make: Write is WebDAV's PUT, the
 // web app's upload and editors, Office's save (internal/office, wopi.go)
-// and the PDF tools'; FinishUpload is the chunked upload (Nextcloud's v2
+// and the PDF tools'; FinishUpload is the chunked upload (the sync apps' v2
 // and the web app's); Copy, RestoreVersion and RestoreTrash are their own.
 // The sync API's own doors come with its HTTP layer.
 func TestB1(t *testing.T) {

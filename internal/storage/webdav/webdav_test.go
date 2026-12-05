@@ -64,20 +64,21 @@ func TestContract(t *testing.T) {
 	})
 }
 
-// TestNextcloud runs the contract against a real Nextcloud server's files:
-// TEST_NEXTCLOUD_URL (the nextcloud image in scripts/test-external.sh).
-func TestNextcloud(t *testing.T) {
-	u := os.Getenv("TEST_NEXTCLOUD_URL")
+// TestReferenceServer runs the contract against a real compatible
+// server's files: TEST_REFERENCE_URL (the reference server that
+// scripts/test-external.sh starts).
+func TestReferenceServer(t *testing.T) {
+	u := os.Getenv("TEST_REFERENCE_URL")
 	if u == "" {
-		t.Skip("TEST_NEXTCLOUD_URL not set: run scripts/test-external.sh (needs a real Nextcloud)")
+		t.Skip("TEST_REFERENCE_URL not set: run scripts/test-external.sh (it starts the reference server)")
 	}
-	user, pass := os.Getenv("TEST_NEXTCLOUD_USER"), os.Getenv("TEST_NEXTCLOUD_PASSWORD")
-	base, err := NewNextcloud(u, user, pass, "", false, nil)
+	user, pass := os.Getenv("TEST_REFERENCE_USER"), os.Getenv("TEST_REFERENCE_PASSWORD")
+	base, err := NewFileServer(u, user, pass, "", false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	storagetest.Run(t, func(t *testing.T) storage.Backend {
-		return fresh(t, base, func(dir string) (*Backend, error) { return NewNextcloud(u, user, pass, dir, false, nil) })
+		return fresh(t, base, func(dir string) (*Backend, error) { return NewFileServer(u, user, pass, dir, false, nil) })
 	})
 }
 
@@ -105,7 +106,7 @@ func TestURLEscaping(t *testing.T) {
 	if got := b.ops.url("a #?/b%", false); got != "https://h/dav/my%20files/a%20%23%3F/b%25" {
 		t.Fatal(got)
 	}
-	n, _ := NewNextcloud("https://cloud.example.com/", "dan vics", "x", "Photos/2026", false, nil)
+	n, _ := NewFileServer("https://cloud.example.com/", "dan vics", "x", "Photos/2026", false, nil)
 	if got := n.ops.base.String(); got != "https://cloud.example.com/remote.php/dav/files/dan%20vics/Photos/2026/" {
 		t.Fatal(got)
 	}

@@ -27,7 +27,7 @@ type KindReport struct {
 	// is applied to the file that is there.
 	Present      int   `json:"present,omitempty"`
 	PresentBytes int64 `json:"presentBytes,omitempty"`
-	// Bytes copied (in a dry run: to copy). Nextcloud's files count their
+	// Bytes copied (in a dry run: to copy). A server's files count their
 	// earlier versions too, except in a dry run, which does not list
 	// versions.
 	Bytes   int64   `json:"bytes"`
@@ -97,7 +97,7 @@ type Listed struct {
 }
 
 // Report is the part of a run's account every importer has. Importers
-// embed it and add their own (Nextcloud's folders, Immich's counts).
+// embed it and add their own (a server's folders, Immich's counts).
 type Report struct {
 	Source string    `json:"source"`
 	User   string    `json:"user"`

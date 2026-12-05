@@ -5,7 +5,7 @@
 // Signatures, Picture, PDF; shell/modules.ts, fileActions.details).
 //
 // Each section is a header that opens and closes in place, as the details
-// panes of Dropbox and OneDrive work, instead of Nextcloud's row of six or
+// panes of Dropbox and OneDrive work, instead of a row of six or
 // more icon tabs squeezed into the sidebar's width (docs/design.md,
 // "Details pane"): every name stays readable at any width, several can be
 // open at once, and a closed section costs nothing, because its code and

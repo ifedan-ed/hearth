@@ -16,7 +16,7 @@ type Crypt = Schemas['Crypt']
 const enc = encodeURIComponent
 
 // What an end-to-end folder cannot do, said plainly wherever one is.
-export const E2EE_LIMITS = 'Not available in end-to-end folders: server previews, search, the Copilot, Office editing and the Nextcloud desktop and phone apps.'
+export const E2EE_LIMITS = 'Not available in end-to-end folders: server previews, search, the Copilot, Office editing and the desktop and phone sync apps.'
 
 // EncryptionSection is the Encryption section of a folder's details.
 export function EncryptionSection({ item, onChanged }: { item: Item; onChanged: () => void }) {

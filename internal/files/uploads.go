@@ -18,8 +18,8 @@ import (
 	"hearth/internal/storage"
 )
 
-// Uploads in chunks, resumable: the web app and Nextcloud's chunked upload
-// (v2) both use these. Chunks wait in the primary store under
+// Uploads in chunks, resumable: the web app and the sync apps'
+// chunked upload (v2) both use these. Chunks wait in the primary store under
 // uploads/<user>/<id>/ until the upload is finished, when they are joined,
 // streamed, into the target through Write (so versions, quota and the
 // virus scan apply once, to the whole file). A dropped connection loses
@@ -62,7 +62,7 @@ import (
 // UploadTTL is how long an unfinished upload is kept.
 const UploadTTL = 24 * time.Hour
 
-// MaxChunks bounds the chunks of one upload (Nextcloud's limit).
+// MaxChunks bounds the chunks of one upload (the sync apps' limit).
 const MaxChunks = 10000
 
 // Upload is one upload in progress.
@@ -131,7 +131,7 @@ func recOf(c storage.Info) (h chunkRec, ok bool) {
 	return chunkRec{n: n, off: off, size: size, placed: true, in: f[3]}, true
 }
 
-// validUploadID accepts the ids clients make (Nextcloud: up to 64 letters,
+// validUploadID accepts the ids clients make (the sync apps': up to 64 letters,
 // digits, - and _).
 func validUploadID(id string) bool {
 	if id == "" || len(id) > 64 {
@@ -155,7 +155,7 @@ type upload struct {
 }
 
 // StartUpload begins an upload with a client's id. dest and size may be
-// empty and -1 (Nextcloud names them only at the end).
+// empty and -1 (the sync apps name them only at the end).
 func (s *Service) StartUpload(ctx context.Context, u User, id, dest string, size int64) (Upload, error) {
 	return s.startUpload(ctx, u, id, dest, size, false)
 }
@@ -366,7 +366,7 @@ func (s *Service) PutChunk(ctx context.Context, u User, id string, n int, r io.R
 	return s.putChunk(ctx, u, id, n, r, size)
 }
 
-// PutChunkAt stores a chunk named by its byte offset (Nextcloud's older
+// PutChunkAt stores a chunk named by its byte offset (the older
 // chunked upload names chunks so); the chunks are joined in offset order.
 func (s *Service) PutChunkAt(ctx context.Context, u User, id string, offset int64, r io.Reader, size int64) error {
 	if offset < 0 {

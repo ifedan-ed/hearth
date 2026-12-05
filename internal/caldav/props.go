@@ -2,7 +2,7 @@ package caldav
 
 // Properties: what PROPFIND and the reports say about each kind of
 // resource. Every value is computed from the store; nothing is kept per
-// property (unknown ones answer 404, as Nextcloud's do for calendars).
+// property (unknown ones answer 404).
 
 import (
 	"fmt"
@@ -108,7 +108,8 @@ func (h *Handler) propsOf(req *request, t target, want []name) response {
 	return response{href: t.href, stats: []propstat{{200, ok}, {404, missing}}}
 }
 
-// syncTokenOf is a collection's sync token as Nextcloud writes it.
+// syncTokenOf is a collection's sync token, in the sabre.io form clients
+// already hold.
 func syncTokenOf(n int64) string { return "http://sabre.io/ns/sync/" + strconv.FormatInt(n, 10) }
 
 // parseSyncToken reads one back (any prefix; the number is what counts).
@@ -536,8 +537,8 @@ func (h *Handler) objectValue(req *request, t target, n name) (string, bool) {
 	return "", false
 }
 
-// inviteValue lists who a collection is shared with, in Nextcloud's
-// (oc:invite) or CalendarServer's (cs:invite) form. Owners only.
+// inviteValue lists who a collection is shared with, in the
+// oc:invite or CalendarServer's (cs:invite) form. Owners only.
 func (h *Handler) inviteValue(req *request, t target, n name) (string, bool) {
 	if !t.coll.Owned {
 		return el(n, ""), true

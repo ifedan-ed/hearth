@@ -1,6 +1,6 @@
 // Package webdav is the storage backend on a WebDAV server: any WebDAV
-// share, and (through NewNextcloud) a folder of another Nextcloud or
-// Hearth, which serve their files over WebDAV at
+// share, and (through NewFileServer) a folder of another Hearth or a
+// server compatible with the sync apps, which serve files over WebDAV at
 // /remote.php/dav/files/<user>/.
 //
 // A small client of its own over net/http: PROPFIND (Depth 0 and 1), GET
@@ -94,10 +94,10 @@ func New(cfg Config) (*Backend, error) {
 	return &Backend{Backend: treefs.New(o, storage.Caps{NativeRename: true, RangeReads: true}), ops: o}, nil
 }
 
-// NewNextcloud mounts folder root of user's files on a Nextcloud or Hearth
-// server at serverURL (https://cloud.example.com), signing in with an app
+// NewFileServer mounts folder root of user's files on a Hearth or
+// compatible server at serverURL (https://cloud.example.com), signing in with an app
 // password. dialer is Config.Dialer (nil: the system's).
-func NewNextcloud(serverURL, user, appPassword, root string, insecureTLS bool, dialer *net.Dialer) (*Backend, error) {
+func NewFileServer(serverURL, user, appPassword, root string, insecureTLS bool, dialer *net.Dialer) (*Backend, error) {
 	u := strings.TrimRight(serverURL, "/") + "/remote.php/dav/files/" + url.PathEscape(user) + "/"
 	for _, part := range strings.Split(strings.Trim(root, "/"), "/") {
 		if part != "" {

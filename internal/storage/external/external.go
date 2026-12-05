@@ -1,6 +1,6 @@
 // Package external turns an external storage mount's settings into a
 // storage.Backend: the one place that knows every kind (a server folder,
-// S3, SMB, SFTP, FTP, WebDAV, another Nextcloud or Hearth, Google Drive,
+// S3, SMB, SFTP, FTP, WebDAV, another Hearth or compatible server, Google Drive,
 // OneDrive, Dropbox) and what each needs.
 //
 // A mount is stored as a Config: its Kind, its plain Params (host, share,
@@ -85,6 +85,13 @@ var oauthParams = []Param{
 	{Name: "refresh_token", Label: "Connection", Type: Password, Secret: true},
 }
 
+// KindFileServer is the kind for a folder on another Hearth or a server
+// compatible with the desktop and phone sync apps (WebDAV at
+// /remote.php/dav/files/<user>/, with an app password). Its value is
+// stored in every mount and personal backup of the kind, so it never
+// changes.
+const KindFileServer = "nextcloud"
+
 var kinds = []Kind{
 	{Name: "local", Label: "Server folder", Params: []Param{p("path", "Folder on the server", Text, true)}},
 	{Name: "s3", Label: "Amazon S3 or compatible", Params: []Param{
@@ -107,7 +114,7 @@ var kinds = []Kind{
 	{Name: "webdav", Label: "WebDAV", Params: []Param{
 		p("url", "Address", Text, true), p("username", "Username", Text, false), p("password", "Password", Password, false),
 		p("insecure_tls", "Accept any certificate", Bool, false)}},
-	{Name: "nextcloud", Label: "Nextcloud or Hearth", Params: []Param{
+	{Name: KindFileServer, Label: "Hearth or compatible server", Params: []Param{
 		p("url", "Server address", Text, true), p("username", "Username", Text, true),
 		p("app_password", "App password", Password, true), p("root", "Folder", Text, false),
 		p("insecure_tls", "Accept any certificate", Bool, false)}},
@@ -152,7 +159,7 @@ type Options struct {
 	// refresh token), sealed, for the mount being opened.
 	SaveSecret func(name, value string) error
 	// Dialer, when set, makes every connection to a server the mount
-	// names (S3, SMB, SFTP, FTP, WebDAV, Nextcloud): OwnDialer for
+	// names (S3, SMB, SFTP, FTP, WebDAV, a file server): OwnDialer for
 	// storage a person set up for themselves. Nil is the system's dialer,
 	// which reaches the local network too: the admins' mounts. The cloud
 	// drives call their provider's fixed addresses and do not use it.
@@ -319,8 +326,8 @@ func build(ctx context.Context, c Config, opts Options) (storage.Backend, error)
 	case "webdav":
 		return webdav.New(webdav.Config{URL: c.get("url"), Username: c.get("username"), Password: c.get("password"),
 			InsecureTLS: c.flag("insecure_tls"), Dialer: opts.Dialer})
-	case "nextcloud":
-		return webdav.NewNextcloud(c.get("url"), c.get("username"), c.get("app_password"), c.get("root"), c.flag("insecure_tls"), opts.Dialer)
+	case KindFileServer:
+		return webdav.NewFileServer(c.get("url"), c.get("username"), c.get("app_password"), c.get("root"), c.flag("insecure_tls"), opts.Dialer)
 	case "gdrive":
 		return gdrive.New(ctx, gdrive.Config{OAuth: oauth(), Root: c.get("root")})
 	case "onedrive":

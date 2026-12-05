@@ -1,11 +1,12 @@
-// Package ncapi answers the Nextcloud addresses its desktop and phone apps
-// call besides WebDAV, in the shapes they parse: the server status, the
+// Package ocs answers the addresses the desktop and phone sync apps call
+// besides WebDAV (the OCS API, status.php, the login flow), in the shapes
+// they parse: the server status, the
 // capabilities, the signed-in person, the login flow that hands a device
 // its own app password, notifications and avatars.
 //
 // Only what the apps need to sync files is here. The sharing API
 // (/ocs/v*.php/apps/files_sharing/...) is internal/shares'.
-package ncapi
+package ocs
 
 import (
 	"encoding/json"
@@ -23,9 +24,10 @@ import (
 	"hearth/internal/users"
 )
 
-// Version is the Nextcloud version Hearth answers as: current enough that
-// the apps use chunked upload v2 and the login flow v2, and accept the
-// server.
+// Version is the server version Hearth reports in status.php and the
+// capabilities: the sync apps read it to choose their protocol, and this
+// one is current enough that they use chunked upload v2 and the login
+// flow v2, and accept the server.
 const (
 	Version       = "29.0.0.0"
 	VersionString = "29.0.0"
@@ -90,8 +92,8 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 		mux.HandleFunc("GET "+prefix+"/avatar/{user}/{size}", h.avatar)
 	}
 	mux.HandleFunc("GET /login/v2/flow.css", h.flowStyle)
-	// CalDAV and CardDAV discovery (RFC 6764): the DAV root, as Nextcloud
-	// answers, for every method (clients PROPFIND it).
+	// CalDAV and CardDAV discovery (RFC 6764): a redirect to the DAV root
+	// for every method (clients PROPFIND it).
 	toDAV := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Location", "/remote.php/dav/")
 		w.WriteHeader(http.StatusMovedPermanently)
@@ -243,7 +245,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// writeXML writes the OCS envelope as XML, Nextcloud's default format.
+// writeXML writes the OCS envelope as XML, the format the API answers
+// in unless a client asks for JSON.
 func writeXML(w http.ResponseWriter, status int, meta map[string]any, data any) {
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	w.WriteHeader(status)

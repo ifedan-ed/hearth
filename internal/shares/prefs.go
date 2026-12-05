@@ -8,7 +8,7 @@ import (
 )
 
 // ShareSettings is how a person takes what others share with them (Settings,
-// Files). By default a share is in their files at once, as in Nextcloud;
+// Files). By default a share is in their files at once;
 // AddManually keeps each one under Files' Shared until they choose Add to
 // My files.
 type ShareSettings struct {

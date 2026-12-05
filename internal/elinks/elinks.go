@@ -20,7 +20,7 @@
 // older links in the statement that stores it (files.PutE2EEMetadata).
 //
 // This is not a share (internal/shares): a share's token also opens
-// WebDAV, the Nextcloud apps' public paths and server previews, none of
+// WebDAV, the sync apps' public paths and server previews, none of
 // which can or should serve these bytes.
 package elinks
 

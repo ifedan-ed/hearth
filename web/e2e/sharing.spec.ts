@@ -109,7 +109,7 @@ test('sharing a folder', async ({ page, browser, baseURL }, info) => {
   const internal = (await sharing.getByLabel('Internal link').textContent())!
   expect(internal).toMatch(/\/files\/id\/\d+$/)
 
-  // Felix: in his files at once, as in Nextcloud, and listed under
+  // Felix: in his files at once, and listed under
   // Shared with its place, nothing to add.
   const other = await browser.newContext()
   const fp = await other.newPage()

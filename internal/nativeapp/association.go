@@ -26,23 +26,23 @@ import (
 // /mail?open=...) stay in the browser.
 //
 // Excluded, and named first because Apple reads the components in order
-// and the first match decides: the API, WebDAV and Nextcloud's
+// and the first match decides: the API, WebDAV and the sync apps'
 // addresses; admin; Office's editor (the app opens it in a web view);
 // the web's sign-in link (/signin/..., from a sign-in begun in a
-// browser, which completes there); Connect a device and Nextcloud's
+// browser, which completes there); Connect a device and the sync apps'
 // login flow (they finish in the browser the desktop client opened); a
 // signer's link and the public pages (/sign/..., /p/...), which are for
 // people without an account.
 var linkPaths = []map[string]any{
 	{"/": "/api/*", "exclude": true, "comment": "the API"},
 	{"/": "/dav/*", "exclude": true, "comment": "WebDAV"},
-	{"/": "/remote.php/*", "exclude": true, "comment": "Nextcloud's WebDAV"},
-	{"/": "/index.php/*", "exclude": true, "comment": "Nextcloud's addresses"},
+	{"/": "/remote.php/*", "exclude": true, "comment": "WebDAV at the sync apps' address"},
+	{"/": "/index.php/*", "exclude": true, "comment": "the sync apps' addresses"},
 	{"/": "/admin*", "exclude": true, "comment": "administration"},
 	{"/": "/office/*", "exclude": true, "comment": "Office's editor, opened in a web view"},
 	{"/": "/signin/*", "exclude": true, "comment": "a sign-in link of a sign-in begun on the web"},
 	{"/": "/connect/*", "exclude": true, "comment": "connecting a sync device, in its browser"},
-	{"/": "/login/*", "exclude": true, "comment": "Nextcloud's login flow, in its browser"},
+	{"/": "/login/*", "exclude": true, "comment": "the sync apps' login flow, in its browser"},
 	{"/": "/sign/*", "exclude": true, "comment": "a signer's link"},
 	{"/": "/p/*", "exclude": true, "comment": "public booking, poll and calendar pages"},
 	{"/": "/s/*", "comment": "a public link"},

@@ -3,7 +3,7 @@
 //   - Bitwarden's JSON export: plain, encrypted with the account's key,
 //     or password-protected (bitwarden.com/help/encrypted-export);
 //   - Bitwarden's CSV (bitwarden.com/help/condition-bitwarden-import);
-//   - Nextcloud Passwords' JSON export (version 3, unencrypted) and its
+//   - the Passwords app's JSON export (version 3, unencrypted) and its
 //     "predefined CSV" (Label, Username, Password, Notes, Url, Custom
 //     fields, Folder, Tags, Favorite, ...).
 // Exports: Bitwarden's JSON, plain or password-protected.
@@ -198,24 +198,24 @@ function fieldLines(s: string, sep: string): Field[] {
   })
 }
 
-// ---------------------------------------------- Nextcloud Passwords --
+// ---------------------------------------------- the Passwords app --
 
-type NcPassword = {
+type AppPassword = {
   label?: string; username?: string; password?: string; notes?: string; url?: string; folder?: string; favorite?: boolean; tags?: string[]
   customFields?: { label?: string; type?: string; value?: string }[] | string
 }
-type NcFile = { version?: number; encrypted?: boolean; passwords?: NcPassword[]; folders?: { id: string; label: string; parent?: string }[]; tags?: { id: string; label: string }[] }
+type AppFile = { version?: number; encrypted?: boolean; passwords?: AppPassword[]; folders?: { id: string; label: string; parent?: string }[]; tags?: { id: string; label: string }[] }
 
-// Nextcloud Passwords' root folder id.
-const NC_ROOT = '00000000-0000-0000-0000-000000000000'
+// The Passwords app's root folder id.
+const APP_ROOT = '00000000-0000-0000-0000-000000000000'
 
-// ncField maps one of its custom fields: secrets stay hidden; e-mail, web
+// appField maps one of its custom fields: secrets stay hidden; e-mail, web
 // address, file and data fields are text.
-function ncField(f: { label?: string; type?: string; value?: string }): Field {
+function appField(f: { label?: string; type?: string; value?: string }): Field {
   return { name: f.label ?? '', value: String(f.value ?? ''), type: f.type === 'secret' ? HIDDEN : TEXT, linkedId: null }
 }
 
-function ncItem(p: NcPassword, tagNames: string[], fields: Field[]): Item {
+function appItem(p: AppPassword, tagNames: string[], fields: Field[]): Item {
   const it = blankItem(LOGIN)
   it.name = p.label || p.url || '(no name)'
   it.notes = p.notes ?? ''
@@ -229,13 +229,13 @@ function ncItem(p: NcPassword, tagNames: string[], fields: Field[]): Item {
   return it
 }
 
-export function nextcloudJson(text: string): Parsed {
-  const f = JSON.parse(text) as NcFile
-  if (f.encrypted) throw new BwError('Export from Nextcloud Passwords without a password, then import that file')
+export function passwordsAppJson(text: string): Parsed {
+  const f = JSON.parse(text) as AppFile
+  if (f.encrypted) throw new BwError('Export from the Passwords app without a password, then import that file')
   const folders = new Map((f.folders ?? []).map((x) => [x.id, x]))
   // A folder's path, "Parent/Child", as Bitwarden nests folders by name.
   const path = (id: string | undefined, depth = 0): string | null => {
-    const x = id && id !== NC_ROOT ? folders.get(id) : undefined
+    const x = id && id !== APP_ROOT ? folders.get(id) : undefined
     if (!x || depth > 20) return null
     const up = path(x.parent, depth + 1)
     return up ? `${up}/${x.label}` : x.label
@@ -243,27 +243,27 @@ export function nextcloudJson(text: string): Parsed {
   const tags = new Map((f.tags ?? []).map((t) => [t.id, t.label]))
   const items: Item[] = [], names: (string | null)[] = []
   for (const p of f.passwords ?? []) {
-    const fields = Array.isArray(p.customFields) ? p.customFields.filter((c) => c.type !== 'data' || c.value).map(ncField) : []
-    items.push(ncItem(p, (p.tags ?? []).map((t) => tags.get(t) ?? '').filter(Boolean), fields))
+    const fields = Array.isArray(p.customFields) ? p.customFields.filter((c) => c.type !== 'data' || c.value).map(appField) : []
+    items.push(appItem(p, (p.tags ?? []).map((t) => tags.get(t) ?? '').filter(Boolean), fields))
     names.push(path(p.folder))
   }
-  return { items, folders: names, format: 'Nextcloud Passwords (JSON)' }
+  return { items, folders: names, format: 'Passwords export (JSON)' }
 }
 
-export function nextcloudCsv(text: string): Parsed {
+export function passwordsAppCsv(text: string): Parsed {
   const recs = records(csv(text))
   const items: Item[] = [], names: (string | null)[] = []
   for (const r of recs) {
     // Custom fields: one per line, "label, type: value".
     const fields = (r.customfields ?? '').split(/\r?\n/).filter((l) => l.trim()).map((l) => {
       const m = /^(.*?), (\w+): (.*)$/.exec(l)
-      return m ? ncField({ label: m[1], type: m[2], value: m[3] }) : ncField({ label: l, value: '' })
+      return m ? appField({ label: m[1], type: m[2], value: m[3] }) : appField({ label: l, value: '' })
     })
     const tagNames = (r.taglabels ?? r.tags ?? '').split(',').map((t) => t.trim()).filter(Boolean)
-    items.push(ncItem({ label: r.label, username: r.username, password: r.password, notes: r.notes, url: r.url, favorite: truthy(r.favorite) }, tagNames, fields))
+    items.push(appItem({ label: r.label, username: r.username, password: r.password, notes: r.notes, url: r.url, favorite: truthy(r.favorite) }, tagNames, fields))
     names.push((r.folderlabel ?? r.folder ?? '').trim() || null)
   }
-  return { items, folders: names, format: 'Nextcloud Passwords (CSV)' }
+  return { items, folders: names, format: 'Passwords export (CSV)' }
 }
 
 // parseImport reads a file in whichever of the formats it is.
@@ -271,14 +271,14 @@ export async function parseImport(name: string, text: string, open: Opener): Pro
   const t = text.replace(/^﻿/, '').trimStart()
   if (t.startsWith('{')) {
     const f = JSON.parse(t) as Record<string, unknown>
-    if ('passwords' in f || ('version' in f && !('items' in f))) return nextcloudJson(t)
+    if ('passwords' in f || ('version' in f && !('items' in f))) return passwordsAppJson(t)
     if ('items' in f || 'encrypted' in f) return bitwardenJson(t, open)
-    throw new BwError('Not a Bitwarden or Nextcloud Passwords export')
+    throw new BwError('Not a Bitwarden or Passwords export')
   }
   const head = (csv(t.split(/\r?\n/, 1)[0])[0] ?? []).map((h) => h.toLowerCase().replace(/[\s_-]/g, ''))
   if (head.includes('loginusername') || head.includes('loginpassword')) return bitwardenCsv(t)
-  if (head.includes('label') && head.includes('password')) return nextcloudCsv(t)
-  throw new BwError(`${name}: not a Bitwarden or Nextcloud Passwords export`)
+  if (head.includes('label') && head.includes('password')) return passwordsAppCsv(t)
+  throw new BwError(`${name}: not a Bitwarden or Passwords export`)
 }
 
 // -------------------------------------------------------------- export --

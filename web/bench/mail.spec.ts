@@ -1,4 +1,4 @@
-// Mail against mail: Tidings in Nextcloud, Nextcloud Mail and Hearth's
+// Three mail apps: the reference server's Tidings and Mail, and Hearth's
 // mail on the same mailbox (scripts/bench/README.md, "Mail"). For each:
 // time to a usable inbox (the first list row visible), cold (a new browser
 // profile) and warm (median of RUNS page loads, as Tidings' own
@@ -6,7 +6,7 @@
 // from clicking a row until the message's text shows in the reader, for
 // the newest message and one five days old.
 //
-// Env: NC_URL, NC_USER, NC_PASS (Tidings and Nextcloud Mail), HEARTH_URL,
+// Env: REF_URL, REF_USER, REF_PASS (Tidings and the Mail app), HEARTH_URL,
 // HEARTH_USER, HEARTH_PASS (Hearth; skipped when unset), BENCH_OUT (a
 // JSON-lines file the results are appended to), BENCH_RUNS (default 7).
 import { appendFileSync } from 'node:fs'
@@ -31,8 +31,8 @@ const tidings: App = {
   who: 'tidings', path: '/apps/tidings/', row: '.tg-row',
   readerHas: (t) => [...document.querySelectorAll<HTMLIFrameElement>('.tg-frame__iframe')].some((f) => (f.contentDocument?.body?.innerText ?? '').includes(t)),
 }
-const ncMail: App = {
-  who: 'nextcloud-mail', path: '/apps/mail/', row: '.list-item--multiline',
+const refMail: App = {
+  who: 'reference-mail', path: '/apps/mail/', row: '.list-item--multiline',
   readerHas: (t) => {
     const box = document.querySelector<HTMLElement>('#message-container')
     if (!box) return false
@@ -75,7 +75,7 @@ async function load(page: Page, url: string, row: string): Promise<Load> {
   page.on('requestfinished', done)
   await page.goto(url, { waitUntil: 'commit' })
   const usableMs = await page.waitForFunction((sel: string) => {
-    // Some lists keep hidden rows (Nextcloud Mail's priority sections):
+    // Some lists keep hidden rows (the reference Mail app's priority sections):
     // the first visible one counts.
     const el = [...document.querySelectorAll<HTMLElement>(sel)].find((e) => e.offsetParent !== null)
     return el ? performance.now() : false
@@ -153,11 +153,11 @@ async function run(browser: Browser, project: string, base: string, app: App, si
   await ctx.close()
 }
 
-async function ncSignIn(p: Page) {
-  const base = process.env.NC_URL!
+async function refSignIn(p: Page) {
+  const base = process.env.REF_URL!
   await p.goto(base + '/login')
-  await p.locator('#user').fill(process.env.NC_USER!)
-  await p.locator('#password').fill(process.env.NC_PASS!)
+  await p.locator('#user').fill(process.env.REF_USER!)
+  await p.locator('#password').fill(process.env.REF_PASS!)
   await p.locator('button[type=submit]').click()
   await p.waitForURL(/apps\//, { timeout: 60_000 })
 }
@@ -165,13 +165,13 @@ async function ncSignIn(p: Page) {
 test.describe.configure({ timeout: 15 * 60_000 })
 
 test('Tidings', async ({ browser }, info) => {
-  test.skip(!process.env.NC_URL, 'NC_URL not set')
-  await run(browser, info.project.name, process.env.NC_URL!, tidings, ncSignIn, info.project.use)
+  test.skip(!process.env.REF_URL, 'REF_URL not set')
+  await run(browser, info.project.name, process.env.REF_URL!, tidings, refSignIn, info.project.use)
 })
 
-test('Nextcloud Mail', async ({ browser }, info) => {
-  test.skip(!process.env.NC_URL, 'NC_URL not set')
-  await run(browser, info.project.name, process.env.NC_URL!, ncMail, ncSignIn, info.project.use)
+test('Reference Mail', async ({ browser }, info) => {
+  test.skip(!process.env.REF_URL, 'REF_URL not set')
+  await run(browser, info.project.name, process.env.REF_URL!, refMail, refSignIn, info.project.use)
 })
 
 test('Hearth Mail', async ({ browser }, info) => {

@@ -1,5 +1,4 @@
-// Package signing is Hearth's document signing, the replacement for
-// Nextcloud's LibreSign: people's own signatures (drawn, typed or an
+// Package signing is Hearth's document signing: people's own signatures (drawn, typed or an
 // image), certificate signatures on PDFs (PAdES with a timestamp and
 // long-term validation), signing requests sent to others with an order,
 // reminders, an audit trail and a completion certificate, and verifying

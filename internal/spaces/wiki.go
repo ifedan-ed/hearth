@@ -15,7 +15,7 @@ import (
 	"hearth/internal/jobs"
 )
 
-// The wiki as Nextcloud Collectives has it (docs/plans/spaces-collectives.md):
+// The wiki (docs/plans/spaces-collectives.md):
 // the tree in the writers' own order (moved by drag or by Move), an emoji
 // per page, templates new pages start from, and a trash that keeps
 // deleted pages for TrashDays before they go for good.

@@ -1,4 +1,4 @@
-// Spaces in place of Nextcloud Collectives (docs/plans/spaces-collectives.md):
+// Spaces' wiki (docs/plans/spaces-collectives.md):
 // the wiki's tree in one's own order (dragged, or moved with Move),
 // templates, emoji, the trash, and publishing a page to the web, read by
 // someone with no account (with and without a password) and taken down.

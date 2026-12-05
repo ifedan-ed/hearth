@@ -1,4 +1,4 @@
-package ncapi
+package ocs
 
 import (
 	"bytes"

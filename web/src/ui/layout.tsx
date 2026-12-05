@@ -1,4 +1,4 @@
-// The frame every app screen is drawn in, as Nextcloud lays its apps out:
+// The frame every app screen is drawn in:
 // the left app navigation (a "New" button at the top, the app's views and
 // collections, its settings at the foot), the content beside it, and an
 // optional right sidebar for the open item's details. At phone width the
@@ -19,8 +19,7 @@ import { Link, usePath } from '../lib/router'
 import { Icon, type IconName } from './icons'
 import { IconButton } from './ui'
 
-// PHONE is the width below which the navigation is an overlay (Nextcloud
-// switches at 1024px).
+// PHONE is the width below which the navigation is an overlay (1024px).
 const PHONE = '(max-width: 1023px)'
 
 const phone = () => typeof matchMedia === 'function' && matchMedia(PHONE).matches
@@ -72,7 +71,7 @@ export function AppFrame({ navigation, children, className }: { navigation?: Rea
 }
 
 // NavToggle opens and closes the navigation; screens put it first in
-// their content's top row, as Nextcloud does.
+// their content's top row.
 export function NavToggle() {
   const { open, setOpen, framed } = useContext(NavContext)
   if (!framed) return null
@@ -177,7 +176,7 @@ type SidebarProps = {
 }
 
 // AppSidebar is the right-hand panel with an item's details, with tabs
-// as Nextcloud's (icon over label, the open one underlined).
+// (icon over label, the open one underlined).
 export function AppSidebar({ title, subtitle, figure, label, closeLabel = 'Close sidebar', onClose, actions, tabs, tab, onTab, children }: SidebarProps) {
   useEscape(onClose)
   const slot = useContext(SidebarSlot)

@@ -1,7 +1,7 @@
 package caldav
 
 // POST: sharing a calendar or address book the ways clients ask for it
-// (Nextcloud's oc:share, CalendarServer's cs:share, the share-resource
+// (oc:share, CalendarServer's cs:share, the share-resource
 // draft), publishing a calendar, and free/busy through the scheduling
 // outbox (RFC 6638 5).
 

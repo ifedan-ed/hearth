@@ -21,9 +21,6 @@
 //	hearth digest preview --to ADDRESS
 //	                        send the weekly summary for admins to one address now
 //	hearth digest show      the weekly summary's settings and recipients
-//	hearth import nextcloud ...
-//	                        copy a Nextcloud account into a Hearth account
-//	                        (cmd/hearth/import.go, internal/ncimport)
 //	hearth import immich ...
 //	                        copy an Immich account's photos into a Hearth
 //	                        account's Photos; `immich nightly` repeats it

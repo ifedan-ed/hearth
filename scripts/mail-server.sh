@@ -173,7 +173,7 @@ pgready() {
 }
 
 # MAIL_TEST_BIND: the address to serve on (default 127.0.0.1). The speed
-# comparison uses the Docker bridge's address, so a Nextcloud in a
+# benchmark uses the Docker bridge's address, so a reference server in a
 # container and Hearth on the host reach the server at the same URL.
 bind=${MAIL_TEST_BIND:-127.0.0.1}
 

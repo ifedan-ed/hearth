@@ -336,7 +336,7 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 			versioned: versioned, shareID: sh.ID, itemID: sh.FileID, owner: owner, quotaKey: qk, limit: -1,
 			ownerKey: ownerKey, ownerName: ownerName}
 		// A share not placed yet goes into the person's files when first
-		// seen, as in Nextcloud (2026-12-04), under its name or the first
+		// seen (2026-12-04), under its name or the first
 		// free " (2)" beside it. Only a person who chose to add shares by
 		// hand (share_prefs) has it wait under Shared until Add to My
 		// files (PlaceShare); never a guest (no files of their own to
@@ -574,8 +574,8 @@ func (s *Service) storageKeys(ctx context.Context, u User) ([]*mount, error) {
 
 // ScopedUser is a user who sees only one item, at "/": a public link's
 // visitor, or a federated server reading a share. Changes they make are
-// recorded as by actor (the share's owner, as Nextcloud does for uploads
-// through a link). fileID is the shared item; perm what the share allows.
+// recorded as by actor (the share's owner, so uploads through a link
+// are the owner's). fileID is the shared item; perm what the share allows.
 func (s *Service) ScopedUser(ctx context.Context, actor User, fileID int64, perm Perm) (User, Node, error) {
 	e, err := store.New(s.pool).GetEntryByID(ctx, fileID)
 	if err != nil {

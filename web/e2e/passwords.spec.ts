@@ -290,7 +290,7 @@ test('settings, lock and unlock both ways, import and export', async ({ page }, 
   })
   const imp = page.getByLabel('Export file')
   await imp.setInputFiles({ name: 'Passwords.json', mimeType: 'application/json', buffer: Buffer.from(nc) })
-  await expect(page.getByText(/2 items · Nextcloud Passwords \(JSON\) · 1 folders/)).toBeVisible()
+  await expect(page.getByText(/2 items · Passwords export \(JSON\) · 1 folders/)).toBeVisible()
   await shot(page, info, 'passwords-import')
   await page.getByRole('button', { name: 'Import 2 items' }).click()
   await expect(page.getByText('2 imported').first()).toBeVisible()

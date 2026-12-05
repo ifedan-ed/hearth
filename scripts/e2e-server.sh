@@ -125,6 +125,16 @@ if [ -n "${MAIL_TEST_JMAP_URL:-}" ]; then
     printf '%s' "$MAIL_TEST_ADMIN_TOKEN" > "$work/mail-admin.key"
     export MAIL_PROVISION_URL=$MAIL_TEST_JMAP_URL MAIL_PROVISION_TOKEN_FILE=$work/mail-admin.key
   fi
+  # The channel (docs/mail-integration.md, section 2): this Hearth serves
+  # its internal listener where the mail server was told it is, with the
+  # run's key, as a deployment does. A Hearth Mail build asks it about
+  # every password it does not hold; with nothing there each such sign-in
+  # was a failure, and after enough of them the server banned the Docker
+  # bridge's gateway, where every test connects from (seen 2026-12-05 with
+  # hearth-mail:b1547e9227db: every later mail test failed).
+  if [ -n "${MAIL_TEST_HEARTH_URL:-}" ]; then
+    export INTERNAL_LISTEN=${MAIL_TEST_HEARTH_URL#http://} MAIL_SERVICE_KEY_FILE=${MAIL_TEST_HEARTH_KEY:?MAIL_TEST_HEARTH_URL without MAIL_TEST_HEARTH_KEY}
+  fi
   # The mail server's admin console behind Hearth, when mail-server.sh
   # set it up (MAIL_TEST_CONSOLE=1): its address through the gate, the
   # account it signs in as, and Hearth's key of the run.

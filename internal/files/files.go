@@ -10,7 +10,7 @@
 // with what is really there, so files changed outside Hearth are picked up.
 //
 // Every operation goes through here, whoever asks (the web app, WebDAV, the
-// Nextcloud clients' endpoints, shares): permissions, quotas, locks,
+// sync apps' endpoints, shares): permissions, quotas, locks,
 // versions, the virus scan, the activity feed and live events are applied
 // in one place, never per caller.
 package files
@@ -37,8 +37,8 @@ import (
 	"hearth/internal/storage"
 )
 
-// Perm is what one may do with a file or folder; the bits are Nextcloud's,
-// so they pass to its clients unchanged.
+// Perm is what one may do with a file or folder; the bits are the ones
+// the sync apps read, so they pass to them unchanged.
 type Perm int
 
 const (
@@ -151,7 +151,7 @@ type ExternalMount struct {
 
 // Options are the service's settings.
 type Options struct {
-	// TrashDays: how long deleted items are kept (Nextcloud: 30).
+	// TrashDays: how long deleted items are kept (default 30).
 	TrashDays int
 	// MaxVersions caps the versions of one file; the expiry rules thin them
 	// first (versions.go).
@@ -331,8 +331,8 @@ func CleanUserPath(p string) (string, error) {
 	return "/" + c, nil
 }
 
-// validName refuses names no client can hold (Nextcloud's forbidden list
-// plus what CleanPath already refuses).
+// validName refuses names no client can hold (the names the
+// desktop sync app refuses, plus what CleanPath already refuses).
 func validName(name string) bool {
 	if name == "" || name == "." || name == ".." || len(name) > 250 || strings.ContainsAny(name, "/\\") {
 		return false

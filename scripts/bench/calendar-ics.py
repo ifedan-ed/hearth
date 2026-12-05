@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make the calendar the speed comparison loads into both Nextcloud and
+"""Make the calendar the speed benchmark loads into both the reference server and
 Hearth: a realistic working calendar around the week of 2026-12-07 in
 Europe/Berlin (meetings, repeating stand-ups and one-to-ones, all-day and
 multi-day events, a few with attendees). Deterministic (seeded).

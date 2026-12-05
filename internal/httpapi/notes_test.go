@@ -412,7 +412,7 @@ func randName() string {
 // zipOfNote is the smallest Markdown export: one note in a zip.
 func zipOfNote(t *testing.T) []byte {
 	t.Helper()
-	b, err := os.ReadFile("../notes/importer/testdata/nextcloud-notes.zip")
+	b, err := os.ReadFile("../notes/importer/testdata/notes-folder.zip")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +440,7 @@ func TestNotesImports(t *testing.T) {
 	}{
 		{"joplin", "joplin.jex", "", []string{"Recipes", "Medicine"}, 3, "/Notebooks/Recipes/General/Pancakes.md", "- [x] buy flour"},
 		{"markdown", "joplin-markdown.zip", "Joplin export", []string{"Joplin export"}, 3, "/Notebooks/Joplin export/Medicine - Cardiology/Murmurs.md", "*Systolic*"},
-		{"markdown", "nextcloud-notes.zip", "Nextcloud Notes", []string{"Nextcloud Notes"}, 2, "/Notebooks/Nextcloud Notes/Cardiology/Murmurs.md", "**1**"},
+		{"markdown", "notes-folder.zip", "Notes folder", []string{"Notes folder"}, 2, "/Notebooks/Notes folder/Cardiology/Murmurs.md", "**1**"},
 		{"evernote", "evernote-export.enex", "Evernote", []string{"Evernote"}, 1, "/Notebooks/Evernote/General/Sample note.md", "**bold text**"},
 		{"onenote", "onenote-page.mht", "OneNote", []string{"OneNote"}, 1, "/Notebooks/OneNote/General/Ward round 24 November.md", "| 4 | Home tomorrow |"},
 	}
@@ -473,16 +473,16 @@ func TestNotesImports(t *testing.T) {
 	if !strings.Contains(string(r.raw), `"name":"Evernote (2)"`) {
 		t.Fatalf("second import: %s", r.raw)
 	}
-	// Nextcloud Notes already in Files: imported from the folder.
+	// A notes folder already in Files: imported from the folder.
 	must(t, d.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Notes"}), 201)
 	must(t, d.do("POST", "/api/v1/files/folder", map[string]string{"path": "/Notes/Work"}), 201)
 	must(t, d.put("/Notes/Work/Standup.md", "Daily at nine"), 200)
 	must(t, d.put("/Notes/Loose.txt", "Loose note"), 200)
-	r = must(t, d.do("POST", "/api/v1/notes/import-folder", map[string]any{"path": "/Notes", "name": "From Nextcloud"}), 200)
+	r = must(t, d.do("POST", "/api/v1/notes/import-folder", map[string]any{"path": "/Notes", "name": "From Files"}), 200)
 	if num(t, r.body, "pages") != 2 {
 		t.Fatalf("folder import: %s", r.raw)
 	}
-	fileText(t, d, "/Notebooks/From Nextcloud/Work/Standup.md")
+	fileText(t, d, "/Notebooks/From Files/Work/Standup.md")
 	// A broken file is the person's mistake, not a server error.
 	if r := d.do("POST", "/api/v1/notes/import?kind=joplin&name=x", []byte("not a tar")); r.status != 422 {
 		t.Fatalf("bad export: %d %s", r.status, r.raw)

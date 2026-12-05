@@ -1,5 +1,5 @@
 // Settings, Files: the upload folder, and whether shares from others go
-// into one's files at once (the default, as in Nextcloud) or wait under
+// into one's files at once (the default) or wait under
 // Files' Shared until added. Each is saved as soon as it is changed.
 import { useState } from 'react'
 import { api, type Schemas } from '../../api/client'

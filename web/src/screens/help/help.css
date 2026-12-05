@@ -7,7 +7,6 @@
 .help-doc img { max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .help-results { max-width: 760px; }
 .help-snippet { color: var(--muted); font-size: var(--font-size-200); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-/* The manual's notes and warnings ("> Note: ...", as Nextcloud's manuals
-   set them): a box with the accent on its edge. */
+/* The manual's notes and warnings ("> Note: ..."): a box with the accent on its edge. */
 .help-doc blockquote { margin: 16px 0; padding: 8px 16px; border: 1px solid var(--border-dark); border-left: 4px solid var(--accent); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
 .help-doc blockquote > :last-child { margin-bottom: 0; }

@@ -102,7 +102,7 @@ function ChangePassword({ vault: v, email }: { vault: Vault; email: string }) {
   )
 }
 
-// Import reads a Bitwarden or Nextcloud Passwords export here, shows what
+// Import reads a Bitwarden or Passwords export here, shows what
 // it found, and adds it to the personal vault.
 function Import({ vault: v }: { vault: Vault }) {
   const [file, setFile] = useState<{ name: string; text: string } | null>(null)

@@ -6,8 +6,8 @@
 // Notes keeps no content of its own. Every page is a Markdown file in its
 // owner's Files, at /Notebooks/<notebook>/<section>/<page>.md, with the
 // pictures, ink, sketches and attachments in the notebook's _resources
-// folder beside it (as Joplin keeps notes), so the Nextcloud desktop and
-// phone clients sync them and any editor opens them. Every read and write
+// folder beside it (as Joplin keeps notes), so the desktop and phone
+// sync apps sync them and any editor opens them. Every read and write
 // goes through internal/files as the person asking, so its permissions,
 // versions, trash, quota, virus scan, locks and activity apply unchanged,
 // and sharing a notebook is sharing its folder. What a file tree cannot
@@ -39,8 +39,8 @@ import (
 )
 
 // Root is the folder, in each person's Files, that holds their notebooks.
-// Not "Notes": Nextcloud Notes keeps its own (flat) notes there, which the
-// importer reads.
+// Not "Notes": other notes apps keep their own (flat) notes in a folder
+// of that name, which Notes imports from (ImportFolder) and leaves alone.
 const Root = "Notebooks"
 
 // Holds says whether an entry of a storage is in the Notes area: a

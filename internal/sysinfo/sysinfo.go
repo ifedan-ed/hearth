@@ -1,6 +1,5 @@
 // Package sysinfo is Administration, System: how the server and Hearth
-// are doing now and over the last hour, on one page for admins (what
-// Nextcloud's serverinfo app shows, done Hearth's way).
+// are doing now and over the last hour, on one page for admins.
 //
 // Web and jobs run as separate processes (docs/decisions.md, "Web and
 // jobs apart"), so neither can read the other's memory. Each process

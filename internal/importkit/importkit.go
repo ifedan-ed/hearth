@@ -1,7 +1,6 @@
 // Package importkit holds what every importer shares: the pieces that are
-// not about any one source. `hearth import nextcloud` (internal/ncimport)
-// and `hearth import immich` (internal/photoimport) are built on it, and
-// the later photo importers (Google Takeout, Apple archives, plain
+// not about any one source. `hearth import immich` (internal/photoimport)
+// is built on it, and the later photo importers (Google Takeout, Apple archives, plain
 // folders; docs/photos.md section 9) are meant to be.
 //
 //   - The ledger (ledger.go, table import_items): what an earlier run
@@ -21,6 +20,5 @@
 //   - The byte budget (budget.go, --max-bytes) and the room check
 //     (room.go: quota and free disk before anything is copied).
 //
-// It was moved out of internal/ncimport without changing what it does, so
-// there is one implementation of each, not one per importer.
+// There is one implementation of each, not one per importer.
 package importkit

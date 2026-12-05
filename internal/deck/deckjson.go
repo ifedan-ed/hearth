@@ -14,11 +14,10 @@ import (
 	"hearth/internal/fault"
 )
 
-// Deck's JSON export format, as `occ deck:export` writes it (Nextcloud
-// Deck 1.19; testdata/nextcloud-deck-1.19.json is one, made by a
-// throwaway Nextcloud for the tests). Hearth reads it to bring boards
-// over (phase 10 moves Maintainer's) and writes it for "Export board", so a
-// board can go back to a Nextcloud Deck. PHP writes its arrays with
+// Deck's JSON export format, as `occ deck:export` writes it (Deck 1.19;
+// testdata/deck-export-1.19.json is one, made for the tests). Hearth
+// reads it to bring boards in and writes it for "Export board", so a
+// board can move to any app that reads the format. PHP writes its arrays with
 // non-sequential keys as objects, so boards and stacks arrive as objects
 // keyed by id; older exports wrote lists, and both are read.
 
@@ -29,7 +28,7 @@ const formatVersion = "1.19.2"
 const (
 	participantUser  = 0
 	participantGroup = 1
-	participantTeam  = 7 // a Nextcloud circle: a Hearth team
+	participantTeam  = 7 // a circle in the format: a Hearth team
 )
 
 // jList is a list in Deck's format: a JSON list, or an object whose

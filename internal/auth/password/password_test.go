@@ -42,7 +42,7 @@ func TestWeakerParamsAskForRehash(t *testing.T) {
 	}
 }
 
-// Hashes written by PHP 8.4's password_hash, the function Nextcloud calls
+// Hashes written by PHP 8.4's password_hash
 // (made for this test; the password is "correct horse").
 const (
 	ncArgon2id   = "3|$argon2id$v=19$m=65536,t=4,p=1$VmhrLkdVUVIuTTZBUS8zWA$mezyIuEqNqMNexbDjZ06hr3uQV/IWROjlBotf6wu4Ps"
@@ -54,7 +54,7 @@ const (
 	ncBcryptLong = "1|$2y$04$0jQDdU24Yh1Lopzdd/veL.6bvcIEduQuBX7cFuoDtlzhXNJF.nQku"
 )
 
-func TestNextcloudFormats(t *testing.T) {
+func TestPHPHashFormats(t *testing.T) {
 	h := NewHasher(DefaultParams, 2, "legacysalt123")
 	for name, stored := range map[string]string{
 		"argon2id": ncArgon2id, "argon2i": ncArgon2i, "bcrypt": ncBcrypt,
@@ -102,15 +102,15 @@ func TestMalformedHashesAreErrors(t *testing.T) {
 	}
 }
 
-// TestLiveNextcloudHashes reads real stored hashes, one per line, from the
-// file TEST_NEXTCLOUD_HASHES_FILE (taken read-only from a Nextcloud's
+// TestLivePHPHashes reads real stored hashes, one per line, from the
+// file TEST_PHP_HASHES_FILE (taken read-only from a PHP server's
 // oc_users and deleted after the run; never committed). Without knowing the
 // passwords it can still prove each one parses: a wrong password must give
 // "no match", never ErrUnknownFormat. Skipped when the file is not given.
-func TestLiveNextcloudHashes(t *testing.T) {
-	path := os.Getenv("TEST_NEXTCLOUD_HASHES_FILE")
+func TestLivePHPHashes(t *testing.T) {
+	path := os.Getenv("TEST_PHP_HASHES_FILE")
 	if path == "" {
-		t.Skip("TEST_NEXTCLOUD_HASHES_FILE not set")
+		t.Skip("TEST_PHP_HASHES_FILE not set")
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {

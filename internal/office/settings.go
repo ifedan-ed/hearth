@@ -18,9 +18,8 @@ import (
 	"hearth/internal/secretbox"
 )
 
-// OfficeSettings are the admins' Office settings (office_settings), as Nextcloud
-// Office's admin page has them. One stored value each; the migration
-// writes the defaults.
+// OfficeSettings are the admins' Office settings (office_settings). One
+// stored value each; the migration writes the defaults.
 type OfficeSettings struct {
 	// Enabled: Office is on. Off, nothing opens in it and nothing
 	// converts to PDF.

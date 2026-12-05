@@ -139,7 +139,11 @@ test('an admin runs Hearth Mail: domains, mailboxes, aliases, groups, lists', as
     await page.getByRole('button', { name: new RegExp(dom.name.replace(/\./g, '\\.')) }).click()
     const again = page.getByRole('dialog', { name: dom.name })
     await again.getByRole('button', { name: 'Remove domain' }).click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Remove domain' }).last().click()
+    // The question is a dialog named for its action on every server: the
+    // plain one, or the list of published records on a server that keeps
+    // it, nested in the domain's dialog. "The last Remove domain button"
+    // was the domain dialog's own there, behind the question.
+    await page.getByRole('dialog', { name: 'Remove domain' }).getByRole('button', { name: 'Remove domain' }).click()
     await expect(again.getByText("Remove the domain's mailboxes, groups and lists first")).toBeVisible()
   } finally {
     await wipe(admin, dom.id)

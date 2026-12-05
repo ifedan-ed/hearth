@@ -386,13 +386,13 @@ func TestDeckDueReminders(t *testing.T) {
 	}
 }
 
-// TestDeckImportExport brings in a real Nextcloud Deck export, then
+// TestDeckImportExport brings in a real Deck export, then
 // writes the board out and in again: the same stacks, cards, labels,
 // assignees, due dates and comments.
 func TestDeckImportExport(t *testing.T) {
 	w := newDeckWorld(t)
 	w.e.user("bea", false, "user")
-	raw, err := os.ReadFile("../deck/testdata/nextcloud-deck-1.19.json")
+	raw, err := os.ReadFile("../deck/testdata/deck-export-1.19.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -446,7 +446,7 @@ func TestDeckImportExport(t *testing.T) {
 	if got != want {
 		t.Fatalf("imported:\n%s\nwant\n%s", got, want)
 	}
-	// bea had the board in Nextcloud (edit): she has it here.
+	// bea had the board in the export (edit): she has it here.
 	bea := w.e.client()
 	must(t, bea.signin("bea", pw), 200)
 	must(t, bea.do("GET", fmt.Sprintf("/api/v1/deck/boards/%d", garden), nil), 200)

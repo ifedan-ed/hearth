@@ -32,7 +32,7 @@ func tinyPNG() []byte {
 }
 
 // Theming end to end: the admins' settings and images, a person's own
-// appearance, what the page and the Nextcloud apps get, and who may
+// appearance, what the page and the sync apps get, and who may
 // change what.
 func TestTheming(t *testing.T) {
 	e := newEnv(t)
@@ -114,7 +114,7 @@ func TestTheming(t *testing.T) {
 		t.Fatalf("css: %s", css)
 	}
 
-	// The Nextcloud apps' capabilities.
+	// The sync apps' capabilities.
 	caps := must(t, nobody.do("GET", "/ocs/v1.php/cloud/capabilities?format=json", nil), 200).body
 	th := caps["ocs"].(map[string]any)["data"].(map[string]any)["capabilities"].(map[string]any)["theming"].(map[string]any)
 	if th["name"] != "Taylor Cloud" || th["color"] != "#2e7d32" || th["url"] != e.base ||

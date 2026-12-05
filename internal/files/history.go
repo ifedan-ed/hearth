@@ -103,13 +103,13 @@ func (s *Service) LabelVersion(ctx context.Context, u User, p string, vid int64,
 	return err
 }
 
-// expireVersions thins a file's versions as Nextcloud does: one per 2
+// expireVersions thins a file's versions: one per 2
 // seconds in the first 10 seconds, per 10 seconds in the first minute, per
 // minute in the first hour, per hour in
 // the first day, per day in the first month, per week after; named ones
 // always stay; at most MaxVersions unnamed. A version's age is its
-// content's (its time), as in Nextcloud, not when it was put aside: a
-// history written in one go (the Nextcloud importer writes a file's old
+// content's (its time), not when it was put aside: a
+// history written in one go (the server importer writes a file's old
 // contents oldest first, each with its own date) keeps its dates apart.
 func (s *Service) expireVersions(ctx context.Context, fileID int64) error {
 	q := store.New(s.pool)

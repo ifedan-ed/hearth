@@ -1,11 +1,11 @@
-// Package webdav is Hearth's WebDAV server: the protocol Nextcloud's
-// desktop and phone apps sync with, and that file managers (Finder,
-// Windows, Nautilus, rclone) mount. It answers at the addresses Nextcloud
-// uses, so its clients work against Hearth unchanged:
+// Package webdav is Hearth's WebDAV server: the protocol the desktop
+// and phone sync apps sync with, and that file managers (Finder,
+// Windows, Nautilus, rclone) mount. It answers at the addresses those
+// apps call (fixed in the apps, so they never change):
 //
 //	/remote.php/dav/files/<user>/...     files (the current address)
 //	/remote.php/webdav/...               files (the legacy address)
-//	/remote.php/dav/uploads/<user>/<id>/ chunked uploads (Nextcloud's)
+//	/remote.php/dav/uploads/<user>/<id>/ chunked uploads (the sync apps')
 //
 // It is written over internal/files and never touches a storage backend:
 // permissions, quotas, locks, versions and the virus scan are the file
@@ -46,8 +46,8 @@ type Handler struct {
 	cfg        *config.Config
 	log        *slog.Logger
 	cookieName string
-	// instanceID ends every oc:id, as Nextcloud's does (its own instance
-	// id), so ids from two servers never look alike.
+	// instanceID ends every oc:id (the server's own instance id, as the sync
+	// apps expect), so ids from two servers never look alike.
 	instanceID string
 	// ext serves the rest of /remote.php/dav (calendars and contacts).
 	ext Extension
@@ -201,7 +201,7 @@ var (
 	errSyncTokenHere = fault.New(403, "forbidden", "A sync token does not open this")
 )
 
-// Authenticate is authenticate for the Nextcloud endpoints (internal/ncapi):
+// Authenticate is authenticate for the sync apps' endpoints (internal/ocs):
 // one way of deciding who asks.
 func (h *Handler) Authenticate(w http.ResponseWriter, r *http.Request) (files.User, error) {
 	return h.authenticate(w, r, auth.UseFiles)
@@ -237,7 +237,7 @@ func (h *Handler) who(w http.ResponseWriter, r *http.Request, use auth.Use) (fil
 	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && auth.IsSyncToken(token) {
 		// A sync device's token (docs/sync-api.md 3.3) opens the person's
 		// files here and nothing else of DAV: no uploads tree, no
-		// calendars or contacts, none of the Nextcloud endpoints.
+		// calendars or contacts, none of the sync apps' endpoints.
 		if !strings.HasPrefix(r.URL.Path, "/remote.php/dav/files/") && !strings.HasPrefix(r.URL.Path, "/remote.php/webdav") {
 			return files.User{}, errSyncTokenHere
 		}
@@ -286,7 +286,7 @@ func (h *Handler) sessionUser(ctx context.Context, sess *session.Session) (files
 }
 
 // csrfOK: a browser's changing request carries its session's token
-// (X-CSRF-Token, or "requesttoken" as Nextcloud's web app sends it) and
+// (X-CSRF-Token, or the "requesttoken" header older web clients send) and
 // comes from Hearth's own pages.
 func (h *Handler) csrfOK(r *http.Request, sess *session.Session) bool {
 	if o := r.Header.Get("Origin"); o != "" && o != h.cfg.Origin() {
@@ -317,7 +317,7 @@ func (h *Handler) client(r *http.Request) auth.Client {
 }
 
 // fail answers an error as WebDAV clients expect: a status, and for most a
-// small Sabre-style XML body Nextcloud's clients show the message of.
+// small Sabre-style XML body the sync apps show the message of.
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	status := http.StatusInternalServerError
 	msg := "Internal error"
@@ -344,7 +344,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// exceptionName is the Sabre exception Nextcloud's clients see for a status.
+// exceptionName is the Sabre exception the sync apps see for a status.
 func exceptionName(status int) string {
 	switch status {
 	case 401:

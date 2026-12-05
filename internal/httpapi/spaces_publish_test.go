@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// Spaces in place of Nextcloud Collectives (docs/plans/spaces-collectives.md):
+// Spaces' publishing (docs/plans/spaces-collectives.md):
 // publishing a space, its wiki or a page to the web, and the wiki's tree,
 // templates, emoji, trash and export.
 

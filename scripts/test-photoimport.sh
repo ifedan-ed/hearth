@@ -208,7 +208,7 @@ step1() {
   sample=$(seedv "sorted(n for n in r['ids'] if n.startswith('IMG_'))[500]")
   python3 - "$HU" nora "$hpass" "$work/lib/$sample" <<'EOF'
 import sys
-sys.path.insert(0, "scripts/ncimport")
+sys.path.insert(0, "scripts/photoimport")
 from web import Server
 s = Server(sys.argv[1], sys.argv[2], sys.argv[3]); s.signin(sys.argv[3])
 s.json("POST", "/api/v1/files/folder", {"path": "/Camera"})
@@ -293,7 +293,7 @@ step4() {
   archid=$(psql_h "SELECT file_id FROM photo_import_assets WHERE source_asset = '$arch'")
   python3 - "$HU" nora "$hpass" "$favid" "$archid" <<'EOF'
 import sys
-sys.path.insert(0, "scripts/ncimport")
+sys.path.insert(0, "scripts/photoimport")
 from web import Server
 s = Server(sys.argv[1], sys.argv[2], sys.argv[3]); s.signin(sys.argv[3])
 s.json("POST", "/api/v1/photos/actions", {"ids": [int(sys.argv[4])], "action": "unfavourite"})
@@ -316,7 +316,7 @@ EOF
   [ "$(psql_h "SELECT count(*) FROM photo_items WHERE file_id = $archid AND archived")" = 0 ] || fail "Hearth's unarchive was undone"
   python3 - "$HU" nora "$hpass" "$favid" <<'EOF' || fail "Hearth's unfavourite was undone"
 import sys
-sys.path.insert(0, "scripts/ncimport")
+sys.path.insert(0, "scripts/photoimport")
 from web import Server
 s = Server(sys.argv[1], sys.argv[2], sys.argv[3]); s.signin(sys.argv[3])
 sys.exit(1 if s.json("GET", f"/api/v1/photos/{sys.argv[4]}")["favourite"] else 0)

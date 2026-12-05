@@ -312,7 +312,7 @@ func (s *Service) organizerChanged(ctx context.Context, owner pim.User, me strin
 }
 
 // attendeeChanged sends a REPLY for each component whose answer changed;
-// deleting one's copy declines (as Nextcloud and Apple do), unless the
+// deleting one's copy declines (as Apple's calendar does), unless the
 // event was cancelled.
 func (s *Service) attendeeChanged(ctx context.Context, owner pim.User, me string, oldCal, newCal *ical.Calendar) error {
 	answers := map[string]string{}
