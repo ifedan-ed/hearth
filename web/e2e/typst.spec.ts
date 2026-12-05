@@ -334,7 +334,13 @@ test('editor help: completion, hover, outline, pages and source', async ({ page,
   // Completion: a name after #, then its parameters.
   await editor.click()
   await page.keyboard.press('Control+End')
-  await page.keyboard.type('\n#headi')
+  // A "#" alone at the end of the text first: typst reports it at a
+  // point where the document ends, and the editor must underline it and
+  // carry on (an empty underline threw and took the editor away, with the
+  // rest of the typing; diagmarks.ts). Wait for that compile's problem.
+  await page.keyboard.type('\n#')
+  await expect(v.locator('.ty-problems')).toBeVisible()
+  await page.keyboard.type('headi')
   const list = v.locator('.cm-tooltip-autocomplete')
   // Enter takes the option only once the list has stood for CodeMirror's
   // interactionDelay (75 ms after it opened); sooner, Enter is a new

@@ -56,7 +56,9 @@ test('a new address is confirmed with the code mailed to it', async ({ page, bas
   await signIn(page, name, password)
   await signedIn(page)
   await gotoSettings(page, 'Profile')
-  await page.getByLabel('Email').fill(addr)
+  // Exact: the Profile page also has the switch "Email me mentions"
+  // (Spaces' comments), whose label begins with the same word.
+  await page.getByLabel('Email', { exact: true }).fill(addr)
   await page.getByRole('button', { name: 'Save' }).click()
   const codeField = page.getByLabel(`Code sent to ${addr}`)
   await expect(codeField).toBeVisible()
@@ -72,7 +74,7 @@ test('a new address is confirmed with the code mailed to it', async ({ page, bas
   await page.getByRole('button', { name: 'Confirm' }).click()
   await expect(page.getByText('Saved')).toBeVisible()
   await expect(codeField).toHaveCount(0)
-  await expect(page.getByLabel('Email')).toHaveValue(addr)
+  await expect(page.getByLabel('Email', { exact: true })).toHaveValue(addr)
   expect((await a.call('GET', '/auth/me')).user.email).toBe(addr)
   await a.dispose()
 })
