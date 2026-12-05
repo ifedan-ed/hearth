@@ -16,7 +16,7 @@
  */
 import type { ComposeAttachment } from './compose'
 import * as nc from './api'
-import { client, state } from './state'
+import { client, connOf, sharedOf, state } from './state'
 import { upload } from './outgoing'
 import { urls as filesUrls } from '../../files/fapi'
 
@@ -110,7 +110,7 @@ async function process(item: ComposeAttachment, acct: string) {
   try {
     if (item.mode === 'attach') {
       if (item.path) {
-        const blob = await nc.attachFromFiles(acct, item.path)
+        const blob = await nc.attachFromFiles(connOf(acct), item.path, sharedOf(acct))
         item.blobId = blob.blobId
         item.type = blob.type
       } else if (item.file) {

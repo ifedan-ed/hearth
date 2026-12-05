@@ -12,6 +12,11 @@ SELECT * FROM mail_accounts WHERE id = $1;
 -- name: AllMailAccounts :many
 SELECT * FROM mail_accounts ORDER BY id;
 
+-- The connected mailboxes at these addresses (lower case), whoever owns
+-- them: a group mailbox's members changed (mailapp MembersChanged).
+-- name: MailAccountsByUsername :many
+SELECT * FROM mail_accounts WHERE lower(username) = ANY($1::text[]) AND kind = 'jmap' ORDER BY id;
+
 -- Add an account, or renew the same login on the same server.
 -- name: UpsertMailAccount :one
 -- The colour is the new row's only; signing in again keeps the one chosen.

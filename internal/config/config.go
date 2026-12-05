@@ -460,6 +460,13 @@ type Mailboxes struct {
 	// (internal/mailprov; docs/plans/organisations.md). Both or neither;
 	// neither: mailboxes are connected by an admin (`hearth mail native`).
 	ProvisionURL, ProvisionToken string
+	// MAIL_GROUP_MAILBOXES: show a member the group mailboxes of their
+	// mail server beside their own mailbox in Mail (default false). They
+	// are the other accounts the mailbox's own sign-in may use, as its
+	// JMAP session lists them (Hearth Mail: a group mailbox for its
+	// members); nothing is stored for them in Hearth. Off, Mail shows
+	// each person's own mailboxes only, as before.
+	GroupMailboxes bool
 }
 
 // MailChannel is the channel Hearth Mail reaches Hearth by
@@ -1141,6 +1148,7 @@ func (r *reader) mailboxes() Mailboxes {
 		LinkThreshold:  int64(r.int("MAIL_LINK_THRESHOLD_MB", 10, 1, 1000)) << 20,
 		AllowPrivate:   r.bool("MAIL_ALLOW_PRIVATE_SERVERS", false),
 		PrivateServers: r.list("MAIL_PRIVATE_SERVERS"),
+		GroupMailboxes: r.bool("MAIL_GROUP_MAILBOXES", false),
 	}
 	for _, pair := range r.list("MAIL_OAUTH_CLIENTS") {
 		issuer, id, ok := strings.Cut(pair, "=")

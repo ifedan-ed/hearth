@@ -52,6 +52,8 @@ export interface Email {
   mailboxIds: Record<Id, boolean>
   keywords: Record<string, boolean>
   from: EmailAddress[] | null
+  /** Who sent it when that is not the author: the member who wrote for a group mailbox. */
+  sender?: EmailAddress[] | null
   to: EmailAddress[] | null
   cc?: EmailAddress[] | null
   bcc?: EmailAddress[] | null
@@ -85,7 +87,7 @@ export interface Identity {
 
 export interface Session {
   capabilities: Record<string, Record<string, unknown>>
-  accounts: Record<Id, { name: string, isPersonal: boolean, isReadOnly: boolean }>
+  accounts: Record<Id, { name: string, isPersonal: boolean, isReadOnly: boolean, accountCapabilities?: Record<string, unknown> }>
   primaryAccounts: Record<string, Id>
   username: string
   apiUrl: string
@@ -113,7 +115,7 @@ export const LIST_PROPERTIES = [
 ] as const
 
 export const READ_PROPERTIES = [
-  ...LIST_PROPERTIES, 'blobId', 'cc', 'bcc', 'replyTo', 'sentAt', 'messageId', 'inReplyTo',
+  ...LIST_PROPERTIES, 'blobId', 'sender', 'cc', 'bcc', 'replyTo', 'sentAt', 'messageId', 'inReplyTo',
   'references', 'htmlBody', 'textBody', 'attachments', 'bodyValues',
   'header:List-Unsubscribe:asURLs', 'header:List-Unsubscribe-Post:asText',
 ] as const

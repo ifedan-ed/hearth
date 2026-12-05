@@ -363,6 +363,27 @@ A group mailbox is shared by its members.
 3. Select the group mailbox, add Members by their address, and select
    Save.
 
+With `MAIL_GROUP_MAILBOXES=true`, each member finds the group mailbox in
+Mail, after their own mailbox. They open it with their own sign-in: there
+is no password for the group. A member you add sees it at once, and a
+member you remove loses it at once.
+
+Every member can read, move and delete the group's mail, make folders
+and send from the group's address. There is no read-only membership.
+Whether a message is read or starred is the same for every member.
+
+Mail sent from a group mailbox comes from the group's address. Hearth
+names the member who sent it in the message's Sender header, with their
+name and address in Hearth, and refuses a message in Hearth's Mail that
+names anyone else or nobody. The mail server itself does not check the
+Sender header, so a member using a mail program can write any. It
+records each send in its audit log with the member's name. It does not
+record who read, starred or moved a message.
+
+> Note: Members can also open the group mailbox in any mail program, with
+> their own login. Its folders are under "Shared Folders", followed by the
+> group's address.
+
 ### Managing mailing lists
 
 Mail to a mailing list goes to each of its recipients, on this server or
@@ -450,6 +471,8 @@ MAIL_OAUTH_CLIENTS=https://mail.example.org=hearth-example-org
   by commas.
 - `MAIL_ALLOW_PRIVATE_SERVERS` (default false): lets mailboxes live on
   private or loopback addresses.
+- `MAIL_GROUP_MAILBOXES` (default false): shows members the group
+  mailboxes of their mail server in Mail.
 
 Hearth connects mailboxes only to servers on the internet, so that an
 address someone types cannot make it reach into your network (private,

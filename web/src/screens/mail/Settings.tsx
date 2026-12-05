@@ -22,7 +22,7 @@ import { mailboxLabel, orderMailboxes } from './core/mailboxes'
 import { canRegisterHandler, handlerRequested, registerHandler } from './core/mailto'
 import { askPermission, notifications, setEnabled } from './core/notifications'
 import type { Filters, Rule, RuleField } from './core/sieve'
-import { account, errorText, state, type MailAccount } from './core/state'
+import { account, errorText, ownMailboxes, state, type MailAccount } from './core/state'
 import { showError, showSuccess } from './core/toast'
 import { useMailVersion } from './core/reactive'
 import type { Layout } from './Mail'
@@ -110,7 +110,8 @@ function Main() {
       <section className="mail-settings-section" aria-labelledby="mail-set-accounts">
         <h2 id="mail-set-accounts">Mailboxes</h2>
         <ul className="mail-set-list">
-          {state.accounts.map((a) => (
+          {/* The person's own: a group mailbox is the mail server's and its admin's, nothing here is set for it. */}
+          {ownMailboxes().map((a) => (
             <li key={a.id} className="mail-set-row">
               <ColourPicker a={a} />
               <span className="mail-set-text">
@@ -171,7 +172,7 @@ function Main() {
           {state.semanticEnabled && (
             <ul className="mail-set-list">
               {status?.error && <li className="error-text">{status.error}</li>}
-              {state.accounts.map((a) => {
+              {ownMailboxes().map((a) => {
                 const s = byAccount.get(a.id)
                 const d = s ? describeIndex(s, status?.status?.error ?? null) : null
                 return (

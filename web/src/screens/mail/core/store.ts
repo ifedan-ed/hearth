@@ -24,7 +24,7 @@ import { fuse, strongHits, type RankedList } from './merge'
 import { subjectWords } from './words'
 import * as nc from './api'
 import {
-  account, client, connectedAccounts, emails, errorText, handleError, refOf, remember, runtimes, splitRef,
+  account, client, connectedAccounts, emails, errorText, handleError, isGroup, ownAccounts, refOf, remember, runtimes, splitRef,
   state, threadRefOf, threads, type View,
 } from './state'
 
@@ -231,7 +231,9 @@ export function showPreloaded(view: View) {
 export async function openMailbox(acct: string, mailboxId: string) {
   state.view = { kind: 'mailbox', account: acct, mailboxId }
   state.selectedThread = null
-  nc.rememberView(acct)
+  // Mail opens on the person's own mail: a group mailbox is never the
+  // remembered view, so it is never fetched while the page is made.
+  if (!isGroup(acct)) nc.rememberView(acct)
   await reloadList(false)
 }
 
@@ -250,7 +252,7 @@ export async function openUnified(role = 'inbox', acct?: string) {
 
 /** The inbox of an account, or the unified inbox when there are several. */
 export async function openHome(preferred: string | null = null) {
-  const live = connectedAccounts()
+  const live = ownAccounts()
   const pick = live.find((a) => a.id === preferred) ?? (live.length > 1 ? null : live[0])
   if (!pick) {
     if (live.length > 1) await openUnified('inbox')
@@ -260,9 +262,9 @@ export async function openHome(preferred: string | null = null) {
   if (inbox) await openMailbox(pick.id, inbox.id)
 }
 
-/** The accounts a combined view reads: every connected one, or its one. */
+/** The accounts a combined view reads: the person's own connected ones, or its one (which may be a group mailbox: its Starred). */
 function unifiedTargets(only: string | undefined) {
-  return connectedAccounts().filter((a) => !only || a.id === only)
+  return only ? connectedAccounts().filter((a) => a.id === only) : ownAccounts()
 }
 
 function mergedUnified(role: string, only?: string) {
@@ -432,7 +434,8 @@ export async function findSimilar(ref: string) {
   const e = emails.get(ref)
   if (!e) return
   if (state.view?.kind !== 'search') beforeSearch = state.view
-  state.view = { kind: 'search', query: '', scope: 'all', similar: ref, label: e.subject ?? '' }
+  // In a group mailbox, mail like this one in that mailbox; else across the person's own.
+  state.view = { kind: 'search', query: '', scope: isGroup(e.acct) ? e.acct : 'all', similar: ref, label: e.subject ?? '' }
   await showSimilar(ref, false)
 }
 
@@ -446,11 +449,14 @@ async function showSimilar(ref: string, silent: boolean) {
     state.list = []
   }
   state.listError = ''
-  const targets = connectedAccounts()
+  // Search by meaning covers the person's own mail only: in a group
+  // mailbox it is the subject's words, in that mailbox.
+  const byMeaning = state.semanticEnabled && !isGroup(e.acct)
+  const targets = isGroup(e.acct) ? connectedAccounts().filter((a) => a.id === e.acct) : ownAccounts()
   try {
     let meaning: string[] = []
     let note: string | null = null
-    if (state.semanticEnabled) {
+    if (byMeaning) {
       try {
         // The head of the list only: past it, "similar" is just "also mail".
         const hits = strongHits(await nc.semanticSimilar(e.acct, e.id, targets.map((a) => a.id)), 0.07, 1)
@@ -479,7 +485,7 @@ async function showSimilar(ref: string, silent: boolean) {
     }
     if (token !== viewToken) return
     showRanked([{ ids: usableOf(meaning), source: 'meaning', weight: 2 }, { ids: text, source: 'text' }],
-      { meaningError: note, meaningUsed: state.semanticEnabled }, threadRefOf(e))
+      { meaningError: note, meaningUsed: byMeaning }, threadRefOf(e))
     if (!silent) void prefetchBodies()
   } catch (err) {
     if (token === viewToken) state.listError = errorText(err)
@@ -499,6 +505,10 @@ async function showSimilar(ref: string, silent: boolean) {
 export async function runSearch(query: string, silent = false) {
   const q = query.trim()
   if (!q) {
+    // Nothing to clear: the box was emptied and then Enter pressed, and
+    // the first of the two already went back. (Going home here would
+    // leave a group mailbox for the person's own Inbox.)
+    if (state.view && state.view.kind !== 'search') return
     const back = beforeSearch
     beforeSearch = null
     if (back?.kind === 'mailbox' && account(back.account)?.connected) await openMailbox(back.account, back.mailboxId)
@@ -516,8 +526,12 @@ export async function runSearch(query: string, silent = false) {
     state.list = []
   }
   state.listError = ''
-  const targets = connectedAccounts().filter((a) => scope === 'all' || a.id === scope)
-  const meaning = state.semanticEnabled
+  // All mailboxes are the person's own; a group mailbox is searched when
+  // it is the one open, by the mail server's own search only (search by
+  // meaning reads Hearth's index, which holds the person's own mail).
+  const targets = scope === 'all' ? ownAccounts() : connectedAccounts().filter((a) => a.id === scope)
+  const byMeaning = state.semanticEnabled && !(scope !== 'all' && isGroup(scope))
+  const meaning = byMeaning
     ? nc.semanticSearch(q, targets.map((a) => a.id)).then((hits) => ({ hits, error: null as string | null }), (e) => ({ hits: [] as nc.SemanticHit[], error: nc.messageOf(e) }))
     : Promise.resolve({ hits: [] as nc.SemanticHit[], error: null })
   try {
@@ -560,7 +574,7 @@ export async function runSearch(query: string, silent = false) {
       { ids: textRefs, source: 'text' },
       { ids: subjectRefs, source: 'text' },
       { ids: usableOf(meaningRefs), source: 'meaning' },
-    ], { meaningError: sem.error, meaningUsed: state.semanticEnabled })
+    ], { meaningError: sem.error, meaningUsed: byMeaning })
     if (!silent) void prefetchBodies()
   } catch (e) {
     if (token === viewToken) state.listError = errorText(e)

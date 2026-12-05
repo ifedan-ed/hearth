@@ -21,6 +21,7 @@
 //   - watch.go: push, unread counts and new-mail events
 //   - jobs.go: snooze, remind if no reply, send later
 //   - invite.go: meeting invitations into Hearth Calendar
+//   - groups.go: group mailboxes, the other accounts of a sign-in
 //   - people.go, files.go, unsubscribe.go, search.go, first.go: the rest
 package mailapp
 
@@ -116,9 +117,15 @@ type Service struct {
 
 	mu    sync.Mutex
 	conns map[int64]*connEntry
+	// watches ends each followed account's open push stream (watch.go
+	// restartWatch).
+	watches map[int64]context.CancelFunc
 	// poke wakes the watcher when an account was added or renewed here,
 	// so it is followed at once rather than at the next scan.
 	poke chan struct{}
+	// self names this instance on the group-change channel (groups.go
+	// groupsChannel), so it does not act twice on its own notice.
+	self string
 	// policyV is the policy version, and policy the mail policy's answers
 	// per mailbox at it (policy.go).
 	policyV func(ctx context.Context) (int64, error)
@@ -138,7 +145,9 @@ func New(d Deps) *Service {
 		transport: tr,
 		http:      &http.Client{Transport: tr, Timeout: 30 * time.Second},
 		conns:     map[int64]*connEntry{},
+		watches:   map[int64]context.CancelFunc{},
 		poke:      make(chan struct{}, 1),
+		self:      randomToken(),
 	}
 }
 

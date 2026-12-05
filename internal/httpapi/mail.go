@@ -299,6 +299,9 @@ type mailPathInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
 		Path string `json:"path" maxLength:"4096"`
+		// Shared: the group mailbox the message is sent from (its JMAP
+		// account id within the mailbox's session; mailapp groups.go).
+		Shared string `json:"shared,omitempty" maxLength:"255"`
 	}
 }
 
@@ -330,6 +333,8 @@ type mailSaveInput struct {
 		BlobID string `json:"blobId" maxLength:"512"`
 		Name   string `json:"name" maxLength:"255"`
 		Folder string `json:"folder" maxLength:"4096"`
+		// Shared: the group mailbox the message is in, as mailPathInput's.
+		Shared string `json:"shared,omitempty" maxLength:"255"`
 	}
 }
 
@@ -441,12 +446,25 @@ func (s *Server) registerMail() {
 			if !json.Valid(in.RawBody) {
 				return nil, fault.New(400, "bad_json", "Not a JMAP request")
 			}
+			// While reads are audited, a request the audit could read
+			// otherwise than the mail server (a repeated key, "methodCalls"
+			// in other letter case) is not passed on: it could keep reads
+			// out of the audit. No client sends one.
+			if s.reads.On() && readaudit.Ambiguous(in.RawBody) {
+				return nil, mailapp.ErrAmbiguousRequest
+			}
 			raw, err := s.mail.API(ctx, muser(principal(ctx)), in.ID, in.RawBody)
 			if err == nil && s.reads.On() {
 				// The messages opened (their bodies fetched) are reads of
 				// the organisation's audit (O6); parsed only while it is on.
-				for _, id := range readaudit.OpenedMessages(in.RawBody) {
-					s.reads.Note(ctx, principal(ctx).User.ID, readaudit.KindMail, strconv.FormatInt(in.ID, 10)+"/"+id, "", readaudit.Opened)
+				// A message of a group mailbox is named with the group's
+				// account: message ids are only unique within one.
+				for _, m := range readaudit.OpenedMessages(in.RawBody) {
+					ref := strconv.FormatInt(in.ID, 10) + "/"
+					if s.mail.InGroupMailbox(ctx, muser(principal(ctx)), in.ID, m.Account) {
+						ref += m.Account + "/"
+					}
+					s.reads.Note(ctx, principal(ctx).User.ID, readaudit.KindMail, ref+m.ID, "", readaudit.Opened)
 				}
 			}
 			return &rawJSONOutput{ContentType: "application/json", Body: raw}, err
@@ -725,7 +743,7 @@ func (s *Server) registerMail() {
 	register(s, reg(huma.Operation{OperationID: "mail-attach-file", Method: http.MethodPost, Path: "/mail/accounts/{id}/attach-file",
 		Summary: "Attach a file from Files (copied on the server)"}), Member,
 		func(ctx context.Context, in *mailPathInput) (*mailAttachedOutput, error) {
-			a, err := s.mail.AttachFile(ctx, muser(principal(ctx)), in.ID, in.Body.Path)
+			a, err := s.mail.AttachFile(ctx, muser(principal(ctx)), in.ID, in.Body.Shared, in.Body.Path)
 			return &mailAttachedOutput{Body: a}, err
 		})
 
@@ -748,7 +766,7 @@ func (s *Server) registerMail() {
 	register(s, reg(huma.Operation{OperationID: "mail-save-to-files", Method: http.MethodPost, Path: "/mail/accounts/{id}/save-to-files",
 		Summary: "Save an attachment into Files (copied on the server)"}), Member,
 		func(ctx context.Context, in *mailSaveInput) (*mailPathOutput, error) {
-			p, err := s.mail.SaveAttachment(ctx, muser(principal(ctx)), in.ID, in.Body.BlobID, in.Body.Name, in.Body.Folder)
+			p, err := s.mail.SaveAttachment(ctx, muser(principal(ctx)), in.ID, in.Body.Shared, in.Body.BlobID, in.Body.Name, in.Body.Folder)
 			out := &mailPathOutput{}
 			out.Body.Path = p
 			return out, err

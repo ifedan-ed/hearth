@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import { archive, canSnooze, markJunk, markRead, markUnread, snoozing, stepSelection, toggleFlag, trash } from './core/actions'
 import { compose, composer, replyTo } from './core/composer'
-import { state } from './core/state'
+import { splitRef, state } from './core/state'
 import { closeThread, currentRole, threadEmails } from './core/store'
 
 export const SHORTCUTS: { keys: string[], label: string }[] = [
@@ -55,7 +55,7 @@ export function useShortcuts(help: () => void) {
           s: () => toggleFlag(thread),
           u: () => markUnread(thread),
           I: () => markRead(thread),
-          b: () => { if (canSnooze(currentRole())) snoozing.thread = thread },
+          b: () => { if (canSnooze(currentRole(), splitRef(thread).acct)) snoozing.thread = thread },
         } : {}),
         ...(latest ? {
           r: () => replyTo('reply', latest),

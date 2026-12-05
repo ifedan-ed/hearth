@@ -18578,6 +18578,7 @@ export interface components {
                 [key: string]: components["schemas"]["FirstScreen"];
             };
             google: boolean;
+            groupMailboxes: boolean;
             imap: boolean;
             /** Format: int64 */
             linkThreshold: number;
@@ -18644,6 +18645,7 @@ export interface components {
         };
         MailPathInputBody: {
             path: string;
+            shared?: string;
         };
         MailPathOutputBody: {
             path: string;
@@ -18700,6 +18702,7 @@ export interface components {
             blobId: string;
             folder: string;
             name: string;
+            shared?: string;
         };
         MailSearchOutputBody: {
             next?: string;

@@ -9,11 +9,14 @@ package mailsrc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -302,5 +305,108 @@ func TestFirstPassInPages(t *testing.T) {
 	t.Logf("%d messages listed and indexed in %v", n, time.Since(start).Round(time.Millisecond))
 	if got := r.one(`SELECT total FROM mail_index_accounts WHERE account_id = 11 AND backfill_done`); got != n {
 		t.Fatalf("total %d, want %d", got, n)
+	}
+}
+
+// withGroup is a member's sign-in at a mail server that also lets them
+// use a group mailbox: the session lists both accounts, and the group's
+// mail is answered like the person's own. asked keeps every account id a
+// request named.
+type withGroup struct {
+	own, group *fakeMail
+	mu         sync.Mutex
+	asked      map[string]bool
+}
+
+func (w *withGroup) Session(ctx context.Context) (*jmap.Session, error) {
+	s, err := w.own.Session(ctx)
+	if err != nil {
+		return nil, err
+	}
+	mailCap := map[string]json.RawMessage{jmap.CapMail: json.RawMessage(`{}`)}
+	s.Accounts = map[string]jmap.Account{
+		w.own.acct:   {Name: w.own.username, IsPersonal: true, AccountCapabilities: mailCap},
+		w.group.acct: {Name: w.group.username, AccountCapabilities: mailCap},
+	}
+	return s, nil
+}
+
+func (w *withGroup) Do(ctx context.Context, body []byte) ([]byte, error) {
+	var req jmap.Request
+	if err := json.Unmarshal(body, &req); err != nil {
+		return nil, err
+	}
+	to := w.own
+	w.mu.Lock()
+	for _, c := range req.MethodCalls {
+		var a struct {
+			AccountID string `json:"accountId"`
+		}
+		_ = json.Unmarshal(c.Args, &a)
+		w.asked[a.AccountID] = true
+		if a.AccountID == w.group.acct {
+			to = w.group
+		}
+	}
+	w.mu.Unlock()
+	return to.Do(ctx, body)
+}
+
+func (w *withGroup) Upload(ctx context.Context, a, t string, r io.Reader) (jmap.Blob, error) {
+	return w.own.Upload(ctx, a, t, r)
+}
+func (w *withGroup) Download(ctx context.Context, a, b string) (io.ReadCloser, string, error) {
+	return w.own.Download(ctx, a, b)
+}
+func (w *withGroup) Watch(ctx context.Context, t []string, f func(jmap.StateChange)) error {
+	return w.own.Watch(ctx, t, f)
+}
+func (w *withGroup) Close() error { return nil }
+
+// TestIndexKeepsToOwnMailbox: a member's sign-in may use a group mailbox
+// (the session lists it), and the content index still reads the person's
+// own mailbox only: the group's mail is not indexed, not found by words
+// or by meaning, and no request ever names the group's account. Whether
+// the all-mail search and the Copilot should cover group mailboxes is not
+// decided; until it is, this fails if the index starts to.
+func TestIndexKeepsToOwnMailbox(t *testing.T) {
+	own, group := newFakeMail("A"), newFakeMail("G")
+	own.add("M1", "Lunch on Friday", "Shall we have lunch at the Italian place on Friday?")
+	group.add("G1", "Order ZK-9902 for the desk", "The desk's order ZK-9902 is ready to collect on Friday.")
+	conn := &withGroup{own: own, group: group, asked: map[string]bool{}}
+	r := newRig(t, map[int64]jmap.Conn{11: conn})
+	ada := r.user("ada")
+	if err := r.x.Backfill(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.eventually("the first pass", func() bool { return r.embedded(11) == 1 })
+	// A change in the person's own mailbox is followed; the group's never is.
+	own.add("M2", "Minutes", "The minutes of Friday's meeting.")
+	group.add("G2", "Another order", "Order ZK-9903 for the desk.")
+	if err := r.s.Changed(r.ctx, 11); err != nil {
+		t.Fatal(err)
+	}
+	r.eventually("the change", func() bool { return r.embedded(11) == 2 })
+	if n := r.one(`SELECT count(*) FROM index_docs WHERE scope = $1`, Scope(11)); n != 2 {
+		t.Fatalf("%d documents indexed for the mailbox: the group mailbox's two came in", n)
+	}
+	for _, q := range []index.Query{{Text: "ZK-9902", Match: index.MatchWords}, {Text: "desk order ready to collect", Limit: 20}} {
+		res, err := r.x.Search(r.ctx, index.Viewer{ID: ada}, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, h := range res.Hits {
+			if h.Ref == "11:G1" || h.Ref == "11:G2" {
+				t.Fatalf("the search found the group mailbox's mail: %+v", h)
+			}
+		}
+	}
+	if hits, _ := r.s.Search(r.ctx, ada, "order for the desk", []int64{11}, 10); slices.ContainsFunc(hits, func(h Hit) bool { return h.EmailID == "G1" || h.EmailID == "G2" }) {
+		t.Fatalf("Mail's search by meaning found the group mailbox's mail: %v", ids(hits))
+	}
+	conn.mu.Lock()
+	defer conn.mu.Unlock()
+	if conn.asked["G"] || !conn.asked["A"] {
+		t.Fatalf("the index asked for accounts %v: only the person's own (A)", conn.asked)
 	}
 }

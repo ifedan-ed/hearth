@@ -234,7 +234,9 @@ func (m module) attach(ctx context.Context, c *tool.Call, acct int64, p string) 
 		return mailapp.Attached{}, err
 	}
 	defer rc.Close()
-	return m.Mail.AttachRead(ctx, c.Person.Mail, acct, n, rc)
+	// "": the person's own mailbox; the Copilot never works in a group
+	// mailbox (mailapp groups.go, TestGroupMailboxesStayOut).
+	return m.Mail.AttachRead(ctx, c.Person.Mail, acct, "", n, rc)
 }
 
 // names are files' names, for the card.

@@ -501,6 +501,13 @@ Required with `MAIL_MICROSOFT_CLIENT_ID`.
 
 A file holding that registration's client secret.
 
+### MAIL_GROUP_MAILBOXES
+
+Default: `false`.
+
+Show each member the group mailboxes of their mail server in Mail, after
+their own mailbox. `true` or `false`.
+
 ### MAIL_PROVISION_URL
 
 Default: empty (no mailboxes made).

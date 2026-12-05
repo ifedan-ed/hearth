@@ -25,7 +25,7 @@ import { fileSize } from './core/format'
 import { allIdentities, discardDraft, identityFor, saveDraft } from './core/outgoing'
 import { useMailVersion } from './core/reactive'
 import { signatureFor } from './core/signatures'
-import { account, errorText, state } from './core/state'
+import { account, errorText, isGroup, state } from './core/state'
 import { showError } from './core/toast'
 import { whenText } from './core/when'
 import { Editor, type EditorHandle } from './editor/Editor'
@@ -84,6 +84,8 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
     const [acct, identityId] = value.split('|')
     draft.account = acct
     draft.identityId = identityId
+    // No reminder from a group mailbox (it is not offered there).
+    if (isGroup(acct)) draft.remindAt = null
     // The new address's signature takes the old one's place (or none).
     const sig = signatureFor(acct, identityFor(acct, identityId)?.email, draft.kind)
     editor.current?.setSignature(sig?.html ?? null, sig?.position ?? 'above')
@@ -259,7 +261,8 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
         <footer className="mail-compose-foot">
           <div className="mail-send-group">
             <Button kind="primary" icon="send" disabled={!canSend} busy={sending} onClick={() => void send()} title="Send (Ctrl+Enter)">Send</Button>
-            <IconButton icon="scheduled" label="Send later" disabled={!canSend} onClick={() => setPicking('send')} />
+            {/* Timed work is Hearth's, with the person's own sign-in, in their own mailbox: not offered from a group mailbox. */}
+            {!isGroup(draft.account) && <IconButton icon="scheduled" label="Send later" disabled={!canSend} onClick={() => setPicking('send')} />}
           </div>
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => {
             if (e.target.files?.length) addLocalFiles(composer.draft.attachments, e.target.files, composer.draft.account)
@@ -268,10 +271,12 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
           <IconButton icon="paperclip" label={Number.isFinite(cap) ? `Attach files (up to ${fileSize(cap)})` : 'Attach files'} onClick={() => fileInput.current?.click()} />
           <IconButton icon="folder" label="Attach from Files" onClick={() => setFiles(true)} />
           {currentBoot()?.immich && <IconButton icon="photos" label="Attach from Immich" onClick={() => setImmich(true)} />}
-          <button type="button" className={`icon-btn${draft.remindAt ? ' on' : ''}`} aria-label="Remind me if no reply" title={draft.remindAt ? `Remind me if no reply: ${whenText(draft.remindAt)}` : 'Remind me if no reply'}
-            onClick={() => (draft.remindAt ? (composer.draft.remindAt = null) : setPicking('remind'))}>
-            <Icon name="bell" size={19} />
-          </button>
+          {!isGroup(draft.account) && (
+            <button type="button" className={`icon-btn${draft.remindAt ? ' on' : ''}`} aria-label="Remind me if no reply" title={draft.remindAt ? `Remind me if no reply: ${whenText(draft.remindAt)}` : 'Remind me if no reply'}
+              onClick={() => (draft.remindAt ? (composer.draft.remindAt = null) : setPicking('remind'))}>
+              <Icon name="bell" size={19} />
+            </button>
+          )}
           <span className="mail-save muted" aria-live="polite">{saveState === 'saving' ? 'Saving' : saveState === 'saved' ? 'Draft saved' : saveState === 'failed' ? 'Draft not saved' : ''}</span>
           <IconButton icon="trash" label="Discard" onClick={() => void discard()} />
         </footer>

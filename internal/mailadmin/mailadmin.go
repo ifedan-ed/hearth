@@ -48,6 +48,10 @@ type Deps struct {
 	// shows its button.
 	Console bool
 	Log     *slog.Logger
+	// MembersChanged is told the addresses of the mailboxes that gained
+	// or lost a group mailbox here (mailapp MembersChanged: their open
+	// Mail screens follow at once); nil: nobody is.
+	MembersChanged func(ctx context.Context, addresses []string)
 	// Prov keeps Hearth's own records of members' mailboxes
 	// (internal/mailprov): told when a member's mailbox is renamed.
 	Prov *mailprov.Service

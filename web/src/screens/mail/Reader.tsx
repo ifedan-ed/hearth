@@ -23,7 +23,7 @@ import { mailboxLabel, orderMailboxes } from './core/mailboxes'
 import { cancelScheduled, pendingSend } from './core/outgoing'
 import { printEmails } from './core/print'
 import { readSignature, type SignatureDetails } from './core/signature'
-import { account, client, handleError, refOf, splitRef, state, threadRefOf } from './core/state'
+import { account, client, connOf, handleError, isGroup, refOf, sharedOf, splitRef, state, threadRefOf } from './core/state'
 import { closeThread, currentRole, findSimilar, loadBodies, mailboxById, moveThreads, refreshAccount, roleMailbox, setKeyword, threadEmails } from './core/store'
 import { showError, showSuccess } from './core/toast'
 import type { Email, EmailAddress, EmailBodyPart } from './core/types'
@@ -99,7 +99,7 @@ export function Reader({ layout }: { layout: Layout }) {
           {role !== 'archive' && <Tool icon="archive" label="Archive (e)" onClick={() => void archive(threadRef)} />}
           <Tool icon="trash" label="Delete (#)" onClick={() => trash(threadRef)} />
           {role !== 'junk' && <Tool icon="junk" label="Junk (!)" onClick={() => markJunk(threadRef)} />}
-          {canSnooze(role) && <Tool icon="snooze" label="Snooze (b)" onClick={() => { snoozing.thread = threadRef }} />}
+          {canSnooze(role, acct) && <Tool icon="snooze" label="Snooze (b)" onClick={() => { snoozing.thread = threadRef }} />}
           <MenuButton icon="folderInput" label="Move to" align="left">
             {(close) => targets.map(({ mailbox, depth }) => (
               <button key={mailbox.id} type="button" role="menuitem" style={{ paddingLeft: 12 + depth * 14 }} onClick={() => { close(); void moveThreads([threadRef], mailbox.id) }}>{mailboxLabel(mailbox)}</button>
@@ -200,6 +200,11 @@ function Card({ email, expanded, onToggle }: { email: Email, expanded: boolean, 
   const files = (email.attachments ?? []).filter((p) => (p.disposition !== 'inline' || !p.cid) && !(/^text\/calendar/i.test(p.type) && !p.name))
   const flagged = !!email.keywords.$flagged
   const fromMe = !!sender && own.has(sender.email.toLowerCase())
+  // In a group mailbox only: there the Sender is the member who wrote for
+  // the group. Elsewhere a Sender is a mailing list's or a relay's, and
+  // mail reads as it always did.
+  const by = isGroup(email.acct) ? email.sender?.[0] : undefined
+  const sentBy = by && by.email.toLowerCase() !== sender?.email.toLowerCase() ? by : null
   const isKnown = sender ? known.get(sender.email.toLowerCase()) : undefined
   const [adding, setAdding] = useState<EventHint | null>(null)
   const [contact, setContact] = useState<SignatureDetails | null>(null)
@@ -253,6 +258,8 @@ function Card({ email, expanded, onToggle }: { email: Email, expanded: boolean, 
           <div className="mail-card-line">
             {sender ? <span onClick={(e) => expanded && e.stopPropagation()}><Who a={sender} className="mail-card-name" /></span> : <span className="mail-card-name">(unknown)</span>}
             {expanded && sender && displayName(sender) !== sender.email && <span className="mail-card-addr muted">{sender.email}</span>}
+            {/* Sent for the From address by someone else: the member who wrote from a group mailbox. */}
+            {expanded && sentBy && <span className="mail-card-addr mail-card-sentby muted" title={sentBy.email}>Sent by {displayName(sentBy)}</span>}
             {expanded && sender && !fromMe && isKnown === false && !signature && (
               <button type="button" className="mail-chip" onClick={(e) => { e.stopPropagation(); setContact({ name: sender.name ?? '', phone: '', title: '', org: '', address: '', url: '' }) }}>
                 <Icon name="userPlus" size={14} />Save contact
@@ -301,7 +308,7 @@ function Card({ email, expanded, onToggle }: { email: Email, expanded: boolean, 
           {!email.bodyValues ? <div className="mail-card-loading"><span className="skeleton" /><span className="skeleton" /></div> : (
             <>
               <Status email={email} />
-              {calendarPart(email) && <Invitation email={email} />}
+              {calendarPart(email) && !isGroup(email.acct) && <Invitation email={email} />}
               {hints.map((h, i) => {
                 const at = checked?.found[i]
                 const url = h.url || checked?.meeting || undefined
@@ -355,6 +362,8 @@ function Status({ email }: { email: Email }) {
   useEffect(() => {
     let gone = false
     setJob(null)
+    // Hearth holds no timed work for a group mailbox.
+    if (isGroup(email.acct)) return
     if (kind === 'scheduled') pendingSend(email.acct, email.id).then((j) => { if (!gone) setJob(j) }, () => undefined)
     else if (kind === 'snoozed') snoozeOf(email.acct, email.id).then((j) => { if (!gone) setJob(j ? { key: j.key, at: j.at } : null) }, () => undefined)
     return () => { gone = true }
@@ -405,7 +414,7 @@ function Attachment({ part, acct }: { part: EmailBodyPart, acct: string }) {
   const c = client(acct)
   const save = async (folder: string) => {
     try {
-      const path = await saveToFiles(acct, part.blobId!, name, folder)
+      const path = await saveToFiles(connOf(acct), part.blobId!, name, folder, sharedOf(acct))
       showSuccess(`Saved to ${path}`)
     } catch (e) {
       handleError(e, acct)

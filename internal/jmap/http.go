@@ -169,6 +169,11 @@ func (c *HTTPConn) resolve(raw string) string {
 	return u.String()
 }
 
+// Refresh makes the next Session ask the server again: the accounts a
+// sign-in may use change without a request of this Conn's saying so (an
+// admin added the person to a group mailbox).
+func (c *HTTPConn) Refresh() { c.forget() }
+
 // forget drops the cached session (it changed, or the sign-in did).
 func (c *HTTPConn) forget() {
 	c.mu.Lock()

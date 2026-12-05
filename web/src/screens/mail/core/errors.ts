@@ -10,6 +10,17 @@ export class MethodError extends Error {
   }
 }
 
+/**
+ * A group mailbox the sign-in may no longer use (the member was removed
+ * from the group): its row goes with a notice (core/groupboxes.ts), so this
+ * is never shown as an error of its own.
+ */
+export class GoneError extends Error {
+  constructor() {
+    super('This mailbox is no longer available.')
+  }
+}
+
 /** Network or HTTP failure talking to the mail server. */
 export class TransportError extends Error {
   /** code is Hearth's error code when Hearth refused (mail_policy). */

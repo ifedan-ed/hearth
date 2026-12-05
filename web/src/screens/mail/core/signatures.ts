@@ -9,7 +9,7 @@
  */
 import * as nc from './api'
 import { escapeHtml } from './html'
-import { state, type MailAccount } from './state'
+import { connOf, state, type MailAccount } from './state'
 
 export type MessageKind = 'new' | 'reply'
 
@@ -22,20 +22,25 @@ export interface Placed { html: string, position: 'above' | 'below' }
  */
 export function pickSignature(list: nc.Signature[], acct: string, email: string | null | undefined, kind: MessageKind): Placed | null {
   if (!email) return null
-  const s = list.find((x) => String(x.account) === acct && x.email === email.toLowerCase())
+  const s = list.find((x) => String(x.account) === connOf(acct) && x.email === email.toLowerCase())
   if (!s || !s.html.trim()) return null
   if (kind === 'new' ? !s.onNew : !s.onReply) return null
   return { html: s.html, position: s.position }
 }
 
-/** The signature for a message from this address, from the person's list. */
+/**
+ * The signature for a message from this address, from the person's list.
+ * Signatures are kept per connection and address (mail_signatures), so a
+ * group mailbox's address has each member's own signature, under the
+ * mailbox it is reached through.
+ */
 export function signatureFor(acct: string, email: string | null | undefined, kind: MessageKind): Placed | null {
   return pickSignature(state.signatures, acct, email, kind)
 }
 
 /** The saved signature of an address, whatever its choices (the settings page). */
 export function savedSignature(acct: string, email: string): nc.Signature | null {
-  return state.signatures.find((x) => String(x.account) === acct && x.email === email.toLowerCase()) ?? null
+  return state.signatures.find((x) => String(x.account) === connOf(acct) && x.email === email.toLowerCase()) ?? null
 }
 
 export async function reloadSignatures() {

@@ -545,6 +545,21 @@ mailbox.
 - Your own Hearth Mail address is your native mailbox: listed first,
   the sender of new mail by default, removed only by an admin. Gmail,
   Microsoft and any other IMAP or JMAP mailbox are added beside it.
+- Group mailboxes (MAIL_GROUP_MAILBOXES): a mailbox that belongs to a
+  group on the mail server is listed in a member's Mail after their own
+  mailbox, opened with the member's own sign-in. Nothing is stored for
+  it in Hearth and there is no second password. Its folders, counts,
+  reading, starring, moving, search inside it, attachments (also from
+  and into Files) and new mail as it arrives work as in the person's own
+  mailbox. Mail written there leaves from the group's address and names
+  the member who sent it in the Sender header; the copy is kept in the
+  group's Sent, where the reader shows "Sent by". Read and starred are
+  one state for all members. Membership is the mail server's: a member
+  added in Administration sees the mailbox at once, a member removed
+  loses it at once with a notice, and a change made on the mail server
+  itself is followed at the member's next request. All mailboxes,
+  search by meaning, the search box in the header, the Copilot, snooze,
+  send later and reminders stay on the person's own mail.
 - A Hearth Mail mailbox for every new member (Administration,
   Mailboxes): made on Hearth Mail through its management API when an
   invitation is accepted or someone first signs in through the
@@ -3370,6 +3385,7 @@ every mistake named.
 | MAIL_MICROSOFT_CLIENT_ID, MAIL_MICROSOFT_CLIENT_SECRET_FILE | empty | The same for Outlook and Microsoft 365 |
 | MAIL_PRIVATE_SERVERS | empty | Mail servers on your own network that mailboxes may be on, by host name or address as people type it, comma-separated; every other mail server must be on the internet |
 | MAIL_ALLOW_PRIVATE_SERVERS | false | Let mailboxes live on private or loopback addresses: tests on one machine only |
+| MAIL_GROUP_MAILBOXES | false | Show members the group mailboxes of their mail server in Mail, beside their own mailbox (Mail, "Group mailboxes"). true or false |
 | MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: members' mailboxes are made and kept in step there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
 | INTERNAL_LISTEN, MAIL_SERVICE_KEY_FILE | empty (off) | The channel Hearth Mail calls: the IP address and port of a listener of its own (for example `172.31.187.2:8081` on a network only Hearth and the mail server join; never a name, never all interfaces, never LISTEN's or METRICS_LISTEN's, never published) that serves only `/internal/mail/`, and a file with the shared key (32 characters or more, the one Hearth Mail has as INBUXA_HEARTH_KEY_FILE). Both or neither; served by the web role. The public address answers 404 below `/internal/` |
 | MAIL_CONSOLE_URL, MAIL_CONSOLE_ACCOUNT, MAIL_CONSOLE_SIGNING_KEY_FILE | empty (off) | Hearth Mail's admin console opened from Administration with the admin's Hearth sign-in (Mail, "Hearth Mail's admin console"): the console's address (https, a host of its own, no path), the mail server administrator account it signs in as (an address), and a file with Hearth's Ed25519 private key (PEM). All three or none |

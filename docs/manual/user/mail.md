@@ -77,6 +77,31 @@ answer. The other mailboxes keep working.
 To change a mailbox's colour, go to Mail settings and select the dot
 next to the mailbox.
 
+## Using a group mailbox
+
+A group mailbox belongs to a group, such as a front desk or a team, and
+its members share it. When your admin makes you a member, the mailbox
+appears in your list of mailboxes, after your own. You do not sign in to
+it and it has no password of its own.
+
+Select it to see its folders and mail. Reading, starring, moving,
+deleting and searching work as in your own mailbox, and new mail appears
+as it arrives. Whether a message is read or starred is the same for every
+member: a message you open is read for the others too.
+
+A message you write or answer there is sent from the group's address.
+Your name goes with it as the sender, and the copy is kept in the group's
+Sent folder, where the other members see it under "Sent by" with your
+name.
+
+Search covers the group mailbox while it is the one selected. All
+mailboxes, search by meaning and the search box in the header show your
+own mail only. Snooze, Send later and reminders are not offered in a
+group mailbox.
+
+When you are no longer a member, the mailbox leaves your list and Hearth
+tells you that it is no longer available.
+
 ## Removing a mailbox
 
 1. Select Mail settings at the foot of the navigation.
@@ -160,7 +185,8 @@ A reply is sent from the address the message was sent to. A new message
 is sent from the selected mailbox, or from your Hearth Mail address when
 All mailboxes is selected. A message started from an email link comes
 from your Hearth Mail address (or your first mailbox). Use From to pick
-another address.
+another address. With a group mailbox selected, a new message is sent
+from the group's address.
 
 ### Email links
 

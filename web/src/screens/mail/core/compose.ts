@@ -141,7 +141,7 @@ export function linksBlock(links: ComposeAttachment[]): { html: string, text: st
  * The Email object for Email/set create. Attachments that went out as
  * links appear in the body, not as parts.
  */
-export function toEmailCreate(draft: Draft, identity: Identity, mailboxId: string, extraKeywords: Record<string, boolean> = {}): Record<string, unknown> {
+export function toEmailCreate(draft: Draft, identity: Identity, mailboxId: string, extraKeywords: Record<string, boolean> = {}, sender: EmailAddress | null = null): Record<string, unknown> {
   const attached = draft.attachments.filter((a) => a.mode === 'attach' && a.blobId && !a.cid)
   const linked = draft.attachments.filter((a) => a.mode === 'link' && a.link && !a.cid)
   const block = linksBlock(linked)
@@ -163,6 +163,8 @@ export function toEmailCreate(draft: Draft, identity: Identity, mailboxId: strin
       ...inline.parts.map((a) => ({ blobId: a.blobId, type: a.type || 'image/png', name: a.name, disposition: 'inline', cid: a.cid })),
     ],
   }
+  // Sent for someone else (a group mailbox): who did, when not the From address itself.
+  if (sender && sender.email.toLowerCase() !== identity.email.toLowerCase()) email.sender = [sender]
   if (draft.cc.length) email.cc = draft.cc
   if (draft.bcc.length) email.bcc = draft.bcc
   if (identity.replyTo?.length) email.replyTo = identity.replyTo

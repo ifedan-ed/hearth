@@ -30,14 +30,15 @@ type Attached struct {
 
 // AttachFile copies a Hearth file into a blob of one of the person's
 // accounts, read from Files as the person (the account is checked by
-// AttachRead, once).
-func (s *Service) AttachFile(ctx context.Context, u User, account int64, p string) (Attached, error) {
+// AttachRead, once); with shared, a blob of that group mailbox of the
+// account's sign-in (groups.go), which the message is then sent from.
+func (s *Service) AttachFile(ctx context.Context, u User, account int64, shared, p string) (Attached, error) {
 	rc, node, err := s.files.Read(ctx, u.files(), p, 0, -1)
 	if err != nil {
 		return Attached{}, err
 	}
 	defer rc.Close()
-	return s.AttachRead(ctx, u, account, node, rc)
+	return s.AttachRead(ctx, u, account, shared, node, rc)
 }
 
 // AttachRead makes a file already opened by the caller (node, its bytes
@@ -45,8 +46,8 @@ func (s *Service) AttachFile(ctx context.Context, u User, account int64, p strin
 // Files as someone narrower than the person mail knows (the Copilot,
 // whose reads keep out what the person switched off: User carries no
 // such rule), so the file is read by the caller's own rule and only the
-// bytes come here.
-func (s *Service) AttachRead(ctx context.Context, u User, account int64, node files.Node, r io.Reader) (Attached, error) {
+// bytes come here. shared is as AttachFile's ("": the person's own).
+func (s *Service) AttachRead(ctx context.Context, u User, account int64, shared string, node files.Node, r io.Reader) (Attached, error) {
 	if node.IsDir {
 		return Attached{}, fault.New(400, "is_folder", "A folder cannot be attached; send it as a link")
 	}
@@ -64,7 +65,11 @@ func (s *Service) AttachRead(ctx context.Context, u User, account int64, node fi
 		if err != nil {
 			return err
 		}
-		b, err := c.Upload(ctx, sess.MailAccount(), mime, r)
+		acct, err := s.accountIn(sess, shared)
+		if err != nil {
+			return err
+		}
+		b, err := c.Upload(ctx, acct, mime, r)
 		out = Attached{Blob: b, Name: node.Name}
 		return err
 	})
@@ -110,8 +115,9 @@ func (s *Service) UploadTarget(ctx context.Context, u User, name string) (string
 }
 
 // SaveAttachment writes a blob of a message into a folder of Files,
-// under a free name; it returns the file's path.
-func (s *Service) SaveAttachment(ctx context.Context, u User, account int64, blobID, name, folder string) (string, error) {
+// under a free name; it returns the file's path. shared names the group
+// mailbox the message is in, when it is not the person's own.
+func (s *Service) SaveAttachment(ctx context.Context, u User, account int64, shared, blobID, name, folder string) (string, error) {
 	a, err := s.Account(ctx, u, account)
 	if err != nil {
 		return "", err
@@ -135,7 +141,11 @@ func (s *Service) SaveAttachment(ctx context.Context, u User, account int64, blo
 		if err != nil {
 			return err
 		}
-		rc, _, err := c.Download(ctx, sess.MailAccount(), blobID)
+		acct, err := s.accountIn(sess, shared)
+		if err != nil {
+			return err
+		}
+		rc, _, err := c.Download(ctx, acct, blobID)
 		if err != nil {
 			return err
 		}

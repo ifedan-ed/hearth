@@ -82,6 +82,13 @@ func (s *Service) members(ctx context.Context, c *mailprov.Client, groupID strin
 	return out, nil
 }
 
+// membersChanged passes on whose group mailboxes changed (Deps).
+func (s *Service) membersChanged(ctx context.Context, addresses []string) {
+	if s.d.MembersChanged != nil && len(addresses) > 0 {
+		s.d.MembersChanged(ctx, addresses)
+	}
+}
+
 // GroupMembers are a group's members.
 func (s *Service) GroupMembers(ctx context.Context, groupID string) ([]HostedMember, error) {
 	c, err := s.client()
@@ -131,6 +138,20 @@ func (s *Service) SetGroupMembers(ctx context.Context, actor audit.Actor, groupI
 	if err := c.Call(ctx, "x:Account/set", map[string]any{"update": update}, nil); err != nil {
 		return s.refusal(ctx, err)
 	}
+	// Those added and those left out: the group mailbox comes to, or
+	// goes from, their open Mail screens now.
+	changed := make([]string, 0, len(update))
+	for id := range update {
+		if addr, ok := want[id]; ok {
+			changed = append(changed, addr)
+		}
+	}
+	for _, m := range have {
+		if _, ok := want[m.ID]; !ok {
+			changed = append(changed, m.Address)
+		}
+	}
+	s.membersChanged(ctx, changed)
 	list := make([]string, 0, len(want))
 	for _, a := range want {
 		list = append(list, a)
@@ -214,6 +235,11 @@ func (s *Service) DeleteGroup(ctx context.Context, actor audit.Actor, id string)
 	if _, err := c.Batch(ctx, calls...); err != nil {
 		return s.refusal(ctx, err)
 	}
+	gone := make([]string, len(have))
+	for i, m := range have {
+		gone[i] = m.Address
+	}
+	s.membersChanged(ctx, gone)
 	return s.record(ctx, actor, "group.remove", g.Address, nil)
 }
 

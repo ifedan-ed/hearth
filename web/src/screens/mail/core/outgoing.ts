@@ -6,15 +6,48 @@
  * submits it and moves it to Sent in one request; sending later leaves it
  * in Scheduled for Hearth's scheduler.
  */
+import { currentBoot } from '../../../lib/boot'
 import * as nc from './api'
 import type { Identity, Invocation } from './types'
 import { toEmailCreate, type Draft } from './compose'
 import { account, client, connectedAccounts, splitRef } from './state'
+import type { EmailAddress } from './types'
 import { ensureRoleMailbox, forgetDraft, roleMailbox, setKeyword, setOrThrow } from './store'
 
-/** Every identity of every connected account, for the From menu. */
+/**
+ * Every identity of every connected mailbox, for the From menu. A group
+ * mailbox's address is offered once, under the group mailbox: the mail
+ * server also lists it among each member's own identities, but mail sent
+ * from there would be filed in the member's own Sent, where the other
+ * members never see it.
+ */
 export function allIdentities(): { acct: string, identity: Identity }[] {
-  return connectedAccounts().flatMap((a) => a.identities.map((identity) => ({ acct: a.id, identity })))
+  const live = connectedAccounts()
+  const ofGroups = (conn: string) => new Set(live.filter((g) => g.group?.conn === conn)
+    .flatMap((g) => [g.username, ...g.identities.map((i) => i.email)]).map((x) => x.toLowerCase()))
+  return live.flatMap((a) => {
+    const theirs = a.group ? null : ofGroups(a.id)
+    return a.identities.filter((i) => !theirs?.has(i.email.toLowerCase())).map((identity) => ({ acct: a.id, identity }))
+  })
+}
+
+/**
+ * Who a message from a group mailbox is sent by: the member, in the
+ * Sender header (RFC 5322 3.6.2: the mailbox of the one who sent it when
+ * that is not the author), so From stays the group's address and name
+ * and the message still says who wrote it, to the recipient and to the
+ * other members in the group's Sent. Null for the person's own mail.
+ *
+ * The member as Hearth knows her: her name in Hearth (her username when
+ * she has none) and her connection's own address. Hearth refuses any
+ * other Sender in a group mailbox (internal/mailapp groupSenderRefusal),
+ * so both sides take it from the same place.
+ */
+export function senderFor(acct: string): EmailAddress | null {
+  const conn = account(account(acct)?.group?.conn ?? '')
+  if (!conn) return null
+  const user = currentBoot()?.user
+  return { name: user ? user.displayName || user.username : null, email: conn.username }
 }
 
 export function identityFor(acct: string, id: string | null): Identity | null {
@@ -59,7 +92,7 @@ export async function saveDraft(draft: Draft): Promise<{ id: string, acct: strin
   await bringAttachments(draft)
   const sameAccount = draft.savedId && draft.savedAccount === draft.account
   const r = await setOrThrow(draft.account, {
-    create: { d: toEmailCreate(draft, identity, drafts.id, { $draft: true }) },
+    create: { d: toEmailCreate(draft, identity, drafts.id, { $draft: true }, senderFor(draft.account)) },
     ...(sameAccount ? { destroy: [draft.savedId] } : {}),
   })
   if (draft.savedId && draft.savedAccount && !sameAccount) {
@@ -99,7 +132,7 @@ export async function send(draft: Draft, answering: Answering | null): Promise<S
   const calls: Invocation[] = [
     ['Email/set', {
       accountId,
-      create: { draft: toEmailCreate(draft, identity, drafts.id, { $draft: true }) },
+      create: { draft: toEmailCreate(draft, identity, drafts.id, { $draft: true }, senderFor(acct)) },
       ...(sameAccount ? { destroy: [draft.savedId] } : {}),
     }, 'e'],
     ['EmailSubmission/set', {
@@ -141,7 +174,7 @@ export async function sendLater(draft: Draft, answering: Answering | null, at: D
   const scheduled = await ensureRoleMailbox(acct, 'scheduled', 'Scheduled')
   const sameAccount = draft.savedId && draft.savedAccount === acct
   const r = await setOrThrow(acct, {
-    create: { d: toEmailCreate(draft, identity, scheduled, { $draft: true }) },
+    create: { d: toEmailCreate(draft, identity, scheduled, { $draft: true }, senderFor(acct)) },
     ...(sameAccount ? { destroy: [draft.savedId] } : {}),
   })
   const emailId = r.s.args.created.d.id as string

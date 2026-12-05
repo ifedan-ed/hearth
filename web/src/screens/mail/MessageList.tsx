@@ -22,7 +22,7 @@ import { shortDate } from './core/format'
 import { bucketOf } from './core/groups'
 import { mailboxLabel, roleLabel } from './core/mailboxes'
 import { askPermission, dismissOffer, notifications } from './core/notifications'
-import { account, connectedAccounts, emails, refOf, state, threadRefOf } from './core/state'
+import { account, emails, ownAccounts, refOf, state, threadRefOf } from './core/state'
 import { currentRole, selectedScope, hasMore, loadBodies, loadMore, mailboxById, openThread, refreshAll, runSearch, threadEmails } from './core/store'
 import type { Email } from './core/types'
 import { useMailVersion } from './core/reactive'
@@ -56,7 +56,7 @@ function subtitleOf(): string {
 function unreadOf(): number {
   const view = state.view
   if (view?.kind === 'mailbox') return mailboxById(view.account, view.mailboxId)?.unreadEmails ?? 0
-  if (view?.kind === 'unified' && view.role === 'inbox' && !view.account) return connectedAccounts().reduce((n, a) => n + (a.mailboxes.find((m) => m.role === 'inbox')?.unreadEmails ?? 0), 0)
+  if (view?.kind === 'unified' && view.role === 'inbox' && !view.account) return ownAccounts().reduce((n, a) => n + (a.mailboxes.find((m) => m.role === 'inbox')?.unreadEmails ?? 0), 0)
   return 0
 }
 
@@ -68,7 +68,7 @@ export function MessageList() {
   const searching = state.view?.kind === 'search'
   const outgoing = ['sent', 'drafts', 'scheduled'].includes(currentRole() ?? '')
   // Rows of several mailboxes carry their mailbox's colour.
-  const mixed = connectedAccounts().length > 1 && selectedScope() === 'all'
+  const mixed = ownAccounts().length > 1 && selectedScope() === 'all'
 
   // Rows with a header whenever the date bucket changes. Search results
   // keep their rank order, so they have no headers.

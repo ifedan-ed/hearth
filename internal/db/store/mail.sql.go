@@ -370,6 +370,48 @@ func (q *Queries) MailAccounts(ctx context.Context, userID int64) ([]MailAccount
 	return items, nil
 }
 
+const mailAccountsByUsername = `-- name: MailAccountsByUsername :many
+SELECT id, user_id, kind, auth, server, username, settings, secret, error, needs_signin, position, created_at, updated_at, colour, native FROM mail_accounts WHERE lower(username) = ANY($1::text[]) AND kind = 'jmap' ORDER BY id
+`
+
+// The connected mailboxes at these addresses (lower case), whoever owns
+// them: a group mailbox's members changed (mailapp MembersChanged).
+func (q *Queries) MailAccountsByUsername(ctx context.Context, dollar_1 []string) ([]MailAccount, error) {
+	rows, err := q.db.Query(ctx, mailAccountsByUsername, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailAccount{}
+	for rows.Next() {
+		var i MailAccount
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Kind,
+			&i.Auth,
+			&i.Server,
+			&i.Username,
+			&i.Settings,
+			&i.Secret,
+			&i.Error,
+			&i.NeedsSignin,
+			&i.Position,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Colour,
+			&i.Native,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const mailBlob = `-- name: MailBlob :one
 SELECT data FROM mail_blobs WHERE key = $1 AND expires_at > now()
 `

@@ -69,6 +69,30 @@ type Account struct {
 // MailAccount is the id of the session's primary mail account.
 func (s *Session) MailAccount() string { return s.PrimaryAccounts[CapMail] }
 
+// MailAccounts are the ids of every account of the session that holds
+// mail: the person's own (MailAccount) and the others their sign-in may
+// use, a group's or a shared mailbox (RFC 8620 1.6.2: one sign-in, several
+// accounts).
+func (s *Session) MailAccounts() []string {
+	out := make([]string, 0, len(s.Accounts))
+	for id, a := range s.Accounts {
+		if _, ok := a.AccountCapabilities[CapMail]; ok {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// HoldsMail says whether id is one of the session's accounts with mail.
+func (s *Session) HoldsMail(id string) bool {
+	a, ok := s.Accounts[id]
+	if !ok {
+		return false
+	}
+	_, ok = a.AccountCapabilities[CapMail]
+	return ok
+}
+
 // Supports says whether the server offers a capability.
 func (s *Session) Supports(capability string) bool {
 	_, ok := s.Capabilities[capability]

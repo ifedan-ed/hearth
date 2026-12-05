@@ -6,7 +6,7 @@ import { observable, raw } from './reactive'
 import type { Email } from './types'
 import { dismiss, showAction, showError, showSuccess } from './toast'
 import { emptyDraft, newMessageHtml, pickIdentity, replyDraft, type Draft, type ReplyKind } from './compose'
-import { account, client, connectedAccounts, emails, errorText, refOf } from './state'
+import { account, client, emails, errorText, ownAccounts, refOf } from './state'
 import { signatureFor } from './signatures'
 import { loadBodies } from './store'
 import { viewAccount } from './store'
@@ -46,9 +46,9 @@ export function defaultAccount(): string {
   return defaultMailbox()
 }
 
-/** The default sender when no one mailbox is selected. */
+/** The default sender when no one mailbox is selected: one of the person's own. */
 export function defaultMailbox(): string {
-  const live = connectedAccounts()
+  const live = ownAccounts()
   return (live.find((a) => a.native) ?? live[0])?.id ?? ''
 }
 

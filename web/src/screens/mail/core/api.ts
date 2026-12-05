@@ -68,6 +68,8 @@ export interface MailBoot {
   microsoft: boolean
   /** Servers without TLS may be added (test setups only). */
   plain: boolean
+  /** Group mailboxes are shown (MAIL_GROUP_MAILBOXES). */
+  groupMailboxes?: boolean
   signatures: Signature[]
   composeFont: string
   composeSize: number
@@ -142,8 +144,12 @@ export async function upsertContact(body: { name: string, email: string, phone?:
 
 export interface UploadedBlob { blobId: string, name: string, type: string, size: number }
 
-/** A Hearth file copied on the server into a blob of the account. */
-export const attachFromFiles = (account: string, path: string) => api<UploadedBlob>('POST', `/mail/accounts/${account}/attach-file`, { path })
+/**
+ * A Hearth file copied on the server into a blob of the account; with
+ * `shared`, of that group mailbox of the account's sign-in (its JMAP
+ * account id; state.ts connOf and sharedOf give both).
+ */
+export const attachFromFiles = (account: string, path: string, shared?: string) => api<UploadedBlob>('POST', `/mail/accounts/${account}/attach-file`, { path, shared })
 
 export interface ShareLink { url: string, name: string, size: number }
 
@@ -153,8 +159,8 @@ export async function uploadTarget(name: string): Promise<string> {
   return (await api<{ path: string }>('POST', '/mail/upload-target', { name })).path
 }
 
-export async function saveToFiles(account: string, blobId: string, name: string, folder: string): Promise<string> {
-  return (await api<{ path: string }>('POST', `/mail/accounts/${account}/save-to-files`, { blobId, name, folder })).path
+export async function saveToFiles(account: string, blobId: string, name: string, folder: string, shared?: string): Promise<string> {
+  return (await api<{ path: string }>('POST', `/mail/accounts/${account}/save-to-files`, { blobId, name, folder, shared })).path
 }
 
 export interface AccountIndexStatus {
