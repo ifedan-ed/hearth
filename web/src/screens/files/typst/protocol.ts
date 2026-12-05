@@ -16,18 +16,9 @@ export type Diagnostic = {
 // Page is one page's size in points.
 export type Page = { w: number; h: number }
 
-// Modules: the compiler's and the renderer's WebAssembly, compiled. The
-// first worker compiles them and hands them to the page, which gives them
-// to every later worker (preview.ts): Safari's engine keeps no compiled
-// WebAssembly between workers and spent about 400 ms streaming the
-// compiler's 28 MB again on every open (Chromium keeps it: 27 ms).
-export type Modules = { compiler: WebAssembly.Module; renderer: WebAssembly.Module }
-
 export type Request =
-  // Where the document's other files are read from (resets what was read);
-  // the first one to a worker carries the compiled modules when the page
-  // has them.
-  | { kind: 'source'; source: FileSource; modules?: Modules }
+  // Where the document's other files are read from (resets what was read).
+  | { kind: 'source'; source: FileSource }
   // Compile the document's text (main: its name inside the folder).
   | { kind: 'compile'; seq: number; main: string; text: string }
   // Files of the folder that changed (paths inside it, "refs.bib"): read
@@ -40,9 +31,7 @@ export type Request =
   | { kind: 'draw'; page: number; scale: number }
 
 export type Response =
-  // modules: the worker's compiled WebAssembly, in its answer to the
-  // first source when it compiled them itself.
-  | { kind: 'ok'; modules?: Modules }
+  | { kind: 'ok' }
   // ok: the document compiled (pages are the new ones); otherwise the
   // last good pages stay and diagnostics say why. memory: the compiler's
   // WebAssembly memory in bytes, for the page's limit.

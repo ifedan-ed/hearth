@@ -1,7 +1,7 @@
 // Passwords settings: how the vault unlocks and locks, the clipboard, the
 // address and sign-in name for Bitwarden's own apps, a new vault
 // password, and import and export (read and written in this page only).
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { api } from '../../api/client'
 import { Button, ErrorText, Field, Page, Switch, toast, useAction } from '../../ui/ui'
 import { b64 } from './bw/bytes'
@@ -19,33 +19,11 @@ const minutes = (n: number) => (n < 60 ? `${n} min` : `${n / 60} h`)
 
 export function SettingsPage({ vault: v }: { vault: Vault }) {
   const { state } = useSession()
-  // Changes are saved one after another, each on top of the one before
-  // it, and the screen shows them at once. Built from the last answer
-  // instead, a second change made before the first was saved sent the
-  // first setting's old value back and undid it.
-  const [shown, setShown] = useState<Settings | null>(null)
-  const latest = useRef<Settings | null>(null)
-  const queue = useRef<Promise<unknown>>(Promise.resolve())
-  const save = useAction(async (change: Partial<Settings>, withKey: boolean) => {
-    const next = { ...(latest.current ?? state!.settings), ...change }
-    latest.current = next
-    setShown(next)
-    const put = queue.current.catch(() => {}).then(() =>
-      api<State>('PUT', '/passwords/settings', { settings: next, userKey: withKey ? b64(v.userKeyBytes) : undefined }))
-    queue.current = put
-    try {
-      const answer = await put
-      // Only the newest change's answer is the settings as they stand.
-      if (latest.current === next) setState(answer)
-    } finally {
-      if (latest.current === next) {
-        latest.current = null
-        setShown(null)
-      }
-    }
+  const save = useAction(async (next: Settings, withKey: boolean) => {
+    setState(await api<State>('PUT', '/passwords/settings', { settings: next, userKey: withKey ? b64(v.userKeyBytes) : undefined }))
   })
   if (!state) return null
-  const s = shown ?? state.settings
+  const s = state.settings
   return (
     <Page title="Passwords settings">
       <div className="pw-page pw-settings">
@@ -54,17 +32,17 @@ export function SettingsPage({ vault: v }: { vault: Vault }) {
           <label className="pw-switch-row">
             <span>Unlock with Hearth's sign-in</span>
             <Switch checked={s.unlockWithSignin} disabled={save.busy} label="Unlock with Hearth's sign-in"
-              onChange={(on) => void save.run({ unlockWithSignin: on }, on)} />
+              onChange={(on) => void save.run({ ...s, unlockWithSignin: on }, on)} />
           </label>
           <div className="pw-set-row">
             <label htmlFor="pw-autolock">Lock after</label>
-            <select id="pw-autolock" value={s.autoLockMinutes} onChange={(e) => void save.run({ autoLockMinutes: Number(e.target.value) as Settings['autoLockMinutes'] }, false)}>
+            <select id="pw-autolock" value={s.autoLockMinutes} onChange={(e) => void save.run({ ...s, autoLockMinutes: Number(e.target.value) as Settings['autoLockMinutes'] }, false)}>
               {AUTO_LOCK.map((n) => <option key={n} value={n}>{minutes(n)} without use</option>)}
             </select>
           </div>
           <div className="pw-set-row">
             <label htmlFor="pw-clip">Clear copied values</label>
-            <select id="pw-clip" value={s.clipboardSeconds} onChange={(e) => void save.run({ clipboardSeconds: Number(e.target.value) as Settings['clipboardSeconds'] }, false)}>
+            <select id="pw-clip" value={s.clipboardSeconds} onChange={(e) => void save.run({ ...s, clipboardSeconds: Number(e.target.value) as Settings['clipboardSeconds'] }, false)}>
               {CLIPBOARD.map((n) => <option key={n} value={n}>{n === 0 ? 'Never' : `After ${n} s`}</option>)}
             </select>
           </div>

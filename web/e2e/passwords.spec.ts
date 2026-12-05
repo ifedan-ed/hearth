@@ -355,22 +355,9 @@ test('settings, lock and unlock both ways, import and export', async ({ page }, 
   expect(plain.encrypted).toBe(false)
   expect(plain.items.map((i: { name: string }) => i.name).sort()).toEqual(['Fake forum', 'Fake online bank', 'Fake router', 'Fake shop', 'Fake wifi note'])
 
-  // Settings: auto-lock and clipboard choices are kept, also when the
-  // second is changed before the first is saved (its answer held back
-  // here): the second change used to send the first setting's old value
-  // and undo it (failed now and then on the x86 test machine).
-  let release = () => {}
-  const held = new Promise<void>((ok) => { release = ok })
-  let puts = 0
-  await page.route('**/api/v1/passwords/settings', async (r) => {
-    if (r.request().method() === 'PUT' && ++puts === 1) await held
-    await r.continue()
-  })
+  // Settings: auto-lock and clipboard choices are kept.
   await page.getByLabel('Lock after').selectOption({ label: '5 min without use' })
   await page.getByLabel('Clear copied values').selectOption({ label: 'After 10 s' })
-  release()
-  await expect(page.getByLabel('Lock after')).toHaveValue('5')
-  await expect(page.getByLabel('Clear copied values')).toHaveValue('10')
   await page.reload()
   await (await navOf(page)).getByRole('link', { name: 'Passwords settings' }).click().catch(() => {})
   await expect(page.getByLabel('Lock after')).toHaveValue('5')
@@ -841,11 +828,6 @@ test('auto-lock and the clipboard cleared', async ({ page, context }, info) => {
   await page.getByRole('button', { name: 'Copy password', exact: true }).click()
   await expect.poll(() => clipboard(page)).toBe('Timer-Fake-Pa55')
   await page.waitForTimeout(11_000)
-  // Emptied at the chosen time, or, where the browser refuses a write
-  // nobody pressed for (Safari always; Chromium when the person is in
-  // another window), at the next press on the page: never left in the
-  // clipboard.
-  await page.getByRole('heading', { name: 'Fake timer' }).click()
   await expect.poll(() => clipboard(page)).toBe('')
   // A minute without use locks the vault.
   await expect(page.getByRole('heading', { name: 'Passwords is locked' })).toBeVisible({ timeout: 70_000 })

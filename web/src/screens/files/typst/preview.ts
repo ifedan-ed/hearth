@@ -11,7 +11,7 @@
 //   way: their browser does the work, and nothing runs on the server.
 import workerUrl from './compiler.worker.ts?worker&url'
 import type { FileSource } from './access'
-import type { Diagnostic, Modules, Page, Request, Response, Run } from './protocol'
+import type { Diagnostic, Page, Request, Response, Run } from './protocol'
 
 export const TIME_LIMIT = 20_000
 export const MEMORY_LIMIT = 1536 << 20
@@ -38,13 +38,6 @@ function newWorker(): Worker {
 }
 
 type Waiting = { resolve: (r: Response) => void; reject: (e: Error) => void }
-
-// The compiler's and renderer's WebAssembly as the first worker compiled
-// them, kept for the page's life and given to each new worker (a module
-// is shared, not copied): opening a .typ file again then skips the
-// compile, which Safari's engine repeats for every worker (about 400 ms
-// for the compiler's 28 MB on the test machine, 2026-12-05).
-let compiled: Modules | undefined
 
 export class Previewer {
   private worker: Worker | null = null
@@ -104,11 +97,7 @@ export class Previewer {
     }
     w.onerror = (e) => this.stop(e.message || 'The preview stopped')
     this.worker = w
-    this.call({ kind: 'source', source: this.source, modules: compiled }).then(
-      (r) => { if (r.kind === 'ok' && r.modules) compiled ??= r.modules },
-      // Stopped or closed before it answered: the next worker compiles.
-      () => {},
-    )
+    void this.call({ kind: 'source', source: this.source })
     return w
   }
 
