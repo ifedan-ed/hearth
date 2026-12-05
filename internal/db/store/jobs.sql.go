@@ -713,6 +713,24 @@ func (q *Queries) SetLaneHeld(ctx context.Context, arg SetLaneHeldParams) error 
 	return err
 }
 
+const takeWaitingJob = `-- name: TakeWaitingJob :one
+DELETE FROM jobs WHERE kind = $1 AND key = $2 AND state = 'pending' RETURNING payload
+`
+
+type TakeWaitingJobParams struct {
+	Kind string
+	Key  *string
+}
+
+// Takes a waiting job back and answers what it carried: a lookup by its
+// exact kind and key (the unique index's), never a scan.
+func (q *Queries) TakeWaitingJob(ctx context.Context, arg TakeWaitingJobParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, takeWaitingJob, arg.Kind, arg.Key)
+	var payload []byte
+	err := row.Scan(&payload)
+	return payload, err
+}
+
 const waitingJobsByKeyPrefix = `-- name: WaitingJobsByKeyPrefix :many
 SELECT id, kind, key, payload, run_at, state, attempts, max_attempts, locked_by, locked_until, last_error, created_at, finished_at, lane, priority FROM jobs WHERE state = 'pending' AND key LIKE $1::text || '%' AND kind = ANY($2::text[])
 ORDER BY run_at

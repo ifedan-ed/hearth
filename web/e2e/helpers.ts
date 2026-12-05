@@ -1,6 +1,6 @@
 // Shared steps for the end-to-end tests.
 import { createHmac } from 'node:crypto'
-import { expect, request, type Locator, type Page, type TestInfo } from '@playwright/test'
+import { expect, request, type BrowserContext, type Locator, type Page, type TestInfo } from '@playwright/test'
 
 export const adminPassword = () => process.env.E2E_ADMIN_PASSWORD!
 export const password = 'a long test password'
@@ -262,6 +262,12 @@ const SHOT_STYLE = 'hearth-e2e: the screenshot tool\'s stylesheet'
 // This happens for the test tool's own screenshots too, the ones taken
 // when a context closes or a test ends, which no spec can wrap.
 function markShotStyle(mark: string) {
+  // Once per document: a page watched both by itself and through its
+  // context (watchPopupPolicy) must not log the mark twice, or the second
+  // would take away a real refusal.
+  const w = window as unknown as { hearthShotMark?: boolean }
+  if (w.hearthShotMark) return
+  w.hearthShotMark = true
   new MutationObserver((records) => {
     for (const r of records) {
       for (const n of r.addedNodes) {
@@ -281,19 +287,45 @@ function markShotStyle(mark: string) {
 export function watchPolicy(page: Page): string[] {
   const seen: string[] = []
   void page.addInitScript(markShotStyle, SHOT_STYLE).catch(() => {})
-  page.on('console', (m) => {
-    const t = m.text()
-    if (t === SHOT_STYLE) {
-      const i = seen.findLastIndex((x) => x.startsWith('Refused to apply a stylesheet'))
-      if (i >= 0) seen.splice(i, 1)
-      return
-    }
-    if (/Content.Security.Policy|Trusted ?Type|TrustedHTML|TrustedScript/i.test(t)) seen.push(t)
+  page.on('console', (m) => noteConsole(seen, m.text()))
+  page.on('pageerror', (e) => noteError(seen, e))
+  return seen
+}
+
+// watchPopupPolicy is watchPolicy for the pages a context opens from now
+// on (a window a page opens, such as the web clipper's): a popup exists
+// only once it has loaded, too late for its own init script and console,
+// so the mark is installed on the context first and the context's console
+// is read for pages that were not there yet. Await it before the opening.
+export async function watchPopupPolicy(context: BrowserContext): Promise<string[]> {
+  const seen: string[] = []
+  const before = new Set(context.pages())
+  await context.addInitScript(markShotStyle, SHOT_STYLE)
+  context.on('console', (m) => {
+    const p = m.page()
+    if (p && !before.has(p)) noteConsole(seen, m.text())
   })
-  page.on('pageerror', (e) => {
-    if (/Trusted|Content Security/i.test(e.message)) seen.push(e.message)
+  context.on('weberror', (e) => {
+    const p = e.page()
+    if (p && !before.has(p)) noteError(seen, e.error())
   })
   return seen
+}
+
+// noteConsole keeps a console line about the policy; the screenshot
+// mark takes away the refusal just before it (markShotStyle).
+function noteConsole(seen: string[], t: string) {
+  if (t === SHOT_STYLE) {
+    const i = seen.findLastIndex((x) => x.startsWith('Refused to apply a stylesheet'))
+    if (i >= 0) seen.splice(i, 1)
+    return
+  }
+  if (/Content.Security.Policy|Trusted ?Type|TrustedHTML|TrustedScript/i.test(t)) seen.push(t)
+}
+
+// noteError keeps a page error about the policy.
+function noteError(seen: string[], e: Error) {
+  if (/Trusted|Content Security/i.test(e.message)) seen.push(e.message)
 }
 
 // expectInside checks that every field, label and button of a dialog (or

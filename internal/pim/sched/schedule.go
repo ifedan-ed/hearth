@@ -11,14 +11,17 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/emersion/go-ical"
 
 	"hearth/internal/fault"
+	"hearth/internal/jobs"
 	"hearth/internal/mail"
 	"hearth/internal/pim"
 )
@@ -258,9 +261,151 @@ func (s *Service) schedule(ctx context.Context, c pim.Change) error {
 		if c.NoScheduleReply {
 			return nil
 		}
-		return s.attendeeChanged(ctx, owner, me, oldCal, newCal)
+		if c.MailProgram && (c.Old == nil) != (c.New == nil) {
+			// A mail program's account (Hearth Mail's bridge) has no move
+			// for events: a move between calendars is a write into one and
+			// a delete from the other, in either order. Neither half may
+			// mail the organizer when the person's answer did not change.
+			return s.phoneCopyChanged(ctx, c, owner, me, uidOf(ref), oldCal, newCal)
+		}
+		// An answer that arrives with a new copy is sent on only for a
+		// mail program's account (Hearth Mail's ActiveSync filing an
+		// invitation its phone answered from the mail), and only while
+		// the meeting is still to come and stands. Any other client that
+		// creates answered copies is copying a calendar in (a first sync
+		// from a device's own calendar, a move between servers without
+		// the import mark): the organizers are not mailed about answers
+		// given long ago, exactly as before this path existed. (A mail
+		// program's new copy is phoneCopyChanged's.)
+		return s.attendeeChanged(ctx, owner, me, oldCal, newCal, false)
 	}
 	return nil
+}
+
+// declineDelay is how long a mail program's delete of an attendee's last
+// copy waits before its decline is sent: the time a phone takes to write
+// the event into the calendar it moved it to (one Sync, seconds). A copy
+// written in that time cancels the decline (phoneCopyChanged).
+const declineDelay = 2 * time.Minute
+
+// deferredDecline is a waiting decline (kindDecline): the deleted copy.
+type deferredDecline struct {
+	Owner int64  `json:"owner"`
+	Me    string `json:"me"`
+	UID   string `json:"uid"`
+	Data  string `json:"data"`
+}
+
+func declineKey(owner int64, uid string) string {
+	return "decline:" + strconv.FormatInt(owner, 10) + ":" + uid
+}
+
+// phoneCopyChanged is scheduling for a mail program's write of a new
+// attendee's copy or delete of one (the rules: docs/decisions.md, "What
+// a mail program's account gets from CalDAV").
+//   - A new copy while the person holds another copy of the event (the
+//     one last written, when there are several; or one deleted moments
+//     ago, a decline still waiting) is that copy again: what goes to the organizer is only what changed between the
+//     two, so a move says nothing and a held copy never answered
+//     (NEEDS-ACTION) filed again as ACCEPTED sends that one answer.
+//   - A new copy with no other is an invitation the phone answered from
+//     the mail: its answer goes once, for a meeting still to come.
+//   - A delete while another copy stays says nothing. A delete of the
+//     last copy declines after declineDelay, unless a copy is written in
+//     between (a move done as delete first).
+func (s *Service) phoneCopyChanged(ctx context.Context, c pim.Change, owner pim.User, me, uid string, oldCal, newCal *ical.Calendar) error {
+	copies, err := s.copiesBut(ctx, owner.ID, uid, c.New)
+	if err != nil {
+		return err
+	}
+	if c.New == nil {
+		if len(copies) > 0 || oldCal == nil || cancelled(oldCal) || uid == "" {
+			return nil
+		}
+		_, err := s.jobs.Enqueue(ctx, kindDecline, declineKey(owner.ID, uid),
+			deferredDecline{Owner: owner.ID, Me: me, UID: uid, Data: c.Old.Data}, s.now().Add(declineDelay))
+		return err
+	}
+	var before *ical.Calendar
+	if len(copies) > 0 {
+		// The copy last written holds the person's latest answer (a
+		// third copy filed while two are held compares with the newer).
+		latest := copies[0]
+		for _, o := range copies[1:] {
+			if o.Modified.After(latest.Modified) || (o.Modified.Equal(latest.Modified) && o.ID > latest.ID) {
+				latest = o
+			}
+		}
+		if before, err = pim.ParseICS([]byte(latest.Data)); err != nil {
+			// A held copy that cannot be read is still a copy the person
+			// holds: their answer was given with it. Sending the new
+			// copy's answer as if it were the first would repeat it; say
+			// nothing, and leave a line for the copy to be looked at.
+			s.log.WarnContext(ctx, "scheduling: a held copy cannot be read; the new copy's answer is not sent", "object", latest.ID, "err", err)
+			return nil
+		}
+	} else if before, err = s.takeDecline(ctx, owner.ID, uid); err != nil {
+		return err
+	}
+	if before != nil {
+		return s.attendeeChanged(ctx, owner, me, before, newCal, false)
+	}
+	upcoming := c.New.End == nil || c.New.End.After(s.now())
+	return s.attendeeChanged(ctx, owner, me, nil, newCal, upcoming && !cancelled(newCal))
+}
+
+// copiesBut are the person's copies of the event uid other than written.
+func (s *Service) copiesBut(ctx context.Context, ownerID int64, uid string, written *pim.Object) ([]pim.Object, error) {
+	if uid == "" {
+		return nil, nil
+	}
+	copies, err := s.pim.CopiesOf(ctx, ownerID, uid)
+	if err != nil {
+		return nil, err
+	}
+	out := copies[:0]
+	for _, o := range copies {
+		if written == nil || o.ID != written.ID {
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+
+// takeDecline takes back the decline waiting for the event uid and
+// answers the copy whose delete queued it (nil when none waits: none was
+// queued, or it ran or is running already, and the decline went).
+func (s *Service) takeDecline(ctx context.Context, ownerID int64, uid string) (*ical.Calendar, error) {
+	payload, ok, err := s.jobs.TakeWaiting(ctx, kindDecline, declineKey(ownerID, uid))
+	if err != nil || !ok {
+		return nil, err
+	}
+	var d deferredDecline
+	if err := json.Unmarshal(payload, &d); err != nil {
+		return nil, err
+	}
+	return pim.ParseICS([]byte(d.Data))
+}
+
+// sendDecline is kindDecline: the decline of a copy a mail program
+// deleted, unless the person holds the event again.
+func (s *Service) sendDecline(ctx context.Context, payload json.RawMessage) error {
+	var d deferredDecline
+	if err := json.Unmarshal(payload, &d); err != nil {
+		return jobs.Permanent(err)
+	}
+	if copies, err := s.pim.CopiesOf(ctx, d.Owner, d.UID); err != nil || len(copies) > 0 {
+		return err
+	}
+	owner, err := s.pim.UserByID(ctx, d.Owner)
+	if err != nil {
+		return err
+	}
+	old, err := pim.ParseICS([]byte(d.Data))
+	if err != nil {
+		return jobs.Permanent(err)
+	}
+	return s.attendeeChanged(ctx, owner, d.Me, old, nil, false)
 }
 
 // organizerChanged sends REQUESTs to new attendees and, when the event
@@ -314,7 +459,7 @@ func (s *Service) organizerChanged(ctx context.Context, owner pim.User, me strin
 // attendeeChanged sends a REPLY for each component whose answer changed;
 // deleting one's copy declines (as Apple's calendar does), unless the
 // event was cancelled.
-func (s *Service) attendeeChanged(ctx context.Context, owner pim.User, me string, oldCal, newCal *ical.Calendar) error {
+func (s *Service) attendeeChanged(ctx context.Context, owner pim.User, me string, oldCal, newCal *ical.Calendar, upcoming bool) error {
 	answers := map[string]string{}
 	src := newCal
 	if newCal == nil {
@@ -347,7 +492,22 @@ func (s *Service) attendeeChanged(ctx context.Context, owner pim.User, me string
 			if !ok {
 				before = master // a new occurrence answers for itself
 			}
-			if oldCal != nil && now != before {
+			switch {
+			case oldCal != nil:
+				if now != before {
+					answers[ridKey(c)] = now
+				}
+			case upcoming && c.Name == ical.CompEvent && answered(now) && !strings.EqualFold(text(c, ical.PropStatus), "CANCELLED"):
+				// A copy the attendee files already answered (RFC 6638
+				// 3.2.2.2): the invitation reached them some other way,
+				// by mail on a phone, and they accepted or declined it
+				// there. The phone leaves the REPLY to the server (no
+				// SCHEDULE-AGENT=CLIENT), so it goes now, once. Filed
+				// unanswered (NEEDS-ACTION) it says nothing, as before,
+				// and so do a meeting already over or cancelled (as a
+				// whole, or this occurrence: a copy holding only a
+				// cancelled occurrence), a copy from any other kind of
+				// client (upcoming), and a to-do.
 				answers[ridKey(c)] = now
 			}
 		}
@@ -371,6 +531,15 @@ func (s *Service) sendReply(ctx context.Context, from pim.User, me string, src *
 	}
 	s.mailReply(ctx, from, org, msg, firstAnswer(answers))
 	return nil
+}
+
+// answered says whether a PARTSTAT is an answer the organizer hears of.
+func answered(partstat string) bool {
+	switch partstat {
+	case PartAccepted, PartTentative, PartDeclined:
+		return true
+	}
+	return false
 }
 
 func firstAnswer(a map[string]string) string {

@@ -1,6 +1,10 @@
 package auth
 
-import "hearth/internal/fault"
+import (
+	"context"
+
+	"hearth/internal/fault"
+)
 
 // What an app password opens (docs/mail-integration.md, section 6;
 // decisions.md, "App passwords for mail").
@@ -58,3 +62,25 @@ func opens(scope string, use Use) bool {
 
 // errScope refuses a scope that is none of the two.
 var errScope = fault.Invalid("scope", "Choose what the app password is for")
+
+// scopeKey carries the scope of the app password a request signed in
+// with (WithAppScope).
+type scopeKey struct{}
+
+// WithAppScope notes on a request's context which kind of app password
+// signed it in: internal/webdav does this for calendars and contacts.
+// A request signed in any other way (a browser, an app's session)
+// carries none.
+func WithAppScope(ctx context.Context, scope string) context.Context {
+	if scope == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, scopeKey{}, scope)
+}
+
+// AppScope is the scope WithAppScope noted, "" when the request did not
+// sign in with an app password.
+func AppScope(ctx context.Context) string {
+	s, _ := ctx.Value(scopeKey{}).(string)
+	return s
+}

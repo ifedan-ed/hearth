@@ -33,6 +33,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
@@ -636,6 +637,20 @@ func (r *Runner) WaitingByPrefix(ctx context.Context, prefix string, kinds ...st
 func (r *Runner) Cancel(ctx context.Context, kind, key string) (bool, error) {
 	n, err := store.New(r.pool).DeleteWaitingJobByKey(ctx, store.DeleteWaitingJobByKeyParams{Kind: kind, Key: &key})
 	return n > 0, err
+}
+
+// TakeWaiting removes the waiting job of kind and key and answers its
+// payload; ok false when none waits (it ran or is running already, or
+// never existed).
+func (r *Runner) TakeWaiting(ctx context.Context, kind, key string) (payload json.RawMessage, ok bool, err error) {
+	p, err := store.New(r.pool).TakeWaitingJob(ctx, store.TakeWaitingJobParams{Kind: kind, Key: &key})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return p, true, nil
 }
 
 // RunNow makes the waiting job of kind and key due at once and wakes the

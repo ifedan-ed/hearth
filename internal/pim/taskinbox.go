@@ -140,6 +140,37 @@ func (s *Service) DefaultTaskList(ctx context.Context, u User) (Collection, erro
 	return s.TaskInbox(ctx, u)
 }
 
+// TaskListForNew is DefaultTaskList for a reader: the list a new task
+// would go to as things are (the chosen one, else the Inbox), and false
+// when there is none. It makes nothing, so a listing (CalDAV's calendar
+// home asks on every PROPFIND) never brings back an Inbox the person
+// deleted.
+func (s *Service) TaskListForNew(ctx context.Context, u User) (Collection, bool, error) {
+	p, err := s.q.TaskPrefs(ctx, u.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Collection{}, false, nil
+	}
+	if err != nil {
+		return Collection{}, false, err
+	}
+	for _, id := range []*int64{p.DefaultList, p.InboxID} {
+		if id == nil {
+			continue
+		}
+		c, err := s.Collection(ctx, u, *id)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return Collection{}, false, err
+		}
+		if usableTaskList(c) {
+			return c, true, nil
+		}
+	}
+	return Collection{}, false, nil
+}
+
 // usableTaskList: a list tasks can be added to.
 func usableTaskList(c Collection) bool {
 	return c.Kind == KindCalendar && c.Writable && c.Has(CompTodo)

@@ -161,6 +161,11 @@ ORDER BY run_at;
 -- name: DeleteWaitingJobByKey :execrows
 DELETE FROM jobs WHERE kind = $1 AND key = $2 AND state = 'pending';
 
+-- Takes a waiting job back and answers what it carried: a lookup by its
+-- exact kind and key (the unique index's), never a scan.
+-- name: TakeWaitingJob :one
+DELETE FROM jobs WHERE kind = $1 AND key = $2 AND state = 'pending' RETURNING payload;
+
 -- name: RunWaitingJobNow :execrows
 UPDATE jobs SET run_at = now() WHERE kind = $1 AND key = $2 AND state = 'pending';
 

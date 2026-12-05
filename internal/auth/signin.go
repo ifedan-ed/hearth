@@ -502,6 +502,15 @@ func (s *Service) EndSessions(ctx context.Context, userID int64, except string) 
 // with its one password, and Hearth Mail passes both on to Hearth's
 // CalDAV and CardDAV.
 func (s *Service) AppPasswordUser(ctx context.Context, c Client, username, secret string, use Use) (store.User, int64, error) {
+	row, id, _, err := s.AppPasswordSignin(ctx, c, username, secret, use)
+	return row, id, err
+}
+
+// AppPasswordSignin is AppPasswordUser that also answers the app
+// password's scope (ScopeDAV or ScopeMail), for the places that show a
+// mail program's account something more than another client's
+// (internal/caldav: the phone's notes).
+func (s *Service) AppPasswordSignin(ctx context.Context, c Client, username, secret string, use Use) (store.User, int64, string, error) {
 	row, ap, err := s.appPassword(ctx, c, username, secret, use, func(q *store.Queries, row store.User) (bool, error) {
 		name := strings.ToLower(strings.TrimSpace(username))
 		if subtle.ConstantTimeCompare([]byte(strings.ToLower(row.Username)), []byte(name)) == 1 || (row.Email != nil && strings.EqualFold(*row.Email, name)) {
@@ -512,7 +521,7 @@ func (s *Service) AppPasswordUser(ctx context.Context, c Client, username, secre
 		boxes, err := q.NativeMailboxOf(ctx, row.ID)
 		return err == nil && slices.Contains(boxes, name), err
 	})
-	return row, ap.ID, err
+	return row, ap.ID, ap.Scope, err
 }
 
 // MailProtocols are the ways a mail program signs in, as Hearth Mail

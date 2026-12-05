@@ -57,6 +57,10 @@ type Notifier interface {
 type Jobs interface {
 	Register(k jobs.Kind)
 	Enqueue(ctx context.Context, kind, key string, payload any, runAt time.Time) (int64, error)
+	// TakeWaiting takes back a waiting job by its kind and key and
+	// answers its payload (a mail program's decline that a move makes
+	// moot).
+	TakeWaiting(ctx context.Context, kind, key string) (json.RawMessage, bool, error)
 }
 
 // Deps is what the Service is built from.
@@ -119,11 +123,15 @@ const (
 	kindAlarm         = "pim.alarm"
 	kindSubscriptions = "pim.subscriptions"
 	kindInboxTrim     = "pim.inbox_trim"
+	// kindDecline sends the decline of a copy a mail program deleted,
+	// after declineDelay (schedule.go phoneCopyChanged).
+	kindDecline = "pim.decline_later"
 )
 
 // Register gives the scheduler this package's kinds.
 func (s *Service) Register() {
 	s.jobs.Register(jobs.Kind{Name: kindMail, Handler: s.sendQueued, MaxAttempts: 8})
+	s.jobs.Register(jobs.Kind{Name: kindDecline, Handler: s.sendDecline})
 	s.jobs.Register(jobs.Kind{Name: kindAlarm, Handler: s.fire, Timeout: time.Minute})
 	// Due subscriptions are looked for every minute (a new one is fetched
 	// within a minute of being added); each has its own interval.

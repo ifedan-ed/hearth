@@ -171,6 +171,8 @@ type Change struct {
 	Origin string
 	// NoScheduleReply as in Put.
 	NoScheduleReply bool
+	// MailProgram as in Put.
+	MailProgram bool
 }
 
 // OriginImport marks what a person brings in from a file (.ics or .vcf

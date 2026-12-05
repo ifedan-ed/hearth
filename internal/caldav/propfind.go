@@ -173,6 +173,11 @@ func (h *Handler) children(req *request, r res, withData bool) ([]target, error)
 		if err != nil {
 			return nil, err
 		}
+		if r.kind == kCalHome && mailSignin(req) {
+			if cols, _, err = h.defaultsFirst(req, cols); err != nil {
+				return nil, err
+			}
+		}
 		var out []target
 		for _, c := range cols {
 			k := kCal

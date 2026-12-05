@@ -211,6 +211,7 @@ func (h *Handler) put(req *request) error {
 	}
 	// Schedule-Reply: F (RFC 6638 8.1) goes to the store's scheduler.
 	put.NoScheduleReply = strings.EqualFold(strings.TrimSpace(req.r.Header.Get("Schedule-Reply")), "F")
+	put.MailProgram = mailSignin(req)
 	req.uid = quickUID(data)
 	o, created, err := h.pim.PutObject(req.ctx, req.u, r.coll, r.obj, data, put)
 	if err != nil {
@@ -268,7 +269,7 @@ func (h *Handler) delete(req *request) error {
 	switch r.kind {
 	case kCalObject, kBookObject:
 		err := h.pim.DeleteObject(req.ctx, req.u, r.coll, r.obj, pim.Put{Origin: origin(req.r), IfMatch: strings.TrimSpace(req.r.Header.Get("If-Match")),
-			NoScheduleReply: strings.EqualFold(strings.TrimSpace(req.r.Header.Get("Schedule-Reply")), "F")})
+			NoScheduleReply: strings.EqualFold(strings.TrimSpace(req.r.Header.Get("Schedule-Reply")), "F"), MailProgram: mailSignin(req)})
 		if errors.Is(err, pim.ErrNotFound) {
 			return errNotHere
 		}

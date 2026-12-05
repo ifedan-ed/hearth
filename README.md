@@ -2683,7 +2683,10 @@ only (Settings, below).
   an account get it in their calendar and schedule inbox; everyone else
   gets mail with the event attached and accept, maybe and decline links.
   Changes send updates, removing someone or deleting the event cancels,
-  answers come back to the organizer. CalDAV clients that schedule
+  answers come back to the organizer. An invitation a phone's mail account
+  files already answered sends the answer too, unless the meeting is
+  over or cancelled; moving an event between calendars from the phone
+  sends nothing, and deleting it there declines after two minutes. CalDAV clients that schedule
   themselves (SCHEDULE-AGENT=CLIENT) are left alone.
 - Meeting rooms and other resources: an account invited as a room
   (CUTYPE=ROOM or RESOURCE) accepts when it is free and declines a clash.

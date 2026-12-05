@@ -41,6 +41,20 @@ type queued struct {
 }
 
 func (f *fakeJobs) Register(k jobs.Kind) { f.kinds[k.Name] = k }
+
+// TakeWaiting takes a queued job back and answers its payload.
+func (f *fakeJobs) TakeWaiting(_ context.Context, kind, key string) (json.RawMessage, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, q := range f.queue {
+		if q.kind == kind && q.key == key {
+			f.queue = append(f.queue[:i], f.queue[i+1:]...)
+			return q.payload, true, nil
+		}
+	}
+	return nil, false, nil
+}
+
 func (f *fakeJobs) Enqueue(_ context.Context, kind, key string, payload any, at time.Time) (int64, error) {
 	raw, _ := json.Marshal(payload)
 	f.mu.Lock()

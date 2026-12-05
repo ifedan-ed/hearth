@@ -40,7 +40,9 @@ type who struct {
 	id           int64
 }
 
-func newEnv(t *testing.T) *env {
+// newEnv starts a Hearth; opts change its settings first (the mail
+// count test turns mail on).
+func newEnv(t *testing.T, opts ...func(*config.Config)) *env {
 	t.Helper()
 	testenv.Postgres(t)
 	testenv.Valkey(t)
@@ -56,6 +58,9 @@ func newEnv(t *testing.T) *env {
 		Files:    config.Files{SyncGoneDays: 90, SyncHashRate: 16 << 20, SyncRestoreGuard: config.RestoreGuardFolder, SyncLineageDir: t.TempDir()},
 		Sessions: config.Sessions{Idle: time.Hour, Max: 24 * time.Hour, Confirm: 30 * time.Minute, AppIdle: 180 * 24 * time.Hour},
 		Signin:   config.Signin{PerNetwork: 1000, Window: 15 * time.Minute, HashesAtOnce: 4},
+	}
+	for _, o := range opts {
+		o(cfg)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a, err := app.Open(ctx, cfg)

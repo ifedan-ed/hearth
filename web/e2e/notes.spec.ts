@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { api, isPhone, makeUser, nav, openApp, password, shot, signIn, signedIn, signOut, unique, watchPolicy, placeShare } from './helpers'
+import { api, isPhone, makeUser, nav, openApp, password, shot, signIn, signedIn, signOut, unique, watchPolicy, watchPopupPolicy, placeShare } from './helpers'
 
 const sample = (name: string) => fileURLToPath(new URL(`../../internal/notes/importer/testdata/${name}`, import.meta.url))
 
@@ -138,9 +138,17 @@ test('notes: notebooks, pages, formatting, links, pictures, ink, sketch', async 
   await expect(sketch.locator('canvas').first()).toBeVisible({ timeout: 30_000 })
   await sketch.getByTitle(/^Rectangle/).click()
   const area = (await sketch.locator('.sketch-canvas').boundingBox())!
-  await page.mouse.move(area.x + area.width / 2 - 120, area.y + area.height / 2 - 60)
+  const from = { x: area.x + area.width / 2 - 120, y: area.y + area.height / 2 - 60 }
+  const to = { x: area.x + area.width / 2 + 120, y: area.y + area.height / 2 + 60 }
+  // The drag in steps a frame apart, as a hand gives them: eight moves
+  // sent in one burst reach Excalidraw in the iPhone's WebKit as the
+  // first alone, and the rectangle came out a fraction of its size.
+  await page.mouse.move(from.x, from.y)
   await page.mouse.down()
-  await page.mouse.move(area.x + area.width / 2 + 120, area.y + area.height / 2 + 60, { steps: 8 })
+  for (let i = 1; i <= 8; i++) {
+    await page.mouse.move(from.x + (to.x - from.x) * i / 8, from.y + (to.y - from.y) * i / 8)
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))))
+  }
   await page.mouse.up()
   await shot(page, info, 'n3-sketch-editor')
   await sketch.getByRole('button', { name: 'Done' }).click()
@@ -356,10 +364,10 @@ test('notes: web clipper and imports', async ({ page, context, baseURL }, info) 
     r.selectNodeContents(document.getElementById('p')!)
     getSelection()!.addRange(r)
   })
+  const clipPolicy = await watchPopupPolicy(context)
   const popup = context.waitForEvent('page')
   await space.evaluate(code)
   const clip = await popup
-  const clipPolicy = watchPolicy(clip)
   await expect(clip.getByRole('heading', { name: 'Clip to Notes' })).toBeVisible()
   await expect(clip.getByLabel('Title')).toHaveValue('Bread recipe')
   await shot(clip, info, 'n10-clip')

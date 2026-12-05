@@ -124,12 +124,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// Calendars and contacts: an app password made for a mail program
 		// opens them too (auth scope.go); files below, never.
-		u, err := h.authenticate(w, r, auth.UseCalendars)
+		// Which kind of app password it was goes with the request (the
+		// phone's notes are shown to a mail program's sign-in only).
+		var scope string
+		u, err := h.who(w, r, auth.UseCalendars, &scope)
 		if err != nil {
 			h.fail(w, r, err)
 			return
 		}
-		h.ext.Serve(w, r, u)
+		reqctx.SetUser(r.Context(), u.ID)
+		h.ext.Serve(w, r.WithContext(auth.WithAppScope(r.Context(), scope)), u)
 		return
 	}
 	w.Header().Set("DAV", "1, 2, 3")
@@ -216,7 +220,7 @@ func (h *Handler) Authenticate(w http.ResponseWriter, r *http.Request) (files.Us
 // (files, or calendars and contacts): an app password opens only what
 // its scope reaches.
 func (h *Handler) authenticate(w http.ResponseWriter, r *http.Request, use auth.Use) (files.User, error) {
-	u, err := h.who(w, r, use)
+	u, err := h.who(w, r, use, nil)
 	if err == nil {
 		// The request's log line names the account by its id (reqctx).
 		reqctx.SetUser(r.Context(), u.ID)
@@ -224,13 +228,18 @@ func (h *Handler) authenticate(w http.ResponseWriter, r *http.Request, use auth.
 	return u, err
 }
 
-// who is authenticate's decision, before the request is told.
-func (h *Handler) who(w http.ResponseWriter, r *http.Request, use auth.Use) (files.User, error) {
+// who is authenticate's decision, before the request is told. scope,
+// when asked for, is set to the scope of the app password that signed
+// the request in (left as it is for any other sign-in).
+func (h *Handler) who(w http.ResponseWriter, r *http.Request, use auth.Use, scope *string) (files.User, error) {
 	ctx := r.Context()
 	if name, secret, ok := r.BasicAuth(); ok {
-		row, _, err := h.auth.AppPasswordUser(ctx, h.client(r), name, secret, use)
+		row, _, sc, err := h.auth.AppPasswordSignin(ctx, h.client(r), name, secret, use)
 		if err != nil {
 			return files.User{}, err
+		}
+		if scope != nil {
+			*scope = sc
 		}
 		return files.User{ID: row.ID, Username: row.Username, Guest: row.Kind == users.KindGuest}, nil
 	}
