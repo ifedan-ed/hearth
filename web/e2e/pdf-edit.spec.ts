@@ -279,6 +279,7 @@ test('one Edit mode: text, pictures and new text by a click; every action, undo 
     // On a computer the selected picture takes the keys: the arrows move
     // it a point each (saved once they rest), Delete deletes it.
     was = await etag()
+    for (let i = 0; i < 10; i++) { console.log('WIPDBG focus', i, await page.evaluate(() => { const a = document.activeElement as HTMLElement | null; return a ? a.tagName + '.' + a.className + ' ' + (a.getAttribute('aria-label') ?? a.textContent?.slice(0, 30)) : 'none' })); await page.waitForTimeout(200) }
     await expect(page.getByRole('group', { name: `Picture ${added.image}`, exact: true })).toBeFocused()
     for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight')
     await expect.poll(etag, { timeout: 30_000 }).not.toBe(was)

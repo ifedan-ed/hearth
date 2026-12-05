@@ -161,11 +161,14 @@ test('the bar\'s zoom: buttons, the menu, keys and the wheel, kept per file', as
   const x = line.left + line.width / 2
   const y = line.top + line.height / 2
   const before = (await spotUnder(page, x, y))!
+  await page.evaluate(() => { (window as any).wl = []; addEventListener('wheel', (e) => (window as any).wl.push([e.clientX, e.clientY, e.ctrlKey, e.deltaY, e.deltaMode, e.deltaX]), { capture: true }) })
   await page.mouse.move(x, y)
   await page.keyboard.down('Control')
   for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -40)
   await page.keyboard.up('Control')
   await expect.poll(async () => parseInt(await value(page).innerText())).toBeGreaterThan(130)
+  await page.waitForTimeout(1500)
+  console.log('WIPDBG wheel', x, y, JSON.stringify(await page.evaluate(() => (window as any).wl)), JSON.stringify(before), JSON.stringify(await spotUnder(page, x, y)), await page.evaluate(() => { const s = document.querySelector('.reader-scroll')!; return [s.scrollLeft, s.scrollTop, s.scrollWidth, s.clientWidth] }))
   const after = (await spotUnder(page, x, y))!
   expect(after.page).toBe(before.page)
   expect(Math.abs(after.x - before.x)).toBeLessThan(0.01)
