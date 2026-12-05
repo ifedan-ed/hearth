@@ -199,39 +199,6 @@ did. Select Check now to run one.
 > restore that is still running, a domain removed by mistake), then
 > select Check now.
 
-### Keeping people's mail passwords
-
-A mailbox that was on the mail server before Hearth linked it has a
-password its member already uses in their mail programs. When it is
-linked, Hearth asks the mail server for that password, as the mail
-server stores it (a one-way hash, never the password itself), and keeps
-it as one of the member's Mail app passwords, named Mail. Their mail
-programs go on signing in with the password they have, also after the
-domain is switched to Hearth checking mail passwords. The member sees it
-in Settings, App passwords, and can revoke it like any other; a revoked
-one is not brought back.
-
-Only passwords the mail server stores as Argon2id (its own way for every
-password set on it) are kept. Mailboxes Hearth made itself are not asked
-about: their password is Hearth's own. Mail passwords, under the
-settings, shows how many were kept, how many wait, and each member whose
-password was not kept, with why. Select Import now to run it at once,
-for example for members linked before this Hearth version; a member
-whose password was not kept is asked about again each time.
-
-| Line | Meaning |
-|---|---|
-| Imported | Members whose password is kept as their Mail app password |
-| Waiting | Linked members not asked about yet |
-| Not Argon2id | The mail server stores the password another way |
-| Second factor, Address limits, Expired, Expires, Several passwords | The password has a one-time code, works only from some addresses, has ended, has an end date, or the mailbox has more than one: an app password cannot keep that |
-| No password | The mailbox has no password of its own |
-| Refused | The mail server would not answer for the mailbox (it no longer carries this member's mark) |
-
-Members listed here make a Mail app password in Settings, App passwords,
-and put it into their mail programs. Switch a domain to Hearth checking
-only when no member of it is listed and nothing waits.
-
 ### Changing one member's mailbox
 
 1. Open the Mailboxes tab and choose the domain.
@@ -261,28 +228,6 @@ follows by itself. If the new address is taken, nothing changes.
 
 > Note: Mail programs set up with the old address keep signing in with
 > it.
-
-### Mail in phone profiles
-
-The phone profile (from the Hearth app, or from Settings > App passwords
-on the web) adds each person's Hearth Mail mailboxes to the iPhone's Mail
-app as Exchange accounts, besides contacts and calendars. Every mailbox
-the person has linked in Mail that lives on Hearth Mail and signs in with
-a password is offered and ticked; a profile carries at most 20. On a
-domain where Hearth Mail has Hearth App Passwords Only on, only the
-person's own mailbox is offered, and it signs in with the profile's own
-Hearth password; every other mailbox gets an app password of its own on
-the mail server. Revoking the profile's Hearth app password ends all of
-them.
-
-This is on by default. To switch it off, turn off Mail in phone profiles
-under Administration > Mailboxes, New members, and select Save. Profiles
-then carry contacts and calendars only.
-
-> Note: When you upgrade to the version that made it on by default, a
-> server whose switch was off is turned on, unless the audit log shows an
-> admin once saved it on: then the off was a choice and stays. If your
-> audit log was trimmed since, check the switch after the upgrade.
 
 ### Removing a member's mailbox
 

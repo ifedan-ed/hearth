@@ -417,7 +417,6 @@ test('sign in to a mailbox with the mail server\'s own page', async ({ page, bas
 })
 
 test('dark: the inbox, a designed newsletter and a plain message', async ({ page, baseURL }, info) => {
-  const policy = watchPolicy(page)
   const [one, two] = boxes()
   const who = unique(info, 'dee')
   await makeUser(baseURL!, who, { displayName: 'Dee Dark' })
@@ -435,12 +434,7 @@ test('dark: the inbox, a designed newsletter and a plain message', async ({ page
   await openMail(page)
   await row(page, `Weekly ${mark}`).click()
   const reader = page.getByRole('region', { name: 'Conversation' })
-  const heading = reader.frameLocator('iframe[title="Message"]').getByRole('heading', { name: 'Weekly news' })
-  await expect(heading).toBeVisible()
-  // The newsletter's own inline style applies inside the frame, and making
-  // it cost no policy complaint in Hearth's page (Safari's engine checks a
-  // style attribute wherever it is parsed: core/html.ts, HELD_STYLE).
-  await expect(heading).toHaveCSS('color', 'rgb(17, 34, 51)')
+  await expect(reader.frameLocator('iframe[title="Message"]').getByRole('heading', { name: 'Weekly news' })).toBeVisible()
   await expect(reader.getByText('Images hidden')).toBeVisible()
   await expect(reader.getByRole('button', { name: 'Unsubscribe' })).toBeVisible()
   await shot(page, info, 'mail-dark-newsletter')
@@ -449,7 +443,6 @@ test('dark: the inbox, a designed newsletter and a plain message', async ({ page
   if (isPhone(info)) await page.getByRole('button', { name: 'Back' }).click()
   await expect(row(page, `Weekly ${mark}`)).toBeVisible()
   await shot(page, info, 'mail-dark-inbox')
-  expect(policy).toEqual([])
 })
 
 test('new mail on another screen: a desktop notification; shortcuts, similar, print, block', async ({ page, context, baseURL }, info) => {

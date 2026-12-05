@@ -6,7 +6,7 @@
  */
 import type { Email } from './types'
 import { formatAddress } from './address'
-import { escapeHtml, prepareHtml, prepareText, releaseStyles, toFragment } from './html'
+import { escapeHtml, prepareHtml, prepareText, toFragment } from './html'
 import { longDate } from './format'
 
 function bodyOf(e: Email, cids: Record<string, string>): string {
@@ -68,8 +68,6 @@ export function printEmails(emails: Email[], cids: Record<string, string>) {
     style.textContent = page.style
     doc.head.append(style)
     doc.body.replaceChildren(toFragment(page.body))
-    // The message's own inline styles, held until they are in the frame.
-    releaseStyles(doc.body)
     frame.contentWindow?.focus()
     frame.contentWindow?.print()
   }, { once: true })

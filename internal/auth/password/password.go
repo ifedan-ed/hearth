@@ -103,16 +103,6 @@ func (h *Hasher) Verify(pw, stored string) (ok, rehash bool, err error) {
 	return ok, ok, err
 }
 
-// IsArgon2id says whether stored is a well-formed argon2id PHC string that
-// Verify reads, with parameters inside the bounds it accepts. A hash taken
-// from elsewhere (a mail password imported from the mail server) is
-// checked with it before it is stored, so a malformed one is refused at
-// the import, never found at someone's sign-in.
-func IsArgon2id(stored string) bool {
-	variant, _, _, _, err := decodePHC(stored)
-	return err == nil && variant == "argon2id"
-}
-
 // verifyPHC checks pw against an argon2i or argon2id PHC string.
 func (h *Hasher) verifyPHC(pw, stored string) (bool, Params, string, error) {
 	variant, p, salt, key, err := decodePHC(stored)

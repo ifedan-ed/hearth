@@ -21,10 +21,6 @@ type mailProvOutput struct {
 		// Reconcile is the last comparison with Hearth Mail's directory;
 		// absent when none ran yet.
 		Reconcile *mailprov.ReconcileReport `json:"reconcile,omitempty"`
-		// Passwords: linked mailboxes' own passwords kept as Mail app
-		// passwords (mailprov passwordimport.go); absent without Hearth
-		// Mail.
-		Passwords *mailprov.PasswordImports `json:"passwords,omitempty"`
 	}
 }
 
@@ -35,10 +31,7 @@ func (s *Server) mailProv(ctx context.Context) (*mailProvOutput, error) {
 	if out.Body.Settings, out.Body.Status, err = s.mailprov.Get(ctx); err != nil {
 		return nil, err
 	}
-	if out.Body.Reconcile, err = s.mailprov.LastReconcile(ctx); err != nil {
-		return nil, err
-	}
-	out.Body.Passwords, err = s.mailprov.PasswordImportState(ctx)
+	out.Body.Reconcile, err = s.mailprov.LastReconcile(ctx)
 	return out, err
 }
 
@@ -62,7 +55,4 @@ func (s *Server) registerMailProvisioning() {
 	register(s, huma.Operation{OperationID: "admin-mail-reconcile", Method: http.MethodPost, Path: "/admin/mail/reconcile", Tags: tags,
 		Summary: "Compare Hearth's people with Hearth Mail's directory now", DefaultStatus: http.StatusAccepted}, AdminFresh,
 		func(ctx context.Context, _ *empty) (*empty, error) { return &empty{}, s.mailprov.CheckNow(ctx) })
-	register(s, huma.Operation{OperationID: "admin-mail-password-import", Method: http.MethodPost, Path: "/admin/mail/password-import", Tags: tags,
-		Summary: "Keep linked mailboxes' own passwords as Mail app passwords now", DefaultStatus: http.StatusAccepted}, AdminFresh,
-		func(ctx context.Context, _ *empty) (*empty, error) { return &empty{}, s.mailprov.ImportNow(ctx) })
 }
