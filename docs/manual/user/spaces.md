@@ -71,6 +71,9 @@ Managers open Settings in the space's navigation:
   space's files with others. Managers always may.
 - Pages: Pages and news need an owner's approval before they are
   published.
+- Comments: who may comment under pages, news and wiki pages (Everyone
+  who can view, Members, or Off), and Moderation (Organisation setting,
+  On or Off). See [Commenting](#commenting).
 - Hub: This space is a hub, or Joined hub to join another hub. Spaces
   that join a hub show its links, and the hub's news gathers theirs.
 - Navigation: links shown in the space's navigation. Click Add link,
@@ -144,6 +147,31 @@ space's front page. Without a home page, the front page lists what is
 in the space.
 
 > Note: Embeds show only pages from sites your administrator allows.
+
+## Commenting
+
+Pages, news posts and wiki pages have comments under them, unless the
+space's managers turned them off. A space's home page and wiki templates
+have none.
+
+1. Type in Add a comment and select Post. Type @ and the first letters
+   of a name to mention someone; only people who can see the page are
+   offered, and they are told under the bell, on their phones and by
+   mail.
+2. Select Reply under a comment to answer it. Replies stay under the
+   comment they answer.
+3. Select React to add a reaction; select a reaction again to take it
+   back.
+4. Open More on your own comment to edit or delete it. Managers can
+   delete any comment.
+
+New comments appear while the page is open. News cards show how many
+comments a post has. Pages published to the web never show comments.
+
+When moderation is on, a comment may be held for review: it shows Held
+for review to you and the space's managers until a manager approves it,
+from the comment itself or from Approvals. A comment that is refused is
+not posted, and a short reason says why.
 
 ## Using the wiki
 

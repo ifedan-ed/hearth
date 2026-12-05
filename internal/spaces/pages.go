@@ -649,6 +649,9 @@ type NewsItem struct {
 	// The post's first picture, if it has one.
 	ImageLibraryID int64  `json:"imageLibraryId,omitempty"`
 	ImagePath      string `json:"imagePath,omitempty"`
+	// Comments: how many comments readers see under it (0 where the
+	// space has comments off).
+	Comments int `json:"comments"`
 }
 
 // News is a feed of published news: scope "all" (every space one can read:
@@ -703,7 +706,8 @@ func (s *Service) News(ctx context.Context, actor Actor, scope string, spaceID i
 	}
 	out := make([]NewsItem, len(rows))
 	for i, r := range rows {
-		n := NewsItem{ID: r.ID, SpaceID: r.SpaceID, SpaceSlug: r.SpaceSlug, SpaceTitle: r.SpaceTitle, Slug: r.Slug, Author: r.Author}
+		n := NewsItem{ID: r.ID, SpaceID: r.SpaceID, SpaceSlug: r.SpaceSlug, SpaceTitle: r.SpaceTitle, Slug: r.Slug, Author: r.Author,
+			Comments: int(r.Comments)}
 		if r.PubTitle != nil {
 			n.Title = *r.PubTitle
 		}

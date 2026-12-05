@@ -415,8 +415,21 @@ How it is built: [docs/spaces.md](docs/spaces.md).
   too (read only); each opens as a folder at the top of one's files and
   syncs. A library under content approval shows there to its editors
   only. A file's Sharing section lists who reaches it through the space.
+- Comments under pages, news posts and wiki pages: replies, @mentions
+  (told under the bell, on phones and by mail unless switched off),
+  reactions, editing and deleting one's own, live as others write; a
+  count on news cards. Per space: everyone who can view, members, or off.
+  Never on published web pages.
+- Comment moderation, off until an admin turns it on (a space may turn
+  it on or off for itself): a LiteLLM model scores each comment for
+  abuse, spam, sexual content, violence and self-harm; per category, a
+  score under "allow" posts, one up to "block" is held for the space's
+  managers to approve or reject (in Approvals; admins see every one),
+  and one at "block" or over is refused with a short reason. Reviews are
+  in the audit log.
 - Administration, Spaces: every space with its managers, its libraries'
-  size and quota; add a manager, delete a space that is no team's.
+  size and quota; add a manager, delete a space that is no team's;
+  comment moderation and the comments held for review.
 
 - Select files in a library or items in a list to delete them together.
 - Team spaces (one per team: its owners and admins have full control, its

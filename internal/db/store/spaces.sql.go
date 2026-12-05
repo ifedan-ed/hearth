@@ -359,6 +359,20 @@ func (q *Queries) ColumnKeyTaken(ctx context.Context, arg ColumnKeyTakenParams) 
 	return exists, err
 }
 
+const countHeldPageComments = `-- name: CountHeldPageComments :one
+SELECT count(*) FROM comments c
+JOIN space_pages p ON c.kind = 'page' AND p.id = c.target_id AND p.deleted_at IS NULL
+JOIN spaces s ON s.id = p.space_id
+WHERE c.held AND COALESCE(p.scope_id, s.scope_id) = ANY($1::bigint[])
+`
+
+func (q *Queries) CountHeldPageComments(ctx context.Context, scopes []int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countHeldPageComments, scopes)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countMyPendingApprovals = `-- name: CountMyPendingApprovals :one
 SELECT count(*) FROM space_approvals a
 WHERE a.status = 'pending' AND $1::bigint = ANY(a.approvers)
@@ -588,7 +602,7 @@ func (q *Queries) CreatePage(ctx context.Context, arg CreatePageParams) (SpacePa
 const createSpace = `-- name: CreateSpace :one
 
 INSERT INTO spaces (team_id, kind, template, slug, title, description, scope_id, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, team_id, kind, template, slug, title, description, scope_id, is_hub, hub_id, nav, page_approval, home_page_id, created_by, created_at, members_share
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, team_id, kind, template, slug, title, description, scope_id, is_hub, hub_id, nav, page_approval, home_page_id, created_by, created_at, members_share, comments, moderation
 `
 
 type CreateSpaceParams struct {
@@ -632,6 +646,8 @@ func (q *Queries) CreateSpace(ctx context.Context, arg CreateSpaceParams) (Space
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.MembersShare,
+		&i.Comments,
+		&i.Moderation,
 	)
 	return i, err
 }
@@ -1254,7 +1270,7 @@ func (q *Queries) GetPageBySlug(ctx context.Context, arg GetPageBySlugParams) (S
 }
 
 const getSpace = `-- name: GetSpace :one
-SELECT id, team_id, kind, template, slug, title, description, scope_id, is_hub, hub_id, nav, page_approval, home_page_id, created_by, created_at, members_share FROM spaces WHERE id = $1
+SELECT id, team_id, kind, template, slug, title, description, scope_id, is_hub, hub_id, nav, page_approval, home_page_id, created_by, created_at, members_share, comments, moderation FROM spaces WHERE id = $1
 `
 
 func (q *Queries) GetSpace(ctx context.Context, id int64) (Space, error) {
@@ -1277,12 +1293,14 @@ func (q *Queries) GetSpace(ctx context.Context, id int64) (Space, error) {
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.MembersShare,
+		&i.Comments,
+		&i.Moderation,
 	)
 	return i, err
 }
 
 const getSpaceBySlug = `-- name: GetSpaceBySlug :one
-SELECT id, team_id, kind, template, slug, title, description, scope_id, is_hub, hub_id, nav, page_approval, home_page_id, created_by, created_at, members_share FROM spaces WHERE slug = $1
+SELECT id, team_id, kind, template, slug, title, description, scope_id, is_hub, hub_id, nav, page_approval, home_page_id, created_by, created_at, members_share, comments, moderation FROM spaces WHERE slug = $1
 `
 
 func (q *Queries) GetSpaceBySlug(ctx context.Context, slug string) (Space, error) {
@@ -1305,6 +1323,8 @@ func (q *Queries) GetSpaceBySlug(ctx context.Context, slug string) (Space, error
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.MembersShare,
+		&i.Comments,
+		&i.Moderation,
 	)
 	return i, err
 }
@@ -1391,8 +1411,76 @@ func (q *Queries) HasSpacesApp(ctx context.Context, userID int64) (bool, error) 
 	return has, err
 }
 
+const heldPageComments = `-- name: HeldPageComments :many
+SELECT c.id, c.body, c.scores, c.created_at, c.parent_id,
+       COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS author_name,
+       p.id AS page_id, p.kind AS page_kind, COALESCE(p.pub_title, p.title)::text AS page_title,
+       s.id AS space_id, s.slug AS space_slug, s.title AS space_title
+FROM comments c
+JOIN space_pages p ON c.kind = 'page' AND p.id = c.target_id AND p.deleted_at IS NULL
+JOIN spaces s ON s.id = p.space_id
+LEFT JOIN users u ON u.id = c.author_id
+WHERE c.held AND ($1::boolean OR COALESCE(p.scope_id, s.scope_id) = ANY($2::bigint[]))
+ORDER BY c.id LIMIT 200
+`
+
+type HeldPageCommentsParams struct {
+	Everywhere bool
+	Scopes     []int64
+}
+
+type HeldPageCommentsRow struct {
+	ID         int64
+	Body       string
+	Scores     []byte
+	CreatedAt  time.Time
+	ParentID   *int64
+	AuthorName string
+	PageID     int64
+	PageKind   string
+	PageTitle  string
+	SpaceID    int64
+	SpaceSlug  string
+	SpaceTitle string
+}
+
+// Held comments waiting for review: in the scopes given (the pages one
+// manages), or everywhere (admins).
+func (q *Queries) HeldPageComments(ctx context.Context, arg HeldPageCommentsParams) ([]HeldPageCommentsRow, error) {
+	rows, err := q.db.Query(ctx, heldPageComments, arg.Everywhere, arg.Scopes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []HeldPageCommentsRow{}
+	for rows.Next() {
+		var i HeldPageCommentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Body,
+			&i.Scores,
+			&i.CreatedAt,
+			&i.ParentID,
+			&i.AuthorName,
+			&i.PageID,
+			&i.PageKind,
+			&i.PageTitle,
+			&i.SpaceID,
+			&i.SpaceSlug,
+			&i.SpaceTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const hubSpaces = `-- name: HubSpaces :many
-SELECT id, team_id, kind, template, slug, title, description, scope_id, is_hub, hub_id, nav, page_approval, home_page_id, created_by, created_at, members_share FROM spaces WHERE hub_id = $1 ORDER BY lower(title)
+SELECT id, team_id, kind, template, slug, title, description, scope_id, is_hub, hub_id, nav, page_approval, home_page_id, created_by, created_at, members_share, comments, moderation FROM spaces WHERE hub_id = $1 ORDER BY lower(title)
 `
 
 func (q *Queries) HubSpaces(ctx context.Context, hubID *int64) ([]Space, error) {
@@ -1421,6 +1509,8 @@ func (q *Queries) HubSpaces(ctx context.Context, hubID *int64) ([]Space, error) 
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.MembersShare,
+			&i.Comments,
+			&i.Moderation,
 		); err != nil {
 			return nil, err
 		}
@@ -1861,7 +1951,9 @@ func (q *Queries) MyApprovals(ctx context.Context, userID int64) ([]MyApprovalsR
 const newsFeed = `-- name: NewsFeed :many
 SELECT p.id, p.space_id, p.slug, p.pub_title, p.pub_text, p.pub_content, p.published_at,
        COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS author,
-       s.title AS space_title, s.slug AS space_slug
+       s.title AS space_title, s.slug AS space_slug,
+       CASE WHEN s.comments = 'off' THEN 0 ELSE
+           (SELECT count(*) FROM comments c WHERE c.kind = 'page' AND c.target_id = p.id AND NOT c.held) END::int AS comments
 FROM space_pages p JOIN spaces s ON s.id = p.space_id LEFT JOIN users u ON u.id = p.published_by
 WHERE p.kind = 'news' AND p.pub_content IS NOT NULL AND p.deleted_at IS NULL
   AND ($1::bigint[] = '{}' OR p.space_id = ANY($1::bigint[]))
@@ -1886,6 +1978,7 @@ type NewsFeedRow struct {
 	Author      string
 	SpaceTitle  string
 	SpaceSlug   string
+	Comments    int32
 }
 
 // Published news of the spaces (and page scopes) a person may read,
@@ -1910,6 +2003,7 @@ func (q *Queries) NewsFeed(ctx context.Context, arg NewsFeedParams) ([]NewsFeedR
 			&i.Author,
 			&i.SpaceTitle,
 			&i.SpaceSlug,
+			&i.Comments,
 		); err != nil {
 			return nil, err
 		}
@@ -1948,6 +2042,34 @@ func (q *Queries) OrphanLibraryKeys(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const pageCommentOf = `-- name: PageCommentOf :one
+
+SELECT c.id, c.target_id AS page_id, p.space_id, c.held
+FROM comments c JOIN space_pages p ON p.id = c.target_id
+WHERE c.id = $1 AND c.kind = 'page' AND p.deleted_at IS NULL
+`
+
+type PageCommentOfRow struct {
+	ID      int64
+	PageID  int64
+	SpaceID int64
+	Held    bool
+}
+
+// ------------------------------------------------- comments under pages --
+// A page's comment with what the review needs of its page and space.
+func (q *Queries) PageCommentOf(ctx context.Context, id int64) (PageCommentOfRow, error) {
+	row := q.db.QueryRow(ctx, pageCommentOf, id)
+	var i PageCommentOfRow
+	err := row.Scan(
+		&i.ID,
+		&i.PageID,
+		&i.SpaceID,
+		&i.Held,
+	)
+	return i, err
 }
 
 const pageSlugTaken = `-- name: PageSlugTaken :one
@@ -2982,7 +3104,7 @@ func (q *Queries) SpaceCounts(ctx context.Context, spaceID int64) (SpaceCountsRo
 }
 
 const spaceOfTeam = `-- name: SpaceOfTeam :one
-SELECT id, team_id, kind, template, slug, title, description, scope_id, is_hub, hub_id, nav, page_approval, home_page_id, created_by, created_at, members_share FROM spaces WHERE team_id = $1
+SELECT id, team_id, kind, template, slug, title, description, scope_id, is_hub, hub_id, nav, page_approval, home_page_id, created_by, created_at, members_share, comments, moderation FROM spaces WHERE team_id = $1
 `
 
 func (q *Queries) SpaceOfTeam(ctx context.Context, teamID *int64) (Space, error) {
@@ -3005,6 +3127,8 @@ func (q *Queries) SpaceOfTeam(ctx context.Context, teamID *int64) (Space, error)
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.MembersShare,
+		&i.Comments,
+		&i.Moderation,
 	)
 	return i, err
 }
@@ -3113,7 +3237,7 @@ func (q *Queries) SpaceScopeLevels(ctx context.Context, arg SpaceScopeLevelsPara
 }
 
 const spacesByScopes = `-- name: SpacesByScopes :many
-SELECT s.id, s.team_id, s.kind, s.template, s.slug, s.title, s.description, s.scope_id, s.is_hub, s.hub_id, s.nav, s.page_approval, s.home_page_id, s.created_by, s.created_at, s.members_share, COALESCE(t.name, '')::text AS team_name, COALESCE(h.title, '')::text AS hub_title
+SELECT s.id, s.team_id, s.kind, s.template, s.slug, s.title, s.description, s.scope_id, s.is_hub, s.hub_id, s.nav, s.page_approval, s.home_page_id, s.created_by, s.created_at, s.members_share, s.comments, s.moderation, COALESCE(t.name, '')::text AS team_name, COALESCE(h.title, '')::text AS hub_title
 FROM spaces s LEFT JOIN teams t ON t.id = s.team_id LEFT JOIN spaces h ON h.id = s.hub_id
 WHERE s.scope_id = ANY($1::bigint[])
 ORDER BY lower(s.title)
@@ -3136,6 +3260,8 @@ type SpacesByScopesRow struct {
 	CreatedBy    *int64
 	CreatedAt    time.Time
 	MembersShare bool
+	Comments     string
+	Moderation   string
 	TeamName     string
 	HubTitle     string
 }
@@ -3168,6 +3294,8 @@ func (q *Queries) SpacesByScopes(ctx context.Context, scopes []int64) ([]SpacesB
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.MembersShare,
+			&i.Comments,
+			&i.Moderation,
 			&i.TeamName,
 			&i.HubTitle,
 		); err != nil {
@@ -3400,7 +3528,7 @@ func (q *Queries) UpdateLibrary(ctx context.Context, arg UpdateLibraryParams) er
 
 const updateSpace = `-- name: UpdateSpace :exec
 UPDATE spaces SET title = $2, description = $3, nav = $4, page_approval = $5, is_hub = $6, hub_id = $7,
-    members_share = $8 WHERE id = $1
+    members_share = $8, comments = $9, moderation = $10 WHERE id = $1
 `
 
 type UpdateSpaceParams struct {
@@ -3412,6 +3540,8 @@ type UpdateSpaceParams struct {
 	IsHub        bool
 	HubID        *int64
 	MembersShare bool
+	Comments     string
+	Moderation   string
 }
 
 func (q *Queries) UpdateSpace(ctx context.Context, arg UpdateSpaceParams) error {
@@ -3424,6 +3554,8 @@ func (q *Queries) UpdateSpace(ctx context.Context, arg UpdateSpaceParams) error 
 		arg.IsHub,
 		arg.HubID,
 		arg.MembersShare,
+		arg.Comments,
+		arg.Moderation,
 	)
 	return err
 }

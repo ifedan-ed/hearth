@@ -12,6 +12,7 @@ import { ask, Avatar, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, Icon
 import { ExportDialog, KeepDialog, Reads, VerifyDialog } from './Reads'
 import '../settings/settings.css'
 import '../../ui/shared.css'
+import { Moderation } from './Moderation'
 
 // Each section is registered by its module (modules/admin.ts,
 // modules/files.ts) and drawn by the shared admin screen
@@ -444,7 +445,8 @@ function QuotaSetting({ user, onSave }: { user: User; onSave: (quota: number) =>
 // size and quota. Team folders became spaces, so this replaced the Team
 // folders page. A space opens to its quotas, Add manager (for a space
 // whose managers have gone; a team folder's space starts with none) and,
-// for a space that is no team's, Delete.
+// for a space that is no team's, Delete. Below the list: comment
+// moderation and the comments held for review (Moderation.tsx).
 export function Spaces() {
   const { data, reload } = useData(() => api<Schemas['AdminSpacesOutputBody']>('GET', '/admin/spaces'))
   const [open, setOpen] = useState<Schemas['AdminSpace'] | null>(null)
@@ -470,6 +472,7 @@ export function Spaces() {
         </ul>
       )}
       <SpaceDialog space={open} onClose={() => setOpen(null)} onSaved={(close) => { if (close) setOpen(null); void reload() }} />
+      <Moderation />
     </div>
   )
 }

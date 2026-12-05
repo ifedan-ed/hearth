@@ -48,7 +48,8 @@ type spacesQuery struct {
 
 type spacesList struct {
 	Spaces []spaces.Space `json:"spaces"`
-	// Approvals: how many approvals wait for one's answer.
+	// Approvals: how many approvals wait for one's answer, with the held
+	// comments one may review.
 	Approvals int64 `json:"approvals"`
 }
 
@@ -415,7 +416,11 @@ func (s *Server) registerSpaces() {
 					res.Spaces = append(res.Spaces, x)
 				}
 			}
-			res.Approvals, err = s.spaces.PendingCount(ctx, principal(ctx).User.ID)
+			if res.Approvals, err = s.spaces.PendingCount(ctx, principal(ctx).User.ID); err != nil {
+				return nil, err
+			}
+			held, err := s.spaces.HeldCount(ctx, who(ctx))
+			res.Approvals += held
 			return out(res, err)
 		})
 	register(s, created(op("space-create", http.MethodPost, "/spaces", "Make a communication space")), Member,

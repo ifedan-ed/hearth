@@ -121,11 +121,18 @@ const (
 	// A space, its wiki or a page published to the web as a public link,
 	// and such a link taken down (internal/spaces publish.go; target: the
 	// space or the page; details: what it shows, password, end).
-	WebPublished   = "security.web_published"
-	WebUnpublished = "security.web_unpublished"
-	MountCreated   = "admin.mount_created"
-	MountChanged   = "admin.mount_changed"
-	MountDeleted   = "admin.mount_deleted"
+	// CommentApproved and CommentRejected: a held comment under a Spaces
+	// page reviewed by one of its managers or an admin (details: the
+	// comment's id, never its text); ModerationChanged: the admins'
+	// comment moderation settings.
+	CommentApproved   = "content.comment_approved"
+	CommentRejected   = "content.comment_rejected"
+	ModerationChanged = "admin.comment_moderation_changed"
+	WebPublished      = "security.web_published"
+	WebUnpublished    = "security.web_unpublished"
+	MountCreated      = "admin.mount_created"
+	MountChanged      = "admin.mount_changed"
+	MountDeleted      = "admin.mount_deleted"
 	// The audit itself (O6, internal/readaudit): how long entries are
 	// kept changed (details: before and after), entries older than that
 	// deleted by the timed job (details: how many of each), an export

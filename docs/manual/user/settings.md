@@ -45,6 +45,10 @@ Your old address gets a message saying the address was changed. Guests
 cannot change their address, and on a server that sends no mail only an
 administrator can set one.
 
+Email me mentions sends you a mail when someone mentions you in a
+comment, besides the bell and your phones. It is on until you switch it
+off, and needs an email address.
+
 ## Password
 
 See [Changing your password](getting-started.md#changing-your-password).

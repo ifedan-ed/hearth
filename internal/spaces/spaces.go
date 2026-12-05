@@ -27,12 +27,14 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"hearth/internal/acl"
+	"hearth/internal/comments"
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/events"
 	"hearth/internal/fault"
 	"hearth/internal/files"
 	"hearth/internal/jobs"
+	"hearth/internal/moderation"
 	"hearth/internal/notifications"
 	"hearth/internal/publink"
 	"hearth/internal/tables"
@@ -69,6 +71,9 @@ type Service struct {
 	// links keeps the public links of spaces published to the web
 	// (publish.go); nil: publishing is off.
 	links *publink.Service
+	// comments writes pages' comments; mod checks them (nil: never).
+	comments *comments.Service
+	mod      *moderation.Service
 }
 
 // Deps is what the Service is built from.
@@ -84,13 +89,21 @@ type Deps struct {
 	Options Options
 	// Links: the public links (publish.go).
 	Links *publink.Service
+	// Comments writes comments under pages; Moderation checks them
+	// (comments.go; nil: comments post unchecked).
+	Comments   *comments.Service
+	Moderation *moderation.Service
 }
 
 // New makes the Service and registers its hooks on the files system (the
 // libraries' guard, observer and mounts in Files), its jobs, and its
 // answer to the Tables app for a space's lists.
 func New(d Deps) *Service {
-	s := &Service{pool: d.Pool, tables: d.Tables, files: d.Files, notes: d.Notes, jobs: d.Jobs, hub: d.Hub, log: d.Log, opt: d.Options, links: d.Links}
+	s := &Service{pool: d.Pool, tables: d.Tables, files: d.Files, notes: d.Notes, jobs: d.Jobs, hub: d.Hub, log: d.Log, opt: d.Options, links: d.Links,
+		comments: d.Comments, mod: d.Moderation}
+	if s.comments == nil {
+		s.comments = comments.New(d.Notes)
+	}
 	if s.files != nil {
 		// Libraries live on "lib:" storages, and on "tf:" ones where a team
 		// folder became a space's library (sharing step S5).
@@ -194,15 +207,20 @@ type Space struct {
 	HomePageID   int64  `json:"homePageId,omitempty"`
 	// MembersShare: people who can edit may share its files too (a
 	// space's one sharing switch; managers always may).
-	MembersShare bool      `json:"membersShare"`
-	Level        string    `json:"level" enum:"none,read,edit,full"`
-	CreatedAt    time.Time `json:"createdAt"`
+	MembersShare bool `json:"membersShare"`
+	// Comments under its pages: off, members (Can edit) or readers
+	// (anyone who can view the page); Moderation: the admins' setting
+	// (default), on or off (comments.go).
+	Comments   string    `json:"comments" enum:"off,members,readers"`
+	Moderation string    `json:"moderation" enum:"default,on,off"`
+	Level      string    `json:"level" enum:"none,read,edit,full"`
+	CreatedAt  time.Time `json:"createdAt"`
 }
 
 func spaceOut(r store.Space, level acl.Level, teamName, hubTitle string) Space {
 	out := Space{ID: r.ID, Slug: r.Slug, Title: r.Title, Description: r.Description, Kind: r.Kind, Template: r.Template,
 		TeamName: teamName, IsHub: r.IsHub, HubTitle: hubTitle, PageApproval: r.PageApproval, MembersShare: r.MembersShare, Level: level.String(),
-		CreatedAt: r.CreatedAt, Nav: []Link{}}
+		CreatedAt: r.CreatedAt, Nav: []Link{}, Comments: r.Comments, Moderation: r.Moderation}
 	if r.TeamID != nil {
 		out.TeamID = *r.TeamID
 	}
@@ -235,7 +253,8 @@ func (s *Service) Mine(ctx context.Context, actor Actor) ([]Space, error) {
 	for i, r := range rows {
 		out[i] = spaceOut(store.Space{ID: r.ID, TeamID: r.TeamID, Kind: r.Kind, Template: r.Template, Slug: r.Slug, Title: r.Title,
 			Description: r.Description, ScopeID: r.ScopeID, IsHub: r.IsHub, HubID: r.HubID, Nav: r.Nav, PageApproval: r.PageApproval,
-			HomePageID: r.HomePageID, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, MembersShare: r.MembersShare}, levels[r.ScopeID], r.TeamName, r.HubTitle)
+			HomePageID: r.HomePageID, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, MembersShare: r.MembersShare,
+			Comments: r.Comments, Moderation: r.Moderation}, levels[r.ScopeID], r.TeamName, r.HubTitle)
 	}
 	return out, nil
 }
@@ -476,7 +495,10 @@ type SpaceEdit struct {
 	Nav          []Link `json:"nav,omitempty" maxItems:"50"`
 	PageApproval bool   `json:"pageApproval,omitempty"`
 	MembersShare bool   `json:"membersShare,omitempty"`
-	IsHub        bool   `json:"isHub,omitempty"`
+	// Comments and Moderation: "" keeps the space's (comments.go).
+	Comments   string `json:"comments,omitempty" enum:"off,members,readers"`
+	Moderation string `json:"moderation,omitempty" enum:"default,on,off"`
+	IsHub      bool   `json:"isHub,omitempty"`
 	// HubID joins a hub (0: none). One must be able to read the hub.
 	HubID int64 `json:"hubId,omitempty"`
 }
@@ -518,14 +540,22 @@ func (s *Service) Update(ctx context.Context, actor Actor, id int64, e SpaceEdit
 			}
 			for _, j := range joined {
 				if err := q.UpdateSpace(ctx, store.UpdateSpaceParams{ID: j.ID, Title: j.Title, Description: j.Description, Nav: j.Nav,
-					PageApproval: j.PageApproval, IsHub: j.IsHub, HubID: nil, MembersShare: j.MembersShare}); err != nil {
+					PageApproval: j.PageApproval, IsHub: j.IsHub, HubID: nil, MembersShare: j.MembersShare,
+					Comments: j.Comments, Moderation: j.Moderation}); err != nil {
 					return err
 				}
 			}
 		}
 		raw, _ := json.Marshal(nav)
+		comments, moderation := a.space.Comments, a.space.Moderation
+		if e.Comments != "" {
+			comments = e.Comments
+		}
+		if e.Moderation != "" {
+			moderation = e.Moderation
+		}
 		return q.UpdateSpace(ctx, store.UpdateSpaceParams{ID: id, Title: title, Description: desc, Nav: raw, PageApproval: e.PageApproval,
-			IsHub: e.IsHub, HubID: hub, MembersShare: e.MembersShare})
+			IsHub: e.IsHub, HubID: hub, MembersShare: e.MembersShare, Comments: comments, Moderation: moderation})
 	})
 	if err != nil {
 		return Space{}, err

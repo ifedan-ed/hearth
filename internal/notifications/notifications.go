@@ -1,16 +1,20 @@
 // Package notifications is what appears under the bell: stored in Postgres,
-// announced to the person's open tabs through the event stream, and pushed
-// to their phones (internal/push).
+// announced to the person's open tabs through the event stream, pushed
+// to their phones (internal/push), and, for a mention, mailed to them
+// unless they switched that off (Prefs).
 package notifications
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/events"
+	hmail "hearth/internal/mail"
 )
 
 // Kinds of notification made in phase 0.
@@ -25,6 +29,7 @@ const (
 	KindDeck     = "deck"     // a board shared with you, a card assigned to you or due, a mention
 	KindFiles    = "files"    // a download from a link is done, or failed
 	KindTasks    = "tasks"    // a task's reminder
+	KindMention  = "mention"  // someone mentioned you in a comment (also mailed: Prefs)
 )
 
 // Notification as the web app shows it.
@@ -47,17 +52,73 @@ type Pusher interface {
 	Push(userID int64, n Notification)
 }
 
+// Mailer sends mail (internal/mail; a nil one is mail switched off).
+type Mailer interface {
+	Enabled() bool
+	Send(ctx context.Context, msg hmail.Message) error
+}
+
 // Service stores and announces notifications.
 type Service struct {
 	pool *pgxpool.Pool
 	hub  *events.Hub
 	push Pusher
+	// mail, origin and log mail mentions (SetMail); mail nil sends none.
+	mail   Mailer
+	origin string
+	log    *slog.Logger
 }
 
 // New makes the Service. push is nil where no phone is ever told (tests
 // and command-line tools); the server always passes internal/push.
 func New(pool *pgxpool.Pool, hub *events.Hub, push Pusher) *Service {
 	return &Service{pool: pool, hub: hub, push: push}
+}
+
+// SetMail lets mentions be mailed: m sends, origin makes the link whole
+// (https://hearth.example). Set once at start, before any Notify.
+func (s *Service) SetMail(m Mailer, origin string, log *slog.Logger) {
+	if m != nil && m.Enabled() {
+		s.mail, s.origin, s.log = m, origin, log
+	}
+}
+
+// Prefs are what a person is told by mail.
+type Prefs struct {
+	// MailMentions: a mention is mailed as well (on by default).
+	MailMentions bool `json:"mailMentions"`
+}
+
+// GetPrefs is a person's choices.
+func (s *Service) GetPrefs(ctx context.Context, userID int64) (Prefs, error) {
+	on, err := store.New(s.pool).GetNotificationPrefs(ctx, userID)
+	return Prefs{MailMentions: on}, err
+}
+
+// SetPrefs keeps a person's choices.
+func (s *Service) SetPrefs(ctx context.Context, userID int64, p Prefs) error {
+	return store.New(s.pool).SetNotificationPrefs(ctx, store.SetNotificationPrefsParams{UserID: userID, MailMentions: p.MailMentions})
+}
+
+// mailTimeout bounds one mention's mail, sent after the request ended.
+const mailTimeout = time.Minute
+
+// mailMention mails a mention to the person's address, when they have
+// one and want it: the subject and the link, nothing of the comment.
+func (s *Service) mailMention(ctx context.Context, userID int64, subject, link string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mailTimeout)
+	defer cancel()
+	to, err := store.New(s.pool).MentionMailAddress(ctx, userID)
+	if db.NotFound(err) {
+		return
+	}
+	if err == nil {
+		err = s.mail.Send(ctx, hmail.Message{To: to, Subject: subject, Text: subject + ".\n\nOpen it here:\n" + s.origin + link +
+			"\n\nYou can stop these mails in Settings, Profile.\n"})
+	}
+	if err != nil {
+		s.log.WarnContext(ctx, "notifications: mention not mailed", "user", userID, "err", err)
+	}
 }
 
 // Notify stores a notification through q (the transaction of what caused
@@ -79,6 +140,9 @@ func (s *Service) Notify(ctx context.Context, q *store.Queries, userID int64, ki
 		_ = s.hub.Publish(context.WithoutCancel(ctx), []int64{userID}, nil, events.Notification, n)
 		if s.push != nil {
 			s.push.Push(userID, n)
+		}
+		if kind == KindMention && s.mail != nil {
+			go s.mailMention(ctx, userID, subject, link)
 		}
 	}, nil
 }

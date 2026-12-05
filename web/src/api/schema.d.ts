@@ -346,6 +346,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/comments/held": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every held comment */
+        get: operations["admin-comments-held"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/comments/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or reject a held comment */
+        post: operations["admin-comment-review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/copilot": {
         parameters: {
             query?: never;
@@ -1215,6 +1249,24 @@ export interface paths {
         get: operations["admin-mail-provisioning"];
         /** Save how new members' Hearth Mail mailboxes are made */
         put: operations["admin-mail-provisioning-save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moderation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Comment moderation's settings */
+        get: operations["admin-moderation"];
+        /** Change comment moderation's settings */
+        put: operations["admin-moderation-set"];
         post?: never;
         delete?: never;
         options?: never;
@@ -6703,6 +6755,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/notification-prefs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What one is told by mail */
+        get: operations["notification-prefs"];
+        /** Change what one is told by mail */
+        put: operations["notification-prefs-set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/office": {
         parameters: {
             query?: never;
@@ -11019,6 +11089,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/space-comments/held": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Comments waiting for one's review */
+        get: operations["space-comments-held"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/space-comments/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or reject a held comment (the page's managers) */
+        post: operations["space-comment-review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/space-of-team/{team}": {
         parameters: {
             query?: never;
@@ -11642,6 +11746,93 @@ export interface paths {
         post?: never;
         /** Delete a page (editors) */
         delete: operations["space-page-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/pages/{page}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A page's comments and what one may do there */
+        get: operations["space-comments"];
+        put?: never;
+        /** Comment on a page, or reply: posted, held for review, or refused with a reason (422) */
+        post: operations["space-comment-add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/pages/{page}/comments/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** People one may mention on a page */
+        get: operations["space-comment-people"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/pages/{page}/comments/watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hear of changes to a page's comments while it is open (again every minute) */
+        post: operations["space-comments-watch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/pages/{page}/comments/{comment}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change one's own comment */
+        put: operations["space-comment-edit"];
+        post?: never;
+        /** Delete one's own comment (managers: any) */
+        delete: operations["space-comment-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/spaces/{id}/pages/{page}/comments/{comment}/react": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give or take back a reaction */
+        post: operations["space-comment-react"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -15125,6 +15316,9 @@ export interface components {
         "BodyStruct { Pages ListPageInfo \"json:\\\"pages\\\"\" }Body": {
             pages: components["schemas"]["PageInfo"][];
         };
+        "BodyStruct { People ListMentionable \"json:\\\"people\\\"\" }Body": {
+            people: components["schemas"]["Mentionable"][];
+        };
         "BodyStruct { Rows ListRow \"json:\\\"rows\\\"\" }Body": {
             rows: components["schemas"]["Row"][];
         };
@@ -15599,8 +15793,27 @@ export interface components {
             body: string;
             path: string;
         };
+        CommentPerson: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            username: string;
+        };
+        CommentReaction: {
+            /** Format: int64 */
+            count: number;
+            mine: boolean;
+            /** @enum {string} */
+            reaction: "like" | "love" | "celebrate" | "laugh" | "wow" | "sad";
+        };
         CommentsOutputBody: {
             comments: components["schemas"]["Comment"][];
+        };
+        CommentsView: {
+            canComment: boolean;
+            canManage: boolean;
+            comments: components["schemas"]["ThreadComment"][];
+            on: boolean;
         };
         Comparison: {
             /** Format: int64 */
@@ -17140,6 +17353,27 @@ export interface components {
             kind: "member" | "kept" | "key";
             person?: string;
         };
+        HeldComment: {
+            author: string;
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int64 */
+            id: number;
+            link: string;
+            /** Format: int64 */
+            pageId: number;
+            pageTitle: string;
+            scores?: {
+                [key: string]: number;
+            };
+            /** Format: int64 */
+            spaceId: number;
+            spaceTitle: string;
+        };
+        HeldList: {
+            comments: components["schemas"]["HeldComment"][];
+        };
         HintCheck: {
             allDay?: boolean;
             /** @enum {string} */
@@ -18492,6 +18726,12 @@ export interface components {
             members: components["schemas"]["Grant"][];
             people: components["schemas"]["ScopeMember"][];
         };
+        Mentionable: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            username: string;
+        };
         MergeInputBody: {
             /** @description The first is kept */
             contacts: components["schemas"]["ContactRef"][];
@@ -18569,6 +18809,30 @@ export interface components {
             context?: number;
             name: string;
             vision: boolean;
+        };
+        ModerationSettings: {
+            enabled: boolean;
+            /** @enum {string} */
+            ifDown: "post" | "hold";
+            model: string;
+            thresholds: components["schemas"]["ModerationThreshold"][];
+        };
+        ModerationThreshold: {
+            /** Format: double */
+            allow: number;
+            /** Format: double */
+            block: number;
+            /** @enum {string} */
+            category: "abuse" | "spam" | "sexual" | "violence" | "self_harm";
+        };
+        ModerationView: {
+            enabled: boolean;
+            /** @enum {string} */
+            ifDown: "post" | "hold";
+            model: string;
+            readonly models: string[];
+            readonly possible: boolean;
+            thresholds: components["schemas"]["ModerationThreshold"][];
         };
         Mount: {
             global: boolean;
@@ -18669,6 +18933,12 @@ export interface components {
             required?: boolean;
             settings?: components["schemas"]["ColumnSettings"];
             title: string;
+        };
+        NewComment: {
+            body: string;
+            mentions?: number[];
+            /** Format: int64 */
+            parentId?: number;
         };
         NewDNSProvider: {
             kind: string;
@@ -18793,6 +19063,8 @@ export interface components {
         };
         NewsItem: {
             author: string;
+            /** Format: int64 */
+            comments: number;
             /** Format: int64 */
             id: number;
             /** Format: int64 */
@@ -18966,6 +19238,9 @@ export interface components {
             /** Format: date-time */
             readAt?: string;
             subject: string;
+        };
+        NotificationPrefs: {
+            mailMentions: boolean;
         };
         NotificationsOutputBody: {
             items: components["schemas"]["Notification"][];
@@ -20506,6 +20781,11 @@ export interface components {
             /** Format: int64 */
             used: number;
         };
+        ReactInputBody: {
+            on: boolean;
+            /** @enum {string} */
+            reaction: "like" | "love" | "celebrate" | "laugh" | "wow" | "sad";
+        };
         Read: {
             action: string;
             /** Format: date-time */
@@ -21124,6 +21404,9 @@ export interface components {
             /** Format: date-time */
             made: string;
             target: components["schemas"]["Target"];
+        };
+        ReviewInputBody: {
+            approve: boolean;
         };
         Row: {
             /** @enum {string} */
@@ -21873,6 +22156,8 @@ export interface components {
             desc?: boolean;
         };
         Space: {
+            /** @enum {string} */
+            comments: "off" | "members" | "readers";
             /** Format: date-time */
             createdAt: string;
             description: string;
@@ -21889,6 +22174,8 @@ export interface components {
             /** @enum {string} */
             level: "none" | "read" | "edit" | "full";
             membersShare: boolean;
+            /** @enum {string} */
+            moderation: "default" | "on" | "off";
             nav: components["schemas"]["Link"][];
             pageApproval: boolean;
             slug: string;
@@ -21899,11 +22186,15 @@ export interface components {
             title: string;
         };
         SpaceEdit: {
+            /** @enum {string} */
+            comments?: "off" | "members" | "readers";
             description?: string;
             /** Format: int64 */
             hubId?: number;
             isHub?: boolean;
             membersShare?: boolean;
+            /** @enum {string} */
+            moderation?: "default" | "on" | "off";
             nav?: components["schemas"]["Link"][];
             pageApproval?: boolean;
             title: string;
@@ -23597,6 +23888,29 @@ export interface components {
             id: string;
             name: string;
         };
+        ThreadComment: {
+            /** Format: int64 */
+            authorId?: number;
+            authorName: string;
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            editedAt?: string;
+            held?: boolean;
+            /** Format: int64 */
+            id: number;
+            mentioned: components["schemas"]["CommentPerson"][];
+            mentions: number[];
+            mine: boolean;
+            /** Format: int64 */
+            parentId?: number;
+            reactions: components["schemas"]["CommentReaction"][];
+            resolved: boolean;
+            scores?: {
+                [key: string]: number;
+            };
+        };
         TimeZoneBody: {
             /** @description IANA name, e.g. Europe/Berlin; empty for none */
             timeZone: string;
@@ -24735,6 +25049,68 @@ export interface operations {
         responses: {
             /** @description Accepted */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-comments-held": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeldList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-comment-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -26836,6 +27212,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MailProvOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-moderation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModerationView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-moderation-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModerationSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModerationView"];
                 };
             };
             /** @description Error */
@@ -39207,6 +39645,68 @@ export interface operations {
             };
         };
     };
+    "notification-prefs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPrefs"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "notification-prefs-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationPrefs"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPrefs"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "me-office": {
         parameters: {
             query?: never;
@@ -48754,6 +49254,68 @@ export interface operations {
             };
         };
     };
+    "space-comments-held": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeldList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-comment-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "space-of-team": {
         parameters: {
             query?: never;
@@ -50483,6 +51045,239 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                page: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-comment-add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                page: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewComment"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadComment"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-comment-people": {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path: {
+                id: number;
+                page: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BodyStruct { People ListMentionable \"json:\\\"people\\\"\" }Body"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-comments-watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                page: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-comment-edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                page: number;
+                comment: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewComment"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-comment-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                page: number;
+                comment: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "space-comment-react": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                page: number;
+                comment: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReactInputBody"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {

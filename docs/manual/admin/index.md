@@ -26,9 +26,10 @@ the `hearth` command, run inside the container.
 16. [Virus scan](virus-scan.md): ClamAV and what happens to infected files.
 17. [Search and text recognition](search.md): the search index, search by meaning and OCR.
 18. [Copilot and LiteLLM](copilot.md): models, the Copilot's settings and the AI policy.
-19. [Passwords](passwords.md): Vaultwarden behind Passwords.
-20. [Monitoring](monitoring.md): health checks, metrics, logs and error reports.
-21. [The native apps](apps.md): the phone and desktop apps, and the Get the apps page.
-22. [Upgrades and migrations](upgrades.md): moving to a new version and what migrations do.
-23. [Troubleshooting](troubleshooting.md): common problems and where to look.
-24. [Regulated use](regulated-use.md): what Hearth does for HIPAA, GDPR and similar rules, and what you must do.
+19. [Comment moderation](comments.md): checking comments under Spaces' pages with a model, and reviewing held ones.
+20. [Passwords](passwords.md): Vaultwarden behind Passwords.
+21. [Monitoring](monitoring.md): health checks, metrics, logs and error reports.
+22. [The native apps](apps.md): the phone and desktop apps, and the Get the apps page.
+23. [Upgrades and migrations](upgrades.md): moving to a new version and what migrations do.
+24. [Troubleshooting](troubleshooting.md): common problems and where to look.
+25. [Regulated use](regulated-use.md): what Hearth does for HIPAA, GDPR and similar rules, and what you must do.

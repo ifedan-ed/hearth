@@ -255,6 +255,24 @@ type Comment struct {
 	ResolvedAt *time.Time
 	CreatedAt  time.Time
 	EditedAt   *time.Time
+	Held       bool
+	Scores     []byte
+}
+
+type CommentModeration struct {
+	ID         bool
+	Enabled    bool
+	Model      string
+	Thresholds []byte
+	IfDown     string
+	UpdatedAt  time.Time
+}
+
+type CommentReaction struct {
+	CommentID int64
+	UserID    int64
+	Reaction  string
+	CreatedAt time.Time
 }
 
 type CopilotAction struct {
@@ -1171,6 +1189,11 @@ type Notification struct {
 	ReadAt    *time.Time
 }
 
+type NotificationPref struct {
+	UserID       int64
+	MailMentions bool
+}
+
 type OfficeFont struct {
 	ID        int64
 	Name      string
@@ -2009,6 +2032,8 @@ type Space struct {
 	CreatedBy    *int64
 	CreatedAt    time.Time
 	MembersShare bool
+	Comments     string
+	Moderation   string
 }
 
 type SpaceAlert struct {

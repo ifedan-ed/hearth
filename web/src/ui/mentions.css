@@ -1,0 +1,7 @@
+/* @mentions (ui/mentions.tsx): the list of people under a comment box,
+   and a mention marked in a comment. */
+.mention-wrap { position: relative; }
+.mention-list { position: absolute; left: 0; right: 0; top: 100%; z-index: 5; list-style: none; margin: 4px 0 0; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-16); }
+.mention-list li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; min-height: 44px; box-sizing: border-box; border-radius: var(--radius-sm); cursor: pointer; }
+.mention-list li:hover { background: var(--surface-2); }
+.mention { background: var(--accent-soft); color: var(--accent-soft-text); border-radius: var(--radius-pill); padding: 0 6px; }

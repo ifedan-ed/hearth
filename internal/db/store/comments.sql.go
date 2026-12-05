@@ -10,10 +10,25 @@ import (
 	"time"
 )
 
+const addReaction = `-- name: AddReaction :exec
+INSERT INTO comment_reactions (comment_id, user_id, reaction) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
+`
+
+type AddReactionParams struct {
+	CommentID int64
+	UserID    int64
+	Reaction  string
+}
+
+func (q *Queries) AddReaction(ctx context.Context, arg AddReactionParams) error {
+	_, err := q.db.Exec(ctx, addReaction, arg.CommentID, arg.UserID, arg.Reaction)
+	return err
+}
+
 const createThreadComment = `-- name: CreateThreadComment :one
 
-INSERT INTO comments (kind, target_id, parent_id, author_id, body, mentions)
-VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, kind, target_id, parent_id, author_id, body, mentions, resolved_by, resolved_at, created_at, edited_at
+INSERT INTO comments (kind, target_id, parent_id, author_id, body, mentions, held, scores)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, kind, target_id, parent_id, author_id, body, mentions, resolved_by, resolved_at, created_at, edited_at, held, scores
 `
 
 type CreateThreadCommentParams struct {
@@ -23,6 +38,8 @@ type CreateThreadCommentParams struct {
 	AuthorID *int64
 	Body     string
 	Mentions []int64
+	Held     bool
+	Scores   []byte
 }
 
 // Comments with mentions on a table's row or a page (internal/comments).
@@ -34,6 +51,8 @@ func (q *Queries) CreateThreadComment(ctx context.Context, arg CreateThreadComme
 		arg.AuthorID,
 		arg.Body,
 		arg.Mentions,
+		arg.Held,
+		arg.Scores,
 	)
 	var i Comment
 	err := row.Scan(
@@ -48,6 +67,8 @@ func (q *Queries) CreateThreadComment(ctx context.Context, arg CreateThreadComme
 		&i.ResolvedAt,
 		&i.CreatedAt,
 		&i.EditedAt,
+		&i.Held,
+		&i.Scores,
 	)
 	return i, err
 }
@@ -76,17 +97,25 @@ func (q *Queries) DeleteThreadCommentsOf(ctx context.Context, arg DeleteThreadCo
 }
 
 const editThreadComment = `-- name: EditThreadComment :one
-UPDATE comments SET body = $2, mentions = $3, edited_at = now() WHERE id = $1 RETURNING id, kind, target_id, parent_id, author_id, body, mentions, resolved_by, resolved_at, created_at, edited_at
+UPDATE comments SET body = $2, mentions = $3, held = $4, scores = $5, edited_at = now() WHERE id = $1 RETURNING id, kind, target_id, parent_id, author_id, body, mentions, resolved_by, resolved_at, created_at, edited_at, held, scores
 `
 
 type EditThreadCommentParams struct {
 	ID       int64
 	Body     string
 	Mentions []int64
+	Held     bool
+	Scores   []byte
 }
 
 func (q *Queries) EditThreadComment(ctx context.Context, arg EditThreadCommentParams) (Comment, error) {
-	row := q.db.QueryRow(ctx, editThreadComment, arg.ID, arg.Body, arg.Mentions)
+	row := q.db.QueryRow(ctx, editThreadComment,
+		arg.ID,
+		arg.Body,
+		arg.Mentions,
+		arg.Held,
+		arg.Scores,
+	)
 	var i Comment
 	err := row.Scan(
 		&i.ID,
@@ -100,12 +129,14 @@ func (q *Queries) EditThreadComment(ctx context.Context, arg EditThreadCommentPa
 		&i.ResolvedAt,
 		&i.CreatedAt,
 		&i.EditedAt,
+		&i.Held,
+		&i.Scores,
 	)
 	return i, err
 }
 
 const getThreadComment = `-- name: GetThreadComment :one
-SELECT id, kind, target_id, parent_id, author_id, body, mentions, resolved_by, resolved_at, created_at, edited_at FROM comments WHERE id = $1 AND kind = $2 AND target_id = $3
+SELECT id, kind, target_id, parent_id, author_id, body, mentions, resolved_by, resolved_at, created_at, edited_at, held, scores FROM comments WHERE id = $1 AND kind = $2 AND target_id = $3
 `
 
 type GetThreadCommentParams struct {
@@ -129,8 +160,132 @@ func (q *Queries) GetThreadComment(ctx context.Context, arg GetThreadCommentPara
 		&i.ResolvedAt,
 		&i.CreatedAt,
 		&i.EditedAt,
+		&i.Held,
+		&i.Scores,
 	)
 	return i, err
+}
+
+const mentionedPeople = `-- name: MentionedPeople :many
+SELECT id, username, COALESCE(NULLIF(display_name, ''), username)::text AS name
+FROM users WHERE id = ANY($1::bigint[])
+`
+
+type MentionedPeopleRow struct {
+	ID       int64
+	Username string
+	Name     string
+}
+
+// The people comments mention, by id: their user names (as written after
+// @) and names (as shown).
+func (q *Queries) MentionedPeople(ctx context.Context, ids []int64) ([]MentionedPeopleRow, error) {
+	rows, err := q.db.Query(ctx, mentionedPeople, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MentionedPeopleRow{}
+	for rows.Next() {
+		var i MentionedPeopleRow
+		if err := rows.Scan(&i.ID, &i.Username, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reactionsOf = `-- name: ReactionsOf :many
+SELECT r.comment_id, r.reaction, count(*)::int AS n, bool_or(r.user_id = $1::bigint)::boolean AS mine
+FROM comment_reactions r JOIN comments c ON c.id = r.comment_id
+WHERE c.kind = $2 AND c.target_id = $3
+GROUP BY r.comment_id, r.reaction
+ORDER BY r.comment_id, min(r.created_at)
+`
+
+type ReactionsOfParams struct {
+	Me       int64
+	Kind     string
+	TargetID int64
+}
+
+type ReactionsOfRow struct {
+	CommentID int64
+	Reaction  string
+	N         int32
+	Mine      bool
+}
+
+// The reactions on a thing's comments: how many of each, and whether
+// the person asking gave it.
+func (q *Queries) ReactionsOf(ctx context.Context, arg ReactionsOfParams) ([]ReactionsOfRow, error) {
+	rows, err := q.db.Query(ctx, reactionsOf, arg.Me, arg.Kind, arg.TargetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReactionsOfRow{}
+	for rows.Next() {
+		var i ReactionsOfRow
+		if err := rows.Scan(
+			&i.CommentID,
+			&i.Reaction,
+			&i.N,
+			&i.Mine,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const releaseThreadComment = `-- name: ReleaseThreadComment :one
+UPDATE comments SET held = false, scores = NULL WHERE id = $1 AND held RETURNING id, kind, target_id, parent_id, author_id, body, mentions, resolved_by, resolved_at, created_at, edited_at, held, scores
+`
+
+// A held comment approved: shown to every reader from now on.
+func (q *Queries) ReleaseThreadComment(ctx context.Context, id int64) (Comment, error) {
+	row := q.db.QueryRow(ctx, releaseThreadComment, id)
+	var i Comment
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.TargetID,
+		&i.ParentID,
+		&i.AuthorID,
+		&i.Body,
+		&i.Mentions,
+		&i.ResolvedBy,
+		&i.ResolvedAt,
+		&i.CreatedAt,
+		&i.EditedAt,
+		&i.Held,
+		&i.Scores,
+	)
+	return i, err
+}
+
+const removeReaction = `-- name: RemoveReaction :exec
+DELETE FROM comment_reactions WHERE comment_id = $1 AND user_id = $2 AND reaction = $3
+`
+
+type RemoveReactionParams struct {
+	CommentID int64
+	UserID    int64
+	Reaction  string
+}
+
+func (q *Queries) RemoveReaction(ctx context.Context, arg RemoveReactionParams) error {
+	_, err := q.db.Exec(ctx, removeReaction, arg.CommentID, arg.UserID, arg.Reaction)
+	return err
 }
 
 const resolveThread = `-- name: ResolveThread :exec
@@ -150,15 +305,18 @@ func (q *Queries) ResolveThread(ctx context.Context, arg ResolveThreadParams) er
 }
 
 const threadCommentsOf = `-- name: ThreadCommentsOf :many
-SELECT c.id, c.kind, c.target_id, c.parent_id, c.author_id, c.body, c.mentions, c.resolved_by, c.resolved_at, c.created_at, c.edited_at, COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS author_name
+SELECT c.id, c.kind, c.target_id, c.parent_id, c.author_id, c.body, c.mentions, c.resolved_by, c.resolved_at, c.created_at, c.edited_at, c.held, c.scores, COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS author_name
 FROM comments c LEFT JOIN users u ON u.id = c.author_id
 WHERE c.kind = $1 AND c.target_id = $2
+  AND (NOT c.held OR c.author_id = $3::bigint OR $4::boolean)
 ORDER BY c.id LIMIT 1000
 `
 
 type ThreadCommentsOfParams struct {
 	Kind     string
 	TargetID int64
+	Me       int64
+	Reviewer bool
 }
 
 type ThreadCommentsOfRow struct {
@@ -173,12 +331,20 @@ type ThreadCommentsOfRow struct {
 	ResolvedAt *time.Time
 	CreatedAt  time.Time
 	EditedAt   *time.Time
+	Held       bool
+	Scores     []byte
 	AuthorName string
 }
 
-// A thing's comments, oldest first, with their authors' names.
+// A thing's comments, oldest first, with their authors' names. A held
+// comment is listed for its author and for those who review (managers).
 func (q *Queries) ThreadCommentsOf(ctx context.Context, arg ThreadCommentsOfParams) ([]ThreadCommentsOfRow, error) {
-	rows, err := q.db.Query(ctx, threadCommentsOf, arg.Kind, arg.TargetID)
+	rows, err := q.db.Query(ctx, threadCommentsOf,
+		arg.Kind,
+		arg.TargetID,
+		arg.Me,
+		arg.Reviewer,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -198,6 +364,8 @@ func (q *Queries) ThreadCommentsOf(ctx context.Context, arg ThreadCommentsOfPara
 			&i.ResolvedAt,
 			&i.CreatedAt,
 			&i.EditedAt,
+			&i.Held,
+			&i.Scores,
 			&i.AuthorName,
 		); err != nil {
 			return nil, err

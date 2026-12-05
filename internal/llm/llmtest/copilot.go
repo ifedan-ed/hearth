@@ -98,6 +98,9 @@ func Copilot(r Request) Reply {
 	if len(r.Messages) == 0 {
 		return Reply{Text: "Hello."}
 	}
+	if rep, ok := moderation(r); ok {
+		return rep
+	}
 	last := r.Messages[len(r.Messages)-1]
 	// A reply drafted as mail arrives (internal/copilot drafts.go): none
 	// for a newsletter, else DraftedReply.
