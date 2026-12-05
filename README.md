@@ -3445,7 +3445,8 @@ every mistake named.
 | LOG_LEVEL | info | debug, info, warn, error |
 | WEB_DIR | empty | Serve the web app from a folder instead of the built-in copy |
 | MIGRATE_ON_START | true | Apply migrations when serving starts; false where a separate step runs `hearth migrate` |
-| SHUTDOWN_SECONDS | 30 | On SIGTERM, how long requests in flight may take before the process exits |
+| SHUTDOWN_SECONDS | 30 | On SIGTERM, how long requests in flight may take before the process exits. The stop then takes up to 28 s more on web, 26 s on jobs, 36 s for role all (internal/stopping; `hearth stop-budget --json`), so whatever stops the process must wait longer: deploy/docker-compose.yml sets it next to stop_grace_period (80 s) and refuses it from .env or the shell |
+| SCRATCH_DIR | (system temp) | A folder on disk of this process's own for large temporary files (engines' job folders, imports, spools); emptied of Hearth's leftovers (hearth-*) at each start, and what cannot be removed is logged, never fatal. Refused when it is, holds or sits inside any data folder (STORAGE_DIR, SYNC_LINEAGE_DIR, the backup's, the caches...). Set it where /tmp is a tmpfs |
 | TALK | false | true offers Talk (the app shows only then) |
 | TALK_SEALED_COPY_DEFAULT | none; required with TALK=true | true or false: whether new Talk accounts keep Hearth's sealed copy of their key, so any sign-in opens their messages |
 | CALLS_LIVEKIT_URL | none | Talk's calls: where browsers reach Hearth's LiveKit (wss://...); it joins the page's connect-src, and the camera and screen sharing are allowed on Hearth's pages. Empty: no calls. With it, the three below are required |
@@ -3616,6 +3617,9 @@ hearth dict import SOURCE [--version V] (FILE | -)
                                  one until the new one is whole
 hearth dict show                 the dictionaries imported, editions and SHA-256
 hearth healthcheck               exit 0 if the server answers /healthz
+hearth stop-budget --json        what a stop waits for after SHUTDOWN_SECONDS,
+                                 step by step and per role (internal/stopping);
+                                 the same as internal/stopping/budget.json
 ```
 
 `/healthz` answers when the process runs; `/readyz` when Postgres, Valkey,
@@ -4326,6 +4330,26 @@ deploy/data/files. deploy/data/sync-lineage (owned by 65532, mode 700)
 holds the sync restore guard's value (SYNC_LINEAGE_DIR): it is left out
 of the backup and never written by a restore, so a database put back
 from a backup is noticed and every sync device lists its folders again.
+
+Hearth's two containers run with a read-only root file system, no Linux
+capabilities and no-new-privileges (x-hearth-hardening in the compose
+file). They write only to their mounts (data/files, data/office,
+data/sync-lineage and the volumes backup-work, typst-packages,
+immich-cache and scratch) and to /tmp, a 256 MB tmpfs. The large
+temporary files (the engines' job folders, notes and workbook imports,
+OneNote's pages, OneDrive's spool) go to SCRATCH_DIR on the volume
+scratch: web's in /data/scratch/web, jobs' in /data/scratch/jobs, each
+emptied of leftovers by its container at start (internal/scratch). A
+tmpfs is memory inside the container's limit and is never swapped, so
+only small files stay there. A command run with `docker compose exec`
+that writes a file (`--report FILE` of the importers) must write it
+under /tmp or a mount. A stop waits up to 80 s (stop_grace_period):
+SHUTDOWN_SECONDS (30, set in the compose file, refused from .env or the
+shell) for uploads and downloads in flight, then the stop's own steps
+(web 28 s, jobs 26 s; internal/stopping, `hearth stop-budget --json`),
+and a margin; an idle container stops in about a second. To change
+SHUTDOWN_SECONDS, change stop_grace_period by as much:
+deploy/compose_test.go checks the two against the code.
 
 New members' mailboxes (Administration, Mailboxes) are connected to the
 example.org mail server, inbuxa: MAIL_PROVISION_URL is

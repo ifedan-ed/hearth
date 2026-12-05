@@ -69,6 +69,9 @@
 //	hearth audit verify [--file F]
 //	                        check the audit log's hash chain (or an export)
 //	hearth healthcheck      exit 0 if the server on LISTEN answers /healthz
+//	hearth stop-budget --json
+//	                        what a stop waits for after SHUTDOWN_SECONDS,
+//	                        per role (internal/stopping), as JSON
 //
 // Settings come from the environment (internal/config, README.md).
 package main
@@ -110,6 +113,7 @@ var commands = []struct {
 	{"immich", immichLinkCommand},
 	{"backup", backupCommand},
 	{"healthcheck", noArgs(healthcheck)},
+	{"stop-budget", stopBudget},
 }
 
 // run finds cmd in the table and runs it with args.

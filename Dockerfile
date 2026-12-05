@@ -247,6 +247,10 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /hearth-jail ./cmd/hear
 # empty and owned by the image's user, so the named volume mounted on it
 # starts owned by that user too (distroless has no shell to make it).
 RUN install -d -o 65532 -g 65532 /typst-packages
+# The large temporary files' folders (SCRATCH_DIR, internal/scratch):
+# one per role in the compose file's volume scratch, which starts from
+# these, so they are owned by the image's user with no step on the host.
+RUN install -d -o 65532 -g 65532 /scratch /scratch/web /scratch/jobs
 
 # ffmpeg, built static (no C library at run time), for video poster frames
 # only (internal/preview, FFMPEG_PATH). 7.1.1, pinned by digest, as another app.
@@ -279,6 +283,7 @@ COPY --from=build --chown=65532:65532 /typst-packages /data/typst-packages
 # The Immich picker's picture cache (IMMICH_CACHE_DIR): a named volume
 # started from this empty folder, so owned by 65532.
 COPY --from=build --chown=65532:65532 /typst-packages /data/immich-cache
+COPY --from=build --chown=65532:65532 /scratch /data/scratch
 EXPOSE 8080 9090
 ENTRYPOINT ["/hearth"]
 CMD ["serve"]

@@ -2,6 +2,8 @@ package config
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -338,6 +340,40 @@ func TestMailChannel(t *testing.T) {
 		// The key itself is never in a message.
 		if _, err := load(env(mm), files(sec)); err != nil && strings.Contains(err.Error(), "kkkk") {
 			t.Fatalf("%s: the key is in the message: %v", name, err)
+		}
+	}
+}
+
+// SCRATCH_DIR is swept of "hearth-*" at each start, so it is refused when
+// it is a data folder, inside one or holds one; a folder apart is taken.
+func TestScratchDirApartFromData(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{"files", "files/tmp", "lineage", "scratch", "backups"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := func(p string) string { return filepath.Join(root, p) }
+	for _, c := range []struct {
+		scratch, refused string
+	}{
+		{at("files"), "STORAGE_DIR"},
+		{at("files/tmp"), "STORAGE_DIR"},
+		{root, "STORAGE_DIR"},
+		{at("lineage"), "SYNC_LINEAGE_DIR"},
+		{at("backups"), "BACKUP_LOCAL_ROOTS[0]"},
+		{at("scratch"), ""},
+		{"scratch", "absolute"},
+	} {
+		m := base()
+		m["STORAGE_DIR"], m["SYNC_LINEAGE_DIR"], m["BACKUP_LOCAL_ROOTS"] = at("files"), at("lineage"), at("backups")
+		m["SCRATCH_DIR"] = c.scratch
+		_, err := load(env(m), files(key))
+		switch {
+		case c.refused == "" && err != nil:
+			t.Errorf("%s refused: %v", c.scratch, err)
+		case c.refused != "" && (err == nil || !strings.Contains(err.Error(), c.refused)):
+			t.Errorf("%s: want refused naming %s, got %v", c.scratch, c.refused, err)
 		}
 	}
 }

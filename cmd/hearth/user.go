@@ -14,6 +14,7 @@ import (
 	"hearth/internal/audit"
 	"hearth/internal/config"
 	"hearth/internal/fault"
+	"hearth/internal/scratch"
 	"hearth/internal/users"
 )
 
@@ -40,6 +41,11 @@ func userCommand(args []string) error {
 func openApp(ctx context.Context) (*app.App, error) {
 	cfg, err := config.Load()
 	if err != nil {
+		return nil, err
+	}
+	// A command run beside the server (docker compose exec) spools to
+	// SCRATCH_DIR too, but never sweeps it: the server's files are there.
+	if err := scratch.Use(cfg.ScratchDir); err != nil {
 		return nil, err
 	}
 	return app.Open(ctx, cfg)

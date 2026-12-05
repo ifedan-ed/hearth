@@ -150,9 +150,12 @@ services:
       OCR_MODELS_DIR: /usr/local/share/hearth-ocr/models
       TYPST_ENGINE: /usr/local/bin/typst
       TYPST_FONTS: /usr/local/share/typst/fonts
+      # Large temporary files on disk, in the volume below.
+      SCRATCH_DIR: /data/scratch
     volumes:
       - ./data/files:/data/files
       - ./data/sync-lineage:/data/sync-lineage
+      - scratch:/data/scratch
       - ./secrets/master.key:/run/hearth/master.key:ro
     ports:
       - 127.0.0.1:8080:8080
@@ -168,6 +171,16 @@ services:
       retries: 3
       start_period: 20s
     mem_limit: 4g
+    # A read-only image, a small /tmp in memory (large files go to
+    # SCRATCH_DIR), no capabilities, and a stop longer than
+    # SHUTDOWN_SECONDS (30) plus the stop's own 36 seconds.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 80s
 
   hearth-postgres:
     image: postgres:18-alpine
@@ -201,6 +214,9 @@ services:
       interval: 10s
       retries: 10
     mem_limit: 320m
+
+volumes:
+  scratch:
 
 networks:
   default:
@@ -448,6 +464,20 @@ details.
 A running Hearth stops gracefully: on SIGTERM it reports itself not
 ready, ends the event streams (browsers reconnect by themselves) and
 gives uploads in flight `SHUTDOWN_SECONDS` (30 by default) to finish.
+The compose file's `stop_grace_period` (80 seconds) is longer than that
+and the stop's own steps together, so a restart never cuts the drain
+short.
+
+Both Hearth containers run with a read-only root file system, no Linux
+capabilities and `no-new-privileges`. They write only to their mounted
+folders and volumes and to `/tmp`, a small tmpfs (256 MB). The large
+temporary files (the PDF, text recognition, picture and Typst engines'
+work, notes and workbook imports, OneDrive's spool) go to
+`SCRATCH_DIR`, a folder in the volume `scratch` on disk, which Hearth
+empties of its leftovers at each start. A tmpfs is memory: what is in it
+counts towards the container's memory limit and is never swapped, which
+is why only small files stay there. A command run with `docker compose
+exec` that writes a file must write it under `/tmp` or a mounted folder.
 
 ## Installing on Kubernetes
 

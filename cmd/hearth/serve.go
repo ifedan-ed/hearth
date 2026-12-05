@@ -17,8 +17,9 @@ import (
 	"hearth/internal/config"
 	"hearth/internal/db"
 	"hearth/internal/httpapi"
-	"hearth/internal/jobs"
 	"hearth/internal/observe"
+	"hearth/internal/scratch"
+	"hearth/internal/stopping"
 	"hearth/internal/web"
 )
 
@@ -52,12 +53,26 @@ func serve() error {
 	if err != nil {
 		return err
 	}
+	// Large temporary files on SCRATCH_DIR, emptied first of what a
+	// killed run left (internal/scratch); the folder is this process's.
+	// What the sweep cannot remove is logged once the logger exists, and
+	// the server starts anyway: a leftover costs disk, never correctness.
+	swept, sweepErr := scratch.Sweep(cfg.ScratchDir)
+	if err := scratch.Use(cfg.ScratchDir); err != nil {
+		return err
+	}
 	a, err := app.Open(ctx, cfg)
 	if a != nil {
 		defer a.Close()
 	}
 	if err != nil {
 		return err
+	}
+	if swept > 0 {
+		a.Log.Info("scratch: leftovers of an earlier run removed", "entries", swept)
+	}
+	if sweepErr != nil {
+		a.Log.Warn("scratch: leftovers not removed; serving anyway", "err", sweepErr)
 	}
 	role := cfg.Role
 	var h http.Handler
@@ -175,36 +190,19 @@ func serve() error {
 			_ = internal.Close()
 		}
 	}
-	// The mail followers end their IDLE and sign out of each server (they
-	// started on ctx's end, alongside the drain); a few seconds at most,
-	// since every LOGOUT has its own deadline.
-	select {
-	case <-mailDone:
-	case <-time.After(mailSignOutWait):
-		a.Log.Warn("mail followers still signing out at shutdown")
-	}
-	// Running jobs released (their grace began with the stop, alongside
-	// the drain; jobs.DefaultGrace plus the release itself).
-	select {
-	case <-jobsDone:
-	case <-time.After(jobs.DefaultGrace + 3*time.Second):
-		a.Log.Warn("jobs still running at shutdown; their leases run out within a minute")
-	}
-	// The stats' last flush is bounded to 5 s.
-	select {
-	case <-statsDone:
-	case <-time.After(6 * time.Second):
-	}
-	// So is the signals'.
-	select {
-	case <-signalsDone:
-	case <-time.After(6 * time.Second):
-	}
-	// And the reads'.
-	select {
-	case <-readsDone:
-	case <-time.After(6 * time.Second):
-	}
+	// Then the steps internal/stopping names, one after another, each up
+	// to its bound (stopping.AfterGrace in all; the deployment's stop
+	// timeout allows for it: stopping.Budget). The mail followers sign
+	// out (they started on ctx's end, alongside the drain), running jobs
+	// are released (their grace began with the stop), and the stats',
+	// signals' and reads' last flushes.
+	stopping.Wait(context.Background(), a.Log, role, stopping.Done{
+		stopping.MailSignOut:  mailDone,
+		stopping.JobsReleased: jobsDone,
+		stopping.StatsFlush:   statsDone,
+		stopping.SignalsFlush: signalsDone,
+		stopping.ReadsFlush:   readsDone,
+	})
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			a.Log.Warn("requests still running at the end of the grace period were cut")
@@ -261,10 +259,6 @@ func startWeb(ctx context.Context, a *app.App) (http.Handler, error) {
 	}()
 	return h, nil
 }
-
-// mailSignOutWait bounds the wait for the mail followers at shutdown: an
-// IMAP LOGOUT waits at most 5 s (internal/imapjmap), so 10 s covers it.
-const mailSignOutWait = 10 * time.Second
 
 func migrateOnly() error {
 	cfg, err := config.Load()

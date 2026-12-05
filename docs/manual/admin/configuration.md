@@ -115,6 +115,31 @@ On SIGTERM, how long requests in flight (uploads) may take to finish
 before the process exits. The event streams end at once and `/readyz`
 answers 503 meanwhile.
 
+After that grace the stop takes up to 28 seconds more in the web
+container (mail sign-out, the last flushes), 26 in the jobs container
+(running jobs released, the flushes) and 36 when one process does both;
+`hearth stop-budget --json` prints the steps. Whatever stops the
+container must wait longer than that: Docker's own default of 10
+seconds cuts uploads short. The example compose file sets this value
+itself next to `stop_grace_period` (80 seconds for 30) and stops with
+an error if `.env` or the shell running compose sets it as well; change
+the two together.
+
+### SCRATCH_DIR
+
+Default: empty (the system's temporary folder, never emptied).
+
+A folder on disk for Hearth's large temporary files: the engines' job
+folders, a notes export or workbook while it is imported, OneNote's
+pages, OneDrive's spool. It must exist, be given as an absolute path and
+belong to this one Hearth process: the server removes the files an
+earlier run left in it (those named `hearth-...`) when it starts, and
+logs any it cannot remove instead of stopping. Hearth refuses to start
+when it is the same folder as a data folder (`STORAGE_DIR`,
+`SYNC_LINEAGE_DIR`, Office's shared folder, the Typst mirror, the
+backup's folders, the caches, the local roots), inside one, or holds
+one. Set it whenever `/tmp` is a tmpfs, which is memory.
+
 ### WEB_DIR
 
 Default: empty (the copy built into the binary).

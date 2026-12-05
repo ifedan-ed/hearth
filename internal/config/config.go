@@ -121,6 +121,14 @@ type Config struct {
 	// may take to finish before the process exits (default 30; 1 to 600).
 	// The event streams are ended at once and /readyz answers 503.
 	ShutdownGrace time.Duration
+	// SCRATCH_DIR: a folder on disk of this process's own for its large
+	// temporary files: the engines' job folders, a notes export or a
+	// workbook while it is imported, OneNote's pages, OneDrive's spool
+	// (internal/scratch). serve empties it of Hearth's leftovers at start,
+	// so it must not be shared with another Hearth process. Empty: the
+	// system's temporary folder, never emptied. Where /tmp is memory (a
+	// tmpfs), set it, or those files count as the container's memory.
+	ScratchDir string
 	// LOG_LEVEL: debug, info (default), warn or error.
 	LogLevel string
 	// WEB_DIR: serve the web app from this folder instead of the copy built
@@ -804,6 +812,7 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 		MigrateOnStart:   r.bool("MIGRATE_ON_START", true),
 		ShutdownGrace:    time.Duration(r.int("SHUTDOWN_SECONDS", 30, 1, 600)) * time.Second,
 		WebDir:           r.str("WEB_DIR", ""),
+		ScratchDir:       r.str("SCRATCH_DIR", ""),
 	}
 	c.PublicURL = r.publicURL("PUBLIC_URL")
 	c.MasterKey = r.key("MASTER_KEY_FILE")
@@ -993,10 +1002,57 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 		RateNight: r.int("PHOTOS_RATE_NIGHT", 600, 0, 100000),
 	}
 	c.Immich = Immich{CacheDir: r.str("IMMICH_CACHE_DIR", ""), CacheMB: r.int("IMMICH_CACHE_MB", 512, 16, 1<<20)}
+	r.scratchApart(c)
 	if err := r.err(); err != nil {
 		return nil, err
 	}
 	return c, nil
+}
+
+// scratchApart checks SCRATCH_DIR: an existing folder given as an
+// absolute path, and apart from every folder that holds data (the file
+// store, the lineage, Office's folder, the Typst mirror, the backup's
+// folders, the caches, the roots people's storages and backups may use):
+// serve removes what it finds named "hearth-*" there at start
+// (internal/scratch), which must never reach data.
+func (r *reader) scratchApart(c *Config) {
+	d := c.ScratchDir
+	if d == "" {
+		return
+	}
+	if st, err := os.Stat(d); !filepath.IsAbs(d) || err != nil || !st.IsDir() {
+		r.fail("SCRATCH_DIR %q must be an existing folder, given as an absolute path", d)
+		return
+	}
+	data := map[string]string{
+		"SYNC_LINEAGE_DIR": c.Files.SyncLineageDir, "APP_RELEASES_DIR": c.AppReleasesDir,
+		"OFFICE_SHARED_DIR": c.Office.SharedDir, "TYPST_PACKAGES": c.Typst.Packages,
+		"TYPST_SHARED_FONTS": c.Typst.SharedFonts, "BACKUP_WORK_DIR": c.Backup.WorkDir,
+		"BACKUP_VAULTWARDEN_DIR": c.Backup.VaultwardenDir, "IMMICH_CACHE_DIR": c.Immich.CacheDir,
+		"PDF_SERVER_FONTS_DIR": c.PDF.ServerFontsDir,
+	}
+	if c.Storage.Kind == "local" {
+		data["STORAGE_DIR"] = c.Storage.Dir
+	}
+	for i, root := range c.Files.LocalRoots {
+		data[fmt.Sprintf("EXTERNAL_LOCAL_ROOTS[%d]", i)] = root
+	}
+	for i, root := range c.Backup.LocalRoots {
+		data[fmt.Sprintf("BACKUP_LOCAL_ROOTS[%d]", i)] = root
+	}
+	for name, dir := range data {
+		if dir != "" && overlaps(d, dir) {
+			r.fail("SCRATCH_DIR %q overlaps %s %q: it is emptied of Hearth's leftovers at each start, so it must be a folder apart from every data folder", d, name, dir)
+		}
+	}
+}
+
+// overlaps reports whether a and b are the same folder or one is inside
+// the other.
+func overlaps(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	inside := func(x, y string) bool { return x == y || strings.HasPrefix(x, y+string(filepath.Separator)) || y == "/" }
+	return inside(a, b) || inside(b, a)
 }
 
 // zone is an IANA time zone name.
