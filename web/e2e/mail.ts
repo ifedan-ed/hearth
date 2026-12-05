@@ -35,10 +35,25 @@ export function boxes(): Box[] {
 
 const auth = (b: Box) => 'Basic ' + Buffer.from(`${b.login}:${b.password}`).toString('base64')
 
+// mailFetch asks the test mail server, waiting out its rate limit. Every
+// test shares the three test mailboxes, and Hearth's watcher and indexing
+// for every earlier test's people ask about them too, so a whole run can
+// meet the server's limit of requests per mailbox (429, with
+// Retry-After). That limit is the test bed's, not what the test proves:
+// it is waited out here, a few times at most, never ignored.
+async function mailFetch(url: string, init: RequestInit): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    const r = await fetch(url, init)
+    if (r.status !== 429 || attempt === 5) return r
+    const after = Number(r.headers.get('Retry-After'))
+    await new Promise((done) => setTimeout(done, (after > 0 ? Math.min(after, 10) : attempt) * 1000))
+  }
+}
+
 /** JMAP calls straight to the test server as one mailbox. */
 export async function jmap(b: Box, calls: unknown[][]): Promise<Record<string, any>> {
   const using = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail', 'urn:ietf:params:jmap:submission']
-  const r = await fetch(jmapBase() + '/jmap/', { method: 'POST', headers: { Authorization: auth(b), 'Content-Type': 'application/json' }, body: JSON.stringify({ using, methodCalls: calls }) })
+  const r = await mailFetch(jmapBase() + '/jmap/', { method: 'POST', headers: { Authorization: auth(b), 'Content-Type': 'application/json' }, body: JSON.stringify({ using, methodCalls: calls }) })
   expect(r.ok, await r.clone().text()).toBe(true)
   const out: Record<string, any> = {}
   for (const [name, args, id] of (await r.json()).methodResponses) {
@@ -50,7 +65,7 @@ export async function jmap(b: Box, calls: unknown[][]): Promise<Record<string, a
 
 /** A mailbox's JMAP account id. */
 export async function jmapSession(b: Box) {
-  const r = await fetch(jmapBase() + '/jmap/session', { headers: { Authorization: auth(b) } })
+  const r = await mailFetch(jmapBase() + '/jmap/session', { headers: { Authorization: auth(b) } })
   // A refusal says what the server answered (a limit, a sign-in refused):
   // read as a session it failed on "primaryAccounts of undefined", which
   // names nothing.
@@ -69,7 +84,7 @@ export async function roles(b: Box): Promise<Record<string, string>> {
 /** Put a raw message into a mailbox's Inbox (as if delivered). */
 export async function deliver(to: Box, raw: string) {
   const acct = await jmapSession(to)
-  const up = await fetch(`${jmapBase()}/jmap/upload/${acct}/`, { method: 'POST', headers: { Authorization: auth(to), 'Content-Type': 'message/rfc822' }, body: raw.replace(/\r?\n/g, '\r\n') })
+  const up = await mailFetch(`${jmapBase()}/jmap/upload/${acct}/`, { method: 'POST', headers: { Authorization: auth(to), 'Content-Type': 'message/rfc822' }, body: raw.replace(/\r?\n/g, '\r\n') })
   const blob = (await up.json()).blobId
   const inbox = (await roles(to)).inbox
   const r = await jmap(to, [['Email/import', { accountId: acct, emails: { m: { blobId: blob, mailboxIds: { [inbox]: true }, keywords: {} } } }, 'i']])

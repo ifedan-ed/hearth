@@ -44,6 +44,10 @@ const (
 	scanEvery    = 20 * time.Second
 	pollEvery    = 60 * time.Second
 	debounceWait = 250 * time.Millisecond
+	// checkRetry is the first pause before a refused check is tried
+	// again; it doubles while the refusals go on, up to checkRetryMax.
+	checkRetry    = time.Second
+	checkRetryMax = 30 * time.Second
 	// maxNotify: more new mails than this at once are announced as a count.
 	maxNotify = 20
 )
@@ -212,6 +216,9 @@ func (s *Service) follow(ctx context.Context, id int64, instance string) {
 	}()
 
 	st := &watchState{}
+	// retry is the pause before a failed check is tried again; zero while
+	// the last check went through.
+	var retry time.Duration
 	// The push stream that is open now: the session state it was opened
 	// at and how to end it, so it can be opened again when the accounts
 	// the sign-in may use changed (group mailboxes; a stream is subscribed
@@ -228,6 +235,7 @@ func (s *Service) follow(ctx context.Context, id int64, instance string) {
 	if a, err := s.accountByID(ctx, id); err == nil && !a.NeedsSignIn {
 		if err := s.check(ctx, a, st); err != nil && ctx.Err() == nil {
 			s.log.DebugContext(ctx, "mail: first check failed", "account", id, "err", err)
+			retry = checkRetry
 		}
 	}
 	// catchUp: a stream was (re)opened, and the next check announces the
@@ -243,11 +251,25 @@ func (s *Service) follow(ctx context.Context, id int64, instance string) {
 	go func() {
 		// Checks run one at a time, after a short pause that gathers the
 		// several state changes one new mail causes.
+		//
+		// A check the mail server refuses (most often its limit on
+		// requests at once per mailbox, which the person's other mail
+		// apps and Hearth's own indexing share) is tried again after a
+		// pause that grows while it keeps failing. The push stream told
+		// of the change once and will not again: without the retry the
+		// new mail went unannounced, the unread count stayed where it
+		// was and open Mail screens did not fetch it, until some later
+		// change in the mailbox.
 		for {
+			var again <-chan time.Time
+			if retry > 0 {
+				again = time.After(retry)
+			}
 			select {
 			case <-ctx.Done():
 				return
 			case <-kick:
+			case <-again:
 			}
 			select {
 			case <-ctx.Done():
@@ -270,9 +292,15 @@ func (s *Service) follow(ctx context.Context, id int64, instance string) {
 			if err := s.check(ctx, a, st); errors.Is(err, ErrMailPolicy) {
 				cancel() // the policy ended it while it was followed
 				return
+			} else if errors.Is(err, ErrNeedsSignIn) {
+				// Signed out: no retry can succeed; the push stream ends
+				// on the same refusal and the follower stops there.
+				retry = 0
 			} else if err != nil && ctx.Err() == nil {
-				s.log.DebugContext(ctx, "mail: check failed", "account", id, "err", err)
+				retry = min(max(retry*2, checkRetry), checkRetryMax)
+				s.log.DebugContext(ctx, "mail: check failed", "account", id, "err", err, "retry", retry)
 			} else {
+				retry = 0
 				s.log.DebugContext(ctx, "mail: checked", "account", id, "state", st.emailState)
 				// The check's answer carried the session's state: when it
 				// is no longer the stream's, the stream starts again.

@@ -459,12 +459,16 @@ test('new mail on another screen: a desktop notification; shortcuts, similar, pr
     class Fake { onclick: (() => void) | null = null; constructor(title: string, o?: { body?: string }) { seen.push(`${title}|${o?.body ?? ''}`) } close() {} static permission = 'granted'; static requestPermission = async () => 'granted' }
     ;(window as unknown as { Notification: unknown }).Notification = Fake
   })
+  const mark = unique(info, 'n')
+  // A message already waiting: the unread count in the tab title shows
+  // once the server follows the mailbox, so the test knows the watcher
+  // is there before the mail it must announce arrives (no fixed pause).
+  await deliver(one, message({ from: two.login, fromName: 'Test Two', to: one.login, subject: `Waiting ${mark}`, text: 'Already here.' }))
   await signIn(page, who, password)
   await signedIn(page)
-  const mark = unique(info, 'n')
   // On Files, not Mail: Hearth's event stream brings the news anyway.
   await page.goto('/files')
-  await page.waitForTimeout(1500)
+  await expect(page).toHaveTitle(/^\(\d+\+?\) /, { timeout: 15_000 })
   await deliver(one, message({ from: two.login, fromName: 'Test Two', to: one.login, subject: `Ping ${mark}`, text: 'Are you there?' }))
   await expect.poll(() => page.evaluate(() => (window as unknown as { __notes: string[] }).__notes.join('\n')), { timeout: 15_000 }).toContain(`Ping ${mark}`)
   // The unread count is on Mail's tile in the launcher.
