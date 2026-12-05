@@ -44,6 +44,14 @@ hearth migrate
 
 `hearth migrate` needs only Postgres.
 
+Every migration keeps the previous version working on the new schema:
+something is only taken away (a column, a table) in a later version than
+the one that stopped using it. So the previous version's servers can
+keep serving while the new one migrates and starts, as in a rolling
+upgrade on Kubernetes. A version whose release notes say it breaks the
+previous one is the exception: stop the previous version's servers
+before you start it.
+
 > Warning: Migrations only go forward. Never rename or delete a
 > migration file in a build of your own: a renamed migration runs again,
 > and a new file that takes an old number is skipped.
@@ -83,7 +91,12 @@ page. Phone apps keep working unless you raise their minimum build
 
 ## Going back to the previous version
 
-Hearth does not migrate a database down. To go back:
+Hearth does not migrate a database down. Because migrations keep the
+previous version working, you can usually go back by starting the
+previous image (`hearth:previous`) on the database as it is, without
+restoring anything. Restore the dump only when the version you are
+leaving said it breaks the previous one, or when the upgrade itself
+damaged data. To go back with the dump:
 
 1. Stop the Hearth containers.
 2. Restore the dump you made before the upgrade:

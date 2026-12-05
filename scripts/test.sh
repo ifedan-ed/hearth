@@ -38,6 +38,12 @@ pass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 # runner, which starts this script only, can run it: `the test runner go-test
 # WORKTREE --clients`. It starts its own services, none of those below.
 [ "${1:-}" = --clients ] && { shift; exec scripts/test-clients.sh "$@"; }
+# --expand-contract --base-rev REV | --base-dir DIR: the previous release
+# on this tree's schema (scripts/test-expand-contract.sh) instead of the
+# suite, with Postgres and Valkey only: `the test runner go-test WORKTREE
+# --expand-contract --base-dir DIR`.
+expand=false
+[ "${1:-}" = --expand-contract ] && { expand=true; shift; }
 keep=false
 [ "${1:-}" = --keep ] && { keep=true; shift; }
 mailc= maild=
@@ -67,6 +73,19 @@ docker run -d --name "$pg" -e POSTGRES_PASSWORD="$pass" -e POSTGRES_DB=hearth -p
   postgres:18.6-alpine postgres -c config_file=/etc/postgresql/postgresql.conf \
   -c shared_buffers=128MB -c max_connections=200 >/dev/null
 docker run -d --name "$kv" -p 127.0.0.1::6379 valkey/valkey:9.1.2-alpine >/dev/null
+port() { docker port "$1" "$2/tcp" | head -1 | sed 's/.*://'; }
+# pg_kv_ready: wait for Postgres and Valkey and name them for the tests.
+pg_kv_ready() {
+  until docker exec "$pg" pg_isready -U postgres -d hearth >/dev/null 2>&1; do sleep 0.3; done
+  until docker exec "$kv" valkey-cli ping 2>/dev/null | grep -q PONG; do sleep 0.2; done
+  export TEST_DATABASE_URL="postgres://postgres:$pass@127.0.0.1:$(port "$pg" 5432)/hearth?sslmode=disable"
+  export TEST_VALKEY_URL="redis://127.0.0.1:$(port "$kv" 6379)/0"
+}
+if $expand; then
+  pg_kv_ready
+  scripts/test-expand-contract.sh "$@"
+  exit
+fi
 # S3: Silo, the maintained fork of MinIO's server (MinIO's own is archived,
 # with no images and no security fixes; docs/decisions.md, "The S3 test
 # server: Silo"). Same settings, health check and API as MinIO.
@@ -91,16 +110,12 @@ docker run -d --name "$vw" -p "127.0.0.1:$vwport:80" --tmpfs /data -e ADMIN_TOKE
   -e INVITATIONS_ALLOWED=false -e WEB_VAULT_ENABLED=true -e WEB_VAULT_FOLDER=/vault-pages -e DOMAIN="http://localhost:$vwport" \
   -e ADMIN_RATELIMIT_SECONDS=60 -e ADMIN_RATELIMIT_MAX_BURST=30 -e IP_HEADER=X-Forwarded-For \
   -e LOGIN_RATELIMIT_MAX_BURST=1000 -e UNAUTHENTICATED_RATELIMIT_MAX_BURST=1000 "$vwimage" >/dev/null
-port() { docker port "$1" "$2/tcp" | head -1 | sed 's/.*://'; }
-pgport=$(port "$pg" 5432) kvport=$(port "$kv" 6379) s3port=$(port "$s3" 9000) qdport=$(port "$qd" 6333)
-until docker exec "$pg" pg_isready -U postgres -d hearth >/dev/null 2>&1; do sleep 0.3; done
-until docker exec "$kv" valkey-cli ping 2>/dev/null | grep -q PONG; do sleep 0.2; done
+s3port=$(port "$s3" 9000) qdport=$(port "$qd" 6333)
+pg_kv_ready
 until curl -fsS "http://127.0.0.1:$s3port/minio/health/ready" >/dev/null 2>&1; do sleep 0.3; done
 until curl -fsS "http://127.0.0.1:$vwport/alive" >/dev/null 2>&1; do sleep 0.3; done
 until curl -fsS "http://127.0.0.1:$qdport/readyz" >/dev/null 2>&1; do sleep 0.3; done
 
-export TEST_DATABASE_URL="postgres://postgres:$pass@127.0.0.1:$pgport/hearth?sslmode=disable"
-export TEST_VALKEY_URL="redis://127.0.0.1:$kvport/0"
 export TEST_VAULTWARDEN_URL="http://127.0.0.1:$vwport" TEST_VAULTWARDEN_ADMIN_TOKEN="$pass$pass" TEST_VAULTWARDEN_PUBLIC_URL="http://localhost:$vwport"
 export TEST_QDRANT_URL="http://127.0.0.1:$qdport" TEST_QDRANT_KEY="$pass"
 export TEST_S3_ENDPOINT="127.0.0.1:$s3port" TEST_S3_ACCESS_KEY=hearthtest TEST_S3_SECRET_KEY="$pass" TEST_S3_BUCKET=hearth-test

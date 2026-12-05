@@ -12,7 +12,8 @@
 #
 # Order: plan (the shards) and the engines first; the web build when its
 # two WebAssembly parts are ready; the Go shards when the engines are; the
-# browser shards when the web build is; then one merged report. Every
+# browser shards when the web build is; then one merged report. The
+# expand-and-contract check (docs/migrations.md) runs beside them all. Every
 # engine is built once per change to its sources and restored from the
 # cache otherwise (scripts/ci/engines.sh).
 name: tests
@@ -259,6 +260,40 @@ jobs:
         run: go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.27.0 diff
       - name: go vet
         run: go vet ./...
+
+  expand-contract:
+    # The previous release on the schema this tree's migrations make
+    # (scripts/test-expand-contract.sh, docs/migrations.md): main's head
+    # for a branch, the commit main was at before a push to it. Skips in
+    # seconds when no migration was added; otherwise it builds the
+    # previous release's binary and starts it on both schemas.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.6-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+      valkey:
+        image: valkey/valkey:9.1.2-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "valkey-cli ping" --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The previous release's source comes from the history.
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Expand and contract
+        env:
+          BASE: ${{ github.event_name == 'push' && github.event.before || 'origin/main' }}
+          TEST_DATABASE_URL: postgres://postgres:ci@127.0.0.1:5432/postgres?sslmode=disable
+          TEST_VALKEY_URL: redis://127.0.0.1:6379/0
+        run: scripts/test-expand-contract.sh --base-rev "$BASE"
 
   go:
     needs: [plan, engines]

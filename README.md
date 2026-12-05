@@ -3636,6 +3636,15 @@ DESIGN_SHOTS=docs npx playwright test docs-shots --project=desktop
                                  node scripts/docs-images.mjs copies them to docs/manual/images
 scripts/dbscale/run.sh           the hot queries' p50/p95 on a filled test Postgres (README,
                                  "Database")
+scripts/test-expand-contract.sh --base-rev REV
+                                 the previous release (commit REV; main's head for a branch)
+                                 against the schema this tree's migrations make: the lint over
+                                 the new migrations, every SQL statement of the old source
+                                 described and planned on both schemas, and the old binary
+                                 started on the new schema and compared with itself on its own
+                                 (docs/migrations.md); skips when no migration was added.
+                                 scripts/test.sh --expand-contract ... starts its Postgres and
+                                 Valkey; CI runs it on every branch and push to main
 scripts/test-media.sh            previews, virus scan and mail against a real clamd and mailpit
 scripts/test-federation.sh       sharing both ways with a real Nextcloud 31
 scripts/test-dav-clients.sh      real CalDAV/CardDAV clients (python caldav, vdirsyncer) and
@@ -4235,6 +4244,14 @@ docs/performance.md ("The database at scale").
 - No pgbouncer: Hearth holds session advisory locks and LISTENs on
   connections of its own, which transaction pooling would break, and
   session pooling would save nothing over pgx's pool (decisions.md).
+- Migrations: numbered goose files in internal/db/migrations, carried in
+  the binary. Each keeps the previous release working, because a rolling
+  deploy and the Kubernetes Job migrate while it still serves: whatever
+  takes something away (a dropped or renamed column, a type change, a new
+  NOT NULL or constraint) waits for a later release than the one that
+  stopped using it ("expand and contract", docs/migrations.md, with the
+  recipe for each kind and how a deliberate exception is declared).
+  scripts/test-expand-contract.sh checks it in CI.
 
 ## Deploying
 
@@ -4378,7 +4395,11 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
   their own server connections (README, "Database").
 - Migrations run in a Job before each install or upgrade (`hearth
   migrate`, which needs only Postgres); the pods start with
-  MIGRATE_ON_START=false.
+  MIGRATE_ON_START=false. The Job runs while the previous release's pods
+  still serve, which is safe because every migration keeps the previous
+  release working (docs/migrations.md); a release whose notes say it
+  breaks the previous one is upgraded with the Deployment scaled to 0
+  first.
 - On SIGTERM a pod reports itself not ready, ends its event streams (the
   browsers reconnect to another pod) and gives requests in flight
   SHUTDOWN_SECONDS to finish.
