@@ -2622,29 +2622,24 @@ server address alone, with your username and an app password:
   that lasts ten minutes, on Android as a system account with no other
   app needed. Revoking that app password (in the app or in Settings)
   disconnects them.
-- The same profile downloads from the web too: Settings, App passwords,
-  Phone profile, after confirming your password. Opened in Safari on an
-  iPhone or iPad, the link offers to install it; it works once.
-- The profile also sets up the phone's Mail app with the person's Hearth
-  Mail mailboxes over Exchange ActiveSync (push). Every mailbox they have
-  linked in Mail that lives on Hearth Mail is offered and ticked, their
-  own first; a profile carries at most 20, so past 20 the rest are
-  offered unticked to swap in. Their own mailbox signs in with the
-  profile's one app password, which is then made with the Mail scope
-  (mail, contacts and calendars, never files), when both hold: Hearth's
-  mail channel is set up (MAIL_SERVICE_KEY_FILE), and Hearth Mail has
-  "Hearth App Passwords Only" on for that mailbox's domain. Until then,
-  and for any other chosen mailbox (another domain, a shared one), the
-  mailbox gets an app password of its own on the mail server. On a
-  domain with that switch on, only the person's own mailbox is offered;
-  another mailbox there is used with its own account's Mail app
-  password. Downloading again with another choice replaces the installed
-  profile. Revoking the profile's app password ends all its mail: Hearth
-  refuses it for their own mailbox (the mail server remembers a yes for
-  at most five minutes) and the other mailboxes' passwords are revoked
-  within seconds. Other mailboxes (Gmail and the like) are never put in
-  the profile. Mail in phone profiles is on by default; an admin can
-  switch it off (Administration, Mailboxes).
+- With Mail in phone profiles on (Administration, Mailboxes), the
+  profile also sets up the phone's Mail app with the person's Hearth Mail
+  mailboxes over Exchange ActiveSync (push): the app lists the mailboxes
+  they have in Hearth that live on Hearth Mail, their own ticked. Their
+  own mailbox signs in with the profile's one app password, which is
+  then made with the Mail scope (mail, contacts and calendars, never
+  files), when both hold: Hearth's mail channel is set up
+  (MAIL_SERVICE_KEY_FILE), and Hearth Mail has "Hearth App Passwords
+  Only" on for that mailbox's domain. Until then, and for any other
+  chosen mailbox (another domain, a shared one), the mailbox gets an app
+  password of its own on the mail server. On a domain with that switch
+  on, only the person's own mailbox is offered; another mailbox there is
+  used with its own account's Mail app password.
+  Downloading again with another choice replaces the installed profile.
+  Revoking the profile's app password ends all its mail: Hearth refuses
+  it for their own mailbox (the mail server remembers a yes for at most
+  five minutes) and the other mailboxes' passwords are revoked.
+  Other mailboxes (Gmail and the like) are never put in the profile.
 - When the person's own mailbox signs in with the profile's Hearth app
   password (the mail channel on and Hearth Mail checking that domain's
   passwords with Hearth), it is one Exchange account on the phone for

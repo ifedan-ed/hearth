@@ -164,7 +164,7 @@ func TestDavProfile(t *testing.T) {
 	// not the API's JSON.
 	if res, body := profileGet(t, link); res.StatusCode != 404 || strings.Contains(body, "used") ||
 		!strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") || !strings.Contains(body, "This link has expired") ||
-		!strings.Contains(body, "Make a new profile in Hearth.") || strings.Contains(body, "not_found") || res.Header.Get("Cache-Control") != "no-store" {
+		!strings.Contains(body, "Open Hearth and tap Add again.") || strings.Contains(body, "not_found") || res.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("second download: %d %v %s", res.StatusCode, res.Header, body)
 	}
 	if res, _ := profileGet(t, e.base+"/api/v1/native/dav-profile/"+strings.Repeat("A", 43)); res.StatusCode != 404 {

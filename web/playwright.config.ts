@@ -95,7 +95,7 @@ export default defineConfig({
     // one press that gives a device the person's files) on an iPhone
     // (WebKit, as iOS Safari): viewing must be flawless on phones
     // (AGENTS.md, Phones).
-    { name: 'iphone', testMatch: /(search|photos(-bench)?|pdf-detect|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|personal-backups|mail-mailboxes|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab)?|app-inset|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs)?|home|sharing|guests|organisations|sso(-saml)?|mail-org|mail-admin|e2ee-links|mail-compose(-shots)?|mail-mailto|pdf-edit|pdf-forms|tables|forms|spaces-wiki|spaces-comments|talk(-threads|-plus|-look|-steady|-standard|-bots)?|link-upload|folder-upload|admin-system|references(-folders)?|notes-ink|tasks|phone-profile)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+    { name: 'iphone', testMatch: /(search|photos(-bench)?|pdf-detect|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|personal-backups|mail-mailboxes|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab)?|app-inset|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs)?|home|sharing|guests|organisations|sso(-saml)?|mail-org|mail-admin|e2ee-links|mail-compose(-shots)?|mail-mailto|pdf-edit|pdf-forms|tables|forms|spaces-wiki|spaces-comments|talk(-threads|-plus|-look|-steady|-standard|-bots)?|link-upload|folder-upload|admin-system|references(-folders)?|notes-ink|tasks)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     // Editing PDF text in place, also in WebKit (Safari's engine) at both
     // widths: text input, selection and input methods differ there. The
     // sign-in designs on a desktop Safari too: every design, every state.
@@ -103,7 +103,11 @@ export default defineConfig({
     // Office's add-in panels closing, with the microphone let go, in
     // Safari's engine and Firefox too (office-addins-close.spec).
     { name: 'ipad-webkit', testMatch: /(reader-speed|drop|notes-ink)\.spec\.ts/, use: { ...devices['iPad Pro 11'] } },
-    { name: 'desktop-webkit', testMatch: /(pdf-textedit(-draw)?|pdf-book|signin-designs|office-addins-close|signing-mails)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+    // (E2E_WEBKIT's desktop-webkit below takes its place, as a project of
+    // the same name: both ran each of these specs twice.)
+    ...(process.env.E2E_WEBKIT ? [] : [
+      { name: 'desktop-webkit', testMatch: /(pdf-textedit(-draw)?|pdf-book|signin-designs|office-addins-close|signing-mails)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+    ]),
     // The PDF Edit mode's clicks in Firefox too (Maintainer edits there):
     // pointer and focus events come in another order than in Chromium.
     // (The long one-Edit-mode walk is left out until a picture added from
@@ -150,10 +154,11 @@ export default defineConfig({
     ] : []),
     // Any spec on Safari's engine at both widths (E2E_WEBKIT=1, with the
     // specs named on the command line): for changes to the shell, which
-    // every screen stands in.
+    // every screen stands in. Not old-engine.spec: it plays an older
+    // engine only in the old-* projects (as desktop and phone leave it).
     ...(process.env.E2E_WEBKIT ? [
-      { name: 'desktop-webkit', testIgnore: /mobile\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
-      { name: 'iphone-webkit', testIgnore: /mobile\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+      { name: 'desktop-webkit', testIgnore: /(mobile|old-engine)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+      { name: 'iphone-webkit', testIgnore: /(mobile|old-engine)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     ] : []),
   ],
   webServer: process.env.E2E_BASE_URL ? undefined : {
