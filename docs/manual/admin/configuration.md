@@ -882,7 +882,9 @@ Default: empty (profiles are not signed).
 
 The address of the profile signer, hearth-signer, on a network shared
 with Hearth's web process only, such as `http://hearth-signer:8090`. Set
-it together with SIGNER_SECRET_FILE. See
+it together with SIGNER_SECRET_FILE. When it is set and the signer
+refuses a profile or does not answer, the download fails; the profile is
+never served unsigned then. See
 [Signing the contacts and calendars profile](apps.md#signing-the-contacts-and-calendars-profile).
 
 ### SIGNER_SECRET_FILE

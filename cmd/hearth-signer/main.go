@@ -11,6 +11,8 @@
 //
 //	SIGNER_LISTEN       where to serve (default :8090)
 //	SIGNER_DOMAIN       Hearth's host name (required)
+//	SIGNER_MAIL_HOST    Hearth Mail's host name: profiles' mail accounts
+//	                    must point at it (unset: mail accounts are refused)
 //	SIGNER_SECRET_FILE  the shared secret, 32 characters or more (required)
 //	SIGNER_STATE_DIR    the admin's mode and an uploaded certificate (required)
 //
@@ -78,7 +80,13 @@ func settings() (signer.Config, []byte, error) {
 		}
 		return v
 	}
-	cfg := signer.Config{Domain: strings.ToLower(need("SIGNER_DOMAIN")), StateDir: need("SIGNER_STATE_DIR")}
+	cfg := signer.Config{Domain: strings.ToLower(need("SIGNER_DOMAIN")), StateDir: need("SIGNER_STATE_DIR"),
+		MailHost: strings.ToLower(os.Getenv("SIGNER_MAIL_HOST"))}
+	// A host name, not an address: a scheme, path or port here would never
+	// match a profile's Host and every mail profile would be refused.
+	if h := cfg.MailHost; h != "" && strings.ContainsAny(h, ":/@ ") {
+		errs = append(errs, errors.New("SIGNER_MAIL_HOST is a host name only (mail.example.com), without scheme, port or path"))
+	}
 	var secret []byte
 	if p := need("SIGNER_SECRET_FILE"); p != "" {
 		b, err := os.ReadFile(p)
@@ -152,7 +160,7 @@ func run(log *slog.Logger) error {
 		IdleTimeout:       60 * time.Second,
 	}
 	st := s.Status()
-	log.Info("hearth-signer serving", "listen", srv.Addr, "domain", cfg.Domain, "mode", string(st.Mode),
+	log.Info("hearth-signer serving", "listen", srv.Addr, "domain", cfg.Domain, "mail_host", cfg.MailHost, "mode", string(st.Mode),
 		"active", string(st.Active), "domain_problem", st.Domain.Problem)
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()

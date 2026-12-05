@@ -2580,8 +2580,9 @@ server address alone, with your username and an app password:
 A small service of its own, hearth-signer (cmd/hearth-signer), holds the
 signing key; Hearth never does. Hearth sends it each profile over an
 internal network with a shared secret, and it signs only a profile that
-sets up Contacts and Calendar accounts for this server over TLS: nothing
-else (no certificates, device management, VPN, Wi-Fi or restrictions),
+sets up Contacts and Calendar accounts for this server and Exchange mail
+accounts on Hearth Mail, over TLS: nothing else (no certificates, device
+management, VPN, Wi-Fi or restrictions),
 at most 64 KB, a few a second at most, each signing a line in its log.
 
 Which certificate signs is chosen in Administration, Profile signing:
@@ -2598,10 +2599,15 @@ Which certificate signs is chosen in Administration, Profile signing:
 - Unsigned: as without a signer.
 
 When the chosen certificate cannot sign (no public certificate, as on a
-home network with a self-signed one; expired; another name) or there is
-no signer, the profile goes out unsigned, as before, and installs the same
-accounts; iOS then shows Unsigned on its install screen, and the app says
-nothing more about it.
+home network with a self-signed one; expired; another name), when
+Unsigned is chosen, or when there is no signer, the profile goes out
+unsigned and installs the same accounts; iOS then shows Unsigned on its
+install screen, and the app says nothing more about it.
+
+When a signer is set up but refuses the profile or does not answer, the
+download fails: Safari shows "The profile could not be signed", the
+link's app password is revoked, and Hearth's log says why. The profile
+is never served unsigned in that case.
 
 Running the signer (deploy/docker-compose.yml, service hearth-signer, as
 an example): build it with `docker build -f deploy/signer/Dockerfile .`,
@@ -2611,7 +2617,8 @@ certificate:
 
 | Setting | Meaning |
 | --- | --- |
-| SIGNER_DOMAIN | Hearth's host name (required); the certificate must name it, and the profile's accounts must point at it |
+| SIGNER_DOMAIN | Hearth's host name (required); the certificate must name it, and the profile's contacts and calendar accounts must point at it |
+| SIGNER_MAIL_HOST | Hearth Mail's host name (the host of MAIL_PROVISION_URL, without https://); the profile's mail accounts must point at it. Unset, a profile with mail accounts is refused, so set it whenever Mail in phone profiles is on |
 | SIGNER_SECRET_FILE | The shared secret (required) |
 | SIGNER_STATE_DIR | Where the choice and an uploaded certificate are kept (required; a volume of its own) |
 | SIGNER_LISTEN | Where it listens (default :8090) |
