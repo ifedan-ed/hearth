@@ -16,9 +16,19 @@
 #                                   the sqlc check and vet are then left to
 #                                   the workflow's checks job, which runs
 #                                   them once for all shards.
+#   scripts/test.sh --fidelity [options]
+#                                   the whole-corpus PDF fidelity harness
+#                                   (scripts/test-pdf-fidelity.sh, with its
+#                                   options) instead of the suite. It needs
+#                                   none of the services below. Here so a
+#                                   test machine's runner, which starts
+#                                   this script only, can run the harness:
+#                                   `the test runner go-test WORKTREE --fidelity`
+#                                   (AGENTS.md, "Running tests on the test machine").
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
+[ "${1:-}" = --fidelity ] && { shift; exec scripts/test-pdf-fidelity.sh "$@"; }
 
 id=$$
 pg=hearth-test-pg-$id kv=hearth-test-kv-$id s3=hearth-test-s3-$id vw=hearth-test-vw-$id qd=hearth-test-qdrant-$id

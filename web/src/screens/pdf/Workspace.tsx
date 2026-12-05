@@ -166,6 +166,9 @@ export default function Workspace({ path }: ScreenProps) {
   useEffect(() => {
     if (!box.current) return
     const s = makeSurface(box.current)
+    // The view to come back to a second time (pagesloaded, below), and
+    // the scroll pagesinit reached.
+    let again: { want: { top: number; left: number }; top: number; left: number } | null = null
     s.bus.on('pagechanging', (e: { pageNumber: number }) => setPage(e.pageNumber))
     s.bus.on('scalechanging', (e: { scale: number }) => { setZoom(e.scale); setTick((t) => t + 1) })
     s.bus.on('pagesinit', () => {
@@ -179,10 +182,29 @@ export default function Workspace({ path }: ScreenProps) {
         s.viewer.currentScale = v.scale
         s.viewer.container.scrollTop = v.top
         s.viewer.container.scrollLeft = v.left
+        again = { want: v, top: s.viewer.container.scrollTop, left: s.viewer.container.scrollLeft }
       } else {
+        again = null
         s.viewer.currentScaleValue = innerWidth < 720 ? 'page-width' : 'auto'
         s.viewer.currentPageNumber = Math.min(restore.current, s.viewer.pagesCount)
       }
+      setTick((t) => t + 1)
+    })
+    // At pagesinit every page still has the first page's size; pdf.js
+    // reads the others' after it. A page of another size (one shown
+    // turned in a book of upright pages) is then wider or further down
+    // than the scroll could reach, and the view came back short of where
+    // it was: the saved page jumped sideways. Once all sizes are known
+    // (pagesloaded) the scroll is set again, if it is still where
+    // pagesinit left it (the person, or a jump to a page, has not moved
+    // the view meanwhile).
+    s.bus.on('pagesloaded', () => {
+      const a = again
+      again = null
+      const c = s.viewer.container
+      if (!a || c.scrollTop !== a.top || c.scrollLeft !== a.left) return
+      c.scrollTop = a.want.top
+      c.scrollLeft = a.want.left
       setTick((t) => t + 1)
     })
     s.bus.on('pagerendered', () => setTick((t) => t + 1))

@@ -76,6 +76,7 @@
 
 /* The handles on the sides of the box a block is laid out in (drag one to
    widen or narrow the box; TextLayer FrameHandles): a short bar in a 44 px
-   target, for fingers. */
+   target, for fingers. The bar's size is the layer's (--mark-w, --mark-h):
+   it stays inside the room the edit outline takes around the block. */
 .pdf-te-handle { position: absolute; width: 44px; height: 44px; pointer-events: auto; cursor: ew-resize; touch-action: none; }
-.pdf-te-handle::after { content: ""; position: absolute; left: 18px; top: 12px; width: 8px; height: 20px; box-sizing: border-box; border-radius: var(--radius-sm); background: var(--surface); border: 2px solid var(--accent); }
+.pdf-te-handle::after { content: ""; position: absolute; left: calc(22px - var(--mark-w) / 2); top: calc(22px - var(--mark-h) / 2); width: var(--mark-w); height: var(--mark-h); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--surface); border: 2px solid var(--accent); }

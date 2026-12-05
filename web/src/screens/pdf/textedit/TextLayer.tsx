@@ -253,8 +253,8 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
     const el = ev.currentTarget as HTMLElement
     try { el.setPointerCapture(ev.pointerId) } catch { /* no such pointer */ }
     const box = layer.current!.getBoundingClientRect()
-    // Where in the mark the pointer took hold, as a distance from the side
-    // (the mark sits a little outside it, HANDLE_OUT): the side then
+    // Where in the mark the pointer took hold, as a distance from the box's
+    // side (the mark sits a little outside it, FrameHandles): the side then
     // follows the pointer from where it is, without a jump at the start.
     const sides = frameSides(e0.block, e0.frame)
     const grab = (ev.clientX - box.left - pl.left) / pl.k - (side === 'left' ? sides.left : sides.right)
@@ -1040,13 +1040,34 @@ function Outline({ place, box, kind }: { place: Place; box: Box; kind: 'hover' |
 }
 
 // FrameHandles are the two handles on the sides of the box a block is laid
-// out in (its own, or the frame it was widened or dragged to): dragging one
-// makes the box wider or narrower, and the text rewraps in it. 16 px marks
-// in 44 px targets, for fingers. Each mark sits just outside its side, on
-// the edit outline (drawn 4 px out), never over the text: centred on the
-// side, the 8 px bar hid half of the first and last letters while typing.
-// HANDLE_OUT is screen pixels, so the gap is the same at every zoom.
-const HANDLE_OUT = 6
+// out in: dragging one makes the box wider or narrower, and the text
+// rewraps in it. Marks in 44 px targets, for fingers.
+//
+// A mark stands on the edit outline and inside its footprint: it reaches
+// from 2 px outside the side (clear of the first and last letters, which
+// a bar centred on the side half hid) to HANDLE_REACH, a pixel short of
+// where the outline's own 4 px of room around the block ends (a block
+// sits at a fraction of a pixel, and the bar's edge spills into the next
+// one), and is never taller than the outline. Nothing of the editor is then drawn over the page beyond that
+// room: an 8 px bar centred 6 px out reached 10 px, over what stood beside
+// the block (pdf-book.spec: the screen outside the block stays as it was).
+// Screen pixels, so the same at every zoom.
+const HANDLE_REACH = 7
+const HANDLE_CLEAR = 2
+const HANDLE_TALL = 20
+
+// handleSides is where the handles stand, in page units: on the outline
+// (the block's ink and its draft's, which is what the person sees as the
+// box) until the box is one the editor or the person set (a frame:
+// widened to keep a row, or dragged). Then they stand on that box's
+// sides, as far from each as the block's ink was from its own box's (a
+// letter's overhang or bearing, a pixel or so), so a mark does not jump
+// as a drag begins.
+function handleSides(block: TextBlock, frame: Frame | undefined, box: Box) {
+  if (!frame) return { left: box[0], right: box[2] }
+  const sides = frameSides(block, frame)
+  return { left: sides.left + block.ink[0] - block.rect[0], right: sides.right + block.ink[2] - block.rect[2] }
+}
 
 // frameSides is where a block's box's sides are, in page units: its own,
 // or the frame it was widened or dragged to.
@@ -1058,13 +1079,17 @@ function frameSides(block: TextBlock, frame?: Frame | null) {
 function FrameHandles({ place, block, frame, box, onDrag }: {
   place: Place; block: TextBlock; frame?: Frame; box: Box; onDrag: (ev: React.PointerEvent, side: 'left' | 'right') => void
 }) {
-  const { left, right } = frameSides(block, frame)
+  const { left, right } = handleSides(block, frame, box)
   const top = place.top + ((box[1] + box[3]) / 2) * place.k - 22
+  // The mark's middle, out from its side; its height, the outline's at most
+  // (the outline is the block's ink and 4 px around it).
+  const out = (HANDLE_CLEAR + HANDLE_REACH) / 2
+  const tall = Math.min(HANDLE_TALL, (box[3] - box[1]) * place.k + 8)
   return (
     <>
       {(['left', 'right'] as const).map((side) => (
         <span key={side} className={`pdf-te-handle ${side}`} aria-hidden="true"
-          style={{ left: place.left + (side === 'left' ? left : right) * place.k - 22 + (side === 'left' ? -HANDLE_OUT : HANDLE_OUT), top }}
+          style={{ left: place.left + (side === 'left' ? left : right) * place.k - 22 + (side === 'left' ? -out : out), top, '--mark-w': `${HANDLE_REACH - HANDLE_CLEAR}px`, '--mark-h': `${tall}px` } as React.CSSProperties}
           onPointerDown={(ev) => onDrag(ev, side)} />
       ))}
     </>

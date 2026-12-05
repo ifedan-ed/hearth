@@ -29,6 +29,31 @@ export async function settle(page: Page, n: number) {
   }, { timeout: 30_000, intervals: [300] }).toBe(true)
 }
 
+// goToPage brings page n to the top of the view through the toolbar's
+// page field, and again if the view went elsewhere meanwhile: a file
+// just changed opens its new version a moment after the server has it,
+// back at the scroll it was left at, and a jump made before that moment
+// was undone by it (pdf-fidelity's moved pages, by a few milliseconds).
+export async function goToPage(page: Page, n: number) {
+  const field = page.getByLabel('Page', { exact: true })
+  await expect.poll(async () => {
+    const near = await page.evaluate((n) => {
+      const el = document.querySelector(`.page[data-page-number="${n}"]`)
+      const v = document.querySelector('.pdf-scroll')
+      if (!el || !v) return false
+      const d = el.getBoundingClientRect().top - v.getBoundingClientRect().top
+      // At the top, or as near it as the last pages can come.
+      return d > -40 && (d < 120 || v.scrollTop + v.clientHeight >= v.scrollHeight - 2)
+    }, n)
+    if (near) return true
+    // The field shows the page in view and acts only on a change: from
+    // that page, by way of a neighbour.
+    if ((await field.inputValue()) === String(n)) await field.fill(String(n === 1 ? 2 : n - 1))
+    await field.fill(String(n))
+    return false
+  }, { timeout: 30_000, intervals: [300] }).toBe(true)
+}
+
 // The drawing tools, under Annotate in the phone's row.
 const annotations = ['Highlight', 'Draw', 'Text box', 'Stamp', 'Comment']
 

@@ -492,8 +492,10 @@ test('a paragraph rewrapped by dragging its box narrower', async ({ page, baseUR
 
 // The box's side handles sit just outside the text, never over its first
 // and last letters while typing (they were centred on the sides, their
-// 8 px bars over half a letter each), and a drag moves the side by just
-// as far as the pointer went, with no jump where it took hold.
+// 8 px bars over half a letter each) and never past the outline's own
+// room over what is beside the block (centred 6 px out, they reached 10 px), and
+// a drag moves the side by just as far as the pointer went, with no jump
+// where it took hold.
 test('the side handles leave the text clear and follow the pointer', async ({ page, baseURL }, info) => {
   const s = await person(page, info, baseURL!, 'handles')
   const made = await s.json('POST', '/pdf/new', { folder: '/', name: 'Handles', from: 'text', text: 'The garden opens on Monday morning.' })
@@ -508,15 +510,30 @@ test('the side handles leave the text clear and follow the pointer', async ({ pa
   await expect(right).toBeVisible({ timeout: 30_000 })
   await info.attach('handles', { body: await page.screenshot(), contentType: 'image/png' })
   await page.screenshot({ path: `${shots}/${info.project.name}-23-handles.png` })
-  // The bars are the marks' 8 px from 18 px into their 44 px targets
-  // (textedit.css). The text's ink is the edit outline less its gap and
-  // border (4 + 2 px, TextLayer's Outline and textedit.css), whatever the
-  // page's size and zoom.
+  // The bars are 5 px wide in the middle of their 44 px targets
+  // (TextLayer's FrameHandles, textedit.css). The edit outline's box is the
+  // text's ink and 4 px around it (TextLayer's Outline), whatever the
+  // page's size and zoom: each bar keeps 2 px clear of the ink and stays
+  // inside the 4 px of room the outline itself takes (it ends a pixel
+  // short of it), so no part of it stands on what is beside the block.
   const lb = (await left.boundingBox())!
   const rb = (await right.boundingBox())!
   const ol = (await page.locator('.pdf-te-outline.edit').boundingBox())!
-  expect(lb.x + 26, 'the left bar ends before the first letter').toBeLessThanOrEqual(ol.x + 6 + 0.5)
-  expect(rb.x + 18, 'the right bar starts after the last letter').toBeGreaterThanOrEqual(ol.x + ol.width - 6 - 0.5)
+  // A bar's box on screen: its target's, and the mark's place in it.
+  const bar = async (h: typeof left, b: { x: number; y: number }) => {
+    const m = await h.evaluate((el) => { const c = getComputedStyle(el, '::after'); return [c.left, c.top, c.width, c.height].map(parseFloat) })
+    return { x0: b.x + m[0], x1: b.x + m[0] + m[2], y0: b.y + m[1], y1: b.y + m[1] + m[3] }
+  }
+  const [l, r] = [await bar(left, lb), await bar(right, rb)]
+  expect(l.x1 - l.x0, 'a bar is 5 px wide').toBeCloseTo(5, 1)
+  expect(l.x1, 'the left bar ends before the first letter').toBeLessThanOrEqual(ol.x + 2 + 0.5)
+  expect(r.x0, 'the right bar starts after the last letter').toBeGreaterThanOrEqual(ol.x + ol.width - 2 - 0.5)
+  expect(l.x0, 'the left bar stays in the outline\'s room').toBeGreaterThanOrEqual(ol.x - 4)
+  expect(r.x1, 'the right bar stays in the outline\'s room').toBeLessThanOrEqual(ol.x + ol.width + 4)
+  for (const b of [l, r]) {
+    expect(b.y0, 'a bar is no taller than the outline').toBeGreaterThanOrEqual(ol.y - 0.5)
+    expect(b.y1, 'a bar is no taller than the outline').toBeLessThanOrEqual(ol.y + ol.height + 0.5)
+  }
   // Narrower by 40 px: the right handle ends 40 px further left.
   await dragBy(page, info, center(rb), -40, 0)
   await expect.poll(async () => (await right.boundingBox())!.x < rb.x - 30).toBe(true)
