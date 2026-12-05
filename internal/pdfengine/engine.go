@@ -118,20 +118,36 @@ func New(cfg Config) (*Engine, error) {
 // Separate is the same engine with slots of its own (workers jobs at
 // once): work nobody is waiting on to finish an edit (the analysis of
 // what a PDF asks for) runs there, so it never holds up the person's own
-// tools. Nil stays nil; so does an engine whose program has gone since
-// it was made (New checks it again).
+// tools. Its jobs may use analysisMemoryMB, more than an edit's: the
+// analysis reads scanned pages with the engine's text recognition. Nil
+// stays nil; so does an engine whose program has gone since it was made
+// (New checks it again).
 func (e *Engine) Separate(workers int) *Engine {
 	if e == nil {
 		return nil
 	}
 	cfg := e.cfg
 	cfg.Workers = workers
+	if cfg.MemoryMB > 0 {
+		cfg.MemoryMB = max(cfg.MemoryMB, analysisMemoryMB)
+	}
 	sep, err := New(cfg)
 	if err != nil {
 		return nil
 	}
 	return sep
 }
+
+// analysisMemoryMB is the least memory (RLIMIT_DATA) an analysis job
+// gets. The engine's recognition (ocrs) of one scanned letter-size page
+// reached 2,126 to 3,151 MB of data (1.2 to 2.0 GB resident) on the AMD
+// EPYC test machine, at 200 dpi as at 300 (2026-12-05): past the
+// default 1,536 MB, so the engine stopped and a scanned contract showed
+// no place to sign (pdfops TestDetectScannedContract). One analysis runs
+// at a time (Separate(1)), so the cap adds at most this to the
+// container's peak. It goes when the analysis moves to hearth-ocr
+// (docs/todo.md).
+const analysisMemoryMB = 4096
 
 // backgroundThreads is how many threads a background job's recognition
 // uses: idle priority already keeps it off a person's processors, and

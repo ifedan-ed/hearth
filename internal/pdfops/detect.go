@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"image/png"
 	"io"
+	"log/slog"
 	"time"
 
 	"hearth/internal/fault"
@@ -85,7 +86,7 @@ func (s *Service) DetectReader(ctx context.Context, r io.Reader) (Detection, err
 	if err := j.Put("in.pdf", io.TeeReader(r, sum), MaxInput); err != nil {
 		return Detection{}, err
 	}
-	res, err := AnalyseJob(ctx, j, s.engine.OCR())
+	res, err := AnalyseJob(ctx, j, s.engine.OCR(), s.log)
 	if passwordFault(err) == ErrPassword {
 		// A PDF that needs a password to open asks for nothing anyone
 		// can fill here; it is analysed again once the password is gone
@@ -100,8 +101,8 @@ func (s *Service) DetectReader(ctx context.Context, r io.Reader) (Detection, err
 
 // AnalyseJob analyses in.pdf in the job (the fidelity harness and the
 // corpus test call it on their own files). ocr: scanned pages may be
-// recognised.
-func AnalyseJob(ctx context.Context, j *pdfengine.Job, ocr bool) (pdfdetect.Result, error) {
+// recognised; log (nil: none) hears of a page recognition failed on.
+func AnalyseJob(ctx context.Context, j *pdfengine.Job, ocr bool, log *slog.Logger) (pdfdetect.Result, error) {
 	// First the document: its pages and sizes, fields, signatures, XFA.
 	rep, err := run(ctx, j,
 		step("doc_open", map[string]any{"path": "in.pdf"}),
@@ -177,7 +178,7 @@ func AnalyseJob(ctx context.Context, j *pdfengine.Job, ocr bool) (pdfdetect.Resu
 		in.Analysed = append(in.Analysed, pg)
 	}
 	if ocr && len(scanned) > 0 {
-		recognise(ctx, j, in.Analysed, scanned)
+		recognise(ctx, j, in.Analysed, scanned, log)
 	}
 	return pdfdetect.Analyse(in), nil
 }
@@ -214,8 +215,9 @@ func readRules(j *pdfengine.Job, name string, dark uint8, pg *pdfdetect.Page) (b
 // recognition models take most of a job's memory limit, and three pages
 // in one process went over it. Recognition is a help, not a
 // requirement: a page that fails or runs out of time is left without
-// text, and the analysis goes on.
-func recognise(ctx context.Context, j *pdfengine.Job, pages []pdfdetect.Page, scanned []int) {
+// text, and the analysis goes on; the failure is logged, as a scan with
+// nothing found looks the same as one that has nothing to sign.
+func recognise(ctx context.Context, j *pdfengine.Job, pages []pdfdetect.Page, scanned []int, log *slog.Logger) {
 	if len(scanned) > detectOCRPages {
 		scanned = scanned[len(scanned)-detectOCRPages:]
 	}
@@ -227,6 +229,9 @@ func recognise(ctx context.Context, j *pdfengine.Job, pages []pdfdetect.Page, sc
 			step("doc_open", map[string]any{"path": "in.pdf"}),
 			step("ocr_words", map[string]any{"doc": 1, "pages": []int{pg.Number}, "skip_text_pages": true}))
 		if err != nil {
+			if log != nil {
+				log.Warn("pdf detect: text recognition failed on a scanned page", "page", pg.Number, "err", err)
+			}
 			continue
 		}
 		var out struct {

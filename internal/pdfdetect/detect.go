@@ -37,8 +37,11 @@ import (
 
 // Version is the analysis's version. A cached Result made by an older
 // version is analysed again (internal/pdfneeds), so improving the rules
-// reaches files already seen.
-const Version = 1
+// reaches files already seen. 2 (2026-12-05): scans read again, as
+// their recognition had failed on processors where it went past a job's
+// memory (pdfengine's analysisMemoryMB), and a question about one's name
+// is no label.
+const Version = 2
 
 // RenderDPI is the resolution the engine draws pages at for the rules and
 // boxes: 100 dpi makes a 0.5 pt rule about one pixel, still dark enough

@@ -95,6 +95,8 @@ func TestDetectCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The engine as the service analyses on (its Separate slots and memory).
+	eng = eng.Separate(2)
 	var sc scores
 	var report strings.Builder
 	var pages int
@@ -109,7 +111,7 @@ func TestDetectCorpus(t *testing.T) {
 			t.Fatal(err)
 		}
 		start := time.Now()
-		res, err := AnalyseJob(context.Background(), j, models != "")
+		res, err := AnalyseJob(context.Background(), j, models != "", nil)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

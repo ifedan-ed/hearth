@@ -87,6 +87,12 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
  && cargo clean --release --target x86_64-unknown-linux-musl -p hearth-pdf \
  && cargo build --release --locked -j6 -p hearth-pdf --target x86_64-unknown-linux-musl \
  && install -D $CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/hearth-pdf /out/hearth-pdf
+# The models' folder is made first, enterable (755): ADD --chmod gives the
+# parent folders it creates the files' 644, without x, and the export to a
+# folder (scripts/build-pdf-engine.sh) then fails for anyone but root
+# ("lstat pdf/bin/models/text-detection.onnx: permission denied", the test
+# machines' engine builds on 2026-12-05).
+RUN install -d -m 755 /out/models
 ADD --chmod=644 --checksum=sha256:a917b23dbd9524b465df7e922641b3ff2981623df4ded5a0234004ef2fee7cfe https://ocrs-models.s3-accelerate.amazonaws.com/text-detection.onnx /out/models/text-detection.onnx
 ADD --chmod=644 --checksum=sha256:86c145c2edb96c8caed5b1ebb8f44d706408922211451c309c625157dd6061c5 https://ocrs-models.s3-accelerate.amazonaws.com/text-recognition.onnx /out/models/text-recognition.onnx
 FROM pdfsrc AS pdftext

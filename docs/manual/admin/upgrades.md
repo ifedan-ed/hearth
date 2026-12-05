@@ -89,13 +89,6 @@ People who had Hearth open get the new web app when they reload the
 page. Phone apps keep working unless you raise their minimum build
 ([Native apps](apps.md)).
 
-### Changes that need a look after upgrading
-
-- Mail in phone profiles is on by default. The upgrade turns it on unless
-  the audit log shows an admin once saved it on and later off; check
-  Administration > Mailboxes afterwards
-  ([Mail in phone profiles](mailboxes.md#mail-in-phone-profiles)).
-
 ## Going back to the previous version
 
 Hearth does not migrate a database down. Because migrations keep the

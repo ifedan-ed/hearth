@@ -55,6 +55,9 @@ func TestNotPlaces(t *testing.T) {
 		{"Date Rented", Rect{300, 500, 360, 510}},
 		// A name's middle initial.
 		{"Name (First, Middle Initial, Last)", Rect{72, 600, 240, 610}},
+		// A question about one's name (the W-4's, its line cut short as
+		// text recognition read it from a scan).
+		{"Does your name match the", Rect{474, 94, 576, 107}},
 	} {
 		p := page([]Line{l}, Rect{l.Rect[2] + 4, l.Rect[3] - 1, l.Rect[2] + 200, l.Rect[3]})
 		if got := suggest(p, nil, nil); len(got) != 0 {
