@@ -56,6 +56,7 @@ type cardChange struct {
 func (m module) change() *tool.Tool {
 	return &tool.Tool{
 		Name:  "change_card",
+		Areas: tool.Areas{tool.AreaFiles: tool.Never},
 		Title: "Change a card",
 		Kind:  tool.Action,
 		Description: "Change a Deck card (its number from search_deck or read_board): stack moves it (a stack's name or number on its board); " +

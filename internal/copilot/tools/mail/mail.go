@@ -90,6 +90,7 @@ func cite(ctx context.Context, c *tool.Call, account int64, id, subject, from, r
 func (m module) search() *tool.Tool {
 	return &tool.Tool{
 		Name:        "search_mail",
+		Areas:       tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Never, tool.AreaCalendar: tool.Never},
 		Title:       "Search mail",
 		Description: "Search the person's mail in all their mailboxes (words, and meaning where switched on). Returns numbered sources with account and id for read_mail. Only for a question about their mail.",
 		Params:      `{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`,
@@ -129,6 +130,7 @@ func (m module) search() *tool.Tool {
 func (m module) read() *tool.Tool {
 	return &tool.Tool{
 		Name:        "read_mail",
+		Areas:       tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Never, tool.AreaCalendar: tool.Never},
 		Title:       "Read a message",
 		Description: "Read one message of the person's mail, by the account and id a search gave.",
 		Params:      `{"type":"object","properties":{"account":{"type":"integer"},"id":{"type":"string"}},"required":["account","id"]}`,
@@ -165,6 +167,7 @@ func (m module) read() *tool.Tool {
 func (m module) draft() *tool.Tool {
 	return &tool.Tool{
 		Name:        "draft_mail",
+		Areas:       tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Never, tool.AreaCalendar: tool.Never},
 		Title:       "Save a draft",
 		Kind:        tool.Action,
 		Description: "Save a draft in the person's Drafts folder for them to check and send. It is never sent by you.",

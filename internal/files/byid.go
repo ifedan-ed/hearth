@@ -69,7 +69,9 @@ func (s *Service) reachOfID(ctx context.Context, u User, id int64) (*mount, stor
 			}
 		}
 	}
-	if best == nil || !best.perm.Has(PermRead) {
+	// What is kept from this user (Hiding) is not found either; said only
+	// of an entry they could otherwise read, so nothing more is learnt.
+	if best == nil || !best.perm.Has(PermRead) || u.refused(e.StorageKey, e.Path) {
 		return nil, store.FsEntry{}, ErrNotFound
 	}
 	return best, e, nil

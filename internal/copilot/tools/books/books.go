@@ -181,6 +181,11 @@ func (m module) bookAt(ctx context.Context, c *tool.Call) (book, error) {
 			return book{}, err
 		}
 		if len(nodes) == 0 {
+			if c.Off(tool.AreaFiles) {
+				// A book attached from their files while they keep the
+				// Copilot out of them (one uploaded to the chat is read).
+				return book{}, tool.SwitchedOff(tool.AreaFiles)
+			}
 			return book{}, errNoBook
 		}
 		n, in = nodes[0], c.Open.In
@@ -264,6 +269,7 @@ func (m module) source(ctx context.Context, b book) (preview.Source, error) {
 func (m module) find() *tool.Tool {
 	return &tool.Tool{
 		Name:  "find_in_book",
+		Areas: tool.Areas{tool.AreaMail: tool.Never, tool.AreaFiles: tool.Part, tool.AreaCalendar: tool.Never, tool.AreaNotes: tool.Never},
 		Title: "Search inside a book",
 		Description: "Search inside one book or PDF, every page, by its words and by meaning. " +
 			"Returns passages with their page (or chapter), each a numbered source to cite.",
@@ -550,6 +556,7 @@ func notReady(state, reason string) string {
 func (m module) read() *tool.Tool {
 	return &tool.Tool{
 		Name:  "read_pages",
+		Areas: tool.Areas{tool.AreaMail: tool.Never, tool.AreaFiles: tool.Part, tool.AreaCalendar: tool.Never, tool.AreaNotes: tool.Never},
 		Title: "Read pages of a book",
 		Description: fmt.Sprintf("Read pages of a PDF (from, to; at most %d pages a call), or a chapter of an EPUB book (entry, as book_contents numbers them; section for a book without contents). ", pagesMax) +
 			"Each page or chapter is a numbered source to cite.",
@@ -740,6 +747,7 @@ func (m module) readSection(ctx context.Context, c *tool.Call, b book) (tool.Res
 func (m module) contents() *tool.Tool {
 	return &tool.Tool{
 		Name:        "book_contents",
+		Areas:       tool.Areas{tool.AreaMail: tool.Never, tool.AreaFiles: tool.Part, tool.AreaCalendar: tool.Never, tool.AreaNotes: tool.Never},
 		Title:       "Contents of a book",
 		Description: "The table of contents of a PDF (its outline, with pages) or an EPUB book (its sections), to find a chapter's pages before reading them.",
 		Params: `{"type":"object","properties":{` +

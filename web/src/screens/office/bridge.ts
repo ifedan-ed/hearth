@@ -45,9 +45,10 @@ function inside(w: MessageEventSource | null, frame: Window): boolean {
   return false
 }
 
-/** listen answers the add-ins of the editor in frame; it returns the way
- * to stop (which also stops every request still running). */
-export function listen(frame: () => Window | null | undefined, engineOrigin: string): () => void {
+/** listen answers the add-ins of the editor in frame, open on file (its
+ * id in Files); it returns the way to stop (which also stops every
+ * request still running). */
+export function listen(frame: () => Window | null | undefined, engineOrigin: string, file: number): () => void {
   // The requests running, by asking frame and id, so a cancel reaches its
   // own request only.
   const running = new Map<MessageEventSource, Map<string, AbortController>>()
@@ -67,7 +68,7 @@ export function listen(frame: () => Window | null | undefined, engineOrigin: str
     const post = (msg: Record<string, unknown>) => source.postMessage({ hearth: m.hearth, id: m.id, ...msg }, engineOrigin)
     const ctl = new AbortController()
     mine.set(key, ctl)
-    const io = { part: (p: unknown) => { if (!ctl.signal.aborted) post({ part: p }) }, signal: ctl.signal }
+    const io = { part: (p: unknown) => { if (!ctl.signal.aborted) post({ part: p }) }, signal: ctl.signal, file }
     handlers[m.hearth]()
       .then((h) => h.handle(m.op, m.args ?? {}, io))
       .then(

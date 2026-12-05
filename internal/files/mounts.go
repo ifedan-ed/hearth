@@ -521,6 +521,11 @@ func (s *Service) mountAt(ctx context.Context, u User, userPath string) (m *moun
 				inner = rest
 			}
 		}
+		if u.refused(m.key, inner) {
+			// Kept from this user (Hiding): not there, as far as they
+			// are told.
+			return nil, "", "", ErrNotFound
+		}
 		return m, p, inner, nil
 	}
 	return nil, "", "", ErrNotFound

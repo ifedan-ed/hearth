@@ -122,6 +122,7 @@ func listed(ns []filesvc.Node) string {
 func (m module) edit() *tool.Tool {
 	return &tool.Tool{
 		Name:  "edit_file",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Edit a file",
 		Kind:  tool.Action,
 		Description: "Change a text file of the person's (Markdown, text, HTML, CSV, code, SVG): either edits (each find occurs once and is replaced) " +
@@ -227,6 +228,7 @@ func (m module) edited(ctx context.Context, c *tool.Call) (filesvc.Node, string,
 func (m module) rename() *tool.Tool {
 	return &tool.Tool{
 		Name:        "rename_file",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Whole},
 		Title:       "Rename",
 		Kind:        tool.Action,
 		Description: "Rename a file or folder of the person's in place.",
@@ -292,6 +294,7 @@ func (m module) move(copying bool) *tool.Tool {
 	}
 	return &tool.Tool{
 		Name:        name,
+		Areas:       tool.Areas{tool.AreaFiles: tool.Whole},
 		Title:       title,
 		Kind:        tool.Action,
 		Description: verb + " files and folders of the person's into a folder (to). Never over an item of the same name.",
@@ -378,6 +381,7 @@ func (m module) moving(ctx context.Context, c *tool.Call, copying bool) ([]files
 func (m module) tag() *tool.Tool {
 	return &tool.Tool{
 		Name:        "tag_files",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Whole},
 		Title:       "Tag",
 		Kind:        tool.Action,
 		Description: "Add or remove tags on files and folders of the person's, or mark them as favourites (favourite true) or not (false).",
@@ -470,6 +474,7 @@ var shareRights = map[string]filesvc.Perm{
 func (m module) share() *tool.Tool {
 	return &tool.Tool{
 		Name:  "share_file",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Share",
 		Kind:  tool.Action,
 		Description: "Share a file or folder of the person's: with people or groups of this server (by name), by mail to addresses, " +
@@ -674,6 +679,7 @@ func (m module) person(ctx context.Context, c *tool.Call, name string) (users.Pe
 func (m module) remove() *tool.Tool {
 	return &tool.Tool{
 		Name:        "delete_files",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Whole},
 		Title:       "Delete",
 		Kind:        tool.Action,
 		Description: "Move files and folders of the person's to the trash (they can restore them from there).",

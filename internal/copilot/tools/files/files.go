@@ -156,6 +156,7 @@ func (m module) number(ctx context.Context, c *tool.Call, n filesvc.Node) (int, 
 func (m module) search() *tool.Tool {
 	return &tool.Tool{
 		Name:        "search_files",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Whole},
 		Title:       "Search files",
 		Description: "Find the person's files and folders (their own, shared with them, in spaces) whose name contains the words. Returns numbered sources. Only for a question about their own files.",
 		Params:      `{"type":"object","properties":{"query":{"type":"string","description":"Words in the name"}},"required":["query"]}`,
@@ -196,6 +197,7 @@ func (m module) search() *tool.Tool {
 func (m module) list() *tool.Tool {
 	return &tool.Tool{
 		Name:        "list_folder",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Whole},
 		Title:       "List a folder",
 		Description: "List a folder of the person's files (\"/\" is the top). Returns numbered sources. Only for a question about their files or that folder.",
 		Params:      `{"type":"object","properties":{"path":{"type":"string","description":"The folder, e.g. /Projects"}},"required":["path"]}`,
@@ -238,6 +240,7 @@ func (m module) list() *tool.Tool {
 func (m module) read() *tool.Tool {
 	return &tool.Tool{
 		Name:  "read_file",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Read a file",
 		Description: "Read the text of one of the person's files: documents (Word, OpenDocument), spreadsheets, presentations, PDF, text and Markdown. " +
 			"Long files come in parts; ask for the next part when needed. source: true reads markup as written (to edit HTML).",
@@ -286,6 +289,7 @@ func (m module) read() *tool.Tool {
 func (m module) create() *tool.Tool {
 	return &tool.Tool{
 		Name:        "create_file",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Whole},
 		Title:       "Write a new file",
 		Kind:        tool.Action,
 		Description: "Write a new text file of any kind in the person's files (Markdown, text, HTML, code, CSV, JSON, SVG). It never replaces an existing file.",
@@ -352,6 +356,7 @@ func (m module) create() *tool.Tool {
 func (m module) summarise() *tool.Tool {
 	return &tool.Tool{
 		Name:  "summarise_folder",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Read a folder",
 		// It reads up to twenty whole files at once, so the person sees
 		// which and says yes first, as for a change.

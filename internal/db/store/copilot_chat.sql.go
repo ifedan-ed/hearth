@@ -463,6 +463,39 @@ func (q *Queries) ContinueCopilotRun(ctx context.Context, arg ContinueCopilotRun
 	return i, err
 }
 
+const copilotChatFiles = `-- name: CopilotChatFiles :many
+SELECT DISTINCT a.file_id FROM copilot_attachments a JOIN copilot_messages m ON m.id = a.message_id
+WHERE m.chat_id = $1 AND a.user_id = $2
+`
+
+type CopilotChatFilesParams struct {
+	ChatID int64
+	UserID int64
+}
+
+// The files attached to any question of one chat of a person's: what the
+// Copilot may still read in that chat while they keep it out of their
+// files (internal/copilot, keepOut).
+func (q *Queries) CopilotChatFiles(ctx context.Context, arg CopilotChatFilesParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, copilotChatFiles, arg.ChatID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var file_id int64
+		if err := rows.Scan(&file_id); err != nil {
+			return nil, err
+		}
+		items = append(items, file_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const copilotFolderWithin = `-- name: CopilotFolderWithin :one
 WITH RECURSIVE up AS (
     SELECT f.id, f.parent_id FROM copilot_folders f WHERE f.id = $2::bigint

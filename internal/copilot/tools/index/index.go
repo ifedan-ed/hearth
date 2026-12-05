@@ -29,6 +29,7 @@ import (
 	"hearth/internal/copilot/tool"
 	filesvc "hearth/internal/files"
 	indexsvc "hearth/internal/index"
+	"hearth/internal/index/spacesrc"
 )
 
 // Deps is what the module works with.
@@ -71,6 +72,7 @@ const passageChars = 600
 func (m module) search() *tool.Tool {
 	return &tool.Tool{
 		Name:  "search",
+		Areas: tool.Areas{tool.AreaMail: tool.Part, tool.AreaFiles: tool.Part, tool.AreaCalendar: tool.Part, tool.AreaNotes: tool.Part},
 		Title: "Search contents",
 		Description: "Search everything the person can read (files, Notes pages, mail, calendar events, tasks, contacts, space pages and rows; " +
 			"their own and what is shared with them) by exact words (codes, numbers, names) and by meaning at once. " +
@@ -111,6 +113,7 @@ func (m module) run(ctx context.Context, c *tool.Call) (tool.Result, error) {
 		}
 		return tool.Result{}, tool.Refuse("the Copilot is kept out of " + offWords(asked, c.Settings) + "; do not search it")
 	}
+	q.Without = scopesOff(c.Settings)
 	var err error
 	if q.After, err = day(c.Args.Str("after"), c.Person.Location()); err != nil {
 		return tool.Result{}, err
@@ -231,7 +234,7 @@ func clip(s string) string {
 }
 
 // areaOf is the area of a person's Access switches (Settings, Copilot;
-// copilot.areaModules) each kind of the index belongs to. Calendar holds
+// tool.AreaMail and the rest) each kind of the index belongs to. Calendar holds
 // events, tasks and contacts, as its switch is named ("Calendar, contacts
 // and tasks") and as it keeps the pim tools out.
 var areaOf = map[string]string{
@@ -239,8 +242,29 @@ var areaOf = map[string]string{
 	"event": "calendar", "task": "calendar", "contact": "calendar",
 }
 
+// scopeAreas are the parts of the index a switch covers that are not a
+// kind of their own, by the start of their scope: a person's own tables
+// (their rows are of the kind "row", as a space's list's are) are theirs
+// as their files are, and go with the Files switch (the owner,
+// 2026-12-05). A space's lists stay under no switch, as its pages do.
+var scopeAreas = map[string]string{spacesrc.TableScopes: tool.AreaFiles}
+
+// scopesOff are the scope starts the search leaves out under these
+// settings (index.Query.Without): nil, and nothing to check, while no
+// such area is off.
+func scopesOff(settings map[string]string) []string {
+	var out []string
+	for prefix, area := range scopeAreas {
+		if settings[tool.PersonOff(area)] != "" {
+			out = append(out, prefix)
+		}
+	}
+	return out
+}
+
 // noSwitch are the kinds no switch covers: space pages and rows, which
-// are what spaces share. Every kind of the index is in areaOf or here
+// are what spaces share (a person's own tables' rows are taken out by
+// their scope, scopeAreas). Every kind of the index is in areaOf or here
 // (Placed, asked by TestCopilotSearchKeepsAreasOut); one in neither, a source added later and
 // not yet placed, is left out as soon as any area is off, so a new kind
 // can never be the way round a switch.

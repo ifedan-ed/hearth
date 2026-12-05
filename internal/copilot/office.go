@@ -40,13 +40,50 @@ var (
 	ErrOfficeOff = fault.New(403, "office_assistant_off", "The editor's assistant is switched off on this server")
 	errTaskEmpty = fault.Invalid("empty", "Nothing to do: the request is empty")
 	errTaskLarge = fault.New(413, "too_large", "The request is too large")
+	// errDocumentFile: a document came without its file while one of
+	// the person's switches is off (documentSeen).
+	errDocumentFile = fault.Invalid("reload", "Reload the page to ask about this document")
 )
 
 // Document is the open document a chat question is about: its name and
-// its text as it is now in the editor (not as last saved).
+// its text as it is now in the editor (not as last saved), and its file.
 type Document struct {
+	// File is the document's id in Files (the editor's page knows it):
+	// the text is a file's all the same, so it goes to the model only
+	// while the Copilot may read that file (documentSeen). Needed only
+	// while a switch that asks it is off: an editor page opened before
+	// the id was sent (2026-12-05) still asks as before with every
+	// switch on.
+	File int64  `json:"file,omitempty"`
 	Name string `json:"name" maxLength:"300"`
 	Text string `json:"text" maxLength:"240000"`
+}
+
+// documentSeen is the document beside the panel as the turn may use it:
+// itself, or nil when the person keeps the Copilot out of where its file
+// lies (Files off for a file in their files, Notes off for one under
+// their notebooks, such as a page's attachment in _resources). Checked
+// by the file's id as the narrowed person (keepOut), the rule every
+// tool runs under; one lookup, and only when a switch is off and a
+// document came.
+func (s *Service) documentSeen(ctx context.Context, keep keepOut, p Person, d *Document) (*Document, error) {
+	if d == nil || !keep.any() {
+		return d, nil
+	}
+	// No file to check against (none, or 0): an editor page from before
+	// the id was sent. Refused rather than guessed at either way; the page sends it
+	// once reloaded.
+	if d.File == 0 {
+		return nil, errDocumentFile
+	}
+	if s.files == nil {
+		return nil, nil
+	}
+	nodes, err := s.files.ByIDs(ctx, keep.person(p).Files, []int64{d.File})
+	if err != nil || len(nodes) == 0 {
+		return nil, err
+	}
+	return d, nil
 }
 
 // DocTask is one quick action of the editor's AI Tools.

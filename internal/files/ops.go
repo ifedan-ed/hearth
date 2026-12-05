@@ -75,6 +75,9 @@ func (s *Service) List(ctx context.Context, u User, p string) (Node, []Node, err
 	out := make([]Node, 0, len(children))
 	seen := map[string]bool{}
 	for _, c := range children {
+		if u.hides(c.StorageKey, c.Path) {
+			continue // kept from this user (Hiding): the folder is listed without it
+		}
 		n := node(l.m, c)
 		out = append(out, n)
 		seen[strings.ToLower(n.Name)] = true
@@ -84,6 +87,9 @@ func (s *Service) List(ctx context.Context, u User, p string) (Node, []Node, err
 		return Node{}, nil, err
 	}
 	for _, m := range s.childMounts(ms, l.user) {
+		if u.hides(m.key, m.root) {
+			continue
+		}
 		mn, err := s.Stat(ctx, u, "/"+m.point)
 		if err != nil {
 			// One broken external storage must not break the folder.

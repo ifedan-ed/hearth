@@ -222,6 +222,7 @@ type eventPlan struct {
 func (m module) changeEvent() *tool.Tool {
 	return &tool.Tool{
 		Name:  "change_event",
+		Areas: tool.Areas{tool.AreaCalendar: tool.Whole},
 		Title: "Change an event",
 		Kind:  tool.Action,
 		Description: "Change or move an event of the person's (calendar, uri and recurrence_id from list_events): only the fields given change; " +
@@ -391,6 +392,7 @@ func (m module) planChange(ctx context.Context, c *tool.Call) (eventPlan, error)
 func (m module) cancelEvent() *tool.Tool {
 	return &tool.Tool{
 		Name:  "cancel_event",
+		Areas: tool.Areas{tool.AreaCalendar: tool.Whole},
 		Title: "Cancel an event",
 		Kind:  tool.Action,
 		Description: "Cancel (delete) an event of the person's (calendar, uri, recurrence_id from list_events); scope this cancels one occurrence of a series. " +
@@ -467,6 +469,7 @@ func (m module) planCancel(ctx context.Context, c *tool.Call) (pimsvc.Collection
 func (m module) invite() *tool.Tool {
 	return &tool.Tool{
 		Name:  "invite_people",
+		Areas: tool.Areas{tool.AreaCalendar: tool.Whole},
 		Title: "Invite people to an event",
 		Kind:  tool.Action,
 		Description: "Invite people to an event of the person's (calendar and uri from list_events) by their email addresses (search_contacts finds them). " +
@@ -567,6 +570,7 @@ var answers = map[string]string{"accept": "ACCEPTED", "accepted": "ACCEPTED", "d
 func (m module) answer() *tool.Tool {
 	return &tool.Tool{
 		Name:  "answer_invitation",
+		Areas: tool.Areas{tool.AreaCalendar: tool.Whole},
 		Title: "Answer an invitation",
 		Kind:  tool.Action,
 		Description: "Accept, decline or tentatively accept an invitation in the person's calendar (calendar, uri, recurrence_id from list_events; " +
@@ -685,6 +689,7 @@ func dueText(due string, z *time.Location) string {
 func (m module) changeTask() *tool.Tool {
 	return &tool.Tool{
 		Name:        "change_task",
+		Areas:       tool.Areas{tool.AreaCalendar: tool.Whole},
 		Title:       "Change a task",
 		Kind:        tool.Action,
 		Description: "Change a task of the person's (list and uri from list_tasks): only the fields given change; due \"\" removes the due date. priority 1 (highest) to 9, 0 none.",
@@ -785,6 +790,7 @@ func priorityText(p int) string {
 func (m module) completeTask() *tool.Tool {
 	return &tool.Tool{
 		Name:        "complete_task",
+		Areas:       tool.Areas{tool.AreaCalendar: tool.Whole},
 		Title:       "Complete a task",
 		Kind:        tool.Action,
 		Description: "Mark a task of the person's done (list and uri from list_tasks), or open again with done false. A repeating task moves to its next date.",
@@ -923,6 +929,7 @@ func setContact(p *pimsvc.Contact, arg string, a tool.Args) {
 func (m module) saveContact() *tool.Tool {
 	return &tool.Tool{
 		Name:  "save_contact",
+		Areas: tool.Areas{tool.AreaCalendar: tool.Whole},
 		Title: "Add or change a contact",
 		Kind:  tool.Action,
 		Description: "Add a contact to the person's address book (book: an id; leave out for their first), or change one (book and uri from search_contacts): " +

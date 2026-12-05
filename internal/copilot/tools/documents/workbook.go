@@ -49,6 +49,7 @@ type workbookArgs struct {
 func (m module) workbook() *tool.Tool {
 	return &tool.Tool{
 		Name:  "make_workbook",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Make a workbook",
 		Description: "Make an Excel workbook (.xlsx) and save it in the person's Copilot folder, or folder if they named one: sheets of rows, " +
 			"the first row each sheet's header. A cell is a number, text, or a formula starting with = (=SUM(B2:B9), =B2*C2), worked out when opened. " +
@@ -59,7 +60,7 @@ func (m module) workbook() *tool.Tool {
 		Cites:   []string{"file"},
 		Needs:   m.on,
 		Timeout: time.Minute, MaxResult: 2000,
-		Label:   func(a tool.Args) string { return "Making " + tool.OneLine(a.Str("title"), 60) },
+		Label: func(a tool.Args) string { return "Making " + tool.OneLine(a.Str("title"), 60) },
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
 			title := strings.TrimSpace(c.Args.Str("title"))
 			if title == "" {

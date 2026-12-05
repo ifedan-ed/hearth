@@ -20,7 +20,12 @@ import (
 // however many model calls the turn makes.
 type historian struct {
 	s *Service
-	p Person
+	// p is the person, for what they attached to their questions
+	// themselves (read whatever their switches say: they handed it
+	// over); as is the person the switches leave (keepOut), for what the
+	// Copilot's own tools looked at.
+	p  Person
+	as Person
 	// model answers the turn; vision says whether it sees pictures, once
 	// known (known: the send asked the proxy already, or seeing asked it
 	// when the branch first had a picture to send; a plain question asks
@@ -444,7 +449,9 @@ func (h *historian) toolPictures(ctx context.Context, rows []store.CopilotPathRo
 		if h.shown == nil {
 			h.shown = map[int64]shownPicture{}
 		}
-		nodes, err := h.s.files.ByIDs(ctx, h.p.Files, need)
+		// As the person the switches leave (as): a picture a tool looked
+		// at before Files went off is named in words, not read again.
+		nodes, err := h.s.files.ByIDs(ctx, h.as.Files, need)
 		if err != nil {
 			return nil, err
 		}
@@ -458,7 +465,7 @@ func (h *historian) toolPictures(ctx context.Context, rows []store.CopilotPathRo
 			sp := shownPicture{name: n.Name}
 			if see && slices.Contains(all, n.ID) {
 				sp.tried = true
-				u, err := h.s.pictureURL(ctx, h.p, n.ID)
+				u, err := h.s.pictureURL(ctx, h.as, n.ID)
 				if err != nil {
 					h.s.log.DebugContext(ctx, "copilot: shown picture not sent", "file", n.ID, "err", err)
 				}

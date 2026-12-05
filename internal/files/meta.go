@@ -107,7 +107,7 @@ func (s *Service) visible(ctx context.Context, u User, rows []store.FsEntry) ([]
 	}
 	out := make([]Node, 0, len(rows))
 	for _, e := range rows {
-		if m := seenThrough(ms, e); m != nil {
+		if m := seenThrough(ms, e); m != nil && !u.hides(e.StorageKey, e.Path) {
 			out = append(out, node(m, e))
 		}
 	}

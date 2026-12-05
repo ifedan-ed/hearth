@@ -398,6 +398,11 @@ type Tool struct {
 	Params string
 	Kind   Kind
 	Access Access
+	// Areas says how the tool stands to each of the person's areas
+	// (mail, files, calendar, notes) that its module's services can
+	// reach: Whole, Part or Never (areas.go). The registry refuses a
+	// tool that leaves one of them out.
+	Areas Areas
 	// Cites are the source kinds its results number (ChatSource.Kind:
 	// "file", "mail", ...); empty for a tool that cites nothing.
 	Cites []string

@@ -68,6 +68,7 @@ const maxShown = 4000
 func (m module) write() *tool.Tool {
 	return &tool.Tool{
 		Name:  "write_document",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Write an Office document",
 		Kind:  tool.Action,
 		Description: "Write a Word document (docx), Excel workbook (xlsx: one sheet per Markdown table) or PowerPoint presentation (pptx: a slide per " +
@@ -90,6 +91,7 @@ func (m module) write() *tool.Tool {
 func (m module) saveAnswer() *tool.Tool {
 	return &tool.Tool{
 		Name:  "save_answer",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Save an answer",
 		Kind:  tool.Action,
 		Description: "Save your last answer, as written, with the sources it cites listed at the end, as a Markdown file (md) or a PDF (pdf) " +

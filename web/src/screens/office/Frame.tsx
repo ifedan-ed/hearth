@@ -176,7 +176,7 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
     let stop = () => {}
     let live = true
     void import('./bridge').then((b) => {
-      if (live) stop = b.listen(editor, session.engineOrigin)
+      if (live) stop = b.listen(editor, session.engineOrigin, session.fileId)
     })
     return () => { live = false; stop() }
     // eslint-disable-next-line react-hooks/exhaustive-deps

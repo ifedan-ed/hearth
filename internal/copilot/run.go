@@ -158,9 +158,17 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 	if err != nil {
 		return err
 	}
-	ids := make([]int64, len(drafts))
+	ids, fileIDs := make([]int64, len(drafts)), make([]int64, len(drafts))
 	for i, d := range drafts {
-		ids[i] = d.ID
+		ids[i], fileIDs[i] = d.ID, d.FileID
+	}
+	// What is attached now joins the chat's attachments: read in spite
+	// of Files off, in this chat (keepOut).
+	if err := cfg.keep.let(ctx, s.files, p, fileIDs); err != nil {
+		return err
+	}
+	if req.Document, err = s.documentSeen(ctx, cfg.keep, p, req.Document); err != nil {
+		return err
 	}
 	var key *string
 	if req.Key != "" {
@@ -198,9 +206,12 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 	release := s.releaser(ctx, chat.ID)
 	defer release()
 	info.Name = model
-	tn := turn{p: p, chatID: chat.ID, run: *chat.LeafRun, prompt: prompt, model: info, lim: cfg.lim, settings: cfg.tools, person: cfg.person, page: req.Page, attached: drafts,
-		document: req.Document}
-	tn.open, tn.openNode = s.openBook(ctx, p, req.Open)
+	tn := cfg.turn(p, chat.ID)
+	tn.run, tn.prompt, tn.model, tn.page, tn.attached, tn.document = *chat.LeafRun, prompt, info, req.Page, drafts, req.Document
+	// The book open beside the panel is looked up as the person the
+	// switches leave (keepOut): a book in an area that is off is not
+	// "this book".
+	tn.open, tn.openNode = s.openBook(ctx, cfg.keep.person(p), req.Open)
 	cinfo := infoOf(chat, true)
 	emit(TurnEvent{Type: "chat", Chat: &cinfo})
 	emit(TurnEvent{Type: "run", Run: &RunInfo{ID: tn.run, Prompt: prompt, Model: model, State: "running", CreatedAt: start}})
@@ -323,15 +334,23 @@ func (s *Service) Regenerate(ctx context.Context, p Person, chatID, prompt int64
 	chat := store.CopilotChat(r)
 	release := s.releaser(ctx, chat.ID)
 	defer release()
-	tn := turn{p: p, chatID: chat.ID, run: *chat.LeafRun, prompt: prompt, model: info, lim: cfg.lim, settings: cfg.tools, person: cfg.person}
+	tn := cfg.turn(p, chat.ID)
+	tn.run, tn.prompt, tn.model = *chat.LeafRun, prompt, info
 	cinfo := infoOf(chat, true)
 	emit(TurnEvent{Type: "chat", Chat: &cinfo})
 	emit(TurnEvent{Type: "run", Run: &RunInfo{ID: tn.run, Prompt: prompt, Model: model, State: "running", CreatedAt: start}})
 	return s.loop(ctx, tn, start, emit)
 }
 
-// turn is what one turn runs with.
+// turn is what one turn runs with. Made only by turnConfig.turn, which
+// fills in everything the person's settings decide (the limits, the
+// settings tools read, what is kept out of their files, what the model
+// is told of them), so no way into the loop can leave the switches out
+// (TestTurnsAreMadeInOnePlace).
 type turn struct {
+	// made: by turnConfig.turn, with the person's settings and switches
+	// (the loop refuses a turn without it).
+	made   bool
 	p      Person
 	chatID int64
 	// run answers prompt.
@@ -341,6 +360,10 @@ type turn struct {
 	lim tool.Limiter
 	// settings are the deployment's settings tools read (tool.Setting).
 	settings map[string]string
+	// keep is what the turn keeps the Copilot out of in the person's
+	// files (keepOut): every read of Files in the turn is made as
+	// keep.person.
+	keep keepOut
 	// person is what the model is told of the person and the project
 	// (context.go).
 	person personContext
@@ -401,7 +424,8 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 	if err != nil {
 		return err
 	}
-	tn := turn{p: p, chatID: chat.ID, run: run.ID, prompt: run.PromptID, model: llm.ModelInfo{Name: run.Model}, lim: cfg.lim, settings: cfg.tools, person: cfg.person}
+	tn := cfg.turn(p, chat.ID)
+	tn.run, tn.prompt, tn.model = run.ID, run.PromptID, llm.ModelInfo{Name: run.Model}
 	info := infoOf(chat, true)
 	emit(TurnEvent{Type: "chat", Chat: &info})
 	cites, err := s.loadCitations(ctx, chat.ID, func(src ChatSource) { emit(TurnEvent{Type: "source", Source: &src}) })
@@ -410,7 +434,7 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 	}
 	state, text, note, link := "declined", "The person declined; nothing was done.", "declined", ""
 	if yes {
-		state, text, note, link, err = s.runAction(ctx, p, run.Model, cfg.lim, cfg.tools, cites, chatPictures{s: s, chat: chat.ID, user: p.ID}, chatPages{s: s, chat: chat.ID, user: p.ID}, a)
+		state, text, note, link, err = s.runAction(ctx, p, run.Model, cfg.lim, cfg.tools, cfg.keep, cites, chatPictures{s: s, chat: chat.ID, user: p.ID}, chatPages{s: s, chat: chat.ID, user: p.ID}, a)
 		if err != nil {
 			return err
 		}
@@ -445,13 +469,22 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 // (which makes its proposal again first, then counts the deployment's
 // limit): its state, the text for the model, the note and link for the
 // person.
-func (s *Service) runAction(ctx context.Context, p Person, model string, lim tool.Limiter, settings map[string]string, cites *citations, pics tool.Pictures, pages tool.Pages, a store.CopilotAction) (state, text, note, link string, err error) {
+func (s *Service) runAction(ctx context.Context, p Person, model string, lim tool.Limiter, settings map[string]string, keep keepOut, cites *citations, pics tool.Pictures, pages tool.Pages, a store.CopilotAction) (state, text, note, link string, err error) {
 	// A read that was held for the person's Confirm (tool.Hold) is run
 	// from its card like an action.
 	t, ok := s.tools.Offered(a.Tool, settings)
+	if !ok && s.tools.AreaOff(a.Tool, settings) != "" {
+		// One of the person's switches went off since it was proposed:
+		// said in the switch's words, as a call is (NotOffered), so the
+		// model tells them why rather than that the tool is gone.
+		return "failed", s.tools.NotOffered(a.Tool, settings), "switched off", "", nil
+	}
 	if !ok || (t.Kind != tool.Action && t.Hold == nil) {
 		return "failed", "Could not: that action is not offered any more.", "not offered", "", nil
 	}
+	// As the person the switches leave now (keepOut): an action proposed
+	// before a switch went off does not reach past it when confirmed.
+	p = keep.person(p)
 	var args tool.Args
 	if err := json.Unmarshal(a.Args, &args); err != nil {
 		return "", "", "", "", err
@@ -525,6 +558,11 @@ func (s *Service) finish(ctx context.Context, run int64, state, reason, unfinish
 // call after its time or one over the context budget is the wrap-up
 // (wrapup.go): an answer from what was found, never nothing.
 func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) error {
+	// A turn not made by turnConfig.turn has no switches in it: refused
+	// before anything is read, rather than run as the whole person.
+	if !tn.made {
+		return errTurnUnmade
+	}
 	ctx, untrack := s.stops.track(ctx, tn.run)
 	defer untrack()
 	// Tools of one step emit from several goroutines.
@@ -548,7 +586,7 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 	if err := s.citeAttached(ctx, tn.p, cites, tn.attached); err != nil {
 		return err
 	}
-	h := &historian{s: s, p: tn.p, model: tn.model.Name, vision: tn.model.Vision, known: tn.model.Vision}
+	h := &historian{s: s, p: tn.p, as: tn.keep.person(tn.p), model: tn.model.Name, vision: tn.model.Vision, known: tn.model.Vision}
 	pics := chatPictures{s: s, chat: tn.chatID, user: tn.p.ID}
 	// silent: the model ended after its tools without a word (some models
 	// do); it is asked once to answer from the results (wrapEmpty).
@@ -573,7 +611,7 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 		if err != nil {
 			return s.broke(bg, ctx, tn, totals, start, err, end)
 		}
-		system := s.system(ctx, tn.p, tn.person, tn.page, offer.Actions, attached) + documentRule(tn.document) + books
+		system := s.system(ctx, tn.p, tn.person, pageFor(tn.settings, tn.page), offer.Actions, attached) + documentRule(tn.document) + books
 		msgs = append([]llm.Message{{Role: llm.RoleSystem, Content: system}}, msgs...)
 		req := llm.Request{Model: tn.model.Name, Messages: msgs, Tools: offer.Tools}
 		// The wrap-up keeps the tools declared (the same request
@@ -791,7 +829,8 @@ func (s *Service) step(ctx context.Context, tn turn, cites *citations, pics tool
 	for i, tc := range calls {
 		t, ok := s.tools.Offered(tc.Name, tn.settings)
 		if !ok {
-			results[i] = &tool.Outcome{State: "failed", Text: "Could not: there is no tool " + tc.Name + ".", Note: "no such tool"}
+			// A tool one of the person's switches keeps out says which.
+			results[i] = &tool.Outcome{State: "failed", Text: s.tools.NotOffered(tc.Name, tn.settings), Note: "no such tool"}
 			continue
 		}
 		// No arguments at all (some models send "" for a tool without
@@ -804,7 +843,9 @@ func (s *Service) step(ctx context.Context, tn turn, cites *citations, pics tool
 		if args == nil {
 			args = tool.Args{}
 		}
-		p := tool.Pending{Tool: t, Call: &tool.Call{Person: tn.p, Args: args, Model: tn.model.Name, Settings: tn.settings, Sources: cites,
+		// Each call reads Files as the person the switches leave (keepOut),
+		// with its own record of what was kept from it.
+		p := tool.Pending{Tool: t, Call: &tool.Call{Person: tn.keep.person(tn.p), Args: args, Model: tn.model.Name, Settings: tn.settings, Sources: cites,
 			Chat: turnChat{s: s, run: tn.run, cites: cites}, Pictures: pics, Pages: chatPages{s: s, chat: tn.chatID, user: tn.p.ID}, Open: defaultBook(tn.open, tn.attached),
 			Origin: tn.origin,
 			Presentations: chatPresentations{s: s, chat: tn.chatID, user: tn.p.ID, model: tn.model.Name, author: tn.p.Name,

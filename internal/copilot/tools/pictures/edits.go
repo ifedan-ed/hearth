@@ -55,6 +55,7 @@ type edit struct {
 func (m module) edit() *tool.Tool {
 	return &tool.Tool{
 		Name:  "edit_picture",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Edit a picture",
 		Kind:  tool.Action,
 		Description: "Edit a picture in the person's files with ops in order: crop (x, y, w, h) and redact (rects, filled, color #rrggbb, black by default; " +
@@ -270,6 +271,7 @@ type svgWrite struct {
 func (m module) writeSVG() *tool.Tool {
 	return &tool.Tool{
 		Name:  "write_svg",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Write an SVG",
 		Kind:  tool.Action,
 		Description: "Write an SVG drawing into the person's files: a new .svg file, or new content for an existing one (its old content stays a version; " +

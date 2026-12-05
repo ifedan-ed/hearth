@@ -65,6 +65,7 @@ const rules = "The page runs sandboxed: inline script and style only, no network
 func (m module) makePage() *tool.Tool {
 	return &tool.Tool{
 		Name:  "make_page",
+		Areas: tool.Areas{tool.AreaFiles: tool.Part},
 		Title: "Make a page",
 		Description: "Make an interactive HTML page shown working beside your answer (a quiz, flashcards, a calculator, a simulation, a game, an interactive chart). " +
 			rules + " html is a whole document or the body's content. It is saved in the person's Copilot folder, or folder if they named one.",
@@ -85,6 +86,7 @@ func (m module) makePage() *tool.Tool {
 func (m module) editPage() *tool.Tool {
 	return &tool.Tool{
 		Name:  "edit_page",
+		Areas: tool.Areas{tool.AreaFiles: tool.Part},
 		Title: "Change a page",
 		Description: "Change a page made in this chat (make_page's page number): edits (each find occurs once in its HTML and is replaced) or the whole new html. " +
 			"The changed page is a new page beside the old. " + rules,
@@ -136,7 +138,7 @@ func (m module) keep(ctx context.Context, c *tool.Call, title, html string, from
 	where, err := m.deliver(ctx, c, p.ID, title, doc, from)
 	switch {
 	case errors.Is(err, filestool.ErrNotDelivered):
-		where = delivered{text: "It stays in this chat (the person keeps the Copilot out of their files)."}
+		where = delivered{text: "It stays in this chat (the Copilot is kept out of their files)."}
 	case err != nil:
 		return tool.Result{}, err
 	default:
@@ -163,7 +165,7 @@ type delivered struct {
 // file its page was written to, while that file is as it was written;
 // anything else (a new page, the file changed or gone) as a new file.
 func (m module) deliver(ctx context.Context, c *tool.Call, id int64, title, doc string, from tool.Page) (delivered, error) {
-	if m.Files == nil || c.Settings[tool.PersonOff("files")] != "" {
+	if m.Files == nil || c.Off(tool.AreaFiles) {
 		return delivered{}, filestool.ErrNotDelivered
 	}
 	if from.File != 0 && from.FileETag != "" {

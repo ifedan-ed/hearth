@@ -16790,6 +16790,8 @@ export interface components {
             version: number;
         };
         Document: {
+            /** Format: int64 */
+            file?: number;
             name: string;
             text: string;
         };

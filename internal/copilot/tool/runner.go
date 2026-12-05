@@ -154,7 +154,7 @@ func (r *Runner) read(ctx context.Context, p Pending, lim Limiter) Outcome {
 	start := time.Now()
 	res, err := invoke(ctx, t, c, t.Run)
 	if err != nil {
-		o, result := r.failure(ctx, t, err)
+		o, result := r.failure(ctx, t, kept(c, err))
 		r.record(ctx, t, result, start, err)
 		return o
 	}
@@ -172,7 +172,7 @@ func (r *Runner) Propose(ctx context.Context, p Pending) (Proposal, *Outcome, er
 	if err == nil {
 		return prop, nil, nil
 	}
-	o, result := r.failure(ctx, p.Tool, err)
+	o, result := r.failure(ctx, p.Tool, kept(p.Call, err))
 	if result == resultError || result == resultCancelled {
 		r.record(ctx, p.Tool, result, start, err)
 		return Proposal{}, nil, err
@@ -208,7 +208,7 @@ func (r *Runner) Act(ctx context.Context, p Pending, lim Limiter) (Outcome, erro
 	start := time.Now()
 	res, err := invoke(ctx, p.Tool, p.Call, p.Tool.Run)
 	if err != nil {
-		o, result := r.failure(ctx, p.Tool, err)
+		o, result := r.failure(ctx, p.Tool, kept(p.Call, err))
 		r.record(ctx, p.Tool, result, start, err)
 		// A read that failed changed nothing: the model is told, as for
 		// any read. An action that failed may be half done.
@@ -259,6 +259,25 @@ func (r *Runner) done(ctx context.Context, t *Tool, res Result) Outcome {
 		}
 	}
 	return o
+}
+
+// kept words a refusal for what the person keeps the Copilot out of. A
+// call's reads of Files run as a person who cannot reach an area that
+// is switched off (files.User.Hiding), so a tool asking for something
+// there is told it is not found and refuses in its own words ("there is
+// no /Notebooks/Plan.md in your files"), which is not so. When the call
+// was refused and Files says it kept something from this call
+// (files.User.Kept: the area's name), the refusal names the switch
+// instead and nothing else. It is done here, once, so no tool has to
+// tell the two apart; a server failure stays what it is.
+func kept(c *Call, err error) error {
+	if _, refused := Refusal(err); !refused {
+		return err
+	}
+	if area := c.Person.Files.Kept(); area != "" {
+		return SwitchedOff(area)
+	}
+	return err
 }
 
 // failure is a failed call's outcome and how it is counted.

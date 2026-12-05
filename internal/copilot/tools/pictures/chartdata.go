@@ -59,6 +59,7 @@ var chartDataParams = `{"type":"object","properties":{"path":{"type":"string","d
 func (m module) chartData() *tool.Tool {
 	return &tool.Tool{
 		Name:  "chart_data",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Chart a table",
 		Description: "Draw a chart from a table in the person's files (CSV, TSV, or an Excel or OpenDocument spreadsheet's sheet): Hearth reads the numbers itself, so give columns, never values. " +
 			"Bar charts take categories in x; line, area and scatter charts numbers. Rows with the same x are combined (sum, mean; count for bars). " +
@@ -71,9 +72,6 @@ func (m module) chartData() *tool.Tool {
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
 			if c.Pictures == nil {
 				return tool.Result{}, tool.Refuse("this chat keeps no pictures")
-			}
-			if c.Settings[tool.PersonOff("files")] != "" {
-				return tool.Result{}, tool.Refuse("the person keeps the Copilot out of their files (Settings, Copilot)")
 			}
 			kind := c.Args.Str("type")
 			if !slices.Contains(dataCharts, kind) {

@@ -43,6 +43,17 @@ import (
 // importer reads.
 const Root = "Notebooks"
 
+// Holds says whether an entry of a storage is in the Notes area: a
+// person's notebooks folder itself or anything under it (notebooks,
+// sections, pages, and the pictures and files pasted into pages, which
+// sit beside them in _resources). It is the place, not the kind: a
+// notebook shared with someone lies in its owner's storage and is in
+// the area for both. What the Copilot leaves alone while a person keeps
+// it out of their notes (internal/copilot, keepOut).
+func Holds(storageKey, inner string) bool {
+	return strings.HasPrefix(storageKey, "home:") && (inner == Root || strings.HasPrefix(inner, Root+"/"))
+}
+
 // The refusals Notes gives besides the files system's own.
 var (
 	ErrNotFound    = fault.NotFound

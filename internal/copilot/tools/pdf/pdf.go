@@ -120,6 +120,7 @@ func shownValue(raw json.RawMessage) string {
 func (m module) readForm() *tool.Tool {
 	return &tool.Tool{
 		Name:  "read_pdf_form",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Read a PDF form",
 		Description: "List a PDF form's fields (path in the person's files): each field's name (what fill_pdf_form takes), kind, " +
 			"the text printed beside it, its options and its value now.",
@@ -173,6 +174,7 @@ func (m module) readForm() *tool.Tool {
 func (m module) fill() *tool.Tool {
 	return &tool.Tool{
 		Name:  "fill_pdf_form",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Fill in a PDF form",
 		Kind:  tool.Action,
 		Description: "Fill in fields of a PDF form of the person's (names from read_pdf_form): text for text fields, an option for choices and radio " +
@@ -365,6 +367,7 @@ type signer struct {
 func (m module) requestSignatures() *tool.Tool {
 	return &tool.Tool{
 		Name:  "request_signatures",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Send a PDF for signing",
 		Kind:  tool.Action,
 		Description: "Send a PDF of the person's for signing. signers: Hearth people by user name, others by name and email, in signing order. " +

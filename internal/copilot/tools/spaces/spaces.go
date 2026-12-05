@@ -46,6 +46,7 @@ func (m module) on() bool { return m.Spaces != nil }
 func (m module) search() *tool.Tool {
 	return &tool.Tool{
 		Name:        "search_spaces",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Part},
 		Title:       "Search spaces",
 		Description: "Search the team and communication spaces the person may read: pages (title and words), list items and library files. Returns numbered sources; pages have a space and page number for read_space_page.",
 		Params:      `{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`,
@@ -72,6 +73,12 @@ func (m module) search() *tool.Tool {
 				for _, h := range hits {
 					if len(lines) == maxSpaceHits {
 						break
+					}
+					// A library's files are files: left out while the person
+					// keeps the Copilot out of theirs. Pages and list items
+					// are under no switch.
+					if h.Kind == "file" && c.Off(tool.AreaFiles) {
+						continue
 					}
 					kind, ref := h.Kind, h.Link
 					extra := ""
@@ -113,6 +120,7 @@ func (m module) search() *tool.Tool {
 func (m module) read() *tool.Tool {
 	return &tool.Tool{
 		Name:        "read_space_page",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Never},
 		Title:       "Read a space page",
 		Description: "Read the words of one space page, by the space and page numbers a search gave.",
 		Params:      `{"type":"object","properties":{"space":{"type":"integer"},"page":{"type":"integer"}},"required":["space","page"]}`,

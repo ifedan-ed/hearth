@@ -113,7 +113,19 @@ See [Talk](talk.md).
   Reader voice" uses the voice you chose for the reader.
 - Uses: which parts of your account the Copilot may read: Mail, Files,
   "Calendar, contacts and tasks" and Notes. Switch one off and the
-  Copilot neither searches nor reads it.
+  Copilot neither searches nor reads it. Notes is your notebooks and
+  everything in them; Files is everything else in Files, with the
+  libraries of your spaces and your own tables. A file you attach to a
+  question yourself is still read in that chat, a long book too (one
+  from your notebooks only while Notes is on); other files, earlier
+  uploads to the Copilot among them, are not. An Office document open
+  beside the chat goes with your question only while the Copilot may
+  read its file. The editor's quick actions (AI Tools) send the
+  document's text when you ask for one, whatever the switches.
+  Switching one off changes what the Copilot reads from then on: its
+  earlier answers stay in their chats, and what you asked it to
+  remember stays in its memory, until you delete the chat or the
+  memory.
 - Draft replies to new mail: the Copilot writes a reply to each new
   message that needs one and leaves it in Drafts for you; nothing is
   sent. Shown while Mail is on.

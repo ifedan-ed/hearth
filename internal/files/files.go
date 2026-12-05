@@ -105,6 +105,9 @@ type User struct {
 	// item, at "/" (a public link's visitor, a federated server reading a
 	// share). Made only by ScopedUser.
 	scope *mount
+	// hide, when set, keeps a part of what the user can reach from them
+	// (Hiding, hiding.go).
+	hide *hiding
 }
 
 // Scoped says whether the user is a link's visitor or another server

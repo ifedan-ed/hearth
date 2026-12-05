@@ -120,9 +120,10 @@ func TestOfficeAITools(t *testing.T) {
 		t.Fatalf("a quick action was kept as a chat: %v", list)
 	}
 
-	// The chat beside the document.
+	// The chat beside the document, which names its file.
+	doc := upload(t, al, "/notes.docx", "x")
 	r = al.do("POST", "/api/v1/copilot/send", map[string]any{"chat": 0, "text": "What does it say?", "page": "Office: notes.docx",
-		"document": map[string]any{"name": "notes.docx", "text": "The trial enrolled 40 children."}})
+		"document": map[string]any{"file": doc, "name": "notes.docx", "text": "The trial enrolled 40 children."}})
 	if r.status != 200 {
 		t.Fatalf("chat: %d %s", r.status, r.raw)
 	}
@@ -131,9 +132,29 @@ func TestOfficeAITools(t *testing.T) {
 		t.Fatalf("the document is not in the chat's instructions:\n%s", sys)
 	}
 	big := strings.Repeat("a", copilot.MaxDocument+1)
-	if r := al.do("POST", "/api/v1/copilot/send", map[string]any{"chat": 0, "text": "x", "document": map[string]any{"name": "a", "text": big}}); r.status < 400 {
+	if r := al.do("POST", "/api/v1/copilot/send", map[string]any{"chat": 0, "text": "x", "document": map[string]any{"file": doc, "name": "a", "text": big}}); r.status < 400 {
 		t.Fatalf("an oversized document: %d", r.status)
 	}
+	// A document without its file (an editor page opened before the id
+	// was sent): with every switch on it is answered as before; with one
+	// off it cannot be checked, and the person is told to reload.
+	old := map[string]any{"chat": 0, "text": "What does it say?", "document": map[string]any{"name": "old.docx", "text": "The OCELOT count."}}
+	if r := al.do("POST", "/api/v1/copilot/send", old); r.status != 200 {
+		t.Fatalf("a document without its file, every switch on: %d %s", r.status, r.raw)
+	}
+	if sys := models.last()["messages"].([]any)[0].(map[string]any)["content"].(string); !strings.Contains(sys, "OCELOT") {
+		t.Fatalf("a document without its file, every switch on, not sent:\n%s", sys)
+	}
+	must(t, al.do("PUT", "/api/v1/me/copilot", map[string]any{"notes": false}), 200)
+	if r := al.do("POST", "/api/v1/copilot/send", old); r.status != 422 || r.code() != "reload" || !strings.Contains(string(r.raw), "Reload the page") {
+		t.Fatalf("a document without its file, Notes off: %d %s", r.status, r.raw)
+	}
+	// A file of 0 is no file: the same answer.
+	zero := map[string]any{"chat": 0, "text": "x", "document": map[string]any{"file": 0, "name": "old.docx", "text": "The OCELOT count."}}
+	if r := al.do("POST", "/api/v1/copilot/send", zero); r.status != 422 || r.code() != "reload" {
+		t.Fatalf("a document with file 0, Notes off: %d %s", r.status, r.raw)
+	}
+	must(t, al.do("PUT", "/api/v1/me/copilot", map[string]any{"notes": true}), 200)
 
 	// The add-ins the open request starts.
 	id := upload(t, al, "/a.docx", "a")

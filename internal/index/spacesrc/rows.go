@@ -19,8 +19,13 @@ import (
 // person's table).
 const KindRow = "row"
 
+// TableScopes begins the scope of every table that belongs to no space
+// (a person's own tables): what a search leaves out to leave them all
+// out (index.Query.Without).
+const TableScopes = "table:"
+
 // TableScope is the scope of a table that belongs to no space.
-func TableScope(tableID int64) string { return "table:" + strconv.FormatInt(tableID, 10) }
+func TableScope(tableID int64) string { return TableScopes + strconv.FormatInt(tableID, 10) }
 
 // RowsChanged implements tables.Hook. It runs on the path of the write
 // itself, so it only touches memory.

@@ -95,6 +95,7 @@ func Link(id string) string { return "/notes/p/" + id }
 func (m module) create() *tool.Tool {
 	return &tool.Tool{
 		Name:  "create_note_page",
+		Areas: tool.Areas{tool.AreaFiles: tool.Never, tool.AreaNotes: tool.Whole},
 		Title: "Write a note page",
 		Kind:  tool.Action,
 		Description: "Make a new page in one of the person's notebooks from Markdown. notebook and section are names; " +
@@ -190,6 +191,7 @@ func (m module) planCreate(ctx context.Context, c *tool.Call) (notesvc.Notebook,
 func (m module) appendTo() *tool.Tool {
 	return &tool.Tool{
 		Name:  "append_note_page",
+		Areas: tool.Areas{tool.AreaFiles: tool.Never, tool.AreaNotes: tool.Whole},
 		Title: "Add to a note page",
 		Kind:  tool.Action,
 		Description: "Add Markdown at the end of one of the person's note pages, named by its file's path (as search and read_file give it, " +

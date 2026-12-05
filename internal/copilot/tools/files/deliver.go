@@ -25,13 +25,13 @@ const DeliverFolder = "/Copilot"
 
 // ErrNotDelivered says the person keeps the Copilot out of their files:
 // the result stays in the chat. Callers say so; it is not a failure.
-var ErrNotDelivered = errors.New("the person keeps the Copilot out of their files")
+var ErrNotDelivered = errors.New("the Copilot is kept out of their files")
 
 // Deliver writes data as a new file named name (its extension kept,
 // a number added when taken) in folder ("" for DeliverFolder, made when
 // missing; a named folder must exist and take new files), as the person.
 func Deliver(ctx context.Context, fs *filesvc.Service, c *tool.Call, folder, name string, data []byte) (filesvc.Node, error) {
-	if fs == nil || c.Settings[tool.PersonOff("files")] != "" {
+	if fs == nil || c.Off(tool.AreaFiles) {
 		return filesvc.Node{}, ErrNotDelivered
 	}
 	u := c.Person.Files

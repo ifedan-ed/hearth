@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"strings"
 
@@ -28,19 +29,30 @@ type Attached struct {
 }
 
 // AttachFile copies a Hearth file into a blob of one of the person's
-// accounts.
+// accounts, read from Files as the person (the account is checked by
+// AttachRead, once).
 func (s *Service) AttachFile(ctx context.Context, u User, account int64, p string) (Attached, error) {
-	a, err := s.Account(ctx, u, account)
-	if err != nil {
-		return Attached{}, err
-	}
 	rc, node, err := s.files.Read(ctx, u.files(), p, 0, -1)
 	if err != nil {
 		return Attached{}, err
 	}
 	defer rc.Close()
+	return s.AttachRead(ctx, u, account, node, rc)
+}
+
+// AttachRead makes a file already opened by the caller (node, its bytes
+// in r) a blob of one of the person's accounts. For a caller that reads
+// Files as someone narrower than the person mail knows (the Copilot,
+// whose reads keep out what the person switched off: User carries no
+// such rule), so the file is read by the caller's own rule and only the
+// bytes come here.
+func (s *Service) AttachRead(ctx context.Context, u User, account int64, node files.Node, r io.Reader) (Attached, error) {
 	if node.IsDir {
 		return Attached{}, fault.New(400, "is_folder", "A folder cannot be attached; send it as a link")
+	}
+	a, err := s.Account(ctx, u, account)
+	if err != nil {
+		return Attached{}, err
 	}
 	mime := node.Mime
 	if mime == "" {
@@ -52,7 +64,7 @@ func (s *Service) AttachFile(ctx context.Context, u User, account int64, p strin
 		if err != nil {
 			return err
 		}
-		b, err := c.Upload(ctx, sess.MailAccount(), mime, rc)
+		b, err := c.Upload(ctx, sess.MailAccount(), mime, r)
 		out = Attached{Blob: b, Name: node.Name}
 		return err
 	})

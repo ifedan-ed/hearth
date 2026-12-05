@@ -147,6 +147,7 @@ func limitOf(a tool.Args, d int) int {
 func (m module) pubmedSearch() *tool.Tool {
 	return &tool.Tool{
 		Name:  "pubmed_search",
+		Areas: tool.Areas{tool.AreaFiles: tool.Never},
 		Title: "Search PubMed",
 		Description: "Search PubMed (its query syntax works: [ti], [au], [mh], AND, OR). Optional years, publication types " +
 			`("Review", "Systematic Review", "Meta-Analysis", "Randomized Controlled Trial", "Guideline"), free full text only, sort by date.`,
@@ -193,6 +194,7 @@ func (m module) pubmedSearch() *tool.Tool {
 func (m module) pubmedRead() *tool.Tool {
 	return &tool.Tool{
 		Name:        "pubmed_read",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Never},
 		Title:       "Read a paper",
 		Description: "Read a PubMed paper by PMID: its abstract, MeSH terms and, when it is open access in PMC, its full text.",
 		Params:      `{"type":"object","properties":{"pmid":{"type":"string"},"full_text":{"type":"boolean","description":"Also read the open full text (long)"}},"required":["pmid"]}`,
@@ -286,6 +288,7 @@ func initials(g string) string {
 func (m module) arxivSearch() *tool.Tool {
 	return &tool.Tool{
 		Name:        "arxiv_search",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Never},
 		Title:       "Search arXiv",
 		Description: "Search arXiv (physics, mathematics, computer science, quantitative biology and more). Returns numbered papers with abstracts.",
 		Params:      `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20}},"required":["query"]}`,
@@ -302,6 +305,7 @@ func (m module) arxivSearch() *tool.Tool {
 func (m module) preprintSearch() *tool.Tool {
 	return &tool.Tool{
 		Name:        "preprint_search",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Never},
 		Title:       "Search preprints",
 		Description: "Search preprint servers (medRxiv, bioRxiv, Research Square, SSRN and others, through Europe PMC). Returns numbered papers with abstracts.",
 		Params:      `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20}},"required":["query"]}`,
@@ -341,6 +345,7 @@ func (m module) papers(ctx context.Context, c *tool.Call, search func(context.Co
 func (m module) lookup() *tool.Tool {
 	return &tool.Tool{
 		Name:        "paper_lookup",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Never},
 		Title:       "Look up a paper",
 		Description: "Find one paper by its DOI, PMID, PMCID or arXiv number: its details and abstract.",
 		Params:      `{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}`,
@@ -443,6 +448,7 @@ func actor(p tool.Person) references.Actor {
 func (m module) searchLibrary() *tool.Tool {
 	return &tool.Tool{
 		Name:        "search_references",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Never},
 		Title:       "Search References",
 		Description: "Search the person's own References libraries (their papers and books) by words: title, authors, journal, year, DOI or PMID.",
 		Params:      `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":20}},"required":["query"]}`,
@@ -506,6 +512,7 @@ func citeRecord(ctx context.Context, c *tool.Call, f references.Found) (string, 
 func (m module) save() *tool.Tool {
 	return &tool.Tool{
 		Name:  "save_references",
+		Areas: tool.Areas{tool.AreaFiles: tool.Never},
 		Title: "Save to References",
 		Kind:  tool.Action,
 		Description: "Save papers to the person's References by their DOIs, PMIDs, PMCIDs or arXiv numbers (from a search). " +

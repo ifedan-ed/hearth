@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"hearth/internal/copilot/tool"
+	"hearth/internal/notes"
 )
 
 // system is the model's instructions for one turn: who it works for,
@@ -82,4 +83,34 @@ func names(n []string) string {
 		return n[0] + " is"
 	}
 	return strings.Join(n[:len(n)-1], ", ") + " and " + n[len(n)-1] + " are"
+}
+
+// The web app's words for where a person is in Files (web/src/modules:
+// files.ts "Files, folder /Projects", photos.ts "Files, the timeline").
+// No other app's line carries anything of the person's four areas: Mail,
+// Calendar and Notes name nothing, Deck and References give ids.
+const (
+	pageFiles  = "Files"
+	pageFolder = "Files, folder "
+)
+
+// pageFor is the "where they are" line a turn may be told (page, as the
+// client sent it), without what the person keeps the Copilot out of:
+// the line of a Files screen names a folder, so it is left out while
+// Files is off, and a folder in their notebooks while Notes is off (a
+// notebook's or a section's name). Two map lookups and a prefix: it
+// runs on every step.
+func pageFor(settings map[string]string, page string) string {
+	if !strings.HasPrefix(page, pageFiles) {
+		return page
+	}
+	if settings[tool.PersonOff(tool.AreaFiles)] != "" {
+		return ""
+	}
+	if settings[tool.PersonOff(tool.AreaNotes)] != "" {
+		if folder, ok := strings.CutPrefix(page, pageFolder); ok && notes.Holds("home:", strings.TrimPrefix(folder, "/")) {
+			return ""
+		}
+	}
+	return page
 }

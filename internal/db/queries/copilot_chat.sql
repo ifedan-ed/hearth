@@ -336,6 +336,13 @@ SELECT * FROM copilot_attachments WHERE user_id = $1 AND id = ANY(@ids::bigint[]
 -- name: ListCopilotAttachments :many
 SELECT * FROM copilot_attachments WHERE message_id = ANY(@messages::bigint[]) ORDER BY message_id, id;
 
+-- The files attached to any question of one chat of a person's: what the
+-- Copilot may still read in that chat while they keep it out of their
+-- files (internal/copilot, keepOut).
+-- name: CopilotChatFiles :many
+SELECT DISTINCT a.file_id FROM copilot_attachments a JOIN copilot_messages m ON m.id = a.message_id
+WHERE m.chat_id = @chat_id AND a.user_id = @user_id;
+
 -- name: GetCopilotRun :one
 SELECT * FROM copilot_runs WHERE id = $1;
 

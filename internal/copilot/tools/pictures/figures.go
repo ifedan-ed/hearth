@@ -82,6 +82,7 @@ func (m module) figureGuide() *tool.Tool {
 	enum, _ := json.Marshal(figureTypes)
 	return &tool.Tool{
 		Name:        "figure_guide",
+		Areas:       tool.Areas{tool.AreaFiles: tool.Never},
 		Title:       "Figure types",
 		Description: "The fields, rules and a worked example of one draw_figure type. Read it before drawing a type the first time.",
 		Params:      `{"type":"object","properties":{"type":{"type":"string","enum":` + string(enum) + `}},"required":["type"]}`,
@@ -106,6 +107,7 @@ func (m module) figureGuide() *tool.Tool {
 func (m module) draw() *tool.Tool {
 	return &tool.Tool{
 		Name:        figures.ToolName,
+		Areas:       tool.Areas{tool.AreaFiles: tool.Part},
 		Title:       "Draw a figure",
 		Description: figureDescription,
 		Params:      figureParams,
@@ -194,6 +196,7 @@ func (m module) render(ctx context.Context, c *tool.Call, raw []byte, kind strin
 func (m module) saveFigure() *tool.Tool {
 	return &tool.Tool{
 		Name:  "save_figure",
+		Areas: tool.Areas{tool.AreaFiles: tool.Whole},
 		Title: "Save a figure",
 		Kind:  tool.Action,
 		Description: "Save a figure drawn in this chat (draw_figure's picture number) into the person's files: as SVG (the default) or PNG, " +

@@ -50,6 +50,11 @@ type Query struct {
 	// Scopes narrows to these scopes among the person's areas (the Mail
 	// screen's chosen mailboxes, "mail:7"); empty: every area.
 	Scopes []string
+	// Without leaves out the person's areas whose scope begins with one
+	// of these ("table:": their own tables, which the Copilot keeps out
+	// of with Files off): taken out before any finder runs, so a page
+	// comes back as full as any other.
+	Without []string
 	// Limit is the most documents returned (1 to 50; 0 is 10).
 	Limit int
 	// Match chooses the finders: MatchBoth (the default), MatchWords or
@@ -292,12 +297,22 @@ func (s *Service) areas(ctx context.Context, v Viewer, q Query) ([]Area, error) 
 		for _, a := range as {
 			// Only narrowing: a scope named that is not among the
 			// person's areas matches nothing.
-			if len(q.Scopes) == 0 || slices.Contains(q.Scopes, a.Scope) {
+			if (len(q.Scopes) == 0 || slices.Contains(q.Scopes, a.Scope)) && !leftOut(a.Scope, q.Without) {
 				out = append(out, a)
 			}
 		}
 	}
 	return out, nil
+}
+
+// leftOut says whether a scope begins with one of the prefixes left out.
+func leftOut(scope string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(scope, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func wantsAny(have, want []string) bool {

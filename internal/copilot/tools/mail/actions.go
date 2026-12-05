@@ -88,14 +88,18 @@ func (m module) header(ctx context.Context, c *tool.Call, from mailapp.Sender, t
 			all = append(all, a.Email)
 		}
 	}
-	known, err := m.Mail.KnownSenders(ctx, c.Person.Mail, all)
-	if err != nil {
-		return nil, err
-	}
+	// Who is a stranger is read from the person's contacts: not while
+	// they keep the Copilot out of them (the card then has no such line).
 	var strangers []string
-	for _, e := range all {
-		if !known[strings.ToLower(e)] && !slices.Contains(strangers, e) {
-			strangers = append(strangers, e)
+	if !c.Off(tool.AreaCalendar) {
+		known, err := m.Mail.KnownSenders(ctx, c.Person.Mail, all)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range all {
+			if !known[strings.ToLower(e)] && !slices.Contains(strangers, e) {
+				strangers = append(strangers, e)
+			}
 		}
 	}
 	if len(strangers) > 0 {
@@ -158,6 +162,7 @@ func anyList(s []string) []any {
 func (m module) send() *tool.Tool {
 	return &tool.Tool{
 		Name:  "send_mail",
+		Areas: tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Part, tool.AreaCalendar: tool.Part},
 		Title: "Send a message",
 		Kind:  tool.Action,
 		Description: "Send a new message from the person's mailbox. Attachments are paths in their files. " +
@@ -203,7 +208,7 @@ func (m module) send() *tool.Tool {
 			to, cc, bcc, _ := recipients(c, true)
 			out := mailapp.Outgoing{To: to, Cc: cc, Bcc: bcc, Subject: c.Args.Str("subject"), Text: c.Args.Raw("body")}
 			for _, p := range c.Args.Strs("attachments") {
-				at, err := m.Mail.AttachFile(ctx, c.Person.Mail, acct, p)
+				at, err := m.attach(ctx, c, acct, p)
 				if err != nil {
 					return tool.Result{}, err
 				}
@@ -216,6 +221,20 @@ func (m module) send() *tool.Tool {
 			return tool.Result{Text: "Done: sent to " + addrs(to) + ".", Note: "sent", Link: Link(acct, id)}, nil
 		},
 	}
+}
+
+// attach makes one file a blob of the sending account, read through
+// Files as the call's person (c.Person.Files), who cannot reach what the
+// person keeps the Copilot out of: never through mail's own Files user
+// (mailapp.User carries no such rule), so the send keeps out of a hidden
+// file by itself, not only because Propose ran again before it.
+func (m module) attach(ctx context.Context, c *tool.Call, acct int64, p string) (mailapp.Attached, error) {
+	rc, n, err := m.Files.Read(ctx, c.Person.Files, p, 0, -1)
+	if err != nil {
+		return mailapp.Attached{}, err
+	}
+	defer rc.Close()
+	return m.Mail.AttachRead(ctx, c.Person.Mail, acct, n, rc)
 }
 
 // names are files' names, for the card.
@@ -284,6 +303,7 @@ func replyTo(o mailapp.Original, own map[string]bool, all bool) (to, cc []jmap.A
 func (m module) reply() *tool.Tool {
 	return &tool.Tool{
 		Name:  "reply_mail",
+		Areas: tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Never, tool.AreaCalendar: tool.Part},
 		Title: "Reply to a message",
 		Kind:  tool.Action,
 		Description: "Reply to a message of the person's (account and id from a search), threaded, with the original quoted below. " +
@@ -381,6 +401,7 @@ func forwarded(o mailapp.Original, z *time.Location) string {
 func (m module) forward() *tool.Tool {
 	return &tool.Tool{
 		Name:        "forward_mail",
+		Areas:       tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Never, tool.AreaCalendar: tool.Part},
 		Title:       "Forward a message",
 		Kind:        tool.Action,
 		Description: "Forward a message of the person's (account and id from a search) with its attachments, with their words above it.",
@@ -446,6 +467,7 @@ func (m module) organise() *tool.Tool {
 	ops := `"` + strings.Join(mailapp.SortOps, `","`) + `"`
 	return &tool.Tool{
 		Name:        "organise_mail",
+		Areas:       tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Never, tool.AreaCalendar: tool.Never},
 		Title:       "Sort messages",
 		Kind:        tool.Action,
 		Description: "Move, archive, trash, mark read or unread, or flag messages of one mailbox (ids from a search). folder: where move puts them.",
