@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -100,10 +101,15 @@ func (m module) run(ctx context.Context, c *tool.Call) (tool.Result, error) {
 	if k := c.Args.Str("kind"); k != "" {
 		q.Kinds = []string{k}
 	}
-	// The kinds the person keeps the Copilot out of (Settings, Copilot).
+	// The kinds the person (Settings, Copilot) or their organisation's
+	// policy (Administration, Security) keeps the Copilot out of.
+	asked, all := q.Kinds, m.Index.Kinds()
 	var ok bool
-	if q.Kinds, ok = allowedKinds(q.Kinds, c.Settings); !ok {
-		return tool.Result{}, tool.Refuse("the person keeps the Copilot out of their files and notes; do not search them")
+	if q.Kinds, ok = allowedKinds(asked, all, c.Settings); !ok {
+		if len(asked) == 0 {
+			asked = all
+		}
+		return tool.Result{}, tool.Refuse("the Copilot is kept out of " + offWords(asked, c.Settings) + "; do not search it")
 	}
 	var err error
 	if q.After, err = day(c.Args.Str("after"), c.Person.Location()); err != nil {
@@ -124,10 +130,17 @@ func (m module) run(ctx context.Context, c *tool.Call) (tool.Result, error) {
 	if err != nil {
 		return tool.Result{}, err
 	}
+	// Said with every answer, so "nothing found" is never taken for
+	// "nothing in their mail": it names the switch, never what is behind it.
+	left := leftOut(asked, all, c.Settings)
 	if len(res.Hits) == 0 {
-		return tool.Result{Text: "Nothing the person can read matches " + strconv.Quote(q.Text) + ".", Note: "nothing found"}, nil
+		return tool.Result{Text: "Nothing the person can read matches " + strconv.Quote(q.Text) + "." + left, Note: "nothing found"}, nil
 	}
 	var b strings.Builder
+	b.WriteString(strings.TrimPrefix(left, " "))
+	if left != "" {
+		b.WriteString("\n\n")
+	}
 	for _, h := range res.Hits {
 		detail := strings.TrimPrefix(filesvc.ShownPath(path.Dir(h.Path)), "/")
 		num, err := c.Sources.Number(ctx, citeKind(h.Kind), h.Cite, h.Title, h.Link, detail)
@@ -217,21 +230,92 @@ func clip(s string) string {
 	return s[:cut] + " …"
 }
 
-// allowedKinds narrows a search's kinds (none named: both) to those the
-// person lets the Copilot reach; false when none is left.
-func allowedKinds(kinds []string, settings map[string]string) ([]string, bool) {
-	area := map[string]string{"file": "files", "note": "notes"}
+// areaOf is the area of a person's Access switches (Settings, Copilot;
+// copilot.areaModules) each kind of the index belongs to. Calendar holds
+// events, tasks and contacts, as its switch is named ("Calendar, contacts
+// and tasks") and as it keeps the pim tools out.
+var areaOf = map[string]string{
+	"file": "files", "note": "notes", "mail": "mail",
+	"event": "calendar", "task": "calendar", "contact": "calendar",
+}
+
+// noSwitch are the kinds no switch covers: space pages and rows, which
+// are what spaces share. Every kind of the index is in areaOf or here
+// (Placed, asked by TestCopilotSearchKeepsAreasOut); one in neither, a source added later and
+// not yet placed, is left out as soon as any area is off, so a new kind
+// can never be the way round a switch.
+var noSwitch = map[string]bool{"page": true, "row": true}
+
+// allowedKinds narrows a search's kinds to those the person lets the
+// Copilot reach. kinds empty asks for all of them: nil is kept (the
+// query's own "all", which costs nothing to filter) while no area is
+// off, and becomes the index's kinds less the switched-off ones
+// otherwise. false when nothing is left.
+//
+// Before mail and the calendar joined the index (2026-11-28) only files
+// and notes were narrowed here, so a person who kept the Copilot out of
+// their mail still had it found by this tool; every area is narrowed now.
+func allowedKinds(kinds, all []string, settings map[string]string) ([]string, bool) {
+	anyOff := false
+	for _, a := range areaOf {
+		anyOff = anyOff || settings[tool.PersonOff(a)] != ""
+	}
+	off := func(k string) bool {
+		if a, ok := areaOf[k]; ok {
+			return settings[tool.PersonOff(a)] != ""
+		}
+		return anyOff && !noSwitch[k]
+	}
 	if len(kinds) == 0 {
-		if settings[tool.PersonOff("files")] == "" && settings[tool.PersonOff("notes")] == "" {
-			return nil, true // both: the query's own "all"
+		if !anyOff {
+			return nil, true
 		}
-		kinds = []string{"file", "note"}
+		kinds = all
 	}
-	var out []string
-	for _, k := range kinds {
-		if settings[tool.PersonOff(area[k])] == "" {
-			out = append(out, k)
-		}
-	}
+	out := slices.DeleteFunc(slices.Clone(kinds), off)
 	return out, len(out) > 0
+}
+
+// leftOut is the line a search's answer carries when an area the asked
+// kinds fall in (none asked: all of them) was not searched; "" when
+// everything asked was.
+func leftOut(asked, all []string, settings map[string]string) string {
+	if len(asked) == 0 {
+		asked = all
+	}
+	areas := offAreas(asked, settings)
+	if len(areas) == 0 {
+		return ""
+	}
+	return " (Not searched: their " + strings.Join(areas, " and ") + "; the Copilot is kept out of it. Say so rather than that nothing is there.)"
+}
+
+// Placed reports whether a kind of the index is under one of the Access
+// switches or named as under none. The suite's test asks it of every kind
+// the running index registers, so a source cannot be added undecided.
+func Placed(kind string) bool {
+	_, under := areaOf[kind]
+	return under || noSwitch[kind]
+}
+
+// offWords names, for the refusal, the areas the asked kinds fall in that
+// the person switched off ("their mail", "their files and notes").
+func offWords(kinds []string, settings map[string]string) string {
+	areas := offAreas(kinds, settings)
+	if len(areas) == 0 {
+		return "these things"
+	}
+	return "their " + strings.Join(areas, " and ")
+}
+
+// offAreas are the switched-off areas the kinds fall in, each once, in
+// the kinds' order.
+func offAreas(kinds []string, settings map[string]string) []string {
+	var areas []string
+	for _, k := range kinds {
+		if a := areaOf[k]; a != "" && settings[tool.PersonOff(a)] != "" && !slices.Contains(areas, a) {
+			areas = append(areas, a)
+		}
+	}
+	return areas
 }

@@ -597,7 +597,11 @@ func (c *turnConfig) Pictures(on *bool) {
 
 // areaModules are the tool modules each of a person's Access switches
 // keeps the Copilot out of (tool.Off). The content index's search is
-// narrowed instead (tool.PersonOff), as it holds both files and notes.
+// narrowed instead (tool.PersonOff): it holds every area's kinds (files,
+// notes, mail, events, tasks, contacts) and the spaces' pages, which no
+// switch covers, so it leaves out the areas switched off
+// (internal/copilot/tools/index, allowedKinds) and is withdrawn only
+// when all four are off (turnSettings).
 var areaModules = map[string][]string{
 	"mail":     {"mail", "mail_actions"},
 	"files":    {"files", "file_actions", "pdf_actions", "documents"},
@@ -681,7 +685,6 @@ func (s *Service) turnSettings(ctx context.Context, p Person, key string, chatID
 	for _, area := range pol.OffAreas {
 		use[area] = false
 	}
-	row.UseFiles, row.UseNotes = use["files"], use["notes"]
 	// Drafted replies read the person's mail: only while mail is theirs
 	// to use, under the policy too.
 	c.draftReplies = c.draftReplies && use["mail"]
@@ -694,8 +697,11 @@ func (s *Service) turnSettings(ctx context.Context, p Person, key string, chatID
 			c.tools[tool.Off(m)] = "off"
 		}
 	}
-	if !row.UseFiles && !row.UseNotes {
-		c.tools[tool.Off("index")] = "off" // nothing left for it to search
+	// With every area off the index's search is withdrawn too: a person
+	// who switched everything off expects no search of their things; the
+	// spaces keep their own search (search_spaces).
+	if !use["mail"] && !use["files"] && !use["calendar"] && !use["notes"] {
+		c.tools[tool.Off("index")] = "off"
 	}
 	limits, err := limitsOf(store.AiSetting{ToolLimits: row.ToolLimits})
 	if err != nil {
