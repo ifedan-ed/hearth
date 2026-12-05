@@ -180,9 +180,12 @@ and keep them current.
    with permission to edit the zone's DNS.
 3. Select the domain, and under DNS publishing choose the account.
 
-To go back to adding records by hand, choose Manual. To remove an
-account, first set every domain that uses it to Manual, then select its
-Remove button.
+To go back to adding records by hand, choose Manual. Nothing is deleted
+at the provider and mail keeps flowing: the domain's page lists the
+records the server published under Kept by hand, and they are yours to
+keep or change. To remove an account, first set every domain that uses
+it to Manual, then select its Remove button. An account is not removed
+while a removed domain's records are still being taken out through it.
 
 > Note: The token is kept on the mail server only. Hearth never shows it
 > again; to change it, remove the account and connect it again.
@@ -192,7 +195,25 @@ own console.
 
 To stop the server taking mail for a domain, turn off Enabled. To remove
 a domain, first delete its mailboxes, group mailboxes and mailing lists,
-then select Remove domain.
+then select Remove domain. The question lists what happens to its DNS
+records:
+
+- Removed from DNS: the domain publishes automatically, and the records
+  the server published are taken out of the zone after the domain is
+  gone. Only those values are removed; anything else at the same names
+  stays, and so does a record someone changed since.
+- Left in DNS: the domain's DNS is manual, so every record stays. Delete
+  them at your provider if you no longer need them.
+
+If the records change while the question is open (a publish finishes),
+removing is refused and the question shows them as they are now. A mail
+server that keeps no list of what it published only asks whether to
+remove the domain; nothing it published is removed.
+
+If the provider refuses the removal (a revoked token, for example), the
+domain is listed under DNS removals with the reason and the records left
+in the zone. Select Try again once the provider takes the account again,
+or select Dismiss and delete the records by hand.
 
 ### Managing mailboxes
 

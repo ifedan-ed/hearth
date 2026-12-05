@@ -16,6 +16,7 @@
 # socat sidecar in its network namespace that forwards to Hearth, so both
 # servers know each other by the same names.
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 id=$$

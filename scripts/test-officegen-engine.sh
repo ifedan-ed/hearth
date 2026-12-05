@@ -7,6 +7,7 @@
 #
 #   scripts/test-officegen-engine.sh
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 out=$PWD/.work/officegen-engine
 rm -rf "$out"

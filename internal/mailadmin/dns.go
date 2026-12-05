@@ -94,7 +94,10 @@ func (s *Service) AddDNSProvider(ctx context.Context, actor audit.Actor, in NewD
 }
 
 // RemoveDNSProvider removes a provider account from the mail server. One
-// a domain still publishes through is the server's refusal (in use).
+// a domain still publishes through is the server's refusal (in use); one
+// a removed domain's records are still being taken out through is
+// refused here (the server would let it go, and the removal would then
+// fail with every record left in the zone).
 func (s *Service) RemoveDNSProvider(ctx context.Context, actor audit.Actor, id string) error {
 	c, err := s.client()
 	if err != nil {
@@ -103,6 +106,13 @@ func (s *Service) RemoveDNSProvider(ctx context.Context, actor audit.Actor, id s
 	p, err := s.dnsProvider(ctx, id)
 	if err != nil {
 		return err
+	}
+	tasks, err := s.dnsTasks(ctx, c)
+	if err != nil {
+		return err
+	}
+	if removingThrough(tasks, id) {
+		return errProviderRemoving
 	}
 	if err := c.Call(ctx, "x:DnsServer/set", map[string]any{"destroy": []string{id}}, nil); err != nil {
 		return s.refusal(ctx, err)

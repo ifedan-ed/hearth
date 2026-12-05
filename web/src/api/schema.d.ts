@@ -995,6 +995,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/mail/dns-removals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Put away a failed removal, its records left in the zone */
+        delete: operations["admin-mail-dns-removal-dismiss"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/dns-removals/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a failed removal of a removed domain's DNS records again */
+        post: operations["admin-mail-dns-removal-retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/mail/domains": {
         parameters: {
             query?: never;
@@ -16273,6 +16307,14 @@ export interface components {
             kind: string;
             name: string;
         };
+        DNSRemoval: {
+            domain: string;
+            id: string;
+            left: components["schemas"]["HostedRecord"][];
+            reason?: string;
+            /** @enum {string} */
+            state: "pending" | "failed";
+        };
         DavAccountCreateOutputBody: {
             /** @description The DAV root, absolute: the public origin and /remote.php/dav/ */
             davUrl: string;
@@ -17568,6 +17610,7 @@ export interface components {
             console: boolean;
             dnsKinds: string[];
             dnsProviders: components["schemas"]["DNSProvider"][];
+            dnsRemovals: components["schemas"]["DNSRemoval"][];
             domains: components["schemas"]["HostedDomain"][];
         };
         HostedRecord: {
@@ -17576,7 +17619,11 @@ export interface components {
             value: string;
         };
         HostedRecords: {
+            confirm?: string;
+            published: components["schemas"]["HostedRecord"][];
             records: components["schemas"]["HostedRecord"][];
+            removedWithDomain: boolean;
+            tracksPublished: boolean;
             zone: string;
         };
         HubMark: {
@@ -26567,6 +26614,64 @@ export interface operations {
             };
         };
     };
+    "admin-mail-dns-removal-dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-dns-removal-retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "admin-mail-overview": {
         parameters: {
             query?: never;
@@ -26631,7 +26736,9 @@ export interface operations {
     };
     "admin-mail-domain-remove": {
         parameters: {
-            query?: never;
+            query?: {
+                confirm?: string;
+            };
             header?: never;
             path: {
                 id: string;

@@ -40,6 +40,7 @@
 # its reason is a reviewed exception: the run prints what broke, names
 # the declaration and passes.
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 : "${TEST_DATABASE_URL:?a throwaway Postgres superuser (scripts/test.sh --expand-contract starts one)}"

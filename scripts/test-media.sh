@@ -8,6 +8,7 @@
 #   scripts/test-media.sh            everything in internal/{preview,scan,mail,config}
 #   scripts/test-media.sh -run Scan  anything `go test` takes
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 

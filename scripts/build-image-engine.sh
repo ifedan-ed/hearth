@@ -8,6 +8,7 @@
 #
 #   scripts/build-image-engine.sh
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 out=imageops/bin
 rm -rf "$out"

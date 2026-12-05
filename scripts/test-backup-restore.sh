@@ -15,6 +15,7 @@
 # Everything is in throwaway containers with unique names on a network of
 # their own, and in .work/bkr.<pid> on disk, removed on exit.
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 image=${1:?usage: scripts/test-backup-restore.sh IMAGE}
 id=$$

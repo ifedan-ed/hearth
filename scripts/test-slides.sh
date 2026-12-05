@@ -17,6 +17,7 @@
 # Throwaway containers named for this run's process id, no network for
 # Hearth Office, removed afterwards by exact name. Needs pdftotext.
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 what=slides

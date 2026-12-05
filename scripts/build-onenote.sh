@@ -9,6 +9,7 @@
 #
 #   scripts/build-onenote.sh
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 out=internal/notes/importer/onenote/wasm
 tmp=$(mktemp -d .onenote-build.XXXXXX)

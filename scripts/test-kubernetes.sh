@@ -12,6 +12,7 @@
 # last pod. kind, kubectl and helm are pinned and checksum-checked. Heavy
 # steps go through /usr/local/bin/loadwait.
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 
 KIND_VERSION=v0.33.0

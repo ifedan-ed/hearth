@@ -2,11 +2,15 @@
 // with its state (on or off, DKIM, DNS publishing), the DNS records it
 // needs, switching it off and on, and removing an empty one; and the DNS
 // provider accounts the server publishes records through, with which of
-// them (or none) publishes each domain's. The mail
+// them (or none) publishes each domain's. The records the server published
+// itself are named where they matter: kept by hand after a switch to
+// manual, and at a removal (removed from the zone, or left there). A
+// removed domain's records that could not be removed are listed with the
+// reason until they are tried again or put away. The mail
 // server's own console, for everything else, opens from a button here
 // with the admin's Hearth sign-in: no second one.
 import { useId, useState } from 'react'
-import { api, type Schemas } from '../../../api/client'
+import { api, ApiError, type Schemas } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { Icon } from '../../../ui/icons'
 import { ask, Badge, Button, Copy, Dialog, Empty, ErrorText, Field, IconButton, Loading, Switch, toast, useAction } from '../../../ui/ui'
@@ -60,6 +64,7 @@ export function Domains({ overview, reload }: { overview: Overview; reload: () =
           ))}
         </ul>
       )}
+      {(overview.dnsRemovals ?? []).length > 0 && <DnsRemovals removals={overview.dnsRemovals ?? []} reload={reload} />}
       {overview.connected && <DnsProviders overview={overview} reload={reload} />}
       {overview.console && (
         <>
@@ -87,14 +92,20 @@ function PublishBadge({ d }: { d: Domain }) {
 function DomainDialog({ domain, providers, onClose, onChanged }: {
   domain: Domain | null; providers: Provider[]; onClose: () => void; onChanged: (gone: boolean) => Promise<void>
 }) {
-  const records = useData(async () => (domain ? api<Schemas['HostedRecords']>('GET', `/admin/mail/domains/${domain.id}/records`) : null), [domain?.id])
+  // Read again when the domain's DNS publishing changes: the published
+  // records and what removing the domain would do to them follow it.
+  const records = useData(async () => (domain ? api<Schemas['HostedRecords']>('GET', `/admin/mail/domains/${domain.id}/records`) : null),
+    [domain?.id, domain?.dns, domain?.dnsProvider])
+  // The removal's question, with the records as the server has them now.
+  const [removing, setRemoving] = useState<Schemas['HostedRecords'] | null>(null)
   const [enabled, setEnabled] = useState<boolean | null>(null)
   const dnsId = useId()
   const act = useAction(async (fn: () => Promise<void>) => fn())
   if (!domain) return <Dialog open={false} title="" onClose={onClose}>{null}</Dialog>
   const on = enabled ?? domain.enabled
   const publisher = domain.dnsProvider ?? ''
-  const close = () => { setEnabled(null); act.setError(null); onClose() }
+  const close = () => { setEnabled(null); setRemoving(null); act.setError(null); onClose() }
+  const kept = domain.dns === 'manual' ? records.data?.published ?? [] : []
   return (
     <Dialog open title={domain.name} onClose={close} wide page="back">
       <div className="stack">
@@ -127,6 +138,12 @@ function DomainDialog({ domain, providers, onClose, onChanged }: {
           {domain.publishError && <><dt>Error</dt><dd>{domain.publishError}</dd></>}
         </dl>
         <ErrorText error={act.error} />
+        {kept.length > 0 && (
+          <section aria-label="Kept by hand" className="stack">
+            <h3 className="mailadm-h3">Kept by hand</h3>
+            <RecordRows records={kept} />
+          </section>
+        )}
         <section aria-label="DNS records" className="stack">
           <div className="mailadm-section-head">
             <h3>DNS records</h3>
@@ -146,15 +163,126 @@ function DomainDialog({ domain, providers, onClose, onChanged }: {
         {!domain.hearth && (
           <div className="danger-zone">
             <Button kind="danger" icon="trash" busy={act.busy} onClick={() => void act.run(async () => {
-              if (!(await ask(`Remove ${domain.name} from the mail server?`, 'Remove domain'))) return
-              await api('DELETE', `/admin/mail/domains/${domain.id}`)
-              toast('Domain removed')
-              await onChanged(true)
+              // A server that keeps no list of what it published: the
+              // plain question. Its records are asked for only if the
+              // dialog has not read them yet, and a failure there is no
+              // reason to stop a removal.
+              const known = records.data ?? await api<Schemas['HostedRecords']>('GET', `/admin/mail/domains/${domain.id}/records`).catch(() => null)
+              if (!known?.tracksPublished) {
+                if (!(await ask(`Remove ${domain.name} from the mail server?`, 'Remove domain'))) return
+                await api('DELETE', `/admin/mail/domains/${domain.id}`)
+                toast('Domain removed')
+                await onChanged(true)
+                return
+              }
+              setRemoving(await api<Schemas['HostedRecords']>('GET', `/admin/mail/domains/${domain.id}/records`))
             })}>Remove domain</Button>
           </div>
         )}
       </div>
+      <RemoveDomain name={domain.name} records={removing} onCancel={() => setRemoving(null)} onRemove={async () => {
+        // Sent back: what the question showed. Changed since (a publish
+        // landed): the question shows the records as they are now.
+        try {
+          await api('DELETE', `/admin/mail/domains/${domain.id}?confirm=${encodeURIComponent(removing?.confirm ?? '')}`)
+        } catch (e) {
+          if (!(e instanceof ApiError) || e.code !== 'mail_dns_records_changed') throw e
+          // The domain's state changed too (its DNS publishing): the
+          // list and this dialog follow it.
+          setRemoving(await api<Schemas['HostedRecords']>('GET', `/admin/mail/domains/${domain.id}/records`))
+          await onChanged(false)
+          return
+        }
+        setRemoving(null)
+        toast('Domain removed')
+        await onChanged(true)
+      }} />
     </Dialog>
+  )
+}
+
+// RemoveDomain asks before a domain goes, on a server that keeps the list
+// of what it published, naming what happens to those records: removed
+// from the zone (automatic DNS) or left there, the admin's to delete.
+function RemoveDomain({ name, records, onCancel, onRemove }: {
+  name: string; records: Schemas['HostedRecords'] | null; onCancel: () => void; onRemove: () => Promise<void>
+}) {
+  const remove = useAction(onRemove)
+  const listed = records?.published ?? []
+  const cancel = () => { remove.setError(null); onCancel() }
+  return (
+    <Dialog open={records !== null} title="Remove domain" onClose={cancel}>
+      <div className="stack">
+        <p>{`Remove ${name} from the mail server?`}</p>
+        {listed.length > 0 && (
+          <section aria-label={records?.removedWithDomain ? 'Removed from DNS' : 'Left in DNS'} className="stack">
+            <h3 className="mailadm-h3">{records?.removedWithDomain ? 'Removed from DNS' : 'Left in DNS'}</h3>
+            <RecordRows records={listed} />
+          </section>
+        )}
+        <ErrorText error={remove.error} />
+        <div className="actions">
+          <Button onClick={cancel}>Cancel</Button>
+          <Button kind="danger" busy={remove.busy} onClick={() => void remove.run()}>Remove domain</Button>
+        </div>
+      </div>
+    </Dialog>
+  )
+}
+
+/** Records as a short list: the type, the name, the value under them. */
+function RecordRows({ records }: { records: Schemas['HostedRecord'][] }) {
+  return (
+    <ul className="mailadm-rows">
+      {records.map((r, i) => (
+        <li key={i}>
+          <div className="mailadm-record-head"><Badge>{r.type}</Badge><span className="mailadm-record-name">{r.name}</span></div>
+          <code>{r.value}</code>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+type Removal = Schemas['DNSRemoval']
+
+// DnsRemovals are removed domains whose published records are still in
+// their zones: being removed (pending), or left by a removal that gave up
+// (failed), with the reason and the records, to run again (after the
+// provider's token is fixed) or put away (the records then stay, for the
+// admin to delete by hand).
+function DnsRemovals({ removals, reload }: { removals: Removal[]; reload: () => Promise<void> }) {
+  const act = useAction(async (fn: () => Promise<void>) => { await fn(); await reload() })
+  return (
+    <section aria-label="DNS removals" className="stack">
+      <div className="mailadm-section-head"><h3>DNS removals</h3></div>
+      <ul className="mailadm-removals">
+        {removals.map((r) => (
+          <li key={r.id} className="stack">
+            <div className="mailadm-removal-head">
+              <span className="list-title">{r.domain}</span>
+              {r.state === 'failed' ? <Badge tone="warn">Failed</Badge> : <Badge>Pending</Badge>}
+            </div>
+            {r.reason && <span className="muted">{r.reason}</span>}
+            {r.state === 'failed' && (
+              <>
+                <RecordRows records={r.left ?? []} />
+                <div className="mailadm-removal-actions">
+                  <Button icon="refresh" disabled={act.busy} onClick={() => void act.run(async () => {
+                    await api('POST', `/admin/mail/dns-removals/${r.id}/retry`)
+                  })}>Try again</Button>
+                  <Button disabled={act.busy} onClick={() => void act.run(async () => {
+                    if (!(await ask(`Leave ${r.domain}'s records in DNS?`, 'Dismiss', false))) return
+                    await api('DELETE', `/admin/mail/dns-removals/${r.id}`)
+                  })}>Dismiss</Button>
+                </div>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      <ErrorText error={act.error} />
+    </section>
   )
 }
 

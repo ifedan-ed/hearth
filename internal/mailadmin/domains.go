@@ -30,6 +30,9 @@ type HostedOverview struct {
 	// here. Both ride here: the page asks once.
 	DNSProviders []DNSProvider `json:"dnsProviders"`
 	DNSKinds     []string      `json:"dnsKinds"`
+	// DNSRemovals: removed domains whose published records are being
+	// taken out of their zones, or were left there (dnsremoval.go).
+	DNSRemovals []DNSRemoval `json:"dnsRemovals"`
 }
 
 // HostedDomain is one domain the mail server hosts, as the admin needs it day
@@ -67,10 +70,27 @@ type HostedRecord struct {
 }
 
 // HostedRecords are a domain's DNS records: each one, and the whole zone file
-// for pasting into a DNS provider that takes one.
+// for pasting into a DNS provider that takes one; and the records the
+// server itself put in the zone through a DNS provider.
 type HostedRecords struct {
 	Records []HostedRecord `json:"records"`
 	Zone    string         `json:"zone"`
+	// Published: the records the server published itself (Hearth Mail's
+	// publishedRecords). With manual DNS they stay in the zone, the
+	// admin's to keep.
+	Published []HostedRecord `json:"published"`
+	// RemovedWithDomain: removing the domain takes Published out of the
+	// zone (automatic DNS and something published). Otherwise removing it
+	// leaves every record where it is.
+	RemovedWithDomain bool `json:"removedWithDomain"`
+	// TracksPublished: the mail server keeps the list of what it
+	// published (Hearth Mail). Without it there is no list to show and
+	// removing a domain asks only the plain question.
+	TracksPublished bool `json:"tracksPublished"`
+	// Confirm names what removing the domain does to its records now
+	// (dnsremoval.go confirmation); the removal sends it back and is
+	// refused if that changed in between. Empty without TracksPublished.
+	Confirm string `json:"confirm,omitempty"`
 }
 
 // domainJSON is x:Domain as read here.
@@ -88,20 +108,25 @@ type domainJSON struct {
 }
 
 // taskJSON is an x:Task of type DnsManagement: the domain it publishes
-// and where it stands.
+// and where it stands. A removal (after its domain went) also names the
+// domain, its provider account and the records still in the zone.
 type taskJSON struct {
+	ID       string `json:"id"`
 	DomainID string `json:"domainId"`
 	Status   struct {
 		Type   string `json:"@type"`
 		Reason string `json:"failureReason"`
 	} `json:"status"`
+	DomainName    string                   `json:"domainName"`
+	DNSServerID   string                   `json:"dnsServerId"`
+	RemoveRecords map[string]publishedJSON `json:"removeRecords"`
 }
 
 // Overview reads the domains with their DKIM keys and DNS publishing in
 // one request to the server (domains, signatures, the key's account, and
 // the publishing tasks waiting and failed).
 func (s *Service) Overview(ctx context.Context) (HostedOverview, error) {
-	out := HostedOverview{Connected: s.d.Client != nil, Console: s.d.Console, Domains: []HostedDomain{}, DNSProviders: []DNSProvider{}, DNSKinds: dnsKinds}
+	out := HostedOverview{Connected: s.d.Client != nil, Console: s.d.Console, Domains: []HostedDomain{}, DNSProviders: []DNSProvider{}, DNSKinds: dnsKinds, DNSRemovals: []DNSRemoval{}}
 	c, err := s.client()
 	if err != nil {
 		return out, nil
@@ -147,6 +172,7 @@ func (s *Service) Overview(ctx context.Context) (HostedOverview, error) {
 		}
 	}
 	out.DNSProviders = providersOf(servers.List)
+	out.DNSRemovals = removalsOf(failed.List, tasks.List)
 	signing := map[string]int{}
 	for _, k := range keys.List {
 		if k.Stage == "active" {
@@ -472,7 +498,14 @@ var errDomainNotEmpty = fault.Conflict("mail_domain_not_empty", "Remove the doma
 // and no list on it. Its DKIM keys belong to it and go first; anything
 // else still naming it (an alias on another domain's mailbox) is the
 // server's refusal.
-func (s *Service) RemoveDomain(ctx context.Context, actor audit.Actor, id string) error {
+//
+// On a mail server that keeps the list of the records it published,
+// confirm is what the admin was shown (HostedRecords.Confirm): the
+// domain's DNS is read again just before it goes, and the removal is
+// refused with the records as they are now if that changed, or if records
+// would be removed and nothing was confirmed. What it removed or left is
+// in the audit log.
+func (s *Service) RemoveDomain(ctx context.Context, actor audit.Actor, id, confirm string) error {
 	c, err := s.client()
 	if err != nil {
 		return err
@@ -513,6 +546,13 @@ func (s *Service) RemoveDomain(ctx context.Context, actor audit.Actor, id string
 			return errDomainNotEmpty
 		}
 	}
+	dns, err := s.domainDNS(ctx, c, id)
+	if err != nil {
+		return err
+	}
+	if err := dns.confirmed(confirm); err != nil {
+		return err
+	}
 	calls := []mailprov.Invocation{}
 	if len(keys.IDs) > 0 {
 		calls = append(calls, mailprov.Invocation{Method: "x:DkimSignature/set", ID: "k", Args: map[string]any{"destroy": keys.IDs}})
@@ -521,28 +561,23 @@ func (s *Service) RemoveDomain(ctx context.Context, actor audit.Actor, id string
 	if _, err := c.Batch(ctx, calls...); err != nil {
 		return s.refusal(ctx, err)
 	}
-	return s.record(ctx, actor, "domain.remove", d.Name, nil)
+	return s.record(ctx, actor, "domain.remove", d.Name, dns.auditDetails())
 }
 
 // DomainRecords are the DNS records the server says the domain needs (its
-// dnsZoneFile: MX, SPF, DKIM keys, DMARC, the service records).
+// dnsZoneFile: MX, SPF, DKIM keys, DMARC, the service records), and the
+// ones it published itself (publishedRecords) with what removing the
+// domain does to them.
 func (s *Service) DomainRecords(ctx context.Context, id string) (HostedRecords, error) {
 	c, err := s.client()
 	if err != nil {
 		return HostedRecords{}, err
 	}
-	var r struct {
-		List []struct {
-			Zone string `json:"dnsZoneFile"`
-		}
+	d, err := s.domainDNS(ctx, c, id)
+	if err != nil {
+		return HostedRecords{}, err
 	}
-	if err := c.Call(ctx, "x:Domain/get", map[string]any{"ids": []string{id}, "properties": []string{"dnsZoneFile"}}, &r); err != nil {
-		return HostedRecords{}, s.refusal(ctx, err)
-	}
-	if len(r.List) != 1 {
-		return HostedRecords{}, errNotFound
-	}
-	return HostedRecords{Records: ParseZone(r.List[0].Zone), Zone: r.List[0].Zone}, nil
+	return d.records(), nil
 }
 
 // ParseZone reads the records of a BIND zone file as the mail server

@@ -11,6 +11,7 @@
 #   scripts/test-clients.sh            litmus and nextcloudcmd
 #   SKIP_LITMUS=1 scripts/test-clients.sh
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 

@@ -21,6 +21,7 @@
 # RESUME=<its work folder> FROM=<step> runs the steps from FROM again
 # against it (with a fresh build of Hearth), to look into a failure.
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 id=$$

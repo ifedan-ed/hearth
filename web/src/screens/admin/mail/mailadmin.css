@@ -41,3 +41,17 @@
 
 .mailadm-use { margin: 0; font-size: var(--font-size-300); }
 .mailadm-provider { flex-wrap: wrap; }
+
+/* Published records named at a removal, after a switch to manual and on
+   a removal that failed: type and name over the value, no copy buttons. */
+.mailadm-h3 { margin: 0; font-size: var(--font-size-400); font-weight: 600; }
+.mailadm-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mailadm-rows li { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mailadm-rows code { font-family: var(--font-mono); font-size: var(--font-size-200); color: var(--muted); overflow-wrap: anywhere; }
+
+/* Removed domains' records still in DNS: one block each. */
+.mailadm-removals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.mailadm-removals > li { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; min-width: 0; }
+.mailadm-removal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.mailadm-removal-head .list-title { overflow-wrap: anywhere; min-width: 0; }
+.mailadm-removal-actions { display: flex; flex-wrap: wrap; gap: 8px; }

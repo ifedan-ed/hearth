@@ -47,7 +47,7 @@ type Deps struct {
 	// through Hearth (MAIL_CONSOLE_*; internal/mailconsole): the page
 	// shows its button.
 	Console bool
-	Log        *slog.Logger
+	Log     *slog.Logger
 }
 
 // Service administers the mail server for Administration, Mailboxes.

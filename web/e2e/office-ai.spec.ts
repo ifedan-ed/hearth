@@ -384,6 +384,10 @@ test('Highlight code, QR Code Generator and Date picker open and call nothing ou
   await page.waitForTimeout(2000)
   await shot(page, info, 'office-ai-highlightcode')
   await ed.locator('.asc-window button, .modal-dlg button, button', { hasText: /^\s*Cancel\s*$/ }).last().click()
+  // The editor's modal mask stays over the page for a moment after the
+  // dialog closes (200 to 400 ms on the x86 test machine): a right-click
+  // then lands on the mask and opens no menu, so wait for it to go.
+  await expect(ed.locator('.modals-mask:visible')).toHaveCount(0)
   await page.keyboard.press('Control+End')
   await page.keyboard.press('Shift+Home')
   // QR codes: a background add-in with its own entry in the right-click

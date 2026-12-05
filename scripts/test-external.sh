@@ -9,6 +9,7 @@
 #   scripts/test-external.sh -run Contract   anything `go test` takes
 #   NO_NEXTCLOUD=1 scripts/test-external.sh  skip the heavy Nextcloud server
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 

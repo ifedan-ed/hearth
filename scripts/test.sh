@@ -26,6 +26,7 @@
 #                                   `the test runner go-test WORKTREE --fidelity`
 #                                   (AGENTS.md, "Running tests on the test machine").
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 [ "${1:-}" = --fidelity ] && { shift; exec scripts/test-pdf-fidelity.sh "$@"; }

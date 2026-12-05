@@ -88,7 +88,13 @@ func queueLikeLive(t *testing.T, pool *pgxpool.Pool) {
 // 15 s) give the right figures without one sequential scan of jobs. Seen
 // on live before: both read the whole table, 70,000 finished rows for 90
 // open ones, 39,000 times each in eight days. The scans are counted by
-// Postgres itself, in the transaction's own statistics.
+// Postgres itself, as the difference across the two reads in one
+// transaction: pg_stat_xact_user_tables also holds what earlier
+// transactions on the same pooled connection did and the backend has not
+// yet sent to the statistics (it sends them when idle, at most once a
+// second), such as the migrations' and earlier tests' reads of jobs.
+// Inside one transaction nothing is sent, so the difference is exactly
+// these two statements' scans.
 func TestLaneReadsSkipFinishedJobs(t *testing.T) {
 	pool := testenv.Postgres(t)
 	ctx := context.Background()
@@ -99,6 +105,15 @@ func TestLaneReadsSkipFinishedJobs(t *testing.T) {
 	}
 	defer tx.Rollback(ctx)
 	q := store.New(tx)
+	seqScans := func() int64 {
+		t.Helper()
+		var n int64
+		if err := tx.QueryRow(ctx, `SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relname = 'jobs'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := seqScans()
 
 	counts, err := q.LaneCounts(ctx)
 	if err != nil {
@@ -128,11 +143,10 @@ func TestLaneReadsSkipFinishedJobs(t *testing.T) {
 		t.Errorf("LaneBacklog = %s; want %s", strings.Join(got, "; "), want)
 	}
 
-	var seq int64
-	if err := tx.QueryRow(ctx, `SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relname = 'jobs'`).Scan(&seq); err != nil {
-		t.Fatal(err)
+	if before > 0 {
+		t.Logf("%d scans of jobs carried over from earlier work on this connection (not counted)", before)
 	}
-	if seq != 0 {
+	if seq := seqScans() - before; seq != 0 {
 		t.Errorf("LaneCounts and LaneBacklog read the whole jobs table %d times; each state has a partial index to go through", seq)
 	}
 }

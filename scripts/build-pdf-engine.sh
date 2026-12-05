@@ -10,6 +10,7 @@
 #
 #   scripts/build-pdf-engine.sh
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 out=pdf/bin
 . scripts/lib/pdf-engine-git.sh

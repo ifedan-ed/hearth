@@ -17,6 +17,7 @@
 #
 # Exit status 0 when every check passed.
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 

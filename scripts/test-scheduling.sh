@@ -8,6 +8,7 @@
 #   scripts/test-scheduling.sh             the mail-catcher tests
 #   scripts/test-scheduling.sh -run Round  anything `go test` takes
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 mp=hearth-test-mailpit-sched-$$
 trap 'docker rm -f "$mp" >/dev/null 2>&1 || true' EXIT

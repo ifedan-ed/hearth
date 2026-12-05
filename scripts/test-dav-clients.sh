@@ -13,6 +13,7 @@
 # Nextcloud one. Needs TEST_DATABASE_URL and TEST_VALKEY_URL (scripts/test.sh
 # --keep) or starts its own.
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 port=${DAV_PORT:-$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')}
 nc=false

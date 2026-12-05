@@ -28,6 +28,7 @@
 # checked against their SHA-256 (internal/pdfops/fidelity/corpus.json).
 # A heavy run: it waits for room (loadwait).
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 

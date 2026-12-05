@@ -568,7 +568,13 @@ mailbox.
   there too: connect a DNS provider account (Cloudflare and the other
   providers the mail server reaches with one API token) and choose, per
   domain, that account or Manual. The token is sent to the mail server
-  once; Hearth does not store it, read it back, log it or audit it. The
+  once; Hearth does not store it, read it back, log it or audit it.
+  Removing a domain with automatic DNS takes the records the mail server
+  published for it out of the zone, and only those (the confirmation
+  lists them); with Manual every record stays, and the domain's page
+  lists the ones the server published as kept by hand. A removal the
+  provider refuses is listed with the reason and the records left in
+  the zone, to try again or dismiss. The
   mail server's own console opens
   from a button there with the admin's Hearth sign-in and no second one
   ("Hearth Mail's admin console", below).

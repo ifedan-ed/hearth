@@ -11,6 +11,7 @@
 #   scripts/test-pdf-detect.sh              the whole corpus
 #   scripts/test-pdf-detect.sh --out DIR    where detect-report.md goes (default .work/detect)
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 out=$PWD/.work/detect

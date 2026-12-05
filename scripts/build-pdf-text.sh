@@ -8,6 +8,7 @@
 #
 #   scripts/build-pdf-text.sh
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 out=web/src/screens/pdf/textedit/pkg
 . scripts/lib/pdf-engine-git.sh

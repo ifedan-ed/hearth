@@ -28,6 +28,13 @@ type mailDomainAddInput struct {
 
 type mailDomainOutput struct{ Body mailadmin.HostedDomain }
 
+type mailDomainRemoveInput struct {
+	ID string `path:"id" maxLength:"64"`
+	// Confirm: what the admin was shown about the domain's DNS records
+	// (HostedRecords.confirm); refused when that changed since.
+	Confirm string `query:"confirm" maxLength:"128"`
+}
+
 type mailDomainEnableInput struct {
 	ID   string `path:"id" maxLength:"64"`
 	Body struct {
@@ -144,9 +151,22 @@ func (s *Server) registerMailAdmin() {
 		func(ctx context.Context, in *mailDomainPath) (*empty, error) {
 			return &empty{}, m.RemoveDNSProvider(ctx, actor(principal(ctx)), in.ID)
 		})
-	register(s, op("admin-mail-domain-remove", http.MethodDelete, "/admin/mail/domains/{id}", "Remove an empty domain"), AdminFresh,
+	// Removed domains' published records: a failed removal run again, or
+	// put away with its records left in the zone.
+	// A retry makes nothing: 204, not the 201 of the page's other POSTs.
+	retry := op("admin-mail-dns-removal-retry", http.MethodPost, "/admin/mail/dns-removals/{id}/retry", "Run a failed removal of a removed domain's DNS records again")
+	retry.DefaultStatus = http.StatusNoContent
+	register(s, retry, AdminFresh,
 		func(ctx context.Context, in *mailDomainPath) (*empty, error) {
-			return &empty{}, m.RemoveDomain(ctx, actor(principal(ctx)), in.ID)
+			return &empty{}, m.RetryDNSRemoval(ctx, actor(principal(ctx)), in.ID)
+		})
+	register(s, op("admin-mail-dns-removal-dismiss", http.MethodDelete, "/admin/mail/dns-removals/{id}", "Put away a failed removal, its records left in the zone"), AdminFresh,
+		func(ctx context.Context, in *mailDomainPath) (*empty, error) {
+			return &empty{}, m.DismissDNSRemoval(ctx, actor(principal(ctx)), in.ID)
+		})
+	register(s, op("admin-mail-domain-remove", http.MethodDelete, "/admin/mail/domains/{id}", "Remove an empty domain"), AdminFresh,
+		func(ctx context.Context, in *mailDomainRemoveInput) (*empty, error) {
+			return &empty{}, m.RemoveDomain(ctx, actor(principal(ctx)), in.ID, in.Confirm)
 		})
 	register(s, op("admin-mail-domain-records", http.MethodGet, "/admin/mail/domains/{id}/records", "The DNS records a domain needs"), Admin,
 		func(ctx context.Context, in *mailDomainPath) (*mailRecordsOutput, error) {

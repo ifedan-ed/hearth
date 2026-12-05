@@ -133,7 +133,8 @@ mkdir -p "$root"
 dir=$(mktemp -d "$root/server.XXXXXX")
 mkdir -p "$dir/etc" "$dir/data" && chmod 777 "$dir/etc" "$dir/data"
 boot=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
-fail() { echo "mail-server.sh: $*" >&2; docker logs "$name" 2>&1 | tail -20 >&2; docker rm -f "$name" "$name-console" "$name-gate" "$name-dns" >/dev/null 2>&1; rm -rf "$dir"; exit 1; }
+nsname=
+fail() { echo "mail-server.sh: $*" >&2; docker logs "$name" 2>&1 | tail -20 >&2; docker rm -f "$name" "$name-console" "$name-gate" ${nsname:+"$nsname"} >/dev/null 2>&1; rm -rf "$dir"; exit 1; }
 
 # MAIL_TEST_BIND: the address to serve on (default 127.0.0.1). The speed
 # comparison uses the Docker bridge's address, so a Nextcloud in a
@@ -300,6 +301,25 @@ if [ -n "${MAIL_TEST_QDRANT:-}" ]; then
   for _ in $(seq 1 60); do curl -sf -o /dev/null "http://127.0.0.1:$qp/readyz" && break; sleep 0.5; done
   containers="$containers $name-qd"
   echo "export MAIL_TEST_QDRANT_URL=http://127.0.0.1:$qp MAIL_TEST_QDRANT_KEY_FILE=$dir/qdrant-key"
+fi
+# With a Hearth Mail image, a throwaway DNS server too
+# (scripts/mailtest/dns.sh), for the tests of the DNS records the mail
+# server publishes and removes: only Hearth Mail keeps the list of what it
+# published. MAIL_TEST_DNS_SERVER is its address for the mail server,
+# MAIL_TEST_DNS_QUERY for the tests (TCP), MAIL_TEST_DNS_ZONES its zones,
+# MAIL_TEST_DNS_CONTAINER its container (tests change a zone with nsupdate
+# there, as someone at the provider would).
+# (The image, internetsystemsconsortium/bind9:9.20, is named here too: the
+# test machines are given this server's copy of the images named here.)
+if [ -n "$hearthmail" ]; then
+  # A name of its own: PIDs repeat between the test machines' job
+  # containers, and a name taken by another run's container (left or
+  # running) would stop this one, or, removed first, stop that run.
+  nsname=$name-dns-$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  ns=$("$(dirname "$0")/mailtest/dns.sh" "$nsname" "$dir" "$bind") || fail "the DNS server did not start"
+  eval "$ns"
+  containers="$containers $nsname"
+  echo "export MAIL_TEST_DNS_SERVER=$DNS_SERVER MAIL_TEST_DNS_QUERY=$DNS_QUERY MAIL_TEST_DNS_KEY_NAME=$DNS_KEY_NAME MAIL_TEST_DNS_KEY=$DNS_KEY MAIL_TEST_DNS_ZONES='$DNS_ZONES' MAIL_TEST_DNS_CONTAINER=$nsname"
 fi
 echo "export MAIL_TEST_CONTAINER='$containers' MAIL_TEST_DIR=$dir"
 # Where the server was told Hearth's channel is, for the test that serves it.

@@ -12,6 +12,7 @@
 #
 #   scripts/test-passwords.sh
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 bwimage=hearth-test-bw:2026.10.1
 vwimage=$(sed -n 's/^FROM //p' deploy/vaultwarden/Dockerfile)

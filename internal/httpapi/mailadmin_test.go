@@ -89,6 +89,16 @@ func TestMailAdmin(t *testing.T) {
 	if mx := findBy(recs.body["records"], "type", "MX"); mx == nil || mx["name"] != dom || !strings.Contains(recs.body["zone"].(string), dom+". IN MX") {
 		t.Fatalf("records: %s", recs.raw)
 	}
+	// The list of published records: a server that keeps one (Hearth Mail
+	// since dns-publish) has an empty one for a new domain and a
+	// confirmation for its removal; a server without the feature has
+	// neither, and removing a domain there asks no confirmation of records
+	// (dnsremoval.go).
+	tracks := recs.body["tracksPublished"] == true
+	if len(recs.body["published"].([]any)) != 0 || recs.body["removedWithDomain"] != false || (recs.body["confirm"] != nil) != tracks {
+		t.Fatalf("published records: %s", recs.raw)
+	}
+	t.Logf("the server keeps the list of what it published: %v", tracks)
 
 	// A mailbox: made, refused twice, then quota and aliases.
 	base := "/api/v1/admin/mail/domains/" + domID

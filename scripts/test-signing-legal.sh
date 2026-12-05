@@ -21,6 +21,7 @@
 #
 #   /usr/local/bin/loadwait scripts/test-signing-legal.sh
 set -euo pipefail
+. "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 root=$PWD
 work=$(mktemp -d "$root/.signing-legal.XXXXXX")
