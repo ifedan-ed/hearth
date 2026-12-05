@@ -481,26 +481,40 @@ exec` that writes a file must write it under `/tmp` or a mounted folder.
 
 ## Installing on Kubernetes
 
-A Helm chart is in `deploy/kubernetes/hearth`. Pods keep nothing of their
-own: sessions and live events are in Valkey, metadata in Postgres and
-files in S3 (`STORAGE=s3`). You provide Postgres, Valkey and the bucket.
+A Helm chart is in `deploy/kubernetes/hearth`, with its own README.
+Pods keep nothing of their own: sessions and live events are in Valkey,
+metadata in Postgres and files in S3 (`STORAGE=s3`). You provide
+Postgres, Valkey, the bucket and any companion you use (Qdrant, the model
+proxy, the mail server, the Office engine, ClamAV and the others), each
+referenced by its address.
 
 ```sh
 helm install hearth deploy/kubernetes/hearth -f my-values.yaml
 ```
 
+- Hearth runs as two Deployments: web answers people (behind the
+  Service, the ingress and an autoscaler) and jobs does the background
+  work (indexing, text recognition, imports, backups).
 - Migrations run in a Job before each install or upgrade; the pods start
   with `MIGRATE_ON_START=false`.
 - Postgres's `max_connections` must cover every pod's pool during a
-  rolling update: (most replicas + 2) x (`DATABASE_MAX_CONNS` + 5) + 5.
-  The chart sets `DATABASE_MAX_CONNS` to 10, so six pods need 125.
-- `SYNC_LINEAGE_DIR` needs a ReadWriteMany volume of your own
-  (`syncLineage.claimName`), shared by every pod and the migration Job
-  and kept out of backups.
-- Plain settings go under `config`, secret ones in a Secret
-  (`secrets.existingSecret`); the master key and the S3 secret key are
-  mounted as files.
+  rolling update: (most web pods + 1 + jobs pods + 1) x
+  (`DATABASE_MAX_CONNS` + 5) + 5. With six web pods, one jobs pod and
+  `DATABASE_MAX_CONNS` 10 that is 140.
+- `SYNC_LINEAGE_DIR` needs a volume of your own
+  (`syncLineage.claimName`), mounted by every web pod and kept out of
+  backups: ReadWriteMany when web pods run on several nodes.
+- Plain settings go under `config` (or `web.config` and `jobs.config`
+  for one role). Secret ones come from Secrets: variables under
+  `secrets.env`, and every `*_FILE` setting under `secrets.files`,
+  mounted as files. `examples/full.yaml` in the chart sets them all.
 - The ingress is set up for nginx with buffering off and no body limit.
+- Each pod keeps its temporary files on a volume of its own
+  (`SCRATCH_DIR`), made and removed with the pod, so the cluster needs a
+  StorageClass that provisions volumes on demand.
+- Office's shared themes, the apps' downloads, a shared Typst package
+  mirror and the backup of Passwords are not available in a cluster yet;
+  the chart's README lists what each means.
 
 > Warning: Do not put pgbouncer in transaction mode in front of Hearth.
 > It holds advisory locks and listens for notifications on its own

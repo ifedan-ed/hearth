@@ -1,0 +1,175 @@
+# Every companion switched on, every secret file Hearth reads mounted:
+# the chart's README.md explains each. CI renders this file (helm lint,
+# helm template, kubeconform) and checks every *_FILE setting of
+# internal/config is mounted here (scripts/ci/chart-check.sh).
+# Addresses are examples: the companions are yours, in this cluster
+# (namespace hearth-companions here) or outside it.
+#
+#   helm install hearth deploy/kubernetes/hearth -f examples/full.yaml
+
+image:
+  repository: registry.example.com/hearth
+  tag: "0123456789abcdef0123456789abcdef01234567"
+  pullPolicy: IfNotPresent
+
+publicURL: https://hearth.example.com
+
+config:
+  STORAGE: s3
+  S3_ENDPOINT: s3.example.com
+  S3_BUCKET: hearth
+  S3_USE_SSL: "true"
+  S3_PATH_STYLE: "true"
+  TRUSTED_PROXIES: 10.42.0.0/16
+  LOG_LEVEL: info
+  SHUTDOWN_SECONDS: "60"
+  DATABASE_MAX_CONNS: "10"
+  # The engines in the image (as values.yaml).
+  FFMPEG_PATH: /usr/local/bin/ffmpeg
+  PDF_ENGINE: /usr/local/bin/hearth-pdf
+  PDF_MODELS_DIR: /usr/local/share/hearth-pdf/models
+  PDF_FONTS_DIR: /usr/local/share/typst/fonts
+  PDF_TSA_URL: http://timestamp.digicert.com
+  OCR_HELPER: /usr/local/bin/hearth-ocr
+  OCR_MODELS_DIR: /usr/local/share/hearth-ocr/models
+  IMAGE_ENGINE: /usr/local/bin/hearth-image
+  TYPST_ENGINE: /usr/local/bin/typst
+  TYPST_FONTS: /usr/local/share/typst/fonts
+  TYPST_PACKAGES: /data/typst-packages
+  TYPST_PACKAGES_URL: https://packages.typst.org
+  TYPST_SHARED_FONTS: /data/typst-packages/fonts
+  BACKUP_RESTIC: /usr/local/bin/restic
+  BACKUP_WORK_DIR: /data/backup-work
+  IMMICH_CACHE_DIR: /data/immich-cache
+  # Background work's night window.
+  JOBS_NIGHT_HOURS: "01:00-07:00"
+  JOBS_TIME_ZONE: Europe/Berlin
+  # The virus scan on upload (clamd).
+  CLAMAV_ADDRESS: clamav.hearth-companions.svc:3310
+  CLAMAV_TIMEOUT_SECONDS: "300"
+  CLAMAV_RETRY_SECONDS: "60"
+  # Search by meaning: Qdrant and the model proxy.
+  QDRANT_URL: http://qdrant.hearth-companions.svc:6333
+  LITELLM_URL: http://litellm.hearth-companions.svc:4000
+  # Mail Hearth sends (invitations, shares, reminders).
+  MAIL_SMTP_HOST: smtp.example.com
+  MAIL_SMTP_PORT: "587"
+  MAIL_SMTP_TLS: starttls
+  MAIL_SMTP_USERNAME: noreply@example.com
+  MAIL_FROM: noreply@example.com
+  MAIL_FROM_NAME: Hearth
+  # People's mailboxes on Hearth Mail (JMAP over https, IMAP 993), the
+  # OAuth client Hearth Mail's admin registered, and new members'
+  # mailboxes through its management API.
+  MAIL_OAUTH_CLIENTS: https://mail.example.com=hearth-example
+  MAIL_LINK_THRESHOLD_MB: "10"
+  MAIL_PROVISION_URL: https://mail.example.com
+  # Google and Microsoft mailboxes through their own OAuth apps.
+  MAIL_GOOGLE_CLIENT_ID: 0000-example.apps.googleusercontent.com
+  MAIL_MICROSOFT_CLIENT_ID: 00000000-0000-0000-0000-000000000000
+  # Spelling and grammar in Office, and the reader's Look up.
+  LANGUAGETOOL_URL: http://languagetool.hearth-companions.svc:8010
+  LIBRETRANSLATE_URL: http://libretranslate.hearth-companions.svc:5000
+  # Passwords: Vaultwarden.
+  VAULTWARDEN_URL: http://vaultwarden.hearth-companions.svc
+  VAULTWARDEN_EMAIL_DOMAIN: vault.example.com
+  VAULTWARDEN_PUBLIC_URL: https://vault.example.com
+  # Talk, and its calls through LiveKit (outside the chart: README.md).
+  TALK: "true"
+  TALK_SEALED_COPY_DEFAULT: "true"
+  CALLS_LIVEKIT_URL: wss://calls.example.com
+  CALLS_LIVEKIT_API_URL: https://calls.example.com
+  CALLS_LIVEKIT_KEY: hearth-calls
+  # Push to the phone apps.
+  PUSH_APNS_KEY_ID: ABCDE12345
+  PUSH_APNS_TEAM_ID: FGHIJ67890
+  PUSH_APNS_TOPIC: com.example.hearth
+  PUSH_APNS_VOIP_TOPIC: com.example.hearth.talk.voip
+  # PubMed, PMC and Crossref for References and the Copilot.
+  NCBI_EMAIL: postmaster@example.com
+  CROSSREF_MAILTO: postmaster@example.com
+  # The error tracker's environment (the DSNs are secrets below).
+  ERROR_REPORTS_ENVIRONMENT: production
+
+secrets:
+  create: false
+  existingSecret: hearth
+  env:
+    DATABASE_URL: {}
+    VALKEY_URL: {}
+    S3_ACCESS_KEY: {}
+    # Office: the key the engine presents to Hearth's assistant gateway,
+    # and the engine's JWT secret Hearth signs conversions with.
+    OFFICE_ENGINE_KEY: {secret: hearth-office, key: engine-key}
+    OFFICE_JWT_SECRET: {secret: hearth-office, key: jwt-secret}
+    CALLS_LIVEKIT_SECRET: {secret: hearth-calls, key: api-secret}
+    GIPHY_API_KEY: {}
+    ERROR_REPORTS_SERVER_DSN: {}
+    ERROR_REPORTS_WEB_DSN: {roles: [web]}
+  files:
+    MASTER_KEY_FILE: {key: master.key}
+    S3_SECRET_KEY_FILE: {key: s3-secret-key}
+    QDRANT_API_KEY_FILE: {key: qdrant-key}
+    LITELLM_KEY_FILE: {key: litellm-key}
+    MAIL_SMTP_PASSWORD_FILE: {key: smtp-password}
+    MAIL_PROVISION_TOKEN_FILE: {key: mail-provision-key}
+    MAIL_GOOGLE_CLIENT_SECRET_FILE: {key: google-client-secret}
+    MAIL_MICROSOFT_CLIENT_SECRET_FILE: {key: microsoft-client-secret}
+    VAULTWARDEN_ADMIN_TOKEN_FILE: {key: vaultwarden-admin-token}
+    NCBI_API_KEY_FILE: {key: ncbi-api-key}
+    # Kept in Secrets of their own.
+    PUSH_APNS_KEY_FILE: {secret: hearth-push, key: apns-key.p8}
+    PUSH_FCM_SERVICE_ACCOUNT_FILE: {secret: hearth-push, key: fcm-service-account.json}
+    # The profile signer's shared secret: web alone talks to the signer.
+    SIGNER_SECRET_FILE: {secret: hearth-signer, key: signer-secret, roles: [web]}
+    # The key Hearth Mail's calls to Hearth carry (the mail channel).
+    MAIL_SERVICE_KEY_FILE: {key: mail-service-key, roles: [web]}
+    # The key Hearth signs the mail console's sign-in with.
+    MAIL_CONSOLE_SIGNING_KEY_FILE: {key: mail-console-key.pem, roles: [web]}
+
+syncLineage:
+  claimName: hearth-lineage
+
+# Hearth Mail calls Hearth on the mail channel, from its own namespace.
+mailChannel:
+  enabled: true
+  port: 8081
+  from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: hearth-mail
+
+web:
+  config:
+    SIGNER_URL: http://signer.hearth-companions.svc:8090
+    # Hearth Mail's admin console, signed in through Hearth (web serves
+    # the gate): all three settings or none.
+    MAIL_CONSOLE_URL: https://mail-admin.example.com
+    MAIL_CONSOLE_ACCOUNT: admin@example.com
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPU: 70
+
+jobs:
+  replicas: 2
+
+ingress:
+  enabled: true
+  className: nginx
+  tlsSecret: hearth-tls
+
+networkPolicy:
+  enabled: true
+  # The Office engine fetches documents from Hearth over WOPI.
+  extraIngressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: hearth-companions
+      podSelector:
+        matchLabels:
+          app: office
+
+serviceMonitor:
+  enabled: true

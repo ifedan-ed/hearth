@@ -4483,24 +4483,35 @@ Vaultwarden's folder is mounted into Hearth read-only for its part.
 ## Kubernetes
 
 The live server runs on Docker Compose; Hearth also runs on Kubernetes with
-the Helm chart in deploy/kubernetes/hearth. Pods keep nothing of their
+the Helm chart in deploy/kubernetes/hearth (its README.md has the values,
+the companions and the known limitations). Pods keep nothing of their
 own: sessions, locks and live events are in Valkey, metadata in Postgres,
-files in S3 (`STORAGE=s3`). Postgres, Valkey and the S3 store are yours to
-provide.
+files in S3 (`STORAGE=s3`). Postgres, Valkey, the S3 store and the
+companions (Qdrant, LiteLLM, Hearth Mail, the Office engine, ClamAV,
+LanguageTool, the profile signer, Vaultwarden, LiveKit) are yours to
+provide, referenced by address.
 
 ```
 helm install hearth deploy/kubernetes/hearth -f my-values.yaml
 ```
 
+- Two Deployments of the one image, as on Compose: web (`HEARTH_ROLE=web`,
+  behind the Service, the Ingress and an HPA) and jobs (`HEARTH_ROLE=jobs`,
+  every background job, sized like Compose's hearth-jobs: 6Gi). A
+  PodDisruptionBudget per role; an optional ServiceMonitor over both.
+- Settings: `config` for both roles, `web.config` and `jobs.config` for
+  one; secret variables in `secrets.env` and every `*_FILE` setting in
+  `secrets.files`, from one or more Secrets. deploy/kubernetes/hearth/
+  examples/full.yaml sets every companion and every secret file.
 - Connections: Postgres's max_connections must cover every pod's pool
-  at once, during a rolling update too: (maxReplicas + 2) x
-  (DATABASE_MAX_CONNS + 5) + 5. The chart sets DATABASE_MAX_CONNS to 10
-  (half of it is the most file changes a pod runs at once), so its six
-  pods need 125. Use deploy/postgres/postgresql.conf as the starting
-  point for your Postgres's settings, with max_connections raised to
-  that, and load pg_stat_statements. Do not put pgbouncer in transaction
-  mode in front of Hearth: its session advisory locks and LISTENs need
-  their own server connections (README, "Database").
+  at once, during a rolling update too: (web maxReplicas + 1 + jobs
+  replicas + 1) x (DATABASE_MAX_CONNS + 5) + 5. With the chart's six web
+  pods, one jobs pod and DATABASE_MAX_CONNS 10 that is 140, so 150. Use
+  deploy/postgres/postgresql.conf as the starting point for your
+  Postgres's settings, with max_connections raised to that, and load
+  pg_stat_statements. Do not put pgbouncer in transaction mode in front of
+  Hearth: its session advisory locks and LISTENs need their own server
+  connections (README, "Database").
 - Migrations run in a Job before each install or upgrade (`hearth
   migrate`, which needs only Postgres); the pods start with
   MIGRATE_ON_START=false. The Job runs while the previous release's pods
@@ -4510,20 +4521,37 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
   first.
 - On SIGTERM a pod reports itself not ready, ends its event streams (the
   browsers reconnect to another pod) and gives requests in flight
-  SHUTDOWN_SECONDS to finish.
-- The chart has the Deployment (non-root, read-only root file system, no
-  capabilities), Service, Ingress (nginx, set up for the event stream and
-  large uploads), HPA, PodDisruptionBudget, NetworkPolicy and an optional
-  ServiceMonitor. Plain settings go in `config`, secret ones in a Secret
-  (`secrets.existingSecret`), with the master key and the S3 secret key
-  mounted as files.
-- The sync restore guard needs a ReadWriteMany PersistentVolumeClaim of
-  your own (`syncLineage.claimName`), shared by every pod and the
-  migration Job and kept out of your backups (SYNC_LINEAGE_DIR).
-- scripts/test-kubernetes.sh installs it on a throwaway kind cluster and
-  checks sessions across pods, the event stream through a rolling restart,
-  a request finishing on a pod being deleted, the HPA and the
-  PodDisruptionBudget, then removes the cluster.
+  SHUTDOWN_SECONDS to finish; the grace period covers that and the
+  shutdown's own waits after it (71 s for web, 64 s for jobs by default).
+- Non-root, read-only root file system, no capabilities. Temporary
+  files go to a scratch volume of each pod's own (`SCRATCH_DIR`, a
+  generic ephemeral volume: full, a write fails rather than the pod being
+  evicted); /tmp, the backup's work folder, the Typst mirror and the
+  Immich picker's cache are emptyDirs.
+- The grace period follows each role's own SHUTDOWN_SECONDS and the
+  server's stop budget (internal/stopping), which CI holds the chart to.
+- The ConfigMap is an ordinary release resource (a rollback restores
+  it); the migration Job carries its own settings.
+- Hearth Mail's channel (`mailChannel`): web listens on its pod address,
+  reachable only by the mail server's pods.
+- The sync restore guard needs a PersistentVolumeClaim of your own
+  (`syncLineage.claimName`), mounted by every web pod and kept out of your
+  backups (SYNC_LINEAGE_DIR): ReadWriteMany when web pods run on several
+  nodes. A cluster alternative without a shared volume is coming.
+- Not yet for clusters: Office's shared themes and fonts, the native apps'
+  builds, a Typst mirror shared by the pods and Vaultwarden's folder for
+  the backup (the chart's README, "Known limitations").
+- CI renders the chart on every GitHub run (scripts/ci/chart-check.sh:
+  helm lint, kubeconform, and a check that both roles exist, every
+  `*_FILE` setting internal/config reads is mounted and each role's grace
+  covers internal/stopping's budget).
+- scripts/test-kubernetes.sh installs it on any cluster (`KUBECONFIG`,
+  `HEARTH_IMAGE` loaded there, for example a one-node k3s) with two web
+  pods and one jobs pod, and checks sign-in and sessions across pods, an
+  upload and a download, requests reaching both pods, an upload and a
+  download through a rolling restart, the event stream reconnecting, a
+  request finishing on a pod being deleted, the HPA and the
+  PodDisruptionBudget, then removes what it installed.
 
 ## Documents
 
