@@ -302,9 +302,17 @@ func TestFirstPassInPages(t *testing.T) {
 	r.eventually("every message indexed", func() bool {
 		return r.one(`SELECT count(*) FROM index_docs WHERE scope = 'mail:11' AND state = 'ready'`) == n
 	})
-	t.Logf("%d messages listed and indexed in %v", n, time.Since(start).Round(time.Millisecond))
+	gets := int(a.gets.Load())
+	t.Logf("%d messages listed and indexed in %v; %d Email/get", n, time.Since(start).Round(time.Millisecond), gets)
 	if got := r.one(`SELECT total FROM mail_index_accounts WHERE account_id = 11 AND backfill_done`); got != n {
 		t.Fatalf("total %d, want %d", got, n)
+	}
+	// Read in batches (batch.go), the index's second read of each answered
+	// from them: one at a time it was 2n+1 requests (615 here), all
+	// against the person's limit at the mail server. The bound allows a
+	// batch per job running at once (the lane runs two) and the state.
+	if limit := 2*((n+readBatch-1)/readBatch) + 4; gets > limit {
+		t.Fatalf("%d Email/get for %d messages; at most %d", gets, n, limit)
 	}
 }
 
