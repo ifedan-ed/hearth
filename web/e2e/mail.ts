@@ -105,6 +105,7 @@ export function message(o: { from: string, fromName?: string, to: string, subjec
 
 /** Connect test mailboxes to a Hearth person through the API (fast path for tests past the first). */
 export async function connect(baseURL: string, login: string, pw: string, list: Box[]) {
+  following(login)
   const a = await api(baseURL, login, pw)
   const ids: number[] = []
   for (const b of list) {
@@ -116,17 +117,46 @@ export async function connect(baseURL: string, login: string, pw: string, list: 
 }
 
 /**
- * Frees a test mailbox's address for a new Hearth person: an address
- * belongs to one person, and every project of a run (desktop, phone, the
- * WebKit lanes) shares the server and the three mailboxes, so the person
- * an earlier project made with it is deleted first. Deleting also ends
- * the mailbox following that person kept (internal/mailapp watch.go).
+ * The people a test connected to the shared test mailboxes, by test.
+ * Hearth follows every connected mailbox for good (internal/mailapp
+ * watch.go: push, checks, the index), so a person left behind after
+ * their test keeps asking about the same three mailboxes. In a real
+ * setup a mailbox has one Hearth person; here every test of every
+ * project added one more, each change then cost the server a check per
+ * person, and by the WebKit lanes test1 sat at the mail server's limit
+ * of requests per account (HTTP 429: adds refused, notices late).
  */
-export async function freeAddress(baseURL: string, email: string) {
+const followers = new Map<string, Set<string>>()
+
+/** Notes that the running test connected who to a test mailbox. */
+export function following(who: string) {
+  let id: string
+  try {
+    id = test.info().testId
+  } catch {
+    return // outside a test (a beforeAll): kept for the tests that follow
+  }
+  followers.set(id, (followers.get(id) ?? new Set<string>()).add(who))
+}
+
+/**
+ * Deletes the people the test connected (test.afterEach in the specs
+ * that use the test mailboxes), which ends Hearth's following of their
+ * mailboxes and frees their addresses for the next project's run.
+ */
+export async function releaseMail(baseURL: string, testId: string) {
+  const who = followers.get(testId)
+  followers.delete(testId)
+  if (!who) return
   const admin = await api(baseURL, 'admin', adminPassword())
-  const { users } = await admin.call('GET', `/admin/users?q=${encodeURIComponent(email)}&limit=200`) as { users: { id: number, email?: string }[] }
-  for (const u of users.filter((x) => x.email?.toLowerCase() === email.toLowerCase())) await admin.call('DELETE', `/admin/users/${u.id}`)
-  await admin.dispose()
+  try {
+    for (const name of who) {
+      const { users } = await admin.call('GET', `/admin/users?q=${encodeURIComponent(name)}`) as { users: { id: number, username: string }[] }
+      for (const u of users.filter((x) => x.username === name)) await admin.call('DELETE', `/admin/users/${u.id}`)
+    }
+  } finally {
+    await admin.dispose()
+  }
 }
 
 /** Wait for the mail screen to be usable. */
