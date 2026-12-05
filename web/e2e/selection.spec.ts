@@ -294,6 +294,8 @@ test('Photos: the timeline', async ({ page, baseURL }, info) => {
   const list = page.getByRole('grid', { name: 'Photos' })
   const tiles = list.locator('.ph-tile')
   await accessible(list, tiles, await tiles.first().getAttribute('aria-label') ?? '')
+  // The bar above the timeline: the view menu and Select.
+  await snap(page, info, 'photos')
   if (desk(info)) {
     await tiles.nth(1).hover()
     await snap(page, info, 'photos-hover')

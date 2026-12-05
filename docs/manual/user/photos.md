@@ -75,8 +75,9 @@ Select a photo to open it.
 
 ## Selecting several photos
 
-Select a photo's round mark to start selecting, or press and hold a
-photo on a phone, then select more. The check next to a day's heading
+Select a photo's round mark to start selecting, select Select at the
+top right of the timeline, or press and hold a photo on a phone, then
+select more. The check next to a day's heading
 selects the whole day, and holding Shift selects a range.
 
 The bar that appears has Add to favourites, Archive, Hide, Download,
