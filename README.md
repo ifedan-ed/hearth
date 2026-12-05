@@ -4181,6 +4181,17 @@ both widths, against a running Hearth (local or live with a test account),
 with checks for cut-off fields, overflow, contrast and Escape; how to run
 it and the last checklist are in docs/qa/walkthrough.md.
 
+### Checking mail clients
+
+`go run ./scripts/mail-client-check --address <mailbox> --password-file <file> --dav https://<hearth>`
+signs in with one Mail app password as Thunderbird does at setup (autoconfig, then IMAP and SMTP,
+sending one message to the mailbox itself) and as phones do (Autodiscover, ActiveSync FolderSync and
+Sync, JMAP Email/query), then opens the person's calendars and address books on Hearth's CalDAV and
+CardDAV; it prints one line per check and exits 1 when one fails. `--connect 993=HOST:PORT[/starttls],...`,
+`--http` and `--insecure` point it at a throwaway server; TestMailClientCheck runs it against one
+(`MAIL_TEST_IMAGE=hearth-mail:<tag>`). ActiveSync's calendars and contacts are reported as skipped
+unless the mail server's bridge to Hearth is set (`--require-bridge` makes that a failure).
+
 ## Archives
 
 Compress and Extract are in Files' row menu and selection bar, on a
