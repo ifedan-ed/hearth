@@ -3612,7 +3612,10 @@ scripts/fullrun/run.py STATE     the whole Go and browser suite (webkit lanes in
                                  host's watcher (hearth-fullrun); the browser suite in batches of
                                  10-15 minutes that let other Dell browser runs go between them;
                                  the report is STATE/latest.md: counts, the failures new since the
-                                 run before, the merges it covers
+                                 run before, the merges it covers. Those two suites run their
+                                 mail tests on upstream Inbuxa (the test machine has no Hearth Mail
+                                 image); the mail tests against Hearth Mail run beside them
+                                 on the rented x86 test machine and are counted on their own line
 scripts/export/public-mirror.sh  the public build copy of a branch (github.com/ifedan-ed/hearth):
                                  a filtered snapshot, checked for private words and model names
                                  (public-scan.py with public-deny.txt and public-allow.txt: every
@@ -3650,10 +3653,14 @@ scripts/test-photoimport.sh      `hearth import immich` against a throwaway Immi
                                  nothing, changes on both sides, a killed run resumed,
                                  --max-bytes, the nightly job, and Immich unchanged (its
                                  database and every request on the wire)
-scripts/mail-server.sh           a throwaway inbuxa with three test mailboxes (test.sh starts it;
-                                 NO_MAIL_SERVER=1 leaves it out); MAIL_TEST_DOVECOT=1 adds a
-                                 Dovecot for the browser tests of IMAP mailboxes, MAIL_TEST_QDRANT=1
-                                 a Qdrant for search by meaning
+scripts/mail-server.sh           a throwaway Hearth Mail with three test mailboxes (test.sh starts
+                                 it; NO_MAIL_SERVER=1 leaves it out): the build scripts/mail-image
+                                 names, see "The tests' mail server" below. MAIL_TEST_DOVECOT=1
+                                 adds a Dovecot for the browser tests of IMAP mailboxes,
+                                 MAIL_TEST_QDRANT=1 a Qdrant for search by meaning,
+                                 MAIL_TEST_CONSOLE=1 the server's admin console behind Hearth,
+                                 MAIL_TEST_INTERNET=cloudflare lets the server reach Cloudflare's
+                                 API and nothing else (the test of a refused DNS publish)
 scripts/test-imap.sh             the IMAP connector against Dovecot, with an SMTP server in front
                                  of its LMTP (scripts/mailtest/dovecot.sh)
 scripts/test-passwords.sh        Passwords against Bitwarden's own CLI: a vault Hearth's code
@@ -3771,6 +3778,50 @@ cd web && E2E_PORT=18930 npx playwright test    every screen at desktop and phon
                                  (one E2E_PORT for both: the test mail server registers
                                  that port's sign-in callback)
 ```
+
+### The tests' mail server
+
+The mail tests run against Hearth Mail, in a throwaway container with no
+internet, on 127.0.0.1 only: scripts/mail-server.sh, which scripts/test.sh
+starts.
+
+- The image is the Hearth Mail build named in scripts/mail-image
+  (`hearth-mail:<12 characters of a Hearth Mail commit>`). That file is
+  the one place that names it; change it when Hearth Mail's main moves.
+- Hearth Mail's images are in no registry. Build the image with Hearth
+  Mail's `ci/build-image.sh` in a checkout of Hearth Mail at that commit
+  (its docs/building.md; it tags `hearth-mail:<12 characters>`), and load
+  it on the machine that runs the tests if that is another one
+  (`docker save` there, `docker load` here).
+- When the image is not on the machine, or is not labelled a Hearth Mail
+  build, the script stops and names the image and the recipe. It never
+  starts another server instead. scripts/test.sh checks this first
+  (`scripts/mail-server.sh --check`), before it starts any service.
+- `MAIL_TEST_IMAGE=<image>` runs another server on purpose: another Hearth
+  Mail build, the Inbuxa release Hearth Mail was forked from
+  (scripts/mail-image-upstream) or Stalwart. Such a run shows that other
+  JMAP servers still work; it proves nothing about Hearth Mail. The
+  GitHub workflow's runs are of this kind (no runner has a Hearth Mail
+  image) and their job names say so.
+- Against a Hearth Mail build no mail test skips for a missing setting:
+  it fails instead (MAIL_TEST_HEARTH_MAIL, which the script sets). Tests
+  behind a switch of their own (MAIL_TEST_DOVECOT, MAIL_TEST_QDRANT,
+  MAIL_TEST_CONSOLE, MAIL_TEST_INTERNET) still skip without the switch.
+- `MAIL_TEST_INTERNET=cloudflare` is for one test: a DNS provider that
+  refuses a publish (TestMailAdminDNSFailed, web/e2e/mail-dns.spec.ts).
+  The server is let through to api.cloudflare.com only, and is given a
+  made-up token and a made-up name under `.test`. Nothing real is asked
+  for or published. Off by default.
+- web/e2e/mail-dns-real.spec.ts publishes a domain's records through a
+  real provider account and checks them in public DNS. It skips unless
+  prepared by hand: a git-ignored web/e2e/mail-dns-real.domain with the
+  mail domain (one name under the zone, three labels or more, never the
+  zone itself), and `MAIL_TEST_DNS_TOKEN_FILE` naming a file with a token
+  for that zone. Run it alone, desktop then phone, with one worker. It
+  removes the provider account (and so the token) from the throwaway
+  server when it ends, passed or not. The mail server leaves the
+  published records in the zone; the test prints their names for
+  removal.
 
 scripts/test-clients.sh runs litmus (the WebDAV test suite) and the
 Nextcloud desktop client's sync engine (nextcloudcmd) against a throwaway

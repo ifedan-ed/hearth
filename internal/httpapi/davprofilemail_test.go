@@ -3,12 +3,12 @@ package httpapi_test
 import (
 	"context"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 
 	"hearth/internal/config"
 	"hearth/internal/mailprov"
+	"hearth/internal/testenv"
 	"hearth/internal/users"
 )
 
@@ -20,10 +20,8 @@ import (
 // Against the throwaway mail server (scripts/mail-server.sh); skipped
 // without it.
 func TestDavProfileMail(t *testing.T) {
-	url, tok := os.Getenv("MAIL_TEST_JMAP_URL"), os.Getenv("MAIL_TEST_ADMIN_TOKEN")
-	if url == "" || tok == "" {
-		t.Skip("needs the throwaway mail server (scripts/mail-server.sh) with its API key")
-	}
+	mailEnv := testenv.Mail(t, "MAIL_TEST_JMAP_URL", "MAIL_TEST_ADMIN_TOKEN")
+	url, tok := mailEnv[0], mailEnv[1]
 	e := newEnv(t, func(c *config.Config) {
 		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok}
 	})

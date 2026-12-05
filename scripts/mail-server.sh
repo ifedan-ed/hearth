@@ -1,9 +1,25 @@
 #!/usr/bin/env bash
-# Start a throwaway JMAP mail server for the mail tests: inbuxa (Maintainer's
-# server; MAIL_TEST_IMAGE picks Stalwart or another build of it), with no
-# internet (GitHub resolves to loopback, so it fetches nothing at first
-# start), on 127.0.0.1 only, its data in a temporary folder. Never a live
-# server, never a live mailbox.
+# Start a throwaway JMAP mail server for the mail tests: Hearth Mail, with
+# no internet (it resolves no name, and GitHub's point at loopback, so it
+# fetches nothing at first start), on 127.0.0.1 only, its data in a
+# temporary folder. Never a live server, never a live mailbox.
+#
+# The image is the Hearth Mail build scripts/mail-image names
+# (hearth-mail:<12 characters of a Hearth Mail commit>; that file is the
+# one place, changed when Hearth Mail's main moves). It is built by Hearth
+# Mail's ci/build-image.sh at that commit and loaded on the machine that
+# runs the tests; when it is not there this script stops and says so. It never pulls another server
+# instead. MAIL_TEST_IMAGE names another image on purpose: another Hearth
+# Mail build, or another JMAP server (scripts/mail-image-upstream is the
+# Inbuxa release Hearth Mail was forked from; Stalwart), as an extra run
+# that proves nothing about Hearth Mail.
+#
+# When the server is a Hearth Mail build (its image says so in its title
+# label) the settings include MAIL_TEST_HEARTH_MAIL=<image>, and then no
+# mail test may skip for want of a setting: the Go tests
+# (internal/testenv Mail) and the browser tests (web/e2e/mail.ts needMail)
+# fail instead, and so does this script if the server lacks a part the
+# tests use (the OAuth client, the API key, the plain listeners).
 #
 # It is set up through its own setup step (x:Bootstrap/set), restarted
 # configured, and given three test accounts and an OAuth client for
@@ -17,7 +33,7 @@
 # mailbox made on first sign-in) starts beside it, for the browser tests of
 # IMAP mailboxes: MAIL_TEST_DOVECOT_IMAP and _SMTP.
 #
-# With MAIL_TEST_CONSOLE=1 (and MAIL_TEST_IMAGE a Hearth Mail image) the
+# With MAIL_TEST_CONSOLE=1 (a Hearth Mail build only: refused otherwise) the
 # server's admin console is set up as it is behind Hearth: the server
 # lets Hearth sign the console in (INBUXA_CONSOLE_SIGNIN=hearth, with a
 # key pair made here), the console's pages run beside it, and Caddy stands
@@ -27,6 +43,20 @@
 # MAIL_TEST_CONSOLE_ACCOUNT, MAIL_TEST_CONSOLE_KEY_FILE (Hearth's private
 # key) and MAIL_TEST_CONSOLE_DIRECT (the console's pages behind the gate,
 # to prove nothing there signs in without Hearth).
+#
+# With MAIL_TEST_INTERNET=cloudflare the server can also reach one name,
+# api.cloudflare.com (its address looked up here and given to the
+# container; every other name still resolves to nothing), for the one
+# test of a DNS provider refusing a publish (TestMailAdminDNSFailed,
+# mail-dns.spec): Cloudflare's address is fixed in the server, so its
+# refusal can only come from Cloudflare (without this the server reaches
+# nothing, tries again for some minutes and fails as unreachable). What goes there is a made-up
+# token and a made-up name under .test, nothing real. Off by default;
+# any other value stops the script.
+#
+#   scripts/mail-server.sh --check   only the image check below, nothing
+#                                    started (scripts/test.sh runs it first,
+#                                    before any of its own services)
 #
 #   MAIL_TEST_JMAP_URL     http://127.0.0.1:<port> (JMAP, OAuth pages)
 #   MAIL_TEST_SMTP         127.0.0.1:<port> (submission, plain: test only)
@@ -42,7 +72,39 @@
 # port is refused by the sign-in page ("Temporary server failure"), and the
 # mail spec's own-page sign-in test checks this first.
 set -euo pipefail
-image=${MAIL_TEST_IMAGE:-registry.coffeylabs.org/inbuxa/inbuxa-server:27.1-rc.39}
+here=$(cd "$(dirname "$0")" && pwd)
+image=${MAIL_TEST_IMAGE:-$(tr -d '[:space:]' < "$here/mail-image")}
+# The default image and every hearth-mail:* image must be a Hearth Mail
+# build, on this machine, with the title label Hearth Mail's
+# ci/image.Dockerfile gives it. Without the label the run would quietly
+# lose its strict mode (MAIL_TEST_HEARTH_MAIL below) and let mail tests
+# skip, so that is a stop too. Checked before anything is started.
+title() { docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.title"}}' "$1" 2>/dev/null; }
+must=
+case "$image" in hearth-mail:*) must=1 ;; esac
+[ -z "${MAIL_TEST_IMAGE:-}" ] && must=1
+if [ -n "$must" ]; then
+  docker image inspect "$image" >/dev/null 2>&1 || {
+    echo "mail-server.sh: the mail server image $image is not on this machine." >&2
+    echo "  Build it in a Hearth Mail checkout at that commit with ci/build-image.sh (hearth-mail, docs/building.md) and load it here." >&2
+    echo "  scripts/mail-image names the default; MAIL_TEST_IMAGE=<image> runs another server on purpose." >&2
+    exit 1; }
+  [ "$(title "$image")" = "Hearth Mail" ] || {
+    echo "mail-server.sh: $image is not labelled a Hearth Mail build (org.opencontainers.image.title is '$(title "$image")')." >&2
+    echo "  Build it with Hearth Mail's ci/build-image.sh; MAIL_TEST_IMAGE=<image> runs another server on purpose." >&2
+    exit 1; }
+fi
+[ "${1:-}" = --check ] && { echo "mail-server.sh: $image${must:+ (Hearth Mail)}" >&2; exit 0; }
+# MAIL_TEST_INTERNET: the one name the server may reach, if any.
+internet=()
+case "${MAIL_TEST_INTERNET:-}" in
+  "") ;;
+  cloudflare)
+    cf=$(python3 -I -c 'import socket; print(socket.gethostbyname("api.cloudflare.com"))') || {
+      echo "mail-server.sh: MAIL_TEST_INTERNET=cloudflare, but api.cloudflare.com did not resolve here" >&2; exit 1; }
+    internet=(--add-host "api.cloudflare.com:$cf") ;;
+  *) echo "mail-server.sh: MAIL_TEST_INTERNET=${MAIL_TEST_INTERNET}: only 'cloudflare' is known" >&2; exit 1 ;;
+esac
 name=hearth-mailtest-$$
 # The server's data on disk in this checkout, never in /tmp (kept in memory
 # on Maintainer's server), like scripts/e2e-server.sh's folders.
@@ -67,7 +129,7 @@ s=[socket.socket() for _ in range(6)]
 [x.bind(("'"$bind"'",0)) for x in s]
 print(*[x.getsockname()[1] for x in s])')
 
-# Both names: inbuxa reads INBUXA_*, Stalwart STALWART_*.
+# Both names: Hearth Mail and Inbuxa read INBUXA_*, Stalwart STALWART_*.
 run() {
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" --dns 127.0.0.1 --add-host github.com:127.0.0.1 \
@@ -75,7 +137,7 @@ run() {
     -p $bind:$port:8080 -p $bind:$smtp:587 -p $bind:$imap:143 -p $bind:$mx:25 \
     -e INBUXA_PUBLIC_URL="http://$bind:$port" -e STALWART_PUBLIC_URL="http://$bind:$port" \
     -v "$dir/etc:/etc/inbuxa" -v "$dir/etc:/etc/stalwart" -v "$dir/data:/var/lib/inbuxa" -v "$dir/data:/var/lib/stalwart" \
-    "$@" "$image" >/dev/null
+    "${internet[@]}" "$@" "$image" >/dev/null
   for _ in $(seq 1 60); do curl -sf -o /dev/null "http://$bind:$port/healthz/live" && return; sleep 0.5; done
   fail "the server never came up"
 }
@@ -100,6 +162,17 @@ admin=$(python3 -I "$(dirname "$0")/mailtest/setup.py" bootstrap "http://$bind:$
 run -e INBUXA_HTTP_BASIC_AUTH=all -e STALWART_HTTP_BASIC_AUTH=all
 redirects=${MAIL_TEST_REDIRECTS:-http://localhost:${E2E_PORT:-18930}/api/v1/mail/oauth/callback}
 out=$(python3 -I "$(dirname "$0")/mailtest/setup.py" populate "http://$bind:$port" "$admin" "$redirects") || fail "setup failed"
+# A Hearth Mail build (its image's title; ci/image.Dockerfile there) has
+# every part the tests use, or this run is not the proof it is taken for.
+hearthmail=
+if [ "$(title "$image")" = "Hearth Mail" ]; then
+  hearthmail=$image
+  case "$out" in *"MAIL_TEST_OAUTH_CLIENT= "*) fail "Hearth Mail registered no OAuth client" ;; esac
+  case "$out" in *"MAIL_TEST_ADMIN_TOKEN=''"*) fail "Hearth Mail gave no API key" ;; esac
+  case "$out" in *plain-listeners*) ;; *) fail "Hearth Mail made no plain IMAP and submission listeners" ;; esac
+fi
+# Only Hearth Mail lets Hearth sign its console in.
+[ -n "${MAIL_TEST_CONSOLE:-}" ] && [ -z "$hearthmail" ] && fail "MAIL_TEST_CONSOLE=1 needs a Hearth Mail build; $image is not one"
 # The new listeners open on a restart.
 run -e INBUXA_HTTP_BASIC_AUTH=all -e STALWART_HTTP_BASIC_AUTH=all "${console[@]}"
 containers=$name
@@ -163,6 +236,7 @@ if [ -n "${MAIL_TEST_QDRANT:-}" ]; then
   echo "export MAIL_TEST_QDRANT_URL=http://127.0.0.1:$qp MAIL_TEST_QDRANT_KEY_FILE=$dir/qdrant-key"
 fi
 echo "export MAIL_TEST_CONTAINER='$containers' MAIL_TEST_DIR=$dir"
+[ -n "$hearthmail" ] && echo "export MAIL_TEST_HEARTH_MAIL=$hearthmail"
 echo "export MAIL_TEST_JMAP_URL=http://$bind:$port MAIL_TEST_MX=$bind:$mx MAIL_TEST_REDIRECTS='$redirects'"
 # IMAP and submission only where the plain listeners were made.
 case "$out" in *plain-listeners*) echo "export MAIL_TEST_SMTP=$bind:$smtp MAIL_TEST_IMAP=$bind:$imap" ;; esac

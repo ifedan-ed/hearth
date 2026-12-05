@@ -8,12 +8,13 @@
 // own: each test puts them back. Screenshots mailorg-*.
 import { expect, test } from '@playwright/test'
 import { adminPassword, api, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
+import { needMail } from './mail'
 
 const jmap = process.env.MAIL_TEST_JMAP_URL ?? ''
 const mailUsers = (process.env.MAIL_TEST_USERS ?? '').split(' ').filter(Boolean).map((p) => p.split(/:(.*)/s))
 
 test('an admin sets up a mailbox for every new member', async ({ page, baseURL }, info) => {
-  test.skip(!jmap || !process.env.MAIL_TEST_ADMIN_TOKEN, 'needs the throwaway mail server with its API key')
+  needMail(!jmap || !process.env.MAIL_TEST_ADMIN_TOKEN, 'needs the throwaway mail server with its API key')
   await signIn(page, 'admin', adminPassword())
   await signedIn(page)
   await page.goto('/admin/mailboxes')
@@ -40,7 +41,7 @@ test('an admin sets up a mailbox for every new member', async ({ page, baseURL }
 })
 
 test("a group's mail policy switches a mailbox off, and back on", async ({ page, baseURL }, info) => {
-  test.skip(!jmap || mailUsers.length < 3, 'needs the throwaway mail server')
+  needMail(!jmap || mailUsers.length < 3, 'needs the throwaway mail server')
   const admin = await api(baseURL!, 'admin', adminPassword())
   const group = (await admin.call('POST', '/admin/groups', { name: unique(info, 'Mail ward ') })) as { id: number }
   const who = unique(info, 'mp').toLowerCase()

@@ -7,22 +7,20 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"hearth/internal/mailprov"
+	"hearth/internal/testenv"
 )
 
 // testClient is the management API of the throwaway mail server
 // (scripts/mail-server.sh); the test skips without one.
 func testClient(t *testing.T) *mailprov.Client {
 	t.Helper()
-	url, tok := os.Getenv("MAIL_TEST_JMAP_URL"), os.Getenv("MAIL_TEST_ADMIN_TOKEN")
-	if url == "" || tok == "" {
-		t.Skip("needs the throwaway mail server (scripts/mail-server.sh) with its API key")
-	}
+	mailEnv := testenv.Mail(t, "MAIL_TEST_JMAP_URL", "MAIL_TEST_ADMIN_TOKEN")
+	url, tok := mailEnv[0], mailEnv[1]
 	return mailprov.NewClient(url, tok, nil)
 }
 
@@ -165,10 +163,7 @@ func TestHolds(t *testing.T) {
 // password (LOGIN over its plain test port).
 func imapLogin(t *testing.T, user, password string) bool {
 	t.Helper()
-	addr := os.Getenv("MAIL_TEST_IMAP")
-	if addr == "" {
-		t.Skip("needs the throwaway mail server's IMAP")
-	}
+	addr := testenv.Mail(t, "MAIL_TEST_IMAP")[0]
 	conn, err := net.DialTimeout("tcp", addr, 10*time.Second)
 	if err != nil {
 		t.Fatal(err)

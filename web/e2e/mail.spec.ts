@@ -3,7 +3,7 @@
 // width, with screenshots.
 import { expect, test } from '@playwright/test'
 import { api, expectInside, isPhone, makeUser, nav, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
-import { boxes, connect, deliver, jmap, jmapBase, jmapSession, message, openMail, putFile, row } from './mail'
+import { boxes, connect, deliver, jmap, jmapBase, jmapSession, message, needMail, openMail, putFile, row } from './mail'
 
 test('add a mailbox, read, reply with undo, new mail live', async ({ page, baseURL }, info) => {
   const [one, two] = boxes()
@@ -387,7 +387,7 @@ test('settings: mailboxes, notifications, out of office, rules and blocking', as
 
 test('sign in to a mailbox with the mail server\'s own page', async ({ page, baseURL }, info) => {
   const [, , three] = boxes()
-  test.skip(!process.env.MAIL_TEST_OAUTH_CLIENT, 'no OAuth client on the test server')
+  needMail(!process.env.MAIL_TEST_OAUTH_CLIENT, 'no OAuth client on the test server')
   // The mail server accepts only the redirect it registered, so it must be
   // this server's callback (scripts/mail-server.sh with the same E2E_PORT);
   // otherwise its page answers only "Temporary server failure".

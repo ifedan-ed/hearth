@@ -2,7 +2,6 @@ package httpapi_test
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -10,6 +9,7 @@ import (
 	"hearth/internal/config"
 	"hearth/internal/mailapp"
 	"hearth/internal/mailprov"
+	"hearth/internal/testenv"
 	"hearth/internal/users"
 )
 
@@ -21,10 +21,8 @@ import (
 // retention period, then deletes it. Against the throwaway mail server
 // (scripts/mail-server.sh, with its admin's API key); skipped without it.
 func TestMailProvisioning(t *testing.T) {
-	url, tok := os.Getenv("MAIL_TEST_JMAP_URL"), os.Getenv("MAIL_TEST_ADMIN_TOKEN")
-	if url == "" || tok == "" {
-		t.Skip("needs the throwaway mail server (scripts/mail-server.sh) with its API key")
-	}
+	mailEnv := testenv.Mail(t, "MAIL_TEST_JMAP_URL", "MAIL_TEST_ADMIN_TOKEN")
+	url, tok := mailEnv[0], mailEnv[1]
 	e := newEnv(t, func(c *config.Config) {
 		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok}
 	})

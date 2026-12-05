@@ -7,8 +7,9 @@
 # This is web/e2e/README.md's "A complete local run" in one script, the
 # steps the test runner's Playwright job takes too: the services come from
 # scripts/test.sh --keep (Postgres, Valkey, S3 (Silo), Vaultwarden, Qdrant,
-# the inbuxa mail server, and Dovecot with its SMTP for Hearth's own
-# mail), and the stand-in model, timestamp authority, clamd and LiveKit
+# the mail server (the workflow names upstream Inbuxa in MAIL_TEST_IMAGE:
+# no runner has a Hearth Mail image), and Dovecot with its SMTP for
+# Hearth's own mail), and the stand-in model, timestamp authority, clamd and LiveKit
 # (Talk's calls) from their switches. Office (its own run), the real model
 # and the 100,000-photo library stay out, as in a complete local run.
 #

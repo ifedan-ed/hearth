@@ -9,11 +9,13 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"hearth/internal/audit"
 	"hearth/internal/config"
 	"hearth/internal/mailapp"
 	"hearth/internal/mailprov"
+	"hearth/internal/testenv"
 )
 
 // TestMailAdminNotConnected: without Hearth Mail's address and key the
@@ -47,10 +49,8 @@ func TestMailAdminNotConnected(t *testing.T) {
 // deleted, and their domain is never switched off. Everything made on
 // the shared server is removed, also when the test fails.
 func TestMailAdmin(t *testing.T) {
-	url, tok := os.Getenv("MAIL_TEST_JMAP_URL"), os.Getenv("MAIL_TEST_ADMIN_TOKEN")
-	if url == "" || tok == "" {
-		t.Skip("needs the throwaway mail server (scripts/mail-server.sh) with its API key")
-	}
+	mailEnv := testenv.Mail(t, "MAIL_TEST_JMAP_URL", "MAIL_TEST_ADMIN_TOKEN")
+	url, tok := mailEnv[0], mailEnv[1]
 	e := newEnv(t, func(c *config.Config) {
 		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok}
 	})
@@ -328,10 +328,8 @@ func wipeDomain(t *testing.T, c *mailprov.Client, id string) {
 // publishing through it and back to manual, and the account removed only
 // once no domain uses it. Everything made is removed.
 func TestMailAdminDNS(t *testing.T) {
-	url, tok := os.Getenv("MAIL_TEST_JMAP_URL"), os.Getenv("MAIL_TEST_ADMIN_TOKEN")
-	if url == "" || tok == "" {
-		t.Skip("needs the throwaway mail server (scripts/mail-server.sh) with its API key")
-	}
+	mailEnv := testenv.Mail(t, "MAIL_TEST_JMAP_URL", "MAIL_TEST_ADMIN_TOKEN")
+	url, tok := mailEnv[0], mailEnv[1]
 	e := newEnv(t, func(c *config.Config) {
 		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok}
 	})
@@ -405,6 +403,14 @@ func TestMailAdminDNS(t *testing.T) {
 		t.Fatalf("automatic: %v", got)
 	}
 	t.Logf("publishing with a made-up token stands at %v (%v)", got["publish"], got["publishError"])
+	// Hearth Mail without internet (the throwaway server's default) cannot
+	// reach the provider at all: it tries again (three more times over
+	// some minutes, by its task settings) before it gives up, so for now
+	// the domain waits. It is not called published, and not yet failed.
+	// TestMailAdminDNSFailed is a provider's refusal, which fails at once.
+	if os.Getenv("MAIL_TEST_HEARTH_MAIL") != "" && os.Getenv("MAIL_TEST_INTERNET") == "" && got["publish"] != "pending" {
+		t.Fatalf("a provider that cannot be reached: %v (%v)", got["publish"], got["publishError"])
+	}
 	// In use: not removed.
 	if r := must(t, admin.do("DELETE", "/api/v1/admin/mail/dns-providers/"+provID, nil), 409); r.code() != "mail_in_use" {
 		t.Fatal(r.raw)
@@ -427,4 +433,92 @@ func TestMailAdminDNS(t *testing.T) {
 		FROM audit_log WHERE action = $1`, audit.MailAdminChanged, token).Scan(&changes, &leaked); err != nil || changes != 4 || leaked != 0 {
 		t.Fatalf("audit: %d changes, %d with the token, %v", changes, leaked, err)
 	}
+}
+
+// TestMailAdminDNSFailed: a DNS provider that refuses the publish. The
+// domain's state is "failed" with the mail server's reason, which names
+// what was refused and never carries the token. The provider is the real
+// Cloudflare API (the server reaches no other address for it), given a
+// made-up token and a made-up name under .test, which is nobody's zone:
+// nothing real is asked for or published. Needs the throwaway server
+// started with MAIL_TEST_INTERNET=cloudflare (scripts/mail-server.sh);
+// without it the server reaches nothing and tries again for some minutes,
+// "pending" meanwhile (TestMailAdminDNS).
+func TestMailAdminDNSFailed(t *testing.T) {
+	if os.Getenv("MAIL_TEST_INTERNET") != "cloudflare" {
+		t.Skip("needs the throwaway mail server started with MAIL_TEST_INTERNET=cloudflare")
+	}
+	mailEnv := testenv.Mail(t, "MAIL_TEST_JMAP_URL", "MAIL_TEST_ADMIN_TOKEN")
+	url, tok := mailEnv[0], mailEnv[1]
+	e := newEnv(t, func(c *config.Config) {
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok}
+	})
+	ctx := context.Background()
+	e.user("boss", true, "")
+	admin := e.client()
+	must(t, admin.signin("boss", pw), 200)
+	remote := mailprov.NewClient(url, tok, nil)
+	random := make([]byte, 20)
+	_, _ = rand.Read(random)
+	// The token is not of the shape of Cloudflare's on purpose: Cloudflare
+	// refuses its form outright (400) for every record, and the task
+	// fails at once. A well-formed wrong token is refused as a token
+	// (403), but the server asks once per record, Cloudflare answers the
+	// later ones "too many authentication failures" (429), and the server
+	// takes that as worth trying again: the domain then waits for minutes
+	// before it fails (seen 2026-12-05 on hearth-mail:4e65331abe3c;
+	// docs/todo.md), and each try counts against the address it comes from.
+	dom, token := "dnsfail-"+hex.EncodeToString(random[:4])+".test", "tok-"+hex.EncodeToString(random[4:])
+
+	made := must(t, admin.do("POST", "/api/v1/admin/mail/dns-providers", map[string]string{"kind": "Cloudflare", "name": "Refused " + hex.EncodeToString(random[:4]), "token": token}), 201)
+	provID := made.body["id"].(string)
+	t.Cleanup(func() { _ = remote.Call(ctx, "x:DnsServer/set", map[string]any{"destroy": []string{provID}}, nil) })
+	d := must(t, admin.do("POST", "/api/v1/admin/mail/domains", map[string]string{"name": dom}), 201)
+	domID := d.body["id"].(string)
+	t.Cleanup(func() {
+		_ = remote.Call(ctx, "x:Domain/set", map[string]any{"update": map[string]any{domID: map[string]any{"dnsManagement": map[string]any{"@type": "Manual"}}}}, nil)
+		wipeDomain(t, remote, domID)
+	})
+	must(t, admin.do("PUT", "/api/v1/admin/mail/domains/"+domID+"/dns", map[string]string{"provider": provID}), 204)
+
+	// The server tries at once; the provider's refusal is final, so the
+	// task ends failed instead of being tried again.
+	var got map[string]any
+	var raw string
+	// If it does not, what the server's own task says goes into the log
+	// (a provider that limits the rate instead of refusing is tried again
+	// and waits: not the state this test is about).
+	t.Cleanup(func() {
+		if !t.Failed() {
+			return
+		}
+		r, err := remote.Batch(ctx,
+			mailprov.Invocation{Method: "x:Task/query", ID: "q", Args: map[string]any{"filter": map[string]any{"@type": "DnsManagement"}}},
+			mailprov.Invocation{Method: "x:Task/get", ID: "t", Args: map[string]any{"#ids": map[string]any{"resultOf": "q", "name": "x:Task/query", "path": "/ids"}}})
+		t.Logf("the server's tasks: %s (%v)", strings.ReplaceAll(string(r["t"]), token, "<the token>"), err)
+	})
+	eventually(t, "the publish to fail", 2*time.Minute, func() bool {
+		over := must(t, admin.do("GET", "/api/v1/admin/mail/domains", nil), 200)
+		got, raw = findBy(over.body["domains"], "id", domID), string(over.raw)
+		return got != nil && got["publish"] == "failed"
+	})
+	reason, _ := got["publishError"].(string)
+	t.Logf("failed: %s", reason)
+	// The provider's own words, once: not the server's sentence per
+	// record with the provider's whole answer in each (mailadmin
+	// publishReason).
+	if !strings.Contains(reason, "Authorization") || strings.Contains(reason, "{") || len(reason) > 300 {
+		t.Fatalf("the reason is not the provider's, said once: %q", reason)
+	}
+	if strings.Contains(raw, token) {
+		t.Fatal("the token came back with the reason")
+	}
+
+	// Back to manual: nothing is published automatically, so nothing has failed.
+	must(t, admin.do("PUT", "/api/v1/admin/mail/domains/"+domID+"/dns", map[string]string{"provider": ""}), 204)
+	got = findBy(must(t, admin.do("GET", "/api/v1/admin/mail/domains", nil), 200).body["domains"], "id", domID)
+	if got == nil || got["publish"] != "manual" || got["publishError"] != nil {
+		t.Fatalf("manual again: %v", got)
+	}
+	must(t, admin.do("DELETE", "/api/v1/admin/mail/dns-providers/"+provID, nil), 204)
 }

@@ -13,7 +13,12 @@ const consoleUrl = process.env.MAIL_TEST_CONSOLE_URL ?? ''
 const direct = process.env.MAIL_TEST_CONSOLE_DIRECT ?? ''
 const mail = process.env.MAIL_TEST_JMAP_URL ?? ''
 const account = process.env.MAIL_TEST_CONSOLE_ACCOUNT ?? ''
-const needs = () => test.skip(!consoleUrl, 'needs the throwaway mail server with its console behind Hearth (MAIL_TEST_CONSOLE=1)')
+// Without MAIL_TEST_CONSOLE=1 the console is not set up and these skip;
+// asked for and still missing is a failure, never a skip.
+const needs = () => {
+  if (!consoleUrl && process.env.MAIL_TEST_CONSOLE) throw new Error('MAIL_TEST_CONSOLE is set but scripts/mail-server.sh gave no MAIL_TEST_CONSOLE_URL')
+  test.skip(!consoleUrl, 'needs the throwaway mail server with its console behind Hearth (MAIL_TEST_CONSOLE=1)')
+}
 
 /** The console's authorization request, as its pages send it to the mail server. */
 const authorize = (redirect: string) => `${mail}/login?` + new URLSearchParams({

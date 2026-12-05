@@ -7,9 +7,9 @@
 // removed at the end, also when a step fails. Screenshots mailadm-*.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { adminPassword, api, isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
-
+import { needMail } from './mail'
 const jmap = process.env.MAIL_TEST_JMAP_URL ?? ''
-const needs = () => test.skip(!jmap || !process.env.MAIL_TEST_ADMIN_TOKEN, 'needs the throwaway mail server with its API key')
+const needs = () => needMail(!jmap || !process.env.MAIL_TEST_ADMIN_TOKEN, 'needs the throwaway mail server with its API key')
 
 type Admin = Awaited<ReturnType<typeof api>>
 

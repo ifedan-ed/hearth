@@ -43,7 +43,7 @@ keep=false
 mailc= maild=
 cleanup() {
   docker rm -f "$pg" "$kv" "$s3" "$vw" "$qd" >/dev/null 2>&1 || true
-  # $mailc is a list (inbuxa, and Dovecot or Qdrant when asked for): split
+  # $mailc is a list (the mail server, and Dovecot or Qdrant when asked for): split
   # on purpose. Quoted, it named one container that did not exist, and every
   # run with MAIL_TEST_DOVECOT=1 left both mail containers running.
   # shellcheck disable=SC2086
@@ -52,6 +52,11 @@ cleanup() {
   true
 }
 $keep || trap cleanup EXIT
+
+# The mail server's image first, before any service starts: a missing or
+# unlabelled Hearth Mail image stops the run here, not after five
+# containers were started for nothing (scripts/mail-server.sh --check).
+[ -z "${NO_MAIL_SERVER:-}" ] && { scripts/mail-server.sh --check || exit 1; }
 
 # Postgres on live's settings (deploy/postgres/postgresql.conf: the
 # planner's costs, JIT off, pg_stat_statements and auto_explain loaded),
@@ -132,10 +137,14 @@ if [ -x typst/bin/typst ]; then
   export TEST_TYPST="$PWD/typst/bin/typst" TEST_TYPST_FONTS="$PWD/typst/fonts"
 fi
 
-# A throwaway JMAP mail server with three test mailboxes (the mail tests
-# skip without it). NO_MAIL_SERVER=1 leaves it out.
+# A throwaway mail server with three test mailboxes: Hearth Mail, the
+# build scripts/mail-image names (scripts/mail-server.sh). The run stops
+# if it does not start: `eval "$(...)"` alone went on without it, and
+# every mail test skipped without a word. NO_MAIL_SERVER=1 leaves it out
+# on purpose (the mail tests then skip).
 if [ -z "${NO_MAIL_SERVER:-}" ]; then
-  eval "$(scripts/mail-server.sh)"
+  mailenv=$(scripts/mail-server.sh) || { echo "test.sh: the mail server did not start (scripts/mail-server.sh); NO_MAIL_SERVER=1 runs without it" >&2; exit 1; }
+  eval "$mailenv"
   mailc=$MAIL_TEST_CONTAINER maild=$MAIL_TEST_DIR
 fi
 

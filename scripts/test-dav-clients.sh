@@ -33,7 +33,8 @@ cleanup() {
 trap cleanup EXIT
 
 if [ -z "${TEST_DATABASE_URL:-}" ]; then
-  scripts/test.sh --keep > "$work/env"
+  # No mail server: the clients sync calendars and contacts only.
+  NO_MAIL_SERVER=1 scripts/test.sh --keep > "$work/env"
   # shellcheck disable=SC1090
   source <(grep '^export' "$work/env")
   started=$(sed -n 's/.*docker rm -f //p' "$work/env")

@@ -9,13 +9,27 @@ export const jmapBase = () => process.env.MAIL_TEST_JMAP_URL ?? ''
 
 export type Box = { login: string, password: string }
 
+/**
+ * Skips a test that lacks a setting of the throwaway mail server (no
+ * server in this run, or another JMAP server without that part). When the
+ * server is a Hearth Mail build (scripts/mail-server.sh says so in
+ * MAIL_TEST_HEARTH_MAIL) the test fails instead: Hearth Mail is what
+ * Hearth is proven against, and such a run must not pass by skipping.
+ */
+export function needMail(missing: boolean, what: string) {
+  if (!missing) return
+  const image = process.env.MAIL_TEST_HEARTH_MAIL
+  if (image) throw new Error(`${what}, though the mail server is Hearth Mail (${image}): scripts/mail-server.sh gives it`)
+  test.skip(true, what)
+}
+
 /** The three test mailboxes; tests skip without the mail server. */
 export function boxes(): Box[] {
   const list = (process.env.MAIL_TEST_USERS ?? '').split(/\s+/).filter(Boolean).map((p) => {
     const i = p.indexOf(':')
     return { login: p.slice(0, i), password: p.slice(i + 1) }
   })
-  test.skip(list.length < 3, 'MAIL_TEST_USERS not set: run with scripts/mail-server.sh')
+  needMail(list.length < 3, 'MAIL_TEST_USERS not set: run with scripts/mail-server.sh')
   return list
 }
 
@@ -37,8 +51,12 @@ export async function jmap(b: Box, calls: unknown[][]): Promise<Record<string, a
 /** A mailbox's JMAP account id. */
 export async function jmapSession(b: Box) {
   const r = await fetch(jmapBase() + '/jmap/session', { headers: { Authorization: auth(b) } })
-  const s = await r.json()
-  return s.primaryAccounts['urn:ietf:params:jmap:mail'] as string
+  // A refusal says what the server answered (a limit, a sign-in refused):
+  // read as a session it failed on "primaryAccounts of undefined", which
+  // names nothing.
+  const body = await r.text()
+  expect(r.ok, `the mail server's session for ${b.login}: ${r.status} ${body.slice(0, 300)}`).toBe(true)
+  return JSON.parse(body).primaryAccounts['urn:ietf:params:jmap:mail'] as string
 }
 
 /** A mailbox's folders by role. */

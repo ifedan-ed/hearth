@@ -19,4 +19,6 @@ until curl -fsS "http://127.0.0.1:$apiport/api/v1/info" >/dev/null 2>&1; do slee
 export TEST_MAILPIT_SMTP="localhost:$smtpport" TEST_MAILPIT_API="http://127.0.0.1:$apiport"
 args=("$@")
 [ ${#args[@]} -eq 0 ] && args=(-run 'Mailpit')
-scripts/test.sh "${args[@]}"
+# Mailpit is these tests' mail server; the JMAP one scripts/test.sh
+# would start (and its image) is not used here.
+NO_MAIL_SERVER=1 scripts/test.sh "${args[@]}"

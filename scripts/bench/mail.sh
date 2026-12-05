@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The mail speed comparison's servers (README.md, "Mail"): a throwaway
-# inbuxa with test mailboxes, test1's Inbox filled with 302 messages
+# Hearth Mail (scripts/mail-server.sh's default) with test mailboxes, test1's Inbox filled with 302 messages
 # (mailbox.py), and a throwaway Nextcloud 31 (nextcloud.sh) with Tidings
 # (from /srv/tidings) and Nextcloud Mail, both connected to
 # that mailbox: Tidings over JMAP as a password account on its main

@@ -5,13 +5,13 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net/mail"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"hearth/internal/config"
 	hmail "hearth/internal/mail"
+	"hearth/internal/testenv"
 )
 
 // The mail API against a real JMAP server: a throwaway inbuxa
@@ -26,12 +26,10 @@ type mailUser struct{ login, password string }
 
 func mailTestEnv(t *testing.T) (string, []mailUser) {
 	t.Helper()
-	base := os.Getenv("MAIL_TEST_JMAP_URL")
-	if base == "" {
-		t.Skip("MAIL_TEST_JMAP_URL not set; run scripts/test.sh (it starts scripts/mail-server.sh)")
-	}
+	env := testenv.Mail(t, "MAIL_TEST_JMAP_URL", "MAIL_TEST_USERS")
+	base := env[0]
 	var users []mailUser
-	for _, pair := range strings.Fields(os.Getenv("MAIL_TEST_USERS")) {
+	for _, pair := range strings.Fields(env[1]) {
 		l, p, _ := strings.Cut(pair, ":")
 		users = append(users, mailUser{l, p})
 	}
@@ -387,10 +385,8 @@ func TestMailAPI(t *testing.T) {
 // submission ports (plain on loopback: test only).
 func TestMailIMAPAccount(t *testing.T) {
 	base, users := mailTestEnv(t)
-	imapAddr, smtpAddr := os.Getenv("MAIL_TEST_IMAP"), os.Getenv("MAIL_TEST_SMTP")
-	if imapAddr == "" || smtpAddr == "" {
-		t.Skip("MAIL_TEST_IMAP and MAIL_TEST_SMTP not set")
-	}
+	listeners := testenv.Mail(t, "MAIL_TEST_IMAP", "MAIL_TEST_SMTP")
+	imapAddr, smtpAddr := listeners[0], listeners[1]
 	e := newEnv(t, func(c *config.Config) {
 		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}}
 	})

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Set up a throwaway inbuxa (or Stalwart) for Hearth's mail tests.
+"""Set up a throwaway Hearth Mail (or Inbuxa, or Stalwart) for Hearth's mail tests.
 
   setup.py bootstrap <url> <recovery-password>   prints "user:secret" of the admin
   setup.py populate  <url> <user:secret> <redirect URIs>  prints export lines
@@ -23,7 +23,8 @@ class Jmap:
         self.base = base.rstrip("/")
         self.auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
         session = self.get("/jmap/session")
-        # The admin API's capability is the server's own name.
+        # The admin API's capability is the server's own name (Hearth Mail
+        # keeps Inbuxa's).
         self.admin_cap = next((c for c in session["capabilities"] if c in ("urn:inbuxa:jmap", "urn:stalwart:jmap")), None)
         self.using = ["urn:ietf:params:jmap:core"] + ([self.admin_cap] if self.admin_cap else [])
 
@@ -88,7 +89,8 @@ def populate(url, admin, redirects):
     # connector's tests through Hearth: the server's own listeners are
     # implicit TLS with a certificate for a made-up name.
     # Best effort: a server whose admin API differs (Stalwart 1.0) runs
-    # without them, and the IMAP tests skip.
+    # without them, and the IMAP tests skip. On Hearth Mail
+    # scripts/mail-server.sh takes their absence as a failure.
     plain = True
     try:
         existing = {l.get("name") for l in j.call("x:NetworkListener/get", {"ids": None}).get("list", [])}

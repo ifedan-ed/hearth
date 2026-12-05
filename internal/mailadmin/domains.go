@@ -3,6 +3,8 @@ package mailadmin
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -177,7 +179,7 @@ func publishState(dns, domainID string, waiting, failed []taskJSON) (string, str
 	}
 	for _, t := range failed {
 		if t.DomainID == domainID {
-			return "failed", t.Status.Reason
+			return "failed", publishReason(t.Status.Reason)
 		}
 	}
 	for _, t := range waiting {
@@ -186,6 +188,143 @@ func publishState(dns, domainID string, waiting, failed []taskJSON) (string, str
 		}
 	}
 	return "published", ""
+}
+
+// publishReason makes the server's reason for a failed publish short
+// enough to read. The server writes one sentence per record it could not
+// publish, joined with "; ", each ending in the provider's whole answer,
+// so one wrong token came as fifteen copies of the same JSON (seen with
+// Cloudflare on 2026-12-05). Here each distinct cause is kept once, in the
+// provider's own words where its answer carries them (errors[].message,
+// with the innermost error_chain message), followed by how many records
+// it stopped. When the causes differ, each also names the first record it
+// stopped, so the admin knows which records each one is about. A reason of
+// another shape is kept as it is, cut at 300 characters.
+func publishReason(raw string) string {
+	const apiMark = "API error: "
+	type cause struct {
+		text, first string
+		n           int
+	}
+	var causes []*cause
+	byText := map[string]*cause{}
+	for _, part := range sentences(raw) {
+		text, first := strings.TrimSpace(part), ""
+		if i := strings.LastIndex(text, apiMark); i >= 0 {
+			first = recordOf(text[:i])
+			text = providerMessage(text[i+len(apiMark):])
+		}
+		if text == "" {
+			continue
+		}
+		c := byText[text]
+		if c == nil {
+			c = &cause{text: text, first: first}
+			byText[text] = c
+			causes = append(causes, c)
+		}
+		c.n++
+	}
+	out := make([]string, len(causes))
+	for i, c := range causes {
+		var notes []string
+		if len(causes) > 1 && c.first != "" {
+			notes = append(notes, c.first)
+		}
+		if c.n > 1 {
+			notes = append(notes, fmt.Sprintf("%d records", c.n))
+		}
+		out[i] = c.text
+		if len(notes) > 0 {
+			out[i] += " (" + strings.Join(notes, ", ") + ")"
+		}
+	}
+	reason := strings.Join(out, "; ")
+	if r := []rune(reason); len(r) > 300 {
+		reason = string(r[:299]) + "…"
+	}
+	return reason
+}
+
+// sentences splits the server's reason at the "; " that joins its
+// sentences, never at one inside a provider's JSON answer (a message
+// there may hold "; " itself; split there, half a JSON answer was read as
+// a cause of its own). Quotes count only inside braces or brackets: plain
+// words may hold a lone quote mark.
+func sentences(raw string) []string {
+	var parts []string
+	depth, quoted, escaped, from := 0, false, false, 0
+	for i := 0; i < len(raw); i++ {
+		switch ch := raw[i]; {
+		case quoted && escaped:
+			escaped = false
+		case quoted && ch == '\\':
+			escaped = true
+		case quoted && ch == '"':
+			quoted = false
+		case quoted:
+		case depth > 0 && ch == '"':
+			quoted = true
+		case ch == '{' || ch == '[':
+			depth++
+		case (ch == '}' || ch == ']') && depth > 0:
+			depth--
+		case depth == 0 && ch == ';' && strings.HasPrefix(raw[i:], "; "):
+			parts = append(parts, raw[from:i])
+			from = i + 2
+			i++
+		}
+	}
+	return append(parts, raw[from:])
+}
+
+// recordWords finds the record a sentence is about: "Failed to set DNS
+// RRSet for a.example.test./CNAME: ..." or "Left the MX records for
+// example.test. as they are: ...".
+var recordWords = regexp.MustCompile(`\bfor (\S+?)(?:/([A-Za-z]+))?(?:: | as )`)
+
+// recordOf is that record as "name TYPE" (or the name alone), or "".
+func recordOf(sentence string) string {
+	m := recordWords.FindStringSubmatch(sentence)
+	if m == nil {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimSuffix(m[1], ".") + " " + m[2])
+}
+
+// providerMessage reads a provider's answer as the DNS library reports it
+// ("BadRequest {json}", "HTTP 403: {json}", or plain words): the
+// messages of its errors when the JSON has them, else the text as given.
+func providerMessage(answer string) string {
+	i := strings.Index(answer, "{")
+	if i < 0 {
+		return strings.TrimSpace(answer)
+	}
+	var body struct {
+		Errors []struct {
+			Message string `json:"message"`
+			Chain   []struct {
+				Message string `json:"message"`
+			} `json:"error_chain"`
+		} `json:"errors"`
+	}
+	if json.Unmarshal([]byte(answer[i:]), &body) != nil || len(body.Errors) == 0 {
+		return strings.TrimSpace(answer)
+	}
+	var msgs []string
+	for _, e := range body.Errors {
+		m := e.Message
+		if n := len(e.Chain); n > 0 && e.Chain[n-1].Message != "" {
+			m += ": " + e.Chain[n-1].Message
+		}
+		if m != "" {
+			msgs = append(msgs, m)
+		}
+	}
+	if len(msgs) == 0 {
+		return strings.TrimSpace(answer)
+	}
+	return strings.Join(msgs, ", ")
 }
 
 // inUse are the domains Hearth's own mailboxes need, by id (the key's

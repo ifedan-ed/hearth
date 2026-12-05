@@ -269,6 +269,9 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.go) }}
+    # The mail tests here run against upstream Inbuxa (below), and the job
+    # says so: its green is no proof for Hearth Mail.
+    name: go (${{ matrix.shard }}; mail on upstream Inbuxa, not Hearth Mail)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -294,6 +297,13 @@ jobs:
       - name: Go tests (shard ${{ matrix.shard }})
         run: |
           cut -c1-200 .work/go-plan/plan-${{ matrix.shard }}.txt
+          # The mail server: Hearth's tests run against a Hearth Mail build
+          # (scripts/mail-image), which no runner here can have: its image
+          # is in no registry. So these runs name the upstream Inbuxa
+          # release on purpose, as an extra run that keeps another JMAP
+          # server working. The proof for Hearth Mail is the run on the
+          # test machines (AGENTS.md, "Mail and Hearth Mail").
+          export MAIL_TEST_IMAGE=$(cat scripts/mail-image-upstream)
           TEST_PLAN=.work/go-plan/plan-${{ matrix.shard }}.txt scripts/test.sh
 
   e2e:
@@ -304,7 +314,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.e2e) }}
-    name: e2e (${{ matrix.id }})
+    # Mail on upstream Inbuxa here too (the Go job's note).
+    name: e2e (${{ matrix.id }}; mail on upstream Inbuxa, not Hearth Mail)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -362,6 +373,7 @@ jobs:
         run: |
           read -ra specs <<< "$SPECS"
           read -ra projects <<< "${{ matrix.projects }}"
+          export MAIL_TEST_IMAGE=$(cat scripts/mail-image-upstream)
           scripts/ci/e2e-shard.sh "${projects[@]}" --shard=${{ matrix.shard }} "${specs[@]}"
       # The shard's report for the merged one. Like every artifact here it
       # is public: checked for private words first (only test data may be

@@ -5,13 +5,18 @@
 // a domain switched to publishing through it and back to manual, and
 // the account removed. The token is never shown or sent back. Everything
 // made on the shared server is removed, also when a step fails.
+// The last test is the provider refusing the publish: the real Cloudflare
+// API, a made-up token and a made-up name under .test (nobody's zone),
+// with the server let through to that one address
+// (MAIL_TEST_INTERNET=cloudflare; skipped without it).
 // Screenshots maildns-*.
 import { expect, test, type Page } from '@playwright/test'
 import { adminPassword, api, isPhone, shot, signIn, signedIn, unique } from './helpers'
+import { needMail } from './mail'
 
-const needs = () => test.skip(!process.env.MAIL_TEST_JMAP_URL || !process.env.MAIL_TEST_ADMIN_TOKEN, 'needs the throwaway mail server with its API key')
+const needs = () => needMail(!process.env.MAIL_TEST_JMAP_URL || !process.env.MAIL_TEST_ADMIN_TOKEN, 'needs the throwaway mail server with its API key')
 
-type Overview = { dnsProviders: { id: string; kind: string; name: string }[]; domains: { id: string; name: string; dns: string; dnsProvider?: string }[] }
+type Overview = { dnsProviders: { id: string; kind: string; name: string }[]; domains: { id: string; name: string; dns: string; dnsProvider?: string; publish?: string; publishError?: string }[] }
 
 /** No sideways scroll and nothing past the screen's right edge. */
 async function fits(page: Page) {
@@ -84,6 +89,59 @@ test('an admin connects a DNS provider and has a domain published through it', a
 
     // The token: in no answer to the page, and not in its text.
     for (const body of await Promise.all(answers)) expect(body).not.toContain(token)
+    expect(await page.content()).not.toContain(token)
+  } finally {
+    await admin.call('PUT', `/admin/mail/domains/${made.id}/dns`, { provider: '' }).catch(() => undefined)
+    await admin.call('DELETE', `/admin/mail/domains/${made.id}`).catch(() => undefined)
+    for (const p of (await overview()).dnsProviders.filter((p) => p.name === account)) {
+      await admin.call('DELETE', `/admin/mail/dns-providers/${p.id}`).catch(() => undefined)
+    }
+    await admin.dispose()
+  }
+})
+
+test('a publish the provider refuses shows as failed, with the reason', async ({ page, baseURL }, info) => {
+  test.skip(process.env.MAIL_TEST_INTERNET !== 'cloudflare', 'needs the throwaway mail server started with MAIL_TEST_INTERNET=cloudflare')
+  needs()
+  test.setTimeout(180_000)
+  const admin = await api(baseURL!, 'admin', adminPassword())
+  const tag = unique(info, 'dnsfail').toLowerCase()
+  // A made-up token that is not of the shape of Cloudflare's, on purpose:
+  // its form is refused outright and the publish fails at once
+  // (TestMailAdminDNSFailed says why a well-formed one is not used).
+  const domain = `${tag}.test`, account = `Refused ${tag}`, token = `tok-${tag}-${Date.now()}`
+  const made = await admin.call('POST', '/admin/mail/domains', { name: domain }) as { id: string }
+  const overview = () => admin.call('GET', '/admin/mail/domains') as Promise<Overview>
+  try {
+    const provider = await admin.call('POST', '/admin/mail/dns-providers', { kind: 'Cloudflare', name: account, token }) as { id: string }
+    await admin.call('PUT', `/admin/mail/domains/${made.id}/dns`, { provider: provider.id })
+    // The refusal is final: the server does not try again, the state is failed.
+    await expect.poll(async () => (await overview()).domains.find((d) => d.id === made.id)?.publish, { timeout: 120_000 }).toBe('failed')
+    const reason = (await overview()).domains.find((d) => d.id === made.id)!.publishError ?? ''
+    // The provider's own words, once (not its raw answer per record).
+    expect(reason).toContain('Authorization')
+    expect(reason).not.toContain('{')
+    expect(reason.length).toBeLessThanOrEqual(300)
+    expect(reason).not.toContain(token)
+
+    await signIn(page, 'admin', adminPassword())
+    await signedIn(page)
+    await page.goto('/admin/mailboxes')
+    await page.getByRole('tablist', { name: 'Mailboxes' }).getByRole('tab', { name: 'Domains' }).click()
+    // The list marks the domain; its dialog gives the server's reason.
+    await expect(page.locator('li', { hasText: domain }).getByText('DNS failed', { exact: true })).toBeVisible()
+    await fits(page)
+    await shot(page, info, 'maildns-failed-list')
+    await page.getByRole('button', { name: new RegExp(domain.replace(/\./g, '\\.')) }).click()
+    const dialog = page.getByRole('dialog', { name: domain })
+    await expect(dialog.getByText('Automatic · failed', { exact: true })).toBeVisible()
+    await expect(dialog.getByText(reason, { exact: true })).toBeVisible()
+    await fits(page)
+    // The reason stays inside the dialog, however long the server made it.
+    const [box, text] = [await dialog.boundingBox(), await dialog.getByText(reason, { exact: true }).boundingBox()]
+    expect(text!.x).toBeGreaterThanOrEqual(box!.x)
+    expect(text!.x + text!.width).toBeLessThanOrEqual(box!.x + box!.width + 1)
+    await shot(page, info, 'maildns-failed')
     expect(await page.content()).not.toContain(token)
   } finally {
     await admin.call('PUT', `/admin/mail/domains/${made.id}/dns`, { provider: '' }).catch(() => undefined)

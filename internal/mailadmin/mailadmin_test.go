@@ -2,6 +2,7 @@ package mailadmin
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -52,6 +53,41 @@ func TestPublishState(t *testing.T) {
 		if s, r := publishState(c.dns, c.dom, waiting, failed); s != c.state || r != c.reason {
 			t.Errorf("%s %s: %s %q", c.dns, c.dom, s, r)
 		}
+	}
+}
+
+// TestPublishReason: the server's reason, one sentence per record with
+// the provider's whole answer in each (as Hearth Mail wrote them for
+// Cloudflare), read as each cause once in the provider's words; when the
+// causes differ, each with the first record it stopped.
+func TestPublishReason(t *testing.T) {
+	bad := `API error: BadRequest {"success":false,"errors":[{"code":6003,"message":"Invalid request headers","error_chain":[{"code":6111,"message":"Invalid format for Authorization header"}]}],"messages":[],"result":null}`
+	denied := `API error: HTTP 403: {"success":false,"errors":[{"code":9109,"message":"Invalid access token"}],"messages":[],"result":null}`
+	semi := `API error: HTTP 400: {"success":false,"errors":[{"code":1000,"message":"Bad header; see the docs"}],"messages":[],"result":null}`
+	limited := `API error: HTTP 429: {"success":false,"errors":[{"code":10502,"message":"Too many authentication failures. Please try again later."}],"messages":[],"result":null}`
+	for _, c := range []struct{ raw, want string }{
+		{"", ""},
+		{"No DNS records to update", "No DNS records to update"},
+		{"Failed to build DNS updater: A tenant's DNS provider must use HTTPS (scheme)", "Failed to build DNS updater: A tenant's DNS provider must use HTTPS (scheme)"},
+		{"Failed to set DNS RRSet for a.example.test./CNAME: " + bad + "; Left the MX records for example.test. as they are: listing them failed: " + bad + "; Failed to set DNS RRSet for _dmarc.example.test./TXT: " + bad,
+			"Invalid request headers: Invalid format for Authorization header (3 records)"},
+		{"Failed to set DNS RRSet for a.example.test./CNAME: " + denied + "; Failed to set DNS RRSet for b.example.test./TXT: " + limited + "; Failed to set DNS RRSet for c.example.test./TXT: " + denied,
+			"Invalid access token (a.example.test CNAME, 2 records); Too many authentication failures. Please try again later. (b.example.test TXT)"},
+		// A provider message holding "; " is one cause, not cut in two.
+		{"Failed to set DNS RRSet for a.example.test./CNAME: " + semi + "; Failed to set DNS RRSet for b.example.test./TXT: " + semi,
+			"Bad header; see the docs (2 records)"},
+		// Different causes each name their first record, the MX listing too.
+		{"Left the MX records for example.test. as they are: listing them failed: " + denied + "; Failed to set DNS RRSet for _dmarc.example.test./TXT: " + bad,
+			"Invalid access token (example.test); Invalid request headers: Invalid format for Authorization header (_dmarc.example.test TXT)"},
+		{"Failed to set DNS RRSet for a.example.test./CNAME: API error: HTTP 500", "HTTP 500"},
+		{"Failed to set DNS RRSet for a.example.test./CNAME: API error: HTTP 502: {not json", "HTTP 502: {not json"},
+	} {
+		if got := publishReason(c.raw); got != c.want {
+			t.Errorf("%q:\n got %q\nwant %q", c.raw, got, c.want)
+		}
+	}
+	if got := publishReason(strings.Repeat("x", 400)); len([]rune(got)) != 300 {
+		t.Errorf("a long reason is %d characters", len([]rune(got)))
 	}
 }
 

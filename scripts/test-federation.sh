@@ -39,7 +39,8 @@ say() { echo "== $*"; }
 fail() { echo "FAIL: $*"; [ -f "$work/hearth.log" ] && tail -20 "$work/hearth.log"; exit 1; }
 
 # --- throwaway Postgres and Valkey -----------------------------------------
-eval "$(scripts/test.sh --keep | tee "$work/svc" | grep '^export')"
+# No mail server: federation sends no mail (NO_MAIL_SERVER=1).
+eval "$(NO_MAIL_SERVER=1 scripts/test.sh --keep | tee "$work/svc" | grep '^export')"
 svc_rm=$(grep -o 'docker rm -f .*' "$work/svc")
 
 # --- Nextcloud --------------------------------------------------------------
