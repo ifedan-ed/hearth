@@ -79,6 +79,13 @@ type DeviceMailbox struct {
 	Host     string
 	Address  string
 	Password string
+	// Hearth: Password is the profile's own Hearth app password of the
+	// Mail scope (the native mailbox under the rule above). Only such an
+	// account can carry calendars and contacts: Hearth Mail's bridge
+	// passes the phone's password on to Hearth's CalDAV and CardDAV,
+	// which refuse a password the mail server made
+	// (mobileconfig.Exchange.Hearth).
+	Hearth bool
 }
 
 // host is Hearth Mail's host name (MAIL_PROVISION_URL's): where the
@@ -284,7 +291,7 @@ func (s *Service) DeviceMailboxes(ctx context.Context, u mailapp.User, ap Profil
 	for _, id := range chosen {
 		m := byID[id]
 		if m.native && ap.Scope == auth.ScopeMail {
-			out = append(out, DeviceMailbox{Host: s.host(), Address: m.Address, Password: ap.Secret})
+			out = append(out, DeviceMailbox{Host: s.host(), Address: m.Address, Password: ap.Secret, Hearth: true})
 			continue
 		}
 		local, domain, _ := strings.Cut(m.Address, "@")

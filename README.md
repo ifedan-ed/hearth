@@ -2600,6 +2600,19 @@ server address alone, with your username and an app password:
   it for their own mailbox (the mail server remembers a yes for at most
   five minutes) and the other mailboxes' passwords are revoked.
   Other mailboxes (Gmail and the like) are never put in the profile.
+- When the person's own mailbox signs in with the profile's Hearth app
+  password (the mail channel on and Hearth Mail checking that domain's
+  passwords with Hearth), it is one Exchange account on the phone for
+  mail, calendars, contacts and reminders, which Hearth Mail's ActiveSync
+  bridge reads and writes in Hearth, and the profile has no separate
+  contacts and calendars accounts. Otherwise the profile keeps those two
+  accounts and every Exchange account is mail only. The phone's Notes app
+  is not synced. Hearth Mail's bridge must point at Hearth with
+  `INBUXA_DAV_URL=http://hearth:8080/remote.php/dav`,
+  `INBUXA_DAV_AUTH=passthrough`, `INBUXA_DAV_SCHEDULING=server`,
+  `INBUXA_DAV_MISSING_FOLDERS=leave` and
+  `INBUXA_DAV_PRIVATE_NETWORK=true` (docs/mail-integration.md, section
+  7.5).
 - The profile is signed when the server runs the profile signer (below),
   so iOS and macOS show it as Verified with the server's name instead of
   Unsigned.

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -201,9 +202,10 @@ func TestDAVProfileStableUUIDs(t *testing.T) {
 	}
 }
 
-// Each chosen mailbox is an Exchange account with mail on and contacts,
-// calendars, reminders and notes off (the DAV accounts carry those), named
-// by its address, so the same choice replaces the same payloads.
+// Without a mailbox on the Hearth password, each chosen mailbox is an
+// Exchange account with mail on and contacts, calendars, reminders and
+// notes off (the DAV accounts carry those), named by its address, so the
+// same choice replaces the same payloads.
 func TestDAVProfileMail(t *testing.T) {
 	mail := []Exchange{{Host: "mail.example.com", Email: "dan@example.com", Password: "pw-1"},
 		{Host: "mail.example.com", Email: "Office@example.com", Password: "pw-2"}}
@@ -237,5 +239,73 @@ func TestDAVProfileMail(t *testing.T) {
 	if _, err := DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "x",
 		Mail: []Exchange{{Host: "mail.example.com", Email: "dan@example.com"}}}); err == nil {
 		t.Error("a mailbox without its password was written")
+	}
+}
+
+// payloadTypes lists the profile's payload types in order.
+func payloadTypes(content []any) []string {
+	var out []string
+	for _, c := range content {
+		out = append(out, c.(map[string]any)["PayloadType"].(string))
+	}
+	return out
+}
+
+// The mailbox on the profile's Hearth password (the native one, under
+// mailprov's rule) is one Exchange account for mail, calendars,
+// contacts and reminders (notes stay off), and the profile has no CardDAV
+// or CalDAV account beside it: the phone would show every calendar and
+// address book twice. Another mailbox in the same profile stays mail
+// only. Two such mailboxes are refused.
+func TestDAVProfileHearthPasswordMailbox(t *testing.T) {
+	mail := []Exchange{{Host: "mail.example.com", Email: "Dan@example.com", Password: "pw-1", Hearth: true},
+		{Host: "mail.example.com", Email: "office@example.com", Password: "pw-2"}}
+	raw, err := DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "ABCDE",
+		AppPasswordID: 7, Mail: mail})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := parse(t, raw)
+	content := p["PayloadContent"].([]any)
+	if got := payloadTypes(content); !slices.Equal(got, []string{"com.apple.eas.account", "com.apple.eas.account"}) {
+		t.Fatalf("payloads %v, want the two Exchange accounts and no CardDAV or CalDAV account", got)
+	}
+	for i, want := range []map[string]any{
+		{"EmailAddress": "Dan@example.com", "Password": "pw-1", "EnableMail": true, "EnableCalendars": true, "EnableContacts": true,
+			"EnableReminders": true, "EnableNotes": false},
+		{"EmailAddress": "office@example.com", "Password": "pw-2", "EnableMail": true, "EnableCalendars": false, "EnableContacts": false,
+			"EnableReminders": false, "EnableNotes": false},
+	} {
+		c := content[i].(map[string]any)
+		for k, v := range want {
+			if c[k] != v {
+				t.Errorf("mailbox %d %s = %v, want %v", i, k, c[k], v)
+			}
+		}
+	}
+	// The identifiers stay those of the profile with DAV accounts, so
+	// installing this one replaces that one and its DAV accounts go.
+	if p["PayloadIdentifier"] != "com.example.cloud.dav.dan" ||
+		content[0].(map[string]any)["PayloadIdentifier"] != "com.example.cloud.dav.dan.mail.dan@example.com" {
+		t.Errorf("identifiers %v %v", p["PayloadIdentifier"], content[0].(map[string]any)["PayloadIdentifier"])
+	}
+
+	// Without a mailbox on the Hearth password (the native one on its own
+	// mail server password, or another mailbox): the DAV accounts stay
+	// and every Exchange account is mail only.
+	raw, err = DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "ABCDE",
+		AppPasswordID: 7, Mail: mail[1:]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := payloadTypes(parse(t, raw)["PayloadContent"].([]any)); !slices.Equal(got,
+		[]string{"com.apple.carddav.account", "com.apple.caldav.account", "com.apple.eas.account"}) {
+		t.Fatalf("without a mailbox on the Hearth password: %v", got)
+	}
+
+	two := []Exchange{mail[0], {Host: "mail.example.com", Email: "other@example.com", Password: "pw-3", Hearth: true}}
+	if _, err := DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "x",
+		AppPasswordID: 7, Mail: two}); err == nil {
+		t.Error("two mailboxes on the Hearth password were written")
 	}
 }

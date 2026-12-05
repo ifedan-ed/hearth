@@ -35,7 +35,14 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "httpapi tests:", err)
 		os.Exit(1)
 	}
+	stopDAV, err := serveStandingDAV()
+	if err != nil {
+		stop()
+		fmt.Fprintln(os.Stderr, "httpapi tests:", err)
+		os.Exit(1)
+	}
 	code := m.Run()
+	stopDAV()
 	stop()
 	os.Exit(code)
 }
@@ -97,4 +104,55 @@ func lendChannel(t *testing.T, h http.Handler) {
 		t.Fatal("lendChannel: another test holds the channel")
 	}
 	t.Cleanup(func() { standingChannel.Store(nil) })
+}
+
+// The mail server's ActiveSync bridge is pointed at Hearth's CalDAV and
+// CardDAV for the whole run as well (scripts/test.sh sets
+// MAIL_TEST_HEARTH_DAV_URL; mail-server.sh makes it the server's
+// INBUXA_DAV_URL with passthrough sign-in), as a live Hearth Mail's is at
+// http://hearth:8080/remote.php/dav. Nothing of Hearth runs there between
+// tests, so the package answers every DAV request with 401, a Hearth that
+// knows nobody; a test that proves the phone's one Exchange account lends
+// it its own Hearth's handler (lendDAV).
+
+// standingDAV is the handler a test has lent, or nil.
+var standingDAV atomic.Pointer[http.Handler]
+
+// serveStandingDAV listens where the bridge was told Hearth's DAV is, when
+// it was told; otherwise it does nothing.
+func serveStandingDAV() (func(), error) {
+	davURL := os.Getenv("MAIL_TEST_HEARTH_DAV_URL")
+	if davURL == "" {
+		return func() {}, nil
+	}
+	at, err := url.Parse(davURL)
+	if err != nil || at.Host == "" {
+		return nil, fmt.Errorf("MAIL_TEST_HEARTH_DAV_URL %q: %v", davURL, err)
+	}
+	ln, err := net.Listen("tcp", at.Host)
+	if err != nil {
+		return nil, fmt.Errorf("listening where the mail server's bridge expects Hearth's DAV (%s): %w", at.Host, err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h := standingDAV.Load(); h != nil {
+			(*h).ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("WWW-Authenticate", `Basic realm="Hearth"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	return func() { _ = srv.Close() }, nil
+}
+
+// lendDAV answers the bridge's DAV requests with h until the test ends.
+func lendDAV(t *testing.T, h http.Handler) {
+	t.Helper()
+	if os.Getenv("MAIL_TEST_HEARTH_DAV_URL") == "" {
+		t.Fatal("lendDAV: MAIL_TEST_HEARTH_DAV_URL is not set, so nothing listens for the mail server's bridge")
+	}
+	if !standingDAV.CompareAndSwap(nil, &h) {
+		t.Fatal("lendDAV: another test holds the DAV address")
+	}
+	t.Cleanup(func() { standingDAV.Store(nil) })
 }

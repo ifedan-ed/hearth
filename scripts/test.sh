@@ -171,10 +171,16 @@ if [ -z "${NO_MAIL_SERVER:-}" ]; then
   # server without the channel ignores both settings.
   bridge=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
   chport=$(python3 -I -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1], 0)); print(s.getsockname()[1])' "$bridge")
+  # Hearth's CalDAV and CardDAV for the server's ActiveSync bridge, on a
+  # port of its own beside the channel (a live Hearth serves them on its
+  # public listener, never the channel's): internal/httpapi answers 401
+  # there for its whole run and TestPhoneExchangeAccountEndToEnd lends it
+  # a real Hearth.
+  davport=$(python3 -I -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1], 0)); print(s.getsockname()[1])' "$bridge")
   mkdir -p .work/mail
   chkey=$(mktemp "$PWD/.work/mail/channel-key.XXXXXX")
   head -c 32 /dev/urandom | base64 | tr -d '/+=\n' > "$chkey" && chmod 644 "$chkey"
-  mailenv=$(MAIL_TEST_HEARTH_URL="http://$bridge:$chport" MAIL_TEST_HEARTH_KEY="$chkey" scripts/mail-server.sh) || { echo "test.sh: the mail server did not start (scripts/mail-server.sh); NO_MAIL_SERVER=1 runs without it" >&2; exit 1; }
+  mailenv=$(MAIL_TEST_HEARTH_URL="http://$bridge:$chport" MAIL_TEST_HEARTH_KEY="$chkey" MAIL_TEST_HEARTH_DAV_URL="http://$bridge:$davport/remote.php/dav" scripts/mail-server.sh) || { echo "test.sh: the mail server did not start (scripts/mail-server.sh); NO_MAIL_SERVER=1 runs without it" >&2; exit 1; }
   eval "$mailenv"
   mailc=$MAIL_TEST_CONTAINER maild=$MAIL_TEST_DIR
   [ -n "${MAIL_TEST_HEARTH_MAIL:-}" ] || echo "test.sh: note: the mail server is not Hearth Mail ($MAIL_TEST_IMAGE): the channel's proofs (TestMailChannelEndToEnd, TestMailAppPasswordEndToEnd) are skipped" >&2

@@ -3,7 +3,19 @@
 // against Hearth's CardDAV and CalDAV (the native app's "Contacts and
 // calendars" setting; internal/httpapi davaccounts.go), and, when the
 // person has a Hearth Mail mailbox and mail in profiles is on, its Mail
-// app against that mailbox over Exchange ActiveSync (push). It is pure: the
+// app against that mailbox over Exchange ActiveSync (push).
+//
+// When the person's native mailbox signs in with the profile's Hearth
+// app password of the Mail scope (internal/mailprov's rule), it is one
+// Exchange account for everything: mail, and calendars, contacts and
+// reminders, which Hearth Mail's ActiveSync bridge reads and writes in
+// Hearth's CalDAV and CardDAV with that same password
+// (docs/mail-integration.md, section 7.5). Such a profile carries no
+// CardDAV or CalDAV account, so the phone never shows the same calendar
+// twice. Every other Exchange account is mail only, and a profile without
+// a Hearth-password mailbox keeps the two DAV accounts.
+//
+// It is pure: the
 // caller gives the server's address, the account and the app password,
 // and gets the profile's bytes, an unsigned XML property list.
 //
@@ -45,8 +57,7 @@ type DAVProfile struct {
 }
 
 // Exchange is a Hearth Mail mailbox for the profile's Exchange
-// ActiveSync account. Only mail is switched on in it: contacts and
-// calendars come from Hearth's CardDAV and CalDAV accounts beside it.
+// ActiveSync account.
 type Exchange struct {
 	// Host is Hearth Mail's host name (it serves ActiveSync over HTTPS).
 	Host string
@@ -56,6 +67,14 @@ type Exchange struct {
 	// own Hearth app password for the person's native mailbox, else an
 	// app password of the mailbox made for it (internal/mailprov).
 	Password string
+	// Hearth: Password is a Hearth app password of the Mail scope
+	// (mailprov.DeviceMailbox.Hearth). Hearth Mail's bridge passes it on
+	// to Hearth's CalDAV and CardDAV, so this account carries calendars,
+	// contacts and reminders too, and the profile then has no CardDAV or
+	// CalDAV account. With a password the mail server made, Hearth's DAV
+	// would refuse the bridge, so such an account stays mail only. At most
+	// one.
+	Hearth bool
 }
 
 // MediaType is what the profile is served as; Safari offers to install
@@ -117,7 +136,10 @@ func stableUUID(host string, apID int64, role string) string {
 	return fmt.Sprintf("%X-%X-%X-%X-%X", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
 }
 
-// DAV writes the profile: one CardDAV and one CalDAV account payload.
+// DAV writes the profile: one CardDAV and one CalDAV account payload, and
+// an Exchange account per mailbox; with a mailbox that signs in with the
+// Hearth password among them, its Exchange account in place of the two
+// DAV accounts.
 func DAV(p DAVProfile) ([]byte, error) {
 	e, err := endpointOf(p.Origin)
 	if err != nil {
@@ -125,6 +147,20 @@ func DAV(p DAVProfile) ([]byte, error) {
 	}
 	if p.Username == "" || p.Password == "" {
 		return nil, fmt.Errorf("mobileconfig: no account or password")
+	}
+	hearths := 0
+	for _, m := range p.Mail {
+		if m.Host == "" || m.Email == "" || m.Password == "" {
+			return nil, fmt.Errorf("mobileconfig: mail without a host, address or password")
+		}
+		if m.Hearth {
+			hearths++
+		}
+	}
+	// Two accounts each carrying the same calendars is the duplicate this
+	// rule exists to prevent; a caller asking for it has a bug.
+	if hearths > 1 {
+		return nil, fmt.Errorf("mobileconfig: %d mailboxes with the Hearth password, at most one", hearths)
 	}
 	id := reverseHost(e.host) + ".dav." + p.Username
 	principal := davRoot + "principals/users/" + url.PathEscape(p.Username) + "/"
@@ -145,11 +181,11 @@ func DAV(p DAVProfile) ([]byte, error) {
 			{"PayloadDisplayName", p.Name + " " + map[string]string{"CardDAV": "contacts", "CalDAV": "calendars"}[kind]},
 		}
 	}
-	content := []any{account("CardDAV", "com.apple.carddav.account"), account("CalDAV", "com.apple.caldav.account")}
+	content := []any{}
+	if hearths == 0 {
+		content = append(content, account("CardDAV", "com.apple.carddav.account"), account("CalDAV", "com.apple.caldav.account"))
+	}
 	for _, m := range p.Mail {
-		if m.Host == "" || m.Email == "" || m.Password == "" {
-			return nil, fmt.Errorf("mobileconfig: mail without a host, address or password")
-		}
 		// Each mailbox's identifier and UUID name its address: the same
 		// choice gives the same payloads, so a new download replaces them.
 		content = append(content, dict{
@@ -158,13 +194,17 @@ func DAV(p DAVProfile) ([]byte, error) {
 			{"SSL", true},
 			{"UserName", m.Email},
 			{"Password", m.Password},
-			// Mail only: Hearth's CardDAV and CalDAV accounts above carry
-			// contacts, calendars and tasks, so the Exchange account must
-			// not show them a second time.
+			// The account with the Hearth password carries the person's
+			// calendars, contacts and reminders through the bridge; every
+			// other mailbox is mail only: Hearth's DAV refuses the mail
+			// server's own passwords, and a second account would show the
+			// person's one set of calendars twice. Notes
+			// stay off for all: a phone's Notes app is not synced with
+			// Hearth (docs/mail-integration.md, section 7.3).
 			{"EnableMail", true},
-			{"EnableContacts", false},
-			{"EnableCalendars", false},
-			{"EnableReminders", false},
+			{"EnableContacts", m.Hearth},
+			{"EnableCalendars", m.Hearth},
+			{"EnableReminders", m.Hearth},
 			{"EnableNotes", false},
 			{"PayloadType", "com.apple.eas.account"},
 			{"PayloadVersion", 1},

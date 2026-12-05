@@ -62,6 +62,16 @@
 # with the same key (scripts/test.sh picks both; TestMailChannelEndToEnd).
 # A server built before the channel ignores the two settings.
 #
+# With MAIL_TEST_HEARTH_DAV_URL as well (only with the channel) the
+# server's ActiveSync bridge is on and points there, as a live Hearth
+# Mail's points at Hearth (docs/mail-integration.md, section 7.5): the
+# URL (http://<bridge address>:<port>/remote.php/dav) becomes its
+# INBUXA_DAV_URL with INBUXA_DAV_AUTH=passthrough,
+# INBUXA_DAV_SCHEDULING=server, INBUXA_DAV_MISSING_FOLDERS=leave and
+# INBUXA_DAV_PRIVATE_NETWORK=true. A phone's Exchange account then
+# carries calendars and contacts from the Hearth a test serves there
+# (TestPhoneExchangeAccountEndToEnd).
+#
 # With the channel, the server also gets a DNS stand-in (Unbound, on the
 # Docker bridge) as its only resolver: it answers for example.net, whose
 # SPF allows the bridge's gateway (where connections to the published
@@ -196,6 +206,16 @@ if [ -n "${MAIL_TEST_HEARTH_URL:-}" ] || [ -n "${MAIL_TEST_HEARTH_KEY:-}" ]; the
     -v "$(realpath "$MAIL_TEST_HEARTH_KEY"):/run/hearth-channel-key:ro")
 fi
 
+# The bridge to Hearth's DAV (see the top): only beside the channel, as
+# its passthrough sign-in is Hearth's app passwords, which only the
+# channel checks.
+dav=()
+if [ -n "${MAIL_TEST_HEARTH_DAV_URL:-}" ]; then
+  [ ${#channel[@]} -gt 0 ] || { rm -rf "$dir"; echo "mail-server.sh: MAIL_TEST_HEARTH_DAV_URL needs MAIL_TEST_HEARTH_URL and MAIL_TEST_HEARTH_KEY" >&2; exit 1; }
+  dav=(-e INBUXA_DAV_URL="$MAIL_TEST_HEARTH_DAV_URL" -e INBUXA_DAV_AUTH=passthrough -e INBUXA_DAV_SCHEDULING=server
+    -e INBUXA_DAV_MISSING_FOLDERS=leave -e INBUXA_DAV_PRIVATE_NETWORK=true)
+fi
+
 # The resolver: none (127.0.0.1, where nothing answers), or with the
 # channel the DNS stand-in described at the top.
 resolver=127.0.0.1
@@ -239,7 +259,7 @@ run() {
     -p $bind:$port:8080 -p $bind:$smtp:587 -p $bind:$imap:143 -p $bind:$mx:25 \
     -e INBUXA_PUBLIC_URL="http://$bind:$port" -e STALWART_PUBLIC_URL="http://$bind:$port" \
     -v "$dir/etc:/etc/inbuxa" -v "$dir/etc:/etc/stalwart" -v "$dir/data:/var/lib/inbuxa" -v "$dir/data:/var/lib/stalwart" \
-    "${channel[@]}" "${internet[@]}" "$@" "$image" >/dev/null
+    "${channel[@]}" "${dav[@]}" "${internet[@]}" "$@" "$image" >/dev/null
   for _ in $(seq 1 60); do curl -sf -o /dev/null "http://$bind:$port/healthz/live" && return; sleep 0.5; done
   fail "the server never came up"
 }
@@ -362,6 +382,7 @@ echo "export MAIL_TEST_CONTAINER='$containers' MAIL_TEST_DIR=$dir"
 echo "mail-server.sh: $image on PostgreSQL ready after $(( ($(date +%s%N) - started) / 1000000 )) ms" >&2
 # Where the server was told Hearth's channel is, for the test that serves it.
 [ ${#channel[@]} -gt 0 ] && echo "export MAIL_TEST_HEARTH_URL=$MAIL_TEST_HEARTH_URL MAIL_TEST_HEARTH_KEY=$(realpath "$MAIL_TEST_HEARTH_KEY")"
+[ ${#dav[@]} -gt 0 ] && echo "export MAIL_TEST_HEARTH_DAV_URL=$MAIL_TEST_HEARTH_DAV_URL"
 [ -n "$hearthmail" ] && echo "export MAIL_TEST_HEARTH_MAIL=$hearthmail"
 echo "export MAIL_TEST_JMAP_URL=http://$bind:$port MAIL_TEST_MX=$bind:$mx MAIL_TEST_REDIRECTS='$redirects'"
 # IMAP and submission only where the plain listeners were made.

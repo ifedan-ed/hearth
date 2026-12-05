@@ -187,7 +187,9 @@ func (s *Server) registerDavAccounts() {
 			"an Apple configuration profile with a CardDAV and a CalDAV account using it, and an Exchange ActiveSync account for each chosen " +
 			"Hearth Mail mailbox. The person's own (native) mailbox signs in with the same app password, then made with the mail scope, " +
 			"when Hearth's mail channel is configured and Hearth Mail checks that mailbox's domain with Hearth only (hearthAuthOnly); " +
-			"otherwise, and for any other mailbox, the mailbox gets an app password of its own made at download. The profile's identifier is the same for every download, " +
+			"otherwise, and for any other mailbox, the mailbox gets an app password of its own made at download. " +
+			"A mailbox that signs in with the profile's app password carries calendars, contacts and reminders as well, and then the profile " +
+			"has no CardDAV or CalDAV account. The profile's identifier is the same for every download, " +
 			"so installing a new one replaces the old. 422 when a chosen mailbox is not offered." + appOnly}, AppSession,
 		func(ctx context.Context, in *davProfileInput) (*davProfileOutput, error) {
 			// A native mailbox that signs in with Hearth's password makes the
@@ -261,7 +263,7 @@ func (s *Server) registerDavAccounts() {
 			}
 			mail := make([]mobileconfig.Exchange, len(boxes))
 			for i, b := range boxes {
-				mail[i] = mobileconfig.Exchange{Host: b.Host, Email: b.Address, Password: b.Password}
+				mail[i] = mobileconfig.Exchange{Host: b.Host, Email: b.Address, Password: b.Password, Hearth: b.Hearth}
 			}
 			body, err := mobileconfig.DAV(mobileconfig.DAVProfile{Origin: s.cfg.PublicURL, Name: name, Username: u.Username, Password: p.Secret,
 				AppPasswordID: p.AppPasswordID, Mail: mail})

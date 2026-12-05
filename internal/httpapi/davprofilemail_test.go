@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -357,9 +358,51 @@ func easPassword(profile, address string) string {
 	return ""
 }
 
+// easEnabled says whether the profile's Exchange account for an address
+// has the switch key (EnableCalendars, ...) on.
+func easEnabled(profile, address, key string) bool {
+	for _, part := range strings.Split(profile, "<key>EmailAddress</key>")[1:] {
+		if between(part, "", "</string>") == address {
+			account, _, _ := strings.Cut(part, "</dict>")
+			return regexp.MustCompile(`<key>` + key + `</key>\s*<true/>`).MatchString(account)
+		}
+	}
+	return false
+}
+
+// pimSwitches are the Exchange account's switches for what the bridge
+// carries besides mail.
+var pimSwitches = []string{"EnableCalendars", "EnableContacts", "EnableReminders"}
+
+// oneAccountOrDAV checks the profile against the one rule of
+// docs/mail-integration.md, section 7.5: the mailbox on the profile's
+// Hearth password (hearth, or "" for none) carries calendars, contacts and
+// reminders and the profile has no CardDAV or CalDAV account; with none,
+// the two DAV accounts stay. Every other Exchange account is mail only,
+// and notes are off everywhere.
+func oneAccountOrDAV(t *testing.T, profile, hearth string, addresses ...string) {
+	t.Helper()
+	for _, kind := range []string{"com.apple.carddav.account", "com.apple.caldav.account"} {
+		if has := strings.Contains(profile, kind); has != (hearth == "") {
+			t.Errorf("%s in the profile: %v; the mailbox on the Hearth password: %q", kind, has, hearth)
+		}
+	}
+	for _, address := range addresses {
+		for _, key := range pimSwitches {
+			if on := easEnabled(profile, address, key); on != (address == hearth) {
+				t.Errorf("%s's Exchange account has %s %v; the mailbox on the Hearth password: %q", address, key, on, hearth)
+			}
+		}
+		if easEnabled(profile, address, "EnableNotes") {
+			t.Errorf("%s's Exchange account has notes on", address)
+		}
+	}
+}
+
 // mailboxPasswords downloads a profile with both mailboxes and returns
-// its app password's id, the profile, and the CardDAV, native and other
-// mailbox's passwords in it.
+// its app password's id, the profile, and the CardDAV (empty when the
+// profile has no DAV accounts), native and other mailbox's passwords in
+// it.
 func (p *profileMail) mailboxPasswords(t *testing.T, device string) (apID int64, body, dav, native, other string) {
 	t.Helper()
 	apID, body = p.download(t, device, p.nativeID, p.otherID)
@@ -370,8 +413,8 @@ func (p *profileMail) mailboxPasswords(t *testing.T, device string) (apID int64,
 	}
 	dav = between(body, "<key>CardDAVPassword</key>", "</string>")
 	native, other = easPassword(body, p.native), easPassword(body, p.other)
-	if dav == "" || native == "" || other == "" {
-		t.Fatalf("passwords in the profile: dav %q, native %q, other %q", dav, native, other)
+	if native == "" || other == "" {
+		t.Fatalf("passwords in the profile: native %q, other %q", native, other)
 	}
 	return apID, body, dav, native, other
 }
@@ -399,11 +442,15 @@ func TestDavProfileMail(t *testing.T) {
 	// A mailbox that is not offered is refused.
 	must(t, p.app.do("POST", "/api/v1/native/dav-profile", map[string]any{"device": "iPhone", "mailboxes": []float64{p.nativeID + 1000}}), 422)
 
-	apID, _, dav, native, other := p.mailboxPasswords(t, "iPhone")
+	apID, body, dav, native, other := p.mailboxPasswords(t, "iPhone")
 	if got := p.scope(t, apID); got != "dav" {
 		t.Errorf("the profile's app password has scope %q, want dav", got)
 	}
-	if native == dav || other == dav {
+	// Neither mailbox is on the Hearth password, so the bridge could not
+	// open Hearth's DAV with either: the DAV accounts stay and both
+	// Exchange accounts are mail only, the native one too.
+	oneAccountOrDAV(t, body, "", p.native, p.other)
+	if dav == "" || native == dav || other == dav {
 		t.Errorf("a mailbox carries the profile's Hearth password though its domain is not checked with Hearth")
 	}
 	if got := p.devicePasswords(t, apID); len(got) != 2 || got[0] != p.native || got[1] != p.other {
@@ -468,13 +515,18 @@ func TestDavProfileMailHearthChecked(t *testing.T) {
 		t.Errorf("offered on a Hearth-checked domain: %v, want %s and %s only", offered, p.native, p.other)
 	}
 
-	apID, _, dav, native, other := p.mailboxPasswords(t, "iPhone")
+	apID, body, _, native, other := p.mailboxPasswords(t, "iPhone")
 	if got := p.scope(t, apID); got != "mail" {
 		t.Errorf("the profile's app password has scope %q, want mail", got)
 	}
-	if native != dav {
-		t.Errorf("the native mailbox's password is not the profile's Hearth app password")
-	}
+	// The native mailbox is on the Hearth password: its Exchange account
+	// carries calendars, contacts and reminders, and the profile has no
+	// CardDAV or CalDAV account; the other mailbox stays mail only.
+	oneAccountOrDAV(t, body, p.native, p.native, p.other)
+	// That password is the profile's own Hearth one: it opens Hearth's
+	// CalDAV and CardDAV, as the bridge will with it (the end to end is
+	// TestPhoneExchangeAccountEndToEnd); the other mailbox's does not.
+	dav := native
 	if other == dav {
 		t.Errorf("the other mailbox carries the Hearth app password, which Hearth refuses for it")
 	}
@@ -482,7 +534,10 @@ func TestDavProfileMailHearthChecked(t *testing.T) {
 		t.Errorf("passwords made on the mail server: %v, want the other mailbox's only", got)
 	}
 	if code, _ := davCall(t, "PROPFIND", p.e.base+"/remote.php/dav/", "nora", dav, davPropfind, map[string]string{"Depth": "0"}); code != 207 {
-		t.Errorf("CardDAV and CalDAV with the profile's password: %d", code)
+		t.Errorf("CardDAV and CalDAV with the native mailbox's (the profile's) password: %d", code)
+	}
+	if code, _ := davCall(t, "PROPFIND", p.e.base+"/remote.php/dav/", "nora", other, davPropfind, map[string]string{"Depth": "0"}); code != 401 {
+		t.Errorf("CardDAV and CalDAV with the other mailbox's password: %d, want 401", code)
 	}
 	if code := p.activeSync(t, p.native, native); code != 200 {
 		t.Fatalf("ActiveSync for the native mailbox with the profile's Hearth password: %d", code)
@@ -516,13 +571,14 @@ func TestDavProfileMailHearthChecked(t *testing.T) {
 	}
 
 	// Without the native mailbox the profile's password stays Files and DAV.
-	apID, body := p.download(t, "Mac", p.otherID)
+	apID, body = p.download(t, "Mac", p.otherID)
 	if got := p.scope(t, apID); got != "dav" {
 		t.Errorf("a profile with another mailbox only: scope %q, want dav", got)
 	}
 	if easPassword(body, p.native) != "" || easPassword(body, p.other) == "" {
 		t.Errorf("a profile with another mailbox only carries the wrong accounts")
 	}
+	oneAccountOrDAV(t, body, "", p.other)
 }
 
 // TestDavProfileMailNoChannel, the rule's "no" side for a Hearth without
