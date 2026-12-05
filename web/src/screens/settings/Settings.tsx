@@ -1,5 +1,5 @@
 // Settings sections of the core: profile (with mentions by mail), password, two-factor and
-// passkeys, app passwords (with the phone profile), sessions and the time zone.
+// passkeys, app passwords, sessions and the time zone.
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
@@ -203,17 +203,11 @@ export function Security() {
   )
 }
 
-// deviceKind is the kind of device this browser runs on, '' when it
-// cannot tell: what a new passkey or a phone profile is named after.
-function deviceKind() {
-  const ua = navigator.userAgent
-  return /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac'
-    : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : ''
-}
-
 // guessName names a new passkey after the device it was made on.
 function guessName() {
-  return deviceKind() || 'Passkey'
+  const ua = navigator.userAgent
+  return /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac'
+    : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'Passkey'
 }
 
 function TOTPSetup({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: (codes: string[]) => void }) {
@@ -278,7 +272,6 @@ export function AppPasswords() {
   const list = data?.appPasswords ?? []
   return (
     <div className="stack">
-      <PhoneProfile onMade={reload} />
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void create.run() }}>
         <Field label="Device name" required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} placeholder="Laptop" />
         {/* Mail passwords only where one can sign in: the server says so
@@ -321,73 +314,6 @@ export function AppPasswords() {
       </Dialog>
       {data?.mailServer && <AndroidMail open={android} server={data.mailServer} onClose={() => setAndroid(false)} onMade={reload} />}
     </div>
-  )
-}
-
-// profileMax is the most mailboxes one profile carries (the server's
-// mailprov.ProfileMailboxMax and the operation's maxItems).
-const profileMax = 20
-
-// PhoneProfile downloads the phone's configuration profile: contacts and
-// calendars on a new app password, and the chosen Hearth Mail mailboxes
-// as Exchange accounts (the same profile the native app makes). The
-// server offers the mailboxes already ticked; with none offered the
-// download starts at once. Safari on an iPhone then offers to install
-// it. Making one needs a recent password confirmation, which the API
-// client asks for (confirm_required).
-function PhoneProfile({ onMade }: { onMade: () => Promise<void> | void }) {
-  const [boxes, setBoxes] = useState<Schemas['ProfileMailbox'][] | null>(null)
-  const [chosen, setChosen] = useState<Set<number>>(new Set())
-  const make = useAction(async (mailboxes: number[]) => {
-    const r = await api<Schemas['DavProfileOutputBody']>('POST', '/me/dav-profile', { device: deviceKind() || 'Phone', mailboxes })
-    setBoxes(null)
-    // The list first: Safari (WebKit) cancels a request still running
-    // when the page starts a navigation, even one that ends as a
-    // download, so the new app password would not show.
-    await onMade()
-    // The link answers the profile as an attachment: the page stays.
-    location.assign(r.url)
-  })
-  const open = useAction(async () => {
-    const r = await api<Schemas['DavProfileMailboxesOutputBody']>('GET', '/me/dav-profile/mailboxes')
-    if (r.mailboxes.length === 0) return make.run([])
-    setChosen(new Set(r.mailboxes.filter((m) => m.chosen).map((m) => m.id)))
-    setBoxes(r.mailboxes)
-  })
-  const toggle = (id: number, on: boolean) => {
-    const next = new Set(chosen)
-    if (on) next.add(id)
-    else next.delete(id)
-    setChosen(next)
-  }
-  return (
-    <>
-      <div className="setting">
-        <span className="setting-label"><strong>Phone profile</strong></span>
-        <Button icon="download" busy={open.busy || make.busy} onClick={() => void open.run()}>Download</Button>
-      </div>
-      <ErrorText error={open.error || (boxes === null ? make.error : null)} />
-      <Dialog open={boxes !== null} title="Phone profile" onClose={() => setBoxes(null)}>
-        {boxes && (
-          <div className="stack">
-            <div>
-              {boxes.map((m) => (
-                <label key={m.id} className="setting">
-                  <span className="setting-label">{m.address}</span>
-                  <input type="checkbox" className="switch-box" checked={chosen.has(m.id)}
-                    disabled={!chosen.has(m.id) && chosen.size >= profileMax} onChange={(e) => toggle(m.id, e.target.checked)} />
-                </label>
-              ))}
-            </div>
-            <ErrorText error={make.error} />
-            <div className="actions">
-              <Button kind="primary" icon="download" busy={make.busy}
-                onClick={() => void make.run(boxes.filter((m) => chosen.has(m.id)).map((m) => m.id))}>Download</Button>
-            </div>
-          </div>
-        )}
-      </Dialog>
-    </>
   )
 }
 
