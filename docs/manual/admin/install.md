@@ -464,6 +464,8 @@ details.
 A running Hearth stops gracefully: on SIGTERM it reports itself not
 ready, ends the event streams (browsers reconnect by themselves) and
 gives uploads in flight `SHUTDOWN_SECONDS` (30 by default) to finish.
+It then stays until every reader has the end of its response (at most
+20 seconds more), so a slow download is never short by its last bytes.
 The compose file's `stop_grace_period` (80 seconds) is longer than that
 and the stop's own steps together, so a restart never cuts the drain
 short.

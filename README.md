@@ -3479,7 +3479,7 @@ every mistake named.
 | LOG_LEVEL | info | debug, info, warn, error |
 | WEB_DIR | empty | Serve the web app from a folder instead of the built-in copy |
 | MIGRATE_ON_START | true | Apply migrations when serving starts; false where a separate step runs `hearth migrate` |
-| SHUTDOWN_SECONDS | 30 | On SIGTERM, how long requests in flight may take before the process exits. The stop then takes up to 28 s more on web, 26 s on jobs, 36 s for role all (internal/stopping; `hearth stop-budget --json`), so whatever stops the process must wait longer: deploy/docker-compose.yml sets it next to stop_grace_period (80 s) and refuses it from .env or the shell |
+| SHUTDOWN_SECONDS | 30 | On SIGTERM, how long requests in flight may take before the process exits. The stop then takes up to 28 s more on web, 26 s on jobs, 36 s for role all (internal/stopping; `hearth stop-budget --json`), so whatever stops the process must wait longer: deploy/docker-compose.yml sets it next to stop_grace_period (80 s) and refuses it from .env or the shell. Finished responses still on their way to slow readers get up to 20 s more to arrive, alongside those steps |
 | SCRATCH_DIR | (system temp) | A folder on disk of this process's own for large temporary files (engines' job folders, imports, spools); emptied of Hearth's leftovers (hearth-*) at each start, and what cannot be removed is logged, never fatal. Refused when it is, holds or sits inside any data folder (STORAGE_DIR, SYNC_LINEAGE_DIR, the backup's, the caches...). Set it where /tmp is a tmpfs |
 | TALK | false | true offers Talk (the app shows only then) |
 | TALK_SEALED_COPY_DEFAULT | none; required with TALK=true | true or false: whether new Talk accounts keep Hearth's sealed copy of their key, so any sign-in opens their messages |
@@ -4556,8 +4556,10 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
   first.
 - On SIGTERM a pod reports itself not ready, ends its event streams (the
   browsers reconnect to another pod) and gives requests in flight
-  SHUTDOWN_SECONDS to finish; the grace period covers that and the
-  shutdown's own waits after it (71 s for web, 64 s for jobs by default).
+  SHUTDOWN_SECONDS to finish, then stays until each reader has the end
+  of its response (at most 20 s more, beside the stop's own waits); the
+  grace period covers that and the shutdown's own waits after it (71 s
+  for web, 64 s for jobs by default).
 - Non-root, read-only root file system, no capabilities. Temporary
   files go to a scratch volume of each pod's own (`SCRATCH_DIR`, a
   generic ephemeral volume: full, a write fails rather than the pod being

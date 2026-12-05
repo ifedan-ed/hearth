@@ -113,7 +113,9 @@ Default: `30`. Allowed: 1 to 600.
 
 On SIGTERM, how long requests in flight (uploads) may take to finish
 before the process exits. The event streams end at once and `/readyz`
-answers 503 meanwhile.
+answers 503 meanwhile. Responses already finished but still on their
+way to slow readers get up to 20 seconds more, alongside the rest of
+the stop.
 
 After that grace the stop takes up to 28 seconds more in the web
 container (mail sign-out, the last flushes), 26 in the jobs container
