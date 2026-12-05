@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Editor, getSchema } from '@tiptap/core'
 import { DOMParser as PMDOMParser } from '@tiptap/pm/model'
 import { TextSelection } from '@tiptap/pm/state'
-import { toFragment } from '../core/html'
+import { toEditorFragment } from '../core/html'
 import { toMailHtml, toMailText, type DocNode } from '../core/mailhtml'
 import { applyStyle, clearFormatting, indent, placeSignature } from './commands'
 import { mailExtensions } from './schema'
@@ -19,7 +19,7 @@ function make(html: string): Editor {
   // As the composer does: parsed with the schema, given as JSON (never a string).
   const exts = mailExtensions()
   const holder = document.createElement('div')
-  holder.append(toFragment(html))
+  holder.append(toEditorFragment(html))
   const content = PMDOMParser.fromSchema(getSchema(exts)).parse(holder).toJSON()
   const ed = new Editor({ element: document.createElement('div'), extensions: exts, content })
   editors.push(ed)

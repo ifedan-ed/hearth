@@ -320,15 +320,6 @@ func (t *Try) Wrong(ctx context.Context, said error) error {
 	return TooMany(d)
 }
 
-// Also marks a try as a second count of an attempt another Try already
-// counts against the network (one secret judged on two counts: the
-// secret's and the account's): its wrong answer adds to its own count
-// only, so the network's ceiling counts the attempt once.
-func (t *Try) Also() *Try {
-	t.net = ""
-	return t
-}
-
 // Right clears this count and its wait. Only this one: the owner signing
 // in on a known device never lifts a stranger's wait, and the reverse.
 func (t *Try) Right(ctx context.Context) {

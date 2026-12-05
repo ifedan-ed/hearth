@@ -96,13 +96,11 @@ type Source struct {
 	x        *index.Service
 	// sent, when set, hears of each message the owner sent (OnSent).
 	sent func(userID int64, to []string, at time.Time)
-	// batches reads queued messages many to a request (batch.go).
-	batches *batches
 }
 
 // New is the mail source. Call SetAccounts before the runner runs.
 func New(pool *pgxpool.Pool, runner *jobs.Runner, log *slog.Logger) *Source {
-	return &Source{pool: pool, q: store.New(pool), jobs: runner, log: log, batches: newBatches()}
+	return &Source{pool: pool, q: store.New(pool), jobs: runner, log: log}
 }
 
 // OnSent sets a function told, once a message, whom the mailbox's owner
@@ -337,7 +335,6 @@ func (s *Source) firstPass(ctx context.Context, conn jmap.Conn, acct string, id 
 		if len(ids) == 0 {
 			break
 		}
-		s.batches.queued(id, ids)
 		if err := s.x.Queue(ctx, refs(id, ids), prio); err != nil {
 			return err
 		}
@@ -374,7 +371,6 @@ func (s *Source) changes(ctx context.Context, conn jmap.Conn, acct string, id in
 			return err
 		}
 		if len(ch.Destroyed) > 0 {
-			s.batches.drop(id, ch.Destroyed)
 			gone := make([]string, len(ch.Destroyed))
 			for i, e := range ch.Destroyed {
 				gone[i] = Ref(id, e)
@@ -383,7 +379,6 @@ func (s *Source) changes(ctx context.Context, conn jmap.Conn, acct string, id in
 				return err
 			}
 		}
-		s.batches.queued(id, ch.Created)
 		if err := s.x.Queue(ctx, refs(id, ch.Created), index.Now); err != nil {
 			return err
 		}
@@ -422,12 +417,22 @@ func (s *Source) Load(ctx context.Context, _, ref string) (index.Loaded, error) 
 	if err != nil {
 		return index.Loaded{}, err
 	}
-	e, ok := s.batches.read(id, emailID)
-	if !ok {
-		if e, err = s.fetch(ctx, id, emailID); err != nil {
-			return index.Loaded{}, err
-		}
+	conn, err := s.accounts.Open(ctx, id)
+	if err != nil {
+		return index.Loaded{}, err
 	}
+	sess, err := conn.Session(ctx)
+	if err != nil {
+		return index.Loaded{}, err
+	}
+	emails, err := getEmails(ctx, conn, sess.MailAccount(), []string{emailID})
+	if err != nil {
+		return index.Loaded{}, err
+	}
+	if len(emails) == 0 {
+		return index.Loaded{}, index.ErrGone
+	}
+	e := emails[0]
 	body, isHTML := e.Text()
 	txt := text(mailText{Subject: e.Subject, From: addrs(e.From), To: addrs(e.To), Cc: addrs(e.Cc), Body: body, BodyIsHTML: isHTML})
 	at, err := time.Parse(time.RFC3339, e.ReceivedAt)
@@ -451,33 +456,6 @@ func (s *Source) Load(ctx context.Context, _, ref string) (index.Loaded, error) 
 			Etag: emailID},
 		Text: &txt,
 	}, nil
-}
-
-// fetch reads a message from the server together with the other queued
-// messages of its mailbox (batch.go), keeping them for their own jobs.
-func (s *Source) fetch(ctx context.Context, account int64, emailID string) (jmap.Email, error) {
-	conn, err := s.accounts.Open(ctx, account)
-	if err != nil {
-		return jmap.Email{}, err
-	}
-	sess, err := conn.Session(ctx)
-	if err != nil {
-		return jmap.Email{}, err
-	}
-	batch := s.batches.take(account, emailID)
-	emails, err := getEmails(ctx, conn, sess.MailAccount(), batch)
-	if err != nil {
-		// The others were not read: wanted again, for their own jobs.
-		s.batches.queued(account, batch[1:])
-		return jmap.Email{}, err
-	}
-	s.batches.keep(account, emails)
-	for _, e := range emails {
-		if e.ID == emailID {
-			return e, nil
-		}
-	}
-	return jmap.Email{}, index.ErrGone
 }
 
 // sentTo are the people a message of the mailbox's own owner went to:
@@ -619,7 +597,6 @@ func (s *Source) Reconcile(context.Context) error { return nil }
 // ForgetAccount removes what the index holds of a mailbox and its cursor
 // (the account was removed, or its owner switched mail search off).
 func (s *Source) ForgetAccount(ctx context.Context, accountID int64) error {
-	s.batches.forget(accountID)
 	if err := s.x.ForgetScope(ctx, Scope(accountID)); err != nil {
 		return err
 	}

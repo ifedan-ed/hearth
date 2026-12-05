@@ -36,8 +36,6 @@ type fakeMail struct {
 	log     []change
 	forget  bool // answer the next Email/changes with cannotCalculateChanges
 	queries atomic.Int32
-	// gets counts Email/get requests (reading for the index; batch.go).
-	gets atomic.Int32
 }
 
 type change struct{ created, destroyed []string }
@@ -98,7 +96,6 @@ func (f *fakeMail) answer(name string, a map[string]any, id string) jmap.Invocat
 	state := strconv.Itoa(f.state)
 	switch name {
 	case "Email/get":
-		f.gets.Add(1)
 		var list []jmap.Email
 		for _, x := range a["ids"].([]any) {
 			if e, ok := f.emails[x.(string)]; ok {

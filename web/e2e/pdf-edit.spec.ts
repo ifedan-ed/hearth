@@ -404,11 +404,6 @@ test('a longer line stays on one row: centred, left and right', async ({ page, b
     const similar = page.getByRole('button', { name: 'Use a similar font' })
     if (touch) {
       await expect(editor(page)).toBeFocused()
-      // The tap focuses the field at once (so a phone's keyboard opens);
-      // its text comes as the block opens. Filled before, fill's
-      // select-all found an empty field and its text went in at the caret
-      // the block then set ("Ngozi Ngozichukwu OkaforOkafor").
-      await expect(editor(page)).toHaveValue(c.from)
       await editor(page).fill(c.to)
       await page.waitForTimeout(1500)
       if (await similar.isVisible()) await similar.click()
@@ -449,7 +444,6 @@ test('a longer line stays on one row: centred, left and right', async ({ page, b
   const longer = 'Garden Club\nCertificate of Membership and Service'
   if (touch) {
     await expect(editor(page)).toBeFocused()
-    await expect(editor(page)).toHaveValue(region.editor_text)
     await editor(page).fill(longer)
     await page.waitForTimeout(1500)
     if (await similar.isVisible()) await similar.click()
@@ -646,9 +640,6 @@ test('a click right after a save edits the text clicked', async ({ page, baseURL
     await page.keyboard.press('Escape')
   } else {
     await expect(touchBar(page)).toBeVisible({ timeout: 30_000 })
-    // The block's text is in the field before it is read (it comes as the
-    // block opens, after the tap's focus).
-    await expect(editor(page)).toHaveValue(/^The garden/)
     await editor(page).fill('So: ' + (await editor(page).inputValue()))
     await touchBar(page).getByRole('button', { name: 'Done' }).click()
   }

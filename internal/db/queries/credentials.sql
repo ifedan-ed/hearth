@@ -14,17 +14,6 @@ SELECT * FROM app_passwords WHERE token_hash = $1;
 
 -- Last use is written at most once a minute per app password: a sync
 -- client makes many requests, and each one need not cost a write.
--- A mail password imported from the mail server (migration 00199; auth
--- ImportMailPassword): an ordinary Mail app password whose secret is kept
--- as the server's Argon2id hash instead of a token hash.
--- name: CreateImportedAppPassword :one
-INSERT INTO app_passwords (user_id, name, password_hash, scope) VALUES ($1, $2, $3, 'mail') RETURNING *;
-
--- A person's imported Mail passwords, checked at a mail sign-in that is
--- none of Hearth's own app passwords (normally one row or none).
--- name: ImportedAppPasswords :many
-SELECT * FROM app_passwords WHERE user_id = $1 AND password_hash IS NOT NULL ORDER BY id;
-
 -- name: TouchAppPassword :exec
 UPDATE app_passwords SET last_used_at = now(), last_used_ip = $2
 WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute');

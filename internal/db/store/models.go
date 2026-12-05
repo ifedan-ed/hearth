@@ -49,15 +49,14 @@ type AiSetting struct {
 }
 
 type AppPassword struct {
-	ID           int64
-	UserID       int64
-	Name         string
-	TokenHash    []byte
-	CreatedAt    time.Time
-	LastUsedAt   *time.Time
-	LastUsedIp   string
-	Scope        string
-	PasswordHash *string
+	ID         int64
+	UserID     int64
+	Name       string
+	TokenHash  []byte
+	CreatedAt  time.Time
+	LastUsedAt *time.Time
+	LastUsedIp string
+	Scope      string
 }
 
 type AppPasswordHold struct {
@@ -1080,14 +1079,6 @@ type MailOauthClient struct {
 	Issuer    string
 	ClientID  string
 	CreatedAt time.Time
-}
-
-type MailPasswordImport struct {
-	UserID    int64
-	Address   string
-	Outcome   string
-	Format    string
-	UpdatedAt time.Time
 }
 
 type MailPref struct {

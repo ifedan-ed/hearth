@@ -20,7 +20,7 @@ import { DOMParser as PMDOMParser, Slice, type Node as PMNode } from '@tiptap/pm
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { fontClass, installFormatStyles, sizeClass } from '../core/formats'
-import { toFragment } from '../core/html'
+import { toEditorFragment } from '../core/html'
 import { toMailHtml, toMailText, type Defaults, type DocNode } from '../core/mailhtml'
 import { placeSignature } from './commands'
 import { cleanPastedHtml } from './paste'
@@ -92,7 +92,7 @@ function placePicture(state: EditorState, pos: number, picture: PMNode) {
 /** HTML as the editor's starting document (sanitised into nodes first; Trusted Types). */
 function parseInitial(editor: TiptapEditor, html: string) {
   const holder = document.createElement('div')
-  holder.append(toFragment(html))
+  holder.append(toEditorFragment(html))
   return PMDOMParser.fromSchema(editor.schema).parse(holder)
 }
 

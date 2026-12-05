@@ -83,32 +83,10 @@ async function save(page: Page) {
   await expect(page.getByRole('button', { name: 'Edit' })).toBeVisible()
 }
 
-// The clipboard, read back by the test. Chromium grants the permissions
-// and reads the real clipboard. Playwright's WebKit knows neither
-// permission ("Unknown permission: clipboard-write") and cannot read the
-// clipboard without Safari's paste prompt, so there the page's own
-// writes are recorded as navigator.clipboard.writeText accepts them (the
-// engine's own write still runs, so a refused one shows) and the last one
-// is the clipboard's content. What Passwords copies and when it clears it is
-// tested the same in both.
-const chromium = (info: TestInfo) => (info.project.use.browserName ?? info.project.use.defaultBrowserType) === 'chromium'
 async function grantClipboard(ctx: BrowserContext, info: TestInfo) {
-  if (chromium(info)) {
-    await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: info.project.use.baseURL! })
-    return
-  }
-  await ctx.addInitScript(() => {
-    const w = window as unknown as { __copied: string[] }
-    w.__copied = []
-    const write = navigator.clipboard.writeText.bind(navigator.clipboard)
-    // Recorded once the engine accepted the write: a write Safari refuses
-    // (no user gesture, as a timer's clearing could be) is not counted.
-    navigator.clipboard.writeText = (text: string) => write(text).then(() => { w.__copied.push(text) })
-  })
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: info.project.use.baseURL! })
 }
-const clipboard = (page: Page) => (chromium(test.info())
-  ? page.evaluate(() => navigator.clipboard.readText())
-  : page.evaluate(() => (window as unknown as { __copied: string[] }).__copied.at(-1) ?? ''))
+const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText())
 
 test('set up a vault, every kind of item, generator, search, trash', async ({ page, context }, info) => {
   test.setTimeout(240_000)
@@ -179,9 +157,9 @@ test('set up a vault, every kind of item, generator, search, trash', async ({ pa
   await shot(page, info, 'passwords-item-login')
   await view.getByRole('button', { name: 'Hide password' }).click()
   await view.getByRole('button', { name: 'Copy password' }).click()
-  await expect.poll(() => clipboard(page)).toBe(SECRETS[0])
+  expect(await clipboard(page)).toBe(SECRETS[0])
   await view.getByRole('button', { name: 'Copy one-time code' }).click()
-  await expect.poll(() => clipboard(page)).toMatch(/^\d{6}$/)
+  expect(await clipboard(page)).toMatch(/^\d{6}$/)
   await expect(view.getByRole('link', { name: 'https://mail.example.test/login', exact: true })).toHaveAttribute('href', 'https://mail.example.test/login')
 
   // Edit: a new password puts the old one in the history.
@@ -540,47 +518,6 @@ test('two-factor: the sign-in unlock and Bitwarden apps', async ({ page, baseURL
 // (the page the desktop app and the browser extension frame) and the
 // answer accepted by the token endpoint; a forged answer refused.
 // Hearth's own access keeps working; turning keys off ends it.
-// securityKey puts a virtual security key on a page. In Chromium it is
-// the browser's own WebAuthn authenticator (DevTools' WebAuthn domain),
-// so the browser's own checks (the address the key is for, frames) are
-// in the test. Other engines have no DevTools session ("CDP session is
-// only available in Chromium"): there Playwright's authenticator
-// (context.credentials) answers navigator.credentials in the page, the
-// same key for every page of the context; the vault's flow is the same,
-// the engine's own WebAuthn checks are not tested there.
-// made: the address (rpId) of the key the page registered, once it has.
-// carry: the same key on another page, for signing in with it.
-async function securityKey(context: BrowserContext, kp: Page, info: TestInfo) {
-  if (!chromium(info)) {
-    await context.credentials.install()
-    return {
-      made: async () => {
-        await expect.poll(async () => (await context.credentials.get()).length, { timeout: 30_000 }).toBe(1)
-        return (await context.credentials.get())[0].rpId
-      },
-      // Playwright's authenticator is the context's: every page has the key.
-      carry: async (p: Page) => { void p },
-    }
-  }
-  type Cred = { credentialId: string; privateKey: string; rpId?: string; userHandle?: string; signCount: number }
-  const options = { protocol: 'ctap2', transport: 'usb', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } as const
-  const cdp = await context.newCDPSession(kp)
-  await cdp.send('WebAuthn.enable')
-  await cdp.send('WebAuthn.addVirtualAuthenticator', { options })
-  // The key the page makes, private key included (the virtual
-  // authenticator hands it out), for the sign-in below.
-  const made = new Promise<Cred>((resolve) => cdp.on('WebAuthn.credentialAdded', (e: { credential: Cred }) => resolve(e.credential)))
-  return {
-    made: async () => (await made).rpId,
-    carry: async (p: Page) => {
-      const c = await context.newCDPSession(p)
-      await c.send('WebAuthn.enable')
-      const { authenticatorId } = await c.send('WebAuthn.addVirtualAuthenticator', { options })
-      await c.send('WebAuthn.addCredential', { authenticatorId, credential: { ...(await made), isResidentCredential: false } })
-    },
-  }
-}
-
 test('two-factor: security keys for Bitwarden apps', async ({ page, context }, info) => {
   test.setTimeout(300_000)
   const vault = process.env.TEST_VAULTWARDEN_PUBLIC_URL!
@@ -609,23 +546,30 @@ test('two-factor: security keys for Bitwarden apps', async ({ page, context }, i
   expect(await use.getAttribute('href')).toMatch(new RegExp('^' + vault + '/hearth-key\\.html#[A-Za-z0-9_-]+$'))
   await shot(page, info, 'passwords-key-use')
 
-  // The key page, on the vault's address, with a virtual security key
-  // (securityKey above: Chromium's own authenticator, Playwright's in
-  // WebKit).
+  // The key page, on the vault's address, with a virtual security key.
   const opened = context.waitForEvent('page')
   await use.click()
   const kp = await opened
   await expect(dlg.getByText('Waiting for the key')).toBeVisible()
   await kp.waitForLoadState()
   expect(new URL(kp.url()).origin).toBe(vault)
-  const key = await securityKey(context, kp, info)
+  const cdp = await context.newCDPSession(kp)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'usb', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  })
+  // The key the page makes, private key included (the virtual
+  // authenticator hands it out), for the sign-in below.
+  const made = new Promise<{ credentialId: string; privateKey: string; rpId?: string; userHandle?: string; signCount: number }>((resolve) =>
+    cdp.on('WebAuthn.credentialAdded', (e: { credential: { credentialId: string; privateKey: string; rpId?: string; userHandle?: string; signCount: number } }) => resolve(e.credential)))
   await expect(kp.getByRole('heading', { name: 'Add a security key' })).toBeVisible()
   await shot(kp, info, 'passwords-key-page')
   await kp.emulateMedia({ colorScheme: 'dark' })
   await shot(kp, info, 'passwords-key-page-dark')
   await kp.emulateMedia({ colorScheme: 'light' })
   await kp.getByRole('button', { name: 'Use security key' }).click()
-  expect(await key.made()).toBe(new URL(vault).hostname)
+  const cred = await made
+  expect(cred.rpId).toBe(new URL(vault).hostname)
 
   // The answer reached the dialog through Hearth's return page (which
   // closed its tab), and Vaultwarden kept the key.
@@ -659,7 +603,12 @@ test('two-factor: security keys for Bitwarden apps', async ({ page, context }, i
   // Bitwarden's connector page answers it, framed by a page on the
   // vault's address as an app frames it, with the same key.
   const cp = await context.newPage()
-  await key.carry(cp)
+  const ccdp = await context.newCDPSession(cp)
+  await ccdp.send('WebAuthn.enable')
+  const { authenticatorId: auth2 } = await ccdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'usb', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  })
+  await ccdp.send('WebAuthn.addCredential', { authenticatorId: auth2, credential: { ...cred, isResidentCredential: false } })
   const parent = vault + '/hearth-key.html'
   await cp.goto(parent)
   // Hearth's key page refuses to run inside another page (even one of
@@ -680,9 +629,7 @@ test('two-factor: security keys for Bitwarden apps', async ({ page, context }, i
     delete c.extensions.appid
     const data = Buffer.from(JSON.stringify({ data: JSON.stringify(c), headerText: '', btnText: 'Read key', btnReturnText: 'Back' })).toString('base64')
     const src = `${vault}/webauthn-connector.html?data=${encodeURIComponent(data)}&parent=${encodeURIComponent(parent)}&v=2`
-    const answered = cp.evaluate((src) => new Promise<string>((resolve, reject) => {
-      // One connector at a time (the last answer's frame goes).
-      document.querySelectorAll('iframe').forEach((f) => f.remove())
+    return cp.evaluate((src) => new Promise<string>((resolve, reject) => {
       addEventListener('message', (e) => {
         const m = String(e.data)
         if (m.startsWith('success|')) resolve(m.slice(8))
@@ -692,11 +639,6 @@ test('two-factor: security keys for Bitwarden apps', async ({ page, context }, i
       f.src = src
       document.body.append(f)
     }), src)
-    // Safari asks for a security key only from a person's click, so in
-    // its engine the connector shows its button (btnText) and waits for
-    // it, as a person using a Bitwarden app on an iPhone presses it.
-    if (!chromium(info)) await cp.frameLocator('iframe').getByRole('button', { name: 'Read key' }).click()
-    return answered
   }
   const signed = await answer()
   const ok = await grant({ twoFactorProvider: '7', twoFactorToken: signed })
@@ -826,9 +768,9 @@ test('auto-lock and the clipboard cleared', async ({ page, context }, info) => {
   await (await navOf(page)).getByRole('link', { name: /^All items/ }).click()
   await page.getByRole('list', { name: 'Items' }).getByRole('link', { name: /Fake timer/ }).click()
   await page.getByRole('button', { name: 'Copy password', exact: true }).click()
-  await expect.poll(() => clipboard(page)).toBe('Timer-Fake-Pa55')
+  expect(await clipboard(page)).toBe('Timer-Fake-Pa55')
   await page.waitForTimeout(11_000)
-  await expect.poll(() => clipboard(page)).toBe('')
+  expect(await clipboard(page)).toBe('')
   // A minute without use locks the vault.
   await expect(page.getByRole('heading', { name: 'Passwords is locked' })).toBeVisible({ timeout: 70_000 })
 })

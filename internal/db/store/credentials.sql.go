@@ -26,7 +26,7 @@ func (q *Queries) CountBackupCodes(ctx context.Context, userID int64) (CountBack
 }
 
 const createAppPassword = `-- name: CreateAppPassword :one
-INSERT INTO app_passwords (user_id, name, token_hash, scope) VALUES ($1, $2, $3, $4) RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash
+INSERT INTO app_passwords (user_id, name, token_hash, scope) VALUES ($1, $2, $3, $4) RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope
 `
 
 type CreateAppPasswordParams struct {
@@ -53,39 +53,6 @@ func (q *Queries) CreateAppPassword(ctx context.Context, arg CreateAppPasswordPa
 		&i.LastUsedAt,
 		&i.LastUsedIp,
 		&i.Scope,
-		&i.PasswordHash,
-	)
-	return i, err
-}
-
-const createImportedAppPassword = `-- name: CreateImportedAppPassword :one
-INSERT INTO app_passwords (user_id, name, password_hash, scope) VALUES ($1, $2, $3, 'mail') RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash
-`
-
-type CreateImportedAppPasswordParams struct {
-	UserID       int64
-	Name         string
-	PasswordHash *string
-}
-
-// Last use is written at most once a minute per app password: a sync
-// client makes many requests, and each one need not cost a write.
-// A mail password imported from the mail server (migration 00199; auth
-// ImportMailPassword): an ordinary Mail app password whose secret is kept
-// as the server's Argon2id hash instead of a token hash.
-func (q *Queries) CreateImportedAppPassword(ctx context.Context, arg CreateImportedAppPasswordParams) (AppPassword, error) {
-	row := q.db.QueryRow(ctx, createImportedAppPassword, arg.UserID, arg.Name, arg.PasswordHash)
-	var i AppPassword
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.Name,
-		&i.TokenHash,
-		&i.CreatedAt,
-		&i.LastUsedAt,
-		&i.LastUsedIp,
-		&i.Scope,
-		&i.PasswordHash,
 	)
 	return i, err
 }
@@ -181,7 +148,7 @@ func (q *Queries) DeletePasskey(ctx context.Context, arg DeletePasskeyParams) (s
 }
 
 const findAppPassword = `-- name: FindAppPassword :one
-SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash FROM app_passwords WHERE token_hash = $1
+SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope FROM app_passwords WHERE token_hash = $1
 `
 
 func (q *Queries) FindAppPassword(ctx context.Context, tokenHash []byte) (AppPassword, error) {
@@ -196,7 +163,6 @@ func (q *Queries) FindAppPassword(ctx context.Context, tokenHash []byte) (AppPas
 		&i.LastUsedAt,
 		&i.LastUsedIp,
 		&i.Scope,
-		&i.PasswordHash,
 	)
 	return i, err
 }
@@ -221,7 +187,7 @@ func (q *Queries) FindPasskey(ctx context.Context, credentialID []byte) (Passkey
 }
 
 const getAppPassword = `-- name: GetAppPassword :one
-SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash FROM app_passwords WHERE id = $1 AND user_id = $2
+SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope FROM app_passwords WHERE id = $1 AND user_id = $2
 `
 
 type GetAppPasswordParams struct {
@@ -243,45 +209,8 @@ func (q *Queries) GetAppPassword(ctx context.Context, arg GetAppPasswordParams) 
 		&i.LastUsedAt,
 		&i.LastUsedIp,
 		&i.Scope,
-		&i.PasswordHash,
 	)
 	return i, err
-}
-
-const importedAppPasswords = `-- name: ImportedAppPasswords :many
-SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash FROM app_passwords WHERE user_id = $1 AND password_hash IS NOT NULL ORDER BY id
-`
-
-// A person's imported Mail passwords, checked at a mail sign-in that is
-// none of Hearth's own app passwords (normally one row or none).
-func (q *Queries) ImportedAppPasswords(ctx context.Context, userID int64) ([]AppPassword, error) {
-	rows, err := q.db.Query(ctx, importedAppPasswords, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []AppPassword{}
-	for rows.Next() {
-		var i AppPassword
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.Name,
-			&i.TokenHash,
-			&i.CreatedAt,
-			&i.LastUsedAt,
-			&i.LastUsedIp,
-			&i.Scope,
-			&i.PasswordHash,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const insertBackupCode = `-- name: InsertBackupCode :exec
@@ -300,7 +229,7 @@ func (q *Queries) InsertBackupCode(ctx context.Context, arg InsertBackupCodePara
 }
 
 const listAppPasswords = `-- name: ListAppPasswords :many
-SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash FROM app_passwords WHERE user_id = $1 ORDER BY created_at DESC
+SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope FROM app_passwords WHERE user_id = $1 ORDER BY created_at DESC
 `
 
 func (q *Queries) ListAppPasswords(ctx context.Context, userID int64) ([]AppPassword, error) {
@@ -321,7 +250,6 @@ func (q *Queries) ListAppPasswords(ctx context.Context, userID int64) ([]AppPass
 			&i.LastUsedAt,
 			&i.LastUsedIp,
 			&i.Scope,
-			&i.PasswordHash,
 		); err != nil {
 			return nil, err
 		}
@@ -393,6 +321,8 @@ type TouchAppPasswordParams struct {
 	LastUsedIp string
 }
 
+// Last use is written at most once a minute per app password: a sync
+// client makes many requests, and each one need not cost a write.
 func (q *Queries) TouchAppPassword(ctx context.Context, arg TouchAppPasswordParams) error {
 	_, err := q.db.Exec(ctx, touchAppPassword, arg.ID, arg.LastUsedIp)
 	return err

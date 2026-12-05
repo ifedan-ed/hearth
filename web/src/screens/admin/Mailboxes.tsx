@@ -6,8 +6,7 @@
 // (the reconcile): the domain, the address's pattern, the quota, who
 // gets one (everyone, or one group), how long a deleted member's mail is
 // kept, and the last comparison with the mail server's directory (what
-// it changed, what it could not do), and the linked mailboxes' own
-// passwords kept as Mail app passwords. Domains, Mailboxes,
+// it changed, what it could not do). Domains, Mailboxes,
 // Groups and Lists: the day-to-day administration of the mail server
 // itself (internal/mailadmin), read and written live through its
 // management API; its deep settings stay in its own console, linked from
@@ -151,43 +150,6 @@ function LastCheck({ report, enabled, reload }: { report?: Report; enabled: bool
   )
 }
 
-type Passwords = Schemas['PasswordImports']
-
-const WHY: Record<Passwords['notImported'][number]['why'], string> = {
-  format: 'Not Argon2id', second_factor: 'Second factor', allowed_ips: 'Address limits', expired: 'Expired', several: 'Several passwords',
-  none: 'No password', expiry: 'Expires', refused: 'Refused', unsupported: 'Unsupported',
-}
-
-// MailPasswords is the import of linked mailboxes' own passwords as Mail
-// app passwords (internal/mailprov passwordimport.go): how many are
-// kept, how many wait, whose were not imported and why, and Import now.
-// The run is a job: the page reads again until nothing waits.
-function MailPasswords({ state, reload }: { state: Passwords; reload: () => Promise<unknown> }) {
-  const run = useAction(async () => {
-    await api('POST', '/admin/mail/password-import')
-    for (let i = 0; i < 30; i++) {
-      await new Promise((r) => setTimeout(r, 1000))
-      const next = await api<Schemas['MailProvOutputBody']>('GET', '/admin/mail/provisioning')
-      if (!next.passwords?.waiting) break
-    }
-    await reload()
-  })
-  return (
-    <section className="stack" aria-label="Mail passwords">
-      <div className="mailadm-section-head">
-        <h3>Mail passwords</h3>
-        <Button type="button" busy={run.busy} onClick={() => void run.run()}>Import now</Button>
-      </div>
-      <dl className="mailadm-facts">
-        <FactRow name="Imported" value={state.imported} />
-        {state.waiting > 0 && <FactRow name="Waiting" value={state.waiting} />}
-        {(state.notImported ?? []).map((p) => <FactRow key={`n-${p.address}`} name={WHY[p.why]} value={`${p.address} · ${p.person}`} />)}
-      </dl>
-      <ErrorText error={run.error} />
-    </section>
-  )
-}
-
 function FactRow({ name, value }: { name: string; value: number | string }) {
   return <><dt>{name}</dt><dd>{value}</dd></>
 }
@@ -259,7 +221,6 @@ function Members() {
       <ErrorText error={save.error} />
       <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
       {st.connected && <LastCheck report={data.reconcile} enabled={!!data.settings.reconcile} reload={reload} />}
-      {st.connected && data.passwords && <MailPasswords state={data.passwords} reload={reload} />}
     </form>
   )
 }

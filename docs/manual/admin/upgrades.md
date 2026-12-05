@@ -136,10 +136,6 @@ version refuses it:
 docker compose exec -T hearth-postgres psql -U hearth -d hearth < rollback/mail-app-passwords-hold.sql
 ```
 
-Mail passwords kept from the mail server (migration 00199) need no
-hold: a version from before 00199 never finds them and refuses them, and
-they work again once a newer version runs.
-
 > Note: A restored copy that is not the server itself (a test, or a
 > copy beside the running one) must start with `MAIL_PROVISION_URL` or
 > `MAIL_PROVISION_TOKEN_FILE` unset, or with both switches of

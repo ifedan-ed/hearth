@@ -48,29 +48,12 @@ const REMOTE_URL = /url\(\s*['"]?\s*(?:https?:)?\/\//i
  */
 const SAFE_DATA_URI = /^data:image\/(?:png|jpe?g|gif|webp|bmp|avif)[;,]/i
 
-/**
- * The attribute an element's inline style is kept in while mail HTML is
- * parsed, sanitised and moved about in Hearth's page. The page refuses
- * inline styles, and Safari's engine checks a style attribute against it
- * wherever the element is made: in DOMPurify's parsing, in a detached
- * element, in a document made from the page. Each one was a policy
- * violation in Safari's console, a dozen for one styled message
- * (mail-more.spec, 2026-12-05). Held under another name, the style is
- * text nobody applies until releaseStyles puts it back inside the frame,
- * whose own policy allows inline styles. The composer only reads the text
- * (editor/schema.ts, editor/paste.ts).
- */
-export const HELD_STYLE = 'hearth-style'
-
 /** DOMPurify's settings for every piece of mail HTML. */
 const CONFIG = {
   FORBID_TAGS,
   FORBID_ATTR: ['formaction', 'xlink:href', 'ping'],
   ADD_TAGS: ['style'],
-  // HELD_STYLE is an inline style on its way to the frame (holdStyles);
-  // its value is CSS, never a URI, as DOMPurify already treats "style".
-  ADD_ATTR: ['target', 'bgcolor', 'background', 'align', 'valign', 'width', 'height', 'cellpadding', 'cellspacing', 'border', HELD_STYLE],
-  ADD_URI_SAFE_ATTR: [HELD_STYLE],
+  ADD_ATTR: ['target', 'bgcolor', 'background', 'align', 'valign', 'width', 'height', 'cellpadding', 'cellspacing', 'border'],
   ALLOW_DATA_ATTR: false,
   ALLOWED_URI_REGEXP: ALLOWED_URI,
   FORCE_BODY: true,
@@ -81,8 +64,6 @@ const CONFIG = {
  * Until `allowRemote`, remote pictures are taken out (not merely blocked
  * by the frame's policy), so nothing is even asked for: no tracking pixel
  * learns the message was opened, and no refusal clutters the console.
- * Inline styles come back held (holdStyles); fillFrame lets them apply
- * once they are inside the frame.
  */
 export function prepareHtml(raw: string, cids: Record<string, string> = {}, allowRemote = false): PreparedBody {
   let hasRemote = false
@@ -115,7 +96,7 @@ export function prepareHtml(raw: string, cids: Record<string, string> = {}, allo
       hasRemote = true
       if (!allowRemote) el.removeAttribute('srcset')
     }
-    const style = styleText(el)
+    const style = el.getAttribute('style')
     if (style) {
       if (REMOTE_URL.test(style)) hasRemote = true
       if (/(^|;)\s*(background(-color)?|color)\s*:/i.test(style)) designed = true
@@ -131,7 +112,7 @@ export function prepareHtml(raw: string, cids: Record<string, string> = {}, allo
   })
   let html: string
   try {
-    html = DOMPurify.sanitize(holdStyles(raw), CONFIG) as string
+    html = DOMPurify.sanitize(raw, CONFIG) as string
   } finally {
     DOMPurify.removeAllHooks()
   }
@@ -207,13 +188,19 @@ export interface FrameTheme {
 /**
  * HTML as nodes, sanitised on the way: the one way mail code turns a
  * string into DOM (the frame, the composer, reading text out of HTML).
- * The nodes are not in any page yet; appending them somewhere moves them.
- * Inline styles are held (holdStyles): releaseStyles applies them where a
- * document allows them (the frame), styleText reads them anywhere.
+ * The nodes belong to this document; appending them elsewhere moves them.
  */
 export function toFragment(html: string): DocumentFragment {
-  return DOMPurify.sanitize(holdStyles(html), { ...CONFIG, RETURN_DOM_FRAGMENT: true }) as unknown as DocumentFragment
+  return DOMPurify.sanitize(html, { ...CONFIG, RETURN_DOM_FRAGMENT: true }) as unknown as DocumentFragment
 }
+
+/**
+ * The attribute an element's inline style is kept in while the composer
+ * reads HTML: parsed as "style", each one is a policy violation WebKit
+ * reports (the page refuses inline styles), though the composer only
+ * reads their text (editor/schema.ts, editor/paste.ts).
+ */
+export const HELD_STYLE = 'hearth-style'
 
 /** Rename style attributes inside tags (never text) to HELD_STYLE. */
 export function holdStyles(html: string): string {
@@ -225,17 +212,9 @@ export function styleText(el: Element): string | null {
   return el.getAttribute(HELD_STYLE) ?? el.getAttribute('style')
 }
 
-/**
- * Turn held styles back into inline styles under `root`. Call it once the
- * nodes are in the document that shows them (the frame, /mail-frame,
- * whose policy allows inline styles), never before: the attribute is
- * checked against the policy of the document it is set in.
- */
-export function releaseStyles(root: ParentNode) {
-  for (const el of Array.from(root.querySelectorAll(`[${HELD_STYLE}]`))) {
-    el.setAttribute('style', el.getAttribute(HELD_STYLE)!)
-    el.removeAttribute(HELD_STYLE)
-  }
+/** HTML as sanitised nodes for the composer: as toFragment, with styles held, not applied. */
+export function toEditorFragment(html: string): DocumentFragment {
+  return DOMPurify.sanitize(holdStyles(html), { ...CONFIG, ADD_ATTR: [...CONFIG.ADD_ATTR, HELD_STYLE], ADD_URI_SAFE_ATTR: [HELD_STYLE], RETURN_DOM_FRAGMENT: true }) as unknown as DocumentFragment
 }
 
 /** The text of some HTML (quoting a message, search snippets). */
@@ -281,5 +260,4 @@ export function fillFrame(doc: Document, body: PreparedBody, theme: FrameTheme) 
   }
   style.textContent = frameStyle(body, theme)
   doc.body.replaceChildren(toFragment(body.html))
-  releaseStyles(doc.body)
 }

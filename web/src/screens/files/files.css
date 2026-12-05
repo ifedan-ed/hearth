@@ -197,10 +197,8 @@
   .files-tools .files-wide { display: none; }
   .files-tools .files-narrow { display: inline-grid; }
 }
-/* Up to 380 px (the 360 px Androids, the 375 px iPhone SE, 320 px) the
-   view switch goes into that menu too: with Timeline its two buttons left
-   the open folder's name 73 px at 375 px, cut to a few letters. */
-@media (max-width: 380px) {
+/* At 320 px the view switch goes into that menu too. */
+@media (max-width: 340px) {
   .files-tools .files-view { display: none; }
 }
 

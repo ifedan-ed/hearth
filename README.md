@@ -624,12 +624,6 @@ mailbox.
   check refuses to act on an incomplete listing or when too many
   mailboxes look gone, and tells the admins. The last check, with what
   it changed, linked and could not do, is on the page, with Check now.
-- People's mail passwords kept: when a mailbox from before is linked,
-  the password its member already uses (as the mail server stores it,
-  Argon2id) becomes their Mail app password named Mail, so their mail
-  programs keep signing in once Hearth checks mail passwords. Revocable
-  like any app password. Passwords stored another way are not kept; those
-  members are listed on Administration, Mailboxes, with Import now.
 - Renaming a member's mailbox from Administration, Mailboxes: offered
   when the person's name changed; the old address stays as an alias, so
   mail to it keeps arriving, and the person's Mail follows.
@@ -3726,10 +3720,7 @@ npm run docs:check (in web/)     the manual against the code: every setting in i
                                  in the configuration reference with its default and nothing
                                  more, links and anchors between pages, every picture shown and
                                  present, the voice (no bold); part of npm run lint and CI
-npm run docs:site (in web/)      the manual as a static site (.work/docs-site, or a folder given):
-                                 a contents column with search, breadcrumbs, a drawer on phones;
-                                 its stylesheet and script in web/scripts/docs-site/; checked by
-                                 e2e/docs-site.spec.ts
+npm run docs:site (in web/)      the manual as a static site (.work/docs-site, or a folder given)
 DESIGN_SHOTS=docs npx playwright test docs-shots --project=desktop
                                  the manual's screenshots from sample data (screenshots/docs);
                                  node scripts/docs-images.mjs copies them to docs/manual/images

@@ -163,7 +163,6 @@ func (s *Service) RegisterJobs(r *jobs.Runner) {
 	}})
 	s.registerHoldJobs(r)
 	s.registerReconcile(r)
-	s.registerPasswordImport(r)
 }
 
 // settings is the saved settings (ok false: none).

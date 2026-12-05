@@ -269,60 +269,6 @@ test('notes: a shared notebook opens in Notes from its notice', async ({ page, b
   expect(policy).toEqual([])
 })
 
-// Two loads of the open page overlap when another page is clicked while
-// the open one is being loaded again (co-editing asks for a reload when
-// the server has folded its updates into a newer state, collab.ts; a long
-// page's answer takes a while): the page clicked last stays, whichever
-// answer lands last. Before the fix the earlier page's late answer put it
-// back on screen under the later page's address, where typing edits it
-// (notes-speed's 5,000-block page in WebKit, 2026-12-05).
-test('notes: a page clicked while the open one reloads stays open', async ({ page, baseURL }, info) => {
-  const policy = watchPolicy(page)
-  const who = unique(info, 'nlt')
-  await makeUser(baseURL!, who, { displayName: 'Lou Late' })
-  const a = await api(baseURL!, who, password)
-  const nb = await a.call('POST', '/notes/notebooks', { name: 'Rounds' })
-  const sec = nb.sections[0].id as number
-  const slow = await a.call('POST', `/notes/sections/${sec}/pages`, { title: 'Slow page' })
-  const next = await a.call('POST', `/notes/sections/${sec}/pages`, { title: 'Quick page' })
-  await a.dispose()
-
-  // The slow page's first load passes; co-editing's first catch-up is
-  // answered 409 (as when the state was folded meanwhile), so the page
-  // is loaded again, and that second load is held back until the quick
-  // page is open.
-  let release = () => {}
-  const held = new Promise<void>((ok) => { release = ok })
-  let loads = 0
-  await page.route(`**/api/v1/notes/pages/${slow.id}`, async (r) => {
-    if (r.request().method() !== 'GET' || ++loads === 1) return r.continue()
-    await held
-    await r.continue().catch(() => {})
-  })
-  await page.route(new RegExp(`/api/v1/notes/pages/${slow.id}/updates\\?after=`), (r) => r.fulfill({
-    status: 409, contentType: 'application/problem+json', body: JSON.stringify({ status: 409, title: 'Conflict' }),
-  }), { times: 1 })
-  await signIn(page, who, password)
-  await signedIn(page)
-  await page.goto(`/notes/p/${slow.id}`)
-  await expect(page.getByLabel('Page title')).toHaveValue('Slow page')
-  await expect.poll(() => loads).toBe(2)
-  // On a phone the list and the page take turns: back to the list.
-  if (isPhone(info)) await page.getByRole('button', { name: 'Back to the pages' }).click()
-  await page.getByRole('region', { name: 'Pages' }).getByRole('link', { name: /Quick page/ }).click()
-  await expect(page).toHaveURL(new RegExp(`/notes/p/${next.id}$`))
-  await expect(page.getByLabel('Page title')).toHaveValue('Quick page')
-  const landed = page.waitForResponse((r) => r.url().endsWith(`/api/v1/notes/pages/${slow.id}`) && r.request().method() === 'GET')
-  release()
-  // The slow answer has landed and, two frames on, changed nothing.
-  await landed
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-  await expect(page.getByLabel('Page title')).toHaveValue('Quick page')
-  await expect(page).toHaveURL(new RegExp(`/notes/p/${next.id}$`))
-  await shot(page, info, 'notes-late-load')
-  expect(policy).toEqual([])
-})
-
 test('notes: co-editing, sharing, search, widget, create row', async ({ browser, page, baseURL }, info) => {
   test.setTimeout(120_000)
   const policy = watchPolicy(page)

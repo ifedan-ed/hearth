@@ -5,9 +5,7 @@
 // MAIL_TEST_DOVECOT=1 and MAIL_TEST_QDRANT=1, and E2E_LITELLM_KEY_FILE.
 import { expect, test } from '@playwright/test'
 import { adminPassword, api, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
-import { boxes, connect, deliver, message, openMail, releaseMail, row } from './mail'
-
-test.afterEach(async ({ baseURL }, info) => releaseMail(baseURL!, info.testId))
+import { boxes, connect, deliver, message, openMail, row } from './mail'
 
 test('an IMAP mailbox: added with its servers, mail both ways, live', async ({ page, baseURL }, info) => {
   const imap = process.env.MAIL_TEST_DOVECOT_IMAP ?? ''

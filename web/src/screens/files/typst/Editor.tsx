@@ -27,7 +27,6 @@ import { Avatar } from '../../../ui/ui'
 import type { Live, Editor as LiveEditor } from './live'
 import { typst } from './lang'
 import type { Diagnostic } from './protocol'
-import { at, decorate } from './diagmarks'
 
 // Colours from Hearth's tokens: the editor follows light and dark.
 const style = HighlightStyle.define([
@@ -55,6 +54,34 @@ const diagField = StateField.define<DecorationSet>({
   },
   provide: (f) => EditorView.decorations.from(f),
 })
+
+// at is a 1-based line and column as an offset in the document, clamped.
+function at(state: EditorState, line: number, col: number): number {
+  const l = state.doc.line(Math.min(Math.max(1, line), state.doc.lines))
+  return Math.min(l.from + Math.max(0, col - 1), l.to)
+}
+
+function decorate(state: EditorState, ds: Diagnostic[]): DecorationSet {
+  const marks: { from: number; to: number; d: Diagnostic }[] = []
+  for (const d of ds) {
+    const from = at(state, d.line, d.column)
+    let to = at(state, d.endLine, d.endColumn)
+    if (to <= from) to = Math.min(from + 1, state.doc.length)
+    marks.push({ from, to, d })
+  }
+  const lines = new Set<number>()
+  const ranges = []
+  for (const m of marks) {
+    const line = state.doc.lineAt(m.from)
+    if (!lines.has(line.from)) {
+      lines.add(line.from)
+      ranges.push(Decoration.line({ class: `ty-line-${m.d.severity}` }).range(line.from))
+    }
+    ranges.push(Decoration.mark({ class: `ty-mark-${m.d.severity}`, attributes: { title: m.d.message } }).range(m.from, m.to))
+  }
+  // Sorted by the set itself (line marks and underlines interleave).
+  return Decoration.set(ranges, true)
+}
 
 // Tools (outline, fonts, adding a file): a chunk of their own.
 const Tools = lazy(() => import('./Tools'))

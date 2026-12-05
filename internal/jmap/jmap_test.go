@@ -3,14 +3,12 @@ package jmap
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 // fakeServer is a JMAP server answering the session, the API (echoing the
@@ -193,42 +191,5 @@ func TestInvocationJSON(t *testing.T) {
 	res := SetResult{NotUpdated: map[string]SetError{"e1": {Type: "notFound"}}}
 	if res.Err() == nil || (SetResult{}).Err() != nil {
 		t.Fatal("SetResult.Err")
-	}
-}
-
-// A busy server (429) is a BusyError with the wait it named, from the
-// session and from the API alike, never a failure that reads as broken.
-func TestBusyServer(t *testing.T) {
-	var sessionBusy atomic.Bool
-	sessionBusy.Store(true)
-	mux := http.NewServeMux()
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-	mux.HandleFunc("GET /.well-known/jmap", func(w http.ResponseWriter, r *http.Request) {
-		if sessionBusy.Load() {
-			w.Header().Set("Retry-After", "7")
-			w.WriteHeader(http.StatusTooManyRequests)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"capabilities":    map[string]any{CapCore: map[string]any{}, CapMail: map[string]any{}},
-			"accounts":        map[string]any{"A1": map[string]any{"name": "ann@example.org", "isPersonal": true}},
-			"primaryAccounts": map[string]string{CapMail: "A1"},
-			"apiUrl":          srv.URL + "/api", "state": "s1", "username": "ann@example.org",
-		})
-	})
-	mux.HandleFunc("POST /api", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusTooManyRequests)
-	})
-	c := NewHTTPConn(srv.URL+"/.well-known/jmap", func(context.Context, bool) (string, error) { return "Bearer good", nil }, http.DefaultTransport)
-	_, err := c.Session(context.Background())
-	var busy *BusyError
-	if !errors.As(err, &busy) || busy.After != 7*time.Second {
-		t.Fatalf("session: got %v", err)
-	}
-	sessionBusy.Store(false)
-	_, err = c.Do(context.Background(), []byte(`{"using":[],"methodCalls":[]}`))
-	if !errors.As(err, &busy) || busy.After != 0 {
-		t.Fatalf("api: got %v", err)
 	}
 }
