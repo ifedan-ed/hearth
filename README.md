@@ -3862,8 +3862,8 @@ starts.
 - web/e2e/mail-dns-real.spec.ts publishes a domain's records through a
   real provider account and checks them in public DNS. It skips unless
   prepared by hand: a git-ignored web/e2e/mail-dns-real.domain with the
-  mail domain (one name under the zone, three labels or more, never the
-  zone itself), and `MAIL_TEST_DNS_TOKEN_FILE` naming a file with a token
+  mail domain (one name under the zone, three labels or more, never a
+  name that is a zone itself), and `MAIL_TEST_DNS_TOKEN_FILE` naming a file with a token
   for that zone. Run it alone, desktop then phone, with one worker. It
   removes the provider account (and so the token) from the throwaway
   server when it ends, passed or not. The mail server leaves the

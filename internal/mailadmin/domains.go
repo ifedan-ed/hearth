@@ -250,10 +250,14 @@ func publishReason(raw string) string {
 // sentences, never at one inside a provider's JSON answer (a message
 // there may hold "; " itself; split there, half a JSON answer was read as
 // a cause of its own). Quotes count only inside braces or brackets: plain
-// words may hold a lone quote mark.
+// words may hold a lone quote mark. An answer cut short, its "{" never
+// closed, would hide every sentence after it inside its own: that one
+// sentence ends at the first "; " after the "{" that never closed, and
+// the rest is read again from the start, so the answers after it keep
+// their own "; " whole.
 func sentences(raw string) []string {
 	var parts []string
-	depth, quoted, escaped, from := 0, false, false, 0
+	depth, quoted, escaped, from, opened := 0, false, false, 0, 0
 	for i := 0; i < len(raw); i++ {
 		switch ch := raw[i]; {
 		case quoted && escaped:
@@ -266,6 +270,9 @@ func sentences(raw string) []string {
 		case depth > 0 && ch == '"':
 			quoted = true
 		case ch == '{' || ch == '[':
+			if depth == 0 {
+				opened = i
+			}
 			depth++
 		case (ch == '}' || ch == ']') && depth > 0:
 			depth--
@@ -274,6 +281,14 @@ func sentences(raw string) []string {
 			from = i + 2
 			i++
 		}
+	}
+	if depth > 0 || quoted {
+		cut := strings.Index(raw[opened:], "; ")
+		if cut < 0 {
+			return append(parts, raw[from:])
+		}
+		cut += opened
+		return append(append(parts, raw[from:cut]), sentences(raw[cut+2:])...)
 	}
 	return append(parts, raw[from:])
 }

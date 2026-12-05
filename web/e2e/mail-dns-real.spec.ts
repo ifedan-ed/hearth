@@ -16,8 +16,9 @@
 //   provider's API (scripts/mail-server.sh).
 //
 // The domain must be one name under the zone, three labels at least
-// (realDomain): never a zone's own apex, whose real MX and TXT records a
-// publish would replace.
+// (realDomain), and must not answer an NS lookup itself (zoneApex): never
+// a zone's own apex, whose real MX and TXT records a publish would
+// replace. Both are checked before anything is made on the server.
 //
 // The mail server removes no record it published, not on the switch back
 // to Manual and not with the domain: the test prints every name and type
@@ -27,9 +28,10 @@
 // Run this spec alone, nothing else in the same run (mail-dns.spec's
 // refused token counts against the provider's limit on failed sign-ins),
 // with --workers=1 and the projects desktop then phone. The desktop
-// project publishes and, at its end, passed or not, puts the throwaway
-// server back: Manual, the domain and the provider account (so the token)
-// removed. The phone project only checks that nothing of it is left.
+// project publishes and, at its end, passed, failed or out of time
+// (test.afterEach), puts the throwaway server back: Manual, the domain
+// and the provider account (so the token) removed. The phone project
+// only checks that nothing of it is left.
 // Screenshots maildns-published*.
 import { promises as dns } from 'node:dns'
 import { existsSync, readFileSync } from 'node:fs'
@@ -60,11 +62,40 @@ function realDomain(text: string): { domain: string, error: string } {
   return { domain: name, error: '' }
 }
 
+/**
+ * Why the name must not be published, or "": a name that answers an NS
+ * lookup is a zone's apex itself (a sub-zone lent on its own, or a
+ * domain under a three-label suffix such as co.uk), whose real MX and
+ * TXT records a publish would replace; three labels do not rule that
+ * out. No such name (ENOTFOUND) or no NS records there (ENODATA) is a
+ * name under a zone. Any other answer (no resolver reached) refuses
+ * too: an unchecked name is not taken as safe. resolveNs is Node's, or a
+ * stand-in in the guard's own test.
+ */
+async function zoneApex(name: string, resolveNs: (n: string) => Promise<string[]> = (n) => dns.resolveNs(n)): Promise<string> {
+  try {
+    const ns = await resolveNs(name)
+    return ns.length > 0 ? `web/e2e/mail-dns-real.domain: "${name}" is a zone itself (its name servers: ${ns.join(', ')}); give a name under it` : ''
+  } catch (e) {
+    const code = (e as { code?: string }).code
+    if (code === 'ENODATA' || code === 'ENOTFOUND') return ''
+    return `web/e2e/mail-dns-real.domain: could not tell whether "${name}" is a zone (${code ?? String(e)}); nothing is published unchecked`
+  }
+}
+
 const domainFile = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mail-dns-real.domain')
 const read = existsSync(domainFile) ? realDomain(readFileSync(domainFile, 'utf8')) : { domain: '', error: '' }
 const domain = read.domain
-/** A domain file that is there but refused fails every test that needs it. */
-const domainOK = () => { if (read.error) throw new Error(read.error) }
+/**
+ * A domain file that is there but refused fails every test that needs it:
+ * its shape (realDomain), then, before anything is made on the server,
+ * that the name is not a zone itself (zoneApex).
+ */
+const domainOK = async () => {
+  if (read.error) throw new Error(read.error)
+  const apex = domain ? await zoneApex(domain) : ''
+  if (apex) throw new Error(apex)
+}
 const tokenFile = process.env.MAIL_TEST_DNS_TOKEN_FILE ?? ''
 const account = 'Real publish test'
 
@@ -124,12 +155,16 @@ async function answers(resolver: dns.Resolver, rec: Rec): Promise<boolean> {
   }
 }
 
-/** The records of the list a resolver does not answer yet, asked until they come or two minutes pass. */
-async function missing(servers: string[], recs: Rec[]): Promise<string[]> {
+/**
+ * The records of the list a resolver does not answer yet, asked until they
+ * come or the deadline passes. One deadline for all the resolvers asked,
+ * so the test's DNS rounds end well inside its time.
+ */
+async function missing(servers: string[], recs: Rec[], end: number): Promise<string[]> {
   const resolver = new dns.Resolver({ timeout: 5000, tries: 2 })
   resolver.setServers(servers)
   let left = recs
-  for (const end = Date.now() + 120_000; left.length > 0 && Date.now() < end;) {
+  while (left.length > 0 && Date.now() < end) {
     const still: Rec[] = []
     for (const r of left) if (!(await answers(resolver, r))) still.push(r)
     left = still
@@ -159,7 +194,24 @@ async function openDomains(page: Page) {
   await page.getByRole('tablist', { name: 'Mailboxes' }).getByRole('tab', { name: 'Domains' }).click()
 }
 
-test('the domain file is refused unless it names one name under a zone', () => {
+/**
+ * The publish test's clean-up, run by test.afterEach: the throwaway server
+ * put back, Manual, the domain and the provider account removed, so the
+ * token is not left in its data. In a hook of its own, with two minutes
+ * more, it runs whole even when the test ran out of its time; in the
+ * test's finally it could be cut there. The records stay in the zone for
+ * its owner to remove (see the top).
+ */
+let cleanup: (() => Promise<void>) | undefined
+test.afterEach(async ({ baseURL: _ }, info) => {
+  const undo = cleanup
+  cleanup = undefined
+  if (!undo) return
+  info.setTimeout(info.timeout + 120_000)
+  await undo()
+})
+
+test('the domain file is refused unless it names one name under a zone', async () => {
   // No file, no token, no server: the guard alone.
   expect(realDomain('mail.zone.example\n')).toEqual({ domain: 'mail.zone.example', error: '' })
   expect(realDomain('  Mail.Zone.Example.  ').domain).toBe('mail.zone.example')
@@ -169,10 +221,20 @@ test('the domain file is refused unless it names one name under a zone', () => {
     expect(realDomain(bad).error, JSON.stringify(bad)).not.toBe('')
     expect(realDomain(bad).domain).toBe('')
   }
+  // A name that is a zone itself is refused, whatever its labels; a name
+  // under one is taken; a lookup that fails otherwise refuses. Stand-ins
+  // for the resolver: nothing is asked of real DNS here.
+  const fail = (code: string) => () => Promise.reject(Object.assign(new Error(code), { code }))
+  expect(await zoneApex('mail.zone.example', () => Promise.resolve(['ns1.provider.example']))).toContain('is a zone itself')
+  expect(await zoneApex('mail.zone.example', () => Promise.resolve([]))).toBe('')
+  expect(await zoneApex('mail.zone.example', fail('ENODATA'))).toBe('')
+  expect(await zoneApex('mail.zone.example', fail('ENOTFOUND'))).toBe('')
+  expect(await zoneApex('mail.zone.example', fail('ETIMEOUT'))).toContain('could not tell')
+  expect(await zoneApex('mail.zone.example', fail('ESERVFAIL'))).toContain('could not tell')
 })
 
 test('the records a real publish would write are all at or under the mail domain', async ({ baseURL }) => {
-  domainOK()
+  await domainOK()
   test.skip(!domain, 'needs web/e2e/mail-dns-real.domain (a real publish, prepared by hand)')
   needMail(!process.env.MAIL_TEST_JMAP_URL || !process.env.MAIL_TEST_ADMIN_TOKEN, 'needs the throwaway mail server with its API key')
   const call = await session(baseURL!)
@@ -190,7 +252,7 @@ test('the records a real publish would write are all at or under the mail domain
 })
 
 test('a domain is published through a real provider account, and the records are in public DNS', async ({ page, baseURL }, info) => {
-  domainOK()
+  await domainOK()
   test.skip(!domain || !tokenFile, 'needs web/e2e/mail-dns-real.domain and MAIL_TEST_DNS_TOKEN_FILE (a real publish, prepared by hand)')
   test.skip(process.env.MAIL_TEST_INTERNET !== 'cloudflare', 'needs the throwaway mail server started with MAIL_TEST_INTERNET=cloudflare')
   needMail(!process.env.MAIL_TEST_JMAP_URL || !process.env.MAIL_TEST_ADMIN_TOKEN, 'needs the throwaway mail server with its API key')
@@ -213,63 +275,63 @@ test('a domain is published through a real provider account, and the records are
   }
   expect(await state(), 'the domain is on the throwaway server already: a run before left it').toBeUndefined()
   let id = ''
-  try {
-    // Add the domain, check what would be written before anything is,
-    // connect the account and publish, once.
-    id = (await call('POST', '/admin/mail/domains', { name: domain }) as { id: string }).id
-    const recs = await expected(call, id)
-    expect(recs.filter((r) => !within(r.name)).map((r) => r.name), 'a name outside the mail domain: nothing was published').toEqual([])
-    const token = readFileSync(tokenFile, 'utf8').trim()
-    expect(token.length, 'the token file is empty').toBeGreaterThan(10)
-    const provider = await call('POST', '/admin/mail/dns-providers', { kind: 'Cloudflare', name: account, token }) as { id: string }
-    await call('PUT', `/admin/mail/domains/${id}/dns`, { provider: provider.id })
-    console.log(`DNS-REAL publishing ${JSON.stringify(names(recs))}`)
-
-    // Published, by the server's own tasks: none waiting, none failed. A
-    // failure ends the wait at once, with the server's reason; a publish
-    // still waiting after three minutes is reported as it stands.
-    let last = ''
-    await expect.poll(async () => {
-      const d = await state()
-      last = `${d?.publish} ${d?.publishError ?? ''}`.trim()
-      if (d?.publish === 'failed') throw new Error(`the publish failed: ${d.publishError}`)
-      return d?.publish
-    }, { timeout: 180_000, intervals: [2000], message: () => `the publish stands at: ${last}` }).toBe('published')
-
-    // Public DNS: one of the zone's own name servers, then two public
-    // resolvers. Each record of the list is there.
-    const ns = await zoneServer(domain)
-    const authoritative = await dns.resolve4(ns)
-    for (const [who, servers] of [[`the zone's name server ${ns}`, authoritative], ['1.1.1.1', ['1.1.1.1']], ['8.8.8.8', ['8.8.8.8']]] as const) {
-      const gone = await missing([...servers], recs)
-      console.log(`DNS-REAL ${who}: ${recs.length - gone.length} of ${recs.length} records answered${gone.length ? `, missing ${JSON.stringify(gone)}` : ''}`)
-      expect.soft(gone, `not in DNS at ${who}`).toEqual([])
-    }
-    console.log(`DNS-REAL wrote ${JSON.stringify(names(recs))}`)
-
-    // The Domains screen says so.
-    await openDomains(page)
-    await expect(page.locator('li', { hasText: domain }).getByText('DNS published', { exact: true })).toBeVisible()
-    await shot(page, info, 'maildns-published-list')
-    await page.getByRole('button', { name: new RegExp(domain.replace(/\./g, '\\.')) }).click()
-    const dialog = page.getByRole('dialog', { name: domain })
-    await expect(dialog.getByText('Automatic · published', { exact: true })).toBeVisible()
-    await shot(page, info, 'maildns-published')
-  } finally {
-    // Every end, passed or failed: the throwaway server put back, Manual,
-    // the domain and the provider account removed, so the token is not
-    // left in its data. The records stay in the zone for its owner to
-    // remove (see the top).
+  // What test.afterEach undoes, passed or failed or out of time.
+  cleanup = async () => {
     if (id) {
       await call('PUT', `/admin/mail/domains/${id}/dns`, { provider: '' }).catch(() => undefined)
       const d = await state().catch(() => undefined)
       if (d) expect.soft(d.dns, 'back to manual').toBe('manual')
       await call('DELETE', `/admin/mail/domains/${id}`).catch(() => undefined)
     }
-    for (const p of (await overview()).dnsProviders.filter((p) => p.name === account)) {
+    for (const p of (await overview().catch(() => ({ dnsProviders: [] as Overview['dnsProviders'] }))).dnsProviders.filter((p) => p.name === account)) {
       await call('DELETE', `/admin/mail/dns-providers/${p.id}`).catch(() => undefined)
     }
-    expect.soft(await leftOver(), 'the throwaway server was not put back').toEqual({ domain: false, providers: 0 })
+    const left = await leftOver().catch((e) => `the server could not be asked: ${e}`)
+    expect.soft(left, 'the throwaway server was not put back').toEqual({ domain: false, providers: 0 })
     console.log('DNS-REAL the throwaway server is back to manual; the published records are still in the zone')
   }
+  // Add the domain, check what would be written before anything is,
+  // connect the account and publish, once.
+  id = (await call('POST', '/admin/mail/domains', { name: domain }) as { id: string }).id
+  const recs = await expected(call, id)
+  expect(recs.filter((r) => !within(r.name)).map((r) => r.name), 'a name outside the mail domain: nothing was published').toEqual([])
+  const token = readFileSync(tokenFile, 'utf8').trim()
+  expect(token.length, 'the token file is empty').toBeGreaterThan(10)
+  const provider = await call('POST', '/admin/mail/dns-providers', { kind: 'Cloudflare', name: account, token }) as { id: string }
+  await call('PUT', `/admin/mail/domains/${id}/dns`, { provider: provider.id })
+  console.log(`DNS-REAL publishing ${JSON.stringify(names(recs))}`)
+
+  // Published, by the server's own tasks: none waiting, none failed. A
+  // failure ends the wait at once, with the server's reason; a publish
+  // still waiting after three minutes is reported as it stands.
+  let last = ''
+  await expect.poll(async () => {
+    const d = await state()
+    last = `${d?.publish} ${d?.publishError ?? ''}`.trim()
+    if (d?.publish === 'failed') throw new Error(`the publish failed: ${d.publishError}`)
+    return d?.publish
+  }, { timeout: 180_000, intervals: [2000], message: () => `the publish stands at: ${last}` }).toBe('published')
+
+  // Public DNS: one of the zone's own name servers, then two public
+  // resolvers. Each record of the list is there.
+  const ns = await zoneServer(domain)
+  const authoritative = await dns.resolve4(ns)
+  // Four minutes for all three, at most: with the three minutes' wait
+  // for the publish above, the test ends inside its ten.
+  const dnsEnd = Date.now() + 240_000
+  for (const [who, servers] of [[`the zone's name server ${ns}`, authoritative], ['1.1.1.1', ['1.1.1.1']], ['8.8.8.8', ['8.8.8.8']]] as const) {
+    const gone = await missing([...servers], recs, dnsEnd)
+    console.log(`DNS-REAL ${who}: ${recs.length - gone.length} of ${recs.length} records answered${gone.length ? `, missing ${JSON.stringify(gone)}` : ''}`)
+    expect.soft(gone, `not in DNS at ${who}`).toEqual([])
+  }
+  console.log(`DNS-REAL wrote ${JSON.stringify(names(recs))}`)
+
+  // The Domains screen says so.
+  await openDomains(page)
+  await expect(page.locator('li', { hasText: domain }).getByText('DNS published', { exact: true })).toBeVisible()
+  await shot(page, info, 'maildns-published-list')
+  await page.getByRole('button', { name: new RegExp(domain.replace(/\./g, '\\.')) }).click()
+  const dialog = page.getByRole('dialog', { name: domain })
+  await expect(dialog.getByText('Automatic · published', { exact: true })).toBeVisible()
+  await shot(page, info, 'maildns-published')
 })

@@ -81,6 +81,12 @@ func TestPublishReason(t *testing.T) {
 			"Invalid access token (example.test); Invalid request headers: Invalid format for Authorization header (_dmarc.example.test TXT)"},
 		{"Failed to set DNS RRSet for a.example.test./CNAME: API error: HTTP 500", "HTTP 500"},
 		{"Failed to set DNS RRSet for a.example.test./CNAME: API error: HTTP 502: {not json", "HTTP 502: {not json"},
+		// An answer cut short (its "{" never closed) hides no later cause.
+		{"Failed to set DNS RRSet for a.example.test./CNAME: API error: HTTP 502: {cut; Failed to set DNS RRSet for b.example.test./TXT: " + denied + "; Failed to set DNS RRSet for c.example.test./TXT: " + denied,
+			"HTTP 502: {cut (a.example.test CNAME); Invalid access token (b.example.test TXT, 2 records)"},
+		// A cut-short answer leaves the "; " inside a later whole answer alone.
+		{"Failed to set DNS RRSet for a.example.test./CNAME: API error: HTTP 502: {cut; Failed to set DNS RRSet for b.example.test./TXT: " + semi,
+			"HTTP 502: {cut (a.example.test CNAME); Bad header; see the docs (b.example.test TXT)"},
 	} {
 		if got := publishReason(c.raw); got != c.want {
 			t.Errorf("%q:\n got %q\nwant %q", c.raw, got, c.want)
