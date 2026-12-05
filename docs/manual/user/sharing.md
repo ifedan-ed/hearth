@@ -4,7 +4,7 @@ You can share files and folders. Possible targets are:
 
 - people, groups and teams in your organisation;
 - people outside your organisation, by their email address;
-- people on other Nextcloud or Hearth servers;
+- people on other Hearth or compatible servers;
 - anyone who has a public link, with a password and an end date if you
   want them.
 
@@ -33,7 +33,7 @@ notification.
 - Can view: open and download.
 - Can edit: also change, add and delete (for a folder, its contents).
 - Custom appears when the rights were set some other way, for example
-  from the Nextcloud apps.
+  from the desktop and phone sync apps.
 
 Under More for a person there is May share on. With it ticked, they may
 share the item with others, never with more rights than they have.
@@ -64,7 +64,7 @@ themselves, and is switched off after a long time without signing in.
 
 ## Sharing with another server
 
-To share with someone on another Nextcloud or Hearth server, type their
+To share with someone on another Hearth or compatible server, type their
 federated address, `name@server`, for example `ana@cloud.example.org`,
 and pick it.
 

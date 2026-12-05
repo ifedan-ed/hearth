@@ -1,6 +1,6 @@
 // Settings and Admin: one screen each, built from the sections every
-// module registers (modules/*.ts), as Nextcloud's settings list every
-// app's sections. The navigation lists the sections; the open one loads
+// module registers (modules/*.ts), every app's sections in one
+// list. The navigation lists the sections; the open one loads
 // its code on first visit.
 import { Suspense, useEffect } from 'react'
 import { navigate } from '../lib/router'

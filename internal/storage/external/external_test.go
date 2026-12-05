@@ -20,7 +20,7 @@ import (
 )
 
 func TestKindsDescribeEveryBuilder(t *testing.T) {
-	want := "dropbox ftp gdrive local nextcloud onedrive s3 sftp smb webdav"
+	want := "dropbox ftp gdrive local " + KindFileServer + " onedrive s3 sftp smb webdav"
 	if got := strings.Join(Names(), " "); got != want {
 		t.Fatalf("kinds %q", got)
 	}
@@ -91,15 +91,15 @@ func TestBuildEveryKindWithoutConnecting(t *testing.T) {
 	ctx := context.Background()
 	oauth := map[string]string{"client_secret": "s", "refresh_token": "r"}
 	for kind, c := range map[string]Config{
-		"s3":        {Params: map[string]string{"endpoint": "s3.example.com", "bucket": "b", "access_key": "a"}, Secret: map[string]string{"secret_key": "k"}},
-		"smb":       {Params: map[string]string{"host": "nas", "share": "s", "username": "u"}, Secret: map[string]string{"password": "p"}},
-		"sftp":      {Params: map[string]string{"host": "h", "username": "u", "host_key": "SHA256:x"}, Secret: map[string]string{"password": "p"}},
-		"ftp":       {Params: map[string]string{"host": "h", "username": "u", "tls": "true"}, Secret: map[string]string{"password": "p"}},
-		"webdav":    {Params: map[string]string{"url": "https://dav.example.com/x"}},
-		"nextcloud": {Params: map[string]string{"url": "https://cloud.example.com", "username": "u"}, Secret: map[string]string{"app_password": "p"}},
-		"gdrive":    {Params: map[string]string{"client_id": "c"}, Secret: oauth},
-		"onedrive":  {Params: map[string]string{"client_id": "c", "drive_id": "d"}, Secret: oauth},
-		"dropbox":   {Params: map[string]string{"client_id": "c", "root": "Apps/Hearth"}, Secret: oauth},
+		"s3":           {Params: map[string]string{"endpoint": "s3.example.com", "bucket": "b", "access_key": "a"}, Secret: map[string]string{"secret_key": "k"}},
+		"smb":          {Params: map[string]string{"host": "nas", "share": "s", "username": "u"}, Secret: map[string]string{"password": "p"}},
+		"sftp":         {Params: map[string]string{"host": "h", "username": "u", "host_key": "SHA256:x"}, Secret: map[string]string{"password": "p"}},
+		"ftp":          {Params: map[string]string{"host": "h", "username": "u", "tls": "true"}, Secret: map[string]string{"password": "p"}},
+		"webdav":       {Params: map[string]string{"url": "https://dav.example.com/x"}},
+		KindFileServer: {Params: map[string]string{"url": "https://cloud.example.com", "username": "u"}, Secret: map[string]string{"app_password": "p"}},
+		"gdrive":       {Params: map[string]string{"client_id": "c"}, Secret: oauth},
+		"onedrive":     {Params: map[string]string{"client_id": "c", "drive_id": "d"}, Secret: oauth},
+		"dropbox":      {Params: map[string]string{"client_id": "c", "root": "Apps/Hearth"}, Secret: oauth},
 	} {
 		c.Kind = kind
 		if _, err := Open(ctx, c, Options{}); err != nil {
@@ -152,9 +152,9 @@ func TestOpenRealServers(t *testing.T) {
 		cases["webdav"] = Config{Kind: "webdav", Params: map[string]string{"url": os.Getenv("TEST_WEBDAV_URL"), "username": os.Getenv("TEST_WEBDAV_USER")},
 			Secret: map[string]string{"password": os.Getenv("TEST_WEBDAV_PASSWORD")}}
 	}
-	if os.Getenv("TEST_NEXTCLOUD_URL") != "" {
-		cases["nextcloud"] = Config{Kind: "nextcloud", Params: map[string]string{"url": os.Getenv("TEST_NEXTCLOUD_URL"), "username": os.Getenv("TEST_NEXTCLOUD_USER")},
-			Secret: map[string]string{"app_password": os.Getenv("TEST_NEXTCLOUD_PASSWORD")}}
+	if os.Getenv("TEST_REFERENCE_URL") != "" {
+		cases[KindFileServer] = Config{Kind: KindFileServer, Params: map[string]string{"url": os.Getenv("TEST_REFERENCE_URL"), "username": os.Getenv("TEST_REFERENCE_USER")},
+			Secret: map[string]string{"app_password": os.Getenv("TEST_REFERENCE_PASSWORD")}}
 	}
 	if os.Getenv("TEST_S3_ENDPOINT") != "" {
 		cases["s3"] = Config{Kind: "s3", Params: map[string]string{"endpoint": os.Getenv("TEST_S3_ENDPOINT"), "bucket": os.Getenv("TEST_S3_BUCKET"),
@@ -231,8 +231,8 @@ func TestOwnDialerKeepsEveryKindOffTheLocalNetwork(t *testing.T) {
 			Secret: map[string]string{"password": "p"}},
 		"ftp": {Kind: "ftp", Params: map[string]string{"host": host, "port": port, "username": "u"},
 			Secret: map[string]string{"password": "p"}},
-		"webdav":    {Kind: "webdav", Params: map[string]string{"url": "http://" + ln.Addr().String() + "/"}},
-		"nextcloud": {Kind: "nextcloud", Params: map[string]string{"url": "http://" + ln.Addr().String(), "username": "u"}, Secret: map[string]string{"app_password": "p"}},
+		"webdav":       {Kind: "webdav", Params: map[string]string{"url": "http://" + ln.Addr().String() + "/"}},
+		KindFileServer: {Kind: KindFileServer, Params: map[string]string{"url": "http://" + ln.Addr().String(), "username": "u"}, Secret: map[string]string{"app_password": "p"}},
 	}
 	// Every kind that names a server is here: a new one joins the list.
 	for _, k := range Kinds() {

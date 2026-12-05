@@ -414,7 +414,7 @@ func (s *Server) registerNotes() {
 			return &nImportOutput{Body: r}, err
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-import-folder", Method: http.MethodPost, Path: "/notes/import-folder",
-		Summary: "Import a folder of Markdown notes from your Files (Nextcloud Notes) into a new notebook"}), Browser,
+		Summary: "Import a folder of Markdown notes from your Files into a new notebook"}), Browser,
 		func(ctx context.Context, in *nImportFolderInput) (*nImportOutput, error) {
 			r, err := s.notebook.ImportFolder(ctx, fuser(principal(ctx)), in.Body.Path, in.Body.Name)
 			return &nImportOutput{Body: r}, err

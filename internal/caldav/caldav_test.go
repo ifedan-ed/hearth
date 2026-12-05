@@ -399,7 +399,7 @@ func TestCardDAV(t *testing.T) {
 	must(t, e.do(ada, "GET", book, ""), 200, "Grace Hopper", "Alan Turing")
 }
 
-// Sharing as Nextcloud's apps and Apple's do it, and what a sharee may do.
+// Sharing as the oc:share and Apple's cs:share requests ask for it, and what a sharee may do.
 func TestSharing(t *testing.T) {
 	e := newEnv(t)
 	ada := e.user("ada", "Ada")

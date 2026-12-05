@@ -10,7 +10,7 @@ import (
 	"hearth/internal/talk"
 )
 
-// Talk's conversations as Nextcloud Talk has them (internal/talk
+// Talk's conversations (internal/talk
 // conversations.go; docs/plans/talk.md, section 4a): Note to self, open
 // conversations and links, who can find a group, its picture, and a
 // joinable room's sealed copy. Joining is for members (never guests): the

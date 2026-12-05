@@ -33,8 +33,7 @@ const (
 	KindGuest = "guest"
 )
 
-// Password length limits: at least 10, as Nextcloud's password policy asks
-// by default; at most 1024 so nobody can make the server hash a megabyte.
+// Password length limits: at least 10; at most 1024 so nobody can make the server hash a megabyte.
 const (
 	MinPasswordLen = 10
 	MaxPasswordLen = 1024

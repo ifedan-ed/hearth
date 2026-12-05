@@ -8,7 +8,7 @@
    light-dark() picks by the page's colour scheme, which the theme sets
    on :root (styles.css), so each colour is written once for both.
 
-   Why this is not Nextcloud's page (docs/design.md): no text on a
+   Why the page looks this way (docs/design.md): no text on a
    picture or a tinted ground, no glass; solid neutral surfaces, the
    primary colour as an accent. */
 

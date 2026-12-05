@@ -2,7 +2,7 @@
 
 -- name: SearchAttendees :many
 -- People with an address to invite, by name or address (not guests, not
--- disabled accounts), as Nextcloud's calendar suggests them.
+-- disabled accounts), for the invite field's suggestions.
 SELECT id, username, display_name, email::text AS email FROM users
 WHERE disabled_at IS NULL AND kind = 'user' AND email IS NOT NULL
   AND (lower(username) LIKE lower(sqlc.arg(q)::text) || '%'

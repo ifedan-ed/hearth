@@ -3,19 +3,18 @@
 A sync app keeps a folder on your computer the same as your files on
 Hearth: what you change on one side appears on the other. You can:
 
-- sync folders with the Nextcloud desktop app, which works with Hearth
-  unchanged;
+- sync folders with a desktop sync app;
 - open Hearth in your computer's file manager over WebDAV, without
   installing anything;
 - see and remove the devices connected to your account.
 
 > Note: Hearth's own desktop sync app for Windows, macOS and Linux is not
 > released yet. Its sync engine is being built and does not sync real
-> folders yet. Until then, use the Nextcloud desktop app or WebDAV.
+> folders yet. Until then, use a desktop sync app or WebDAV.
 
-## Syncing with the Nextcloud desktop app
+## Syncing with a desktop sync app
 
-1. Install the Nextcloud desktop app for your system from nextcloud.com.
+1. Install a desktop sync app that works with Hearth for your system.
 2. When it asks for a server address, type your Hearth address, for
    example `https://hearth.example.org`.
 3. Your browser opens a page titled "Connect" followed by the app's name.
@@ -27,14 +26,13 @@ Hearth: what you change on one side appears on the other. You can:
 The app gets an app password of its own, listed in Settings > App
 passwords. Revoke it there to disconnect that computer.
 
-Large files are sent in chunks, and favourites and file locks work as
-they do in Nextcloud.
+Large files are sent in chunks, and favourites and file locks work.
 
 ### Resolving a file changed in two places
 
 If a file was changed on two devices at once, Hearth keeps the first
 change that arrives and refuses the second, so nothing is overwritten
-unseen. The Nextcloud app then keeps your version as a conflict copy next
+unseen. The sync app then keeps your version as a conflict copy next
 to the file. Open both, keep what you want and delete the copy.
 
 > Note: What a sync replaces or deletes on Hearth is kept: an overwritten

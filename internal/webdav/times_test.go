@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// PROPPATCH {DAV:}lastmodified sets a file's and a folder's time, as on
-// Nextcloud; a folder keeps its own until something is written in it. A
+// PROPPATCH {DAV:}lastmodified sets a file's and a folder's time; a
+// folder keeps its own until something is written in it. A
 // bad value refuses the whole request; getlastmodified stays protected.
 func TestSetTimes(t *testing.T) {
 	e := newEnv(t)

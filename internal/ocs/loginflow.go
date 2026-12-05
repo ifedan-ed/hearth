@@ -1,4 +1,4 @@
-package ncapi
+package ocs
 
 import (
 	"crypto/rand"
@@ -21,7 +21,7 @@ import (
 	"hearth/internal/kv"
 )
 
-// Login flow v2, as Nextcloud's apps use it: the app asks for a flow
+// Login flow v2, as the sync apps use it: the app asks for a flow
 // (POST /login/v2), opens the browser at the flow's page, where a signed-in
 // person grants access, and polls (POST /login/v2/poll) until it receives
 // the app password made for it. The poll token is stored only hashed; the
@@ -60,7 +60,10 @@ func hashToken(t string) string {
 	return hex.EncodeToString(s[:])
 }
 
-// clientName names an app password after the app asking for it.
+// clientName names an app password after the app asking for it. The
+// strings are the sync apps' own user agents (the desktop app's engine
+// calls itself mirall, and its command-line form has a name of its own), matched as
+// they send them.
 func clientName(ua string) string {
 	switch {
 	case strings.Contains(ua, "mirall") || strings.Contains(ua, "Nextcloud Desktop") || strings.Contains(ua, "nextcloudcmd"):

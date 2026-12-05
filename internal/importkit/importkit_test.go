@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// readingMethods is a policy as Nextcloud's importer has it, for the
+// readingMethods is a policy of reading methods only, for the
 // tests of the client itself.
 func readingMethods(method, _ string) bool {
 	switch method {
@@ -41,7 +41,7 @@ func TestDecide(t *testing.T) {
 		{"changed in Hearth only", "s1", done, Dest{Exists: true, Tag: "h2"}, Decision{Action: Skip, Reason: ReasonChangedHere}},
 		{"changed in both", "s2", done, Dest{Exists: true, Tag: "h2"}, Decision{Action: Skip, Reason: ReasonChangedHere}},
 		{"unchanged", "s1", done, Dest{Exists: true, Tag: "h1"}, Decision{Action: Unchanged}},
-		{"changed in Nextcloud", "s2", done, Dest{Exists: true, Tag: "h1"}, Decision{Action: Update}},
+		{"changed at the source", "s2", done, Dest{Exists: true, Tag: "h1"}, Decision{Action: Update}},
 	} {
 		if got := Decide(c.src, c.rec, c.dest); got != c.want {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)

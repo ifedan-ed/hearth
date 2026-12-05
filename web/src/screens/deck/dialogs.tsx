@@ -63,7 +63,7 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (c: 
   )
 }
 
-// ImportDialog reads a Nextcloud Deck export (JSON) into new boards.
+// ImportDialog reads a Deck export (JSON) into new boards.
 export function ImportDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: (r: Imported) => Promise<void> }) {
   const [file, setFile] = useState<File | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -94,7 +94,7 @@ export function ImportDialog({ open, onClose, onDone }: { open: boolean; onClose
       ) : (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); void go() }}>
           <div className="field">
-            <label htmlFor="deck-import">Deck export (JSON)</label>
+            <label htmlFor="deck-import">Deck boards (JSON export)</label>
             <input id="deck-import" type="file" accept=".json,application/json" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </div>
           <ErrorText error={error} />

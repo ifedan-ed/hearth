@@ -1,4 +1,4 @@
-// Notes, as OneNote lays it out inside Nextcloud's frame: the notebooks
+// Notes, as OneNote lays it out, inside Hearth's frame: the notebooks
 // and their sections on the left, the section's pages beside them, and
 // the open page. On a phone one of the three shows at a time (the
 // navigation slides in; the page list gives way to the open page).

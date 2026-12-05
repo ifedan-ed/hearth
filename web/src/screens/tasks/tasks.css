@@ -1,6 +1,6 @@
 /* Tasks: navigation | the list | a task's details. On a phone the list,
    or the task, fills the screen. */
-/* Tasks, as Nextcloud Tasks: the list on a grey ground, its rows in one
+/* Tasks: the list on a grey ground, its rows in one
    white card; a task's details in the frame's sidebar. */
 .tasks .app-content { background: var(--surface-3); }
 .tmain { min-width: 0; padding: 8px 8px 80px; display: flex; flex-direction: column; gap: 10px; }

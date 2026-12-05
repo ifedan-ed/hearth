@@ -28,7 +28,7 @@ import (
 // are the files code itself. Spaces adds the SharePoint parts on top:
 // columns kept per file id, views, check-out and check-in, content
 // approval, retention and holds. Check-out, retention and holds are
-// enforced by a guard inside internal/files, so the Nextcloud apps and
+// enforced by a guard inside internal/files, so the sync apps and
 // WebDAV meet the same rules as the web app.
 
 // Library is a library as its space shows it.
@@ -898,7 +898,7 @@ func (s *Service) deletable(ctx context.Context, q *store.Queries, lib store.Spa
 
 // libraryGuard is the files system's guard for libraries' storages ("lib:"
 // and "tf:"; a "tf:" storage is always a library since step S5): whoever
-// changes a library's file (the web app, WebDAV, a Nextcloud app), its
+// changes a library's file (the web app, WebDAV, a sync app), its
 // check-out, holds and retention apply.
 type libraryGuard struct{ s *Service }
 

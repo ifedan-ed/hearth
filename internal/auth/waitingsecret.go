@@ -1,7 +1,7 @@
 package auth
 
 // An app password that waits in Valkey for the app it was made for (the
-// Nextcloud login flow, internal/ncapi: granted in the browser, fetched
+// sync apps' login flow, internal/ocs: granted in the browser, fetched
 // by the app's next poll) waits sealed with the master key, as the
 // contacts and calendars profile's does (davprofile.go): a copy of
 // Valkey's data alone opens no account.

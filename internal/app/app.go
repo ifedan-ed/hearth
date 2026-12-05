@@ -70,7 +70,7 @@ import (
 	"hearth/internal/mailconsole"
 	"hearth/internal/mailprov"
 	"hearth/internal/mounts"
-	"hearth/internal/ncapi"
+	"hearth/internal/ocs"
 	"hearth/internal/ncbi"
 	"hearth/internal/notes"
 	"hearth/internal/notifications"
@@ -1046,15 +1046,15 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		}
 		return nil
 	})
-	// WebDAV and the addresses Nextcloud's apps call (more specific than the
+	// WebDAV and the addresses the sync apps call (more specific than the
 	// web app's catch-all, so they are never answered with its page).
 	dav := webdav.New(webdav.Deps{Files: a.Files, Auth: a.Auth, Users: a.Users, Pool: a.Pool, Config: a.Config, Log: a.Log, ReadAudit: a.ReadAudit})
 	dav.Extend(caldav.New(caldav.Deps{PIM: a.PIM, Pool: a.Pool, Config: a.Config, Log: a.Log}))
-	// Shares by link, mail and federation, over WebDAV (Nextcloud's apps and
+	// Shares by link, mail and federation, over WebDAV (the sync apps and
 	// other servers read them here).
 	mux.Handle("/public.php/", dav.Public(a.Shares))
 	dav.Mount(mux)
-	ncapi.New(ncapi.Deps{Config: a.Config, Auth: a.Auth, Users: a.Users, Files: a.Files, KV: a.KV, Log: a.Log, Theming: a.themes,
+	ocs.New(ocs.Deps{Config: a.Config, Auth: a.Auth, Users: a.Users, Files: a.Files, KV: a.KV, Log: a.Log, Theming: a.themes,
 		Authenticate: dav.Authenticate, CookieName: httpapi.CookieName(a.Config)}).Mount(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintln(w, "ok", observe.Release())
@@ -1265,8 +1265,8 @@ func (a *App) registerJobs() {
 	a.Jobs.Register(jobs.Kind{Name: "copilot.drafts_expiry", Every: time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error {
 		return a.Copilot.ExpireDrafts(ctx)
 	}})
-	// Uploads left unfinished: the web app's and Nextcloud's chunked
-	// uploads, and the sync API's sessions (idle for a day, or finished a
+	// Uploads left unfinished: the web app's and the sync apps'
+	// chunked uploads, and the sync API's sessions (idle for a day, or finished a
 	// day ago).
 	a.Jobs.Register(jobs.Kind{Name: "files.upload_expiry", Every: time.Hour, Handler: func(ctx context.Context, _ json.RawMessage) error {
 		_, uerr := a.Files.ExpireUploads(ctx)

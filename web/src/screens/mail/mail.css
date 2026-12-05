@@ -34,7 +34,7 @@
    content holds the conversations and the open conversation side by side,
    in the frame's height (each scrolls on its own). */
 .mail-body { display: grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); height: var(--frame-h); position: relative; }
-/* Tidings' proportions: a narrower folder column than Nextcloud's 300px. */
+/* Tidings' proportions: a folder column narrower than the default 300px. */
 .app-frame.mail { --nav-w: 248px; }
 .mail.is-settings .mail-body { grid-template-columns: minmax(0, 1fr); }
 

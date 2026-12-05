@@ -64,7 +64,7 @@ func TestChunksAreBounded(t *testing.T) {
 		return e.svc.PutChunk(e.ctx, dan, id, n, strings.NewReader(body), size)
 	}
 
-	// No length announced (Nextcloud's older chunking): the quota bounds
+	// No length announced (the older chunked upload): the quota bounds
 	// the chunks, across upload ids.
 	if _, err := e.svc.StartUpload(e.ctx, dan, "up-q", "", -1); err != nil {
 		t.Fatal(err)

@@ -393,8 +393,8 @@ func TestThrottledTriesAuditedOnce(t *testing.T) {
 }
 
 // TestMailPasswordOpensNoFiles: a Mail password is refused at every door
-// to files a device uses (the sync API, chunked uploads, the Nextcloud
-// clients' OCS user call) where a Files and DAV password of the same
+// to files a device uses (the sync API, chunked uploads, the sync
+// apps' OCS user call) where a Files and DAV password of the same
 // person is let in.
 func TestMailPasswordOpensNoFiles(t *testing.T) {
 	e, _ := channelEnv(t)

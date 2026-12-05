@@ -1,7 +1,7 @@
 // Package storage is the one interface every file store in Hearth sits
 // behind: the primary store (local disk or S3, chosen per instance or per
 // team folder) and, later, external storage mounted as folders (SMB, SFTP,
-// FTP, WebDAV, another Nextcloud or Hearth, Google Drive, OneDrive,
+// FTP, WebDAV, another Hearth or compatible server, Google Drive, OneDrive,
 // Dropbox).
 //
 // The interface is deliberately small and file-system shaped, so a backend

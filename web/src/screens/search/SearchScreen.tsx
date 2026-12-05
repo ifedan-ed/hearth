@@ -1,8 +1,8 @@
 // The search page (/search?q=<term>&group=<provider>): the header's
 // search box at full size. All shows every group's first few, as the box
 // does, each with Show all; a group (Files, Mail, Notes, ...) lists all
-// of its results a page at a time with Load more, the way Nextcloud's
-// unified search opens one provider. The term and the group are in the
+// of its results a page at a time with Load more, one
+// provider at a time. The term and the group are in the
 // address, so back, forward and a reload keep them; the pages loaded are
 // not (a reload starts the group from its first page).
 import { useEffect, useMemo, useRef, useState } from 'react'

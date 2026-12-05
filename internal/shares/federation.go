@@ -27,9 +27,9 @@ import (
 	"hearth/internal/storage/webdav"
 )
 
-// Federated sharing through Open Cloud Mesh, in the shape Nextcloud speaks
-// it (checked against Nextcloud 35's cloud_federation_api and
-// federatedfilesharing):
+// Federated sharing through Open Cloud Mesh, in the shape the servers
+// that federate with Hearth speak it (checked against their
+// cloud_federation_api and federatedfilesharing):
 //
 //   - discovery at /ocm-provider/ and /.well-known/ocm names our endpoint
 //     (<origin>/ocm) and where shares are read (/public.php/webdav/);
@@ -41,8 +41,9 @@ import (
 //     <endPoint>/notifications (SHARE_ACCEPTED, SHARE_DECLINED,
 //     SHARE_UNSHARED), each carrying the shared secret, which is checked.
 //
-// Requests are not signed (Nextcloud accepts unsigned requests from
-// servers that publish no key, unless its admin enforces signing).
+// Requests are not signed (the other servers accept unsigned
+// requests from servers that publish no key, unless their admin
+// enforces signing).
 
 // OCMVersion is the protocol version Hearth answers with.
 const OCMVersion = "1.1.0"
@@ -206,7 +207,7 @@ func (s *Service) post(ctx context.Context, endPoint, path string, body any) (*h
 // --------------------------------------------------------------- sending --
 
 // FlexString reads a JSON string or number as text: servers differ in how
-// they send ids (Nextcloud sends a share's id as a number in some places).
+// they send ids (some send a share's id as a number in some places).
 type FlexString string
 
 func (f *FlexString) UnmarshalJSON(b []byte) error {
@@ -241,7 +242,7 @@ type ocmShare struct {
 }
 
 // OCMProtocol says how a share is read: webdav with a shared secret,
-// either in options (OCM 1.0, Nextcloud's default) or in webdav (1.1).
+// either in options (OCM 1.0, the common default) or in webdav (1.1).
 type OCMProtocol struct {
 	Name    string      `json:"name"`
 	Options *OCMOptions `json:"options,omitempty"`
@@ -591,7 +592,7 @@ func (s *Service) AnswerRemote(ctx context.Context, actor files.User, id int64, 
 }
 
 // LeaveRemote drops an accepted share from another server (as declining
-// it, which is what Nextcloud sends too).
+// it, which is what other servers send too).
 func (s *Service) LeaveRemote(ctx context.Context, actor files.User, id int64) error {
 	r, err := s.ownRemote(ctx, actor, id)
 	if err != nil {

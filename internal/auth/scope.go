@@ -36,7 +36,7 @@ type Use int
 
 const (
 	// UseFiles: files over WebDAV, the sync API, the API as a device and
-	// the Nextcloud clients' addresses.
+	// the sync apps' addresses (internal/ocs).
 	UseFiles Use = iota
 	// UseCalendars: calendars, tasks and contacts over CalDAV and CardDAV.
 	UseCalendars

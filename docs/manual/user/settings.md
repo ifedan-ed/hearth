@@ -178,7 +178,7 @@ file of yours encrypted on the server's disk. See
 ## App passwords
 
 An app password lets one app or device into your account without your
-real password: the Nextcloud apps, calendar and contacts apps, a file
+real password: the desktop and phone sync apps, calendar and contacts apps, a file
 manager over WebDAV, or a script. Give each device its own, so you can
 revoke one without touching the others.
 
@@ -201,7 +201,7 @@ Select Revoke to stop one; that device is signed out at once.
 - Web clipper: Clip to Hearth is a bookmark that saves the page you are
   reading into Notes. Drag it to your browser's bookmarks bar.
 - Import notes: brings in notes from OneNote, Evernote (.enex), Joplin
-  (.jex), Markdown or Nextcloud Notes. Choose where they come From, pick
+  (.jex) or Markdown notes. Choose where they come From, pick
   the export file, and select Import.
 
 See [Notes](notes.md).
@@ -233,7 +233,7 @@ files. Select Change and pick a folder.
 ## External storage
 
 You can mount folders from elsewhere into your own Files: S3, a Windows
-share (SMB), SFTP, FTP, WebDAV, another Nextcloud or Hearth, Google Drive,
+share (SMB), SFTP, FTP, WebDAV, another Hearth or compatible server, Google Drive,
 OneDrive or Dropbox, as your organisation allows.
 
 To add external storage:

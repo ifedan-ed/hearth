@@ -4,8 +4,7 @@
 // plain folders later (docs/photos.md section 9), which are more Sources
 // on the same engine.
 //
-// The shape is the Nextcloud importer's (internal/ncimport), on the same
-// shared pieces (internal/importkit):
+// The shape, on the shared pieces (internal/importkit):
 //
 //   - A Source lists the library's assets with what it says of each
 //     (dates with their zones, places, descriptions, ratings, favourites,

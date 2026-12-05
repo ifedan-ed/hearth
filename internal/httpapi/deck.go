@@ -7,7 +7,7 @@ package httpapi
 // right there before the handler runs (access.go, deckAccess), and the
 // handler reads the result with deckGrant. Lists across boards (the
 // navigation, Upcoming, search) are the person's own by construction.
-// Browser only: Nextcloud's Deck apps (its REST API) are not served
+// Browser only: the Deck REST API of other Deck apps is not served
 // (decisions.md, "how Deck is built").
 
 import (
@@ -258,7 +258,7 @@ func (s *Server) registerDeck() {
 			b, err := s.deck.CreateBoard(ctx, actor(ctx), in.Body)
 			return &deckBoardOut{Body: b}, err
 		})
-	register(s, reg("deck-import", http.MethodPost, "/deck/import", "Bring boards in from a Nextcloud Deck export (JSON)"), Member,
+	register(s, reg("deck-import", http.MethodPost, "/deck/import", "Bring boards in from a Deck export (JSON)"), Member,
 		func(ctx context.Context, in *deckImportIn) (*deckImportOut, error) {
 			raw, err := io.ReadAll(io.LimitReader(in.body, maxDeckImport+1))
 			if err != nil {
@@ -325,7 +325,7 @@ func (s *Server) registerDeck() {
 			b, err := s.deck.DuplicateBoard(ctx, actor(ctx), deckGrant(ctx))
 			return &deckBoardOut{Body: b}, err
 		})
-	exp := reg("deck-board-export", http.MethodGet, "/deck/boards/{board}/export", "The board in Nextcloud Deck's JSON export format")
+	exp := reg("deck-board-export", http.MethodGet, "/deck/boards/{board}/export", "The board in Deck's JSON export format")
 	exp.Responses = map[string]*huma.Response{"200": {Description: "The export", Content: map[string]*huma.MediaType{"application/json": {}}}}
 	register(s, exp, DeckRead,
 		func(ctx context.Context, _ *deckBoardPath) (*huma.StreamResponse, error) {

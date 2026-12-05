@@ -35,7 +35,7 @@ type Ledger struct {
 	source   string
 }
 
-// NewLedger is the ledger of importer ("nextcloud", "immich") for one
+// NewLedger is the ledger of importer ("immich") for one
 // account and source (an instance and its account there: two sources
 // never mix their records).
 func NewLedger(pool *pgxpool.Pool, importer string, user int64, source string) *Ledger {

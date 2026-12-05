@@ -10,8 +10,6 @@
 #                        a part of it (the inputs); a newer run of the same
 #                        branch cancels the older one
 #
-# The Helm chart's check (job chart) runs beside everything, on its own.
-#
 # Order: plan (the shards) and the engines first; the web build when its
 # two WebAssembly parts are ready; the Go shards when the engines are; the
 # browser shards when the web build is; then one merged report. The
@@ -239,19 +237,6 @@ jobs:
       - name: Unit tests
         working-directory: web
         run: npm test
-
-  chart:
-    # The Helm chart (deploy/kubernetes/hearth) rendered and held to the
-    # server, no cluster needed: helm lint, kubeconform and
-    # scripts/ci/chart-check.py (both roles, every *_FILE setting of
-    # internal/config mounted, the grace period against
-    # cmd/hearth/serve.go). Under a minute, so on every run, narrowed or
-    # not.
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Chart
-        run: scripts/ci/chart-check.sh
 
   checks:
     # What the Go shards leave out: generated code is current, and vet

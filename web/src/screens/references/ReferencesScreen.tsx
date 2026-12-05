@@ -1,5 +1,4 @@
-// References, Hearth's reference library, in Hearth's frame as Nextcloud
-// lays its apps out: the libraries, a library's collections (its
+// References, Hearth's reference library, in Hearth's frame: the libraries, a library's collections (its
 // folders, nested, folding as Zotero's), Unfiled, its duplicates and
 // trash, and its tags in the left navigation; the records as a long list
 // in the content (drawn in windows, so 10,000 records scroll as easily as

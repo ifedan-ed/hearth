@@ -1,5 +1,5 @@
-// The app's icons: Material Design Icons (Pictogrammers, Apache-2.0), the
-// set Nextcloud's own apps use, so Hearth's screens read the same. Each
+// The app's icons: Material Design Icons (Pictogrammers, Apache-2.0), one
+// set for every screen, so Hearth's screens read the same. Each
 // icon is one inline SVG path imported by name from @mdi/js (the bundler
 // keeps only the paths named), so no icon font or sprite loads.
 //

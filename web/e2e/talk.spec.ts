@@ -539,7 +539,7 @@ test('talk: a file\'s chat follows who can read the file', async ({ browser, bas
   for (const p of [ada, benP]) await p.ctx.close()
 })
 
-// Conversations as Nextcloud Talk has them (docs/plans/talk.md, section
+// Talk's conversations (docs/plans/talk.md, section
 // 4a): Note to self; a conversation made with nobody in it, described,
 // with a picture, open to everyone; another person finds it in Browse
 // and joins, reading what came before from the room's sealed copy with

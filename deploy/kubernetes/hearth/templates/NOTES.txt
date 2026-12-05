@@ -1,5 +1,0 @@
-Hearth is installed as {{ include "hearth.name" . }}: {{ .Values.publicURL }}
-web: deploy/{{ include "hearth.name" . }}-web, jobs: deploy/{{ include "hearth.name" . }}-jobs
-
-Make the first admin:
-  kubectl exec -i deploy/{{ include "hearth.name" . }}-web -- /hearth user create --username NAME --admin < password-file

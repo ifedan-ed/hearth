@@ -128,9 +128,9 @@ and pick the file:
 - OneNote (.onepkg, .one, .zip, .mht): a whole notebook exported from
   OneNote for Windows, a notebook folder downloaded from OneDrive, one
   section, or a page saved as a single web page;
-- Markdown or Nextcloud Notes (.zip), including Joplin's and Obsidian's
-  Markdown exports;
-- Nextcloud Notes folder in Files.
+- Markdown notes (.zip), including Joplin's and Obsidian's Markdown
+  exports;
+- Notes folder in Files.
 
 Each import makes new notebooks; links between the imported notes stay
 links. The dialog shows the upload's progress and ends with what was

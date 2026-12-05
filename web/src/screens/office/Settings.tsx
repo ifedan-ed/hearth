@@ -1,4 +1,4 @@
-// Office's settings sections, as Nextcloud Office's: each person's
+// Office's settings sections: each person's
 // (Settings, Office: the editor's interface and theme and a Zotero key)
 // and the admins' (Administration, Office: Office on or off, Hearth
 // Office's addresses, who may use it, which files open, the

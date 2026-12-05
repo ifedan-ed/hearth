@@ -1,5 +1,4 @@
-// The space's wiki: Nextcloud's Collectives inside Spaces
-// (docs/plans/spaces-collectives.md). A tree of pages in the writers' own
+// The space's wiki (docs/plans/spaces-collectives.md). A tree of pages in the writers' own
 // order (dragged on a computer, or Move anywhere), each Markdown with an
 // emoji, [[Title]] links to the others and the list of pages that link to
 // it. New pages can start from a template (built in, or a page marked as

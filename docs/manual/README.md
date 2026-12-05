@@ -22,8 +22,7 @@ built as a static site (`npm run docs:site` in `web/`).
 
 ## Style
 
-The manual follows the Nextcloud manuals' way of writing (Maintainer,
-2026-12-01), without their bold:
+The manual's way of writing (Maintainer, 2026-12-01), with no bold:
 
 - Each page opens with one or two sentences on what the feature is, then
   the main screenshot.

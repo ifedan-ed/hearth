@@ -16,7 +16,7 @@ import (
 
 // Spaces' behaviour end to end: drafts, versions and approval of pages;
 // a library's check-out, holds, retention and content approval (also
-// through Files, as WebDAV and the Nextcloud apps reach it); lists with
+// through Files, as WebDAV and the sync apps reach it); lists with
 // every column kind, views, item permissions and forms; workflows; hubs,
 // news and search; and the sweep of a deleted space's files.
 

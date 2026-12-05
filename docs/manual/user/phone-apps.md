@@ -18,7 +18,7 @@ You can use Hearth on a phone or tablet in three ways:
 | Hearth for Android (Android 10 or later) | Available from your administrator, not on Google Play yet |
 | Hearth for Mac | Not released yet |
 | Hearth for Windows and Linux | Not released yet |
-| The Nextcloud phone apps | Work with Hearth for files |
+| Phone sync apps | Work with Hearth for files |
 | DAVx5, Thunderbird and other CalDAV and CardDAV apps | Work with Hearth for calendars, contacts and tasks |
 
 > Note: The Hearth app has no Mail. On a phone or tablet, read your mail
@@ -192,11 +192,11 @@ Most apps find your calendars and address books from the address alone.
 If one asks for the full address, use
 `https://hearth.example.org/remote.php/dav/`.
 
-### Connecting the Nextcloud app
+### Connecting a phone sync app
 
-The Nextcloud phone app works with Hearth for files.
+A phone sync app that works with Hearth syncs your files.
 
-1. In the Nextcloud app, add an account with your Hearth address.
+1. In the sync app, add an account with your Hearth address.
 2. The app opens a browser page titled "Connect" followed by the app's
    name. Sign in if asked, then select Grant access.
 3. The page says Connected. Go back to the app.

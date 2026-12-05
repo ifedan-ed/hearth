@@ -27,8 +27,8 @@ import (
 // made on first write, storage.Sub), so one listing of a person's files
 // would then drop everything they have.
 //
-// So the store carries a mark, a small file at its top (as Nextcloud's
-// data folder carries .ncdata), and "not there" counts as "gone" only
+// So the store carries a mark, a small file at its top (the way
+// data folders are commonly marked), and "not there" counts as "gone" only
 // while the mark is there:
 //
 //   - ClaimStore, at start: a store without the mark is given it when

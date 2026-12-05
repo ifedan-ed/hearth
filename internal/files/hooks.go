@@ -11,7 +11,7 @@ import (
 
 // Hooks let a module that keeps its own storages in the files system (Spaces'
 // document libraries, storage key "lib:<id>") add its rules to every change,
-// whoever makes it: the web app, WebDAV, the Nextcloud apps or a public
+// whoever makes it: the web app, WebDAV, the sync apps or a public
 // link. The files code stays the one place changes happen; the module only
 // says yes or no first (a Guard) and hears of the change after (an
 // Observer). Hooks are keyed by the storage key's kind ("lib"), so storages

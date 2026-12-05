@@ -296,7 +296,7 @@ sets (30 days by default).
 
 You can add folders from other places to your files: S3 or compatible
 storage, a Windows share (SMB), SFTP, FTP or FTPS, WebDAV, another
-Nextcloud or Hearth, Google Drive, OneDrive or Dropbox. Your
+Hearth or compatible server, Google Drive, OneDrive or Dropbox. Your
 administrator may also add some for everyone.
 
 1. Go to Settings > External storage.

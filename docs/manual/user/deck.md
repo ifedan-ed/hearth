@@ -105,7 +105,7 @@ on Home.
 Search cards above a board narrows it to the cards that match. Hearth's
 search box in the header finds boards and cards across Deck.
 
-## Importing a board from Nextcloud Deck
+## Importing a board
 
 1. Select Import board at the foot of the navigation.
 2. Choose the Deck export (JSON) file.

@@ -21,7 +21,7 @@ const (
 	ImportJoplin   = "joplin"   // .jex
 	ImportEvernote = "evernote" // .enex
 	ImportOneNote  = "onenote"  // .one, .onepkg, OneDrive's .zip, or a .mht page
-	ImportMarkdown = "markdown" // .zip of Markdown (Nextcloud Notes, Joplin's Markdown, Obsidian)
+	ImportMarkdown = "markdown" // .zip of Markdown (a notes folder, Joplin's Markdown, Obsidian)
 )
 
 // NotesImported says what an import made, and what it could not bring
@@ -84,8 +84,8 @@ func (s *Service) Import(ctx context.Context, u files.User, kind, name string, r
 	return im.result(), nil
 }
 
-// ImportFolder reads a folder of u's Files holding Markdown notes (the
-// Nextcloud Notes folder, once Nextcloud's files are in Hearth) into a
+// ImportFolder reads a folder of u's Files holding Markdown notes (a
+// notes app's folder, as it syncs into Files) into a
 // new notebook. The folder is left as it is.
 func (s *Service) ImportFolder(ctx context.Context, u files.User, folder, name string) (NotesImported, error) {
 	n, err := s.files.Stat(ctx, u, folder)

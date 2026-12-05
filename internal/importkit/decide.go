@@ -4,7 +4,7 @@ package importkit
 // source says of it now, what the ledger says an earlier run copied, and
 // what Hearth has at the destination. Every importer and every kind goes
 // through Decide, so the rules hold the same everywhere; they are in
-// docs/decisions.md ("the Nextcloud importer", "the Immich importer").
+// docs/decisions.md ("the Immich importer").
 
 // Action is what happens to one item.
 type Action int

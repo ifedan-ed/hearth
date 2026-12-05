@@ -42,7 +42,7 @@ func TestSharingAPI(t *testing.T) {
 	if s.body["withName"] != "Eve" && s.body["with"] != "eve" {
 		t.Fatalf("share: %s", s.raw)
 	}
-	// In her files at once, as in Nextcloud: the web, WebDAV (an app
+	// In her files at once: the web, WebDAV (an app
 	// password, as a sync client) and Shared, With you all show it there.
 	if r := must(t, ev.do("GET", "/api/v1/files/list?path=/", nil), 200); !strings.Contains(string(r.raw), `"name":"Trip"`) {
 		t.Fatalf("eve's root: %s", r.raw)

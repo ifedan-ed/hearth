@@ -25,7 +25,6 @@ import urllib.parse
 
 here = os.path.dirname(__file__)
 sys.path.insert(0, here)
-sys.path.insert(0, os.path.join(here, "..", "ncimport"))
 from immich import login  # noqa: E402
 from web import Server  # noqa: E402
 

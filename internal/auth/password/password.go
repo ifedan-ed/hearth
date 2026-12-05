@@ -6,8 +6,8 @@
 // and raising them later only means new hashes use the new ones while old
 // ones still verify (and report that they want rehashing).
 //
-// Verify also accepts every format Nextcloud stores (nextcloud.go), so
-// accounts imported from it (phase 10) keep their passwords; the first
+// Verify also accepts the versioned PHP password_hash formats (phphash.go),
+// so accounts imported from a PHP server (phase 10) keep their passwords; the first
 // successful sign-in replaces such a hash with Hearth's own.
 package password
 
@@ -49,17 +49,17 @@ var ErrUnknownFormat = errors.New("password: unknown hash format")
 type Hasher struct {
 	params Params
 	slots  chan struct{}
-	// legacySalt is Nextcloud's "passwordsalt" (config.php), needed only for
+	// legacySalt is the PHP server's "passwordsalt" (config.php), needed only for
 	// its oldest unversioned bcrypt hashes; empty when there is none.
 	legacySalt string
 }
 
 // NewHasher makes a Hasher allowing `concurrent` hashes at once.
-func NewHasher(p Params, concurrent int, nextcloudLegacySalt string) *Hasher {
+func NewHasher(p Params, concurrent int, legacySalt string) *Hasher {
 	if concurrent < 1 {
 		concurrent = 1
 	}
-	return &Hasher{params: p, slots: make(chan struct{}, concurrent), legacySalt: nextcloudLegacySalt}
+	return &Hasher{params: p, slots: make(chan struct{}, concurrent), legacySalt: legacySalt}
 }
 
 func (h *Hasher) acquire() { h.slots <- struct{}{} }
@@ -99,7 +99,7 @@ func (h *Hasher) Verify(pw, stored string) (ok, rehash bool, err error) {
 		}
 		return true, variant != "argon2id" || p.weakerThan(h.params), nil
 	}
-	ok, err = h.verifyNextcloud(pw, stored)
+	ok, err = h.verifyPHPHash(pw, stored)
 	return ok, ok, err
 }
 

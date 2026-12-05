@@ -64,7 +64,7 @@ func (h *Handler) get(req *request) error {
 }
 
 // export answers GET on a calendar (one .ics of everything) or an address
-// book (one .vcf), as Nextcloud's ?export does.
+// book (one .vcf), for ?export.
 func (h *Handler) export(req *request, r res) error {
 	objs, err := h.pim.Objects(req.ctx, req.u, r.coll)
 	if err != nil {

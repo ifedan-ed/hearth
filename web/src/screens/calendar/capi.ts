@@ -64,8 +64,7 @@ export const capi = {
 export const DECK_CALENDAR = -1
 
 // deckDue are the open Deck cards due in a range, as calendar entries
-// (half an hour up to the due time), in their board's colour (Nextcloud's
-// Deck shows its boards in the calendar the same way).
+// (half an hour up to the due time), in their board's colour.
 export async function deckDue(from: number, to: number, signal?: AbortSignal): Promise<Occ[]> {
   const q = `from=${enc(new Date(from).toISOString())}&to=${enc(new Date(to).toISOString())}`
   const r = await fetch(`/api/v1/deck/due?${q}`, { credentials: 'same-origin', signal })

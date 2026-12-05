@@ -13,11 +13,16 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// The Nextcloud importer's ledger rows, written before migration 48 renamed
-// its table, are every importer's afterwards: read as importer
-// "nextcloud" with nothing lost, so a rerun of `hearth import nextcloud`
-// after the deploy finds every earlier copy; and another importer's rows
-// beside them never mix with them.
+// Ledger rows written before migration 48 renamed their table are every
+// importer's afterwards: read under the importer name migration 48 gave
+// them, with nothing lost; and another importer's rows beside them never
+// mix with them. The migration stays (it is applied everywhere), so this
+// test holds it.
+//
+// storedFirstImporter is the importer name migration 48 wrote into the
+// rows already there: a stored value, the first importer's, since removed.
+const storedFirstImporter = "nextcloud"
+
 func TestLedgerMigration(t *testing.T) {
 	pool := testenv.Postgres(t)
 	ctx := context.Background()
@@ -43,7 +48,7 @@ func TestLedgerMigration(t *testing.T) {
 	if _, err := p.UpTo(ctx, version); err != nil {
 		t.Fatal(err)
 	}
-	nc := NewLedger(pool, "nextcloud", uid, src)
+	nc := NewLedger(pool, storedFirstImporter, uid, src)
 	files, err := nc.All(ctx, "file")
 	if err != nil {
 		t.Fatal(err)
@@ -60,12 +65,12 @@ func TestLedgerMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if again, _ := nc.All(ctx, "file"); again["/Docs/a.txt"].SourceTag != "e1|5|1" {
-		t.Errorf("another importer's row changed Nextcloud's: %+v", again)
+		t.Errorf("another importer's row changed the first importer's: %+v", again)
 	}
 	if err := im.Put(ctx, "asset", Record{SourceID: "a1", SourceTag: "s", Target: "1", TargetTag: "e"}); err != nil {
 		t.Errorf("an asset row: %v", err)
 	}
-	// And down again keeps Nextcloud's rows (a rollback of the deploy).
+	// And down again keeps the first importer's rows (a rollback of the deploy).
 	if _, err := p.DownTo(ctx, version-1); err != nil {
 		t.Fatal(err)
 	}

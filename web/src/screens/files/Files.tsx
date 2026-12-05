@@ -25,7 +25,7 @@ import './files.css'
 export default function Files(props: ScreenProps) {
   const { boot, path } = props
   const [quota, setQuota] = useState<Quota | null>(boot.quota ?? null)
-  // Files settings: the address for WebDAV clients, as Nextcloud's.
+  // Files settings: the address for WebDAV clients.
   const [settings, setSettings] = useState(false)
   const registry = useRegistry()
   const nav = registry.modules.find((m) => m.id === 'files')?.nav ?? []
@@ -62,7 +62,7 @@ export default function Files(props: ScreenProps) {
     case 'id': view = <ByID id={Number(path.split('/')[3])} />; break
     default: view = browse('/')
   }
-  // The navigation: the module's views, then (at the foot, as Nextcloud)
+  // The navigation: the module's views, then (at the foot)
   // the trash and the space used.
   const navigation = (
     <AppNavigation label="Files" footer={<>

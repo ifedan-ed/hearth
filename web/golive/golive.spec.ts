@@ -1,4 +1,4 @@
-// The go-live check: what a person moving off Nextcloud uses every day,
+// The go-live check: what a person uses every day,
 // done once by hand-like steps against a running Hearth with two
 // temporary accounts (web/golive.config.ts): Office open, edit, save and
 // reopen; a PDF drawn on, saved and reopened; Notes text and ink; Talk
@@ -225,11 +225,11 @@ test('Notes: text and ink', async ({ browser }, info) => {
   const title = page.getByLabel('Page title')
   await title.fill('Checklist')
   await title.press('Enter')
-  await page.keyboard.type('Moved from Nextcloud today.')
+  await page.keyboard.type('Written in Notes today.')
   const saved = () => expect(page.locator('.note-status')).toHaveAttribute('data-status', 'saved', { timeout: 20_000 })
   await saved()
   const mdPath = `/Notebooks/${book}/General/Checklist.md`
-  expect((await bytes(page, mdPath)).toString()).toContain('Moved from Nextcloud today.')
+  expect((await bytes(page, mdPath)).toString()).toContain('Written in Notes today.')
   await shot(page, info, 'notes-1-text')
 
   await page.getByRole('button', { name: 'Ink (draw with a pen)' }).click()
@@ -254,7 +254,7 @@ test('Notes: text and ink', async ({ browser }, info) => {
   await shot(page, info, 'notes-2-ink')
   // Opened again: the text and the drawing are there.
   await page.reload()
-  await expect(page.getByRole('textbox', { name: 'Page text' })).toContainText('Moved from Nextcloud today.')
+  await expect(page.getByRole('textbox', { name: 'Page text' })).toContainText('Written in Notes today.')
   // The drawing read back from its file: its stroke is drawn.
   await expect(page.getByRole('img', { name: 'Ink drawing' })).toHaveAttribute('data-strokes', '1', { timeout: 20_000 })
   await shot(page, info, 'notes-3-reopened')

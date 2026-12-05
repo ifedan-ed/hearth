@@ -350,6 +350,8 @@ test('notes: web clipper and imports', async ({ page, context, baseURL }, info) 
   const n = await nav(page, 'Notebooks')
   await n.getByRole('button', { name: 'Import notes' }).click()
   const d = page.getByRole('dialog', { name: 'Import notes' })
+  // The kinds by what they are: Markdown in a zip, or a notes folder in Files.
+  await expect(d.getByLabel('From').locator('option')).toContainText(['Markdown notes (.zip)', 'Notes folder in Files'])
   await d.getByLabel('From').selectOption('joplin')
   await d.getByLabel('Export file').setInputFiles(sample('joplin.jex'))
   await shot(page, info, 'n11-import')

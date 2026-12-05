@@ -1,6 +1,0 @@
-apiVersion: v2
-name: hearth
-description: Hearth (files, calendar, mail and more) on Kubernetes, as web and jobs Deployments. Postgres, Valkey, S3 and the companions are provided outside the chart.
-type: application
-version: 0.2.0
-appVersion: "0.1.0"

@@ -9,18 +9,19 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// verifyNextcloud checks pw against a hash as Nextcloud stores it in
-// oc_users.password (lib/private/Security/Hasher.php):
+// verifyPHPHash checks pw against a hash in the versioned form PHP file
+// servers store in oc_users.password (a version, "|", password_hash's
+// output), or one of their two older unversioned forms:
 //
 //	"3|$argon2id$..."  PHP's password_hash(PASSWORD_ARGON2ID), today's form
-//	"2|$argon2i$..."   PASSWORD_ARGON2I, Nextcloud 13-ish
+//	"2|$argon2i$..."   PASSWORD_ARGON2I, older
 //	"1|$2y$..."        PASSWORD_BCRYPT (bcrypt), older installs
 //	60 characters       unversioned bcrypt of pw + config.php's passwordsalt
-//	40 hex characters   unversioned sha1(pw), ownCloud's oldest
+//	40 hex characters   unversioned sha1(pw), the oldest
 //
 // Only the forms above are accepted; anything else is ErrUnknownFormat, so a
 // broken import shows up as an error and never as "wrong password".
-func (h *Hasher) verifyNextcloud(pw, stored string) (bool, error) {
+func (h *Hasher) verifyPHPHash(pw, stored string) (bool, error) {
 	if version, rest, found := strings.Cut(stored, "|"); found {
 		switch {
 		case version == "3" && strings.HasPrefix(rest, "$argon2id$"),

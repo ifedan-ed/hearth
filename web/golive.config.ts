@@ -1,5 +1,5 @@
 // The go-live check (golive/golive.spec.ts): one walk through the apps a
-// person moves to from Nextcloud, against a running Hearth (E2E_BASE_URL)
+// person uses every day, against a running Hearth (E2E_BASE_URL)
 // with two temporary accounts, at desktop size in Chromium and on an
 // iPhone in WebKit. It is never part of the everyday suite (its own
 // folder, its own config) and starts no test server.

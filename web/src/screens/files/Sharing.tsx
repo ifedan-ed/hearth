@@ -4,7 +4,7 @@
 // expiry and password, and the internal link. Laid out as OneDrive's and
 // Google Drive's sharing: one role per person (Can view, Can edit; may
 // share on under More), a link's access in one choice, its rarer options
-// folded away, never Nextcloud's column of single rights
+// folded away, never a column of single rights
 // (docs/plans/sharing-and-sites.md, section 3). Everything shown that
 // someone wrote (names, labels, notes) goes in as text, never as HTML.
 import { useEffect, useId, useState, type ReactNode } from 'react'

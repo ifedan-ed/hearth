@@ -14,7 +14,7 @@ import (
 	"hearth/internal/talk/talktest"
 )
 
-// Conversations as Nextcloud Talk has them (internal/talk
+// Talk's conversations (internal/talk
 // conversations.go; docs/plans/talk.md, section 4a): a group made with
 // nobody else, Note to self, open conversations found and joined by
 // those they are open to (never by others), links, and the keys of those

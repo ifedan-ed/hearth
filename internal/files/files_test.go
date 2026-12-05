@@ -499,7 +499,7 @@ func TestVirusRefused(t *testing.T) {
 
 // Versions are thinned by their content's age, not by when they were put
 // aside: a history written in one go, each content with its own old time
-// (as the Nextcloud importer writes one), keeps every date that is far
+// (as the server importer writes one), keeps every date that is far
 // enough apart, and a burst of saves now is still thinned.
 func TestVersionsKeepTheirDates(t *testing.T) {
 	e := newEnv(t, nil)
@@ -528,9 +528,8 @@ func TestVersionsKeepTheirDates(t *testing.T) {
 	}
 }
 
-// In its first minute a file keeps one version per 10 seconds, as
-// Nextcloud does (one per minute there, as before, lost saves 15 seconds
-// apart).
+// In its first minute a file keeps one version per 10 seconds (one per
+// minute, as before, lost saves 15 seconds apart).
 func TestVersionsFirstMinute(t *testing.T) {
 	e := newEnv(t, nil)
 	dan := e.user("dan")

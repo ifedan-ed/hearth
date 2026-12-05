@@ -5,10 +5,10 @@ Run inside the client container (scripts/test-dav-clients.sh builds it:
 python caldav 3.7.0, vdirsyncer 0.21.0, requests). Each check prints PASS or
 FAIL with what it proves; the exit status says whether all passed.
 
-    clients.py BASE_URL LOGINS_JSON [hearth|nextcloud]
+    clients.py BASE_URL LOGINS_JSON [hearth|reference]
 
 LOGINS_JSON holds {"ada": {"user", "password", "email"}, "bob": ...}; on
-Nextcloud only "ada" is needed (the free/busy checks then skip bob).
+the reference server (scripts/lib/reference-server.sh) only "ada" is needed (the free/busy checks then skip bob).
 
 The four parts:
   1. caldav (python): the library many tools use: discovery, calendars,

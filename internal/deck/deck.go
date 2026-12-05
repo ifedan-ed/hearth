@@ -1,4 +1,4 @@
-// Package deck is Hearth's Deck, as Nextcloud Deck has it: boards of
+// Package deck is Hearth's Deck: boards of
 // stacks (columns) of cards, each card with a description in Markdown,
 // labels, assignees, a due date, attachments from Files, comments with
 // mentions and its history; boards shared with people, groups and teams

@@ -1,4 +1,4 @@
-/* Public link pages (Public.tsx), as Nextcloud's: the header bar in the
+/* Public link pages (Public.tsx): the header bar in the
    primary colour with the instance's mark and who shared, the content in
    a white frame on the page. */
 .pub { min-height: calc(100 * var(--dvh)); display: flex; flex-direction: column; }

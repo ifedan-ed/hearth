@@ -1,7 +1,7 @@
 package sched
 
-// Answer links in invitation mail for people without an account here, as
-// Nextcloud's: each link carries a signed token naming the organizer, the
+// Answer links in invitation mail for people without an account here:
+// each link carries a signed token naming the organizer, the
 // event and the attendee, and opens a small page. The page answers only
 // on a button press (a POST): mail scanners open links on their own, and
 // must not answer for anyone.

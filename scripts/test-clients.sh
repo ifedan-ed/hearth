@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prove Hearth's WebDAV with real clients: litmus (every suite) and the
-# Nextcloud desktop client's sync engine (nextcloudcmd), syncing generated
+# desktop sync app's command-line engine (sync-engine in
+# scripts/clients/Dockerfile), syncing generated
 # files up, down, both ways, with a rename and a delete, compared by
 # checksum; a 60 MB file with a 10 MB chunk size and a 300 MB file with
 # the client's own settings must both go up in chunks (counted in the
@@ -8,7 +9,7 @@
 # the route, never the address). Everything runs against a throwaway
 # hearth on throwaway Postgres and Valkey; all of it is removed afterwards.
 #
-#   scripts/test-clients.sh            litmus and nextcloudcmd
+#   scripts/test-clients.sh            litmus and the sync engine
 #   SKIP_LITMUS=1 scripts/test-clients.sh
 set -euo pipefail
 . "$(dirname "$0")/lib/not-here.sh"
@@ -75,14 +76,14 @@ if [ -z "${SKIP_LITMUS:-}" ]; then
   echo "litmus took $(( $(date +%s) - start ))s"
 fi
 
-echo "== nextcloudcmd"
+echo "== sync engine"
 # sync <local dir in /w> [folder on the server] [docker run options]: one
 # run of the client, its debug log kept (the chunk counts are read from it).
 sync() {
   local dir=$1 remote=${2:-/Sync}; shift; shift || true
   docker run --rm --network host "$@" -v "$work":/w hearth-clienttest:local \
-    nextcloudcmd --non-interactive --logdebug -u dan -p "$apppw" --path "$remote" "/w/$dir" "http://localhost:$port" >> "$work/sync-$dir.log" 2>&1 \
-    || { echo "nextcloudcmd failed for $dir:"; tail -20 "$work/sync-$dir.log"; exit 1; }
+    sync-engine --non-interactive --logdebug -u dan -p "$apppw" --path "$remote" "/w/$dir" "http://localhost:$port" >> "$work/sync-$dir.log" 2>&1 \
+    || { echo "sync-engine failed for $dir:"; tail -20 "$work/sync-$dir.log"; exit 1; }
 }
 # chunks <local dir> <what> [most bytes a chunk may have]: the chunks the
 # client sent from that folder (its PUTs into /remote.php/dav/uploads/) and
@@ -100,7 +101,7 @@ chunks() {
 # The client's chunk size for the first folder: it sends a file in chunks
 # only when it is bigger than that (100 MB by default in 3.16).
 small=(-e OWNCLOUD_CHUNK_SIZE=10000000)
-sums() { (cd "$work/$1" && find . -type f ! -name '.sync_*' ! -name '.nextcloudsync.log' ! -name '*.db*' -print0 | sort -z | xargs -0 sha256sum); }
+sums() { (cd "$work/$1" && find . -type f ! -name '.sync_*' ! -name '.*sync.log' ! -name '*.db*' -print0 | sort -z | xargs -0 sha256sum); }
 mkdir -p "$work/a/Deep/Er/Est" "$work/a/Ünïcödé dir" "$work/b"
 curl -fsS -u "dan:$apppw" -X MKCOL "http://localhost:$port/remote.php/dav/files/dan/Sync" >/dev/null
 head -c 62914560 /dev/urandom > "$work/a/big-60MB.bin"
@@ -119,7 +120,7 @@ chunks a "60 MB file, 10 MB chunk size"
 # client has them: it starts at 100 MiB and grows its chunks towards a
 # minute each, up to its own limit (5 GB), whatever size the server
 # advertises, so on a fast line a chunk is far over 100 MB. Then with the
-# client's chunk size and its limit both set to 50 MB (nextcloud.cfg's
+# client's chunk size and its limit both set to 50 MB (its settings file's
 # chunkSize and maxChunkSize; here their variables): every chunk under
 # it, which is what a proxy with a 100 MB request cap needs (README,
 # "WebDAV"). The limit alone does nothing: the client raises it to its

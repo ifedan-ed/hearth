@@ -1,6 +1,6 @@
 // Package jobs runs scheduled work at its time: a mail snoozed until 9:00
-// comes back at 9:00:01, not at the next five-minute cron tick (Nextcloud's
-// weakness). Jobs are rows in Postgres (table jobs); every instance runs a
+// comes back at 9:00:01, not at the next tick of a
+// five-minute timer. Jobs are rows in Postgres (table jobs); every instance runs a
 // Runner that sleeps until the earliest due job, woken early by a Postgres
 // NOTIFY whenever a job is scheduled sooner, claims due jobs with
 // FOR UPDATE SKIP LOCKED (so each runs once, whatever the number of

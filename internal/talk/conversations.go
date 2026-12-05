@@ -17,7 +17,7 @@ import (
 	"hearth/internal/fault"
 )
 
-// Conversations as Nextcloud Talk has them (docs/plans/talk.md, section
+// Conversations (docs/plans/talk.md, section
 // 4a): a group may be made with nobody else in it, carry a description and
 // a picture, be open to the organisation or a team, and have a link; each
 // person has a Note to self. Those who join by themselves get the keys

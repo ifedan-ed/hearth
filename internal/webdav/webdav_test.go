@@ -19,6 +19,7 @@ import (
 	"hearth/internal/audit"
 	"hearth/internal/auth"
 	"hearth/internal/config"
+	"hearth/internal/davns"
 	"hearth/internal/db/store"
 	"hearth/internal/files"
 	"hearth/internal/testenv"
@@ -161,7 +162,7 @@ func TestMethods(t *testing.T) {
 		t.Fatalf("range: %q %v", g.body, g.header)
 	}
 	want(t, d("GET", "/Docs/a.txt", "", map[string]string{"If-None-Match": g.header.Get("ETag")}), 304)
-	pf := want(t, d("PROPFIND", "/Docs", `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"><d:prop><d:getetag/><d:getlastmodified/><oc:fileid/><oc:permissions/><oc:size/><d:quota-available-bytes/><nc:has-preview/><x:nothing xmlns:x="urn:x"/></d:prop></d:propfind>`, map[string]string{"Depth": "1"}), 207)
+	pf := want(t, d("PROPFIND", "/Docs", `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="` + davns.NC + `"><d:prop><d:getetag/><d:getlastmodified/><oc:fileid/><oc:permissions/><oc:size/><d:quota-available-bytes/><nc:has-preview/><x:nothing xmlns:x="urn:x"/></d:prop></d:propfind>`, map[string]string{"Depth": "1"}), 207)
 	for _, s := range []string{"/remote.php/dav/files/dan/Docs/", "/remote.php/dav/files/dan/Docs/a.txt", "<oc:permissions>RDNVCKG</oc:permissions>",
 		"<oc:permissions>RDNVWG</oc:permissions>", "Tue, 14 Nov 2023 22:13:20 GMT", "<oc:size>11</oc:size>", "HTTP/1.1 404 Not Found", "<nothing xmlns=\"urn:x\"></nothing>"} {
 		if !strings.Contains(pf.body, s) {
@@ -294,7 +295,7 @@ func TestSharePermissionsAndQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.app.Files.Invalidate()
-	pf := want(t, e.do("PROPFIND", "/remote.php/dav/files/eve/Shared", "eve", es, `<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"><d:prop><oc:permissions/><nc:mount-type/></d:prop></d:propfind>`, map[string]string{"Depth": "1"}), 207)
+	pf := want(t, e.do("PROPFIND", "/remote.php/dav/files/eve/Shared", "eve", es, `<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="` + davns.NC + `"><d:prop><oc:permissions/><nc:mount-type/></d:prop></d:propfind>`, map[string]string{"Depth": "1"}), 207)
 	if !strings.Contains(pf.body, "<oc:permissions>SNVG</oc:permissions>") || !strings.Contains(pf.body, "<nc:mount-type>shared</nc:mount-type>") {
 		t.Fatalf("share props: %s", pf.body)
 	}
@@ -308,7 +309,7 @@ func TestSharePermissionsAndQuota(t *testing.T) {
 	want(t, e.do("PUT", "/remote.php/dav/files/dan/big.txt", "dan", ds, "123456789", nil), 507)
 }
 
-func TestNextcloudEndpoints(t *testing.T) {
+func TestSyncAppEndpoints(t *testing.T) {
 	e := newEnv(t)
 	_, s := e.user("dan")
 	st := want(t, e.do("GET", "/status.php", "", "", "", nil), 200)
@@ -338,7 +339,7 @@ func TestNextcloudEndpoints(t *testing.T) {
 func TestLoginFlowV2(t *testing.T) {
 	e := newEnv(t)
 	e.user("dan")
-	start := want(t, e.do("POST", "/index.php/login/v2", "", "", "", map[string]string{"User-Agent": "Mozilla/5.0 (Linux) mirall/3.16.0 (Nextcloud)"}), 200)
+	start := want(t, e.do("POST", "/index.php/login/v2", "", "", "", map[string]string{"User-Agent": "Mozilla/5.0 (Linux) mirall/3.16.0"}), 200)
 	var flow struct {
 		Poll  struct{ Token, Endpoint string }
 		Login string

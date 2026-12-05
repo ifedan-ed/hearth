@@ -60,8 +60,8 @@ type Task struct {
 	Categories []string   `json:"categories"`
 	// Parent is the UID of the task this one is a subtask of.
 	Parent string `json:"parent,omitempty"`
-	// Order is the manual order (X-APPLE-SORT-ORDER, as Nextcloud Tasks
-	// and Apple Reminders keep it); lower first.
+	// Order is the manual order (X-APPLE-SORT-ORDER, as Apple
+	// Reminders and other task apps keep it); lower first.
 	Order    *int64     `json:"order,omitempty"`
 	RRule    string     `json:"rrule,omitempty"`
 	Created  *time.Time `json:"created,omitempty"`

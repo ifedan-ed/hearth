@@ -15,8 +15,7 @@ import (
 )
 
 // Timed work on mail, on Hearth's scheduler (internal/jobs), so it
-// happens to the second with every browser closed (Tidings on Nextcloud
-// waited for a five-minute cron):
+// happens to the second with every browser closed:
 //
 //   - snooze: a conversation waits in Snoozed, then comes back to the
 //     Inbox unread and on top;

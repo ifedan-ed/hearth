@@ -1,5 +1,5 @@
-// Deck (phase 8, internal/deck): boards of stacks of cards, as Nextcloud
-// Deck. The registration gives the app, its create entries, the
+// Deck (phase 8, internal/deck): boards of stacks of cards. The
+// registration gives the app, its create entries, the
 // dashboard's Upcoming cards (bundled data) and the header's search
 // (boards and cards); in the launcher's Organise group after Tasks. The
 // board screen's code loads only when Deck opens.

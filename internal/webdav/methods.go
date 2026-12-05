@@ -136,7 +136,7 @@ func (h *Handler) get(req *request) error {
 	// person signed in: it is downloaded, and if shown all the same, shown
 	// in a sandbox with nothing allowed (as the API's download routes,
 	// internal/httpapi files.go). Sync clients and file managers read the
-	// bytes and ignore both headers; Nextcloud's server sends the same.
+	// bytes and ignore both headers.
 	hd.Set("Content-Disposition", httpapi.ContentDisposition("attachment", n.Name))
 	hd.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	if m := req.r.Header.Get("If-None-Match"); m != "" && etagMatches(m, n.ETag) {
@@ -709,7 +709,7 @@ func (h *Handler) unlock(req *request) error {
 
 // --------------------------------------------------------------- REPORT --
 
-// report answers oc:filter-files (the favourites, as Nextcloud's apps ask
+// report answers oc:filter-files (the favourites, as the sync apps ask
 // for them); other reports are not supported.
 func (h *Handler) report(req *request) error {
 	data, err := io.ReadAll(io.LimitReader(req.r.Body, 1<<20))

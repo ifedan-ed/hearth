@@ -9,7 +9,7 @@ This page covers:
 - database migrations;
 - upgrading and going back;
 - migrating Notes' file format;
-- moving accounts from Nextcloud and photos from Immich.
+- copying accounts from another server and photos from Immich.
 
 ## Keeping track of versions
 
@@ -149,61 +149,6 @@ docker compose exec -T hearth /hearth notes migrate --user <username> --undo [--
 
 `hearth notes reindex --user <username>` (or `--all`) builds Notes'
 index again from the files alone, and is safe at any time.
-
-## Moving from Nextcloud
-
-`hearth import nextcloud` copies one Nextcloud account into one Hearth
-account. Nextcloud is only read, never changed.
-
-1. In Nextcloud, under Settings > Security, make an app password for the
-   account.
-2. Make the Hearth account (by invitation or `hearth user create`).
-3. See what there is to copy:
-
-   ```sh
-   docker compose exec -T hearth /hearth import nextcloud \
-     --url https://cloud.example.org --nc-user alice \
-     --password-file /dev/stdin --user alice < app-password.txt
-   ```
-
-   With none of `--calendars`, `--contacts`, `--notes` or `--files`, it
-   lists each calendar and address book with its number of items, the
-   notes, and the top-level folders with their sizes.
-
-4. Copy, with `--copy` and what you want:
-
-   ```sh
-   docker compose exec -T hearth /hearth import nextcloud \
-     --url https://cloud.example.org --nc-user alice \
-     --password-file /dev/stdin --user alice --copy \
-     --calendars --contacts --notes --files /Documents --files /Photos \
-     < app-password.txt
-   ```
-
-What is copied:
-
-- Calendars and task lists keep every event and task exactly, with
-  recurrences, reminders and attendees. No invitations or mail are sent,
-  and no reminder rings for what is past.
-- Address books keep every card, with photos and groups.
-- Notes go into a notebook "Nextcloud Notes", each category a section.
-- Files keep their times, favourites, tags and earlier versions. Every
-  copied file is checked against what was read.
-
-> Note: Not copied: what others shared with the account, the birthdays
-> calendar, end-to-end encrypted folders, mail, Talk, Passwords, Deck,
-> and the account's own shares.
-
-`--dry-run` reports and writes nothing; `--report FILE` writes the report
-as JSON; `--max-bytes N` stops before N bytes. Quota and free disk space
-are checked first.
-
-Running it again copies only what changed in Nextcloud since. It never
-overwrites or deletes anything it did not make: something already in
-place, or a copy changed in Hearth since, is left alone and reported.
-
-People's phones and desktop sync apps from Nextcloud can then be pointed
-at Hearth, which speaks the same WebDAV, CalDAV and CardDAV.
 
 ## Moving photos from Immich
 

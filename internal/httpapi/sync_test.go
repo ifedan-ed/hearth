@@ -313,7 +313,7 @@ func TestSyncTokenScope(t *testing.T) {
 			t.Errorf("%s with a sync token: %d", p, s)
 		}
 	}
-	// The Nextcloud endpoints keep their own answer for a credential they
+	// The sync apps' endpoints keep their own answer for a credential they
 	// do not take (401, as for any), unchanged for their clients.
 	if s := dav("GET", "/ocs/v2.php/cloud/user?format=json"); s != 401 {
 		t.Errorf("OCS with a sync token: %d", s)

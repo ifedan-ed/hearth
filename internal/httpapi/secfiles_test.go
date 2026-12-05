@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"hearth/internal/audit"
+	"hearth/internal/davns"
 )
 
 // The files, WebDAV and public links' security tests (the audit of
@@ -314,7 +315,7 @@ func TestLinkVisitorIsNotTheOwner(t *testing.T) {
 	if f := favs(); strings.Contains(f, "b.txt") || !strings.Contains(f, "a.txt") {
 		t.Fatalf("the owner's favourites after a visitor: %s", f)
 	}
-	find := `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"><d:prop><oc:favorite/><oc:share-types/><oc:size/><d:getcontentlength/></d:prop></d:propfind>`
+	find := `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="` + davns.NC + `"><d:prop><oc:favorite/><oc:share-types/><oc:size/><d:getcontentlength/></d:prop></d:propfind>`
 	res, b = v.raw("PROPFIND", at(look, "/"), strings.NewReader(find), map[string]string{"Depth": "1"})
 	if res.StatusCode != 207 || !strings.Contains(string(b), "a.txt") {
 		t.Fatalf("a visitor's listing: %d %s", res.StatusCode, b)

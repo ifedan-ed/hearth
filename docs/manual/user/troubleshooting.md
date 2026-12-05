@@ -82,7 +82,7 @@ which you sign in again.
 
 ### "Wrong username or app password"
 
-Apps such as the Nextcloud apps, calendar apps and WebDAV drives need an
+Apps such as the desktop and phone sync apps, calendar apps and WebDAV drives need an
 app password, not your account password. Make one in Settings > App
 passwords. If it was revoked, the app must sign in again.
 
@@ -165,7 +165,7 @@ the earlier version. Deleted items are in the Trash until it expires.
 
 Hearth accepts the first change and refuses the second, so nothing is
 overwritten unseen. The Hearth app asks you to choose Keep both, Replace
-or Discard. The Nextcloud desktop app keeps your version as a conflict
+or Discard. A desktop sync app keeps your version as a conflict
 copy beside the file.
 
 ## Sharing and links
