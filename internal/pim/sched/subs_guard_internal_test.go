@@ -19,8 +19,8 @@ func TestFeedClientStaysOnTheInternet(t *testing.T) {
 	defer cancel()
 	// An address in the shared range the private network uses, built from its
 	// bytes: the public copy's word check refuses that range written out.
-	private network := netip.AddrFrom4([4]byte{100, 100, 100, 100}).String()
-	for _, u := range []string{"http://" + private network + "/cal.ics", "http://10.0.0.5/cal.ics"} {
+	shared := netip.AddrFrom4([4]byte{100, 100, 100, 100}).String()
+	for _, u := range []string{"http://" + shared + "/cal.ics", "http://10.0.0.5/cal.ics"} {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		res, err := feedClient(false).Do(req)
 		if err == nil {

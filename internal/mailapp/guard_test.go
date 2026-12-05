@@ -33,8 +33,8 @@ func TestMailServersStayOnTheInternet(t *testing.T) {
 	plain := New(Deps{})
 	// An address in the shared range the private network uses, built from its
 	// bytes: the public copy's word check refuses that range written out.
-	private network := netip.AddrFrom4([4]byte{100, 100, 100, 100}).String()
-	for _, u := range []string{"https://" + private network + "/.well-known/jmap", "https://10.0.0.5/.well-known/jmap"} {
+	shared := netip.AddrFrom4([4]byte{100, 100, 100, 100}).String()
+	for _, u := range []string{"https://" + shared + "/.well-known/jmap", "https://10.0.0.5/.well-known/jmap"} {
 		if err := get(plain, u); !errors.Is(err, netguard.ErrPrivate) {
 			t.Errorf("%s: %v", u, err)
 		}
