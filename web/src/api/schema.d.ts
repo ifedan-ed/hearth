@@ -1525,7 +1525,7 @@ export interface paths {
         };
         /**
          * Which certificate signs the contacts and calendars profile
-         * @description From the profile signer. configured false: no signer is set up and profiles go out unsigned; reachable false: it did not answer (profiles go out unsigned until it does).
+         * @description From the profile signer. configured false: no signer is set up and profiles go out unsigned; reachable false: it did not answer (profile downloads fail until it does).
          */
         get: operations["admin-profile-signing"];
         put?: never;
@@ -7230,7 +7230,7 @@ export interface paths {
         put?: never;
         /**
          * A one-time link to a contacts and calendars profile (iPhone, iPad, Mac)
-         * @description Makes an app password as native-dav-account-create does and a link that downloads, once and within expiresIn seconds, an Apple configuration profile with a CardDAV and a CalDAV account using it, and an Exchange ActiveSync account for each chosen Hearth Mail mailbox, with an app password of that mailbox made at download. The profile's identifier is the same for every download, so installing a new one replaces the old. 422 when a chosen mailbox is not offered. Only the native app's own session (Bearer, signed in with X-Hearth-Client: app); a browser or an app password gets 403 app_only.
+         * @description Makes an app password as native-dav-account-create does and a link that downloads, once and within expiresIn seconds, an Apple configuration profile with a CardDAV and a CalDAV account using it, and an Exchange ActiveSync account for each chosen Hearth Mail mailbox. The person's own (native) mailbox signs in with the same app password, then made with the mail scope, when Hearth's mail channel is configured and Hearth Mail checks that mailbox's domain with Hearth only (hearthAuthOnly); otherwise, and for any other mailbox, the mailbox gets an app password of its own made at download. The profile's identifier is the same for every download, so installing a new one replaces the old. 422 when a chosen mailbox is not offered. Only the native app's own session (Bearer, signed in with X-Hearth-Client: app); a browser or an app password gets 403 app_only.
          */
         post: operations["native-dav-profile"];
         delete?: never;
@@ -7268,7 +7268,7 @@ export interface paths {
         };
         /**
          * The contacts and calendars profile (opened by Safari or the Mac app)
-         * @description A good token answers the profile (application/x-apple-aspen-config, an attachment, never cached) and is spent. A token that is unknown, used or expired, or whose app password was revoked, answers 404 with a short page for the browser (This link has expired) and no detail. Signed (CMS signed-data, the same media type) when the profile signer signs now (Administration, Profile signing); unsigned otherwise.
+         * @description A good token answers the profile (application/x-apple-aspen-config, an attachment, never cached) and is spent. A token that is unknown, used or expired, or whose app password was revoked, answers 404 with a short page for the browser (This link has expired) and no detail. Signed (CMS signed-data, the same media type) when the profile signer signs now (Administration, Profile signing); unsigned when no signer is set up or it signs nothing now. When the signer refuses the profile or does not answer, 502 with a short page (The profile could not be signed), the link spent and its app password revoked; it is never served unsigned then.
          */
         get: operations["native-dav-profile-download"];
         put?: never;

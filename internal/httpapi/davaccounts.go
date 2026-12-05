@@ -133,9 +133,11 @@ func davProfileExpiredPage() *davProfileDownloadOutput {
 		CSP: "default-src 'none'; style-src 'unsafe-inline'", CacheControl: "no-store", Body: []byte(davProfileExpired)}
 }
 
-// davAccount makes the app password for the device's system accounts.
-func (s *Server) davAccount(ctx context.Context, device string) (auth.AppPassword, string, error) {
-	return s.auth.CreateAppPassword(ctx, principal(ctx).User.ID, auth.DavAccountName(device), auth.ScopeDAV)
+// davAccount makes the app password for the device's system accounts:
+// Files and DAV for Android's account, and for a profile whatever its
+// chosen mailboxes need (mailprov.ProfileScope).
+func (s *Server) davAccount(ctx context.Context, device, scope string) (auth.AppPassword, string, error) {
+	return s.auth.CreateAppPassword(ctx, principal(ctx).User.ID, auth.DavAccountName(device), scope)
 }
 
 // instanceName is the instance's name as /me reports it (theming), the
@@ -157,7 +159,7 @@ func (s *Server) registerDavAccounts() {
 		Description: "Makes an app password named \"Contacts and calendars (<device>)\" and answers it once, with the user name and the DAV root, " +
 			"for a system account whose sync adapters speak CardDAV and CalDAV." + appOnly}, AppSession,
 		func(ctx context.Context, in *davDeviceInput) (*davAccountCreateOutput, error) {
-			ap, secret, err := s.davAccount(ctx, in.Body.Device)
+			ap, secret, err := s.davAccount(ctx, in.Body.Device, auth.ScopeDAV)
 			if err != nil {
 				return nil, err
 			}
@@ -183,25 +185,21 @@ func (s *Server) registerDavAccounts() {
 		DefaultStatus: http.StatusCreated, Summary: "A one-time link to a contacts and calendars profile (iPhone, iPad, Mac)",
 		Description: "Makes an app password as native-dav-account-create does and a link that downloads, once and within expiresIn seconds, " +
 			"an Apple configuration profile with a CardDAV and a CalDAV account using it, and an Exchange ActiveSync account for each chosen " +
-			"Hearth Mail mailbox, with an app password of that mailbox made at download. The profile's identifier is the same for every download, " +
+			"Hearth Mail mailbox. The person's own (native) mailbox signs in with the same app password, then made with the mail scope, " +
+			"when Hearth's mail channel is configured and Hearth Mail checks that mailbox's domain with Hearth only (hearthAuthOnly); " +
+			"otherwise, and for any other mailbox, the mailbox gets an app password of its own made at download. The profile's identifier is the same for every download, " +
 			"so installing a new one replaces the old. 422 when a chosen mailbox is not offered." + appOnly}, AppSession,
 		func(ctx context.Context, in *davProfileInput) (*davProfileOutput, error) {
-			if len(in.Body.Mailboxes) > 0 {
-				offered, err := s.mailprov.ProfileMailboxes(ctx, muser(principal(ctx)))
-				if err != nil {
-					return nil, err
-				}
-				ok := map[int64]bool{}
-				for _, m := range offered {
-					ok[m.ID] = true
-				}
-				for _, id := range in.Body.Mailboxes {
-					if !ok[id] {
-						return nil, fault.Invalid("mailboxes", "That mailbox cannot go into the profile")
-					}
-				}
+			// A native mailbox that signs in with Hearth's password makes the
+			// profile's password a Mail one (the rule: mailprov profilemail.go).
+			scope, err := s.mailprov.ProfileScope(ctx, muser(principal(ctx)), in.Body.Mailboxes)
+			if errors.Is(err, mailprov.ErrNotOffered) {
+				return nil, fault.Invalid("mailboxes", "That mailbox cannot go into the profile")
 			}
-			ap, secret, err := s.davAccount(ctx, in.Body.Device)
+			if err != nil {
+				return nil, err
+			}
+			ap, secret, err := s.davAccount(ctx, in.Body.Device, scope)
 			if err != nil {
 				return nil, err
 			}
@@ -251,10 +249,12 @@ func (s *Server) registerDavAccounts() {
 			if err != nil {
 				return nil, err
 			}
-			// The chosen mailboxes' passwords are made now, when the profile
-			// is written, and tied to its app password (internal/mailprov).
+			// The native mailbox carries the profile's own password; the
+			// others' passwords are made now, when the profile is written,
+			// and tied to it (internal/mailprov).
 			device := strings.TrimSuffix(strings.TrimPrefix(ap.Name, auth.DavAccountPrefix+" ("), ")")
-			boxes, err := s.mailprov.DeviceMailboxes(ctx, mailUser(u.ID, u.Username, u.Email, u.DisplayName, u.Kind), p.AppPasswordID, p.Mailboxes, device)
+			boxes, err := s.mailprov.DeviceMailboxes(ctx, mailUser(u.ID, u.Username, u.Email, u.DisplayName, u.Kind),
+				mailprov.ProfilePassword{ID: p.AppPasswordID, Scope: ap.Scope, Secret: p.Secret}, p.Mailboxes, device)
 			if err != nil {
 				s.log.WarnContext(ctx, "dav profile: the mailboxes' passwords were not made", "err", err)
 				return davProfileExpiredPage(), nil

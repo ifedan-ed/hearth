@@ -294,6 +294,28 @@ func (c *Client) DomainID(ctx context.Context, name string) (string, error) {
 	return q.IDs[0], nil
 }
 
+// HearthAuthOnly says whether the server checks a domain's mail sign-ins
+// with Hearth only (x:Domain hearthAuthOnly, Hearth Mail's "Hearth App
+// Passwords Only"). The domain is read whole, not by naming the property:
+// a server older than the switch refuses an unknown property by name,
+// and for such a server the answer is no, which is what its domain
+// lacking the property says. No such domain: no.
+func (c *Client) HearthAuthOnly(ctx context.Context, domain string) (bool, error) {
+	id, err := c.DomainID(ctx, domain)
+	if err != nil || id == "" {
+		return false, err
+	}
+	var r struct {
+		List []struct {
+			HearthAuthOnly bool `json:"hearthAuthOnly"`
+		} `json:"list"`
+	}
+	if err := c.call(ctx, "x:Domain/get", map[string]any{"ids": []string{id}}, &r); err != nil {
+		return false, err
+	}
+	return len(r.List) == 1 && r.List[0].HearthAuthOnly, nil
+}
+
 // ByExternalID is the id of the account Hearth made for externalID, ""
 // for none.
 func (c *Client) ByExternalID(ctx context.Context, externalID string) (string, error) {

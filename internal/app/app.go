@@ -672,6 +672,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		mailAdmin = mailprov.NewClient(mb.ProvisionURL, mb.ProvisionToken, nil)
 	}
 	a.MailProv = mailprov.New(mailprov.Deps{Pool: a.Pool, Jobs: a.Jobs, Mail: a.Mail, Client: mailAdmin, URL: cfg.Mailboxes.ProvisionURL, Log: a.Log, Notes: a.notes,
+		Channel: cfg.MailChannel.Enabled(),
 		Person: func(ctx context.Context, id int64) (mailapp.User, error) {
 			u, err := a.Users.Get(ctx, id)
 			return mailapp.User{ID: u.ID, Username: u.Username, Email: u.Email, Name: u.Name(), Guest: u.Kind == users.KindGuest}, err

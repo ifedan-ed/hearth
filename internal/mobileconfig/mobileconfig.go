@@ -52,7 +52,9 @@ type Exchange struct {
 	Host string
 	// Email is the mailbox's address, also its sign-in name.
 	Email string
-	// Password is an app password of the mailbox made for this profile.
+	// Password is the mailbox's password for this profile: the profile's
+	// own Hearth app password for the person's native mailbox, else an
+	// app password of the mailbox made for it (internal/mailprov).
 	Password string
 }
 

@@ -101,7 +101,12 @@ type Deps struct {
 	Client *Client
 	// URL is Hearth Mail's address, where the native mailbox signs in.
 	URL string
-	Log *slog.Logger
+	// Channel: Hearth's mail channel is configured (MAIL_SERVICE_KEY_FILE),
+	// so Hearth Mail can ask Hearth about a password. One of the two
+	// conditions for a phone profile's native mailbox to carry the
+	// profile's Hearth password (profilemail.go).
+	Channel bool
+	Log     *slog.Logger
 	// Notes tells the admins of a reconcile that refused to act; nil:
 	// nobody is told.
 	Notes *notifications.Service
@@ -112,6 +117,9 @@ type Deps struct {
 // Service makes and retires mailboxes.
 type Service struct {
 	d Deps
+	// checked remembers, briefly, which domains Hearth Mail checks with
+	// Hearth only (profilemail.go hearthChecked).
+	checked domainSwitches
 	// inst is this install's id (hearth_instance), read once: the middle
 	// of every mark (MarkOf).
 	mu   sync.Mutex
@@ -119,7 +127,9 @@ type Service struct {
 }
 
 // New makes the Service.
-func New(d Deps) *Service { return &Service{d: d} }
+func New(d Deps) *Service {
+	return &Service{d: d, checked: domainSwitches{m: map[string]domainSwitch{}}}
+}
 
 // Job kinds.
 const (
