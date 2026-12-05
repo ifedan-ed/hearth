@@ -44,6 +44,7 @@ import (
 	"hearth/internal/elinks"
 	"hearth/internal/events"
 	"hearth/internal/files"
+	"hearth/internal/forms"
 	"hearth/internal/immichlive"
 	"hearth/internal/index"
 	"hearth/internal/index/filesrc"
@@ -175,6 +176,7 @@ type Server struct {
 	spaces    *spaces.Service
 	mod       *moderation.Service
 	tables    *tables.Service
+	forms     *forms.Service
 	archives  *archives.Service
 	links     *linkupload.Service
 	// notebook is Notes (internal/notes); notes is the notifications.
@@ -288,6 +290,8 @@ type Deps struct {
 	// Comments); Spaces does the checking.
 	Moderation *moderation.Service
 	Tables     *tables.Service
+	// Forms is forms whose answers are tables' rows (internal/forms).
+	Forms *forms.Service
 	// Archives is Files' compressing and extracting.
 	Archives      *archives.Service
 	Links         *linkupload.Service
@@ -313,7 +317,7 @@ type Deps struct {
 
 // New builds the API on mux.
 func New(mux *http.ServeMux, d Deps) *Server {
-	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, talkbots: d.TalkBots, photos: d.Photos, immich: d.Immich, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, mod: d.Moderation, tables: d.Tables, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
+	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, talkbots: d.TalkBots, photos: d.Photos, immich: d.Immich, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, mod: d.Moderation, tables: d.Tables, forms: d.Forms, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
 		hub: d.Hub, scanner: d.ScanWatch, errors: d.ClientErrors, log: d.Log, cookieName: CookieName(d.Config),
 		feed: d.Feed, draining: d.Draining}
 	s.mailConsole = d.MailConsole
@@ -366,6 +370,7 @@ func New(mux *http.ServeMux, d Deps) *Server {
 	s.registerSpaces()
 	s.registerSpaceComments()
 	s.registerTables()
+	s.registerForms()
 	s.registerTableImports()
 	s.registerArchives()
 	s.registerOffice()
@@ -485,6 +490,11 @@ func schemaName(t reflect.Type, hint string) string {
 	// So are the content index's (Result, Hit, Status, Settings...).
 	if (t.PkgPath() == "hearth/internal/index" || t.PkgPath() == "hearth/internal/index/filesrc") && t.Name() != "" {
 		return "Index" + huma.DefaultSchemaNamer(t, hint)
+	}
+	// Forms' (Form, Body, Question, Settings, Summary, ...) likewise,
+	// named for Forms.
+	if t.PkgPath() == "hearth/internal/forms" && t.Name() != "" {
+		return "Forms" + huma.DefaultSchemaNamer(t, hint)
 	}
 	// Administration, System's (Overview, Process, Machine, Point, ...)
 	// likewise, named for System.

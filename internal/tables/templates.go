@@ -16,8 +16,9 @@ var priority = cols.ColumnSettings{Choices: []string{"High", "Normal", "Low"}}
 
 // templates are the columns each template adds after Title.
 var templates = map[string][]templateColumn{
-	"custom": nil,
-	"form":   nil,
+	"custom":  nil,
+	"form":    nil,
+	"answers": nil,
 	"tasks": {
 		{"status", "Status", "choice", false, cols.ColumnSettings{Choices: []string{"Not started", "In progress", "Completed"}}},
 		{"priority", "Priority", "choice", false, priority},
@@ -45,4 +46,15 @@ var templates = map[string][]templateColumn{
 		{"location", "Location", "text", false, cols.ColumnSettings{}},
 		{"description", "Description", "note", false, cols.ColumnSettings{}},
 	},
+}
+
+// titleColumn is the column every table starts with, under the key
+// "title": the row's name, which must be given, except in a form's
+// answers (internal/forms), where it holds who answered, empty when
+// nobody signed in did.
+func titleColumn(template string) templateColumn {
+	if template == "answers" {
+		return templateColumn{"title", "Respondent", "text", false, cols.ColumnSettings{}}
+	}
+	return templateColumn{"title", "Title", "text", true, cols.ColumnSettings{}}
 }

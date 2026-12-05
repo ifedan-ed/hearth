@@ -19,8 +19,8 @@ func TestClipClientStaysOnTheInternet(t *testing.T) {
 	defer cancel()
 	// An address in the shared range the private network uses, built from its
 	// bytes: the public copy's word check refuses that range written out.
-	private network := netip.AddrFrom4([4]byte{100, 100, 100, 100}).String()
-	for _, u := range []string{"http://" + private network + "/p.png", "http://10.0.0.5/p.png"} {
+	shared := netip.AddrFrom4([4]byte{100, 100, 100, 100}).String()
+	for _, u := range []string{"http://" + shared + "/p.png", "http://10.0.0.5/p.png"} {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		res, err := clipClient(false).Do(req)
 		if err == nil {

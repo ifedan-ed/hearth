@@ -30,3 +30,9 @@ ON CONFLICT (user_id) DO UPDATE SET mail_mentions = EXCLUDED.mail_mentions;
 -- name: MentionMailAddress :one
 SELECT u.email::text FROM users u LEFT JOIN notification_prefs p ON p.user_id = u.id
 WHERE u.id = $1 AND u.disabled_at IS NULL AND COALESCE(p.mail_mentions, true) AND COALESCE(u.email, '') <> '';
+
+-- A person's address for a notification their module mails by its own
+-- setting (a form's "Email me each answer"): an account that is on and
+-- has one.
+-- name: NotificationMailAddress :one
+SELECT u.email::text FROM users u WHERE u.id = $1 AND u.disabled_at IS NULL AND COALESCE(u.email, '') <> '';

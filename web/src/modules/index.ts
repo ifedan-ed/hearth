@@ -9,6 +9,7 @@ import { copilot } from './copilot'
 import { deck } from './deck'
 import { dictate } from './dictate'
 import { files } from './files'
+import { forms } from './forms'
 import { home } from './home'
 import { mail } from './mail'
 import { notes } from './notes'
@@ -35,4 +36,4 @@ import { backups } from './backups'
 import { talk } from './talk'
 import { search } from './search'
 
-export const registry = new Registry([home, mail, talk, files, calendar, appointments, contacts, tasks, notes, deck, tables, teams, spaces, settings, help, admin, theming, dictate, encryption, office, copilot, reader, signing, pdf, passwords, photos, immich, pictures, typst, devices, references, backups, search])
+export const registry = new Registry([home, mail, talk, files, calendar, appointments, contacts, tasks, notes, deck, tables, forms, teams, spaces, settings, help, admin, theming, dictate, encryption, office, copilot, reader, signing, pdf, passwords, photos, immich, pictures, typst, devices, references, backups, search])

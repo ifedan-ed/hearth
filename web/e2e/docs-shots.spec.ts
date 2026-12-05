@@ -247,6 +247,49 @@ test('calendar, contacts, tasks, appointments', async ({ page, baseURL }) => {
   })
 })
 
+test('forms', async ({ page, baseURL, request }) => {
+  await asAlex(page, baseURL!)
+  const a = await api(baseURL!, 'alex', password)
+  const f = await a.call('POST', '/forms', { title: 'Launch party' })
+  await a.call('PUT', `/forms/${f.id}`, { version: f.version, title: 'Launch party', description: 'Tell us if you can come, so we can plan the food.', body: { sections: [{ id: 's1', questions: [
+    { id: 'come', kind: 'single', title: 'Can you come?', required: true, choices: ['Yes', 'No', 'Not sure yet'] },
+    { id: 'guests', kind: 'number', title: 'How many guests will you bring?', min: 0, max: 3, showIf: { match: 'all', conditions: [{ question: 'come', op: 'is', value: 'Yes' }] } },
+    { id: 'food', kind: 'multiple', title: 'What would you like to eat?', choices: ['Vegetarian', 'Fish', 'Meat'] },
+    { id: 'rate', kind: 'scale', title: 'How was the last party?', min: 1, max: 5, lowLabel: 'Not great', highLabel: 'Great' },
+    { id: 'notes', kind: 'long', title: 'Anything else?' },
+  ] }] } })
+  await a.call('PUT', `/forms/${f.id}/settings`, { state: 'open', audience: 'anyone', thanks: 'Thank you, see you there.' })
+  const answers: Record<string, string | string[]>[] = [
+    { come: 'Yes', guests: '1', food: ['Fish'], rate: '5', notes: 'Can we have music?' },
+    { come: 'Yes', guests: '2', food: ['Vegetarian', 'Fish'], rate: '4' },
+    { come: 'Not sure yet', food: ['Meat'], rate: '4', notes: 'I will know next week.' },
+    { come: 'No', rate: '3' },
+  ]
+  for (const ans of answers) {
+    const form = new URLSearchParams()
+    for (const [k, v] of Object.entries(ans)) for (const x of [v].flat()) form.append(`q.${k}`, x)
+    await request.post(f.address, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, data: form.toString(), maxRedirects: 0 })
+  }
+  await a.dispose()
+  await shot(page, 'forms-editor', async () => {
+    await page.goto(`/forms/${f.id}`)
+    await page.getByRole('button', { name: /^Edit question: How many guests/ }).click()
+    await page.waitForTimeout(500)
+  })
+  await shot(page, 'forms-answers', async () => {
+    await page.goto(`/forms/${f.id}/answers`)
+    await expect(page.getByText('4 answers', { exact: true })).toBeVisible()
+  })
+  await shot(page, 'forms-settings', async () => {
+    await page.goto(`/forms/${f.id}/settings`)
+    await page.waitForTimeout(500)
+  })
+  await shot(page, 'forms-fill', async () => {
+    await page.goto(f.address)
+    await page.getByText('Yes', { exact: true }).click()
+  })
+})
+
 test('PDF, signing and the reader', async ({ page, baseURL }) => {
   test.setTimeout(240_000)
   const s = await asAlex(page, baseURL!)

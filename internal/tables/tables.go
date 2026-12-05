@@ -28,11 +28,22 @@ import (
 	"hearth/internal/tables/cols"
 )
 
-// Actor is who is asking.
+// Actor is who is asking. ID 0 is nobody signed in: a stranger
+// answering a form through its public link (internal/forms), whose rows
+// are made by nobody.
 type Actor struct {
 	ID    int64
 	Name  string
 	Guest bool
+}
+
+// ref is the actor as a row's maker or changer: nil for nobody.
+func (a Actor) ref() *int64 {
+	if a.ID == 0 {
+		return nil
+	}
+	id := a.ID
+	return &id
 }
 
 // Access is what one person may do in one table, as its home decides.
@@ -47,6 +58,11 @@ type Access struct {
 	RowScopes []int64
 	// Hooks hear of every row written (nil: nobody listens).
 	Hooks Hooks
+	// Unrequired: rows are written without the table's required columns
+	// (a form's answers, internal/forms: a column the owner makes required
+	// in Tables is one the form does not ask, and a person answering must
+	// never be refused for it).
+	Unrequired bool
 }
 
 // row is the level on a row: its own scope's, else the table's.
@@ -215,7 +231,7 @@ func (s *Service) Make(ctx context.Context, q *store.Queries, h Home, e TableEdi
 		return t, err
 	}
 	shown := []string{}
-	for _, c := range append([]templateColumn{{"title", "Title", "text", true, cols.ColumnSettings{}}}, templates[e.Template]...) {
+	for _, c := range append([]templateColumn{titleColumn(e.Template)}, templates[e.Template]...) {
 		raw, _ := json.Marshal(c.settings)
 		if _, err := q.CreateTableColumn(ctx, store.CreateTableColumnParams{TableID: t.ID, Key: c.key, Title: c.title, Kind: c.kind,
 			Required: c.required, Settings: raw}); err != nil {

@@ -30,6 +30,7 @@ const (
 	KindFiles    = "files"    // a download from a link is done, or failed
 	KindTasks    = "tasks"    // a task's reminder
 	KindMention  = "mention"  // someone mentioned you in a comment (also mailed: Prefs)
+	KindForms    = "forms"    // an answer to one of your forms (also mailed when the form says so: MailTo)
 )
 
 // Notification as the web app shows it.
@@ -106,18 +107,36 @@ const mailTimeout = time.Minute
 // mailMention mails a mention to the person's address, when they have
 // one and want it: the subject and the link, nothing of the comment.
 func (s *Service) mailMention(ctx context.Context, userID int64, subject, link string) {
+	s.mailOne(ctx, userID, subject, link, "You can stop these mails in Settings, Profile.", store.New(s.pool).MentionMailAddress)
+}
+
+// MailTo mails a notification's subject and link to the person's
+// address, without waiting, for a module that mails by a setting of its
+// own (a form's "Email me each answer": where to stop them is said in
+// stop). Nothing is sent when mail is not set up or the person has no
+// address.
+func (s *Service) MailTo(ctx context.Context, userID int64, subject, link, stop string) {
+	if s.mail == nil {
+		return
+	}
+	go s.mailOne(ctx, userID, subject, link, stop, store.New(s.pool).NotificationMailAddress)
+}
+
+// mailOne mails a subject and a link to the address addr finds for the
+// person (none: nothing sent), after the request that caused it.
+func (s *Service) mailOne(ctx context.Context, userID int64, subject, link, stop string, addr func(context.Context, int64) (string, error)) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mailTimeout)
 	defer cancel()
-	to, err := store.New(s.pool).MentionMailAddress(ctx, userID)
+	to, err := addr(ctx, userID)
 	if db.NotFound(err) {
 		return
 	}
 	if err == nil {
 		err = s.mail.Send(ctx, hmail.Message{To: to, Subject: subject, Text: subject + ".\n\nOpen it here:\n" + s.origin + link +
-			"\n\nYou can stop these mails in Settings, Profile.\n"})
+			"\n\n" + stop + "\n"})
 	}
 	if err != nil {
-		s.log.WarnContext(ctx, "notifications: mention not mailed", "user", userID, "err", err)
+		s.log.WarnContext(ctx, "notifications: not mailed", "user", userID, "err", err)
 	}
 }
 

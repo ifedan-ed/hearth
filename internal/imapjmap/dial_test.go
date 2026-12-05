@@ -21,8 +21,8 @@ func TestDialStaysOnTheInternet(t *testing.T) {
 	defer cancel()
 	// An address in the shared range the private network uses, built from its
 	// bytes: the public copy's word check refuses that range written out.
-	private network := netip.AddrFrom4([4]byte{100, 100, 100, 100}).String()
-	for _, addr := range []string{private network + ":993", "10.0.0.5:993", "127.0.0.1:993"} {
+	shared := netip.AddrFrom4([4]byte{100, 100, 100, 100}).String()
+	for _, addr := range []string{shared + ":993", "10.0.0.5:993", "127.0.0.1:993"} {
 		c, err := Config{}.dial(ctx, addr)
 		if err == nil {
 			c.Close()

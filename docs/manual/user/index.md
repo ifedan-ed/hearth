@@ -24,16 +24,17 @@ settings, and privacy.
 12. [Reader](reader.md): books and the library.
 13. [Notes](notes.md): notebooks, pages and the web clipper.
 14. [Tables](tables.md): lists and simple databases.
-15. [Mail](mail.md): your mailboxes in Hearth.
-16. [Calendar](calendar.md): events, invitations and shared calendars.
-17. [Contacts](contacts.md): address books.
-18. [Tasks](tasks.md): task lists.
-19. [Deck](deck.md): boards of cards.
-20. [Talk](talk.md): chat and calls.
-21. [Photos](photos.md): the Timeline view in Files, and your own Immich.
-22. [Passwords](passwords.md): the password manager.
-23. [Phone apps](phone-apps.md): Hearth on iPhone, iPad and Android, scanning, and your phone's own contacts and calendar.
-24. [Desktop sync](desktop-sync.md): keeping a folder on your computer in step with Hearth.
-25. [Settings](settings.md): every section of your settings.
-26. [Privacy and security](privacy.md): what Hearth keeps, your devices, and what administrators can see.
-27. [Troubleshooting](troubleshooting.md): common problems and what the messages mean.
+15. [Forms](forms.md): surveys and sign-up sheets whose answers land in a table.
+16. [Mail](mail.md): your mailboxes in Hearth.
+17. [Calendar](calendar.md): events, invitations and shared calendars.
+18. [Contacts](contacts.md): address books.
+19. [Tasks](tasks.md): task lists.
+20. [Deck](deck.md): boards of cards.
+21. [Talk](talk.md): chat and calls.
+22. [Photos](photos.md): the Timeline view in Files, and your own Immich.
+23. [Passwords](passwords.md): the password manager.
+24. [Phone apps](phone-apps.md): Hearth on iPhone, iPad and Android, scanning, and your phone's own contacts and calendar.
+25. [Desktop sync](desktop-sync.md): keeping a folder on your computer in step with Hearth.
+26. [Settings](settings.md): every section of your settings.
+27. [Privacy and security](privacy.md): what Hearth keeps, your devices, and what administrators can see.
+28. [Troubleshooting](troubleshooting.md): common problems and what the messages mean.

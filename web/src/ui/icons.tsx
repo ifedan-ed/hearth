@@ -15,7 +15,7 @@ import {
   mdiImageMultipleOutline,
   mdiFilePdfBox, mdiCreation, mdiNotebookOutline, mdiCardsOutline, mdiBookshelf,
   mdiEye, mdiEyeOff,
-  mdiCalendarAccountOutline, mdiTable,
+  mdiCalendarAccountOutline, mdiTable, mdiClipboardTextOutline,
 } from '@mdi/js'
 import { useEffect, useState } from 'react'
 import type { more } from './iconsMore'
@@ -80,6 +80,8 @@ const core = {
   appointments: mdiCalendarAccountOutline,
   // Tables, in the launcher.
   tables: mdiTable,
+  // Forms, in the launcher.
+  forms: mdiClipboardTextOutline,
 }
 
 export type IconName = keyof typeof core | keyof typeof more

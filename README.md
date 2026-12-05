@@ -365,6 +365,13 @@ How it fits together ([architecture](docs/architecture.md)):
   a grid that types like a spreadsheet, views with filters, sorts,
   grouping and a summary row, choices in colours; a space's lists are
   tables too. See "Tables" below.
+- Forms, as Google Forms and Microsoft Forms: questions of fourteen kinds
+  in sections, rules that show a question or section only for some
+  answers, required answers, lengths, ranges and patterns, file uploads
+  into the owner's Files; answered through a link by anyone, by people
+  signed in, or by people chosen, with dates, a most answers, one answer
+  each and changing one's answer; each answer a row of a table, summed up
+  with charts and told to the owner. See "Forms" below.
 - Office: Word, Excel, PowerPoint and OpenDocument files open in the
   browser, full screen inside Hearth, with co-editing, a version kept on
   every save, shares and public links honoured, and new documents,
@@ -524,6 +531,39 @@ internal/tables and [docs/plans/phase-8a.md](docs/plans/phase-8a.md).
   a CSV to fix and import again. Separators, Excel's Windows encoding,
   decimal commas, thousands, day- or month-first dates are read as
   written. Up to 200,000 rows and 500 columns.
+
+
+## Forms
+
+Forms are made by members and answered on the form's own page, signed
+in or not. Each form owns a table of its maker's: every question is a
+column, every answer a row, so the answers are filtered, sorted and
+exported in Tables. How it is built: internal/forms and
+[docs/plans/phase-8a.md](docs/plans/phase-8a.md), section 4.
+
+- Home lists one's forms (and those whose tables are shared with one to
+  edit), with their state and answers; New makes one.
+- Questions: short answer, paragraph, number, email, phone, date, time,
+  one choice, several choices, dropdown, linear scale, rating, choice
+  grid and file upload, with help text, required, lengths, ranges, how
+  many choices and a pattern with its message. Sections are pages of the
+  form. A question or section can be shown only when earlier answers say
+  so (all or any of several conditions). Changes save by themselves.
+- Who can answer: anyone with the link (a public link, under the sharing
+  policy, with the one per-link limit), people signed in, or people and
+  teams chosen; opens and closes at a time, the most answers, one answer
+  each and changing one's answer for signed-in people. The address stays
+  the same whoever may answer.
+- The fill page is the server's own page, phone first and accessible:
+  one section at a time, questions asked by the rules as the person
+  answers, what is wrong said under the question before sending; it
+  works without its script too. Uploads go into the owner's Files, in
+  Forms/<the form's name>, at most 50 MB a file.
+- Answers: a summary per question with bars, averages and the latest
+  texts; the answers' table in Tables; CSV and Excel. The owner is told
+  of each answer under the bell, and by email when the form says so.
+- Who may manage a form is who may manage its table (shared from
+  Tables); changes to who may answer are in the audit log.
 
 ## Mail
 

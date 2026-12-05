@@ -29,6 +29,11 @@ UPDATE tbl_tables SET title = $2, description = $3, icon = $4, item_read = $5, i
        content_approval = $8, form = $9, modified_at = now()
 WHERE id = $1;
 
+-- A person's own tables' titles, in lower case: a home that makes a
+-- table with something of its own (a form) numbers its title past them.
+-- name: OwnTableTitles :many
+SELECT lower(title)::text FROM tbl_tables WHERE owner_id = $1;
+
 -- name: SetTableScope :exec
 UPDATE tbl_tables SET scope_id = $2 WHERE id = $1;
 

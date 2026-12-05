@@ -133,8 +133,10 @@ func New(pool *pgxpool.Pool, hash Hasher, limit Allower) *Service {
 // survives being read aloud, pasted into a chat or put in a QR code.
 const tokenChars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
 
-// newToken is 22 characters from crypto/rand (56 letters: 127 bits).
-func newToken() string {
+// NewToken is 22 characters from crypto/rand (56 letters: 127 bits): a
+// link's token, and a thing's own address where its link comes and goes
+// with the same token (a form, internal/forms; CreateWithToken).
+func NewToken() string {
 	b := make([]byte, 22)
 	_, _ = rand.Read(b) // never fails (crypto/rand's documentation)
 	for i := range b {
@@ -147,6 +149,13 @@ func newToken() string {
 
 // Create makes a link to the thing, made by someone; password "" for none.
 func (s *Service) Create(ctx context.Context, q *store.Queries, kind string, target, by int64, password string, expires *time.Time) (Link, error) {
+	return s.CreateWithToken(ctx, q, kind, target, by, NewToken(), password, expires)
+}
+
+// CreateWithToken is Create with the token given: a thing whose address
+// stays when its link is taken away and made again (a form's, while
+// anyone may answer it) passes its own, made by NewToken.
+func (s *Service) CreateWithToken(ctx context.Context, q *store.Queries, kind string, target, by int64, token, password string, expires *time.Time) (Link, error) {
 	if expires != nil && !expires.After(time.Now()) {
 		return Link{}, fault.Invalid("link_expires", "The end must be in the future")
 	}
@@ -171,7 +180,7 @@ func (s *Service) Create(ctx context.Context, q *store.Queries, kind string, tar
 		}
 		hash = &h
 	}
-	r, err := q.CreatePublicLink(ctx, store.CreatePublicLinkParams{Token: newToken(), Kind: kind, TargetID: target, PasswordHash: hash,
+	r, err := q.CreatePublicLink(ctx, store.CreatePublicLinkParams{Token: token, Kind: kind, TargetID: target, PasswordHash: hash,
 		ExpiresAt: expires, CreatedBy: &by})
 	return linkOut(r), err
 }

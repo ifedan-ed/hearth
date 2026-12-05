@@ -113,6 +113,23 @@ func Grants(ctx context.Context, q *store.Queries, scope int64) ([]Grant, error)
 // level and someone who exists, and one must keep full control, so nobody
 // locks the owners out.
 func SetGrants(ctx context.Context, q *store.Queries, scope int64, grants []Grant) error {
+	return setGrants(ctx, q, scope, grants, true)
+}
+
+// SetReaders replaces a scope's grants with these, each at read: a scope
+// that only says who may do one thing (who may answer a form,
+// internal/forms), where nobody holds full control. Every grant must name
+// someone who exists.
+func SetReaders(ctx context.Context, q *store.Queries, scope int64, grants []Grant) error {
+	for i := range grants {
+		grants[i].Level = Read.String()
+	}
+	return setGrants(ctx, q, scope, grants, false)
+}
+
+// setGrants replaces a scope's grants; needFull: one must keep full
+// control.
+func setGrants(ctx context.Context, q *store.Queries, scope int64, grants []Grant, needFull bool) error {
 	full := false
 	for _, g := range grants {
 		lv := ParseLevel(g.Level)
@@ -128,7 +145,7 @@ func SetGrants(ctx context.Context, q *store.Queries, scope int64, grants []Gran
 		}
 		full = full || lv == Full
 	}
-	if !full {
+	if needFull && !full {
 		return fault.Invalid("grant_owner", "Someone must keep full control")
 	}
 	if err := q.ClearGrants(ctx, scope); err != nil {

@@ -116,6 +116,10 @@ const mail = chunk('Mail')
 // table's view: bar, grid, record, cards) beside the app's screen; the
 // import dialog, loaded when it is first opened.
 const tablesScreen = chunk('Tables'), tablesView = chunk('TableView'), tablesImport = chunk('TableImport')
+// Forms (docs/plans/phase-8a.md, "Speed budgets"): the app's one screen
+// chunk (Home, the editor, the summary, the settings) and its style; the
+// fill page is the server's own, never the web app.
+const formsScreen = chunk('Forms')
 const mailLoaded = closure(files.filter((f) => /^Mail-[\w-]+\.js$/.test(f)))
 const composerFiles = files.filter((f) => /^Composer-[\w-]+\.js$/.test(f))
 const composerAdded = [...closure(composerFiles)].filter((n) => !firstJs.has(n) && !mailLoaded.has(n))
@@ -182,6 +186,8 @@ const figures = {
   tablesGridCss: cssOf('TableView'),
   tablesImport: tablesImport.own,
   tablesImportCss: cssOf('TableImport'),
+  formsScreen: formsScreen.own,
+  formsScreenCss: cssOf('Forms'),
 }
 
 console.log(rows.join('\n'))

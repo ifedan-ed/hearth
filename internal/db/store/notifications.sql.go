@@ -152,6 +152,20 @@ func (q *Queries) MentionMailAddress(ctx context.Context, id int64) (string, err
 	return u_email, err
 }
 
+const notificationMailAddress = `-- name: NotificationMailAddress :one
+SELECT u.email::text FROM users u WHERE u.id = $1 AND u.disabled_at IS NULL AND COALESCE(u.email, '') <> ''
+`
+
+// A person's address for a notification their module mails by its own
+// setting (a form's "Email me each answer"): an account that is on and
+// has one.
+func (q *Queries) NotificationMailAddress(ctx context.Context, id int64) (string, error) {
+	row := q.db.QueryRow(ctx, notificationMailAddress, id)
+	var u_email string
+	err := row.Scan(&u_email)
+	return u_email, err
+}
+
 const setNotificationPrefs = `-- name: SetNotificationPrefs :exec
 INSERT INTO notification_prefs (user_id, mail_mentions) VALUES ($1, $2)
 ON CONFLICT (user_id) DO UPDATE SET mail_mentions = EXCLUDED.mail_mentions
