@@ -9,10 +9,14 @@
 // Playwright's WebKit: docs/todo.md lists them for a real iPhone.
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { password, shot, signIn, signedIn } from './helpers'
+import { isPhone, password, shot, signIn, signedIn } from './helpers'
 import { filesPerson, mailPerson, notesPerson, photosPerson, referencesPerson, spacesPerson } from './selection-setup'
 
-const desk = (info: TestInfo) => info.project.name === 'desktop'
+// desk: a computer's window (the mouse and the keyboard), in any engine.
+// By the window's width, not the project's name: desktop-webkit (Safari's
+// engine, E2E_WEBKIT=1) is a computer too, and took the touch checks when
+// only the project called 'desktop' counted.
+const desk = (info: TestInfo) => !isPhone(info)
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 // snap is a screenshot for the project's screenshots and, when SEL_SHOTS
@@ -290,6 +294,8 @@ test('Photos: the timeline', async ({ page, baseURL }, info) => {
   const list = page.getByRole('grid', { name: 'Photos' })
   const tiles = list.locator('.ph-tile')
   await accessible(list, tiles, await tiles.first().getAttribute('aria-label') ?? '')
+  // The bar above the timeline: the view menu and Select.
+  await snap(page, info, 'photos')
   if (desk(info)) {
     await tiles.nth(1).hover()
     await snap(page, info, 'photos-hover')

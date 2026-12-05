@@ -14,6 +14,7 @@
 .ft-bar { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; flex: none; }
 .ft-mode { font-weight: 600; }
 .ft-note { font-size: var(--font-size-300); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ft-select { margin-left: auto; }
 .ft-page.selecting > .ft-bar { display: none; }
 .ph-page-body { padding: 8px 24px 64px; overflow-y: auto; flex: 1; min-height: 0; }
 .ph-page-body .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
