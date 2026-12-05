@@ -4,7 +4,7 @@
    bars, the title card's top). Tokens from styles.css only. */
 
 .forms-frame .app-content { min-width: 0; }
-.forms-frame .app-page { max-width: 800px; }
+.forms-frame .app-page { max-width: 800px; margin-inline: auto; width: 100%; }
 
 /* Home */
 .forms-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
@@ -111,4 +111,11 @@
 .forms-fieldset legend + * { clear: left; }
 .forms-radio { min-height: 44px; }
 .forms-settings textarea { width: 100%; font-family: inherit; font-size: var(--font-size-400); }
-.forms-save { position: sticky; bottom: var(--kb); padding: 12px 0 max(12px, var(--safe-bottom)); background: var(--page-bg); border-top: 1px solid var(--border); }
+/* At the foot of the form, not stuck over it: a sticky bar sat under the
+   phone's keyboard by a few pixels (the mobile audit). */
+.forms-save { padding: 12px 0; border-top: 1px solid var(--border); }
+
+/* What changed in the answers' table that the form cannot follow. */
+.forms-attention { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 12px;
+  background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--warn); border-radius: var(--radius); }
+.forms-attention ul { flex: 1; margin: 0; padding-left: 16px; overflow-wrap: anywhere; }

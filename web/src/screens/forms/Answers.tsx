@@ -8,6 +8,7 @@ import { navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { Empty, ErrorText, Loading } from '../../ui/ui'
 import { fapi, kindName, type Form, type QuestionSum } from './fapi'
+import { Attention } from './Attention'
 
 const count = new Intl.NumberFormat()
 const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
@@ -25,6 +26,7 @@ export function Answers({ form }: { form: Form }) {
         <a className="btn btn-ghost" href={file('csv')} download><Icon name="download" size={18} /><span>CSV</span></a>
         <a className="btn btn-ghost" href={file('xlsx')} download><Icon name="download" size={18} /><span>Excel</span></a>
       </div>
+      <Attention items={form.attention} />
       {error ? <ErrorText error={error} /> : !data ? <Loading /> : data.answers === 0 ? <Empty icon="forms" text="No answers yet" /> : (
         data.questions.map((q) => <QuestionCard key={q.id} q={q} total={data.answers} />)
       )}

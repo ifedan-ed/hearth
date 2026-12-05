@@ -465,6 +465,13 @@ func (s *Service) serveSend(w http.ResponseWriter, r *http.Request, v Visitor) {
 		s.render(w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: "Open the form and send it from there."})
 		return
 	}
+	// Whether an answer can be taken at all is decided before anything
+	// sent is read: a closed, full or answered form, or a public link at
+	// its limit, refuses without spooling a byte of an upload.
+	if err := s.preflight(ctx, e); err != nil {
+		s.refuse(w, r, err, e.f.Title)
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody(e.body))
 	ans, ups, form, err := readSent(r, e.body)
 	defer dropUploads(ups)
@@ -481,8 +488,14 @@ func (s *Service) serveSend(w http.ResponseWriter, r *http.Request, v Visitor) {
 	edit, _ := strconv.ParseInt(form["edit"], 10, 64)
 	var prev map[string]any
 	if edit != 0 {
-		if prev, err = s.rowOf(ctx, e, edit); err != nil {
+		// Only one's own answer is read back (for its files), and anyone
+		// else's is refused before it is: nothing of it reaches the page.
+		if !s.ownAnswer(ctx, e, edit) {
 			s.refuse(w, r, errNotForYou, e.f.Title)
+			return
+		}
+		if prev, err = s.rowOf(ctx, e, edit); err != nil {
+			s.refuse(w, r, err, e.f.Title)
 			return
 		}
 	}
@@ -506,6 +519,36 @@ func (s *Service) serveSend(w http.ResponseWriter, r *http.Request, v Visitor) {
 		return
 	}
 	http.Redirect(w, r, "/p/f/"+token+"?done=1", http.StatusSeeOther)
+}
+
+// preflight decides, before a sent form is read, whether it can be an
+// answer: the form takes answers now and, unless the person may be
+// changing their own answer, is not full and not already answered by
+// them (the gate, which runs again under the form's lock); a public
+// link's submission is counted against its limit here, once.
+func (s *Service) preflight(ctx context.Context, e entry) error {
+	if !taking(e.f.State, e.f.OpensAt, e.f.ClosesAt, time.Now()) {
+		return errNotOpen
+	}
+	mine, err := s.mine(ctx, e)
+	if err != nil {
+		return err
+	}
+	if !(mine.RowID != 0 && e.f.AllowEdit) {
+		if err := gate(ctx, store.New(s.d.Pool), e.f, e.as, 0, time.Now()); err != nil {
+			return err
+		}
+	}
+	if e.link.ID != 0 && !s.d.Links.Allow(ctx, e.link) {
+		return errLimited
+	}
+	return nil
+}
+
+// ownAnswer says whether a row is the visitor's own answer to this form.
+func (s *Service) ownAnswer(ctx context.Context, e entry, row int64) bool {
+	a, err := store.New(s.d.Pool).FormAnswer(ctx, row)
+	return err == nil && a.FormID == e.f.ID && e.as.ID != 0 && a.RespondentID != nil && *a.RespondentID == e.as.ID
 }
 
 // maxBody is the most a sent form may hold: its files at their largest

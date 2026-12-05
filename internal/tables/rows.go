@@ -287,6 +287,8 @@ type checker struct {
 	q     *store.Queries
 	cols  []cols.Column
 	byKey map[string]cols.Column // the columns by key, made on the first check
+	// optional: required columns are not asked for (Access.Unrequired).
+	optional bool
 }
 
 // Check turns what was sent into what is kept, as for a row: for Spaces'
@@ -335,7 +337,7 @@ func (c *checker) check(ctx context.Context, in map[string]any, old map[string]a
 		}
 	}
 	for _, col := range c.cols {
-		if col.Required {
+		if col.Required && !c.optional {
 			if _, ok := out[col.Key]; !ok {
 				return nil, fault.Invalid("item_required", col.Title+" is required")
 			}
@@ -406,7 +408,7 @@ func (s *Service) AddRows(ctx context.Context, open Open, data []map[string]any)
 		if err != nil {
 			return err
 		}
-		check := &checker{q: q, cols: have}
+		check := &checker{q: q, cols: have, optional: a.Unrequired}
 		vals := make([]map[string]any, len(data))
 		for i, d := range data {
 			if vals[i], err = check.check(ctx, d, nil); err != nil {
@@ -524,7 +526,7 @@ func (s *Service) ChangeRows(ctx context.Context, open Open, changes []RowChange
 		if err != nil {
 			return err
 		}
-		check := &checker{q: q, cols: have}
+		check := &checker{q: q, cols: have, optional: a.Unrequired}
 		out = make([]Row, len(changes))
 		for i, c := range changes {
 			r, err := q.GetRowForUpdate(ctx, store.GetRowForUpdateParams{ID: c.ID, TableID: t.ID})

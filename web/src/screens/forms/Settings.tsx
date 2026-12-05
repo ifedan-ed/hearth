@@ -1,5 +1,5 @@
 // The Settings tab: how the form takes answers, one form on cards with
-// Save at its foot (as Appointments' page settings): who may answer (and,
+// Save at its foot: who may answer (and,
 // for chosen people, the permissions dialog with its one role, Can
 // answer), when it opens and closes, the most answers, one answer each,
 // changing one's answer, the mail of each answer and the thank-you; then

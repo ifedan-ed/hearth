@@ -17426,6 +17426,7 @@ export interface components {
             address: string;
             /** Format: int64 */
             answers: number;
+            attention: string[];
             body: components["schemas"]["FormsBody"];
             description: string;
             /** Format: int64 */

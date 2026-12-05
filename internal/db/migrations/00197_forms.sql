@@ -73,6 +73,8 @@ $$;
 CREATE TRIGGER forms_gone AFTER DELETE ON forms FOR EACH ROW EXECUTE FUNCTION forms_gone();
 
 -- +goose Down
+-- The forms' public links name forms without a key: they go too.
+DELETE FROM public_links WHERE kind = 'form';
 DROP TABLE form_answers;
 DROP TABLE forms;
 DROP FUNCTION forms_gone();

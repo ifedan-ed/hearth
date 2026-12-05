@@ -215,7 +215,7 @@ func (s *Service) answering(e entry, edit int64, hook *answerHook) tables.Open {
 		if err != nil {
 			return t, tables.Access{}, err
 		}
-		return t, tables.Access{Actor: e.as, Level: acl.Edit, Hooks: hook}, nil
+		return t, tables.Access{Actor: e.as, Level: acl.Edit, Hooks: hook, Unrequired: true}, nil
 	}
 }
 
@@ -287,7 +287,30 @@ func fmtNum(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 // which), and gives back what is wrong, by question. Answers to questions
 // not asked are not checked: they are dropped (row).
 func (b *Body) CheckAnswers(ans Answers, ups map[string]Upload, keptFiles map[string]bool) (map[string]bool, Problems) {
-	shown := b.Shown(ans)
+	// A choice sent twice is one choice (it counts once towards "at
+	// least", and is kept once).
+	for id, v := range ans {
+		if len(v.List) > 1 {
+			seen := map[string]bool{}
+			v.List = slices.DeleteFunc(slices.Clone(v.List), func(x string) bool { dup := seen[x]; seen[x] = true; return dup })
+			ans[id] = v
+		}
+	}
+	// A file already sent with the answer being changed is an answer for
+	// the rules, as on the page (fill.js reads it as given).
+	asked := ans
+	if len(keptFiles) > 0 {
+		asked = make(Answers, len(ans)+len(keptFiles))
+		for id, v := range ans {
+			asked[id] = v
+		}
+		for id, kept := range keptFiles {
+			if kept && asked[id].Empty() {
+				asked[id] = Value{Text: "kept"}
+			}
+		}
+	}
+	shown := b.Shown(asked)
 	probs := Problems{}
 	for _, q := range b.Questions() {
 		if !shown[q.ID] {
@@ -438,34 +461,29 @@ func checkFile(q *Question, up Upload) string {
 // under its column's key, nil for one not asked or not answered (an
 // answer changed clears what it no longer says). A file question with no
 // new file keeps its value (it is left out). The Respondent column holds
-// who answered, on a signed-in form.
-func (b *Body) row(ans Answers, shown map[string]bool, keys map[int64]string, fileURLs map[string]string, who string) (map[string]any, error) {
+// who answered, on a signed-in form. A question whose column is gone
+// (deleted in Tables since the form was saved) is left out: the rest of
+// the answer is kept, and the owner is told on the form (attention).
+func (b *Body) row(ans Answers, shown map[string]bool, keys map[int64]string, fileURLs map[string]string, who string) map[string]any {
 	out := map[string]any{}
 	if who != "" {
 		out["title"] = who
 	}
 	for _, q := range b.Questions() {
-		if len(q.Columns) == 0 {
-			return nil, errFormMoved
-		}
-		key := func(i int) (string, error) {
+		key := func(i int) (string, bool) {
 			if i >= len(q.Columns) {
-				return "", errFormMoved
+				return "", false
 			}
 			k, ok := keys[q.Columns[i]]
-			if !ok {
-				// Its column was removed in Tables since the form was saved.
-				return "", errFormMoved
-			}
-			return k, nil
+			return k, ok
 		}
 		v := ans[q.ID]
 		asked := shown[q.ID]
 		if q.Kind == KindGrid {
 			for i, r := range q.Rows {
-				k, err := key(i)
-				if err != nil {
-					return nil, err
+				k, ok := key(i)
+				if !ok {
+					continue
 				}
 				got := v.Rows[r]
 				switch {
@@ -479,9 +497,9 @@ func (b *Body) row(ans Answers, shown map[string]bool, keys map[int64]string, fi
 			}
 			continue
 		}
-		k, err := key(0)
-		if err != nil {
-			return nil, err
+		k, ok := key(0)
+		if !ok {
+			continue
 		}
 		switch {
 		case q.Kind == KindFile:
@@ -500,7 +518,32 @@ func (b *Body) row(ans Answers, shown map[string]bool, keys map[int64]string, fi
 			out[k] = strings.TrimSpace(v.Text)
 		}
 	}
-	return out, nil
+	return out
+}
+
+// fit leaves out of a row what its table's columns no longer take: a
+// value its column (changed in Tables: a choice taken away) refuses, and
+// a key with no column. The form checked the answer by its own
+// questions; the table must not refuse the person for the owner's edit.
+func fit(data map[string]any, have []cols.Column) map[string]any {
+	byKey := make(map[string]cols.Column, len(have))
+	for _, c := range have {
+		byKey[c.Key] = c
+	}
+	for k, v := range data {
+		c, ok := byKey[k]
+		if !ok || c.Kind == "calculated" {
+			delete(data, k)
+			continue
+		}
+		if v == nil {
+			continue
+		}
+		if _, err := cols.CheckValue(c, v); err != nil {
+			delete(data, k)
+		}
+	}
+	return data
 }
 
 func toAny(s []string) []any {
@@ -542,9 +585,6 @@ func (s *Service) take(ctx context.Context, e entry, ans Answers, ups map[string
 	if len(probs) > 0 {
 		return Taken{}, probs, errBadAnswers
 	}
-	if e.link.ID != 0 && !s.d.Links.Allow(ctx, e.link) {
-		return Taken{}, nil, errLimited
-	}
 	// Before any file is written: a closed, full or answered form refuses
 	// now; the gate under the lock decides again.
 	if err := gate(ctx, q, e.f, e.as, edit, time.Now()); err != nil {
@@ -559,16 +599,14 @@ func (s *Service) take(ctx context.Context, e entry, ans Answers, ups map[string
 		who = e.as.Name
 	}
 	out := Taken{Row: edit, Changed: edit != 0}
-	data, err := e.body.row(ans, shown, keys, urls, who)
-	if err == nil {
-		hook := &answerHook{s: s, e: e}
-		if edit != 0 {
-			_, err = s.d.Tables.ChangeRow(ctx, s.answering(e, edit, hook), edit, 0, data)
-		} else {
-			var r tables.Row
-			r, err = s.d.Tables.AddRow(ctx, s.answering(e, 0, hook), data)
-			out.Row = r.ID
-		}
+	data := fit(e.body.row(ans, shown, keys, urls, who), have)
+	hook := &answerHook{s: s, e: e}
+	if edit != 0 {
+		_, err = s.d.Tables.ChangeRow(ctx, s.answering(e, edit, hook), edit, 0, data)
+	} else {
+		var r tables.Row
+		r, err = s.d.Tables.AddRow(ctx, s.answering(e, 0, hook), data)
+		out.Row = r.ID
 	}
 	if err != nil {
 		s.unstore(ctx, e, written)

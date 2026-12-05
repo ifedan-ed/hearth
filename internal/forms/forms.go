@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,6 +36,7 @@ import (
 	"hearth/internal/notifications"
 	"hearth/internal/publink"
 	"hearth/internal/tables"
+	"hearth/internal/tables/cols"
 )
 
 // Actor is who is asking: Tables' actor, since a form's rights are its
@@ -120,6 +122,9 @@ type Form struct {
 	Taking     bool      `json:"taking"`
 	Level      string    `json:"level" enum:"read,edit,full"`
 	ModifiedAt time.Time `json:"modifiedAt"`
+	// Attention is what was changed in the answers' table that the form
+	// cannot follow (attention): one line each, empty when nothing is.
+	Attention []string `json:"attention"`
 }
 
 // Brief is a form in the list of one's forms.
@@ -147,7 +152,7 @@ func (s *Service) address(token string) string { return s.d.Origin + "/p/f/" + t
 // out is a form as one at level lv sees it.
 func (s *Service) out(f store.Form, answers int64, lv acl.Level) (Form, error) {
 	out := Form{ID: f.ID, TableID: f.TableID, Title: f.Title, Description: f.Description, Address: s.address(f.Token), Version: f.Version,
-		Answers: answers, Level: lv.String(), ModifiedAt: f.ModifiedAt,
+		Answers: answers, Level: lv.String(), ModifiedAt: f.ModifiedAt, Attention: []string{},
 		Settings: Settings{State: f.State, Audience: f.Audience, OpensAt: f.OpensAt, ClosesAt: f.ClosesAt, OneEach: f.OneEach,
 			AllowEdit: f.AllowEdit, NotifyMail: f.NotifyMail, Thanks: f.Thanks},
 		Taking: taking(f.State, f.OpensAt, f.ClosesAt, time.Now())}
@@ -274,11 +279,66 @@ func target(f store.Form) audit.Target { return audit.Target{Type: "form", ID: f
 
 // Get is a form as one may manage it (at least Can edit on its table).
 func (s *Service) Get(ctx context.Context, actor Actor, id int64) (Form, error) {
-	f, lv, err := s.manage(ctx, store.New(s.d.Pool), actor, id, acl.Edit)
+	q := store.New(s.d.Pool)
+	f, lv, err := s.manage(ctx, q, actor, id, acl.Edit)
 	if err != nil {
 		return Form{}, err
 	}
-	return s.out(f.Form, f.RowCount, lv)
+	out, err := s.out(f.Form, f.RowCount, lv)
+	if err != nil {
+		return out, err
+	}
+	have, err := tables.Columns(ctx, q, f.Form.TableID)
+	out.Attention = attention(out.Body, have)
+	return out, err
+}
+
+// attention is what the owner should know of the answers' table, as
+// changed in Tables: a question whose column is gone or has lost choices
+// (those answers are not kept until the form is saved again, which makes
+// or restores them), and a column the form does not ask that was made
+// required (answers leave it empty). People answering are never refused
+// for any of it (answer.go, fit; tables.Access.Unrequired).
+func attention(body Body, have []cols.Column) []string {
+	byID := make(map[int64]cols.Column, len(have))
+	ours := map[int64]bool{}
+	for _, c := range have {
+		byID[c.ID] = c
+	}
+	out := []string{}
+	for _, q := range body.Questions() {
+		specs := q.columns()
+		broken, lost := false, false
+		for i, sp := range specs {
+			if i >= len(q.Columns) {
+				broken = true
+				continue
+			}
+			c, ok := byID[q.Columns[i]]
+			if !ok || c.Kind != sp.Kind {
+				broken = true
+				continue
+			}
+			ours[c.ID] = true
+			for _, ch := range sp.Settings.Choices {
+				if !slices.Contains(c.Settings.Choices, ch) {
+					lost = true
+				}
+			}
+		}
+		switch {
+		case broken:
+			out = append(out, q.Title+": no column in the table")
+		case lost:
+			out = append(out, q.Title+": choices missing in the table")
+		}
+	}
+	for _, c := range have {
+		if c.Required && !ours[c.ID] {
+			out = append(out, c.Title+": required in the table, not asked")
+		}
+	}
+	return out
 }
 
 // errChanged answers a save over a version someone else saved meanwhile.
@@ -305,7 +365,14 @@ func (s *Service) Save(ctx context.Context, actor Actor, id int64, version int32
 		if err != nil {
 			return err
 		}
-		if f.Form.Version != version {
+		// The form's row first, then the table's (KeepColumns touches it):
+		// the order an answer takes them in (answer.go, answering), so a
+		// save and an answer never wait on each other in a circle.
+		locked, err := q.LockForm(ctx, id)
+		if err != nil {
+			return err
+		}
+		if locked.Version != version {
 			return errChanged
 		}
 		made, done, err := s.d.Tables.KeepColumns(ctx, q, s.asManager(actor, f.Form.TableID), body.specs())
@@ -323,7 +390,11 @@ func (s *Service) Save(ctx context.Context, actor Actor, id int64, version int32
 			return err
 		}
 		f.Form.Title, f.Form.Description, f.Form.Body, f.Form.Version, f.Form.ModifiedAt = title, description, raw, v, time.Now()
-		out, err = s.out(f.Form, f.RowCount, lv)
+		if out, err = s.out(f.Form, f.RowCount, lv); err != nil {
+			return err
+		}
+		have, err := tables.Columns(ctx, q, f.Form.TableID)
+		out.Attention = attention(out.Body, have)
 		return err
 	})
 	if err == nil && after != nil {

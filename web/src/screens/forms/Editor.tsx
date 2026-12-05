@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { Button, ErrorText, IconButton, Switch } from '../../ui/ui'
 import { fapi, kindName, kinds, newId, newQuestion, opsOf, retype, type Body, type Condition, type Kind, type Question, type Rule, type Section } from './fapi'
+import { Attention } from './Attention'
 import type { FormProps } from './Forms'
 
 type Draft = { title: string; description: string; body: Body }
@@ -136,6 +137,7 @@ export function Editor({ form, onSaved }: FormProps) {
         {status === 'saving' ? 'Saving…' : status === 'waiting' ? 'Changes not saved yet' : status === 'failed' ? 'Not saved' : 'Saved'}
       </div>
       {error ? <ErrorText error={error} /> : null}
+      <Attention items={form.attention} repair={editable ? () => { pending.current = draft; void flush() } : undefined} />
       <section className="card forms-head-card" data-surface="card" aria-label="Form">
         <label className="sr-only" htmlFor="form-title">Form title</label>
         <input id="form-title" className="forms-title-input" value={draft.title} maxLength={200} readOnly={!editable}

@@ -188,3 +188,45 @@ test('a form for signed-in people: sign in and back, sections, change the answer
   await v.ctx.close()
   await a.dispose()
 })
+
+test('a pattern reads an emoji as one character, as the server does', async ({ browser, baseURL }, info) => {
+  const owner = unique(info, 'fpat')
+  await makeUser(baseURL!, owner)
+  const a = await api(baseURL!, owner, password)
+  const made = await a.call('POST', '/forms', { title: 'Three' })
+  await a.call('PUT', `/forms/${made.id}`, { version: made.version, title: 'Three', body: { sections: [{ id: 's1', questions: [
+    { id: 'code', kind: 'short', title: 'Code', pattern: '.{3}', message: 'Three characters' },
+  ] }] } })
+  await a.call('PUT', `/forms/${made.id}/settings`, { state: 'open', audience: 'anyone' })
+  const v = await visitor(browser, info, baseURL!)
+  await v.page.goto(made.address)
+  await v.page.getByLabel('Code').fill('a😀b')
+  await v.page.getByRole('button', { name: 'Send' }).click()
+  await expect(v.page.getByText('Your answer was sent.')).toBeVisible()
+  const rows = (await a.call('GET', `/tables/${made.tableId}/rows`)).rows
+  expect(rows[0].data.code).toBe('a😀b')
+  await v.ctx.close()
+  await a.dispose()
+})
+
+test('a column deleted in Tables: the owner is told, Repair makes it again', async ({ page, baseURL }, info) => {
+  const owner = unique(info, 'fcol')
+  await makeUser(baseURL!, owner)
+  const a = await api(baseURL!, owner, password)
+  const made = await a.call('POST', '/forms', { title: 'Kept' })
+  await a.call('PUT', `/forms/${made.id}`, { version: made.version, title: 'Kept', body: { sections: [{ id: 's1', questions: [
+    { id: 'name', kind: 'short', title: 'Name' },
+  ] }] } })
+  const cols = (await a.call('GET', `/tables/${made.tableId}/rows`)).columns as { id: number; title: string }[]
+  await a.call('DELETE', `/tables/${made.tableId}/columns/${cols.find((c) => c.title === 'Name')!.id}`)
+  await signIn(page, owner, password)
+  await signedIn(page)
+  await page.goto(`/forms/${made.id}`)
+  const box = page.getByRole('status', { name: "Answers' table" })
+  await expect(box).toContainText('Name: no column in the table')
+  await shot(page, info, 'forms-09-attention')
+  await box.getByRole('button', { name: 'Repair' }).click()
+  await expect(box).toBeHidden()
+  expect((await a.call('GET', `/tables/${made.tableId}/rows`)).columns.map((c: { title: string }) => c.title)).toContain('Name')
+  await a.dispose()
+})

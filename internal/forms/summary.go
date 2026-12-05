@@ -8,6 +8,7 @@ import (
 
 	"hearth/internal/acl"
 	"hearth/internal/db/store"
+	"hearth/internal/fault"
 	"hearth/internal/tables"
 )
 
@@ -53,15 +54,31 @@ type RowSum struct {
 	Counts []Count `json:"counts"`
 }
 
+// errOwnRows refuses the summary to someone who may not read everyone's
+// rows in Tables.
+var errOwnRows = fault.New(403, "form_own_rows", "Only the table's managers see the summary: its rows are read by their makers only")
+
 // latestTexts is how many of the latest texts a question shows.
 const latestTexts = 10
 
 // Summary is a form's answers in figures (Can edit).
 func (s *Service) Summary(ctx context.Context, actor Actor, id int64) (Summary, error) {
 	q := store.New(s.d.Pool)
-	f, _, err := s.manage(ctx, q, actor, id, acl.Edit)
+	f, lv, err := s.manage(ctx, q, actor, id, acl.Edit)
 	if err != nil {
 		return Summary{}, err
+	}
+	// The summary adds up every row of the table, so it is for those who
+	// may read every row by Tables' rules (tables.Readable): on a table
+	// whose rows are read by their makers only, its managers alone. (Form
+	// tables are a person's: no row has a scope of its own, and an editor
+	// reads rows waiting for approval.)
+	t, err := q.GetTable(ctx, f.Form.TableID)
+	if err != nil {
+		return Summary{}, err
+	}
+	if t.ItemRead == "own" && lv < acl.Full {
+		return Summary{}, errOwnRows
 	}
 	var body Body
 	if err := jsonBody(f.Form.Body, &body); err != nil {

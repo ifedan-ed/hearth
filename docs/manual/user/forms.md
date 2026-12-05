@@ -53,6 +53,11 @@ set what an answer may be.
 > Note: Removing a question keeps its answers in the form's table, in a
 > column of their own.
 
+> Note: If a question's column is deleted or its choices are changed in
+> Tables, the Questions tab lists it above the form. Answers keep coming
+> in without that question's answer until you click Repair, which makes
+> the column again.
+
 ## Showing questions only for some answers
 
 A question or a section can be shown only when earlier answers say so.

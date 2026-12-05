@@ -58,6 +58,11 @@ type Access struct {
 	RowScopes []int64
 	// Hooks hear of every row written (nil: nobody listens).
 	Hooks Hooks
+	// Unrequired: rows are written without the table's required columns
+	// (a form's answers, internal/forms: a column the owner makes required
+	// in Tables is one the form does not ask, and a person answering must
+	// never be refused for it).
+	Unrequired bool
 }
 
 // row is the level on a row: its own scope's, else the table's.

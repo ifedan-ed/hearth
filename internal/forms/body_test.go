@@ -172,8 +172,8 @@ func TestCheckAnswers(t *testing.T) {
 
 // TestRow: answers become the row's values under the columns' keys; what
 // is not asked is cleared, a grid is one value per row, a file is its
-// address, and a question without its column refuses the answer (the
-// form changed under the page).
+// address, and a question without its column is left out (the rest of
+// the answer is kept).
 func TestRow(t *testing.T) {
 	b := Body{Sections: []Section{{ID: "s1", Questions: []Question{
 		{ID: "a", Kind: KindSingle, Title: "A", Choices: []string{"Yes", "No"}, Columns: []int64{1}},
@@ -184,17 +184,14 @@ func TestRow(t *testing.T) {
 	}}}}
 	keys := map[int64]string{1: "a", 2: "b", 3: "c_x", 4: "c_y", 5: "d", 6: "e"}
 	ans := Answers{"a": {Text: "No"}, "b": {Text: "stale"}, "c": {Rows: map[string][]string{"X": {"1", "2"}}}, "e": {Num: num(4)}}
-	row, err := b.row(ans, b.Shown(ans), keys, map[string]string{"d": "https://h.example/files/id/9"}, "Ada")
-	if err != nil {
-		t.Fatal(err)
-	}
+	row := b.row(ans, b.Shown(ans), keys, map[string]string{"d": "https://h.example/files/id/9"}, "Ada")
 	got, _ := json.Marshal(row)
 	if want := `{"a":"No","b":null,"c_x":["1","2"],"c_y":null,"d":"https://h.example/files/id/9","e":4,"title":"Ada"}`; string(got) != want {
 		t.Errorf("row %s, want %s", got, want)
 	}
 	delete(keys, 6)
-	if _, err := b.row(ans, b.Shown(ans), keys, nil, ""); err != errFormMoved {
-		t.Errorf("a column gone: %v", err)
+	if row := b.row(ans, b.Shown(ans), keys, nil, ""); row["e"] != nil || row["a"] != "No" {
+		t.Errorf("a column gone: %v", row)
 	}
 }
 
@@ -207,5 +204,27 @@ func TestFileName(t *testing.T) {
 		if got := fileName(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
+	}
+}
+
+// TestCheckAnswersEdges: a choice sent twice counts once towards "at
+// least"; a file already sent with the answer being changed counts as
+// answered for the rules too, as on the page (on the code before, both
+// went the other way).
+func TestCheckAnswersEdges(t *testing.T) {
+	b := Body{Sections: []Section{{ID: "s1", Questions: []Question{
+		{ID: "pick", Kind: KindMultiple, Title: "Pick", Choices: []string{"A", "B"}, Min: num(2)},
+		{ID: "cv", Kind: KindFile, Title: "CV"},
+		{ID: "why", Kind: KindShort, Title: "Why", Required: true, ShowIf: &Rule{Match: "all", Conditions: []Condition{{Question: "cv", Op: "answered"}}}},
+	}}}}
+	if err := b.Check(); err != nil {
+		t.Fatal(err)
+	}
+	shown, probs := b.CheckAnswers(Answers{"pick": {List: []string{"A", "A"}}}, nil, map[string]bool{"cv": true})
+	if probs["pick"] != "Choose at least 2." {
+		t.Errorf("a choice twice: %v", probs)
+	}
+	if !shown["why"] || probs["why"] != msgRequired {
+		t.Errorf("a kept file and its rule: shown %v, problems %v", shown, probs)
 	}
 }

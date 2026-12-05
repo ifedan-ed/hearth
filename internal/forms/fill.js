@@ -158,8 +158,11 @@
           if (len > most) return 'Use at most ' + most + ' characters.'
           if (min !== null && len < min) return 'Use at least ' + min + ' characters.'
           var p = e.getAttribute('data-pattern')
-          if (p) {
-            try { if (!new RegExp('^(?:' + p + ')$').test(text)) return e.getAttribute('data-message') || msgs.shape } catch (x) { /* the server checks */ }
+          // The pattern reads characters as Go does (the u flag: an emoji
+          // is one), and is left to the server for a text past a short
+          // answer's length, so an author's pattern never stalls the page.
+          if (p && len <= 1000) {
+            try { if (!new RegExp('^(?:' + p + ')$', 'u').test(text)) return e.getAttribute('data-message') || msgs.shape } catch (x) { /* the server checks */ }
           }
           return ''
         case 'number':
