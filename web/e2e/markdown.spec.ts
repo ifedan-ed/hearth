@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, request, test, type Page, type TestInfo } from '@playwright/test'
-import { isPhone, makeUser, password, shot, signIn, signedIn, unique, placeShare } from './helpers'
+import { isPhone, makeUser, password, shot, signIn, signedIn, unique, placeShare, watchPolicy } from './helpers'
 
 const photo = readFileSync(join(import.meta.dirname, 'fixtures', 'photo.png'))
 
@@ -83,22 +83,20 @@ function watchElsewhere(page: Page, baseURL: string) {
   return out
 }
 
-// Policy complaints (CSP, Trusted Types) and script dialogs fail a test.
-function watchPolicy(page: Page) {
-  const bad: string[] = []
-  page.on('console', (m) => {
-    if (/Content Security Policy|Trusted ?Type|TrustedHTML|TrustedScript|CSP violation/i.test(m.text())) bad.push(m.text())
-  })
-  page.on('pageerror', (e) => bad.push(e.message))
+// watchPage is the shared policy watch (helpers' watchPolicy: every
+// Content-Security-Policy or Trusted Types complaint, except Playwright's
+// own screenshot stylesheet in Safari's engine, left out by its mark) plus
+// what a Markdown file must never cause either: a page error of any kind
+// and a script dialog. A watch of its own here once counted that
+// screenshot stylesheet as Hearth's, so every screenshot failed the test
+// on WebKit (2026-12-05).
+function watchPage(page: Page) {
+  const bad = watchPolicy(page)
+  // Policy errors are in the list already (watchPolicy); every other one too.
+  page.on('pageerror', (e) => { if (!/Trusted|Content Security/i.test(e.message)) bad.push(e.message) })
   page.on('dialog', (d) => { bad.push('dialog: ' + d.message()); void d.dismiss() })
   return bad
 }
-
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => console.error(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`))
-  })
-})
 
 async function openFile(page: Page, folder: string, name: string) {
   await page.goto('/files/all/' + folder.split('/').filter(Boolean).map(encodeURIComponent).join('/'))
@@ -126,7 +124,7 @@ test('a Markdown file opens formatted, is edited, saved and versioned', async ({
   await a.put('/Trip/guide.md', sample)
   await a.put('/Trip/notes.md', '# Notes\n\nBring a map.')
   const elsewhere = watchElsewhere(page, baseURL!)
-  const bad = watchPolicy(page)
+  const bad = watchPage(page)
   await signIn(page, a.name, password)
   await signedIn(page)
 
@@ -253,7 +251,7 @@ test('read-only shares and public links show it formatted, without Edit', async 
   await placeShare(baseURL!, reader.name, toReader.id)
   const link = await owner.share({ path: '/Shared', type: 'link', permissions: 1 })
   const single = await owner.share({ path: '/Shared/guide.md', type: 'link', permissions: 1 })
-  const bad = watchPolicy(page)
+  const bad = watchPage(page)
 
   await signIn(page, reader.name, password)
   await signedIn(page)
@@ -336,7 +334,7 @@ test('a hostile file runs nothing and fetches nothing from elsewhere', async ({ 
   const a = await person(baseURL!, info, 'mdh')
   await a.put('/hostile.md', hostile)
   const elsewhere = watchElsewhere(page, baseURL!)
-  const bad = watchPolicy(page)
+  const bad = watchPage(page)
   await signIn(page, a.name, password)
   await signedIn(page)
   const v = await openFile(page, '/', 'hostile.md')
@@ -366,36 +364,49 @@ test('speed: a 1 MB file is drawn without freezing the page', async ({ page, bas
   await signIn(page, a.name, password)
   await signedIn(page)
   await page.goto('/files')
+  const T = Date.now(); const lap = (s: string) => console.log(`[${info.project.name}] lap ${s} ${Date.now() - T}`)
   await page.evaluate(() => {
-    const w = window as unknown as { longest: number; longTasks: number }
+    const w = window as unknown as { longest: number; longTasks: number; gap: number }
     w.longest = 0
     w.longTasks = 0
-    new PerformanceObserver((l) => {
-      for (const e of l.getEntries()) {
-        w.longest = Math.max(w.longest, e.duration)
-        w.longTasks++
-      }
-    }).observe({ type: 'longtask' })
+    w.gap = 0
+    if (PerformanceObserver.supportedEntryTypes.includes('longtask')) {
+      new PerformanceObserver((l) => {
+        for (const e of l.getEntries()) {
+          w.longest = Math.max(w.longest, e.duration)
+          w.longTasks++
+        }
+      }).observe({ type: 'longtask' })
+    }
+    let last = performance.now()
+    const tick = () => { const now = performance.now(); w.gap = Math.max(w.gap, now - last); last = now; setTimeout(tick, 10) }
+    setTimeout(tick, 10)
   })
   const t0 = Date.now()
   await page.getByRole('button', { name: 'big.md', exact: true }).click()
   const v = page.getByRole('dialog', { name: 'big.md' })
+  lap('clicked')
   await expect(v.getByRole('heading', { level: 1, name: 'Big file' })).toBeVisible()
   const first = Date.now() - t0
   // Waited for without layout: a visibility check makes the browser lay
   // out the whole file each time it asks, which is not what a reader does.
   await page.waitForFunction(() => document.querySelector('.md[data-state="done"]'), undefined, { polling: 250, timeout: 30_000 })
   const done = Date.now() - t0
+  lap('done')
   // The page answers while the file is drawn: a scroll goes through.
   await v.locator('.md-stage').evaluate((e) => e.scrollTo(0, 5000))
-  const { longest, longTasks } = await page.evaluate(() => {
-    const w = window as unknown as { longest: number; longTasks: number }
-    return { longest: w.longest, longTasks: w.longTasks }
+  lap('scrolled')
+  const { longest, longTasks, gap } = await page.evaluate(() => {
+    const w = window as unknown as { longest: number; longTasks: number; gap: number }
+    return { longest: w.longest, longTasks: w.longTasks, gap: w.gap }
   })
+  lap('read')
   const sections = await v.locator('h2').count()
+  lap('counted')
   info.annotations.push({ type: 'speed', description: `1 MB: first part ${first} ms, all ${done} ms, longest task ${Math.round(longest)} ms, ${longTasks} long tasks, ${sections} sections` })
-  console.log(`[${info.project.name}] 1 MB Markdown: first part ${first} ms, all drawn ${done} ms, longest task ${Math.round(longest)} ms, long tasks ${longTasks}`)
+  console.log(`[${info.project.name}] 1 MB Markdown: first part ${first} ms, all drawn ${done} ms, longest task ${Math.round(longest)} ms, long tasks ${longTasks}, gap ${Math.round(gap)}`)
   expect(sections).toBeGreaterThan(4000)
   expect(longest).toBeLessThan(200)
   await a.dispose()
+  lap('end')
 })

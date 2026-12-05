@@ -6,7 +6,7 @@
 import type { Editor } from '@tiptap/core'
 import { DOMParser as PMDOMParser, type Node as PMNode } from '@tiptap/pm/model'
 import { INDENT_MAX } from '../core/formats'
-import { toEditorFragment } from '../core/html'
+import { toFragment } from '../core/html'
 import type { RunStyle } from './schema'
 
 const NONE: RunStyle = { font: null, size: null, color: null, highlight: null }
@@ -89,7 +89,7 @@ export function indent(editor: Editor, by: 1 | -1) {
 function signatureNode(editor: Editor, html: string | null): PMNode | null {
   if (!html?.trim()) return null
   const holder = document.createElement('div')
-  holder.append(toEditorFragment(html))
+  holder.append(toFragment(html))
   const box = document.createElement('div')
   box.className = 'hearth-signature'
   box.append(...Array.from(holder.childNodes))
