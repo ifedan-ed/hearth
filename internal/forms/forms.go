@@ -333,7 +333,7 @@ func (s *Service) Save(ctx context.Context, actor Actor, id int64, version int32
 }
 
 // Delete removes a form (Can manage); its public link and who may answer
-// it go with it (the forms_gone trigger, migration 00194, which also
+// it go with it (the forms_gone trigger, migration 00197, which also
 // covers a form deleted with its table). Its table stays, with every
 // answer: deleting the answers is deleting the table, in Tables.
 func (s *Service) Delete(ctx context.Context, actor Actor, id int64) error {

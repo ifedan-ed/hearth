@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Set up a throwaway Hearth Mail (or Inbuxa, or Stalwart) for Hearth's mail tests.
 
-  setup.py bootstrap <url> <recovery-password>   prints "user:secret" of the admin
+  setup.py bootstrap <url> <recovery-password> [<postgres-host> <postgres-password>]
+                                                  prints "user:secret" of the admin
   setup.py populate  <url> <user:secret> <redirect URIs>  prints export lines
 
 Only the standard library, run with python3 -I by scripts/mail-server.sh.
@@ -50,13 +51,22 @@ class Jmap:
         return res[1]
 
 
-def bootstrap(url, password):
+def bootstrap(url, password, pg_host=None, pg_password=None):
     j = Jmap(url, "admin", password)
     # inbuxa names the host serverHostname; Stalwart 1.0 defaultHostname.
     names = [k for k in j.call("x:Bootstrap/get", {"ids": None})["list"][0] if k in ("serverHostname", "defaultHostname")]
-    r = j.call("x:Bootstrap/set", {"update": {"singleton": {
-        names[0] if names else "serverHostname": "mail.example.org", "defaultDomain": "example.org",
-        "requestTlsCertificate": False, "generateDkimKeys": False}}})
+    setup = {names[0] if names else "serverHostname": "mail.example.org", "defaultDomain": "example.org",
+             "requestTlsCertificate": False, "generateDkimKeys": False}
+    # The store: PostgreSQL for everything when a host is given, as
+    # Hearth Mail is built and run (its README, "Stores"; the same object
+    # its tools/hearth/smoke.py bootstraps with). scripts/mail-server.sh
+    # always gives one: Hearth Mail refuses to start on RocksDB with
+    # ActiveSync on. Without one (scripts/mailtest/ci-image.sh, a
+    # Stalwart image baked ahead of time) the server keeps its own.
+    if pg_host:
+        setup["dataStore"] = {"@type": "PostgreSql", "host": pg_host, "port": 5432, "database": "inbuxa",
+                              "authUsername": "inbuxa", "authSecret": {"@type": "Value", "secret": pg_password}}
+    r = j.call("x:Bootstrap/set", {"update": {"singleton": setup}})
     a = r["updated"]["singleton"]
     print(f"{a['username']}:{a['secret']}")
 
@@ -125,6 +135,8 @@ def populate(url, admin, redirects):
 
 if __name__ == "__main__":
     if sys.argv[1] == "bootstrap":
-        bootstrap(sys.argv[2], sys.argv[3])
+        if len(sys.argv) not in (4, 6):
+            raise SystemExit("usage: setup.py bootstrap <url> <recovery-password> [<postgres-host> <postgres-password>]")
+        bootstrap(*sys.argv[2:])
     else:
         populate(sys.argv[2], sys.argv[3], sys.argv[4])

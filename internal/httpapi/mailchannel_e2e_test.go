@@ -26,12 +26,14 @@ const gtube = "XJS*C4JDBQADN1.NSBN3*2IDNEN*GTUBE-STANDARD-ANTI-UBE-TEST-EMAIL*C.
 // is someone the recipient knows, and files mail its spam filter would
 // put in Junk into the Inbox when Hearth says yes.
 //
-// It needs a Hearth Mail build that has the channel, named by
-// MAIL_TEST_IMAGE (scripts/test.sh starts it pointed at the address and
-// key in MAIL_TEST_HEARTH_URL and MAIL_TEST_HEARTH_KEY, where this test
-// serves Hearth's internal listener). Without MAIL_TEST_IMAGE it is
-// skipped, and says so; with an image that has no channel it fails, never
-// passes.
+// It runs whenever the mail server is a Hearth Mail build
+// (MAIL_TEST_HEARTH_MAIL, which scripts/mail-server.sh sets for one; the
+// default image, scripts/mail-image, is one), started by scripts/test.sh
+// pointed at the address and key in MAIL_TEST_HEARTH_URL and
+// MAIL_TEST_HEARTH_KEY, where this test serves Hearth's internal
+// listener. Against another JMAP server (MAIL_TEST_IMAGE naming Inbuxa or
+// Stalwart) or none it is skipped and says so; with a Hearth Mail build
+// that has no channel it fails, never passes.
 //
 // The senders are outside the server: Hearth Mail asks about a sender
 // only when it is verified (a From domain that passed DMARC, or a
@@ -41,8 +43,8 @@ const gtube = "XJS*C4JDBQADN1.NSBN3*2IDNEN*GTUBE-STANDARD-ANTI-UBE-TEST-EMAIL*C.
 // publishes (scripts/mail-server.sh): DMARC passes on SPF, as for a
 // well-run domain on the internet.
 func TestMailChannelEndToEnd(t *testing.T) {
-	if os.Getenv("MAIL_TEST_IMAGE") == "" {
-		t.Skip("MAIL_TEST_IMAGE not set: the channel's proof needs a Hearth Mail build with the channel (MAIL_TEST_IMAGE=hearth-mail:<tag> scripts/test.sh)")
+	if os.Getenv("MAIL_TEST_HEARTH_MAIL") == "" {
+		t.Skip("MAIL_TEST_HEARTH_MAIL not set: the channel's proof needs a Hearth Mail build (scripts/test.sh with the default image, scripts/mail-image)")
 	}
 	base, users := mailTestEnv(t)
 	hearthURL, keyFile, mxAddr := os.Getenv("MAIL_TEST_HEARTH_URL"), os.Getenv("MAIL_TEST_HEARTH_KEY"), os.Getenv("MAIL_TEST_MX")
@@ -154,7 +156,7 @@ func TestMailChannelEndToEnd(t *testing.T) {
 		return from(junk, friend)+from(inbox, friend) > junkFriend+inboxFriend
 	})
 	if from(inbox, friend) != inboxFriend+1 || from(junk, friend) != junkFriend {
-		t.Fatalf("spam from a sender in the recipient's Hearth contacts was not filed in the Inbox (Inbox %d -> %d, Junk %d -> %d). %s (none: the image named by MAIL_TEST_IMAGE has no channel). The filter's headers in Junk: %q",
+		t.Fatalf("spam from a sender in the recipient's Hearth contacts was not filed in the Inbox (Inbox %d -> %d, Junk %d -> %d). %s (none: the Hearth Mail build has no channel). The filter's headers in Junk: %q",
 			inboxFriend, from(inbox, friend), junkFriend, from(junk, friend), questions(), spamHeaders(junk, friend))
 	}
 	// And Hearth was asked about both senders for that mailbox: the

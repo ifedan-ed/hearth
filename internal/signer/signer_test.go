@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/big"
 	"net/http"
@@ -20,9 +21,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/digitorus/pkcs7"
 	"software.sslmate.com/src/go-pkcs12"
@@ -32,6 +35,12 @@ import (
 )
 
 const domain = "hearth.test"
+
+// mailHost is Hearth Mail's host in these tests (SIGNER_MAIL_HOST).
+const mailHost = "mail.hearth.test"
+
+// hosts are the servers the signer under test accepts.
+var hosts = Hosts{Domain: domain, Mail: mailHost}
 
 // --------------------------------------------------------------- fixtures --
 
@@ -139,12 +148,39 @@ func hearthProfile(t *testing.T) []byte {
 	return b
 }
 
+// leaksProfile reports whether log text carries a value from hearthProfile:
+// the app password anywhere, or the user name "ada" as a whole word (alone,
+// or between the slashes of the principal path). A word, not a substring:
+// the certificate fingerprint and profile hash are random hex, and hex can
+// spell "ada" ("0cada4") without anything having leaked.
+func leaksProfile(logs string) bool {
+	if strings.Contains(logs, "s3cret") {
+		return true
+	}
+	words := strings.FieldsFunc(logs, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	return slices.Contains(words, "ada")
+}
+
+// hearthMailProfile is Hearth's profile with two Hearth Mail mailboxes,
+// each an Exchange mail account (internal/mobileconfig).
+func hearthMailProfile(t *testing.T) []byte {
+	b, err := mobileconfig.DAV(mobileconfig.DAVProfile{Origin: &url.URL{Scheme: "https", Host: domain}, Name: "Hearth",
+		Username: "ada", Password: "s3cret-app-password", AppPasswordID: 7, Mail: []mobileconfig.Exchange{
+			{Host: mailHost, Email: "ada@example.org", Password: "s3cret-mail-1"},
+			{Host: mailHost, Email: "team@example.org", Password: "s3cret-mail-2"},
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 // newSigner starts a signer with the domain's certificate in files under
 // the test PKI, and its audit lines in logs.
 func newSigner(t *testing.T, p *pki, src Source) (*Signer, *bytes.Buffer) {
 	t.Helper()
 	var logs bytes.Buffer
-	s, err := New(Config{Domain: domain, Source: src, StateDir: t.TempDir(), Roots: p.roots,
+	s, err := New(Config{Domain: domain, MailHost: mailHost, Source: src, StateDir: t.TempDir(), Roots: p.roots,
 		Log: slog.New(slog.NewJSONHandler(&logs, nil))})
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +207,7 @@ func verified(t *testing.T, signed []byte, roots *x509.CertPool) ([]byte, *x509.
 
 // Hearth's own profile is what the signer is for.
 func TestCheckProfileAcceptsHearthsProfile(t *testing.T) {
-	p, err := CheckProfile(hearthProfile(t), domain)
+	p, err := CheckProfile(hearthProfile(t), hosts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +216,7 @@ func TestCheckProfileAcceptsHearthsProfile(t *testing.T) {
 	}
 	// One account alone is a profile too; the host is matched without case.
 	one := strings.Replace(string(hearthProfile(t)), "hearth.test", "Hearth.Test", -1)
-	if _, err := CheckProfile([]byte(one), domain); err != nil {
+	if _, err := CheckProfile([]byte(one), hosts); err != nil {
 		t.Fatalf("host case: %v", err)
 	}
 }
@@ -244,7 +280,7 @@ func TestCheckProfileRefuses(t *testing.T) {
 			if body == good {
 				t.Fatal("fixture did not change the profile")
 			}
-			_, err := CheckProfile([]byte(body), domain)
+			_, err := CheckProfile([]byte(body), hosts)
 			var r *Refusal
 			if !errors.As(err, &r) {
 				t.Fatalf("not refused: %v", err)
@@ -253,6 +289,186 @@ func TestCheckProfileRefuses(t *testing.T) {
 				t.Fatalf("the refusal shows a value: %v", err)
 			}
 		})
+	}
+}
+
+// The audit lines are checked for the profile's values by word, not by
+// substring: a certificate whose fingerprint spells "ada" in its hex (one
+// run in about seventy) signs, and its "domain certificate read" line is not
+// taken for the user name. The leaf is reissued until its fingerprint holds
+// "ada", so the case is met every run rather than by chance.
+func TestSignAuditIgnoresHexThatSpellsTheUserName(t *testing.T) {
+	p := newPKI(t)
+	var leaf *x509.Certificate
+	var key *ecdsa.PrivateKey
+	for i := 0; i < 5000 && (leaf == nil || !strings.Contains((&Identity{Leaf: leaf}).Fingerprint(), "ada")); i++ {
+		leaf, key = p.leaf(domain, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	}
+	fp := (&Identity{Leaf: leaf}).Fingerprint()
+	if !strings.Contains(fp, "ada") {
+		t.Fatalf("no fingerprint with \"ada\" in 5000 certificates: %s", fp)
+	}
+	s, logs := newSigner(t, p, writeFiles(t, t.TempDir(), certPEM(leaf, p.inter), keyPEM(t, key)))
+	if _, err := s.Sign(hearthProfile(t)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), `"fingerprint":"`+fp+`"`) {
+		t.Fatalf("the fingerprint is not in the audit lines, so the case was not met: %s", logs)
+	}
+	if leaksProfile(logs.String()) {
+		t.Fatalf("hex in the fingerprint taken for the user name: %s", logs)
+	}
+	// The same check still catches the user name and password themselves.
+	for _, leak := range []string{`{"user":"ada"}`, `{"path":"/principals/users/ada/"}`, `{"password":"s3cret-app-password"}`} {
+		if !leaksProfile(leak) {
+			t.Errorf("not caught: %s", leak)
+		}
+	}
+}
+
+// Hearth's profile with mail accounts on Hearth Mail is signed as well:
+// the Exchange payloads pass their own key checks, and one mailbox alone
+// beside the DAV accounts or the most Hearth sends (20) pass too.
+func TestCheckProfileAcceptsMail(t *testing.T) {
+	p, err := CheckProfile(hearthMailProfile(t), hosts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(p.Payloads, " "); got != cardDAV+" "+calDAV+" "+exchange+" "+exchange {
+		t.Fatalf("payloads: %v", got)
+	}
+	// The mail host is matched without case, as the DAV host is.
+	upper := strings.ReplaceAll(string(hearthMailProfile(t)), "<string>"+mailHost+"</string>", "<string>Mail.Hearth.Test</string>")
+	if _, err := CheckProfile([]byte(upper), hosts); err != nil {
+		t.Fatalf("host case: %v", err)
+	}
+	var many []mobileconfig.Exchange
+	for i := range maxMail {
+		many = append(many, mobileconfig.Exchange{Host: mailHost, Email: fmt.Sprintf("box%d@example.org", i), Password: "s3cret"})
+	}
+	b, err := mobileconfig.DAV(mobileconfig.DAVProfile{Origin: &url.URL{Scheme: "https", Host: domain}, Name: "Hearth",
+		Username: "ada", Password: "s3cret-app-password", AppPasswordID: 7, Mail: many})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := CheckProfile(b, hosts); err != nil || len(p.Payloads) != 2+maxMail {
+		t.Fatalf("%d mailboxes: %v %v", maxMail, p.Payloads, err)
+	}
+}
+
+// A mail account that is not exactly Hearth's (another server, no TLS,
+// a key Hearth never writes, a certificate beside it, one address twice,
+// no address) is refused, and so is any mail account when the signer has
+// no mail server set. A refusal never shows a value.
+func TestCheckProfileRefusesMail(t *testing.T) {
+	good := string(hearthMailProfile(t))
+	// first replaces old with new in the first mail payload only, and
+	// fails the test if old is not there (a fixture that changes nothing
+	// proves nothing).
+	first := func(old, new string) string {
+		at := strings.Index(good, "<string>"+exchange+"</string>")
+		start := strings.LastIndex(good[:at], "<dict>")
+		i := strings.Index(good[start:], old)
+		if i < 0 {
+			t.Fatalf("fixture: %q not in the mail payload", old)
+		}
+		return good[:start+i] + new + good[start+i+len(old):]
+	}
+	cases := map[string]struct {
+		body  string
+		hosts Hosts
+	}{
+		"another mail server":    {first("<string>"+mailHost+"</string>", "<string>evil.example</string>"), hosts},
+		"Hearth's own host":      {first("<string>"+mailHost+"</string>", "<string>"+domain+"</string>"), hosts},
+		"no TLS":                 {first("<key>SSL</key>\n\t\t\t<true/>", "<key>SSL</key>\n\t\t\t<false/>"), hosts},
+		"no SSL key":             {first("<key>SSL</key>\n\t\t\t<true/>\n", ""), hosts},
+		"no host":                {first("<key>Host</key>\n\t\t\t<string>"+mailHost+"</string>\n", ""), hosts},
+		"no address":             {first("<key>EmailAddress</key>\n\t\t\t<string>ada@example.org</string>\n", ""), hosts},
+		"no user name":           {first("<key>UserName</key>\n\t\t\t<string>ada@example.org</string>\n", ""), hosts},
+		"an empty user name":     {first("<key>UserName</key>\n\t\t\t<string>ada@example.org</string>", "<key>UserName</key>\n\t\t\t<string></string>"), hosts},
+		"two addresses":          {first("<string>ada@example.org</string>", "<string>ada@example.org, eve@evil.example</string>"), hosts},
+		"not an address":         {first("<string>ada@example.org</string>", "<string>ada</string>"), hosts},
+		"one address twice":      {strings.Replace(good, "team@example.org", "ADA@example.org", -1), hosts},
+		"a certificate":          {first("<key>SSL</key>", "<key>Certificate</key>\n\t\t\t<string>MIIB</string>\n\t\t\t<key>SSL</key>"), hosts},
+		"a certificate payload":  {first("<key>SSL</key>", "<key>PayloadCertificateUUID</key>\n\t\t\t<string>u</string>\n\t\t\t<key>SSL</key>"), hosts},
+		"OAuth":                  {first("<key>SSL</key>", "<key>OAuth</key>\n\t\t\t<true/>\n\t\t\t<key>SSL</key>"), hosts},
+		"an unknown key":         {first("<key>SSL</key>", "<key>MailNumberOfPastDaysToSync</key>\n\t\t\t<integer>0</integer>\n\t\t\t<key>SSL</key>"), hosts},
+		"a port":                 {first("<key>SSL</key>", "<key>Port</key>\n\t\t\t<integer>443</integer>\n\t\t\t<key>SSL</key>"), hosts},
+		"an Enable key as text":  {first("<key>EnableMail</key>\n\t\t\t<true/>", "<key>EnableMail</key>\n\t\t\t<string>yes</string>"), hosts},
+		"another version":        {first("<key>PayloadVersion</key>\n\t\t\t<integer>1</integer>", "<key>PayloadVersion</key>\n\t\t\t<integer>2</integer>"), hosts},
+		"an IMAP account":        {first("<string>"+exchange+"</string>", "<string>com.apple.mail.managed</string>"), hosts},
+		"no mail host set":       {good, Hosts{Domain: domain}},
+		"no mail host, any host": {first("<string>"+mailHost+"</string>", "<string>"+domain+"</string>"), Hosts{Domain: domain}},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			if c.body == good && c.hosts == hosts {
+				t.Fatal("fixture did not change the profile")
+			}
+			_, err := CheckProfile([]byte(c.body), c.hosts)
+			var r *Refusal
+			if !errors.As(err, &r) {
+				t.Fatalf("not refused: %v", err)
+			}
+			if strings.Contains(err.Error(), "s3cret") || strings.Contains(err.Error(), "example.org") {
+				t.Fatalf("the refusal shows a value: %v", err)
+			}
+		})
+	}
+	// More mail accounts than Hearth ever sends.
+	var many []mobileconfig.Exchange
+	for i := range maxMail + 1 {
+		many = append(many, mobileconfig.Exchange{Host: mailHost, Email: fmt.Sprintf("box%d@example.org", i), Password: "s3cret"})
+	}
+	b, err := mobileconfig.DAV(mobileconfig.DAVProfile{Origin: &url.URL{Scheme: "https", Host: domain}, Name: "Hearth",
+		Username: "ada", Password: "s3cret-app-password", AppPasswordID: 7, Mail: many})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r *Refusal
+	if _, err := CheckProfile(b, hosts); !errors.As(err, &r) {
+		t.Fatalf("%d mailboxes not refused: %v", maxMail+1, err)
+	}
+}
+
+// The signer signs a profile with mail accounts: the signed content is
+// the profile, Exchange payloads and all, and the audit line names the
+// payload types and never an address or password. Without a mail host
+// set the same profile is refused, not signed.
+func TestSignWithMail(t *testing.T) {
+	p := newPKI(t)
+	leaf, key := p.leaf(domain, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	src := writeFiles(t, t.TempDir(), certPEM(leaf, p.inter), keyPEM(t, key))
+	s, logs := newSigner(t, p, src)
+	profile := hearthMailProfile(t)
+	signed, err := s.Sign(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, by := verified(t, signed, p.roots)
+	if !bytes.Equal(content, profile) || !by.Equal(leaf) || !bytes.Contains(content, []byte(exchange)) {
+		t.Fatal("the signed content is not the mail profile")
+	}
+	if !strings.Contains(logs.String(), exchange) {
+		t.Fatalf("the audit line does not name the mail payloads: %s", logs)
+	}
+	for _, v := range []string{"s3cret", "example.org"} {
+		if strings.Contains(logs.String(), v) {
+			t.Fatalf("the audit line carries %q: %s", v, logs)
+		}
+	}
+
+	var nomail bytes.Buffer
+	s2, err := New(Config{Domain: domain, Source: src, StateDir: t.TempDir(), Roots: p.roots, Log: slog.New(slog.NewJSONHandler(&nomail, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r *Refusal
+	if _, err := s2.Sign(profile); !errors.As(err, &r) || !strings.Contains(r.Reason, "SIGNER_MAIL_HOST") {
+		t.Fatalf("signed without a mail host: %v", err)
+	}
+	if _, err := s2.Sign(hearthProfile(t)); err != nil {
+		t.Fatalf("a profile without mail needs no mail host: %v", err)
 	}
 }
 
@@ -284,7 +500,7 @@ func TestSignWithDomainCertificate(t *testing.T) {
 	if !strings.Contains(logs.String(), `"msg":"signed"`) || !strings.Contains(logs.String(), `"profile_sha256":"`) {
 		t.Fatalf("no audit line: %s", logs)
 	}
-	if strings.Contains(logs.String(), "s3cret") || strings.Contains(logs.String(), "ada") {
+	if leaksProfile(logs.String()) {
 		t.Fatalf("the audit line carries the profile's contents: %s", logs)
 	}
 

@@ -1525,7 +1525,7 @@ export interface paths {
         };
         /**
          * Which certificate signs the contacts and calendars profile
-         * @description From the profile signer. configured false: no signer is set up and profiles go out unsigned; reachable false: it did not answer (profiles go out unsigned until it does).
+         * @description From the profile signer. configured false: no signer is set up and profiles go out unsigned; reachable false: it did not answer (profile downloads fail until it does).
          */
         get: operations["admin-profile-signing"];
         put?: never;
@@ -7357,7 +7357,7 @@ export interface paths {
         };
         /**
          * The contacts and calendars profile (opened by Safari or the Mac app)
-         * @description A good token answers the profile (application/x-apple-aspen-config, an attachment, never cached) and is spent. A token that is unknown, used or expired, or whose app password was revoked, answers 404 with a short page for the browser (This link has expired) and no detail. Signed (CMS signed-data, the same media type) when the profile signer signs now (Administration, Profile signing); unsigned otherwise.
+         * @description A good token answers the profile (application/x-apple-aspen-config, an attachment, never cached) and is spent. A token that is unknown, used or expired, or whose app password was revoked, answers 404 with a short page for the browser (This link has expired) and no detail. Signed (CMS signed-data, the same media type) when the profile signer signs now (Administration, Profile signing); unsigned when no signer is set up or it signs nothing now. When the signer refuses the profile or does not answer, 502 with a short page (The profile could not be signed), the link spent and its app password revoked; it is never served unsigned then.
          */
         get: operations["native-dav-profile-download"];
         put?: never;
