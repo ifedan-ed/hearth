@@ -40,7 +40,7 @@ security policy requires two-factor sign-in for them, they set it up
 straight away, with no grace period.
 
 If Mailboxes are switched on, the new member also gets a Hearth Mail
-mailbox when they accept ([Mailboxes and mail](mailboxes.md#creating-a-mailbox-for-every-new-member)).
+mailbox when they accept ([Mailboxes and mail](mailboxes.md#creating-a-mailbox-for-every-member)).
 
 > Note: A group admin can invite only into their own groups, and each
 > invitation must name at least one of them.

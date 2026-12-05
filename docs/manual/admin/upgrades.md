@@ -118,14 +118,36 @@ damaged data. To go back with the dump:
 > store in the meantime stay on disk and are found again by the next
 > scan.
 
-If you start a version from before app passwords for mail on the
-upgraded database without restoring the dump, delete the Mail app
-passwords first. That version knows no scopes and would let a Mail
-password open the person's files:
+If you start a version from before app passwords for mail (migration
+00171) on the upgraded database without restoring the dump, hold the
+Mail app passwords first. That version knows no scopes and would let a
+Mail password open the person's files. Holding keeps every password but
+swaps each Mail one's stored hash for a random value, so the older
+version refuses it:
 
 ```sh
-docker compose exec -T hearth-postgres psql -U hearth -d hearth -c "DELETE FROM app_passwords WHERE scope = 'mail';"
+docker compose exec -T hearth-postgres psql -U hearth -d hearth < rollback/mail-app-passwords-hold.sql
 ```
+
+> Note: A restored copy that is not the server itself (a test, or a
+> copy beside the running one) must start with `MAIL_PROVISION_URL` or
+> `MAIL_PROVISION_TOKEN_FILE` unset, or with both switches of
+> Administration > Mailboxes, Members off: Hearth Mail takes it for the
+> same Hearth and it would change that server's mailboxes.
+Run it from the `deploy` folder of the version you are leaving (the
+older one does not have the file). Once a version with mail app
+passwords runs again, put them back, each with its own hash:
+
+```sh
+docker compose exec -T hearth-postgres psql -U hearth -d hearth < rollback/mail-app-passwords-release.sql
+```
+
+Both say how many passwords they held or put back, and both are safe to
+run twice. A Mail password deleted in the meantime stays deleted. A
+backup Hearth takes while passwords are held keeps them held, with their
+real hashes, so restoring it loses none. The hold needs a database that
+a version with migration 00196 has run on; without it, it stops and
+changes nothing.
 
 ## Migrating Notes' file format
 

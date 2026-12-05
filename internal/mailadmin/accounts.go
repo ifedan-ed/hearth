@@ -38,6 +38,9 @@ type HostedMailbox struct {
 	// Hearth names Hearth's own use of the mailbox; nil for one that is
 	// the admin's alone.
 	Hearth *HearthUse `json:"hearth,omitempty"`
+	// NotLinked: on the domain members' mailboxes are made on, and no
+	// Hearth person's: the reconcile never touches it.
+	NotLinked bool `json:"notLinked,omitempty"`
 }
 
 // HearthUse is why a mailbox is Hearth's: a member's own mailbox, a deleted
@@ -47,6 +50,9 @@ type HearthUse struct {
 	Kind      string     `json:"kind" enum:"member,kept,key"`
 	Person    string     `json:"person,omitempty"`
 	KeptUntil *time.Time `json:"keptUntil,omitempty"`
+	// RenameTo: the address's local part offered for a member whose name
+	// changed since the address was made (mailprov.RenameOffer).
+	RenameTo string `json:"renameTo,omitempty"`
 }
 
 // HostedGroup is a group mailbox: shared by its members (user accounts), with
@@ -76,26 +82,13 @@ type HostedContents struct {
 	Lists     []HostedList    `json:"lists"`
 }
 
-// aliasJSON is an EmailAlias as the server keeps it.
-type aliasJSON struct {
-	Enabled     bool    `json:"enabled"`
-	Name        string  `json:"name"`
-	DomainID    string  `json:"domainId"`
-	Description *string `json:"description"`
-}
-
-// accountJSON is x:Account (a User or a Group) as read here.
-type accountJSON struct {
-	ID          string               `json:"id"`
-	Type        string               `json:"@type"`
-	Name        string               `json:"name"`
-	DomainID    string               `json:"domainId"`
-	Address     string               `json:"emailAddress"`
-	Description *string              `json:"description"`
-	Quotas      map[string]int64     `json:"quotas"`
-	Used        int64                `json:"usedDiskQuota"`
-	Aliases     map[string]aliasJSON `json:"aliases"`
-}
+// aliasJSON and accountJSON are the server's EmailAlias and x:Account as
+// the directory lists them: one shape for the reconcile and these pages
+// (mailprov directory.go).
+type (
+	aliasJSON   = mailprov.Alias
+	accountJSON = mailprov.DirAccount
+)
 
 // listJSON is x:MailingList as read here.
 type listJSON struct {
@@ -108,7 +101,7 @@ type listJSON struct {
 	Recipients  map[string]bool      `json:"recipients"`
 }
 
-var accountProps = []string{"@type", "name", "domainId", "emailAddress", "description", "quotas", "usedDiskQuota", "aliases"}
+var accountProps = []string{"@type", "name", "domainId", "emailAddress", "description", "quotas", "usedDiskQuota", "aliases", "externalId"}
 
 func str(p *string) string {
 	if p == nil {
@@ -154,8 +147,11 @@ func aliasesOut(m map[string]aliasJSON, names map[string]string) []HostedAlias {
 	return out
 }
 
-// Contents reads a domain's accounts and lists in one request; which
-// mailboxes are Hearth's comes from Hearth's own rows.
+// Contents reads a domain's accounts and lists: the domains and lists in
+// one request, the accounts in pages of the server's own size
+// (mailprov.Client.Directory; asking for every account at once is
+// refused by the server past its limit, 500). Which mailboxes are
+// Hearth's comes from Hearth's own rows.
 func (s *Service) Contents(ctx context.Context, domainID string) (HostedContents, error) {
 	out := HostedContents{Mailboxes: []HostedMailbox{}, Groups: []HostedGroup{}, Lists: []HostedList{}}
 	c, err := s.client()
@@ -164,9 +160,6 @@ func (s *Service) Contents(ctx context.Context, domainID string) (HostedContents
 	}
 	r, err := c.Batch(ctx,
 		mailprov.Invocation{Method: "x:Domain/get", ID: "d", Args: map[string]any{"ids": nil, "properties": []string{"name"}}},
-		mailprov.Invocation{Method: "x:Account/query", ID: "q", Args: map[string]any{"filter": map[string]any{"domainId": domainID}}},
-		mailprov.Invocation{Method: "x:Account/get", ID: "a", Args: map[string]any{"#ids": map[string]any{"resultOf": "q", "name": "x:Account/query", "path": "/ids"},
-			"properties": accountProps}},
 		mailprov.Invocation{Method: "x:MailingList/get", ID: "l", Args: map[string]any{"ids": nil}},
 	)
 	if err != nil {
@@ -175,7 +168,7 @@ func (s *Service) Contents(ctx context.Context, domainID string) (HostedContents
 	var doms struct{ List []domainJSON }
 	var accts struct{ List []accountJSON }
 	var lists struct{ List []listJSON }
-	for k, into := range map[string]any{"d": &doms, "a": &accts, "l": &lists} {
+	for k, into := range map[string]any{"d": &doms, "l": &lists} {
 		if err := json.Unmarshal(r[k], into); err != nil {
 			return out, err
 		}
@@ -188,6 +181,9 @@ func (s *Service) Contents(ctx context.Context, domainID string) (HostedContents
 	}
 	if !found {
 		return out, errNotFound
+	}
+	if accts.List, err = c.Directory(ctx, domainID); err != nil {
+		return out, s.refusal(ctx, err)
 	}
 	for _, a := range accts.List {
 		switch a.Type {
@@ -214,6 +210,15 @@ func (s *Service) Contents(ctx context.Context, domainID string) (HostedContents
 	}
 	if err := s.markHearth(ctx, c, out.Mailboxes); err != nil {
 		return out, err
+	}
+	// On the domain members' mailboxes are made on, a mailbox that is no
+	// Hearth person's is marked: the reconcile leaves it alone.
+	if set, err := store.New(s.d.Pool).MailProvisioning(ctx); err != nil {
+		return out, err
+	} else if len(set) == 1 && set[0].Enabled && set[0].Reconcile && set[0].Domain == names[domainID] {
+		for i := range out.Mailboxes {
+			out.Mailboxes[i].NotLinked = out.Mailboxes[i].Hearth == nil
+		}
 	}
 	sort.Slice(out.Mailboxes, func(i, j int) bool { return out.Mailboxes[i].Address < out.Mailboxes[j].Address })
 	sort.Slice(out.Groups, func(i, j int) bool { return out.Groups[i].Address < out.Groups[j].Address })
@@ -253,33 +258,50 @@ func (s *Service) markHearth(ctx context.Context, c *mailprov.Client, list []Hos
 	for _, o := range owners {
 		byAddr[o.Address] = o
 	}
+	// The address pattern, for the rename offered when a member's name
+	// changed (read only when one of these mailboxes is a member's).
+	pattern := ""
+	if len(made) > 0 {
+		set, err := q.MailProvisioning(ctx)
+		if err != nil {
+			return err
+		}
+		if len(set) == 1 {
+			pattern = set[0].Pattern
+		}
+	}
 	for i := range list {
 		m := &list[i]
 		if m.ID == key {
 			m.Hearth = &HearthUse{Kind: "key"}
 			continue
 		}
-		if o, ok := byAddr[strings.ToLower(m.Address)]; ok {
-			m.Hearth = &HearthUse{Kind: "member", Person: personName(o)}
+		p, isMade := byID[m.ID]
+		if isMade && p.DeleteAt != nil {
+			m.Hearth = &HearthUse{Kind: "kept", KeptUntil: p.DeleteAt}
 			continue
 		}
-		if p, ok := byID[m.ID]; ok {
-			if p.DeleteAt != nil {
-				m.Hearth = &HearthUse{Kind: "kept", KeptUntil: p.DeleteAt}
-			} else {
-				m.Hearth = &HearthUse{Kind: "member"}
-			}
+		if o, ok := byAddr[strings.ToLower(m.Address)]; ok {
+			m.Hearth = &HearthUse{Kind: "member", Person: personName(o)}
+		} else if isMade {
+			m.Hearth = &HearthUse{Kind: "member", Person: nameOr(p.DisplayName, p.Username)}
+		}
+		if isMade && p.UserID != nil && pattern != "" {
+			local, _, _ := strings.Cut(m.Address, "@")
+			m.Hearth.RenameTo = mailprov.RenameOffer(pattern, local, p.NamedFor, nameOr(p.DisplayName, p.Username), p.Username)
 		}
 	}
 	return nil
 }
 
-func personName(o store.NativeOwnersRow) string {
-	if o.DisplayName != "" {
-		return o.DisplayName
+func nameOr(name, username string) string {
+	if name != "" {
+		return name
 	}
-	return o.Username
+	return username
 }
+
+func personName(o store.NativeOwnersRow) string { return nameOr(o.DisplayName, o.Username) }
 
 // account reads one account, of the kind asked for ("User", "Group").
 func (s *Service) account(ctx context.Context, c *mailprov.Client, id, kind string) (accountJSON, error) {
@@ -370,31 +392,121 @@ type HostedAccountChange struct {
 
 // UpdateMailbox changes a mailbox's name, quota and aliases. Hearth's own
 // mailboxes may be changed so too: none of these is how Hearth signs in.
+// A member's quota changed here is recorded as that person's own
+// (mail_provisioned.quota_mb), so the reconcile keeps it; set to the
+// settings' quota, the person follows the settings again. A save that
+// leaves the quota as the mailbox had it (only an alias changed) records
+// nothing: the quota shown may be one the reconcile has not yet moved
+// to new settings, and must not be pinned as the person's own. A
+// member's name is the person's in Hearth: the reconcile puts it back.
 func (s *Service) UpdateMailbox(ctx context.Context, actor audit.Actor, id string, in HostedAccountChange) error {
-	return s.updateAccount(ctx, actor, id, "User", "mailbox.change", in)
+	was, err := s.updateAccount(ctx, actor, id, "User", "mailbox.change", in)
+	if err != nil {
+		return err
+	}
+	if was.QuotaMB() == in.QuotaMB {
+		return nil
+	}
+	q := store.New(s.d.Pool)
+	set, err := q.MailProvisioning(ctx)
+	if err != nil {
+		return err
+	}
+	own := ptr(int32(in.QuotaMB))
+	if len(set) == 1 && int64(set[0].QuotaMb) == in.QuotaMB {
+		own = nil
+	}
+	_, err = q.SetProvisionedQuota(ctx, store.SetProvisionedQuotaParams{RemoteID: id, QuotaMb: own})
+	return err
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// RenameMailbox gives a mailbox a new address (its local part; the
+// domain stays) and keeps the old one as an alias, in one change on the
+// mail server: mail to the old address keeps arriving, and the person
+// may still send as it. A taken address leaves the mailbox as it is
+// (mail_taken). A member's mailbox is followed by Hearth's own records
+// (their native mailbox signs in under the new address). The account of
+// Hearth's key and a kept mailbox are not renamed.
+func (s *Service) RenameMailbox(ctx context.Context, actor audit.Actor, id, name string) (string, error) {
+	c, err := s.client()
+	if err != nil {
+		return "", err
+	}
+	a, err := s.account(ctx, c, id, "User")
+	if err != nil {
+		return "", err
+	}
+	if h, err := s.hearthOf(ctx, c, a); err != nil {
+		return "", err
+	} else if h != nil && h.Kind == "key" {
+		return "", errKeyAccount
+	} else if h != nil && h.Kind == "kept" {
+		return "", errKeptBox
+	}
+	local, err := localPart(name)
+	if err != nil {
+		return "", err
+	}
+	_, domain, _ := strings.Cut(strings.ToLower(a.Address), "@")
+	address := local + "@" + domain
+	if local == strings.ToLower(a.Name) {
+		return address, nil
+	}
+	// The aliases it has, without the new address if that was one of
+	// them, and the old address added.
+	aliases := []aliasJSON{}
+	for _, al := range inOrder(a.Aliases) {
+		if al.DomainID == a.DomainID && strings.EqualFold(al.Name, local) {
+			continue
+		}
+		aliases = append(aliases, al)
+	}
+	aliases = append(aliases, aliasJSON{Enabled: true, Name: a.Name, DomainID: a.DomainID})
+	patch := map[string]any{"name": local, "aliases": mailprov.AliasList(aliases)}
+	if err := c.Call(ctx, "x:Account/set", map[string]any{"update": map[string]any{id: patch}}, nil); err != nil {
+		return "", s.refusal(ctx, err)
+	}
+	// The rename is done on the mail server: it is in the audit log
+	// before anything else can fail.
+	if err := s.record(ctx, actor, "mailbox.rename", address, map[string]any{"from": a.Address}); err != nil {
+		return "", err
+	}
+	if s.d.Prov != nil {
+		if err := s.d.Prov.Renamed(ctx, id, address); err != nil {
+			// The mail server has the new address; the reconcile makes
+			// Hearth's records follow if this did not.
+			s.d.Log.ErrorContext(ctx, "mailadmin: Hearth's records did not follow a rename", "address", address, "err", err)
+			return "", err
+		}
+	}
+	return address, nil
 }
 
 // UpdateGroup changes a group mailbox's name, quota and aliases.
 func (s *Service) UpdateGroup(ctx context.Context, actor audit.Actor, id string, in HostedAccountChange) error {
-	return s.updateAccount(ctx, actor, id, "Group", "group.change", in)
+	_, err := s.updateAccount(ctx, actor, id, "Group", "group.change", in)
+	return err
 }
 
-func (s *Service) updateAccount(ctx context.Context, actor audit.Actor, id, kind, op string, in HostedAccountChange) error {
+// It returns the account as it was before the change.
+func (s *Service) updateAccount(ctx context.Context, actor audit.Actor, id, kind, op string, in HostedAccountChange) (accountJSON, error) {
 	c, err := s.client()
 	if err != nil {
-		return err
+		return accountJSON{}, err
 	}
 	a, err := s.account(ctx, c, id, kind)
 	if err != nil {
-		return err
+		return a, err
 	}
 	names, err := s.domainNames(ctx, c)
 	if err != nil {
-		return err
+		return a, err
 	}
 	aliases, err := mergeAliases(a.Aliases, in.Aliases, names, a.Address)
 	if err != nil {
-		return err
+		return a, err
 	}
 	// Only the disk quota is Hearth's to set: any other quota the console
 	// set stays.
@@ -404,9 +516,9 @@ func (s *Service) updateAccount(ctx context.Context, actor audit.Actor, id, kind
 	}
 	patch := map[string]any{"description": description(in.FullName), "quotas/maxDiskQuota": quota, "aliases": aliases}
 	if err := c.Call(ctx, "x:Account/set", map[string]any{"update": map[string]any{id: patch}}, nil); err != nil {
-		return s.refusal(ctx, err)
+		return a, s.refusal(ctx, err)
 	}
-	return s.record(ctx, actor, op, a.Address, map[string]any{"quotaMb": in.QuotaMB, "aliases": in.Aliases})
+	return a, s.record(ctx, actor, op, a.Address, map[string]any{"quotaMb": in.QuotaMB, "aliases": in.Aliases})
 }
 
 // mergeAliases is the server's alias list for the addresses given, in

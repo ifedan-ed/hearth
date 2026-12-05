@@ -59,6 +59,13 @@ type AppPassword struct {
 	Scope      string
 }
 
+type AppPasswordHold struct {
+	ID        int64
+	TokenHash []byte
+	HeldHash  []byte
+	HeldAt    time.Time
+}
+
 type AppReport struct {
 	ID        int64
 	UserID    int64
@@ -1060,6 +1067,9 @@ type MailProvisioned struct {
 	CreatedAt time.Time
 	DeleteAt  *time.Time
 	Locked    bool
+	QuotaMb   *int32
+	QuotaRead bool
+	NamedFor  string
 }
 
 type MailProvisioning struct {
@@ -1071,6 +1081,14 @@ type MailProvisioning struct {
 	RetentionDays int32
 	UpdatedAt     time.Time
 	MailInProfile bool
+	Reconcile     bool
+	GroupID       *int64
+}
+
+type MailReconcile struct {
+	ID     bool
+	At     time.Time
+	Report []byte
 }
 
 type MailSignature struct {

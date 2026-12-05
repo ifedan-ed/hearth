@@ -48,6 +48,9 @@ type Deps struct {
 	// shows its button.
 	Console bool
 	Log     *slog.Logger
+	// Prov keeps Hearth's own records of members' mailboxes
+	// (internal/mailprov): told when a member's mailbox is renamed.
+	Prov *mailprov.Service
 }
 
 // Service administers the mail server for Administration, Mailboxes.

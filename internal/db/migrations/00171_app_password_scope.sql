@@ -18,8 +18,9 @@ ALTER TABLE app_passwords ADD COLUMN scope text NOT NULL DEFAULT 'dav' CHECK (sc
 -- Code from before this migration does not know scopes: every app
 -- password it sees opens files, WebDAV and the API. A Mail password
 -- left behind would then open the person's files, so they go first. A
--- rollback of the binary alone, without this, needs the same DELETE run
--- by hand (README, "Deploying"; docs/manual/admin/upgrades.md).
+-- rollback of the binary alone, without this, holds them instead
+-- (deploy/rollback/mail-app-passwords-hold.sql, which keeps them for the
+-- way forward; README, "Deploying"; docs/manual/admin/upgrades.md).
 SET LOCAL lock_timeout = '5s';
 DELETE FROM app_passwords WHERE scope = 'mail';
 ALTER TABLE app_passwords DROP COLUMN scope;

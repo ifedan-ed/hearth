@@ -11,13 +11,28 @@ import (
 
 // Administration, Mailboxes (internal/mailprov): how each new member's
 // Hearth Mail mailbox is made (domain, address pattern, quota) and how
-// long a deleted member's mail is kept.
+// long a deleted member's mail is kept; and the reconcile's last run
+// (what it changed, what it could not do) with a way to run it now.
 
 type mailProvOutput struct {
 	Body struct {
 		Settings mailprov.ProvisioningSettings `json:"settings"`
 		Status   mailprov.ProvisioningStatus   `json:"status"`
+		// Reconcile is the last comparison with Hearth Mail's directory;
+		// absent when none ran yet.
+		Reconcile *mailprov.ReconcileReport `json:"reconcile,omitempty"`
 	}
+}
+
+// mailProv fills the page's answer.
+func (s *Server) mailProv(ctx context.Context) (*mailProvOutput, error) {
+	out := &mailProvOutput{}
+	var err error
+	if out.Body.Settings, out.Body.Status, err = s.mailprov.Get(ctx); err != nil {
+		return nil, err
+	}
+	out.Body.Reconcile, err = s.mailprov.LastReconcile(ctx)
+	return out, err
 }
 
 type mailProvInput struct {
@@ -28,21 +43,16 @@ func (s *Server) registerMailProvisioning() {
 	tags := []string{"Administration"}
 	register(s, huma.Operation{OperationID: "admin-mail-provisioning", Method: http.MethodGet, Path: "/admin/mail/provisioning", Tags: tags,
 		Summary: "How new members' Hearth Mail mailboxes are made"}, Admin,
-		func(ctx context.Context, _ *empty) (*mailProvOutput, error) {
-			out := &mailProvOutput{}
-			var err error
-			out.Body.Settings, out.Body.Status, err = s.mailprov.Get(ctx)
-			return out, err
-		})
+		func(ctx context.Context, _ *empty) (*mailProvOutput, error) { return s.mailProv(ctx) })
 	register(s, huma.Operation{OperationID: "admin-mail-provisioning-save", Method: http.MethodPut, Path: "/admin/mail/provisioning", Tags: tags,
 		Summary: "Save how new members' Hearth Mail mailboxes are made"}, AdminFresh,
 		func(ctx context.Context, in *mailProvInput) (*mailProvOutput, error) {
-			out := &mailProvOutput{}
-			var err error
-			if out.Body.Settings, err = s.mailprov.Save(ctx, actor(principal(ctx)), in.Body); err != nil {
+			if _, err := s.mailprov.Save(ctx, actor(principal(ctx)), in.Body); err != nil {
 				return nil, err
 			}
-			_, out.Body.Status, err = s.mailprov.Get(ctx)
-			return out, err
+			return s.mailProv(ctx)
 		})
+	register(s, huma.Operation{OperationID: "admin-mail-reconcile", Method: http.MethodPost, Path: "/admin/mail/reconcile", Tags: tags,
+		Summary: "Compare Hearth's people with Hearth Mail's directory now", DefaultStatus: http.StatusAccepted}, AdminFresh,
+		func(ctx context.Context, _ *empty) (*empty, error) { return &empty{}, s.mailprov.CheckNow(ctx) })
 }

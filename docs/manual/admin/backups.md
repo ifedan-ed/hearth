@@ -242,6 +242,12 @@ under `/restore`.
 > instead of deleting files that the restored database does not know
 > about.
 
+> Note: A restored copy that is not the server itself (a test, or a
+> copy beside the running one) must start with `MAIL_PROVISION_URL` or
+> `MAIL_PROVISION_TOKEN_FILE` unset, or with both switches of
+> Administration > Mailboxes, Members off: Hearth Mail takes it for the
+> same Hearth and it would change that server's mailboxes.
+
 ## Backing up by hand
 
 If you do not use Hearth's backup, back up these yourself, ideally with

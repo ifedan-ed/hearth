@@ -666,7 +666,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	if mb := cfg.Mailboxes; mb.ProvisionURL != "" {
 		mailAdmin = mailprov.NewClient(mb.ProvisionURL, mb.ProvisionToken, nil)
 	}
-	a.MailProv = mailprov.New(mailprov.Deps{Pool: a.Pool, Jobs: a.Jobs, Mail: a.Mail, Client: mailAdmin, URL: cfg.Mailboxes.ProvisionURL, Log: a.Log,
+	a.MailProv = mailprov.New(mailprov.Deps{Pool: a.Pool, Jobs: a.Jobs, Mail: a.Mail, Client: mailAdmin, URL: cfg.Mailboxes.ProvisionURL, Log: a.Log, Notes: a.notes,
 		Person: func(ctx context.Context, id int64) (mailapp.User, error) {
 			u, err := a.Users.Get(ctx, id)
 			return mailapp.User{ID: u.ID, Username: u.Username, Email: u.Email, Name: u.Name(), Guest: u.Kind == users.KindGuest}, err
@@ -675,12 +675,18 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// The same management API for an admin's day-to-day mail
 	// administration (domains, mailboxes, groups, lists), read and written
 	// live on the server.
-	a.MailAdmin = mailadmin.New(mailadmin.Deps{Pool: a.Pool, Client: mailAdmin, Console: cfg.MailConsole.On(), Log: a.Log})
+	a.MailAdmin = mailadmin.New(mailadmin.Deps{Pool: a.Pool, Client: mailAdmin, Console: cfg.MailConsole.On(), Log: a.Log, Prov: a.MailProv})
 	// A person's legal hold reaches their Hearth Mail mailbox as a hold
 	// of the mail server's own (O7; mailprov holds.go).
 	a.Policies.OnHold(a.MailProv.HoldChanged)
 	a.Users.OnNewMember(a.MailProv.NewMember)
 	a.Users.OnDelete(a.MailProv.Retain)
+	// A name or address written (by an admin, the directory, or the
+	// person's own confirmed change), or someone added to a group: the
+	// reconcile brings Hearth Mail's directory in step shortly after.
+	a.Users.OnProfile(a.MailProv.PeopleChanged)
+	a.Users.OnJoinedGroups(a.MailProv.PeopleChanged)
+	a.Auth.OnEmailChanged(a.MailProv.PeopleChanged)
 	if a.PDF, err = pdfengine.New(pdfengine.Config{Path: cfg.PDF.Engine, ModelsDir: cfg.PDF.ModelsDir, FontsDir: cfg.PDF.FontsDir,
 		ServerFontsDir: cfg.PDF.ServerFontsDir, Workers: cfg.PDF.Workers, Timeout: cfg.PDF.Timeout, MemoryMB: cfg.PDF.MemoryMB, Limiter: cfg.PDF.Limiter, TSA: cfg.PDF.TSA}); err != nil {
 		return a, err

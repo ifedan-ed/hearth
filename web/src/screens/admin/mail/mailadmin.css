@@ -42,6 +42,11 @@
 .mailadm-use { margin: 0; font-size: var(--font-size-300); }
 .mailadm-provider { flex-wrap: wrap; }
 
+/* Members: a long switch label wraps beside its switch, never pushing
+   the switch onto a line of its own on a phone. */
+.mailadm-members .setting { flex-wrap: nowrap; }
+.mailadm-members .setting-label { flex: 1 1 auto; min-width: 0; }
+
 /* Published records named at a removal, after a switch to manual and on
    a removal that failed: type and name over the value, no copy buttons. */
 .mailadm-h3 { margin: 0; font-size: var(--font-size-400); font-weight: 600; }

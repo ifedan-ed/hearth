@@ -260,7 +260,9 @@ How it fits together ([architecture](docs/architecture.md)):
   Scaleway or SFTP; nightly, kept by days, weeks, months and years;
   tested every week by a real restore into a throwaway copy; restored
   whole, for one person or for one folder (see Backups). A failed backup
-  or restore test is emailed to the admins.
+  or restore test is emailed to the admins. A restored copy beside the
+  running server starts with MAIL_PROVISION_URL or its token unset, or
+  with both mailbox switches off.
 - Personal backups (Settings, Backups): each person copies all their
   files, or folders they choose, to their own S3, WebDAV, Hearth or
   compatible server, SFTP, Google Drive or OneDrive, as plain files or encrypted to their
@@ -542,9 +544,28 @@ mailbox.
   invitation is accepted or someone first signs in through the
   organisation's provider, at the address pattern (first.last,
   firstlast, flast, first or the username) on the admin's domain, with
-  its quota, and connected as the person's own mailbox. When the account
-  is deleted the mailbox is locked and kept for the admin's number of
-  days, then deleted. Needs MAIL_PROVISION_URL and its key.
+  its quota, and connected as the person's own mailbox. For everyone, or
+  for one group's members only. When the account is deleted the mailbox
+  is locked and kept for the admin's number of days, then deleted. Needs
+  MAIL_PROVISION_URL and its key.
+- Bringing in existing members and mailboxes, a switch of its own (off
+  until an admin turns it on): the mail server's directory kept in step
+  with Hearth's people, every night and after each change. Missing
+  mailboxes made; each mailbox's name and quota kept (the settings'
+  quota, or a member's own, also one found already set on the mail
+  server); mailboxes from before linked to their member by exact address
+  (their own mailbox's address first, then their email, never an
+  address that is someone else's), with their password left alone and
+  each link in the audit log; a mailbox deleted on the mail server made
+  again. Only the settings' domain is compared. Accounts that are no
+  member's, or that another Hearth marked, are never touched. A mailbox
+  found without its person is locked and kept at least seven days. The
+  check refuses to act on an incomplete listing or when too many
+  mailboxes look gone, and tells the admins. The last check, with what
+  it changed, linked and could not do, is on the page, with Check now.
+- Renaming a member's mailbox from Administration, Mailboxes: offered
+  when the person's name changed; the old address stays as an alias, so
+  mail to it keeps arriving, and the person's Mail follows.
 - Hearth Mail asks Hearth what only Hearth knows, over a private channel
   of its own (never the public address, a shared key on every request):
   whether a sender is in the recipient's contacts or a member, so the
@@ -558,7 +579,7 @@ mailbox.
   mail server's management API: domains with their DKIM keys, DNS
   publishing and the DNS records they need, switched off and on, added
   and removed; mailboxes with quota and use, aliases (which become From
-  addresses in Mail), new passwords and deletion; group mailboxes and
+  addresses in Mail), a new address, new passwords and deletion; group mailboxes and
   their members; mailing lists and their recipients. A Hearth member's
   own mailbox keeps its password and is never deleted there, and its
   domain is never switched off. Automatic DNS publishing is set up
@@ -2557,8 +2578,9 @@ server address alone, with your username and an app password:
 A small service of its own, hearth-signer (cmd/hearth-signer), holds the
 signing key; Hearth never does. Hearth sends it each profile over an
 internal network with a shared secret, and it signs only a profile that
-sets up Contacts and Calendar accounts for this server over TLS: nothing
-else (no certificates, device management, VPN, Wi-Fi or restrictions),
+sets up Contacts and Calendar accounts for this server and Exchange mail
+accounts on Hearth Mail, over TLS: nothing else (no certificates, device
+management, VPN, Wi-Fi or restrictions),
 at most 64 KB, a few a second at most, each signing a line in its log.
 
 Which certificate signs is chosen in Administration, Profile signing:
@@ -2575,10 +2597,15 @@ Which certificate signs is chosen in Administration, Profile signing:
 - Unsigned: as without a signer.
 
 When the chosen certificate cannot sign (no public certificate, as on a
-home network with a self-signed one; expired; another name) or there is
-no signer, the profile goes out unsigned, as before, and installs the same
-accounts; iOS then shows Unsigned on its install screen, and the app says
-nothing more about it.
+home network with a self-signed one; expired; another name), when
+Unsigned is chosen, or when there is no signer, the profile goes out
+unsigned and installs the same accounts; iOS then shows Unsigned on its
+install screen, and the app says nothing more about it.
+
+When a signer is set up but refuses the profile or does not answer, the
+download fails: Safari shows "The profile could not be signed", the
+link's app password is revoked, and Hearth's log says why. The profile
+is never served unsigned in that case.
 
 Running the signer (deploy/docker-compose.yml, service hearth-signer, as
 an example): build it with `docker build -f deploy/signer/Dockerfile .`,
@@ -2588,7 +2615,8 @@ certificate:
 
 | Setting | Meaning |
 | --- | --- |
-| SIGNER_DOMAIN | Hearth's host name (required); the certificate must name it, and the profile's accounts must point at it |
+| SIGNER_DOMAIN | Hearth's host name (required); the certificate must name it, and the profile's contacts and calendar accounts must point at it |
+| SIGNER_MAIL_HOST | Hearth Mail's host name (the host of MAIL_PROVISION_URL, without https://); the profile's mail accounts must point at it. Unset, a profile with mail accounts is refused, so set it whenever Mail in phone profiles is on |
 | SIGNER_SECRET_FILE | The shared secret (required) |
 | SIGNER_STATE_DIR | Where the choice and an uploaded certificate are kept (required; a volume of its own) |
 | SIGNER_LISTEN | Where it listens (default :8090) |
@@ -3324,7 +3352,7 @@ every mistake named.
 | MAIL_MICROSOFT_CLIENT_ID, MAIL_MICROSOFT_CLIENT_SECRET_FILE | empty | The same for Outlook and Microsoft 365 |
 | MAIL_PRIVATE_SERVERS | empty | Mail servers on your own network that mailboxes may be on, by host name or address as people type it, comma-separated; every other mail server must be on the internet |
 | MAIL_ALLOW_PRIVATE_SERVERS | false | Let mailboxes live on private or loopback addresses: tests on one machine only |
-| MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: new members' mailboxes are made there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
+| MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: members' mailboxes are made and kept in step there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
 | INTERNAL_LISTEN, MAIL_SERVICE_KEY_FILE | empty (off) | The channel Hearth Mail calls: the IP address and port of a listener of its own (for example `172.31.187.2:8081` on a network only Hearth and the mail server join; never a name, never all interfaces, never LISTEN's or METRICS_LISTEN's, never published) that serves only `/internal/mail/`, and a file with the shared key (32 characters or more, the one Hearth Mail has as INBUXA_HEARTH_KEY_FILE). Both or neither; served by the web role. The public address answers 404 below `/internal/` |
 | MAIL_CONSOLE_URL, MAIL_CONSOLE_ACCOUNT, MAIL_CONSOLE_SIGNING_KEY_FILE | empty (off) | Hearth Mail's admin console opened from Administration with the admin's Hearth sign-in (Mail, "Hearth Mail's admin console"): the console's address (https, a host of its own, no path), the mail server administrator account it signs in as (an address), and a file with Hearth's Ed25519 private key (PEM). All three or none |
 | LITELLM_URL, LITELLM_KEY_FILE | empty (off) | The LiteLLM proxy and Hearth's key, both or neither: Dictate, the Copilot and the Office assistant, the reader's read aloud, and the content index's search by meaning |
@@ -3385,7 +3413,7 @@ every mistake named.
 | LOG_LEVEL | info | debug, info, warn, error |
 | WEB_DIR | empty | Serve the web app from a folder instead of the built-in copy |
 | MIGRATE_ON_START | true | Apply migrations when serving starts; false where a separate step runs `hearth migrate` |
-| SHUTDOWN_SECONDS | 30 | On SIGTERM, how long requests in flight may take before the process exits. The stop then takes up to 28 s more on web, 26 s on jobs, 36 s for role all (internal/stopping; `hearth stop-budget --json`), so whatever stops the process must wait longer: deploy/docker-compose.yml sets it next to stop_grace_period (80 s) and refuses it from .env or the shell |
+| SHUTDOWN_SECONDS | 30 | On SIGTERM, how long requests in flight may take before the process exits. The stop then takes up to 28 s more on web, 26 s on jobs, 36 s for role all (internal/stopping; `hearth stop-budget --json`), so whatever stops the process must wait longer: deploy/docker-compose.yml sets it next to stop_grace_period (80 s) and refuses it from .env or the shell. Finished responses still on their way to slow readers get up to 20 s more to arrive, alongside those steps |
 | SCRATCH_DIR | (system temp) | A folder on disk of this process's own for large temporary files (engines' job folders, imports, spools); emptied of Hearth's leftovers (hearth-*) at each start, and what cannot be removed is logged, never fatal. Refused when it is, holds or sits inside any data folder (STORAGE_DIR, SYNC_LINEAGE_DIR, the backup's, the caches...). Set it where /tmp is a tmpfs |
 | TALK | false | true offers Talk (the app shows only then) |
 | TALK_SEALED_COPY_DEFAULT | none; required with TALK=true | true or false: whether new Talk accounts keep Hearth's sealed copy of their key, so any sign-in opens their messages |
@@ -3627,8 +3655,8 @@ scripts/test-photoimport.sh      `hearth import immich` against a throwaway Immi
                                  nothing, changes on both sides, a killed run resumed,
                                  --max-bytes, the nightly job, and Immich unchanged (its
                                  database and every request on the wire)
-scripts/mail-server.sh           a throwaway Hearth Mail with three test mailboxes (test.sh starts
-                                 it; NO_MAIL_SERVER=1 leaves it out): the build scripts/mail-image
+scripts/mail-server.sh           a throwaway Hearth Mail on a throwaway PostgreSQL with three test
+                                 mailboxes (test.sh starts it; NO_MAIL_SERVER=1 leaves it out): the build scripts/mail-image
                                  names, see "The tests' mail server" below. MAIL_TEST_DOVECOT=1
                                  adds a Dovecot for the browser tests of IMAP mailboxes,
                                  MAIL_TEST_QDRANT=1 a Qdrant for search by meaning,
@@ -3767,8 +3795,15 @@ internet, on 127.0.0.1 only: scripts/mail-server.sh, which scripts/test.sh
 starts.
 
 - The image is the Hearth Mail build named in scripts/mail-image
-  (`hearth-mail:<12 characters of a Hearth Mail commit>`). That file is
-  the one place that names it; change it when Hearth Mail's main moves.
+  (`hearth-mail:<a Hearth Mail commit>`). That file is the one place that
+  names it; change it when Hearth Mail's main moves.
+- The server keeps everything in a throwaway PostgreSQL 16 started beside
+  it (data in memory, removed with the server), the store Hearth Mail
+  supports. Starting, setting up and filling it takes about 7 seconds
+  (6.6 s on the x86 test machine; the script prints the time).
+- The channel's proofs (TestMailChannelEndToEnd,
+  TestMailAppPasswordEndToEnd, about five minutes together) run in every
+  run against a Hearth Mail build and are skipped against other servers.
 - Hearth Mail's images are in no registry. Build the image with Hearth
   Mail's `ci/build-image.sh` in a checkout of Hearth Mail at that commit
   (its docs/building.md; it tags `hearth-mail:<12 characters>`), and load
@@ -4321,12 +4356,21 @@ it on there takes three edits:
 the file on both sides and restart both.
 
 Going back to a Hearth from before app passwords for mail (migration
-00171) on the same database, without restoring the dump: delete the Mail
-app passwords first. The older Hearth knows no scopes and would let a
-Mail password open the person's files:
+00171) on the same database, without restoring the dump: hold the Mail
+app passwords first (deploy/rollback/mail-app-passwords-hold.sql), and
+release them once a newer Hearth runs again
+(mail-app-passwords-release.sql). The older Hearth knows no scopes and
+would let a Mail password open the person's files; held, each keeps its
+row but its stored hash is swapped for a random value, and release puts
+back exactly those. The holds are kept in app_password_holds, so
+Hearth's own backup carries them. ops-ansible's deploy does both by
+itself (its automatic rollback, and a deploy of an older commit: the
+hold before the older image starts, the release after the next passed
+deploy of the server); anything else, such as starting `hearth:previous`
+by hand, needs them by hand (docs/manual/admin/upgrades.md):
 
 ```sh
-docker compose exec -T hearth-postgres psql -U hearth -d hearth -c "DELETE FROM app_passwords WHERE scope = 'mail';"
+docker compose exec -T hearth-postgres psql -U hearth -d hearth < rollback/mail-app-passwords-hold.sql
 ```
 
 Updates go through ops-ansible: `ansible-playbook deploy.yml -e apps=hearth`
@@ -4407,24 +4451,35 @@ Vaultwarden's folder is mounted into Hearth read-only for its part.
 ## Kubernetes
 
 The live server runs on Docker Compose; Hearth also runs on Kubernetes with
-the Helm chart in deploy/kubernetes/hearth. Pods keep nothing of their
+the Helm chart in deploy/kubernetes/hearth (its README.md has the values,
+the companions and the known limitations). Pods keep nothing of their
 own: sessions, locks and live events are in Valkey, metadata in Postgres,
-files in S3 (`STORAGE=s3`). Postgres, Valkey and the S3 store are yours to
-provide.
+files in S3 (`STORAGE=s3`). Postgres, Valkey, the S3 store and the
+companions (Qdrant, LiteLLM, Hearth Mail, the Office engine, ClamAV,
+LanguageTool, the profile signer, Vaultwarden, LiveKit) are yours to
+provide, referenced by address.
 
 ```
 helm install hearth deploy/kubernetes/hearth -f my-values.yaml
 ```
 
+- Two Deployments of the one image, as on Compose: web (`HEARTH_ROLE=web`,
+  behind the Service, the Ingress and an HPA) and jobs (`HEARTH_ROLE=jobs`,
+  every background job, sized like Compose's hearth-jobs: 6Gi). A
+  PodDisruptionBudget per role; an optional ServiceMonitor over both.
+- Settings: `config` for both roles, `web.config` and `jobs.config` for
+  one; secret variables in `secrets.env` and every `*_FILE` setting in
+  `secrets.files`, from one or more Secrets. deploy/kubernetes/hearth/
+  examples/full.yaml sets every companion and every secret file.
 - Connections: Postgres's max_connections must cover every pod's pool
-  at once, during a rolling update too: (maxReplicas + 2) x
-  (DATABASE_MAX_CONNS + 5) + 5. The chart sets DATABASE_MAX_CONNS to 10
-  (half of it is the most file changes a pod runs at once), so its six
-  pods need 125. Use deploy/postgres/postgresql.conf as the starting
-  point for your Postgres's settings, with max_connections raised to
-  that, and load pg_stat_statements. Do not put pgbouncer in transaction
-  mode in front of Hearth: its session advisory locks and LISTENs need
-  their own server connections (README, "Database").
+  at once, during a rolling update too: (web maxReplicas + 1 + jobs
+  replicas + 1) x (DATABASE_MAX_CONNS + 5) + 5. With the chart's six web
+  pods, one jobs pod and DATABASE_MAX_CONNS 10 that is 140, so 150. Use
+  deploy/postgres/postgresql.conf as the starting point for your
+  Postgres's settings, with max_connections raised to that, and load
+  pg_stat_statements. Do not put pgbouncer in transaction mode in front of
+  Hearth: its session advisory locks and LISTENs need their own server
+  connections (README, "Database").
 - Migrations run in a Job before each install or upgrade (`hearth
   migrate`, which needs only Postgres); the pods start with
   MIGRATE_ON_START=false. The Job runs while the previous release's pods
@@ -4434,20 +4489,39 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
   first.
 - On SIGTERM a pod reports itself not ready, ends its event streams (the
   browsers reconnect to another pod) and gives requests in flight
-  SHUTDOWN_SECONDS to finish.
-- The chart has the Deployment (non-root, read-only root file system, no
-  capabilities), Service, Ingress (nginx, set up for the event stream and
-  large uploads), HPA, PodDisruptionBudget, NetworkPolicy and an optional
-  ServiceMonitor. Plain settings go in `config`, secret ones in a Secret
-  (`secrets.existingSecret`), with the master key and the S3 secret key
-  mounted as files.
-- The sync restore guard needs a ReadWriteMany PersistentVolumeClaim of
-  your own (`syncLineage.claimName`), shared by every pod and the
-  migration Job and kept out of your backups (SYNC_LINEAGE_DIR).
-- scripts/test-kubernetes.sh installs it on a throwaway kind cluster and
-  checks sessions across pods, the event stream through a rolling restart,
-  a request finishing on a pod being deleted, the HPA and the
-  PodDisruptionBudget, then removes the cluster.
+  SHUTDOWN_SECONDS to finish, then stays until each reader has the end
+  of its response (at most 20 s more, beside the stop's own waits); the
+  grace period covers that and the shutdown's own waits after it (71 s
+  for web, 64 s for jobs by default).
+- Non-root, read-only root file system, no capabilities. Temporary
+  files go to a scratch volume of each pod's own (`SCRATCH_DIR`, a
+  generic ephemeral volume: full, a write fails rather than the pod being
+  evicted); /tmp, the backup's work folder, the Typst mirror and the
+  Immich picker's cache are emptyDirs.
+- The grace period follows each role's own SHUTDOWN_SECONDS and the
+  server's stop budget (internal/stopping), which CI holds the chart to.
+- The ConfigMap is an ordinary release resource (a rollback restores
+  it); the migration Job carries its own settings.
+- Hearth Mail's channel (`mailChannel`): web listens on its pod address,
+  reachable only by the mail server's pods.
+- The sync restore guard needs a PersistentVolumeClaim of your own
+  (`syncLineage.claimName`), mounted by every web pod and kept out of your
+  backups (SYNC_LINEAGE_DIR): ReadWriteMany when web pods run on several
+  nodes. A cluster alternative without a shared volume is coming.
+- Not yet for clusters: Office's shared themes and fonts, the native apps'
+  builds, a Typst mirror shared by the pods and Vaultwarden's folder for
+  the backup (the chart's README, "Known limitations").
+- CI renders the chart on every GitHub run (scripts/ci/chart-check.sh:
+  helm lint, kubeconform, and a check that both roles exist, every
+  `*_FILE` setting internal/config reads is mounted and each role's grace
+  covers internal/stopping's budget).
+- scripts/test-kubernetes.sh installs it on any cluster (`KUBECONFIG`,
+  `HEARTH_IMAGE` loaded there, for example a one-node k3s) with two web
+  pods and one jobs pod, and checks sign-in and sessions across pods, an
+  upload and a download, requests reaching both pods, an upload and a
+  download through a rolling restart, the event stream reconnecting, a
+  request finishing on a pod being deleted, the HPA and the
+  PodDisruptionBudget, then removes what it installed.
 
 ## Documents
 

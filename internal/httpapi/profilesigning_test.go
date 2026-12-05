@@ -94,9 +94,11 @@ func newProfileLink(t *testing.T, e *env, a *client) string {
 }
 
 // With a signer that signs, the profile downloads as CMS signed-data
-// holding exactly the profile Hearth made (the one sent to the signer);
-// when the signer signs nothing now, refuses, fails or is down, the same
-// link still gives a working unsigned profile.
+// holding exactly the profile Hearth made (the one sent to the signer).
+// When the signer signs nothing now (the admins' choice, shown in
+// Administration) the profile goes out unsigned. When it refuses the
+// profile, fails or is down, the download fails with a page saying so,
+// never the profile unsigned, and the link's app password is revoked.
 func TestDavProfileSigned(t *testing.T) {
 	stand := &standInSigner{answer: "sign"}
 	srv := httptest.NewServer(stand.handler(t))
@@ -121,19 +123,35 @@ func TestDavProfileSigned(t *testing.T) {
 		t.Fatal("the signed content is not the profile Hearth sent")
 	}
 
-	for _, answer := range []string{"unsigned", "refuse", "fail"} {
+	setAnswer := func(answer string) {
 		stand.mu.Lock()
 		stand.answer = answer
 		stand.mu.Unlock()
-		res, body := profileGet(t, newProfileLink(t, e, a))
-		if res.StatusCode != 200 || !strings.HasPrefix(body, "<?xml") || !strings.Contains(body, "com.apple.caldav.account") {
-			t.Fatalf("%s: %d %.60q", answer, res.StatusCode, body)
+	}
+	setAnswer("unsigned")
+	if res, body := profileGet(t, newProfileLink(t, e, a)); res.StatusCode != 200 || !strings.HasPrefix(body, "<?xml") || !strings.Contains(body, "com.apple.caldav.account") {
+		t.Fatalf("unsigned: %d %.60q", res.StatusCode, body)
+	}
+
+	// notSigned downloads a new link and wants the failure: 502, the page,
+	// no profile, and the link's app password gone.
+	notSigned := func(what string) {
+		t.Helper()
+		r := must(t, a.do("POST", "/api/v1/native/dav-profile", map[string]string{"device": "iPhone"}), 201)
+		apID := itoa(int64(r.body["id"].(float64)))
+		res, body := profileGet(t, r.body["url"].(string))
+		if res.StatusCode != http.StatusBadGateway || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") ||
+			!strings.Contains(body, "The profile could not be signed") || strings.Contains(body, "plist") || strings.Contains(body, "Password") {
+			t.Fatalf("%s: served %d %.80q", what, res.StatusCode, body)
 		}
+		must(t, a.do("GET", "/api/v1/native/dav-accounts/"+apID, nil), 404)
+	}
+	for _, answer := range []string{"refuse", "fail"} {
+		setAnswer(answer)
+		notSigned(answer)
 	}
 	srv.Close()
-	if res, body := profileGet(t, newProfileLink(t, e, a)); res.StatusCode != 200 || !strings.HasPrefix(body, "<?xml") {
-		t.Fatalf("signer down: %d", res.StatusCode)
-	}
+	notSigned("signer down")
 }
 
 // Administration, Profile signing, against the real signer: no signer
