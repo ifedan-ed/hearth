@@ -21803,6 +21803,7 @@ export interface components {
             appPasswords: components["schemas"]["AppPassword"][];
             backupCodes: components["schemas"]["BackupCodeStatus"];
             mailScope: boolean;
+            mailServer?: string;
             passkeys: components["schemas"]["Passkey"][];
             sessions: components["schemas"]["SessionInfo"][];
             totp: boolean;

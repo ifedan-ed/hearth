@@ -58,6 +58,12 @@ How it fits together ([architecture](docs/architecture.md)):
   or Mail (a mail program, with the calendars and contacts of the same
   phone account, and never files). Mail is offered to people with a
   Hearth Mail mailbox, once the mail server's channel is set up.
+- Set up Android (Settings, App passwords): the email address, Hearth
+  Mail's server and a new Mail app password, each with a copy button, to
+  type into an Android phone's own Exchange setup in the Gmail app. The
+  password is shown once and is revoked like any other. Offered where a
+  Mail app password is, and only when Hearth knows Hearth Mail's address
+  (MAIL_PROVISION_URL).
 - Sessions: a list of signed-in browsers and phone apps, sign out one or
   all others.
 - Sign-in and push notifications for the phone app (see The phone app).

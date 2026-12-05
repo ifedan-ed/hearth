@@ -11,6 +11,7 @@ import (
 	"hearth/internal/auth"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	"hearth/internal/mailprov"
 	"hearth/internal/notifications"
 	"hearth/internal/users"
 )
@@ -60,6 +61,12 @@ type Security struct {
 	// channel to Hearth Mail is set up and the person has a native
 	// mailbox to sign in to. Settings offers the choice only then.
 	MailScope bool `json:"mailScope"`
+	// MailServer is Hearth Mail's host, the server a phone's own Exchange
+	// setup is given (Settings, Set up Android), the same one the Apple
+	// profile names. Only with MailScope, and only when Hearth knows
+	// Hearth Mail's address (MAIL_PROVISION_URL): without it there is no
+	// host to show, so the setup is not offered.
+	MailServer string `json:"mailServer,omitempty"`
 }
 
 type securityOutput struct{ Body Security }
@@ -149,6 +156,9 @@ func (s *Server) security(ctx context.Context, p *Principal) (*securityOutput, e
 	}
 	if _, out.Body.MailScope, err = s.mailSignin(ctx, p.User); err != nil {
 		return nil, err
+	}
+	if out.Body.MailScope {
+		out.Body.MailServer = mailprov.Host(s.cfg.Mailboxes.ProvisionURL)
 	}
 	return &out, nil
 }

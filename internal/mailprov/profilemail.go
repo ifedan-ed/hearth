@@ -42,8 +42,15 @@ type DeviceMailbox struct {
 
 // host is Hearth Mail's host name (MAIL_PROVISION_URL's): where the
 // phones reach ActiveSync, and how its mailboxes are known.
-func (s *Service) host() string {
-	u, err := url.Parse(s.d.URL)
+func (s *Service) host() string { return Host(s.d.URL) }
+
+// Host is the host name in Hearth Mail's address (MAIL_PROVISION_URL),
+// lower case, or "" when there is none. It is the one server name a
+// phone is given, by the Apple profile here and by Settings' Android
+// setup (internal/httpapi settings.go), so both always name the same
+// host.
+func Host(origin string) string {
+	u, err := url.Parse(origin)
 	if err != nil {
 		return ""
 	}

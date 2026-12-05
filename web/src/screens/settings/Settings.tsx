@@ -255,6 +255,7 @@ export function AppPasswords() {
   const [name, setName] = useState('')
   const [scope, setScope] = useState<Schemas['AppPassword']['scope']>('dav')
   const [made, setMade] = useState<Schemas['NewAppPasswordOutputBody'] | null>(null)
+  const [android, setAndroid] = useState(false)
   const create = useAction(async () => {
     setMade(await api<Schemas['NewAppPasswordOutputBody']>('POST', '/me/app-passwords', { name, scope }))
     setName('')
@@ -284,6 +285,9 @@ export function AppPasswords() {
           </div>
         )}
         <Button kind="primary" type="submit" icon="plus" busy={create.busy}>Create</Button>
+        {/* Offered only where a phone can sign in to mail: the server names
+            Hearth Mail's host only then (mailServer, with mailScope). */}
+        {data?.mailServer && <Button type="button" icon="device" onClick={() => setAndroid(true)}>Set up Android</Button>}
       </form>
       <ErrorText error={create.error || revoke.error} />
       {data === null ? <Loading /> : list.length === 0 ? <p className="muted">No app passwords</p> : (
@@ -308,7 +312,52 @@ export function AppPasswords() {
           </div>
         )}
       </Dialog>
+      {data?.mailServer && <AndroidMail open={android} server={data.mailServer} onClose={() => setAndroid(false)} onMade={reload} />}
     </div>
+  )
+}
+
+// AndroidMail fills in a phone's own Exchange setup (the Gmail app on
+// Android): the native mailbox's address, Hearth Mail's host and a Mail
+// app password made for that phone. The password is made through the
+// ordinary App passwords route, so it needs a recent password
+// confirmation (the api client asks for it), shows in the list and is
+// revoked there. It is kept only while the dialog is open: closing
+// forgets it, and opening again makes a new one.
+function AndroidMail({ open, server, onClose, onMade }: { open: boolean; server: string; onClose: () => void; onMade: () => Promise<unknown> }) {
+  const [name, setName] = useState('')
+  const [made, setMade] = useState<Schemas['NewAppPasswordOutputBody'] | null>(null)
+  const create = useAction(async () => {
+    setMade(await api<Schemas['NewAppPasswordOutputBody']>('POST', '/me/app-passwords', { name: name.trim() || 'Android', scope: 'mail' }))
+    await onMade()
+  })
+  const close = () => {
+    setMade(null)
+    setName('')
+    create.setError(null)
+    onClose()
+  }
+  return (
+    <Dialog open={open} title="Set up Android" onClose={close}>
+      {made ? (
+        <div className="stack">
+          {/* Each value under the name the phone's setup asks it by. */}
+          {([['Email', made.loginName], ['Server', server], ['Password', made.secret]] as const).map(([label, value]) => (
+            <div className="field" key={label}>
+              <label aria-hidden="true">{label}</label>
+              <Copy value={value} label={label} />
+            </div>
+          ))}
+          <div className="actions"><Button kind="primary" onClick={close}>Done</Button></div>
+        </div>
+      ) : (
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); void create.run() }}>
+          <Field label="Device name" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} placeholder="Android" autoFocus />
+          <ErrorText error={create.error} />
+          <div className="actions"><Button kind="primary" type="submit" busy={create.busy}>Create</Button></div>
+        </form>
+      )}
+    </Dialog>
   )
 }
 

@@ -24,6 +24,8 @@ const (
 // as a secretbox.Column by the package that seals it: otherwise a master
 // key change would leave it unreadable (the bug this package fixed).
 var notSealed = map[string]string{
+	"app_password_holds.held_hash":      isHash, // a random stand-in hash, put in the row while held
+	"app_password_holds.token_hash":     isHash, // the real hash, put back on release
 	"app_passwords.token_hash":          isHash,
 	"appt_bookings.token_hash":          isHash,
 	"appt_poll_votes.token_hash":        isHash,

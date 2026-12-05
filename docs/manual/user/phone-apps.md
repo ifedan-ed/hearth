@@ -175,6 +175,26 @@ hour, or straight away with Sync now.
 Selecting Remove, or signing out of the app, takes the account and the
 contacts and calendars it brought off the phone.
 
+## Mail on Android
+
+Your Hearth Mail address can go into the Gmail app on Android, with no
+other app.
+
+1. In Hearth, go to Settings > App passwords and select Set up Android.
+2. Type a Device name, such as "Pixel", and select Create. Confirm your
+   password if Hearth asks.
+3. Hearth shows your Email, the Server and a Password, each with a copy
+   button.
+4. In the Gmail app, add an account and choose Exchange and Office 365.
+   Enter the email address and the password. If the app asks for a
+   server, enter the one Hearth showed.
+
+> Note: The password is shown only once. To stop the phone reading your
+> mail, revoke it under Settings > App passwords.
+
+Set up Android shows only when you have a Hearth Mail address and your
+administrator has connected Hearth Mail.
+
 ## Using other apps
 
 ### Connecting a calendar or contacts app
