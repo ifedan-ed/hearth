@@ -147,8 +147,12 @@ test('draws, fills in and comments, each saved as a version', async ({ page, bas
   await expect(save).toBeEnabled()
   await shot(page, info, 'pdf-draw')
   await save.click()
-  await expect(save).toBeDisabled({ timeout: 30_000 })
-  expect(await versions(s, '/fw9.pdf')).toBe(1)
+  // Save is disabled from the click on (busy while the file goes up), so
+  // being disabled does not say the save is done: the version is waited
+  // for (Safari's engine read the versions before the upload ended).
+  await expect(save).not.toHaveAttribute('aria-busy', 'true', { timeout: 30_000 })
+  await expect(save).toBeDisabled()
+  await expect.poll(() => versions(s, '/fw9.pdf'), { timeout: 30_000 }).toBe(1)
 
   await tool(page, 'Select and fill in')
   // The saved version is drawn again, which replaces the fields: find the
@@ -161,9 +165,12 @@ test('draws, fills in and comments, each saved as a version', async ({ page, bas
     await expect(save).toBeEnabled({ timeout: 2_000 })
   }).toPass({ timeout: 30_000 })
   await save.click()
-  await expect(save).toBeDisabled({ timeout: 30_000 })
-  const fields = (await s.json('GET', `/pdf/${id}/fields`)).fields as { value: unknown }[]
-  expect(fields.some((f) => f.value === 'Jane Example' || (Array.isArray(f.value) && f.value.includes('Jane Example')))).toBe(true)
+  await expect(save).not.toHaveAttribute('aria-busy', 'true', { timeout: 30_000 })
+  await expect(save).toBeDisabled()
+  await expect.poll(async () => {
+    const fields = (await s.json('GET', `/pdf/${id}/fields`)).fields as { value: unknown }[]
+    return fields.some((f) => f.value === 'Jane Example' || (Array.isArray(f.value) && f.value.includes('Jane Example')))
+  }, { timeout: 30_000 }).toBe(true)
 
   await tool(page, 'Comment')
   await clickAt(page, 1, 0.8, 0.3)

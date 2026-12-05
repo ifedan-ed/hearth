@@ -1,10 +1,11 @@
 // Unit tests for the PDF reader's zoom (layout.ts's zoom sums, zoom.ts's
 // column finder): the buttons' stops, the two fits, a kept zoom read
-// back, and a double tap's column on one- and two-column pages.
-import { describe, expect, it } from 'vitest'
+// back, a double tap's column on one- and two-column pages, and the
+// wheel's notches that come before the view has laid out the last.
+import { describe, expect, it, vi } from 'vitest'
 import { asZoom, clampZoom, fits, MAX_ZOOM, MIN_ZOOM, PAD, resolveZoom, stepZoom } from './layout'
 import type { Box } from './order'
-import { columnAt } from './zoom'
+import { attachZoom, columnAt, type Jump } from './zoom'
 
 const a4 = { w: 595, h: 842 }
 
@@ -78,5 +79,46 @@ describe('columnAt', () => {
   it('has nothing where there is no text', () => {
     expect(columnAt([], 0.5, 0.5)).toBeNull()
     expect(columnAt(lines(0.1, 0.4), 0.8, 0.5)).toBeNull()
+  })
+})
+
+describe('the wheel with Ctrl', () => {
+  // Two notches further apart than a gesture's pause, the second before
+  // the view has laid out the first's zoom (Safari's engine sends them
+  // so): one stretch around the first point, laid out at the two
+  // notches' zoom; started afresh, the second measured its point on the
+  // old layout and the place moved sideways (reader-zoom.spec).
+  it('goes on from a stretch the view has not laid out yet', () => {
+    vi.useFakeTimers()
+    try {
+      const sc = document.createElement('div')
+      const col = document.createElement('div')
+      sc.append(col)
+      document.body.append(sc)
+      const commits: Jump<number>[] = []
+      let shown = 1
+      const stop = attachZoom<number>(sc, () => col, {
+        shown: () => shown, range: () => [0.25, 8], scroll: () => ({ left: 0, top: 0 }),
+        commit: (j) => commits.push(j as Jump<number>), tap2: () => null, factor: (z) => z,
+      })
+      const notch = (x: number) => sc.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -40, clientX: x, clientY: 50, cancelable: true }))
+      notch(100)
+      vi.advanceTimersByTime(200)
+      notch(300)
+      vi.advanceTimersByTime(200)
+      expect(commits).toHaveLength(2)
+      const one = Math.exp(40 / 200)
+      expect(commits[1].from).toEqual(commits[0].from)
+      expect(commits[1].z).toBeCloseTo(Math.round(one * one * 100) / 100, 2)
+      // Laid out, the next notch starts afresh where it is.
+      shown = commits[1].z
+      notch(300)
+      vi.advanceTimersByTime(200)
+      expect(commits[2].from.x).toBe(300)
+      stop()
+      sc.remove()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

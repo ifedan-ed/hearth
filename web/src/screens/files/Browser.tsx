@@ -326,9 +326,8 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // selects instead (and a drag would fight the scroll).
   const fine = useMedia('(hover: hover) and (pointer: fine)')
   const barAtFoot = useBarAtFoot()
-  // The narrower phones (up to 380 px, files.css): the view switch joins
-  // the head's menu, so the open folder's name keeps room to be read.
-  const narrowest = useMedia('(max-width: 380px)')
+  // The narrowest phones (320 px): the view switch joins the head's menu.
+  const narrowest = useMedia('(max-width: 340px)')
 
   const setSorting = (key: SortKey) => {
     const s = { key, asc: sort.key === key ? !sort.asc : true }

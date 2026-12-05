@@ -15,10 +15,9 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, request, test, type Page, type TestInfo } from '@playwright/test'
-import { makeUser, password, shot, signIn, signedIn, unique } from './helpers'
+import { isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
 
 const fx = (n: string) => readFileSync(fileURLToPath(new URL(`fixtures/${n}`, import.meta.url)))
-const narrow = (info: TestInfo) => info.project.name !== 'desktop'
 test.setTimeout(240_000)
 
 // person makes an account, signs it in, and returns an API client.
@@ -82,7 +81,7 @@ test('Fill & Sign through a form', async ({ page, baseURL }, info) => {
   await g.getByRole('button', { name: 'Previous' }).click()
   await expect(g).toContainText(/1 of \d+/)
   await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.value ?? '')).toBe('Ada Lovelace')
-  if (narrow(info)) {
+  if (isPhone(info)) {
     // On a phone the guide sits at the foot of the screen, its buttons
     // at least 44 px, the field above it.
     const gb = (await g.boundingBox())!

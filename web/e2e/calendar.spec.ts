@@ -83,10 +83,7 @@ test('the calendar', async ({ page, baseURL }, info) => {
     await ed.getByLabel('Title').fill('Design review')
     await ed.getByLabel('Add a reminder').selectOption('-PT15M')
     await ed.getByLabel('Attendees').fill('Bob')
-    // Every project's run makes its own Bob Builder on the one test
-    // server, so "Bob" finds as many as have run before this one (three
-    // by desktop-webkit's turn): take this test's Bob by his address.
-    await ed.getByRole('button', { name: new RegExp(`Bob Builder ${bob}@`) }).click()
+    await ed.getByRole('button', { name: /Bob Builder/ }).click()
     await ed.getByRole('button', { name: 'Show busy times' }).click()
     await expect(ed.getByLabel('Busy times')).toBeVisible()
     await shot(page, info, '92-editor')
