@@ -63,6 +63,27 @@ func (s *Service) Create(ctx context.Context, actor Actor, e TableEdit) (Table, 
 	return out, err
 }
 
+// CreateIn makes a person's table in q's transaction, for a home that
+// makes a table together with something of its own (a form and its
+// answers, internal/forms). A title the person already has is numbered
+// ("Survey (2)") rather than refused, so the other thing's name stays
+// free.
+func (s *Service) CreateIn(ctx context.Context, q *store.Queries, actor Actor, e TableEdit) (store.TblTable, error) {
+	if actor.Guest {
+		return store.TblTable{}, fault.Forbidden
+	}
+	titles, err := q.OwnTableTitles(ctx, &actor.ID)
+	if err != nil {
+		return store.TblTable{}, err
+	}
+	taken := make(map[string]bool, len(titles))
+	for _, t := range titles {
+		taken[t] = true
+	}
+	e.Title = uniqueTitle(e.Title, taken)
+	return s.createIn(ctx, q, actor, e)
+}
+
 // createIn makes a person's table in q's transaction (an import makes its
 // table in the transaction that fills it).
 func (s *Service) createIn(ctx context.Context, q *store.Queries, actor Actor, e TableEdit) (store.TblTable, error) {

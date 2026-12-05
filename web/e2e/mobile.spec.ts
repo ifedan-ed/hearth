@@ -890,6 +890,33 @@ test('tables: home, a table, a record', async ({ page, baseURL }, info) => {
   w.done()
 })
 
+test('forms: home, the questions, the answers, the settings', async ({ page, baseURL }, info) => {
+  const w = new Walk(page, info)
+  const who = live?.user ?? unique(info, 'mobform')
+  if (!live) await makeUser(baseURL!, who, { displayName: 'Morgan Featherstonehaugh-Whitley' })
+  await signIn(page, who, live?.password ?? password)
+  await signedIn(page)
+  const a = await api(baseURL!, who, live?.password ?? password)
+  const f = await a.call('POST', '/forms', { title: 'A survey of the members about the season and the new training ground' })
+  await a.call('PUT', `/forms/${f.id}`, { version: f.version, title: f.title, body: { sections: [{ id: 's1', questions: [
+    { id: 'a', kind: 'single', title: 'Which of the training evenings during the week suits you best, all things considered?', choices: ['Monday', 'Wednesday', 'A very long choice that has to wrap on a narrow screen'] },
+    { id: 'b', kind: 'scale', title: 'How was the season?', min: 0, max: 10, lowLabel: 'Poor', highLabel: 'Great' },
+    { id: 'c', kind: 'grid', title: 'Facilities', rows: ['Pitch', 'Changing rooms'], choices: ['Good', 'Fair', 'Poor'] },
+  ] }] } })
+  await a.call('PUT', `/forms/${f.id}/settings`, { state: 'open', audience: 'anyone' })
+  await a.dispose()
+  await w.part('forms', async () => { await page.goto('/forms'); await page.waitForTimeout(600); await w.step('forms') })
+  await w.part('forms-questions', async () => {
+    await page.goto(`/forms/${f.id}`)
+    await page.getByRole('button', { name: /^Edit question: Which/ }).click()
+    await page.waitForTimeout(500)
+    await w.step('forms-questions')
+  })
+  await w.part('forms-answers', async () => { await page.goto(`/forms/${f.id}/answers`); await page.waitForTimeout(600); await w.step('forms-answers') })
+  await w.part('forms-settings', async () => { await page.goto(`/forms/${f.id}/settings`); await page.waitForTimeout(600); await w.step('forms-settings') })
+  w.done()
+})
+
 test('passwords', async ({ page, baseURL }, info) => {
   const w = new Walk(page, info)
   await start(page, baseURL!, info)

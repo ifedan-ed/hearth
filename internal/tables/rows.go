@@ -448,7 +448,7 @@ func (s *Service) AddRows(ctx context.Context, open Open, data []map[string]any)
 func insertRows(ctx context.Context, q *store.Queries, t store.TblTable, a Access, vals []map[string]any) ([]store.TblRow, []func(), error) {
 	raws, approval := rowsToWrite(t, a, vals)
 	pending := approval != nil
-	made, err := q.CreateRows(ctx, store.CreateRowsParams{TableID: t.ID, Data: raws, Approval: approval, CreatedBy: &a.Actor.ID})
+	made, err := q.CreateRows(ctx, store.CreateRowsParams{TableID: t.ID, Data: raws, Approval: approval, CreatedBy: a.Actor.ref()})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -562,7 +562,7 @@ func (s *Service) ChangeRows(ctx context.Context, open Open, changes []RowChange
 				approval = &p
 			}
 			next, err := q.UpdateRow(ctx, store.UpdateRowParams{ID: r.ID, TableID: t.ID, Data: raw, Approval: approval, ApprovedValues: approved,
-				ModifiedBy: &a.Actor.ID})
+				ModifiedBy: a.Actor.ref()})
 			if err != nil {
 				return err
 			}

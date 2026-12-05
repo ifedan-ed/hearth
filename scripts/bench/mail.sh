@@ -29,9 +29,7 @@ down)
   if [ -f "$dir/env" ]; then
     # shellcheck disable=SC1091
     . "$dir/env"
-    # A list (the server and its PostgreSQL at least): split on purpose.
-    # shellcheck disable=SC2086
-    docker rm -f $MAIL_TEST_CONTAINER >/dev/null 2>&1 || true
+    docker rm -f "$MAIL_TEST_CONTAINER" >/dev/null 2>&1 || true
     rm -rf "$MAIL_TEST_DIR"
   fi
   rm -rf "$dir"

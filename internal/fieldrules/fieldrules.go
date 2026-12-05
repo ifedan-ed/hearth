@@ -154,6 +154,12 @@ var patternFlavour = regexp.MustCompile(`\(\?[^:]|\\[pPAzQ]|\[:`)
 
 // checkPattern refuses a pattern that is empty, too long, does not
 // compile in Go, or would be read otherwise by JavaScript.
+// CheckPattern refuses a pattern that is empty, too long, written in
+// syntax only one of JavaScript and Go reads, or that Go cannot compile:
+// for a form's short answers too (internal/forms), whose pattern is
+// checked in the browser and on the server alike.
+func CheckPattern(p string) error { return checkPattern(p) }
+
 func checkPattern(p string) error {
 	if strings.TrimSpace(p) == "" {
 		return ruleBad("The pattern is empty")

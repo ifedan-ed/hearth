@@ -112,21 +112,6 @@ h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:0;color:#616161}
 <body><main><h1>This link has expired</h1><p>Open Hearth and tap Add again.</p></main></body></html>
 `
 
-// davProfileNotSigned is what Safari shows when the signer is set up but
-// did not sign the profile (it refused it or did not answer): the reason
-// is in Hearth's log for the admins, not on the page.
-var davProfileNotSigned = strings.Replace(strings.Replace(davProfileExpired,
-	"<title>Link expired</title>", "<title>Not signed</title>", 1),
-	"<h1>This link has expired</h1><p>Open Hearth and tap Add again.</p>",
-	"<h1>The profile could not be signed</h1><p>Ask your administrator, then tap Add again.</p>", 1)
-
-// davProfileNotSignedPage answers a download whose profile the signer did
-// not sign.
-func davProfileNotSignedPage() *davProfileDownloadOutput {
-	return &davProfileDownloadOutput{Status: http.StatusBadGateway, ContentType: "text/html; charset=utf-8",
-		CSP: "default-src 'none'; style-src 'unsafe-inline'", CacheControl: "no-store", Body: []byte(davProfileNotSigned)}
-}
-
 // davProfileExpiredPage answers a link that opens nothing.
 func davProfileExpiredPage() *davProfileDownloadOutput {
 	return &davProfileDownloadOutput{Status: http.StatusNotFound, ContentType: "text/html; charset=utf-8",
@@ -220,9 +205,7 @@ func (s *Server) registerDavAccounts() {
 		Description: "A good token answers the profile (application/x-apple-aspen-config, an attachment, never cached) and is spent. " +
 			"A token that is unknown, used or expired, or whose app password was revoked, answers 404 with a short page for the browser " +
 			"(This link has expired) and no detail. " +
-			"Signed (CMS signed-data, the same media type) when the profile signer signs now (Administration, Profile signing); unsigned when no signer " +
-			"is set up or it signs nothing now. When the signer refuses the profile or does not answer, 502 with a short page (The profile could not be signed), " +
-			"the link spent and its app password revoked; it is never served unsigned then.",
+			"Signed (CMS signed-data, the same media type) when the profile signer signs now (Administration, Profile signing); unsigned otherwise.",
 		Responses: map[string]*huma.Response{"200": {Description: "The profile", Content: map[string]*huma.MediaType{mobileconfig.MediaType: {}}}}}, Public,
 		func(ctx context.Context, in *davProfileDownloadInput) (*davProfileDownloadOutput, error) {
 			var ap auth.AppPassword
@@ -268,21 +251,8 @@ func (s *Server) registerDavAccounts() {
 			if err != nil {
 				return nil, err
 			}
-			signed, err := s.signProfile(ctx, body)
-			if err != nil {
-				// The token is spent and the profile is not handed out: the
-				// app password it was made for (and the mailbox passwords
-				// tied to it, by the sweep) would only linger unused, so it
-				// goes now. The person taps Add again once the signer is
-				// fixed.
-				if rerr := s.auth.RevokeAppPassword(ctx, u.ID, p.AppPasswordID); rerr != nil && !errors.Is(rerr, fault.NotFound) {
-					s.log.ErrorContext(ctx, "dav profile: revoking the unsigned profile's app password", "err", rerr)
-				}
-				s.mailprov.Kick(ctx)
-				return davProfileNotSignedPage(), nil
-			}
 			return &davProfileDownloadOutput{Status: http.StatusOK, ContentType: mobileconfig.MediaType, ContentDisposition: `attachment; filename="` + davProfileFile + `"`,
-				CacheControl: "no-store", Body: signed}, nil
+				CacheControl: "no-store", Body: s.signProfile(ctx, body)}, nil
 		})
 
 	register(s, huma.Operation{OperationID: "native-dav-account", Method: http.MethodGet, Path: "/native/dav-accounts/{id}", Tags: tags,

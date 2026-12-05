@@ -208,6 +208,11 @@ func (s *Server) apps(ctx context.Context, u *users.User) []App {
 			out = append(out, App{ID: "tables", Name: "Tables", Path: "/tables"})
 		}
 	}
+	// Forms: members (a guest answers forms, through their links, but
+	// makes none).
+	if s.forms != nil && u.Kind != users.KindGuest {
+		out = append(out, App{ID: "forms", Name: "Forms", Path: "/forms"})
+	}
 	// The PDF tools, with Signing inside them, need the PDF engine.
 	if s.pdf.Enabled() {
 		out = append(out, App{ID: "pdf", Name: "PDF", Path: "/pdf"})

@@ -35,19 +35,17 @@ import (
 // stops working within the mail server's five-minute memory of a yes, and
 // 1,000 IMAP sign-ins are timed.
 //
-// Like TestMailChannelEndToEnd it runs whenever the mail server is a
-// Hearth Mail build (MAIL_TEST_HEARTH_MAIL; the default image,
-// scripts/mail-image, has the channel and the credential check), with
-// scripts/test.sh pointing the server at MAIL_TEST_HEARTH_URL and
-// MAIL_TEST_HEARTH_KEY. Against another JMAP server or none it is skipped
-// and says so; with a Hearth Mail build that cannot ask Hearth it fails
-// at the first sign-in, never passes.
+// Like TestMailChannelEndToEnd it needs a Hearth Mail build with the
+// channel and the credential check (MAIL_TEST_IMAGE; scripts/test.sh
+// points the server at MAIL_TEST_HEARTH_URL and MAIL_TEST_HEARTH_KEY).
+// Without MAIL_TEST_IMAGE it is skipped and says so; with an image that
+// cannot ask Hearth it fails at the first sign-in, never passes.
 //
 // It takes about five minutes: the revoked password is tried until the
 // mail server's remembered yes runs out, which is the point of the check.
 func TestMailAppPasswordEndToEnd(t *testing.T) {
-	if os.Getenv("MAIL_TEST_HEARTH_MAIL") == "" {
-		t.Skip("MAIL_TEST_HEARTH_MAIL not set: sign-in with Hearth app passwords needs a Hearth Mail build (scripts/test.sh with the default image, scripts/mail-image)")
+	if os.Getenv("MAIL_TEST_IMAGE") == "" {
+		t.Skip("MAIL_TEST_IMAGE not set: sign-in with Hearth app passwords needs a Hearth Mail build with the credential check (MAIL_TEST_IMAGE=hearth-mail:<tag> scripts/test.sh)")
 	}
 	base, mailboxes := mailTestEnv(t)
 	hearthURL, keyFile := os.Getenv("MAIL_TEST_HEARTH_URL"), os.Getenv("MAIL_TEST_HEARTH_KEY")

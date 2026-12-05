@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,7 +17,6 @@ import (
 	"hearth/internal/config"
 	"hearth/internal/db"
 	"hearth/internal/httpapi"
-	"hearth/internal/linger"
 	"hearth/internal/observe"
 	"hearth/internal/scratch"
 	"hearth/internal/stopping"
@@ -155,18 +153,13 @@ func serve() error {
 		// are bounded by their own contexts instead.
 		ErrorLog: slog.NewLogLogger(a.Log.Handler(), slog.LevelWarn),
 	}
-	ln, err := listen(cfg.Listen)
-	if err != nil {
-		return err
-	}
 	errc := make(chan error, 2)
-	go func() { errc <- srv.Serve(ln) }()
+	go func() { errc <- srv.ListenAndServe() }()
 	// Hearth Mail's channel on its own listener (internal/mailchannel):
 	// never on the public one, so publishing Hearth cannot publish it.
 	// Short timeouts: its requests are small questions on a private
 	// network.
 	var internal *http.Server
-	var internalLn *linger.Listener
 	if ch := a.MailChannelHandler(); ch != nil && role.Web() {
 		internal = &http.Server{
 			Addr: cfg.MailChannel.Listen, Handler: ch,
@@ -174,10 +167,7 @@ func serve() error {
 			MaxHeaderBytes: 64 << 10,
 			ErrorLog:       slog.NewLogLogger(a.Log.Handler(), slog.LevelWarn),
 		}
-		if internalLn, err = listen(cfg.MailChannel.Listen); err != nil {
-			return err
-		}
-		go func() { errc <- internal.Serve(internalLn) }()
+		go func() { errc <- internal.ListenAndServe() }()
 		a.Log.Info("mail channel started", "listen", cfg.MailChannel.Listen)
 	}
 	a.Log.Info("hearth started", "role", string(role), "listen", cfg.Listen, "public", cfg.Origin(), "release", observe.Release())
@@ -200,10 +190,6 @@ func serve() error {
 			_ = internal.Close()
 		}
 	}
-	// The connections just closed still have their last bytes on the way
-	// to slow readers; they get until here plus connLinger to arrive,
-	// alongside the steps below (see the Wait at the end).
-	lingerUntil := time.Now().Add(connLinger)
 	// Then the steps internal/stopping names, one after another, each up
 	// to its bound (stopping.AfterGrace in all; the deployment's stop
 	// timeout allows for it: stopping.Budget). The mail followers sign
@@ -220,45 +206,12 @@ func serve() error {
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			a.Log.Warn("requests still running at the end of the grace period were cut")
-			err = srv.Close()
+			return srv.Close()
 		}
+		return err
 	}
-	// Last: the process (and with it, in a container, its network) ends
-	// only once every reader has the end of its response (internal/linger).
-	if cut := ln.Wait(lingerUntil); cut > 0 {
-		a.Log.Warn("connections closed before their readers had the last bytes", "count", cut)
-	}
-	if internalLn != nil {
-		internalLn.Wait(lingerUntil)
-	}
-	if err == nil {
-		a.Log.Info("hearth stopped cleanly")
-	}
-	return err
-}
-
-// connLinger bounds how long a stopping process waits for readers to
-// take the bytes still queued for them when their responses ended
-// (internal/linger): what is in the socket's send buffer (tcp_wmem's
-// maximum, 4 MB by default) and in a proxy in between. 20 s covers a
-// reader of 200 KB/s for a full 4 MB buffer; a slower one loses no more
-// than it would have without the wait. The wait starts when Shutdown
-// returns and runs beside internal/stopping's steps after it, so as long
-// as it is no longer than the shortest role's steps
-// (stopping.ShortestAfterGrace, 26 s; TestConnLingerWithinStopBudget),
-// the longest stop is unchanged and so are the stop timeouts sized for
-// it (Compose's stop_grace_period, the chart's
-// terminationGracePeriodSeconds).
-const connLinger = 20 * time.Second
-
-// listen opens a listener for an HTTP server whose closed connections
-// wait for their readers (internal/linger), each for at most connLinger.
-func listen(addr string) (*linger.Listener, error) {
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return nil, err
-	}
-	return linger.Wrap(ln, connLinger), nil
+	a.Log.Info("hearth stopped cleanly")
+	return nil
 }
 
 // startWeb starts what only a process serving people runs (see serve) and

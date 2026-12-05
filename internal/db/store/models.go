@@ -59,13 +59,6 @@ type AppPassword struct {
 	Scope      string
 }
 
-type AppPasswordHold struct {
-	ID        int64
-	TokenHash []byte
-	HeldHash  []byte
-	HeldAt    time.Time
-}
-
 type AppReport struct {
 	ID        int64
 	UserID    int64
@@ -728,6 +721,37 @@ type FileVersion struct {
 	AuthorID    *int64
 	Label       string
 	ContentHash []byte
+}
+
+type Form struct {
+	ID            int64
+	TableID       int64
+	Token         string
+	Title         string
+	Description   string
+	Body          []byte
+	State         string
+	Audience      string
+	AnswerScopeID *int64
+	OpensAt       *time.Time
+	ClosesAt      *time.Time
+	MaxAnswers    *int32
+	OneEach       bool
+	AllowEdit     bool
+	NotifyMail    bool
+	Thanks        string
+	FolderID      *int64
+	Version       int32
+	CreatedAt     time.Time
+	ModifiedAt    time.Time
+}
+
+type FormAnswer struct {
+	RowID        int64
+	FormID       int64
+	RespondentID *int64
+	SubmittedAt  time.Time
+	EditedAt     *time.Time
 }
 
 type FsEntry struct {

@@ -633,6 +633,32 @@ func (q *Queries) IndexRow(ctx context.Context, id int64) (IndexRowRow, error) {
 	return i, err
 }
 
+const ownTableTitles = `-- name: OwnTableTitles :many
+SELECT lower(title)::text FROM tbl_tables WHERE owner_id = $1
+`
+
+// A person's own tables' titles, in lower case: a home that makes a
+// table with something of its own (a form) numbers its title past them.
+func (q *Queries) OwnTableTitles(ctx context.Context, ownerID *int64) ([]string, error) {
+	rows, err := q.db.Query(ctx, ownTableTitles, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var column_1 string
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const ownedTables = `-- name: OwnedTables :many
 SELECT id, scope_id FROM tbl_tables WHERE owner_id = $1
 `

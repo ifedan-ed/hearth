@@ -140,7 +140,7 @@ func TestRenameOffer(t *testing.T) {
 		{"first.last", "ada.lovelace", "Ada Lovelace", "Ada Lovelace", "ada", ""},
 		{"first.last", "ada.lovelace2", "Ada Lovelace", "Ada  LOVELACE", "ada", ""},
 		{"flast", "ada.lovelace", "Ada Lovelace", "Ada Lovelace", "ada", ""}, // the pattern changed, the name did not
-		{"first.last", "grace", "Grace", "Grace Example", "gh", "grace.example"},
+		{"first.last", "grace", "Grace", "Grace Example", "gra", "grace.example"},
 		{"username", "ada", "Ada Lovelace", "Ada King", "ada", ""},
 		{"first.last", "ada.lovelace", "", "Ada King", "ada", ""}, // not known what it was made for
 	} {

@@ -1,0 +1,152 @@
+// Forms (internal/forms): forms people fill in on a phone or a computer,
+// signed in or through a link, whose answers are rows of a table. Home
+// is a quiet list of one's forms with New; a form opens on three tabs:
+// Questions (the editor), Answers (the summary, the table) and Settings
+// (who may answer, when, how many).
+//
+// Routes: /forms (Home), /forms/<id> (Questions), /forms/<id>/answers,
+// /forms/<id>/settings, and /forms/answer/<token>: the fill page's way
+// through sign-in (a form for signed-in people sends a stranger here; the
+// web app signs them in, then this goes back to the fill page).
+import { useEffect, useState } from 'react'
+import type { ScreenProps } from '../../shell/modules'
+import { useData } from '../../lib/data'
+import { match, navigate } from '../../lib/router'
+import { useUsable } from '../../lib/usable'
+import { Icon } from '../../ui/icons'
+import { AppFrame } from '../../ui/layout'
+import { Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../../ui/ui'
+import { Answers } from './Answers'
+import { Editor } from './Editor'
+import { fapi, formHref, type Brief, type Form } from './fapi'
+import { FormSettings } from './Settings'
+import './forms.css'
+
+export default function Forms({ path }: ScreenProps) {
+  const answer = match('/forms/answer/:token', path)
+  const route = match('/forms/:id', path) ?? match('/forms/:id/:tab', path)
+  if (answer) return <BackToForm token={answer.token} />
+  if (route && /^\d+$/.test(route.id)) {
+    const tab = route.tab === 'answers' || route.tab === 'settings' ? route.tab : 'questions'
+    return <AppFrame className="forms-frame"><FormPage id={Number(route.id)} tab={tab} /></AppFrame>
+  }
+  return <AppFrame className="forms-frame"><Home /></AppFrame>
+}
+
+// BackToForm: signed in now (the web app showed sign-in at this address
+// first), back to the form's own page.
+function BackToForm({ token }: { token: string }) {
+  useEffect(() => {
+    if (/^[A-Za-z0-9]{16,64}$/.test(token)) location.replace(`/p/f/${token}`)
+  }, [token])
+  return <Loading />
+}
+
+const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+const count = new Intl.NumberFormat()
+
+// stateOf is a form's state in a word, as its badge shows it.
+function stateOf(f: Pick<Brief, 'state' | 'taking'>): { label: string; tone: 'neutral' | 'ok' | 'warn' } {
+  if (f.taking) return { label: 'Open', tone: 'ok' }
+  if (f.state === 'draft') return { label: 'Draft', tone: 'neutral' }
+  if (f.state === 'open') return { label: 'Scheduled', tone: 'warn' }
+  return { label: 'Closed', tone: 'neutral' }
+}
+
+// Home lists one's forms, newest change first.
+function Home() {
+  const { data, error } = useData(() => fapi.list())
+  useUsable(data !== null || !!error)
+  const [making, setMaking] = useState(false)
+  return (
+    <Page title="Forms" action={<Button kind="primary" icon="plus" onClick={() => setMaking(true)}>New</Button>}>
+      {error ? <ErrorText error={error} /> : !data ? <Loading /> : data.length === 0 ? <Empty icon="forms" text="No forms" /> : (
+        <ul className="forms-list" aria-label="Forms">
+          {data.map((f) => {
+            const st = stateOf(f)
+            return (
+              <li key={f.id}>
+                <a className="forms-item" href={formHref(f.id)} onClick={(e) => { e.preventDefault(); navigate(formHref(f.id)) }}>
+                  <span className="forms-icon" aria-hidden><Icon name="forms" /></span>
+                  <span className="forms-name">{f.title}</span>
+                  <Badge tone={st.tone}>{st.label}</Badge>
+                  <span className="forms-meta muted">{count.format(f.answers)} {f.answers === 1 ? 'answer' : 'answers'}</span>
+                  <span className="forms-meta forms-when muted">{when.format(new Date(f.modifiedAt))}</span>
+                </a>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <NewForm open={making} onClose={() => setMaking(false)} />
+    </Page>
+  )
+}
+
+function NewForm({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [title, setTitle] = useState('')
+  const make = useAction(async () => {
+    const f = await fapi.create(title)
+    navigate(formHref(f.id))
+  })
+  return (
+    <Dialog open={open} title="New form" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void make.run() }}>
+        <Field label="Name" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+        <ErrorText error={make.error} />
+        <div className="actions"><Button kind="primary" type="submit" busy={make.busy}>Create</Button></div>
+      </form>
+    </Dialog>
+  )
+}
+
+type Tab = 'questions' | 'answers' | 'settings'
+
+// FormPage is one form: its bar (back, the title, Preview, Copy link,
+// Open or Close) and the three tabs.
+function FormPage({ id, tab }: { id: number; tab: Tab }) {
+  const { data: form, error, setData } = useData(() => fapi.get(id), [id])
+  useUsable(form !== null || !!error)
+  const full = form?.level === 'full'
+  const toggle = useAction(async () => {
+    if (!form) return
+    const open = !form.taking
+    const next = await fapi.settings(id, { ...form.settings, state: open ? 'open' : 'closed', opensAt: open ? undefined : form.settings.opensAt })
+    setData(next)
+    toast(next.taking ? 'Taking answers' : 'Closed')
+  })
+  if (error) return <Page title="Form"><ErrorText error={error} /></Page>
+  if (!form) return <Page title="Form"><Loading /></Page>
+  const copy = async () => {
+    await navigator.clipboard?.writeText(form.address).catch(() => {})
+    toast('Link copied')
+  }
+  const tabs: { id: Tab; label: string }[] = [
+    { id: 'questions', label: 'Questions' }, { id: 'answers', label: `Answers (${count.format(form.answers)})` }, { id: 'settings', label: 'Settings' },
+  ]
+  const st = stateOf({ state: form.settings.state, taking: form.taking })
+  return (
+    <Page title={form.title} back={<IconButton icon="back" label="Forms" onClick={() => navigate('/forms')} />}
+      action={
+        <>
+          <Badge tone={st.tone}>{st.label}</Badge>
+          <a className="btn btn-ghost forms-bar-wide" href={form.address} target="_blank" rel="noopener"><Icon name="eye" size={18} /><span>Preview</span></a>
+          <IconButton icon="link" label="Copy link" onClick={() => void copy()} />
+          {full && <Button kind={form.taking ? 'secondary' : 'primary'} busy={toggle.busy} onClick={() => void toggle.run()}>{form.taking ? 'Close' : 'Open'}</Button>}
+        </>
+      }>
+      <nav className="tabs forms-tabs" aria-label="Form">
+        {tabs.map((t) => (
+          <a key={t.id} href={formHref(id, t.id)} className={t.id === tab ? 'active' : ''} aria-current={t.id === tab ? 'page' : undefined}
+            onClick={(e) => { e.preventDefault(); navigate(formHref(id, t.id), true) }}>{t.label}</a>
+        ))}
+      </nav>
+      <ErrorText error={toggle.error} />
+      {tab === 'questions' && <Editor form={form} onSaved={setData} />}
+      {tab === 'answers' && <Answers form={form} />}
+      {tab === 'settings' && <FormSettings form={form} onSaved={setData} />}
+    </Page>
+  )
+}
+
+export type FormProps = { form: Form; onSaved: (f: Form) => void }

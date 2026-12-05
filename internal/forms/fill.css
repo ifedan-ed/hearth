@@ -1,0 +1,81 @@
+/* A form's fill page (internal/forms public.go): inlined into the page
+   (one request, nothing render-blocking), so it stays small. The colours
+   of Hearth's other public pages, light and dark; solid surfaces with an
+   edge; one column at most 680 px; 44 px targets; 16 px fields (iOS
+   zooms into smaller ones); nothing hover-only. */
+:root {
+  --bg: #f7f5f2; --surface: #fff; --surface-2: #f1ede7; --border: #d9d2c8; --text: #1f1b16; --muted: #645c52;
+  --accent: #c2410c; --accent-hover: #a8380a; --accent-text: #fff; --ok: #15803d; --bad: #b91c1c; --radius: 10px;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #171411; --surface: #211d19; --surface-2: #2a2520; --border: #463e35; --text: #f1ece5; --muted: #b3a99c;
+    --accent: #ea7a3f; --accent-hover: #f08b55; --accent-text: #1b120c; --ok: #4ade80; --bad: #f87171; }
+}
+* { box-sizing: border-box; }
+/* The script hides Back, Next and Send by the attribute; the buttons'
+   own display must not show them again. */
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 680px; margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(48px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+a { color: var(--accent); }
+h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 8px; overflow-wrap: anywhere; }
+@media (max-width: 720px) { h1 { font-size: 1.25rem; } }
+h2 { font-size: 1.125rem; margin: 0 0 4px; overflow-wrap: anywhere; }
+p { margin: 0 0 8px; }
+.muted { color: var(--muted); }
+.desc { white-space: pre-wrap; overflow-wrap: anywhere; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin: 0 0 12px; }
+.intro { border-top: 6px solid var(--accent); }
+.msg { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: var(--radius); padding: 12px 14px; margin: 0 0 12px; }
+.done { border-left: 4px solid var(--ok); }
+.req { color: var(--bad); }
+.offstage { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.q.bad { border-color: var(--bad); }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend, .field { display: grid; gap: 2px; padding: 0; margin: 0 0 10px; }
+.q-title { font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; }
+.help { color: var(--muted); font-size: .9375rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.problem { color: var(--bad); font-weight: 600; margin: 8px 0 0; }
+input[type=text], input[type=email], input[type=tel], input[type=number], input[type=date], input[type=time], input[type=file], textarea, select {
+  font: inherit; font-size: 16px; width: 100%; max-width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); color: var(--text); min-height: 44px;
+}
+input[type=file] { padding: 8px; }
+textarea { min-height: 112px; resize: vertical; }
+[aria-invalid=true] { border-color: var(--bad); }
+input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.choices { display: grid; gap: 4px; }
+.choice { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 8px; border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
+.choice:has(input:checked) { background: var(--surface-2); }
+.choice input, .cell input, .step input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
+.scale { display: grid; gap: 8px; }
+.steps { display: flex; flex-wrap: wrap; gap: 6px; }
+.step { position: relative; }
+.step input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.step span { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-variant-numeric: tabular-nums; }
+.step input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+.step input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.end { color: var(--muted); font-size: .9375rem; }
+.grid-wrap { overflow-x: auto; margin: 0 -4px; }
+.grid { border-collapse: collapse; width: 100%; min-width: max-content; }
+.grid th, .grid td { padding: 4px; text-align: center; font-weight: 400; }
+.grid thead th { font-size: .9375rem; color: var(--muted); vertical-align: bottom; }
+.grid tbody th { text-align: left; font-weight: 600; max-width: 40vw; overflow-wrap: anywhere; }
+.grid tbody tr + tr { border-top: 1px solid var(--border); }
+.cell { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; cursor: pointer; }
+button, .button {
+  font: inherit; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 20px;
+  border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); text-decoration: none; cursor: pointer;
+}
+.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+.primary:hover { background: var(--accent-hover); }
+.nav, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 16px; }
+.grow { flex: 1; }
+/* Without the script every section shows, with Send at the end; the
+   script shows one section at a time with Back and Next. */
+html:not(.js) .back, html:not(.js) .next { display: none; }
+html:not(.js) .section:not(:last-of-type) .send { display: none; }
+html.js .section[hidden], html.js [data-off] { display: none; }
+.foot { margin-top: 32px; color: var(--muted); font-size: .875rem; }

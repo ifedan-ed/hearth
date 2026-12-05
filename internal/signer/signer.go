@@ -4,8 +4,7 @@
 // configuration profile it made for the native apps (internal/
 // mobileconfig) over an internal network with a shared secret; the signer
 // checks that it is exactly such a profile for this server (CheckProfile:
-// CardDAV and CalDAV accounts on this server, Exchange mail accounts on
-// Hearth Mail, and nothing else) and answers it signed as
+// CardDAV and CalDAV accounts and nothing else) and answers it signed as
 // CMS signed-data, which iOS and macOS show as "Verified" with the
 // certificate's name. A compromised Hearth can therefore neither take the
 // key nor have anything but a contacts or calendar profile for its own
@@ -17,9 +16,7 @@
 // proxy's storage (Source) and read again when it is renewed; or one an
 // admin uploaded (a code-signing certificate, say), kept only in the
 // signer's state folder. With neither usable, nothing is signed and
-// Hearth serves the profile unsigned, as the admins see in Administration.
-// A profile the signer refuses is never served unsigned: Hearth fails
-// that download (httpapi signProfile).
+// Hearth serves the profile unsigned, as before.
 package signer
 
 import (
@@ -44,13 +41,8 @@ import (
 // from the environment).
 type Config struct {
 	// Domain is Hearth's host name: the domain certificate must name it,
-	// and every profile's contacts and calendar accounts must point at it.
+	// and every profile's accounts must point at it.
 	Domain string
-	// MailHost is Hearth Mail's host name (SIGNER_MAIL_HOST): a profile's
-	// mail accounts must point at it. Empty: a profile with a mail account
-	// is refused (Hearth then fails that download; it never serves it
-	// unsigned).
-	MailHost string
 	// Source is where the domain's certificate is read; nil: there is
 	// none (the domain mode then signs nothing).
 	Source Source
@@ -312,7 +304,7 @@ func (s *Signer) RemoveUploaded() error {
 func (s *Signer) Sign(profile []byte) ([]byte, error) {
 	sum := sha256.Sum256(profile)
 	digest := hex.EncodeToString(sum[:])
-	p, err := CheckProfile(profile, Hosts{Domain: s.cfg.Domain, Mail: s.cfg.MailHost})
+	p, err := CheckProfile(profile, s.cfg.Domain)
 	if err != nil {
 		s.cfg.Log.Warn("signing refused", "profile_sha256", digest, "bytes", len(profile), "reason", err.Error())
 		return nil, err

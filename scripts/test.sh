@@ -167,7 +167,7 @@ if [ -z "${NO_MAIL_SERVER:-}" ]; then
   # internal/httpapi tests listen there for their whole run, as a Hearth
   # that knows nobody, and the channel's proofs lend it a real Hearth's
   # channel (TestMailChannelEndToEnd, TestMailAppPasswordEndToEnd; they
-  # run whenever the server is a Hearth Mail build, the default); a
+  # need a Hearth Mail build with the channel: MAIL_TEST_IMAGE); a
   # server without the channel ignores both settings.
   bridge=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
   chport=$(python3 -I -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1], 0)); print(s.getsockname()[1])' "$bridge")
@@ -177,7 +177,7 @@ if [ -z "${NO_MAIL_SERVER:-}" ]; then
   mailenv=$(MAIL_TEST_HEARTH_URL="http://$bridge:$chport" MAIL_TEST_HEARTH_KEY="$chkey" scripts/mail-server.sh) || { echo "test.sh: the mail server did not start (scripts/mail-server.sh); NO_MAIL_SERVER=1 runs without it" >&2; exit 1; }
   eval "$mailenv"
   mailc=$MAIL_TEST_CONTAINER maild=$MAIL_TEST_DIR
-  [ -n "${MAIL_TEST_HEARTH_MAIL:-}" ] || echo "test.sh: note: the mail server is not Hearth Mail ($MAIL_TEST_IMAGE): the channel's proofs (TestMailChannelEndToEnd, TestMailAppPasswordEndToEnd) are skipped" >&2
+  [ -n "${MAIL_TEST_IMAGE:-}" ] || echo "test.sh: note: the mail channel's end-to-end proof (TestMailChannelEndToEnd) is skipped without MAIL_TEST_IMAGE=hearth-mail:<tag> (a Hearth Mail build with the channel)" >&2
 fi
 
 if $keep; then

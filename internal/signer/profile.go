@@ -20,23 +20,16 @@ func (r *Refusal) Error() string { return "profile refused: " + r.Reason }
 
 func refuse(format string, args ...any) error { return &Refusal{Reason: fmt.Sprintf(format, args...)} }
 
-// The payload types the signer signs: an account in Contacts, one in
-// Calendar (which Reminders uses too) and a mail account on Hearth Mail
-// (Exchange ActiveSync, the only kind of mail account Hearth puts in a
-// profile). Anything else (certificates, MDM enrolment, VPN, Wi-Fi,
-// restrictions, web clips, IMAP accounts) is refused.
+// The two payload types the signer signs: an account in Contacts and one
+// in Calendar (which Reminders uses too). Anything else (certificates,
+// MDM enrolment, VPN, Wi-Fi, restrictions, web clips) is refused.
 const (
-	cardDAV  = "com.apple.carddav.account"
-	calDAV   = "com.apple.caldav.account"
-	exchange = "com.apple.eas.account"
+	cardDAV = "com.apple.carddav.account"
+	calDAV  = "com.apple.caldav.account"
 )
 
-// accountPrefix is the prefix of each DAV payload type's own keys.
+// accountPrefix is the prefix of each payload type's own keys.
 var accountPrefix = map[string]string{cardDAV: "CardDAV", calDAV: "CalDAV"}
-
-// maxMail is how many mail accounts one profile may carry: Hearth's own
-// request takes at most 20 mailboxes (httpapi davaccounts.go, maxItems).
-const maxMail = 20
 
 // appleDoctype is the one document type declaration allowed: Apple's own,
 // as plutil and internal/mobileconfig write it.
@@ -46,16 +39,6 @@ const appleDoctype = `DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http:/
 // each payload's dict and their plain values need four.
 const maxDepth = 6
 
-// Hosts are the two servers a profile's accounts may point at.
-type Hosts struct {
-	// Domain is Hearth's host name: CardDAV and CalDAV accounts.
-	Domain string
-	// Mail is Hearth Mail's host name (SIGNER_MAIL_HOST): Exchange mail
-	// accounts. Empty: no mail account is signed, and a profile carrying
-	// one is refused with that reason.
-	Mail string
-}
-
 // Profile is what a checked profile holds that the audit line may name.
 type Profile struct {
 	// Payloads are the payload types, in order.
@@ -63,14 +46,13 @@ type Profile struct {
 }
 
 // CheckProfile reads b as an XML property list and accepts it only if it
-// is a configuration profile of at most api.MaxProfile bytes holding at
-// most one CardDAV account and one CalDAV account for hosts.Domain and up
-// to maxMail Exchange mail accounts for hosts.Mail, all over TLS,
+// is a configuration profile of at most api.MaxProfile bytes holding one
+// CardDAV account, one CalDAV account or both, for domain, over TLS,
 // removable, and nothing else: every key is on an allow list and every
 // value of the kind that key takes. Binary plists, comments, entities,
 // <data>, <date> and <real> values, duplicate keys and other document
 // types are refused before any rule is looked at.
-func CheckProfile(b []byte, hosts Hosts) (Profile, error) {
+func CheckProfile(b []byte, domain string) (Profile, error) {
 	if len(b) == 0 {
 		return Profile{}, refuse("empty")
 	}
@@ -81,27 +63,14 @@ func CheckProfile(b []byte, hosts Hosts) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
-	return checkConfiguration(root, hosts)
+	return checkConfiguration(root, domain)
 }
 
 // ---------------------------------------------------------------- rules --
 
-// payloadRules are the keys every payload has, whatever its type.
-func payloadRules() map[string]rule {
-	return map[string]rule{
-		"PayloadType":         {kind: kindString, required: true},
-		"PayloadVersion":      {kind: kindInteger, required: true, intEquals: 1},
-		"PayloadIdentifier":   {kind: kindString, required: true},
-		"PayloadUUID":         {kind: kindString, required: true},
-		"PayloadDisplayName":  {kind: kindString},
-		"PayloadDescription":  {kind: kindString},
-		"PayloadOrganization": {kind: kindString},
-	}
-}
-
 // checkConfiguration holds the profile's own keys to their rules, then
 // each payload to its type's.
-func checkConfiguration(root *value, hosts Hosts) (Profile, error) {
+func checkConfiguration(root *value, domain string) (Profile, error) {
 	if root.kind != kindDict {
 		return Profile{}, refuse("the top level is not a dictionary")
 	}
@@ -120,16 +89,11 @@ func checkConfiguration(root *value, hosts Hosts) (Profile, error) {
 		return Profile{}, err
 	}
 	content := root.get("PayloadContent")
-	// The count is bounded before any payload is read: two DAV accounts
-	// and maxMail mail accounts at most.
-	if n := len(content.arr); n == 0 || n > len(accountPrefix)+maxMail {
-		return Profile{}, refuse("PayloadContent holds %d payloads (1 to %d)", n, len(accountPrefix)+maxMail)
+	if n := len(content.arr); n == 0 || n > len(accountPrefix) {
+		return Profile{}, refuse("PayloadContent holds %d payloads (1 or %d)", n, len(accountPrefix))
 	}
 	var p Profile
 	seen := map[string]bool{}
-	// addresses are the mail accounts' addresses, lower case: one account
-	// per address, as Hearth writes them.
-	addresses := map[string]bool{}
 	for i, pl := range content.arr {
 		if pl.kind != kindDict {
 			return Profile{}, refuse("payload %d is not a dictionary", i+1)
@@ -138,27 +102,15 @@ func checkConfiguration(root *value, hosts Hosts) (Profile, error) {
 		if t == nil || t.kind != kindString {
 			return Profile{}, refuse("payload %d has no PayloadType", i+1)
 		}
-		if t.str == exchange {
-			addr, err := checkMail(i+1, pl, hosts.Mail)
-			if err != nil {
-				return Profile{}, err
-			}
-			if addresses[addr] {
-				return Profile{}, refuse("payload %d: a second mail account for one address", i+1)
-			}
-			addresses[addr] = true
-			p.Payloads = append(p.Payloads, t.str)
-			continue
-		}
 		prefix, ok := accountPrefix[t.str]
 		if !ok {
-			return Profile{}, refuse("payload type %q is not a contacts, calendar or mail account", clip(t.str))
+			return Profile{}, refuse("payload type %q is not a contacts or calendar account", clip(t.str))
 		}
 		if seen[t.str] {
 			return Profile{}, refuse("payload type %q twice", t.str)
 		}
 		seen[t.str] = true
-		if err := checkAccount(i+1, pl, prefix, hosts.Domain); err != nil {
+		if err := checkAccount(i+1, pl, prefix, domain); err != nil {
 			return Profile{}, err
 		}
 		p.Payloads = append(p.Payloads, t.str)
@@ -170,8 +122,14 @@ func checkConfiguration(root *value, hosts Hosts) (Profile, error) {
 // server must be domain, over TLS, and the principal a path on it.
 func checkAccount(n int, pl *value, prefix, domain string) error {
 	k := func(s string) string { return prefix + s }
-	rules := payloadRules()
-	for key, r := range map[string]rule{
+	rules := map[string]rule{
+		"PayloadType":           {kind: kindString, required: true},
+		"PayloadVersion":        {kind: kindInteger, required: true, intEquals: 1},
+		"PayloadIdentifier":     {kind: kindString, required: true},
+		"PayloadUUID":           {kind: kindString, required: true},
+		"PayloadDisplayName":    {kind: kindString},
+		"PayloadDescription":    {kind: kindString},
+		"PayloadOrganization":   {kind: kindString},
 		k("AccountDescription"): {kind: kindString},
 		k("HostName"):           {kind: kindString, required: true},
 		k("Port"):               {kind: kindInteger},
@@ -179,8 +137,6 @@ func checkAccount(n int, pl *value, prefix, domain string) error {
 		k("Username"):           {kind: kindString, required: true},
 		k("Password"):           {kind: kindString},
 		k("PrincipalURL"):       {kind: kindString},
-	} {
-		rules[key] = r
 	}
 	where := fmt.Sprintf("payload %d", n)
 	if err := checkKeys(where, pl, rules); err != nil {
@@ -198,52 +154,6 @@ func checkAccount(n int, pl *value, prefix, domain string) error {
 	return nil
 }
 
-// checkMail holds one Exchange payload to its keys: the server must be
-// Hearth Mail's (mailHost), over TLS, for one plain address. Only the
-// account keys Hearth writes are allowed: certificates (Certificate,
-// PayloadCertificateUUID), OAuth and S/MIME keys are not, so a signed
-// profile cannot slip a certificate or another sign-in in beside the
-// account. The Enable keys only choose which apps the account feeds, so
-// either value passes. It answers the address in lower case.
-func checkMail(n int, pl *value, mailHost string) (string, error) {
-	where := fmt.Sprintf("payload %d", n)
-	if mailHost == "" {
-		// Said before any key is read, so the reason is the setting, not
-		// whatever the payload holds.
-		return "", refuse("%s is a mail account and the signer has no mail server set (SIGNER_MAIL_HOST)", where)
-	}
-	rules := payloadRules()
-	for key, r := range map[string]rule{
-		"EmailAddress":    {kind: kindString, required: true},
-		"Host":            {kind: kindString, required: true},
-		"SSL":             {kind: kindBool, required: true, boolEquals: true},
-		"UserName":        {kind: kindString, required: true},
-		"Password":        {kind: kindString},
-		"EnableMail":      {kind: kindBool, anyBool: true},
-		"EnableContacts":  {kind: kindBool, anyBool: true},
-		"EnableCalendars": {kind: kindBool, anyBool: true},
-		"EnableReminders": {kind: kindBool, anyBool: true},
-		"EnableNotes":     {kind: kindBool, anyBool: true},
-	} {
-		rules[key] = r
-	}
-	if err := checkKeys(where, pl, rules); err != nil {
-		return "", err
-	}
-	if host := pl.get("Host").str; !strings.EqualFold(host, mailHost) {
-		return "", refuse("%s names a mail server other than this one", where)
-	}
-	addr := pl.get("EmailAddress").str
-	local, domain, ok := strings.Cut(addr, "@")
-	if !ok || local == "" || domain == "" || strings.ContainsAny(addr, " \t\r\n<>,;") || strings.Contains(domain, "@") {
-		return "", refuse("%s: EmailAddress is not one address", where)
-	}
-	if pl.get("UserName").str == "" {
-		return "", refuse("%s: UserName is empty", where)
-	}
-	return strings.ToLower(addr), nil
-}
-
 // rule is what one key may hold.
 type rule struct {
 	kind     kind
@@ -252,10 +162,8 @@ type rule struct {
 	equals string
 	// intEquals, when not 0, is the one integer the key may hold.
 	intEquals int64
-	// boolEquals is the one value a boolean key may hold, unless anyBool.
+	// boolEquals is the one value a boolean key may hold.
 	boolEquals bool
-	// anyBool lets a boolean key hold either value.
-	anyBool bool
 }
 
 // checkKeys refuses a key not in rules, a value of another kind or
@@ -275,7 +183,7 @@ func checkKeys(where string, d *value, rules map[string]rule) error {
 			return refuse("%s: %s is not %q", where, e.key, r.equals)
 		case r.intEquals != 0 && v.int != r.intEquals:
 			return refuse("%s: %s is not %d", where, e.key, r.intEquals)
-		case r.kind == kindBool && !r.anyBool && v.b != r.boolEquals:
+		case r.kind == kindBool && v.b != r.boolEquals:
 			return refuse("%s: %s must be %t", where, e.key, r.boolEquals)
 		}
 	}

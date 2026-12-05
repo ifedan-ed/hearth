@@ -3,7 +3,6 @@ package httpapi_test
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,12 +16,7 @@ type rang struct {
 	got []string
 }
 
-// Call records one push with its people sorted: they are a set (Talk
-// reads a room's members with no order, TalkMemberIDs, and push queues
-// one job per person, push.Service.Call), so the order they come in
-// says nothing and must not decide the test.
 func (r *rang) Call(users []int64, c push.Call) {
-	users = slices.Sorted(slices.Values(users))
 	raw, _ := json.Marshal(c)
 	r.mu.Lock()
 	defer r.mu.Unlock()

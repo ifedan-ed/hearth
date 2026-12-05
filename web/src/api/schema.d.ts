@@ -5508,6 +5508,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/forms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One's forms: those over the tables one may edit */
+        get: operations["forms"];
+        put?: never;
+        /** Make a form with its answers' table (members) */
+        post: operations["form-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/forms/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A form with its questions and settings (Can edit its table) */
+        get: operations["form"];
+        /** Save a form's title, description and questions over the version read */
+        put: operations["form-save"];
+        post?: never;
+        /** Delete a form; its table and answers stay (Can manage) */
+        delete: operations["form-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/forms/{id}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who may answer a form for chosen people (Can manage) */
+        get: operations["form-people"];
+        /** Choose who may answer (Can manage) */
+        put: operations["form-people-set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/forms/{id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** How a form takes answers (Can manage) */
+        put: operations["form-settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/forms/{id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A form's answers in figures, per question */
+        get: operations["form-summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/home": {
         parameters: {
             query?: never;
@@ -17280,6 +17369,19 @@ export interface components {
             intro?: string;
             thanks?: string;
         };
+        "Form-createRequest": {
+            title: string;
+        };
+        FormPeople: {
+            grants: components["schemas"]["Grant"][];
+        };
+        FormSave: {
+            body: components["schemas"]["FormsBody"];
+            description?: string;
+            title: string;
+            /** Format: int32 */
+            version: number;
+        };
         FormView: {
             canAdd: boolean;
             columns: components["schemas"]["Column"][];
@@ -17289,6 +17391,136 @@ export interface components {
                     [key: string]: string;
                 };
             };
+        };
+        FormsBody: {
+            sections: components["schemas"]["FormsSection"][];
+        };
+        FormsBrief: {
+            /** Format: int64 */
+            answers: number;
+            /** @enum {string} */
+            audience: "anyone" | "signed_in" | "people";
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            modifiedAt: string;
+            /** @enum {string} */
+            state: "draft" | "open" | "closed";
+            /** Format: int64 */
+            tableId: number;
+            taking: boolean;
+            title: string;
+        };
+        FormsCondition: {
+            /** @enum {string} */
+            op: "is" | "not" | "contains" | "answered" | "empty" | "gt" | "lt";
+            question: string;
+            value?: string;
+        };
+        FormsCount: {
+            /** Format: int64 */
+            n: number;
+            value: string;
+        };
+        FormsForm: {
+            address: string;
+            /** Format: int64 */
+            answers: number;
+            body: components["schemas"]["FormsBody"];
+            description: string;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            level: "read" | "edit" | "full";
+            /** Format: date-time */
+            modifiedAt: string;
+            settings: components["schemas"]["FormsSettings"];
+            /** Format: int64 */
+            tableId: number;
+            taking: boolean;
+            title: string;
+            /** Format: int32 */
+            version: number;
+        };
+        FormsList: {
+            forms: components["schemas"]["FormsBrief"][];
+        };
+        FormsQuestion: {
+            choices?: string[];
+            columns?: number[];
+            help?: string;
+            highLabel?: string;
+            id: string;
+            /** @enum {string} */
+            kind: "short" | "long" | "number" | "email" | "phone" | "date" | "time" | "single" | "multiple" | "dropdown" | "scale" | "rating" | "grid" | "file";
+            lowLabel?: string;
+            /** Format: double */
+            max?: number;
+            /** Format: int64 */
+            maxMb?: number;
+            message?: string;
+            /** Format: double */
+            min?: number;
+            multiple?: boolean;
+            pattern?: string;
+            required?: boolean;
+            rows?: string[];
+            showIf?: components["schemas"]["FormsRule"];
+            title: string;
+            types?: string[];
+        };
+        FormsQuestionSum: {
+            /** Format: int64 */
+            answered: number;
+            counts?: components["schemas"]["FormsCount"][];
+            id: string;
+            kind: string;
+            latest?: string[];
+            /** Format: double */
+            least?: number;
+            /** Format: double */
+            mean?: number;
+            /** Format: double */
+            most?: number;
+            rows?: components["schemas"]["FormsRowSum"][];
+            title: string;
+        };
+        FormsRowSum: {
+            counts: components["schemas"]["FormsCount"][];
+            row: string;
+        };
+        FormsRule: {
+            conditions: components["schemas"]["FormsCondition"][];
+            /** @enum {string} */
+            match: "all" | "any";
+        };
+        FormsSection: {
+            description?: string;
+            id: string;
+            questions: components["schemas"]["FormsQuestion"][];
+            showIf?: components["schemas"]["FormsRule"];
+            title?: string;
+        };
+        FormsSettings: {
+            allowEdit?: boolean;
+            /** @enum {string} */
+            audience: "anyone" | "signed_in" | "people";
+            /** Format: date-time */
+            closesAt?: string;
+            /** Format: int64 */
+            maxAnswers?: number;
+            notifyMail?: boolean;
+            oneEach?: boolean;
+            /** Format: date-time */
+            opensAt?: string;
+            /** @enum {string} */
+            state: "draft" | "open" | "closed";
+            thanks?: string;
+        };
+        FormsSummary: {
+            /** Format: int64 */
+            answers: number;
+            questions: components["schemas"]["FormsQuestionSum"][];
         };
         Found: {
             /** Format: int64 */
@@ -37017,6 +37249,295 @@ export interface operations {
                 };
                 content: {
                     "application/zip": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    forms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormsList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "form-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Form-createRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormsForm"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    form: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormsForm"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "form-save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormSave"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormsForm"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "form-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "form-people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormPeople"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "form-people-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormPeople"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormPeople"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "form-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FormsSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormsForm"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "form-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormsSummary"];
                 };
             };
             /** @description Error */

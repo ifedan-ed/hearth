@@ -359,6 +359,13 @@ How it fits together ([architecture](docs/architecture.md)):
   a grid that types like a spreadsheet, views with filters, sorts,
   grouping and a summary row, choices in colours; a space's lists are
   tables too. See "Tables" below.
+- Forms, as Google Forms and Microsoft Forms: questions of fourteen kinds
+  in sections, rules that show a question or section only for some
+  answers, required answers, lengths, ranges and patterns, file uploads
+  into the owner's Files; answered through a link by anyone, by people
+  signed in, or by people chosen, with dates, a most answers, one answer
+  each and changing one's answer; each answer a row of a table, summed up
+  with charts and told to the owner. See "Forms" below.
 - Office: Word, Excel, PowerPoint and OpenDocument files open in the
   browser, full screen inside Hearth, with co-editing, a version kept on
   every save, shares and public links honoured, and new documents,
@@ -521,6 +528,39 @@ internal/tables and [docs/plans/phase-8a.md](docs/plans/phase-8a.md).
   a CSV to fix and import again. Separators, Excel's Windows encoding,
   decimal commas, thousands, day- or month-first dates are read as
   written. Up to 200,000 rows and 500 columns.
+
+
+## Forms
+
+Forms are made by members and answered on the form's own page, signed
+in or not. Each form owns a table of its maker's: every question is a
+column, every answer a row, so the answers are filtered, sorted and
+exported in Tables. How it is built: internal/forms and
+[docs/plans/phase-8a.md](docs/plans/phase-8a.md), section 4.
+
+- Home lists one's forms (and those whose tables are shared with one to
+  edit), with their state and answers; New makes one.
+- Questions: short answer, paragraph, number, email, phone, date, time,
+  one choice, several choices, dropdown, linear scale, rating, choice
+  grid and file upload, with help text, required, lengths, ranges, how
+  many choices and a pattern with its message. Sections are pages of the
+  form. A question or section can be shown only when earlier answers say
+  so (all or any of several conditions). Changes save by themselves.
+- Who can answer: anyone with the link (a public link, under the sharing
+  policy, with the one per-link limit), people signed in, or people and
+  teams chosen; opens and closes at a time, the most answers, one answer
+  each and changing one's answer for signed-in people. The address stays
+  the same whoever may answer.
+- The fill page is the server's own page, phone first and accessible:
+  one section at a time, questions asked by the rules as the person
+  answers, what is wrong said under the question before sending; it
+  works without its script too. Uploads go into the owner's Files, in
+  Forms/<the form's name>, at most 50 MB a file.
+- Answers: a summary per question with bars, averages and the latest
+  texts; the answers' table in Tables; CSV and Excel. The owner is told
+  of each answer under the bell, and by email when the form says so.
+- Who may manage a form is who may manage its table (shared from
+  Tables); changes to who may answer are in the audit log.
 
 ## Mail
 
@@ -2580,9 +2620,8 @@ server address alone, with your username and an app password:
 A small service of its own, hearth-signer (cmd/hearth-signer), holds the
 signing key; Hearth never does. Hearth sends it each profile over an
 internal network with a shared secret, and it signs only a profile that
-sets up Contacts and Calendar accounts for this server and Exchange mail
-accounts on Hearth Mail, over TLS: nothing else (no certificates, device
-management, VPN, Wi-Fi or restrictions),
+sets up Contacts and Calendar accounts for this server over TLS: nothing
+else (no certificates, device management, VPN, Wi-Fi or restrictions),
 at most 64 KB, a few a second at most, each signing a line in its log.
 
 Which certificate signs is chosen in Administration, Profile signing:
@@ -2599,15 +2638,10 @@ Which certificate signs is chosen in Administration, Profile signing:
 - Unsigned: as without a signer.
 
 When the chosen certificate cannot sign (no public certificate, as on a
-home network with a self-signed one; expired; another name), when
-Unsigned is chosen, or when there is no signer, the profile goes out
-unsigned and installs the same accounts; iOS then shows Unsigned on its
-install screen, and the app says nothing more about it.
-
-When a signer is set up but refuses the profile or does not answer, the
-download fails: Safari shows "The profile could not be signed", the
-link's app password is revoked, and Hearth's log says why. The profile
-is never served unsigned in that case.
+home network with a self-signed one; expired; another name) or there is
+no signer, the profile goes out unsigned, as before, and installs the same
+accounts; iOS then shows Unsigned on its install screen, and the app says
+nothing more about it.
 
 Running the signer (deploy/docker-compose.yml, service hearth-signer, as
 an example): build it with `docker build -f deploy/signer/Dockerfile .`,
@@ -2617,8 +2651,7 @@ certificate:
 
 | Setting | Meaning |
 | --- | --- |
-| SIGNER_DOMAIN | Hearth's host name (required); the certificate must name it, and the profile's contacts and calendar accounts must point at it |
-| SIGNER_MAIL_HOST | Hearth Mail's host name (the host of MAIL_PROVISION_URL, without https://); the profile's mail accounts must point at it. Unset, a profile with mail accounts is refused, so set it whenever Mail in phone profiles is on |
+| SIGNER_DOMAIN | Hearth's host name (required); the certificate must name it, and the profile's accounts must point at it |
 | SIGNER_SECRET_FILE | The shared secret (required) |
 | SIGNER_STATE_DIR | Where the choice and an uploaded certificate are kept (required; a volume of its own) |
 | SIGNER_LISTEN | Where it listens (default :8090) |
@@ -3479,7 +3512,7 @@ every mistake named.
 | LOG_LEVEL | info | debug, info, warn, error |
 | WEB_DIR | empty | Serve the web app from a folder instead of the built-in copy |
 | MIGRATE_ON_START | true | Apply migrations when serving starts; false where a separate step runs `hearth migrate` |
-| SHUTDOWN_SECONDS | 30 | On SIGTERM, how long requests in flight may take before the process exits. The stop then takes up to 28 s more on web, 26 s on jobs, 36 s for role all (internal/stopping; `hearth stop-budget --json`), so whatever stops the process must wait longer: deploy/docker-compose.yml sets it next to stop_grace_period (80 s) and refuses it from .env or the shell. Finished responses still on their way to slow readers get up to 20 s more to arrive, alongside those steps |
+| SHUTDOWN_SECONDS | 30 | On SIGTERM, how long requests in flight may take before the process exits. The stop then takes up to 28 s more on web, 26 s on jobs, 36 s for role all (internal/stopping; `hearth stop-budget --json`), so whatever stops the process must wait longer: deploy/docker-compose.yml sets it next to stop_grace_period (80 s) and refuses it from .env or the shell |
 | SCRATCH_DIR | (system temp) | A folder on disk of this process's own for large temporary files (engines' job folders, imports, spools); emptied of Hearth's leftovers (hearth-*) at each start, and what cannot be removed is logged, never fatal. Refused when it is, holds or sits inside any data folder (STORAGE_DIR, SYNC_LINEAGE_DIR, the backup's, the caches...). Set it where /tmp is a tmpfs |
 | TALK | false | true offers Talk (the app shows only then) |
 | TALK_SEALED_COPY_DEFAULT | none; required with TALK=true | true or false: whether new Talk accounts keep Hearth's sealed copy of their key, so any sign-in opens their messages |
@@ -3732,8 +3765,8 @@ scripts/test-photoimport.sh      `hearth import immich` against a throwaway Immi
                                  nothing, changes on both sides, a killed run resumed,
                                  --max-bytes, the nightly job, and Immich unchanged (its
                                  database and every request on the wire)
-scripts/mail-server.sh           a throwaway Hearth Mail on a throwaway PostgreSQL with three test
-                                 mailboxes (test.sh starts it; NO_MAIL_SERVER=1 leaves it out): the build scripts/mail-image
+scripts/mail-server.sh           a throwaway Hearth Mail with three test mailboxes (test.sh starts
+                                 it; NO_MAIL_SERVER=1 leaves it out): the build scripts/mail-image
                                  names, see "The tests' mail server" below. MAIL_TEST_DOVECOT=1
                                  adds a Dovecot for the browser tests of IMAP mailboxes,
                                  MAIL_TEST_QDRANT=1 a Qdrant for search by meaning,
@@ -3871,15 +3904,8 @@ internet, on 127.0.0.1 only: scripts/mail-server.sh, which scripts/test.sh
 starts.
 
 - The image is the Hearth Mail build named in scripts/mail-image
-  (`hearth-mail:<a Hearth Mail commit>`). That file is the one place that
-  names it; change it when Hearth Mail's main moves.
-- The server keeps everything in a throwaway PostgreSQL 16 started beside
-  it (data in memory, removed with the server), the store Hearth Mail
-  supports. Starting, setting up and filling it takes about 7 seconds
-  (6.6 s on the x86 test machine; the script prints the time).
-- The channel's proofs (TestMailChannelEndToEnd,
-  TestMailAppPasswordEndToEnd, about five minutes together) run in every
-  run against a Hearth Mail build and are skipped against other servers.
+  (`hearth-mail:<12 characters of a Hearth Mail commit>`). That file is
+  the one place that names it; change it when Hearth Mail's main moves.
 - Hearth Mail's images are in no registry. Build the image with Hearth
   Mail's `ci/build-image.sh` in a checkout of Hearth Mail at that commit
   (its docs/building.md; it tags `hearth-mail:<12 characters>`), and load
@@ -4432,21 +4458,12 @@ it on there takes three edits:
 the file on both sides and restart both.
 
 Going back to a Hearth from before app passwords for mail (migration
-00171) on the same database, without restoring the dump: hold the Mail
-app passwords first (deploy/rollback/mail-app-passwords-hold.sql), and
-release them once a newer Hearth runs again
-(mail-app-passwords-release.sql). The older Hearth knows no scopes and
-would let a Mail password open the person's files; held, each keeps its
-row but its stored hash is swapped for a random value, and release puts
-back exactly those. The holds are kept in app_password_holds, so
-Hearth's own backup carries them. ops-ansible's deploy does both by
-itself (its automatic rollback, and a deploy of an older commit: the
-hold before the older image starts, the release after the next passed
-deploy of the server); anything else, such as starting `hearth:previous`
-by hand, needs them by hand (docs/manual/admin/upgrades.md):
+00171) on the same database, without restoring the dump: delete the Mail
+app passwords first. The older Hearth knows no scopes and would let a
+Mail password open the person's files:
 
 ```sh
-docker compose exec -T hearth-postgres psql -U hearth -d hearth < rollback/mail-app-passwords-hold.sql
+docker compose exec -T hearth-postgres psql -U hearth -d hearth -c "DELETE FROM app_passwords WHERE scope = 'mail';"
 ```
 
 Updates go through ops-ansible: `ansible-playbook deploy.yml -e apps=hearth`
@@ -4565,10 +4582,8 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
   first.
 - On SIGTERM a pod reports itself not ready, ends its event streams (the
   browsers reconnect to another pod) and gives requests in flight
-  SHUTDOWN_SECONDS to finish, then stays until each reader has the end
-  of its response (at most 20 s more, beside the stop's own waits); the
-  grace period covers that and the shutdown's own waits after it (71 s
-  for web, 64 s for jobs by default).
+  SHUTDOWN_SECONDS to finish; the grace period covers that and the
+  shutdown's own waits after it (71 s for web, 64 s for jobs by default).
 - Non-root, read-only root file system, no capabilities. Temporary
   files go to a scratch volume of each pod's own (`SCRATCH_DIR`, a
   generic ephemeral volume: full, a write fails rather than the pod being

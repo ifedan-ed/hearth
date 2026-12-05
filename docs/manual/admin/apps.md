@@ -88,8 +88,7 @@ with the certificate's name. Both install the same accounts.
 
 A small service of its own, hearth-signer, signs the profile, so Hearth
 never holds the signing key. It signs only a profile that adds Contacts
-and Calendar accounts for your server and mail accounts on your Hearth
-Mail server, over https, and nothing else.
+and Calendar accounts for your server over https, and nothing else.
 
 Administration > Profile signing shows what the signer has and lets you
 choose what signs:
@@ -105,13 +104,8 @@ choose what signs:
   copy. Remove forgets it and the server certificate signs again.
 - Unsigned: profiles are not signed.
 
-> Note: When the chosen certificate cannot sign, when Unsigned is chosen,
-> or when no signer is set up, the profile is served unsigned.
-
-When the signer is set up but refuses the profile or does not answer,
-the download fails with "The profile could not be signed", and the
-reason is in Hearth's log. The profile is never served unsigned then.
-Fix the signer, and the person selects Add again.
+> Note: When the chosen certificate cannot sign, or no signer is set up,
+> the profile is served unsigned.
 
 ### Running the signer
 
@@ -131,7 +125,6 @@ Then add it to the compose file:
     image: hearth-signer
     environment:
       SIGNER_DOMAIN: cloud.example.com
-      SIGNER_MAIL_HOST: mail.example.com
       SIGNER_SECRET_FILE: /run/secrets/signer-secret
       SIGNER_STATE_DIR: /state
       SIGNER_CERT_FILE: /cert/fullchain.pem
@@ -155,7 +148,6 @@ The signer's settings:
 | Setting | Meaning |
 | --- | --- |
 | SIGNER_DOMAIN | Your server's host name (required) |
-| SIGNER_MAIL_HOST | Your Hearth Mail server's host name, such as `mail.example.com`. Needed when profiles carry mail; without it, those downloads fail |
 | SIGNER_SECRET_FILE | The shared secret, 32 characters or more (required) |
 | SIGNER_STATE_DIR | Where the choice and an uploaded certificate are kept (required) |
 | SIGNER_LISTEN | Where it listens (default `:8090`) |

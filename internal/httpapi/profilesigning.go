@@ -16,7 +16,7 @@ import (
 )
 
 // Administration, Profile signing: which certificate signs the native
-// apps' profile of contacts, calendars and mail accounts (davaccounts.go), as the profile
+// apps' contacts and calendars profile (davaccounts.go), as the profile
 // signer (cmd/hearth-signer) reports and keeps it. Hearth stores none of
 // it: the choice and an uploaded certificate live in the signer, so a
 // self-host without a signer sees only that there is none.
@@ -104,7 +104,7 @@ func (s *Server) registerProfileSigning() {
 	register(s, huma.Operation{OperationID: "admin-profile-signing", Method: http.MethodGet, Path: "/admin/profile-signing", Tags: tags,
 		Summary: "Which certificate signs the contacts and calendars profile",
 		Description: "From the profile signer. configured false: no signer is set up and profiles go out unsigned; " +
-			"reachable false: it did not answer (profile downloads fail until it does)."}, Admin,
+			"reachable false: it did not answer (profiles go out unsigned until it does)."}, Admin,
 		func(ctx context.Context, _ *struct{}) (*profileSigningOutput, error) {
 			if s.profileSigner == nil {
 				return &profileSigningOutput{}, nil
@@ -147,33 +147,22 @@ func (s *Server) registerProfileSigning() {
 		})
 }
 
-// errProfileNotSigned is signProfile's answer when a signer is set up but
-// did not sign: it refused the profile or could not be reached.
-var errProfileNotSigned = errors.New("the profile signer did not sign the profile")
-
-// signProfile signs a profile (contacts, calendars and any mail accounts)
-// when a signer is set up. There are exactly two ways a profile goes out
-// unsigned, both chosen and shown in Administration, Profile signing: no
-// signer is set up (SIGNER_URL empty), or the signer says nothing signs
-// now (the admins chose Unsigned, or the chosen certificate cannot sign).
-// Every other answer (a refusal, an error, no answer) is
-// errProfileNotSigned, and the download fails: serving the profile
-// unsigned then would hide a signer that rejects what Hearth makes (as
-// mail profiles were, unseen, before the signer took mail accounts) and
-// would hand out an unsigned profile the admins asked to be signed.
-func (s *Server) signProfile(ctx context.Context, profile []byte) ([]byte, error) {
+// signProfile signs a contacts and calendars profile when a signer is set
+// up and signs now; otherwise the profile goes out unsigned, as it did
+// before signing existed. A signer that fails is logged and the person
+// still gets a working profile: an unsigned one installs the same
+// accounts.
+func (s *Server) signProfile(ctx context.Context, profile []byte) []byte {
 	if s.profileSigner == nil {
-		return profile, nil
+		return profile
 	}
 	signed, err := s.profileSigner.Sign(ctx, profile)
 	switch {
 	case err == nil:
-		return signed, nil
+		return signed
 	case errors.Is(err, signerclient.ErrUnsigned):
-		return profile, nil
+	default:
+		s.log.ErrorContext(ctx, "profile signing failed; serving the profile unsigned", "err", err)
 	}
-	// The signer's refusal names keys and kinds only, never a value: the
-	// log may carry it whole, so an admin reads why.
-	s.log.ErrorContext(ctx, "profile signing failed; the download fails", "err", err)
-	return nil, errProfileNotSigned
+	return profile
 }
