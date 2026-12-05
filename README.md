@@ -3732,8 +3732,8 @@ scripts/test-photoimport.sh      `hearth import immich` against a throwaway Immi
                                  nothing, changes on both sides, a killed run resumed,
                                  --max-bytes, the nightly job, and Immich unchanged (its
                                  database and every request on the wire)
-scripts/mail-server.sh           a throwaway Hearth Mail with three test mailboxes (test.sh starts
-                                 it; NO_MAIL_SERVER=1 leaves it out): the build scripts/mail-image
+scripts/mail-server.sh           a throwaway Hearth Mail on a throwaway PostgreSQL with three test
+                                 mailboxes (test.sh starts it; NO_MAIL_SERVER=1 leaves it out): the build scripts/mail-image
                                  names, see "The tests' mail server" below. MAIL_TEST_DOVECOT=1
                                  adds a Dovecot for the browser tests of IMAP mailboxes,
                                  MAIL_TEST_QDRANT=1 a Qdrant for search by meaning,
@@ -3871,8 +3871,15 @@ internet, on 127.0.0.1 only: scripts/mail-server.sh, which scripts/test.sh
 starts.
 
 - The image is the Hearth Mail build named in scripts/mail-image
-  (`hearth-mail:<12 characters of a Hearth Mail commit>`). That file is
-  the one place that names it; change it when Hearth Mail's main moves.
+  (`hearth-mail:<a Hearth Mail commit>`). That file is the one place that
+  names it; change it when Hearth Mail's main moves.
+- The server keeps everything in a throwaway PostgreSQL 16 started beside
+  it (data in memory, removed with the server), the store Hearth Mail
+  supports. Starting, setting up and filling it takes about 7 seconds
+  (6.6 s on the x86 test machine; the script prints the time).
+- The channel's proofs (TestMailChannelEndToEnd,
+  TestMailAppPasswordEndToEnd, about five minutes together) run in every
+  run against a Hearth Mail build and are skipped against other servers.
 - Hearth Mail's images are in no registry. Build the image with Hearth
   Mail's `ci/build-image.sh` in a checkout of Hearth Mail at that commit
   (its docs/building.md; it tags `hearth-mail:<12 characters>`), and load

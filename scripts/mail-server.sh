@@ -21,9 +21,18 @@
 # fail instead, and so does this script if the server lacks a part the
 # tests use (the OAuth client, the API key, the plain listeners).
 #
-# It is set up through its own setup step (x:Bootstrap/set), restarted
-# configured, and given three test accounts and an OAuth client for
-# Hearth's sign-in test. The last lines are the settings for the tests:
+# Its store is a throwaway PostgreSQL beside it (<name>-pg, on the same
+# Docker bridge, its data in memory), with data, search, message bodies
+# and short-lived keys all in it: the one store Hearth Mail supports and
+# tests (its README, "Stores"; postgres:16-alpine, the image its own test
+# bed uses). Hearth Mail does not start on RocksDB with ActiveSync on, and
+# this script neither falls back to RocksDB nor turns ActiveSync off.
+#
+# It is set up through its own setup step (x:Bootstrap/set, which names
+# that PostgreSQL), restarted configured, and given three test accounts
+# and an OAuth client for Hearth's sign-in test. The last lines are the
+# settings for the tests (MAIL_TEST_CONTAINER lists every container this
+# run started, the PostgreSQL among them):
 #
 #   eval "$(scripts/mail-server.sh)"     # then go test, Playwright, ...
 #   docker rm -f $MAIL_TEST_CONTAINER; rm -rf "$MAIL_TEST_DIR"   # clean up
@@ -115,6 +124,9 @@ if [ -n "$must" ]; then
     exit 1; }
 fi
 [ "${1:-}" = --check ] && { echo "mail-server.sh: $image${must:+ (Hearth Mail)}" >&2; exit 0; }
+# How long the start takes, said at the end (README, "Mail": the number to
+# compare when the setup changes).
+started=$(date +%s%N)
 # MAIL_TEST_INTERNET: the one name the server may reach, if any.
 internet=()
 case "${MAIL_TEST_INTERNET:-}" in
@@ -125,7 +137,10 @@ case "${MAIL_TEST_INTERNET:-}" in
     internet=(--add-host "api.cloudflare.com:$cf") ;;
   *) echo "mail-server.sh: MAIL_TEST_INTERNET=${MAIL_TEST_INTERNET}: only 'cloudflare' is known" >&2; exit 1 ;;
 esac
-name=hearth-mailtest-$$
+# Unique per run, and so every container named after it (<name>-pg,
+# -dns, -dc, ...): PIDs repeat between the test machines' job
+# containers, which share one Docker.
+name=hearth-mailtest-$$-$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')
 # Which server a run was proven against is part of its proof: said on
 # stderr (stdout is the settings the caller evals).
 echo "mail-server.sh: image $image" >&2
@@ -137,7 +152,25 @@ dir=$(mktemp -d "$root/server.XXXXXX")
 mkdir -p "$dir/etc" "$dir/data" && chmod 777 "$dir/etc" "$dir/data"
 boot=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 nsname=
-fail() { echo "mail-server.sh: $*" >&2; docker logs "$name" 2>&1 | tail -20 >&2; docker rm -f "$name" "$name-console" "$name-gate" ${nsname:+"$nsname"} >/dev/null 2>&1; rm -rf "$dir"; exit 1; }
+fail() { echo "mail-server.sh: $*" >&2; docker logs "$name" 2>&1 | tail -20 >&2; docker rm -f "$name" "$name-pg" "$name-console" "$name-gate" "$name-dns" "$name-dc" "$name-qd" ${nsname:+"$nsname"} >/dev/null 2>&1; rm -rf "$dir"; exit 1; }
+
+# The store, started first so its first-start setup (initdb) runs while
+# the mail server boots; waited for just before the bootstrap names it.
+# On the default bridge like the server, reached by its address (the
+# bridge has no names), published nowhere. Data in memory: a throwaway
+# that goes with its container. The password is made for this run.
+pgimage=postgres:16-alpine@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab
+pgpass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
+docker run -d --name "$name-pg" --memory 1g --shm-size 256m --tmpfs /var/lib/postgresql/data \
+  -e POSTGRES_DB=inbuxa -e POSTGRES_USER=inbuxa -e POSTGRES_PASSWORD="$pgpass" "$pgimage" >/dev/null || fail "PostgreSQL did not start"
+pghost=$(docker inspect -f '{{(index .NetworkSettings.Networks "bridge").IPAddress}}' "$name-pg" || true)
+[ -n "$pghost" ] || fail "PostgreSQL has no address on the bridge"
+# Over TCP, not the socket: the image's first start runs a temporary
+# server on the socket only, then restarts; TCP answers only after that.
+pgready() {
+  for _ in $(seq 1 120); do docker exec "$name-pg" pg_isready -q -h 127.0.0.1 -U inbuxa -d inbuxa && return; sleep 0.25; done
+  fail "PostgreSQL never became ready"
+}
 
 # MAIL_TEST_BIND: the address to serve on (default 127.0.0.1). The speed
 # comparison uses the Docker bridge's address, so a Nextcloud in a
@@ -225,7 +258,8 @@ if [ -n "${MAIL_TEST_CONSOLE:-}" ]; then
 fi
 
 run -e INBUXA_RECOVERY_ADMIN="admin:$boot" -e STALWART_RECOVERY_ADMIN="admin:$boot"
-admin=$(python3 -I "$(dirname "$0")/mailtest/setup.py" bootstrap "http://$bind:$port" "$boot") || fail "bootstrap failed"
+pgready
+admin=$(python3 -I "$(dirname "$0")/mailtest/setup.py" bootstrap "http://$bind:$port" "$boot" "$pghost" "$pgpass") || fail "bootstrap failed"
 # JMAP takes passwords as well as tokens only with this switch (inbuxa's
 # live server has it too: INBUXA_HTTP_BASIC_AUTH=all).
 run -e INBUXA_HTTP_BASIC_AUTH=all -e STALWART_HTTP_BASIC_AUTH=all
@@ -244,7 +278,7 @@ fi
 [ -n "${MAIL_TEST_CONSOLE:-}" ] && [ -z "$hearthmail" ] && fail "MAIL_TEST_CONSOLE=1 needs a Hearth Mail build; $image is not one"
 # The new listeners open on a restart.
 run -e INBUXA_HTTP_BASIC_AUTH=all -e STALWART_HTTP_BASIC_AUTH=all "${console[@]}"
-containers=$name
+containers="$name $name-pg"
 [ ${#channel[@]} -gt 0 ] && containers="$containers $name-dns"
 if [ -n "${MAIL_TEST_CONSOLE:-}" ]; then
   # The console's pages (they call the server's API from the browser), on
@@ -284,7 +318,7 @@ CADDY
   # Host network: the gate reaches Hearth, which runs on the host.
   docker run -d --name "$name-gate" --network host -v "$dir/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11.2-alpine >/dev/null || fail "Caddy did not start"
   for _ in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:$cport/" && break; sleep 0.5; done
-  containers="$name $name-console $name-gate"
+  containers="$containers $name-console $name-gate"
   echo "export MAIL_TEST_CONSOLE_URL=http://127.0.0.1:$cport MAIL_TEST_CONSOLE_DIRECT=http://127.0.0.1:$aport"
   echo "export MAIL_TEST_CONSOLE_ACCOUNT=admin@example.org MAIL_TEST_CONSOLE_KEY_FILE=$dir/console.key"
 fi
@@ -325,6 +359,7 @@ if [ -n "$hearthmail" ]; then
   echo "export MAIL_TEST_DNS_SERVER=$DNS_SERVER MAIL_TEST_DNS_QUERY=$DNS_QUERY MAIL_TEST_DNS_KEY_NAME=$DNS_KEY_NAME MAIL_TEST_DNS_KEY=$DNS_KEY MAIL_TEST_DNS_ZONES='$DNS_ZONES' MAIL_TEST_DNS_CONTAINER=$nsname"
 fi
 echo "export MAIL_TEST_CONTAINER='$containers' MAIL_TEST_DIR=$dir"
+echo "mail-server.sh: $image on PostgreSQL ready after $(( ($(date +%s%N) - started) / 1000000 )) ms" >&2
 # Where the server was told Hearth's channel is, for the test that serves it.
 [ ${#channel[@]} -gt 0 ] && echo "export MAIL_TEST_HEARTH_URL=$MAIL_TEST_HEARTH_URL MAIL_TEST_HEARTH_KEY=$(realpath "$MAIL_TEST_HEARTH_KEY")"
 [ -n "$hearthmail" ] && echo "export MAIL_TEST_HEARTH_MAIL=$hearthmail"
