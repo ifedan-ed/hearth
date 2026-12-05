@@ -1289,6 +1289,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/mail/password-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep linked mailboxes' own passwords as Mail app passwords now */
+        post: operations["admin-mail-password-import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/mail/provisioning": {
         parameters: {
             query?: never;
@@ -18942,6 +18959,7 @@ export interface components {
             text: string;
         };
         MailProvOutputBody: {
+            passwords?: components["schemas"]["PasswordImports"];
             reconcile?: components["schemas"]["ReconcileReport"];
             settings: components["schemas"]["ProvisioningSettings"];
             status: components["schemas"]["ProvisioningStatus"];
@@ -19464,6 +19482,12 @@ export interface components {
             marks?: components["schemas"]["Mark"][];
             text?: string;
             type: string;
+        };
+        NotImported: {
+            address: string;
+            person: string;
+            /** @enum {string} */
+            why: "format" | "second_factor" | "allowed_ips" | "expired" | "several" | "none" | "expiry" | "refused" | "unsupported";
         };
         NoteClip: {
             html: string;
@@ -20316,6 +20340,13 @@ export interface components {
         PasskeySigninBeginBody: {
             id: string;
             options: components["schemas"]["CredentialAssertion"];
+        };
+        PasswordImports: {
+            /** Format: int64 */
+            imported: number;
+            notImported: components["schemas"]["NotImported"][];
+            /** Format: int64 */
+            waiting: number;
         };
         PasswordInputBody: {
             password: string;
@@ -27662,6 +27693,33 @@ export interface operations {
         responses: {
             /** @description No Content */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-password-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

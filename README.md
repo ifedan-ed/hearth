@@ -624,6 +624,12 @@ mailbox.
   check refuses to act on an incomplete listing or when too many
   mailboxes look gone, and tells the admins. The last check, with what
   it changed, linked and could not do, is on the page, with Check now.
+- People's mail passwords kept: when a mailbox from before is linked,
+  the password its member already uses (as the mail server stores it,
+  Argon2id) becomes their Mail app password named Mail, so their mail
+  programs keep signing in once Hearth checks mail passwords. Revocable
+  like any app password. Passwords stored another way are not kept; those
+  members are listed on Administration, Mailboxes, with Import now.
 - Renaming a member's mailbox from Administration, Mailboxes: offered
   when the person's name changed; the old address stays as an alias, so
   mail to it keeps arriving, and the person's Mail follows.
