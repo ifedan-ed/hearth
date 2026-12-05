@@ -105,9 +105,12 @@ export function AddressField({ domain, value, onChange }: { domain: string; valu
   )
 }
 
-/** The badge for a mailbox Hearth itself relies on. */
-export function HearthBadge({ use }: { use: Mailbox['hearth'] }) {
-  if (!use) return null
+/**
+ * The badge for a mailbox Hearth itself relies on, or for one on the
+ * members' domain that is no Hearth person's (notLinked).
+ */
+export function HearthBadge({ use, notLinked }: { use: Mailbox['hearth']; notLinked?: boolean }) {
+  if (!use) return notLinked ? <Badge>Not linked</Badge> : null
   if (use.kind === 'kept') return <Badge tone="warn">Kept</Badge>
   return <Badge tone="accent">{use.kind === 'key' ? 'Hearth' : 'Member'}</Badge>
 }

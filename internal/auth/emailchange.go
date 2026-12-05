@@ -176,5 +176,18 @@ func (s *Service) ConfirmEmailChange(ctx context.Context, c Client, sess *sessio
 		}
 	}
 	s.NotifySecurity(ctx, row.ID, "Your email address was changed")
+	// What follows the address elsewhere is told, as for an address an
+	// admin or the directory writes (users' OnProfile): the person's
+	// Hearth Mail mailbox may be linked by it (internal/mailprov).
+	for _, f := range s.emailChanged {
+		f(context.WithoutCancel(ctx), []int64{row.ID})
+	}
 	return nil
+}
+
+// OnEmailChanged adds a listener of people whose own address change was
+// just confirmed (ConfirmEmailChange). It runs after the write is saved
+// and must not fail. Called at start-up only.
+func (s *Service) OnEmailChanged(f func(ctx context.Context, users []int64)) {
+	s.emailChanged = append(s.emailChanged, f)
 }

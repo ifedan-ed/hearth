@@ -39,18 +39,18 @@ func TestClient(t *testing.T) {
 		t.Fatalf("unknown domain: %q %v", none, err)
 	}
 	id, err := c.Create(ctx, mailprov.Account{Name: "prov.test", DomainID: dom, Password: "Aa1!" + "a-long-password", QuotaBytes: 50 << 20,
-		ExternalID: "hearth:999001", Description: "Prov Test"})
+		ExternalID: mailprov.MarkOf("clienttest", 999001), Description: "Prov Test"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Destroy(context.Background(), id) })
-	_, err = c.Create(ctx, mailprov.Account{Name: "prov.test", DomainID: dom, Password: "Aa1!another-password", ExternalID: "hearth:999002"})
+	_, err = c.Create(ctx, mailprov.Account{Name: "prov.test", DomainID: dom, Password: "Aa1!another-password", ExternalID: mailprov.MarkOf("clienttest", 999002)})
 	var se *mailprov.SetError
 	if !errors.As(err, &se) {
 		t.Fatalf("a taken name: %v", err)
 	}
 	t.Logf("a taken name is refused as %s", se.Type)
-	if got, err := c.ByExternalID(ctx, "hearth:999001"); err != nil || got != id {
+	if got, err := c.ByExternalID(ctx, mailprov.MarkOf("clienttest", 999001)); err != nil || got != id {
 		t.Fatalf("by externalId: %q %v", got, err)
 	}
 	if name, err := c.Name(ctx, id); err != nil || name != "prov.test" {
@@ -62,7 +62,7 @@ func TestClient(t *testing.T) {
 	if err := c.Destroy(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := c.ByExternalID(ctx, "hearth:999001"); err != nil || got != "" {
+	if got, err := c.ByExternalID(ctx, mailprov.MarkOf("clienttest", 999001)); err != nil || got != "" {
 		t.Fatalf("after destroy: %q %v", got, err)
 	}
 }
@@ -78,7 +78,7 @@ func TestAppPasswords(t *testing.T) {
 		t.Fatalf("domain: %q %v", dom, err)
 	}
 	id, err := c.Create(ctx, mailprov.Account{Name: "prov.apppw", DomainID: dom, Password: "Aa1!a-long-password-here",
-		ExternalID: "hearth:999011", Description: "App Password Test"})
+		ExternalID: mailprov.MarkOf("clienttest", 999011), Description: "App Password Test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestHolds(t *testing.T) {
 		t.Fatalf("domain: %q %v", dom, err)
 	}
 	id, err := c.Create(ctx, mailprov.Account{Name: "hold.test", DomainID: dom, Password: "Aa1!a-long-hold-password", QuotaBytes: 50 << 20,
-		ExternalID: "hearth:999101", Description: "Hold Test"})
+		ExternalID: mailprov.MarkOf("clienttest", 999101), Description: "Hold Test"})
 	if err != nil {
 		t.Fatal(err)
 	}

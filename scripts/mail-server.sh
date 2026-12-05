@@ -126,6 +126,9 @@ case "${MAIL_TEST_INTERNET:-}" in
   *) echo "mail-server.sh: MAIL_TEST_INTERNET=${MAIL_TEST_INTERNET}: only 'cloudflare' is known" >&2; exit 1 ;;
 esac
 name=hearth-mailtest-$$
+# Which server a run was proven against is part of its proof: said on
+# stderr (stdout is the settings the caller evals).
+echo "mail-server.sh: image $image" >&2
 # The server's data on disk in this checkout, never in /tmp (kept in memory
 # on Maintainer's server), like scripts/e2e-server.sh's folders.
 root=$(cd "$(dirname "$0")/.." && pwd)/.work/mail

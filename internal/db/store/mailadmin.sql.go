@@ -81,18 +81,26 @@ func (q *Queries) NativeOwners(ctx context.Context, addresses []string) ([]Nativ
 }
 
 const provisionedByRemote = `-- name: ProvisionedByRemote :many
-SELECT remote_id, user_id, address, delete_at FROM mail_provisioned WHERE remote_id = ANY($1::text[])
+SELECT p.remote_id, p.user_id, p.address, p.delete_at, p.named_for,
+       coalesce(u.username, '')::text AS username, coalesce(u.display_name, '')::text AS display_name
+FROM mail_provisioned p LEFT JOIN users u ON u.id = p.user_id
+WHERE p.remote_id = ANY($1::text[])
 `
 
 type ProvisionedByRemoteRow struct {
-	RemoteID string
-	UserID   *int64
-	Address  string
-	DeleteAt *time.Time
+	RemoteID    string
+	UserID      *int64
+	Address     string
+	DeleteAt    *time.Time
+	NamedFor    string
+	Username    string
+	DisplayName string
 }
 
-// The mailboxes Hearth made (internal/mailprov) among these server ids:
-// a member's, or a deleted member's kept until delete_at.
+// The mailboxes Hearth made or linked (internal/mailprov) among these
+// server ids: a member's (with their name now and the name the address
+// was made for, for the rename offer), or a deleted member's kept until
+// delete_at.
 func (q *Queries) ProvisionedByRemote(ctx context.Context, remoteIds []string) ([]ProvisionedByRemoteRow, error) {
 	rows, err := q.db.Query(ctx, provisionedByRemote, remoteIds)
 	if err != nil {
@@ -107,6 +115,9 @@ func (q *Queries) ProvisionedByRemote(ctx context.Context, remoteIds []string) (
 			&i.UserID,
 			&i.Address,
 			&i.DeleteAt,
+			&i.NamedFor,
+			&i.Username,
+			&i.DisplayName,
 		); err != nil {
 			return nil, err
 		}

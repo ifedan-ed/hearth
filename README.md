@@ -260,7 +260,9 @@ How it fits together ([architecture](docs/architecture.md)):
   Scaleway or SFTP; nightly, kept by days, weeks, months and years;
   tested every week by a real restore into a throwaway copy; restored
   whole, for one person or for one folder (see Backups). A failed backup
-  or restore test is emailed to the admins.
+  or restore test is emailed to the admins. A restored copy beside the
+  running server starts with MAIL_PROVISION_URL or its token unset, or
+  with both mailbox switches off.
 - Personal backups (Settings, Backups): each person copies all their
   files, or folders they choose, to their own S3, WebDAV, Nextcloud,
   SFTP, Google Drive or OneDrive, as plain files or encrypted to their
@@ -545,9 +547,28 @@ mailbox.
   invitation is accepted or someone first signs in through the
   organisation's provider, at the address pattern (first.last,
   firstlast, flast, first or the username) on the admin's domain, with
-  its quota, and connected as the person's own mailbox. When the account
-  is deleted the mailbox is locked and kept for the admin's number of
-  days, then deleted. Needs MAIL_PROVISION_URL and its key.
+  its quota, and connected as the person's own mailbox. For everyone, or
+  for one group's members only. When the account is deleted the mailbox
+  is locked and kept for the admin's number of days, then deleted. Needs
+  MAIL_PROVISION_URL and its key.
+- Bringing in existing members and mailboxes, a switch of its own (off
+  until an admin turns it on): the mail server's directory kept in step
+  with Hearth's people, every night and after each change. Missing
+  mailboxes made; each mailbox's name and quota kept (the settings'
+  quota, or a member's own, also one found already set on the mail
+  server); mailboxes from before linked to their member by exact address
+  (their own mailbox's address first, then their email, never an
+  address that is someone else's), with their password left alone and
+  each link in the audit log; a mailbox deleted on the mail server made
+  again. Only the settings' domain is compared. Accounts that are no
+  member's, or that another Hearth marked, are never touched. A mailbox
+  found without its person is locked and kept at least seven days. The
+  check refuses to act on an incomplete listing or when too many
+  mailboxes look gone, and tells the admins. The last check, with what
+  it changed, linked and could not do, is on the page, with Check now.
+- Renaming a member's mailbox from Administration, Mailboxes: offered
+  when the person's name changed; the old address stays as an alias, so
+  mail to it keeps arriving, and the person's Mail follows.
 - Hearth Mail asks Hearth what only Hearth knows, over a private channel
   of its own (never the public address, a shared key on every request):
   whether a sender is in the recipient's contacts or a member, so the
@@ -561,7 +582,7 @@ mailbox.
   mail server's management API: domains with their DKIM keys, DNS
   publishing and the DNS records they need, switched off and on, added
   and removed; mailboxes with quota and use, aliases (which become From
-  addresses in Mail), new passwords and deletion; group mailboxes and
+  addresses in Mail), a new address, new passwords and deletion; group mailboxes and
   their members; mailing lists and their recipients. A Hearth member's
   own mailbox keeps its password and is never deleted there, and its
   domain is never switched off. Automatic DNS publishing is set up
@@ -3390,7 +3411,7 @@ every mistake named.
 | MAIL_MICROSOFT_CLIENT_ID, MAIL_MICROSOFT_CLIENT_SECRET_FILE | empty | The same for Outlook and Microsoft 365 |
 | MAIL_PRIVATE_SERVERS | empty | Mail servers on your own network that mailboxes may be on, by host name or address as people type it, comma-separated; every other mail server must be on the internet |
 | MAIL_ALLOW_PRIVATE_SERVERS | false | Let mailboxes live on private or loopback addresses: tests on one machine only |
-| MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: new members' mailboxes are made there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
+| MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: members' mailboxes are made and kept in step there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
 | INTERNAL_LISTEN, MAIL_SERVICE_KEY_FILE | empty (off) | The channel Hearth Mail calls: the IP address and port of a listener of its own (for example `172.31.187.2:8081` on a network only Hearth and the mail server join; never a name, never all interfaces, never LISTEN's or METRICS_LISTEN's, never published) that serves only `/internal/mail/`, and a file with the shared key (32 characters or more, the one Hearth Mail has as INBUXA_HEARTH_KEY_FILE). Both or neither; served by the web role. The public address answers 404 below `/internal/` |
 | MAIL_CONSOLE_URL, MAIL_CONSOLE_ACCOUNT, MAIL_CONSOLE_SIGNING_KEY_FILE | empty (off) | Hearth Mail's admin console opened from Administration with the admin's Hearth sign-in (Mail, "Hearth Mail's admin console"): the console's address (https, a host of its own, no path), the mail server administrator account it signs in as (an address), and a file with Hearth's Ed25519 private key (PEM). All three or none |
 | LITELLM_URL, LITELLM_KEY_FILE | empty (off) | The LiteLLM proxy and Hearth's key, both or neither: Dictate, the Copilot and the Office assistant, the reader's read aloud, and the content index's search by meaning |

@@ -78,6 +78,20 @@ type mailPasswordInput struct {
 	}
 }
 
+type mailRenameInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body struct {
+		// Name is the new address's local part.
+		Name string `json:"name" maxLength:"64"`
+	}
+}
+
+type mailRenameOutput struct {
+	Body struct {
+		Address string `json:"address"`
+	}
+}
+
 type mailNewGroupInput struct {
 	ID   string `path:"id" maxLength:"64"`
 	Body mailadmin.NewHostedGroup
@@ -192,6 +206,13 @@ func (s *Server) registerMailAdmin() {
 	register(s, op("admin-mail-mailbox-password", http.MethodPut, "/admin/mail/mailboxes/{id}/password", "Give a mailbox a new password"), AdminFresh,
 		func(ctx context.Context, in *mailPasswordInput) (*empty, error) {
 			return &empty{}, m.SetPassword(ctx, actor(principal(ctx)), in.ID, in.Body.Password)
+		})
+	register(s, op("admin-mail-mailbox-rename", http.MethodPut, "/admin/mail/mailboxes/{id}/address", "Rename a mailbox; its old address stays as an alias"), AdminFresh,
+		func(ctx context.Context, in *mailRenameInput) (*mailRenameOutput, error) {
+			out := &mailRenameOutput{}
+			var err error
+			out.Body.Address, err = m.RenameMailbox(ctx, actor(principal(ctx)), in.ID, in.Body.Name)
+			return out, err
 		})
 	register(s, op("admin-mail-mailbox-remove", http.MethodDelete, "/admin/mail/mailboxes/{id}", "Delete a mailbox and its mail"), AdminFresh,
 		func(ctx context.Context, in *mailDomainPath) (*empty, error) {

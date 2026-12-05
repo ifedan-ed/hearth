@@ -24,7 +24,13 @@ test('an admin sets up a mailbox for every new member', async ({ page, baseURL }
   await page.getByLabel('Address').selectOption('first.last')
   await page.getByLabel('Quota (GB)').fill('2')
   await page.getByLabel("Keep a deleted member's mail (days)").fill('30')
+  // Bringing in the members who are already there is a switch of its
+  // own, off, and only to be had beside new members' mailboxes.
+  const existing = page.getByRole('switch', { name: 'Bring in existing members and mailboxes' })
+  await expect(existing).toBeDisabled()
   await page.getByRole('switch', { name: 'A mailbox for every new member' }).click()
+  await expect(existing).toBeEnabled()
+  await expect(existing).not.toBeChecked()
   await page.getByRole('switch', { name: 'Mail in phone profiles' }).click()
   await shot(page, info, 'mailorg-mailboxes')
   await page.getByRole('button', { name: 'Save', exact: true }).click()

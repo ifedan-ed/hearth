@@ -127,6 +127,12 @@ password open the person's files:
 docker compose exec -T hearth-postgres psql -U hearth -d hearth -c "DELETE FROM app_passwords WHERE scope = 'mail';"
 ```
 
+> Note: A restored copy that is not the server itself (a test, or a
+> copy beside the running one) must start with `MAIL_PROVISION_URL` or
+> `MAIL_PROVISION_TOKEN_FILE` unset, or with both switches of
+> Administration > Mailboxes, Members off: Hearth Mail takes it for the
+> same Hearth and it would change that server's mailboxes.
+
 ## Migrating Notes' file format
 
 When a new version changes how Notes stores notebooks, bring a person's

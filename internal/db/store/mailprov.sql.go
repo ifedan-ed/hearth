@@ -10,6 +10,36 @@ import (
 	"time"
 )
 
+const addKeptProvisioned = `-- name: AddKeptProvisioned :one
+INSERT INTO mail_provisioned (user_id, address, remote_id, delete_at) VALUES (NULL, $1, $2, $3) RETURNING id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for
+`
+
+type AddKeptProvisionedParams struct {
+	Address  string
+	RemoteID string
+	DeleteAt *time.Time
+}
+
+// A mailbox on the mail server whose Hearth person is gone, found by
+// the reconcile: kept until delete_at and locked by the hourly round.
+func (q *Queries) AddKeptProvisioned(ctx context.Context, arg AddKeptProvisionedParams) (MailProvisioned, error) {
+	row := q.db.QueryRow(ctx, addKeptProvisioned, arg.Address, arg.RemoteID, arg.DeleteAt)
+	var i MailProvisioned
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Address,
+		&i.RemoteID,
+		&i.CreatedAt,
+		&i.DeleteAt,
+		&i.Locked,
+		&i.QuotaMb,
+		&i.QuotaRead,
+		&i.NamedFor,
+	)
+	return i, err
+}
+
 const addMailDevicePassword = `-- name: AddMailDevicePassword :one
 INSERT INTO mail_device_passwords (app_password_id, address, remote_account, credential_id)
 VALUES ($1, $2, $3, $4) RETURNING id, app_password_id, address, remote_account, credential_id, created_at
@@ -42,17 +72,27 @@ func (q *Queries) AddMailDevicePassword(ctx context.Context, arg AddMailDevicePa
 }
 
 const addProvisioned = `-- name: AddProvisioned :one
-INSERT INTO mail_provisioned (user_id, address, remote_id) VALUES ($1, $2, $3) RETURNING id, user_id, address, remote_id, created_at, delete_at, locked
+INSERT INTO mail_provisioned (user_id, address, remote_id, quota_mb, named_for) VALUES ($1, $2, $3, $4, $5) RETURNING id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for
 `
 
 type AddProvisionedParams struct {
 	UserID   *int64
 	Address  string
 	RemoteID string
+	QuotaMb  *int32
+	NamedFor string
 }
 
+// quota_mb: the person's own quota (NULL: the settings'); named_for: their
+// name now (a rename is offered only after it changes).
 func (q *Queries) AddProvisioned(ctx context.Context, arg AddProvisionedParams) (MailProvisioned, error) {
-	row := q.db.QueryRow(ctx, addProvisioned, arg.UserID, arg.Address, arg.RemoteID)
+	row := q.db.QueryRow(ctx, addProvisioned,
+		arg.UserID,
+		arg.Address,
+		arg.RemoteID,
+		arg.QuotaMb,
+		arg.NamedFor,
+	)
 	var i MailProvisioned
 	err := row.Scan(
 		&i.ID,
@@ -62,6 +102,9 @@ func (q *Queries) AddProvisioned(ctx context.Context, arg AddProvisionedParams) 
 		&i.CreatedAt,
 		&i.DeleteAt,
 		&i.Locked,
+		&i.QuotaMb,
+		&i.QuotaRead,
+		&i.NamedFor,
 	)
 	return i, err
 }
@@ -101,8 +144,35 @@ func (q *Queries) DeleteProvisioned(ctx context.Context, id int64) error {
 	return err
 }
 
+const deletedUserIDs = `-- name: DeletedUserIDs :many
+SELECT DISTINCT target_id FROM audit_log
+WHERE action = 'admin.user_deleted' AND target_type = 'user' AND target_id = ANY($1::text[])
+`
+
+// Which of these account ids the audit log shows deleted: the proof the
+// reconcile needs before it treats a mailbox as a gone person's.
+func (q *Queries) DeletedUserIDs(ctx context.Context, ids []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, deletedUserIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var target_id string
+		if err := rows.Scan(&target_id); err != nil {
+			return nil, err
+		}
+		items = append(items, target_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const dueProvisioned = `-- name: DueProvisioned :many
-SELECT id, user_id, address, remote_id, created_at, delete_at, locked FROM mail_provisioned WHERE delete_at IS NOT NULL AND delete_at <= now() ORDER BY delete_at LIMIT 100
+SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for FROM mail_provisioned WHERE delete_at IS NOT NULL AND delete_at <= now() ORDER BY delete_at LIMIT 100
 `
 
 func (q *Queries) DueProvisioned(ctx context.Context) ([]MailProvisioned, error) {
@@ -122,6 +192,9 @@ func (q *Queries) DueProvisioned(ctx context.Context) ([]MailProvisioned, error)
 			&i.CreatedAt,
 			&i.DeleteAt,
 			&i.Locked,
+			&i.QuotaMb,
+			&i.QuotaRead,
+			&i.NamedFor,
 		); err != nil {
 			return nil, err
 		}
@@ -131,6 +204,18 @@ func (q *Queries) DueProvisioned(ctx context.Context) ([]MailProvisioned, error)
 		return nil, err
 	}
 	return items, nil
+}
+
+const fillProvisionedNamedFor = `-- name: FillProvisionedNamedFor :exec
+UPDATE mail_provisioned p SET named_for = left(coalesce(nullif(u.display_name, ''), u.username), 128)
+FROM users u WHERE p.user_id = u.id AND p.named_for = ''
+`
+
+// Mailboxes from before named_for existed take the person's name now,
+// in one statement (the first reconcile after the migration).
+func (q *Queries) FillProvisionedNamedFor(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, fillProvisionedNamedFor)
+	return err
 }
 
 const goneMailDevicePasswords = `-- name: GoneMailDevicePasswords :many
@@ -154,6 +239,85 @@ func (q *Queries) GoneMailDevicePasswords(ctx context.Context) ([]MailDevicePass
 			&i.RemoteAccount,
 			&i.CredentialID,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const groupExists = `-- name: GroupExists :one
+SELECT EXISTS (SELECT 1 FROM groups WHERE id = $1)
+`
+
+func (q *Queries) GroupExists(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRow(ctx, groupExists, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const inProvisioningGroup = `-- name: InProvisioningGroup :one
+SELECT ($1::bigint IS NULL OR EXISTS (SELECT 1 FROM group_members g
+    WHERE g.group_id = $1::bigint AND g.user_id = $2::bigint))::bool
+`
+
+type InProvisioningGroupParams struct {
+	GroupID *int64
+	UserID  int64
+}
+
+// Whether the group rule covers this person (true when no group is set).
+func (q *Queries) InProvisioningGroup(ctx context.Context, arg InProvisioningGroupParams) (bool, error) {
+	row := q.db.QueryRow(ctx, inProvisioningGroup, arg.GroupID, arg.UserID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const keepOrphanedProvisioned = `-- name: KeepOrphanedProvisioned :execrows
+UPDATE mail_provisioned SET delete_at = $1 WHERE user_id IS NULL AND delete_at IS NULL
+`
+
+// A mailbox whose account went without its keeping being recorded (the
+// deletion's step failed): kept from now, as a departure is.
+func (q *Queries) KeepOrphanedProvisioned(ctx context.Context, deleteAt *time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, keepOrphanedProvisioned, deleteAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const keptProvisioned = `-- name: KeptProvisioned :many
+SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for FROM mail_provisioned WHERE user_id IS NULL
+`
+
+// Mailboxes of people who are gone (no account any more).
+func (q *Queries) KeptProvisioned(ctx context.Context) ([]MailProvisioned, error) {
+	rows, err := q.db.Query(ctx, keptProvisioned)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailProvisioned{}
+	for rows.Next() {
+		var i MailProvisioned
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Address,
+			&i.RemoteID,
+			&i.CreatedAt,
+			&i.DeleteAt,
+			&i.Locked,
+			&i.QuotaMb,
+			&i.QuotaRead,
+			&i.NamedFor,
 		); err != nil {
 			return nil, err
 		}
@@ -198,7 +362,7 @@ func (q *Queries) MailDevicePasswordsOf(ctx context.Context, appPasswordID *int6
 
 const mailProvisioning = `-- name: MailProvisioning :many
 
-SELECT id, enabled, domain, pattern, quota_mb, retention_days, updated_at, mail_in_profile FROM mail_provisioning
+SELECT id, enabled, domain, pattern, quota_mb, retention_days, updated_at, mail_in_profile, reconcile, group_id FROM mail_provisioning
 `
 
 // Mailboxes Hearth makes on Hearth Mail for new members (internal/mailprov).
@@ -221,6 +385,8 @@ func (q *Queries) MailProvisioning(ctx context.Context) ([]MailProvisioning, err
 			&i.RetentionDays,
 			&i.UpdatedAt,
 			&i.MailInProfile,
+			&i.Reconcile,
+			&i.GroupID,
 		); err != nil {
 			return nil, err
 		}
@@ -232,8 +398,86 @@ func (q *Queries) MailProvisioning(ctx context.Context) ([]MailProvisioning, err
 	return items, nil
 }
 
+const mailReconcile = `-- name: MailReconcile :many
+SELECT id, at, report FROM mail_reconcile
+`
+
+// No row: never run.
+func (q *Queries) MailReconcile(ctx context.Context) ([]MailReconcile, error) {
+	rows, err := q.db.Query(ctx, mailReconcile)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailReconcile{}
+	for rows.Next() {
+		var i MailReconcile
+		if err := rows.Scan(&i.ID, &i.At, &i.Report); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const nativeAddresses = `-- name: NativeAddresses :many
+SELECT user_id, lower(username)::text AS address FROM mail_accounts WHERE native
+`
+
+type NativeAddressesRow struct {
+	UserID  int64
+	Address string
+}
+
+// Every native mailbox's address with its owner, guests included: the
+// reconcile links by an address only when it is one person's.
+func (q *Queries) NativeAddresses(ctx context.Context) ([]NativeAddressesRow, error) {
+	rows, err := q.db.Query(ctx, nativeAddresses)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NativeAddressesRow{}
+	for rows.Next() {
+		var i NativeAddressesRow
+		if err := rows.Scan(&i.UserID, &i.Address); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const provisionedByRemoteID = `-- name: ProvisionedByRemoteID :one
+SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for FROM mail_provisioned WHERE remote_id = $1
+`
+
+func (q *Queries) ProvisionedByRemoteID(ctx context.Context, remoteID string) (MailProvisioned, error) {
+	row := q.db.QueryRow(ctx, provisionedByRemoteID, remoteID)
+	var i MailProvisioned
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Address,
+		&i.RemoteID,
+		&i.CreatedAt,
+		&i.DeleteAt,
+		&i.Locked,
+		&i.QuotaMb,
+		&i.QuotaRead,
+		&i.NamedFor,
+	)
+	return i, err
+}
+
 const provisionedOf = `-- name: ProvisionedOf :one
-SELECT id, user_id, address, remote_id, created_at, delete_at, locked FROM mail_provisioned WHERE user_id = $1
+SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for FROM mail_provisioned WHERE user_id = $1
 `
 
 func (q *Queries) ProvisionedOf(ctx context.Context, userID *int64) (MailProvisioned, error) {
@@ -247,12 +491,126 @@ func (q *Queries) ProvisionedOf(ctx context.Context, userID *int64) (MailProvisi
 		&i.CreatedAt,
 		&i.DeleteAt,
 		&i.Locked,
+		&i.QuotaMb,
+		&i.QuotaRead,
+		&i.NamedFor,
 	)
 	return i, err
 }
 
+const reconcilePeople = `-- name: ReconcilePeople :many
+
+SELECT u.id, u.username, u.display_name, lower(coalesce(u.email, ''))::text AS email,
+       (u.disabled_at IS NOT NULL)::bool AS disabled,
+       ($1::bigint IS NULL OR EXISTS (SELECT 1 FROM group_members g
+            WHERE g.group_id = $1::bigint AND g.user_id = u.id))::bool AS in_group,
+       coalesce(p.id, 0)::bigint AS prov_id, coalesce(p.address, '')::text AS prov_address,
+       coalesce(p.remote_id, '')::text AS remote_id, p.quota_mb AS own_quota_mb,
+       coalesce(p.quota_read, true)::bool AS quota_read,
+       coalesce(p.named_for, '')::text AS named_for,
+       coalesce(lower(m.username), '')::text AS native_address
+FROM users u
+LEFT JOIN mail_provisioned p ON p.user_id = u.id
+LEFT JOIN mail_accounts m ON m.user_id = u.id AND m.native
+WHERE u.kind = 'user'
+ORDER BY u.id
+`
+
+type ReconcilePeopleRow struct {
+	ID            int64
+	Username      string
+	DisplayName   string
+	Email         string
+	Disabled      bool
+	InGroup       bool
+	ProvID        int64
+	ProvAddress   string
+	RemoteID      string
+	OwnQuotaMb    *int32
+	QuotaRead     bool
+	NamedFor      string
+	NativeAddress string
+}
+
+// The reconcile (internal/mailprov reconcile.go).
+// Every member with what Hearth knows of their mailbox, in one
+// statement however many people there are: the mailbox Hearth made or
+// linked (p), their native mailbox's address, and whether the group
+// rule covers them (in_group is true when no group is set). Guests get
+// no mailbox; an account waiting out its deletion (deleted_at) keeps
+// the one it has.
+func (q *Queries) ReconcilePeople(ctx context.Context, groupID *int64) ([]ReconcilePeopleRow, error) {
+	rows, err := q.db.Query(ctx, reconcilePeople, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReconcilePeopleRow{}
+	for rows.Next() {
+		var i ReconcilePeopleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.DisplayName,
+			&i.Email,
+			&i.Disabled,
+			&i.InGroup,
+			&i.ProvID,
+			&i.ProvAddress,
+			&i.RemoteID,
+			&i.OwnQuotaMb,
+			&i.QuotaRead,
+			&i.NamedFor,
+			&i.NativeAddress,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const renameMailDevicePasswords = `-- name: RenameMailDevicePasswords :exec
+UPDATE mail_device_passwords SET address = $1 WHERE lower(address) = lower($2::text)
+`
+
+type RenameMailDevicePasswordsParams struct {
+	Address string
+	Old     string
+}
+
+// Phone profiles' mailbox passwords are listed under the new address.
+func (q *Queries) RenameMailDevicePasswords(ctx context.Context, arg RenameMailDevicePasswordsParams) error {
+	_, err := q.db.Exec(ctx, renameMailDevicePasswords, arg.Address, arg.Old)
+	return err
+}
+
+const renameNativeMailbox = `-- name: RenameNativeMailbox :execrows
+UPDATE mail_accounts SET username = $1, error = '', needs_signin = false, updated_at = now()
+WHERE user_id = $2 AND native AND lower(username) = lower($3::text)
+`
+
+type RenameNativeMailboxParams struct {
+	Address string
+	UserID  int64
+	Old     string
+}
+
+// The person's native mailbox follows its new address (the same
+// mailbox on the mail server, the same sealed password).
+func (q *Queries) RenameNativeMailbox(ctx context.Context, arg RenameNativeMailboxParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renameNativeMailbox, arg.Address, arg.UserID, arg.Old)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const retainProvisioned = `-- name: RetainProvisioned :one
-UPDATE mail_provisioned SET delete_at = $2 WHERE user_id = $1 RETURNING id, user_id, address, remote_id, created_at, delete_at, locked
+UPDATE mail_provisioned SET delete_at = $2 WHERE user_id = $1 RETURNING id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for
 `
 
 type RetainProvisionedParams struct {
@@ -272,33 +630,40 @@ func (q *Queries) RetainProvisioned(ctx context.Context, arg RetainProvisionedPa
 		&i.CreatedAt,
 		&i.DeleteAt,
 		&i.Locked,
+		&i.QuotaMb,
+		&i.QuotaRead,
+		&i.NamedFor,
 	)
 	return i, err
 }
 
 const saveMailProvisioning = `-- name: SaveMailProvisioning :one
-INSERT INTO mail_provisioning (id, enabled, domain, pattern, quota_mb, retention_days, updated_at)
-VALUES (true, $1, $2, $3, $4, $5, now())
-ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled, domain = excluded.domain, pattern = excluded.pattern,
-    quota_mb = excluded.quota_mb, retention_days = excluded.retention_days, updated_at = now()
-RETURNING id, enabled, domain, pattern, quota_mb, retention_days, updated_at, mail_in_profile
+INSERT INTO mail_provisioning (id, enabled, reconcile, domain, pattern, quota_mb, retention_days, group_id, updated_at)
+VALUES (true, $1, $2, $3, $4, $5, $6, $7, now())
+ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled, reconcile = excluded.reconcile, domain = excluded.domain, pattern = excluded.pattern,
+    quota_mb = excluded.quota_mb, retention_days = excluded.retention_days, group_id = excluded.group_id, updated_at = now()
+RETURNING id, enabled, domain, pattern, quota_mb, retention_days, updated_at, mail_in_profile, reconcile, group_id
 `
 
 type SaveMailProvisioningParams struct {
 	Enabled       bool
+	Reconcile     bool
 	Domain        string
 	Pattern       string
 	QuotaMb       int32
 	RetentionDays int32
+	GroupID       *int64
 }
 
 func (q *Queries) SaveMailProvisioning(ctx context.Context, arg SaveMailProvisioningParams) (MailProvisioning, error) {
 	row := q.db.QueryRow(ctx, saveMailProvisioning,
 		arg.Enabled,
+		arg.Reconcile,
 		arg.Domain,
 		arg.Pattern,
 		arg.QuotaMb,
 		arg.RetentionDays,
+		arg.GroupID,
 	)
 	var i MailProvisioning
 	err := row.Scan(
@@ -310,8 +675,25 @@ func (q *Queries) SaveMailProvisioning(ctx context.Context, arg SaveMailProvisio
 		&i.RetentionDays,
 		&i.UpdatedAt,
 		&i.MailInProfile,
+		&i.Reconcile,
+		&i.GroupID,
 	)
 	return i, err
+}
+
+const saveMailReconcile = `-- name: SaveMailReconcile :exec
+INSERT INTO mail_reconcile (id, at, report) VALUES (true, $1, $2)
+ON CONFLICT (id) DO UPDATE SET at = excluded.at, report = excluded.report
+`
+
+type SaveMailReconcileParams struct {
+	At     time.Time
+	Report []byte
+}
+
+func (q *Queries) SaveMailReconcile(ctx context.Context, arg SaveMailReconcileParams) error {
+	_, err := q.db.Exec(ctx, saveMailReconcile, arg.At, arg.Report)
+	return err
 }
 
 const setMailInProfile = `-- name: SetMailInProfile :exec
@@ -320,6 +702,22 @@ UPDATE mail_provisioning SET mail_in_profile = $1, updated_at = now()
 
 func (q *Queries) SetMailInProfile(ctx context.Context, mailInProfile bool) error {
 	_, err := q.db.Exec(ctx, setMailInProfile, mailInProfile)
+	return err
+}
+
+const setProvisionedAddress = `-- name: SetProvisionedAddress :exec
+UPDATE mail_provisioned SET address = $2, named_for = $3 WHERE id = $1
+`
+
+type SetProvisionedAddressParams struct {
+	ID       int64
+	Address  string
+	NamedFor string
+}
+
+// The mailbox was renamed: its new address, named for the person now.
+func (q *Queries) SetProvisionedAddress(ctx context.Context, arg SetProvisionedAddressParams) error {
+	_, err := q.db.Exec(ctx, setProvisionedAddress, arg.ID, arg.Address, arg.NamedFor)
 	return err
 }
 
@@ -332,8 +730,71 @@ func (q *Queries) SetProvisionedLocked(ctx context.Context, id int64) error {
 	return err
 }
 
+const setProvisionedNamedFor = `-- name: SetProvisionedNamedFor :exec
+UPDATE mail_provisioned SET named_for = $2 WHERE id = $1
+`
+
+type SetProvisionedNamedForParams struct {
+	ID       int64
+	NamedFor string
+}
+
+func (q *Queries) SetProvisionedNamedFor(ctx context.Context, arg SetProvisionedNamedForParams) error {
+	_, err := q.db.Exec(ctx, setProvisionedNamedFor, arg.ID, arg.NamedFor)
+	return err
+}
+
+const setProvisionedQuota = `-- name: SetProvisionedQuota :execrows
+UPDATE mail_provisioned SET quota_mb = $2, quota_read = true WHERE remote_id = $1 AND user_id IS NOT NULL
+`
+
+type SetProvisionedQuotaParams struct {
+	RemoteID string
+	QuotaMb  *int32
+}
+
+// An admin set this person's own quota (NULL: back to the settings').
+func (q *Queries) SetProvisionedQuota(ctx context.Context, arg SetProvisionedQuotaParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setProvisionedQuota, arg.RemoteID, arg.QuotaMb)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setProvisionedQuotaRead = `-- name: SetProvisionedQuotaRead :exec
+UPDATE mail_provisioned SET quota_mb = $2, quota_read = true WHERE id = $1
+`
+
+type SetProvisionedQuotaReadParams struct {
+	ID      int64
+	QuotaMb *int32
+}
+
+// A row from before quota_mb: the quota its mailbox has on the server,
+// kept as the person's own when it is not the settings' (NULL).
+func (q *Queries) SetProvisionedQuotaRead(ctx context.Context, arg SetProvisionedQuotaReadParams) error {
+	_, err := q.db.Exec(ctx, setProvisionedQuotaRead, arg.ID, arg.QuotaMb)
+	return err
+}
+
+const setProvisionedRemote = `-- name: SetProvisionedRemote :exec
+UPDATE mail_provisioned SET remote_id = $2 WHERE id = $1
+`
+
+type SetProvisionedRemoteParams struct {
+	ID       int64
+	RemoteID string
+}
+
+// The mailbox was made again on the mail server (it was gone there).
+func (q *Queries) SetProvisionedRemote(ctx context.Context, arg SetProvisionedRemoteParams) error {
+	_, err := q.db.Exec(ctx, setProvisionedRemote, arg.ID, arg.RemoteID)
+	return err
+}
+
 const unlockedRetained = `-- name: UnlockedRetained :many
-SELECT id, user_id, address, remote_id, created_at, delete_at, locked FROM mail_provisioned WHERE delete_at IS NOT NULL AND NOT locked ORDER BY id LIMIT 100
+SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for FROM mail_provisioned WHERE delete_at IS NOT NULL AND NOT locked ORDER BY id LIMIT 100
 `
 
 // Kept mailboxes not locked yet (the mail server was away at the time).
@@ -354,6 +815,9 @@ func (q *Queries) UnlockedRetained(ctx context.Context) ([]MailProvisioned, erro
 			&i.CreatedAt,
 			&i.DeleteAt,
 			&i.Locked,
+			&i.QuotaMb,
+			&i.QuotaRead,
+			&i.NamedFor,
 		); err != nil {
 			return nil, err
 		}

@@ -1255,6 +1255,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/mail/mailboxes/{id}/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Rename a mailbox; its old address stays as an alias */
+        put: operations["admin-mail-mailbox-rename"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/mail/mailboxes/{id}/password": {
         parameters: {
             query?: never;
@@ -1284,6 +1301,23 @@ export interface paths {
         /** Save how new members' Hearth Mail mailboxes are made */
         put: operations["admin-mail-provisioning-save"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compare Hearth's people with Hearth Mail's directory now */
+        post: operations["admin-mail-reconcile"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17407,6 +17441,7 @@ export interface components {
             /** @enum {string} */
             kind: "member" | "kept" | "key";
             person?: string;
+            renameTo?: string;
         };
         HeldComment: {
             author: string;
@@ -17596,6 +17631,7 @@ export interface components {
             hearth?: components["schemas"]["HearthUse"];
             id: string;
             name: string;
+            notLinked?: boolean;
             /** Format: int64 */
             quotaMb: number;
             /** Format: int64 */
@@ -18631,6 +18667,7 @@ export interface components {
             text: string;
         };
         MailProvOutputBody: {
+            reconcile?: components["schemas"]["ReconcileReport"];
             settings: components["schemas"]["ProvisioningSettings"];
             status: components["schemas"]["ProvisioningStatus"];
         };
@@ -18639,6 +18676,12 @@ export interface components {
             at: string;
             emailId: string;
             subject?: string;
+        };
+        MailRenameInputBody: {
+            name: string;
+        };
+        MailRenameOutputBody: {
+            address: string;
         };
         MailRespondInputBody: {
             /** @enum {string} */
@@ -20612,11 +20655,14 @@ export interface components {
         ProvisioningSettings: {
             domain: string;
             enabled: boolean;
+            /** Format: int64 */
+            groupId?: number;
             mailInProfile?: boolean;
             /** @enum {string} */
             pattern: "first.last" | "firstlast" | "flast" | "first" | "username";
             /** Format: int64 */
             quotaMb: number;
+            reconcile?: boolean;
             /** Format: int64 */
             retentionDays: number;
             /** Format: date-time */
@@ -20978,6 +21024,45 @@ export interface components {
             people: components["schemas"]["Recipient"][];
             remote?: string;
             teams: components["schemas"]["Recipient"][];
+        };
+        ReconcileLink: {
+            address: string;
+            person: string;
+        };
+        ReconcileProblem: {
+            address: string;
+            /** @enum {string} */
+            reason: "taken" | "refused" | "missing" | "gone" | "unconnected" | "ambiguous" | "foreign" | "unrecorded";
+        };
+        ReconcileReport: {
+            /** Format: int64 */
+            addresses: number;
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            kept: number;
+            /** Format: int64 */
+            linked: number;
+            links: components["schemas"]["ReconcileLink"][];
+            /** Format: int64 */
+            made: number;
+            /** Format: int64 */
+            mailboxes: number;
+            /** Format: int64 */
+            names: number;
+            /** Format: int64 */
+            notLinked: number;
+            problems: components["schemas"]["ReconcileProblem"][];
+            /** Format: int64 */
+            quotas: number;
+            /** @enum {string} */
+            refused?: "listing" | "missing" | "gone" | "domain" | "unavailable";
+            /** Format: int64 */
+            renames: number;
+            /** Format: int64 */
+            requests: number;
+            /** Format: int64 */
+            tookMs: number;
         };
         Rect: {
             /** Format: double */
@@ -27248,6 +27333,41 @@ export interface operations {
             };
         };
     };
+    "admin-mail-mailbox-rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailRenameInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailRenameOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "admin-mail-mailbox-password": {
         parameters: {
             query?: never;
@@ -27331,6 +27451,33 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MailProvOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

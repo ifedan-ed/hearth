@@ -90,6 +90,14 @@ const (
 	// MailProvisioningChanged: Administration, Mailboxes saved (details:
 	// the fields).
 	MailProvisioningChanged = "admin.mail_provisioning_changed"
+	// MailReconciled: the reconcile of Hearth's people with Hearth Mail's
+	// directory changed something or refused to (details: the counts,
+	// "refused").
+	MailReconciled = "admin.mail_reconciled"
+	// MailLinked: the reconcile made a mailbox already on the mail server
+	// a person's (target: the person; details: the address, and how:
+	// "linked" by its address, or "adopted" by this Hearth's mark).
+	MailLinked = "admin.mail_linked"
 	// MailAdminChanged: Hearth Mail administered from Administration,
 	// Mailboxes (internal/mailadmin): a domain, mailbox, group or list
 	// added, changed or removed, a password reset (target: the domain or

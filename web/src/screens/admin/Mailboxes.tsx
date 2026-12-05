@@ -1,12 +1,16 @@
 // Administration, Mailboxes: Hearth Mail from inside Hearth, in tabs.
-// New members: every new member's mailbox (internal/mailprov), made when
+// Members: every new member's mailbox (internal/mailprov), made when
 // an invitation is accepted or someone first signs in through the
-// organisation's provider: the domain, the address's pattern, the quota,
-// and how long a deleted member's mail is kept. Domains, Mailboxes,
+// organisation's provider, and, on a second switch of its own, the
+// members who were there before and the mailboxes already on the domain
+// (the reconcile): the domain, the address's pattern, the quota, who
+// gets one (everyone, or one group), how long a deleted member's mail is
+// kept, and the last comparison with the mail server's directory (what
+// it changed, what it could not do). Domains, Mailboxes,
 // Groups and Lists: the day-to-day administration of the mail server
 // itself (internal/mailadmin), read and written live through its
 // management API; its deep settings stay in its own console, linked from
-// Domains. Without Hearth Mail connected only New members is shown.
+// Domains. Without Hearth Mail connected only Members is shown.
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
@@ -25,11 +29,12 @@ import './signinprovider.css'
 import './mail/mailadmin.css'
 
 type Settings = Schemas['ProvisioningSettings']
+type Report = Schemas['ReconcileReport']
 
 type Tab = 'members' | 'domains' | 'mailboxes' | 'groups' | 'lists'
 
 const TABS: { id: Tab; title: string }[] = [
-  { id: 'members', title: 'New members' }, { id: 'domains', title: 'Domains' }, { id: 'mailboxes', title: 'Mailboxes' },
+  { id: 'members', title: 'Members' }, { id: 'domains', title: 'Domains' }, { id: 'mailboxes', title: 'Mailboxes' },
   { id: 'groups', title: 'Groups' }, { id: 'lists', title: 'Lists' },
 ]
 
@@ -38,13 +43,13 @@ export function Mailboxes() {
   const [tab, setTab] = useState<Tab>('members')
   useUsable(overview.data !== null || overview.error !== null)
   if (!overview.data) return overview.error ? <ErrorText error={overview.error} /> : <Loading />
-  if (!overview.data.connected) return <NewMembers />
+  if (!overview.data.connected) return <Members />
   return (
     <div className="stack">
       <div className="tabs mailadm-tabs" role="tablist" aria-label="Mailboxes">
         {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={(e) => { setTab(t.id); e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}>{t.title}</button>)}
       </div>
-      {tab === 'members' && <NewMembers />}
+      {tab === 'members' && <Members />}
       {tab === 'domains' && <Domains overview={overview.data} reload={overview.reload} />}
       {(tab === 'mailboxes' || tab === 'groups' || tab === 'lists') && <OnDomain tab={tab} overview={overview.data} />}
     </div>
@@ -97,9 +102,62 @@ const PATTERNS: { id: Settings['pattern']; title: string }[] = [
   { id: 'first', title: 'first' }, { id: 'username', title: 'username' },
 ]
 
-// NewMembers is how every new member's mailbox is made.
-function NewMembers() {
+const REFUSED: Record<NonNullable<Report['refused']>, string> = {
+  listing: 'Incomplete listing', missing: 'Too many missing', gone: 'Too many without a person', domain: 'Domain not hosted',
+  unavailable: 'Hearth Mail did not answer',
+}
+const REASONS: Record<Report['problems'][number]['reason'], string> = {
+  taken: 'Taken', refused: 'Refused', missing: 'Missing', gone: 'No person', unconnected: 'Not connected',
+  ambiguous: 'Address in doubt', foreign: 'Another Hearth', unrecorded: 'Old mark',
+}
+
+// LastCheck is the last comparison of Hearth's people with the mail
+// server's directory: when, what it changed, what it could not do, and
+// Check now. The run is a job: the page reads again until a new report
+// is there.
+function LastCheck({ report, enabled, reload }: { report?: Report; enabled: boolean; reload: () => Promise<unknown> }) {
+  const check = useAction(async () => {
+    const was = report?.at
+    await api('POST', '/admin/mail/reconcile')
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setTimeout(r, 1000))
+      const next = await api<Schemas['MailProvOutputBody']>('GET', '/admin/mail/provisioning')
+      if (next.reconcile && next.reconcile.at !== was) break
+    }
+    await reload()
+  })
+  const facts: [string, number][] = report ? [
+    ['Mailboxes', report.mailboxes], ['Made', report.made], ['Linked', report.linked], ['Names', report.names], ['Quotas', report.quotas],
+    ['Addresses', report.addresses], ['Kept', report.kept], ['Renames offered', report.renames], ['Not linked', report.notLinked],
+  ] : []
+  return (
+    <section className="stack" aria-label="Last check">
+      <div className="mailadm-section-head">
+        <h3>Last check</h3>
+        <Button type="button" busy={check.busy} disabled={!enabled} onClick={() => void check.run()}>Check now</Button>
+      </div>
+      {report && (
+        <dl className="mailadm-facts">
+          <dt>When</dt><dd>{new Date(report.at).toLocaleString()}</dd>
+          {report.refused && <><dt>Not done</dt><dd><Badge tone="warn">{REFUSED[report.refused]}</Badge></dd></>}
+          {facts.filter(([name, n]) => n > 0 || name === 'Mailboxes').map(([name, n]) => <FactRow key={name} name={name} value={n} />)}
+          {(report.links ?? []).map((l) => <FactRow key={`l-${l.address}`} name="Linked" value={`${l.address} · ${l.person}`} />)}
+          {(report.problems ?? []).map((p) => <FactRow key={`p-${p.address}`} name={REASONS[p.reason]} value={p.address} />)}
+        </dl>
+      )}
+      <ErrorText error={check.error} />
+    </section>
+  )
+}
+
+function FactRow({ name, value }: { name: string; value: number | string }) {
+  return <><dt>{name}</dt><dd>{value}</dd></>
+}
+
+// Members is how every member's mailbox is made.
+function Members() {
   const { data, reload } = useData(() => api<Schemas['MailProvOutputBody']>('GET', '/admin/mail/provisioning'))
+  const groups = useData(() => api<{ groups: { id: number; name: string }[] }>('GET', '/admin/groups'))
   const [f, setF] = useState<Settings | null>(null)
   useEffect(() => { if (data) setF(data.settings) }, [data])
   const save = useAction(async (e: FormEvent) => {
@@ -109,22 +167,40 @@ function NewMembers() {
     await reload()
     toast('Saved')
   })
+  // A group that was deleted stays chosen (and gives nobody a mailbox)
+  // until another is: it is listed by what it was.
+  const groupList = groups.data?.groups ?? []
+  const goneGroup = f?.groupId != null && groups.data && !groupList.some((g) => g.id === f.groupId)
   if (!data || !f) return <Loading />
   const st = data.status
   const set = (patch: Partial<Settings>) => setF({ ...f, ...patch })
   const gb = (mb: number) => (mb ? String(Math.round((mb / 1024) * 10) / 10) : '')
   return (
-    <form className="stack" onSubmit={(e) => void save.run(e)}>
+    <form className="stack mailadm-members" onSubmit={(e) => void save.run(e)}>
       <div className="setting">
         <span className="setting-label"><strong>A mailbox for every new member</strong></span>
-        <Switch label="A mailbox for every new member" checked={f.enabled} disabled={!st.connected} onChange={(enabled) => set({ enabled })} />
+        <Switch label="A mailbox for every new member" checked={f.enabled} disabled={!st.connected}
+          onChange={(enabled) => set(enabled ? { enabled } : { enabled, reconcile: false })} />
+      </div>
+      <div className="setting">
+        <span className="setting-label"><strong>Bring in existing members and mailboxes</strong></span>
+        <Switch label="Bring in existing members and mailboxes" checked={!!f.reconcile} disabled={!st.connected || !f.enabled}
+          onChange={(reconcile) => set({ reconcile })} />
       </div>
       <div className="sso-status">
         <Badge tone={st.connected ? 'ok' : 'warn'}>{st.connected ? 'Hearth Mail connected' : 'Hearth Mail not connected'}</Badge>
         <span className="muted">{`${st.active} mailboxes · ${st.kept} kept`}</span>
       </div>
-      <Field label="Domain" required maxLength={253} autoCapitalize="none" spellCheck={false} placeholder="hospital.org" value={f.domain}
+      <Field label="Domain" required maxLength={253} autoCapitalize="none" spellCheck={false} placeholder="example.org" value={f.domain}
         onChange={(e) => set({ domain: e.target.value })} />
+      <div className="field">
+        <label htmlFor="mail-for">For</label>
+        <select id="mail-for" value={f.groupId ?? ''} onChange={(e) => set({ groupId: e.target.value ? Number(e.target.value) : undefined })}>
+          <option value="">Everyone</option>
+          {groupList.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          {goneGroup && <option value={f.groupId}>Deleted group</option>}
+        </select>
+      </div>
       <div className="field">
         <label htmlFor="mail-pattern">Address</label>
         <select id="mail-pattern" value={f.pattern} onChange={(e) => set({ pattern: e.target.value as Settings['pattern'] })}>
@@ -144,6 +220,7 @@ function NewMembers() {
       </div>
       <ErrorText error={save.error} />
       <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
+      {st.connected && <LastCheck report={data.reconcile} enabled={!!data.settings.reconcile} reload={reload} />}
     </form>
   )
 }

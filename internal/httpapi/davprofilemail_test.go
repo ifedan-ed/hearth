@@ -50,7 +50,7 @@ func TestDavProfileMail(t *testing.T) {
 	// with the test, or the next test's member with the same id would be
 	// given it (its externalId).
 	remote := mailprov.NewClient(url, tok, nil)
-	remoteID, err := remote.ByExternalID(ctx, "hearth:"+itoa(nora.ID))
+	remoteID, err := remote.ByExternalID(ctx, markFor(t, e, nora.ID))
 	if err != nil || remoteID == "" {
 		t.Fatalf("on the server: %q %v", remoteID, err)
 	}

@@ -80,6 +80,9 @@ type Service struct {
 	// ssoOn says whether the organisation's identity provider is on now
 	// (SetSSO; sso.go).
 	ssoOn func(ctx context.Context) bool
+	// emailChanged hear of a person whose own address change was
+	// confirmed (OnEmailChanged; emailchange.go).
+	emailChanged []func(ctx context.Context, users []int64)
 	// dummyHash is verified against when no account matches, so a wrong
 	// username takes as long as a wrong password and the timing does not
 	// tell which accounts exist.

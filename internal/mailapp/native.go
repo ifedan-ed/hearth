@@ -12,8 +12,8 @@ import (
 // JMAP server) they add themselves. It is listed first, sends new mail
 // by default, and the person cannot remove it from Mail: only an admin
 // sets or removes it, through `hearth mail native` (cmd/hearth/mail.go).
-// Making it by itself when an account is created belongs to the mail
-// integration (docs/todo.md, Mail); until then an admin connects it.
+// Hearth makes it by itself where an admin switched that on
+// (internal/mailprov); elsewhere an admin connects it.
 
 // SetNative connects the mailbox at address (a JMAP server, Hearth Mail)
 // for u with this login and password, and makes it u's native mailbox.
@@ -54,4 +54,36 @@ func (s *Service) RemoveNative(ctx context.Context, u User) (MailAccount, error)
 		}
 	}
 	return MailAccount{}, ErrNoAccount
+}
+
+// RenameNative makes u's native mailbox follow its new address on the
+// mail server (an admin renamed the mailbox, internal/mailprov): the
+// same row, so its colour, signatures, rules and search index stay, and
+// the same sealed password, which the server takes under the new
+// address. Nothing happens when the native mailbox is not the one at
+// old. Phone profiles' mailbox passwords are listed under the new
+// address too.
+func (s *Service) RenameNative(ctx context.Context, userID int64, old, address string) error {
+	var changed int64
+	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		var err error
+		if changed, err = q.RenameNativeMailbox(ctx, store.RenameNativeMailboxParams{Address: address, UserID: userID, Old: old}); err != nil {
+			return err
+		}
+		return q.RenameMailDevicePasswords(ctx, store.RenameMailDevicePasswordsParams{Address: address, Old: old})
+	})
+	if err != nil || changed == 0 {
+		return err
+	}
+	// Its connection signed in as the old address: opened again at the
+	// next use.
+	if list, err := s.Accounts(ctx, User{ID: userID}); err == nil {
+		for _, a := range list {
+			if a.Native {
+				s.dropConn(a.ID)
+			}
+		}
+	}
+	s.announceAccounts(ctx, userID)
+	return nil
 }

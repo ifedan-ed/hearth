@@ -81,7 +81,7 @@ func TestMailProvisioning(t *testing.T) {
 	if a := native(ada); a.Username != "ada.lovelace@example.org" || a.Error != "" {
 		t.Fatalf("native: %+v", a)
 	}
-	remoteID, err := remote.ByExternalID(ctx, "hearth:"+itoa(ada.ID))
+	remoteID, err := remote.ByExternalID(ctx, markFor(t, e, ada.ID))
 	if err != nil || remoteID == "" {
 		t.Fatalf("on the server: %q %v", remoteID, err)
 	}
@@ -146,7 +146,7 @@ func TestMailProvisioning(t *testing.T) {
 	if !locked || time.Until(deleteAt) < 29*24*time.Hour {
 		t.Fatalf("kept: locked %v until %s", locked, deleteAt)
 	}
-	if id, _ := remote.ByExternalID(ctx, "hearth:"+itoa(ada.ID)); id != remoteID {
+	if id, _ := remote.ByExternalID(ctx, markFor(t, e, ada.ID)); id != remoteID {
 		t.Fatal("deleted before its time")
 	}
 	// Its time comes: deleted on the server and here.
@@ -156,7 +156,7 @@ func TestMailProvisioning(t *testing.T) {
 	if err := e.app.MailProv.Retained(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if id, _ := remote.ByExternalID(ctx, "hearth:"+itoa(ada.ID)); id != "" {
+	if id, _ := remote.ByExternalID(ctx, markFor(t, e, ada.ID)); id != "" {
 		t.Fatal("still on the server")
 	}
 	// Retention 0: the next member's mailbox goes at the next round.
@@ -167,7 +167,7 @@ func TestMailProvisioning(t *testing.T) {
 	if err := e.app.MailProv.Retained(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if id, _ := remote.ByExternalID(ctx, "hearth:"+itoa(ada2.ID)); id != "" {
+	if id, _ := remote.ByExternalID(ctx, markFor(t, e, ada2.ID)); id != "" {
 		t.Fatal("retention 0 kept it")
 	}
 	// Switched off: a new member gets nothing queued.

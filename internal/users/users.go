@@ -129,6 +129,26 @@ type Service struct {
 	origin string
 	// newMember hear of a member who arrived by themselves (OnNewMember).
 	newMember []func(ctx context.Context, userID int64)
+	// profile hear of people whose name or address was written
+	// (OnProfile).
+	profile []func(ctx context.Context, users []int64)
+}
+
+// OnProfile adds a listener of people whose display name or address was
+// just written (by themselves, an admin or the directory): what carries
+// the name elsewhere follows (their Hearth Mail mailbox's name,
+// internal/mailprov). It runs after the write is saved and must not
+// fail. Called at start-up only.
+func (s *Service) OnProfile(f func(ctx context.Context, users []int64)) {
+	s.profile = append(s.profile, f)
+}
+
+// tellProfile calls the listeners for a person whose profile was written.
+func (s *Service) tellProfile(ctx context.Context, userID int64) {
+	ctx = context.WithoutCancel(ctx)
+	for _, f := range s.profile {
+		f(ctx, []int64{userID})
+	}
 }
 
 // OnNewMember adds a listener of members who arrived by themselves: an
@@ -243,6 +263,9 @@ func (s *Service) Create(ctx context.Context, actor audit.Actor, n NewUser) (Use
 	if err != nil {
 		return User{}, err
 	}
+	// An account an admin made has its name and address written too
+	// (its Hearth Mail mailbox is made by the reconcile that follows).
+	s.tellProfile(ctx, id)
 	return s.Get(ctx, id)
 }
 
@@ -462,6 +485,7 @@ func (s *Service) UpdateOwnProfile(ctx context.Context, id int64, displayName st
 		}
 		return User{}, conflictOrInvalid(err)
 	}
+	s.tellProfile(ctx, id)
 	return s.Get(ctx, id)
 }
 
@@ -484,6 +508,7 @@ func (s *Service) UpdateProfile(ctx context.Context, id int64, displayName, emai
 		}
 		return User{}, conflictOrInvalid(err)
 	}
+	s.tellProfile(ctx, id)
 	return s.Get(ctx, id)
 }
 

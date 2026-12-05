@@ -1060,6 +1060,9 @@ type MailProvisioned struct {
 	CreatedAt time.Time
 	DeleteAt  *time.Time
 	Locked    bool
+	QuotaMb   *int32
+	QuotaRead bool
+	NamedFor  string
 }
 
 type MailProvisioning struct {
@@ -1071,6 +1074,14 @@ type MailProvisioning struct {
 	RetentionDays int32
 	UpdatedAt     time.Time
 	MailInProfile bool
+	Reconcile     bool
+	GroupID       *int64
+}
+
+type MailReconcile struct {
+	ID     bool
+	At     time.Time
+	Report []byte
 }
 
 type MailSignature struct {
