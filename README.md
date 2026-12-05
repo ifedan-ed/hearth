@@ -2373,8 +2373,18 @@ apps, file managers and rclone work against it unchanged:
   accepted there.
 - MOVE and COPY never replace a folder the source is in (403), and an
   overwriting COPY that cannot be made leaves what was at the target.
-- Chunked uploads (Nextcloud's, up to 50 MiB a chunk), locks, favourites
-  and custom properties work; litmus passes every suite. Chunks waiting
+- Chunked uploads (Nextcloud's), locks, favourites
+  and custom properties work; litmus passes every suite. Hearth
+  advertises chunks of at most 50 MiB, but the Nextcloud desktop client
+  (3.16) does not keep to an advertised size: it sends a file over 100 MiB
+  in chunks that start at 100 MiB and grow towards a minute's upload
+  each, up to 5 GB. Behind a proxy that caps a request (100 MB is
+  common), set the client's own chunk size and limit, both:
+  `chunkSize=50000000` and `maxChunkSize=50000000` under `[General]` in
+  nextcloud.cfg (for nextcloudcmd, `OWNCLOUD_CHUNK_SIZE` and
+  `OWNCLOUD_MAX_CHUNK_SIZE`); the limit alone is raised to the chunk
+  size. scripts/test-clients.sh shows the client with and without them.
+  Chunks waiting
   to be joined count against the quota, and an upload of no announced
   length is received only as far as the quota has room.
 - Times, as on Nextcloud: `X-OC-Mtime: <Unix seconds>` on a PUT sets the

@@ -2,8 +2,11 @@
 # Prove Hearth's WebDAV with real clients: litmus (every suite) and the
 # Nextcloud desktop client's sync engine (nextcloudcmd), syncing generated
 # files up, down, both ways, with a rename and a delete, compared by
-# checksum. Everything runs against a throwaway hearth on throwaway
-# Postgres and Valkey; all of it is removed afterwards.
+# checksum; a 60 MB file with a 10 MB chunk size and a 300 MB file with
+# the client's own settings must both go up in chunks (counted in the
+# client's own log, with each chunk's size: Hearth's request log names
+# the route, never the address). Everything runs against a throwaway
+# hearth on throwaway Postgres and Valkey; all of it is removed afterwards.
 #
 #   scripts/test-clients.sh            litmus and nextcloudcmd
 #   SKIP_LITMUS=1 scripts/test-clients.sh
@@ -21,7 +24,7 @@ port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); pr
 cleanup() {
   [ -n "${hpid:-}" ] && kill "$hpid" 2>/dev/null || true
   docker rm -f "$pg" "$kv" >/dev/null 2>&1 || true
-  docker run --rm -v "$work":/w debian:trixie rm -rf /w/a /w/b >/dev/null 2>&1 || true
+  docker run --rm -v "$work":/w debian:trixie rm -rf /w/a /w/b /w/c /w/d >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -62,10 +65,7 @@ boot = call("/api/v1/auth/signin", {"login": "dan", "password": pw})
 print(call("/api/v1/me/app-passwords", {"name": "clients"}, boot["csrf"])["secret"])
 PY
 )
-# The client sends a file in chunks only when it is bigger than its chunk
-# size (100 MB by default in 3.16): 10 MB here, so the 60 MB file goes as
-# six chunks through Nextcloud's chunked upload.
-run() { docker run --rm --network host -e OWNCLOUD_CHUNK_SIZE=10000000 -v "$work":/w hearth-clienttest:local "$@"; }
+run() { docker run --rm --network host -v "$work":/w hearth-clienttest:local "$@"; }
 
 if [ -z "${SKIP_LITMUS:-}" ]; then
   echo "== litmus"
@@ -75,12 +75,30 @@ if [ -z "${SKIP_LITMUS:-}" ]; then
 fi
 
 echo "== nextcloudcmd"
-sync() { # sync <local dir in /w>; NC_DEBUG=1 keeps the client's debug log
-  local quiet=--silent
-  [ -n "${NC_DEBUG:-}" ] && quiet=--logdebug
-  run nextcloudcmd --non-interactive "$quiet" -u dan -p "$apppw" --path /Sync "/w/$1" "http://localhost:$port" >> "$work/sync-$1.log" 2>&1 \
-    || { echo "nextcloudcmd failed for $1:"; tail -20 "$work/sync-$1.log"; exit 1; }
+# sync <local dir in /w> [folder on the server] [docker run options]: one
+# run of the client, its debug log kept (the chunk counts are read from it).
+sync() {
+  local dir=$1 remote=${2:-/Sync}; shift; shift || true
+  docker run --rm --network host "$@" -v "$work":/w hearth-clienttest:local \
+    nextcloudcmd --non-interactive --logdebug -u dan -p "$apppw" --path "$remote" "/w/$dir" "http://localhost:$port" >> "$work/sync-$dir.log" 2>&1 \
+    || { echo "nextcloudcmd failed for $dir:"; tail -20 "$work/sync-$dir.log"; exit 1; }
 }
+# chunks <local dir> <what> [most bytes a chunk may have]: the chunks the
+# client sent from that folder (its PUTs into /remote.php/dav/uploads/) and
+# their sizes, as its log has them; fewer than two is a failure, since the
+# file then went in one request, and so is a chunk over the size given.
+chunks() {
+  local n sizes most
+  n=$(grep -c 'PUT of "[^"]*/remote.php/dav/uploads/[^"]*" FINISHED WITH STATUS "OK"' "$work/sync-$1.log" || true)
+  sizes=$(sed -n 's/.*Chunked upload of \([0-9]*\) bytes took.*/\1/p' "$work/sync-$1.log" | tr '\n' ' ')
+  most=$(printf '%s\n' $sizes | sort -n | tail -1)
+  echo "$2: $n chunks, bytes each: ${sizes:-none}(largest ${most:-none})"
+  [ "$n" -ge 2 ] || { echo "$2 was not sent in chunks"; exit 1; }
+  [ -z "${3:-}" ] || [ "${most:-0}" -le "$3" ] || { echo "$2: a chunk over $3 bytes"; exit 1; }
+}
+# The client's chunk size for the first folder: it sends a file in chunks
+# only when it is bigger than that (100 MB by default in 3.16).
+small=(-e OWNCLOUD_CHUNK_SIZE=10000000)
 sums() { (cd "$work/$1" && find . -type f ! -name '.sync_*' ! -name '.nextcloudsync.log' ! -name '*.db*' -print0 | sort -z | xargs -0 sha256sum); }
 mkdir -p "$work/a/Deep/Er/Est" "$work/a/Ünïcödé dir" "$work/b"
 curl -fsS -u "dan:$apppw" -X MKCOL "http://localhost:$port/remote.php/dav/files/dan/Sync" >/dev/null
@@ -89,23 +107,43 @@ for i in $(seq 1 40); do head -c $((RANDOM * 7)) /dev/urandom > "$work/a/Deep/fi
 echo "hello" > "$work/a/Deep/Er/Est/leaf.txt"
 echo "ünïcödé" > "$work/a/Ünïcödé dir/naïve café 🍰.txt"
 files=$(find "$work/a" -type f | wc -l); bytes=$(du -sb "$work/a" | cut -f1)
-t0=$(date +%s.%N); sync a; t1=$(date +%s.%N)
+t0=$(date +%s.%N); sync a /Sync "${small[@]}"; t1=$(date +%s.%N)
 echo "up: $files files, $bytes bytes in $(printf '%.1f' "$(echo "$t1 - $t0" | bc -l 2>/dev/null || python3 -c "print($t1-$t0)")")s"
-t0=$(date +%s.%N); sync b; t1=$(date +%s.%N)
+t0=$(date +%s.%N); sync b /Sync "${small[@]}"; t1=$(date +%s.%N)
 echo "down: $(python3 -c "print(round($t1-$t0,1))")s"
 diff <(sums a) <(sums b) && echo "up and down: identical ($files files)"
+chunks a "60 MB file, 10 MB chunk size"
+# A 300 MB file, twice, each into its own folder, read back from the
+# server and compared. First with the client's own settings, as a person's
+# client has them: it starts at 100 MiB and grows its chunks towards a
+# minute each, up to its own limit (5 GB), whatever size the server
+# advertises, so on a fast line a chunk is far over 100 MB. Then with the
+# client's chunk size and its limit both set to 50 MB (nextcloud.cfg's
+# chunkSize and maxChunkSize; here their variables): every chunk under
+# it, which is what a proxy with a 100 MB request cap needs (README,
+# "WebDAV"). The limit alone does nothing: the client raises it to its
+# chunk size, and sent three chunks of 100 MiB.
+big() { # big <local dir> <folder on the server> <what> <most bytes or ""> [docker run options]
+  local dir=$1 remote=$2 what=$3 most=$4; shift 4
+  mkdir -p "$work/$dir"
+  curl -fsS -u "dan:$apppw" -X MKCOL "http://localhost:$port/remote.php/dav/files/dan$remote" >/dev/null
+  head -c 314572800 /dev/urandom > "$work/$dir/big-300MB.bin"
+  sync "$dir" "$remote" "$@"
+  chunks "$dir" "$what" "$most"
+  [ "$(curl -fsS -u "dan:$apppw" "http://localhost:$port/remote.php/dav/files/dan$remote/big-300MB.bin" | sha256sum | cut -d' ' -f1)" = "$(sha256sum < "$work/$dir/big-300MB.bin" | cut -d' ' -f1)" ] \
+    || { echo "$what: not the same file on the server"; exit 1; }
+  echo "$what: identical on the server"
+}
+big c /Big "300 MB file, the client's own settings" ""
+big d /Capped "300 MB file, the client's chunk size and limit at 50 MB" 50000000 -e OWNCLOUD_CHUNK_SIZE=50000000 -e OWNCLOUD_MAX_CHUNK_SIZE=50000000
 # Changes on both sides, a rename and a delete.
 echo "changed on a" > "$work/a/Deep/Er/Est/leaf.txt"
 echo "new on b" > "$work/b/from-b.txt"
 mv "$work/a/Deep/file-1.dat" "$work/a/Deep/file-1-renamed.dat"
 rm "$work/a/Deep/file-2.dat"
-sync a; sync b; sync a
+sync a /Sync "${small[@]}"; sync b /Sync "${small[@]}"; sync a /Sync "${small[@]}"
 diff <(sums a) <(sums b) && echo "both ways, rename, delete: identical ($(find "$work/a" -type f | wc -l) files)"
 test ! -e "$work/b/Deep/file-2.dat" && test -e "$work/b/Deep/file-1-renamed.dat" && test -e "$work/a/from-b.txt" && echo "rename and delete arrived"
-echo "chunked upload requests: $(grep -c '"path":"/remote.php/dav/uploads/' "$work/hearth.log" || true)"
-if [ -n "${NC_DEBUG:-}" ]; then
-  grep -E "OCC::PropagateUpload[A-Za-z]*|big-60MB.bin.*(PUT|MOVE|MKCOL)" "$work/sync-a.log" | head -30 || true
-fi
 if [ -n "${SHOW_CALLS:-}" ]; then
   grep -o '"method":"[A-Za-z]*","path":"[^"]*","route":"[^"]*","status":[0-9]*' "$work/hearth.log" | grep -v litmus | sed -E 's#/Sync/.*#/Sync/...#; s#uploads/dan/[^"]*#uploads/dan/...#' | sort | uniq -c | sort -rn | head -25
 fi
