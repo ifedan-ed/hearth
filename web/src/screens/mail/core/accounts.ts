@@ -48,7 +48,8 @@ export async function boot(initial: nc.MailBoot, params: URLSearchParams): Promi
   state.groupMailboxes = !!initial.groupMailboxes
   state.googleAvailable = initial.google
   state.microsoftAvailable = initial.microsoft
-  state.accounts = initial.accounts.map(newAccount)
+  state.hidden = initial.accounts.filter((a) => a.hidden)
+  state.accounts = initial.accounts.filter((a) => !a.hidden).map(newAccount)
   state.signatures = initial.signatures ?? []
   state.composeFont = initial.composeFont
   state.composeSize = initial.composeSize
@@ -183,20 +184,29 @@ function nudgeAll() {
 export async function reloadAccounts() {
   let infos: nc.AccountInfo[]
   try {
-    infos = await nc.fetchAccounts()
+    // A hidden mailbox is in none of the lists: it leaves like a removed
+    // one, and comes back like a new one when it is shown again.
+    const all = await nc.fetchAccounts()
+    state.hidden = all.filter((a) => a.hidden)
+    infos = all.filter((a) => !a.hidden)
   } catch (e) {
     handleError(e)
     return
   }
   const ids = new Set(infos.map((i) => String(i.id)))
-  for (const a of [...state.accounts]) {
-    // A group mailbox goes with the mailbox it is reached through.
-    if (!ids.has(a.group?.conn ?? a.id)) {
-      runtimes.delete(a.id)
-      dropAccountRows(a.id)
-    }
-  }
   const open = viewAccount()
+  // A group mailbox goes with the mailbox it is reached through.
+  const going = state.accounts.filter((a) => !ids.has(a.group?.conn ?? a.id)).map((a) => a.id)
+  if (going.length > 0) {
+    // Out of the list at once, with their clients: a screen drawn while
+    // the rest is read (Mail settings asks each connected mailbox what
+    // its server offers) must not meet a mailbox without its client.
+    for (const x of going) runtimes.delete(x)
+    state.accounts = state.accounts.filter((a) => !going.includes(a.id))
+    // The view on one of them is left; home opens once the list is read.
+    if (open && going.includes(open)) state.view = null
+    for (const x of going) dropAccountRows(x)
+  }
   const groups = state.accounts.filter((a) => a.group)
   const sessions = new Map<string, Session>()
   const chunks = await Promise.all(infos.map(async (info): Promise<MailAccount[]> => {
@@ -207,6 +217,7 @@ export async function reloadAccounts() {
       // Changed in Mail settings, here or in another tab.
       old.colour = info.colour
       old.native = info.native
+      old.owned = !!info.owned
       // Where group mailboxes are shown its session is read again: this
       // is how a member's list follows a change of a group's members
       // made in Hearth at once (the server sends mail.accounts for it).
@@ -255,6 +266,31 @@ export async function adoptAccount(info: nc.AccountInfo) {
   const a = account(String(info.id))
   const inbox = a ? roleMailbox(a.id, 'inbox') : undefined
   if (a && inbox) await openMailbox(a.id, inbox.id)
+}
+
+/**
+ * Take a mailbox out of the lists (it stays connected), or put a hidden
+ * one back. The list is read again: a hidden mailbox leaves like a
+ * removed one.
+ */
+export async function setAccountHidden(id: string | number, hidden: boolean) {
+  await nc.setHidden(id, hidden)
+  await reloadAccounts()
+}
+
+/**
+ * Move one of the person's mailboxes up or down among those they can
+ * order (the native one stays first). The server takes the whole order,
+ * the hidden ones after the shown.
+ */
+export async function moveAccount(id: string, by: -1 | 1) {
+  const shown = state.accounts.filter((a) => !a.group).map((a) => a.id)
+  const at = shown.indexOf(id)
+  const to = at + by
+  if (at === -1 || to < 0 || to >= shown.length || account(shown[to])?.native || account(id)?.native) return
+  ;[shown[at], shown[to]] = [shown[to], shown[at]]
+  await nc.orderAccounts([...shown.map(Number), ...state.hidden.map((a) => a.id)])
+  await reloadAccounts()
 }
 
 /** Disconnect an account; its mail stays on its server. */

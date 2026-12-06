@@ -1,8 +1,16 @@
+-- mailbox_id: the one mailbox of the person's a Mail password opens
+-- (NULL: every mailbox they own, and for a Files and DAV password).
 -- name: CreateAppPassword :one
-INSERT INTO app_passwords (user_id, name, token_hash, scope) VALUES ($1, $2, $3, $4) RETURNING *;
+INSERT INTO app_passwords (user_id, name, token_hash, scope, mailbox_id) VALUES ($1, $2, $3, $4, $5) RETURNING *;
 
+-- Hearth's own sign-ins to the person's mailboxes for web Mail (own_use,
+-- internal/mailprov webaccess.go) are not theirs to see or revoke: never
+-- listed. mailbox: the address of the one mailbox a bound password opens
+-- ('' for one that is not bound).
 -- name: ListAppPasswords :many
-SELECT * FROM app_passwords WHERE user_id = $1 ORDER BY created_at DESC;
+SELECT a.*, coalesce(p.address, '')::text AS mailbox
+FROM app_passwords a LEFT JOIN mail_provisioned p ON p.id = a.mailbox_id
+WHERE a.user_id = $1 AND NOT a.own_use ORDER BY a.created_at DESC;
 
 -- One of a person's app passwords by id (the native app's view of the
 -- password it made for the system's contacts and calendars).
@@ -17,23 +25,52 @@ SELECT * FROM app_passwords WHERE token_hash = $1;
 -- A mail password imported from the mail server (migration 00199; auth
 -- ImportMailPassword): an ordinary Mail app password whose secret is kept
 -- as the server's Argon2id hash instead of a token hash.
+-- mailbox_id: the mailbox it was the password of (migration 00203); it
+-- opens that mailbox only.
 -- name: CreateImportedAppPassword :one
-INSERT INTO app_passwords (user_id, name, password_hash, scope) VALUES ($1, $2, $3, 'mail') RETURNING *;
+INSERT INTO app_passwords (user_id, name, password_hash, scope, mailbox_id) VALUES ($1, $2, $3, 'mail', $4) RETURNING *;
 
--- A person's imported Mail passwords, checked at a mail sign-in that is
--- none of Hearth's own app passwords (normally one row or none).
+-- A person's imported Mail passwords that open this mailbox, checked at a
+-- mail sign-in that is none of Hearth's own app passwords (normally one
+-- row or none): the one imported from that mailbox, and any from before
+-- passwords were bound to a mailbox (mailbox_id NULL).
 -- name: ImportedAppPasswords :many
-SELECT * FROM app_passwords WHERE user_id = $1 AND password_hash IS NOT NULL ORDER BY id;
+SELECT * FROM app_passwords
+WHERE user_id = $1 AND password_hash IS NOT NULL AND (mailbox_id IS NULL OR mailbox_id = sqlc.arg(mailbox)::bigint) ORDER BY id;
+
+-- Hearth's own sign-in to a mailbox assigned to the person, for web Mail:
+-- a Mail app password bound to that mailbox, never listed.
+-- name: CreateMailboxAppPassword :one
+INSERT INTO app_passwords (user_id, name, token_hash, scope, mailbox_id, own_use) VALUES ($1, $2, $3, 'mail', $4, true) RETURNING *;
+
+-- Hearth's own sign-ins to a mailbox, all but one (keep; 0: all): the
+-- mailbox moved to another person, or its connection got a new one.
+-- name: DeleteMailboxWebPasswords :exec
+DELETE FROM app_passwords WHERE mailbox_id = $1 AND own_use AND id <> sqlc.arg(keep)::bigint;
+
+-- The mailbox moved to another person: its imported password, the one
+-- its mail programs sign in with, is the new owner's from now, under a
+-- name that says which mailbox it opens.
+-- name: MoveMailboxPasswords :execrows
+UPDATE app_passwords SET user_id = $2, name = $3 WHERE mailbox_id = $1 AND password_hash IS NOT NULL;
+
+-- The mailbox left its person (moved or unassigned): the Mail passwords
+-- they made for that one mailbox go; the imported one is the mailbox's
+-- and moves with it (MoveMailboxPasswords).
+-- name: DeleteMailboxOwnPasswords :exec
+DELETE FROM app_passwords WHERE mailbox_id = $1 AND token_hash IS NOT NULL;
 
 -- name: TouchAppPassword :exec
 UPDATE app_passwords SET last_used_at = now(), last_used_ip = $2
 WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute');
 
 -- name: DeleteAppPassword :one
-DELETE FROM app_passwords WHERE id = $1 AND user_id = $2 RETURNING name;
+DELETE FROM app_passwords WHERE id = $1 AND user_id = $2 AND NOT own_use RETURNING name;
 
+-- Every device's password (a wipe, an admin's password reset). Hearth's
+-- own sign-ins to the person's mailboxes are no device's: they stay.
 -- name: DeleteAllAppPasswords :exec
-DELETE FROM app_passwords WHERE user_id = $1;
+DELETE FROM app_passwords WHERE user_id = $1 AND NOT own_use;
 
 -- name: DeleteBackupCodes :exec
 DELETE FROM backup_codes WHERE user_id = $1;
@@ -76,3 +113,8 @@ DELETE FROM passkeys WHERE user_id = $1;
 
 -- name: UsersWithPasskeys :many
 SELECT DISTINCT user_id FROM passkeys WHERE user_id = ANY(sqlc.arg(user_ids)::bigint[]);
+
+-- One app password by its id alone: Hearth's own sign-in to a mailbox
+-- that did not connect (internal/mailprov webaccess.go).
+-- name: DeleteAppPasswordByID :exec
+DELETE FROM app_passwords WHERE id = $1 AND own_use;

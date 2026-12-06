@@ -15101,11 +15101,13 @@ export interface components {
             /** Format: date-time */
             lastUsedAt?: string;
             lastUsedIp: string;
+            mailbox?: string;
             name: string;
             /** @enum {string} */
             scope: "dav" | "mail";
         };
         AppPasswordInputBody: {
+            mailbox?: string;
             name: string;
             /**
              * @description What it opens: dav (files, calendars and contacts) or mail (a mail program, with calendars and contacts)
@@ -17812,12 +17814,15 @@ export interface components {
             salt2?: string;
         };
         HearthUse: {
+            assigned?: boolean;
             /** Format: date-time */
             keptUntil?: string;
             /** @enum {string} */
             kind: "member" | "kept" | "key";
             person?: string;
             renameTo?: string;
+            /** Format: int64 */
+            userId?: number;
         };
         HeldComment: {
             author: string;
@@ -22246,6 +22251,7 @@ export interface components {
             backupCodes: components["schemas"]["BackupCodeStatus"];
             mailScope: boolean;
             mailServer?: string;
+            mailboxes: string[] | null;
             passkeys: components["schemas"]["Passkey"][];
             sessions: components["schemas"]["SessionInfo"][];
             totp: boolean;

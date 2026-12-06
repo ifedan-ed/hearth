@@ -44,8 +44,12 @@ func (f *fakeMail) MailboxOwner(_ context.Context, address string) (mailapp.User
 	return mailapp.User{}, "", false, nil
 }
 
-func (f *fakeMail) NativeMailboxOwner(ctx context.Context, address string) (mailapp.User, string, bool, error) {
-	return f.MailboxOwner(ctx, address)
+func (f *fakeMail) SigninOwner(ctx context.Context, address string) (mailapp.SigninOwner, error) {
+	u, mailbox, ok, err := f.MailboxOwner(ctx, address)
+	if err != nil || !ok {
+		return mailapp.SigninOwner{}, err
+	}
+	return mailapp.SigninOwner{UserID: u.ID, MailboxID: 7, Address: mailbox}, nil
 }
 
 func (f *fakeMail) KnownAddresses(_ context.Context, _ mailapp.User, emails []string) ([]string, error) {

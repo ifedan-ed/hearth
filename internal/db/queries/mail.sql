@@ -40,9 +40,39 @@ UPDATE mail_accounts SET error = $2, needs_signin = $3, updated_at = now() WHERE
 UPDATE mail_accounts SET settings = $2, updated_at = now() WHERE id = $1;
 
 -- A person removes their additional mailboxes only; the native one is
--- the admin's (DeleteNativeMailAccount).
+-- the admin's (DeleteNativeMailAccount), and one Hearth connected for a
+-- mailbox assigned to them goes with the assignment (DeleteOwnedMailAccount).
 -- name: DeleteMailAccount :execrows
-DELETE FROM mail_accounts WHERE id = $1 AND user_id = $2 AND NOT native;
+DELETE FROM mail_accounts WHERE id = $1 AND user_id = $2 AND NOT native AND NOT owned;
+
+-- The connection Hearth made for a mailbox assigned to the person, by its
+-- address (lower case): the mailbox was moved away or unassigned.
+-- name: DeleteOwnedMailAccount :many
+DELETE FROM mail_accounts WHERE user_id = $1 AND kind = 'jmap' AND lower(username) = sqlc.arg(address)::text RETURNING id;
+
+-- Mark a connection as Hearth's own for a mailbox assigned to the person.
+-- name: SetMailOwned :exec
+UPDATE mail_accounts SET owned = true, updated_at = now() WHERE id = $1 AND user_id = $2;
+
+-- The person takes a mailbox out of their Mail's lists, or puts it back.
+-- name: SetMailHidden :execrows
+UPDATE mail_accounts SET hidden = $3, updated_at = now() WHERE id = $1 AND user_id = $2;
+
+-- The person's own order of their mailboxes: every id given takes its
+-- place in the list; another person's id writes nothing.
+-- name: SetMailPositions :execrows
+UPDATE mail_accounts a SET position = o.ord::int, updated_at = now()
+FROM unnest(sqlc.arg(ids)::bigint[]) WITH ORDINALITY AS o(id, ord)
+WHERE a.id = o.id AND a.user_id = sqlc.arg(user_id);
+
+-- Whether the person has a native mailbox, and whether this address is
+-- already connected and signed in for them (lower case; a connection
+-- that needs signing in again counts as none: it is renewed): what
+-- assigning a mailbox asks before it connects it.
+-- name: MailConnectionOf :one
+SELECT EXISTS (SELECT 1 FROM mail_accounts m WHERE m.user_id = sqlc.arg(user_id) AND m.native)::bool AS has_native,
+       coalesce((SELECT m.id FROM mail_accounts m WHERE m.user_id = sqlc.arg(user_id) AND m.kind = 'jmap'
+                 AND lower(m.username) = sqlc.arg(address)::text AND NOT m.needs_signin ORDER BY m.id LIMIT 1), 0)::bigint AS account_id;
 
 -- name: DeleteNativeMailAccount :one
 DELETE FROM mail_accounts WHERE user_id = $1 AND native RETURNING id;
@@ -136,36 +166,58 @@ ON CONFLICT (user_id) DO UPDATE SET compose_font = EXCLUDED.compose_font, compos
 -- suggestions: who a mailbox address belongs to, and the directory.
 
 -- name: MailboxOwners :many
--- The members (enabled, never guests) a mailbox address may belong to:
--- those whose own (native) Hearth Mail mailbox it is, and the one whose
--- account address it is. internal/mailapp owner.go picks (the native
--- mailbox first). Both arms are index lookups (mail_accounts_native_address,
+-- The members (enabled, never guests) a mailbox address may belong to, by
+-- how: 'assigned' the member the mailbox is assigned to (mail_provisioned:
+-- made for them, linked by the reconcile, or assigned by an admin; with
+-- its row's id), 'native' the member whose native mailbox it is (one an
+-- admin connected by hand), 'email' the member whose account address it
+-- is. internal/mailapp owner.go picks, in that order. A mailbox assigned
+-- to one person is never another's by a native row left behind: the
+-- assignment is the admin's word. Every arm is an index lookup
+-- (mail_provisioned's address, mail_accounts_native_address,
 -- users_email_lower). lower() here only finds the candidates: Go keeps a
 -- row only when the stored address, folded A to Z alone (pim.FoldAddress),
 -- equals the address asked, so a stored lookalike (the Kelvin sign, which
 -- lower() turns into "k") never matches a plain address, nor the other way.
-SELECT u.id, u.username, u.email, u.display_name, true AS native, m.username::text AS stored
+SELECT u.id, u.username, u.email, u.display_name, 'assigned'::text AS how, p.address::text AS stored, p.id AS mailbox_id
+FROM mail_provisioned p JOIN users u ON u.id = p.user_id
+WHERE p.address = lower(@address::text) AND p.delete_at IS NULL AND u.kind = 'user' AND u.disabled_at IS NULL
+UNION ALL
+SELECT u.id, u.username, u.email, u.display_name, 'native'::text AS how, m.username::text AS stored, 0::bigint AS mailbox_id
 FROM mail_accounts m JOIN users u ON u.id = m.user_id
 WHERE m.native AND lower(m.username) = lower(@address::text) AND u.kind = 'user' AND u.disabled_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM mail_provisioned p WHERE p.address = lower(@address::text) AND p.user_id IS NOT NULL AND p.user_id <> m.user_id)
 UNION ALL
-SELECT u.id, u.username, u.email, u.display_name, false AS native, u.email::text AS stored
+SELECT u.id, u.username, u.email, u.display_name, 'email'::text AS how, u.email::text AS stored, 0::bigint AS mailbox_id
 FROM users u
 WHERE lower(u.email) = lower(@address::text) AND u.kind = 'user' AND u.disabled_at IS NULL;
 
 -- name: NativeMailboxOf :many
 -- A member's own (native) mailbox address, lower case (at most one row:
--- mail_accounts_native): the name a mail program's app password is sent
--- under.
+-- mail_accounts_native): the first name a mail program's app password is
+-- sent under, and the default sender.
 SELECT lower(username)::text AS address FROM mail_accounts WHERE user_id = $1 AND native;
 
+-- name: OwnMailboxesOf :many
+-- Every mailbox address that is a member's own, lower case: their native
+-- mailbox and the mailboxes assigned to them. A Mail app password of
+-- theirs is taken under any of these names.
+SELECT lower(m.username)::text AS address FROM mail_accounts m WHERE m.user_id = $1 AND m.native
+UNION
+SELECT p.address::text AS address FROM mail_provisioned p WHERE p.user_id = $1 AND p.delete_at IS NULL;
+
 -- name: DirectoryAddresses :many
--- Which of these addresses belong to a member: their native mailbox or
--- their account address. The spam filter's "sender is someone here". The
+-- Which of these addresses belong to a member: their native mailbox, a
+-- mailbox assigned to them or their account address. The spam filter's "sender is someone here". The
 -- stored address as it is: lower() only finds the candidates, and Go
 -- compares each folded A to Z alone (see MailboxOwners).
 SELECT m.username::text AS address
 FROM mail_accounts m JOIN users u ON u.id = m.user_id
 WHERE m.native AND lower(m.username) = ANY(@addresses::text[]) AND u.kind = 'user' AND u.disabled_at IS NULL
+UNION
+SELECT p.address::text AS address
+FROM mail_provisioned p JOIN users u ON u.id = p.user_id
+WHERE p.address = ANY(@addresses::text[]) AND p.delete_at IS NULL AND u.kind = 'user' AND u.disabled_at IS NULL
 UNION
 SELECT u.email::text AS address
 FROM users u

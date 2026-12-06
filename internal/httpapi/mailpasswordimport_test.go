@@ -134,10 +134,7 @@ func TestMailPasswordImport(t *testing.T) {
 		t.Helper()
 		u := e.user(username, false, "user")
 		e.setNative(u.ID, address)
-		if _, err := e.app.Pool.Exec(ctx, `INSERT INTO mail_provisioned (user_id, address, remote_id) VALUES ($1, $2, $3)`, u.ID, address, "r"+username); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := e.app.Pool.Exec(ctx, `INSERT INTO mail_password_imports (user_id, address) VALUES ($1, $2)`, u.ID, address); err != nil {
+		if _, err := e.app.Pool.Exec(ctx, `INSERT INTO mail_provisioned (user_id, address, remote_id, password_import) VALUES ($1, $2, $3, 'waiting')`, u.ID, address, "r"+username); err != nil {
 			t.Fatal(err)
 		}
 		mark, err := e.app.MailProv.Mark(ctx, u.ID)
@@ -263,7 +260,7 @@ func TestMailPasswordImport(t *testing.T) {
 	if n := e.dbCount(`SELECT count(*) FROM audit_log WHERE details::text LIKE '%argon2%' OR details::text LIKE '%' || $1 || '%'`, stalwartKeyPart); n != 0 {
 		t.Fatalf("%d audit rows carry the hash", n)
 	}
-	if n := e.dbCount(`SELECT count(*) FROM mail_password_imports WHERE format LIKE '%$%' OR address LIKE '%$%'`); n != 0 {
+	if n := e.dbCount(`SELECT count(*) FROM mail_provisioned WHERE password_format LIKE '%$%' OR address LIKE '%$%'`); n != 0 {
 		t.Fatalf("the import's list carries a hash: %d rows", n)
 	}
 	if n := e.dbCount(`SELECT count(*) FROM jobs WHERE payload::text LIKE '%argon2%' OR last_error LIKE '%argon2%'`); n != 0 {

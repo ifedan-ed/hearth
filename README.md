@@ -589,6 +589,19 @@ mailbox.
 - Your own Hearth Mail address is your native mailbox: listed first,
   the sender of new mail by default, removed only by an admin. Gmail,
   Microsoft and any other IMAP or JMAP mailbox are added beside it.
+- Several mailboxes for one person: an admin assigns any mailbox of the
+  organisation's mail server to a person (Administration, Mailboxes),
+  moves it to another person, or leaves it without a Hearth account. No
+  password of the mailbox is asked. Every mailbox a person owns is in
+  their Mail at once, with its folders, and in their phone profile; they
+  can hide one or change the order, not remove it. The password a
+  mailbox had on the mail server keeps working for that mailbox alone
+  and moves with it. A person's Mail app password opens all their
+  mailboxes in any mail program (IMAP, SMTP), or one mailbox when made
+  for one (Settings, App passwords). None of it depends on whether the
+  mail server takes Hearth app passwords only. Deleting a person locks
+  and later deletes the mailboxes they still own, never one moved to
+  someone else first.
 - Group mailboxes (MAIL_GROUP_MAILBOXES): a mailbox that belongs to a
   group on the mail server is listed in a member's Mail after their own
   mailbox, opened with the member's own sign-in. Nothing is stored for
@@ -609,7 +622,8 @@ mailbox.
   invitation is accepted or someone first signs in through the
   organisation's provider, at the address pattern (first.last,
   firstlast, flast, first or the username) on the admin's domain, with
-  its quota, and connected as the person's own mailbox. For everyone, or
+  its quota, and connected as the person's own mailbox with a sign-in
+  of Hearth's own. For everyone, or
   for one group's members only. When the account is deleted the mailbox
   is locked and kept for the admin's number of days, then deleted. Needs
   MAIL_PROVISION_URL and its key.
@@ -623,15 +637,18 @@ mailbox.
   address that is someone else's), with their password left alone and
   each link in the audit log; a mailbox deleted on the mail server made
   again. Only the settings' domain is compared. Accounts that are no
-  member's, or that another Hearth marked, are never touched. A mailbox
+  member's, or that another Hearth marked, are never touched; those
+  without a Hearth account are counted in a plain sentence and listed
+  with Assign. A mailbox
   found without its person is locked and kept at least seven days. The
   check refuses to act on an incomplete listing or when too many
   mailboxes look gone, and tells the admins. The last check, with what
   it changed, linked and could not do, is on the page, with Check now.
-- People's mail passwords kept: when a mailbox from before is linked,
-  the password its member already uses (as the mail server stores it,
-  Argon2id) becomes their Mail app password named Mail, so their mail
-  programs keep signing in once Hearth checks mail passwords. Revocable
+- People's mail passwords kept: when a mailbox from before is linked or
+  assigned, the password it already has (as the mail server stores it,
+  Argon2id) becomes its owner's Mail app password named Mail, for that
+  mailbox only, so the mail programs set up with it keep signing in once
+  Hearth checks mail passwords. Revocable
   like any app password. Passwords stored another way are not kept; those
   members are listed on Administration, Mailboxes, with Import now.
 - Renaming a member's mailbox from Administration, Mailboxes: offered
@@ -2649,28 +2666,27 @@ server address alone, with your username and an app password:
   iPhone or iPad, the link offers to install it; it works once.
 - The profile also sets up the phone's Mail app with the person's Hearth
   Mail mailboxes over Exchange ActiveSync (push). Every mailbox they have
-  linked in Mail that lives on Hearth Mail is offered and ticked, their
+  in Mail that lives on Hearth Mail is offered and ticked, the ones they
   own first; a profile carries at most 20, so past 20 the rest are
-  offered unticked to swap in. Their own mailbox signs in with the
+  offered unticked to swap in. Every mailbox they own signs in with the
   profile's one app password, which is then made with the Mail scope
   (mail, contacts and calendars, never files), when both hold: Hearth's
   mail channel is set up (MAIL_SERVICE_KEY_FILE), and Hearth Mail has
   "Hearth App Passwords Only" on for that mailbox's domain. Until then,
-  and for any other chosen mailbox (another domain, a shared one), the
-  mailbox gets an app password of its own on the mail server. On a
-  domain with that switch on, only the person's own mailbox is offered;
-  another mailbox there is used with its own account's Mail app
-  password. Downloading again with another choice replaces the installed
+  and for any other chosen mailbox (a shared one linked with its own
+  password), the mailbox gets an app password of its own on the mail
+  server. On a domain with that switch on, a mailbox the person does
+  not own is not offered: an admin assigns it to them. Downloading again with another choice replaces the installed
   profile. Revoking the profile's app password ends all its mail: Hearth
-  refuses it for their own mailbox (the mail server remembers a yes for
+  refuses it for the mailboxes they own (the mail server remembers a yes for
   at most five minutes) and the other mailboxes' passwords are revoked
   within seconds. Other mailboxes (Gmail and the like) are never put in
   the profile. Mail in phone profiles is on by default; an admin can
   switch it off (Administration, Mailboxes).
-- When the person's own mailbox signs in with the profile's Hearth app
+- When the person's mailboxes sign in with the profile's Hearth app
   password (the mail channel on and Hearth Mail checking that domain's
-  passwords with Hearth), it is one Exchange account on the phone for
-  mail, calendars, contacts and reminders, which Hearth Mail's ActiveSync
+  passwords with Hearth), the first of them, their own, is one Exchange
+  account on the phone for mail, calendars, contacts and reminders, which Hearth Mail's ActiveSync
   bridge reads and writes in Hearth, and the profile has no separate
   contacts and calendars accounts. Otherwise the profile keeps those two
   accounts and every Exchange account is mail only. The phone's Notes app
@@ -3469,7 +3485,7 @@ every mistake named.
 | MAIL_PRIVATE_SERVERS | empty | Mail servers on your own network that mailboxes may be on, by host name or address as people type it, comma-separated; every other mail server must be on the internet |
 | MAIL_ALLOW_PRIVATE_SERVERS | false | Let mailboxes live on private or loopback addresses: tests on one machine only |
 | MAIL_GROUP_MAILBOXES | false | Show members the group mailboxes of their mail server in Mail, beside their own mailbox (Mail, "Group mailboxes"). true or false |
-| MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: members' mailboxes are made and kept in step there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
+| MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of an account with its administrators' role (Hearth's admins are the mail admins; a lesser key cannot manage mailboxes whose account is an administrator there): members' mailboxes are made and kept in step there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
 | INTERNAL_LISTEN, MAIL_SERVICE_KEY_FILE | empty (off) | The channel Hearth Mail calls: the IP address and port of a listener of its own (for example `172.31.187.2:8081` on a network only Hearth and the mail server join; never a name, never all interfaces, never LISTEN's or METRICS_LISTEN's, never published) that serves only `/internal/mail/`, and a file with the shared key (32 characters or more, the one Hearth Mail has as INBUXA_HEARTH_KEY_FILE). Both or neither; served by the web role. The public address answers 404 below `/internal/` |
 | MAIL_CONSOLE_URL, MAIL_CONSOLE_ACCOUNT, MAIL_CONSOLE_SIGNING_KEY_FILE | empty (off) | Hearth Mail's admin console opened from Administration with the admin's Hearth sign-in (Mail, "Hearth Mail's admin console"): the console's address (https, a host of its own, no path), the mail server administrator account it signs in as (an address), and a file with Hearth's Ed25519 private key (PEM). All three or none |
 | LITELLM_URL, LITELLM_KEY_FILE | empty (off) | The LiteLLM proxy and Hearth's key, both or neither: Dictate, the Copilot and the Office assistant, the reader's read aloud, and the content index's search by meaning |
@@ -3612,6 +3628,10 @@ hearth mail native set --username NAME --address SERVER [--login LOGIN] < passwo
                                  native mailbox (safe to repeat; the password only on stdin)
 hearth mail native remove --username NAME
                                  disconnect it (its mail stays on the server)
+hearth mail move --to NAME [--apply] ADDRESS...
+                                 give mailboxes of the mail server to one person, whoever
+                                 had them, with their mail and imported passwords; without
+                                 --apply it only says what would happen (safe to repeat)
 hearth crypt rotate --owner home:ID|tf:ID   a new at-rest key for one account or team
                                  folder; its files, versions and trash re-encrypted
 hearth crypt reseal --old-master-key-file F  move the at-rest keys to a new MASTER_KEY_FILE
@@ -4465,10 +4485,12 @@ https://mail.example and MAIL_PROVISION_TOKEN_FILE is
 deploy/secrets/mail-provision-key, in ops-ansible's
 `secrets/hearth.sops.yaml` (`files: mail-provision-key`), with a copy in
 /srv/secrets/hearth-mail-provision-key. It is the API key of
-maintainer@example.org, an account with no password whose role,
-"Hearth provisioning", is the User role plus getting, finding, making,
-changing and deleting accounts and reading domains: it cannot change the
-server's settings, domains or roles, nor grant more than a user has.
+maintainer@example.org, an account with no password. Its role
+was "Hearth provisioning" (the User role plus managing accounts and
+reading domains), which could not change a mailbox whose account is an
+administrator on the mail server; Hearth's admins are the mail admins,
+so the account is given the administrators' role when several mailboxes
+per person is deployed (docs/todo.md, "Hearth Mail").
 Making mailboxes stays off until an admin switches it on there with a
 domain and address pattern. To replace the key: make a new one for that
 account in inbuxa's console (stalwart.example), write it to both

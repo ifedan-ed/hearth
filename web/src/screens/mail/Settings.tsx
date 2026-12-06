@@ -1,5 +1,7 @@
 // Mail settings, in the mail screen's main pane: the mailboxes (add,
-// sign in again, their colour, remove the additional ones), desktop notifications, Hearth as the browser's
+// sign in again, their colour and order, hide one or show it again,
+// remove the additional ones; a mailbox of the organisation's assigned
+// to the person is hidden, never removed), desktop notifications, Hearth as the browser's
 // mail handler, search by meaning with its progress, and per mailbox out
 // of office and rules with blocked senders, where its server offers them
 // (JMAP VacationResponse and Sieve).
@@ -14,7 +16,7 @@ import { useDismiss } from '../../lib/dismiss'
 import { Link, match, navigate } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import { ask, Button, ErrorText, Field, IconButton, Loading } from '../../ui/ui'
-import { POLICY_OFF, removeAccount } from './core/accounts'
+import { moveAccount, POLICY_OFF, removeAccount, setAccountHidden } from './core/accounts'
 import * as nc from './core/api'
 import { applyToInbox, canFilter, canVacation, readFilters, saveFilters, saveVacation, type Vacation } from './core/filters'
 import { describeIndex, refreshIndexStatus } from './core/indexStatus'
@@ -104,6 +106,16 @@ function Main() {
       showError(errorText(e))
     }
   }
+  const act = async (what: () => Promise<void>) => {
+    try {
+      await what()
+    } catch (e) {
+      showError(errorText(e))
+    }
+  }
+  // The mailboxes the person can order: all but the native one, which
+  // stays first.
+  const movable = ownMailboxes().filter((a) => !a.native)
   const byAccount = new Map((status?.status?.accounts ?? []).map((s) => [String(s.account), s]))
   return (
     <>
@@ -116,15 +128,31 @@ function Main() {
               <ColourPicker a={a} />
               <span className="mail-set-text">
                 <span className="mail-set-name">{a.username}</span>
-                <span className="muted">{a.needsSignIn ? 'Signed out' : a.error === POLICY_OFF ? 'Switched off by your organisation' : a.error ? 'Not reachable' : a.native ? 'Hearth' : a.kind === 'imap' ? `IMAP · ${a.server}` : a.server.replace(/^https?:\/\//, '')}</span>
+                <span className="muted">{a.needsSignIn ? 'Signed out' : a.error === POLICY_OFF ? 'Switched off by your organisation' : a.error ? 'Not reachable' : a.native || a.owned ? 'Hearth' : a.kind === 'imap' ? `IMAP · ${a.server}` : a.server.replace(/^https?:\/\//, '')}</span>
               </span>
-              {a.needsSignIn && (a.auth === 'oauth'
+              {a.needsSignIn && !a.owned && (a.auth === 'oauth'
                 ? <a className="btn" href={nc.connectUrl({ address: a.username, provider: a.provider })}>Sign in</a>
                 : <Link className="btn" href="/mail/settings/add">Sign in</Link>)}
               {a.connected && canVacation(a.id) && <Link className="btn btn-ghost" href={`/mail/settings/${a.id}/vacation`}>Out of office</Link>}
               {a.connected && canFilter(a.id) && <Link className="btn btn-ghost" href={`/mail/settings/${a.id}/rules`}>Rules</Link>}
-              {/* The native mailbox is the admin's to remove. */}
-              {!a.native && <IconButton icon="trash" label={`Remove ${a.username}`} onClick={() => void remove(a)} />}
+              {movable.length > 1 && !a.native && (
+                <>
+                  <IconButton icon="arrowUp" label={`Move ${a.username} up`} disabled={movable[0] === a} onClick={() => void act(() => moveAccount(a.id, -1))} />
+                  <IconButton icon="arrowDown" label={`Move ${a.username} down`} disabled={movable[movable.length - 1] === a} onClick={() => void act(() => moveAccount(a.id, 1))} />
+                </>
+              )}
+              {!a.native && <IconButton icon="eyeOff" label={`Hide ${a.username}`} onClick={() => void act(() => setAccountHidden(a.id, true))} />}
+              {/* The native mailbox and one assigned by an admin are the admin's to remove. */}
+              {!a.native && !a.owned && <IconButton icon="trash" label={`Remove ${a.username}`} onClick={() => void remove(a)} />}
+            </li>
+          ))}
+          {state.hidden.map((a) => (
+            <li key={a.id} className="mail-set-row mail-set-hidden">
+              <span className="mail-set-text">
+                <span className="mail-set-name">{a.username}</span>
+                <span className="muted">Hidden</span>
+              </span>
+              <Button onClick={() => void act(() => setAccountHidden(a.id, false))}>Show</Button>
             </li>
           ))}
         </ul>

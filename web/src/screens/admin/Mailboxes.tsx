@@ -23,7 +23,7 @@ import { GroupList } from './mail/GroupList'
 import { Limits } from './mail/Limits'
 import { ListList } from './mail/ListList'
 import { MailboxList } from './mail/MailboxList'
-import type { Contents, Overview } from './mail/parts'
+import { unownedSentence, type Contents, type Overview } from './mail/parts'
 import '../settings/settings.css'
 import '../../ui/shared.css'
 import '../../ui/sheet.css'
@@ -131,7 +131,7 @@ function LastCheck({ report, enabled, reload }: { report?: Report; enabled: bool
   })
   const facts: [string, number][] = report ? [
     ['Mailboxes', report.mailboxes], ['Made', report.made], ['Linked', report.linked], ['Names', report.names], ['Quotas', report.quotas],
-    ['Addresses', report.addresses], ['Kept', report.kept], ['Renames offered', report.renames], ['Not linked', report.notLinked],
+    ['Addresses', report.addresses], ['Kept', report.kept], ['Renames offered', report.renames],
   ] : []
   return (
     <section className="stack" aria-label="Last check">
@@ -148,6 +148,8 @@ function LastCheck({ report, enabled, reload }: { report?: Report; enabled: bool
           {(report.problems ?? []).map((p) => <FactRow key={`p-${p.address}`} name={REASONS[p.reason]} value={p.address} />)}
         </dl>
       )}
+      {/* They are listed, each with Assign, on the Mailboxes tab. */}
+      {report && report.notLinked > 0 && <p className="mailadm-unowned">{unownedSentence(report.notLinked)}</p>}
       <ErrorText error={check.error} />
     </section>
   )

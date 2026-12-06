@@ -43,8 +43,14 @@ import (
 //     changed): renaming is an admin's act, never automatic, because the
 //     address would otherwise be the person's to choose by renaming
 //     themselves;
+//   - keeps the mailboxes an admin assigned to people (assign.go) theirs:
+//     the owner's mark on the account, Hearth's record following a
+//     changed address, the mailbox connected in the owner's Mail if it is
+//     not; their names and quotas are the admin's and are left alone, and
+//     nobody who has one assigned is made another;
 //   - never touches an account Hearth neither made nor can link; those
-//     are counted as not linked. An account marked by another Hearth
+//     are counted as not linked (they have no Hearth account, and an
+//     admin may assign them). An account marked by another Hearth
 //     (another instance in its mark), or with an old mark
 //     ("hearth:<id>") that this Hearth has no record of, is never
 //     adopted, linked, locked or deleted: it is a problem on the report;
@@ -274,20 +280,26 @@ func (s *Service) run(ctx context.Context, row store.MailProvisioning) (Reconcil
 }
 
 // tellAdmins puts a notification in every active admin's list when the
-// run refused to act or left mailboxes undone, once: the same refusal
-// and problems as the run before are not told again each night. The
-// server being away is not told (the run is tried again; the page shows
-// it).
+// run refused to act, left mailboxes undone or found mailboxes that have
+// no Hearth account, once: the same refusal, problems and count as the
+// run before are not told again each night. The server being away is not
+// told (the run is tried again; the page shows it).
 func (s *Service) tellAdmins(ctx context.Context, prev *ReconcileReport, rep ReconcileReport) {
-	if s.d.Notes == nil || (rep.Refused == "" && len(rep.Problems) == 0) || rep.Refused == RefusedUnavailable {
+	if s.d.Notes == nil || (rep.Refused == "" && len(rep.Problems) == 0 && rep.NotLinked == 0) || rep.Refused == RefusedUnavailable {
 		return
 	}
-	if prev != nil && prev.Refused == rep.Refused && reflect.DeepEqual(prev.Problems, rep.Problems) {
+	if prev != nil && prev.Refused == rep.Refused && reflect.DeepEqual(prev.Problems, rep.Problems) && prev.NotLinked == rep.NotLinked {
 		return
 	}
-	subject := fmt.Sprintf("Mailboxes: %d not brought in step", len(rep.Problems))
+	subject := NoAccountSentence(rep.NotLinked)
+	if len(rep.Problems) > 0 {
+		subject = fmt.Sprintf("%d mailboxes could not be kept in step with the mail server", len(rep.Problems))
+		if len(rep.Problems) == 1 {
+			subject = "1 mailbox could not be kept in step with the mail server"
+		}
+	}
 	if rep.Refused != "" {
-		subject = "Mailboxes: the check changed nothing (" + rep.Refused + ")"
+		subject = "The mailbox check changed nothing (" + rep.Refused + ")"
 	}
 	ids, err := store.New(s.d.Pool).ActiveAdminIDs(ctx)
 	if err != nil {
@@ -299,6 +311,16 @@ func (s *Service) tellAdmins(ctx context.Context, prev *ReconcileReport, rep Rec
 			announce()
 		}
 	}
+}
+
+// NoAccountSentence says how many mailboxes on the mail server are no
+// Hearth person's, as the admins are told it (the page's own sentence is
+// the same, web admin/mail/parts.tsx).
+func NoAccountSentence(n int) string {
+	if n == 1 {
+		return "1 mailbox on the mail server has no Hearth account"
+	}
+	return fmt.Sprintf("%d mailboxes on the mail server have no Hearth account", n)
 }
 
 // person is one of Hearth's people as the reconcile compares them.
@@ -438,15 +460,23 @@ func (s *Service) reconcile(ctx context.Context, set store.MailProvisioning, rep
 		if a.Type != "User" {
 			continue
 		}
-		if kind, id := readMark(a.ExternalID, inst); kind == markOurs {
-			ours[id] = a
-		}
 		byAddr[strings.ToLower(a.Address)] = a
 	}
-	// Hearth's own: ids its rows name (a member's, a kept one).
+	// Hearth's own: ids its rows name (a member's own mailbox, one
+	// assigned to them, a kept one).
 	recorded := map[string]bool{}
 	for _, k := range kept {
 		recorded[k.RemoteID] = true
+	}
+	assigned, err := q.AssignedMailboxes(ctx)
+	if err != nil {
+		return err
+	}
+	// hasAssigned: people an admin gave a mailbox; none is made beside it.
+	hasAssigned := map[int64]bool{}
+	for _, m := range assigned {
+		recorded[m.RemoteID] = true
+		hasAssigned[*m.UserID] = true
 	}
 	userIDs := make(map[int64]bool, len(people))
 	// Who has each native mailbox address (guests too: they are not in
@@ -478,6 +508,18 @@ func (s *Service) reconcile(ctx context.Context, set store.MailProvisioning, rep
 			emails[p.Email]++
 		}
 	}
+	// An account with a person's mark that no row records was made for
+	// them by a run that stopped before recording it. The mailboxes
+	// assigned to them carry the same mark and are recorded.
+	for i := range dir {
+		a := &dir[i]
+		if a.Type != "User" || recorded[a.ID] {
+			continue
+		}
+		if kind, id := readMark(a.ExternalID, inst); kind == markOurs {
+			ours[id] = a
+		}
+	}
 
 	// 1. Decide. Nothing is written until every list is made and the
 	// guards have passed.
@@ -502,6 +544,14 @@ func (s *Service) reconcile(ctx context.Context, set store.MailProvisioning, rep
 	}
 	var missing, toMake, settle, unlinked []person
 	var adopt, connect, follow []pair
+	// Assigned mailboxes to connect in their owner's Mail, and those
+	// whose address changed on the mail server.
+	type readdressed struct {
+		m   store.AssignedMailboxesRow
+		now string
+	}
+	var connectAssigned []store.AssignedMailboxesRow
+	var followAssigned []readdressed
 	// quotaRead: rows from before quota_mb whose mailbox's quota is now
 	// read and kept (their own quota, or nil: the settings').
 	type quotaOf struct {
@@ -520,6 +570,34 @@ func (s *Service) reconcile(ctx context.Context, set store.MailProvisioning, rep
 			return ptr(int32(mb))
 		}
 		return nil
+	}
+	for i := range assigned {
+		m := assigned[i]
+		if !onDomain(m.Address) {
+			continue
+		}
+		a, ok := byID[m.RemoteID]
+		if !ok {
+			// Gone from the listing: reported, never made again (Hearth
+			// did not make it, and has nothing to make it from).
+			rep.Problems = append(rep.Problems, ReconcileProblem{Address: m.Address, Reason: "missing"})
+			continue
+		}
+		claimed[a.ID] = true
+		if kind, _ := readMark(a.ExternalID, inst); kind == markForeign {
+			rep.Problems = append(rep.Problems, ReconcileProblem{Address: strings.ToLower(a.Address), Reason: "foreign"})
+			continue
+		}
+		rep.Mailboxes++
+		if ext := MarkOf(inst, *m.UserID); strOf(a.ExternalID) != ext {
+			changeOf(a).patch["externalId"] = ext
+		}
+		if !strings.EqualFold(a.Address, m.Address) {
+			followAssigned = append(followAssigned, readdressed{m, a.Address})
+		}
+		if !m.Connected && !m.Inactive {
+			connectAssigned = append(connectAssigned, m)
+		}
 	}
 	for _, p := range people {
 		ext := MarkOf(inst, p.ID)
@@ -711,7 +789,7 @@ func (s *Service) reconcile(ctx context.Context, set store.MailProvisioning, rep
 		// No mailbox is made beside an unrecorded old mark for the same
 		// person (it may be theirs, made before the instance mark) or for
 		// someone whose address is in dispute.
-		if done[p.ID] || blocked[p.ID] || oldMarks[p.ID] {
+		if done[p.ID] || blocked[p.ID] || oldMarks[p.ID] || hasAssigned[p.ID] {
 			continue
 		}
 		if p.NativeAddress == "" && !p.Disabled && p.InGroup {
@@ -801,13 +879,14 @@ func (s *Service) reconcile(ctx context.Context, set store.MailProvisioning, rep
 		// it), and connected as their native mailbox if they have none
 		// and the rule gives them one.
 		a, p := byID[id], *ch.link
-		if err := s.record(ctx, p, a, ownQuota(a), "linked", rep); err != nil {
+		row, err := s.record(ctx, p, a, ownQuota(a), "linked", rep)
+		if err != nil {
 			return err
 		}
 		rep.Linked++
 		s.queueImport(ctx)
 		if p.NativeAddress == "" && !p.Disabled && p.InGroup {
-			if err := s.tryConnect(ctx, p, a, rep); err != nil {
+			if err := s.tryConnect(ctx, p.ID, refOf(row), rep); err != nil {
 				return err
 			}
 		}
@@ -815,12 +894,13 @@ func (s *Service) reconcile(ctx context.Context, set store.MailProvisioning, rep
 	for _, x := range adopt {
 		// Made by this Hearth for this person (its mark says so) with the
 		// quota it was made with, or one an admin set since: kept.
-		if err := s.record(ctx, x.p, x.a, ownQuota(x.a), "adopted", rep); err != nil {
+		row, err := s.record(ctx, x.p, x.a, ownQuota(x.a), "adopted", rep)
+		if err != nil {
 			return err
 		}
 		rep.Made++
 		if x.p.NativeAddress == "" && !x.p.Disabled && x.p.InGroup {
-			if err := s.tryConnect(ctx, x.p, x.a, rep); err != nil {
+			if err := s.tryConnect(ctx, x.p.ID, refOf(row), rep); err != nil {
 				return err
 			}
 		}
@@ -829,7 +909,22 @@ func (s *Service) reconcile(ctx context.Context, set store.MailProvisioning, rep
 		if refused[x.a.ID] != nil {
 			continue
 		}
-		if err := s.tryConnect(ctx, x.p, x.a, rep); err != nil {
+		if err := s.tryConnect(ctx, x.p.ID, mailboxRef{ID: x.p.ProvID, RemoteID: x.a.ID, Address: x.a.Address}, rep); err != nil {
+			return err
+		}
+	}
+	for _, x := range followAssigned {
+		// Its name is not the owner's, so none is noted with the address.
+		if err := s.followAddress(ctx, *x.m.UserID, x.m.ID, x.m.Address, x.now, ""); err != nil {
+			return err
+		}
+		rep.Addresses++
+	}
+	for _, m := range connectAssigned {
+		if a := byID[m.RemoteID]; a == nil || refused[a.ID] != nil {
+			continue
+		}
+		if err := s.tryConnect(ctx, *m.UserID, mailboxRef{ID: m.ID, RemoteID: m.RemoteID, Address: m.Address}, rep); err != nil {
 			return err
 		}
 	}
@@ -904,28 +999,30 @@ func wantQuotaOf(set store.MailProvisioning, p person) int64 {
 
 // record writes Hearth's row for a mailbox linked to a person (how:
 // "linked", or "adopted": this Hearth's mark, made by a run that stopped
-// before recording it), puts it on the report, and writes its own audit
-// row: an admin can see whose mailbox each address became.
-func (s *Service) record(ctx context.Context, p person, a *DirAccount, own *int32, how string, rep *ReconcileReport) error {
+// before recording it) and returns it, puts it on the report, and writes
+// its own audit row: an admin can see whose mailbox each address became.
+func (s *Service) record(ctx context.Context, p person, a *DirAccount, own *int32, how string, rep *ReconcileReport) (store.MailProvisioned, error) {
 	address := strings.ToLower(a.Address)
-	return db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-		if _, err := q.AddProvisioned(ctx, store.AddProvisionedParams{UserID: &p.ID, Address: address, RemoteID: a.ID,
-			QuotaMb: own, NamedFor: nameOf(p)}); err != nil {
+	// A mailbox that was there before Hearth: its password, which its
+	// person already uses, is to be kept (passwordimport.go). One
+	// adopted was made by Hearth, with Hearth's own random password.
+	wait := ""
+	if how == "linked" {
+		wait = "waiting"
+	}
+	var row store.MailProvisioned
+	err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
+		var err error
+		if row, err = q.AddProvisioned(ctx, store.AddProvisionedParams{UserID: &p.ID, Address: address, RemoteID: a.ID,
+			QuotaMb: own, NamedFor: nameOf(p), PasswordImport: wait}); err != nil {
 			return err
 		}
 		rep.Links = append(rep.Links, ReconcileLink{Address: address, Person: nameOf(p)})
 		rep.Mailboxes++
-		// A mailbox that was there before Hearth: its password, which its
-		// person already uses, is to be kept (passwordimport.go). One
-		// adopted was made by Hearth, with Hearth's own random password.
-		if how == "linked" {
-			if err := importWait(ctx, q, p.ID, address); err != nil {
-				return err
-			}
-		}
 		return audit.Record(ctx, q, audit.Actor{Name: "Hearth"}, audit.MailLinked, audit.Target{Type: "user", ID: p.ID, Name: nameOf(p)},
 			map[string]any{"address": address, "how": how})
 	})
+	return row, err
 }
 
 // reasonOf is a refused change as a ReconcileProblem names it.
@@ -936,60 +1033,27 @@ func reasonOf(se *SetError) string {
 	return "refused"
 }
 
-// errUnconnected marks a mailbox connect could not connect for a reason
-// of that mailbox (the server would not make its app password, or the
-// mail app could not sign in with it), as against the server or the
-// database being away.
-type errUnconnected struct{ err error }
-
-func (e errUnconnected) Error() string { return e.err.Error() }
-func (e errUnconnected) Unwrap() error { return e.err }
-
-// tryConnect is connect inside a run: a mailbox that does not connect is
-// one problem on the report, and the run goes on with everyone else (it
-// stays linked, and the next run tries again, as its person still has no
-// native mailbox). Only the server or the database being away stops the
-// run, as anywhere else in it.
-func (s *Service) tryConnect(ctx context.Context, p person, a *DirAccount, rep *ReconcileReport) error {
-	err := s.connect(ctx, p, a)
-	var un errUnconnected
-	if !errors.As(err, &un) {
-		return err
-	}
-	s.d.Log.WarnContext(ctx, "mailprov: reconcile: a mailbox did not connect", "address", a.Address, "err", err)
-	rep.Problems = append(rep.Problems, ReconcileProblem{Address: strings.ToLower(a.Address), Reason: "unconnected"})
-	return nil
-}
-
-// connect makes the mailbox on the mail server the person's native
-// mailbox in Hearth, signed in with an app password of its own made for
-// Hearth: the mailbox's own password and every other credential stay as
-// they are (a mailbox linked from before provisioning is in use with
-// them). An app password that did not connect is revoked.
-func (s *Service) connect(ctx context.Context, p person, a *DirAccount) error {
-	u, err := s.d.Person(ctx, p.ID)
+// tryConnect connects a mailbox in its owner's Mail inside a run
+// (webaccess.go): a mailbox that does not connect is one problem on the
+// report, and the run goes on with everyone else (it stays its owner's,
+// its mail programs sign in, and the next run tries again). Only the
+// server or the database being away stops the run, as anywhere else in
+// it.
+func (s *Service) tryConnect(ctx context.Context, userID int64, m mailboxRef, rep *ReconcileReport) error {
+	u, err := s.d.Person(ctx, userID)
 	if errors.Is(err, fault.NotFound) {
 		return nil // deleted meanwhile
 	}
 	if err != nil {
 		return err
 	}
-	ap, err := s.d.Client.CreateAppPassword(ctx, a.ID, "Hearth")
-	if errors.Is(err, ErrUnavailable) || ctx.Err() != nil {
+	err = s.connectMailbox(ctx, u, m, "")
+	var un errUnconnected
+	if !errors.As(err, &un) {
 		return err
 	}
-	if err != nil {
-		// Refused for this account (a key whose role may not make app
-		// passwords, a server rule): the mailbox's, not the run's.
-		return errUnconnected{fmt.Errorf("mailprov: no app password for %s: %w", a.Address, err)}
-	}
-	if _, err := s.d.Mail.SetNative(ctx, u, s.d.URL, strings.ToLower(a.Address), ap.Secret); err != nil {
-		_ = s.d.Client.RevokeAppPassword(context.WithoutCancel(ctx), a.ID, ap.ID)
-		if ctx.Err() != nil {
-			return err
-		}
-		return errUnconnected{fmt.Errorf("mailprov: the mailbox %s did not connect: %w", a.Address, err)}
-	}
+	s.d.Log.WarnContext(ctx, "mailprov: reconcile: a mailbox did not connect", "address", m.Address, "err", err)
+	rep.Problems = append(rep.Problems, ReconcileProblem{Address: strings.ToLower(m.Address), Reason: "unconnected"})
 	return nil
 }
 
@@ -1022,15 +1086,15 @@ func (s *Service) remake(ctx context.Context, q *store.Queries, domainID string,
 	if p.Disabled {
 		return nil
 	}
-	if _, err := s.d.Mail.SetNative(ctx, u, s.d.URL, p.ProvAddress, pw); err != nil {
+	if err := s.connectMailbox(ctx, u, mailboxRef{ID: p.ProvID, RemoteID: id, Address: p.ProvAddress}, pw); err != nil {
 		return fmt.Errorf("mailprov: the remade mailbox did not connect: %w", err)
 	}
 	return nil
 }
 
 // followAddress makes Hearth's records name a mailbox by the address it
-// has on the mail server now: the row of the mailbox, and the person's
-// native mailbox when it is the one at the old address.
+// has on the mail server now: the row of the mailbox, and its connection
+// in the person's Mail when they have it at the old address.
 func (s *Service) followAddress(ctx context.Context, userID, provID int64, old, address, name string) error {
 	address = strings.ToLower(address)
 	if err := store.New(s.d.Pool).SetProvisionedAddress(ctx, store.SetProvisionedAddressParams{ID: provID, Address: address, NamedFor: name}); err != nil {

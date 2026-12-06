@@ -62,7 +62,7 @@ func (q *Queries) AdoptMailSignature(ctx context.Context, arg AdoptMailSignature
 }
 
 const allMailAccounts = `-- name: AllMailAccounts :many
-SELECT id, user_id, kind, auth, server, username, settings, secret, error, needs_signin, position, created_at, updated_at, colour, native FROM mail_accounts ORDER BY id
+SELECT id, user_id, kind, auth, server, username, settings, secret, error, needs_signin, position, created_at, updated_at, colour, native, owned, hidden FROM mail_accounts ORDER BY id
 `
 
 // Every account, for the watcher and the jobs (not shown to anyone).
@@ -91,6 +91,8 @@ func (q *Queries) AllMailAccounts(ctx context.Context) ([]MailAccount, error) {
 			&i.UpdatedAt,
 			&i.Colour,
 			&i.Native,
+			&i.Owned,
+			&i.Hidden,
 		); err != nil {
 			return nil, err
 		}
@@ -129,7 +131,7 @@ func (q *Queries) CountMailSignaturePictures(ctx context.Context, userID int64) 
 }
 
 const deleteMailAccount = `-- name: DeleteMailAccount :execrows
-DELETE FROM mail_accounts WHERE id = $1 AND user_id = $2 AND NOT native
+DELETE FROM mail_accounts WHERE id = $1 AND user_id = $2 AND NOT native AND NOT owned
 `
 
 type DeleteMailAccountParams struct {
@@ -138,7 +140,8 @@ type DeleteMailAccountParams struct {
 }
 
 // A person removes their additional mailboxes only; the native one is
-// the admin's (DeleteNativeMailAccount).
+// the admin's (DeleteNativeMailAccount), and one Hearth connected for a
+// mailbox assigned to them goes with the assignment (DeleteOwnedMailAccount).
 func (q *Queries) DeleteMailAccount(ctx context.Context, arg DeleteMailAccountParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteMailAccount, arg.ID, arg.UserID)
 	if err != nil {
@@ -158,18 +161,53 @@ func (q *Queries) DeleteNativeMailAccount(ctx context.Context, userID int64) (in
 	return id, err
 }
 
+const deleteOwnedMailAccount = `-- name: DeleteOwnedMailAccount :many
+DELETE FROM mail_accounts WHERE user_id = $1 AND kind = 'jmap' AND lower(username) = $2::text RETURNING id
+`
+
+type DeleteOwnedMailAccountParams struct {
+	UserID  int64
+	Address string
+}
+
+// The connection Hearth made for a mailbox assigned to the person, by its
+// address (lower case): the mailbox was moved away or unassigned.
+func (q *Queries) DeleteOwnedMailAccount(ctx context.Context, arg DeleteOwnedMailAccountParams) ([]int64, error) {
+	rows, err := q.db.Query(ctx, deleteOwnedMailAccount, arg.UserID, arg.Address)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const directoryAddresses = `-- name: DirectoryAddresses :many
 SELECT m.username::text AS address
 FROM mail_accounts m JOIN users u ON u.id = m.user_id
 WHERE m.native AND lower(m.username) = ANY($1::text[]) AND u.kind = 'user' AND u.disabled_at IS NULL
+UNION
+SELECT p.address::text AS address
+FROM mail_provisioned p JOIN users u ON u.id = p.user_id
+WHERE p.address = ANY($1::text[]) AND p.delete_at IS NULL AND u.kind = 'user' AND u.disabled_at IS NULL
 UNION
 SELECT u.email::text AS address
 FROM users u
 WHERE lower(u.email) = ANY($1::text[]) AND u.kind = 'user' AND u.disabled_at IS NULL
 `
 
-// Which of these addresses belong to a member: their native mailbox or
-// their account address. The spam filter's "sender is someone here". The
+// Which of these addresses belong to a member: their native mailbox, a
+// mailbox assigned to them or their account address. The spam filter's "sender is someone here". The
 // stored address as it is: lower() only finds the candidates, and Go
 // compares each folded A to Z alone (see MailboxOwners).
 func (q *Queries) DirectoryAddresses(ctx context.Context, addresses []string) ([]string, error) {
@@ -271,7 +309,7 @@ func (q *Queries) DropUnusedMailSignaturePictures(ctx context.Context, arg DropU
 }
 
 const mailAccount = `-- name: MailAccount :one
-SELECT id, user_id, kind, auth, server, username, settings, secret, error, needs_signin, position, created_at, updated_at, colour, native FROM mail_accounts WHERE id = $1 AND user_id = $2
+SELECT id, user_id, kind, auth, server, username, settings, secret, error, needs_signin, position, created_at, updated_at, colour, native, owned, hidden FROM mail_accounts WHERE id = $1 AND user_id = $2
 `
 
 type MailAccountParams struct {
@@ -298,12 +336,14 @@ func (q *Queries) MailAccount(ctx context.Context, arg MailAccountParams) (MailA
 		&i.UpdatedAt,
 		&i.Colour,
 		&i.Native,
+		&i.Owned,
+		&i.Hidden,
 	)
 	return i, err
 }
 
 const mailAccountByID = `-- name: MailAccountByID :one
-SELECT id, user_id, kind, auth, server, username, settings, secret, error, needs_signin, position, created_at, updated_at, colour, native FROM mail_accounts WHERE id = $1
+SELECT id, user_id, kind, auth, server, username, settings, secret, error, needs_signin, position, created_at, updated_at, colour, native, owned, hidden FROM mail_accounts WHERE id = $1
 `
 
 func (q *Queries) MailAccountByID(ctx context.Context, id int64) (MailAccount, error) {
@@ -325,12 +365,14 @@ func (q *Queries) MailAccountByID(ctx context.Context, id int64) (MailAccount, e
 		&i.UpdatedAt,
 		&i.Colour,
 		&i.Native,
+		&i.Owned,
+		&i.Hidden,
 	)
 	return i, err
 }
 
 const mailAccounts = `-- name: MailAccounts :many
-SELECT id, user_id, kind, auth, server, username, settings, secret, error, needs_signin, position, created_at, updated_at, colour, native FROM mail_accounts WHERE user_id = $1 ORDER BY native DESC, position, id
+SELECT id, user_id, kind, auth, server, username, settings, secret, error, needs_signin, position, created_at, updated_at, colour, native, owned, hidden FROM mail_accounts WHERE user_id = $1 ORDER BY native DESC, position, id
 `
 
 // The native mailbox first, then the rest in the order they were added.
@@ -359,6 +401,8 @@ func (q *Queries) MailAccounts(ctx context.Context, userID int64) ([]MailAccount
 			&i.UpdatedAt,
 			&i.Colour,
 			&i.Native,
+			&i.Owned,
+			&i.Hidden,
 		); err != nil {
 			return nil, err
 		}
@@ -371,7 +415,7 @@ func (q *Queries) MailAccounts(ctx context.Context, userID int64) ([]MailAccount
 }
 
 const mailAccountsByUsername = `-- name: MailAccountsByUsername :many
-SELECT id, user_id, kind, auth, server, username, settings, secret, error, needs_signin, position, created_at, updated_at, colour, native FROM mail_accounts WHERE lower(username) = ANY($1::text[]) AND kind = 'jmap' ORDER BY id
+SELECT id, user_id, kind, auth, server, username, settings, secret, error, needs_signin, position, created_at, updated_at, colour, native, owned, hidden FROM mail_accounts WHERE lower(username) = ANY($1::text[]) AND kind = 'jmap' ORDER BY id
 `
 
 // The connected mailboxes at these addresses (lower case), whoever owns
@@ -401,6 +445,8 @@ func (q *Queries) MailAccountsByUsername(ctx context.Context, dollar_1 []string)
 			&i.UpdatedAt,
 			&i.Colour,
 			&i.Native,
+			&i.Owned,
+			&i.Hidden,
 		); err != nil {
 			return nil, err
 		}
@@ -421,6 +467,33 @@ func (q *Queries) MailBlob(ctx context.Context, key string) ([]byte, error) {
 	var data []byte
 	err := row.Scan(&data)
 	return data, err
+}
+
+const mailConnectionOf = `-- name: MailConnectionOf :one
+SELECT EXISTS (SELECT 1 FROM mail_accounts m WHERE m.user_id = $1 AND m.native)::bool AS has_native,
+       coalesce((SELECT m.id FROM mail_accounts m WHERE m.user_id = $1 AND m.kind = 'jmap'
+                 AND lower(m.username) = $2::text AND NOT m.needs_signin ORDER BY m.id LIMIT 1), 0)::bigint AS account_id
+`
+
+type MailConnectionOfParams struct {
+	UserID  int64
+	Address string
+}
+
+type MailConnectionOfRow struct {
+	HasNative bool
+	AccountID int64
+}
+
+// Whether the person has a native mailbox, and whether this address is
+// already connected and signed in for them (lower case; a connection
+// that needs signing in again counts as none: it is renewed): what
+// assigning a mailbox asks before it connects it.
+func (q *Queries) MailConnectionOf(ctx context.Context, arg MailConnectionOfParams) (MailConnectionOfRow, error) {
+	row := q.db.QueryRow(ctx, mailConnectionOf, arg.UserID, arg.Address)
+	var i MailConnectionOfRow
+	err := row.Scan(&i.HasNative, &i.AccountID)
+	return i, err
 }
 
 const mailOAuthClient = `-- name: MailOAuthClient :one
@@ -509,11 +582,16 @@ func (q *Queries) MailSignatures(ctx context.Context, userID int64) ([]MailSigna
 
 const mailboxOwners = `-- name: MailboxOwners :many
 
-SELECT u.id, u.username, u.email, u.display_name, true AS native, m.username::text AS stored
+SELECT u.id, u.username, u.email, u.display_name, 'assigned'::text AS how, p.address::text AS stored, p.id AS mailbox_id
+FROM mail_provisioned p JOIN users u ON u.id = p.user_id
+WHERE p.address = lower($1::text) AND p.delete_at IS NULL AND u.kind = 'user' AND u.disabled_at IS NULL
+UNION ALL
+SELECT u.id, u.username, u.email, u.display_name, 'native'::text AS how, m.username::text AS stored, 0::bigint AS mailbox_id
 FROM mail_accounts m JOIN users u ON u.id = m.user_id
 WHERE m.native AND lower(m.username) = lower($1::text) AND u.kind = 'user' AND u.disabled_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM mail_provisioned p WHERE p.address = lower($1::text) AND p.user_id IS NOT NULL AND p.user_id <> m.user_id)
 UNION ALL
-SELECT u.id, u.username, u.email, u.display_name, false AS native, u.email::text AS stored
+SELECT u.id, u.username, u.email, u.display_name, 'email'::text AS how, u.email::text AS stored, 0::bigint AS mailbox_id
 FROM users u
 WHERE lower(u.email) = lower($1::text) AND u.kind = 'user' AND u.disabled_at IS NULL
 `
@@ -523,16 +601,22 @@ type MailboxOwnersRow struct {
 	Username    string
 	Email       *string
 	DisplayName string
-	Native      bool
+	How         string
 	Stored      string
+	MailboxID   int64
 }
 
 // The channel to Hearth Mail (internal/mailchannel) and Mail's recipient
 // suggestions: who a mailbox address belongs to, and the directory.
-// The members (enabled, never guests) a mailbox address may belong to:
-// those whose own (native) Hearth Mail mailbox it is, and the one whose
-// account address it is. internal/mailapp owner.go picks (the native
-// mailbox first). Both arms are index lookups (mail_accounts_native_address,
+// The members (enabled, never guests) a mailbox address may belong to, by
+// how: 'assigned' the member the mailbox is assigned to (mail_provisioned:
+// made for them, linked by the reconcile, or assigned by an admin; with
+// its row's id), 'native' the member whose native mailbox it is (one an
+// admin connected by hand), 'email' the member whose account address it
+// is. internal/mailapp owner.go picks, in that order. A mailbox assigned
+// to one person is never another's by a native row left behind: the
+// assignment is the admin's word. Every arm is an index lookup
+// (mail_provisioned's address, mail_accounts_native_address,
 // users_email_lower). lower() here only finds the candidates: Go keeps a
 // row only when the stored address, folded A to Z alone (pim.FoldAddress),
 // equals the address asked, so a stored lookalike (the Kelvin sign, which
@@ -551,8 +635,9 @@ func (q *Queries) MailboxOwners(ctx context.Context, address string) ([]MailboxO
 			&i.Username,
 			&i.Email,
 			&i.DisplayName,
-			&i.Native,
+			&i.How,
 			&i.Stored,
+			&i.MailboxID,
 		); err != nil {
 			return nil, err
 		}
@@ -569,10 +654,39 @@ SELECT lower(username)::text AS address FROM mail_accounts WHERE user_id = $1 AN
 `
 
 // A member's own (native) mailbox address, lower case (at most one row:
-// mail_accounts_native): the name a mail program's app password is sent
-// under.
+// mail_accounts_native): the first name a mail program's app password is
+// sent under, and the default sender.
 func (q *Queries) NativeMailboxOf(ctx context.Context, userID int64) ([]string, error) {
 	rows, err := q.db.Query(ctx, nativeMailboxOf, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var address string
+		if err := rows.Scan(&address); err != nil {
+			return nil, err
+		}
+		items = append(items, address)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ownMailboxesOf = `-- name: OwnMailboxesOf :many
+SELECT lower(m.username)::text AS address FROM mail_accounts m WHERE m.user_id = $1 AND m.native
+UNION
+SELECT p.address::text AS address FROM mail_provisioned p WHERE p.user_id = $1 AND p.delete_at IS NULL
+`
+
+// Every mailbox address that is a member's own, lower case: their native
+// mailbox and the mailboxes assigned to them. A Mail app password of
+// theirs is taken under any of these names.
+func (q *Queries) OwnMailboxesOf(ctx context.Context, userID int64) ([]string, error) {
+	rows, err := q.db.Query(ctx, ownMailboxesOf, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -751,6 +865,25 @@ func (q *Queries) SetMailComposePrefs(ctx context.Context, arg SetMailComposePre
 	return err
 }
 
+const setMailHidden = `-- name: SetMailHidden :execrows
+UPDATE mail_accounts SET hidden = $3, updated_at = now() WHERE id = $1 AND user_id = $2
+`
+
+type SetMailHiddenParams struct {
+	ID     int64
+	UserID int64
+	Hidden bool
+}
+
+// The person takes a mailbox out of their Mail's lists, or puts it back.
+func (q *Queries) SetMailHidden(ctx context.Context, arg SetMailHiddenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setMailHidden, arg.ID, arg.UserID, arg.Hidden)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setMailNative = `-- name: SetMailNative :exec
 UPDATE mail_accounts SET native = true, updated_at = now() WHERE id = $1 AND user_id = $2
 `
@@ -763,6 +896,42 @@ type SetMailNativeParams struct {
 func (q *Queries) SetMailNative(ctx context.Context, arg SetMailNativeParams) error {
 	_, err := q.db.Exec(ctx, setMailNative, arg.ID, arg.UserID)
 	return err
+}
+
+const setMailOwned = `-- name: SetMailOwned :exec
+UPDATE mail_accounts SET owned = true, updated_at = now() WHERE id = $1 AND user_id = $2
+`
+
+type SetMailOwnedParams struct {
+	ID     int64
+	UserID int64
+}
+
+// Mark a connection as Hearth's own for a mailbox assigned to the person.
+func (q *Queries) SetMailOwned(ctx context.Context, arg SetMailOwnedParams) error {
+	_, err := q.db.Exec(ctx, setMailOwned, arg.ID, arg.UserID)
+	return err
+}
+
+const setMailPositions = `-- name: SetMailPositions :execrows
+UPDATE mail_accounts a SET position = o.ord::int, updated_at = now()
+FROM unnest($2::bigint[]) WITH ORDINALITY AS o(id, ord)
+WHERE a.id = o.id AND a.user_id = $1
+`
+
+type SetMailPositionsParams struct {
+	UserID int64
+	Ids    []int64
+}
+
+// The person's own order of their mailboxes: every id given takes its
+// place in the list; another person's id writes nothing.
+func (q *Queries) SetMailPositions(ctx context.Context, arg SetMailPositionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setMailPositions, arg.UserID, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setMailSecret = `-- name: SetMailSecret :exec
@@ -832,7 +1001,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
 ON CONFLICT (user_id, kind, lower(server), lower(username))
 DO UPDATE SET auth = EXCLUDED.auth, settings = EXCLUDED.settings, secret = EXCLUDED.secret,
               error = '', needs_signin = false, updated_at = now()
-RETURNING id, user_id, kind, auth, server, username, settings, secret, error, needs_signin, position, created_at, updated_at, colour, native
+RETURNING id, user_id, kind, auth, server, username, settings, secret, error, needs_signin, position, created_at, updated_at, colour, native, owned, hidden
 `
 
 type UpsertMailAccountParams struct {
@@ -876,6 +1045,8 @@ func (q *Queries) UpsertMailAccount(ctx context.Context, arg UpsertMailAccountPa
 		&i.UpdatedAt,
 		&i.Colour,
 		&i.Native,
+		&i.Owned,
+		&i.Hidden,
 	)
 	return i, err
 }

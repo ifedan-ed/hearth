@@ -38,8 +38,9 @@ type HostedMailbox struct {
 	// Hearth names Hearth's own use of the mailbox; nil for one that is
 	// the admin's alone.
 	Hearth *HearthUse `json:"hearth,omitempty"`
-	// NotLinked: on the domain members' mailboxes are made on, and no
-	// Hearth person's: the reconcile never touches it.
+	// NotLinked: it has no Hearth account: nobody's in Hearth, in no
+	// one's Mail, left alone by the reconcile. An admin may assign it to
+	// a person (Owner).
 	NotLinked bool `json:"notLinked,omitempty"`
 }
 
@@ -47,8 +48,14 @@ type HostedMailbox struct {
 // member's kept until KeptUntil, or the account Hearth's API key belongs
 // to. Its password is never changed and it is never deleted here.
 type HearthUse struct {
-	Kind      string     `json:"kind" enum:"member,kept,key"`
-	Person    string     `json:"person,omitempty"`
+	Kind   string `json:"kind" enum:"member,kept,key"`
+	Person string `json:"person,omitempty"`
+	// UserID is the member who owns it, when Hearth records the mailbox
+	// as theirs (0 for one connected by hand only): the admin may move it
+	// to someone else or leave it unassigned. Assigned: an admin gave it
+	// to them, as against their own mailbox made or linked for them.
+	UserID   int64 `json:"userId,omitempty"`
+	Assigned bool  `json:"assigned,omitempty"`
 	KeptUntil *time.Time `json:"keptUntil,omitempty"`
 	// RenameTo: the address's local part offered for a member whose name
 	// changed since the address was made (mailprov.RenameOffer).
@@ -211,14 +218,10 @@ func (s *Service) Contents(ctx context.Context, domainID string) (HostedContents
 	if err := s.markHearth(ctx, c, out.Mailboxes); err != nil {
 		return out, err
 	}
-	// On the domain members' mailboxes are made on, a mailbox that is no
-	// Hearth person's is marked: the reconcile leaves it alone.
-	if set, err := store.New(s.d.Pool).MailProvisioning(ctx); err != nil {
-		return out, err
-	} else if len(set) == 1 && set[0].Enabled && set[0].Reconcile && set[0].Domain == names[domainID] {
-		for i := range out.Mailboxes {
-			out.Mailboxes[i].NotLinked = out.Mailboxes[i].Hearth == nil
-		}
+	// A mailbox that is no Hearth person's is marked: it has no Hearth
+	// account until an admin assigns it.
+	for i := range out.Mailboxes {
+		out.Mailboxes[i].NotLinked = out.Mailboxes[i].Hearth == nil
 	}
 	sort.Slice(out.Mailboxes, func(i, j int) bool { return out.Mailboxes[i].Address < out.Mailboxes[j].Address })
 	sort.Slice(out.Groups, func(i, j int) bool { return out.Groups[i].Address < out.Groups[j].Address })
@@ -281,12 +284,17 @@ func (s *Service) markHearth(ctx context.Context, c *mailprov.Client, list []Hos
 			m.Hearth = &HearthUse{Kind: "kept", KeptUntil: p.DeleteAt}
 			continue
 		}
-		if o, ok := byAddr[strings.ToLower(m.Address)]; ok {
+		// Hearth's own record of the owner first (the assignment is the
+		// rule, mailapp owner.go), else a native mailbox connected by hand.
+		if isMade {
+			m.Hearth = &HearthUse{Kind: "member", Person: nameOr(p.DisplayName, p.Username), Assigned: p.Assigned}
+			if p.UserID != nil {
+				m.Hearth.UserID = *p.UserID
+			}
+		} else if o, ok := byAddr[strings.ToLower(m.Address)]; ok {
 			m.Hearth = &HearthUse{Kind: "member", Person: personName(o)}
-		} else if isMade {
-			m.Hearth = &HearthUse{Kind: "member", Person: nameOr(p.DisplayName, p.Username)}
 		}
-		if isMade && p.UserID != nil && pattern != "" {
+		if isMade && p.UserID != nil && !p.Assigned && pattern != "" {
 			local, _, _ := strings.Cut(m.Address, "@")
 			m.Hearth.RenameTo = mailprov.RenameOffer(pattern, local, p.NamedFor, nameOr(p.DisplayName, p.Username), p.Username)
 		}

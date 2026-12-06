@@ -11,7 +11,7 @@ import (
 )
 
 const addKeptProvisioned = `-- name: AddKeptProvisioned :one
-INSERT INTO mail_provisioned (user_id, address, remote_id, delete_at) VALUES (NULL, $1, $2, $3) RETURNING id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for
+INSERT INTO mail_provisioned (user_id, address, remote_id, delete_at) VALUES (NULL, $1, $2, $3) RETURNING id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for, assigned, password_import, password_format
 `
 
 type AddKeptProvisionedParams struct {
@@ -36,6 +36,9 @@ func (q *Queries) AddKeptProvisioned(ctx context.Context, arg AddKeptProvisioned
 		&i.QuotaMb,
 		&i.QuotaRead,
 		&i.NamedFor,
+		&i.Assigned,
+		&i.PasswordImport,
+		&i.PasswordFormat,
 	)
 	return i, err
 }
@@ -72,19 +75,24 @@ func (q *Queries) AddMailDevicePassword(ctx context.Context, arg AddMailDevicePa
 }
 
 const addProvisioned = `-- name: AddProvisioned :one
-INSERT INTO mail_provisioned (user_id, address, remote_id, quota_mb, named_for) VALUES ($1, $2, $3, $4, $5) RETURNING id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for
+INSERT INTO mail_provisioned (user_id, address, remote_id, quota_mb, named_for, assigned, password_import)
+VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for, assigned, password_import, password_format
 `
 
 type AddProvisionedParams struct {
-	UserID   *int64
-	Address  string
-	RemoteID string
-	QuotaMb  *int32
-	NamedFor string
+	UserID         *int64
+	Address        string
+	RemoteID       string
+	QuotaMb        *int32
+	NamedFor       string
+	Assigned       bool
+	PasswordImport string
 }
 
 // quota_mb: the person's own quota (NULL: the settings'); named_for: their
-// name now (a rename is offered only after it changes).
+// name now (a rename is offered only after it changes); assigned: a
+// further mailbox an admin gave them; password_import: 'waiting' for a
+// mailbox whose own password is to be kept, ” for one Hearth made.
 func (q *Queries) AddProvisioned(ctx context.Context, arg AddProvisionedParams) (MailProvisioned, error) {
 	row := q.db.QueryRow(ctx, addProvisioned,
 		arg.UserID,
@@ -92,6 +100,8 @@ func (q *Queries) AddProvisioned(ctx context.Context, arg AddProvisionedParams) 
 		arg.RemoteID,
 		arg.QuotaMb,
 		arg.NamedFor,
+		arg.Assigned,
+		arg.PasswordImport,
 	)
 	var i MailProvisioned
 	err := row.Scan(
@@ -105,8 +115,65 @@ func (q *Queries) AddProvisioned(ctx context.Context, arg AddProvisionedParams) 
 		&i.QuotaMb,
 		&i.QuotaRead,
 		&i.NamedFor,
+		&i.Assigned,
+		&i.PasswordImport,
+		&i.PasswordFormat,
 	)
 	return i, err
+}
+
+const assignedMailboxes = `-- name: AssignedMailboxes :many
+SELECT p.id, p.user_id, p.address, p.remote_id, u.username, u.display_name,
+       (u.disabled_at IS NOT NULL OR u.kind <> 'user')::bool AS inactive,
+       EXISTS (SELECT 1 FROM mail_accounts m WHERE m.user_id = p.user_id AND m.kind = 'jmap' AND lower(m.username) = p.address
+               AND NOT m.needs_signin)::bool AS connected
+FROM mail_provisioned p JOIN users u ON u.id = p.user_id
+WHERE p.assigned AND p.delete_at IS NULL
+ORDER BY p.id
+`
+
+type AssignedMailboxesRow struct {
+	ID          int64
+	UserID      *int64
+	Address     string
+	RemoteID    string
+	Username    string
+	DisplayName string
+	Inactive    bool
+	Connected   bool
+}
+
+// Every mailbox an admin assigned to a person, with its owner and whether
+// Hearth has it connected and signed in in their Mail: the reconcile
+// keeps their marks and addresses in step and connects one that is not
+// (one signed out is connected again with a new sign-in).
+func (q *Queries) AssignedMailboxes(ctx context.Context) ([]AssignedMailboxesRow, error) {
+	rows, err := q.db.Query(ctx, assignedMailboxes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AssignedMailboxesRow{}
+	for rows.Next() {
+		var i AssignedMailboxesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Address,
+			&i.RemoteID,
+			&i.Username,
+			&i.DisplayName,
+			&i.Inactive,
+			&i.Connected,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const countProvisioned = `-- name: CountProvisioned :one
@@ -171,17 +238,8 @@ func (q *Queries) DeletedUserIDs(ctx context.Context, ids []string) ([]string, e
 	return items, nil
 }
 
-const dropMailPasswordImport = `-- name: DropMailPasswordImport :exec
-DELETE FROM mail_password_imports WHERE user_id = $1 AND outcome <> 'imported'
-`
-
-func (q *Queries) DropMailPasswordImport(ctx context.Context, userID int64) error {
-	_, err := q.db.Exec(ctx, dropMailPasswordImport, userID)
-	return err
-}
-
 const dueProvisioned = `-- name: DueProvisioned :many
-SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for FROM mail_provisioned WHERE delete_at IS NOT NULL AND delete_at <= now() ORDER BY delete_at LIMIT 100
+SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for, assigned, password_import, password_format FROM mail_provisioned WHERE delete_at IS NOT NULL AND delete_at <= now() ORDER BY delete_at LIMIT 100
 `
 
 func (q *Queries) DueProvisioned(ctx context.Context) ([]MailProvisioned, error) {
@@ -204,6 +262,9 @@ func (q *Queries) DueProvisioned(ctx context.Context) ([]MailProvisioned, error)
 			&i.QuotaMb,
 			&i.QuotaRead,
 			&i.NamedFor,
+			&i.Assigned,
+			&i.PasswordImport,
+			&i.PasswordFormat,
 		); err != nil {
 			return nil, err
 		}
@@ -303,7 +364,7 @@ func (q *Queries) KeepOrphanedProvisioned(ctx context.Context, deleteAt *time.Ti
 }
 
 const keptProvisioned = `-- name: KeptProvisioned :many
-SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for FROM mail_provisioned WHERE user_id IS NULL
+SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for, assigned, password_import, password_format FROM mail_provisioned WHERE user_id IS NULL
 `
 
 // Mailboxes of people who are gone (no account any more).
@@ -327,6 +388,42 @@ func (q *Queries) KeptProvisioned(ctx context.Context) ([]MailProvisioned, error
 			&i.QuotaMb,
 			&i.QuotaRead,
 			&i.NamedFor,
+			&i.Assigned,
+			&i.PasswordImport,
+			&i.PasswordFormat,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mailDevicePasswordsAt = `-- name: MailDevicePasswordsAt :many
+SELECT id, app_password_id, address, remote_account, credential_id, created_at FROM mail_device_passwords WHERE lower(address) = $1::text ORDER BY id
+`
+
+// The mailbox passwords phone profiles carry for one mailbox (lower
+// case): revoked when the mailbox leaves its person.
+func (q *Queries) MailDevicePasswordsAt(ctx context.Context, address string) ([]MailDevicePassword, error) {
+	rows, err := q.db.Query(ctx, mailDevicePasswordsAt, address)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailDevicePassword{}
+	for rows.Next() {
+		var i MailDevicePassword
+		if err := rows.Scan(
+			&i.ID,
+			&i.AppPasswordID,
+			&i.Address,
+			&i.RemoteAccount,
+			&i.CredentialID,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -370,9 +467,9 @@ func (q *Queries) MailDevicePasswordsOf(ctx context.Context, appPasswordID *int6
 }
 
 const mailPasswordImportCounts = `-- name: MailPasswordImportCounts :one
-SELECT count(*) FILTER (WHERE outcome = 'imported')::bigint AS imported,
-       count(*) FILTER (WHERE outcome = 'waiting')::bigint AS waiting
-FROM mail_password_imports
+SELECT count(*) FILTER (WHERE password_import = 'imported')::bigint AS imported,
+       count(*) FILTER (WHERE password_import = 'waiting')::bigint AS waiting
+FROM mail_provisioned WHERE user_id IS NOT NULL AND delete_at IS NULL
 `
 
 type MailPasswordImportCountsRow struct {
@@ -388,25 +485,35 @@ func (q *Queries) MailPasswordImportCounts(ctx context.Context) (MailPasswordImp
 }
 
 const mailPasswordImportsToDo = `-- name: MailPasswordImportsToDo :many
-SELECT user_id, address, outcome, format, updated_at FROM mail_password_imports WHERE outcome IN ('waiting', 'unsupported') ORDER BY user_id LIMIT 500
+SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for, assigned, password_import, password_format FROM mail_provisioned
+WHERE password_import IN ('waiting', 'unsupported') AND user_id IS NOT NULL AND delete_at IS NULL ORDER BY id LIMIT 500
 `
 
-// Waiting, and not imported last time (the hash may have changed since).
-func (q *Queries) MailPasswordImportsToDo(ctx context.Context) ([]MailPasswordImport, error) {
+// Waiting, and not imported last time (the hash may have changed since);
+// only mailboxes that have an owner and are not kept for deletion.
+func (q *Queries) MailPasswordImportsToDo(ctx context.Context) ([]MailProvisioned, error) {
 	rows, err := q.db.Query(ctx, mailPasswordImportsToDo)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []MailPasswordImport{}
+	items := []MailProvisioned{}
 	for rows.Next() {
-		var i MailPasswordImport
+		var i MailProvisioned
 		if err := rows.Scan(
+			&i.ID,
 			&i.UserID,
 			&i.Address,
-			&i.Outcome,
-			&i.Format,
-			&i.UpdatedAt,
+			&i.RemoteID,
+			&i.CreatedAt,
+			&i.DeleteAt,
+			&i.Locked,
+			&i.QuotaMb,
+			&i.QuotaRead,
+			&i.NamedFor,
+			&i.Assigned,
+			&i.PasswordImport,
+			&i.PasswordFormat,
 		); err != nil {
 			return nil, err
 		}
@@ -419,19 +526,19 @@ func (q *Queries) MailPasswordImportsToDo(ctx context.Context) ([]MailPasswordIm
 }
 
 const mailPasswordsNotImported = `-- name: MailPasswordsNotImported :many
-SELECT i.user_id, i.address, i.format, u.username
-FROM mail_password_imports i JOIN users u ON u.id = i.user_id
-WHERE i.outcome = 'unsupported' ORDER BY i.address LIMIT 500
+SELECT p.user_id, p.address, p.password_format AS format, u.username
+FROM mail_provisioned p JOIN users u ON u.id = p.user_id
+WHERE p.password_import = 'unsupported' AND p.delete_at IS NULL ORDER BY p.address LIMIT 500
 `
 
 type MailPasswordsNotImportedRow struct {
-	UserID   int64
+	UserID   *int64
 	Address  string
 	Format   string
 	Username string
 }
 
-// For the admin: whose password was not imported, and why.
+// For the admin: which mailboxes' passwords were not imported, and why.
 func (q *Queries) MailPasswordsNotImported(ctx context.Context) ([]MailPasswordsNotImportedRow, error) {
 	rows, err := q.db.Query(ctx, mailPasswordsNotImported)
 	if err != nil {
@@ -520,6 +627,67 @@ func (q *Queries) MailReconcile(ctx context.Context) ([]MailReconcile, error) {
 	return items, nil
 }
 
+const mailboxesOf = `-- name: MailboxesOf :many
+SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for, assigned, password_import, password_format FROM mail_provisioned WHERE user_id = $1 AND delete_at IS NULL ORDER BY assigned, id
+`
+
+// Every mailbox a person owns: their own first, then the assigned ones
+// in the order they were assigned.
+func (q *Queries) MailboxesOf(ctx context.Context, userID *int64) ([]MailProvisioned, error) {
+	rows, err := q.db.Query(ctx, mailboxesOf, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailProvisioned{}
+	for rows.Next() {
+		var i MailProvisioned
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Address,
+			&i.RemoteID,
+			&i.CreatedAt,
+			&i.DeleteAt,
+			&i.Locked,
+			&i.QuotaMb,
+			&i.QuotaRead,
+			&i.NamedFor,
+			&i.Assigned,
+			&i.PasswordImport,
+			&i.PasswordFormat,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const moveProvisioned = `-- name: MoveProvisioned :execrows
+UPDATE mail_provisioned SET user_id = $1, assigned = true, named_for = ''
+WHERE id = $2 AND user_id = $3 AND delete_at IS NULL
+`
+
+type MoveProvisionedParams struct {
+	ToUser   *int64
+	ID       int64
+	FromUser *int64
+}
+
+// An admin moved the mailbox to another person: theirs from now, as an
+// assigned one (the person it was made for keeps nothing of it).
+func (q *Queries) MoveProvisioned(ctx context.Context, arg MoveProvisionedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveProvisioned, arg.ToUser, arg.ID, arg.FromUser)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const nativeAddresses = `-- name: NativeAddresses :many
 SELECT user_id, lower(username)::text AS address FROM mail_accounts WHERE native
 `
@@ -551,8 +719,61 @@ func (q *Queries) NativeAddresses(ctx context.Context) ([]NativeAddressesRow, er
 	return items, nil
 }
 
+const ownProvisionedOf = `-- name: OwnProvisionedOf :one
+SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for, assigned, password_import, password_format FROM mail_provisioned WHERE user_id = $1 AND NOT assigned
+`
+
+// The person's own mailbox (the one made for them or linked by their
+// address; at most one, mail_provisioned_own), not those assigned to them.
+func (q *Queries) OwnProvisionedOf(ctx context.Context, userID *int64) (MailProvisioned, error) {
+	row := q.db.QueryRow(ctx, ownProvisionedOf, userID)
+	var i MailProvisioned
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Address,
+		&i.RemoteID,
+		&i.CreatedAt,
+		&i.DeleteAt,
+		&i.Locked,
+		&i.QuotaMb,
+		&i.QuotaRead,
+		&i.NamedFor,
+		&i.Assigned,
+		&i.PasswordImport,
+		&i.PasswordFormat,
+	)
+	return i, err
+}
+
+const provisionedByAddress = `-- name: ProvisionedByAddress :one
+SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for, assigned, password_import, password_format FROM mail_provisioned WHERE address = $1
+`
+
+// A mailbox Hearth records, by its address (lower case).
+func (q *Queries) ProvisionedByAddress(ctx context.Context, address string) (MailProvisioned, error) {
+	row := q.db.QueryRow(ctx, provisionedByAddress, address)
+	var i MailProvisioned
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Address,
+		&i.RemoteID,
+		&i.CreatedAt,
+		&i.DeleteAt,
+		&i.Locked,
+		&i.QuotaMb,
+		&i.QuotaRead,
+		&i.NamedFor,
+		&i.Assigned,
+		&i.PasswordImport,
+		&i.PasswordFormat,
+	)
+	return i, err
+}
+
 const provisionedByRemoteID = `-- name: ProvisionedByRemoteID :one
-SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for FROM mail_provisioned WHERE remote_id = $1
+SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for, assigned, password_import, password_format FROM mail_provisioned WHERE remote_id = $1
 `
 
 func (q *Queries) ProvisionedByRemoteID(ctx context.Context, remoteID string) (MailProvisioned, error) {
@@ -569,28 +790,9 @@ func (q *Queries) ProvisionedByRemoteID(ctx context.Context, remoteID string) (M
 		&i.QuotaMb,
 		&i.QuotaRead,
 		&i.NamedFor,
-	)
-	return i, err
-}
-
-const provisionedOf = `-- name: ProvisionedOf :one
-SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for FROM mail_provisioned WHERE user_id = $1
-`
-
-func (q *Queries) ProvisionedOf(ctx context.Context, userID *int64) (MailProvisioned, error) {
-	row := q.db.QueryRow(ctx, provisionedOf, userID)
-	var i MailProvisioned
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.Address,
-		&i.RemoteID,
-		&i.CreatedAt,
-		&i.DeleteAt,
-		&i.Locked,
-		&i.QuotaMb,
-		&i.QuotaRead,
-		&i.NamedFor,
+		&i.Assigned,
+		&i.PasswordImport,
+		&i.PasswordFormat,
 	)
 	return i, err
 }
@@ -607,7 +809,7 @@ SELECT u.id, u.username, u.display_name, lower(coalesce(u.email, ''))::text AS e
        coalesce(p.named_for, '')::text AS named_for,
        coalesce(lower(m.username), '')::text AS native_address
 FROM users u
-LEFT JOIN mail_provisioned p ON p.user_id = u.id
+LEFT JOIN mail_provisioned p ON p.user_id = u.id AND NOT p.assigned
 LEFT JOIN mail_accounts m ON m.user_id = u.id AND m.native
 WHERE u.kind = 'user'
 ORDER BY u.id
@@ -631,8 +833,9 @@ type ReconcilePeopleRow struct {
 
 // The reconcile (internal/mailprov reconcile.go).
 // Every member with what Hearth knows of their mailbox, in one
-// statement however many people there are: the mailbox Hearth made or
-// linked (p), their native mailbox's address, and whether the group
+// statement however many people there are: their own mailbox, the one
+// Hearth made or linked (p; the mailboxes an admin assigned to them are
+// AssignedMailboxes'), their native mailbox's address, and whether the group
 // rule covers them (in_group is true when no group is set). Guests get
 // no mailbox; an account waiting out its deletion (deleted_at) keeps
 // the one it has.
@@ -687,7 +890,7 @@ func (q *Queries) RenameMailDevicePasswords(ctx context.Context, arg RenameMailD
 
 const renameNativeMailbox = `-- name: RenameNativeMailbox :execrows
 UPDATE mail_accounts SET username = $1, error = '', needs_signin = false, updated_at = now()
-WHERE user_id = $2 AND native AND lower(username) = lower($3::text)
+WHERE user_id = $2 AND (native OR owned) AND lower(username) = lower($3::text)
 `
 
 type RenameNativeMailboxParams struct {
@@ -696,8 +899,9 @@ type RenameNativeMailboxParams struct {
 	Old     string
 }
 
-// The person's native mailbox follows its new address (the same
-// mailbox on the mail server, the same sealed password).
+// The mailbox Hearth keeps connected for the person (native, or assigned
+// to them) follows its new address (the same mailbox on the mail server,
+// the same sealed password).
 func (q *Queries) RenameNativeMailbox(ctx context.Context, arg RenameNativeMailboxParams) (int64, error) {
 	result, err := q.db.Exec(ctx, renameNativeMailbox, arg.Address, arg.UserID, arg.Old)
 	if err != nil {
@@ -706,8 +910,8 @@ func (q *Queries) RenameNativeMailbox(ctx context.Context, arg RenameNativeMailb
 	return result.RowsAffected(), nil
 }
 
-const retainProvisioned = `-- name: RetainProvisioned :one
-UPDATE mail_provisioned SET delete_at = $2 WHERE user_id = $1 RETURNING id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for
+const retainProvisioned = `-- name: RetainProvisioned :execrows
+UPDATE mail_provisioned SET delete_at = $2 WHERE user_id = $1 AND delete_at IS NULL
 `
 
 type RetainProvisionedParams struct {
@@ -715,23 +919,15 @@ type RetainProvisionedParams struct {
 	DeleteAt *time.Time
 }
 
-// The member's account is being deleted: keep the mailbox until then.
-func (q *Queries) RetainProvisioned(ctx context.Context, arg RetainProvisionedParams) (MailProvisioned, error) {
-	row := q.db.QueryRow(ctx, retainProvisioned, arg.UserID, arg.DeleteAt)
-	var i MailProvisioned
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.Address,
-		&i.RemoteID,
-		&i.CreatedAt,
-		&i.DeleteAt,
-		&i.Locked,
-		&i.QuotaMb,
-		&i.QuotaRead,
-		&i.NamedFor,
-	)
-	return i, err
+// The member's account is being deleted: keep every mailbox they own
+// until then. One moved to another person first is that person's, and is
+// not touched.
+func (q *Queries) RetainProvisioned(ctx context.Context, arg RetainProvisionedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, retainProvisioned, arg.UserID, arg.DeleteAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const saveMailProvisioning = `-- name: SaveMailProvisioning :one
@@ -803,20 +999,20 @@ func (q *Queries) SetMailInProfile(ctx context.Context, mailInProfile bool) erro
 }
 
 const setMailPasswordImport = `-- name: SetMailPasswordImport :execrows
-UPDATE mail_password_imports SET outcome = $2, format = $3, updated_at = now()
-WHERE user_id = $1 AND outcome <> 'imported'
+UPDATE mail_provisioned SET password_import = $2, password_format = $3
+WHERE id = $1 AND password_import <> 'imported'
 `
 
 type SetMailPasswordImportParams struct {
-	UserID  int64
-	Outcome string
-	Format  string
+	ID             int64
+	PasswordImport string
+	PasswordFormat string
 }
 
 // Never over an import already done: the caller's insert of the app
 // password is in the same transaction and goes only when this wrote.
 func (q *Queries) SetMailPasswordImport(ctx context.Context, arg SetMailPasswordImportParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setMailPasswordImport, arg.UserID, arg.Outcome, arg.Format)
+	result, err := q.db.Exec(ctx, setMailPasswordImport, arg.ID, arg.PasswordImport, arg.PasswordFormat)
 	if err != nil {
 		return 0, err
 	}
@@ -912,7 +1108,7 @@ func (q *Queries) SetProvisionedRemote(ctx context.Context, arg SetProvisionedRe
 }
 
 const unlockedRetained = `-- name: UnlockedRetained :many
-SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for FROM mail_provisioned WHERE delete_at IS NOT NULL AND NOT locked ORDER BY id LIMIT 100
+SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for, assigned, password_import, password_format FROM mail_provisioned WHERE delete_at IS NOT NULL AND NOT locked ORDER BY id LIMIT 100
 `
 
 // Kept mailboxes not locked yet (the mail server was away at the time).
@@ -936,6 +1132,9 @@ func (q *Queries) UnlockedRetained(ctx context.Context) ([]MailProvisioned, erro
 			&i.QuotaMb,
 			&i.QuotaRead,
 			&i.NamedFor,
+			&i.Assigned,
+			&i.PasswordImport,
+			&i.PasswordFormat,
 		); err != nil {
 			return nil, err
 		}
@@ -949,21 +1148,15 @@ func (q *Queries) UnlockedRetained(ctx context.Context) ([]MailProvisioned, erro
 
 const waitMailPasswordImport = `-- name: WaitMailPasswordImport :exec
 
-INSERT INTO mail_password_imports (user_id, address) VALUES ($1, $2)
-ON CONFLICT (user_id) DO UPDATE SET address = excluded.address
-WHERE mail_password_imports.outcome <> 'imported'
+UPDATE mail_provisioned SET password_import = 'waiting', password_format = ''
+WHERE id = $1 AND password_import <> 'imported'
 `
-
-type WaitMailPasswordImportParams struct {
-	UserID  int64
-	Address string
-}
 
 // Mail passwords from before (internal/mailprov passwordimport.go,
 // migration 00199).
-// A mailbox linked to its person: its password is to be imported. A
-// person already imported stays so (revoking never brings it back).
-func (q *Queries) WaitMailPasswordImport(ctx context.Context, arg WaitMailPasswordImportParams) error {
-	_, err := q.db.Exec(ctx, waitMailPasswordImport, arg.UserID, arg.Address)
+// A mailbox linked or assigned to its person: its password is to be
+// imported. One already imported stays so (revoking never brings it back).
+func (q *Queries) WaitMailPasswordImport(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, waitMailPasswordImport, id)
 	return err
 }

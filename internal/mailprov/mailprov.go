@@ -5,9 +5,11 @@
 // provider for the first time, Hearth makes their account on Hearth Mail
 // through its management API (x:Account/set, with externalId
 // "hearth:<instance>:<user id>", MarkOf), on the domain, address pattern
-// and quota an admin set, and connects it as their native mailbox, as
-// `hearth mail native set` does. When the account is deleted, the mailbox is locked and kept
-// for the admin's retention period, then deleted.
+// and quota an admin set, and connects it in their Mail with a sign-in of
+// Hearth's own (webaccess.go). An admin may assign a person further
+// mailboxes of the mail server, or move one to someone else (assign.go).
+// When the account is deleted, the mailboxes it still owns are locked and
+// kept for the admin's retention period, then deleted.
 //
 // The work runs as jobs (mail.provision, mail.retained, mail.reconcile):
 // a slow or absent mail server never holds up a sign-in or a deletion,
@@ -397,21 +399,20 @@ func (s *Service) provision(ctx context.Context, userID int64) error {
 	}
 	pw := randomPassword()
 	q := store.New(s.d.Pool)
-	address := ""
-	if prev, err := q.ProvisionedOf(ctx, &userID); err == nil {
+	prev, err := q.OwnProvisionedOf(ctx, &userID)
+	if err == nil {
 		// Made in an earlier run that failed before it connected.
-		address = prev.Address
 		if err := s.d.Client.SetPassword(ctx, prev.RemoteID, pw); err != nil {
 			return err
 		}
 	} else if !db.NotFound(err) {
 		return err
 	} else {
-		if address, err = s.create(ctx, q, row, domainID, u, pw); err != nil {
+		if prev, err = s.create(ctx, q, row, domainID, u, pw); err != nil {
 			return err
 		}
 	}
-	if _, err := s.d.Mail.SetNative(ctx, u, s.d.URL, address, pw); err != nil {
+	if err := s.connectMailbox(ctx, u, refOf(prev), pw); err != nil {
 		return fmt.Errorf("mailprov: the new mailbox did not connect: %w", err)
 	}
 	return nil
@@ -419,14 +420,15 @@ func (s *Service) provision(ctx context.Context, userID int64) error {
 
 // create makes the account on Hearth Mail under the first free address
 // the pattern gives (ada.lovelace, ada.lovelace2, ...) and records it.
-func (s *Service) create(ctx context.Context, q *store.Queries, row store.MailProvisioning, domainID string, u mailapp.User, pw string) (string, error) {
+func (s *Service) create(ctx context.Context, q *store.Queries, row store.MailProvisioning, domainID string, u mailapp.User, pw string) (store.MailProvisioned, error) {
+	none := store.MailProvisioned{}
 	ext, err := s.Mark(ctx, u.ID)
 	if err != nil {
-		return "", err
+		return none, err
 	}
-	id, err := s.d.Client.ByExternalID(ctx, ext)
+	id, err := s.unrecordedMarked(ctx, q, ext)
 	if err != nil {
-		return "", err
+		return none, err
 	}
 	if id == "" {
 		// An account with the old mark of this id that Hearth has no row
@@ -437,11 +439,11 @@ func (s *Service) create(ctx context.Context, q *store.Queries, row store.MailPr
 		// reconcile reports the account ("unrecorded") for an admin.
 		old, err := s.d.Client.ByExternalID(ctx, OldMark(u.ID))
 		if err != nil {
-			return "", err
+			return none, err
 		}
 		if old != "" {
 			s.d.Log.WarnContext(ctx, "mailprov: an unrecorded account carries this person's old mark; no mailbox made", "user", u.ID, "account", old)
-			return "", jobs.Permanent(fmt.Errorf("%w: %s", ErrUnrecordedOldMark, OldMark(u.ID)))
+			return none, jobs.Permanent(fmt.Errorf("%w: %s", ErrUnrecordedOldMark, OldMark(u.ID)))
 		}
 	}
 	base := LocalPart(row.Pattern, u.Name, u.Username)
@@ -450,10 +452,10 @@ func (s *Service) create(ctx context.Context, q *store.Queries, row store.MailPr
 		// Made by a run that failed before it was recorded: kept as it
 		// is (its name read back), with a new password.
 		if name, err = s.d.Client.Name(ctx, id); err != nil {
-			return "", err
+			return none, err
 		}
 		if err := s.d.Client.SetPassword(ctx, id, pw); err != nil {
-			return "", err
+			return none, err
 		}
 	} else {
 		for i := 1; ; i++ {
@@ -471,16 +473,37 @@ func (s *Service) create(ctx context.Context, q *store.Queries, row store.MailPr
 				continue
 			}
 			if err != nil {
-				return "", err
+				return none, err
 			}
 			break
 		}
 	}
-	address := name + "@" + row.Domain
-	if _, err := q.AddProvisioned(ctx, store.AddProvisionedParams{UserID: &u.ID, Address: address, RemoteID: id, NamedFor: u.Name}); err != nil {
+	return q.AddProvisioned(ctx, store.AddProvisionedParams{UserID: &u.ID, Address: name + "@" + row.Domain, RemoteID: id, NamedFor: u.Name})
+}
+
+// unrecordedMarked is the account carrying the mark ext that Hearth has
+// no row for ("" for none): one made for this person by a run that
+// failed before it was recorded. The mailboxes assigned to them carry
+// the same mark and are recorded: never taken for it.
+func (s *Service) unrecordedMarked(ctx context.Context, q *store.Queries, ext string) (string, error) {
+	ids, err := s.d.Client.MarkedAccounts(ctx, ext)
+	if err != nil || len(ids) == 0 {
 		return "", err
 	}
-	return address, nil
+	known, err := q.ProvisionedByRemote(ctx, ids)
+	if err != nil {
+		return "", err
+	}
+	recorded := make(map[string]bool, len(known))
+	for _, k := range known {
+		recorded[k.RemoteID] = true
+	}
+	for _, id := range ids {
+		if !recorded[id] {
+			return id, nil
+		}
+	}
+	return "", nil
 }
 
 // ErrUnrecordedOldMark: a person's mailbox was not made because an
@@ -553,10 +576,13 @@ func LocalPart(pattern, name, username string) string {
 	return out
 }
 
-// Retain keeps a member's mailbox when their account is being deleted
-// (users.OnDelete): locked by the hourly round and deleted after the
-// retention period. The mail server is not asked here, so a deletion
-// never waits on it or fails for it.
+// Retain keeps a member's mailboxes when their account is being deleted
+// (users.OnDelete): every mailbox they own at that moment is locked by
+// the hourly round and deleted after the retention period. A mailbox an
+// admin moved to another person first is that person's and is not
+// touched: it stays open, with its mail and its passwords. The mail
+// server is not asked here, so a deletion never waits on it or fails for
+// it.
 func (s *Service) Retain(ctx context.Context, userID int64) error {
 	row, ok, err := s.settings(ctx)
 	if err != nil {
@@ -566,12 +592,9 @@ func (s *Service) Retain(ctx context.Context, userID int64) error {
 	if ok {
 		days = int(row.RetentionDays)
 	}
-	_, err = store.New(s.d.Pool).RetainProvisioned(ctx, store.RetainProvisionedParams{UserID: &userID,
+	n, err := store.New(s.d.Pool).RetainProvisioned(ctx, store.RetainProvisionedParams{UserID: &userID,
 		DeleteAt: ptr(time.Now().Add(time.Duration(days) * 24 * time.Hour))})
-	if db.NotFound(err) {
-		return nil
-	}
-	if err == nil && s.d.Jobs != nil {
+	if err == nil && n > 0 && s.d.Jobs != nil {
 		// The round now, rather than within the hour: the person who left
 		// loses their mailbox's sign-in at once.
 		_, _ = s.d.Jobs.RunNow(ctx, kindRetained, jobs.RecurringKey)

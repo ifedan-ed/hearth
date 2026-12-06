@@ -94,9 +94,11 @@ const (
 	// directory changed something or refused to (details: the counts,
 	// "refused").
 	MailReconciled = "admin.mail_reconciled"
-	// MailLinked: the reconcile made a mailbox already on the mail server
-	// a person's (target: the person; details: the address, and how:
-	// "linked" by its address, or "adopted" by this Hearth's mark).
+	// MailLinked: whose a mailbox on the mail server is changed (target:
+	// the person; details: the address, and how: "linked" by its address
+	// or "adopted" by this Hearth's mark, both the reconcile's; "assigned"
+	// or "moved" (with from) by an admin; "unassigned", the person it was
+	// taken from as target).
 	MailLinked = "admin.mail_linked"
 	// MailAdminChanged: Hearth Mail administered from Administration,
 	// Mailboxes (internal/mailadmin): a domain, mailbox, group or list

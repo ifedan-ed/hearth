@@ -37,13 +37,14 @@ var ErrNotArgon2id = errors.New("auth: the mail password's hash is not Argon2id"
 // words whatever was wrong.
 var errWrongAppPassword = fault.New(401, "wrong_credentials", "Wrong username or app password")
 
-// ImportMailPassword stores phc, the mail server's Argon2id hash of a
-// person's mailbox password, as their Mail app password "Mail", inside the
+// ImportMailPassword stores phc, the mail server's Argon2id hash of the
+// password of a person's mailbox (mailboxID, its mail_provisioned row),
+// as their Mail app password "Mail", bound to that mailbox, inside the
 // caller's transaction (q): the caller records in the same transaction
 // that the import is done, so running it again never makes a second one.
 // The hash is never logged or written anywhere else; the audit row says
 // only that the app password was made, and from where.
-func ImportMailPassword(ctx context.Context, q *store.Queries, userID int64, phc string) error {
+func ImportMailPassword(ctx context.Context, q *store.Queries, userID, mailboxID int64, phc string) error {
 	if !password.IsArgon2id(phc) {
 		return ErrNotArgon2id
 	}
@@ -51,7 +52,7 @@ func ImportMailPassword(ctx context.Context, q *store.Queries, userID int64, phc
 	if err != nil {
 		return err
 	}
-	if _, err := q.CreateImportedAppPassword(ctx, store.CreateImportedAppPasswordParams{UserID: userID, Name: ImportedMailName, PasswordHash: &phc}); err != nil {
+	if _, err := q.CreateImportedAppPassword(ctx, store.CreateImportedAppPasswordParams{UserID: userID, Name: ImportedMailName, PasswordHash: &phc, MailboxID: &mailboxID}); err != nil {
 		return err
 	}
 	return audit.Record(ctx, q, audit.Actor{Name: "Hearth"}, audit.AppPasswordMade, target(row),
@@ -59,7 +60,9 @@ func ImportMailPassword(ctx context.Context, q *store.Queries, userID int64, phc
 }
 
 // keptMailPassword is appPassword's check of the mailbox owner's imported
-// Mail passwords, for a secret that is none of Hearth's own.
+// Mail passwords, for a secret that is none of Hearth's own: the password
+// imported from the mailbox signed in to (mailboxID), so one mailbox's
+// old password never opens another mailbox of the same owner.
 //
 // It is counted twice, before the check rather than after a wrong one:
 //
@@ -78,13 +81,13 @@ func ImportMailPassword(ctx context.Context, q *store.Queries, userID int64, phc
 // back costs no Argon2id check (tens of milliseconds and memory; the
 // hasher runs a few at once). An owner without imported passwords is
 // judged exactly as before: per secret only.
-func (s *Service) keptMailPassword(ctx context.Context, c Client, q *store.Queries, name, secret, subject string, ownerID int64,
+func (s *Service) keptMailPassword(ctx context.Context, c Client, q *store.Queries, name, secret, subject string, ownerID, mailboxID int64,
 	mine func(q *store.Queries, row store.User) (bool, error)) (store.User, store.AppPassword, error) {
 	try, err := s.begin(ctx, c, tries.AppPassword, subject, "", name)
 	if err != nil {
 		return store.User{}, store.AppPassword{}, err
 	}
-	rows, err := q.ImportedAppPasswords(ctx, ownerID)
+	rows, err := q.ImportedAppPasswords(ctx, store.ImportedAppPasswordsParams{UserID: ownerID, Mailbox: mailboxID})
 	if err != nil {
 		try.Void(ctx)
 		return store.User{}, store.AppPassword{}, err
@@ -146,4 +149,24 @@ func (s *Service) keptMailPassword(ctx context.Context, c Client, q *store.Queri
 	}
 	_ = q.TouchAppPassword(ctx, store.TouchAppPasswordParams{ID: found.ID, LastUsedIp: c.ip()})
 	return owner, *found, nil
+}
+
+// MailboxWebName is the name of Hearth's own sign-in to a mailbox for web
+// Mail (never listed; the audit log does not record it as a device's).
+const MailboxWebName = "Hearth Mail on the web"
+
+// MailboxWebPassword makes Hearth's own sign-in to a mailbox assigned to
+// userID (mailboxID, its mail_provisioned row), inside the caller's
+// transaction, and returns its id and secret: a Mail app password bound to that
+// mailbox, which the mail server asks Hearth about like any other
+// (MailSignin). It lets web Mail open a mailbox the person owns without a
+// password of the mailbox ever being typed or kept: only this random
+// secret is, sealed in the mailbox's connection (internal/mailprov
+// webaccess.go). It is nobody's device: never listed, never revoked by
+// the person, gone with the mailbox's row or when the mailbox moves on.
+func MailboxWebPassword(ctx context.Context, q *store.Queries, userID, mailboxID int64) (id int64, secret string, err error) {
+	secret = group(randomCode(16)[:25], 5)
+	row, err := q.CreateMailboxAppPassword(ctx, store.CreateMailboxAppPasswordParams{UserID: userID, Name: MailboxWebName,
+		TokenHash: appPasswordHash(secret), MailboxID: &mailboxID})
+	return row.ID, secret, err
 }

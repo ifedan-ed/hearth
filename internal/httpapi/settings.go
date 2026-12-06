@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-webauthn/webauthn/protocol"
@@ -58,9 +59,13 @@ type Security struct {
 	AppPasswords []auth.AppPassword    `json:"appPasswords"`
 	Sessions     []auth.SessionInfo    `json:"sessions"`
 	// MailScope: an app password for mail can be made, because the
-	// channel to Hearth Mail is set up and the person has a native
-	// mailbox to sign in to. Settings offers the choice only then.
+	// channel to Hearth Mail is set up and the person has a mailbox of
+	// their own to sign in to. Settings offers the choice only then.
 	MailScope bool `json:"mailScope"`
+	// Mailboxes are the addresses of the mailboxes assigned to the
+	// person, their own first: a Mail app password may be made for one of
+	// them alone, or (none named) for all of them.
+	Mailboxes []string `json:"mailboxes"`
 	// MailServer is Hearth Mail's host, the server a phone's own Exchange
 	// setup is given (Settings, Set up Android), the same one the Apple
 	// profile names. Only with MailScope, and only when Hearth knows
@@ -85,6 +90,10 @@ type appPasswordInput struct {
 	Body struct {
 		Name  string `json:"name" maxLength:"64"`
 		Scope string `json:"scope,omitempty" enum:"dav,mail" default:"dav" doc:"What it opens: dav (files, calendars and contacts) or mail (a mail program, with calendars and contacts)"`
+		// Mailbox: with scope mail, the address of the one mailbox of the
+		// person's the password opens (one of security's mailboxes);
+		// empty: every mailbox they own.
+		Mailbox string `json:"mailbox,omitempty" maxLength:"254"`
 	}
 }
 
@@ -157,6 +166,12 @@ func (s *Server) security(ctx context.Context, p *Principal) (*securityOutput, e
 	if _, out.Body.MailScope, err = s.mailSignin(ctx, p.User); err != nil {
 		return nil, err
 	}
+	out.Body.Mailboxes = []string{}
+	if out.Body.MailScope {
+		if out.Body.Mailboxes, err = s.mailprov.AddressesOf(ctx, uid); err != nil {
+			return nil, err
+		}
+	}
 	if out.Body.MailScope {
 		out.Body.MailServer = mailprov.Host(s.cfg.Mailboxes.ProvisionURL)
 	}
@@ -164,18 +179,25 @@ func (s *Server) security(ctx context.Context, p *Principal) (*securityOutput, e
 }
 
 // mailSignin is the address a person's mail programs sign in with (their
-// native mailbox's), and whether a Mail app password can be used at all:
-// only with the channel to Hearth Mail set up, which asks Hearth about
-// it, and only for a native mailbox, the one rule a sign-in accepts
-// (internal/mailapp owner.go).
-// Guests own no mailbox (internal/mailapp owner.go), even one wrongly
-// connected to them as native.
+// native mailbox's, else the first mailbox assigned to them), and whether
+// a Mail app password can be used at all: only with the channel to
+// Hearth Mail set up, which asks Hearth about it, and only by someone
+// who owns a mailbox, the one rule a sign-in accepts (internal/mailapp
+// owner.go). Guests own no mailbox (internal/mailapp owner.go), even one
+// wrongly connected to them as native.
 func (s *Server) mailSignin(ctx context.Context, u store.User) (string, bool, error) {
 	if !s.cfg.MailChannel.Enabled() || u.Kind == users.KindGuest {
 		return "", false, nil
 	}
 	box, err := s.mail.NativeAddress(ctx, u.ID)
-	return box, box != "", err
+	if err != nil || box != "" {
+		return box, box != "", err
+	}
+	own, err := s.mailprov.AddressesOf(ctx, u.ID)
+	if err != nil || len(own) == 0 {
+		return "", false, err
+	}
+	return own[0], true, nil
 }
 
 func (s *Server) registerSettings() {
@@ -307,8 +329,9 @@ func (s *Server) registerSettings() {
 		func(ctx context.Context, in *appPasswordInput) (*newAppPasswordOutput, error) {
 			p := principal(ctx)
 			// The name to type beside it: the username for files and DAV;
-			// for a mail program the native mailbox's address, without
-			// which a Mail password could never sign in (mailSignin).
+			// for a mail program the address of the mailbox it was made
+			// for, else of the native mailbox, without which a Mail
+			// password could never sign in (mailSignin).
 			loginName := p.User.Username
 			if in.Body.Scope == auth.ScopeMail {
 				box, ok, err := s.mailSignin(ctx, p.User)
@@ -319,8 +342,11 @@ func (s *Server) registerSettings() {
 					return nil, fault.Invalid("scope", "Mail app passwords need a Hearth Mail mailbox")
 				}
 				loginName = box
+				if in.Body.Mailbox != "" {
+					loginName = strings.ToLower(strings.TrimSpace(in.Body.Mailbox))
+				}
 			}
-			ap, secret, err := s.auth.CreateAppPassword(ctx, p.User.ID, in.Body.Name, in.Body.Scope)
+			ap, secret, err := s.auth.CreateAppPasswordFor(ctx, p.User.ID, in.Body.Name, in.Body.Scope, in.Body.Mailbox)
 			if err != nil {
 				return nil, err
 			}

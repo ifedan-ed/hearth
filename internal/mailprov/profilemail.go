@@ -19,44 +19,51 @@ import (
 // mail in profiles switched on, the profile's download offers each
 // mailbox the person has in Hearth that lives on Hearth Mail, and each
 // chosen one becomes an Exchange ActiveSync account in the phone's own
-// Mail app (push). Other mailboxes (Gmail and the like) are never
-// offered: they stay in Hearth's web Mail.
+// Mail app (push). Every mailbox the person owns (their native one and
+// the ones an admin assigned to them, assign.go) is among them, up to
+// ProfileMailboxMax ticked. Other mailboxes (Gmail and the like) are
+// never offered: they stay in Hearth's web Mail.
 //
 // Which password an Exchange account carries:
 //
-//   - The person's native mailbox signs in with the profile's own Hearth
-//     app password, made with the Mail scope when that mailbox is chosen
-//     (ProfileScope), when both of these hold:
+//   - A mailbox the person owns signs in with the profile's own Hearth
+//     app password, made with the Mail scope when such a mailbox is
+//     chosen (ProfileScope), when both of these hold:
 //     (a) Hearth's mail channel is configured (Deps.Channel), so Hearth
 //     Mail can ask Hearth (POST /internal/mail/auth); and
 //     (b) Hearth Mail checks the mailbox's domain with Hearth only
 //     (x:Domain hearthAuthOnly, "Hearth App Passwords Only"), which it
 //     allows only with the channel up and a build that asks Hearth.
-//     Hearth accepts a Hearth password for the native mailbox only
-//     (internal/mailapp owner.go). So the phone has one password for its
-//     mail, calendars and contacts, shown and revoked in Settings.
-//   - Otherwise, and for every other chosen mailbox (another domain, a
-//     shared mailbox, one found by the account's address), the mailbox
-//     gets an app password of its own on the mail server, made by the
-//     management key and tied to the profile's Hearth app password
-//     (mail_device_passwords). For the native mailbox this is the stated
-//     rule until both conditions hold, so a Hearth deployed before its
-//     mail server checks with Hearth never hands out an account that
-//     cannot sign in; for the others Hearth's sign-in check would refuse
-//     a Hearth password, by design.
+//     Hearth accepts the owner's Mail password for every mailbox they
+//     own (internal/mailapp owner.go). So the phone has one password for
+//     all its mail, its calendars and contacts, shown and revoked in
+//     Settings. The first such mailbox, the native one when it is
+//     chosen, also carries the calendars and contacts (one account does:
+//     mobileconfig.Exchange.Hearth).
+//   - Otherwise, and for every other chosen mailbox (one linked with its
+//     own password in web Mail: a shared mailbox, one found by the
+//     account's address), the mailbox gets an app password of its own on
+//     the mail server, made by the management key and tied to the
+//     profile's Hearth app password (mail_device_passwords). For an owned
+//     mailbox this is the stated rule until both conditions hold, so a
+//     Hearth deployed before its mail server checks with Hearth never
+//     hands out an account that cannot sign in; for the others Hearth's
+//     sign-in check would refuse a Hearth password, by design.
 //
-// A mailbox other than the native one on a domain Hearth Mail checks with
-// Hearth only is not offered at all: there each mailbox is used with its
-// own account's Mail app password (the person signs in to that account
-// in Hearth and makes one), and Hearth Mail refuses the management key
-// making passwords for accounts on such a domain, by design (hearth-auth).
+// A mailbox the person does not own on a domain Hearth Mail checks with
+// Hearth only is not offered at all: there a mailbox is used with its
+// owner's Mail app password, and Hearth Mail refuses the management key
+// making passwords for accounts on such a domain, by design
+// (hearth-auth). An admin who wants it on that person's phone assigns it
+// to them.
 //
 // The decision is made once, when the profile's link is made, and kept
-// as the profile password's scope: the download gives the native mailbox
-// the Hearth password exactly when that password is a Mail one.
+// as the profile password's scope: the download gives an owned mailbox
+// the Hearth password exactly when that password is a Mail one and the
+// mailbox's domain is Hearth-checked.
 //
 // Revoking the profile's Hearth app password ends both kinds: Hearth
-// refuses the native mailbox's next check (Hearth Mail remembers a yes
+// refuses the owned mailboxes' next check (Hearth Mail remembers a yes
 // for at most five minutes) and the sweep revokes the mailbox passwords
 // on the mail server.
 
@@ -68,10 +75,11 @@ type ProfileMailbox struct {
 	// Chosen: ticked at first (every mailbox offered, up to
 	// ProfileMailboxMax).
 	Chosen bool `json:"chosen"`
-	// native: the person's native mailbox, which may sign in with the
-	// profile's Hearth app password (hearthChecked). Not sent: the app has no use for it,
-	// and the rule stays here.
-	native bool
+	// own: a mailbox the person owns (native, or assigned to them),
+	// which may sign in with the profile's Hearth app password
+	// (hearthChecked). Not sent: the app has no use for it, and the rule
+	// stays here.
+	own bool
 }
 
 // ProfileMailboxMax is the most mailboxes one profile carries (the
@@ -85,12 +93,14 @@ type DeviceMailbox struct {
 	Host     string
 	Address  string
 	Password string
-	// Hearth: Password is the profile's own Hearth app password of the
-	// Mail scope (the native mailbox under the rule above). Only such an
-	// account can carry calendars and contacts: Hearth Mail's bridge
-	// passes the phone's password on to Hearth's CalDAV and CardDAV,
-	// which refuse a password the mail server made
-	// (mobileconfig.Exchange.Hearth).
+	// Hearth: this is the one account of the profile that carries the
+	// calendars and contacts: the first owned mailbox whose Password is
+	// the profile's own Hearth app password of the Mail scope (the rule
+	// above). Only such an account can: Hearth Mail's bridge passes the
+	// phone's password on to Hearth's CalDAV and CardDAV, which refuse a
+	// password the mail server made (mobileconfig.Exchange.Hearth, at
+	// most one). The other owned mailboxes carry the same password and
+	// mail only.
 	Hearth bool
 }
 
@@ -121,10 +131,10 @@ func (s *Service) onMailServer(a mailapp.MailAccount) bool {
 }
 
 // ProfileMailboxes lists the mailboxes a profile may carry for the
-// person: every mailbox linked in their web Mail that lives on Hearth
-// Mail (less another mailbox on a Hearth-checked domain, see above), all
-// ticked, their own (the native one, else the one at their account's
-// address) first. Past ProfileMailboxMax the rest come
+// person: every mailbox connected in their web Mail that lives on Hearth
+// Mail (less one they do not own on a Hearth-checked domain, see above),
+// all ticked: the native one first, then the others they own in their
+// own order, then the rest. Past ProfileMailboxMax the rest come
 // unticked. None when an admin switched mail in profiles off or Hearth
 // Mail is not connected; with no settings saved yet it is on (the
 // column's default, migration 00198).
@@ -137,13 +147,22 @@ func (s *Service) ProfileMailboxes(ctx context.Context, u mailapp.User) ([]Profi
 	if err != nil {
 		return nil, err
 	}
-	var own, rest []ProfileMailbox
+	owned, err := s.d.Mail.OwnAddresses(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	isOwn := make(map[string]bool, len(owned))
+	for _, a := range owned {
+		isOwn[a] = true
+	}
+	var native, own, rest []ProfileMailbox
 	for _, a := range list {
 		if !s.onMailServer(a) {
 			continue
 		}
 		address := strings.ToLower(a.Username)
-		if !a.Native {
+		m := ProfileMailbox{ID: a.ID, Address: address, own: isOwn[address]}
+		if !m.own {
 			// Left out on a Hearth-checked domain (see above).
 			_, domain, _ := strings.Cut(address, "@")
 			only, err := s.domainHearthOnly(ctx, domain)
@@ -154,16 +173,16 @@ func (s *Service) ProfileMailboxes(ctx context.Context, u mailapp.User) ([]Profi
 				continue
 			}
 		}
-		m := ProfileMailbox{ID: a.ID, Address: address, native: a.Native}
-		if a.Native {
-			own = append([]ProfileMailbox{m}, own...)
-		} else if strings.EqualFold(address, u.Email) {
+		switch {
+		case a.Native:
+			native = append(native, m)
+		case m.own || strings.EqualFold(address, u.Email):
 			own = append(own, m)
-		} else {
+		default:
 			rest = append(rest, m)
 		}
 	}
-	out := append(own, rest...)
+	out := append(append(native, own...), rest...)
 	for i := range out {
 		out[i].Chosen = i < ProfileMailboxMax
 	}
@@ -174,8 +193,8 @@ func (s *Service) ProfileMailboxes(ctx context.Context, u mailapp.User) ([]Profi
 var ErrNotOffered = errors.New("mailprov: that mailbox is not offered for profiles")
 
 // ProfileScope checks the mailboxes chosen for a new profile and says
-// which scope its Hearth app password needs: Mail when the person's
-// native mailbox is among them and signs in with Hearth's password
+// which scope its Hearth app password needs: Mail when a mailbox the
+// person owns is among them and signs in with Hearth's password
 // (hearthChecked), else Files and DAV, as a profile without mail always
 // had. A mailbox not offered is ErrNotOffered.
 func (s *Service) ProfileScope(ctx context.Context, u mailapp.User, chosen []int64) (string, error) {
@@ -192,7 +211,7 @@ func (s *Service) ProfileScope(ctx context.Context, u mailapp.User, chosen []int
 		if !ok {
 			return "", ErrNotOffered
 		}
-		if !m.native {
+		if !m.own {
 			continue
 		}
 		hearth, err := s.hearthChecked(ctx, m.Address)
@@ -223,7 +242,7 @@ type domainSwitches struct {
 	m  map[string]domainSwitch
 }
 
-// hearthChecked says whether a native mailbox's sign-in is checked by
+// hearthChecked says whether an owned mailbox's sign-in is checked by
 // Hearth: the channel is configured here and Hearth Mail has
 // hearthAuthOnly on for the address's domain (the rule above).
 func (s *Service) hearthChecked(ctx context.Context, address string) (bool, error) {
@@ -278,10 +297,10 @@ type ProfilePassword struct {
 }
 
 // DeviceMailboxes gives each chosen mailbox of one profile its password,
-// in the order chosen: the profile's Hearth app password for the native
-// mailbox when ProfileScope made it a Mail one, and for every other
-// mailbox an app password made now on the mail server and recorded so it
-// goes when the profile's access goes. A mailbox not offered (another
+// in the order chosen: the profile's Hearth app password for every owned
+// mailbox on a Hearth-checked domain when ProfileScope made it a Mail
+// one, and for every other mailbox an app password made now on the mail
+// server and recorded so it goes when the profile's access goes. A mailbox not offered (another
 // kind, switched off since) refuses the whole profile.
 func (s *Service) DeviceMailboxes(ctx context.Context, u mailapp.User, ap ProfilePassword, chosen []int64, device string) ([]DeviceMailbox, error) {
 	if len(chosen) == 0 {
@@ -300,11 +319,20 @@ func (s *Service) DeviceMailboxes(ctx context.Context, u mailapp.User, ap Profil
 	}
 	q := store.New(s.d.Pool)
 	var out []DeviceMailbox
+	// carried: one account carries the calendars and contacts already.
+	carried := false
 	for _, id := range chosen {
 		m := byID[id]
-		if m.native && ap.Scope == auth.ScopeMail {
-			out = append(out, DeviceMailbox{Host: s.host(), Address: m.Address, Password: ap.Secret, Hearth: true})
-			continue
+		if m.own && ap.Scope == auth.ScopeMail {
+			hearth, err := s.hearthChecked(ctx, m.Address)
+			if err != nil {
+				return nil, err
+			}
+			if hearth {
+				out = append(out, DeviceMailbox{Host: s.host(), Address: m.Address, Password: ap.Secret, Hearth: !carried})
+				carried = true
+				continue
+			}
 		}
 		local, domain, _ := strings.Cut(m.Address, "@")
 		remote, err := s.d.Client.AccountByAddress(ctx, local, domain)

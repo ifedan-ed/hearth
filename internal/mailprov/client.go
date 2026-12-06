@@ -331,6 +331,34 @@ func (c *Client) ByExternalID(ctx context.Context, externalID string) (string, e
 	return q.IDs[0], nil
 }
 
+// MarkedAccounts are the ids of every account carrying the mark
+// externalID: a person's own mailbox and the ones assigned to them all
+// carry that person's mark.
+func (c *Client) MarkedAccounts(ctx context.Context, externalID string) ([]string, error) {
+	var q struct {
+		IDs []string `json:"ids"`
+	}
+	if err := c.call(ctx, "x:Account/query", map[string]any{"filter": map[string]any{"externalId": externalID}}, &q); err != nil {
+		return nil, err
+	}
+	return q.IDs, nil
+}
+
+// Account reads one account by id as the directory lists it; ok false
+// when the server has none with that id.
+func (c *Client) Account(ctx context.Context, id string) (a DirAccount, ok bool, err error) {
+	var r struct {
+		List []DirAccount `json:"list"`
+	}
+	if err := c.call(ctx, "x:Account/get", map[string]any{"ids": []string{id}, "properties": dirProps}, &r); err != nil {
+		return DirAccount{}, false, err
+	}
+	if len(r.List) != 1 {
+		return DirAccount{}, false, nil
+	}
+	return r.List[0], true, nil
+}
+
 // quotas is an account's quota map: the disk quota only.
 func quotas(bytes int64) map[string]any {
 	if bytes <= 0 {

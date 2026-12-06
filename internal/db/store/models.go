@@ -58,6 +58,8 @@ type AppPassword struct {
 	LastUsedIp   string
 	Scope        string
 	PasswordHash *string
+	MailboxID    *int64
+	OwnUse       bool
 }
 
 type AppPasswordHold struct {
@@ -1046,6 +1048,8 @@ type MailAccount struct {
 	UpdatedAt   time.Time
 	Colour      string
 	Native      bool
+	Owned       bool
+	Hidden      bool
 }
 
 type MailBlob struct {
@@ -1101,16 +1105,19 @@ type MailPref struct {
 }
 
 type MailProvisioned struct {
-	ID        int64
-	UserID    *int64
-	Address   string
-	RemoteID  string
-	CreatedAt time.Time
-	DeleteAt  *time.Time
-	Locked    bool
-	QuotaMb   *int32
-	QuotaRead bool
-	NamedFor  string
+	ID             int64
+	UserID         *int64
+	Address        string
+	RemoteID       string
+	CreatedAt      time.Time
+	DeleteAt       *time.Time
+	Locked         bool
+	QuotaMb        *int32
+	QuotaRead      bool
+	NamedFor       string
+	Assigned       bool
+	PasswordImport string
+	PasswordFormat string
 }
 
 type MailProvisioning struct {

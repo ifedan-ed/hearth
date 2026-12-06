@@ -41,6 +41,8 @@ export interface MailAccount {
   colour: string
   /** The person's own Hearth Mail address: listed first, the default sender. */
   native: boolean
+  /** Assigned to the person and connected by Hearth: hidden, never removed, by them. */
+  owned: boolean
   mailboxes: Mailbox[]
   identities: Identity[]
   /** Unread mail in its inbox, as Hearth's watcher last counted it. */
@@ -80,6 +82,11 @@ export const state = observable({
   /** A sign-in error passed back to the page. */
   error: '',
   accounts: [] as MailAccount[],
+  /**
+   * Mailboxes the person hid: connected, in none of the lists, and not
+   * loaded here. Mail settings lists them, to show again.
+   */
+  hidden: [] as nc.AccountInfo[],
   view: null as View | null,
   /** One email reference per conversation row. */
   list: [] as string[],
@@ -170,7 +177,7 @@ export function newAccount(info: nc.AccountInfo): MailAccount {
   return {
     id, group: null, kind: info.kind, server: info.server, auth: info.auth, provider: info.provider, username: info.username,
     connected: false, error: info.error, needsSignIn: !!info.needsSignIn,
-    colour: info.colour, native: info.native, mailboxes: [], identities: [], unread: 0,
+    colour: info.colour, native: info.native, owned: !!info.owned, mailboxes: [], identities: [], unread: 0,
   }
 }
 

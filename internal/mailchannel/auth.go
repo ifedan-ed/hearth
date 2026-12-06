@@ -25,7 +25,7 @@ import (
 // check of an app password, with its counting of wrong tries and its
 // audit entry.
 type Signin interface {
-	MailSignin(ctx context.Context, c auth.Client, login string, ownerID int64, secret, protocol string) error
+	MailSignin(ctx context.Context, c auth.Client, login string, ownerID, mailboxID int64, secret, protocol string) error
 }
 
 // maxAuthBody bounds a sign-in question: a login, a password, two words.
@@ -58,18 +58,21 @@ func (s *server) auth(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad_request")
 		return
 	}
-	owner, mailbox, ok, err := s.d.Mail.NativeMailboxOwner(r.Context(), in.Login)
+	owner, err := s.d.Mail.SigninOwner(r.Context(), in.Login)
 	if err != nil {
 		s.broken(w, r, "finding the mailbox's owner", err)
 		return
 	}
 	// A login that is nobody's mailbox is still judged (owner 0 matches
-	// no password), so it is counted and answered as any wrong try.
-	var ownerID int64
-	if ok {
-		ownerID = owner.ID
+	// no password), so it is counted and answered as any wrong try. The
+	// log says which it was: to the mail program both read as a wrong
+	// password, and an admin looking for why a mailbox is refused must be
+	// able to tell "no owner in Hearth" from "wrong password".
+	if owner.UserID == 0 {
+		s.d.Log.InfoContext(r.Context(), "mail channel: a sign-in to a mailbox that has no owner in Hearth", "login", in.Login, "protocol", in.Protocol)
 	}
-	err = s.d.Signin.MailSignin(r.Context(), auth.Client{IP: ip.Unmap(), UserAgent: "Mail program (" + in.Protocol + ")"}, in.Login, ownerID, in.Secret, in.Protocol)
+	mailbox := owner.Address
+	err = s.d.Signin.MailSignin(r.Context(), auth.Client{IP: ip.Unmap(), UserAgent: "Mail program (" + in.Protocol + ")"}, in.Login, owner.UserID, owner.MailboxID, in.Secret, in.Protocol)
 	var f *fault.Error
 	switch {
 	case err == nil:

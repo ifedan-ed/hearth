@@ -24,13 +24,14 @@ type fakeSignin struct {
 	client   auth.Client
 	login    string
 	owner    int64
+	mailbox  int64
 	protocol string
 	calls    int
 }
 
-func (f *fakeSignin) MailSignin(_ context.Context, c auth.Client, login string, ownerID int64, secret, protocol string) error {
+func (f *fakeSignin) MailSignin(_ context.Context, c auth.Client, login string, ownerID, mailboxID int64, secret, protocol string) error {
 	f.calls++
-	f.client, f.login, f.owner, f.protocol = c, login, ownerID, protocol
+	f.client, f.login, f.owner, f.mailbox, f.protocol = c, login, ownerID, mailboxID, protocol
 	if f.err != nil {
 		return f.err
 	}
