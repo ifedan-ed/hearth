@@ -161,13 +161,24 @@ function Notes({ path, me }: { path: string; me: number }) {
     void loadPages(section)
   }, [section, loadPages])
 
-  // The open page.
+  // The open page. Only the latest load's answer is kept, as for the
+  // pages above: a reload of the page being left (co-editing asked for
+  // one, collab.ts) can still be on its way when another page is
+  // clicked, and a long page's answer landing after a short one's put
+  // the page left back on screen under the new page's address, where
+  // typing would have edited it (notes-speed's 5,000-block page in
+  // WebKit, 2026-12-05).
+  const pageLoad = useRef(0)
   const loadPage = useCallback(async () => {
+    const n = ++pageLoad.current
     if (!pageID) { setPage(null); return }
     try {
-      setPage(await napi.page(pageID))
+      const p = await napi.page(pageID)
+      if (n !== pageLoad.current) return
+      setPage(p)
       setPageError(null)
     } catch (e) {
+      if (n !== pageLoad.current) return
       setPage(null)
       setPageError(e)
     }

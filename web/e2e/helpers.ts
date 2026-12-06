@@ -26,7 +26,24 @@ export async function shot(page: Page, info: TestInfo, name: string) {
     Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))),
     new Promise((r) => setTimeout(r, 1500)),
   ])).catch(() => {})
-  await page.screenshot({ path: `screenshots/${info.project.name}/${name}.png`, fullPage: true })
+  await page.screenshot({ path: `screenshots/${info.project.name}/${name}.png`, fullPage: true, clip: await webkitClip(page, info) })
+}
+
+// webkitClip: Playwright's WebKit on Linux refuses a picture taller or
+// wider than 32,767 device pixels ("Cannot take screenshot larger than
+// 32767 pixels on any dimension", its wkPage.validateScreenshotDimension;
+// Chromium and Firefox have no such limit). A long page in Safari's
+// engine (a note of 300 blocks, 2x on the desktop, or a list of 200 jobs
+// at an iPhone's 3x) is then pictured from its top down as far as the
+// engine allows, not refused; undefined (the whole page) otherwise.
+const WEBKIT_MAX_SIDE = 32767
+async function webkitClip(page: Page, info: TestInfo) {
+  if ((info.project.use.browserName ?? info.project.use.defaultBrowserType) !== 'webkit') return undefined
+  const { w, h, dpr } = await page.evaluate(() => ({
+    w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight, dpr: devicePixelRatio,
+  }))
+  const most = Math.floor(WEBKIT_MAX_SIDE / dpr)
+  return w > most || h > most ? { x: 0, y: 0, width: Math.min(w, most), height: Math.min(h, most) } : undefined
 }
 
 // api signs in through the API (as the web app does) and returns a client

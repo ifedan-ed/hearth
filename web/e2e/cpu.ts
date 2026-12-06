@@ -154,3 +154,37 @@ export async function baseline(page: Page, browser: Browser, keys: number) {
   })
   return median(w.perKey.slice(0, -1))
 }
+
+// keysLessMeasuring is the main thread's CPU time of each typed key less
+// the measuring's own, taken in pairs inside one trace: before each
+// character a Shift press (no character, nothing for a field to do) with
+// the same two frames and round trips, then the character; each pair's
+// difference is one figure. baseline above takes the measuring's cost in
+// a trace of its own, before; on a shared machine whose load moves
+// between the two traces that cost (50 to 94 ms a key on the x86 test
+// machine, 2026-12-05) swung by more than the figure held (16 ms), and the
+// Copilot's composer failed at 16.04 ms with two React commits in 33 keys.
+// Paired, the load a key meets is the load its Shift met a moment before.
+export async function keysLessMeasuring(browser: Browser, page: Page, text: string): Promise<{ perKey: number[]; base: number }> {
+  const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  const w = await cpuDuring(browser, page, async () => {
+    for (const ch of text) {
+      await page.keyboard.press('Shift')
+      await settle()
+      await page.keyboard.type(ch)
+      await settle()
+    }
+  })
+  // Keydowns alternate: Shift, then the character (a capital's own Shift
+  // is part of its key in both Chromium and this count: keyboard.type
+  // sends one keydown per character).
+  const perKey: number[] = []
+  const shifts: number[] = []
+  for (let i = 0; i + 1 < w.perKey.length; i += 2) {
+    shifts.push(w.perKey[i])
+    perKey.push(Math.max(0, w.perKey[i + 1] - w.perKey[i]))
+  }
+  // The last character's window ends with the trace, not with a key: left out.
+  if (perKey.length === text.length) { perKey.pop(); shifts.pop() }
+  return { perKey, base: median(shifts) }
+}
