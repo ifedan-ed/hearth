@@ -4417,7 +4417,8 @@ container is on: Caddy's connection arrives from one of them, and with
 only one listed every visitor is recorded under the proxy's address.
 Settings in deploy/.env (see deploy/.env.example); the master key, the
 SMTP password, the LiteLLM key, Qdrant's key, Apple's push key
-(apns-key.p8), Vaultwarden's admin token (plain for Hearth, its Argon2
+(apns-key.p8), Firebase's service account key for Android push
+(fcm-service-account.json), Vaultwarden's admin token (plain for Hearth, its Argon2
 hash for Vaultwarden) and the mail provisioning key in deploy/secrets/ (all
 written by deploy.yml from SOPS, `-e parts=settings`); files in
 deploy/data/files. deploy/data/sync-lineage (owned by 65532, mode 700)
