@@ -83,7 +83,7 @@ export function HomeView({ boot, layout, embedded = false }: { boot: Boot; layou
 }
 
 export function Home({ boot }: ScreenProps) {
-  useEffect(() => { document.title = 'Dashboard - Hearth' }, [])
+  useEffect(() => { document.title = 'Dashboard - Hearth Suite' }, [])
   // The live theming, not Boot's: a change in Appearance shows at once.
   const layout = useTheming().homeLayout
   return <HomeView key={layout} boot={boot} layout={layout} />

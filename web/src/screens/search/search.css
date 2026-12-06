@@ -12,3 +12,6 @@
 .search-snippet { font-size: var(--font-size-300); color: var(--muted); white-space: normal; }
 .search-snippet mark { background: var(--accent-soft); color: var(--accent-soft-text); border-radius: var(--radius-xs); font-weight: 600; }
 .search-more { justify-content: center; margin-top: 16px; }
+/* A group's state ("Search in contents is off"): under its heading, or centred under No results. */
+.search-note { margin: 0 0 8px; }
+.empty + .search-note { text-align: center; }

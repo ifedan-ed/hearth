@@ -131,7 +131,7 @@ export function ThreadsView({ rooms, ready }: { rooms: Room[]; ready: boolean })
   // Read again when the counts move (a reply came, a thread was read).
   const unread = rooms.reduce((n, r) => n + r.threadUnread, 0)
   useEffect(() => {
-    document.title = 'Threads - Talk - Hearth'
+    document.title = 'Threads - Talk - Hearth Suite'
   }, [])
   useEffect(() => {
     if (!ready) return

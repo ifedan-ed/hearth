@@ -18571,6 +18571,8 @@ export interface components {
             waiting: number;
         };
         IndexSearchPage: {
+            /** @enum {string} */
+            contents: "on" | "off" | "indexing";
             hits: components["schemas"]["IndexHit"][];
             /** @enum {string} */
             meaning: "on" | "off" | "unavailable";

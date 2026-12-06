@@ -6,7 +6,11 @@
 // GET /admin/signing/mail-preview, the server's own HTML under a policy
 // of its own (no script, inline styles only), so what is shown is what is
 // mailed. (The page cannot write the HTML in itself: its own policy and
-// Trusted Types forbid it.) Saved with the page's Save.
+// Trusted Types forbid it.) The preview is to be read, not used: the
+// server leaves the links out of that page (the button and the address
+// are drawn, but lead nowhere and take no focus), the frame's sandbox
+// allows nothing, and the frame is no stop for Tab; a screen reader
+// still reads it, as "Mail preview". Saved with the page's Save.
 import { useEffect, useState } from 'react'
 import { sapi, type MailKind, type SigningSettings } from './sapi'
 
@@ -62,7 +66,7 @@ export function MailWording({ mails, placeholders, value, onChange }: Props) {
       {preview && (
         <div className="sign-mail-preview" data-surface="card">
           <div className="sign-mail-subject"><span className="muted">Subject</span> {preview.subject}</div>
-          <iframe src={preview.src} title="Mail preview" sandbox="allow-popups allow-popups-to-escape-sandbox" />
+          <iframe src={preview.src} title="Mail preview" sandbox="" tabIndex={-1} />
         </div>
       )}
     </div>

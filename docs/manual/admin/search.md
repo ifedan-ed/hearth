@@ -31,6 +31,10 @@ too.
 Permissions are checked at every search, against what the person may
 read at that moment. A share that is withdrawn stops matching at once.
 
+While a backlog is being read (after an import, or Read every file
+again), a search finds what is ready and the search page says Still
+indexing under In contents.
+
 Changes are indexed a few seconds after a save. Files that existed
 before the index was turned on are read by a backfill that pauses while
 the server is busy and goes faster at night (`JOBS_NIGHT_HOURS`).
@@ -41,10 +45,14 @@ Go to Administration > Search index.
 
 ![Administration, Search index.](../images/admin-search-index.png)
 
-- Search contents: the index on or off.
-- Search by meaning: Off, or an embedding model LiteLLM offers. The
-  number of parts to embed is shown before you choose, so you can judge
-  the cost.
+- Search contents by words: the index on or off. Off, nothing is found
+  by its contents, and the search page says so under In contents; file
+  and folder names, Notes, Mail and the other groups are still searched.
+- Search contents by meaning: Off, or an embedding model LiteLLM offers.
+  The number of parts to embed is shown before you choose, so you can
+  judge the cost. Off, contents are still found by their words. Turning
+  it off deletes the vectors, so choosing a model again embeds every
+  part again.
 - Least similarity: below this, a part is not a match by meaning, so a
   question about something nobody holds finds nothing. Hearth fills it
   in for models it has calibrated. Word matches are never cut off.

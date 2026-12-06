@@ -150,7 +150,7 @@ export default function Talk({ boot, path }: ScreenProps) {
     void open(user.id)
   }, [user.id])
   useEffect(() => {
-    document.title = 'Talk - Hearth'
+    document.title = 'Talk - Hearth Suite'
   }, [])
   useUsable(st.status === 'ready')
   const room = roomId ? st.rooms.find((r) => r.id === roomId) : undefined

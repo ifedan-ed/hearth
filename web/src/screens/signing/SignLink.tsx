@@ -30,7 +30,7 @@ export default function SignLink({ token }: { token: string }) {
   const [version, setVersion] = useState(0)
 
   useEffect(() => {
-    document.title = 'Sign - Hearth'
+    document.title = 'Sign - Hearth Suite'
     sapi.view(token).then(setView, setError)
   }, [token])
 

@@ -114,7 +114,7 @@ export default function ReferencesScreen({ path }: ScreenProps) {
   }, [lib, version])
   useEffect(() => { setTag('') }, [lib, place.coll, place.view])
   useEffect(() => { setScope({ kind: 'here', ids: [] }) }, [lib])
-  useEffect(() => { document.title = 'References - Hearth' }, [])
+  useEffect(() => { document.title = 'References - Hearth Suite' }, [])
   useUsable(libs !== null || !!error)
 
   const canEdit = view?.can === 'edit' || view?.can === 'delete'

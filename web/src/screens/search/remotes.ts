@@ -79,19 +79,20 @@ export async function spaces(term: string, { limit, cursor }: PageAsk): Promise<
 }
 
 // allGroups asks every provider at once for its first few; one that
-// fails is left out, the others still show.
+// fails is left out, the others still show. A group with nothing found
+// is left out too, unless it has a note to show.
 export async function allGroups(providers: SearchProvider[], term: string, ctx: SearchContext): Promise<Group[]> {
   const local = new Map(localGroups(providers, term, ctx).map((g) => [g.id, g]))
   const found = await Promise.all(providers.map(async (p): Promise<Group | undefined> => {
     if (p.local) return local.get(p.id)
     try {
       const page = await p.remote!(term, ctx, { limit: p.few ?? FEW })
-      return { id: p.id, name: p.name, items: page.items, more: !!page.next }
+      return { id: p.id, name: p.name, items: page.items, more: !!page.next, ...(page.note && { note: page.note }) }
     } catch {
       return undefined
     }
   }))
-  return found.filter((g): g is Group => !!g && g.items.length > 0)
+  return found.filter((g): g is Group => !!g && (g.items.length > 0 || !!g.note))
 }
 
 // snippetOf turns a passage with its matched words between << and >> (as

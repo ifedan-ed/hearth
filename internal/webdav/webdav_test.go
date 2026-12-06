@@ -357,7 +357,7 @@ func TestLoginFlowV2(t *testing.T) {
 	page, _ := browser.Get(flow.Login)
 	b, _ := io.ReadAll(page.Body)
 	page.Body.Close()
-	if !strings.Contains(string(b), "/?then=/index.php/login/v2/flow/") {
+	if !strings.Contains(string(b), "/?then=/index.php/login/v2/flow/") || !strings.Contains(string(b), "<title>Connect - Hearth Suite</title>") {
 		t.Fatalf("signed-out page: %s", b)
 	}
 	// Signed in (through the API), the page offers to grant access.

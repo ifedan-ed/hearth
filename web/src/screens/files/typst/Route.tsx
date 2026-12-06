@@ -28,7 +28,7 @@ export default function TypstRoute({ path }: ScreenProps) {
     return () => { live = false }
   }, [id])
   useEffect(() => {
-    if (item) document.title = `${item.name} - Hearth`
+    if (item) document.title = `${item.name} - Hearth Suite`
   }, [item])
 
   if (error) return <ErrorText error={error} />

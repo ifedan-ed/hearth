@@ -11,6 +11,7 @@
 // and tab is a lazy import (a Home section is a name in its layout's
 // chunk), so the first page carries only this
 // table and each module's code arrives when its route is first opened.
+import { reloadOnce } from '../lib/stale'
 import { createElement, useEffect, useState, type ComponentType, type FunctionComponent, type JSX, type LazyExoticComponent } from 'react'
 import type { Boot, Schemas, User } from '../api/client'
 import type { Item } from '../screens/files/fapi'
@@ -78,7 +79,10 @@ export type Snippet = { text: string; marks: [number, number][] }
 
 // One page of a provider's results; next asks for the page after it
 // (absent on the last). The token is the server's, handed back as it was.
-export type SearchPage = { items: SearchResult[]; next?: string }
+// note: a state of the provider worth knowing beside its results ("Search
+// in contents is off"); the search page shows it with the group, also
+// when the group is empty.
+export type SearchPage = { items: SearchResult[]; next?: string; note?: string }
 // What a page asks of a provider: how many, from where (the next of the
 // page before), and paged: asked by the search's group view, which pages
 // on (a provider whose order is fused from several lists, Mail and the
@@ -452,11 +456,14 @@ export function lazyScreen<P>(load: () => Promise<{ default: ComponentType<P> }>
     useEffect(() => {
       if (loaded) return
       let live = true
-      start().then(() => live && setReady(true), (e) => live && setError(e))
+      // A failed load (a deploy replaced the chunk): the page is loaded
+      // again at this address, once (lib/stale.ts); the next try starts
+      // the fetch anew.
+      start().then(() => live && setReady(true), (e) => { loading = null; if (live && !reloadOnce()) setError(e) })
       return () => { live = false }
     }, [])
-    // A failed load (a deploy replaced the chunk) goes to the error
-    // boundary, as React.lazy's did.
+    // What a load of the page did not mend goes to the shell's Guard,
+    // which draws it as a message.
     if (error) throw error
     return loaded ? createElement(loaded as ComponentType<P & JSX.IntrinsicAttributes>, props as P & JSX.IntrinsicAttributes) : createElement(Loading)
   }

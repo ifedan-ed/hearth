@@ -85,7 +85,7 @@ function Notes({ path, me }: { path: string; me: number }) {
     }
   }, [])
   useEffect(() => { void loadBooks() }, [loadBooks])
-  useEffect(() => { document.title = (page?.title ? page.title + ' - ' : '') + 'Notes - Hearth' }, [page?.title])
+  useEffect(() => { document.title = (page?.title ? page.title + ' - ' : '') + 'Notes - Hearth Suite' }, [page?.title])
 
   // /notes, /notes/new and /notes/file/<id> lead somewhere real.
   useEffect(() => {

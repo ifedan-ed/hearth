@@ -275,7 +275,7 @@ function SpaceHeader({ ctx }: { ctx: SpaceCtx }) {
 export function SpacePage({ title, actions, children, wide, quiet }: { title: ReactNode; actions?: ReactNode; children: ReactNode; wide?: boolean; quiet?: boolean }) {
   const { space } = useSpace()
   useEffect(() => {
-    document.title = `${typeof title === 'string' ? title + ' - ' : ''}${space.title} - Hearth`
+    document.title = `${typeof title === 'string' ? title + ' - ' : ''}${space.title} - Hearth Suite`
   }, [title, space.title])
   return (
     <div className={`space-page${wide ? ' wide' : ''}`}>

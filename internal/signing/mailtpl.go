@@ -183,6 +183,11 @@ type mailView struct {
 	// Safety: the link is the signer's own; say so.
 	Safety bool
 	Footer string
+	// Inert is set only for the admin preview's page (PreviewMailPage):
+	// the button and the address are drawn as in the mail but lead
+	// nowhere (no href, so no press, no focus, no pointer). A mail that
+	// is sent never has it.
+	Inert bool
 }
 
 // render writes v as a mail to to.
@@ -236,7 +241,8 @@ var mailHTML = htmltemplate.Must(htmltemplate.New("h").Parse(`<!doctype html>
   .hx-link { color: #6cb8f6 !important; }
 }
 @media (max-width: 480px) { .hx-pad { padding-left: 16px !important; padding-right: 16px !important; } }
-</style></head>
+{{if .Inert}}a { text-decoration: underline; cursor: default; }
+{{end}}</style></head>
 <body class="hx-page" style="margin:0;padding:0;background:#f3f2f1;-webkit-text-size-adjust:100%">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0">{{.Heading}}.</div>
 <table role="presentation" class="hx-page" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f3f2f1" style="background:#f3f2f1">
@@ -256,9 +262,9 @@ var mailHTML = htmltemplate.Must(htmltemplate.New("h").Parse(`<!doctype html>
 <td class="hx-rule" valign="top" style="padding:8px 0;border-top:1px solid #edebe9;color:#242424;word-break:break-word">{{.Value}}</td></tr>
 {{end}}</table>{{end}}
 {{if .URL}}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px"><tr>
-<td bgcolor="{{.Head}}" style="background:{{.Head}};border-radius:6px"><a href="{{.URL}}" style="display:inline-block;padding:13px 28px;font-size:16px;font-weight:600;color:{{.OnHead}};text-decoration:none;border-radius:6px">{{.Button}}</a></td>
+<td bgcolor="{{.Head}}" style="background:{{.Head}};border-radius:6px"><a {{if not .Inert}}href="{{.URL}}" {{end}}style="display:inline-block;padding:13px 28px;font-size:16px;font-weight:600;color:{{.OnHead}};text-decoration:none;border-radius:6px">{{.Button}}</a></td>
 </tr></table>
-<p class="hx-muted" style="margin:0 0 20px;font-size:13px;color:#616161">Or open this address: <a class="hx-link" href="{{.URL}}" style="color:{{.Link}};word-break:break-all">{{.URL}}</a></p>{{end}}
+<p class="hx-muted" style="margin:0 0 20px;font-size:13px;color:#616161">Or open this address: <a class="hx-link" {{if not .Inert}}href="{{.URL}}" {{end}}style="color:{{.Link}};word-break:break-all">{{.URL}}</a></p>{{end}}
 {{if .Note}}<p class="hx-muted" style="margin:0 0 20px;font-size:14px;color:#616161">{{.Note}}</p>{{end}}
 </td></tr>
 {{if .Safety}}<tr><td class="hx-pad hx-muted hx-rule" style="padding:14px 24px;border-top:1px solid #edebe9;font-size:13px;color:#616161">This link is yours alone: please do not forward this mail. If you did not expect it, you can ignore it.</td></tr>{{end}}
@@ -399,10 +405,40 @@ func cleanWording(in map[MailKind]Wording) ([]byte, error) {
 
 // PreviewMail is mail k with wording w (Hearth's own where empty) and
 // sample values: what Administration, Signing shows before saving. The
-// HTML part, or the text part when text is true.
+// HTML part, or the text part when text is true, exactly as mailed.
 func (s *Service) PreviewMail(ctx context.Context, k MailKind, w Wording, text bool) (subject, body string, err error) {
-	if err := checkWording(map[MailKind]Wording{k: w}); err != nil {
+	sample, err := s.sampleMail(ctx, k, w)
+	if err != nil {
 		return "", "", err
+	}
+	msg, err := sample.render("sam@example.org")
+	if err != nil {
+		return "", "", err
+	}
+	if text {
+		return msg.Subject, msg.Text, nil
+	}
+	return msg.Subject, msg.HTML, nil
+}
+
+// PreviewMailPage is the same sample mail's HTML for the admin preview's
+// frame: it looks as the mail does, but its button and address lead
+// nowhere (mailView.Inert), since the sample link is no real request and
+// a preview is to be read, not pressed.
+func (s *Service) PreviewMailPage(ctx context.Context, k MailKind, w Wording) (string, error) {
+	sample, err := s.sampleMail(ctx, k, w)
+	if err != nil {
+		return "", err
+	}
+	sample.Inert = true
+	msg, err := sample.render("sam@example.org")
+	return msg.HTML, err
+}
+
+// sampleMail is mail k with wording w and the previews' sample values.
+func (s *Service) sampleMail(ctx context.Context, k MailKind, w Wording) (mailView, error) {
+	if err := checkWording(map[MailKind]Wording{k: w}); err != nil {
+		return mailView{}, err
 	}
 	due := s.now().AddDate(0, 0, 10).UTC()
 	a := about{Document: "Service agreement", Sender: "Alex Morgan", SenderEmail: "alex@example.org",
@@ -416,12 +452,5 @@ func (s *Service) PreviewMail(ctx context.Context, k MailKind, w Wording, text b
 	if k == MailCompleted || k == MailOwnerCompleted {
 		sample.Note = attachedNote(true)
 	}
-	msg, err := sample.render("sam@example.org")
-	if err != nil {
-		return "", "", err
-	}
-	if text {
-		return msg.Subject, msg.Text, nil
-	}
-	return msg.Subject, msg.HTML, nil
+	return sample, nil
 }

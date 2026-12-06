@@ -16,7 +16,7 @@ export default function PasswordsScreen({ path }: ScreenProps) {
   const { state, vault } = useSession()
   const load = useAction(loadState)
   useEffect(() => {
-    document.title = 'Passwords - Hearth'
+    document.title = 'Passwords - Hearth Suite'
     if (!state) void load.run()
     // Loaded once per tab; settings changes come back from their calls.
   }, [])

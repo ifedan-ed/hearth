@@ -294,7 +294,7 @@ export default function Calendar({ boot, path }: { boot: Boot; path: string }) {
   }, [view, day, todayDay, editing, scopeAsk, go, step, newEvent])
 
   useEffect(() => {
-    document.title = 'Calendar - Hearth'
+    document.title = 'Calendar - Hearth Suite'
   }, [])
 
   const title = useMemo(() => {

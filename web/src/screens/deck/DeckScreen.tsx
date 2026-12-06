@@ -76,7 +76,7 @@ export default function DeckScreen({ path, boot }: ScreenProps) {
   const isList = !boardId
   useUsable(boards !== null || !!error)
   useEffect(() => {
-    if (isList) document.title = 'Deck - Hearth'
+    if (isList) document.title = 'Deck - Hearth Suite'
   }, [isList, path])
 
   const boardMenu = (e: React.MouseEvent, b: Board) => {

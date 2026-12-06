@@ -97,7 +97,7 @@ export default function Tasks({ path }: { path: string }) {
   useEffect(() => remember('sort', sort), [sort])
   useEffect(() => remember('done', showDone), [showDone])
   useEffect(() => {
-    document.title = 'Tasks - Hearth'
+    document.title = 'Tasks - Hearth Suite'
   }, [])
 
   const load = useCallback(async () => {

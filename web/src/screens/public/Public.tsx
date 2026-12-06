@@ -54,7 +54,7 @@ export default function Public({ boot }: { boot: PublicBoot }) {
   const [needsPassword, setNeedsPassword] = useState(!!boot.needsPassword)
   useUsable()
   useEffect(() => {
-    document.title = share ? `${share.name} - Hearth` : 'Hearth'
+    document.title = share ? `${share.name} - Hearth Suite` : 'Hearth Suite'
   }, [share])
   if (boot.error) return <Gone code={boot.error} />
   if (needsPassword || !share) {

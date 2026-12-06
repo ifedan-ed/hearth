@@ -418,8 +418,9 @@ func (s *Server) registerSigning() {
 	// The same mail's HTML as a page of its own, for the preview's frame:
 	// served with a policy that runs no script and loads nothing, inline
 	// styles only, framed by Hearth's own pages alone, so the admin sees
-	// exactly the HTML that is mailed (the page's own policy and Trusted
-	// Types forbid writing it in from the page).
+	// the mail as it is mailed (the page's own policy and Trusted Types
+	// forbid writing it in from the page). Its button and address lead
+	// nowhere (PreviewMailPage), and the sandbox opens no window.
 	type mailPreviewPage struct {
 		Kind    signing.MailKind `query:"kind" enum:"invite,reminder,completed,declined,cancelled,expired,owner_completed,owner_declined,paper"`
 		Subject string           `query:"subject" maxLength:"200"`
@@ -428,7 +429,7 @@ func (s *Server) registerSigning() {
 	register(s, huma.Operation{OperationID: "admin-signing-mail-preview-page", Method: http.MethodGet, Path: "/admin/signing/mail-preview", Tags: tags,
 		Summary: "A signing mail's HTML with the given wording, as a page for the preview's frame"}, Admin,
 		func(ctx context.Context, in *mailPreviewPage) (*huma.StreamResponse, error) {
-			_, html, err := s.signing.PreviewMail(ctx, in.Kind, signing.Wording{Subject: in.Subject, Heading: in.Heading}, false)
+			html, err := s.signing.PreviewMailPage(ctx, in.Kind, signing.Wording{Subject: in.Subject, Heading: in.Heading})
 			if err != nil {
 				return nil, err
 			}
@@ -437,7 +438,7 @@ func (s *Server) registerSigning() {
 				hctx.SetHeader("Cache-Control", "no-store")
 				hctx.SetHeader("X-Content-Type-Options", "nosniff")
 				hctx.SetHeader("X-Frame-Options", "SAMEORIGIN")
-				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-popups allow-popups-to-escape-sandbox")
+				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox")
 				hctx.SetStatus(http.StatusOK)
 				_, _ = hctx.BodyWriter().Write([]byte(html))
 			}}, nil

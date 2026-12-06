@@ -615,7 +615,7 @@ test('a document at its own address, straight into the editor', async ({ page, b
   await page.goto(`/typst/${id}?edit=1`)
   const v = page.getByRole('dialog', { name: 'own.typ' })
   await expect(v.getByRole('textbox', { name: 'Typst source' })).toBeVisible({ timeout: 30_000 })
-  await expect(page).toHaveTitle('own.typ - Hearth')
+  await expect(page).toHaveTitle('own.typ - Hearth Suite')
   await shot(page, info, 'typst-route-edit')
   await v.getByRole('button', { name: 'View' }).click()
   await pagesDrawn(page, 1)

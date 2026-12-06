@@ -193,7 +193,7 @@ export function PhoneNote() {
 // Page is a screen's frame: its title and an optional action.
 export function Page({ title, action, children, back }: { title: string; action?: ReactNode; children: ReactNode; back?: ReactNode }) {
   useEffect(() => {
-    document.title = `${title} - Hearth`
+    document.title = `${title} - Hearth Suite`
   }, [title])
   return (
     <div className="app-page">

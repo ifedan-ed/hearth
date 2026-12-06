@@ -104,7 +104,7 @@ function Reading({ id }: { id: number }) {
     return () => { live = false }
   }, [id])
   useEffect(() => {
-    if (opened) document.title = `${opened.title} - Hearth`
+    if (opened) document.title = `${opened.title} - Hearth Suite`
   }, [opened])
   // A highlight opened from Library flashes once when it is on screen.
   const flashing = (opened as Linked | null)?.mark

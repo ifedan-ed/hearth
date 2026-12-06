@@ -39,6 +39,12 @@ them. A reloaded group starts again from its first results.
 Under In contents, each result shows a passage with the words you typed
 marked. A PDF opens at the page of that passage.
 
+On the search page, In contents also says when it cannot find
+everything: Search in contents is off when your administrator has
+switched the index off (names are still searched), and Still indexing
+while many files are waiting to be read, for example after a large
+import.
+
 Calendar events, tasks and contacts are found by their words too: an
 event by its title, place, description or attendees, a contact by name,
 organisation, address, phone number or note.

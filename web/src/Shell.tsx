@@ -12,6 +12,7 @@ import { Link, navigate, usePath } from './lib/router'
 import { registry } from './modules'
 import { setMailRoute, setScheduleRoute } from './people/routes'
 import { setUnreadTitle, startMailNotifications } from './shell/mailNotify'
+import { Guard } from './shell/Guard'
 import { Header } from './shell/Header'
 import { RegistryContext } from './shell/registry'
 import { ScannerBanner } from './shell/ScannerBanner'
@@ -125,10 +126,11 @@ export function Shell({ boot, setBoot }: ShellProps) {
       {/* In a native app's web view the app draws the frame (lib/inApp.ts). */}
       {!inApp && <Header boot={boot} current={mod} unread={unread} setUnread={setUnread} signOut={signOut} mailUnread={mailUnread}
         panel={minimised ? null : panel} setPanel={setPanel} />}
-      <div className="shell-body"><Suspense fallback={<Loading />}>{screen}</Suspense></div>
+      {/* A screen that fails says so in its place; the header stays (shell/Guard.tsx). */}
+      <div className="shell-body"><Guard at={path}><Suspense fallback={<Loading />}>{screen}</Suspense></Guard></div>
       {Panel && open && (
         <aside className="side-panel" aria-label={open.label} data-surface="panel" data-minimised={minimised || undefined} inert={minimised}>
-          <Panel boot={boot} path={path} onClose={() => setPanel(null)} minimise={() => setMinimised(true)} />
+          <Guard at={open.id}><Panel boot={boot} path={path} onClose={() => setPanel(null)} minimise={() => setMinimised(true)} /></Guard>
         </aside>
       )}
       <ConfirmPassword

@@ -251,7 +251,7 @@ export default function Workspace({ path }: ScreenProps) {
   }, [id])
   useEffect(() => { void load() }, [load])
   useEffect(() => {
-    if (info) document.title = `${info.name} - Hearth`
+    if (info) document.title = `${info.name} - Hearth Suite`
   }, [info?.name])
 
   // The document, opened again whenever its version changes.

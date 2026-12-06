@@ -23,7 +23,7 @@ const roleName: Record<string, string> = { read: 'Can view', edit: 'Can edit', f
 export function SpacesView({ canCreate, setBoot }: { canCreate: boolean; setBoot: (b: Boot) => void }) {
   const [creating, setCreating] = useState(false)
   useEffect(() => {
-    document.title = 'Spaces - Hearth'
+    document.title = 'Spaces - Hearth Suite'
   }, [])
   const { data, error } = useData(() => api<{ spaces: Schemas['InFiles'][] }>('GET', '/spaces/in-files'))
   useUsable(data !== null || !!error)

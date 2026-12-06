@@ -18,6 +18,15 @@ const icons: Record<string, IconName> = {
   note: 'notes', mail: 'mail', event: 'calendar', task: 'checkSquare', contact: 'contacts', page: 'spaces', row: 'spaces',
 }
 
+// What the index says of itself with an answer (internal/index,
+// Result.Contents), in the search page's words. Off: the admins switched
+// the index off, and only names are searched (Files' own group, Notes,
+// Mail). Indexing: a backlog is being read, and what is ready is found.
+const notes: Record<string, string | undefined> = {
+  off: 'Search in contents is off',
+  indexing: 'Still indexing: not everything is found yet',
+}
+
 // contents is one page of the index's words-and-titles search over
 // everything but mail; a paged ask (the search's group view) ranks the
 // same deeper lists for every page.
@@ -35,5 +44,6 @@ export async function contents(term: string, ask: PageAsk): Promise<SearchPage> 
       }
     }),
     next: r.next,
+    note: notes[r.contents],
   }
 }

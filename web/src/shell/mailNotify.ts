@@ -100,7 +100,7 @@ function announce(d: { account: number, emails: NewMail[], more?: number }) {
   }
 }
 
-// The tab title carries the unread count: "(3) Inbox - Hearth". Screens
+// The tab title carries the unread count: "(3) Inbox - Hearth Suite". Screens
 // set their own titles; the count is put in front of whatever they set.
 let unread = 0
 let observer: MutationObserver | null = null

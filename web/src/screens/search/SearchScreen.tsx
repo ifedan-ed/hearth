@@ -76,15 +76,16 @@ function AllView({ q, providers, ctx }: { q: string; providers: SearchProvider[]
   const found = useData<Group[]>(() => allGroups(providers, q, ctx), [q, providers, ctx])
   if (found.error) return <ErrorText error={found.error} />
   if (!found.data) return <Loading />
-  if (!found.data.length) return <Empty icon="search" text="No results" />
   return (
     <>
+      {!found.data.some((g) => g.items.length) && <Empty icon="search" text="No results" />}
       {found.data.map((g) => (
         <section key={g.id} className="search-group" aria-labelledby={`search-g-${g.id}`}>
           <div className="search-group-head">
             <h2 id={`search-g-${g.id}`}>{g.name}</h2>
             {g.more && <Link href={groupHref(q, g.id)} className="card-link" aria-label={`Show all ${g.name}`}>Show all</Link>}
           </div>
+          <Note text={g.note} />
           <Results items={g.items} />
         </section>
       ))}
@@ -97,6 +98,8 @@ function AllView({ q, providers, ctx }: { q: string; providers: SearchProvider[]
 function GroupView({ provider, q, ctx }: { provider: SearchProvider; q: string; ctx: SearchContext }) {
   const [items, setItems] = useState<SearchResult[] | null>(null)
   const [next, setNext] = useState<string | undefined>()
+  // The provider's state, as its latest page gave it.
+  const [note, setNote] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -110,7 +113,9 @@ function GroupView({ provider, q, ctx }: { provider: SearchProvider; q: string; 
       const at = Number(cursor ?? 0) || 0
       return { items: all.slice(at, at + PAGE), next: all.length > at + PAGE ? String(at + PAGE) : undefined }
     }
-    return provider.remote!(q, ctx, { limit: PAGE, cursor, paged: true })
+    const page = await provider.remote!(q, ctx, { limit: PAGE, cursor, paged: true })
+    setNote(page.note)
+    return page
   }
   // The first page; the view is keyed by group and term, so a stale
   // answer never lands in another's list.
@@ -142,14 +147,20 @@ function GroupView({ provider, q, ctx }: { provider: SearchProvider; q: string; 
 
   if (error && !items) return <ErrorText error={error} />
   if (!items) return <Loading />
-  if (!items.length) return <Empty icon="search" text="No results" />
+  if (!items.length) return <><Empty icon="search" text="No results" /><Note text={note} /></>
   return (
     <section className="search-group" aria-label={provider.name}>
+      <Note text={note} />
       <Results items={items} ref={list} />
       <ErrorText error={error} />
       {next && <div className="actions search-more"><Button onClick={() => void more()} busy={busy}>Load more</Button></div>}
     </section>
   )
+}
+
+// Note is a provider's state beside its results (SearchPage.note).
+function Note({ text }: { text?: string }) {
+  return text ? <p className="muted search-note" role="status">{text}</p> : null
 }
 
 // Results are rows of links: Tab and Enter reach and open each.

@@ -78,6 +78,13 @@ const (
 	MatchMeaning = "meaning"
 )
 
+// What a Result's Contents says.
+const (
+	ContentsOn       = "on"
+	ContentsOff      = "off"
+	ContentsIndexing = "indexing"
+)
+
 // Result is what a search found.
 type Result struct {
 	Hits []Hit `json:"hits"`
@@ -85,6 +92,12 @@ type Result struct {
 	// chosen, or the query chose words), or "unavailable" (the model or
 	// the vector store did not answer; the words alone were used).
 	Meaning string `json:"meaning" enum:"on,off,unavailable"`
+	// Contents says what the index could be asked: "on"; "off" (the
+	// admins switched the index off: nothing in contents is found, and
+	// only the modules' own searches, a file's name among them, answer);
+	// or "indexing" (a backlog of documents is still being read: what is
+	// ready is found, the rest not yet). The search page says so.
+	Contents string `json:"contents" enum:"on,off,indexing"`
 	// More: a hit the person may see follows this page; End is the place
 	// in the fused order the next page starts at (its Query.Offset).
 	More bool `json:"-"`
@@ -151,7 +164,7 @@ var ErrEmptyQuery = fault.New(400, "empty_query", "Type something to search for"
 
 // Search runs a query as the person.
 func (s *Service) Search(ctx context.Context, v Viewer, q Query) (Result, error) {
-	res := Result{Hits: []Hit{}, Meaning: "off"}
+	res := Result{Hits: []Hit{}, Meaning: "off", Contents: ContentsOn}
 	q.Text = strings.TrimSpace(q.Text)
 	if q.Text == "" {
 		return res, ErrEmptyQuery
@@ -164,7 +177,11 @@ func (s *Service) Search(ctx context.Context, v Viewer, q Query) (Result, error)
 		q.Match = MatchBoth
 	}
 	if !s.Enabled(ctx) {
+		res.Contents = ContentsOff
 		return res, nil
+	}
+	if s.behind(ctx) {
+		res.Contents = ContentsIndexing
 	}
 	areas, err := s.areas(ctx, v, q)
 	if err != nil {

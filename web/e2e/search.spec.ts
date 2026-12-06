@@ -302,14 +302,14 @@ test('the admin view of the search index', async ({ page }, info) => {
   await signedIn(page)
   await page.goto('/admin/index')
   await expect(page.getByRole('heading', { name: 'Search index', level: 1 })).toBeVisible()
-  await expect(page.getByRole('switch', { name: 'Search contents' })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Search contents by words' })).toBeVisible()
   await expect(page.getByLabel('Counts').getByText('Indexed', { exact: true })).toBeVisible()
   // Personal ranking is the admins' to switch off; on unless they do.
   await expect(page.getByRole('switch', { name: 'Personal ranking' })).toHaveAttribute('aria-checked', 'true')
   // A model brings its meaning cutoff: the stand-in's is not calibrated,
   // so 0 until one is typed; Off hides it. Not saved (that would embed).
   const cutoff = page.getByRole('spinbutton', { name: 'Least similarity for search by meaning' })
-  const meaning = page.getByRole('combobox', { name: 'Search by meaning' })
+  const meaning = page.getByRole('combobox', { name: 'Search contents by meaning' })
   if (await meaning.isEnabled()) {
     await meaning.selectOption('standin-embed')
     await expect(cutoff).toHaveValue('0')

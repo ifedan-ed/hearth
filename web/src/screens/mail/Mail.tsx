@@ -169,7 +169,7 @@ export default function Mail({ boot, path }: { boot: Boot; path: string }) {
   const inView = view?.kind === 'mailbox' ? { account: view.account, mailbox: view.mailboxId } : null
   useEffect(() => setMailInView(inView), [inView?.account, inView?.mailbox])
   useEffect(() => {
-    if (!settings) document.title = 'Mail - Hearth'
+    if (!settings) document.title = 'Mail - Hearth Suite'
   }, [settings])
   useShortcuts(useCallback(() => setHelp(true), []))
 

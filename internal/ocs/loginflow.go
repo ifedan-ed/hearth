@@ -262,7 +262,7 @@ func (h *Handler) flowGrant(w http.ResponseWriter, r *http.Request) {
 // served beside it (the site's policy allows no inline styles).
 var flowTemplate = template.Must(template.New("flow").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark"><title>Connect - Hearth</title>
+<meta name="color-scheme" content="light dark"><title>Connect - Hearth Suite</title>
 <link rel="stylesheet" href="/login/v2/flow.css">{{if .Theme}}<link rel="stylesheet" href="{{.Theme}}">{{end}}</head>
 <body><main class="card">
 <h1>{{if .NotFound}}Link expired{{else if .Done}}Connected{{else}}Connect {{.Client}}{{end}}</h1>

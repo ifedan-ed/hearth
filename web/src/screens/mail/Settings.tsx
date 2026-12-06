@@ -38,7 +38,7 @@ const SignatureSettings = lazy(() => import('./SignatureSettings'))
 
 export default function Settings({ path, layout }: { path: string, layout: Layout }) {
   let m
-  useEffect(() => { document.title = 'Mail settings - Hearth' }, [])
+  useEffect(() => { document.title = 'Mail settings - Hearth Suite' }, [])
   const head = (title: string, back = '/mail/settings') => (
     <div className="mail-settings-head">
       <IconButton icon="back" label="Back" onClick={() => navigate(back)} />

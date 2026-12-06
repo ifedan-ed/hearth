@@ -47,7 +47,7 @@ export function tabOf(seg: string | undefined): SharedTab {
 // guest: only With you (a guest shares nothing).
 export function SharedView({ tab, guest = false }: { tab: SharedTab; guest?: boolean }) {
   useEffect(() => {
-    document.title = 'Shared - Hearth'
+    document.title = 'Shared - Hearth Suite'
   }, [])
   return (
     <div className="files-main shared-view">

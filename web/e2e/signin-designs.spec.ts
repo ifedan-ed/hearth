@@ -48,6 +48,8 @@ for (const design of designs) {
       // The frame: the brand and the form on a solid surface.
       await expect(page.locator(surface[design])).toBeVisible()
       await expect(page.locator('.sx-wordmark')).toHaveText('Hearth')
+      // The brand word is the theming name; the tab's title is the site's.
+      await expect(page).toHaveTitle('Hearth Suite')
       if (isPhone(info)) expect(await smallTargets(page), 'touch targets under 44px').toEqual([])
       await picture(page, info, design, 'empty')
 

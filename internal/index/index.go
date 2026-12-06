@@ -83,6 +83,9 @@ type Service struct {
 	setMu sync.Mutex
 	set   store.IndexSetting
 	setAt time.Time
+	// Whether a backlog waits (behind), read as rarely as the settings.
+	late   bool
+	lateAt time.Time
 
 	// The meaning leg for the current model: built when the model is
 	// first needed, rebuilt when it changes.
@@ -168,6 +171,31 @@ func (s *Service) settings(ctx context.Context) (store.IndexSetting, error) {
 	return row, nil
 }
 
+// backlogMin is how many documents must wait in the lane before a search
+// is told the index is behind: the few a day's edits queue are read
+// within seconds and are no backlog.
+const backlogMin = 50
+
+// behind says whether a backlog of documents is still to be read (an
+// import, a first pass, "Read every file again"), so a search can say
+// that it shows only what is ready. One bounded statement at most every
+// settingsTTL, whatever the backlog's size, and never an error on a
+// search's path: unknown counts as not behind.
+func (s *Service) behind(ctx context.Context) bool {
+	s.setMu.Lock()
+	defer s.setMu.Unlock()
+	if time.Since(s.lateAt) < settingsTTL {
+		return s.late
+	}
+	var n int
+	if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM jobs
+		WHERE lane = $1 AND state = 'pending' AND kind = $2 LIMIT $3) waiting`, Lane, kindDoc, backlogMin).Scan(&n); err != nil {
+		return false
+	}
+	s.late, s.lateAt = n >= backlogMin, time.Now()
+	return s.late
+}
+
 // Settings reads the admin's settings.
 func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	row, err := s.settings(ctx)
@@ -188,7 +216,7 @@ var ErrNotEmbedding = fault.New(422, "not_embedding_model", "That is not an embe
 // collection in the background (the old model's collection is dropped).
 func (s *Service) SetSettings(ctx context.Context, in Settings) (Settings, error) {
 	s.setMu.Lock()
-	s.setAt = time.Time{} // read it fresh
+	s.setAt, s.lateAt = time.Time{}, time.Time{} // read them fresh
 	s.setMu.Unlock()
 	old, err := s.settings(ctx)
 	if err != nil {

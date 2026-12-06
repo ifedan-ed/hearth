@@ -7,8 +7,10 @@
 import type { SearchContext, SearchProvider, SearchResult } from './modules'
 
 // A group of results under its provider's name (Files, Mail, Notes);
-// more: the provider has more than shown (its group view pages on).
-export type Group = { id: string; name: string; items: SearchResult[]; more: boolean }
+// more: the provider has more than shown (its group view pages on);
+// note: the provider's state (SearchPage.note), which the search page
+// shows and the header's box leaves out.
+export type Group = { id: string; name: string; items: SearchResult[]; more: boolean; note?: string }
 
 // FEW is how many of a provider's results the All view shows, unless the
 // provider says (few).

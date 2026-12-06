@@ -44,7 +44,7 @@ export default function ELink({ boot }: { boot: Boot }) {
   const [busy, setBusy] = useState(false)
   useUsable(manifest !== null || gone || !!error || !!info?.hasPassword)
   useEffect(() => {
-    document.title = manifest ? `${manifest.name} - Hearth` : 'Hearth'
+    document.title = manifest ? `${manifest.name} - Hearth Suite` : 'Hearth Suite'
   }, [manifest])
 
   const unlock = async (password?: string) => {

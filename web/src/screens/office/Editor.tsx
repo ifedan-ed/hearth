@@ -67,7 +67,7 @@ export default function Editor({ path }: ScreenProps) {
     return () => { live = false }
   }, [id, view])
   useEffect(() => {
-    if (name) document.title = `${name} - Hearth`
+    if (name) document.title = `${name} - Hearth Suite`
   }, [name])
 
   const back = () => navigate(from ?? (session ? routeOf(parent(session.path)) : '/files'))

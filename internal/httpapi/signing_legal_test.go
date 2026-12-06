@@ -407,6 +407,13 @@ func TestSigningArchiveRenewalRetentionHold(t *testing.T) {
 		!strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") {
 		t.Fatalf("preview page: %d %s %s", res.StatusCode, res.Header, body)
 	}
+	// The page is to be read, not pressed: the button and the address
+	// are there but link nowhere, and the frame may open no window; the
+	// mail itself (the POST's html) keeps its links.
+	if !strings.Contains(string(body), "Review and sign") || !strings.Contains(string(body), "/sign/sample</a>") || strings.Contains(string(body), "href=") ||
+		strings.Contains(res.Header.Get("Content-Security-Policy"), "allow-") || strings.Count(p.body["html"].(string), `href="`) != 2 {
+		t.Fatalf("preview page's links: %s %s", res.Header.Get("Content-Security-Policy"), body)
+	}
 	if res, _ := oc.raw("GET", "/api/v1/admin/signing/mail-preview?kind=invite", nil, nil); res.StatusCode != 403 {
 		t.Fatalf("preview page for a non-admin: %d", res.StatusCode)
 	}

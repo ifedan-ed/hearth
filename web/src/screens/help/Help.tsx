@@ -76,7 +76,7 @@ export default function Help({ boot, path }: ScreenProps) {
   }, [here.part, here.slug])
   useEffect(() => {
     if (page) {
-      document.title = `${page.title} - Help - Hearth`
+      document.title = `${page.title} - Help - Hearth Suite`
       toAnchor()
     }
   }, [page])

@@ -89,14 +89,14 @@ test('Mail wording: a subject and heading changed, previewed as sent, saved, set
   await page.goto('/admin/signing')
   await page.getByRole('combobox', { name: /^Mail\b/ }).selectOption('invite')
   const frame = page.frameLocator('iframe[title="Mail preview"]')
-  await expect(frame.getByRole('link', { name: 'Review and sign' })).toBeVisible({ timeout: 30_000 })
+  await expect(frame.getByText('Review and sign', { exact: true })).toBeVisible({ timeout: 30_000 })
   await page.getByLabel('Subject').fill('Signature needed: {document}')
   await page.getByLabel('Heading').fill('{sender} needs your signature, {signer}')
   await expect(page.locator('.sign-mail-subject')).toContainText('Signature needed: Service agreement')
   await expect(frame.getByRole('heading', { name: 'Alex Morgan needs your signature, Sam Okafor' })).toBeVisible()
   // The mail as sent, its own layout kept: the button is a cell of the
   // theme's colour.
-  expect(await frame.getByRole('link', { name: 'Review and sign' }).evaluate((a) => getComputedStyle(a.parentElement!).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+  expect(await frame.getByText('Review and sign', { exact: true }).evaluate((a) => getComputedStyle(a.parentElement!).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
   await page.locator('.sign-mail-preview').scrollIntoViewIfNeeded()
   await shot(page, info, 'sm01-mail-wording')
   // A placeholder not on the list is named, and the save refused.
@@ -113,5 +113,64 @@ test('Mail wording: a subject and heading changed, previewed as sent, saved, set
   await page.getByLabel('Heading').fill('')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Saved')).toBeVisible()
+  expect(refused).toEqual([])
+})
+
+// The preview is to be read, not used (the owner: "shouldnt allow me to
+// click it"): its button and address look as in the mail, but a press, a
+// tap or Enter on them goes nowhere and opens nothing, they take no
+// focus and show no hand.
+test('Mail wording: the preview\'s button and address lead nowhere', async ({ page, context }, info) => {
+  const refused = watchPolicy(page)
+  await signIn(page, 'admin', adminPassword())
+  await signedIn(page)
+  await page.goto('/admin/signing')
+  await page.getByRole('combobox', { name: /^Mail\b/ }).selectOption('invite')
+  const frame = page.frameLocator('iframe[title="Mail preview"]')
+  const button = frame.getByText('Review and sign', { exact: true })
+  const address = frame.getByText(/\/sign\/sample$/)
+  await expect(button).toBeVisible({ timeout: 30_000 })
+  await expect(address).toBeVisible()
+  // Nothing in the mail is a link, to a pointer or to a screen reader,
+  // and the frame is no stop for Tab; the text is still there to read.
+  await expect(frame.locator('a[href], button, input, [tabindex]')).toHaveCount(0)
+  await expect(frame.getByRole('link')).toHaveCount(0)
+  await expect(frame.getByRole('heading', { name: /Alex Morgan/ })).toBeVisible()
+  await expect(page.locator('iframe[title="Mail preview"]')).toHaveAttribute('tabindex', '-1')
+  // They look as the mail's do: the button on the theme's colour, the
+  // address underlined; neither shows a hand.
+  for (const el of [button, address]) expect(await el.evaluate((a) => getComputedStyle(a).cursor)).toBe('default')
+  expect(await button.evaluate((a) => [getComputedStyle(a.parentElement!).backgroundColor, getComputedStyle(a).textDecorationLine])).toEqual([expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/), 'none'])
+  expect(await address.evaluate((a) => getComputedStyle(a).textDecorationLine)).toBe('underline')
+
+  // What must not change: this page's address, the frame's, the windows.
+  const opened: string[] = []
+  context.on('page', (p) => opened.push(p.url()))
+  const where = () => [page.url(), ...page.frames().map((f) => f.url())]
+  const before = where()
+  expect(before.some((u) => u.includes('/admin/signing/mail-preview'))).toBe(true)
+  for (const el of [button, address]) {
+    await el.click()
+    if (info.project.use.hasTouch) await el.tap()
+    // Enter on it, as far as focus will go: it takes none.
+    await el.focus()
+    expect(await el.evaluate((a) => a.ownerDocument.activeElement === a)).toBe(false)
+    await page.keyboard.press('Enter')
+    await el.press('Enter')
+  }
+  // Tab from the last field passes the mail by: nothing in it is focused.
+  await page.getByLabel('Heading').focus()
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('Tab')
+    expect(await button.evaluate((a) => a.ownerDocument.activeElement?.tagName ?? 'BODY')).toBe('BODY')
+  }
+  // Time for a navigation or a new window to show, had one begun.
+  await page.waitForTimeout(500)
+  expect(where()).toEqual(before)
+  expect(opened).toEqual([])
+  expect(context.pages()).toHaveLength(1)
+  await expect(button).toBeVisible()
+  await page.locator('.sign-mail-preview').scrollIntoViewIfNeeded()
+  await shot(page, info, 'sm02-mail-preview-inert')
   expect(refused).toEqual([])
 })

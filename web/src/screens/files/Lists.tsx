@@ -20,7 +20,7 @@ import '../../ui/shared.css'
 // Head is a view's top row; onSelect puts the list's Select in it.
 export function Head({ title, children, onSelect }: { title: string; children?: React.ReactNode; onSelect?: () => void }) {
   useEffect(() => {
-    document.title = `${title} - Hearth`
+    document.title = `${title} - Hearth Suite`
   }, [title])
   return (
     <div className="files-head" data-ring-above><NavToggle /><div className="crumbs"><span aria-current="page">{title}</span></div>

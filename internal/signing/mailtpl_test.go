@@ -41,6 +41,21 @@ func TestMailsRender(t *testing.T) {
 		if !strings.Contains(msg.Text, "Lease <b>2027</b>") || !strings.Contains(msg.Text, "-- \n") {
 			t.Errorf("%s: text part:\n%s", d.kind, msg.Text)
 		}
+		// The admin preview's page: the same mail, its links leading
+		// nowhere; nothing else differs but the one style rule.
+		v.Inert = true
+		inert, err := v.render("sam@example.org")
+		if err != nil {
+			t.Fatalf("%s: %v", d.kind, err)
+		}
+		v.Inert = false
+		back := strings.Replace(inert.HTML, "a { text-decoration: underline; cursor: default; }\n", "", 1)
+		if strings.Contains(inert.HTML, "href=") || back != strings.ReplaceAll(msg.HTML, `href="https://hearth.example.org/sign/abc" `, "") || inert.Text != msg.Text {
+			t.Errorf("%s: the preview's page is not the mail without its links:\n%s", d.kind, inert.HTML)
+		}
+		if (v.URL != "") != (strings.Count(msg.HTML, `href="`) == 2) {
+			t.Errorf("%s: the mail's links: %d", d.kind, strings.Count(msg.HTML, `href="`))
+		}
 		buttons := strings.Count(msg.HTML, `display:inline-block;padding:13px 28px`)
 		if (v.URL != "") != (buttons == 1) || (v.URL != "" && !strings.Contains(msg.Text, v.URL)) {
 			t.Errorf("%s: %d buttons for %q", d.kind, buttons, v.URL)

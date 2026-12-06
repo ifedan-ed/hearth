@@ -49,9 +49,13 @@ export function Search({ boot }: { boot: Boot }) {
     setGroups(localGroups(providers, term, ctx))
     // Wait for a pause in typing, then ask every provider at once.
     const t = setTimeout(async () => {
-      // The asking code is a chunk of its own, fetched with the first search.
-      const { allGroups } = await import('../screens/search/remotes')
-      setGroups(await allGroups(providers, term, ctx))
+      // The asking code is a chunk of its own, fetched with the first
+      // search. Gone since a deploy (lib/stale.ts): the box keeps what it
+      // found by itself, and Enter opens the search page, whose own
+      // missing code loads the page again.
+      const asking = await import('../screens/search/remotes').catch(() => null)
+      if (!asking) return
+      setGroups((await asking.allGroups(providers, term, ctx)).filter((g) => g.items.length))
       setSel(0)
     }, 150)
     return () => clearTimeout(t)

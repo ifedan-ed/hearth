@@ -20,7 +20,7 @@ function SectionsScreen({ kind, props }: { kind: 'settings' | 'admin'; props: Sc
     if (!open && sections.length) navigate(base + sections[0].id, true)
   }, [open, sections, base])
   useEffect(() => {
-    if (open) document.title = `${open.title} - ${title} - Hearth`
+    if (open) document.title = `${open.title} - ${title} - Hearth Suite`
   }, [open, title])
   const nav = (
     <AppNavigation label={title} top={<h2 className="nav-title">{kind === 'settings' ? 'Personal' : 'Administration'}</h2>}>

@@ -38,7 +38,7 @@ export default function Guest({ link }: { link: string }) {
     setRoom(null)
   }, [link])
   useEffect(() => {
-    document.title = room ? `${room.name} - Hearth` : peek ? `${peek.name} - Hearth` : 'Hearth'
+    document.title = room ? `${room.name} - Hearth Suite` : peek ? `${peek.name} - Hearth Suite` : 'Hearth Suite'
   }, [room, peek])
   // With a token kept from before: the chat; without: what the link opens.
   useEffect(() => {

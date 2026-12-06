@@ -66,7 +66,7 @@ export function BoardScreen({ id, cardId, me, summary, listen, onBoardMenu, onBo
   }, [id])
   useEffect(() => { void load() }, [load])
   useUsable(view !== null || !!error)
-  useEffect(() => { if (view) document.title = `${view.board.title} - Deck - Hearth` }, [view?.board.title])
+  useEffect(() => { if (view) document.title = `${view.board.title} - Deck - Hearth Suite` }, [view?.board.title])
 
   // Changes by anyone, merged in as they come.
   const cardRef = useRef(cardId)

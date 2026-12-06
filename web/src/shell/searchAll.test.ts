@@ -25,6 +25,16 @@ describe('searchAll', () => {
     expect(asked).toEqual([8, 6])
   })
 
+  it('keeps an empty group that has a note, and the note of one with results', async () => {
+    const off: SearchProvider = { id: 'contents', name: 'In contents', order: 1, remote: async () => ({ items: [], note: 'Search in contents is off' }) }
+    const behind: SearchProvider = { id: 'more', name: 'More', order: 2, remote: async () => ({ items: [hit(1)], note: 'Still indexing' }) }
+    const none: SearchProvider = { id: 'deck', name: 'Deck', order: 3, remote: async () => ({ items: [] }) }
+    expect(await allGroups([off, behind, none], 'h', ctx)).toEqual([
+      { id: 'contents', name: 'In contents', items: [], more: false, note: 'Search in contents is off' },
+      { id: 'more', name: 'More', items: [hit(1)], more: false, note: 'Still indexing' },
+    ])
+  })
+
   it('writes the search page address with the group', () => {
     expect(groupHref('a b&c')).toBe('/search?q=a%20b%26c')
     expect(groupHref('x', 'mail')).toBe('/search?q=x&group=mail')

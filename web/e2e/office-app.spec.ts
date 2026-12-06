@@ -77,7 +77,7 @@ test.describe('in the native app', () => {
     expect(asked.every((b) => b.app === true), 'every open says it is in the app').toBe(true)
     await expect(page.locator('.office-stage')).toBeVisible()
     // The app's bar reads the page's title for its own name line.
-    await expect(page).toHaveTitle(`${NAME} - Hearth`)
+    await expect(page).toHaveTitle(`${NAME} - Hearth Suite`)
     expect(await visibleNames(page), 'the name is not drawn again under the app bar').toBe(0)
     await expect(page.getByText('Best on a computer')).toHaveCount(0)
     await expect(page.locator('.office-bar')).toHaveCount(0)

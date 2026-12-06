@@ -5,6 +5,7 @@ import { setCsrf, type Boot } from './api/client'
 import { currentBoot, setCurrentBoot } from './lib/boot'
 import { App } from './App'
 import { installErrorReporting } from './lib/errors'
+import { Guard } from './shell/Guard'
 import { setTheming } from './lib/theming'
 import { startSignedOut } from './screens/signedOut'
 import { installViewport } from './lib/viewport'
@@ -46,6 +47,7 @@ installAppBridge({
 // for it, so Home's first drawing is whole, with the data that came with
 // the page. Anything else draws at once.
 const layout = boot.signedIn && location.pathname === '/' ? boot.theming?.homeLayout : undefined
-const draw = () => createRoot(document.getElementById('root')!).render(<App initial={boot} />)
+// The Guard: whatever fails outside a screen is said, never a blank page.
+const draw = () => createRoot(document.getElementById('root')!).render(<Guard><App initial={boot} /></Guard>)
 if (layout) loadLayout(layout).then(draw, draw)
 else draw()
