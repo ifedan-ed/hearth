@@ -23,7 +23,7 @@ func TestMarkdownIsSafe(t *testing.T) {
 		`[[Secret]]`:                         "href",
 		`[[<b>Bold</b>]]`:                    "<b>",
 	} {
-		h, err := toHTML(md, resolve, keep)
+		h, err := toHTML(md, resolve)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -31,7 +31,7 @@ func TestMarkdownIsSafe(t *testing.T) {
 			t.Errorf("%q drew %q", md, h)
 		}
 	}
-	h, _ := toHTML("See [[setup]] and **bold**\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n- [x] done", resolve, keep)
+	h, _ := toHTML("See [[setup]] and **bold**\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n- [x] done", resolve)
 	for _, want := range []string{`<a href="/p/s/tok/setup">setup</a>`, "<strong>bold</strong>", "<table>", `type="checkbox"`} {
 		if !strings.Contains(h, want) {
 			t.Errorf("missing %q in %s", want, h)
@@ -39,5 +39,11 @@ func TestMarkdownIsSafe(t *testing.T) {
 	}
 }
 
-// keep leaves every address as it is (links_test.go tests the rewriting).
-func keep(u string) (string, bool) { return u, true }
+func TestSafeLink(t *testing.T) {
+	for u, ok := range map[string]bool{"https://a.example": true, "mailto:a@b.example": true, "/spaces/x": true,
+		"//evil.example": false, "javascript:alert(1)": false, "data:text/html,x": false, "JaVaScRiPt:x": false} {
+		if safeLink(u) != ok {
+			t.Errorf("%s: %v", u, !ok)
+		}
+	}
+}

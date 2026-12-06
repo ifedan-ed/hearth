@@ -12224,23 +12224,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/spaces/{id}/public-link-parts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** What a whole space's public link may include: its libraries and the home's tables */
-        get: operations["space-public-link-parts"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/spaces/{id}/public-links": {
         parameters: {
             query?: never;
@@ -12267,8 +12250,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Choose what a whole space's public link includes: news, a folder, the home's tables */
-        put: operations["space-public-link-include"];
+        put?: never;
         post?: never;
         /** Take a public link down */
         delete: operations["space-public-link-delete"];
@@ -18190,16 +18172,6 @@ export interface components {
         InboxOutputBody: {
             items: components["schemas"]["SigningInboxItem"][];
         };
-        Include: {
-            files?: components["schemas"]["IncludeFolder"];
-            lists?: number[];
-            news: boolean;
-        };
-        IncludeFolder: {
-            /** Format: int64 */
-            libraryId: number;
-            path: string;
-        };
         Incoming: {
             /** Format: int64 */
             fileId: number;
@@ -18725,9 +18697,6 @@ export interface components {
             secondStep?: boolean;
             username: string;
         };
-        LinkInclude: {
-            include: components["schemas"]["Include"];
-        };
         LinkInfo: {
             dir: boolean;
             download: boolean;
@@ -18736,15 +18705,6 @@ export interface components {
             hasPassword: boolean;
             salt?: string;
             token: string;
-        };
-        LinkPart: {
-            /** Format: int64 */
-            id: number;
-            title: string;
-        };
-        LinkParts: {
-            libraries: components["schemas"]["LinkPart"][];
-            lists: components["schemas"]["LinkPart"][];
         };
         LinkSettings: {
             /** Format: int64 */
@@ -19486,7 +19446,6 @@ export interface components {
         NewPublicLink: {
             /** Format: date-time */
             expiresAt?: string;
-            include?: components["schemas"]["Include"];
             /** @enum {string} */
             kind: "space" | "wiki" | "page";
             /** Format: int64 */
@@ -21123,7 +21082,6 @@ export interface components {
             hasPassword: boolean;
             /** Format: int64 */
             id: number;
-            include: components["schemas"]["Include"];
             /** @enum {string} */
             kind: "space" | "wiki" | "page";
             path: string;
@@ -52743,37 +52701,6 @@ export interface operations {
             };
         };
     };
-    "space-public-link-parts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LinkParts"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
     "space-public-links": {
         parameters: {
             query?: {
@@ -52825,42 +52752,6 @@ export interface operations {
         responses: {
             /** @description Created */
             201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PublicLink"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "space-public-link-include": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-                link: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LinkInclude"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
                 headers: {
                     [name: string]: unknown;
                 };

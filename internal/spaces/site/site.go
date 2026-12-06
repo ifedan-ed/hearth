@@ -17,15 +17,7 @@
 //	GET  /p/s/<token>?q=words         search in the link's pages
 //	GET  /p/s/<token>/<slug>          a page
 //	GET  /p/s/<token>/<slug>/img/<id> a picture block's picture
-//	GET  /p/s/<token>/-/files/<lib>/<folder>/   a library's folder (files shown)
-//	GET  /p/s/<token>/-/files/<lib>/<file>      a library's file, downloaded
 //	POST /p/s/<token>                 the password, remembered by a cookie
-//
-// A page is laid out as the space's own (home.go): its blocks in thirds
-// of the row, the home without its "Home" title, news as cards with
-// their pictures, a list's rows and a library's latest files where the
-// link shows them; every address on it is one of the link's own
-// (links.go).
 package site
 
 import (
@@ -82,7 +74,6 @@ func (s *Site) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("POST /p/s/{token}", s.serveUnlock)
 	mux.HandleFunc("GET /p/s/{token}/{slug}", s.servePage)
 	mux.HandleFunc("GET /p/s/{token}/{slug}/img/{block}", s.servePicture)
-	mux.HandleFunc("GET /p/s/{token}/-/files/{lib}/{path...}", s.serveFiles)
 }
 
 // navItem is a link in the navigation or a list of pages.
@@ -98,32 +89,15 @@ type section struct {
 	Items []navItem
 }
 
-// block is a page's block as drawn: Span is its thirds of the row.
+// block is a page's block as drawn.
 type block struct {
 	Kind    string
-	Span    int
 	HTML    template.HTML
 	Src     string
 	Alt     string
 	Caption string
 	Title   string
 	Links   []navItem
-	// news: the cards; list and library: the rows, and where the
-	// library's whole folder is (More).
-	Cards []card
-	Rows  []row
-	More  string
-}
-
-// card is a news post as a card.
-type card struct {
-	Href, Src, Title, Teaser, Date string
-}
-
-// row is a row of a list or library block (Href "" for a list's row).
-type row struct {
-	Href, Title, Date string
-	Folder            bool
 }
 
 // view is what the template draws; each page uses its part.
@@ -133,15 +107,10 @@ type view struct {
 	SiteTitle string
 	Title     string
 	Sections  []section
-	// A page. Quiet: the space's home, which reads as the space itself
-	// (its title for screen readers only, no date), as in the space.
+	// A page.
 	Icon, Heading, Meta string
-	Quiet               bool
 	Blocks              []block
-	// A library's folder: where it is, and its rows.
-	Crumbs           []navItem
-	Rows             []row
-	Children, Linked []navItem
+	Children, Linked    []navItem
 	// The contents (no front page).
 	Contents    bool
 	Description string
@@ -285,10 +254,29 @@ func (s *Site) page(w http.ResponseWriter, r *http.Request, p *spaces.Publicatio
 	if c.Page.PublishedAt != nil {
 		v.Meta = c.Page.PublishedAt.Format("2 January 2006")
 	}
-	if p.Kind == "space" && id == p.Front {
-		v.Quiet, v.Meta, v.Title, v.Heading = true, "", p.SpaceTitle, p.SpaceTitle
+	resolve := wikiResolver(p)
+	for _, b := range c.Blocks {
+		out := block{Kind: b.Kind, Title: b.Title}
+		switch b.Kind {
+		case "text":
+			h, err := toHTML(b.Text, resolve)
+			if err != nil {
+				s.log.Warn("published page markdown", "err", err)
+				continue
+			}
+			out.HTML = template.HTML(h) // goldmark's safe output: no raw HTML, no unsafe links
+		case "image":
+			out.Src = v.Base + "/" + url.PathEscape(c.Page.Slug) + "/img/" + url.PathEscape(b.ID)
+			out.Alt, out.Caption = b.Alt, b.Caption
+		case "links":
+			for _, l := range b.Links {
+				if safeLink(l.URL) {
+					out.Links = append(out.Links, navItem{Href: l.URL, Title: l.Title})
+				}
+			}
+		}
+		v.Blocks = append(v.Blocks, out)
 	}
-	v.Blocks = s.blocks(r.Context(), p, c)
 	for _, x := range c.Children {
 		v.Children = append(v.Children, s.item(p, x, 0))
 	}
@@ -296,6 +284,22 @@ func (s *Site) page(w http.ResponseWriter, r *http.Request, p *spaces.Publicatio
 		v.Linked = append(v.Linked, s.item(p, x, 0))
 	}
 	s.render(w, http.StatusOK, "page", v)
+}
+
+// safeLink allows a quick link to the web or mail, or a path on this
+// server; never javascript: or data:.
+func safeLink(u string) bool {
+	l, err := url.Parse(u)
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(l.Scheme) {
+	case "http", "https", "mailto":
+		return true
+	case "":
+		return strings.HasPrefix(u, "/") && !strings.HasPrefix(u, "//")
+	}
+	return false
 }
 
 // wikiResolver opens a [[Title]] link at the shown wiki page of that
@@ -335,12 +339,6 @@ func (s *Site) frame(p *spaces.Publication, current int64) view {
 		}
 		sec := &v.Sections[len(v.Sections)-1]
 		sec.Items = append(sec.Items, s.item(p, x, current))
-	}
-	// The shared folder, where the link includes one (current below
-	// zero: a folder page, which no page's id is).
-	if f := p.Folder; f != nil {
-		v.Sections = append(v.Sections, section{Name: "Files",
-			Items: []navItem{{Href: folderHref(p, f.LibraryID, f.Path), Title: f.Title, Current: current < 0}}})
 	}
 	return v
 }

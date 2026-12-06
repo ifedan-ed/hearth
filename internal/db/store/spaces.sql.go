@@ -2291,43 +2291,6 @@ func (q *Queries) PublishedBacklinks(ctx context.Context, arg PublishedBacklinks
 	return items, nil
 }
 
-const publishedContents = `-- name: PublishedContents :many
-SELECT id, pub_content FROM space_pages
-WHERE id = ANY($1::bigint[]) AND space_id = $2 AND deleted_at IS NULL AND pub_content IS NOT NULL
-`
-
-type PublishedContentsParams struct {
-	Ids     []int64
-	SpaceID int64
-}
-
-type PublishedContentsRow struct {
-	ID         int64
-	PubContent []byte
-}
-
-// The published content of some of a space's pages (a public link's
-// news cards: their teasers and pictures in one round trip).
-func (q *Queries) PublishedContents(ctx context.Context, arg PublishedContentsParams) ([]PublishedContentsRow, error) {
-	rows, err := q.db.Query(ctx, publishedContents, arg.Ids, arg.SpaceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []PublishedContentsRow{}
-	for rows.Next() {
-		var i PublishedContentsRow
-		if err := rows.Scan(&i.ID, &i.PubContent); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const publishedPage = `-- name: PublishedPage :one
 SELECT p.id, p.kind, p.slug, COALESCE(p.pub_title, p.title)::text AS title, p.icon, p.pub_content, p.published_at,
        COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS published_by
@@ -3054,21 +3017,6 @@ func (q *Queries) SetPageState(ctx context.Context, arg SetPageStateParams) erro
 	return err
 }
 
-const setPublicLinkShows = `-- name: SetPublicLinkShows :exec
-UPDATE public_links SET shows = $1::text[] WHERE id = $2
-`
-
-type SetPublicLinkShowsParams struct {
-	Shows []string
-	ID    int64
-}
-
-// What a space's public link shows beyond its pages (files, lists).
-func (q *Queries) SetPublicLinkShows(ctx context.Context, arg SetPublicLinkShowsParams) error {
-	_, err := q.db.Exec(ctx, setPublicLinkShows, arg.Shows, arg.ID)
-	return err
-}
-
 const setScopeSpace = `-- name: SetScopeSpace :execrows
 
 
@@ -3187,7 +3135,7 @@ func (q *Queries) SpaceOfTeam(ctx context.Context, teamID *int64) (Space, error)
 
 const spacePublicLinks = `-- name: SpacePublicLinks :many
 SELECT l.id, l.token, l.kind, l.target_id, (l.password_hash IS NOT NULL)::boolean AS has_password, l.expires_at, l.created_at,
-       l.created_by, l.shows, COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS maker, COALESCE(p.title, '')::text AS page_title
+       l.created_by, COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS maker, COALESCE(p.title, '')::text AS page_title
 FROM public_links l
 LEFT JOIN space_pages p ON l.kind = 'page' AND p.id = l.target_id
 LEFT JOIN users u ON u.id = l.created_by
@@ -3204,7 +3152,6 @@ type SpacePublicLinksRow struct {
 	ExpiresAt   *time.Time
 	CreatedAt   time.Time
 	CreatedBy   *int64
-	Shows       []string
 	Maker       string
 	PageTitle   string
 }
@@ -3229,7 +3176,6 @@ func (q *Queries) SpacePublicLinks(ctx context.Context, spaceID int64) ([]SpaceP
 			&i.ExpiresAt,
 			&i.CreatedAt,
 			&i.CreatedBy,
-			&i.Shows,
 			&i.Maker,
 			&i.PageTitle,
 		); err != nil {

@@ -1166,9 +1166,10 @@ PDFs one worked on lately and the tools that start without a document.
   back as typed; a save that fails the check changes nothing. Phones
   edit the same way, in place: a tap opens the paragraph where it is,
   with the keyboard; text too small to edit with a finger is zoomed in
-  to, the line being edited stays above the keyboard, and a slim bar on
-  the keyboard has Cancel, Bold, Italic and Done. Save saves an open
-  paragraph's changes too.
+  to, no wider than the screen, the line being edited stays above the
+  keyboard, and a slim bar on the keyboard has Cancel, Bold, Italic and
+  Done. Two fingers zoom the pages in and out, the tools and the bar
+  staying as they are. Save saves an open paragraph's changes too.
 - Pictures: a selected picture is moved by dragging it and resized from
   any of its four corners (mouse, finger or pen; the arrow keys move it
   too), cropped with its own handles, turned, flipped, replaced (the new
@@ -3907,11 +3908,6 @@ starts.
 - The image is the Hearth Mail build named in scripts/mail-image
   (`hearth-mail:<a Hearth Mail commit>`). That file is the one place that
   names it; change it when Hearth Mail's main moves.
-- Hearth's address as the server sees it (the Docker bridge's gateway)
-  is an allowed address there (`x:AllowedIp`), as Hearth's container is
-  on a live server, so Hearth's retries for mailboxes removed on the
-  server never block it. Each account's sign-in waits still apply. A
-  Hearth Mail build that refuses it stops the script.
 - The server keeps everything in a throwaway PostgreSQL 16 started beside
   it (data in memory, removed with the server), the store Hearth Mail
   supports. Starting, setting up and filling it takes about 7 seconds

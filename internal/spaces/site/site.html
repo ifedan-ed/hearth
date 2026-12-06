@@ -24,33 +24,15 @@
 {{define "list"}}<ul class="pages">{{range .}}<li><a href="{{.Href}}">{{if .Icon}}<span class="ic" aria-hidden="true">{{.Icon}}</span>{{end}}<span>{{.Title}}</span></a></li>{{end}}</ul>{{end}}
 
 {{define "page"}}{{template "frame" .}}
-<article class="wide">
-<h1{{if .Quiet}} class="sr-only"{{end}}>{{if .Icon}}<span class="ic" aria-hidden="true">{{.Icon}}</span>{{end}}{{.Heading}}</h1>
+<article>
+<h1>{{if .Icon}}<span class="ic" aria-hidden="true">{{.Icon}}</span>{{end}}{{.Heading}}</h1>
 {{if .Meta}}<p class="meta">{{.Meta}}</p>{{end}}
-<div class="grid">{{range .Blocks}}<div class="blk span-{{.Span}} kind-{{.Kind}}">{{template "block" .}}</div>
-{{end}}</div>
+{{range .Blocks}}{{if eq .Kind "text"}}<div class="md">{{.HTML}}</div>
+{{else if eq .Kind "image"}}<figure>{{if .Title}}<h2>{{.Title}}</h2>{{end}}<img src="{{.Src}}" alt="{{.Alt}}" loading="lazy">{{if .Caption}}<figcaption>{{.Caption}}</figcaption>{{end}}</figure>
+{{else if eq .Kind "links"}}<section class="links">{{if .Title}}<h2>{{.Title}}</h2>{{end}}<ul>{{range .Links}}<li><a href="{{.Href}}" rel="noopener noreferrer">{{.Title}}</a></li>{{end}}</ul></section>
+{{else if eq .Kind "divider"}}<hr>{{end}}{{end}}
 {{if .Children}}<section class="more" aria-label="Subpages"><h2>Subpages</h2>{{template "list" .Children}}</section>{{end}}
 {{if .Linked}}<section class="more" aria-label="Linked from"><h2>Linked from</h2>{{template "list" .Linked}}</section>{{end}}
-</article>
-{{template "foot" .}}{{end}}
-
-{{/* One block as the space draws it (web/src/screens/spaces/pages
-     blocks.tsx): a live block reaches here only with something to show
-     (home.go), so no heading stands over nothing. */}}
-{{define "block"}}{{if eq .Kind "text"}}<div class="md">{{.HTML}}</div>
-{{else if eq .Kind "image"}}<figure>{{if .Title}}<h2 class="blk-title">{{.Title}}</h2>{{end}}<img src="{{.Src}}" alt="{{.Alt}}" loading="lazy">{{if .Caption}}<figcaption>{{.Caption}}</figcaption>{{end}}</figure>
-{{else if eq .Kind "links"}}<section class="links" aria-label="{{or .Title "Quick links"}}">{{if .Title}}<h2 class="blk-title">{{.Title}}</h2>{{end}}<ul>{{range .Links}}<li><a href="{{.Href}}" rel="noopener noreferrer"><svg class="ri" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><span>{{.Title}}</span></a></li>{{end}}</ul></section>
-{{else if eq .Kind "news"}}<section aria-label="{{or .Title "News"}}">{{if .Title}}<h2 class="blk-title">{{.Title}}</h2>{{end}}<div class="news-grid">{{range .Cards}}<a class="news-card" href="{{.Href}}">{{if .Src}}<img src="{{.Src}}" alt="" loading="lazy">{{else}}<span class="news-noimg" aria-hidden="true"></span>{{end}}<span class="news-body"><span class="news-title">{{.Title}}</span>{{if .Teaser}}<span class="news-teaser">{{.Teaser}}</span>{{end}}{{if .Date}}<span class="news-meta">{{.Date}}</span>{{end}}</span></a>{{end}}</div></section>
-{{else if or (eq .Kind "list") (eq .Kind "library")}}<section aria-label="{{.Title}}">{{if .Title}}<h2 class="blk-title">{{.Title}}</h2>{{end}}{{template "rows" .Rows}}{{if .More}}<a class="blk-more" href="{{.More}}">See all</a>{{end}}</section>
-{{else if eq .Kind "divider"}}<hr>{{end}}{{end}}
-
-{{define "rows"}}<ul class="blk-rows">{{range .}}<li>{{if .Href}}<a href="{{.Href}}"{{if not .Folder}} download{{end}}>{{if .Folder}}<svg class="ri" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>{{else}}<svg class="ri" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm8 0v5h5"/></svg>{{end}}<span class="row-name">{{.Title}}</span></a>{{else}}<span class="row-name"><svg class="ri" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M4 15h16M10 10v9"/></svg><span>{{.Title}}</span></span>{{end}}{{if .Date}}<span class="muted">{{.Date}}</span>{{end}}</li>{{end}}</ul>{{end}}
-
-{{define "folder"}}{{template "frame" .}}
-<article class="wide">
-{{if .Crumbs}}<nav class="crumbs" aria-label="Folders">{{range .Crumbs}}<a href="{{.Href}}">{{.Title}}</a><span aria-hidden="true"> / </span>{{end}}</nav>{{end}}
-<h1>{{.Heading}}</h1>
-{{if .Rows}}{{template "rows" .Rows}}{{else}}<p class="muted">Empty</p>{{end}}
 </article>
 {{template "foot" .}}{{end}}
 

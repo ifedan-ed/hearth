@@ -32,6 +32,11 @@
 /* A PDF page in the workspace: a shadow instead of pdf.js's border. */
 .pdf-ws .pdfViewer .page { box-shadow: var(--shadow-4); border: 0; margin: 12px auto; }
 .mode-redact .pdf-scroll, .mode-field .pdf-scroll { cursor: crosshair; touch-action: none; }
+/* On a touch screen the pages zoom themselves by pinch (pinch.ts): the
+   browser's own pinch, which zooms the whole screen and never below its
+   scale, is off over them; one finger still pans. Not in the two modes
+   that draw boxes with a finger, which take every touch (above). */
+.pdf-ws.own-pinch:not(.mode-redact):not(.mode-field) .pdf-scroll { touch-action: pan-x pan-y; }
 .mode-comment .pdf-scroll { cursor: copy; }
 /* The Edit mode: text is edited where it is, an empty spot takes new
    text (the text cursor everywhere), a picture is moved. */

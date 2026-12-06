@@ -161,12 +161,6 @@ type publicLinkPath struct {
 	Link int64 `path:"link"`
 }
 
-type publicLinkIncludeInput struct {
-	ID   int64 `path:"id"`
-	Link int64 `path:"link"`
-	Body spaces.LinkInclude
-}
-
 type publicLinkList struct {
 	Links []spaces.PublicLink `json:"links"`
 }
@@ -616,14 +610,6 @@ func (s *Server) registerSpaces() {
 	register(s, created(op("space-public-link-create", http.MethodPost, "/spaces/{id}/public-links", "Publish a space, its wiki or a page to the web: a read-only link")), Browser,
 		func(ctx context.Context, in *publicLinkInput) (*body[spaces.PublicLink], error) {
 			return out(s.spaces.Publish(ctx, who(ctx), in.ID, in.Body))
-		})
-	register(s, op("space-public-link-include", http.MethodPut, "/spaces/{id}/public-links/{link}", "Choose what a whole space's public link includes: news, a folder, the home's tables"), Browser,
-		func(ctx context.Context, in *publicLinkIncludeInput) (*body[spaces.PublicLink], error) {
-			return out(s.spaces.SetLinkInclude(ctx, who(ctx), in.ID, in.Link, in.Body))
-		})
-	register(s, op("space-public-link-parts", http.MethodGet, "/spaces/{id}/public-link-parts", "What a whole space's public link may include: its libraries and the home's tables"), Browser,
-		func(ctx context.Context, in *idPath) (*body[spaces.LinkParts], error) {
-			return out(s.spaces.PublicLinkParts(ctx, who(ctx), in.ID))
 		})
 	register(s, op("space-public-link-delete", http.MethodDelete, "/spaces/{id}/public-links/{link}", "Take a public link down"), Browser,
 		func(ctx context.Context, in *publicLinkPath) (*empty, error) {

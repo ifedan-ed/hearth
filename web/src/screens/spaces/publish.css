@@ -8,16 +8,3 @@
 .pub-link-by { flex: 1 1 auto; min-width: 0; font-size: var(--font-size-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pub-new { flex-wrap: wrap; }
 .pub-start { justify-content: flex-start; }
-.pub-include { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; }
-.pub-include legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
-.pub-include-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; border-bottom: 1px solid var(--border); }
-.pub-include-row span { min-width: 0; overflow-wrap: anywhere; }
-.pub-folder { display: flex; flex-direction: column; gap: 4px; padding: 8px 0 8px 16px; border-bottom: 1px solid var(--border); min-width: 0; }
-.pub-folder-lib select { width: 100%; }
-.pub-folder-path { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
-.pub-folder-path span { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
-.pub-folder-path button, .pub-folder-list button { min-height: 44px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
-.pub-folder-path button[aria-current] { font-weight: 600; color: var(--accent); }
-.pub-folder-path button:hover, .pub-folder-list button:hover { background: var(--surface-2); }
-.pub-folder-list { list-style: none; margin: 0; padding: 0; }
-.pub-folder-list button { display: flex; align-items: center; gap: 8px; width: 100%; }

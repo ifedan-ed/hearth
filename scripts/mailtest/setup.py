@@ -3,9 +3,7 @@
 
   setup.py bootstrap <url> <recovery-password> [<postgres-host> <postgres-password>]
                                                   prints "user:secret" of the admin
-  setup.py populate  <url> <user:secret> <redirect URIs> [<Hearth's address>]
-                                                  prints export lines; the address
-                                                  becomes an allowed one (x:AllowedIp)
+  setup.py populate  <url> <user:secret> <redirect URIs>  prints export lines
 
 Only the standard library, run with python3 -I by scripts/mail-server.sh.
 The accounts and passwords are made up here and live as long as the
@@ -77,7 +75,7 @@ def bootstrap(url, password, pg_host=None, pg_password=None):
     print(f"{a['username']}:{a['secret']}")
 
 
-def populate(url, admin, redirects, hearth_address=None):
+def populate(url, admin, redirects):
     user, secret = admin.split(":", 1)
     # The configured server can take a moment to accept its new admin.
     for _ in range(40):
@@ -134,24 +132,9 @@ def populate(url, admin, redirects, hearth_address=None):
         token = r["created"]["k"].get("secret", "")
     except SystemExit as e:
         print(f"# no API key: {e}", file=sys.stderr)
-    # Hearth's address, allowed (x:AllowedIp) as on a live Hearth Mail:
-    # its retries for mailboxes removed on the server never block it.
-    # Best effort like the parts above: a server without the object runs
-    # without it, and on Hearth Mail scripts/mail-server.sh takes that as
-    # a failure. Not given (scripts/mailtest/ci-image.sh, the upstream CI
-    # image), nothing is allowed.
-    allowed = False
-    if hearth_address:
-        try:
-            j.call("x:AllowedIp/set", {"create": {"h": {"address": hearth_address, "reason": "Hearth"}}})
-            allowed = True
-        except SystemExit as e:
-            print(f"# Hearth's address not allowed: {e}", file=sys.stderr)
     print(f"export MAIL_TEST_USERS='{' '.join(users)}' MAIL_TEST_OAUTH_CLIENT={client} MAIL_TEST_ADMIN_TOKEN='{token}'")
     if plain:
         print("# plain-listeners")
-    if allowed:
-        print("# allowed-hearth")
 
 
 if __name__ == "__main__":
@@ -160,6 +143,4 @@ if __name__ == "__main__":
             raise SystemExit("usage: setup.py bootstrap <url> <recovery-password> [<postgres-host> <postgres-password>]")
         bootstrap(*sys.argv[2:])
     else:
-        if len(sys.argv) not in (5, 6):
-            raise SystemExit("usage: setup.py populate <url> <admin> <redirects> [<hearth-address>]")
-        populate(*sys.argv[2:])
+        populate(sys.argv[2], sys.argv[3], sys.argv[4])
