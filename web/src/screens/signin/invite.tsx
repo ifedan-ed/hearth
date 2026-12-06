@@ -60,7 +60,7 @@ export function InviteForm({ Frame, setBoot }: { Frame: Frame; setBoot: (b: Boot
         <Text label="Name" name="name" autoComplete="name" maxLength={128} value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} />
         <Text label="Username" name="username" autoComplete="username" required maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9._@\-]*"
           autoCapitalize="none" spellCheck={false} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} />
-        <Secret label="Password" name="new-password" autoComplete="new-password" required minLength={10} maxLength={1024} autoFocus
+        <Secret label="Password" name="new-password" autoComplete="new-password" required minLength={8} maxLength={1024} autoFocus
           value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
         <Notice error={error} />
         <div className="sx-actions"><Btn kind="primary" type="submit" busy={busy}>Create account</Btn></div>

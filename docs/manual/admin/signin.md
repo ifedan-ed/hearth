@@ -17,7 +17,7 @@ This page covers:
 
 ## Signing in with Hearth accounts
 
-Passwords are stored as argon2id hashes and must be at least ten
+Passwords are stored as argon2id hashes and must be at least eight
 characters long. People add an authenticator app (TOTP), passkeys and
 backup codes under Settings > Two-factor and passkeys, and can sign in
 with a passkey alone. Phone and desktop apps that speak WebDAV, CalDAV or

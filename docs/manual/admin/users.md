@@ -77,7 +77,7 @@ service account.
 2. Type a username (letters, digits and `. _ @ -`, starting with a letter
    or digit), and optionally a display name and an email address.
 3. A strong password is filled in for you. Select the key button for a
-   new one, or type your own of at least ten characters.
+   new one, or type your own of at least eight characters.
 4. Under Account, choose Member or Guest. For a member, tick Admin to make
    them an administrator.
 5. Tick their groups and select Create.

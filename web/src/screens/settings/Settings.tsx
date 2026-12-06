@@ -109,7 +109,7 @@ export function Password() {
   return (
     <form className="stack narrow" onSubmit={submit}>
       <Field label="Current password" type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
-      <Field label="New password" type="password" autoComplete="new-password" required minLength={10} value={next} onChange={(e) => setNext(e.target.value)} />
+      <Field label="New password" type="password" autoComplete="new-password" required minLength={8} value={next} onChange={(e) => setNext(e.target.value)} />
       <Field label="New password again" type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)}
         error={mismatch ? 'Does not match' : undefined} />
       <ErrorText error={save.error} />

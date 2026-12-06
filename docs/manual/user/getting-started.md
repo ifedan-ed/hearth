@@ -82,7 +82,7 @@ days.
 1. Open the link. The page shows the address the invitation was sent
    to.
 2. Check your name, choose a username, and choose a password of at
-   least ten characters.
+   least eight characters.
 3. Select Create account. You are signed in straight away.
 
 If the page says "This invitation can no longer be used", the link has
@@ -178,7 +178,7 @@ remove it. Each passkey shows when it was last used.
 
 1. Go to Settings > Password.
 2. Type your current password, then the new one twice. It must be at
-   least ten characters long.
+   least eight characters long.
 3. Select Change password.
 
 > Note: If your organisation signs you in through its own system, change
