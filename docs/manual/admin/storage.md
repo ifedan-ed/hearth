@@ -87,18 +87,22 @@ Kubernetes, since every server must see the same files.
 
 ## Setting quotas
 
-A quota limits how much a person's files may take.
+A quota limits how much a person's files may take. A person's quota is
+their own if they have one, else the largest quota of their groups, else
+the default quota; with none of these, there is no limit.
 
-1. Go to Administration > Users.
-2. Open the person.
-3. Type the number of GB next to Quota.
-4. Click Save.
+- The default quota: Administration > Users, Default quota.
+- A group's quota: Administration > Groups, open the group, Quota (GB).
+- A person's own quota, or their own No limit: Administration > Users,
+  open the person, Quota.
 
-Leave the field empty for no limit. The line also shows how much the
-person uses now.
+[Users and groups](users.md#setting-a-quota) has the steps.
 
 When a person reaches the quota, uploads and saves are refused with
-"Not enough storage space" until they make room.
+"Not enough storage space" until they make room. This holds everywhere
+files are written: the web, the sync apps, WebDAV, Photos and mail
+attachments saved to files. What others save into a folder the person
+shared counts against the person's quota.
 
 Libraries of spaces have quotas of their own, set in Administration >
 Spaces.

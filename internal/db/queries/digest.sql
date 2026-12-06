@@ -127,13 +127,13 @@ FROM shares WHERE created_at >= sqlc.arg(since) AND created_at < sqlc.arg(until)
 SELECT count(*) FROM shares WHERE share_type IN ('link', 'email')
     AND expires_at > sqlc.arg(now) AND expires_at <= sqlc.arg(until);
 
--- Personal storages at or past the share of their quota given.
--- name: DigestNearQuotaUsers :many
-SELECT u.id, u.username, u.quota_bytes::bigint AS quota, coalesce(e.size, 0)::bigint AS used
+-- What each active member's own files take, for the near-quota check
+-- (internal/digest checkQuota, which judges it against internal/quota's
+-- effective limit). Empty storages are left out: they are near nothing.
+-- name: DigestHomeUse :many
+SELECT u.id, u.username, e.size::bigint AS used
 FROM users u JOIN fs_entries e ON e.storage_key = 'home:' || u.id AND e.path = ''
-WHERE u.quota_bytes IS NOT NULL AND u.quota_bytes > 0 AND u.disabled_at IS NULL
-  AND e.size >= u.quota_bytes * sqlc.arg(share)::float8
-ORDER BY e.size::float8 / u.quota_bytes DESC, u.username;
+WHERE u.disabled_at IS NULL AND u.kind = 'user' AND e.size > 0;
 
 -- Spaces' libraries at or past the share of their quota given.
 -- name: DigestNearQuotaFolders :many

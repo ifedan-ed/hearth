@@ -2612,17 +2612,6 @@ func (q *Queries) UpsertEntry(ctx context.Context, arg UpsertEntryParams) (FsEnt
 	return i, err
 }
 
-const userQuota = `-- name: UserQuota :one
-SELECT quota_bytes FROM users WHERE id = $1
-`
-
-func (q *Queries) UserQuota(ctx context.Context, id int64) (*int64, error) {
-	row := q.db.QueryRow(ctx, userQuota, id)
-	var quota_bytes *int64
-	err := row.Scan(&quota_bytes)
-	return quota_bytes, err
-}
-
 const vanishEntries = `-- name: VanishEntries :many
 DELETE FROM fs_entries f
 USING generate_subscripts($1::bigint[], 1) AS i

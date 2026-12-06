@@ -28,6 +28,9 @@
 
 .audit .list-title { white-space: normal; }
 .job-error { color: var(--danger); font-size: var(--font-size-300); white-space: normal !important; }
+/* Administration, Users: a person's quota (what they inherit, a size of
+   their own, Save) wraps onto a line of its own on a phone. */
+.quota-row { flex-wrap: wrap; justify-content: flex-end; }
 .quota-input { width: 90px; min-height: 34px; padding: 0 10px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); background: var(--surface); text-align: right; }
 .access-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--border); }
 

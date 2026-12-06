@@ -593,6 +593,19 @@ func TestVirusQuotaDiskErrors(t *testing.T) {
 	if err != nil || len(items) != 2 || items[0].Title != "ada's storage is 95% full" || items[1].Title != "The space Shared is 90% full" {
 		t.Fatalf("quota %+v %v", items, err)
 	}
+	// Effective quotas (internal/quota): eli has none of her own but her
+	// group's; cyd, with neither, gets the default once there is one.
+	// Fullest first.
+	eli := addUser(t, pool, "eli", "", false, 0)
+	root(t, pool, "home:"+itoa(eli), 900)
+	staff := id(t, pool, `INSERT INTO groups (name, quota_bytes) VALUES ('Staff', 1000) RETURNING id`)
+	exec(t, pool, `INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)`, staff, eli)
+	exec(t, pool, `INSERT INTO storage_settings (default_quota_bytes) VALUES ($1) ON CONFLICT (id) DO UPDATE SET default_quota_bytes = $1`, int64(1<<40))
+	items, err = s.checkQuota(ctx)
+	if err != nil || len(items) != 4 || items[0].Title != "cyd's storage is 100% full" || items[1].Title != "ada's storage is 95% full" ||
+		items[2].Title != "eli's storage is 90% full" || items[2].Detail != "900 B of 1000 B." || items[3].Title != "The space Shared is 90% full" {
+		t.Fatalf("effective quotas %+v %v", items, err)
+	}
 
 	s.d.Checks.Statfs = func(string) (uint64, uint64, error) { return 1000 << 30, 50 << 30, nil }
 	items, notes := s.checkDisk()

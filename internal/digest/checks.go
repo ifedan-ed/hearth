@@ -16,6 +16,7 @@ import (
 
 	"hearth/internal/db/store"
 	"hearth/internal/procfs"
+	"hearth/internal/quota"
 	"hearth/internal/stats"
 )
 
@@ -114,14 +115,14 @@ func (s *Service) attention(ctx context.Context, since, until time.Time) (items 
 
 	jobItems, jerr := s.checkJobs(ctx, since, until)
 	virus, verr := s.checkVirus(ctx, since, until)
-	quota, qerr := s.checkQuota(ctx)
+	quotaItems, qerr := s.checkQuota(ctx)
 	disk, dnote := s.checkDisk()
 	errs, eerr := s.checkErrors(ctx, since, until)
 	wg.Wait()
 	if err = errors.Join(jerr, verr, qerr, eerr); err != nil {
 		return nil, nil, err
 	}
-	for _, l := range [][]Item{certItems, engineItems, jobItems, virus, quota, disk, errs} {
+	for _, l := range [][]Item{certItems, engineItems, jobItems, virus, quotaItems, disk, errs} {
 		items = append(items, l...)
 	}
 	notes = append(certNotes, dnote...)
@@ -311,22 +312,51 @@ func (s *Service) checkVirus(ctx context.Context, since, until time.Time) ([]Ite
 		Detail: strings.Join(parts, "; ")}}, nil
 }
 
-// checkQuota lists personal storages and team folders at NearQuota or
-// more of their quota.
+// checkQuota lists personal storages and spaces' libraries at NearQuota
+// or more of their quota. A person's quota is their effective one
+// (internal/quota: own, a group's or the default), read for everyone
+// with files in one statement.
 func (s *Service) checkQuota(ctx context.Context) ([]Item, error) {
 	q := store.New(s.d.Pool)
-	users, err := q.DigestNearQuotaUsers(ctx, NearQuota)
+	homes, err := q.DigestHomeUse(ctx)
 	if err != nil {
 		return nil, err
 	}
+	ids := make([]int64, len(homes))
+	for i, h := range homes {
+		ids[i] = h.ID
+	}
+	inputs, err := quota.Read(ctx, q, ids...)
+	if err != nil {
+		return nil, err
+	}
+	type near struct {
+		name        string
+		used, limit int64
+	}
+	var people []near
+	for _, h := range homes {
+		limit := quota.Resolve(inputs[h.ID]).Limit
+		if limit > 0 && float64(h.Used) >= float64(limit)*NearQuota {
+			people = append(people, near{h.Username, h.Used, limit})
+		}
+	}
+	// Fullest first, as the libraries below.
+	sort.Slice(people, func(i, j int) bool {
+		a, b := float64(people[i].used)/float64(people[i].limit), float64(people[j].used)/float64(people[j].limit)
+		if a != b {
+			return a > b
+		}
+		return people[i].name < people[j].name
+	})
 	folders, err := q.DigestNearQuotaFolders(ctx, NearQuota)
 	if err != nil {
 		return nil, err
 	}
 	var items []Item
-	for _, u := range users {
-		items = append(items, Item{Title: u.Username + "'s storage is " + percent(u.Used, u.Quota) + " full", Link: "/admin/users",
-			Detail: Bytes(u.Used) + " of " + Bytes(u.Quota) + "."})
+	for _, u := range people {
+		items = append(items, Item{Title: u.name + "'s storage is " + percent(u.used, u.limit) + " full", Link: "/admin/users",
+			Detail: Bytes(u.used) + " of " + Bytes(u.limit) + "."})
 	}
 	for _, f := range folders {
 		items = append(items, Item{Title: "The space " + f.Name + " is " + percent(f.Used, f.Quota) + " full", Link: "/admin/spaces",

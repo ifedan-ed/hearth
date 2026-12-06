@@ -135,11 +135,43 @@ Tick or untick the groups the person belongs to.
 
 ### Setting a quota
 
-Type a limit in GB next to Quota and select Save. Leave the field empty
-for no limit. The line shows how much the person uses now.
+A quota limits how much a person's own files may take. Three settings
+can give someone a quota, and the first that applies wins:
+
+1. Their own quota, set here. It always wins, even when it is smaller
+   than their groups' or the default.
+2. Their groups' quotas ([Managing groups](#managing-groups)). In several
+   groups, they get the largest.
+3. The default quota ([Setting the default quota](#setting-the-default-quota)).
+
+With none of these, there is no limit.
+
+Next to Quota, choose:
+
+- the first choice, which names what applies without a quota of their
+  own: "Group Staff: 50 GB", "Default: 10 GB" or "No limit";
+- Own, then type a limit in GB;
+- No limit, so that neither a group nor the default limits them. It is
+  offered when a group or the default would.
+
+Select Save. The line shows how much the person uses now.
+
+The Users list shows each person's quota and where it comes from: "50 GB
+· group Staff", "10 GB · default" or "3 GB · own". People with no limit
+show none.
 
 A quota covers the person's own files. A space's libraries have quotas of
-their own ([Managing spaces](#managing-spaces)).
+their own ([Managing spaces](#managing-spaces)), and a mailbox's quota is
+set under Administration > Mailboxes ([Mailboxes and mail](mailboxes.md)).
+
+### Setting the default quota
+
+The default quota applies to everyone without a quota of their own or
+from a group, existing accounts and new ones alike.
+
+1. Go to Administration > Users.
+2. Type a limit in GB next to Default quota. Leave it empty for none.
+3. Select Save.
 
 ### Resetting a password
 
@@ -216,6 +248,10 @@ invitation, or through your directory
 Select a group to open it. There you can:
 
 - rename it: type the new name and select Rename;
+- give it a storage quota: type a limit in GB next to Quota (GB) and
+  select Save. Leave it empty for none. Members without a quota of their
+  own get the largest quota of their groups
+  ([Setting a quota](#setting-a-quota));
 - see its members, and turn on Group admin for the people who may invite
   into it;
 - delete it with Delete group. The people stay; only the group goes.

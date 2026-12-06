@@ -121,6 +121,10 @@ const (
 	IdentityEnabled        = "identity.enabled_by_provider"
 	SSOLogout              = "signin.sso_logout"
 	UserQuotaChanged       = "admin.user_quota_changed"
+	// The default storage quota and a group's (internal/quota; details:
+	// the quota in bytes, -1 for none).
+	DefaultQuotaChanged = "admin.default_quota_changed"
+	GroupQuotaChanged   = "admin.group_quota_changed"
 	// Administration, Spaces (team folders became spaces in sharing step
 	// S5; old entries keep their admin.team_folder_* actions).
 	SpaceQuotaChanged = "admin.space_quota_changed"

@@ -816,9 +816,10 @@ type FsPolicyEvent struct {
 }
 
 type Group struct {
-	ID        int64
-	Name      string
-	CreatedAt time.Time
+	ID         int64
+	Name       string
+	CreatedAt  time.Time
+	QuotaBytes *int64
 }
 
 type GroupMember struct {
@@ -2290,6 +2291,12 @@ type StatsRoute struct {
 	N       int64
 	TotalMs float64
 	Buckets []int64
+}
+
+type StorageSetting struct {
+	ID                bool
+	DefaultQuotaBytes *int64
+	UpdatedAt         time.Time
 }
 
 type SyncAck struct {

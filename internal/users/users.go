@@ -24,6 +24,7 @@ import (
 	"hearth/internal/fault"
 	"hearth/internal/notifications"
 	"hearth/internal/orgpolicy"
+	"hearth/internal/quota"
 	"hearth/internal/searchpage"
 )
 
@@ -55,8 +56,15 @@ type User struct {
 	GroupAdmin  bool       `json:"groupAdmin"`
 	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
-	// Quota in bytes for their own files; -1: no limit.
+	// Quota is their own storage quota in bytes; -1 (quota.OwnNone):
+	// none of their own, so a group's or the default applies; -2
+	// (quota.OwnNoLimit): their own No limit.
 	Quota int64 `json:"quota"`
+	// EffectiveQuota is the quota that applies and where it comes from;
+	// InheritedQuota what would apply without their own (internal/quota).
+	// Filled for admins' views only (List, WithQuotas).
+	EffectiveQuota *quota.EffectiveQuota `json:"effectiveQuota,omitempty"`
+	InheritedQuota *quota.EffectiveQuota `json:"inheritedQuota,omitempty"`
 	// NoPassword: made through the organisation's identity provider,
 	// with no password of its own (internal/sso).
 	NoPassword bool `json:"noPassword,omitempty"`
@@ -86,10 +94,7 @@ func (u User) Name() string {
 func FromRow(r store.User, twoFactor bool) User {
 	u := User{ID: r.ID, Username: r.Username, DisplayName: r.DisplayName, Kind: r.Kind, IsAdmin: r.IsAdmin,
 		Disabled: r.DisabledAt != nil, TwoFactor: twoFactor || r.TotpEnabledAt != nil, LastLoginAt: r.LastLoginAt,
-		CreatedAt: r.CreatedAt, Groups: []Group{}, Quota: -1, NoPassword: r.PasswordHash == password.None, DeletedAt: r.DeletedAt}
-	if r.QuotaBytes != nil {
-		u.Quota = *r.QuotaBytes
-	}
+		CreatedAt: r.CreatedAt, Groups: []Group{}, Quota: quota.APIOwn(r.QuotaBytes), NoPassword: r.PasswordHash == password.None, DeletedAt: r.DeletedAt}
 	if r.Email != nil {
 		u.Email = *r.Email
 	}
@@ -375,7 +380,30 @@ func (s *Service) List(ctx context.Context, query string, offset, limit int32) (
 		return nil, 0, err
 	}
 	list, err := s.withGroups(ctx, q, rows)
-	return list, total, err
+	if err != nil {
+		return nil, 0, err
+	}
+	return list, total, s.WithQuotas(ctx, list)
+}
+
+// WithQuotas fills each account's effective and inherited storage quota
+// (internal/quota), in one statement whatever their number. Admins' views
+// only: nobody else needs to know where a quota comes from.
+func (s *Service) WithQuotas(ctx context.Context, list []User) error {
+	ids := make([]int64, len(list))
+	for i, u := range list {
+		ids[i] = u.ID
+	}
+	inputs, err := quota.Read(ctx, store.New(s.pool), ids...)
+	if err != nil {
+		return err
+	}
+	for i := range list {
+		in := inputs[list[i].ID]
+		eff, inh := quota.Resolve(in), quota.Inherited(in)
+		list[i].EffectiveQuota, list[i].InheritedQuota = &eff, &inh
+	}
+	return nil
 }
 
 // Person is someone a member can pick, shown without private details.

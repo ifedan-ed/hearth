@@ -53,6 +53,7 @@ function Users({ me }: { me: User }) {
         </label>
         <Button kind="primary" icon="plus" onClick={() => setCreating(true)}>New user</Button>
       </div>
+      {data && <DefaultQuota value={data.defaultQuota} onSaved={() => void reload()} />}
       {data === null ? <Loading /> : list.length === 0 ? <Empty icon="user" text="No users" /> : (
         <ul className="list">
           {list.map((u) => (
@@ -70,6 +71,9 @@ function Users({ me }: { me: User }) {
                 {u.deletedAt ? <Badge tone="warn">Deleted</Badge> : u.disabled && <Badge tone="warn">Disabled</Badge>}
                 {u.twoFactor && <Badge tone="ok">2FA</Badge>}
               </span>
+              {u.kind !== 'guest' && u.effectiveQuota && u.effectiveQuota.source !== 'none' && (
+                <span className="muted list-meta">{quotaText(u.effectiveQuota)}</span>
+              )}
               <span className="muted list-meta hide-phone">{u.lastLoginAt ? ago(u.lastLoginAt) : 'Never signed in'}</span>
             </li>
           ))}
@@ -85,6 +89,10 @@ function CreateUser({ open, groups, onClose, onCreated }: { open: boolean; group
   const blank = { username: '', email: '', displayName: '', password: '', kind: 'user', isAdmin: false, groupIds: [] as number[] }
   const [f, setF] = useState(blank)
   const [made, setMade] = useState<{ username: string; password: string } | null>(null)
+  // Every change below goes through the latest form (setF with a
+  // function): a field typed into before the opening's password was
+  // rendered kept a form without it, and the password field came up
+  // empty (admin.spec, "admin manages users and groups").
   useEffect(() => {
     if (open) setF({ ...blank, password: randomPassword() })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -114,21 +122,21 @@ function CreateUser({ open, groups, onClose, onCreated }: { open: boolean; group
       ) : (
         <form className="stack" onSubmit={submit}>
           <Field label="Username" required maxLength={64} pattern="[A-Za-z0-9][A-Za-z0-9._@\-]*" autoCapitalize="none" spellCheck={false}
-            value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} autoFocus />
-          <Field label="Display name" maxLength={128} value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} />
-          <Field label="Email" type="email" maxLength={254} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+            value={f.username} onChange={(e) => setF((x) => ({ ...x, username: e.target.value }))} autoFocus />
+          <Field label="Display name" maxLength={128} value={f.displayName} onChange={(e) => setF((x) => ({ ...x, displayName: e.target.value }))} />
+          <Field label="Email" type="email" maxLength={254} value={f.email} onChange={(e) => setF((x) => ({ ...x, email: e.target.value }))} />
           <div className="field-row">
-            <Field label="Password" className="grow" required minLength={10} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="off" spellCheck={false} />
-            <IconButton icon="key" label="New password" type="button" onClick={() => setF({ ...f, password: randomPassword() })} />
+            <Field label="Password" className="grow" required minLength={10} value={f.password} onChange={(e) => setF((x) => ({ ...x, password: e.target.value }))} autoComplete="off" spellCheck={false} />
+            <IconButton icon="key" label="New password" type="button" onClick={() => setF((x) => ({ ...x, password: randomPassword() }))} />
           </div>
           <fieldset className="choice">
             <legend>Account</legend>
             {[['user', 'Member'], ['guest', 'Guest']].map(([k, label]) => (
-              <label key={k}><input type="radio" name="kind" checked={f.kind === k} onChange={() => setF({ ...f, kind: k })} />{label}</label>
+              <label key={k}><input type="radio" name="kind" checked={f.kind === k} onChange={() => setF((x) => ({ ...x, kind: k }))} />{label}</label>
             ))}
-            {f.kind === 'user' && <label><input type="checkbox" checked={f.isAdmin} onChange={(e) => setF({ ...f, isAdmin: e.target.checked })} />Admin</label>}
+            {f.kind === 'user' && <label><input type="checkbox" checked={f.isAdmin} onChange={(e) => setF((x) => ({ ...x, isAdmin: e.target.checked }))} />Admin</label>}
           </fieldset>
-          {groups.length > 0 && <GroupPicker groups={groups} value={f.groupIds} onChange={(groupIds) => setF({ ...f, groupIds })} />}
+          {groups.length > 0 && <GroupPicker groups={groups} value={f.groupIds} onChange={(groupIds) => setF((x) => ({ ...x, groupIds }))} />}
           <ErrorText error={save.error} />
           <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Create</Button></div>
         </form>
@@ -272,7 +280,10 @@ export function Groups() {
             <li key={g.id}>
               <button className="list-main" onClick={() => setOpen(g)}>
                 <span className="list-icon"><Icon name="users" /></span>
-                <span className="list-text"><span className="list-title">{g.name}</span></span>
+                <span className="list-text">
+                  <span className="list-title">{g.name}</span>
+                  {g.quota >= 0 && <span className="muted">{formatBytes(g.quota)}</span>}
+                </span>
               </button>
               <span className="muted list-meta">{g.members}</span>
             </li>
@@ -297,6 +308,7 @@ function GroupDialog({ group, onClose, onChanged }: { group: Schemas['GroupInfo'
           <Field label="Name" required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
           <Button type="submit">Rename</Button>
         </form>
+        <GroupQuota group={group} onSaved={onChanged} />
         <ErrorText error={act.error} />
         {members.data && ((members.data.members ?? []).length === 0 ? <p className="muted">No members</p> : (
           <ul className="list compact">
@@ -424,20 +436,112 @@ function gbOrNone(text: string): number {
   return Number.isFinite(n) && n >= 0 ? Math.round(n * GB) : NaN
 }
 
+// quotaText says a storage quota that applies and where it comes from,
+// for the Users list: "20 GB · group Staff", "10 GB · default".
+function quotaText(q: Schemas['EffectiveQuota']): string {
+  const from = q.source === 'group' ? `group ${q.group}` : q.source
+  return `${formatBytes(q.limit)} · ${from}`
+}
+
+// inheritedText names what applies to a person without a quota of their
+// own: their largest group's, the default or none.
+function inheritedText(q: Schemas['EffectiveQuota'] | undefined): string {
+  if (!q || q.source === 'none') return 'No limit'
+  return q.source === 'group' ? `Group ${q.group}: ${formatBytes(q.limit)}` : `Default: ${formatBytes(q.limit)}`
+}
+
+// A person's own quota as the API says it (internal/quota): bytes, or
+// one of these.
+const OWN_NONE = -1
+const OWN_NO_LIMIT = -2
+
+// QuotaSetting is a person's storage quota: what they inherit (their
+// largest group's or the default), a size of their own, or their own No
+// limit (offered only when they would inherit a limit). Their own always
+// wins.
 function QuotaSetting({ user, onSave }: { user: User; onSave: (quota: number) => void }) {
-  const [text, setText] = useState(user.quota < 0 ? '' : String(user.quota / GB))
+  const start = user.quota === OWN_NONE ? 'inherit' : user.quota === OWN_NO_LIMIT ? 'nolimit' : 'own'
+  const [mode, setMode] = useState(start)
+  const [text, setText] = useState(user.quota >= 0 ? String(user.quota / GB) : '')
+  useEffect(() => {
+    setMode(start)
+    setText(user.quota >= 0 ? String(user.quota / GB) : '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user.id, user.quota])
   const usage = useData(() => api<Schemas['UsageOutputBody']>('GET', `/admin/users/${user.id}/usage`), [user.id])
-  const value = gbOrNone(text)
+  const typed = text.trim() === '' ? NaN : gbOrNone(text)
+  const value = mode === 'inherit' ? OWN_NONE : mode === 'nolimit' ? OWN_NO_LIMIT : typed
+  const inherited = user.inheritedQuota
   return (
     <form className="setting" onSubmit={(e) => { e.preventDefault(); if (!Number.isNaN(value)) onSave(value) }}>
       <span>Quota <span className="muted">{usage.data ? formatBytes(usage.data.used) + ' used' : ''}</span></span>
-      <span className="row">
-        <input className="quota-input" aria-label="Quota in GB" inputMode="decimal" placeholder="No limit" value={text}
-          onChange={(e) => setText(e.target.value)} aria-invalid={Number.isNaN(value) || undefined} />
-        <span className="muted">GB</span>
+      <span className="row quota-row">
+        <select aria-label="Quota" value={mode} onChange={(e) => setMode(e.target.value)}>
+          <option value="inherit">{inheritedText(inherited)}</option>
+          <option value="own">Own</option>
+          {(mode === 'nolimit' || (inherited && inherited.limit >= 0)) && <option value="nolimit">No limit</option>}
+        </select>
+        {mode === 'own' && (
+          <span className="setting-amount">
+            <input inputMode="decimal" aria-label="Quota in GB" value={text} onChange={(e) => setText(e.target.value)}
+              aria-invalid={Number.isNaN(typed) || undefined} autoFocus={start !== 'own'} />
+            <span className="muted">GB</span>
+          </span>
+        )}
         <Button type="submit" disabled={Number.isNaN(value) || value === user.quota}>Save</Button>
       </span>
     </form>
+  )
+}
+
+// DefaultQuota is the quota of everyone with none of their own and no
+// group's, at the top of Users. Empty is none.
+function DefaultQuota({ value, onSaved }: { value: number; onSaved: () => void }) {
+  const [text, setText] = useState(value < 0 ? '' : String(value / GB))
+  useEffect(() => setText(value < 0 ? '' : String(value / GB)), [value])
+  const bytes = gbOrNone(text)
+  const save = useAction(async () => {
+    await api('PUT', '/admin/default-quota', { quota: bytes })
+    toast('Saved')
+    onSaved()
+  })
+  return (
+    <>
+      <form className="setting" onSubmit={(e) => { e.preventDefault(); if (!Number.isNaN(bytes)) void save.run() }}>
+        <span className="setting-label"><strong>Default quota</strong></span>
+        <span className="row">
+          <span className="setting-amount">
+            <input inputMode="decimal" aria-label="Default quota in GB" placeholder="No limit" value={text}
+              onChange={(e) => setText(e.target.value)} aria-invalid={Number.isNaN(bytes) || undefined} />
+            <span className="muted">GB</span>
+          </span>
+          {bytes !== value && <Button type="submit" busy={save.busy} disabled={Number.isNaN(bytes)}>Save</Button>}
+        </span>
+      </form>
+      <ErrorText error={save.error} />
+    </>
+  )
+}
+
+// GroupQuota is a group's storage quota in its dialog. Empty is none.
+function GroupQuota({ group, onSaved }: { group: Schemas['GroupInfo']; onSaved: () => void }) {
+  const [text, setText] = useState(group.quota < 0 ? '' : String(group.quota / GB))
+  useEffect(() => setText(group.quota < 0 ? '' : String(group.quota / GB)), [group.id, group.quota])
+  const bytes = gbOrNone(text)
+  const save = useAction(async () => {
+    await api('PUT', `/admin/groups/${group.id}/quota`, { quota: bytes })
+    toast('Saved')
+    onSaved()
+  })
+  return (
+    <>
+      <form className="inline-form" onSubmit={(e) => { e.preventDefault(); if (!Number.isNaN(bytes)) void save.run() }}>
+        <Field label="Quota (GB)" inputMode="decimal" placeholder="None" value={text} onChange={(e) => setText(e.target.value)}
+          aria-invalid={Number.isNaN(bytes) || undefined} />
+        <Button type="submit" busy={save.busy} disabled={Number.isNaN(bytes) || bytes === group.quota}>Save</Button>
+      </form>
+      <ErrorText error={save.error} />
+    </>
   )
 }
 
@@ -683,12 +787,12 @@ function InviteDialog({ open, groups, groupsOnly, onClose, onSent }: { open: boo
   return (
     <Dialog open={open} title="Invite" onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); void send.run() }}>
-        <Field label="Email" type="email" required maxLength={254} autoCapitalize="none" spellCheck={false} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoFocus />
-        <Field label="Name" maxLength={128} value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} />
-        {groups.length > 0 && <GroupPicker groups={groups} value={f.groupIds} onChange={(groupIds) => setF({ ...f, groupIds })} />}
+        <Field label="Email" type="email" required maxLength={254} autoCapitalize="none" spellCheck={false} value={f.email} onChange={(e) => setF((x) => ({ ...x, email: e.target.value }))} autoFocus />
+        <Field label="Name" maxLength={128} value={f.displayName} onChange={(e) => setF((x) => ({ ...x, displayName: e.target.value }))} />
+        {groups.length > 0 && <GroupPicker groups={groups} value={f.groupIds} onChange={(groupIds) => setF((x) => ({ ...x, groupIds }))} />}
         <div className="field">
           <label htmlFor="invite-days">Valid for</label>
-          <select id="invite-days" value={f.days} onChange={(e) => setF({ ...f, days: Number(e.target.value) })}>
+          <select id="invite-days" value={f.days} onChange={(e) => setF((x) => ({ ...x, days: Number(e.target.value) }))}>
             {INVITE_DAYS.map((d) => <option key={d} value={d}>{d === 1 ? '1 day' : `${d} days`}</option>)}
           </select>
         </div>

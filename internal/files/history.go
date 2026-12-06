@@ -13,6 +13,7 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/events"
 	"hearth/internal/files/section"
+	"hearth/internal/quota"
 	"hearth/internal/storage"
 )
 
@@ -461,8 +462,10 @@ func (r rows) limitOf(ctx context.Context, key string) int64 {
 	id, _ := strconv.ParseInt(idText, 10, 64)
 	switch kind {
 	case "user":
-		if v, err := r.q.UserQuota(ctx, id); err == nil && v != nil {
-			return *v
+		// The owner's effective quota (internal/quota), as their home
+		// mount holds it.
+		if eff, err := quota.Of(ctx, r.q, id); err == nil {
+			return eff.Limit
 		}
 	case "lib", "tf":
 		if l, err := r.q.LibraryByKey(ctx, key); err == nil && l.QuotaBytes != nil {

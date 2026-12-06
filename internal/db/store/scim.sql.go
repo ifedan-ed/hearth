@@ -58,13 +58,18 @@ func (q *Queries) DeleteSCIMUser(ctx context.Context, userID int64) (int64, erro
 }
 
 const groupByName = `-- name: GroupByName :one
-SELECT id, name, created_at FROM groups WHERE lower(name) = lower($1)
+SELECT id, name, created_at, quota_bytes FROM groups WHERE lower(name) = lower($1)
 `
 
 func (q *Queries) GroupByName(ctx context.Context, lower string) (Group, error) {
 	row := q.db.QueryRow(ctx, groupByName, lower)
 	var i Group
-	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.QuotaBytes,
+	)
 	return i, err
 }
 

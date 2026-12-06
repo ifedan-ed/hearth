@@ -11,11 +11,13 @@ import (
 	"hearth/internal/orgpolicy"
 )
 
-// GroupInfo is a group with its member count, for the admin list.
+// GroupInfo is a group with its member count and its storage quota
+// (bytes; -1: none, internal/quota), for the admin list.
 type GroupInfo struct {
 	ID      int64  `json:"id"`
 	Name    string `json:"name"`
 	Members int64  `json:"members"`
+	Quota   int64  `json:"quota"`
 }
 
 func groupTarget(id int64, name string) audit.Target {
@@ -45,7 +47,10 @@ func (s *Service) ListGroups(ctx context.Context) ([]GroupInfo, error) {
 	}
 	out := make([]GroupInfo, len(rows))
 	for i, r := range rows {
-		out[i] = GroupInfo{ID: r.ID, Name: r.Name, Members: r.Members}
+		out[i] = GroupInfo{ID: r.ID, Name: r.Name, Members: r.Members, Quota: -1}
+		if r.QuotaBytes != nil {
+			out[i].Quota = *r.QuotaBytes
+		}
 	}
 	return out, nil
 }
@@ -62,7 +67,7 @@ func (s *Service) CreateGroup(ctx context.Context, actor audit.Actor, name strin
 		if err != nil {
 			return groupConflict(err)
 		}
-		out = GroupInfo{ID: g.ID, Name: g.Name}
+		out = GroupInfo{ID: g.ID, Name: g.Name, Quota: -1}
 		return audit.Record(ctx, q, actor, audit.GroupCreated, groupTarget(g.ID, g.Name), nil)
 	})
 	return out, err

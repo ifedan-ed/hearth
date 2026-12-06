@@ -457,9 +457,6 @@ SELECT DISTINCT x.uid::bigint FROM (
           WHERE g.scope_id = sqlc.arg(scope_id)::bigint AND g.kind IN ('team', 'team_admins')
 ) x;
 
--- name: UserQuota :one
-SELECT quota_bytes FROM users WHERE id = $1;
-
 -- name: GetExternalMount :one
 SELECT * FROM external_mounts WHERE id = $1;
 

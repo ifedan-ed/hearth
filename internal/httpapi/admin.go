@@ -21,6 +21,24 @@ type usersListOutput struct {
 	Body struct {
 		Users []users.User `json:"users"`
 		Total int64        `json:"total"`
+		// DefaultQuota is the storage quota of everyone with none of
+		// their own and no group's, in bytes (-1: none; internal/quota).
+		DefaultQuota int64 `json:"defaultQuota"`
+	}
+}
+
+// quotaInput is a storage quota in bytes, -1 for none.
+type quotaInput struct {
+	Body struct {
+		Quota int64 `json:"quota" minimum:"-1" doc:"Bytes; -1 for none"`
+	}
+}
+
+// groupQuotaInput is a group's storage quota.
+type groupQuotaInput struct {
+	ID   int64 `path:"id"`
+	Body struct {
+		Quota int64 `json:"quota" minimum:"-1" doc:"Bytes; -1 for none"`
 	}
 }
 
@@ -41,8 +59,10 @@ type userPatchInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
 		Disabled *bool `json:"disabled,omitempty"`
-		// Quota in bytes, -1 for none.
-		Quota    *int64  `json:"quota,omitempty" minimum:"-1"`
+		// Quota is their own storage quota in bytes; -1: none of their
+		// own (a group's or the default applies); -2: no limit of their
+		// own (internal/quota).
+		Quota    *int64  `json:"quota,omitempty" minimum:"-2"`
 		IsAdmin  *bool   `json:"isAdmin,omitempty"`
 		GroupIDs []int64 `json:"groupIds,omitempty" maxItems:"100" nullable:"true"`
 	}
@@ -108,9 +128,19 @@ func (s *Server) registerAdmin() {
 		Summary: "List accounts"}, Admin,
 		func(ctx context.Context, in *usersListInput) (*usersListOutput, error) {
 			list, total, err := s.users.List(ctx, in.Q, in.Offset, in.Limit)
+			if err != nil {
+				return nil, err
+			}
 			out := &usersListOutput{}
 			out.Body.Users, out.Body.Total = list, total
+			out.Body.DefaultQuota, err = s.files.DefaultQuota(ctx)
 			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "admin-default-quota", Method: http.MethodPut, Path: "/admin/default-quota", Tags: tags,
+		Summary: "Set the default storage quota"}, AdminFresh,
+		func(ctx context.Context, in *quotaInput) (*empty, error) {
+			return &empty{}, s.files.SetDefaultQuota(ctx, actor(principal(ctx)), in.Body.Quota)
 		})
 
 	register(s, huma.Operation{OperationID: "admin-user-create", Method: http.MethodPost, Path: "/admin/users", Tags: tags,
@@ -125,8 +155,7 @@ func (s *Server) registerAdmin() {
 	register(s, huma.Operation{OperationID: "admin-user", Method: http.MethodGet, Path: "/admin/users/{id}", Tags: tags,
 		Summary: "One account"}, Admin,
 		func(ctx context.Context, in *idPath) (*userOutput, error) {
-			u, err := s.users.Get(ctx, in.ID)
-			return &userOutput{Body: u}, err
+			return s.adminUser(ctx, in.ID)
 		})
 
 	register(s, huma.Operation{OperationID: "admin-user-update", Method: http.MethodPatch, Path: "/admin/users/{id}", Tags: tags,
@@ -153,8 +182,7 @@ func (s *Server) registerAdmin() {
 					return nil, err
 				}
 			}
-			u, err := s.users.Get(ctx, in.ID)
-			return &userOutput{Body: u}, err
+			return s.adminUser(ctx, in.ID)
 		})
 
 	register(s, huma.Operation{OperationID: "admin-user-password", Method: http.MethodPost, Path: "/admin/users/{id}/password", Tags: tags,
@@ -201,6 +229,12 @@ func (s *Server) registerAdmin() {
 			return &empty{}, s.users.RenameGroup(ctx, actor(principal(ctx)), in.ID, in.Body.Name)
 		})
 
+	register(s, huma.Operation{OperationID: "admin-group-quota", Method: http.MethodPut, Path: "/admin/groups/{id}/quota", Tags: tags,
+		Summary: "Set a group's storage quota"}, AdminFresh,
+		func(ctx context.Context, in *groupQuotaInput) (*empty, error) {
+			return &empty{}, s.files.SetGroupQuota(ctx, actor(principal(ctx)), in.ID, in.Body.Quota)
+		})
+
 	register(s, huma.Operation{OperationID: "admin-group-delete", Method: http.MethodDelete, Path: "/admin/groups/{id}", Tags: tags,
 		Summary: "Delete a group"}, AdminFresh,
 		func(ctx context.Context, in *idPath) (*empty, error) {
@@ -230,6 +264,20 @@ func (s *Server) registerAdmin() {
 			out.Body.Entries = list
 			return out, err
 		})
+}
+
+// adminUser is one account as Administration shows it: with where its
+// storage quota comes from.
+func (s *Server) adminUser(ctx context.Context, id int64) (*userOutput, error) {
+	u, err := s.users.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	list := []users.User{u}
+	if err := s.users.WithQuotas(ctx, list); err != nil {
+		return nil, err
+	}
+	return &userOutput{Body: list[0]}, nil
 }
 
 // userDeleteOutput is 204 when the account went, or 200 with the day it

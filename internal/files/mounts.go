@@ -12,6 +12,7 @@ import (
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
+	"hearth/internal/quota"
 	"hearth/internal/storage"
 )
 
@@ -197,8 +198,15 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 	case err != nil:
 		return nil, err
 	}
-	if me.QuotaBytes != nil {
-		limit = *me.QuotaBytes
+	if err == nil && !u.Guest {
+		// The effective quota: own, the largest group's, the default
+		// (internal/quota). Held with the mount table (mountTTL), so a
+		// changed group or default reaches every process within it.
+		eff, err := quota.Of(ctx, q, u.ID)
+		if err != nil {
+			return nil, err
+		}
+		limit = eff.Limit
 	}
 	home := &mount{point: "", key: homeKey(u.ID), backend: storage.NewSub(s.primary, homePrefix(u.ID)), perm: PermAll,
 		kind: MountHome, versioned: true, quotaKey: "user:" + strconv.FormatInt(u.ID, 10), limit: limit,

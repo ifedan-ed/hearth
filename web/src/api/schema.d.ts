@@ -500,6 +500,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/default-quota": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the default storage quota */
+        put: operations["admin-default-quota"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/dictate": {
         parameters: {
             query?: never;
@@ -654,6 +671,23 @@ export interface paths {
         /** A group's members */
         get: operations["admin-group-members"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/groups/{id}/quota": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set a group's storage quota */
+        put: operations["admin-group-quota"];
         post?: never;
         delete?: never;
         options?: never;
@@ -17155,6 +17189,13 @@ export interface components {
             theme: string;
             userTheming: boolean;
         };
+        EffectiveQuota: {
+            group?: string;
+            /** Format: int64 */
+            limit: number;
+            /** @enum {string} */
+            source: "own" | "group" | "default" | "none";
+        };
         ElinkCreateInputBody: {
             download: boolean;
             /** Format: date-time */
@@ -17704,6 +17745,8 @@ export interface components {
             /** Format: int64 */
             members: number;
             name: string;
+            /** Format: int64 */
+            quota: number;
         };
         GroupMapping: {
             /** Format: int64 */
@@ -17724,6 +17767,13 @@ export interface components {
         };
         GroupNameInputBody: {
             name: string;
+        };
+        GroupQuotaInputBody: {
+            /**
+             * Format: int64
+             * @description Bytes; -1 for none
+             */
+            quota: number;
         };
         GroupRenameInputBody: {
             name: string;
@@ -19945,11 +19995,13 @@ export interface components {
             deletedAt?: string;
             disabled: boolean;
             displayName: string;
+            effectiveQuota?: components["schemas"]["EffectiveQuota"];
             email: string;
             groupAdmin: boolean;
             groups: components["schemas"]["Group"][];
             /** Format: int64 */
             id: number;
+            inheritedQuota?: components["schemas"]["EffectiveQuota"];
             isAdmin: boolean;
             /** @enum {string} */
             kind: "user" | "guest";
@@ -21272,6 +21324,13 @@ export interface components {
             limit: number;
             /** Format: int64 */
             used: number;
+        };
+        QuotaInputBody: {
+            /**
+             * Format: int64
+             * @description Bytes; -1 for none
+             */
+            quota: number;
         };
         ReactInputBody: {
             on: boolean;
@@ -24700,11 +24759,13 @@ export interface components {
             deletedAt?: string;
             disabled: boolean;
             displayName: string;
+            effectiveQuota?: components["schemas"]["EffectiveQuota"];
             email: string;
             groupAdmin: boolean;
             groups: components["schemas"]["Group"][];
             /** Format: int64 */
             id: number;
+            inheritedQuota?: components["schemas"]["EffectiveQuota"];
             isAdmin: boolean;
             /** @enum {string} */
             kind: "user" | "guest";
@@ -24742,6 +24803,8 @@ export interface components {
             quota?: number;
         };
         UsersListOutputBody: {
+            /** Format: int64 */
+            defaultQuota: number;
             /** Format: int64 */
             total: number;
             users: components["schemas"]["User"][];
@@ -25916,6 +25979,37 @@ export interface operations {
             };
         };
     };
+    "admin-default-quota": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuotaInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "admin-dictate": {
         parameters: {
             query?: never;
@@ -26335,6 +26429,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["GroupMembersOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-group-quota": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupQuotaInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
