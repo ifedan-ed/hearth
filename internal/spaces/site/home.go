@@ -15,9 +15,9 @@ import (
 )
 
 // A page's blocks as the space draws them (web/src/screens/spaces/pages
-// blocks.tsx), on the server: text, pictures, quick links, dividers, and
-// the live ones the link shows (news cards, a list's rows, a library's
-// latest files). A live block with nothing to show is left out whole, so
+// blocks.tsx), on the server and in the app's own markup: text, pictures,
+// quick links, dividers, and the live ones the link shows (news cards, a
+// list's rows, a library's latest files). A live block with nothing to show is left out whole, so
 // a visitor never meets an empty heading; one whose data cannot be read
 // is left out and logged.
 
@@ -29,7 +29,7 @@ func (s *Site) blocks(ctx context.Context, p *spaces.Publication, c spaces.PubCo
 	base := "/p/s/" + p.Token
 	out := []block{}
 	for _, b := range c.Blocks {
-		d := block{Kind: b.Kind, Title: b.Title, Span: max(1, min(b.Span, 3))}
+		d := block{Kind: b.Kind, Title: b.Title, Label: b.Title, Span: max(1, min(b.Span, 3))}
 		if b.Span == 0 {
 			d.Span = 3
 		}
@@ -62,16 +62,7 @@ func (s *Site) blocks(ctx context.Context, p *spaces.Publication, c spaces.PubCo
 				s.log.Warn("published news", "err", err)
 				continue
 			}
-			for _, n := range news {
-				x := card{Href: pageHref(p, &n.Page), Title: n.Page.Title, Teaser: n.Teaser}
-				if n.Picture != "" {
-					x.Src = pageHref(p, &n.Page) + "/img/" + url.PathEscape(n.Picture)
-				}
-				if n.Page.PublishedAt != nil {
-					x.Date = n.Page.PublishedAt.Format("2 Jan 2006")
-				}
-				d.Cards = append(d.Cards, x)
-			}
+			d.Cards = cards(p, news)
 			if len(d.Cards) == 0 {
 				continue
 			}
@@ -83,9 +74,11 @@ func (s *Site) blocks(ctx context.Context, p *spaces.Publication, c spaces.PubCo
 				}
 				continue
 			}
-			d.Title = l.Title
+			// A row opens the table's own page, which the link's
+			// navigation lists.
+			d.Title, d.More = l.Title, tableHref(p, b.ListID)
 			for _, r := range l.Rows {
-				x := row{Title: r.Title}
+				x := row{Title: r.Title, Href: d.More, Icon: "table"}
 				if r.Date != nil {
 					x.Date = r.Date.Format("2 Jan 2006")
 					if r.Timed {
@@ -117,7 +110,31 @@ func (s *Site) blocks(ctx context.Context, p *spaces.Publication, c spaces.PubCo
 		default:
 			continue
 		}
+		if d.Label == "" {
+			d.Label = blockNames[b.Kind]
+		}
 		out = append(out, d)
+	}
+	return out
+}
+
+// blockNames name a block with no title for screen readers, as the app
+// does.
+var blockNames = map[string]string{"links": "Quick links", "news": "News", "library": "Document library", "list": "List"}
+
+// cards are news posts as cards, each with its first picture where it
+// has one and the day it was published.
+func cards(p *spaces.Publication, news []spaces.PubNews) []card {
+	out := []card{}
+	for _, n := range news {
+		x := card{Href: pageHref(p, &n.Page), Title: n.Page.Title, Teaser: n.Teaser}
+		if n.Picture != "" {
+			x.Src = pageHref(p, &n.Page) + "/img/" + url.PathEscape(n.Picture)
+		}
+		if n.Page.PublishedAt != nil {
+			x.Date = n.Page.PublishedAt.Format("2 Jan 2006")
+		}
+		out = append(out, x)
 	}
 	return out
 }
@@ -127,15 +144,30 @@ func (s *Site) blocks(ctx context.Context, p *spaces.Publication, c spaces.PubCo
 func docRows(p *spaces.Publication, f spaces.Folder) []row {
 	out := []row{}
 	for _, d := range f.Items {
-		x := row{Title: d.Name, Date: d.MTime.Format("2 Jan 2006"), Folder: d.IsDir}
+		x := row{Title: d.Name, Date: d.MTime.Format("2 Jan 2006"), Folder: d.IsDir, File: !d.IsDir, Icon: "file"}
 		if d.IsDir {
-			x.Href = folderHref(p, f.Library.ID, d.Path)
+			x.Href, x.Icon = folderHref(p, f.Library.ID, d.Path), "folder"
 		} else {
-			x.Href = fileHref(p, f.Library.ID, d.Path)
+			x.Href, x.Size = fileHref(p, f.Library.ID, d.Path), fileSize(d.Size)
 		}
 		out = append(out, x)
 	}
 	return out
+}
+
+// fileSize is a file's size as the app writes it: bytes, then KB, MB
+// and GB to one place.
+func fileSize(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return strconv.FormatInt(n, 10) + " B"
+	}
+	v, names := float64(n)/unit, []string{"KB", "MB", "GB", "TB"}
+	i := 0
+	for v >= unit && i < len(names)-1 {
+		v, i = v/unit, i+1
+	}
+	return strconv.FormatFloat(v, 'f', 1, 64) + " " + names[i]
 }
 
 // serveFiles is a listed library's folder (an address ending in a slash)
@@ -148,7 +180,7 @@ func (s *Site) serveFiles(w http.ResponseWriter, r *http.Request) {
 	lib, err := strconv.ParseInt(r.PathValue("lib"), 10, 64)
 	f := p.Shared(lib)
 	if err != nil || f == nil {
-		s.gone(w)
+		s.gone(w, r)
 		return
 	}
 	path := "/" + strings.Trim(r.PathValue("path"), "/")
@@ -163,7 +195,7 @@ func (s *Site) serveFiles(w http.ResponseWriter, r *http.Request) {
 		if !isNotFound(err) {
 			s.log.Warn("published file", "err", err)
 		}
-		s.gone(w)
+		s.gone(w, r)
 		return
 	}
 	defer body.Close()
@@ -192,20 +224,21 @@ func (s *Site) folder(w http.ResponseWriter, r *http.Request, p *spaces.Publicat
 		if !isNotFound(err) {
 			s.log.Warn("published folder", "err", err)
 		}
-		s.gone(w)
+		s.gone(w, r)
 		return
 	}
-	v := s.frame(p, -1)
+	v := s.frame(p, "files")
 	v.Title, v.Heading = f.Title, f.Title
 	if d.Path != f.Path {
-		// The crumbs from the shared folder down to this one's parent.
+		// Below the shared folder: the way back up, as the library's
+		// own crumbs, the open folder last.
 		v.Crumbs = append(v.Crumbs, navItem{Href: folderHref(p, f.LibraryID, f.Path), Title: f.Title})
 		rel := strings.Split(strings.Trim(strings.TrimPrefix(d.Path, strings.TrimSuffix(f.Path, "/")), "/"), "/")
-		for i, n := range rel[:len(rel)-1] {
-			v.Crumbs = append(v.Crumbs, navItem{Href: folderHref(p, f.LibraryID, strings.TrimSuffix(f.Path, "/")+"/"+strings.Join(rel[:i+1], "/")), Title: n})
+		for i, n := range rel {
+			v.Crumbs = append(v.Crumbs, navItem{Href: folderHref(p, f.LibraryID, strings.TrimSuffix(f.Path, "/")+"/"+strings.Join(rel[:i+1], "/")),
+				Title: n, Current: i == len(rel)-1})
 		}
-		v.Heading = rel[len(rel)-1]
-		v.Title = v.Heading
+		v.Title = rel[len(rel)-1]
 	}
 	v.Rows = docRows(p, d)
 	s.render(w, http.StatusOK, "folder", v)

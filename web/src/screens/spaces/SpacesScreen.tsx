@@ -279,7 +279,7 @@ export function SpacePage({ title, actions, children, wide, quiet }: { title: Re
   }, [title, space.title])
   return (
     <div className={`space-page${wide ? ' wide' : ''}`}>
-      <div className={`space-page-head${quiet ? ' quiet' : ''}${quiet && !actions ? ' empty' : ''}`}>
+      <div className={`space-page-head${quiet ? ' quiet' : ''}${quiet && !actions ? ' bare' : ''}`}>
         <h2 className={quiet ? 'sr-only' : undefined}>{title}</h2>
         {actions && <div className="space-page-actions">{actions}</div>}
       </div>

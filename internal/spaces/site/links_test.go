@@ -10,12 +10,16 @@ import (
 // become the link's own where it shows the thing, and are dropped where
 // it does not; the web and mail stay; nothing else gets through.
 func TestPublicHref(t *testing.T) {
-	p := &spaces.Publication{Token: "T", SpaceSlug: "garden",
+	p := &spaces.Publication{Token: "T", Kind: "space", SpaceSlug: "garden", News: true, Lists: []spaces.LinkPart{{ID: 4, Title: "Events"}},
 		Pages:  []spaces.PubPage{{ID: 7, Kind: "wiki", Slug: "how-it-works", Title: "How it works"}},
 		Folder: &spaces.PubFolder{LibraryID: 5, Path: "/Public", Title: "Public"}}
 	for in, want := range map[string]string{
 		"/spaces/garden":                            "/p/s/T",
-		"/spaces/garden/wiki":                       "/p/s/T/how-it-works",
+		"/spaces/garden/wiki":                       "/p/s/T/-/wiki",
+		"/spaces/garden/pages":                      "/p/s/T/-/pages",
+		"/spaces/garden/news":                       "/p/s/T/-/news",
+		"/spaces/garden/lists/4":                    "/p/s/T/-/tables/4",
+		"/spaces/garden/lists/4?item=9":             "/p/s/T/-/tables/4",
 		"/spaces/garden/libraries/5":                "/p/s/T/-/files/5/Public/",
 		"/spaces/garden/libraries/5?path=/Public/a": "/p/s/T/-/files/5/Public/a/",
 		"/spaces/garden/libraries/5?path=/Other":    "/p/s/T/-/files/5/Public/",

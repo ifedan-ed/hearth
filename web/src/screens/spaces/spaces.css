@@ -47,7 +47,7 @@
 /* A quiet head (SpacePage quiet): the title for screen readers only, the
    actions at the right, and no room at all when there are none. */
 .space-page-head.quiet { justify-content: flex-end; }
-.space-page-head.empty { min-height: 0; margin: 0; }
+.space-page-head.bare { min-height: 0; margin: 0; }
 /* An on/off action (the alert bell) shows on in the accent. */
 .space-page-actions .icon-btn[aria-pressed='true'] { color: var(--accent); }
 .space-page-actions { display: flex; gap: 8px; flex-wrap: wrap; }

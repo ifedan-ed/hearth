@@ -6,13 +6,15 @@ import (
 	"strconv"
 	"strings"
 
+	"hearth/internal/publink"
 	"hearth/internal/spaces"
 )
 
 // A page's writer links the space as its members reach it
 // (/spaces/<slug>/wiki, /spaces/<slug>/libraries/<id>...): addresses
 // behind the sign-in. On a public page each becomes the link's own
-// address of the same thing, when the link shows it, and is left out
+// address of the same thing (a page, the lists of pages and news, the
+// wiki, the shared folder, an included table), when the link shows it, and is left out
 // otherwise; links to the web and to mail stay as they are. Nothing a
 // visitor can click leads to a sign-in.
 
@@ -54,11 +56,15 @@ func publicHref(p *spaces.Publication, raw string) (string, bool) {
 	case parts[0] == "":
 		return base, true
 	case parts[0] == "wiki":
-		// A wiki page by id, else the wiki's first page the link shows.
+		// A wiki page by id, else the wiki (a page's link: the first
+		// wiki page it shows).
 		if len(parts) > 1 {
 			if pg := pageByID(p, parts[1]); pg != nil {
 				return pageHref(p, pg), true
 			}
+		}
+		if p.Kind != publink.KindPage {
+			return sectionHref(p, "wiki"), true
 		}
 		for _, x := range p.Pages {
 			if x.Kind == "wiki" {
@@ -69,9 +75,19 @@ func publicHref(p *spaces.Publication, raw string) (string, bool) {
 		if pg := pageByID(p, parts[1]); pg != nil {
 			return pageHref(p, pg), true
 		}
+	case parts[0] == "pages" && p.Kind == publink.KindSpace:
+		return sectionHref(p, "pages"), true
+	case parts[0] == "news" && p.Kind == publink.KindSpace && p.News:
+		return sectionHref(p, "news"), true
 	case parts[0] == "news" || parts[0] == "pages":
-		// The lists of news and pages are the home and the navigation.
+		// No list of them on this link: its front.
 		return base, true
+	case parts[0] == "lists" && len(parts) > 1:
+		// A table the link includes (never its form or one of its rows'
+		// own pages: the table itself).
+		if id, err := strconv.ParseInt(parts[1], 10, 64); err == nil && p.ListShown(id) {
+			return tableHref(p, id), true
+		}
 	case parts[0] == "libraries" && len(parts) > 1:
 		// The shared folder, or a folder in it the link names.
 		id, err := strconv.ParseInt(parts[1], 10, 64)

@@ -75,7 +75,8 @@ func (r wikiRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 // addresses rewrites the links and pictures of the text that point into
 // this server (a page's writer links /spaces/<slug>/... for the space's
 // members) to the link's own public addresses, through link (false: the
-// link shows nothing there). One with no public address loses its link
+// link shows nothing there), and sets headings one level down, under
+// the page's title. A link with no public address loses its link
 // and keeps its words; a picture of that kind is left out. A visitor
 // never meets a signed-in address on a public page.
 type addresses struct{ link func(string) (string, bool) }
@@ -88,6 +89,11 @@ func (a addresses) Transform(doc *ast.Document, _ text.Reader, _ parser.Context)
 		}
 		var dest *[]byte
 		switch x := n.(type) {
+		case *ast.Heading:
+			// "#" is a second-level heading, under the page's own
+			// title, as the app draws it (ui/markdown, top).
+			x.Level = min(x.Level+1, 6)
+			return ast.WalkContinue, nil
 		case *ast.Link:
 			dest = &x.Destination
 		case *ast.Image:

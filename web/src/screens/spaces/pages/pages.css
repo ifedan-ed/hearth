@@ -101,6 +101,8 @@
 .wiki-backlinks { margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--border); font-size: var(--font-size-300); }
 .wiki-backlinks h4 { font-size: var(--font-size-300); color: var(--muted); margin-bottom: 6px; }
 .wiki-backlinks ul { margin: 0; padding-left: 1.2em; }
+/* Touched: a link alone on its line is a 44 px target (an inline link takes no min-height). */
+@media (pointer: coarse) { .wiki-backlinks a { display: inline-flex; align-items: center; min-height: 44px; } }
 .wiki-edit-row { flex-wrap: wrap; }
 .wiki-text { min-height: 320px; }
 .wiki-preview { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; min-height: 320px; }
@@ -111,6 +113,8 @@
   .pg-hide-phone { display: none; }
   .wiki-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .wiki-tree { border-right: 0; border-bottom: 1px solid var(--border); padding: 0 0 8px; }
+  /* A phone's page title is 20 px (docs/design.md, "Phone", rule 10). */
+  .wiki-head h3 { font-size: var(--font-size-500); }
   .blk-link-edit { grid-template-columns: minmax(0, 1fr) auto; }
   .blk-link-edit input:nth-child(2) { grid-column: 1; }
 }

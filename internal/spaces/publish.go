@@ -290,17 +290,19 @@ func (s *Service) SetLinkInclude(ctx context.Context, actor Actor, spaceID, link
 type Publication struct {
 	Token string
 	// Kind: space, wiki or page.
-	Kind        string
-	SpaceTitle  string
-	SpaceSlug   string
+	Kind       string
+	SpaceTitle string
+	SpaceSlug  string
+	// SpaceKind: team or communication, as the space's header says it.
+	SpaceKind   string
 	Description string
 	// What a whole space's link includes (include.go), as checked at
 	// this opening: News, the shared folder (nil: none; never under a
 	// policy that marks files opened through links, as there is no mark
-	// on these) and the tables shown.
+	// on these) and the tables shown, in the home's order.
 	News   bool
 	Folder *PubFolder
-	lists  []int64
+	Lists  []LinkPart
 	// Title: the space's, "Wiki", or the page's.
 	Title string
 	// Front is the page shown at the link's address (0: the contents).
@@ -336,7 +338,9 @@ func (p *Publication) Shared(id int64) *PubFolder {
 }
 
 // ListShown says whether the link shows a table.
-func (p *Publication) ListShown(id int64) bool { return slices.Contains(p.lists, id) }
+func (p *Publication) ListShown(id int64) bool {
+	return slices.ContainsFunc(p.Lists, func(l LinkPart) bool { return l.ID == id })
+}
 
 // PubPage is a page a link shows.
 type PubPage struct {
@@ -427,7 +431,7 @@ func (s *Service) OpenPublication(ctx context.Context, token, cookie string) (*P
 	if err != nil {
 		return nil, err
 	}
-	p := &Publication{Token: token, Kind: l.Kind, SpaceTitle: space.Title, SpaceSlug: space.Slug, Description: space.Description,
+	p := &Publication{Token: token, Kind: l.Kind, SpaceTitle: space.Title, SpaceSlug: space.Slug, SpaceKind: space.Kind, Description: space.Description,
 		spaceID: spaceID, maker: maker, access: a, byID: map[int64]int{}, bySlug: map[string]int64{}, images: true}
 	if pol, err := s.links.SharingOf(ctx, maker.ID); err != nil {
 		return nil, err

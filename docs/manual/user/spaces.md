@@ -217,17 +217,40 @@ change anything.
 3. Add a Password and an end date (Ends) if you like.
 4. Click Create link and copy the link.
 
-The link opens on the space's Home, laid out as members see it: news as
-cards with their pictures, the tables and the shared folder's latest
-files you included, and nothing for what you left out. Every link on it
-stays on the public pages; a reader never meets a sign-in. Readers get
-the pages' navigation and a search of the published pages.
+The link opens the space as its members see it, with the same side
+menu, header and pages, and without anything a reader cannot use.
+
+![A published space as a reader sees it.](../images/spaces-published.png)
+
+- The side menu shows the space's name, then Home, Files, Pages and
+  Tables. Files holds the folder you included. Pages holds Pages, News
+  and Wiki. Tables holds each table you included. News, Files and
+  Tables are there only when you included them.
+- The header shows the space's name and a search of the published
+  pages.
+- Home is laid out as in the space: news as cards with their pictures,
+  then the tables and the shared folder's latest files you included.
+- Pages lists the published pages. News shows the posts as cards. Wiki
+  shows the tree of pages beside the open page.
+- A page shows its title, the day it was published, and its text beside
+  its pictures. It does not show who wrote it, its versions or its
+  comments.
+- A table shows the rows of its default view, at most the first 500.
+  Columns that hold people, email addresses, phone numbers, lookups and
+  calculated values are left out.
+- Files lists the folder you included. Clicking a file downloads it.
+
+On a phone, the side menu opens from the button beside the space's name,
+and search from the magnifier. The pages follow the reader's light or
+dark setting. Every link stays on the public pages; a reader never meets
+a sign-in, an Edit button or a comment box.
 
 The link shows only published pages. Drafts, templates, pages in the
 trash and pages with permissions of their own are never shown, and
 neither are calendars, people or embedded pages. Libraries, tables and
 items with permissions of their own are never shown, even if included.
-A wiki's or a page's link shows its pages and their pictures only.
+A wiki's or a page's link shows its pages and their pictures only: the
+tree of pages beside the open page, and no side menu.
 
 To change what a space's link includes, use the same switches beside the
 link under Published to the web in Settings; the link stays the same.

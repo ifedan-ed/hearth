@@ -799,7 +799,7 @@ test('a space published to the web', async ({ baseURL, browser }, info) => {
     await pub.goto(`${open.path}/${top.slug}`)
     await expect(pub.getByRole('heading', { level: 1 })).toBeVisible()
     await pw.step('published-page')
-    await pub.locator('.nav-phone summary').click().catch(() => {})
+    await pub.getByRole('navigation', { name: 'Wiki pages' }).getByRole('link', { name: 'Glossary' }).click()
     await pw.step('published-nav')
     await pub.goto(`${open.path}?q=bridges`)
     await pw.step('published-search')

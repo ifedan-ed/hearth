@@ -154,6 +154,20 @@ func TestSpacePublishToWeb(t *testing.T) {
 			t.Errorf("search %s found: %s", word, body)
 		}
 	}
+	// A wiki's link is the wiki alone: its tree beside the page, no
+	// space navigation, and none of a space's lists.
+	_, body, _ = anon.get(wikiPath)
+	if !strings.Contains(body, `class="wiki-tree"`) || strings.Contains(body, `class="app-navigation"`) {
+		t.Errorf("wiki link's front: %s", body)
+	}
+	if s, _, _ := anon.get(wikiPath + "/-/wiki"); s != 200 {
+		t.Errorf("the wiki's own address answers %d", s)
+	}
+	for _, p := range []string{"/-/pages", "/-/news", "/-/tables/1"} {
+		if s, _, _ := anon.get(wikiPath + p); s != 404 {
+			t.Errorf("%s answers %d on a wiki's link", p, s)
+		}
+	}
 	// A picture route names only a shown page's picture blocks.
 	if s, _, _ := anon.get(wikiPath + "/" + setupSlug + "/img/wiki"); s != 404 {
 		t.Errorf("a text block as a picture: %d", s)
@@ -167,10 +181,16 @@ func TestSpacePublishToWeb(t *testing.T) {
 	if !strings.Contains(body, "alphaword") || strings.Contains(body, "betaword") {
 		t.Errorf("space link's page is not the published one: %s", body)
 	}
-	_, body, _ = anon.get(spacePath)
-	if !strings.Contains(body, "Notice") || !strings.Contains(body, ">Setup<") || strings.Contains(body, "Never published") || strings.Contains(body, "Secret<") {
-		t.Errorf("space link's contents: %s", body)
+	// Its lists: the published pages, the wiki's shown pages.
+	_, body, _ = anon.get(spacePath + "/-/pages")
+	if !strings.Contains(body, "Notice") || strings.Contains(body, "Never published") || strings.Contains(body, ">Setup<") {
+		t.Errorf("space link's pages: %s", body)
 	}
+	_, body, _ = anon.get(spacePath + "/-/wiki")
+	if !strings.Contains(body, ">Guide<") || !strings.Contains(body, ">Setup<") || strings.Contains(body, "Secret<") || strings.Contains(body, "Notice") {
+		t.Errorf("space link's wiki: %s", body)
+	}
+	_, body, _ = anon.get(spacePath)
 	if strings.Contains(body, `"docs"`) || strings.Contains(body, "Documents</h2>") {
 		t.Errorf("a library block shows: %s", body)
 	}

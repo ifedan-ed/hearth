@@ -100,22 +100,11 @@ func (s *Service) PublicList(ctx context.Context, p *Publication, pageID int64, 
 	if err != nil {
 		return PubList{}, err
 	}
-	open := func(ctx context.Context, q *store.Queries) (store.TblTable, tables.Access, error) {
-		t, err := q.GetSpaceTable(ctx, store.GetSpaceTableParams{ID: b.ListID, SpaceID: &p.spaceID})
-		// The space's own permissions only, read by its people alike.
-		if err != nil || !p.ListShown(t.ID) || !publicTable(t) || p.access.at(nil) < acl.Read {
-			return t, tables.Access{}, fault.NotFound
-		}
-		// Nobody, reading: rows with permissions of their own are left
-		// out (RowLevel answers none), and under content approval only
-		// approved rows or approved values show.
-		return t, tables.Access{Level: acl.Read, RowLevel: func(int64) acl.Level { return acl.None }}, nil
-	}
 	limit := b.Limit
 	if limit <= 0 {
 		limit = 5
 	}
-	page, err := s.tables.Rows(ctx, open, tables.Query{ViewID: b.ViewID, Limit: limit})
+	page, err := s.tables.Rows(ctx, p.openTable(b.ListID), tables.Query{ViewID: b.ViewID, Limit: limit})
 	if err != nil {
 		return PubList{}, err
 	}
@@ -145,6 +134,21 @@ func (s *Service) PublicList(ctx context.Context, p *Publication, pageID int64, 
 		out.Rows = append(out.Rows, row)
 	}
 	return out, nil
+}
+
+// openTable opens a shown table for a visitor: the space's own
+// permissions only, read by its people alike. The visitor is nobody,
+// reading: rows with permissions of their own are left out (RowLevel
+// answers none), and under content approval only approved rows or
+// approved values show.
+func (p *Publication) openTable(id int64) tables.Open {
+	return func(ctx context.Context, q *store.Queries) (store.TblTable, tables.Access, error) {
+		t, err := q.GetSpaceTable(ctx, store.GetSpaceTableParams{ID: id, SpaceID: &p.spaceID})
+		if err != nil || !p.ListShown(t.ID) || !publicTable(t) || p.access.at(nil) < acl.Read {
+			return t, tables.Access{}, fault.NotFound
+		}
+		return t, tables.Access{Level: acl.Read, RowLevel: func(int64) acl.Level { return acl.None }}, nil
+	}
 }
 
 // parseWhen reads a date or a date and time as the rows engine keeps
@@ -183,8 +187,8 @@ func (s *Service) chooseIncluded(ctx context.Context, q *store.Queries, p *Publi
 		return err
 	}
 	for _, id := range in.Lists {
-		if slices.ContainsFunc(parts.Lists, func(l LinkPart) bool { return l.ID == id }) {
-			p.lists = append(p.lists, id)
+		if i := slices.IndexFunc(parts.Lists, func(l LinkPart) bool { return l.ID == id }); i >= 0 {
+			p.Lists = append(p.Lists, parts.Lists[i])
 		}
 	}
 	if in.Files == nil || !p.images {

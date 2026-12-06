@@ -188,11 +188,111 @@ func TestSpacePublicHome(t *testing.T) {
 		t.Errorf("links: %s", links.raw)
 	}
 
+	// The frame is the space's own: its navigation lists Home, the shared
+	// folder, Pages, News, Wiki and the included tables, and nothing a
+	// visitor cannot use.
+	_, body, _ = anon.get(path)
+	nav := part(body, `<nav class="app-navigation"`, "</nav>")
+	for _, want := range []string{`class="nav-item active" aria-current="page"`, ">Home<", ">Files<", ">Public<", ">Pages<", ">News<", ">Wiki<", ">Tables<", ">Events<", ">To do<",
+		path + "/-/pages", path + "/-/news", path + "/-/wiki", fmt.Sprintf("%s/-/tables/%d", path, lists["To do"])} {
+		if !strings.Contains(nav, want) {
+			t.Errorf("the navigation lacks %q: %s", want, nav)
+		}
+	}
+	for _, not := range []string{"Members", "Forms", "Links", "Contents", "Settings", "All spaces", "New "} {
+		if strings.Contains(nav, not) {
+			t.Errorf("the navigation shows %q", not)
+		}
+	}
+	if !strings.Contains(body, `class="space-header"`) || !strings.Contains(body, `role="search"`) {
+		t.Errorf("no space header with its search: %s", body)
+	}
+	for _, not := range []string{"Sign in", "Add a comment", ">Edit<", "Version "} {
+		if strings.Contains(body, not) {
+			t.Errorf("the public home shows %q", not)
+		}
+	}
+	// The stylesheet is the link's own address, kept by the browser, and
+	// holds the app's rules for the navigation and the header.
+	css := regexp.MustCompile(`href="(` + regexp.QuoteMeta(path) + `/-/site\.[0-9a-f]+\.css)"`).FindStringSubmatch(body)
+	if css == nil {
+		t.Fatalf("no stylesheet: %s", body)
+	}
+	s, sheet, h := anon.get(css[1])
+	if s != 200 || !strings.HasPrefix(h.Get("Content-Type"), "text/css") || !strings.Contains(h.Get("Cache-Control"), "immutable") ||
+		!strings.Contains(sheet, ".nav-item.active") || !strings.Contains(sheet, ".space-head-row") || !strings.Contains(sheet, "prefers-color-scheme: dark") {
+		t.Errorf("stylesheet: %d %v", s, h)
+	}
+	// The lists behind the navigation's rows: the pages (the home marked),
+	// the news as cards, the wiki, a table's rows without the row that
+	// has permissions of its own and without the columns that name
+	// people.
+	s, html, _ := anon.get(path + "/-/pages")
+	if s != 200 || !strings.Contains(html, `aria-label="Pages"`) || !strings.Contains(html, ">Home</span>") {
+		t.Errorf("pages: %d %s", s, html)
+	}
+	checkAddresses(t, anon, path, html)
+	s, html, _ = anon.get(path + "/-/news")
+	if s != 200 || !strings.Contains(html, "Two new raised beds") || !strings.Contains(html, "teaserword") || !strings.Contains(html, `class="news-card"`) {
+		t.Errorf("news: %d %s", s, html)
+	}
+	checkAddresses(t, anon, path, html)
+	if s, html, _ = anon.get(path + "/-/wiki"); s != 200 || !strings.Contains(html, `class="space-page wide"`) {
+		t.Errorf("wiki: %d %s", s, html)
+	}
+	s, html, _ = anon.get(fmt.Sprintf("%s/-/tables/%d", path, lists["To do"]))
+	if s != 200 || !strings.Contains(html, "Buy compost") || !strings.Contains(html, "1 Mar 2030") || strings.Contains(html, "Board pay review") ||
+		strings.Contains(html, "Assigned to") || !strings.Contains(html, `class="nav-item active" aria-current="page"`) {
+		t.Errorf("table: %d %s", s, html)
+	}
+	checkAddresses(t, anon, path, html)
+	// The news post reads as the space's: its date, never who wrote it.
+	s, html, _ = anon.get(path + "/" + newsSlug)
+	if s != 200 || !strings.Contains(html, `class="pg-grid"`) || !strings.Contains(html, ">News</span>") || strings.Contains(html, "Olive") {
+		t.Errorf("news post: %d %s", s, html)
+	}
+	// What the link does not include is not there: a table the home
+	// does not show, any other address under "-".
+	for _, p := range []string{fmt.Sprintf("/-/tables/%d", lists["Members"]), "/-/tables/x", "/-/tables/0", "/-/members", "/-/settings", "/-/site.css"} {
+		if s, _, _ := anon.get(path + p); s != 404 {
+			t.Errorf("%s answers %d", p, s)
+		}
+	}
+	// News and the tables off: their rows leave the navigation and
+	// their lists answer 404.
+	set(w.owner, map[string]any{"news": false, "files": map[string]any{"libraryId": lib, "path": "/Public"}}, 200)
+	_, body, _ = anon.get(path)
+	nav = part(body, `<nav class="app-navigation"`, "</nav>")
+	for _, not := range []string{">News<", ">Tables<", ">To do<"} {
+		if strings.Contains(nav, not) {
+			t.Errorf("the navigation still shows %q", not)
+		}
+	}
+	for _, p := range []string{"/-/news", fmt.Sprintf("/-/tables/%d", lists["To do"])} {
+		if s, _, _ := anon.get(path + p); s != 404 {
+			t.Errorf("%s answers %d though not included", p, s)
+		}
+	}
+	checkAddresses(t, anon, path, body)
+
 	// A taken-down link takes its files with it.
 	must(t, w.owner.do("DELETE", inc, nil), 204)
 	if s, _, _ := anon.get(fmt.Sprintf("%s/-/files/%d/Public/minutes-march.txt", path, lib)); s == 200 {
 		t.Errorf("a taken-down link still downloads")
 	}
+}
+
+// part is the part of s from start up to end ("" when not there).
+func part(s, start, end string) string {
+	i := strings.Index(s, start)
+	if i < 0 {
+		return ""
+	}
+	j := strings.Index(s[i:], end)
+	if j < 0 {
+		return s[i:]
+	}
+	return s[i : i+j]
 }
 
 var addrRE = regexp.MustCompile(`(?:href|src|action)="([^"]*)"`)

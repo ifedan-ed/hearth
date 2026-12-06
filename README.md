@@ -434,8 +434,10 @@ How it is built: [docs/spaces.md](docs/spaces.md).
   a team's space links the team's chat.
 - Publish to the web: a whole space, its wiki or a page with its
   subpages as a read-only public link, with an optional password and
-  end date, taken down at any time; clean pages with their own
-  navigation and search, readable on a phone. An organisation policy can
+  end date, taken down at any time. A published space looks like the
+  space itself: the same side menu (Home, Files, Pages, News, Wiki,
+  Tables), header, search and pages, with only what the link includes,
+  on computers and phones, light and dark. An organisation policy can
   turn publishing off.
 - In Files: Spaces lists the libraries of every space one is in, viewers
   too (read only); each opens as a folder at the top of one's files and
@@ -3741,6 +3743,10 @@ npm run docs:check (in web/)     the manual against the code: every setting in i
                                  in the configuration reference with its default and nothing
                                  more, links and anchors between pages, every picture shown and
                                  present, the voice (no bold); part of npm run lint and CI
+npm run public-site (in web/)    the published spaces' stylesheet and icons
+                                 (internal/spaces/site/app.css, icons.json) made again from the
+                                 app's own; `node scripts/public-site.mjs --check` (in the web
+                                 build and npm run lint) fails when they are behind
 npm run docs:site (in web/)      the manual as a static site (.work/docs-site, or a folder given):
                                  a contents column with search, breadcrumbs, a drawer on phones;
                                  its stylesheet and script in web/scripts/docs-site/; checked by

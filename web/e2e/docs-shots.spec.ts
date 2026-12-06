@@ -198,6 +198,16 @@ test('spaces, notes, tables, deck', async ({ page, baseURL }) => {
     await page.goto(`/spaces/${s.space}`)
     await expect(page.getByRole('heading', { name: 'Marketing' }).first()).toBeVisible()
   })
+  // The space published to the web, as a reader with no account sees it
+  // (the server's own pages: the same browser shows them signed in too).
+  await shot(page, 'spaces-published', async () => {
+    const a = await api(baseURL!, 'alex', password)
+    const at = await a.call('GET', `/space-at/${s.space}`)
+    const link = await a.call('POST', `/spaces/${at.space.id}/public-links`, { kind: 'space' })
+    await a.dispose()
+    await page.goto(link.path)
+    await expect(page.getByRole('navigation', { name: 'Space' })).toBeVisible()
+  })
   await shot(page, 'notes', async () => {
     await page.goto(`/notes/p/${s.notePage}`)
     await page.waitForTimeout(1000)

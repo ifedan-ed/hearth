@@ -113,24 +113,29 @@ test('wiki tree, templates, trash and publishing to the web', async ({ page, bro
   await v.page.goto(url)
   await expect(v.page.getByRole('heading', { name: 'Handbook', level: 1 })).toBeVisible()
   await expect(v.page.getByRole('table')).toBeVisible()
-  const vnav = isPhone(info) ? v.page.locator('.nav-phone') : v.page.locator('.nav-side')
-  if (isPhone(info)) await v.page.locator('.nav-phone summary').click()
+  // The link's pages are the wiki's tree, beside the page as in the
+  // space (above it on a phone).
+  const vnav = v.page.getByRole('navigation', { name: 'Wiki pages' })
   await expect(vnav.getByRole('link', { name: 'Onboarding' })).toBeVisible()
   await expect(v.page.getByText('Salaries')).toHaveCount(0)
   await expect(v.page.getByText('Glossary')).toHaveCount(0)
   await noSideways(v.page)
   await shot(v.page, info, 'spaces-wiki-05-public')
   await vnav.getByRole('link', { name: 'Onboarding' }).click()
-  await expect(v.page.getByRole('heading', { name: 'Onboarding', level: 1 })).toBeVisible()
-  await expect(v.page.getByRole('region', { name: 'Linked from' }).getByRole('link', { name: /Handbook/ })).toBeVisible()
-  await v.page.getByRole('searchbox', { name: 'Search' }).fill('laptop')
-  await v.page.getByRole('searchbox', { name: 'Search' }).press('Enter')
-  await expect(v.page.getByRole('heading', { name: 'Search', level: 1 })).toBeVisible()
-  await expect(v.page.getByRole('main').getByRole('link', { name: /Handbook/ })).toBeVisible()
+  await expect(v.page.getByRole('heading', { name: 'Onboarding', level: 3 })).toBeVisible()
+  await expect(v.page.getByRole('complementary', { name: 'Linked from' }).getByRole('link', { name: /Handbook/ })).toBeVisible()
+  // Search: the header's field on a computer, its magnifier on a phone.
+  if (isPhone(info)) await v.page.getByRole('link', { name: 'Search this space' }).click()
+  else await v.page.getByRole('textbox', { name: 'Search Handbook' }).press('Enter')
+  const find = v.page.getByRole('searchbox', { name: 'Search for' })
+  await find.fill('laptop')
+  await find.press('Enter')
+  await expect(v.page.getByRole('heading', { name: 'Results for “laptop”', level: 2 })).toBeVisible()
+  await expect(v.page.getByRole('main').getByRole('link', { name: /Handbook/ }).last()).toBeVisible()
   await noSideways(v.page)
   await shot(v.page, info, 'spaces-wiki-06-public-search')
-  // Inputs are 16 px or more (iOS zooms into smaller ones).
-  expect(await v.page.getByRole('searchbox', { name: 'Search' }).evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16)
+  // Fields are 16 px or more on a phone (iOS zooms into smaller ones).
+  if (isPhone(info)) expect(await find.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16)
 
   // A second link with a password.
   await pub.getByLabel(/^Password/).fill('tide and timber')
