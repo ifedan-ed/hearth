@@ -275,9 +275,13 @@ function Stage({ item, pictures, turn, onZoomed, onSwipe, ref }: {
         ? <img src={urls.content(item.path)} alt={item.name} className="pic" draggable={false} />
         : src && <img ref={img} src={src} alt={item.name} className={`pic${ready ? '' : ' pic-thumb'}`} draggable={false}
             onLoad={(e) => {
-              // The element's own size, except a late thumbnail's: once the
-              // real copy is decoded its size wins.
-              if (ready || pic.current.w <= 1) pic.current = { w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight }
+              // The thumbnail's size, only until a real copy is decoded:
+              // from then on the decoded size (set where the copy is
+              // swapped in) is the truth. Safari fires the thumbnail's load
+              // late, after the 2048 copy has replaced it, while the element
+              // still reports the thumbnail's 256 pixels; taking that drew a
+              // 12 MP photo at 256 px in the middle of the screen.
+              if (pic.current.w <= 1) pic.current = { w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight }
               apply()
             }} />}
     </div>
