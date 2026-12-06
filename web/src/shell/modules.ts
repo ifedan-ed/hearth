@@ -214,8 +214,8 @@ export type HearthModule = {
   id: string
   name: string
   // The name the header shows on a phone when the whole one does not fit
-  // beside its buttons (Administration at 320 px), instead of a name cut
-  // mid-word; the whole name stays the link's accessible name.
+  // beside its buttons even at body size (Administration on an iPhone
+  // SE), before it falls back to the app's icon (shell/CurrentApp.tsx).
   short?: string
   icon: IconName
   // The route it owns: the path and everything under it ('part' modules

@@ -466,9 +466,8 @@ function inDocument({ allowed, frameOf, largeTypeAllowed }: { allowed: string[];
   }
 
   // 7i. The header's name of the open app is whole, never cut mid-word
-  // ("Administra..." at 320 px beside search, the bell and the account):
-  // an app whose name does not fit there has a short one (shell/Header's
-  // CurrentApp). A name held to one line by an ellipsis is wider inside
+  // ("Setting" at 320 px beside search, the Copilot, the bell and the
+  // account): shell/CurrentApp.tsx steps down until it fits. A name held to one line by an ellipsis is wider inside
   // than its box.
   if (phone) {
     for (const el of document.querySelectorAll('.topbar-current')) {

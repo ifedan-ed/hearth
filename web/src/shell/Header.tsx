@@ -39,9 +39,10 @@ let loading: Promise<Menus> | null = null
 // press.
 const loadMenus = () => (loading ??= import('./menus').then((m) => (menus = m), (e) => { loading = null; throw e }))
 
-// The open app's name for an app with a short one (CurrentApp.tsx), kept
-// off the first page's script (size-budget.json): only Administration has
-// one. Until it has loaded, the whole name shows as for any other app.
+// The open app's name on a phone, where the header's buttons leave it
+// little room (CurrentApp.tsx), kept off the first page's script
+// (size-budget.json); a computer's header always has room for the whole
+// name. Until it has loaded, the whole name shows as before.
 const CurrentApp = lazy(() => import('./CurrentApp'))
 
 // Where the launcher is a full-screen sheet (menus.css has the same
@@ -133,7 +134,7 @@ export function Header({ boot, current, unread, setUnread, signOut, mailUnread, 
         </div>
         <Link href="/" className="topbar-brand" aria-label={`${theming().name} home`}><Brand small /></Link>
         {/* The open app beside the name, as "Hearth | Files". */}
-        {current?.route && current.route !== '/' && (current.short
+        {current?.route && current.route !== '/' && (phone()
           ? <Suspense fallback={<Link href={current.route} className="topbar-current">{current.name}</Link>}><CurrentApp app={current} /></Suspense>
           : <Link href={current.route} className="topbar-current">{current.name}</Link>)}
       </div>

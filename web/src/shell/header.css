@@ -42,6 +42,10 @@
      dashboard. */
   .topbar-left:has(.topbar-current) .topbar-brand { display: none; }
   .topbar-current { border: 0; margin: 0; padding: 0 6px; font-size: var(--font-size-500); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* Steps CurrentApp takes when the whole name does not fit: body size,
+     then the app's icon (never a name cut short). */
+  .topbar-current-small { font-size: var(--font-size-400); }
+  .topbar-current-icon { padding: 0 10px; }
   .topbar-right { flex: 0 0 auto; }
   /* Search is an icon that opens over the header. */
   .search { flex: 0 0 auto; display: flex; justify-content: flex-end; }
