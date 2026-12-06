@@ -129,7 +129,7 @@ export TEST_S3_ENDPOINT="127.0.0.1:$s3port" TEST_S3_ACCESS_KEY=hearthtest TEST_S
 # The PDF engine, when scripts/build-pdf-engine.sh has built it (its tests
 # skip otherwise).
 if [ -x pdf/bin/hearth-pdf ]; then
-  export TEST_PDF_ENGINE="$PWD/pdf/bin/hearth-pdf" TEST_PDF_MODELS="$PWD/pdf/bin/models"
+  export TEST_PDF_ENGINE="$PWD/pdf/bin/hearth-pdf"
   # The fonts a visible signature draws other scripts with: Typst's.
   export TEST_PDF_FONTS="$PWD/typst/fonts"
 fi

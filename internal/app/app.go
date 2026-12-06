@@ -77,6 +77,7 @@ import (
 	"hearth/internal/notes"
 	"hearth/internal/notifications"
 	"hearth/internal/observe"
+	"hearth/internal/ocrcloud"
 	"hearth/internal/ocrengine"
 	"hearth/internal/ocrtext"
 	"hearth/internal/office"
@@ -220,6 +221,9 @@ type App struct {
 	// OCR_HELPER is not set (no recognition: scans are not searchable by
 	// their words, and Recognise text is off).
 	OCR *ocrengine.Engine
+	// OCRReader is what every recognition reads with (OCR_PROVIDER): the
+	// helper above, or a provider. Nil: no recognition.
+	OCRReader ocrengine.Reader
 	// Signing is document signing (internal/signing).
 	Signing *signing.Service
 	// PDFTools is the PDF workspace's operations (internal/pdfops).
@@ -701,7 +705,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.Users.OnProfile(a.MailProv.PeopleChanged)
 	a.Users.OnJoinedGroups(a.MailProv.PeopleChanged)
 	a.Auth.OnEmailChanged(a.MailProv.PeopleChanged)
-	if a.PDF, err = pdfengine.New(pdfengine.Config{Path: cfg.PDF.Engine, ModelsDir: cfg.PDF.ModelsDir, FontsDir: cfg.PDF.FontsDir,
+	if a.PDF, err = pdfengine.New(pdfengine.Config{Path: cfg.PDF.Engine, FontsDir: cfg.PDF.FontsDir,
 		ServerFontsDir: cfg.PDF.ServerFontsDir, Workers: cfg.PDF.Workers, Timeout: cfg.PDF.Timeout, MemoryMB: cfg.PDF.MemoryMB, Limiter: cfg.PDF.Limiter, TSA: cfg.PDF.TSA}); err != nil {
 		return a, err
 	}
@@ -734,21 +738,27 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// search finds words inside books).
 	ixDeps := index.Deps{Pool: a.Pool, Jobs: a.Jobs, Log: a.Log, Reader: index.GoReader{X: extract.New(gen).WithPages(extract.BookPages).WithStream(preview.Paged{G: gen}).WithEPUB(reader.BookText)},
 		LiteLLMURL: cfg.LiteLLM.URL, LiteLLMKey: cfg.LiteLLM.Key, QdrantURL: cfg.Qdrant.URL, QdrantKey: cfg.Qdrant.Key, Night: night}
-	// Scans and pictures are read in the background by the reader
-	// OCR_INDEX_MODEL names: Hearth's helper ("local"), or a LiteLLM OCR
-	// model (the index keeps text only, so one without word positions
-	// will do). Pages are drawn on the engines' background copies: their
-	// own slot, the idle priority. Without the model proxy a model named
-	// by default reads nothing (config refuses one named on purpose); a
-	// Config with none (tests that set no OCR) reads nothing either.
-	switch {
-	case cfg.OCR.IndexModel == "":
-	case cfg.OCR.IndexModel == config.OCRLocal:
-		if ocr := ocrtext.New(a.OCR.Background(), a.PDF.Background(), a.Images.Background()); ocr != nil {
-			ixDeps.OCR = ocr
+	// One reader for all text recognition (OCR_PROVIDER): the helper, or
+	// a provider (internal/ocrcloud). The index reads scans and pictures
+	// in the background with it, its pages drawn on the engines'
+	// background copies (their own slot, the idle priority); the helper
+	// itself reads there through its background copy too. A Config made
+	// by a test names no provider: the helper, when it has one.
+	var bgReader ocrengine.Reader
+	switch cfg.OCR.Provider {
+	case config.OCRGoogleVision:
+		a.OCRReader = ocrcloud.NewVision(cfg.OCR.GoogleVisionKey, "")
+		bgReader = a.OCRReader
+	case config.OCRMistral:
+		a.OCRReader = ocrcloud.NewMistral(cfg.LiteLLM.URL, cfg.LiteLLM.Key)
+		bgReader = a.OCRReader
+	default:
+		if a.OCR != nil {
+			a.OCRReader, bgReader = a.OCR, a.OCR.Background()
 		}
-	case cfg.LiteLLM.Enabled():
-		ixDeps.OCR = ocrtext.NewLiteLLM(cfg.LiteLLM.URL, cfg.LiteLLM.Key, cfg.OCR.IndexModel, a.PDF.Background(), a.Images.Background())
+	}
+	if ocr := ocrtext.New(bgReader, a.PDF.Background(), a.Images.Background()); ocr != nil {
+		ixDeps.OCR = ocr
 	}
 	a.Content = index.New(ixDeps)
 	a.ContentFiles = filesrc.New(a.Pool, a.Files, a.Jobs, a.Log)
@@ -780,7 +790,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.ContentMail.OnSent(sentMail(a.Signals))
 	// The PDF tools come before the Copilot, which fills forms and finds
 	// places to sign through them.
-	a.PDFTools = pdfops.New(pdfops.Deps{Files: a.Files, Engine: a.PDF, OCR: a.OCR, Images: a.Images, Log: a.Log})
+	a.PDFTools = pdfops.New(pdfops.Deps{Files: a.Files, Engine: a.PDF, OCR: a.OCRReader, Images: a.Images, Log: a.Log})
 	// The Copilot reads as each person through the services above; its
 	// settings are shared with the Office editor's assistant.
 	// The Copilot's web reading reads PDFs through the same extractor.

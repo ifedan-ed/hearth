@@ -279,6 +279,11 @@ how many words were read on how many pages, and the PDF has a new
 version with the text. A page that is still open shows it at once.
 Columns are read in order. Recognition works for English.
 
+> Note: Your administrator chooses what reads the text. With some
+> readers (Mistral OCR) the words have no exact places: each page's text
+> is added as one block, so you can search the PDF but not select its
+> text word by word, and Fill & Sign finds no places to sign on scans.
+
 > Note: If Recognise text is not in More tools, your administrator has
 > not set it up.
 

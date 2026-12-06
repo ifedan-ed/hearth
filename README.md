@@ -1222,7 +1222,9 @@ PDFs one worked on lately and the tools that start without a document.
   text.
 - Recognise text (OCR) on scanned pages, so they can be searched and
   their text selected; the pictures stay as they are. It runs in the
-  background, with a notification when it is done. Columns are read in
+  background, with a notification when it is done. Read by Hearth's own
+  reader, Google Cloud Vision, or Mistral OCR (text only), one setting
+  for all recognition (OCR_PROVIDER). Columns are read in
   order, and the words of a page photographed at an angle follow its
   lines. English.
 - Make smaller (keeping the quality, or with smaller pictures for
@@ -3474,11 +3476,11 @@ every mistake named.
 | LANGUAGETOOL_URL | empty (off) | Hearth's own LanguageTool server (deploy/languagetool), which checks spelling and grammar for the Office editor's add-in through Hearth |
 | OFFICE_JWT_SECRET | empty (Hearth Office does not convert to PDF) | Hearth Office's JWT secret (the engine's JWT_SECRET, the same value), at least 32 characters: signs Convert to PDF's requests to the engine |
 | PDF_ENGINE | empty (PDF tools off) | The PDF engine, hearth-pdf; the image ships /usr/local/bin/hearth-pdf |
-| PDF_MODELS_DIR | empty | The engine's own text recognition models (ocrs). Nothing reads them any more: places to sign on scans are found in the text Recognise text laid (2026-12-06); they leave the image later (docs/todo.md) |
-| OCR_HELPER | empty (no text recognition) | The text recognition helper, hearth-ocr (PP-OCRv6 on ONNX Runtime): Recognise text and the search index's reading of scans and pictures; the image ships /usr/local/bin/hearth-ocr |
+| OCR_HELPER | empty (no text recognition) | The text recognition helper, hearth-ocr (PP-OCRv6 on ONNX Runtime): with OCR_PROVIDER=local, Recognise text and the search index's reading of scans and pictures; the image ships /usr/local/bin/hearth-ocr |
 | OCR_MODELS_DIR | empty (required with OCR_HELPER) | Its models, a folder of small and tiny; the image ships /usr/local/share/hearth-ocr/models |
 | OCR_WORKERS | 2 | Recognise text jobs at once, across the server (the content index's background reading has one of its own) |
-| OCR_INDEX_MODEL | mistral-ocr | What the content index reads scans and pictures with: an OCR model on the LiteLLM proxy (its /v1/ocr; text only), or local for OCR_HELPER. Recognise text and Fill & Sign always use OCR_HELPER. A model named without LITELLM_URL stops the start; no other reader is tried when it fails |
+| OCR_PROVIDER | local | What reads every scan and picture (the search index, Recognise text, Fill & Sign's places on scans): local (OCR_HELPER), google-vision (Google Cloud Vision, direct, with GOOGLE_VISION_API_KEY_FILE; word places kept), or mistral (Mistral OCR through LiteLLM; text only: one block a page, no places on scans). A provider missing its key or proxy stops the start; no other is ever tried |
+| GOOGLE_VISION_API_KEY_FILE | empty | Google Cloud Vision's API key, required with OCR_PROVIDER=google-vision |
 | OCR_THREADS | 2 | Cores one reading may use |
 | OCR_TIMEOUT_SECONDS | 300 | One reading's limit |
 | OCR_MEMORY_MB | 2048 | One reading's memory limit (set by hearth-jail before the helper starts); a page takes about 1 GB with small, 0.5 GB with tiny |

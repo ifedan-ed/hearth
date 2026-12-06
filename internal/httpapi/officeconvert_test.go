@@ -136,7 +136,7 @@ func convertEnv(t *testing.T, secret string) (*env, *convertEngine) {
 		t.Skip("TEST_PDF_ENGINE not set (scripts/build-pdf-engine.sh)")
 	}
 	e := newEnv(t, func(c *config.Config) {
-		c.PDF = config.PDF{Engine: engine, Limiter: jailtest.Program(t), ModelsDir: os.Getenv("TEST_PDF_MODELS"), Workers: 2, Timeout: 2 * time.Minute, MemoryMB: 2048}
+		c.PDF = config.PDF{Engine: engine, Limiter: jailtest.Program(t), Workers: 2, Timeout: 2 * time.Minute, MemoryMB: 2048}
 		c.Office.JWTSecret = secret
 	})
 	return e, newConvertEngine(t)

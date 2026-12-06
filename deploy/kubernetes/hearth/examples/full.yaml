@@ -27,7 +27,6 @@ config:
   # The engines in the image (as values.yaml).
   FFMPEG_PATH: /usr/local/bin/ffmpeg
   PDF_ENGINE: /usr/local/bin/hearth-pdf
-  PDF_MODELS_DIR: /usr/local/share/hearth-pdf/models
   PDF_FONTS_DIR: /usr/local/share/typst/fonts
   PDF_TSA_URL: http://timestamp.digicert.com
   OCR_HELPER: /usr/local/bin/hearth-ocr

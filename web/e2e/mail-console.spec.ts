@@ -32,7 +32,15 @@ async function domains(page: Page) {
   await page.getByRole('tablist', { name: 'Mailboxes' }).getByRole('tab', { name: 'Domains' }).click()
 }
 
-test('an admin opens the mail server console from Administration with no second sign-in', async ({ page, baseURL }, info) => {
+test('an admin opens the mail server console from Administration with no second sign-in', async ({ page, baseURL, browserName }, info) => {
+  // Playwright's WebKit driver, not Hearth: the console's /.hearth/enter
+  // answers 303 with Cross-Origin-Opener-Policy, WebKit swaps processes
+  // on that redirect, and the driver's bookkeeping of the swap throws a
+  // bare "Assertion error" half a second after the click (the trace: the
+  // 303, then the console's page never answered to the driver). Two plain
+  // servers do the same with no Hearth: webkit-coop-redirect.spec, which
+  // turns red when a Playwright upgrade mends it.
+  test.skip(browserName === 'webkit', 'Playwright\'s WebKit driver fails the process swap on the console\'s COOP redirect (webkit-coop-redirect.spec)')
   needs()
   await signIn(page, 'admin', adminPassword())
   await signedIn(page)

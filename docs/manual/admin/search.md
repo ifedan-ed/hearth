@@ -119,17 +119,18 @@ priority, a few a minute by day and faster at night, and never while the
 server is busy. The words are added to the index; the file itself is not
 changed.
 
-Who reads the pages for the index is `OCR_INDEX_MODEL`. By default it is
-Mistral OCR through your LiteLLM proxy (`mistral-ocr`, which the proxy's
-configuration must define). Give another LiteLLM model name to use
-another OCR model, or `local` to read with the helper above:
+What reads the pages is `OCR_PROVIDER`, one setting for all text
+recognition: the helper above (`local`, the default), Google Cloud
+Vision (`google-vision`, with `GOOGLE_VISION_API_KEY_FILE`), or Mistral
+OCR through your LiteLLM proxy (`mistral`, text only). For example:
 
 ```yaml
-OCR_INDEX_MODEL: local
+OCR_PROVIDER: google-vision
+GOOGLE_VISION_API_KEY_FILE: /run/hearth/google-vision-api-key
 ```
 
-Recognise text always uses the helper. See
-[Configuration](configuration.md#ocr_index_model).
+See [Configuration](configuration.md#ocr_provider) for what each one
+can do.
 
 > Note: Without `OCR_HELPER`, scans are not read and Recognise text is
 > not offered.

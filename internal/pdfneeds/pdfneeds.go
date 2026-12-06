@@ -158,10 +158,16 @@ func (s *Service) Get(ctx context.Context, u files.User, id int64) (PDFNeeds, er
 }
 
 // recognising marks v when the file's Recognise text is queued or
-// running (one index look-up); a failed look-up leaves the mark off
-// rather than failing the answer.
+// running (one index look-up; a failed look-up leaves the mark off
+// rather than failing the answer), and drops the unread pages when the
+// reader cannot place words.
 func (s *Service) recognising(ctx context.Context, id int64, v PDFNeeds) PDFNeeds {
 	v.Recognising, _ = s.jobs.Queued(ctx, kindOCR, ocrKey(id))
+	if !s.pdf.OCRPlaced() {
+		// Recognise text cannot place words here (Mistral OCR, or none):
+		// it would find no place, so Fill & Sign does not offer it.
+		v.Unread = nil
+	}
 	return v
 }
 

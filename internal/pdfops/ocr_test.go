@@ -35,7 +35,7 @@ func TestRecognisedTextReadsApart(t *testing.T) {
 		t.Skipf("the %s image is missing (scripts/pdftools/build.sh)", fidelity.ToolsImage)
 	}
 	ocr := ocrtest.Engine(t)
-	e, err := pdfengine.New(pdfengine.Config{Path: path, Limiter: jailtest.Program(t), ModelsDir: os.Getenv("TEST_PDF_MODELS"), Workers: 1,
+	e, err := pdfengine.New(pdfengine.Config{Path: path, Limiter: jailtest.Program(t), Workers: 1,
 		Timeout: 5 * time.Minute, MemoryMB: 4096, WorkDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)

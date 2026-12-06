@@ -13,7 +13,7 @@ package pdfops
 //
 // Settings (environment):
 //
-//	TEST_PDF_ENGINE, TEST_PDF_MODELS  the engine (pdf/bin), as for every PDF test
+//	TEST_PDF_ENGINE                  the engine (pdf/bin), as for every PDF test
 //	TEST_OCR_HELPER, TEST_OCR_MODELS  the recognition helper (ocr/bin), for Recognise text
 //	FIDELITY=full                     the whole corpus (default: the quick subset)
 //	FIDELITY_CORPUS=DIR               where downloaded corpus files are kept
@@ -94,7 +94,7 @@ func TestFidelity(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(runDir, "files"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e, err := pdfengine.New(pdfengine.Config{Path: path, Limiter: jailtest.Program(t), ModelsDir: os.Getenv("TEST_PDF_MODELS"), Workers: 1,
+	e, err := pdfengine.New(pdfengine.Config{Path: path, Limiter: jailtest.Program(t), Workers: 1,
 		Timeout: 5 * time.Minute, MemoryMB: 4096, WorkDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)

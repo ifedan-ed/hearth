@@ -16,4 +16,4 @@ out=pdf/bin
 . scripts/lib/pdf-engine-git.sh
 rm -rf "$out"
 /usr/local/bin/loadwait docker buildx build --build-context "$pdf_engine_context" --target pdfengine-out --output "type=local,dest=$out" .
-ls -l "$out" "$out/models"
+ls -l "$out"

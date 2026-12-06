@@ -304,6 +304,28 @@ test('notes: the formatting toolbar stays below the header on a long page', asyn
   expect(at.top, 'the toolbar sticks at the header\'s foot').toBeGreaterThanOrEqual(at.headBottom - 1)
   expect(at.top).toBeLessThan(at.headBottom + 2)
   expect(at.covered, 'something covers the toolbar').toBe(false)
+  // On a computer the section's page list and the notebooks stay in view
+  // beside the page however far it is read: they stick at the header's
+  // foot as the navigation does (the list scrolled away with the page
+  // before, leaving an empty column). On a phone the list and the page
+  // take turns, so the list is not beside it.
+  if (!isPhone(info)) {
+    const side = await page.evaluate(() => {
+      const head = document.querySelector('.topbar')!.getBoundingClientRect().bottom
+      const box = (s: string) => {
+        const r = document.querySelector(s)!.getBoundingClientRect()
+        // Seen: on screen below the header, and what is drawn at its
+        // middle is itself.
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        return { top: r.top, seen: r.top >= head - 1 && r.bottom <= innerHeight + 1 && !!hit?.closest(s) }
+      }
+      return { head, list: box('.notes-list'), row: box('.notes-pages li.active'), nav: box('.app-navigation') }
+    })
+    expect(side.list.top, 'the page list sticks at the header\'s foot').toBeGreaterThanOrEqual(side.head - 1)
+    expect(side.list.top).toBeLessThan(side.head + 2)
+    expect(side.row.seen, 'the open page\'s row in the list is in view').toBe(true)
+    expect(side.nav.seen, 'the notebooks are in view').toBe(true)
+  }
   // The screen as the person sees it, scrolled (a full-page picture of
   // the long page is not what this shows); then the toolbar takes a press.
   await page.screenshot({ path: `screenshots/${info.project.name}/notes-long-toolbar.png` })

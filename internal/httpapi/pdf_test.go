@@ -26,7 +26,7 @@ func pdfEnv(t *testing.T) *env {
 		t.Skip("TEST_PDF_ENGINE not set (scripts/build-pdf-engine.sh)")
 	}
 	return newEnv(t, func(c *config.Config) {
-		c.PDF = config.PDF{Engine: engine, Limiter: jailtest.Program(t), ModelsDir: os.Getenv("TEST_PDF_MODELS"), Workers: 2, Timeout: 2 * time.Minute,
+		c.PDF = config.PDF{Engine: engine, Limiter: jailtest.Program(t), Workers: 2, Timeout: 2 * time.Minute,
 			MemoryMB: 2048}
 		c.OCR = ocrConfig(t)
 	})
@@ -39,8 +39,7 @@ func ocrConfig(t *testing.T) config.OCR {
 	if helper == "" {
 		return config.OCR{}
 	}
-	return config.OCR{Helper: helper, ModelsDir: models, Limiter: jailtest.Program(t), Workers: 2, Threads: 2, Timeout: 3 * time.Minute, MemoryMB: 2048,
-		IndexModel: config.OCRLocal}
+	return config.OCR{Helper: helper, ModelsDir: models, Limiter: jailtest.Program(t), Workers: 2, Threads: 2, Timeout: 3 * time.Minute, MemoryMB: 2048}
 }
 
 // num reads a JSON number field as int64.

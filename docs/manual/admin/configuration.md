@@ -621,15 +621,6 @@ Default: empty (PDF tools off).
 
 The engine's path: `/usr/local/bin/hearth-pdf` in the image.
 
-### PDF_MODELS_DIR
-
-Default: empty.
-
-The engine's own text recognition models (`/usr/local/share/hearth-pdf/models`
-in the image). Nothing reads them any more: places to sign on scanned
-pages are found in the text that Recognise text adds. The setting will
-be removed with the models.
-
 ### PDF_FONTS_DIR
 
 Default: empty (Latin, Greek and Cyrillic only).
@@ -684,8 +675,8 @@ Reading scans and pictures ([Search and text recognition](search.md#enabling-tex
 Default: empty (no text recognition).
 
 The text recognition helper, `/usr/local/bin/hearth-ocr` in the image.
-It serves Recognise text in the PDF workspace and the search index's
-reading of scans and pictures.
+With `OCR_PROVIDER=local` (the default) it serves Recognise text in the
+PDF workspace and the search index's reading of scans and pictures.
 
 ### OCR_MODELS_DIR
 
@@ -701,25 +692,37 @@ Recognise text jobs at once, across the server. Recognise text runs as
 a background job; the search index's reading of scans has one slot of its
 own.
 
-### OCR_INDEX_MODEL
+### OCR_PROVIDER
 
-Default: `mistral-ocr`.
+Default: `local`. Allowed: `local`, `google-vision`, `mistral`.
 
-What the search index reads scanned PDFs and pictures with, for search
-and the Copilot: the name of an OCR model on your LiteLLM proxy (it is
-called through the proxy's `/v1/ocr`), or `local` for Hearth's own
-reader (`OCR_HELPER`). Mistral OCR is the default; a Mistral OCR model on
-Vertex AI is chosen by giving its LiteLLM model name.
+What reads the text of every scanned PDF page and picture: the search
+index's reading (search and the Copilot), Recognise text in the PDF
+workspace, and so the places to sign that Fill & Sign finds on scans.
 
-- Only the text is kept, so these models are enough here. Recognise text
-  and finding places to sign always use Hearth's own reader, which knows
-  where each word is.
-- If the model fails, the page's reading fails and Search's admin page
-  shows it. Hearth never switches to another reader by itself.
-- Set to a model without `LITELLM_URL`, Hearth refuses to start. Left at
-  its default without `LITELLM_URL`, scans are not read for the index.
-- Switching from a model back to `local` reads those pages again with
-  Hearth's reader over time, as it does pages read under load.
+- `local`: Hearth's own reader (`OCR_HELPER`), on your server. Without
+  `OCR_HELPER`, nothing is read.
+- `google-vision`: Google Cloud Vision (document text detection), called
+  directly at `vision.googleapis.com` with the key in
+  `GOOGLE_VISION_API_KEY_FILE`. Every word comes with its place, so
+  Recognise text and Fill & Sign work as with `local`. Scanned pages and
+  pictures are sent to Google.
+- `mistral`: Mistral OCR through your LiteLLM proxy (`LITELLM_URL`; the
+  proxy must define the model `mistral-ocr`). It returns text without the
+  places of the words: Recognise text adds each page's text as one block,
+  so the PDF can be searched but its text cannot be selected word by
+  word, and Fill & Sign finds no places on scans.
+
+Hearth never switches to another reader when the one set fails: the
+reading fails and says why. A provider missing its key or proxy stops
+Hearth at start, naming the setting.
+
+### GOOGLE_VISION_API_KEY_FILE
+
+Default: empty. Required with `OCR_PROVIDER=google-vision`.
+
+A file holding the Google Cloud Vision API key. The key is sent in a
+request header, never in an address or a log.
 
 ### OCR_THREADS
 

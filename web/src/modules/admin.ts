@@ -9,7 +9,7 @@ const sections = () => import('../screens/admin/Admin')
 const system = () => import('../screens/admin/System')
 
 export const admin: HearthModule = {
-  id: 'admin', name: 'Administration', icon: 'shield', route: '/admin', order: 95, kind: 'page',
+  id: 'admin', name: 'Administration', short: 'Admin', icon: 'shield', route: '/admin', order: 95, kind: 'page',
   // A group's admins see Administration too, with Invitations alone.
   visible: (u) => u.isAdmin || u.groupAdmin,
   screen: lazyNamed(() => import('../shell/Sections'), 'AdminScreen'),
