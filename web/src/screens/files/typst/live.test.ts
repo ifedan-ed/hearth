@@ -43,7 +43,7 @@ test('news of a version that comes during a pull is fetched, not dropped', async
   // The server's answers: the session, then each GET /updates held
   // until the test lets it go.
   const pulls: { after: number; answer: (u: unknown) => void }[] = []
-  api.mockImplementation((method: string, path: string) => {
+  api.mockImplementation((_m: string, path: string) => {
     if (path.endsWith('/join')) return Promise.resolve({ epoch, version: 0, text: start, editors: [] })
     if (path.includes('/updates')) {
       const after = Number(new URL(path, 'http://x').searchParams.get('after'))
