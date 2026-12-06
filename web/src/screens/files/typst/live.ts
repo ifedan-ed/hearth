@@ -62,7 +62,10 @@ export class Live {
   readonly clientId = crypto.randomUUID()
   private view: EditorView | null = null
   private sending = false
-  private pulling = false
+  // The pull under way, and whether news of a newer version came while it
+  // ran (see pull).
+  private pulling: Promise<void> | null = null
+  private pullAgain = false
   private offs: (() => void)[] = []
   private beat: ReturnType<typeof setInterval> | null = null
   private presenceTimer: ReturnType<typeof setTimeout> | null = null
@@ -159,11 +162,36 @@ export class Live {
     if (this.view && sendableUpdates(this.view.state).length) void this.push()
   }
 
-  // pull fetches and applies the changes after the synced version.
-  async pull(): Promise<void> {
+  // pull fetches and applies the changes after the synced version. One
+  // request at a time; a call while one runs is never dropped: the
+  // running one goes again when it ends (its answer may predate the
+  // change that prompted the call) and the caller waits for both. A
+  // dropped call lost the last keystrokes of a co-editor until the next
+  // change: the "typst.live" news of them came while the editor was
+  // still applying its previous pull (WebKit, typing in two windows at
+  // once), and nothing asked again.
+  pull(): Promise<void> {
+    if (this.pulling) {
+      this.pullAgain = true
+      return this.pulling
+    }
+    if (!this.view) return Promise.resolve()
+    this.pulling = (async () => {
+      try {
+        do {
+          this.pullAgain = false
+          await this.pullOnce()
+        } while (this.pullAgain && this.view)
+      } finally {
+        this.pulling = null
+      }
+    })()
+    return this.pulling
+  }
+
+  private async pullOnce(): Promise<void> {
     const view = this.view
-    if (!view || this.pulling) return
-    this.pulling = true
+    if (!view) return
     try {
       const after = getSyncedVersion(view.state)
       const r = await api<{ updates: Update[] }>('GET', `${base(this.file)}/updates?epoch=${encodeURIComponent(this.epoch)}&after=${after}`)
@@ -178,12 +206,11 @@ export class Live {
       if (this.history.length > 500) this.history.splice(0, this.history.length - 500)
       this.view.dispatch(receiveUpdates(this.view.state, ups))
       this.paint()
-      if (r.updates.length >= 5000) void Promise.resolve().then(() => this.pull())
+      // A page of the server's limit: there is more.
+      if (r.updates.length >= 5000) this.pullAgain = true
     } catch (e) {
       if (e instanceof ApiError && e.code === 'live_epoch') await this.rejoin()
       else this.hooks.state('offline')
-    } finally {
-      this.pulling = false
     }
   }
 
