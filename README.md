@@ -3907,6 +3907,11 @@ starts.
 - The image is the Hearth Mail build named in scripts/mail-image
   (`hearth-mail:<a Hearth Mail commit>`). That file is the one place that
   names it; change it when Hearth Mail's main moves.
+- Hearth's address as the server sees it (the Docker bridge's gateway)
+  is an allowed address there (`x:AllowedIp`), as Hearth's container is
+  on a live server, so Hearth's retries for mailboxes removed on the
+  server never block it. Each account's sign-in waits still apply. A
+  Hearth Mail build that refuses it stops the script.
 - The server keeps everything in a throwaway PostgreSQL 16 started beside
   it (data in memory, removed with the server), the store Hearth Mail
   supports. Starting, setting up and filling it takes about 7 seconds
