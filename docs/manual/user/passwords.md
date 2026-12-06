@@ -66,7 +66,10 @@ Each field has a copy button. Passwords and hidden fields stay as dots
 until you show them.
 
 Copied values are cleared from the clipboard after the time set in
-Passwords settings > Clear copied values.
+Passwords settings > Clear copied values. If you are in another window
+then (or use Safari, which lets a page change the clipboard only when you
+press something on it), the value is cleared as soon as you come back to
+Hearth or press anything on the page.
 
 ## Attaching a file to an item
 

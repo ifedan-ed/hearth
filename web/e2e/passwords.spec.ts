@@ -828,6 +828,11 @@ test('auto-lock and the clipboard cleared', async ({ page, context }, info) => {
   await page.getByRole('button', { name: 'Copy password', exact: true }).click()
   await expect.poll(() => clipboard(page)).toBe('Timer-Fake-Pa55')
   await page.waitForTimeout(11_000)
+  // Emptied at the chosen time, or, where the browser refuses a write
+  // nobody pressed for (Safari always; Chromium when the person is in
+  // another window), at the next press on the page: never left in the
+  // clipboard.
+  await page.getByRole('heading', { name: 'Fake timer' }).click()
   await expect.poll(() => clipboard(page)).toBe('')
   // A minute without use locks the vault.
   await expect(page.getByRole('heading', { name: 'Passwords is locked' })).toBeVisible({ timeout: 70_000 })
