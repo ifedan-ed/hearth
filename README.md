@@ -4711,10 +4711,7 @@ helm install hearth deploy/kubernetes/hearth -f my-values.yaml
   (PaddlePaddle Authors, Apache-2.0) through
   [oar-ocr](https://github.com/greatv/oar-ocr) (Apache-2.0) on
   [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT); the
-  image carries their licences (ocr/LICENSE-MODELS, ocr/NOTICE). The
-  detection of places to sign or fill reads scanned pages with the ocrs
-  models by Robert Knight, trained on HierText
-  ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)).
+  image carries their licences (ocr/LICENSE-MODELS, ocr/NOTICE).
 - OneNote's files are read by [onenote.rs](https://github.com/msiemens/onenote.rs)
   by Markus Siemens (MPL-2.0), unchanged, inside onenote/ (onenote/NOTICE).
 - Passphrases use the EFF's long word list (Electronic Frontier Foundation,

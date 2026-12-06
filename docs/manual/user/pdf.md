@@ -277,7 +277,8 @@ Recognition runs in the background: the button shows Recognising… and
 you can leave the page. When it is done you get a notification saying
 how many words were read on how many pages, and the PDF has a new
 version with the text. A page that is still open shows it at once.
-Columns are read in order. Recognition works for English.
+Columns are read in order. The built-in reader reads English; Google
+Cloud Vision and Mistral OCR read other languages too.
 
 > Note: Your administrator chooses what reads the text. With some
 > readers (Mistral OCR) the words have no exact places: each page's text

@@ -118,6 +118,14 @@ export EXTERNAL_OWN_ALLOW_PRIVATE=true
 # OAuth client is named for its issuer.
 if [ -n "${MAIL_TEST_JMAP_URL:-}" ]; then
   export MAIL_ALLOW_PRIVATE_SERVERS=true
+  # The mail server's own log (its first container), kept beside the
+  # screenshots, which the test machines bring back: when the server
+  # stops answering mid-run, the reason is there (a ban, an error),
+  # after its container is gone. The follower ends with the container.
+  if [ -n "${MAIL_TEST_CONTAINER:-}" ]; then
+    mkdir -p web/screenshots
+    (docker logs -f "${MAIL_TEST_CONTAINER%% *}" > web/screenshots/mail-server.log 2>&1 &)
+  fi
   # Group mailboxes shown in Mail (web/e2e/mail-groups.spec.ts); a person
   # who is in no group sees no difference.
   export MAIL_GROUP_MAILBOXES=${MAIL_GROUP_MAILBOXES:-true}

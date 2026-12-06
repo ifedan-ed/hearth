@@ -31,6 +31,9 @@ config:
   PDF_TSA_URL: http://timestamp.digicert.com
   OCR_HELPER: /usr/local/bin/hearth-ocr
   OCR_MODELS_DIR: /usr/local/share/hearth-ocr/models
+  # Scans and pictures read by Cloud Vision (its key under files below);
+  # the default, local, reads with the helper above.
+  OCR_PROVIDER: google-vision
   IMAGE_ENGINE: /usr/local/bin/hearth-image
   TYPST_ENGINE: /usr/local/bin/typst
   TYPST_FONTS: /usr/local/share/typst/fonts
@@ -116,6 +119,7 @@ secrets:
     MAIL_MICROSOFT_CLIENT_SECRET_FILE: {key: microsoft-client-secret}
     VAULTWARDEN_ADMIN_TOKEN_FILE: {key: vaultwarden-admin-token}
     NCBI_API_KEY_FILE: {key: ncbi-api-key}
+    GOOGLE_VISION_API_KEY_FILE: {key: google-vision-api-key}
     # Kept in Secrets of their own.
     PUSH_APNS_KEY_FILE: {secret: hearth-push, key: apns-key.p8}
     PUSH_FCM_SERVICE_ACCOUNT_FILE: {secret: hearth-push, key: fcm-service-account.json}
