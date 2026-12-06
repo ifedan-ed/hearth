@@ -21,9 +21,14 @@ type Field = { name: string; type: string; page: number; rect: [number, number, 
 // measure compares each field's element with its rectangle on page 1, in
 // CSS pixels; answers the largest error and the fields not found.
 // pdf.js may be drawing the page again for a moment (after a zoom): that
-// moment is waited out.
+// moment is waited out. While it draws, the page carries the class
+// "loading" (data-loaded may still say "true" from the last draw) and its
+// form layer is hidden, so every field measures as a 0 x 0 box at the
+// corner; on a slow runner (GitHub's WebKit lane) the 800 ms after a zoom
+// were not always enough, and all fields read as missing (the failed
+// run's trace has exactly that page at the measurement).
 async function measure(page: Page, fields: Field[]) {
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 40; i++) {
     const m = await measureOnce(page, fields)
     if (m) return m
     await page.waitForTimeout(250)
@@ -34,7 +39,8 @@ async function measure(page: Page, fields: Field[]) {
 async function measureOnce(page: Page, fields: Field[]) {
   return page.evaluate((fields) => {
     const div = document.querySelector('.page[data-page-number="1"]') as HTMLElement | null
-    if (!div || !div.querySelector('.annotationLayer section')) return null
+    const layer = div?.querySelector<HTMLElement>('.annotationLayer')
+    if (!div || div.dataset.loaded !== 'true' || div.classList.contains('loading') || !layer || layer.hidden || !layer.querySelector('section')) return null
     const pr = div.getBoundingClientRect()
     const k = div.clientWidth / 612 // the W-9 is 612 points wide
     const left = pr.left + div.clientLeft, top = pr.top + div.clientTop
