@@ -449,6 +449,25 @@ elsewhere.
 
 Select a list to change its Name, Aliases and Recipients.
 
+### Setting the sending limits
+
+The Limits tab is the one place to change how much the mail server lets
+people send:
+
+- Recipients a day: how many recipients one mailbox may send to in a day.
+- Recipients per message.
+- Largest attachment (MB): the most attachments one message may carry.
+  It can't be set below `MAIL_LINK_THRESHOLD_MB`, the size above which
+  Hearth sends files as links.
+- Messages per SMTP connection.
+
+1. Open the Limits tab. The values are read from the mail server; one it
+   does not give shows as Unavailable.
+2. Change the values and select Save. If you last confirmed your password
+   a while ago, Hearth asks for it first.
+
+The new limits apply at once. A field left Unavailable is not changed.
+
 ### Opening the mail server's own console
 
 1. Open the Domains tab.

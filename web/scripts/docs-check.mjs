@@ -10,8 +10,8 @@
 //    so does the heading its #anchor names.
 // 3. Every picture a page shows exists in docs/manual/images, and every
 //    file there is shown by some page.
-// 4. Every page is listed in its part's index.md, and every listed page
-//    exists.
+// 4. Every part has its index.md (the introduction); every page is
+//    listed in its part's pages.txt, and every listed page exists.
 // 5. The voice: no bold, and none of the words the manual's style rules
 //    out (docs/manual/README.md).
 //
@@ -113,12 +113,13 @@ function checkPages() {
   const anchors = new Map()
   const all = []
   for (const part of manual) {
-    if (part.index.md === null) fail(`${part.id}/index.md`, 'is missing (it lists the pages in order)')
+    if (part.index.md === null) fail(`${part.id}/index.md`, 'is missing (the guide\'s introduction)')
+    if (!existsSync(join(manualRoot, part.id, 'pages.txt'))) fail(`${part.id}/pages.txt`, 'is missing (it lists the pages in order)')
     const listed = new Set(part.pages.map((p) => p.slug))
-    for (const p of part.pages) if (p.md === null) fail(`${part.id}/index.md`, `lists ${p.slug}.md, which does not exist`)
+    for (const p of part.pages) if (p.md === null) fail(`${part.id}/pages.txt`, `lists ${p.slug}.md, which does not exist`)
     for (const f of readdirSync(join(manualRoot, part.id)).filter((f) => f.endsWith('.md'))) {
       const name = f.slice(0, -3)
-      if (name !== 'index' && !listed.has(name)) fail(`${part.id}/${f}`, `is not listed in ${part.id}/index.md`)
+      if (name !== 'index' && !listed.has(name)) fail(`${part.id}/${f}`, `is not listed in ${part.id}/pages.txt`)
     }
     for (const p of [part.index, ...part.pages]) {
       if (p.md === null) continue

@@ -1,0 +1,28 @@
+# The administration guide's pages, in reading order: one file name (without
+# .md) per line. Help, the docs site and the docs check take the order
+# from here; a page not listed is in none of them.
+install
+configuration
+users
+signin
+security-policies
+mailboxes
+storage
+encryption
+backups
+audit
+retention
+office
+typst
+signing
+calls
+virus-scan
+search
+copilot
+comments
+passwords
+monitoring
+apps
+upgrades
+troubleshooting
+regulated-use

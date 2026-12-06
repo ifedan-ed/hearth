@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { api, isPhone, makeUser, nav, openApp, password, shot, signIn, signedIn, signOut, unique, watchPolicy, watchPopupPolicy, placeShare } from './helpers'
+import { loadNotebooks } from './notesgen'
 
 const sample = (name: string) => fileURLToPath(new URL(`../../internal/notes/importer/testdata/${name}`, import.meta.url))
 
@@ -266,6 +267,101 @@ test('notes: a shared notebook opens in Notes from its notice', async ({ page, b
   await opened()
   await page.goto(manualLink)
   await opened()
+  expect(policy).toEqual([])
+})
+
+// A long page scrolls the document (the frame grows with it, at every
+// width) while the header stays at the top: the formatting toolbar sticks
+// just below the header, whole and clickable, however far down the page
+// is read. It stuck at the very top before, under the header.
+test('notes: the formatting toolbar stays below the header on a long page', async ({ page, baseURL }, info) => {
+  test.setTimeout(120_000)
+  const policy = watchPolicy(page)
+  const who = unique(info, 'ntb')
+  await makeUser(baseURL!, who, { displayName: 'Tia Toolbar' })
+  const loaded = loadNotebooks(baseURL!, who, 'long', ['-long', '300'])
+  const a = await api(baseURL!, who, password)
+  const sec = loaded.notebooks['Long pages'].sections.General
+  const { pages } = await a.call('GET', `/notes/sections/${sec}/pages`) as { pages: { id: string; title: string }[] }
+  await a.dispose()
+  await signIn(page, who, password)
+  await signedIn(page)
+  await page.goto(`/notes/p/${pages.find((p) => p.title === 'Long 300 blocks')!.id}`)
+  await expect(page.getByLabel('Page title')).toHaveValue('Long 300 blocks')
+  const bar = page.getByRole('toolbar', { name: 'Formatting' })
+  await expect(bar).toBeVisible()
+  // Far down the page (the document scrolls; a wheel is not there on
+  // Safari's phone engine).
+  await page.evaluate(() => scrollBy(0, 4000))
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(3000)
+  const at = await page.evaluate(() => {
+    const head = document.querySelector('.topbar')!.getBoundingClientRect()
+    const tb = document.querySelector('.note-toolbar')!.getBoundingClientRect()
+    // What is drawn at the toolbar's middle: the toolbar, not the header.
+    const hit = document.elementFromPoint(tb.left + tb.width / 2, tb.top + tb.height / 2)
+    return { headBottom: head.bottom, top: tb.top, covered: !hit?.closest('.note-toolbar') }
+  })
+  expect(at.top, 'the toolbar sticks at the header\'s foot').toBeGreaterThanOrEqual(at.headBottom - 1)
+  expect(at.top).toBeLessThan(at.headBottom + 2)
+  expect(at.covered, 'something covers the toolbar').toBe(false)
+  // The screen as the person sees it, scrolled (a full-page picture of
+  // the long page is not what this shows); then the toolbar takes a press.
+  await page.screenshot({ path: `screenshots/${info.project.name}/notes-long-toolbar.png` })
+  await bar.getByRole('button', { name: 'Bold' }).click()
+  expect(policy).toEqual([])
+})
+
+// Two loads of the open page overlap when another page is clicked while
+// the open one is being loaded again (co-editing asks for a reload when
+// the server has folded its updates into a newer state, collab.ts; a long
+// page's answer takes a while): the page clicked last stays, whichever
+// answer lands last. Before the fix the earlier page's late answer put it
+// back on screen under the later page's address, where typing edits it
+// (notes-speed's 5,000-block page in WebKit, 2026-12-05).
+test('notes: a page clicked while the open one reloads stays open', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  const who = unique(info, 'nlt')
+  await makeUser(baseURL!, who, { displayName: 'Lou Late' })
+  const a = await api(baseURL!, who, password)
+  const nb = await a.call('POST', '/notes/notebooks', { name: 'Rounds' })
+  const sec = nb.sections[0].id as number
+  const slow = await a.call('POST', `/notes/sections/${sec}/pages`, { title: 'Slow page' })
+  const next = await a.call('POST', `/notes/sections/${sec}/pages`, { title: 'Quick page' })
+  await a.dispose()
+
+  // The slow page's first load passes; co-editing's first catch-up is
+  // answered 409 (as when the state was folded meanwhile), so the page
+  // is loaded again, and that second load is held back until the quick
+  // page is open.
+  let release = () => {}
+  const held = new Promise<void>((ok) => { release = ok })
+  let loads = 0
+  await page.route(`**/api/v1/notes/pages/${slow.id}`, async (r) => {
+    if (r.request().method() !== 'GET' || ++loads === 1) return r.continue()
+    await held
+    await r.continue().catch(() => {})
+  })
+  await page.route(new RegExp(`/api/v1/notes/pages/${slow.id}/updates\\?after=`), (r) => r.fulfill({
+    status: 409, contentType: 'application/problem+json', body: JSON.stringify({ status: 409, title: 'Conflict' }),
+  }), { times: 1 })
+  await signIn(page, who, password)
+  await signedIn(page)
+  await page.goto(`/notes/p/${slow.id}`)
+  await expect(page.getByLabel('Page title')).toHaveValue('Slow page')
+  await expect.poll(() => loads).toBe(2)
+  // On a phone the list and the page take turns: back to the list.
+  if (isPhone(info)) await page.getByRole('button', { name: 'Back to the pages' }).click()
+  await page.getByRole('region', { name: 'Pages' }).getByRole('link', { name: /Quick page/ }).click()
+  await expect(page).toHaveURL(new RegExp(`/notes/p/${next.id}$`))
+  await expect(page.getByLabel('Page title')).toHaveValue('Quick page')
+  const landed = page.waitForResponse((r) => r.url().endsWith(`/api/v1/notes/pages/${slow.id}`) && r.request().method() === 'GET')
+  release()
+  // The slow answer has landed and, two frames on, changed nothing.
+  await landed
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  await expect(page.getByLabel('Page title')).toHaveValue('Quick page')
+  await expect(page).toHaveURL(new RegExp(`/notes/p/${next.id}$`))
+  await shot(page, info, 'notes-late-load')
   expect(policy).toEqual([])
 })
 

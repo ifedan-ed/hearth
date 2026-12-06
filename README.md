@@ -663,6 +663,12 @@ mailbox.
   mail server's own console opens
   from a button there with the admin's Hearth sign-in and no second one
   ("Hearth Mail's admin console", below).
+- Mail limits in one place (Administration, Mailboxes, Limits): recipients
+  a mailbox may send to in a day, recipients per message, the largest
+  attachment (MB) and messages per SMTP connection, read from and saved
+  to Hearth Mail. A value the server does not give shows as unavailable.
+  The largest attachment can't be set below MAIL_LINK_THRESHOLD_MB, so
+  every file small enough to go attached can be sent.
 - A mail policy, for everyone or per group (Administration, Security;
   the strictest wins): organisation mail only, or only mailboxes on
   allowed domains, beside the person's own. The server refuses a mailbox
@@ -3726,7 +3732,10 @@ npm run docs:check (in web/)     the manual against the code: every setting in i
                                  in the configuration reference with its default and nothing
                                  more, links and anchors between pages, every picture shown and
                                  present, the voice (no bold); part of npm run lint and CI
-npm run docs:site (in web/)      the manual as a static site (.work/docs-site, or a folder given)
+npm run docs:site (in web/)      the manual as a static site (.work/docs-site, or a folder given):
+                                 a contents column with search, breadcrumbs, a drawer on phones;
+                                 its stylesheet and script in web/scripts/docs-site/; checked by
+                                 e2e/docs-site.spec.ts
 DESIGN_SHOTS=docs npx playwright test docs-shots --project=desktop
                                  the manual's screenshots from sample data (screenshots/docs);
                                  node scripts/docs-images.mjs copies them to docs/manual/images
