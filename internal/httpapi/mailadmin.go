@@ -119,6 +119,12 @@ type mailNewListInput struct {
 
 type mailListOutput struct{ Body mailadmin.HostedList }
 
+type mailLimitsOutput struct{ Body mailadmin.MailLimits }
+
+// The ranges are checked by mailadmin (checkLimits), whose refusals name
+// the field in plain words.
+type mailLimitsInput struct{ Body mailadmin.MailLimitsChange }
+
 type mailListChangeInput struct {
 	ID   string `path:"id" maxLength:"64"`
 	Body mailadmin.HostedListChange
@@ -258,5 +264,16 @@ func (s *Server) registerMailAdmin() {
 	register(s, op("admin-mail-list-remove", http.MethodDelete, "/admin/mail/lists/{id}", "Delete a mailing list"), AdminFresh,
 		func(ctx context.Context, in *mailDomainPath) (*empty, error) {
 			return &empty{}, m.DeleteList(ctx, actor(principal(ctx)), in.ID)
+		})
+
+	// Limits: what the mail server lets people send, kept on the server.
+	register(s, op("admin-mail-limits", http.MethodGet, "/admin/mail/limits", "Hearth Mail's sending limits"), Admin,
+		func(ctx context.Context, _ *empty) (*mailLimitsOutput, error) {
+			l, err := m.Limits(ctx)
+			return &mailLimitsOutput{Body: l}, err
+		})
+	register(s, op("admin-mail-limits-set", http.MethodPut, "/admin/mail/limits", "Change Hearth Mail's sending limits"), AdminFresh,
+		func(ctx context.Context, in *mailLimitsInput) (*empty, error) {
+			return &empty{}, m.SetLimits(ctx, actor(principal(ctx)), in.Body)
 		})
 }

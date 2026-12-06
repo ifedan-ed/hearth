@@ -93,8 +93,9 @@ export class NoteSync {
         this.mark(u.seq)
       }
     } catch (e) {
-      // Folded into a newer state than ours, or started again: reload.
-      if (e instanceof ApiError && e.status === 409) this.hooks.reload()
+      // Folded into a newer state than ours, or started again: reload,
+      // unless the page was left meanwhile (its reload is not wanted).
+      if (e instanceof ApiError && e.status === 409 && !this.closed) this.hooks.reload()
     }
   }
 
@@ -107,7 +108,7 @@ export class NoteSync {
       this.mark(r.seq)
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        this.hooks.reload()
+        if (!this.closed) this.hooks.reload()
         return
       }
       // Kept for the next try (a dropped connection).

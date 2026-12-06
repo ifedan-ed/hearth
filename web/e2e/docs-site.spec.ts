@@ -63,6 +63,20 @@ test('the front page introduces the guides; the column lists the pages once', as
   await shot(page, 'front')
 })
 
+test("a guide's page is its introduction; its pages are in the column only", async ({ page }) => {
+  for (const [part, title, words] of [['user', 'User guide', 'This guide explains how to use Hearth'], ['admin', 'Administration guide', 'This guide is for the people who install and run Hearth']] as const) {
+    await page.goto(url(`${part}/index.html`))
+    await expect(page.locator('article h1')).toHaveText(title)
+    await expect(page.locator('article')).toContainText(words)
+    // No list of the guide's pages in the body (pages.txt orders the column).
+    await expect(page.locator('article a')).toHaveCount(0)
+    await expect(page.locator('article ol, article ul')).toHaveCount(0)
+    await expect(page.locator(`#toc .cap a[href$="${part}/index.html"]`)).toHaveAttribute('aria-current', 'page')
+    if (phone(page)) await noSideways(page)
+    await shot(page, `${part}-index`)
+  }
+})
+
 test('a deep page: breadcrumb, its sections in the column, previous and next', async ({ page }) => {
   await page.goto(url('admin/configuration.html'))
   await expect(page.locator('.crumbs li')).toHaveText(['Home', 'Administration guide', 'Configuration reference'])

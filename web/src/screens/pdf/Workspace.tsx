@@ -304,7 +304,10 @@ export default function Workspace({ path }: ScreenProps) {
       if (n.link !== `/pdf/${id}`) return
       setRecognising(false)
       setOcrNote(n.subject ?? '')
-      keepView()
+      // The new version comes back at the zoom and scroll it was left at
+      // (the current keepView: this handler outlives the render that
+      // made it, whose surface may not have been made yet).
+      keepViewNow.current()
       void load()
     })
     const offCatch = onCatchUp(() => { if (recognisingNow.current) void load() })
@@ -312,6 +315,8 @@ export default function Workspace({ path }: ScreenProps) {
   }, [id, load])
   const recognisingNow = useRef(false)
   recognisingNow.current = recognising
+  const keepViewNow = useRef(keepView)
+  keepViewNow.current = keepView
   // recognise queues Recognise text for the version on screen; a signed
   // PDF asks first, as an edit does (questions).
   const recognise = async (force: boolean, agreed: Agreed = {}): Promise<void> => {

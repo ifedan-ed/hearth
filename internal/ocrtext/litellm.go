@@ -54,6 +54,9 @@ var cloudDirect = map[string]string{"image/png": "png", "image/jpeg": "jpg"}
 // pictures cut out of it ("![img-0.jpeg](img-0.jpeg)"): no words to find.
 var imageMarks = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
 
+// blankRuns are the empty lines a dropped reference leaves: one is kept.
+var blankRuns = regexp.MustCompile(`\n\s*\n(\s*\n)+`)
+
 // read sends one picture and answers its text.
 func (c *litellmOCR) read(ctx context.Context, data []byte, ext string) (string, error) {
 	mime := "image/png"
@@ -98,7 +101,7 @@ func (c *litellmOCR) read(ctx context.Context, data []byte, ext string) (string,
 	}
 	parts := make([]string, 0, len(out.Pages))
 	for _, p := range out.Pages {
-		if t := strings.TrimSpace(imageMarks.ReplaceAllString(p.Markdown, "")); t != "" {
+		if t := strings.TrimSpace(blankRuns.ReplaceAllString(imageMarks.ReplaceAllString(p.Markdown, ""), "\n\n")); t != "" {
 			parts = append(parts, t)
 		}
 	}
