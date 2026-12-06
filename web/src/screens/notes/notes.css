@@ -156,5 +156,16 @@
   .note-toolbar { flex-wrap: nowrap; overflow-x: auto; }
   .note-tool-group { flex: none; }
 }
-@media (min-width: 1024px) { .note-back, .note-navtoggle { display: none; } }
+@media (min-width: 1024px) {
+  .note-back, .note-navtoggle { display: none; }
+  /* The section's pages stay beside the page as the navigation does
+     (styles.css, .app-navigation): a long page scrolls the document (the
+     frame grows with it, which the toolbar's sticking and the page's
+     speed work rely on), and the list scrolled away with it, leaving an
+     empty column. Stuck at the header's foot, a window high, with
+     .notes-pages scrolling inside it; flex-start so the row does not
+     stretch it to the page's height. Phones are untouched: there the
+     list and the page take turns. */
+  .notes-list { position: sticky; top: var(--bar); height: var(--frame-h); align-self: flex-start; }
+}
 .note-body p.is-editor-empty:has(.dictate-interim)::before { content: none; }

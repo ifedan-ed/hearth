@@ -398,6 +398,8 @@ test('sign in to a mailbox with the mail server\'s own page', async ({ page, bas
   // asserts), whatever the test waits on. The mailbox is added by then:
   // the traces show the callback's 302 to /mail?account=N (2026-12-05,
   // desktop-webkit and iphone-webkit, Hearth Mail and Inbuxa alike).
+  // webkit-coop-redirect.spec reproduces the driver fault with no Hearth
+  // and turns red when a Playwright upgrade mends it.
   test.skip(browserName === 'webkit', 'Playwright\'s WebKit driver fails the cross-origin process swap back to Hearth')
   const [, , three] = boxes()
   needMail(!process.env.MAIL_TEST_OAUTH_CLIENT, 'no OAuth client on the test server')
