@@ -62,20 +62,8 @@ func TestSpacePublicHome(t *testing.T) {
 	must(t, w.owner.do("POST", fmt.Sprintf("%s/pages/%d/publish", b, num(t, np.body, "id")), map[string]any{}), 200)
 	newsSlug := np.body["slug"].(string)
 
-	// What may be included: the space's own libraries, the home's tables
-	// (not Members, which the home does not show).
-	parts := must(t, w.owner.do("GET", b+"/public-link-parts", nil), 200)
-	if !strings.Contains(string(parts.raw), `"Events"`) || !strings.Contains(string(parts.raw), `"To do"`) ||
-		strings.Contains(string(parts.raw), "Members") || strings.Contains(string(parts.raw), "Board only") {
-		t.Errorf("parts: %s", parts.raw)
-	}
-	must(t, w.stranger.do("GET", b+"/public-link-parts", nil), 404)
-
 	// The dialog's default: news, no files, no tables.
 	sl := must(t, w.owner.do("POST", b+"/public-links", map[string]any{"kind": "space"}), 201)
-	if inc := obj(sl.body["include"]); inc["news"] != true || inc["files"] != nil || len(inc["lists"].([]any)) != 0 {
-		t.Errorf("default include: %s", sl.raw)
-	}
 	path := sl.body["path"].(string)
 	link := int64(sl.body["id"].(float64))
 	anon := newVisitor(t, w.e)
@@ -97,6 +85,19 @@ func TestSpacePublicHome(t *testing.T) {
 		if s, _, _ := anon.get(path + p); s != 404 {
 			t.Errorf("%s answers %d without files", p, s)
 		}
+	}
+
+	// What may be included: the space's own libraries, the home's tables
+	// (not Members, which the home does not show).
+	parts := must(t, w.owner.do("GET", b+"/public-link-parts", nil), 200)
+	if !strings.Contains(string(parts.raw), `"Events"`) || !strings.Contains(string(parts.raw), `"To do"`) ||
+		strings.Contains(string(parts.raw), "Members") || strings.Contains(string(parts.raw), "Board only") {
+		t.Errorf("parts: %s", parts.raw)
+	}
+	must(t, w.stranger.do("GET", b+"/public-link-parts", nil), 404)
+
+	if inc, _ := sl.body["include"].(map[string]any); inc == nil || inc["news"] != true || inc["files"] != nil || len(inc["lists"].([]any)) != 0 {
+		t.Errorf("default include: %s", sl.raw)
 	}
 
 	// Who may choose, and what: the space's managers; the home's tables,

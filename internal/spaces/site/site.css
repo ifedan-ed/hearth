@@ -91,7 +91,7 @@ article.wide { max-width: none; }
 .blk > hr { margin: 4px 0; }
 .blk-title { font-size: 1.125rem; line-height: 1.3; margin: 0 0 10px; }
 .blk .links ul { padding: 0; list-style: none; }
-.blk .links a { display: flex; align-items: center; min-height: 40px; padding: 4px 8px; border-radius: 6px; overflow-wrap: anywhere; }
+.blk .links a { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; min-height: 40px; padding: 4px 8px; border-radius: 6px; overflow-wrap: anywhere; }
 .blk .links a:hover { background: var(--surface-2); }
 .news-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 .news-card { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden;
@@ -104,11 +104,13 @@ article.wide { max-width: none; }
 .news-meta { color: var(--muted); font-size: 0.8125rem; }
 .blk-rows { list-style: none; margin: 0; padding: 0; }
 .blk-rows li { display: flex; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--border); font-size: 0.9375rem; }
-.blk-rows li > a, .blk-rows li > .row-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; }
-.row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.blk-rows li > a, .blk-rows li > .row-name { color: var(--text); text-decoration: none; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.row-name, .row-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.blk-rows li > a:hover .row-name { text-decoration: underline; }
+.blk .md h2 { font-size: 1.125rem; margin: 0 0 8px; }
 .blk-rows .muted { font-size: 0.8125rem; white-space: nowrap; }
 .ri { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
-.blk-more { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; font-size: 0.9375rem; }
+.blk-more { text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; font-size: 0.9375rem; }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 0.875rem; color: var(--muted); }
 .crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
 
