@@ -222,8 +222,19 @@ export default function Workspace({ path }: ScreenProps) {
     // The pages' room changes without the window's (a bar above them
     // comes or goes: Fill & Sign's after Recognise text): pdf.js draws
     // what is in view only on a scroll, so it is told. Without this a
-    // phone showed a new version's first page blank.
-    const room = new ResizeObserver(() => { if (s.viewer.pdfDocument) s.viewer.update() })
+    // phone showed a new version's first page blank. Only a change of
+    // height counts: a zoom brings or takes away the scroll bar, which
+    // changes the width, and an update then made pdf.js draw the pages
+    // at the new scale again while the form layer was being placed.
+    let roomHeight = -1
+    const room = new ResizeObserver((entries) => {
+      const h = entries[entries.length - 1].contentRect.height
+      if (h === roomHeight) return
+      const first = roomHeight < 0
+      roomHeight = h
+      // The first report is the size the viewer was made at: nothing moved.
+      if (!first && s.viewer.pdfDocument) s.viewer.update()
+    })
     room.observe(box.current)
     setSurface(s)
     return () => { removeEventListener('resize', resized); room.disconnect(); s.destroy() }
