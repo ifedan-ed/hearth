@@ -643,5 +643,8 @@ func (s *Service) DeleteMailbox(ctx context.Context, actor audit.Actor, id strin
 	if err := c.Call(ctx, "x:Account/set", map[string]any{"destroy": []string{id}}, nil); err != nil {
 		return s.refusal(ctx, err)
 	}
+	if s.d.MailboxRemoved != nil {
+		s.d.MailboxRemoved(ctx, a.Address)
+	}
 	return s.record(ctx, actor, "mailbox.remove", a.Address, nil)
 }
