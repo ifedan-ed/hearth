@@ -219,8 +219,14 @@ export default function Workspace({ path }: ScreenProps) {
     })
     const resized = () => setTick((t) => t + 1)
     addEventListener('resize', resized)
+    // The pages' room changes without the window's (a bar above them
+    // comes or goes: Fill & Sign's after Recognise text): pdf.js draws
+    // what is in view only on a scroll, so it is told. Without this a
+    // phone showed a new version's first page blank.
+    const room = new ResizeObserver(() => { if (s.viewer.pdfDocument) s.viewer.update() })
+    room.observe(box.current)
     setSurface(s)
-    return () => { removeEventListener('resize', resized); s.destroy() }
+    return () => { removeEventListener('resize', resized); room.disconnect(); s.destroy() }
   }, [])
 
   const load = useCallback(async () => {

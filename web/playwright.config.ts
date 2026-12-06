@@ -103,12 +103,14 @@ export default defineConfig({
     // Office's add-in panels closing, with the microphone let go, in
     // Safari's engine and Firefox too (office-addins-close.spec).
     { name: 'ipad-webkit', testMatch: /(reader-speed|drop|notes-ink)\.spec\.ts/, use: { ...devices['iPad Pro 11'] } },
-    { name: 'desktop-webkit', testMatch: /(pdf-textedit(-draw)?|pdf-book|signin-designs|office-addins-close|signing-mails)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+    // (E2E_WEBKIT's desktop-webkit below takes its place, as a project of
+    // the same name: both ran each of these specs twice.)
+    ...(process.env.E2E_WEBKIT ? [] : [
+      { name: 'desktop-webkit', testMatch: /(pdf-textedit(-draw)?|pdf-book|signin-designs|office-addins-close|signing-mails)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+    ]),
     // The PDF Edit mode's clicks in Firefox too (Maintainer edits there):
     // pointer and focus events come in another order than in Chromium.
-    // (The long one-Edit-mode walk is left out until a picture added from
-    // the picker takes the focus in Firefox: docs/todo.md.)
-    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close)\.spec\.ts/, grepInvert: /one Edit mode: text, pictures/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
     { name: 'phone-webkit', testMatch: /pdf-textedit\.spec\.ts/, use: { ...devices['iPhone 15'], viewport: { width: 390, height: 844 } } },
     { name: 'iphone-15', testMatch: /(mobile|walkthrough)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     { name: 'iphone-se', testMatch: /(mobile|walkthrough)\.spec\.ts/, use: { ...devices['iPhone SE (3rd gen)'] } },
@@ -150,10 +152,11 @@ export default defineConfig({
     ] : []),
     // Any spec on Safari's engine at both widths (E2E_WEBKIT=1, with the
     // specs named on the command line): for changes to the shell, which
-    // every screen stands in.
+    // every screen stands in. Not old-engine.spec: it plays an older
+    // engine only in the old-* projects (as desktop and phone leave it).
     ...(process.env.E2E_WEBKIT ? [
-      { name: 'desktop-webkit', testIgnore: /mobile\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
-      { name: 'iphone-webkit', testIgnore: /mobile\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+      { name: 'desktop-webkit', testIgnore: /(mobile|old-engine)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+      { name: 'iphone-webkit', testIgnore: /(mobile|old-engine)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     ] : []),
   ],
   webServer: process.env.E2E_BASE_URL ? undefined : {
