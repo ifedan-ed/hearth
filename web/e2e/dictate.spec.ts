@@ -11,7 +11,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, test, type LaunchOptions, type Locator, type Page, type TestInfo } from '@playwright/test'
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { api, makeUser, openApp, password, shot, section, signIn, signedIn, unique, watchPolicy } from './helpers'
 import { boxes, connect, openMail, putFile } from './mail'
 
@@ -36,28 +36,12 @@ if (dir) {
 }
 test.afterAll(() => { if (dir) rmSync(dir, { recursive: true, force: true }) })
 
-// The microphone without a prompt. Chromium's launch switches play the
-// recording as the microphone; they are Chromium's own, and WebKit
-// refuses to start with them ("browserType.launch: Target page, context
-// or browser has been closed"), so only Chromium gets them. Playwright's
-// WebKit has no way to play a file as the microphone: there the errors
-// test feeds a tone as speech (spokenTone below), and the tests that need
-// the words recognised run in Chromium only (spoken).
-type Use<T> = (v: T) => Promise<void>
 test.use({
   permissions: ['microphone'],
-  launchOptions: [async ({ browserName }: { browserName: string }, use: Use<LaunchOptions>) => use(browserName === 'chromium'
-    ? { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${speech}`] }
-    : {}), { scope: 'worker' }],
-} as never)
-
-// spoken skips a test that needs the recorded sentence heard: only
-// Chromium can play a file as the microphone (WebKit and Firefox have no
-// such switch in Playwright), and the words need the real model.
-function spoken(browserName: string) {
-  test.skip(!withModel, 'E2E_LITELLM_KEY_FILE not set')
-  test.skip(browserName !== 'chromium', 'only Chromium can play a recording as the microphone (--use-file-for-fake-audio-capture)')
-}
+  launchOptions: {
+    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${speech}`],
+  },
+})
 
 /** dictate starts the microphone with the button, waits for grey words
  * (screenshot `greyShot`), then for `final` (the whole sentence in), stops,
@@ -83,8 +67,8 @@ async function dictate(page: Page, info: TestInfo, mic: Locator, greyShot: strin
   return ms
 }
 
-test('dictate into a new mail: grey words, then final text with the commands applied', async ({ page, baseURL, browserName }, info) => {
-  spoken(browserName)
+test('dictate into a new mail: grey words, then final text with the commands applied', async ({ page, baseURL }, info) => {
+  test.skip(!withModel, 'E2E_LITELLM_KEY_FILE not set')
   const [one] = boxes()
   const policy = watchPolicy(page)
   const who = unique(info, 'dic')
@@ -112,8 +96,8 @@ test('dictate into a new mail: grey words, then final text with the commands app
   expect(policy).toEqual([])
 })
 
-test('dictate into a task note, an event description and a comment; the settings', async ({ page, baseURL, browserName }, info) => {
-  spoken(browserName)
+test('dictate into a task note, an event description and a comment; the settings', async ({ page, baseURL }, info) => {
+  test.skip(!withModel, 'E2E_LITELLM_KEY_FILE not set')
   const policy = watchPolicy(page)
   const who = unique(info, 'dit')
   await makeUser(baseURL!, who, { displayName: 'Tad Dictate' })
@@ -173,36 +157,7 @@ test('dictate into a task note, an event description and a comment; the settings
   expect(policy).toEqual([])
 })
 
-// spokenTone stands in for speech where no recording can be played as
-// the microphone (WebKit, see the launch options above): getUserMedia
-// answers with a tone that starts after a second of quiet and stops
-// after one and a half (speech to Dictate's loudness detection), then
-// quiet again, so a piece is cut and sent to the model as speech would
-// be. Built on the first call, inside the person's click, so the
-// engine lets its audio run.
-async function spokenTone(page: Page) {
-  await page.addInitScript(() => {
-    // On the prototype: WebKit keeps its own getUserMedia when the
-    // instance's is replaced this early (checked 2026-12-05).
-    MediaDevices.prototype.getUserMedia = async () => {
-      const ctx = new AudioContext()
-      const tone = ctx.createOscillator()
-      const gain = ctx.createGain()
-      const out = ctx.createMediaStreamDestination()
-      tone.frequency.value = 220
-      gain.gain.setValueAtTime(0, ctx.currentTime)
-      gain.gain.setValueAtTime(0.5, ctx.currentTime + 1)
-      gain.gain.setValueAtTime(0, ctx.currentTime + 2.5)
-      tone.connect(gain).connect(out)
-      tone.start()
-      await ctx.resume()
-      return out.stream
-    }
-  })
-}
-
-test('dictate errors: the microphone refused, a model failing', async ({ page, baseURL, browserName }, info) => {
-  if (browserName !== 'chromium') await spokenTone(page)
+test('dictate errors: the microphone refused, a model failing', async ({ page, baseURL }, info) => {
   const who = unique(info, 'die')
   await makeUser(baseURL!, who, { displayName: 'Eve Errors' })
   const me = await api(baseURL!, who, password)
@@ -232,7 +187,7 @@ test('dictate errors: the microphone refused, a model failing', async ({ page, b
 
   // The microphone refused (as when the person says no to the browser).
   await page.evaluate(() => {
-    MediaDevices.prototype.getUserMedia = () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError'))
+    navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError'))
   })
   await mic.click()
   await expect(panel.getByRole('alert')).toContainText('Microphone access was refused')
@@ -240,8 +195,8 @@ test('dictate errors: the microphone refused, a model failing', async ({ page, b
   await shot(page, info, 'd9-mic-refused')
 })
 
-test('dictate into a Notes page: grey words in the page, final text saved in its Markdown', async ({ page, baseURL, browserName }, info) => {
-  spoken(browserName)
+test('dictate into a Notes page: grey words in the page, final text saved in its Markdown', async ({ page, baseURL }, info) => {
+  test.skip(!withModel, 'E2E_LITELLM_KEY_FILE not set')
   const policy = watchPolicy(page)
   const who = unique(info, 'din')
   await makeUser(baseURL!, who, { displayName: 'Nell Dictate' })

@@ -35,7 +35,7 @@ import fontsURL from './fonts.json?url'
 import { fileURL, type FileSource } from './access'
 import { serverOrder } from './fontorder'
 import { runsOf } from './textmap'
-import type { Diagnostic, Modules, Request, Response } from './protocol'
+import type { Diagnostic, Request, Response } from './protocol'
 
 declare const __TYPST_FONTS__: string
 
@@ -83,11 +83,6 @@ let renderer: R.TypstRenderer | null = null
 let session: R.RenderSession | null = null
 let source: FileSource = { prefix: '', folder: null }
 let wasmMemory: WebAssembly.Memory | null = null
-// given: the compiled WebAssembly the page handed over with the first
-// source (none for its first worker); made: what this worker compiled
-// itself, handed back once.
-let given: Modules | undefined
-let made: Modules | undefined
 // The document's other files, by project path, read once per session
 // (undefined: not there), until the page says one changed.
 const files = new Map<string, Uint8Array | undefined>()
@@ -169,8 +164,8 @@ type FontEntry = { file: string; sha256: string; font: unknown }
 
 async function start() {
   const [c, , list, order] = await Promise.all([
-    initCompiler({ module_or_path: given?.compiler ?? compilerWasm }),
-    initRenderer({ module_or_path: given?.renderer ?? rendererWasm }),
+    initCompiler({ module_or_path: compilerWasm }),
+    initRenderer({ module_or_path: rendererWasm }),
     fetch(fontsURL).then((r) => {
       if (!r.ok) throw new Error(`the font list could not be loaded (${r.status})`)
       return r.json() as Promise<FontEntry[]>
@@ -182,12 +177,6 @@ async function start() {
   ])
   const fonts = serverOrder(list, order.files)
   wasmMemory = c.memory
-  // wasm-bindgen keeps the module it instantiated on its init function.
-  if (!given) {
-    const compiled = (init: unknown) => (init as { __wbindgen_wasm_module?: WebAssembly.Module }).__wbindgen_wasm_module
-    const compilerModule = compiled(initCompiler), rendererModule = compiled(initRenderer)
-    if (compilerModule && rendererModule) made = { compiler: compilerModule, renderer: rendererModule }
-  }
   const b = new C.TypstCompilerBuilder()
   // A file is "unchanged" (its stamp) until the page says otherwise. Every
   // path is taken for a file (a folder is never read), so a missing one
@@ -245,10 +234,7 @@ let ready: Promise<void> | null = null
 async function handle(m: Request): Promise<Response> {
   // The source comes first (preview.ts): the compiler is built knowing
   // the person's fonts.
-  if (m.kind === 'source' && !ready) {
-    source = m.source
-    given = m.modules
-  }
+  if (m.kind === 'source' && !ready) source = m.source
   ready ??= start()
   await ready
   if (!compiler || !incr || !renderer || !session) throw new Error('the compiler did not start')
@@ -259,11 +245,6 @@ async function handle(m: Request): Promise<Response> {
       files.clear()
       compiler.reset_shadow()
       incr.reset()
-      if (made) {
-        const modules = made
-        made = undefined
-        return { kind: 'ok', modules }
-      }
       return { kind: 'ok' }
     case 'changed':
       for (const p of m.paths) {

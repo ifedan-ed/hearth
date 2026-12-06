@@ -3726,10 +3726,7 @@ npm run docs:check (in web/)     the manual against the code: every setting in i
                                  in the configuration reference with its default and nothing
                                  more, links and anchors between pages, every picture shown and
                                  present, the voice (no bold); part of npm run lint and CI
-npm run docs:site (in web/)      the manual as a static site (.work/docs-site, or a folder given):
-                                 a contents column with search, breadcrumbs, a drawer on phones;
-                                 its stylesheet and script in web/scripts/docs-site/; checked by
-                                 e2e/docs-site.spec.ts
+npm run docs:site (in web/)      the manual as a static site (.work/docs-site, or a folder given)
 DESIGN_SHOTS=docs npx playwright test docs-shots --project=desktop
                                  the manual's screenshots from sample data (screenshots/docs);
                                  node scripts/docs-images.mjs copies them to docs/manual/images

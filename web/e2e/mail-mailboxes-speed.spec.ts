@@ -58,7 +58,7 @@ function scrollFrames(page: Page) {
   }))
 }
 
-test('three mailboxes: combined inbox open, switching, scrolling', async ({ page, baseURL, browserName }, info) => {
+test('three mailboxes: combined inbox open, switching, scrolling', async ({ page, baseURL }, info) => {
   test.skip(isPhone(info), 'measured at desktop size')
   test.setTimeout(240_000)
   const who = unique(info, 'spd')
@@ -100,12 +100,10 @@ test('three mailboxes: combined inbox open, switching, scrolling', async ({ page
   // Switching: All -> one mailbox (B) -> All, each to its first frame
   // with the right rows. Wall time swings with the machine's load, so the
   // page's main-thread CPU time for each switch (Chromium's ThreadTime)
-  // is taken too, and the sidebar's size in elements. The CPU time comes
-  // through a DevTools session, which only Chromium has: other engines
-  // report the switches on the clock alone.
-  const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null
-  await cdp?.send('Performance.enable')
-  const cpu = async () => cdp ? ((await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'ThreadTime')?.value ?? 0) * 1000 : NaN
+  // is taken too, and the sidebar's size in elements.
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Performance.enable')
+  const cpu = async () => ((await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'ThreadTime')?.value ?? 0) * 1000
   const toOne: number[] = []
   const toAll: number[] = []
   const cpuOne: number[] = []
@@ -130,7 +128,7 @@ test('three mailboxes: combined inbox open, switching, scrolling', async ({ page
   const r = (x: number) => Math.round(x * 10) / 10
   console.log(`mail-mailboxes-speed (${info.project.name}): open combined inbox usable median ${r(median(opens))} ms [${opens.map(r).join(', ')}] ` +
     `(server to first byte median ${r(median(server))} ms, browser from last byte median ${r(median(browser))} ms [${browser.map(r).join(', ')}]); ` +
-    `switch to one mailbox median ${r(median(toOne))} ms [${toOne.map(r).join(', ')}]${cdp ? `, CPU ${r(median(cpuOne))} ms` : ''}; back to All median ${r(median(toAll))} ms [${toAll.map(r).join(', ')}]${cdp ? `, CPU ${r(median(cpuAll))} ms` : ''}; ` +
+    `switch to one mailbox median ${r(median(toOne))} ms [${toOne.map(r).join(', ')}], CPU ${r(median(cpuOne))} ms; back to All median ${r(median(toAll))} ms [${toAll.map(r).join(', ')}], CPU ${r(median(cpuAll))} ms; ` +
     `sidebar ${navElements} elements; ` +
     `scroll frames mean ${runs.map((x) => r(x.mean)).join('/')} ms, p95 ${runs.map((x) => r(x.p95)).join('/')} ms, frames over 50 ms ${runs.map((x) => x.long).join('/')}`)
 })
