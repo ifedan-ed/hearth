@@ -21,7 +21,10 @@ eval "$env"
 remove=$(printf '%s\n' "$env" | sed -n 's/^# remove with: //p')
 server=
 cleanup() {
-  [ -n "$server" ] && kill -TERM "$server" 2>/dev/null && wait "$server" 2>/dev/null
+  # Under set -e a failing last command of an && list ends the trap: the
+  # server's wait answers 143 (it was stopped with TERM), which made every
+  # run exit 143 and skipped removing the services. Hence the if and || true.
+  if [ -n "$server" ] && kill -TERM "$server" 2>/dev/null; then wait "$server" 2>/dev/null || true; fi
   bash -c "$remove" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
