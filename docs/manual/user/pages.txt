@@ -1,0 +1,31 @@
+# The user guide's pages, in reading order: one file name (without
+# .md) per line. Help, the docs site and the docs check take the order
+# from here; a page not listed is in none of them.
+getting-started
+home
+files
+sharing
+encrypted-folders
+spaces
+search
+copilot
+pdf
+office
+references
+reader
+notes
+tables
+forms
+mail
+calendar
+contacts
+tasks
+deck
+talk
+photos
+passwords
+phone-apps
+desktop-sync
+settings
+privacy
+troubleshooting

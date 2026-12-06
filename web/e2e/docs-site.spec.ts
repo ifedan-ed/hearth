@@ -1,0 +1,155 @@
+// The public documentation site (scripts/docs-site.mjs, docs.hearthsuite.cloud):
+// built from docs/manual into test-results and opened from the folder, as
+// any web server would serve it. Checks the manual layout (Maintainer,
+// 2026-12-06): the contents column against the left edge for the whole
+// height with the search at its top and the guides as its headings, the
+// open page's sections under it, the breadcrumb, the front page an
+// introduction rather than a second list of pages; on phones the menu
+// button's drawer, 16 px search field, 44 px rows, no sideways scroll;
+// the search; and every link and picture of every page. Screenshots go to
+// screenshots/<project>/docs-site-*.png.
+import { expect, test, type Page } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const web = resolve(import.meta.dirname, '..')
+let site = ''
+const url = (p: string) => pathToFileURL(join(site, p)).href
+
+test.beforeAll(({}, info) => {
+  site = join(web, 'test-results', `docs-site-${info.project.name}`)
+  execFileSync(process.execPath, ['scripts/docs-site.mjs', site], { cwd: web, stdio: 'pipe' })
+})
+
+const phone = (page: Page) => (page.viewportSize()?.width ?? 1440) <= 860
+
+async function shot(page: Page, name: string) {
+  await page.screenshot({ path: `screenshots/${test.info().project.name}/docs-site-${name}.png` })
+}
+
+/** noSideways fails when the page scrolls sideways (AGENTS.md, Phones). */
+async function noSideways(page: Page) {
+  const w = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
+  expect(w[0], 'no sideways scroll').toBeLessThanOrEqual(w[1])
+}
+
+test('the front page introduces the guides; the column lists the pages once', async ({ page }) => {
+  await page.goto(url('index.html'))
+  const nav = page.locator('#toc')
+  await expect(nav.locator('.cap')).toHaveText(['User guide', 'Administration guide'])
+  // The body links only to the guides themselves, never page by page.
+  const bodyLinks = await page.locator('main a').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).getAttribute('href')))
+  expect(bodyLinks).toEqual(['user/index.html', 'admin/index.html'])
+  await expect(page.locator('main .guide')).toHaveCount(2)
+  await expect(page.locator('main .guide').first()).toContainText('This guide explains how to use Hearth')
+  await expect(page.locator('.crumbs')).toHaveCount(0)
+  if (phone(page)) {
+    await expect(nav).toBeHidden()
+    await noSideways(page)
+  } else {
+    // Against the left edge, the full height; the search at its top.
+    const side = await page.locator('.side').boundingBox()
+    expect(side!.x).toBe(0)
+    expect(side!.y).toBe(0)
+    expect(side!.height).toBe(900)
+    const q = await page.locator('#q').boundingBox()
+    expect(q!.y).toBeLessThan(120)
+    expect(q!.x + q!.width).toBeLessThanOrEqual(side!.width)
+    const main = await page.locator('main').boundingBox()
+    expect(main!.x).toBeGreaterThanOrEqual(side!.width)
+  }
+  await shot(page, 'front')
+})
+
+test("a guide's page is its introduction; its pages are in the column only", async ({ page }) => {
+  for (const [part, title, words] of [['user', 'User guide', 'This guide explains how to use Hearth'], ['admin', 'Administration guide', 'This guide is for the people who install and run Hearth']] as const) {
+    await page.goto(url(`${part}/index.html`))
+    await expect(page.locator('article h1')).toHaveText(title)
+    await expect(page.locator('article')).toContainText(words)
+    // No list of the guide's pages in the body (pages.txt orders the column).
+    await expect(page.locator('article a')).toHaveCount(0)
+    await expect(page.locator('article ol, article ul')).toHaveCount(0)
+    await expect(page.locator(`#toc .cap a[href$="${part}/index.html"]`)).toHaveAttribute('aria-current', 'page')
+    if (phone(page)) await noSideways(page)
+    await shot(page, `${part}-index`)
+  }
+})
+
+test('a deep page: breadcrumb, its sections in the column, previous and next', async ({ page }) => {
+  await page.goto(url('admin/configuration.html'))
+  await expect(page.locator('.crumbs li')).toHaveText(['Home', 'Administration guide', 'Configuration reference'])
+  const open = page.locator('#toc li.open')
+  await expect(open.locator('> a')).toHaveAttribute('aria-current', 'page')
+  // Every "##" section of the page, and none of its "###" settings.
+  const h2 = await page.locator('article h2').count()
+  await expect(open.locator('.here a')).toHaveCount(h2)
+  await expect(page.locator('.pager .prev')).toContainText('Installing and updating')
+  await expect(page.locator('.pager .next')).toContainText('Users and groups')
+  if (phone(page)) {
+    await noSideways(page)
+    await shot(page, 'deep')
+    await page.locator('.toc-btn').click()
+    await expect(page.locator('#toc')).toBeVisible()
+    await expect(page.locator('.toc-btn')).toHaveAttribute('aria-expanded', 'true')
+    // Rows a finger can take.
+    for (const h of await page.locator('#toc a').evaluateAll((as) => as.slice(0, 12).map((a) => a.getBoundingClientRect().height))) expect(h).toBeGreaterThanOrEqual(44)
+    await shot(page, 'deep-menu')
+    // A section from the drawer: the drawer closes and the page is there.
+    await open.locator('.here a').nth(2).click()
+    await expect(page.locator('#toc')).toBeHidden()
+    expect(page.url()).toContain('#')
+  } else {
+    // The open page is scrolled into view in a long column.
+    const inView = await open.evaluate((li) => {
+      const nav = li.closest('nav')!.getBoundingClientRect()
+      const r = li.getBoundingClientRect()
+      return r.top >= nav.top && r.top < nav.bottom
+    })
+    expect(inView).toBe(true)
+    await shot(page, 'deep')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await shot(page, 'deep-dark')
+  }
+})
+
+test('search finds a section and leads to it; Escape brings the page back', async ({ page }) => {
+  await page.goto(url('user/files.html'))
+  const q = page.locator('#q')
+  await expect(q).toBeVisible()
+  expect(parseFloat(await q.evaluate((el) => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16)
+  await q.fill('passkey')
+  await expect(page.locator('main h1')).toHaveText('Search')
+  const first = page.locator('.results a').first()
+  await expect(first).toBeVisible()
+  if (phone(page)) await noSideways(page)
+  await shot(page, 'search')
+  await q.press('Escape')
+  await expect(page.locator('main h1')).toHaveText('Files')
+  await q.fill('passkey')
+  const href = await first.getAttribute('href')
+  await first.click()
+  await expect(page).toHaveURL(new RegExp(href!.replace(/^(\.\.\/)+/, '').replace(/[.#]/g, '\\$&') + '$'))
+})
+
+test('every page: links and pictures resolve, no sideways scroll on phones', async ({ page }) => {
+  test.skip(!phone(page), 'the link walk runs once, on the phone')
+  const pages: string[] = []
+  const walk = (d: string) => { for (const e of readdirSync(join(site, d), { withFileTypes: true })) { if (e.isDirectory()) walk(join(d, e.name)); else if (e.name.endsWith('.html') && e.name !== '404.html') pages.push(join(d, e.name)) } }
+  walk('')
+  expect(pages.length).toBeGreaterThan(50)
+  const broken: string[] = []
+  for (const p of pages) {
+    const html = readFileSync(join(site, p), 'utf8')
+    for (const m of html.matchAll(/(?:href|src)="([^"#]+)(#[^"]*)?"/g)) {
+      if (/^[a-z]+:/i.test(m[1])) continue
+      if (!existsSync(join(site, dirname(p), m[1]))) broken.push(`${p}: ${m[1]}`)
+    }
+  }
+  expect(broken).toEqual([])
+  for (const p of ['user/index.html', 'user/pdf.html', 'admin/install.html', 'privacy/index.html']) {
+    await page.goto(url(p))
+    await noSideways(page)
+  }
+})

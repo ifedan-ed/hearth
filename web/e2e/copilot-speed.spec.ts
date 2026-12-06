@@ -39,7 +39,7 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test, type Page } from '@playwright/test'
 import { calibrate, fmt, median, REFERENCE_MS } from './budget'
-import { baseline, countReactCommits, cpuDuring, reactCommits } from './cpu'
+import { countReactCommits, keysLessMeasuring, reactCommits } from './cpu'
 import { isPhone, makeUser, nav, password, sendChat, shot, signIn, signedIn, unique } from './helpers'
 
 test.skip(!process.env.E2E_COPILOT_STANDIN, 'the speed budgets run with the stand-in model (E2E_COPILOT_STANDIN=1)')
@@ -234,13 +234,13 @@ test('copilot speed: the panel opens, first word, a long chat', async ({ page, b
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
     }
   }
-  // The measuring's own cost per key (cpu.ts, baseline) is taken off, as
-  // Notes' typing is held.
+  // The measuring's own cost per key is taken off, each key against a
+  // Shift press just before it in the same trace (cpu.ts,
+  // keysLessMeasuring: a baseline taken apart swung with the shared
+  // machine's load by more than the budget).
   let base = 0
-  if (browserName === 'chromium') {
-    base = await baseline(page, browser, typed.length)
-    perKey = (await cpuDuring(browser, page, typeAll)).perKey.slice(0, -1).map((v) => Math.max(0, v - base))
-  } else await typeAll()
+  if (browserName === 'chromium') ({ perKey, base } = await keysLessMeasuring(browser, page, typed))
+  else await typeAll()
   const typingCommits = (await reactCommits(page)).slice(commits0).filter((c) => c.length > 0)
   const drewThread = typingCommits.filter((c) => c.some((n) => n === 'TurnView' || n === 'ThreadView' || n === 'LiveTurn'))
   console.log(`${tag} typing in a 500-message chat: ${typingCommits.length} commits for ${typed.length} keys, components ${[...new Set(typingCommits.flat())].join(', ')}` +

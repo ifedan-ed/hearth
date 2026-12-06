@@ -16,14 +16,14 @@ type Place = { position: EpubPosition | PdfPosition; percent: number; title?: st
 
 // send PUTs a place; keepalive when the page may be going away. It goes
 // by fetch here rather than api(): api() has no keepalive, and the first
-// page's code stays as it is.
-function send(id: number, p: Place, keepalive: boolean): Promise<unknown> {
+// page's code stays as it is. True once the server has it.
+function send(id: number, p: Place, keepalive: boolean): Promise<boolean> {
   const body = { position: p.position, percent: Math.max(0, Math.min(100, p.percent)), ...(p.title ? { title: p.title } : {}) }
   return fetch(`/api/v1/reader/${id}/progress`, {
     method: 'PUT', credentials: 'same-origin', keepalive,
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() },
     body: JSON.stringify(body),
-  }).catch(() => {})
+  }).then((r) => r.ok, () => false)
 }
 
 // useProgress returns save(place): call it with every new place (a
@@ -39,18 +39,31 @@ export function useProgress(id: number, waitForUser = false): (p: () => Place) =
   const armed = useRef(!waitForUser)
   const pending = useRef<(() => Place) | null>(null)
   const sent = useRef('')
+  // unsure is the place last sent until the server has it: a request
+  // without keepalive is dropped when the page goes away, so a zoom or a
+  // scroll followed at once by a reload or a link was lost (the next
+  // flush found nothing new to send). Leaving sends it again.
+  const unsure = useRef<Place | null>(null)
   const timer = useRef(0)
   const flush = useRef<(keepalive: boolean) => void>(() => {})
   flush.current = (keepalive) => {
     clearTimeout(timer.current)
     const later = pending.current
     pending.current = null
-    if (!later) return
+    if (!later) {
+      const again = unsure.current
+      if (keepalive && again) {
+        unsure.current = null
+        void send(id, again, true)
+      }
+      return
+    }
     const p = later()
     const key = JSON.stringify(p.position)
     if (key === sent.current) return
     sent.current = key
-    void send(id, p, keepalive)
+    unsure.current = keepalive ? null : p
+    void send(id, p, keepalive).then((ok) => { if (ok && unsure.current === p) unsure.current = null })
   }
   useEffect(() => {
     if (armed.current) return
