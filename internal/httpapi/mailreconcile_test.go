@@ -610,8 +610,12 @@ func TestMailReconcile(t *testing.T) {
 		t.Fatal("a refused run changed the directory")
 	}
 	var told int
-	if err := e.app.Pool.QueryRow(ctx, "SELECT count(*) FROM notifications WHERE user_id = $1 AND kind = 'server' AND subject LIKE 'Mailboxes:%(missing)%'", boss.ID).Scan(&told); err != nil || told != 1 {
+	if err := e.app.Pool.QueryRow(ctx, "SELECT count(*) FROM notifications WHERE user_id = $1 AND kind = 'server' AND subject = 'The mailbox check changed nothing (missing)'", boss.ID).Scan(&told); err != nil || told != 1 {
 		t.Fatalf("the admin was told %d times, %v", told, err)
+	}
+	// And, earlier, in a plain sentence, of the mailbox that is nobody's.
+	if err := e.app.Pool.QueryRow(ctx, "SELECT count(*) FROM notifications WHERE user_id = $1 AND kind = 'server' AND subject = '1 mailbox on the mail server has no Hearth account'", boss.ID).Scan(&told); err != nil || told != 1 {
+		t.Fatalf("the admin was told of the mailbox without a Hearth account %d times, %v", told, err)
 	}
 	// Someone who is not an admin runs nothing.
 	pat := e.client()
