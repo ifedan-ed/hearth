@@ -72,12 +72,58 @@ func (r wikiRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 	})
 }
 
+// addresses rewrites the links and pictures of the text that point into
+// this server (a page's writer links /spaces/<slug>/... for the space's
+// members) to the link's own public addresses, through link (false: the
+// link shows nothing there). One with no public address loses its link
+// and keeps its words; a picture of that kind is left out. A visitor
+// never meets a signed-in address on a public page.
+type addresses struct{ link func(string) (string, bool) }
+
+func (a addresses) Transform(doc *ast.Document, _ text.Reader, _ parser.Context) {
+	var drop []ast.Node
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		var dest *[]byte
+		switch x := n.(type) {
+		case *ast.Link:
+			dest = &x.Destination
+		case *ast.Image:
+			dest = &x.Destination
+		default:
+			return ast.WalkContinue, nil
+		}
+		if href, ok := a.link(string(*dest)); ok {
+			*dest = []byte(href)
+		} else {
+			drop = append(drop, n)
+		}
+		return ast.WalkContinue, nil
+	})
+	for _, n := range drop {
+		parent := n.Parent()
+		if _, link := n.(*ast.Link); link {
+			// The link's words stay where the link was.
+			for c := n.FirstChild(); c != nil; {
+				next := c.NextSibling()
+				parent.InsertBefore(parent, n, c)
+				c = next
+			}
+		}
+		parent.RemoveChild(parent, n)
+	}
+}
+
 // toHTML draws Markdown, wiki links through resolve ("" for a title the
-// link does not show). Links leave with no Referer by the page's policy.
-func toHTML(md string, resolve func(title string) string) (string, error) {
+// link does not show) and other links through link (addresses). Links
+// leave with no Referer by the page's policy.
+func toHTML(md string, resolve func(title string) string, link func(string) (string, bool)) (string, error) {
 	g := goldmark.New(
 		goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.TaskList, extension.Linkify),
-		goldmark.WithParserOptions(parser.WithInlineParsers(util.Prioritized(wikiParser{}, 50))),
+		goldmark.WithParserOptions(parser.WithInlineParsers(util.Prioritized(wikiParser{}, 50)),
+			parser.WithASTTransformers(util.Prioritized(addresses{link}, 100))),
 		goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(wikiRenderer{resolve}, 50))),
 	)
 	var b bytes.Buffer

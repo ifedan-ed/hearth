@@ -206,14 +206,31 @@ change anything.
 1. For a page: open it, choose More, then Publish to web (on other pages,
    the globe button). For the whole space or its wiki: Settings, then
    Publish space or Publish wiki.
-2. Add a Password and an end date (Ends) if you like.
-3. Click Create link and copy the link.
+2. For the whole space, choose what to include:
+   - Pages and wiki: always included.
+   - News: on unless you turn it off.
+   - Files: off unless you turn it on. Then pick one folder of the
+     space's Documents (or the whole library); readers can open and
+     download the files in it, and nothing outside it.
+   - One switch for each table the space's Home shows (Events, To do
+     and so on): off unless you turn it on.
+3. Add a Password and an end date (Ends) if you like.
+4. Click Create link and copy the link.
+
+The link opens on the space's Home, laid out as members see it: news as
+cards with their pictures, the tables and the shared folder's latest
+files you included, and nothing for what you left out. Every link on it
+stays on the public pages; a reader never meets a sign-in. Readers get
+the pages' navigation and a search of the published pages.
 
 The link shows only published pages. Drafts, templates, pages in the
 trash and pages with permissions of their own are never shown, and
-neither are files, lists, news feeds or calendars from the space, except
-pictures placed on a published page. Readers get the pages' navigation
-and a search of the published pages.
+neither are calendars, people or embedded pages. Libraries, tables and
+items with permissions of their own are never shown, even if included.
+A wiki's or a page's link shows its pages and their pictures only.
+
+To change what a space's link includes, use the same switches beside the
+link under Published to the web in Settings; the link stays the same.
 
 To stop a link, click Take down beside it, in the same dialog or under
 Published to the web in Settings, which lists every link of the space.

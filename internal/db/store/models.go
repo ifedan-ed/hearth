@@ -1626,6 +1626,7 @@ type PublicLink struct {
 	ExpiresAt    *time.Time
 	CreatedBy    *int64
 	CreatedAt    time.Time
+	Shows        []string
 }
 
 type PushDevice struct {
