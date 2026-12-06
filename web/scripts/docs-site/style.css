@@ -1,0 +1,161 @@
+/* The documentation site's one stylesheet (scripts/docs-site.mjs copies it).
+   Hearth's tokens (web/src/styles.css) under the same names, so the site
+   reads as the app does: Fluent 2's greys, the brand colour as an accent
+   only, the system font, the 4 px spacing ramp, the dark theme's values
+   by the visitor's setting. The layout is a software manual's: the
+   contents column fixed against the left edge, full height, with the
+   search at its top; the page on a white surface beside it. On phones
+   (860 px and under) the column's head is the top bar and its contents a
+   drawer behind the menu button. */
+:root {
+  --brand: #0082c9;
+  --accent: #006da9;
+  --page-bg: #f5f5f5;
+  --surface: #ffffff;
+  --surface-2: #f5f5f5;
+  --surface-3: #ebebeb;
+  --border: #e0e0e0;
+  --text: #242424;
+  --muted: #616161;
+  --code: #f0f0f0;
+  --mark: #fff4ce;
+  --danger: #b10e1c;
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, Oxygen-Sans, Cantarell, Ubuntu, 'Helvetica Neue', 'Noto Sans', 'Liberation Sans', Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --side: 300px;
+  --top: 56px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: #2e99d3;
+    --page-bg: #141414;
+    --surface: #292929;
+    --surface-2: #333333;
+    --surface-3: #3d3d3d;
+    --border: #525252;
+    --text: #ffffff;
+    --muted: #adadad;
+    --code: #333333;
+    --mark: #5c4a00;
+    --danger: #e37d80;
+  }
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 16px; }
+body { margin: 0; background: var(--surface); color: var(--text); font: 16px/1.6 var(--font); }
+a { color: var(--accent); }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.skip { position: absolute; left: 8px; top: -48px; z-index: 5; padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; }
+.skip:focus { top: 8px; }
+
+/* The contents column: against the left edge, the whole height, its
+   head (the mark and the search) fixed and its list scrolling alone. */
+.side {
+  position: fixed; top: 0; bottom: 0; left: 0; z-index: 3;
+  width: calc(var(--side) + var(--safe-l)); padding-left: var(--safe-l);
+  display: flex; flex-direction: column;
+  background: var(--page-bg); border-right: 1px solid var(--border);
+}
+.side-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 16px 12px; border-bottom: 1px solid var(--border); }
+.brand { display: flex; align-items: center; gap: 8px; color: var(--text); text-decoration: none; font-weight: 600; font-size: 18px; white-space: nowrap; }
+.brand .muted { font-weight: 400; color: var(--muted); }
+.mark { width: 28px; height: 28px; flex: none; }
+.toc-btn { display: none; width: 44px; height: 44px; margin-left: -10px; border: 0; border-radius: 4px; background: transparent; color: var(--text); cursor: pointer; }
+.toc-btn svg { width: 24px; height: 24px; }
+#q { width: 100%; font: inherit; font-size: 16px; min-height: 36px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); }
+
+#toc { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 8px 32px; font-size: 14px; line-height: 20px; }
+#toc ul { list-style: none; margin: 0; padding: 0; }
+#toc a { display: block; padding: 6px 8px; border-radius: 4px; color: var(--text); text-decoration: none; }
+#toc a:hover { background: var(--surface-3); }
+#toc a[aria-current] { background: var(--surface-3); font-weight: 600; box-shadow: inset 3px 0 0 var(--brand); }
+/* A guide's heading: small capitals in the muted grey, as section
+   captions in a manual's contents; it opens the guide's own page. */
+#toc .cap { margin: 20px 0 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+#toc .cap:first-child { margin-top: 8px; }
+#toc .cap a { color: var(--muted); }
+#toc .cap a[aria-current] { color: var(--text); }
+/* The open page's own sections, under it. */
+#toc .here { margin: 2px 0 8px 16px; padding-left: 4px; border-left: 1px solid var(--border); }
+#toc .here a { padding: 4px 8px; color: var(--muted); }
+#toc .here a:hover { color: var(--text); }
+
+/* The page, wide beside the column. */
+.content { margin-left: calc(var(--side) + var(--safe-l)); min-width: 0; }
+main { max-width: 1040px; padding: 24px max(48px, var(--safe-r)) 80px 48px; overflow-wrap: anywhere; }
+.crumbs ol { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 16px; padding: 0; font-size: 14px; color: var(--muted); }
+.crumbs li { margin: 0; }
+.crumbs li + li::before { content: "\203A"; margin-right: 4px; }
+.crumbs a { color: var(--muted); }
+.crumbs a:hover { color: var(--accent); }
+.crumbs [aria-current] { color: var(--text); }
+
+h1 { font-size: 32px; line-height: 1.25; font-weight: 600; margin: 8px 0 16px; }
+h2 { font-size: 24px; line-height: 1.3; font-weight: 600; margin: 40px 0 8px; }
+h3 { font-size: 20px; line-height: 1.35; font-weight: 600; margin: 28px 0 8px; }
+h4 { font-size: 16px; margin: 20px 0 4px; }
+p, ul, ol { margin: 0 0 12px; }
+li { margin: 4px 0; }
+img { display: block; max-width: 100%; height: auto; margin: 16px 0; border: 1px solid var(--border); border-radius: 4px; }
+code { font-family: var(--font-mono); background: var(--code); padding: 1px 4px; border-radius: 2px; font-size: .9em; }
+pre { background: var(--code); padding: 12px 16px; border-radius: 4px; overflow: auto; font-size: 14px; line-height: 1.5; }
+pre code { padding: 0; background: none; }
+table { border-collapse: collapse; display: block; overflow-x: auto; margin: 12px 0; font-size: 14px; }
+th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+th { background: var(--surface-2); font-weight: 600; }
+blockquote { margin: 12px 0; padding: 4px 16px; border-left: 3px solid var(--border); color: var(--muted); }
+.callout { margin: 16px 0; padding: 8px 16px; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 4px; background: var(--surface-2); }
+.callout p { margin: 4px 0; }
+.callout-label { font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); }
+.callout.warning { border-left-color: var(--danger); }
+.callout.warning .callout-label { color: var(--danger); }
+
+/* The front page: an introduction, each guide's opening under its name. */
+.lead { font-size: 20px; color: var(--muted); }
+.guide h2 a { color: var(--text); text-decoration: none; }
+.guide h2 a:hover { color: var(--accent); }
+
+/* The foot of a page: the pages before and after it. */
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--border); }
+.pager a { display: block; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); text-decoration: none; font-weight: 600; }
+.pager a:hover { border-color: var(--accent); }
+.pager small { display: block; font-weight: 400; font-size: 14px; color: var(--muted); }
+.pager .next { grid-column: 2; text-align: right; }
+
+.results { list-style: none; padding: 0; }
+.results li { margin: 0 0 20px; }
+.results a { font-weight: 600; }
+.results small { display: block; color: var(--muted); }
+.results p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+mark { background: var(--mark); color: inherit; }
+
+/* Phones and narrow windows: the column's head becomes the top bar (the
+   menu button, the mark, the search), its contents a drawer below it. */
+@media (max-width: 860px) {
+  html { scroll-padding-top: calc(var(--top) + var(--safe-t) + 12px); }
+  html.toc-open { overflow: hidden; }
+  .side { position: sticky; top: 0; bottom: auto; width: auto; padding: var(--safe-t) var(--safe-r) 0 var(--safe-l); border-right: 0; border-bottom: 1px solid var(--border); }
+  .side-head { flex-wrap: nowrap; gap: 8px; height: var(--top); padding: 0 16px; border-bottom: 0; }
+  .toc-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .brand .muted { display: none; }
+  #q { flex: 1; min-width: 0; width: auto; margin-left: 4px; }
+  #toc { display: none; position: fixed; left: 0; right: 0; top: calc(var(--top) + var(--safe-t)); bottom: 0; background: var(--page-bg); border-top: 1px solid var(--border); padding: 4px max(8px, var(--safe-r)) calc(32px + var(--safe-b)) max(8px, var(--safe-l)); }
+  #toc.open { display: block; }
+  #toc a { display: flex; align-items: center; min-height: 44px; }
+  .content { margin-left: 0; }
+  main { padding: 16px max(16px, var(--safe-r)) calc(64px + var(--safe-b)) max(16px, var(--safe-l)); }
+  h1 { font-size: 28px; }
+  h2 { font-size: 24px; }
+  .pager { grid-template-columns: 1fr; gap: 8px; }
+  .pager .next { grid-column: 1; }
+}
+@media print {
+  .side, .crumbs, .pager, .skip { display: none; }
+  .content { margin-left: 0; }
+  main { max-width: none; padding: 0; }
+}

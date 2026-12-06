@@ -191,6 +191,9 @@ fi
 if [ -x ocr/bin/hearth-ocr ]; then
   export OCR_HELPER="$PWD/ocr/bin/hearth-ocr" OCR_MODELS_DIR="$PWD/ocr/bin/models"
 fi
+# The index reads scans with the helper too, never a LiteLLM OCR model
+# (the default, OCR_INDEX_MODEL; the stand-in model has no /v1/ocr).
+export OCR_INDEX_MODEL=local
 # The picture engine (scripts/build-image-engine.sh), when built:
 # thumbnails, the editor, batch actions, SVG.
 # Typst export, when scripts/fetch-typst.sh has fetched the compiler.

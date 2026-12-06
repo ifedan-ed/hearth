@@ -65,13 +65,19 @@ type ProfileMailbox struct {
 	// ID is the mail account's id in Hearth.
 	ID      int64  `json:"id"`
 	Address string `json:"address"`
-	// Chosen: ticked at first (the person's own mailbox).
+	// Chosen: ticked at first (every mailbox offered, up to
+	// ProfileMailboxMax).
 	Chosen bool `json:"chosen"`
 	// native: the person's native mailbox, which may sign in with the
 	// profile's Hearth app password (hearthChecked). Not sent: the app has no use for it,
 	// and the rule stays here.
 	native bool
 }
+
+// ProfileMailboxMax is the most mailboxes one profile carries (the
+// profile operations' maxItems). Past it the rest are offered unticked:
+// the person may swap them in, never carry more.
+const ProfileMailboxMax = 20
 
 // DeviceMailbox is a chosen mailbox with the password made for the
 // profile, ready for an Exchange payload.
@@ -115,20 +121,23 @@ func (s *Service) onMailServer(a mailapp.MailAccount) bool {
 }
 
 // ProfileMailboxes lists the mailboxes a profile may carry for the
-// person; none when mail in profiles is off or Hearth Mail is not
-// connected. The person's own mailbox (the native one, else the one at
-// their account's address) comes chosen.
+// person: every mailbox linked in their web Mail that lives on Hearth
+// Mail (less another mailbox on a Hearth-checked domain, see above), all
+// ticked, their own (the native one, else the one at their account's
+// address) first. Past ProfileMailboxMax the rest come
+// unticked. None when an admin switched mail in profiles off or Hearth
+// Mail is not connected; with no settings saved yet it is on (the
+// column's default, migration 00198).
 func (s *Service) ProfileMailboxes(ctx context.Context, u mailapp.User) ([]ProfileMailbox, error) {
 	row, ok, err := s.settings(ctx)
-	if err != nil || !ok || !row.MailInProfile || s.d.Client == nil {
+	if err != nil || (ok && !row.MailInProfile) || s.d.Client == nil {
 		return nil, err
 	}
 	list, err := s.d.Mail.Accounts(ctx, u)
 	if err != nil {
 		return nil, err
 	}
-	out := []ProfileMailbox{}
-	native := false
+	var own, rest []ProfileMailbox
 	for _, a := range list {
 		if !s.onMailServer(a) {
 			continue
@@ -145,15 +154,18 @@ func (s *Service) ProfileMailboxes(ctx context.Context, u mailapp.User) ([]Profi
 				continue
 			}
 		}
-		out = append(out, ProfileMailbox{ID: a.ID, Address: address, Chosen: a.Native, native: a.Native})
-		native = native || a.Native
-	}
-	if !native {
-		for i := range out {
-			if strings.EqualFold(out[i].Address, u.Email) {
-				out[i].Chosen = true
-			}
+		m := ProfileMailbox{ID: a.ID, Address: address, native: a.Native}
+		if a.Native {
+			own = append([]ProfileMailbox{m}, own...)
+		} else if strings.EqualFold(address, u.Email) {
+			own = append(own, m)
+		} else {
+			rest = append(rest, m)
 		}
+	}
+	out := append(own, rest...)
+	for i := range out {
+		out[i].Chosen = i < ProfileMailboxMax
 	}
 	return out, nil
 }

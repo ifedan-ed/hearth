@@ -3,7 +3,8 @@
 // file. The person's own "Recognise text" in the PDF workspace is another
 // thing (internal/pdfops OCR): it lays the words into the PDF, and only
 // when asked. Both read with the same helper (internal/ocrengine,
-// PP-OCRv6; decisions.md, "Text recognition on PP-OCR").
+// PP-OCRv6; decisions.md, "Text recognition on PP-OCR"), unless
+// OCR_INDEX_MODEL names a LiteLLM OCR model for the index (litellm.go).
 //
 // A PDF's page is drawn by the PDF engine as Recognise text draws it
 // (ocr_render: a scan at its own resolution, at most 300 dpi), a
@@ -39,6 +40,8 @@ type Recogniser struct {
 	ocr    *ocrengine.Engine
 	pdf    *pdfengine.Engine
 	images *imageops.Engine
+	// cloud, when set, reads instead of ocr (NewLiteLLM, litellm.go).
+	cloud *litellmOCR
 }
 
 // New is the recogniser over the background engines, or nil when there
@@ -68,6 +71,12 @@ var direct = map[string]string{"image/png": "png", "image/jpeg": "jpg", "image/t
 
 // Choose is the model to read with now (ocrengine.Engine.Choose).
 func (r *Recogniser) Choose() (model, why string) {
+	if r.cloud != nil {
+		// Its own model, always: the server's load is no reason to read
+		// with less, and the index reads again only what "small" did not
+		// read while it is chosen (index markAgain).
+		return r.cloud.model, ""
+	}
 	m, why := r.ocr.Choose()
 	return string(m), why
 }
@@ -108,6 +117,13 @@ func (r *Recogniser) Recognise(ctx context.Context, name, mime string, data []by
 		pic = ocrengine.Picture{Data: b, Ext: ext}
 	default:
 		return Reading{}, ErrNotReadable
+	}
+	if r.cloud != nil {
+		text, err := r.cloud.read(ctx, pic.Data, pic.Ext)
+		if err != nil {
+			return Reading{}, err
+		}
+		return Reading{Text: text, Pages: pages, Model: r.cloud.model}, nil
 	}
 	read, err := r.ocr.Read(ctx, ocrengine.Model(model), []ocrengine.Picture{pic})
 	if err != nil {
@@ -166,7 +182,11 @@ func (r *Recogniser) page(ctx context.Context, data []byte, n int) (ocrengine.Pi
 // engine as a PNG, upright (its orientation applied), at most MaxSide a
 // side. It answers the bytes and their extension.
 func (r *Recogniser) picture(ctx context.Context, mime string, data []byte) ([]byte, string, error) {
-	ext, ok := direct[mime]
+	formats := direct
+	if r.cloud != nil {
+		formats = cloudDirect
+	}
+	ext, ok := formats[mime]
 	if r.images == nil {
 		if !ok {
 			return nil, "", ErrNotReadable

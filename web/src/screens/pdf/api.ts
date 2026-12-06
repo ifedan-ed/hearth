@@ -47,8 +47,10 @@ export const pdfApi = {
   merge: (files: number[], folder: string, name: string) => api<FileNode>('POST', '/pdf/merge', { files, folder, name }),
   compress: (id: number, etag: string, preset: 'standard' | 'mobile', signal?: AbortSignal) =>
     api<Schemas['PDFCompressed']>('POST', `/pdf/${id}/compress`, { etag, preset }, { signal }),
-  ocr: (id: number, etag: string, force: boolean, agreed?: Agreed, signal?: AbortSignal) =>
-    api<Schemas['PDFOCRResult']>('POST', `/pdf/${id}/ocr`, { etag, force, breakSignatures: agreed?.breakSignatures }, { signal }),
+  // Queues Recognise text (a background job); its notification says when
+  // it is done.
+  ocr: (id: number, etag: string, force: boolean, agreed?: Agreed) =>
+    api<{ recognising: boolean }>('POST', `/pdf/${id}/ocr`, { etag, force, breakSignatures: agreed?.breakSignatures }),
   preview: (id: number, r: Redaction) => api<{ found: Found[] }>('POST', `/pdf/${id}/redact/preview`, r),
   redact: (id: number, r: Redaction) => api<Redacted>('POST', `/pdf/${id}/redact`, r),
   exportTo: (id: number, format: string, signal?: AbortSignal) => api<FileNode>('POST', `/pdf/${id}/export`, { format }, { signal }),

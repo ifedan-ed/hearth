@@ -51,6 +51,10 @@ func (s *Service) OCRReady() bool { return s.Enabled() && s.ocr != nil }
 //
 // The text layer changes the pages, so on a signed PDF it is refused with
 // breaks_signatures unless breakSignatures says the person agreed.
+//
+// It is the body of a background job (internal/pdfneeds, kind pdf.ocr),
+// never of a request: a long scan takes minutes. The request checks
+// first with CanRecognise and queues.
 func (s *Service) OCR(ctx context.Context, u files.User, id int64, etag string, force, breakSignatures bool) (PDFOCRResult, error) {
 	if !s.OCRReady() {
 		return PDFOCRResult{}, fault.New(503, "ocr_off", "Text recognition is not set up on this server")
@@ -87,6 +91,41 @@ func (s *Service) OCR(ctx context.Context, u files.User, id int64, etag string, 
 	}
 	out.Saved, out.Doc = true, s.doc(ctx, u, saved)
 	return out, nil
+}
+
+// CanRecognise checks, before Recognise text is queued, what the person
+// can act on at once: recognition set up, the file a PDF they may change
+// at etag, not a dynamic XFA form, and, unless breakSignatures, not
+// signed (breaks_signatures, which the workspace asks about and sends
+// again). A short engine run that reads the signatures and the form
+// type; it recognises nothing. The job checks it all again when it runs.
+func (s *Service) CanRecognise(ctx context.Context, u files.User, id int64, etag string, breakSignatures bool) error {
+	if !s.OCRReady() {
+		return fault.New(503, "ocr_off", "Text recognition is not set up on this server")
+	}
+	n, err := s.editable(ctx, u, id, etag)
+	if err != nil {
+		return err
+	}
+	j, err := s.job()
+	if err != nil {
+		return err
+	}
+	defer j.Close()
+	if err := s.stage(ctx, u, j, n, "in.pdf"); err != nil {
+		return err
+	}
+	info, err := run(ctx, j, step("doc_open", map[string]any{"path": "in.pdf"}), step("sign_list", map[string]any{"doc": 1}), infoStep())
+	if err != nil {
+		return err
+	}
+	if err := xfaRefusal(info, 2); err != nil {
+		return err
+	}
+	if breakSignatures {
+		return nil
+	}
+	return signedRefusal(info)
 }
 
 // ocrRun is what recogniseJob did.

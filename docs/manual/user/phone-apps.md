@@ -152,6 +152,29 @@ To stop, select Remove in the Hearth app. The app password stops working
 at once. Remove the profile itself in the iPhone's Settings > General >
 VPN & Device Management.
 
+### Without the Hearth app
+
+You can download the same profile from Hearth in Safari on the iPhone or
+iPad:
+
+1. Sign in to Hearth in Safari and go to Settings > App passwords.
+2. Next to Phone profile, select Download. Hearth may ask for your
+   password first.
+3. If you have mailboxes on your organisation's mail server, they are
+   listed, all ticked. Untick any you do not want on the phone, then
+   select Download.
+4. Safari asks to allow the download. Allow it, then install the profile
+   as in step 3 above.
+
+The profile adds your contacts, calendars and task lists, and each
+ticked mailbox as an account in the iPhone's Mail app. A profile holds at
+most 20 mailboxes: if you have more, the first 20 are ticked and you can
+swap others in. The download link works once and for ten minutes.
+
+To stop, revoke the "Contacts and calendars (iPhone)" password in
+Settings > App passwords. Contacts, calendars and the profile's mail
+accounts stop working at once.
+
 ## Adding contacts and calendars on Android
 
 The Hearth app adds a Hearth account to Android, so no other app is

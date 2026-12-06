@@ -734,10 +734,21 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// search finds words inside books).
 	ixDeps := index.Deps{Pool: a.Pool, Jobs: a.Jobs, Log: a.Log, Reader: index.GoReader{X: extract.New(gen).WithPages(extract.BookPages).WithStream(preview.Paged{G: gen}).WithEPUB(reader.BookText)},
 		LiteLLMURL: cfg.LiteLLM.URL, LiteLLMKey: cfg.LiteLLM.Key, QdrantURL: cfg.Qdrant.URL, QdrantKey: cfg.Qdrant.Key, Night: night}
-	// Scans and pictures are read in the background on the engines'
-	// background copies: their own slot, the idle priority.
-	if ocr := ocrtext.New(a.OCR.Background(), a.PDF.Background(), a.Images.Background()); ocr != nil {
-		ixDeps.OCR = ocr
+	// Scans and pictures are read in the background by the reader
+	// OCR_INDEX_MODEL names: Hearth's helper ("local"), or a LiteLLM OCR
+	// model (the index keeps text only, so one without word positions
+	// will do). Pages are drawn on the engines' background copies: their
+	// own slot, the idle priority. Without the model proxy a model named
+	// by default reads nothing (config refuses one named on purpose); a
+	// Config with none (tests that set no OCR) reads nothing either.
+	switch {
+	case cfg.OCR.IndexModel == "":
+	case cfg.OCR.IndexModel == config.OCRLocal:
+		if ocr := ocrtext.New(a.OCR.Background(), a.PDF.Background(), a.Images.Background()); ocr != nil {
+			ixDeps.OCR = ocr
+		}
+	case cfg.LiteLLM.Enabled():
+		ixDeps.OCR = ocrtext.NewLiteLLM(cfg.LiteLLM.URL, cfg.LiteLLM.Key, cfg.OCR.IndexModel, a.PDF.Background(), a.Images.Background())
 	}
 	a.Content = index.New(ixDeps)
 	a.ContentFiles = filesrc.New(a.Pool, a.Files, a.Jobs, a.Log)
@@ -847,7 +858,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// What PDFs ask of their readers: analysed in the background as they
 	// are written (only with the engine; without it the answers are the
 	// engine's "off").
-	a.PDFNeeds = pdfneeds.New(pdfneeds.Deps{Pool: a.Pool, Files: a.Files, PDF: a.PDFTools, Jobs: a.Jobs, Log: a.Log})
+	a.PDFNeeds = pdfneeds.New(pdfneeds.Deps{Pool: a.Pool, Files: a.Files, PDF: a.PDFTools, Jobs: a.Jobs, Notify: a.notes, OCRWorkers: cfg.OCR.Workers, Log: a.Log})
 	if a.PDFTools.Enabled() {
 		a.PDFNeeds.Register()
 	}

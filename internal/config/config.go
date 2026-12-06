@@ -561,7 +561,21 @@ type OCR struct {
 	// Limiter is the jail program that sets the limits before the
 	// helper starts (cmd/hearth-jail, as PDF.Limiter): not a setting.
 	Limiter string
+	// OCR_INDEX_MODEL: what reads scans and pictures for the content
+	// index (search and the Copilot): a LiteLLM model served on the
+	// proxy's /v1/ocr (default mistral-ocr; a Mistral OCR on Vertex is
+	// another model name there), or "local" for the helper above. Only
+	// text is kept there, so a reader without word positions will do;
+	// Recognise text and the detection of places to sign need positions
+	// and always use the helper. No other reader is tried when the one
+	// named fails: the page's reading fails, and says why. Without
+	// LITELLM_URL a model named here is refused at start, and the default
+	// leaves the index's reading of scans off.
+	IndexModel string
 }
+
+// OCRLocal is OCR_INDEX_MODEL's value for the helper.
+const OCRLocal = "local"
 
 // Images is Hearth's picture engine, hearth-image (imageops/,
 // internal/imageops): thumbnails of every picture kind, the editor, batch
@@ -924,6 +938,13 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	}
 	if c.OCR.Helper != "" && c.OCR.ModelsDir == "" {
 		r.fail("OCR_MODELS_DIR: required with OCR_HELPER")
+	}
+	// Left unset without a model proxy, the index reads no scans, as the
+	// other parts that need a model are not offered without one; named
+	// so, it is a mistake said at start.
+	c.OCR.IndexModel = r.str("OCR_INDEX_MODEL", "mistral-ocr")
+	if c.OCR.IndexModel != OCRLocal && !c.LiteLLM.Enabled() && r.str("OCR_INDEX_MODEL", "") != "" {
+		r.fail("OCR_INDEX_MODEL: %q is a model of the LiteLLM proxy, and LITELLM_URL is not set (OCR_INDEX_MODEL=local reads with OCR_HELPER)", c.OCR.IndexModel)
 	}
 	c.Images = Images{
 		Engine:        r.str("IMAGE_ENGINE", ""),

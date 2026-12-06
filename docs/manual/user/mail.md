@@ -55,6 +55,10 @@ mailbox you add signs in on its own.
 > password that you make in your account settings there. Your usual
 > password does not work.
 
+> Note: If Hearth says the mail server is busy, wait a minute and select
+> Add mailbox again. Mail servers limit how many requests one mailbox
+> may make, and your other mail apps count towards that limit too.
+
 > Note: Your organisation can allow only certain mailboxes. Hearth then
 > refuses the others when you add them. A mailbox added before such a
 > rule shows "Switched off" and stops syncing; nothing is deleted on its

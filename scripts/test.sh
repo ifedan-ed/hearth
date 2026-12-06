@@ -25,11 +25,16 @@
 #                                   this script only, can run the harness:
 #                                   `the test runner go-test WORKTREE --fidelity`
 #                                   (AGENTS.md, "Running tests on the test machine").
+#   scripts/test.sh --detect [options]
+#                                   the whole detection corpus
+#                                   (scripts/test-pdf-detect.sh), the same
+#                                   way: `x86run go-test WORKTREE --detect`.
 set -euo pipefail
 . "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 [ "${1:-}" = --fidelity ] && { shift; exec scripts/test-pdf-fidelity.sh "$@"; }
+[ "${1:-}" = --detect ] && { shift; exec scripts/test-pdf-detect.sh "$@"; }
 
 id=$$
 pg=hearth-test-pg-$id kv=hearth-test-kv-$id s3=hearth-test-s3-$id vw=hearth-test-vw-$id qd=hearth-test-qdrant-$id

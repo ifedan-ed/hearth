@@ -8,6 +8,7 @@
 import { inApp } from '../../lib/inApp'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { navigate } from '../../lib/router'
+import { on, onCatchUp } from '../../lib/events'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon, type IconName } from '../../ui/icons'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, PhoneNote, toast } from '../../ui/ui'
@@ -91,6 +92,9 @@ export type PanelProps = {
   // find: the panel was opened to make a form (Files, New, PDF form):
   // Prepare form looks for fields at once.
   find: boolean
+  // Recognise text, run in the background: whether it waits or runs,
+  // what the last one read (its notification), and how to queue one.
+  ocr: { recognising: boolean; note: string; run: (force: boolean) => Promise<void> }
 }
 
 const tools: { id: Mode; icon: IconName; label: string }[] = [
@@ -280,9 +284,51 @@ export default function Workspace({ path }: ScreenProps) {
   useEffect(() => {
     if (!doc || !info) return
     let gone = false
-    import('./needs').then((m) => m.needsApi.get(id)).then((n) => { if (!gone) setNeeds(n) }, () => {})
+    import('./needs').then((m) => m.needsApi.get(id)).then((n) => {
+      if (gone) return
+      setNeeds(n)
+      setRecognising(!!n.recognising)
+    }, () => {})
     return () => { gone = true }
   }, [doc, info?.etag])
+
+  // Recognise text runs as a background job (internal/pdfneeds): the
+  // request only queues it. While it waits or runs the screen says
+  // "Recognising…"; its notification (a link to this PDF) brings the new
+  // version, with the text layer, and says what was read. A tab that
+  // missed the event (its stream was down) asks again on catching up.
+  const [recognising, setRecognising] = useState(false)
+  const [ocrNote, setOcrNote] = useState('')
+  useEffect(() => {
+    const off = on('notification', (n: { kind?: string; link?: string; subject?: string }) => {
+      if (n.link !== `/pdf/${id}`) return
+      setRecognising(false)
+      setOcrNote(n.subject ?? '')
+      keepView()
+      void load()
+    })
+    const offCatch = onCatchUp(() => { if (recognisingNow.current) void load() })
+    return () => { off(); offCatch() }
+  }, [id, load])
+  const recognisingNow = useRef(false)
+  recognisingNow.current = recognising
+  // recognise queues Recognise text for the version on screen; a signed
+  // PDF asks first, as an edit does (questions).
+  const recognise = async (force: boolean, agreed: Agreed = {}): Promise<void> => {
+    if (!latest.current) return
+    try {
+      await pdfApi.ocr(id, latest.current, force, agreed)
+      setOcrNote('')
+      setRecognising(true)
+    } catch (e) {
+      const more = e instanceof ApiError ? questions[e.code] : undefined
+      if (!more) { setError(e); return }
+      const yes = await new Promise<boolean>((resolve) => setQuestion({
+        ...more, message: (e as ApiError).message, answer: (y) => { setQuestion(null); resolve(y) },
+      }))
+      if (yes) await recognise(force, { ...agreed, ...more.agree })
+    }
+  }
 
   // The text editor's way to save its block before the Edit mode ends,
   // and its blocks of a page.
@@ -631,6 +677,7 @@ export default function Workspace({ path }: ScreenProps) {
   }
   const panelProps = info && doc && surface
     ? { info, doc, surface, page, mode, setMode, apply: panelApply, edit, reload: () => void load(), setShapes, drawn, editMode, phone, find: prepareAsked.current,
+      ocr: { recognising, note: ocrNote, run: (force: boolean) => recognise(force) },
       onClose: () => { prepareAsked.current = false; setPanel(null); setShapes([]); void setMode('select') } }
     : null
 
@@ -757,9 +804,10 @@ export default function Workspace({ path }: ScreenProps) {
         )}
         {stamp.ui}
         {/* (Not while preparing a form: its fields are being made.) */}
-        {needs && surface && panel !== 'forms' && (needs.counts.fill > 0 || needs.counts.sign > 0) && (
+        {needs && surface && panel !== 'forms' && (needs.counts.fill > 0 || needs.counts.sign > 0 || (needs.unread?.length ?? 0) > 0) && (
           <Suspense fallback={null}>
             <FillSign needs={needs} surface={surface} canEdit={canEdit} dirty={dirty} save={() => save(true)} setShapes={setFillShapes}
+              ocr={info?.ocr && canEdit ? { recognising, run: () => recognise(false) } : null}
               edit={(ops) => edit(ops)} onDone={() => toast('Saved')} />
           </Suspense>
         )}

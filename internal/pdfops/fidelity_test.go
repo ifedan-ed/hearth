@@ -2356,7 +2356,7 @@ func (r *opRun) detected() (pdfdetect.Result, error) {
 		return pdfdetect.Result{}, err
 	}
 	defer j.Close()
-	return AnalyseJob(r.h.ctx, j, r.h.engine.OCR(), nil)
+	return AnalyseJob(r.h.ctx, j)
 }
 
 // opFillDetected fills the first three empty text fields the detection

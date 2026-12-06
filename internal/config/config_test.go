@@ -176,6 +176,29 @@ func TestLiteLLM(t *testing.T) {
 	}
 }
 
+// The content index's reader of scans: a LiteLLM OCR model by default,
+// "local" for the helper; a model named without the proxy is refused.
+func TestOCRIndexModel(t *testing.T) {
+	c, err := load(env(base()), files(key))
+	if err != nil || c.OCR.IndexModel != "mistral-ocr" {
+		t.Fatalf("default: %q, %v", c.OCR.IndexModel, err)
+	}
+	m := base()
+	m["OCR_INDEX_MODEL"] = "vertex-mistral-ocr"
+	if _, err := load(env(m), files(key)); err == nil || !strings.Contains(err.Error(), "OCR_INDEX_MODEL") {
+		t.Fatalf("a model without LITELLM_URL: %v", err)
+	}
+	m["LITELLM_URL"], m["LITELLM_KEY_FILE"] = "http://litellm:4000", "/llm"
+	if c, err := load(env(m), files(map[string]string{"/k": key["/k"], "/llm": "sk-1\n"})); err != nil || c.OCR.IndexModel != "vertex-mistral-ocr" {
+		t.Fatalf("with the proxy: %q, %v", c.OCR.IndexModel, err)
+	}
+	m = base()
+	m["OCR_INDEX_MODEL"] = OCRLocal
+	if c, err := load(env(m), files(key)); err != nil || c.OCR.IndexModel != OCRLocal {
+		t.Fatalf("local: %q, %v", c.OCR.IndexModel, err)
+	}
+}
+
 // The profile signer: both settings or neither, an http address and a
 // secret long enough.
 func TestProfileSigner(t *testing.T) {

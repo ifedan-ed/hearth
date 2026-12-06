@@ -1289,6 +1289,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/mail/password-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep linked mailboxes' own passwords as Mail app passwords now */
+        post: operations["admin-mail-password-import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/mail/provisioning": {
         parameters: {
             query?: never;
@@ -6701,6 +6718,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/dav-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A one-time link to a phone profile: contacts, calendars and the chosen mailboxes
+         * @description As native-dav-profile, for a signed-in browser whose password was confirmed recently (403 confirm_required otherwise). The link (native-dav-profile-download) works once, within expiresIn seconds.
+         */
+        post: operations["dav-profile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/dav-profile/mailboxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Hearth Mail mailboxes a phone profile may carry
+         * @description As native-dav-profile-mailboxes, for a signed-in browser.
+         */
+        get: operations["dav-profile-mailboxes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/dictate": {
         parameters: {
             query?: never;
@@ -7337,7 +7394,7 @@ export interface paths {
         };
         /**
          * The Hearth Mail mailboxes a profile may carry
-         * @description The person's mailboxes on Hearth Mail (their own first, chosen), to choose from before native-dav-profile; other mailboxes (Gmail and the like) are never offered. Empty when an admin has not switched mail in profiles on. Only the native app's own session (Bearer, signed in with X-Hearth-Client: app); a browser or an app password gets 403 app_only.
+         * @description The person's mailboxes on Hearth Mail linked in their web Mail (their own first; the first 20 chosen, the rest offered unchosen), to choose from before native-dav-profile; other mailboxes (Gmail and the like) are never offered. Empty when an admin switched mail in profiles off. Only the native app's own session (Bearer, signed in with X-Hearth-Client: app); a browser or an app password gets 403 app_only.
          */
         get: operations["native-dav-profile-mailboxes"];
         put?: never;
@@ -8494,7 +8551,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Recognise the text of scanned pages so it can be searched */
+        /** Recognise the text of scanned pages so it can be searched, in the background */
         post: operations["pdf-ocr"];
         delete?: never;
         options?: never;
@@ -18902,6 +18959,7 @@ export interface components {
             text: string;
         };
         MailProvOutputBody: {
+            passwords?: components["schemas"]["PasswordImports"];
             reconcile?: components["schemas"]["ReconcileReport"];
             settings: components["schemas"]["ProvisioningSettings"];
             status: components["schemas"]["ProvisioningStatus"];
@@ -19424,6 +19482,12 @@ export interface components {
             marks?: components["schemas"]["Mark"][];
             text?: string;
             type: string;
+        };
+        NotImported: {
+            address: string;
+            person: string;
+            /** @enum {string} */
+            why: "format" | "second_factor" | "allowed_ips" | "expired" | "several" | "none" | "expiry" | "refused" | "unsupported";
         };
         NoteClip: {
             html: string;
@@ -19955,8 +20019,10 @@ export interface components {
             pages: number;
             partial?: boolean;
             recognised?: number[];
+            recognising?: boolean;
             signatures: components["schemas"]["DetectedSignature"][];
             suggestions: components["schemas"]["DetectedSuggestion"][];
+            unread?: number[];
             /** Format: int64 */
             version: number;
             xfa?: string;
@@ -19968,17 +20034,6 @@ export interface components {
             id: number;
             /** Format: int64 */
             sign: number;
-        };
-        PDFOCRResult: {
-            doc: components["schemas"]["PDFDoc"];
-            model: string;
-            /** Format: int64 */
-            pages: number;
-            saved: boolean;
-            /** Format: int64 */
-            skipped: number;
-            /** Format: int64 */
-            words: number;
         };
         PDFOp: {
             /** @enum {string} */
@@ -20277,6 +20332,13 @@ export interface components {
             id: string;
             options: components["schemas"]["CredentialAssertion"];
         };
+        PasswordImports: {
+            /** Format: int64 */
+            imported: number;
+            notImported: components["schemas"]["NotImported"][];
+            /** Format: int64 */
+            waiting: number;
+        };
         PasswordInputBody: {
             password: string;
         };
@@ -20394,6 +20456,9 @@ export interface components {
             etag: string;
             /** @description Also read pages that already have text */
             force?: boolean;
+        };
+        PdfOCROutputBody: {
+            recognising: boolean;
         };
         PdfPagesInputBody: {
             pages: number[];
@@ -27622,6 +27687,33 @@ export interface operations {
         responses: {
             /** @description No Content */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-password-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -39950,6 +40042,68 @@ export interface operations {
             };
         };
     };
+    "dav-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DavProfileInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DavProfileOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "dav-profile-mailboxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DavProfileMailboxesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "me-dictate": {
         parameters: {
             query?: never;
@@ -44042,13 +44196,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PDFOCRResult"];
+                    "application/json": components["schemas"]["PdfOCROutputBody"];
                 };
             };
             /** @description Error */

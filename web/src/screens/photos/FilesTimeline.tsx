@@ -8,8 +8,10 @@
 // A small bar above it: the view (All, Archived, Hidden: archived and
 // hidden photos are the person's own marks, the files untouched; Hidden
 // asks to confirm it is you first, as Passwords does), the external and
-// network mounts in the folder (left out until included), and a quiet
-// note naming a mount that did not answer.
+// network mounts in the folder (left out until included), a quiet note
+// naming a mount that did not answer, and Select: the timeline keeps its
+// own selection (Files' head's Select picks rows of the list, not
+// photos), so without it a phone could start selecting only by a hold.
 //
 // Loaded only when the view is chosen, with its own styles.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -17,7 +19,7 @@ import { ApiError } from '../../api/client'
 import { currentBoot } from '../../lib/boot'
 import { on } from '../../lib/events'
 import { navigate, useSearch } from '../../lib/router'
-import { Button, Empty, ErrorText, Loading, ask, toast } from '../../ui/ui'
+import { Button, Empty, ErrorText, IconButton, Loading, ask, toast } from '../../ui/ui'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { rangeSource, SelectionBar, useSelection, type BarAction } from '../../ui/selection'
 import { download, urls } from '../files/fapi'
@@ -179,6 +181,7 @@ export default function FilesTimeline({ dir }: { dir: string }) {
           {MODES.find((m) => m.id === mode)!.label}
         </Button>
         {offline.length > 0 && <span className="ft-note muted" role="status">{offline.map((m) => m.name).join(', ')} offline</span>}
+        {lib && lib.count > 0 && <IconButton icon="select" label="Select" className="icon-btn ft-select" onClick={sel.enter} />}
       </div>
       {menu && <RowMenu at={menu} close={() => setMenu(null)} actions={menuActions} />}
       <SelectionBar sel={sel} actions={actions} label="Selection" />

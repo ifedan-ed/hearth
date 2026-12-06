@@ -171,6 +171,15 @@ func (q *Queries) DeletedUserIDs(ctx context.Context, ids []string) ([]string, e
 	return items, nil
 }
 
+const dropMailPasswordImport = `-- name: DropMailPasswordImport :exec
+DELETE FROM mail_password_imports WHERE user_id = $1 AND outcome <> 'imported'
+`
+
+func (q *Queries) DropMailPasswordImport(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, dropMailPasswordImport, userID)
+	return err
+}
+
 const dueProvisioned = `-- name: DueProvisioned :many
 SELECT id, user_id, address, remote_id, created_at, delete_at, locked, quota_mb, quota_read, named_for FROM mail_provisioned WHERE delete_at IS NOT NULL AND delete_at <= now() ORDER BY delete_at LIMIT 100
 `
@@ -349,6 +358,94 @@ func (q *Queries) MailDevicePasswordsOf(ctx context.Context, appPasswordID *int6
 			&i.RemoteAccount,
 			&i.CredentialID,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mailPasswordImportCounts = `-- name: MailPasswordImportCounts :one
+SELECT count(*) FILTER (WHERE outcome = 'imported')::bigint AS imported,
+       count(*) FILTER (WHERE outcome = 'waiting')::bigint AS waiting
+FROM mail_password_imports
+`
+
+type MailPasswordImportCountsRow struct {
+	Imported int64
+	Waiting  int64
+}
+
+func (q *Queries) MailPasswordImportCounts(ctx context.Context) (MailPasswordImportCountsRow, error) {
+	row := q.db.QueryRow(ctx, mailPasswordImportCounts)
+	var i MailPasswordImportCountsRow
+	err := row.Scan(&i.Imported, &i.Waiting)
+	return i, err
+}
+
+const mailPasswordImportsToDo = `-- name: MailPasswordImportsToDo :many
+SELECT user_id, address, outcome, format, updated_at FROM mail_password_imports WHERE outcome IN ('waiting', 'unsupported') ORDER BY user_id LIMIT 500
+`
+
+// Waiting, and not imported last time (the hash may have changed since).
+func (q *Queries) MailPasswordImportsToDo(ctx context.Context) ([]MailPasswordImport, error) {
+	rows, err := q.db.Query(ctx, mailPasswordImportsToDo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailPasswordImport{}
+	for rows.Next() {
+		var i MailPasswordImport
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Address,
+			&i.Outcome,
+			&i.Format,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mailPasswordsNotImported = `-- name: MailPasswordsNotImported :many
+SELECT i.user_id, i.address, i.format, u.username
+FROM mail_password_imports i JOIN users u ON u.id = i.user_id
+WHERE i.outcome = 'unsupported' ORDER BY i.address LIMIT 500
+`
+
+type MailPasswordsNotImportedRow struct {
+	UserID   int64
+	Address  string
+	Format   string
+	Username string
+}
+
+// For the admin: whose password was not imported, and why.
+func (q *Queries) MailPasswordsNotImported(ctx context.Context) ([]MailPasswordsNotImportedRow, error) {
+	rows, err := q.db.Query(ctx, mailPasswordsNotImported)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MailPasswordsNotImportedRow{}
+	for rows.Next() {
+		var i MailPasswordsNotImportedRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Address,
+			&i.Format,
+			&i.Username,
 		); err != nil {
 			return nil, err
 		}
@@ -705,6 +802,27 @@ func (q *Queries) SetMailInProfile(ctx context.Context, mailInProfile bool) erro
 	return err
 }
 
+const setMailPasswordImport = `-- name: SetMailPasswordImport :execrows
+UPDATE mail_password_imports SET outcome = $2, format = $3, updated_at = now()
+WHERE user_id = $1 AND outcome <> 'imported'
+`
+
+type SetMailPasswordImportParams struct {
+	UserID  int64
+	Outcome string
+	Format  string
+}
+
+// Never over an import already done: the caller's insert of the app
+// password is in the same transaction and goes only when this wrote.
+func (q *Queries) SetMailPasswordImport(ctx context.Context, arg SetMailPasswordImportParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setMailPasswordImport, arg.UserID, arg.Outcome, arg.Format)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setProvisionedAddress = `-- name: SetProvisionedAddress :exec
 UPDATE mail_provisioned SET address = $2, named_for = $3 WHERE id = $1
 `
@@ -827,4 +945,25 @@ func (q *Queries) UnlockedRetained(ctx context.Context) ([]MailProvisioned, erro
 		return nil, err
 	}
 	return items, nil
+}
+
+const waitMailPasswordImport = `-- name: WaitMailPasswordImport :exec
+
+INSERT INTO mail_password_imports (user_id, address) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET address = excluded.address
+WHERE mail_password_imports.outcome <> 'imported'
+`
+
+type WaitMailPasswordImportParams struct {
+	UserID  int64
+	Address string
+}
+
+// Mail passwords from before (internal/mailprov passwordimport.go,
+// migration 00199).
+// A mailbox linked to its person: its password is to be imported. A
+// person already imported stays so (revoking never brings it back).
+func (q *Queries) WaitMailPasswordImport(ctx context.Context, arg WaitMailPasswordImportParams) error {
+	_, err := q.db.Exec(ctx, waitMailPasswordImport, arg.UserID, arg.Address)
+	return err
 }

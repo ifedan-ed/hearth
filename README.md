@@ -624,6 +624,12 @@ mailbox.
   check refuses to act on an incomplete listing or when too many
   mailboxes look gone, and tells the admins. The last check, with what
   it changed, linked and could not do, is on the page, with Check now.
+- People's mail passwords kept: when a mailbox from before is linked,
+  the password its member already uses (as the mail server stores it,
+  Argon2id) becomes their Mail app password named Mail, so their mail
+  programs keep signing in once Hearth checks mail passwords. Revocable
+  like any app password. Passwords stored another way are not kept; those
+  members are listed on Administration, Mailboxes, with Import now.
 - Renaming a member's mailbox from Administration, Mailboxes: offered
   when the person's name changed; the old address stays as an alias, so
   mail to it keeps arriving, and the person's Mail follows.
@@ -1194,7 +1200,9 @@ PDFs one worked on lately and the tools that start without a document.
   Places are found in form fields and signature fields, and in flat and
   scanned documents from their labels ("Signature", "Date", "Print name",
   "Initials", in English and the main words in German, French, Spanish
-  and Portuguese) and the lines and boxes beside them. Each document is
+  and Portuguese) and the lines and boxes beside them; a scan's labels
+  are read from its recognised text, and a scan without any offers
+  Recognise text in the bar. Each document is
   analysed once in the background when it is uploaded (a copy or an
   unchanged file is not analysed again); placing writes an update to the
   file, so its pages keep their structure.
@@ -1207,7 +1215,8 @@ PDFs one worked on lately and the tools that start without a document.
   Optionally also removes metadata, bookmarks, attachments and hidden
   text.
 - Recognise text (OCR) on scanned pages, so they can be searched and
-  their text selected; the pictures stay as they are. Columns are read in
+  their text selected; the pictures stay as they are. It runs in the
+  background, with a notification when it is done. Columns are read in
   order, and the words of a page photographed at an angle follow its
   lines. English.
 - Make smaller (keeping the quality, or with smaller pictures for
@@ -2622,24 +2631,29 @@ server address alone, with your username and an app password:
   that lasts ten minutes, on Android as a system account with no other
   app needed. Revoking that app password (in the app or in Settings)
   disconnects them.
-- With Mail in phone profiles on (Administration, Mailboxes), the
-  profile also sets up the phone's Mail app with the person's Hearth Mail
-  mailboxes over Exchange ActiveSync (push): the app lists the mailboxes
-  they have in Hearth that live on Hearth Mail, their own ticked. Their
-  own mailbox signs in with the profile's one app password, which is
-  then made with the Mail scope (mail, contacts and calendars, never
-  files), when both hold: Hearth's mail channel is set up
-  (MAIL_SERVICE_KEY_FILE), and Hearth Mail has "Hearth App Passwords
-  Only" on for that mailbox's domain. Until then, and for any other
-  chosen mailbox (another domain, a shared one), the mailbox gets an app
-  password of its own on the mail server. On a domain with that switch
-  on, only the person's own mailbox is offered; another mailbox there is
-  used with its own account's Mail app password.
-  Downloading again with another choice replaces the installed profile.
-  Revoking the profile's app password ends all its mail: Hearth refuses
-  it for their own mailbox (the mail server remembers a yes for at most
-  five minutes) and the other mailboxes' passwords are revoked.
-  Other mailboxes (Gmail and the like) are never put in the profile.
+- The same profile downloads from the web too: Settings, App passwords,
+  Phone profile, after confirming your password. Opened in Safari on an
+  iPhone or iPad, the link offers to install it; it works once.
+- The profile also sets up the phone's Mail app with the person's Hearth
+  Mail mailboxes over Exchange ActiveSync (push). Every mailbox they have
+  linked in Mail that lives on Hearth Mail is offered and ticked, their
+  own first; a profile carries at most 20, so past 20 the rest are
+  offered unticked to swap in. Their own mailbox signs in with the
+  profile's one app password, which is then made with the Mail scope
+  (mail, contacts and calendars, never files), when both hold: Hearth's
+  mail channel is set up (MAIL_SERVICE_KEY_FILE), and Hearth Mail has
+  "Hearth App Passwords Only" on for that mailbox's domain. Until then,
+  and for any other chosen mailbox (another domain, a shared one), the
+  mailbox gets an app password of its own on the mail server. On a
+  domain with that switch on, only the person's own mailbox is offered;
+  another mailbox there is used with its own account's Mail app
+  password. Downloading again with another choice replaces the installed
+  profile. Revoking the profile's app password ends all its mail: Hearth
+  refuses it for their own mailbox (the mail server remembers a yes for
+  at most five minutes) and the other mailboxes' passwords are revoked
+  within seconds. Other mailboxes (Gmail and the like) are never put in
+  the profile. Mail in phone profiles is on by default; an admin can
+  switch it off (Administration, Mailboxes).
 - When the person's own mailbox signs in with the profile's Hearth app
   password (the mail channel on and Hearth Mail checking that domain's
   passwords with Hearth), it is one Exchange account on the phone for
@@ -3454,10 +3468,11 @@ every mistake named.
 | LANGUAGETOOL_URL | empty (off) | Hearth's own LanguageTool server (deploy/languagetool), which checks spelling and grammar for the Office editor's add-in through Hearth |
 | OFFICE_JWT_SECRET | empty (Hearth Office does not convert to PDF) | Hearth Office's JWT secret (the engine's JWT_SECRET, the same value), at least 32 characters: signs Convert to PDF's requests to the engine |
 | PDF_ENGINE | empty (PDF tools off) | The PDF engine, hearth-pdf; the image ships /usr/local/bin/hearth-pdf |
-| PDF_MODELS_DIR | empty (scanned pages unread when detecting places to sign) | The engine's own text recognition models (ocrs), read only by the detection of places to sign or fill; the image ships /usr/local/share/hearth-pdf/models |
+| PDF_MODELS_DIR | empty | The engine's own text recognition models (ocrs). Nothing reads them any more: places to sign on scans are found in the text Recognise text laid (2026-12-06); they leave the image later (docs/todo.md) |
 | OCR_HELPER | empty (no text recognition) | The text recognition helper, hearth-ocr (PP-OCRv6 on ONNX Runtime): Recognise text and the search index's reading of scans and pictures; the image ships /usr/local/bin/hearth-ocr |
 | OCR_MODELS_DIR | empty (required with OCR_HELPER) | Its models, a folder of small and tiny; the image ships /usr/local/share/hearth-ocr/models |
-| OCR_WORKERS | 2 | Readings at once for Recognise text (the background has one of its own) |
+| OCR_WORKERS | 2 | Recognise text jobs at once, across the server (the content index's background reading has one of its own) |
+| OCR_INDEX_MODEL | mistral-ocr | What the content index reads scans and pictures with: an OCR model on the LiteLLM proxy (its /v1/ocr; text only), or local for OCR_HELPER. Recognise text and Fill & Sign always use OCR_HELPER. A model named without LITELLM_URL stops the start; no other reader is tried when it fails |
 | OCR_THREADS | 2 | Cores one reading may use |
 | OCR_TIMEOUT_SECONDS | 300 | One reading's limit |
 | OCR_MEMORY_MB | 2048 | One reading's memory limit (set by hearth-jail before the helper starts); a page takes about 1 GB with small, 0.5 GB with tiny |
@@ -3715,7 +3730,10 @@ npm run docs:check (in web/)     the manual against the code: every setting in i
                                  in the configuration reference with its default and nothing
                                  more, links and anchors between pages, every picture shown and
                                  present, the voice (no bold); part of npm run lint and CI
-npm run docs:site (in web/)      the manual as a static site (.work/docs-site, or a folder given)
+npm run docs:site (in web/)      the manual as a static site (.work/docs-site, or a folder given):
+                                 a contents column with search, breadcrumbs, a drawer on phones;
+                                 its stylesheet and script in web/scripts/docs-site/; checked by
+                                 e2e/docs-site.spec.ts
 DESIGN_SHOTS=docs npx playwright test docs-shots --project=desktop
                                  the manual's screenshots from sample data (screenshots/docs);
                                  node scripts/docs-images.mjs copies them to docs/manual/images
