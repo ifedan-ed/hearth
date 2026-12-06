@@ -30,7 +30,7 @@ describe('installViewport', () => {
     const field = document.createElement('textarea')
     document.body.append(field)
     field.focus()
-    field.getBoundingClientRect = () => ({ top: 700, bottom: 740 }) as DOMRect
+    field.getBoundingClientRect = () => ({ top: 700, bottom: 740, height: 40 }) as DOMRect
     const seen = vi.fn()
     field.scrollIntoView = seen
     vv.height = 500
