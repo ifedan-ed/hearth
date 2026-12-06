@@ -91,13 +91,24 @@ test('the picture viewer', async ({ page, baseURL }, info) => {
 
   // Opening: the folder's thumbnail at once, then the 2048 copy; how long
   // until the picture is drawn.
-  // Frames held back 400 ms, as WebKit's came on a busy runner: the copy
-  // must be drawn at its own size in the commit that swaps it in, not a
-  // frame later (it was measured at the thumbnail's 256 px before).
+  // The moment the copy replaces the thumbnail (its src changes), it must
+  // already be fitted: measured in that commit, before any frame. Sized a
+  // frame later, WebKit on a busy runner drew it at the thumbnail's 256 px
+  // for about 300 ms, long enough for a measurement to catch.
   await page.evaluate(() => {
-    const w = window as unknown as { realRAF?: typeof requestAnimationFrame }
-    w.realRAF = window.requestAnimationFrame
-    window.requestAnimationFrame = (cb) => window.setTimeout(() => w.realRAF!(cb), 400)
+    const w = window as unknown as { fitAtSwap: number | null }
+    w.fitAtSwap = null
+    new MutationObserver((ms, mo) => {
+      for (const m of ms) {
+        const i = m.target as HTMLImageElement
+        if (!i.matches('img.pic') || !i.getAttribute('src')?.includes('w=2048')) continue
+        const a = i.closest('.pic-stage')!.getBoundingClientRect()
+        const b = i.getBoundingClientRect()
+        w.fitAtSwap = Math.max(b.width / a.width, b.height / a.height)
+        mo.disconnect()
+        return
+      }
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['src'] })
   })
   const t0 = Date.now()
   const v = await open(page, 'a-big.jpg')
@@ -114,7 +125,8 @@ test('the picture viewer', async ({ page, baseURL }, info) => {
     return { ratio: Math.max(b.width / a.width, b.height / a.height), style: im.style.cssText, natural: im.naturalWidth, stage: [a.width, a.height], img: [b.width, b.height] }
   })
   expect(fits.ratio, JSON.stringify(fits)).toBeGreaterThan(0.95)
-  await page.evaluate(() => { window.requestAnimationFrame = (window as unknown as { realRAF: typeof requestAnimationFrame }).realRAF })
+  const atSwap = await page.evaluate(() => (window as unknown as { fitAtSwap: number | null }).fitAtSwap)
+  expect(atSwap, 'fitted when the copy replaced the thumbnail').toBeGreaterThan(0.95)
   // Safari can fire the thumbnail's load after the copy replaced it, with
   // the element still at the thumbnail's 256 x 192: replayed here in every
   // engine, the picture stays fitted (it was drawn at 256 px before).
