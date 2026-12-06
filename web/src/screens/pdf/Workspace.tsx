@@ -304,19 +304,17 @@ export default function Workspace({ path }: ScreenProps) {
       if (n.link !== `/pdf/${id}`) return
       setRecognising(false)
       setOcrNote(n.subject ?? '')
-      // The new version comes back at the zoom and scroll it was left at
-      // (the current keepView: this handler outlives the render that
-      // made it, whose surface may not have been made yet).
-      keepViewNow.current()
-      void load()
+      // The new version is drawn as a change's is (apply: in the queue
+      // of changes, at the zoom and scroll it was left at). The current
+      // apply: this handler outlives the render that made it.
+      void applyNow.current(() => pdfApi.open(id))
     })
     const offCatch = onCatchUp(() => { if (recognisingNow.current) void load() })
     return () => { off(); offCatch() }
   }, [id, load])
   const recognisingNow = useRef(false)
   recognisingNow.current = recognising
-  const keepViewNow = useRef(keepView)
-  keepViewNow.current = keepView
+  const applyNow = useRef<(fn: (etag: string, agreed: Agreed) => Promise<PDFDoc>) => Promise<boolean>>(async () => false)
   // recognise queues Recognise text for the version on screen; a signed
   // PDF asks first, as an edit does (questions).
   const recognise = async (force: boolean, agreed: Agreed = {}): Promise<void> => {
@@ -418,6 +416,7 @@ export default function Workspace({ path }: ScreenProps) {
     queue.current = next
     return next
   }
+  applyNow.current = apply
   // change runs server edits as one undo step: the server answers an
   // edit saved as an incremental update with the way back (undo); one it
   // had to write in full ends what can be undone (an undo writes back
