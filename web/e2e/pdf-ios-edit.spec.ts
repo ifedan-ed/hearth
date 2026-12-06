@@ -218,3 +218,76 @@ test('iPhone: a browser that scrolls the document for the keyboard: put back, th
   expect(c.y, 'the line below the tools').toBeGreaterThanOrEqual(stage.y - 1)
   expect(c.y + c.height, 'the line above the bar').toBeLessThanOrEqual(bar.y + 1)
 })
+
+// Brave on an iPhone, the next blocks (Maintainer, 2026-12-06, 9:09: the
+// first block was right, the next ones had the bar half under Brave's
+// bar and the line out of sight). Simulated: the keyboard says so as it
+// comes (a resize), then the browser's toolbar settles over it 40 px
+// higher with no event at all. Both ways to the next block: Done and a
+// tap on it, and a tap on another block straight from the first.
+for (const how of ['Done, then the next block', 'straight to the next block'] as const) {
+  test(`iPhone: the bar and the line follow a keyboard that changes unannounced (${how})`, async ({ page, baseURL }) => {
+    const s = await person(page, test.info(), baseURL!, 'iosnext')
+    const id = await s.upload('/abstract.pdf', fx('abstract.pdf'))
+    await open(page, id)
+    await startText(page)
+    const ps = await s.paragraphs(id)
+    await tapIn(page, block(ps, 'Background:'), 0.5, 0.3)
+    await keyboard(page, 336)
+    if (how === 'Done, then the next block') {
+      await touchBar(page).getByRole('button', { name: 'Done' }).click()
+      await expect(touchBar(page)).toHaveCount(0, { timeout: 30_000 })
+    }
+    await tapIn(page, block(await s.paragraphs(id), 'Methods:'), 0.5, 0.3)
+    // The keyboard (back) up, announced; then 40 px more, unannounced.
+    await keyboard(page, 336)
+    await page.evaluate(() => {
+      const vv = window.visualViewport!
+      const real = document.documentElement.clientHeight
+      Object.defineProperty(vv, 'height', { configurable: true, get: () => real - 376 })
+    })
+    const seenFoot = await page.evaluate(() => visualViewport!.offsetTop + visualViewport!.height)
+    await expect.poll(async () => { const b = (await touchBar(page).boundingBox())!; return Math.round(b.y + b.height) }, { timeout: 3_000 }).toBeLessThanOrEqual(seenFoot + 1)
+    await page.waitForTimeout(400)
+    await shot(page, test.info(), `pdf-ios-6-next-block-${how === 'Done, then the next block' ? 'done' : 'tap'}`)
+    const bar = (await touchBar(page).boundingBox())!
+    expect(Math.abs(bar.y + bar.height - seenFoot), 'the bar on the keyboard').toBeLessThanOrEqual(2)
+    const stage = (await page.locator('.pdf-stage').boundingBox())!
+    const c = (await page.locator('.pdf-te-caret').boundingBox())!
+    expect(c.y, 'the line below the tools').toBeGreaterThanOrEqual(stage.y - 1)
+    expect(c.y + c.height, 'the line above the bar').toBeLessThanOrEqual(bar.y + 1)
+  })
+}
+
+// A swipe with the keyboard up (Maintainer, 2026-12-06, a long note in
+// Safari: "page vibrates"): the person pans the page over the keyboard,
+// a frame at a time. Nothing is scrolled back against the finger: the
+// pages' scroll stays where it was, only the bar follows to stay on the
+// keyboard.
+test('iPhone: panning over the keyboard while a block is edited pulls nothing back', async ({ page, baseURL }) => {
+  const s = await person(page, test.info(), baseURL!, 'iospan')
+  const id = await s.upload('/abstract.pdf', fx('abstract.pdf'))
+  await open(page, id)
+  await startText(page)
+  const ps = await s.paragraphs(id)
+  await tapIn(page, block(ps, 'Background:'), 0.5, 0.3)
+  await keyboard(page, 336)
+  const before = await page.locator('.pdf-scroll').evaluate((e) => e.scrollTop)
+  const moves = await page.evaluate(async () => {
+    const vv = window.visualViewport!
+    const sc = document.querySelector('.pdf-scroll') as HTMLElement
+    const seen: number[] = []
+    const sizes: string[] = []
+    for (let top = 0; top <= 300; top += 20) {
+      Object.defineProperty(vv, 'offsetTop', { configurable: true, get: () => top })
+      vv.dispatchEvent(new Event('scroll'))
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      seen.push(sc.scrollTop)
+      sizes.push(`${sc.clientHeight}/${(document.querySelector('.pdf-stage') as HTMLElement).style.marginBottom}/${document.documentElement.scrollTop}`)
+    }
+    await new Promise((r) => setTimeout(r, 600))
+    seen.push(sc.scrollTop)
+    return { seen, sizes }
+  })
+  expect(moves.seen.every((t) => Math.abs(t - before) < 1), `the pages' scroll during the pan: ${moves.seen.join(' ')} (was ${before}; scroller height/stage margin/document scroll: ${moves.sizes.join(' ')})`).toBe(true)
+})

@@ -670,7 +670,8 @@ export default function Workspace({ path }: ScreenProps) {
       frame = requestAnimationFrame(measure)
     }
     visualViewport?.addEventListener('resize', resized)
-    return () => { ro.disconnect(); cancelAnimationFrame(frame); visualViewport?.removeEventListener('resize', resized) }
+    addEventListener('pdf-te-bar', measure)
+    return () => { ro.disconnect(); cancelAnimationFrame(frame); visualViewport?.removeEventListener('resize', resized); removeEventListener('pdf-te-bar', measure) }
   }, [phone, panel, textOpen, mode, editMode.selected, editMode.newText])
 
   // On a touch screen two fingers zoom the pages (pinch.ts), in every mode

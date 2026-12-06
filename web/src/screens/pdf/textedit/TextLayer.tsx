@@ -916,6 +916,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
     if (!phone || !open) return
     const vv = visualViewport
     let was = -1
+    let tall = -1
     const seen = () => {
       // The workspace fits the window, so the document itself never
       // scrolls; a browser that scrolls it anyway to show the unseen field
@@ -928,15 +929,31 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       const moved = !!doc && doc.scrollTop !== 0
       if (moved) doc.scrollTop = 0
       const kb = keyboardNow()
-      if (kb === was) {
+      const bar = touchBar.current
+      // A bar not yet placed: a new one (the next block's) stands where
+      // the stylesheet puts it until placed here.
+      const unplaced = !!bar && bar.style.bottom === ''
+      // The keyboard's own height, the same however far the person pans
+      // the page over it: the line is shown again and the pages' room
+      // measured only when it changes (or a bar is new), never as the
+      // person pans (a frame at a time, the line was pulled back against
+      // the finger: lib/viewport.ts installViewport). The bar alone
+      // follows the pan, to stay on the keyboard.
+      const h = vv && vv.scale <= 1.01 ? Math.round(innerHeight - vv.height) : 0
+      const resized = h !== tall || unplaced
+      tall = h
+      if (kb === was && !unplaced) {
         if (moved) showLineNow.current()
         return
       }
       was = kb
       // The bar stands on the keyboard as measured (keyboardNow), not on
-      // --kb; the workspace measures it after this (its stage's room).
-      if (touchBar.current) touchBar.current.style.bottom = `${kb}px`
+      // --kb; the workspace measures it again after this (its stage's
+      // room, Workspace 'pdf-te-bar').
+      if (bar) bar.style.bottom = `${kb}px`
       setKeys(kb > 0)
+      if (!resized && !moved) return
+      dispatchEvent(new Event('pdf-te-bar'))
       showLineNow.current()
     }
     seen()
@@ -944,9 +961,18 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
     vv?.addEventListener('scroll', seen)
     // (the document's own scroll, which no visual viewport event reports)
     addEventListener('scroll', seen)
+    // And looked at again a few times a second while a block is open: a
+    // browser does not always say when what is seen changes. In Brave on
+    // an iPhone the first block was right and the next ones were not
+    // (Maintainer, 2026-12-06, 9:09: the bar half under Brave's bar, the line
+    // out of sight): its toolbar settled over the keyboard with no event,
+    // after the measure. Only a change acts (moving the bar and showing
+    // the line), so a person scrolling away to look is left alone.
+    const poll = setInterval(seen, 250)
     const ro = new ResizeObserver(() => showLineNow.current())
     ro.observe(scroll)
     return () => {
+      clearInterval(poll)
       vv?.removeEventListener('resize', seen)
       vv?.removeEventListener('scroll', seen)
       removeEventListener('scroll', seen)

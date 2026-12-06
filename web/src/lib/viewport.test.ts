@@ -53,6 +53,60 @@ describe('installViewport', () => {
   })
 })
 
+describe('installViewport while the keyboard is up', () => {
+  it('scrolls the focused field into view once, as the keyboard comes, never as the person pans', () => {
+    const listeners: Record<string, () => void> = {}
+    const vv = { height: 844, offsetTop: 0, scale: 1, addEventListener: (t: string, f: () => void) => { listeners[t] = f } }
+    vi.stubGlobal('visualViewport', vv)
+    vi.stubGlobal('innerHeight', 844)
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {} }))
+    installViewport()
+    const field = document.createElement('textarea')
+    document.body.append(field)
+    field.focus()
+    field.getBoundingClientRect = () => ({ top: 700, bottom: 740, height: 40 }) as DOMRect
+    const seen = vi.fn()
+    field.scrollIntoView = seen
+    vv.height = 500
+    listeners.resize()
+    expect(seen).toHaveBeenCalledTimes(1)
+    // The person swipes: the page pans over the keyboard, a frame at a
+    // time. --kb follows; nothing is scrolled back.
+    for (let top = 10; top <= 300; top += 10) {
+      vv.offsetTop = top
+      listeners.scroll()
+    }
+    expect(seen).toHaveBeenCalledTimes(1)
+    expect(document.documentElement.style.getPropertyValue('--kb')).toBe('44px')
+    vv.offsetTop = 0
+    vv.height = 844
+    listeners.resize()
+    field.remove()
+    vi.unstubAllGlobals()
+  })
+  it('leaves a field taller than what is seen (a long note) to the browser', () => {
+    const listeners: Record<string, () => void> = {}
+    const vv = { height: 844, offsetTop: 0, scale: 1, addEventListener: (t: string, f: () => void) => { listeners[t] = f } }
+    vi.stubGlobal('visualViewport', vv)
+    vi.stubGlobal('innerHeight', 844)
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {} }))
+    installViewport()
+    const note = document.createElement('div')
+    note.contentEditable = 'true'
+    document.body.append(note)
+    note.focus()
+    note.getBoundingClientRect = () => ({ top: 100, bottom: 3100, height: 3000 }) as DOMRect
+    const seen = vi.fn()
+    note.scrollIntoView = seen
+    vv.height = 500
+    listeners.resize()
+    for (let top = 10; top <= 300; top += 10) { vv.offsetTop = top; listeners.scroll() }
+    expect(seen).not.toHaveBeenCalled()
+    note.remove()
+    vi.unstubAllGlobals()
+  })
+})
+
 describe('useBackCloses', () => {
   let host: HTMLDivElement
   beforeEach(() => {
