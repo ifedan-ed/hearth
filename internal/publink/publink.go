@@ -60,11 +60,14 @@ type Link struct {
 	// CreatedBy is the maker (nil: their account was deleted), whose
 	// rights the module checks again at every opening.
 	CreatedBy *int64 `json:"-"`
+	// Shows is what a space's link shows beyond its pages (files,
+	// lists; internal/spaces publish.go), empty for every other kind.
+	Shows []string `json:"-"`
 }
 
 func linkOut(r store.PublicLink) Link {
 	return Link{ID: r.ID, Token: r.Token, Kind: r.Kind, TargetID: r.TargetID, HasPassword: r.PasswordHash != nil,
-		ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt, CreatedBy: r.CreatedBy}
+		ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt, CreatedBy: r.CreatedBy, Shows: r.Shows}
 }
 
 // Hasher hashes and checks link passwords: the accounts' own hasher
