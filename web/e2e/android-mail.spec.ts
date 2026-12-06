@@ -88,4 +88,10 @@ test('Set up Android gives the address, the server and a Mail password, once', a
   await dialog.getByRole('button', { name: 'Create' }).click()
   await expect(dialog.getByLabel('Password')).toHaveText(secret)
   expect(asked[1]).toEqual({ name: 'Android', scope: 'mail' })
+
+  // The password made reloads the screen's security answer, whose handler
+  // is still reading the server's reply when the last check passes; the
+  // context closing under it disposes that reply ("Response has been
+  // disposed", seen in WebKit, the slower engine). Let it finish first.
+  await page.unrouteAll({ behavior: 'wait' })
 })
