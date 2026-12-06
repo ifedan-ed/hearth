@@ -20,7 +20,7 @@ still runs on its own and speaks open standards.
 
 Status: phases 0 (foundations), 1 (files), 2 (calendar, contacts,
 tasks), 3 (mail), 4 (Spaces), 4a (file encryption), 5 (the Copilot) and 6
-(PDF, signing, readers) are built and run at hearth.example, with
+(PDF, signing, readers) are built and run at cloud.example, with
 Office, Notes and Markdown files from phase 7, Passwords and Deck from
 phase 8 and the first step of Photos (phase 8b); see the [roadmap](docs/roadmap.md).
 
@@ -2500,10 +2500,10 @@ ADDRESS`, `hearth digest show`.
 Hearth answers at the addresses the desktop and phone sync apps, file
 managers and rclone expect:
 
-- Server address in the sync apps: `https://hearth.example`. The
+- Server address in the sync apps: `https://cloud.example`. The
   app opens the browser; sign in there and choose Grant access (login
   flow v2). The app gets its own app password.
-- WebDAV: `https://hearth.example/remote.php/dav/files/<username>/`
+- WebDAV: `https://cloud.example/remote.php/dav/files/<username>/`
   (or the older `/remote.php/webdav/`), with your username and an app
   password from Settings, App passwords. Your account password is not
   accepted there.
@@ -2622,9 +2622,9 @@ other desktop and phone sync apps keep using WebDAV as above.
 Phones, Thunderbird, DAVx5 and macOS find calendars and contacts from the
 server address alone, with your username and an app password:
 
-- Server: `https://hearth.example` (discovery through
+- Server: `https://cloud.example` (discovery through
   /.well-known/caldav and /.well-known/carddav). For apps that want the
-  full address: `https://hearth.example/remote.php/dav/`.
+  full address: `https://cloud.example/remote.php/dav/`.
 - Calendars: `/remote.php/dav/calendars/<username>/<calendar>/`; address
   books: `/remote.php/dav/addressbooks/users/<username>/<book>/`, the
   addresses phones and calendar apps already know.
@@ -2870,7 +2870,7 @@ web/                  the web app: React, TypeScript, Vite; Playwright tests in 
   src/styles.css      the design system's tokens (docs/design-system.md) and the shared pieces
   src/ui/layout.tsx   the frame every app is drawn in
   src/ui/selection    selecting rows in every list: the model, the hook, the box and the bar
-deploy/               the compose project for hearth.example
+deploy/               the compose project for cloud.example
 ```
 
 The OpenAPI document is generated from the code: `hearth openapi`, or
@@ -4410,7 +4410,8 @@ docs/performance.md ("The database at scale").
 
 ## Deploying
 
-deploy/ is the compose project for hearth.example: Hearth, its own
+deploy/ is the compose project for cloud.example (the address is
+PUBLIC_URL and PUBLIC_HOST in deploy/.env, nowhere else): Hearth, its own
 Postgres, Valkey, ClamAV (the virus scan), Qdrant (search by meaning
 over mail), the office engine Hearth Office (office.example; it
 also turns office files into PDFs for the PDF tools) and Vaultwarden
@@ -4541,8 +4542,8 @@ under way). The profile signer is the part `signer` (deploy/signer/Dockerfile,
 built from the repository's root; on the internal network `signing` with
 Hearth's web only; its secret secrets/signer-secret from SOPS, owned by
 the signer's user 65533 and readable by Hearth's group 65532; the
-certificate a copy of Caddy's for hearth.example in
-data/signer-cert, made by ops-ansible's caddy role on every renewal; its
+certificate a copy of the front's for Hearth's host (PUBLIC_HOST) in
+data/signer-cert, made by ops-ansible's nginx role on every renewal; its
 state in the volume signer-state, not backed up). Vaultwarden, unlike the engines, keeps state, every
 vault, in deploy/data/vaultwarden (SQLite), which Hearth's backup holds.
 Its sign-ups, invitations, mail and own web vault are off: Hearth makes
