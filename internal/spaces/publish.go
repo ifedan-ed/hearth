@@ -32,9 +32,13 @@ import (
 //   - only pages that use the space's permissions: a page with its own
 //     (a private page) is left out with everything under it, unless it
 //     is the page the link was made for;
-//   - text, pictures, quick links and dividers of those pages; never a
-//     library, list, news feed, people, calendar or embed block, and of
-//     the libraries only the pictures those pages show (approved files);
+//   - text, pictures, quick links and dividers of those pages; and what
+//     a whole space's link includes as its manager chose (include.go):
+//     news (posts and news blocks), one folder of a library (library
+//     blocks of it), the home's tables (their list blocks); never a
+//     people, calendar or embed block, and of a library nothing a reader
+//     would not see (an unapproved file, a library with its own
+//     permissions);
 //   - and only while the link's maker may still publish it: one who
 //     loses Can manage (or the space's "members may share"), is disabled
 //     or deleted takes their links down with them.
@@ -65,6 +69,9 @@ type PublicLink struct {
 	ExpiresAt   *time.Time `json:"expiresAt,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	CreatedBy   string     `json:"createdBy"`
+	// Include is what a whole space's link shows beyond its pages and
+	// wiki (include.go); nothing for a wiki's or a page's link.
+	Include Include `json:"include"`
 }
 
 // PublicPath is a public link's address.
@@ -77,6 +84,13 @@ type NewPublicLink struct {
 	PageID   int64      `json:"pageId,omitempty"`
 	Password string     `json:"password,omitempty" maxLength:"200"`
 	Expires  *time.Time `json:"expiresAt,omitempty"`
+	// Include (a whole space's link only); none: news only.
+	Include *Include `json:"include,omitempty"`
+}
+
+// LinkInclude is a space link's new choice of what it includes.
+type LinkInclude struct {
+	Include Include `json:"include"`
 }
 
 // linkTarget is the scope a link's thing uses, its title and its audit
@@ -135,7 +149,7 @@ func (s *Service) PublicLinks(ctx context.Context, actor Actor, spaceID, pageID 
 			continue
 		}
 		l := PublicLink{ID: r.ID, Token: r.Token, Path: PublicPath(r.Token), Kind: r.Kind, TargetID: r.TargetID, HasPassword: r.HasPassword,
-			ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt, CreatedBy: r.Maker, Title: r.PageTitle}
+			ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt, CreatedBy: r.Maker, Title: r.PageTitle, Include: IncludeOf(r.Shows)}
 		switch r.Kind {
 		case publink.KindSpace:
 			l.Title = a.space.Title
@@ -166,6 +180,10 @@ func (s *Service) Publish(ctx context.Context, actor Actor, spaceID int64, n New
 		if !mayPublish(a, scope) {
 			return fault.Forbidden
 		}
+		inc, err := s.checkInclude(ctx, q, a, n.Kind, n.Include)
+		if err != nil {
+			return err
+		}
 		target := spaceID
 		if n.Kind == publink.KindPage {
 			target = n.PageID
@@ -174,10 +192,15 @@ func (s *Service) Publish(ctx context.Context, actor Actor, spaceID int64, n New
 		if err != nil {
 			return err
 		}
+		// Always written: the column's default ({news}) is for links an
+		// earlier release makes.
+		if err := q.SetPublicLinkShows(ctx, store.SetPublicLinkShowsParams{ID: l.ID, Shows: inc.words()}); err != nil {
+			return err
+		}
 		out = PublicLink{ID: l.ID, Token: l.Token, Path: PublicPath(l.Token), Kind: l.Kind, TargetID: l.TargetID, Title: title,
-			HasPassword: l.HasPassword, ExpiresAt: l.ExpiresAt, CreatedAt: l.CreatedAt, CreatedBy: actor.Name}
+			HasPassword: l.HasPassword, ExpiresAt: l.ExpiresAt, CreatedAt: l.CreatedAt, CreatedBy: actor.Name, Include: inc}
 		return audit.Record(ctx, q, audit.Actor{ID: actor.ID, Name: actor.Name}, audit.WebPublished, at,
-			map[string]any{"kind": l.Kind, "link": l.ID, "password": l.HasPassword, "expires": l.ExpiresAt})
+			map[string]any{"kind": l.Kind, "link": l.ID, "password": l.HasPassword, "expires": l.ExpiresAt, "include": inc.words()})
 	})
 	return out, err
 }
@@ -219,6 +242,47 @@ func (s *Service) Unpublish(ctx context.Context, actor Actor, spaceID, linkID in
 	})
 }
 
+// SetLinkInclude changes what a whole space's link includes (one who may
+// publish the space), recorded in the audit log as a publishing: the
+// link's address stays, so one already handed out or printed shows the
+// new choice at its next opening.
+func (s *Service) SetLinkInclude(ctx context.Context, actor Actor, spaceID, linkID int64, e LinkInclude) (PublicLink, error) {
+	var out PublicLink
+	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
+		a, err := s.open(ctx, q, actor, spaceID)
+		if err != nil {
+			return err
+		}
+		if !mayPublish(a, nil) {
+			return fault.Forbidden
+		}
+		rows, err := q.SpacePublicLinks(ctx, spaceID)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(rows, func(r store.SpacePublicLinksRow) bool { return r.ID == linkID })
+		if i < 0 {
+			return fault.NotFound
+		}
+		r := rows[i]
+		inc, err := s.checkInclude(ctx, q, a, r.Kind, &e.Include)
+		if err != nil {
+			return err
+		}
+		if err := q.SetPublicLinkShows(ctx, store.SetPublicLinkShowsParams{ID: r.ID, Shows: inc.words()}); err != nil {
+			return err
+		}
+		out = PublicLink{ID: r.ID, Token: r.Token, Path: PublicPath(r.Token), Kind: r.Kind, TargetID: r.TargetID, Title: a.space.Title,
+			HasPassword: r.HasPassword, ExpiresAt: r.ExpiresAt, CreatedAt: r.CreatedAt, CreatedBy: r.Maker, Include: inc}
+		if r.Kind == publink.KindWiki {
+			out.Title = "Wiki"
+		}
+		return audit.Record(ctx, q, audit.Actor{ID: actor.ID, Name: actor.Name}, audit.WebPublished,
+			audit.Target{Type: "space", ID: spaceID, Name: a.space.Title}, map[string]any{"kind": r.Kind, "link": r.ID, "include": inc.words()})
+	})
+	return out, err
+}
+
 // --------------------------------------------------------- the public side --
 
 // Publication is what one public link shows now: the space's name, and
@@ -228,7 +292,15 @@ type Publication struct {
 	// Kind: space, wiki or page.
 	Kind        string
 	SpaceTitle  string
+	SpaceSlug   string
 	Description string
+	// What a whole space's link includes (include.go), as checked at
+	// this opening: News, the shared folder (nil: none; never under a
+	// policy that marks files opened through links, as there is no mark
+	// on these) and the tables shown.
+	News   bool
+	Folder *PubFolder
+	lists  []int64
 	// Title: the space's, "Wiki", or the page's.
 	Title string
 	// Front is the page shown at the link's address (0: the contents).
@@ -237,12 +309,34 @@ type Publication struct {
 
 	spaceID int64
 	maker   Actor
-	byID    map[int64]int
-	bySlug  map[string]int64
+	// access is the maker's in the space now: what the link shows is
+	// never more than they may publish.
+	access access
+	byID   map[int64]int
+	bySlug map[string]int64
 	// images: may the published pictures be shown (not under a policy
 	// that marks pictures opened through links).
 	images bool
 }
+
+// PubFolder is a link's shared folder: its library and the folder.
+type PubFolder struct {
+	LibraryID int64
+	// Title: the library's, or the folder's name.
+	Title string
+	Path  string
+}
+
+// Shared is the shared folder when it is of library id (nil: none).
+func (p *Publication) Shared(id int64) *PubFolder {
+	if p.Folder != nil && p.Folder.LibraryID == id {
+		return p.Folder
+	}
+	return nil
+}
+
+// ListShown says whether the link shows a table.
+func (p *Publication) ListShown(id int64) bool { return slices.Contains(p.lists, id) }
 
 // PubPage is a page a link shows.
 type PubPage struct {
@@ -333,12 +427,17 @@ func (s *Service) OpenPublication(ctx context.Context, token, cookie string) (*P
 	if err != nil {
 		return nil, err
 	}
-	p := &Publication{Token: token, Kind: l.Kind, SpaceTitle: space.Title, Description: space.Description, spaceID: spaceID,
-		maker: maker, byID: map[int64]int{}, bySlug: map[string]int64{}, images: true}
+	p := &Publication{Token: token, Kind: l.Kind, SpaceTitle: space.Title, SpaceSlug: space.Slug, Description: space.Description,
+		spaceID: spaceID, maker: maker, access: a, byID: map[int64]int{}, bySlug: map[string]int64{}, images: true}
 	if pol, err := s.links.SharingOf(ctx, maker.ID); err != nil {
 		return nil, err
 	} else if pol.WatermarkLinks {
 		p.images = false
+	}
+	if l.Kind == publink.KindSpace {
+		if err := s.chooseIncluded(ctx, q, p, space, IncludeOf(l.Shows)); err != nil {
+			return nil, err
+		}
 	}
 	root := int64(0)
 	switch l.Kind {
@@ -432,7 +531,7 @@ func (p *Publication) choose(rows []store.PublishedTreeRow, root int64, home *in
 			case !shown(r):
 			case r.Kind == "page":
 				pages = append(pages, r)
-			case r.Kind == "news":
+			case r.Kind == "news" && p.News:
 				news = append(news, r)
 			}
 		}
@@ -488,8 +587,26 @@ type PubContent struct {
 
 // publicBlocks are the kinds of block a public page shows: what is the
 // page's own (text, pictures, links, lines), never another part of the
-// space or another server.
+// space or another server; shownBlock adds the news, library and list
+// blocks a link shows.
 var publicBlocks = map[string]bool{"text": true, "image": true, "links": true, "divider": true}
+
+// shownBlock says whether a link shows a block: the page's own kinds;
+// news, a library block of the shared folder's library and a list block
+// of a shown table where the link includes them.
+func (p *Publication) shownBlock(b Block) bool {
+	switch b.Kind {
+	case "image":
+		return p.images
+	case "news":
+		return p.News
+	case "library":
+		return p.Shared(b.LibraryID) != nil
+	case "list":
+		return p.ListShown(b.ListID)
+	}
+	return publicBlocks[b.Kind]
+}
 
 // PublicationContent is a shown page's published content.
 func (s *Service) PublicationContent(ctx context.Context, p *Publication, id int64) (PubContent, error) {
@@ -508,7 +625,7 @@ func (s *Service) PublicationContent(ctx context.Context, p *Publication, id int
 	}
 	out := PubContent{Page: *pg, PublishedBy: r.PublishedBy, Blocks: []Block{}, Backlinks: []PubPage{}, Children: []PubPage{}}
 	for _, b := range c.Blocks {
-		if publicBlocks[b.Kind] && (b.Kind != "image" || p.images) {
+		if p.shownBlock(b) {
 			out.Blocks = append(out.Blocks, b)
 		}
 	}
@@ -574,7 +691,10 @@ func (s *Service) PublicPicture(ctx context.Context, p *Publication, pageID int6
 	b := c.Blocks[i]
 	q := store.New(s.pool)
 	o, err := s.openLibrary(ctx, q, p.maker, p.spaceID, b.LibraryID, acl.Read)
-	if err != nil {
+	// A library with permissions of its own is not the space's to show,
+	// whatever its maker may read there (the rule publichome.go's
+	// libraries follow).
+	if err != nil || o.lib.ScopeID != nil {
 		return nil, "", fault.NotFound
 	}
 	// A reader's rights, whatever the maker's own.

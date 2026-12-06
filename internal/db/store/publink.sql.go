@@ -13,7 +13,7 @@ import (
 const createPublicLink = `-- name: CreatePublicLink :one
 
 INSERT INTO public_links (token, kind, target_id, password_hash, expires_at, created_by)
-VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, token, kind, target_id, password_hash, expires_at, created_by, created_at
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, token, kind, target_id, password_hash, expires_at, created_by, created_at, shows
 `
 
 type CreatePublicLinkParams struct {
@@ -46,6 +46,7 @@ func (q *Queries) CreatePublicLink(ctx context.Context, arg CreatePublicLinkPara
 		&i.ExpiresAt,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.Shows,
 	)
 	return i, err
 }
@@ -83,7 +84,7 @@ func (q *Queries) DeletePublicLinksOf(ctx context.Context, arg DeletePublicLinks
 }
 
 const publicLinkByToken = `-- name: PublicLinkByToken :one
-SELECT id, token, kind, target_id, password_hash, expires_at, created_by, created_at FROM public_links WHERE token = $1
+SELECT id, token, kind, target_id, password_hash, expires_at, created_by, created_at, shows FROM public_links WHERE token = $1
 `
 
 func (q *Queries) PublicLinkByToken(ctx context.Context, token string) (PublicLink, error) {
@@ -98,12 +99,13 @@ func (q *Queries) PublicLinkByToken(ctx context.Context, token string) (PublicLi
 		&i.ExpiresAt,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.Shows,
 	)
 	return i, err
 }
 
 const publicLinksOf = `-- name: PublicLinksOf :many
-SELECT id, token, kind, target_id, password_hash, expires_at, created_by, created_at FROM public_links WHERE kind = $1 AND target_id = $2 ORDER BY id
+SELECT id, token, kind, target_id, password_hash, expires_at, created_by, created_at, shows FROM public_links WHERE kind = $1 AND target_id = $2 ORDER BY id
 `
 
 type PublicLinksOfParams struct {
@@ -129,6 +131,7 @@ func (q *Queries) PublicLinksOf(ctx context.Context, arg PublicLinksOfParams) ([
 			&i.ExpiresAt,
 			&i.CreatedBy,
 			&i.CreatedAt,
+			&i.Shows,
 		); err != nil {
 			return nil, err
 		}
