@@ -532,3 +532,41 @@ func TestMailAdminDNSFailed(t *testing.T) {
 	}
 	must(t, admin.do("DELETE", "/api/v1/admin/mail/dns-providers/"+provID, nil), 204)
 }
+
+// A mailbox removed in Administration signs out, at once, everyone who
+// had it connected: nothing of Hearth's (the push follower, the indexer)
+// signs in to it again. Before, they went on trying; Hearth's own lockout
+// then made the mail server answer "try again" instead of "refused", and
+// it counted every try against Hearth's address until it banned it (the
+// full run's mail part, 2026-12-06: all later mail failed). No follower
+// runs here, so only the removal itself can mark the account.
+func TestMailAdminRemovedMailboxSignsOut(t *testing.T) {
+	mailEnv := testenv.Mail(t, "MAIL_TEST_JMAP_URL", "MAIL_TEST_ADMIN_TOKEN")
+	url, tok := mailEnv[0], mailEnv[1]
+	e := newEnv(t, func(c *config.Config) {
+		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}, ProvisionURL: url, ProvisionToken: tok}
+	})
+	e.user("boss", true, "")
+	admin := e.client()
+	must(t, admin.signin("boss", pw), 200)
+	e.user("pat", false, "")
+	pat := e.client()
+	must(t, pat.signin("pat", pw), 200)
+	remote := mailprov.NewClient(url, tok, nil)
+	suffix := make([]byte, 4)
+	_, _ = rand.Read(suffix)
+	dom := "rmv-" + hex.EncodeToString(suffix) + ".test"
+	domID := must(t, admin.do("POST", "/api/v1/admin/mail/domains", map[string]string{"name": dom}), 201).body["id"].(string)
+	t.Cleanup(func() { wipeDomain(t, remote, domID) })
+	box := must(t, admin.do("POST", "/api/v1/admin/mail/domains/"+domID+"/mailboxes", map[string]any{"name": "sam", "fullName": "Sam", "password": "a-long-password-2", "quotaMb": 0}), 201)
+	must(t, pat.do("POST", "/api/v1/mail/accounts", map[string]string{"address": url, "username": "sam@" + dom, "secret": "a-long-password-2", "auth": "password"}), 201)
+
+	must(t, admin.do("DELETE", "/api/v1/admin/mail/mailboxes/"+box.body["id"].(string), nil), 204)
+	list := must(t, pat.do("GET", "/api/v1/mail/accounts", nil), 200).body["accounts"].([]any)
+	if len(list) != 1 {
+		t.Fatalf("accounts: %v", list)
+	}
+	if a := list[0].(map[string]any); a["needsSignIn"] != true || a["error"] != "Removed from the mail server" {
+		t.Fatalf("the removed mailbox's account is still followed: %v", a)
+	}
+}
