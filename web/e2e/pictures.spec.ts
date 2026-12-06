@@ -91,6 +91,14 @@ test('the picture viewer', async ({ page, baseURL }, info) => {
 
   // Opening: the folder's thumbnail at once, then the 2048 copy; how long
   // until the picture is drawn.
+  // Frames held back 400 ms, as WebKit's came on a busy runner: the copy
+  // must be drawn at its own size in the commit that swaps it in, not a
+  // frame later (it was measured at the thumbnail's 256 px before).
+  await page.evaluate(() => {
+    const w = window as unknown as { realRAF?: typeof requestAnimationFrame }
+    w.realRAF = window.requestAnimationFrame
+    window.requestAnimationFrame = (cb) => window.setTimeout(() => w.realRAF!(cb), 400)
+  })
   const t0 = Date.now()
   const v = await open(page, 'a-big.jpg')
   const openMs = Date.now() - t0
@@ -105,7 +113,26 @@ test('the picture viewer', async ({ page, baseURL }, info) => {
     const im = st.querySelector('img.pic') as HTMLImageElement
     return { ratio: Math.max(b.width / a.width, b.height / a.height), style: im.style.cssText, natural: im.naturalWidth, stage: [a.width, a.height], img: [b.width, b.height] }
   })
-  expect(fits.ratio).toBeGreaterThan(0.95)
+  expect(fits.ratio, JSON.stringify(fits)).toBeGreaterThan(0.95)
+  await page.evaluate(() => { window.requestAnimationFrame = (window as unknown as { realRAF: typeof requestAnimationFrame }).realRAF })
+  // Safari can fire the thumbnail's load after the copy replaced it, with
+  // the element still at the thumbnail's 256 x 192: replayed here in every
+  // engine, the picture stays fitted (it was drawn at 256 px before).
+  // The viewer sizes on the next frame, so two frames are waited before
+  // measuring.
+  const afterLateLoad = await v.locator('.pic-stage').evaluate(async (st) => {
+    const i = st.querySelector('img.pic') as HTMLImageElement
+    Object.defineProperty(i, 'naturalWidth', { configurable: true, get: () => 256 })
+    Object.defineProperty(i, 'naturalHeight', { configurable: true, get: () => 192 })
+    i.dispatchEvent(new Event('load'))
+    delete (i as { naturalWidth?: number }).naturalWidth
+    delete (i as { naturalHeight?: number }).naturalHeight
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const a = st.getBoundingClientRect()
+    const b = i.getBoundingClientRect()
+    return Math.max(b.width / a.width, b.height / a.height)
+  })
+  expect(afterLateLoad, 'fitted after a late thumbnail load').toBeGreaterThan(0.95)
   await shot(page, info, 'pictures-01-viewer')
 
   // Zoom in past the copy: the original arrives; pan; back to fitted.
