@@ -52,10 +52,6 @@ type Deps struct {
 	// or lost a group mailbox here (mailapp MembersChanged: their open
 	// Mail screens follow at once); nil: nobody is.
 	MembersChanged func(ctx context.Context, addresses []string)
-	// MailboxRemoved is told the address of a mailbox removed here
-	// (mailapp MailboxRemoved: the people who had it connected are signed
-	// out of it, so Hearth stops signing in to it); nil: nobody is.
-	MailboxRemoved func(ctx context.Context, address string)
 	// Prov keeps Hearth's own records of members' mailboxes
 	// (internal/mailprov): told when a member's mailbox is renamed.
 	Prov *mailprov.Service

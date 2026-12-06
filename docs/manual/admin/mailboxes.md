@@ -334,9 +334,6 @@ at the foot of Domains.
 > left alone too. A domain those mailboxes are on cannot be switched off
 > or removed.
 
-When you delete a mailbox here, anyone who had it in Mail sees it as
-Removed from the mail server, and Hearth stops checking it for new mail.
-
 ### Adding a domain
 
 1. Open the Domains tab.

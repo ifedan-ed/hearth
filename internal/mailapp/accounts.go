@@ -263,33 +263,6 @@ func (s *Service) remove(ctx context.Context, u User, a MailAccount) error {
 	return nil
 }
 
-// MailboxRemoved tells Hearth that the mailbox at this address was
-// removed from Hearth Mail (Administration, Mailboxes): every person's
-// connected mailbox with that login is marked signed out at once, its
-// connection closed, so nothing of Hearth's signs in to it again.
-//
-// Without it the push follower and the indexer go on signing in to the
-// removed mailbox. Each try is a wrong password to the mail server, and
-// once Hearth's own lockout holds the login (the channel counts the
-// tries, all from Hearth's address) the server answers "try again" (503)
-// rather than "refused", so Hearth never reaches "Sign in again" and
-// keeps going; the server counts every try against Hearth's address and
-// bans it, and then nobody's mail through Hearth works (seen in the full
-// run's mail part, 2026-12-06: 93 tries in 7 minutes from one removed
-// mailbox). The login is matched alone, whatever the account's server:
-// an address on Hearth Mail's own domain is not a login elsewhere.
-func (s *Service) MailboxRemoved(ctx context.Context, address string) {
-	rows, err := store.New(s.pool).MailAccountsByUsername(ctx, []string{strings.ToLower(address)})
-	if err != nil {
-		s.log.WarnContext(ctx, "mail: a removed mailbox's accounts were not found", "err", err)
-		return
-	}
-	for _, r := range rows {
-		s.setState(ctx, fromRow(r), "Removed from the mail server", true)
-		s.dropConn(r.ID)
-	}
-}
-
 // setState records why an account does not work (empty: it works again)
 // and tells its owner's tabs when that changed.
 func (s *Service) setState(ctx context.Context, a MailAccount, errText string, needsSignIn bool) {
