@@ -73,13 +73,10 @@ function render(md) {
   return marked.parse(md)
 }
 
-// intro is a part's index.md up to its list of pages: the guide's own
-// opening words (and its note), which the front page shows. The list
-// itself stays on the guide's page and in the contents column.
-function intro(md) {
-  const at = md.search(/^\s*(?:\d+\.|[-*])\s+\[/m)
-  return (at < 0 ? md : md.slice(0, at)).replace(/^#\s+.*$/m, '').trim()
-}
+// intro is a part's index.md without its title: the guide's own
+// opening words (and its note), which the front page shows under the
+// guide's name. The pages are listed in the contents column only.
+const intro = (md) => md.replace(/^#\s+.*$/m, '').trim()
 
 // Hearth's mark (web/src/screens/signin/parts.tsx): the flame in the
 // brand colour, the heart warm.

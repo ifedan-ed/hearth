@@ -7,8 +7,10 @@ built as a static site (`npm run docs:site` in `web/`).
 
 ## Layout
 
-- `user/index.md` and `admin/index.md` list their part's pages in order;
-  that list is the navigation in Help and on the site.
+- `user/index.md` and `admin/index.md` are each guide's introduction
+  (its opening words and notes, no list of pages). `user/pages.txt` and
+  `admin/pages.txt` list the part's pages in order, one file name per
+  line: that order is the navigation in Help and on the site.
 - Each page starts with `# Title`. Links between pages are relative
   (`files.md#versions`, `../admin/storage.md`).
 - Pictures are in `images/`, referenced as `../images/<name>.png`. They
@@ -48,5 +50,5 @@ The manual's way of writing (Maintainer, 2026-12-01), with no bold:
 `npm run docs:check` (part of `npm run lint` and CI) fails when a setting
 in the code is missing from the configuration reference or the other way
 round, when a default differs, when a link or an anchor does not resolve,
-when a picture is missing or unused, when a page is not in its index, or
+when a picture is missing or unused, when a page is not in its part's pages.txt, or
 on bold text and the words the style rules out.
