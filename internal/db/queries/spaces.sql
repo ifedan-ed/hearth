@@ -285,6 +285,12 @@ SELECT p.id, p.kind, p.slug, COALESCE(p.pub_title, p.title)::text AS title, p.ic
 FROM space_pages p LEFT JOIN users u ON u.id = p.published_by
 WHERE p.id = $1 AND p.space_id = $2 AND p.deleted_at IS NULL AND p.pub_content IS NOT NULL;
 
+-- The published content of some of a space's pages (a public link's
+-- news cards: their teasers and pictures in one round trip).
+-- name: PublishedContents :many
+SELECT id, pub_content FROM space_pages
+WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND space_id = sqlc.arg(space_id) AND deleted_at IS NULL AND pub_content IS NOT NULL;
+
 -- Words in the published title or text of the pages a link shows.
 -- name: SearchPublished :many
 SELECT id, left(pub_text, 240)::text AS snippet FROM space_pages
@@ -302,12 +308,16 @@ WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND id <> sqlc.arg(id) AND deleted_at IS
 -- first, with their makers' names and the pages' titles.
 -- name: SpacePublicLinks :many
 SELECT l.id, l.token, l.kind, l.target_id, (l.password_hash IS NOT NULL)::boolean AS has_password, l.expires_at, l.created_at,
-       l.created_by, COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS maker, COALESCE(p.title, '')::text AS page_title
+       l.created_by, l.shows, COALESCE(NULLIF(u.display_name, ''), u.username, '')::text AS maker, COALESCE(p.title, '')::text AS page_title
 FROM public_links l
 LEFT JOIN space_pages p ON l.kind = 'page' AND p.id = l.target_id
 LEFT JOIN users u ON u.id = l.created_by
 WHERE (l.kind IN ('space', 'wiki') AND l.target_id = sqlc.arg(space_id)) OR (l.kind = 'page' AND p.space_id = sqlc.arg(space_id))
 ORDER BY l.created_at DESC;
+
+-- What a space's public link shows beyond its pages (files, lists).
+-- name: SetPublicLinkShows :exec
+UPDATE public_links SET shows = sqlc.arg(shows)::text[] WHERE id = sqlc.arg(id);
 
 -- name: DeleteSpacePublicLinks :exec
 DELETE FROM public_links l
