@@ -1168,9 +1168,10 @@ PDFs one worked on lately and the tools that start without a document.
   back as typed; a save that fails the check changes nothing. Phones
   edit the same way, in place: a tap opens the paragraph where it is,
   with the keyboard; text too small to edit with a finger is zoomed in
-  to, the line being edited stays above the keyboard, and a slim bar on
-  the keyboard has Cancel, Bold, Italic and Done. Save saves an open
-  paragraph's changes too.
+  to, no wider than the screen, the line being edited stays above the
+  keyboard, and a slim bar on the keyboard has Cancel, Bold, Italic and
+  Done. Two fingers zoom the pages in and out, the tools and the bar
+  staying as they are. Save saves an open paragraph's changes too.
 - Pictures: a selected picture is moved by dragging it and resized from
   any of its four corners (mouse, finger or pen; the arrow keys move it
   too), cropped with its own handles, turned, flipped, replaced (the new

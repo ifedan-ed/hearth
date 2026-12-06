@@ -286,7 +286,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
     if (!t || !l) return
     const sr = scroll.getBoundingClientRect()
     const vv = visualViewport
-    const shown = vv && keyboardInset(innerHeight, vv) > 0 ? vv.offsetTop + vv.height - 96 : sr.top + innerHeight / 3
+    const shown = vv && keyboardNow() > 0 ? vv.offsetTop + vv.height - 96 : sr.top + innerHeight / 3
     const lr = l.getBoundingClientRect()
     t.style.left = `${Math.min(Math.max(x, sr.left + 4), sr.right - 8) - lr.left}px`
     t.style.top = `${Math.min(Math.max(y, sr.top + 4), Math.max(sr.top + 4, shown)) - lr.top}px`
@@ -311,18 +311,34 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   // zoomTo zooms in on a block whose letters are too small to edit with
   // a finger (under 12 px on screen): to about 15 px, no wider than the
   // view, with the block at the view's left and a little below its top.
-  // Once, as the block opens; never out again by itself.
+  // Once, as the block opens.
+  //
+  // A zoom this made is its own to change: while the view is still at it
+  // (nobody pinched or zoomed since), the next block opened is fitted the
+  // same way, out as well as in. Zoomed in for a short line (a title, the
+  // authors), the view stayed there for the wide paragraph tapped next,
+  // which then ran off the screen's right edge (Maintainer, 2026-12-06, an
+  // iPhone). A zoom the person chose is left as it is.
+  const autoZoom = useRef<number | null>(null)
   const zoomTo = (page: number, b: TextBlock) => {
     const pl = place(page)
+    if (!pl || !pageUpright(page)) return
     const size = Math.max(...b.lines.map((l) => l.size), 1)
-    if (!pl || size * pl.k >= 12 || !pageUpright(page)) return
     const width = Math.max(1, b.ink[2] - b.ink[0])
-    const k = Math.min(15 / size, (scroll.clientWidth - 24) / width)
-    if (k < pl.k * 1.15) return
+    // The most the block can be zoomed to and still fit the view's width.
+    const fit = (scroll.clientWidth - 24) / width
+    const k = Math.min(15 / size, fit)
+    const ours = autoZoom.current !== null && Math.abs(viewer.currentScale - autoZoom.current) < 1e-3
+    // In: letters under 12 px, by more than a little. Out: only from a
+    // zoom of ours, for a block wider than the view at it.
+    const zoomIn = size * pl.k < 12 && k >= pl.k * 1.15
+    const zoomOut = ours && pl.k > fit * 1.01
+    if (!zoomIn && !zoomOut) return
     const one = viewer.getPageView(page - 1)?.viewport.clone({ scale: 1 })
     if (!one) return
     const [ux, uy] = one.convertToPdfPoint(Math.max(0, b.ink[0] - 12 / k), Math.max(0, b.ink[1] - 64 / k))
     viewer.scrollPageIntoView({ pageNumber: page, destArray: [null, { name: 'XYZ' }, ux, uy, (viewer.currentScale * k) / pl.k] })
+    autoZoom.current = viewer.currentScale
   }
 
   // A press made while the engine was loading: the block there opens with
@@ -901,20 +917,39 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
     const vv = visualViewport
     let was = -1
     const seen = () => {
-      const kb = vv ? keyboardInset(innerHeight, vv) : 0
-      if (kb === was) return
+      // The workspace fits the window, so the document itself never
+      // scrolls; a browser that scrolls it anyway to show the unseen field
+      // (Brave on an iPhone, Maintainer, 2026-12-06: the file's name row gone,
+      // the bar half under Brave's own bar, the line edited out of sight)
+      // is put back first. The bar and the line are then placed in a
+      // window that is where it seems. Safari never scrolls it: nothing
+      // happens there.
+      const doc = document.scrollingElement
+      const moved = !!doc && doc.scrollTop !== 0
+      if (moved) doc.scrollTop = 0
+      const kb = keyboardNow()
+      if (kb === was) {
+        if (moved) showLineNow.current()
+        return
+      }
       was = kb
+      // The bar stands on the keyboard as measured (keyboardNow), not on
+      // --kb; the workspace measures it after this (its stage's room).
+      if (touchBar.current) touchBar.current.style.bottom = `${kb}px`
       setKeys(kb > 0)
       showLineNow.current()
     }
     seen()
     vv?.addEventListener('resize', seen)
     vv?.addEventListener('scroll', seen)
+    // (the document's own scroll, which no visual viewport event reports)
+    addEventListener('scroll', seen)
     const ro = new ResizeObserver(() => showLineNow.current())
     ro.observe(scroll)
     return () => {
       vv?.removeEventListener('resize', seen)
       vv?.removeEventListener('scroll', seen)
+      removeEventListener('scroll', seen)
       ro.disconnect()
       cancelAnimationFrame(frame.current)
       frame.current = 0
@@ -1002,6 +1037,34 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
         </div>, document.body)}
     </div>
   )
+}
+
+// foot is an empty layer fixed to the window's foot (.pdf-te-foot),
+// made the first time the keyboard is measured.
+let foot: HTMLElement | undefined
+
+// keyboardNow is the keyboard's height now, measured up from where a
+// layer with bottom: 0 stands rather than from innerHeight, as
+// lib/viewport.ts's --kb is. In Safari the two are the same: fixed
+// layers stay on the window's foot, behind the keyboard. Where a browser
+// lays fixed layers out on the foot of what is seen above the keyboard
+// while innerHeight stays the whole window's, --kb counts the keyboard a
+// second time: the bar on the keyboard, at bottom: var(--kb), stood that
+// far up the screen and the pages above it were squeezed to nothing
+// (Brave on an iPhone, Maintainer, 2026-12-06: the bar about 250 px above
+// the keyboard; the screenshot's measures fit this, though no iPhone was
+// at hand to read them on). The bar is placed from this (TextLayer's
+// keyboard watch). (--kb itself stays as it is: the first page has no
+// bytes to spare for the layer, web/size-budget.json.)
+function keyboardNow(): number {
+  const vv = visualViewport
+  if (!vv) return 0
+  if (!foot?.isConnected) {
+    foot = document.createElement('div')
+    foot.className = 'pdf-te-foot'
+    document.body.append(foot)
+  }
+  return keyboardInset(foot.getBoundingClientRect().bottom, vv)
 }
 
 // viewTop is the user-space y of a view-space y on page n (pdf.js's

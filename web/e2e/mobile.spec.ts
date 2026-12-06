@@ -113,9 +113,10 @@ async function fits(w: Walk, name: string, doc: Locator) {
     // A viewer that does its own pinch zoom (the picture viewer,
     // files/image/zoom.ts; a Typst document's pages, typst/Preview.tsx;
     // the reader's PDF pages, reader/Pdf.tsx, which redraws them sharp at
-    // the new scale) turns the browser's off on purpose, as lint-mobile's
+    // the new scale; the PDF workspace's pages on a touch screen,
+    // pdf/pinch.ts) turns the browser's off on purpose, as lint-mobile's
     // ownPinch lists.
-    if (el.closest('.pic-stage, .ty-pages, .rpdf')) return ''
+    if (el.closest('.pic-stage, .ty-pages, .rpdf, .own-pinch .pdf-scroll')) return ''
     for (let e: Element | null = el; e; e = e.parentElement) {
       const t = getComputedStyle(e).touchAction
       if (t !== 'auto' && t !== 'manipulation' && !t.includes('pinch-zoom')) return `${e.tagName.toLowerCase()}.${(e as HTMLElement).className}: ${t}`

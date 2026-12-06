@@ -48,7 +48,8 @@ file's name.
 - Scroll through the pages, or type a page number into the box and press
   Enter.
 - Click Zoom in or Zoom out. Ctrl and the mouse wheel (Cmd on a Mac), or
-  a pinch on a trackpad or touch screen, zoom too.
+  a pinch on a trackpad, zoom too. On a phone or tablet, pinch with two
+  fingers: the pages zoom in and out, the tools stay as they are.
 
 ### Searching a PDF
 

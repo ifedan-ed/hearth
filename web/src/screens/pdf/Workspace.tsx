@@ -17,6 +17,7 @@ import { ApiError } from '../../api/client'
 import type { Needs } from './needs'
 import { pdfApi, type Agreed, type PDFDoc, type PDFInfo, type PDFOp, type PDFUndo } from './api'
 import { Overlay, type Shape } from './Overlay'
+import { MAX_SCALE, MIN_SCALE } from './scale'
 import { EditorType, makeSurface, openPdf, pageAt, visibleCentre, type Box, type Doc, type Surface } from './viewer'
 import { useStamp } from './StampTool'
 import type { Engine } from './textedit/engine'
@@ -592,9 +593,38 @@ export default function Workspace({ path }: ScreenProps) {
     measure()
     const ro = new ResizeObserver(measure)
     sheets.forEach((el) => ro.observe(el))
-    visualViewport?.addEventListener('resize', measure)
-    return () => { ro.disconnect(); visualViewport?.removeEventListener('resize', measure) }
+    // The keyboard's bar is placed by the text editor on the same resize
+    // (TextLayer keyboardNow), maybe after this listener: measured again
+    // in the next frame as well.
+    let frame = 0
+    const resized = () => {
+      measure()
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(measure)
+    }
+    visualViewport?.addEventListener('resize', resized)
+    return () => { ro.disconnect(); cancelAnimationFrame(frame); visualViewport?.removeEventListener('resize', resized) }
   }, [phone, panel, textOpen, mode, editMode.selected, editMode.newText])
+
+  // On a touch screen two fingers zoom the pages (pinch.ts), in every mode
+  // but the two that draw boxes with a finger (redact, field), whose
+  // touches stay theirs as before.
+  const modeNow = useRef(mode)
+  modeNow.current = mode
+  // Its code is fetched on touch screens only (a computer never needs it).
+  useEffect(() => {
+    const sc = box.current
+    if (!surface || !sc || !phone) return
+    let stop: (() => void) | null = null
+    let gone = false
+    void import('./pinch').then(({ attachPinch }) => {
+      if (!gone) stop = attachPinch(surface.viewer, sc, () => modeNow.current !== 'redact' && modeNow.current !== 'field')
+    })
+    return () => {
+      gone = true
+      stop?.()
+    }
+  }, [surface, phone])
 
   // The shapes: the panel's own, Fill & Sign's, the Edit mode's selected
   // picture and new text, and the box being dragged. (Text is edited in
@@ -606,7 +636,7 @@ export default function Workspace({ path }: ScreenProps) {
 
   const back = () => navigate(info ? routeOf(parent(info.path)) : '/files')
   const go = (n: number) => { if (surface && n >= 1 && n <= pages) surface.viewer.currentPageNumber = n }
-  const zoomBy = (f: number) => { if (surface) surface.viewer.currentScale = Math.min(5, Math.max(0.25, surface.viewer.currentScale * f)) }
+  const zoomBy = (f: number) => { if (surface) surface.viewer.currentScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, surface.viewer.currentScale * f)) }
   const canEdit = !!info?.canEdit && info.editable
   // Leaving the Edit panel for another ends the Edit mode (the others set
   // their own mode or none).
@@ -701,7 +731,7 @@ export default function Workspace({ path }: ScreenProps) {
   ]
 
   return (
-    <main className={`app-frame no-nav pdf-ws mode-${mode}${panel ? ' with-panel' : ''}${textOpen ? ' te-open' : ''}${editMode.hovering ? ' on-picture' : ''}`}>
+    <main className={`app-frame no-nav pdf-ws mode-${mode}${phone ? ' own-pinch' : ''}${panel ? ' with-panel' : ''}${textOpen ? ' te-open' : ''}${editMode.hovering ? ' on-picture' : ''}`}>
       <div className="app-content pdf-content">
         {/* The name and the way back. In the native app its own bar has both
             (lib/inApp), so on a phone there is no row of them at all. */}

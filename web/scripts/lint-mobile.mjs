@@ -79,6 +79,7 @@ const touchPath = {
 const ownPinch = {
   '.ty-pages': 'the Typst preview zooms its pages by pinch (files/typst/Preview.tsx)',
   '.rpdf': 'the reader zooms a PDF\'s pages by pinch (screens/reader/Pdf.tsx)',
+  '.pdf-scroll': 'the PDF workspace zooms its pages by pinch on touch screens (screens/pdf/pinch.ts)',
 }
 
 /** The last compound of a selector, without pseudo-classes: what it styles. */
