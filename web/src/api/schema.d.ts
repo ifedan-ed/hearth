@@ -1219,6 +1219,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/mail/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Hearth Mail's sending limits */
+        get: operations["admin-mail-limits"];
+        /** Change Hearth Mail's sending limits */
+        put: operations["admin-mail-limits-set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/mail/lists/{id}": {
         parameters: {
             query?: never;
@@ -18921,6 +18939,28 @@ export interface components {
                 [key: string]: boolean;
             };
         };
+        MailLimits: {
+            /** Format: double */
+            attachmentMb: number | null;
+            /** Format: int64 */
+            dailyRecipients: number | null;
+            /** Format: double */
+            linkThresholdMb: number;
+            /** Format: int64 */
+            messagesPerConnection: number | null;
+            /** Format: int64 */
+            recipientsPerMessage: number | null;
+        };
+        MailLimitsChange: {
+            /** Format: double */
+            attachmentMb?: number;
+            /** Format: int64 */
+            dailyRecipients?: number;
+            /** Format: int64 */
+            messagesPerConnection?: number;
+            /** Format: int64 */
+            recipientsPerMessage?: number;
+        };
         MailLinkInputBody: {
             path: string;
         };
@@ -27496,6 +27536,66 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MailMembersInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailLimits"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-limits-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailLimitsChange"];
             };
         };
         responses: {

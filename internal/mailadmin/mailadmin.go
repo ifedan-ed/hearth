@@ -55,6 +55,10 @@ type Deps struct {
 	// Prov keeps Hearth's own records of members' mailboxes
 	// (internal/mailprov): told when a member's mailbox is renamed.
 	Prov *mailprov.Service
+	// LinkThreshold is Hearth's own size in bytes above which mail sends
+	// files as links (MAIL_LINK_THRESHOLD_MB): the mail server's largest
+	// attachment may not be set below it (limits.go).
+	LinkThreshold int64
 }
 
 // Service administers the mail server for Administration, Mailboxes.

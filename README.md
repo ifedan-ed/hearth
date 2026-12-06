@@ -663,6 +663,12 @@ mailbox.
   mail server's own console opens
   from a button there with the admin's Hearth sign-in and no second one
   ("Hearth Mail's admin console", below).
+- Mail limits in one place (Administration, Mailboxes, Limits): recipients
+  a mailbox may send to in a day, recipients per message, the largest
+  attachment (MB) and messages per SMTP connection, read from and saved
+  to Hearth Mail. A value the server does not give shows as unavailable.
+  The largest attachment can't be set below MAIL_LINK_THRESHOLD_MB, so
+  every file small enough to go attached can be sent.
 - A mail policy, for everyone or per group (Administration, Security;
   the strictest wins): organisation mail only, or only mailboxes on
   allowed domains, beside the person's own. The server refuses a mailbox
