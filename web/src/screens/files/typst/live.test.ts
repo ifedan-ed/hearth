@@ -36,14 +36,26 @@ afterEach(() => {
   view = null
   handlers.clear()
 })
-beforeEach(() => api.mockReset())
+// Calls the tests do not expect are kept and shown, not thrown inside
+// the code under test (where its own catch would hide them).
+let unexpected: unknown[][] = []
+const odd = (a: unknown[]) => {
+  unexpected.push(a)
+  return Promise.resolve(undefined)
+}
+beforeEach(() => {
+  api.mockReset()
+  unexpected = []
+})
 
 test('news of a version that comes during a pull is fetched, not dropped', async () => {
   const { Live } = await import('./live')
   // The server's answers: the session, then each GET /updates held
   // until the test lets it go.
   const pulls: { after: number; answer: (u: unknown) => void }[] = []
-  api.mockImplementation((_m: string, path: string) => {
+  api.mockImplementation((...a: unknown[]) => {
+    const path = a[1]
+    if (typeof path !== 'string') return odd(a)
     if (path.endsWith('/join')) return Promise.resolve({ epoch, version: 0, text: start, editors: [] })
     if (path.includes('/updates')) {
       const after = Number(new URL(path, 'http://x').searchParams.get('after'))
@@ -65,13 +77,16 @@ test('news of a version that comes during a pull is fetched, not dropped', async
   await vi.waitFor(() => expect(pulls.map((p) => p.after)).toEqual([0, 1]))
   pulls[1].answer({ updates: [update(2, v2)] })
   await vi.waitFor(() => expect(view!.state.doc.toString()).toBe('XabcY'))
+  expect(unexpected).toEqual([])
   live.close()
 })
 
 test('a pull asked for during another is waited for, with what came since', async () => {
   const { Live } = await import('./live')
   const pulls: ((u: unknown) => void)[] = []
-  api.mockImplementation((_m: string, path: string) => {
+  api.mockImplementation((...a: unknown[]) => {
+    const path = a[1]
+    if (typeof path !== 'string') return odd(a)
     if (path.endsWith('/join')) return Promise.resolve({ epoch, version: 0, text: start, editors: [] })
     if (path.includes('/updates')) return new Promise((answer) => pulls.push(answer))
     return Promise.resolve({ editors: [] })
@@ -91,5 +106,6 @@ test('a pull asked for during another is waited for, with what came since', asyn
   pulls[1]({ updates: [update(2, v2)] })
   await second
   expect(view.state.doc.toString()).toBe('XabcY')
+  expect(unexpected).toEqual([])
   live.close()
 })
