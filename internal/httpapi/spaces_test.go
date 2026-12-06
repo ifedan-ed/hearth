@@ -372,6 +372,12 @@ func TestSpacesEveryEndpointChecksLevels(t *testing.T) {
 			l := must(t, o.do("POST", b+"/public-links", map[string]any{"kind": "space"}), 201)
 			return b + "/public-links/" + itoa(num(t, l.body, "id")), nil
 		}},
+		{method: "GET", path: b + "/public-link-parts", min: "full"},
+		// Choosing what a space's link includes: a link the owner made.
+		{method: "PUT", path: b + "/public-links/{fresh}", body: map[string]any{"include": map[string]any{"news": true}}, min: "full", before: func(*client) (string, any) {
+			l := must(t, o.do("POST", b+"/public-links", map[string]any{"kind": "space"}), 201)
+			return b + "/public-links/" + itoa(num(t, l.body, "id")), nil
+		}},
 	}
 	rank := map[string]int{"read": 1, "edit": 2, "full": 3}
 	people := []struct {

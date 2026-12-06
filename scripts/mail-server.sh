@@ -216,11 +216,18 @@ if [ -n "${MAIL_TEST_HEARTH_DAV_URL:-}" ]; then
     -e INBUXA_DAV_MISSING_FOLDERS=leave -e INBUXA_DAV_PRIVATE_NETWORK=true)
 fi
 
+# Hearth's address as the server sees it: the bridge's gateway, where
+# connections to the published ports come from (Hearth runs on the host
+# here). The setup below makes it an allowed address (x:AllowedIp), as
+# the live role does for Hearth's container, so Hearth's retries for
+# removed mailboxes never block it; the waits of each account still apply.
+gateway=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
+[ -n "$gateway" ] || fail "the Docker bridge has no gateway address"
+
 # The resolver: none (127.0.0.1, where nothing answers), or with the
 # channel the DNS stand-in described at the top.
 resolver=127.0.0.1
 if [ ${#channel[@]} -gt 0 ]; then
-  gateway=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
   cat > "$dir/unbound.conf" <<UNBOUND
 server:
     do-daemonize: no
@@ -284,7 +291,7 @@ admin=$(python3 -I "$(dirname "$0")/mailtest/setup.py" bootstrap "http://$bind:$
 # live server has it too: INBUXA_HTTP_BASIC_AUTH=all).
 run -e INBUXA_HTTP_BASIC_AUTH=all -e STALWART_HTTP_BASIC_AUTH=all
 redirects=${MAIL_TEST_REDIRECTS:-http://localhost:${E2E_PORT:-18930}/api/v1/mail/oauth/callback}
-out=$(python3 -I "$(dirname "$0")/mailtest/setup.py" populate "http://$bind:$port" "$admin" "$redirects") || fail "setup failed"
+out=$(python3 -I "$(dirname "$0")/mailtest/setup.py" populate "http://$bind:$port" "$admin" "$redirects" "$gateway") || fail "setup failed"
 # A Hearth Mail build (its image's title; ci/image.Dockerfile there) has
 # every part the tests use, or this run is not the proof it is taken for.
 hearthmail=
@@ -293,6 +300,7 @@ if [ "$(title "$image")" = "Hearth Mail" ]; then
   case "$out" in *"MAIL_TEST_OAUTH_CLIENT= "*) fail "Hearth Mail registered no OAuth client" ;; esac
   case "$out" in *"MAIL_TEST_ADMIN_TOKEN=''"*) fail "Hearth Mail gave no API key" ;; esac
   case "$out" in *plain-listeners*) ;; *) fail "Hearth Mail made no plain IMAP and submission listeners" ;; esac
+  case "$out" in *allowed-hearth*) ;; *) fail "Hearth Mail did not take Hearth's address ($gateway) as allowed" ;; esac
 fi
 # Only Hearth Mail lets Hearth sign its console in.
 [ -n "${MAIL_TEST_CONSOLE:-}" ] && [ -z "$hearthmail" ] && fail "MAIL_TEST_CONSOLE=1 needs a Hearth Mail build; $image is not one"
