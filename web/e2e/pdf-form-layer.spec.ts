@@ -66,7 +66,7 @@ async function measureOnce(page: Page, fields: Field[]) {
   }, fields)
 }
 
-test('a PDF\'s form fields sit on their places at every zoom', async ({ page, baseURL }) => {
+for (let n = 1; n <= 8; n++) test(`a PDF's form fields sit on their places at every zoom ${n}`, async ({ page, baseURL }) => {
   const name = unique(test.info(), 'formlayer')
   await makeUser(baseURL!, name)
   await signIn(page, name, password)
