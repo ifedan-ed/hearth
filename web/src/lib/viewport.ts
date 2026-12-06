@@ -68,7 +68,11 @@ export function installViewport() {
   const vv = window.visualViewport
   if (!vv) return
   let last = -1
-  let lastSeen = ''
+  // up: the keyboard's own height when last seen (what the visual viewport
+  // lacks of the window, however far the page is panned over it; under
+  // 80 px it is a browser's bar, not a keyboard).
+  let up = 0
+  const set = (name: string, px: number) => document.documentElement.style.setProperty(name, `${px}px`)
   const update = () => {
     const kb = keyboardInset(innerHeight, vv)
     // --vv-top and --vv-h: where what is seen begins (how far the browser
@@ -76,24 +80,29 @@ export function installViewport() {
     // Safari's toolbar, the keyboard and all. A fixed layer that must fill
     // exactly what is seen (Office's editor on a phone) uses them. While
     // pinch-zoomed they stay the whole window, as --kb stays 0.
+    // (Written as they are: the visual viewport's events come only when
+    // what is seen changes.)
     const zoomed = vv.scale > 1.01
-    const top = zoomed ? 0 : Math.max(0, Math.round(vv.offsetTop))
-    const seen = `${top}/${zoomed ? innerHeight : Math.round(vv.height)}`
-    if (seen !== lastSeen) {
-      lastSeen = seen
-      document.documentElement.style.setProperty('--vv-top', `${top}px`)
-      document.documentElement.style.setProperty('--vv-h', `${zoomed ? innerHeight : Math.round(vv.height)}px`)
-    }
+    set('--vv-top', zoomed ? 0 : Math.max(0, Math.round(vv.offsetTop)))
+    set('--vv-h', zoomed ? innerHeight : Math.round(vv.height))
+    // The keyboard just came up (its own height went from nothing to
+    // something): the focused field may be under it. Only then. --kb
+    // follows the person's panning over the keyboard too (offsetTop), and
+    // this ran on each of those changes: a field taller than what is
+    // seen (a long note) was scrolled to its middle on every frame of a
+    // swipe, and the page shook against the finger (Maintainer, 2026-12-06,
+    // Safari, Notes). A field that tall is left to the browser, which
+    // keeps its caret in sight itself; and so is one that keeps itself in
+    // view (data-own-keyboard: the PDF editor's, whose line it shows).
+    const was = up
+    up = zoomed ? 0 : innerHeight - vv.height
     if (kb === last) return
     last = kb
-    document.documentElement.style.setProperty('--kb', `${kb}px`)
-    // The keyboard just came up: the focused field may be under it. (Not
-    // a field that keeps itself in view, data-own-keyboard: the PDF
-    // editor's, unseen, whose line the editor shows itself.)
+    set('--kb', kb)
     const el = document.activeElement
-    if (kb > 0 && el instanceof HTMLElement && el.matches('input, textarea, select, [contenteditable]') && !el.matches('[data-own-keyboard]')) {
+    if (up > 80 && was <= 80 && el instanceof HTMLElement && el.matches('input, textarea, select, [contenteditable]') && !el.matches('[data-own-keyboard]')) {
       const r = el.getBoundingClientRect()
-      if (r.bottom > vv.offsetTop + vv.height || r.top < vv.offsetTop) el.scrollIntoView({ block: 'center' })
+      if (r.height < vv.height && (r.bottom > vv.offsetTop + vv.height || r.top < vv.offsetTop)) el.scrollIntoView({ block: 'center' })
     }
   }
   vv.addEventListener('resize', update)
