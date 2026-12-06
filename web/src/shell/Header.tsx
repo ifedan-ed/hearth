@@ -9,7 +9,7 @@
 // launcher, notifications, the account card: shell/menus.ts) is a chunk
 // of its own, fetched when the page is idle, so a menu is on screen in
 // the frame after the press and the first page does not carry it.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Boot } from '../api/client'
 import { useDismiss } from '../lib/dismiss'
 import { whenIdle } from '../lib/idle'
@@ -128,7 +128,7 @@ export function Header({ boot, current, unread, setUnread, signOut, mailUnread, 
         </div>
         <Link href="/" className="topbar-brand" aria-label={`${theming().name} home`}><Brand small /></Link>
         {/* The open app beside the name, as "Hearth | Files". */}
-        {current?.route && current.route !== '/' && <Link href={current.route} className="topbar-current">{current.name}</Link>}
+        {current?.route && current.route !== '/' && <CurrentApp app={current} />}
       </div>
       <Search boot={boot} />
       <div className="topbar-right">
@@ -158,4 +158,30 @@ export function Header({ boot, current, unread, setUnread, signOut, mailUnread, 
       </div>
     </header>
   )
+}
+
+// CurrentApp is the open app's name beside the launcher's button. On a
+// phone the header's left part is what the buttons leave, so a long name
+// can be cut mid-word ("Administra..." at 320 px): an app with a short
+// name shows it when the whole one does not fit. Each new width tries the
+// whole name again, and the check runs before the frame is painted, so
+// neither name flickers. The header's buttons are sized by themselves,
+// never by this name, so the swap cannot change the room it is measured in.
+function CurrentApp({ app }: { app: HearthModule }) {
+  const ref = useRef<HTMLAnchorElement>(null)
+  const [width, setWidth] = useState(0)
+  const [short, setShort] = useState(false)
+  useEffect(() => {
+    const box = ref.current?.parentElement
+    if (!app.short || !box) return
+    const seen = new ResizeObserver(([e]) => setWidth(Math.round(e.contentRect.width)))
+    seen.observe(box)
+    return () => seen.disconnect()
+  }, [app.short])
+  useLayoutEffect(() => setShort(false), [width, app.id])
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (app.short && !short && el && el.scrollWidth > el.clientWidth + 1) setShort(true)
+  }, [short, width, app])
+  return <Link ref={ref} href={app.route!} className="topbar-current" aria-label={short ? app.name : undefined}>{short ? app.short : app.name}</Link>
 }

@@ -465,6 +465,17 @@ function inDocument({ allowed, frameOf, largeTypeAllowed }: { allowed: string[];
     if (text.length >= 12 && r.width < 64 && r.height > lh * 3.5) outPush('text-crushed', `${name(el)} ${Math.round(r.width)}x${Math.round(r.height)}`)
   }
 
+  // 7i. The header's name of the open app is whole, never cut mid-word
+  // ("Administra..." at 320 px beside search, the bell and the account):
+  // an app whose name does not fit there has a short one (shell/Header's
+  // CurrentApp). A name held to one line by an ellipsis is wider inside
+  // than its box.
+  if (phone) {
+    for (const el of document.querySelectorAll('.topbar-current')) {
+      if (shown(el) && el.scrollWidth > el.clientWidth + 1) outPush('title-cut', `${name(el)} ${el.scrollWidth} > ${el.clientWidth}`)
+    }
+  }
+
   // 7h. A row's content stays above its divider: a list's row with a
   // line at its foot never has a chip or a second line drawn over that
   // line (Files' owner chip under a shared folder's name crossed it on
