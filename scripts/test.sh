@@ -25,11 +25,16 @@
 #                                   this script only, can run the harness:
 #                                   `the test runner go-test WORKTREE --fidelity`
 #                                   (AGENTS.md, "Running tests on the test machine").
+#   scripts/test.sh --detect [options]
+#                                   the whole detection corpus
+#                                   (scripts/test-pdf-detect.sh), the same
+#                                   way: `x86run go-test WORKTREE --detect`.
 set -euo pipefail
 . "$(dirname "$0")/lib/not-here.sh"
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=auto
 [ "${1:-}" = --fidelity ] && { shift; exec scripts/test-pdf-fidelity.sh "$@"; }
+[ "${1:-}" = --detect ] && { shift; exec scripts/test-pdf-detect.sh "$@"; }
 
 id=$$
 pg=hearth-test-pg-$id kv=hearth-test-kv-$id s3=hearth-test-s3-$id vw=hearth-test-vw-$id qd=hearth-test-qdrant-$id
@@ -124,7 +129,7 @@ export TEST_S3_ENDPOINT="127.0.0.1:$s3port" TEST_S3_ACCESS_KEY=hearthtest TEST_S
 # The PDF engine, when scripts/build-pdf-engine.sh has built it (its tests
 # skip otherwise).
 if [ -x pdf/bin/hearth-pdf ]; then
-  export TEST_PDF_ENGINE="$PWD/pdf/bin/hearth-pdf" TEST_PDF_MODELS="$PWD/pdf/bin/models"
+  export TEST_PDF_ENGINE="$PWD/pdf/bin/hearth-pdf"
   # The fonts a visible signature draws other scripts with: Typst's.
   export TEST_PDF_FONTS="$PWD/typst/fonts"
 fi

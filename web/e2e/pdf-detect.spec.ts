@@ -1,10 +1,11 @@
 // Detecting what a PDF asks for, end to end, at desktop, phone and on an
 // iPhone (WebKit): the bar ("This document has ..."), Fill & Sign through
 // a form (fields focused in turn, Next and Previous, a drawn signature)
-// and through a flat scanned contract (a saved signature in a place found
-// by text recognition), the Files badge and "Needs my signature", and a
-// signing request whose fields are placed for two signers from the
-// layout, then moved, given to the other signer and removed.
+// and through a flat scanned contract (Recognise text queued from the
+// bar, then a saved signature in a place found in the recognised text),
+// the Files badge and "Needs my signature", and a signing request whose
+// fields are placed for two signers from the layout, then moved, given
+// to the other signer and removed.
 //
 // Fixtures (all US government works, public domain): fw9.pdf (IRS Form
 // W-9: fields, and a flat signature line), flat-form.pdf (CIA's FOIA
@@ -122,6 +123,22 @@ test('Fill & Sign through a scanned contract with a saved signature', async ({ p
   })
   await p.json('POST', '/signing/marks', { role: 'signature', source: 'drawn', png })
   const id = await p.upload('/contract.pdf', fx('scanned-contract.pdf'))
+  test.skip(!(await p.json('GET', `/pdf/${id}`)).ocr, 'needs the text recognition helper (scripts/build-ocr-helper.sh)')
+  // Not recognised yet: no places, the reason and the way to find them.
+  await openWithBar(page, id, /Places to sign can be found once text is recognised/)
+  const bar = page.locator('.pdf-needs')
+  await shot(page, info, 'pdf-detect-scan-unread')
+  // Recognise text is queued, not waited for: the button says so at
+  // once, and the page needs no reload. Its notification brings the new
+  // version, whose analysis reads the text layer: the places appear.
+  await bar.getByRole('button', { name: 'Recognise text' }).click()
+  await expect(bar.getByRole('button', { name: 'Recognising…' })).toBeDisabled()
+  await shot(page, info, 'pdf-detect-scan-recognising')
+  await expect(bar).toContainText(/places? to sign/, { timeout: 180_000 })
+  // The person was told (the bell), and the places stay on a new visit.
+  await page.getByRole('button', { name: /Notifications/ }).click()
+  await expect(page.getByText(/Text recognised in contract\.pdf/)).toBeVisible()
+  await page.keyboard.press('Escape')
   await openWithBar(page, id, /places? to sign/)
   await page.getByRole('button', { name: 'Fill & Sign' }).click()
   const g = guide(page)

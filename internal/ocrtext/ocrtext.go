@@ -3,7 +3,8 @@
 // file. The person's own "Recognise text" in the PDF workspace is another
 // thing (internal/pdfops OCR): it lays the words into the PDF, and only
 // when asked. Both read with the same helper (internal/ocrengine,
-// PP-OCRv6; decisions.md, "Text recognition on PP-OCR").
+// PP-OCRv6; decisions.md, "Text recognition on PP-OCR"), or both with the
+// provider OCR_PROVIDER names (internal/ocrcloud).
 //
 // A PDF's page is drawn by the PDF engine as Recognise text draws it
 // (ocr_render: a scan at its own resolution, at most 300 dpi), a
@@ -36,7 +37,7 @@ import (
 // Recogniser reads one page of a scanned PDF or a picture. A nil
 // *Recogniser means there is no recognition on this server.
 type Recogniser struct {
-	ocr    *ocrengine.Engine
+	ocr    ocrengine.Reader
 	pdf    *pdfengine.Engine
 	images *imageops.Engine
 }
@@ -45,8 +46,8 @@ type Recogniser struct {
 // is no recognition helper. pdf may be nil (PDFs are then not read), and
 // images too: then only the picture formats the helper reads itself are
 // read.
-func New(ocr *ocrengine.Engine, pdf *pdfengine.Engine, images *imageops.Engine) *Recogniser {
-	if ocr == nil {
+func New(ocr ocrengine.Reader, pdf *pdfengine.Engine, images *imageops.Engine) *Recogniser {
+	if e, ok := ocr.(*ocrengine.Engine); ocr == nil || ok && e == nil {
 		return nil
 	}
 	return &Recogniser{ocr: ocr, pdf: pdf, images: images}
@@ -63,7 +64,10 @@ var ErrNotReadable = errors.New("ocrtext: not a scan or a picture this server re
 const MaxSide = 4000
 
 // direct are the picture formats the helper decodes itself; any other
-// picture is drawn as a PNG by the picture engine first.
+// picture is drawn as a PNG by the picture engine first. A provider is
+// sent PNG and JPEG as they are (cloudDirect), the formats all take.
+var cloudDirect = map[string]string{"image/png": "png", "image/jpeg": "jpg"}
+
 var direct = map[string]string{"image/png": "png", "image/jpeg": "jpg", "image/tiff": "tiff", "image/gif": "gif", "image/bmp": "bmp", "image/webp": "webp"}
 
 // Choose is the model to read with now (ocrengine.Engine.Choose).
@@ -166,7 +170,11 @@ func (r *Recogniser) page(ctx context.Context, data []byte, n int) (ocrengine.Pi
 // engine as a PNG, upright (its orientation applied), at most MaxSide a
 // side. It answers the bytes and their extension.
 func (r *Recogniser) picture(ctx context.Context, mime string, data []byte) ([]byte, string, error) {
-	ext, ok := direct[mime]
+	formats := direct
+	if _, local := r.ocr.(*ocrengine.Engine); !local {
+		formats = cloudDirect
+	}
+	ext, ok := formats[mime]
 	if r.images == nil {
 		if !ok {
 			return nil, "", ErrNotReadable

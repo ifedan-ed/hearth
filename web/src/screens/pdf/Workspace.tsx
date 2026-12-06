@@ -8,6 +8,7 @@
 import { inApp } from '../../lib/inApp'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { navigate } from '../../lib/router'
+import { on, onCatchUp } from '../../lib/events'
 import type { ScreenProps } from '../../shell/modules'
 import { Icon, type IconName } from '../../ui/icons'
 import { ask, Button, Dialog, ErrorText, Field, IconButton, Loading, PhoneNote, toast } from '../../ui/ui'
@@ -92,6 +93,9 @@ export type PanelProps = {
   // find: the panel was opened to make a form (Files, New, PDF form):
   // Prepare form looks for fields at once.
   find: boolean
+  // Recognise text, run in the background: whether it waits or runs,
+  // what the last one read (its notification), and how to queue one.
+  ocr: { recognising: boolean; note: string; run: (force: boolean) => Promise<void> }
 }
 
 const tools: { id: Mode; icon: IconName; label: string }[] = [
@@ -216,8 +220,25 @@ export default function Workspace({ path }: ScreenProps) {
     })
     const resized = () => setTick((t) => t + 1)
     addEventListener('resize', resized)
+    // The pages' room changes without the window's (a bar above them
+    // comes or goes: Fill & Sign's after Recognise text): pdf.js draws
+    // what is in view only on a scroll, so it is told. Without this a
+    // phone showed a new version's first page blank. Only a change of
+    // height counts: a zoom brings or takes away the scroll bar, which
+    // changes the width, and an update then made pdf.js draw the pages
+    // at the new scale again while the form layer was being placed.
+    let roomHeight = -1
+    const room = new ResizeObserver((entries) => {
+      const h = entries[entries.length - 1].contentRect.height
+      if (h === roomHeight) return
+      const first = roomHeight < 0
+      roomHeight = h
+      // The first report is the size the viewer was made at: nothing moved.
+      if (!first && s.viewer.pdfDocument) s.viewer.update()
+    })
+    room.observe(box.current)
     setSurface(s)
-    return () => { removeEventListener('resize', resized); s.destroy() }
+    return () => { removeEventListener('resize', resized); room.disconnect(); s.destroy() }
   }, [])
 
   const load = useCallback(async () => {
@@ -281,9 +302,54 @@ export default function Workspace({ path }: ScreenProps) {
   useEffect(() => {
     if (!doc || !info) return
     let gone = false
-    import('./needs').then((m) => m.needsApi.get(id)).then((n) => { if (!gone) setNeeds(n) }, () => {})
+    import('./needs').then((m) => m.needsApi.get(id)).then((n) => {
+      if (gone) return
+      setNeeds(n)
+      setRecognising(!!n.recognising)
+    }, () => {})
     return () => { gone = true }
   }, [doc, info?.etag])
+
+  // Recognise text runs as a background job (internal/pdfneeds): the
+  // request only queues it. While it waits or runs the screen says
+  // "Recognising…"; its notification (a link to this PDF) brings the new
+  // version, with the text layer, and says what was read. A tab that
+  // missed the event (its stream was down) asks again on catching up.
+  const [recognising, setRecognising] = useState(false)
+  const [ocrNote, setOcrNote] = useState('')
+  useEffect(() => {
+    const off = on('notification', (n: { kind?: string; link?: string; subject?: string }) => {
+      if (n.link !== `/pdf/${id}`) return
+      setRecognising(false)
+      setOcrNote(n.subject ?? '')
+      // The new version is drawn as a change's is (apply: in the queue
+      // of changes, at the zoom and scroll it was left at). The current
+      // apply: this handler outlives the render that made it.
+      void applyNow.current(() => pdfApi.open(id))
+    })
+    const offCatch = onCatchUp(() => { if (recognisingNow.current) void load() })
+    return () => { off(); offCatch() }
+  }, [id, load])
+  const recognisingNow = useRef(false)
+  recognisingNow.current = recognising
+  const applyNow = useRef<(fn: (etag: string, agreed: Agreed) => Promise<PDFDoc>) => Promise<boolean>>(async () => false)
+  // recognise queues Recognise text for the version on screen; a signed
+  // PDF asks first, as an edit does (questions).
+  const recognise = async (force: boolean, agreed: Agreed = {}): Promise<void> => {
+    if (!latest.current) return
+    try {
+      await pdfApi.ocr(id, latest.current, force, agreed)
+      setOcrNote('')
+      setRecognising(true)
+    } catch (e) {
+      const more = e instanceof ApiError ? questions[e.code] : undefined
+      if (!more) { setError(e); return }
+      const yes = await new Promise<boolean>((resolve) => setQuestion({
+        ...more, message: (e as ApiError).message, answer: (y) => { setQuestion(null); resolve(y) },
+      }))
+      if (yes) await recognise(force, { ...agreed, ...more.agree })
+    }
+  }
 
   // The text editor's way to save its block before the Edit mode ends,
   // and its blocks of a page.
@@ -368,6 +434,7 @@ export default function Workspace({ path }: ScreenProps) {
     queue.current = next
     return next
   }
+  applyNow.current = apply
   // change runs server edits as one undo step: the server answers an
   // edit saved as an incremental update with the way back (undo); one it
   // had to write in full ends what can be undone (an undo writes back
@@ -661,6 +728,7 @@ export default function Workspace({ path }: ScreenProps) {
   }
   const panelProps = info && doc && surface
     ? { info, doc, surface, page, mode, setMode, apply: panelApply, edit, reload: () => void load(), setShapes, drawn, editMode, phone, find: prepareAsked.current,
+      ocr: { recognising, note: ocrNote, run: (force: boolean) => recognise(force) },
       onClose: () => { prepareAsked.current = false; setPanel(null); setShapes([]); void setMode('select') } }
     : null
 
@@ -787,9 +855,10 @@ export default function Workspace({ path }: ScreenProps) {
         )}
         {stamp.ui}
         {/* (Not while preparing a form: its fields are being made.) */}
-        {needs && surface && panel !== 'forms' && (needs.counts.fill > 0 || needs.counts.sign > 0) && (
+        {needs && surface && panel !== 'forms' && (needs.counts.fill > 0 || needs.counts.sign > 0 || (needs.unread?.length ?? 0) > 0) && (
           <Suspense fallback={null}>
             <FillSign needs={needs} surface={surface} canEdit={canEdit} dirty={dirty} save={() => save(true)} setShapes={setFillShapes}
+              ocr={info?.ocr && canEdit ? { recognising, run: () => recognise(false) } : null}
               edit={(ops) => edit(ops)} onDone={() => toast('Saved')} />
           </Suspense>
         )}

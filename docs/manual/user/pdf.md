@@ -182,6 +182,12 @@ fields, and in flat and scanned documents from labels such as
 "Signature", "Date", "Print name" and "Initials" and the lines beside
 them.
 
+A scanned document has no text to find those labels in until its text
+is recognised. The bar then says "Places to sign can be found once text
+is recognised". Click Recognise text in the bar: it runs in the
+background, the button shows Recognising… meanwhile, and the places
+appear when it is done (see [Recognising text](#recognising-text-ocr)).
+
 ## Making a form
 
 Prepare form turns a PDF into a fillable form.
@@ -268,8 +274,17 @@ search the PDF and select its text; the pictures stay as they were.
 2. Tick Also pages that already have text if you want those read again.
 3. Click Recognise text.
 
-Hearth shows how many words it read on how many pages. Columns are read
-in order. Recognition works for English.
+Recognition runs in the background: the button shows Recognising… and
+you can leave the page. When it is done you get a notification saying
+how many words were read on how many pages, and the PDF has a new
+version with the text. A page that is still open shows it at once.
+Columns are read in order. The built-in reader reads English; Google
+Cloud Vision and Mistral OCR read other languages too.
+
+> Note: Your administrator chooses what reads the text. With some
+> readers (Mistral OCR) the words have no exact places: each page's text
+> is added as one block, so you can search the PDF but not select its
+> text word by word, and Fill & Sign finds no places to sign on scans.
 
 > Note: If Recognise text is not in More tools, your administrator has
 > not set it up.

@@ -8603,7 +8603,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Recognise the text of scanned pages so it can be searched */
+        /** Recognise the text of scanned pages so it can be searched, in the background */
         post: operations["pdf-ocr"];
         delete?: never;
         options?: never;
@@ -20152,8 +20152,10 @@ export interface components {
             pages: number;
             partial?: boolean;
             recognised?: number[];
+            recognising?: boolean;
             signatures: components["schemas"]["DetectedSignature"][];
             suggestions: components["schemas"]["DetectedSuggestion"][];
+            unread?: number[];
             /** Format: int64 */
             version: number;
             xfa?: string;
@@ -20165,17 +20167,6 @@ export interface components {
             id: number;
             /** Format: int64 */
             sign: number;
-        };
-        PDFOCRResult: {
-            doc: components["schemas"]["PDFDoc"];
-            model: string;
-            /** Format: int64 */
-            pages: number;
-            saved: boolean;
-            /** Format: int64 */
-            skipped: number;
-            /** Format: int64 */
-            words: number;
         };
         PDFOp: {
             /** @enum {string} */
@@ -20598,6 +20589,9 @@ export interface components {
             etag: string;
             /** @description Also read pages that already have text */
             force?: boolean;
+        };
+        PdfOCROutputBody: {
+            recognising: boolean;
         };
         PdfPagesInputBody: {
             pages: number[];
@@ -44471,13 +44465,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PDFOCRResult"];
+                    "application/json": components["schemas"]["PdfOCROutputBody"];
                 };
             };
             /** @description Error */

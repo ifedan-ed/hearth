@@ -20,7 +20,7 @@ import { RepairForm, SanitizeForm } from './tools/Cleanup'
 
 const CompareView = lazy(() => import('./Compare'))
 
-export default function ToolsPanel({ info, doc, apply, edit, onClose }: PanelProps) {
+export default function ToolsPanel({ info, doc, apply, edit, onClose, ocr }: PanelProps) {
   const job = useJob()
   const [open, setOpen] = useState('')
   const [preset, setPreset] = useState<'standard' | 'mobile'>('standard')
@@ -86,20 +86,14 @@ export default function ToolsPanel({ info, doc, apply, edit, onClose }: PanelPro
       {canChange && info.ocr && (
         <Tool id="ocr" icon="ocr" title="Recognise text" {...item}>
           <label className="check-row"><input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Also pages that already have text</label>
+          {/* Queued, not waited for: the person may leave; a
+              notification says when it is done (Workspace, ocr). */}
           <div className="actions start">
-            <Button kind="primary" busy={job.running === 'ocr'} icon="ocr" onClick={() => void job.run('ocr', async (signal) => {
-              let words = 0
-              let pages = 0
-              await apply(async (etag, agreed) => {
-                const r = await pdfApi.ocr(info.id, etag, force, agreed, signal)
-                words = r.words
-                pages = r.pages
-                return r.doc
-              })
-              return words ? `${words} words read on ${pages} page${pages === 1 ? '' : 's'}` : 'No text found to add (pages with text are left as they are)'
-            })}>Recognise text</Button>
+            <Button kind="primary" busy={ocr.recognising} disabled={ocr.recognising} icon="ocr" onClick={() => void ocr.run(force)}>
+              {ocr.recognising ? 'Recognising…' : 'Recognise text'}
+            </Button>
           </div>
-          <JobStatus job={job} what="ocr" />
+          {!ocr.recognising && ocr.note && <p className="muted" role="status">{ocr.note}</p>}
         </Tool>
       )}
       <Tool id="export" icon="exportFile" title="Export" {...item}><ExportForm job={job} {...tool} /></Tool>

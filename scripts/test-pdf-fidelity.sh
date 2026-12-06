@@ -60,13 +60,12 @@ docker image inspect hearth-pdftools-test >/dev/null 2>&1 || { scripts/pdftools/
 docker image inspect hearth-pyhanko-test >/dev/null 2>&1 || { /usr/local/bin/loadwait scripts/pyhanko/build.sh; made+=(hearth-pyhanko-test); }
 # web/node_modules: the browser's save path; without it those operations skip.
 [ -d web/node_modules/pdfjs-dist ] || (cd web && /usr/local/bin/loadwait npm ci --no-audit --no-fund --loglevel=error)
-models=$(dirname "$engine")/models
 mkdir -p "$out"
 if [ -x ocr/bin/hearth-ocr ]; then
   export TEST_OCR_HELPER=$PWD/ocr/bin/hearth-ocr TEST_OCR_MODELS=$PWD/ocr/bin/models
 fi
 
-TEST_PDF_ENGINE=$engine TEST_PDF_MODELS=$models FIDELITY=$mode FIDELITY_FILE=$files FIDELITY_OP=$ops \
+TEST_PDF_ENGINE=$engine FIDELITY=$mode FIDELITY_FILE=$files FIDELITY_OP=$ops \
   FIDELITY_OUT=$out FIDELITY_CORPUS=$corpus FIDELITY_POPPLER=1 \
   /usr/local/bin/loadwait go test ./internal/pdfops -run '^TestFidelity$' -count=1 -v -timeout 4h | grep -v '^=== ' || status=$?
 echo "report: $out/report.md"

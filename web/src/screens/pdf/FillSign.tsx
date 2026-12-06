@@ -1,6 +1,7 @@
 // Fill & Sign: the bar that says what a PDF asks for ("This document has
 // 3 fields to fill and 1 place to sign") and the guide that leads through
-// it. Loaded only when the analysis found something to do, so an ordinary
+// it. Loaded only when the analysis found something to do (or a scan
+// whose text is not recognised yet), so an ordinary
 // PDF never fetches this code.
 //
 // Fields are filled in pdf.js's own form widgets (each focused in turn,
@@ -32,12 +33,15 @@ type Props = {
   edit: (ops: PDFOp[]) => Promise<boolean>
   setShapes: (s: Shape[]) => void
   onDone: () => void
+  // ocr queues Recognise text (null: the person cannot have it run): a
+  // scan without text has no places until it has run (needs.unread).
+  ocr: { recognising: boolean; run: () => Promise<void> } | null
 }
 
 // Placed is what a place will get on Done: the change and its preview.
 type Placed = { op: PDFOp; preview: { text?: string; image?: string } }
 
-export default function FillSign({ needs, surface, canEdit, dirty, save, edit, setShapes, onDone }: Props) {
+export default function FillSign({ needs, surface, canEdit, dirty, save, edit, setShapes, onDone, ocr }: Props) {
   const [active, setActive] = useState(false)
   const [closed, setClosed] = useState(false)
   const [skipped, setSkipped] = useState<Set<string>>(new Set())
@@ -111,7 +115,22 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
     }
   }
 
-  if (!text || closed) return null
+  if (closed) return null
+  if (!text) {
+    // A scan not recognised yet: nothing found, and why, with the way
+    // to find it (AGENTS.md, "Screen text": a label and the control).
+    if (!needs.unread?.length || !ocr) return null
+    return (
+      <div className="pdf-needs" role="status">
+        <Icon name="ocr" size={20} />
+        <span>Places to sign can be found once text is recognised</span>
+        <Button kind="primary" busy={ocr.recognising} disabled={ocr.recognising} onClick={() => void ocr.run()}>
+          {ocr.recognising ? 'Recognising…' : 'Recognise text'}
+        </Button>
+        <IconButton icon="x" label="Close" onClick={() => setClosed(true)} />
+      </div>
+    )
+  }
   if (!active) {
     return (
       <div className="pdf-needs" role="status">

@@ -164,7 +164,12 @@ test('sign a PDF yourself, verify it, the Files tab', async ({ page, baseURL }, 
   }
   await page.getByRole('button', { name: 'New signature' }).click()
   await draw(page)
-  await page.getByRole('dialog', { name: 'Add a signature' }).getByRole('button', { name: 'Use this' }).click()
+  const adding = page.getByRole('dialog', { name: 'Add a signature' })
+  await adding.getByRole('button', { name: 'Use this' }).click()
+  // The dialog closes once the signature is saved (a request): until then
+  // it is modal and takes the pointer, so a hover sent before would never
+  // reach the page (the ghost below was missing on a slow run).
+  await expect(adding).toBeHidden()
   if (phone) await page.getByRole('complementary', { name: 'Signing' }).getByRole('button', { name: 'Close' }).click()
   // No sentence says where to press (AGENTS.md, "Screen text"): the
   // signature's ghost follows the pointer, centred on it, as a press will

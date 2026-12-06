@@ -53,7 +53,6 @@ config:
   # works in its own folder under /tmp (internal/confined).
   FFMPEG_PATH: /usr/local/bin/ffmpeg
   PDF_ENGINE: /usr/local/bin/hearth-pdf
-  PDF_MODELS_DIR: /usr/local/share/hearth-pdf/models
   PDF_FONTS_DIR: /usr/local/share/typst/fonts
   OCR_HELPER: /usr/local/bin/hearth-ocr
   OCR_MODELS_DIR: /usr/local/share/hearth-ocr/models

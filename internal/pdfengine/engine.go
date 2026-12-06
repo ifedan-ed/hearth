@@ -36,8 +36,6 @@ import (
 type Config struct {
 	// Path to hearth-pdf. Empty: New returns nil (PDF tools off).
 	Path string
-	// ModelsDir holds the OCR models; empty: OCR is unavailable.
-	ModelsDir string
 	// FontsDir holds the fonts drawn appearances use for text beyond
 	// Western European (SignatureFonts); empty: Latin, Greek and Cyrillic
 	// only.
@@ -93,9 +91,6 @@ func New(cfg Config) (*Engine, error) {
 		cfg.Timeout = 5 * time.Minute
 	}
 	var env []string
-	if cfg.ModelsDir != "" {
-		env = append(env, "PDFCRAFT_MODELS="+cfg.ModelsDir)
-	}
 	if cfg.FontsDir != "" {
 		env = append(env, "HEARTH_PDF_FONTS="+cfg.FontsDir)
 	}
@@ -160,9 +155,6 @@ func (e *Engine) Background() *Engine {
 
 // Enabled reports whether PDF tools are available.
 func (e *Engine) Enabled() bool { return e != nil }
-
-// OCR reports whether text recognition is available (models installed).
-func (e *Engine) OCR() bool { return e != nil && e.cfg.ModelsDir != "" }
 
 // TSA is the timestamp authority signatures use ("" none).
 func (e *Engine) TSA() string {

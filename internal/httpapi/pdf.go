@@ -123,7 +123,13 @@ type pdfOCRInput struct {
 	}
 }
 
-type pdfOCROutput struct{ Body pdfops.PDFOCRResult }
+type pdfOCROutput struct {
+	Body struct {
+		// Recognising: the job is queued; the person is notified when it
+		// is done, and the new version carries the text.
+		Recognising bool `json:"recognising"`
+	}
+}
 
 type pdfRedactInput struct {
 	FileID int64 `path:"id" doc:"The PDF's file id"`
@@ -303,10 +309,18 @@ func (s *Server) registerPDF() {
 			c, err := t.Compress(ctx, fuser(principal(ctx)), in.FileID, in.Body.ETag, in.Body.Preset)
 			return &pdfCompressOutput{Body: c}, err
 		})
-	register(s, op("pdf-ocr", http.MethodPost, "/pdf/{id}/ocr", "Recognise the text of scanned pages so it can be searched"), Browser,
+	// Recognise text is queued, never run in the request (a long scan
+	// takes minutes): 202, then a notification and the new version.
+	ocrOp := op("pdf-ocr", http.MethodPost, "/pdf/{id}/ocr", "Recognise the text of scanned pages so it can be searched, in the background")
+	ocrOp.DefaultStatus = http.StatusAccepted
+	register(s, ocrOp, Browser,
 		func(ctx context.Context, in *pdfOCRInput) (*pdfOCROutput, error) {
-			r, err := t.OCR(ctx, fuser(principal(ctx)), in.FileID, in.Body.ETag, in.Body.Force, in.Body.BreakSignatures)
-			return &pdfOCROutput{Body: r}, err
+			if err := s.pdfneeds.Recognise(ctx, fuser(principal(ctx)), in.FileID, in.Body.ETag, in.Body.Force, in.Body.BreakSignatures); err != nil {
+				return nil, err
+			}
+			out := &pdfOCROutput{}
+			out.Body.Recognising = true
+			return out, nil
 		})
 	register(s, op("pdf-redact-preview", http.MethodPost, "/pdf/{id}/redact/preview", "Where words and patterns occur, before redacting"), Browser,
 		func(ctx context.Context, in *pdfRedactInput) (*pdfPreviewOutput, error) {

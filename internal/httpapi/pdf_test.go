@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -25,7 +26,7 @@ func pdfEnv(t *testing.T) *env {
 		t.Skip("TEST_PDF_ENGINE not set (scripts/build-pdf-engine.sh)")
 	}
 	return newEnv(t, func(c *config.Config) {
-		c.PDF = config.PDF{Engine: engine, Limiter: jailtest.Program(t), ModelsDir: os.Getenv("TEST_PDF_MODELS"), Workers: 2, Timeout: 2 * time.Minute,
+		c.PDF = config.PDF{Engine: engine, Limiter: jailtest.Program(t), Workers: 2, Timeout: 2 * time.Minute,
 			MemoryMB: 2048}
 		c.OCR = ocrConfig(t)
 	})
@@ -313,12 +314,18 @@ func TestPDFWorkspaceTools(t *testing.T) {
 	// OCR the picture's PDF: its words become searchable text.
 	if helper, _ := ocrtest.Paths(); helper != "" {
 		si := info(t, c, scan)
-		r = must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/ocr", scan), map[string]any{"etag": si.body["etag"]}), 200)
-		if r.body["saved"] != true || pnum(r.body["words"]) < 3 {
-			t.Fatalf("ocr: %s", r.raw)
-		}
-		if got := pdftest.Text(t, download(t, c, "/Docs/Scan.pdf")); !strings.Contains(strings.ToUpper(got), "SEARCHABLE") {
-			t.Fatalf("ocr text: %q", got)
+		// Queued (TestRecogniseTextInBackground has the details), then
+		// run by the job runner.
+		must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/ocr", scan), map[string]any{"etag": si.body["etag"]}), 202)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go func() { _ = e.app.Jobs.Run(ctx) }()
+		deadline := time.Now().Add(3 * time.Minute)
+		for got := ""; !strings.Contains(strings.ToUpper(got), "SEARCHABLE"); got = pdftest.Text(t, download(t, c, "/Docs/Scan.pdf")) {
+			if time.Now().After(deadline) {
+				t.Fatalf("ocr text: %q", got)
+			}
+			time.Sleep(500 * time.Millisecond)
 		}
 	}
 

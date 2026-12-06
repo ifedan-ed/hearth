@@ -176,6 +176,43 @@ func TestLiteLLM(t *testing.T) {
 	}
 }
 
+// OCR_PROVIDER: local by default; google-vision needs its key file (read,
+// never printed), mistral the LiteLLM proxy; anything else, or one
+// missing what it needs, stops the start with the setting named.
+func TestOCRProvider(t *testing.T) {
+	c, err := load(env(base()), files(key))
+	if err != nil || c.OCR.Provider != OCRLocal {
+		t.Fatalf("default: %q, %v", c.OCR.Provider, err)
+	}
+	m := base()
+	m["OCR_PROVIDER"] = "google-vision"
+	if _, err := load(env(m), files(key)); err == nil || !strings.Contains(err.Error(), "GOOGLE_VISION_API_KEY_FILE") {
+		t.Fatalf("google-vision without a key: %v", err)
+	}
+	m["GOOGLE_VISION_API_KEY_FILE"] = "/gv"
+	if _, err := load(env(m), files(key)); err == nil || !strings.Contains(err.Error(), "GOOGLE_VISION_API_KEY_FILE") {
+		t.Fatalf("google-vision with its key file missing: %v", err)
+	}
+	c, err = load(env(m), files(map[string]string{"/k": key["/k"], "/gv": "AIza-secret\n"}))
+	if err != nil || c.OCR.Provider != OCRGoogleVision || c.OCR.GoogleVisionKey != "AIza-secret" {
+		t.Fatalf("google-vision: %q, %v", c.OCR.Provider, err)
+	}
+	m = base()
+	m["OCR_PROVIDER"] = "mistral"
+	if _, err := load(env(m), files(key)); err == nil || !strings.Contains(err.Error(), "LITELLM_URL") {
+		t.Fatalf("mistral without the proxy: %v", err)
+	}
+	m["LITELLM_URL"], m["LITELLM_KEY_FILE"] = "http://litellm:4000", "/llm"
+	if c, err := load(env(m), files(map[string]string{"/k": key["/k"], "/llm": "sk-1\n"})); err != nil || c.OCR.Provider != OCRMistral {
+		t.Fatalf("mistral: %q, %v", c.OCR.Provider, err)
+	}
+	m = base()
+	m["OCR_PROVIDER"] = "tesseract"
+	if _, err := load(env(m), files(key)); err == nil || !strings.Contains(err.Error(), "OCR_PROVIDER") {
+		t.Fatalf("an unknown provider: %v", err)
+	}
+}
+
 // The profile signer: both settings or neither, an http address and a
 // secret long enough.
 func TestProfileSigner(t *testing.T) {

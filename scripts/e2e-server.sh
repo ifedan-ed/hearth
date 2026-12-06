@@ -184,7 +184,7 @@ fi
 # The PDF engine (scripts/build-pdf-engine.sh), when built; the test
 # server's own timestamp authority is given by the signing tests.
 if [ -x pdf/bin/hearth-pdf ]; then
-  export PDF_ENGINE="$PWD/pdf/bin/hearth-pdf" PDF_MODELS_DIR="$PWD/pdf/bin/models" PDF_FONTS_DIR="$PWD/typst/fonts"
+  export PDF_ENGINE="$PWD/pdf/bin/hearth-pdf" PDF_FONTS_DIR="$PWD/typst/fonts"
   # E2E_PDF_TSA=1: the test timestamp authority (scripts/tsa) on the
   # free port web/playwright.config.ts chose.
   if [ -n "${E2E_PDF_TSA_PORT:-}" ]; then

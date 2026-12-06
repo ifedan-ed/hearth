@@ -12,6 +12,7 @@ import (
 
 	"hearth/internal/config"
 	"hearth/internal/confined/jailtest"
+	"hearth/internal/ocrengine/ocrtest"
 	"hearth/internal/pdfops/fidelity"
 )
 
@@ -36,7 +37,7 @@ func TestPDFNeeds(t *testing.T) {
 		t.Skip("TEST_PDF_ENGINE not set (scripts/build-pdf-engine.sh)")
 	}
 	e := newEnv(t, func(c *config.Config) {
-		c.PDF = config.PDF{Engine: engine, Limiter: jailtest.Program(t), ModelsDir: os.Getenv("TEST_PDF_MODELS"), Workers: 2, Timeout: 2 * time.Minute, MemoryMB: 2048}
+		c.PDF = config.PDF{Engine: engine, Limiter: jailtest.Program(t), Workers: 2, Timeout: 2 * time.Minute, MemoryMB: 2048}
 		c.Jobs = config.Jobs{PauseMemory: 100, PauseCPU: 100, TimeZone: time.UTC}
 	})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -248,5 +249,81 @@ func TestPDFNeedsListingSpeed(t *testing.T) {
 	t.Logf("200 PDFs: listing p95 %v; badges (one request) p95 %v", listing, batch)
 	if batch > 500*time.Millisecond {
 		t.Errorf("the badges' request took %v at p95", batch)
+	}
+}
+
+// TestRecogniseTextInBackground: Recognise text never runs in the
+// request. On a scanned contract with no text, the analysis finds no
+// place and lists its pages as unread; asking for Recognise text answers
+// 202 at once with the file unchanged (no job runner is running yet, so
+// nothing could have read it), and the analysis says it is under way.
+// Once the runner runs, the job lays the text, the person is notified
+// with a link to the PDF, and the new version's analysis finds the place
+// to sign from that text.
+func TestRecogniseTextInBackground(t *testing.T) {
+	if h, _ := ocrtest.Paths(); h == "" {
+		t.Skip("TEST_OCR_HELPER not set (scripts/build-ocr-helper.sh)")
+	}
+	e := pdfEnv(t)
+	e.user("dan", false, "user")
+	d := e.client()
+	must(t, d.signin("dan", pw), 200)
+	scan, err := os.ReadFile("../../web/e2e/fixtures/scanned-contract.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := uploadPDF(t, d, "/contract.pdf", scan)
+	needs := func() map[string]any {
+		return must(t, d.do("GET", fmt.Sprintf("/api/v1/pdf/%d/needs", id), nil), 200).body
+	}
+	n := needs()
+	if u, _ := n["unread"].([]any); len(u) == 0 || pnum(n["counts"].(map[string]any)["sign"]) != 0 || n["recognising"] == true {
+		t.Fatalf("before: %v", n)
+	}
+
+	etag := info(t, d, id).body["etag"].(string)
+	start := time.Now()
+	r := must(t, d.do("POST", fmt.Sprintf("/api/v1/pdf/%d/ocr", id), map[string]any{"etag": etag}), 202)
+	if r.body["recognising"] != true {
+		t.Fatalf("queue: %s", r.raw)
+	}
+	t.Logf("queued in %v", time.Since(start).Round(time.Millisecond))
+	if got := info(t, d, id).body["etag"]; got != etag {
+		t.Fatal("the file changed in the request: Recognise text ran inline")
+	}
+	if n := needs(); n["recognising"] != true {
+		t.Fatalf("while queued: %v", n)
+	}
+	// Asked again while it waits: one job, not two.
+	must(t, d.do("POST", fmt.Sprintf("/api/v1/pdf/%d/ocr", id), map[string]any{"etag": etag}), 202)
+	var jobs int
+	if err := e.app.Pool.QueryRow(context.Background(), "SELECT count(*) FROM jobs WHERE kind = 'pdf.ocr' AND state = 'pending'").Scan(&jobs); err != nil || jobs != 1 {
+		t.Fatalf("jobs waiting: %d, %v (want 1)", jobs, err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = e.app.Jobs.Run(ctx) }()
+	link := fmt.Sprintf(`"link":"/pdf/%d"`, id)
+	deadline := time.Now().Add(5 * time.Minute)
+	for {
+		r := must(t, d.do("GET", "/api/v1/notifications", nil), 200)
+		if bytes.Contains(r.raw, []byte(link)) {
+			if !bytes.Contains(r.raw, []byte("Text recognised in contract.pdf")) {
+				t.Fatalf("notification: %s", r.raw)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no notification: %s", r.raw)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if info(t, d, id).body["etag"] == etag {
+		t.Fatal("notified, but no new version")
+	}
+	n = needs()
+	if u, _ := n["unread"].([]any); len(u) != 0 || pnum(n["counts"].(map[string]any)["sign"]) == 0 || n["recognising"] == true {
+		t.Fatalf("after: %v", n)
 	}
 }

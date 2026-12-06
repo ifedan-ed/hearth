@@ -23,7 +23,7 @@ func engine(t *testing.T, mut func(*Config)) *Engine {
 	if p == "" {
 		t.Skip("TEST_PDF_ENGINE not set (scripts/build-pdf-engine.sh builds pdf/bin/hearth-pdf)")
 	}
-	cfg := Config{Path: p, Limiter: jailtest.Program(t), ModelsDir: os.Getenv("TEST_PDF_MODELS"), Workers: 2, Timeout: time.Minute, MemoryMB: 1536, WorkDir: t.TempDir()}
+	cfg := Config{Path: p, Limiter: jailtest.Program(t), Workers: 2, Timeout: time.Minute, MemoryMB: 1536, WorkDir: t.TempDir()}
 	if mut != nil {
 		mut(&cfg)
 	}
@@ -58,7 +58,7 @@ func textPDF(t *testing.T, j *Job, name, text string) {
 
 func TestOffWithoutPath(t *testing.T) {
 	e, err := New(Config{})
-	if err != nil || e != nil || e.Enabled() || e.OCR() || e.TSA() != "" {
+	if err != nil || e != nil || e.Enabled() || e.TSA() != "" {
 		t.Fatalf("New(empty) = %v, %v", e, err)
 	}
 	if _, err := e.NewJob(); !errors.Is(err, ErrOff) {
@@ -183,41 +183,3 @@ func TestTimeoutKillsTheJob(t *testing.T) {
 	}
 }
 
-// A scanned page (only a picture) becomes searchable: the words OCR reads
-// are there for PDFium afterwards. Within the job memory limit.
-func TestOCRMakesAScanSearchable(t *testing.T) {
-	e := engine(t, nil)
-	if !e.OCR() {
-		t.Skip("TEST_PDF_MODELS not set")
-	}
-	j := job(t, e)
-	textPDF(t, j, "text.pdf", "Quarterly report\nRevenue grew in the northern region.")
-	_, err := j.Run(context.Background(), []Step{
-		{Tool: "doc_open", Args: map[string]any{"path": "text.pdf"}},
-		{Tool: "page_render", Args: map[string]any{"doc": 1, "page": 1, "dpi": 200}, Out: "page.png"},
-		{Tool: "doc_create", Args: map[string]any{"from": "images", "paths": []string{"page.png"}, "dpi": 200}},
-		{Tool: "doc_save", Args: map[string]any{"doc": 2, "path": "scan.pdf"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	scan, _ := j.ReadFile("scan.pdf")
-	if got := pdftest.Text(t, scan); strings.TrimSpace(got) != "" {
-		t.Fatalf("the scan already has text: %q", got)
-	}
-	_, err = j.Run(context.Background(), []Step{
-		{Tool: "doc_open", Args: map[string]any{"path": "scan.pdf"}},
-		{Tool: "ocr_recognize", Args: map[string]any{"doc": 1, "engine": "ocrs"}},
-		{Tool: "doc_save", Args: map[string]any{"doc": 1, "path": "ocr.pdf"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, _ := j.ReadFile("ocr.pdf")
-	got := strings.ToLower(pdftest.Text(t, data))
-	for _, w := range []string{"quarterly", "report", "revenue", "northern"} {
-		if !strings.Contains(got, w) {
-			t.Errorf("OCR text lacks %q: %q", w, got)
-		}
-	}
-}

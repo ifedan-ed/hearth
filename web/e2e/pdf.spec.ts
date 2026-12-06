@@ -318,7 +318,8 @@ test('recognises text, compresses, exports and compares', async ({ page, baseURL
     await panel.getByRole('button', { name, exact: true }).last().click()
   }
   await run('Recognise text')
-  await expect(panel.getByText(/\d+ words read/)).toBeVisible({ timeout: 90_000 })
+  // Queued, then done in the background: its notification's words.
+  await expect(panel.getByText(/\d+ words on \d+ page/)).toBeVisible({ timeout: 90_000 })
   // The test picture's bitmap letters read back closely, not always exactly.
   expect((await s.lines(made.id)).toUpperCase()).toMatch(/EARCHABLE|HELLO/)
   await panel.getByRole('button', { name: 'Export', exact: true }).first().click()

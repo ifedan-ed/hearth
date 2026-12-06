@@ -37,8 +37,12 @@ import (
 
 // Version is the analysis's version. A cached Result made by an older
 // version is analysed again (internal/pdfneeds), so improving the rules
-// reaches files already seen.
-const Version = 1
+// reaches files already seen. 2 (2026-12-05): a scan's pages are no
+// longer recognised by the analysis itself; a scan without text says so
+// (Result.Unread), so Fill & Sign can offer Recognise text instead of
+// showing nothing (results of 1 had neither places nor that mark), and a
+// question about one's name is no label.
+const Version = 2
 
 // RenderDPI is the resolution the engine draws pages at for the rules and
 // boxes: 100 dpi makes a 0.5 pt rule about one pixel, still dark enough
@@ -89,7 +93,9 @@ type Page struct {
 	// Shapes are the lines and boxes found in the page's picture
 	// (FindRules).
 	Shapes
-	// OCR: the lines were recognised from a scan, not read from text.
+	// OCR: the page is a scan and its lines are the words text
+	// recognition laid over it (Recognise text), not text the page was
+	// made with: their boxes are less exact.
 	OCR bool
 	// Picture, when given, lets places already written in be left out.
 	Picture *Picture
@@ -163,6 +169,9 @@ type Input struct {
 	// Analysed are the pages read for suggestions (all of them, or the
 	// first and last of a long document).
 	Analysed []Page
+	// Unread are scanned pages among them with no text at all: nothing
+	// on them can be found until Recognise text has laid their words.
+	Unread []int
 }
 
 // Result is the analysis of one document.
@@ -177,8 +186,12 @@ type Result struct {
 	// Partial: a long document whose middle pages were not read for
 	// suggestions (MaxPages).
 	Partial bool `json:"partial,omitempty"`
-	// Recognised lists the scanned pages read by text recognition.
+	// Recognised lists the scanned pages whose text came from text
+	// recognition (a layer Recognise text laid over them).
 	Recognised []int `json:"recognised,omitempty"`
+	// Unread lists the scanned pages with no text: their places can be
+	// found only once Recognise text has run (Fill & Sign offers it).
+	Unread []int `json:"unread,omitempty"`
 }
 
 // DetectedCounts is what the bar and the Files badge say.
@@ -248,6 +261,7 @@ func Analyse(in Input) Result {
 		res.Signatures = []DetectedSignature{}
 	}
 	res.Partial = len(in.Analysed) < in.Pages
+	res.Unread = in.Unread
 	// Widgets already in the file: a suggestion over one is the field
 	// itself, found exactly, and is dropped; a label beside one names
 	// that field.

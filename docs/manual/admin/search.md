@@ -119,17 +119,31 @@ priority, a few a minute by day and faster at night, and never while the
 server is busy. The words are added to the index; the file itself is not
 changed.
 
+What reads the pages is `OCR_PROVIDER`, one setting for all text
+recognition: the helper above (`local`, the default), Google Cloud
+Vision (`google-vision`, with `GOOGLE_VISION_API_KEY_FILE`), or Mistral
+OCR through your LiteLLM proxy (`mistral`, text only). For example:
+
+```yaml
+OCR_PROVIDER: google-vision
+GOOGLE_VISION_API_KEY_FILE: /run/hearth/google-vision-api-key
+```
+
+See [Configuration](configuration.md#ocr_provider) for what each one
+can do.
+
 > Note: Without `OCR_HELPER`, scans are not read and Recognise text is
 > not offered.
 
 ### Limiting Recognise text
 
 Recognise text in the PDF workspace is the other use: it writes a text
-layer into a PDF when someone asks, at once. These settings limit it:
+layer into a PDF when someone asks, as a background job, and tells them
+when it is done. These settings limit it:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `OCR_WORKERS` | 2 | readings at once for Recognise text (the background has one of its own) |
+| `OCR_WORKERS` | 2 | Recognise text jobs at once (the index's reading has one of its own) |
 | `OCR_THREADS` | 2 | cores one reading may use |
 | `OCR_TIMEOUT_SECONDS` | 300 | one reading's time limit |
 | `OCR_MEMORY_MB` | 2048 | one reading's memory limit; a page takes about 1 GB with the small model, 0.5 GB with the tiny one |

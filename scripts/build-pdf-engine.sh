@@ -16,7 +16,4 @@ out=pdf/bin
 . scripts/lib/pdf-engine-git.sh
 rm -rf "$out"
 /usr/local/bin/loadwait docker buildx build --build-context "$pdf_engine_context" --target pdfengine-out --output "type=local,dest=$out" .
-# The export keeps ADD --chmod's file modes but leaves the folder without
-# x, which a non-root test server could not enter.
-chmod 755 "$out/models"
-ls -l "$out" "$out/models"
+ls -l "$out"

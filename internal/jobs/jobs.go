@@ -653,6 +653,16 @@ func (r *Runner) TakeWaiting(ctx context.Context, kind, key string) (payload jso
 	return p, true, nil
 }
 
+// Queued says whether a job of kind and key waits or runs: what a
+// screen asks to show that work it asked for is under way (Fill & Sign's
+// Recognise text). One look-up in the (kind, key) index of jobs not
+// finished.
+func (r *Runner) Queued(ctx context.Context, kind, key string) (bool, error) {
+	var ok bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM jobs WHERE kind = $1 AND key = $2 AND state IN ('pending', 'running'))`, kind, key).Scan(&ok)
+	return ok, err
+}
+
 // RunNow makes the waiting job of kind and key due at once and wakes the
 // runners; false when there is none.
 func (r *Runner) RunNow(ctx context.Context, kind, key string) (bool, error) {

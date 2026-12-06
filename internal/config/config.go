@@ -496,12 +496,6 @@ type PDF struct {
 	// /usr/local/bin/hearth-pdf). Empty: the PDF tools are off; PDFs still
 	// open in the viewer.
 	Engine string
-	// PDF_MODELS_DIR: the folder with the engine's own text recognition
-	// models (ocrs; the image ships /usr/local/share/hearth-pdf/models),
-	// which only the detection of places to sign or fill still reads
-	// scanned pages with (decisions.md, "Text recognition on PP-OCR").
-	// Empty: that detection leaves scanned pages unread.
-	ModelsDir string
 	// PDF_FONTS_DIR: the fonts the engine draws text beyond Western
 	// European with in a visible signature (the signer's name in Yoruba,
 	// Arabic, Chinese...): the image ships them with Typst's, in
@@ -561,7 +555,31 @@ type OCR struct {
 	// Limiter is the jail program that sets the limits before the
 	// helper starts (cmd/hearth-jail, as PDF.Limiter): not a setting.
 	Limiter string
+	// OCR_PROVIDER: what reads every scan and picture (the content
+	// index, Recognise text, and so Fill & Sign's places on scans):
+	//   - local (the default): the helper above (OCR_HELPER; without it
+	//     nothing is read, as before);
+	//   - google-vision: Cloud Vision's DOCUMENT_TEXT_DETECTION, called
+	//     directly with the key in GOOGLE_VISION_API_KEY_FILE (required);
+	//     words come with their boxes, as the helper's;
+	//   - mistral: Mistral OCR through the LiteLLM proxy (LITELLM_URL
+	//     required; model mistral-ocr there), text only: Recognise text
+	//     lays a page's text as one block and Fill & Sign finds nothing
+	//     on scans.
+	// No other is tried when the one named fails, and one missing what it
+	// needs stops the start.
+	Provider string
+	// GOOGLE_VISION_API_KEY_FILE: Cloud Vision's API key, for
+	// google-vision.
+	GoogleVisionKey string
 }
+
+// The OCR_PROVIDER values.
+const (
+	OCRLocal        = "local"
+	OCRGoogleVision = "google-vision"
+	OCRMistral      = "mistral"
+)
 
 // Images is Hearth's picture engine, hearth-image (imageops/,
 // internal/imageops): thumbnails of every picture kind, the editor, batch
@@ -904,7 +922,6 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	c.Spaces = Spaces{EmbedHosts: r.hosts("SPACES_EMBED_HOSTS")}
 	c.PDF = PDF{
 		Engine:         r.str("PDF_ENGINE", ""),
-		ModelsDir:      r.str("PDF_MODELS_DIR", ""),
 		FontsDir:       r.str("PDF_FONTS_DIR", ""),
 		ServerFontsDir: r.str("PDF_SERVER_FONTS_DIR", ""),
 		Workers:        r.int("PDF_WORKERS", 2, 1, 32),
@@ -924,6 +941,21 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	}
 	if c.OCR.Helper != "" && c.OCR.ModelsDir == "" {
 		r.fail("OCR_MODELS_DIR: required with OCR_HELPER")
+	}
+	switch c.OCR.Provider = r.str("OCR_PROVIDER", OCRLocal); c.OCR.Provider {
+	case OCRLocal:
+	case OCRGoogleVision:
+		if r.str("GOOGLE_VISION_API_KEY_FILE", "") == "" {
+			r.fail("GOOGLE_VISION_API_KEY_FILE: required with OCR_PROVIDER=google-vision")
+		} else {
+			c.OCR.GoogleVisionKey = r.secretFile("GOOGLE_VISION_API_KEY_FILE")
+		}
+	case OCRMistral:
+		if !c.LiteLLM.Enabled() {
+			r.fail("LITELLM_URL: required with OCR_PROVIDER=mistral (Mistral OCR is called through the LiteLLM proxy)")
+		}
+	default:
+		r.fail("OCR_PROVIDER: %q is none of local, google-vision, mistral", c.OCR.Provider)
 	}
 	c.Images = Images{
 		Engine:        r.str("IMAGE_ENGINE", ""),

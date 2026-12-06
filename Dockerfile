@@ -38,8 +38,7 @@ COPY --from=crypt /pkg/ /
 # hearth-pdfcraft, which began as PdfCraft; decisions.md, 2026-11-28,
 # "The PDF engine is Hearth's own code") at the commit in pdf/ENGINE_REV,
 # with pdf/Cargo.lock (the engine's lock plus Hearth's crates), static
-# (musl), so it runs on the distroless image. The OCR models (ocrs,
-# CC-BY-SA-4.0) come pinned by checksum. The same source builds
+# (musl), so it runs on the distroless image. The same source builds
 # hearth-pdf-text (pdf/text) to WebAssembly for the browser's in-place text
 # editor ("Editing PDF text in place"), with wasm-bindgen-cli at exactly
 # the lock's wasm-bindgen.
@@ -87,8 +86,6 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,targe
  && cargo clean --release --target x86_64-unknown-linux-musl -p hearth-pdf \
  && cargo build --release --locked -j6 -p hearth-pdf --target x86_64-unknown-linux-musl \
  && install -D $CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/hearth-pdf /out/hearth-pdf
-ADD --chmod=644 --checksum=sha256:a917b23dbd9524b465df7e922641b3ff2981623df4ded5a0234004ef2fee7cfe https://ocrs-models.s3-accelerate.amazonaws.com/text-detection.onnx /out/models/text-detection.onnx
-ADD --chmod=644 --checksum=sha256:86c145c2edb96c8caed5b1ebb8f44d706408922211451c309c625157dd6061c5 https://ocrs-models.s3-accelerate.amazonaws.com/text-recognition.onnx /out/models/text-recognition.onnx
 FROM pdfsrc AS pdftext
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/usr/local/cargo/git --mount=type=cache,id=hearth-pdfcraft-target,target=/cache,sharing=locked \
     export CARGO_TARGET_DIR=/cache/$(cat /src/pdfcraft-key) \
@@ -265,7 +262,6 @@ FROM mwader/static-ffmpeg:7.1.1@sha256:11a44711684c0b9f754c047dcd64235b8b52deab2
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
 COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 COPY --from=pdfengine /out/hearth-pdf /usr/local/bin/hearth-pdf
-COPY --from=pdfengine /out/models/ /usr/local/share/hearth-pdf/models/
 COPY --from=imageops /out/hearth-image /usr/local/bin/hearth-image
 COPY --from=ocr /out/hearth-ocr /usr/local/bin/hearth-ocr
 COPY --from=ocr /out/models/ /usr/local/share/hearth-ocr/models/

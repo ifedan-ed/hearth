@@ -143,7 +143,6 @@ services:
       # The engines inside the image.
       FFMPEG_PATH: /usr/local/bin/ffmpeg
       PDF_ENGINE: /usr/local/bin/hearth-pdf
-      PDF_MODELS_DIR: /usr/local/share/hearth-pdf/models
       PDF_FONTS_DIR: /usr/local/share/typst/fonts
       IMAGE_ENGINE: /usr/local/bin/hearth-image
       OCR_HELPER: /usr/local/bin/hearth-ocr

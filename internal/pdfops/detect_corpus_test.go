@@ -6,7 +6,10 @@ package pdfops
 // analysis run on each, and precision and recall per kind held to the
 // floors recorded in docs/decisions.md. Two scans are made during the run
 // from labelled pages (drawn as pictures at 150 dpi with paper grain and
-// a slight tilt), so text recognition is measured on labels too.
+// a slight tilt), so text recognition is measured on labels too. A file
+// with unread scanned pages goes as it does on the server: Recognise
+// text first (the recognition helper, TEST_OCR_HELPER), then the
+// analysis of the version with the text layer.
 //
 // The ordinary run uses the three committed files; DETECT_CORPUS=full
 // (scripts/test-pdf-detect.sh) downloads the rest and holds the full
@@ -31,6 +34,8 @@ import (
 	"time"
 
 	"hearth/internal/confined/jailtest"
+	"hearth/internal/ocrengine"
+	"hearth/internal/ocrengine/ocrtest"
 	"hearth/internal/pdfdetect"
 	"hearth/internal/pdfengine"
 	"hearth/internal/pdfops/fidelity"
@@ -90,10 +95,15 @@ func TestDetectCorpus(t *testing.T) {
 	}
 	work := filepath.Join(root, ".work", "detect-jobs")
 	_ = os.MkdirAll(work, 0o755)
-	models := os.Getenv("TEST_PDF_MODELS")
-	eng, err := pdfengine.New(pdfengine.Config{Path: enginePath, Limiter: jailtest.Program(t), ModelsDir: models, Workers: 2, Timeout: 5 * time.Minute, MemoryMB: 1536, WorkDir: work})
+	eng, err := pdfengine.New(pdfengine.Config{Path: enginePath, Limiter: jailtest.Program(t), Workers: 2, Timeout: 5 * time.Minute, MemoryMB: 1536, WorkDir: work})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The recognition helper Recognise text reads scans with (nil: none;
+	// scans then stay unread and the full floors cannot be held).
+	var ocr *ocrengine.Engine
+	if h, _ := ocrtest.Paths(); h != "" {
+		ocr = ocrtest.Engine(t)
 	}
 	var sc scores
 	var report strings.Builder
@@ -109,11 +119,40 @@ func TestDetectCorpus(t *testing.T) {
 			t.Fatal(err)
 		}
 		start := time.Now()
-		res, err := AnalyseJob(context.Background(), j, models != "")
+		res, err := AnalyseJob(context.Background(), j)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		el := time.Since(start)
+		if len(res.Unread) > 0 && ocr != nil {
+			// Recognise text, then the analysis of its new version; only
+			// the analysis is timed (the recognition is a job of its own).
+			r, err := recogniseJob(context.Background(), j, ocr, ocrengine.Small, false, nil)
+			if err != nil {
+				t.Fatalf("%s: recognise: %v", name, err)
+			}
+			if r.written {
+				layered, err := j.ReadFile("out.pdf")
+				if err != nil {
+					t.Fatal(err)
+				}
+				// The new version in a job of its own, as the server
+				// analyses it.
+				j2, err := eng.NewJob()
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer j2.Close()
+				if err := j2.PutBytes("in.pdf", layered); err != nil {
+					t.Fatal(err)
+				}
+				start = time.Now()
+				if res, err = AnalyseJob(context.Background(), j2); err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				el = time.Since(start)
+			}
+		}
 		read := len(pagesToRead(res.Pages))
 		pages += read
 		took += el
@@ -129,7 +168,7 @@ func TestDetectCorpus(t *testing.T) {
 		analyse(e.Name, data, e.Places)
 	}
 	// Scans made from labelled pages: the same labels, read by OCR.
-	if mode == "full" && models != "" {
+	if mode == "full" && ocr != nil {
 		for _, s := range []struct {
 			name string
 			page int
