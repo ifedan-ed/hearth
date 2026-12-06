@@ -119,6 +119,7 @@ function Stage({ item, pictures, turn, onZoomed, onSwipe, ref }: {
       im.src = list[i].url
       im.decode().then(() => {
         if (!live) return
+        console.log('PVPROBE decode', i, im.naturalWidth, im.naturalHeight, im.width, performance.now().toFixed(0))
         pic.current = { w: im.naturalWidth, h: im.naturalHeight }
         setSrc(list[i].url)
         setTier(i)
@@ -147,6 +148,7 @@ function Stage({ item, pictures, turn, onZoomed, onSwipe, ref }: {
       const d = drag.current
       // Drawn at its fitted size, centred; zoom and pan are a transform.
       const f = fitted(pic.current, stageSize())
+      console.log('PVPROBE apply', pic.current.w, pic.current.h, f.w, performance.now().toFixed(0))
       el.style.width = `${f.w}px`
       el.style.height = `${f.h}px`
       el.style.transform = `translate(-50%, -50%) translate(${v.x + d.x}px, ${v.y + d.y}px) rotate(${turn * 90}deg) scale(${v.scale})`
@@ -275,9 +277,14 @@ function Stage({ item, pictures, turn, onZoomed, onSwipe, ref }: {
         ? <img src={urls.content(item.path)} alt={item.name} className="pic" draggable={false} />
         : src && <img ref={img} src={src} alt={item.name} className={`pic${ready ? '' : ' pic-thumb'}`} draggable={false}
             onLoad={(e) => {
-              // The element's own size, except a late thumbnail's: once the
-              // real copy is decoded its size wins.
-              if (ready || pic.current.w <= 1) pic.current = { w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight }
+              // The thumbnail's size, only until a real copy is decoded:
+              // from then on the decoded size (set where the copy is
+              // swapped in) is the truth. Safari fires the thumbnail's load
+              // late, after the 2048 copy has replaced it, while the element
+              // still reports the thumbnail's 256 pixels; taking that drew a
+              // 12 MP photo at 256 px in the middle of the screen.
+              console.log('PVPROBE load', e.currentTarget.currentSrc.slice(-40), e.currentTarget.naturalWidth, 'pic', pic.current.w, 'ready', ready, performance.now().toFixed(0))
+              if (pic.current.w <= 1) pic.current = { w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight }
               apply()
             }} />}
     </div>
