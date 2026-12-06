@@ -190,7 +190,7 @@ func (s *Service) FinishPasskeySecondFactor(ctx context.Context, c Client, pendi
 	if err := s.notePasskeyUse(ctx, q, keys, cred); err != nil {
 		return Result{}, err
 	}
-	return s.signIn(ctx, c, row, session.SigninPasswordPasskey, pending)
+	return s.signIn(ctx, c, row, pending.WithSecond(MethodPasskey), pending)
 }
 
 // notePasskeyUse saves the passkey's new signature counter and flags.

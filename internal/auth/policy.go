@@ -231,7 +231,7 @@ func (s *Service) SetupConfirmTOTP(ctx context.Context, c Client, sess *session.
 	if err != nil {
 		return Result{}, nil, err
 	}
-	res, err := s.signIn(ctx, c, row, session.SigninPasswordTOTP, sess)
+	res, err := s.signIn(ctx, c, row, sess.WithSecond(MethodTOTP), sess)
 	return res, codes, err
 }
 
@@ -264,7 +264,7 @@ func (s *Service) SetupFinishPasskey(ctx context.Context, c Client, sess *sessio
 	}); err != nil {
 		return Result{}, nil, err
 	}
-	res, err := s.signIn(ctx, c, row, session.SigninPasswordPasskey, sess)
+	res, err := s.signIn(ctx, c, row, sess.WithSecond(MethodPasskey), sess)
 	return res, codes, err
 }
 
@@ -278,7 +278,9 @@ func (s *Service) SendMailCode(ctx context.Context, sess *session.Session) error
 		return err
 	}
 	switch {
-	case sess.State == session.Pending && !emailCodeOn(row):
+	case sess.State == session.Pending && (!emailCodeOn(row) || sess.Method == session.SigninEmailCode):
+		// Also after a first step that was a mailed code already
+		// (secondAfter): a second one proves nothing more.
 		return errNotAllowed
 	case sess.State == session.Setup:
 		if err := s.allowedHere(ctx, row, orgpolicy.MethodEmailCode); err != nil {
@@ -356,7 +358,7 @@ func (s *Service) MailCode(ctx context.Context, c Client, pending *session.Sessi
 	if err != nil {
 		return Result{}, err
 	}
-	if pending.State != session.Pending || !emailCodeOn(row) {
+	if pending.State != session.Pending || !emailCodeOn(row) || pending.Method == session.SigninEmailCode {
 		return Result{}, errMailCode
 	}
 	if err := s.takeMailCode(ctx, c, pending, row, code); err != nil {
@@ -388,7 +390,13 @@ func (s *Service) SetupMailCode(ctx context.Context, c Client, sess *session.Ses
 	if row, err = s.user(ctx, row.ID); err != nil {
 		return Result{}, err
 	}
-	return s.signIn(ctx, c, row, session.SigninPasswordEmailCode, sess)
+	// Set up after a sign-in that was a mailed code already: that code
+	// is the sign-in (secondAfter).
+	method := session.SigninPasswordEmailCode
+	if sess.Method == session.SigninEmailCode {
+		method = session.SigninEmailCode
+	}
+	return s.signIn(ctx, c, row, method, sess)
 }
 
 // MailOn says whether mail is set up, so codes can be mailed.

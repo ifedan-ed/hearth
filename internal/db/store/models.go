@@ -1325,6 +1325,13 @@ type PasswordAccount struct {
 	UnlockNeedsTwoFactor bool
 }
 
+type PasswordReset struct {
+	TokenHash []byte
+	UserID    int64
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
 type PdfDetection struct {
 	ContentHash []byte
 	Version     int32
@@ -2048,6 +2055,14 @@ type SignatureMark struct {
 	CreatedAt time.Time
 }
 
+type SigninSetting struct {
+	ID            bool
+	EmailCodes    bool
+	Signup        string
+	SignupDomains []string
+	UpdatedAt     time.Time
+}
+
 type SigningCa struct {
 	ID        bool
 	CertDer   []byte
@@ -2081,6 +2096,19 @@ type SigningSetting struct {
 	QtspSecretSealed  []byte
 	UpdatedAt         time.Time
 	MailWording       []byte
+}
+
+type Signup struct {
+	ID           int64
+	TokenHash    []byte
+	BrowserHash  []byte
+	Username     string
+	Email        string
+	DisplayName  string
+	PasswordHash string
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+	ConfirmedAt  *time.Time
 }
 
 type Space struct {

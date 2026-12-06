@@ -66,8 +66,11 @@ body:has(.sx-photo) { background: #10151b; }
 @media (max-width: 640px) {
   body:has(.sx-photo) { background: light-dark(#ffffff, #17191d); }
   .sx-photo { display: flex; flex-direction: column; padding: 0; }
-  .sx-photo-art { bottom: auto; height: min(40dvh, 360px); }
-  .sx-photo-card { flex: 1; max-width: none; margin: min(30dvh, 270px) 0 0; padding: 26px 22px 8px; border-radius: 26px 26px 0 0; box-shadow: none;
+  /* The photo takes the top fifth: the first page (the name, Next, the
+     other ways in, the quiet links) and the caption under it fit one
+     iPhone screen with no scrolling. */
+  .sx-photo-art { bottom: auto; height: min(30dvh, 270px); }
+  .sx-photo-card { flex: 1; max-width: none; margin: min(20dvh, 180px) 0 0; padding: 26px 22px 8px; border-radius: 26px 26px 0 0; box-shadow: none;
     /* In dark the sheet and the dimmed photo are close in tone: a hairline keeps its edge. */
     border-top: 1px solid light-dark(transparent, rgb(255 255 255 / 12%)); }
   .sx-photo .sx-lockup { --sx-mark: 30px; }

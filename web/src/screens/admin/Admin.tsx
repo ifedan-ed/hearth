@@ -40,7 +40,12 @@ function Users({ me }: { me: User }) {
   }, [q])
   const { data, reload } = useData(() => api<Schemas['UsersListOutputBody']>('GET', `/admin/users?q=${encodeURIComponent(term)}&limit=200`), [term])
   const groups = useData(() => api<Schemas['GroupsOutputBody']>('GET', '/admin/groups'))
+  // Accounts people asked for themselves that wait for an admin
+  // (Administration, Sign-in: Creating accounts, Needs approval).
+  const waiting = useData(() => api<Schemas['WaitingSignupsOutputBody']>('GET', '/admin/signups'))
+  const answer = useAction(async (fn: () => Promise<void>) => { await fn(); await waiting.reload(); await reload() })
   const [creating, setCreating] = useState(false)
+  const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState<User | null>(null)
   useUsable(data !== null)
   const list = data?.users ?? []
@@ -51,8 +56,32 @@ function Users({ me }: { me: User }) {
           <Icon name="search" size={18} />
           <input type="search" placeholder="Search users" aria-label="Search users" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
+        <Button icon="mail" onClick={() => setAdding(true)}>Add by email</Button>
         <Button kind="primary" icon="plus" onClick={() => setCreating(true)}>New user</Button>
       </div>
+      {(waiting.data?.signups ?? []).length > 0 && (
+        <section className="stack" aria-label="Waiting for approval">
+          <h2 className="section-title">Waiting for approval</h2>
+          <ErrorText error={answer.error} />
+          <ul className="list">
+            {waiting.data!.signups.map((w) => (
+              <li key={w.id}>
+                <span className="list-main">
+                  <Avatar name={w.displayName || w.username} />
+                  <span className="list-text">
+                    <span className="list-title">{w.displayName || w.username}</span>
+                    <span className="muted">{w.username} · {w.email}</span>
+                  </span>
+                </span>
+                <span className="actions">
+                  <Button disabled={answer.busy} onClick={() => void answer.run(async () => { await api('DELETE', `/admin/signups/${w.id}`); toast('Declined') })}>Decline</Button>
+                  <Button kind="primary" disabled={answer.busy} onClick={() => void answer.run(async () => { await api('POST', `/admin/signups/${w.id}/approve`); toast('Approved') })}>Approve</Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {data && <DefaultQuota value={data.defaultQuota} onSaved={() => void reload()} />}
       {data === null ? <Loading /> : list.length === 0 ? <Empty icon="user" text="No users" /> : (
         <ul className="list">
@@ -80,6 +109,7 @@ function Users({ me }: { me: User }) {
         </ul>
       )}
       <CreateUser open={creating} groups={groups.data?.groups ?? []} onClose={() => setCreating(false)} onCreated={() => { void reload(); void groups.reload() }} />
+      <AddByEmail open={adding} groups={groups.data?.groups ?? []} onClose={() => setAdding(false)} onAdded={() => { void reload(); void groups.reload() }} />
       <UserDialog user={open} me={me} groups={groups.data?.groups ?? []} onClose={() => setOpen(null)} onChanged={(u) => { setOpen(u); void reload(); void groups.reload() }} />
     </div>
   )
@@ -139,6 +169,61 @@ function CreateUser({ open, groups, onClose, onCreated }: { open: boolean; group
           {groups.length > 0 && <GroupPicker groups={groups} value={f.groupIds} onChange={(groupIds) => setF((x) => ({ ...x, groupIds }))} />}
           <ErrorText error={save.error} />
           <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Create</Button></div>
+        </form>
+      )}
+    </Dialog>
+  )
+}
+
+// What became of an address in Add by email.
+const addedWords: Record<string, string> = { added: 'Added', exists: 'Has an account', invalid: 'Not an address', mail_failed: 'Added, mail not sent' }
+
+// AddByEmail adds people by address alone: each gets an account with no
+// password and a mailed link to set one (internal/users byemail.go).
+// One or many addresses, separated by commas, spaces or new lines.
+function AddByEmail({ open, groups, onClose, onAdded }: { open: boolean; groups: Schemas['GroupInfo'][]; onClose: () => void; onAdded: () => void }) {
+  const [text, setText] = useState('')
+  const [groupIds, setGroupIds] = useState<number[]>([])
+  const [results, setResults] = useState<Schemas['Added'][] | null>(null)
+  const save = useAction(async () => {
+    const emails = text.split(/[\s,;]+/).filter(Boolean)
+    const r = await api<Schemas['AddByEmailOutputBody']>('POST', '/admin/users/by-email', { emails, groupIds })
+    setResults(r.results)
+    onAdded()
+  })
+  const close = () => {
+    setText('')
+    setGroupIds([])
+    setResults(null)
+    save.setError(null)
+    onClose()
+  }
+  return (
+    <Dialog open={open} title={results ? 'Added by email' : 'Add by email'} onClose={close}>
+      {results ? (
+        <div className="stack">
+          <ul className="list">
+            {results.map((r) => (
+              <li key={r.email}>
+                <span className="list-text grow">
+                  <span className="list-title">{r.email}</span>
+                  {r.username && <span className="muted">{r.username}</span>}
+                </span>
+                <Badge tone={r.status === 'added' ? 'ok' : r.status === 'exists' ? undefined : 'warn'}>{addedWords[r.status] ?? r.status}</Badge>
+              </li>
+            ))}
+          </ul>
+          <div className="actions"><Button kind="primary" onClick={close}>Done</Button></div>
+        </div>
+      ) : (
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); void save.run() }}>
+          <div className="field">
+            <label htmlFor="add-by-email">Email addresses</label>
+            <textarea id="add-by-email" rows={5} required autoFocus autoCapitalize="none" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
+          </div>
+          {groups.length > 0 && <GroupPicker groups={groups} value={groupIds} onChange={setGroupIds} />}
+          <ErrorText error={save.error} />
+          <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Add</Button></div>
         </form>
       )}
     </Dialog>
@@ -205,7 +290,12 @@ function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | nul
         <div className="setting setting-block">
           <div className="setting-row">
             <span>Password</span>
-            <Button onClick={() => setReset(randomPassword())}>Reset</Button>
+            <span className="actions">
+              {user.kind !== 'guest' && user.email && !user.disabled && (
+                <Button onClick={() => void act.run(async () => { await api('POST', `/admin/users/${user.id}/password-link`); toast('Link sent') })}>Mail a link</Button>
+              )}
+              <Button onClick={() => setReset(randomPassword())}>Reset</Button>
+            </span>
           </div>
           {reset !== null && (
             <form className="stack" onSubmit={(e) => { e.preventDefault(); void act.run(async () => { await api('POST', `/admin/users/${user.id}/password`, { password: reset }); toast('Password set'); }) }}>

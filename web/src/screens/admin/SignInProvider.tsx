@@ -54,9 +54,54 @@ export function SignInProvider() {
   if (!data) return <Loading />
   return (
     <div className="stack">
+      <Accounts />
       <ProviderForm data={data} reload={reload} />
       <Provisioning />
     </div>
+  )
+}
+
+// Accounts: who may get in without an admin (internal/signinways).
+// Members' emailed sign-in codes (on unless switched off), and creating
+// an account from the sign-in page: off, open, or after an admin's
+// approval, from any address or only the domains named. The switch and
+// the choice save as they change, as Provisioning's switch below does;
+// the domains have their own button.
+function Accounts() {
+  const { data, reload } = useData(() => api<Schemas['Ways']>('GET', '/admin/signin-settings'))
+  const [domains, setDomains] = useState('')
+  useEffect(() => {
+    if (data) setDomains((data.signupDomains ?? []).join(', '))
+  }, [data])
+  const save = useAction(async (change: Partial<Schemas['Ways']>) => {
+    await api('PUT', '/admin/signin-settings', { ...data, ...change })
+    toast('Saved')
+    await reload()
+  })
+  if (!data) return <Loading />
+  return (
+    <section className="stack" aria-label="Accounts">
+      <h2 className="section-title">Accounts</h2>
+      <div className="setting">
+        <span className="setting-label">Emailed sign-in codes for members</span>
+        <Switch label="Emailed sign-in codes for members" checked={data.emailCodes} onChange={(emailCodes) => void save.run({ emailCodes })} />
+      </div>
+      <div className="field">
+        <label htmlFor="signup-mode">Creating accounts</label>
+        <select id="signup-mode" value={data.signup} disabled={save.busy} onChange={(e) => void save.run({ signup: e.target.value as Schemas['Ways']['signup'] })}>
+          <option value="off">Off</option>
+          <option value="open">Open</option>
+          <option value="approval">Needs approval</option>
+        </select>
+      </div>
+      {data.signup !== 'off' && (
+        <form className="field-row" onSubmit={(e: FormEvent) => { e.preventDefault(); void save.run({ signupDomains: domains.split(/[\s,;]+/).filter(Boolean) }) }}>
+          <Field label="Allowed email domains" className="grow" placeholder="Any" autoCapitalize="none" spellCheck={false} value={domains} onChange={(e) => setDomains(e.target.value)} />
+          <Button type="submit" busy={save.busy}>Save domains</Button>
+        </form>
+      )}
+      <ErrorText error={save.error} />
+    </section>
   )
 }
 

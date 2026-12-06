@@ -173,18 +173,58 @@ func (s *Service) Password(ctx context.Context, c Client, login, pw string) (Res
 			_ = q.RehashPassword(ctx, store.RehashPasswordParams{ID: row.ID, PasswordHash: h})
 		}
 	}
+	return s.afterFirst(ctx, c, q, row, session.SigninPassword)
+}
+
+// afterFirst is what follows a right password: a pending session when
+// the account has a second step, else signed in.
+func (s *Service) afterFirst(ctx context.Context, c Client, q *store.Queries, row store.User, first string) (Result, error) {
 	methods, err := s.methods(ctx, q, row)
 	if err != nil {
 		return Result{}, err
 	}
+	return s.afterSteps(ctx, c, row, first, methods)
+}
+
+// afterMail is afterFirst for a first step that proved the mailbox (a
+// member's emailed code, a reset link): the second steps still due are
+// the ones that are not mail (an authenticator app, a passkey, and
+// backup codes beside them). Another code to the same mailbox would
+// prove nothing more, so an account whose only second step is emailed
+// codes is signed in (docs/decisions.md, 2026-12-06).
+func (s *Service) afterMail(ctx context.Context, c Client, q *store.Queries, row store.User, first string) (Result, error) {
+	methods, err := s.methods(ctx, q, row)
+	if err != nil {
+		return Result{}, err
+	}
+	return s.afterSteps(ctx, c, row, first, notMail(methods))
+}
+
+// afterSteps starts the pending session for the second steps due, or
+// signs in when there are none.
+func (s *Service) afterSteps(ctx context.Context, c Client, row store.User, first string, methods []string) (Result, error) {
 	if len(methods) > 0 {
-		token, sess, err := s.sessions.Create(ctx, row.ID, session.Pending, session.SigninPassword, c.ip(), c.UserAgent, c.App)
+		token, sess, err := s.sessions.Create(ctx, row.ID, session.Pending, first, c.ip(), c.UserAgent, c.App)
 		if err != nil {
 			return Result{}, err
 		}
 		return Result{Token: token, Session: sess, UserID: row.ID, Methods: methods}, nil
 	}
-	return s.signIn(ctx, c, row, session.SigninPassword, nil)
+	return s.signIn(ctx, c, row, first, nil)
+}
+
+// notMail drops the mailed code from a list of second steps.
+func notMail(methods []string) []string {
+	return slices.DeleteFunc(slices.Clone(methods), func(m string) bool { return m == MethodEmailCode })
+}
+
+// secondAfter is the second steps a pending sign-in may still use: after
+// a mailed code, the ones that are not mail (afterMail).
+func secondAfter(first string, methods []string) []string {
+	if first != session.SigninEmailCode {
+		return methods
+	}
+	return notMail(methods)
 }
 
 // signIn starts a full session after every required step passed, ending
@@ -277,7 +317,7 @@ func (s *Service) TOTP(ctx context.Context, c Client, pending *session.Session, 
 	if err := s.takeTOTP(ctx, c, row, code); err != nil {
 		return Result{}, err
 	}
-	return s.signIn(ctx, c, row, session.SigninPasswordTOTP, pending)
+	return s.signIn(ctx, c, row, pending.WithSecond(MethodTOTP), pending)
 }
 
 // takeTOTP checks a code from the account's authenticator app, counted
@@ -339,7 +379,7 @@ func (s *Service) BackupCode(ctx context.Context, c Client, pending *session.Ses
 	if err := s.takeBackupCode(ctx, c, row, code); err != nil {
 		return Result{}, err
 	}
-	res, err := s.signIn(ctx, c, row, session.SigninPasswordBackupCode, pending)
+	res, err := s.signIn(ctx, c, row, pending.WithSecond(MethodBackupCode), pending)
 	if err == nil {
 		s.NotifySecurity(ctx, row.ID, "A backup code was used to sign in")
 	}
@@ -670,5 +710,6 @@ func (s *Service) PendingMethods(ctx context.Context, pending *session.Session) 
 	if err != nil {
 		return nil, err
 	}
-	return s.methods(ctx, store.New(s.pool), row)
+	methods, err := s.methods(ctx, store.New(s.pool), row)
+	return secondAfter(pending.Method, methods), err
 }

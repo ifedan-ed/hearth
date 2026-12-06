@@ -7,7 +7,9 @@ calendar, contacts or file app that supports the usual standards.
 
 This page covers:
 
-- signing in, with a password, a passkey or your organisation's account;
+- signing in, with a password, a passkey, an emailed code or your
+  organisation's account;
+- resetting a forgotten password and creating an account;
 - accepting an invitation;
 - finding your way around Hearth;
 - setting up two-factor authentication and passkeys;
@@ -16,10 +18,10 @@ This page covers:
 ## Signing in
 
 1. Open your organisation's Hearth address in your browser.
-2. Type your username or your email address.
-3. Type your password. On some sign-in pages the password field appears
-   only after you select Next.
-4. Select Sign in.
+2. Type your username or your email address and select Next.
+3. Type your password and select Sign in.
+
+The name at the top of the password page takes you back to change it.
 
 ![The sign-in page.](../images/signin.png)
 
@@ -36,6 +38,48 @@ select Sign in with a passkey, or pick the passkey from the suggestions
 that appear when you click the username field. Your device asks for your
 fingerprint, face or PIN, and you are signed in without a password.
 
+### Signing in with an emailed code
+
+Instead of your password, Hearth can send a code to your account's email
+address.
+
+1. Type your username or email address and select Next.
+2. Select Get a code.
+3. Type the six-digit code from the email and select Sign in.
+
+If your account has an authenticator app or a passkey, Hearth still asks
+for it after the code.
+
+> Note: Your administrator can switch emailed codes off. No code arrives
+> then, and none arrives for an account without an email address. Sign in
+> with your password instead.
+
+### Forgetting your password
+
+1. Type your username or email address and select Next.
+2. Select Forgot password, then Send link.
+3. Open the link in the email. It works once, for 30 minutes.
+4. Type a new password and select Save. You are signed in, and every
+   other browser signed in to your account is signed out.
+
+The page says "Check your mail" whether or not an account matches what
+you typed. No email arrives for an account without an email address, or
+when your organisation signs you in through its own system.
+
+### Creating an account
+
+When your administrator allows it, the sign-in page shows Create account.
+
+1. Select Create account.
+2. Type your name, a username, your email address and a password, and
+   select Create account.
+3. Open the link in the email within 24 hours. In the browser you
+   started in you are signed in at once; in another browser you type
+   your password first.
+
+If the page then says "Waiting for approval", an administrator has to
+approve the account. You get an email when it is ready.
+
 ### Signing in through your organisation
 
 When your organisation signs you in through its own system (Microsoft
@@ -51,7 +95,7 @@ organisation's page, and you return to Hearth signed in.
 If someone shared a folder with you by email and you have no account,
 you sign in with a code sent to that address.
 
-1. On the sign-in page, select Sign in with a code.
+1. On the sign-in page, select Guest sign in.
 2. Type the address the share was sent to and select Send code.
 3. Type the six-digit code from the email and select Sign in.
 

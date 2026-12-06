@@ -10,7 +10,7 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { devices, expect, request, test, webkit, type Browser, type Page } from '@playwright/test'
-import { api, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
+import { api, fillSignIn, makeUser, password, shot, signedIn, signIn, unique } from './helpers'
 import { signButton } from './signing-helpers'
 
 test.setTimeout(240_000)
@@ -113,9 +113,7 @@ test('a request with identity checks, signed and sealed', async ({ page, baseURL
   await expect(bp.getByRole('heading', { name: 'Sign in' })).toBeVisible()
   await shot(bp, info, 'sl02-account-check')
   await bp.getByRole('link', { name: 'Sign in' }).click()
-  await bp.getByLabel('Username or email').fill(bob)
-  await bp.getByLabel('Password', { exact: true }).fill(password)
-  await bp.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await fillSignIn(bp, bob, password)
   await expect(bp.getByRole('heading', { name: 'Agree to sign electronically' })).toBeVisible({ timeout: 30_000 })
   await shot(bp, info, 'sl03-consent')
   await bp.getByRole('button', { name: 'Agree' }).click()

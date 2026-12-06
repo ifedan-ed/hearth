@@ -157,6 +157,9 @@
 /* The other ways in (a passkey; an identity provider's rows would join
    it): one under another. */
 .sx-ways-in { display: flex; flex-direction: column; gap: 10px; }
+/* The quiet ways beside a form's button (Guest sign in, Create account; Get
+   a code, Forgot password): side by side, wrapping on a narrow form. */
+.sx-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; margin: -4px -12px; }
 .sx-ways-in .sx-btn { width: 100%; }
 
 .sx-or { display: flex; align-items: center; gap: 14px; color: var(--sx-ink-2); font-size: .8125rem; }

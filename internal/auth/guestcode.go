@@ -21,20 +21,28 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
 	hmail "hearth/internal/mail"
+	"hearth/internal/signinways"
 )
 
-// Guests sign in with a code mailed to their address
-// (docs/plans/sharing-and-sites.md, section 3, "A guest"): people outside
-// are invited by address when something is shared with them, and never
-// get a password to remember. The code proves control of the mailbox
-// now; it is offered to guests only, since members have their own
-// password and second factor.
+// Signing in with a code mailed to the account's address.
+//
+// Guests (docs/plans/sharing-and-sites.md, section 3, "A guest") are
+// invited by address when something is shared with them and never get a
+// password to remember: the code is their only way in. Members may use
+// one in place of their password when the admins allow it
+// (signinways.Ways.EmailCodes, on unless switched off;
+// docs/decisions.md, 2026-12-06): they type their username or address,
+// the code goes to the account's address, and an authenticator app or a
+// passkey is still asked after it (afterMail). An account whose only
+// way in is the organisation's provider gets none.
 //
 // A code is six digits, lives ten minutes in Valkey as its SHA-256 (the
 // code itself is never stored) and works once; wrong ones are counted
-// like every other secret (internal/auth/tries: two free, then waits). A new
-// code may be asked for every 30 seconds. Asking answers the same whether
-// or not the address is a guest's, so the form tells nobody who is one.
+// like every other secret (internal/auth/tries: one free, then waits). A
+// new code may be asked for every 30 seconds, and the mail one stranger
+// can cause is held back (sendlimit.go). Asking answers the same whether
+// the name is a guest's, a member's or nobody's, so the form tells
+// nobody which it is.
 
 const (
 	guestCodeTTL    = 10 * time.Minute
@@ -79,40 +87,74 @@ func hashCode(code string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// guestByAddress finds the enabled guest with this address, or reports
-// none (found false) without saying why.
-func (s *Service) guestByAddress(ctx context.Context, address string) (store.User, bool, error) {
-	row, err := store.New(s.pool).FindUserByLogin(ctx, address)
+// codeAccount finds the enabled account a code may be mailed for, or
+// reports none (found false) without saying why: a guest named by their
+// address, or a member named by username or address when the admins
+// allow members' codes and the provider is not their only way in. The
+// account must have an address that can receive mail.
+func (s *Service) codeAccount(ctx context.Context, login string) (store.User, bool, error) {
+	q := store.New(s.pool)
+	row, err := q.FindUserByLogin(ctx, login)
 	if db.NotFound(err) {
 		return row, false, nil
 	}
 	if err != nil {
 		return row, false, err
 	}
-	ok := row.Kind == "guest" && row.DisabledAt == nil && row.Email != nil && strings.EqualFold(*row.Email, address)
-	return row, ok, nil
+	if row.DisabledAt != nil || row.Email == nil || hmail.Placeholder(*row.Email) {
+		return row, false, nil
+	}
+	if row.Kind == "guest" {
+		return row, strings.EqualFold(*row.Email, login), nil
+	}
+	ways, err := s.settings(ctx)
+	if err != nil || !ways.EmailCodes {
+		return row, false, err
+	}
+	only, err := s.ssoOnly(ctx, q, row)
+	return row, !only, err
 }
 
-// GuestCodeStart mails a sign-in code to a guest's address and answers
-// the sign-in's state (see above). It answers alike, with a state, for an
-// address that is no guest's.
+// SetSigninSettings wires in the admins' sign-in settings
+// (internal/signinways). Called at start-up only.
+func (s *Service) SetSigninSettings(get func(ctx context.Context) (signinways.Ways, error)) {
+	s.ways = get
+}
+
+// settings are the admins' sign-in settings, or the defaults where none
+// are wired in.
+func (s *Service) settings(ctx context.Context) (signinways.Ways, error) {
+	if s.ways == nil {
+		return signinways.Defaults(), nil
+	}
+	return s.ways(ctx)
+}
+
+// GuestCodeStart mails a sign-in code to the account address names (a
+// guest's address; a member's username or address) and answers the
+// sign-in's state (see above). It answers alike, with a state, for a
+// name no code is mailed for. (The name is the guests': theirs was the
+// first code, and the apps call the route by it.)
 func (s *Service) GuestCodeStart(ctx context.Context, c Client, address string) (string, error) {
 	address = strings.ToLower(strings.TrimSpace(address))
 	if address == "" || len(address) > 254 {
-		return "", fault.Invalid("email_invalid", "Not an email address")
+		return "", fault.Invalid("login_invalid", "Enter your username or email")
 	}
 	if s.guestMail == nil || !s.guestMail.Enabled() {
 		return "", errGuestMailOff
+	}
+	if err := s.mails.network(ctx, c); err != nil {
+		return "", err
 	}
 	state, err := s.guestState(ctx, address)
 	if err != nil {
 		return "", err
 	}
-	row, ok, err := s.guestByAddress(ctx, address)
+	row, ok, err := s.codeAccount(ctx, address)
 	if err != nil {
 		return "", err
 	}
-	if !ok || hmail.Placeholder(address) {
+	if !ok || !s.mails.account(ctx, s.log, row.ID) {
 		return state, nil
 	}
 	// One code per 30 seconds, whoever asks.
@@ -178,7 +220,9 @@ func (s *Service) guestState(ctx context.Context, address string) (string, error
 	return held, err
 }
 
-// GuestCodeFinish signs a guest in with the code from their mail. state
+// GuestCodeFinish signs in with the code from the mail: a guest at once,
+// a member as after their password (a second step that is not mail is
+// still asked: afterMail). state
 // is the start's, sent by a device completing from the link; then it
 // must be the state the code was mailed with (a mismatch is a wrong
 // code). Empty: the code alone, as typed or as "sign in here" on
@@ -189,7 +233,7 @@ func (s *Service) GuestCodeFinish(ctx context.Context, c Client, address, code, 
 	if address == "" || len(address) > 254 || len(code) != 6 {
 		return Result{}, errGuestCode
 	}
-	row, ok, err := s.guestByAddress(ctx, address)
+	row, ok, err := s.codeAccount(ctx, address)
 	if err != nil {
 		return Result{}, err
 	}
@@ -229,12 +273,15 @@ func (s *Service) GuestCodeFinish(ctx context.Context, c Client, address, code, 
 		return fail()
 	}
 	try.Right(ctx)
-	return s.signIn(ctx, c, row, session.SigninEmailCode, nil)
+	if row.Kind == "guest" {
+		return s.signIn(ctx, c, row, session.SigninEmailCode, nil)
+	}
+	return s.afterMail(ctx, c, store.New(s.pool), row, session.SigninEmailCode)
 }
 
-// guestTry begins a try at a guest's emailed code (internal/auth/tries),
-// counted under the account when the address is a guest's and under the
-// address otherwise, so both are answered alike.
+// guestTry begins a try at an emailed sign-in code (internal/auth/tries),
+// counted under the account when a code may be mailed for the name and
+// under the name otherwise, so both are answered alike.
 func (s *Service) guestTry(ctx context.Context, c Client, address string, row store.User, ok bool) (*tries.Try, error) {
 	if ok {
 		return s.accountTry(ctx, c, tries.EmailCode, row)

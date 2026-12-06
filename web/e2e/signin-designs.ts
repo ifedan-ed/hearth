@@ -37,12 +37,11 @@ export async function open(page: Page, design: Design) {
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible()
 }
 
-// toPassword brings the page to where the password is asked, however the
-// design stages it, with the username typed.
-export async function toPassword(page: Page, design: Design, login: string) {
-  if (design === 'photo' && await page.getByRole('button', { name: 'Use a password' }).isVisible()) await page.getByRole('button', { name: 'Use a password' }).click()
+// toPassword brings the page to where the password is asked: the name
+// typed, then Next, the same in every design.
+export async function toPassword(page: Page, _design: Design, login: string) {
   await page.getByLabel('Username or email').fill(login)
-  if (design === 'card') await page.getByRole('button', { name: 'Next' }).click()
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
   const pw = page.getByLabel('Password', { exact: true })
   await expect(pw).toBeVisible()
   return pw

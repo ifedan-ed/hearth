@@ -9,8 +9,9 @@ import { ApiError, type Boot, type Schemas } from '../../api/client'
 import { currentBoot } from '../../lib/boot'
 import { theming, type Theming } from '../../lib/theming'
 import { CardFrame } from './card'
-import { readSigninLink, useGuestCode, useSecondStep, useSignIn } from './flow'
-import { GuestForm, LinkForm, SecondForm, SignInForm, type Frame, type Staging } from './parts'
+import { readSigninLink, useGuestCode, useReset, useSecondStep, useSignIn } from './flow'
+import { CodeForm, ForgotForm, GuestForm, LinkForm, SecondForm, SignInForm, type Frame, type Ways } from './parts'
+import { ConfirmForm, ResetForm, SignupForm } from './account'
 import { InviteForm } from './invite'
 import { LinkAccountForm } from './link'
 import { PhotoFrame } from './photo'
@@ -19,34 +20,58 @@ import { SplitFrame } from './split'
 
 export type Design = Theming['signinDesign']
 
-// Each design: its frame, and how it stages the first step.
-const designs: Record<Design, { Frame: Frame; staging: Staging }> = {
-  split: { Frame: SplitFrame, staging: 'together' },
-  card: { Frame: CardFrame, staging: 'identifier' },
-  photo: { Frame: PhotoFrame, staging: 'passkey' },
+// Each design: its frame, and where the other ways in stand on the first
+// page: beside the form (the card's own row) or under the field.
+const designs: Record<Design, { Frame: Frame; beside: boolean }> = {
+  split: { Frame: SplitFrame, beside: false },
+  card: { Frame: CardFrame, beside: true },
+  photo: { Frame: PhotoFrame, beside: false },
 }
 
-// SignIn is the first step. `design` is the instance's unless the
+// SignIn is signing in: the name, then the password (parts.tsx,
+// SignInForm), with the pages one press away from them: Guest sign in
+// and the mailed code, Forgot password, Create account. The name typed
+// is one state for all of them. `design` is the instance's unless the
 // admins' preview names another.
 // A guest's invitation links here with ?guest=<their address>: the
-// page opens on the code form with it filled in.
+// page opens on Guest sign in with it filled in.
 // A mailed sign-in link (/signin/code, /app/signin/code) opens on its own
 // step: signed in at once when this browser asked for it, otherwise told
 // where the sign-in began, with the way to sign in here instead.
 //
 // The organisation's provider (Boot.sso) adds its button; a round trip
 // it refused comes back as /?sso=<code>, said once above the form.
-export function SignIn({ setBoot, design = theming().signinDesign, sso = currentBoot()?.sso?.name }: { setBoot: (b: Boot) => void; design?: Design; sso?: string }) {
-  const { Frame, staging } = designs[design]
+export function SignIn({ setBoot, design = theming().signinDesign, sso = currentBoot()?.sso?.name, ways = pageWays() }: { setBoot: (b: Boot) => void; design?: Design; sso?: string; ways?: Ways }) {
+  const { Frame, beside } = designs[design]
   const [link] = useState(readSigninLink)
   const [notice] = useState(readSSONotice)
   const invited = new URLSearchParams(location.search).get('guest') ?? link?.address ?? ''
-  const [byCode, setByCode] = useState(invited !== '')
-  const flow = useSignIn(setBoot, { offer: !byCode })
-  const guest = useGuestCode(setBoot, invited)
+  const [view, setView] = useState<'signin' | 'guest' | 'forgot' | 'signup'>(invited !== '' ? 'guest' : 'signin')
+  const [step, setStep] = useState<'id' | 'pw'>('id')
+  const flow = useSignIn(setBoot, { offer: view === 'signin', login: invited })
+  const guest = useGuestCode(setBoot, flow.login)
+  const reset = useReset(flow.login)
+  const back = () => { guest.clearError(); reset.again(); setView('signin') }
   if (link) return <LinkForm link={link} flow={guest} Frame={Frame} />
-  if (byCode) return <GuestForm flow={guest} Frame={Frame} onBack={() => setByCode(false)} />
-  return <SignInForm flow={flow} staging={staging} Frame={Frame} onCode={() => setByCode(true)} sso={sso} notice={notice} />
+  // The code's page, from Guest sign in or from Get a code; its way back
+  // is the page it came from.
+  if (guest.sent) return <CodeForm flow={guest} Frame={Frame} />
+  if (view === 'guest') return <GuestForm flow={guest} login={flow.login} setLogin={flow.setLogin} Frame={Frame} onBack={back} />
+  if (view === 'forgot') return <ForgotForm flow={reset} login={flow.login} setLogin={flow.setLogin} Frame={Frame} onBack={back} />
+  if (view === 'signup') return <SignupForm Frame={Frame} email={flow.login} onBack={back} />
+  return <SignInForm flow={flow} beside={beside} Frame={Frame} sso={sso} notice={notice} ways={ways} step={step} setStep={setStep}
+    code={{ busy: guest.busy, error: guest.error, ask: () => void guest.send() }}
+    onGuest={() => setView('guest')} onForgot={() => setView('forgot')} onSignup={() => setView('signup')} />
+}
+
+// pageWays is what the signed-out page offers (Boot.ways), as the page
+// first said it: a Boot made here after a cancelled second step or a
+// sign-out carries none.
+let seenWays: Ways | null = null
+function pageWays(): Ways {
+  const w = currentBoot()?.ways
+  if (w) seenWays = { mail: w.mail, signup: w.signup }
+  return seenWays ?? { mail: false, signup: false }
 }
 
 // The words for a refused round trip through the provider
@@ -89,9 +114,20 @@ export function TwoFactorSetup({ info, setBoot }: { info: Schemas['SetupInfo']; 
   return <SetupForm info={info} Frame={designs[theming().signinDesign].Frame} setBoot={setBoot} />
 }
 
-// Invitation is an invitation's page (/invite#<token>).
+// Where the page was opened, read as this chunk loads: before any of
+// its pages takes a link's token (and with it the path) out of the
+// address bar.
+const openedAt = location.pathname
+
+// Invitation is the page of a mailed link that makes or opens an account
+// whether or not someone is signed in here (App.tsx): an invitation's
+// (/invite#<token>), a reset link's (/invite/reset#<token>), or the link that
+// confirms a new account's address (/invite/confirm#<token>).
 export function Invitation({ setBoot }: { setBoot: (b: Boot) => void }) {
-  return <InviteForm Frame={designs[theming().signinDesign].Frame} setBoot={setBoot} />
+  const Frame = designs[theming().signinDesign].Frame
+  if (openedAt === '/invite/reset') return <ResetForm Frame={Frame} setBoot={setBoot} />
+  if (openedAt === '/invite/confirm') return <ConfirmForm Frame={Frame} setBoot={setBoot} />
+  return <InviteForm Frame={Frame} setBoot={setBoot} />
 }
 
 // SignedOutPage is any other signed-out page in the same frame (a public

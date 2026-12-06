@@ -5,7 +5,7 @@
 // and removing it.
 import { createHash, randomBytes } from 'node:crypto'
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test'
-import { gotoSettings, makeUser, password, shot, signedIn, unique } from './helpers'
+import { fillSignIn, gotoSettings, makeUser, password, shot, signedIn, unique } from './helpers'
 
 const sync = { 'X-Hearth-Sync-Api': '1' }
 
@@ -39,9 +39,7 @@ async function refused(device: APIRequestContext, grant: string, verifier: strin
 
 // signIn fills the sign-in page a signed-out visitor is sent through.
 async function signIn(page: Page, name: string) {
-  await page.getByLabel('Username or email').fill(name)
-  await page.getByLabel('Password', { exact: true }).fill(password)
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await fillSignIn(page, name, password)
 }
 
 // inside: nothing of the card sticks out of it or the window, and the two

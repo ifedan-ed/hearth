@@ -1834,6 +1834,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/signin-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who may get in by themselves: emailed codes, creating accounts */
+        get: operations["admin-signin-settings"];
+        /** Save them */
+        put: operations["admin-signin-settings-save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/signing": {
         parameters: {
             query?: never;
@@ -1881,6 +1899,57 @@ export interface paths {
         put?: never;
         /** Reach the remote signing service: what it is and the credentials it offers */
         post: operations["admin-signing-qtsp-check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/signups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Accounts waiting for approval */
+        get: operations["admin-signups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/signups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Decline a waiting account */
+        delete: operations["admin-signup-decline"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/signups/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a waiting account: it is made, and its person told by mail */
+        post: operations["admin-signup-approve"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2232,6 +2301,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/users/by-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add people by address alone
+         * @description Each address becomes an account with no password and is mailed the link to set one.
+         */
+        post: operations["admin-users-by-email"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users/{id}": {
         parameters: {
             query?: never;
@@ -2262,6 +2351,23 @@ export interface paths {
         put?: never;
         /** Set someone's password (their sessions and app passwords end) */
         post: operations["admin-user-password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{id}/password-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mail someone the link to set their password */
+        post: operations["admin-user-password-link"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2716,6 +2822,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a link to reset a forgotten password
+         * @description Answers the same for every name; the link is mailed to the account's address when it has one.
+         */
+        post: operations["reset-start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/reset/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set the password with a reset link and sign in
+         * @description The account's other sessions end. A second step that is not mail is still asked.
+         */
+        post: operations["reset-finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/reset/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Whose password a reset link sets
+         * @description Every link that cannot be used answers the same 404, counted as a wrong try.
+         */
+        post: operations["reset-open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/saml/acs": {
         parameters: {
             query?: never;
@@ -3049,6 +3215,46 @@ export interface paths {
          * @description next, when set, is where the browser goes to sign out at the organisation's identity provider too.
          */
         post: operations["signout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/signup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for an account (when the admins allow it)
+         * @description The account is made by the link mailed to the address. Answers the same whether or not the address has an account.
+         */
+        post: operations["signup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/signup/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm the address of an account asked for
+         * @description With the token the asking browser kept, or the password chosen (401 password_required asks for it). Signs in, or answers waiting where an admin approves each account.
+         */
+        post: operations["signup-confirm"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14982,6 +15188,21 @@ export interface components {
         ActivityOutputBody: {
             items: components["schemas"]["Activity"][];
         };
+        AddByEmailInputBody: {
+            emails: string[];
+            groupIds?: number[];
+        };
+        AddByEmailOutputBody: {
+            results: components["schemas"]["Added"][];
+        };
+        Added: {
+            email: string;
+            /** Format: int64 */
+            id?: number;
+            /** @enum {string} */
+            status: "added" | "exists" | "invalid" | "mail_failed";
+            username?: string;
+        };
         Address: {
             email: string;
             name?: string;
@@ -15674,6 +15895,7 @@ export interface components {
             /** Format: int64 */
             unread: number;
             user?: components["schemas"]["User"];
+            ways?: components["schemas"]["WaysBoot"];
         };
         Brief: {
             /** Format: int64 */
@@ -21966,8 +22188,20 @@ export interface components {
         RequestsOutputBody: {
             requests: components["schemas"]["SignRequest"][];
         };
+        ResetFinishInputBody: {
+            password: string;
+            token: string;
+        };
+        ResetOpened: {
+            first: boolean;
+            username: string;
+        };
         ResetPasswordInputBody: {
             password: string;
+        };
+        ResetStartInputBody: {
+            /** @description Username or email */
+            login: string;
         };
         Response: {
             /** Format: date-time */
@@ -22711,6 +22945,25 @@ export interface components {
         };
         SignoutNext: {
             next: string;
+        };
+        SignupConfirmInputBody: {
+            browser?: string;
+            password?: string;
+            token: string;
+        };
+        SignupConfirmOutputBody: {
+            boot?: components["schemas"]["Boot"];
+            waiting: boolean;
+        };
+        SignupInputBody: {
+            displayName?: string;
+            email: string;
+            password: string;
+            username: string;
+        };
+        SignupOutputBody: {
+            /** @description Kept by the browser that asked: with it the mailed link confirms without the password */
+            browser: string;
         };
         SlideState: {
             failed?: boolean;
@@ -24538,6 +24791,9 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        TokenInputBody: {
+            token: string;
+        };
         ToolInfo: {
             group: string;
             /** @enum {string} */
@@ -24898,6 +25154,18 @@ export interface components {
             id: string;
             label: string;
         };
+        WaitingSignup: {
+            /** Format: date-time */
+            confirmedAt: string;
+            displayName: string;
+            email: string;
+            /** Format: int64 */
+            id: number;
+            username: string;
+        };
+        WaitingSignupsOutputBody: {
+            signups: components["schemas"]["WaitingSignup"][];
+        };
         Watermark: {
             all?: boolean;
             enabled: boolean;
@@ -24920,6 +25188,16 @@ export interface components {
             /** Format: double */
             size: number;
             text?: string;
+        };
+        Ways: {
+            emailCodes: boolean;
+            /** @enum {string} */
+            signup: "off" | "open" | "approval";
+            signupDomains: string[];
+        };
+        WaysBoot: {
+            mail: boolean;
+            signup: boolean;
         };
         WebTicketInputBody: {
             /** @description Where the web view lands after the exchange, a path of this site (default /) */
@@ -29159,6 +29437,68 @@ export interface operations {
             };
         };
     };
+    "admin-signin-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ways"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-signin-settings-save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Ways"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ways"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "admin-signing": {
         parameters: {
             query?: never;
@@ -29301,6 +29641,95 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QTSPCheck"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-signups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitingSignupsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-signup-decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-signup-approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
                 };
             };
             /** @description Error */
@@ -30092,6 +30521,39 @@ export interface operations {
             };
         };
     };
+    "admin-users-by-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddByEmailInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddByEmailOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "admin-user": {
         parameters: {
             query?: never;
@@ -30203,6 +30665,35 @@ export interface operations {
                 "application/json": components["schemas"]["ResetPasswordInputBody"];
             };
         };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-user-password-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description No Content */
             204: {
@@ -31166,6 +31657,104 @@ export interface operations {
             };
         };
     };
+    "reset-start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetStartInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "reset-finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetFinishInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Boot"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "reset-open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResetOpened"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "saml-acs": {
         parameters: {
             query?: never;
@@ -31794,6 +32383,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SignoutNext"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    signup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignupInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignupOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signup-confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignupConfirmInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignupConfirmOutputBody"];
                 };
             };
             /** @description Error */

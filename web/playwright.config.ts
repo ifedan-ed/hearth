@@ -50,6 +50,11 @@ if (process.env.E2E_CALLS) {
   for (const k of ['E2E_CALLS_PORT', 'E2E_CALLS_TCP_PORT', 'E2E_CALLS_UDP_PORT']) chosen(k, () => String(freePort()))
   chosen('E2E_CALLS_SECRET', () => 'e2e-calls-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2))
 }
+// The throwaway mail server (MAIL_TEST_DOVECOT=1, started by
+// scripts/test.sh --keep) also takes Hearth's own mail: sign-in codes,
+// reset links, invitations (e2e/mailbox.ts reads them back). E2E_SMTP
+// given by hand names another server.
+if (process.env.MAIL_TEST_DOVECOT_SMTP) process.env.E2E_SMTP ??= process.env.MAIL_TEST_DOVECOT_SMTP
 process.env.E2E_ADMIN_PASSWORD ??= 'e2e-admin-' + Math.random().toString(36).slice(2)
 // The folder a backup may go to in the backups test (inside the run's
 // own test results, removed with them).
@@ -95,7 +100,7 @@ export default defineConfig({
     // one press that gives a device the person's files) on an iPhone
     // (WebKit, as iOS Safari): viewing must be flawless on phones
     // (AGENTS.md, Phones).
-    { name: 'iphone', testMatch: /(search|docs-site|photos(-bench)?|pdf-detect|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|personal-backups|mail-mailboxes|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab)?|app-inset|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs)?|home|sharing|guests|organisations|sso(-saml)?|mail-org|mail-admin|e2ee-links|mail-compose(-shots)?|mail-mailto|pdf-edit|pdf-ios-edit|keyboard-pan|pdf-forms|tables|forms|spaces-wiki|spaces-comments|talk(-threads|-plus|-look|-steady|-standard|-bots)?|link-upload|folder-upload|admin-system|admin-quotas|references(-folders)?|notes-ink|tasks|phone-profile)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+    { name: 'iphone', testMatch: /(search|docs-site|photos(-bench)?|pdf-detect|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|personal-backups|mail-mailboxes|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab)?|app-inset|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs|-self)?|home|sharing|guests|organisations|sso(-saml)?|mail-org|mail-admin|e2ee-links|mail-compose(-shots)?|mail-mailto|pdf-edit|pdf-ios-edit|keyboard-pan|pdf-forms|tables|forms|spaces-wiki|spaces-comments|talk(-threads|-plus|-look|-steady|-standard|-bots)?|link-upload|folder-upload|admin-system|admin-quotas|references(-folders)?|notes-ink|tasks|phone-profile)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     // Editing PDF text in place, also in WebKit (Safari's engine) at both
     // widths: text input, selection and input methods differ there. The
     // sign-in designs on a desktop Safari too: every design, every state.
@@ -106,7 +111,7 @@ export default defineConfig({
     // (E2E_WEBKIT's desktop-webkit below takes its place, as a project of
     // the same name: both ran each of these specs twice.)
     ...(process.env.E2E_WEBKIT ? [] : [
-      { name: 'desktop-webkit', testMatch: /(pdf-textedit(-draw)?|pdf-book|signin-designs|office-addins-close|signing-mails)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+      { name: 'desktop-webkit', testMatch: /(pdf-textedit(-draw)?|pdf-book|signin-designs|signin-self|office-addins-close|signing-mails)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
     ]),
     // The PDF Edit mode's clicks in Firefox too (Maintainer edits there):
     // pointer and focus events come in another order than in Chromium.

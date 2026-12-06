@@ -8,7 +8,7 @@
 // screen beside the signed-in one at each width (space-pair-*).
 import { readFileSync } from 'node:fs'
 import { expect, test, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
-import { api, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
+import { api, fillSignIn, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
 
 const photo = readFileSync(new URL('./fixtures/bg-light.jpg', import.meta.url))
 
@@ -450,9 +450,7 @@ test('a published space looks like the space: the same frame, navigation and scr
   await openNav(pub)
   await pub.getByRole('link', { name: 'Sign in', exact: true }).click()
   await expect(pub).toHaveURL(`${real}/lists/${c.lists['To do']}`)
-  await pub.getByLabel('Username or email').fill(c.owner)
-  await pub.getByLabel('Password', { exact: true }).fill(password)
-  await pub.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await fillSignIn(pub, c.owner, password)
   await expect(pub.getByRole('heading', { name: 'To do', level: 2 })).toBeVisible()
   await expect(pub).toHaveURL(`${real}/lists/${c.lists['To do']}`)
   await expect(pub.getByRole('button', { name: 'List settings' })).toBeVisible()

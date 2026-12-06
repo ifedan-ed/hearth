@@ -86,7 +86,3 @@ body:has(.sx-card) { background: light-dark(#f3f4f6, #101114); }
   .sx-card:not([data-ground='default']) .sx-card-centre { margin-top: 0; padding-top: 16px; }
   .sx-card:not([data-ground='default']) .sx-card-centre::before { display: none; }
 }
-/* Sign in with a code beside Next, on its row at every width: the card's
-   first step keeps its height (signin-designs.spec, the open keyboard). */
-.sx-card .sx-actions.sx-actions-two { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
-.sx-card .sx-actions.sx-actions-two .sx-btn-quiet { min-width: 0; }

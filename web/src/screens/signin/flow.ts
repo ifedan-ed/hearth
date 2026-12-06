@@ -31,8 +31,12 @@ export type SignInFlow = ReturnType<typeof useSignIn>
 // for when the page loads (every visitor, signed in elsewhere or not,
 // would cost one) but when the person first touches the field
 // (startOffer, which the forms call from the field's own events).
-export function useSignIn(setBoot: (b: Boot) => void, opts: { offer?: boolean } = {}) {
-  const [login, setLogin] = useState('')
+//
+// login: what the page opens with in the field (a guest's address from
+// an invitation's link). The same name is the code's, the reset's and
+// the sign-up's: typed once, it is carried to every step.
+export function useSignIn(setBoot: (b: Boot) => void, opts: { offer?: boolean; login?: string } = {}) {
+  const [login, setLogin] = useState(opts.login ?? '')
   const [password, setPassword] = useState('')
   const [sending, setSending] = useState(false)
   const [prompting, setPrompting] = useState(false)
@@ -223,13 +227,13 @@ export function readSigninLink(): SigninLink | null {
   return { address, code, state, inApp, mine: !inApp && state !== '' && heldState(address) === state }
 }
 
-// useGuestCode is a guest's way in (docs/plans/sharing-and-sites.md,
-// section 3): their address, a code mailed there, the code. Asking says
-// "sent" whether or not the address is a guest's (the server answers
-// the same); another code may be asked for after 30 seconds, as the
-// server allows. address: from the invitation's link (?guest=), if any.
-export function useGuestCode(setBoot: (b: Boot) => void, address = '') {
-  const [addr, setAddr] = useState(address)
+// useGuestCode is signing in with a mailed code: a guest's only way in
+// (docs/plans/sharing-and-sites.md, section 3), from the Guest sign in
+// page, and a member's Get a code beside the password. addr is the name
+// typed on the sign-in page (useSignIn's login), never typed again.
+// Asking says "sent" whoever the name is (the server answers the same);
+// another code may be asked for after 30 seconds, as the server allows.
+export function useGuestCode(setBoot: (b: Boot) => void, addr: string) {
   const [code, setCode] = useState('')
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -287,6 +291,50 @@ export function useGuestCode(setBoot: (b: Boot) => void, address = '') {
     if (v && error instanceof ApiError && error.code === 'wrong_code') setError(null)
   }
 
-  return { addr, setAddr, code, setCode: typeCode, sent, busy, error, again, send, verify, change }
+  return { addr, code, setCode: typeCode, sent, busy, error, again, send, verify, change, clearError: () => setError(null) }
 }
 export type GuestFlow = ReturnType<typeof useGuestCode>
+
+// useReset is Forgot password: the name typed on the sign-in page, and a
+// link mailed to its account's address. "Sent" is said for every name.
+export function useReset(login: string) {
+  const [sent, setSent] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const send = async (e?: FormEvent) => {
+    e?.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await api('POST', '/auth/reset', { login })
+      setSent(true)
+    } catch (err) {
+      setError(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return { sent, busy, error, send, again: () => { setSent(false); setError(null) } }
+}
+export type ResetFlow = ReturnType<typeof useReset>
+
+// The token the browser that asked for an account keeps, so the mailed
+// link confirms here without the password (internal/users signup.go).
+const signupKey = 'hearth.signup'
+export function keepSignup(browser: string) {
+  try { localStorage.setItem(signupKey, browser) } catch { /* private mode: the link asks for the password */ }
+}
+export function heldSignup(): string {
+  try { return localStorage.getItem(signupKey) ?? '' } catch { return '' }
+}
+export function dropSignup() {
+  try { localStorage.removeItem(signupKey) } catch { /* nothing kept */ }
+}
+
+// readToken takes a mailed link's token from the fragment, once, and out
+// of the address bar, so it is not left in the history.
+export function readToken(): string {
+  const t = location.hash.slice(1)
+  history.replaceState(null, '', '/')
+  return /^[A-Za-z0-9_-]{20,64}$/.test(t) ? t : ''
+}

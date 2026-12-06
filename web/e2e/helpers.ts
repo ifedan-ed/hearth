@@ -126,7 +126,15 @@ export async function allowLarge(baseURL: string) {
 
 export async function signIn(page: Page, login: string, pw: string) {
   await page.goto('/')
+  await fillSignIn(page, login, pw)
+}
+
+// fillSignIn signs in on the sign-in page as it stands (wherever a
+// signed-out visitor was sent through it): the name, Next, then the
+// password on its own page.
+export async function fillSignIn(page: Page, login: string, pw: string) {
   await page.getByLabel('Username or email').fill(login)
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
   await page.getByLabel('Password', { exact: true }).fill(pw)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 }

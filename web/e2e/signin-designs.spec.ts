@@ -151,23 +151,18 @@ for (const design of designs) {
       await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible()
     })
 
-    test('the keyboard alone', async ({ page, baseURL, browserName }, info) => {
+    test('the keyboard alone', async ({ page, baseURL }, info) => {
       test.skip(isPhone(info), 'a desktop matter')
       // Safari leaves buttons out of the Tab order unless the person
       // turns that on; the order is checked where Tab reaches them.
       const name = unique(info, 'kb')
       const { secret } = await withTotp(baseURL!, name)
       await open(page, design)
-      if (design === 'photo') {
-        if (browserName === 'webkit') await page.getByRole('button', { name: 'Use a password' }).focus()
-        else { await page.keyboard.press('Tab'); await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toBeFocused(); await page.keyboard.press('Tab') }
-        await expect(page.getByRole('button', { name: 'Use a password' })).toBeFocused()
-        await page.keyboard.press('Enter')
-      }
+      // The name, Enter for Next, the password, Enter: the same in
+      // every design.
       await expect(page.getByLabel('Username or email')).toBeFocused()
       await page.keyboard.type(name)
-      if (design === 'card') await page.keyboard.press('Enter')
-      else await page.keyboard.press('Tab')
+      await page.keyboard.press('Enter')
       await expect(page.getByLabel('Password', { exact: true })).toBeFocused()
       await page.keyboard.type(password)
       await page.keyboard.press('Enter')
@@ -248,9 +243,7 @@ for (const design of designs) {
         for (const scheme of ['light', 'dark'] as const) {
           await page.emulateMedia({ colorScheme: scheme })
           await open(page, design)
-          // The primary button in view on every design (the photo design
-          // has two views; its password view has the Sign in button).
-          if (design === 'photo' && await page.getByRole('button', { name: 'Use a password' }).isVisible()) await page.getByRole('button', { name: 'Use a password' }).click()
+          // The primary button (Next) is in view on every design.
           await expect(page.locator('.sx-btn-primary').first()).toBeVisible()
           const least = await leastContrast(page)
           console.log(`[contrast] ${design} ${primary} ${scheme} ${info.project.name}: ${least.ratio.toFixed(2)} "${least.text}"`)
@@ -324,14 +317,8 @@ for (const design of designs) {
       await signOut(page)
       begun.length = 0
       await open(page, design)
-      if (design === 'photo') await page.getByRole('button', { name: 'Use a password' }).click()
-      // (In the photo design the press on "Use a password" puts the
-      // cursor in the field, which is already touching it: the offer
-      // starts there, and the authenticator may answer before a click.)
-      if (design !== 'photo') {
-        await expect(page.getByLabel('Username or email')).toHaveAttribute('autocomplete', 'username webauthn')
-        await page.getByLabel('Username or email').click()
-      }
+      await expect(page.getByLabel('Username or email')).toHaveAttribute('autocomplete', 'username webauthn')
+      await page.getByLabel('Username or email').click()
       await signedIn(page)
       expect(begun.length, 'one challenge for the offer').toBe(1)
 
@@ -350,10 +337,8 @@ for (const design of designs) {
       })
       begun.length = 0
       await open(page, design)
-      if (design === 'photo') await page.getByRole('button', { name: 'Use a password' }).click()
       await page.getByLabel('Username or email').click()
       await expect.poll(() => begun.length).toBe(1)
-      if (design === 'photo') await page.getByRole('button', { name: 'Use a passkey' }).click()
       await page.getByRole('button', { name: 'Sign in with a passkey' }).click()
       await signedIn(page)
       expect(begun.length, 'the button asked for a challenge of its own').toBe(2)

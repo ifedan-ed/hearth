@@ -1,0 +1,322 @@
+// Signing in without an admin's help (docs/decisions.md, 2026-12-06,
+// "Self-service sign-in"): the name and then the password on two pages,
+// a code mailed to a member (Get a code) with the name carried over,
+// Guest sign in, Forgot password and its link's page, Create account in
+// both of its modes, and an admin adding people by address. The mail is
+// read back from the throwaway mail server (MAIL_TEST_DOVECOT=1); the
+// tests that need it skip without. Runs at desktop and phone size and in
+// WebKit (desktop and iPhone). Screenshots self-*.
+import { expect, test, type Page } from '@playwright/test'
+import { adminPassword, api, isPhone, makeUser, nav, openUserMenu, password, shot, signIn, signedIn, unique } from './helpers'
+import { linkIn, mailOn, newest } from './mailbox'
+import { smallTargets } from './signin-designs'
+
+// settings saves the admins' sign-in settings through their API.
+async function settings(baseURL: string, body: { emailCodes?: boolean; signup?: 'off' | 'open' | 'approval'; signupDomains?: string[] }) {
+  const admin = await api(baseURL, 'admin', adminPassword())
+  await admin.call('PUT', '/admin/signin-settings', { emailCodes: true, signup: 'off', signupDomains: [], ...body })
+  await admin.dispose()
+}
+
+// Every test leaves the settings as the other suites expect them.
+test.afterEach(async ({ baseURL }) => { await settings(baseURL!, {}) })
+
+// mailed waits for a mail to addr and gives its text.
+async function mailed(addr: string, subject: RegExp): Promise<string> {
+  let msg = ''
+  await expect.poll(() => (msg = newest(addr, subject)), { timeout: 20_000 }).not.toBe('')
+  return msg
+}
+
+// sound checks what holds on every page here: fields of 16px or more
+// (iOS Safari zooms on smaller ones), no sideways scroll, and on a phone
+// nothing to press under 44px.
+async function sound(page: Page, phone: boolean) {
+  for (const field of await page.locator('.sx input:not(.sx-offstage)').all()) expect(parseFloat(await field.evaluate((e) => getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll').toBe(true)
+  if (phone) expect(await smallTargets(page), 'touch targets under 44px').toEqual([])
+}
+
+test('the name, then the password, with a passkey on the first page', async ({ page, baseURL }, info) => {
+  const name = unique(info, 'two')
+  await makeUser(baseURL!, name)
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible()
+  // The first page asks for the name alone; a passkey is offered on it.
+  await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible()
+  await sound(page, isPhone(info))
+  await shot(page, info, 'self-01-name')
+  await page.getByLabel('Username or email').fill(name)
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Enter password' })).toBeVisible()
+  await expect(page.getByLabel('Password', { exact: true })).toBeFocused()
+  await sound(page, isPhone(info))
+  await shot(page, info, 'self-02-password')
+  // The name is the way back, and is kept.
+  await page.getByRole('button', { name: `${name}, change` }).click()
+  await expect(page.getByLabel('Username or email')).toHaveValue(name)
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await signedIn(page)
+})
+
+test('Get a code: a member signs in with a mailed code, the name carried over', async ({ page, baseURL }, info) => {
+  test.skip(!mailOn, 'needs the throwaway mail server (MAIL_TEST_DOVECOT=1)')
+  const name = unique(info, 'cod')
+  const addr = `${name}@hearth.test`
+  await makeUser(baseURL!, name, { email: addr })
+  await page.goto('/')
+  await page.getByLabel('Username or email').fill(name)
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Get a code' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Forgot password' })).toBeVisible()
+  await sound(page, isPhone(info))
+  await shot(page, info, 'self-03-password-ways')
+  await page.getByRole('button', { name: 'Get a code' }).click()
+  // The code's page shows the name typed; nothing is typed again.
+  await expect(page.getByRole('heading', { level: 1, name: 'Enter the code' })).toBeVisible()
+  await expect(page.getByRole('button', { name: `${name}, change` })).toBeVisible()
+  await expect(page.getByLabel('Code')).toBeFocused()
+  await sound(page, isPhone(info))
+  await shot(page, info, 'self-04-code')
+  const code = (await mailed(addr, /is your Hearth sign-in code/)).match(/^Subject: (\d{6})/m)![1]
+  // The way back is the password's page, with the name still there.
+  await page.getByRole('button', { name: `${name}, change` }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Enter password' })).toBeVisible()
+  await expect(page.getByRole('button', { name: `${name}, change` })).toBeVisible()
+  // Asked again within the wait: the same code stands.
+  await page.getByRole('button', { name: 'Get a code' }).click()
+  await page.getByLabel('Code').fill(code)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await signedIn(page)
+})
+
+test('Guest sign in: its own page, and a member\'s address there is no dead end', async ({ page, baseURL }, info) => {
+  test.skip(!mailOn, 'needs the throwaway mail server (MAIL_TEST_DOVECOT=1)')
+  const name = unique(info, 'gsi')
+  const addr = `${name}@hearth.test`
+  await makeUser(baseURL!, name, { email: addr })
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Guest sign in' })).toBeVisible()
+  // An address typed on the first page comes along.
+  await page.getByLabel('Username or email').fill(addr)
+  await page.getByRole('button', { name: 'Guest sign in' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Guest sign in' })).toBeVisible()
+  await expect(page.getByLabel('Email')).toHaveValue(addr)
+  // No password is asked for anywhere on the guests' page.
+  await expect(page.locator('.sx input[type="password"]')).toHaveCount(0)
+  await sound(page, isPhone(info))
+  await shot(page, info, 'self-05-guest')
+  await page.getByRole('button', { name: 'Send code' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Enter the code' })).toBeVisible()
+  await shot(page, info, 'self-06-guest-code')
+  const code = (await mailed(addr, /is your Hearth sign-in code/)).match(/^Subject: (\d{6})/m)![1]
+  await page.getByLabel('Code').fill(code)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await signedIn(page)
+})
+
+test('Forgot password: a mailed link sets a new password, once', async ({ page, browser, baseURL }, info) => {
+  test.skip(!mailOn, 'needs the throwaway mail server (MAIL_TEST_DOVECOT=1)')
+  const name = unique(info, 'fgt')
+  const addr = `${name}@hearth.test`
+  await makeUser(baseURL!, name, { email: addr })
+  await page.goto('/')
+  await page.getByLabel('Username or email').fill(name)
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await page.getByRole('button', { name: 'Forgot password' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Forgot password' })).toBeVisible()
+  // The name typed is carried over.
+  await expect(page.getByLabel('Username or email')).toHaveValue(name)
+  await sound(page, isPhone(info))
+  await shot(page, info, 'self-07-forgot')
+  await page.getByRole('button', { name: 'Send link' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Check your mail' })).toBeVisible()
+  await shot(page, info, 'self-08-forgot-sent')
+  const link = linkIn(await mailed(addr, /Reset your Hearth password/), '/invite/reset')
+  expect(link).toMatch(/^\/invite\/reset#[\w-]{43}$/)
+
+  // The link's page, in a browser of its own.
+  const ctx = await browser.newContext({ ...info.project.use, baseURL })
+  const p = await ctx.newPage()
+  await p.goto(link)
+  await expect(p.getByRole('heading', { level: 1, name: 'New password' })).toBeVisible()
+  await expect(p.getByLabel('Username')).toHaveValue(name)
+  // The token is out of the address bar.
+  expect(new URL(p.url()).hash).toBe('')
+  await sound(p, isPhone(info))
+  await shot(p, info, 'self-09-new-password')
+  await p.getByLabel('Password', { exact: true }).fill('a brand new password')
+  await p.getByRole('button', { name: 'Save' }).click()
+  await signedIn(p)
+  await ctx.close()
+
+  // Used: the link says so, with the way to the sign-in page.
+  await page.goto(link)
+  await expect(page.getByRole('alert')).toHaveText('This link can no longer be used')
+  await shot(page, info, 'self-10-link-gone')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  // The old password no longer signs in; the new one does.
+  await signIn(page, name, password)
+  await expect(page.getByRole('alert')).toHaveText('Wrong username or password')
+  await signIn(page, name, 'a brand new password')
+  await signedIn(page)
+})
+
+test('Create account: off until the admins allow it; the mailed link makes the account', async ({ page, browser, baseURL }, info) => {
+  test.skip(!mailOn, 'needs the throwaway mail server (MAIL_TEST_DOVECOT=1)')
+  const name = unique(info, 'new')
+  const addr = `${name}@hearth.test`
+  await page.goto('/')
+  await expect(page.getByLabel('Username or email')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Create account' })).toHaveCount(0)
+
+  await settings(baseURL!, { signup: 'open', signupDomains: ['hearth.test'] })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Create account' })).toBeVisible()
+  await page.getByLabel('Name', { exact: true }).fill('Nia New')
+  await page.getByLabel('Username').fill(name)
+  // An address outside the admins' domains is refused.
+  await page.getByLabel('Email').fill(`${name}@elsewhere.test`)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await sound(page, isPhone(info))
+  await shot(page, info, 'self-11-create')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('alert')).toHaveText('This address cannot create an account here')
+  await page.getByLabel('Email').fill(addr)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Check your mail' })).toBeVisible()
+  await shot(page, info, 'self-12-create-sent')
+  const link = linkIn(await mailed(addr, /Confirm your Hearth account/), '/invite/confirm')
+  expect(link).toMatch(/^\/invite\/confirm#[\w-]{43}$/)
+
+  // Another browser: the password chosen is asked, and a wrong one refused.
+  const ctx = await browser.newContext({ ...info.project.use, baseURL })
+  const other = await ctx.newPage()
+  await other.goto(link)
+  await expect(other.getByLabel('Password', { exact: true })).toBeVisible()
+  await shot(other, info, 'self-13-confirm-password')
+  await other.getByLabel('Password', { exact: true }).fill('not the password')
+  await other.getByRole('button', { name: 'Create account' }).click()
+  await expect(other.getByRole('alert')).toHaveText('Wrong password')
+  await ctx.close()
+
+  // The browser that asked: the link signs in.
+  await page.goto(link)
+  await signedIn(page)
+  await expect(page.getByText(', Nia')).toBeVisible()
+})
+
+test('Create account, needs approval: the account waits for an admin', async ({ page, browser, baseURL }, info) => {
+  test.skip(!mailOn, 'needs the throwaway mail server (MAIL_TEST_DOVECOT=1)')
+  test.setTimeout(120_000)
+  const name = unique(info, 'apr')
+  const addr = `${name}@hearth.test`
+  await settings(baseURL!, { signup: 'approval' })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Abe Asks')
+  await page.getByLabel('Username').fill(name)
+  await page.getByLabel('Email').fill(addr)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Check your mail' })).toBeVisible()
+  await page.goto(linkIn(await mailed(addr, /Confirm your Hearth account/), '/invite/confirm'))
+  await expect(page.getByRole('heading', { level: 1, name: 'Waiting for approval' })).toBeVisible()
+  await shot(page, info, 'self-14-waiting')
+  // Not an account yet.
+  await signIn(page, name, password)
+  await expect(page.getByRole('alert')).toHaveText('Wrong username or password')
+
+  // The admin: told under the bell, and the list in Users.
+  const ctx = await browser.newContext({ ...info.project.use, baseURL })
+  const a = await ctx.newPage()
+  await signIn(a, 'admin', adminPassword())
+  await signedIn(a)
+  await (await openUserMenu(a)).getByRole('link', { name: 'Administration' }).click()
+  const waiting = a.getByRole('region', { name: 'Waiting for approval' })
+  const row = waiting.getByRole('listitem').filter({ hasText: addr })
+  await expect(row).toContainText('Abe Asks')
+  await shot(a, info, 'self-15-admin-waiting')
+  await row.getByRole('button', { name: 'Approve' }).click()
+  await expect(row).toHaveCount(0)
+  await expect(a.getByRole('button', { name: new RegExp(name) })).toBeVisible()
+  await ctx.close()
+
+  // Told by mail, and in with the password chosen.
+  await mailed(addr, /Your Hearth account is ready/)
+  await signIn(page, name, password)
+  await signedIn(page)
+})
+
+test('an admin adds people by email; each sets a password from the mailed link', async ({ page, browser, baseURL }, info) => {
+  test.skip(!mailOn, 'needs the throwaway mail server (MAIL_TEST_DOVECOT=1)')
+  test.setTimeout(120_000)
+  const one = `${unique(info, 'abe')}@hearth.test`, two = `${unique(info, 'abf')}@hearth.test`
+  await signIn(page, 'admin', adminPassword())
+  await signedIn(page)
+  await (await openUserMenu(page)).getByRole('link', { name: 'Administration' }).click()
+  await page.getByRole('button', { name: 'Add by email' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add by email' })
+  await dialog.getByLabel('Email addresses').fill(`${one}, ${two}\nnot-an-address`)
+  await shot(page, info, 'self-16-add-by-email')
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click()
+  const done = page.getByRole('dialog', { name: 'Added by email' })
+  await expect(done.getByRole('listitem').filter({ hasText: one })).toContainText('Added')
+  await expect(done.getByRole('listitem').filter({ hasText: two })).toContainText('Added')
+  await expect(done.getByRole('listitem').filter({ hasText: 'not-an-address' })).toContainText('Not an address')
+  await shot(page, info, 'self-17-added')
+  await done.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByRole('button', { name: new RegExp(one.split('@')[0]) })).toBeVisible()
+
+  // The first person follows the link and sets a password.
+  const link = linkIn(await mailed(one, /added you to Hearth/), '/invite/reset')
+  const ctx = await browser.newContext({ ...info.project.use, baseURL })
+  const p = await ctx.newPage()
+  await p.goto(link)
+  await expect(p.getByRole('heading', { level: 1, name: 'Set password' })).toBeVisible()
+  await expect(p.getByLabel('Username')).toHaveValue(one.split('@')[0])
+  await shot(p, info, 'self-18-set-password')
+  await p.getByLabel('Password', { exact: true }).fill(password)
+  await p.getByRole('button', { name: 'Save' }).click()
+  await signedIn(p)
+  await ctx.close()
+
+  // The second never opened the mail: Forgot password mails another link.
+  const ctx2 = await browser.newContext({ ...info.project.use, baseURL })
+  const q = await ctx2.newPage()
+  await q.goto('/')
+  await q.getByLabel('Username or email').fill(two)
+  await q.getByRole('button', { name: 'Next', exact: true }).click()
+  await q.getByRole('button', { name: 'Forgot password' }).click()
+  await q.getByRole('button', { name: 'Send link' }).click()
+  await q.goto(linkIn(await mailed(two, /Set your Hearth password/), '/invite/reset'))
+  await q.getByLabel('Password', { exact: true }).fill(password)
+  await q.getByRole('button', { name: 'Save' }).click()
+  await signedIn(q)
+  await ctx2.close()
+})
+
+test('Administration, Sign-in: who may get in by themselves', async ({ page, baseURL }, info) => {
+  await signIn(page, 'admin', adminPassword())
+  await signedIn(page)
+  await (await openUserMenu(page)).getByRole('link', { name: 'Administration' }).click()
+  await (await nav(page, 'Administration')).getByRole('link', { name: 'Sign-in', exact: true }).click()
+  const form = page.getByRole('region', { name: 'Accounts' })
+  // The defaults: members' codes on, creating accounts off.
+  await expect(form.getByRole('switch', { name: 'Emailed sign-in codes for members' })).toHaveAttribute('aria-checked', 'true')
+  await expect(form.getByLabel('Creating accounts')).toHaveValue('off')
+  await expect(form.getByLabel('Allowed email domains')).toHaveCount(0)
+  // The choice saves as it changes; the domains have their own button.
+  await form.getByLabel('Creating accounts').selectOption('approval')
+  await form.getByLabel('Allowed email domains').fill('hearth.test, example.org')
+  await shot(page, info, 'self-19-admin-accounts')
+  await form.getByRole('button', { name: 'Save domains' }).click()
+  await expect(form.getByLabel('Allowed email domains')).toHaveValue('example.org, hearth.test')
+  const admin = await api(baseURL!, 'admin', adminPassword())
+  expect(await admin.call('GET', '/admin/signin-settings')).toEqual({ emailCodes: true, signup: 'approval', signupDomains: ['example.org', 'hearth.test'] })
+  await admin.dispose()
+})

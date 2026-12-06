@@ -17,7 +17,7 @@
 // screenshots/mobile/<project>/).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { expect, request, test, type Locator, type Page, type TestInfo } from '@playwright/test'
-import { api, makeUser, nav, password, placeShare, sendChat, section, signIn, signedIn, unique } from './helpers'
+import { api, fillSignIn, makeUser, nav, password, placeShare, section, sendChat, signedIn, signIn, unique } from './helpers'
 import { boxes, connect, deliver, message } from './mail'
 import { audit, auditDir, barFaults, simulateInsets, type Finding } from './phone-audit'
 import { signButton } from './signing-helpers'
@@ -248,9 +248,7 @@ test('signed out: sign-in, public links, the signing link', async ({ page, baseU
   await expect(page.getByLabel('Username or email')).toBeVisible()
   await w.step('signin')
   await w.part('signin error', async () => {
-    await page.getByLabel('Username or email').fill('nobody')
-    await page.getByLabel('Password', { exact: true }).fill('wrong password')
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await fillSignIn(page, 'nobody', 'wrong password')
     await expect(page.getByRole('alert')).toBeVisible()
     await w.step('signin-error')
   })

@@ -31,9 +31,11 @@ import (
 	"hearth/internal/db/store"
 	"hearth/internal/events"
 	"hearth/internal/fault"
+	hmail "hearth/internal/mail"
 	"hearth/internal/nativeapp"
 	"hearth/internal/notifications"
 	"hearth/internal/secretbox"
+	"hearth/internal/signinways"
 )
 
 // now is the clock, replaceable in tests.
@@ -77,6 +79,12 @@ type Service struct {
 	guestMail GuestMailer
 	// origin is the public origin, for the links in sign-in mails.
 	origin string
+	// ways reads the admins' sign-in settings (SetSigninSettings; nil:
+	// the defaults); mails holds back the mail strangers can cause
+	// (sendlimit.go); later sends a reset's mail after its answer.
+	ways  func(ctx context.Context) (signinways.Ways, error)
+	mails *mailGate
+	later hmail.Later
 	// ssoOn says whether the organisation's identity provider is on now
 	// (SetSSO; sso.go).
 	ssoOn func(ctx context.Context) bool
@@ -136,7 +144,8 @@ func New(d Deps) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{clock: time.Now, pool: d.Pool, kv: d.KV, hasher: d.Hasher, sessions: d.Sessions, tries: d.Tries, knownKey: knownKey, backupKey: backupKey, box: d.Box,
-		webauthn: wa, hub: d.Hub, notes: d.Notes, log: d.Log, confirm: d.Confirm, syncIdleDays: d.SyncIdleDays, dummyHash: dummy, origin: d.Origin}
+		webauthn: wa, hub: d.Hub, notes: d.Notes, log: d.Log, confirm: d.Confirm, syncIdleDays: d.SyncIdleDays, dummyHash: dummy, origin: d.Origin,
+		mails: newMailGate(d.KV)}
 	// Sessions take an organisation's limits again after a policy changes
 	// (docs/plans/organisations.md, O3; policy.go).
 	if d.Sessions != nil { // tests of the passkey settings make none

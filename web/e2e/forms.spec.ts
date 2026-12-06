@@ -7,7 +7,7 @@
 // their answer. Desktop, phone and the iPhone (WebKit). Screenshots
 // forms-*.
 import { expect, test, type Browser, type TestInfo } from '@playwright/test'
-import { api, makeUser, openApp, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { api, fillSignIn, makeUser, openApp, password, shot, signedIn, signIn, unique, watchPolicy } from './helpers'
 
 test.setTimeout(180_000)
 
@@ -150,9 +150,7 @@ test('a form for signed-in people: sign in and back, sections, change the answer
   await p.goto(made.address)
   // Sign in where the web app sent them, and come back to the form.
   await expect(p).toHaveURL(/\/forms\/answer\//)
-  await p.getByLabel('Username or email').fill(member)
-  await p.getByLabel('Password', { exact: true }).fill(password)
-  await p.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await fillSignIn(p, member, password)
   await expect(p.getByRole('heading', { level: 1, name: 'Retreat' })).toBeVisible()
   await expect(p.getByText('Answering as Sam Member')).toBeVisible()
   // A section at a time: Yes opens the second.

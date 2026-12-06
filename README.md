@@ -112,9 +112,27 @@ How it fits together ([architecture](docs/architecture.md)):
   administration guide (docs/manual), with search across the pages a
   person may read; each page loads when opened, nothing on the first
   page.
+- The sign-in page asks for the username or email first, with the passkey
+  and the organisation's button on the same page, then for the password.
+  Guests have their own Guest sign in page.
+- Sign-in with a code mailed to the account's address in place of the
+  password (Get a code); an authenticator app or a passkey is still asked
+  after it. Admins can switch it off for members (default on).
+- Forgot password: a link mailed to the account's address works once,
+  for 30 minutes, sets a new password, signs every other browser out and
+  signs in. The page answers the same for every name.
+- Creating an account from the sign-in page, when the admins allow it
+  (Administration, Sign-in: Off by default, Open, or Needs approval, for
+  any address or only the domains named): name, username, email and
+  password, then a link mailed to the address; with Needs approval the
+  admins are notified and approve or decline in Administration, Users.
 - Admin: create, disable, enable and delete users (deleting removes their
   files, versions, previews, trash, shares and sessions too), reset
   passwords and two-factor, make admins, groups, the audit log.
+- Admin: add people by email alone, one or many addresses at once: each
+  gets an account at once and a mailed link to set their password (7
+  days; Forgot password mails another later). Mail a link sends one to
+  an existing account.
 - Invitations: an admin, or a group's admin for their own groups, invites
   a person by address; the mailed link works once, for 1 to 30 days, and
   the person chooses their own username and password and arrives signed

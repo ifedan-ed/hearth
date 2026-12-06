@@ -1,0 +1,275 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"hearth/internal/auth"
+	"hearth/internal/signinways"
+	"hearth/internal/users"
+)
+
+// Sign-in people help themselves with (docs/decisions.md, 2026-12-06,
+// "Self-service sign-in"): a forgotten password reset by a mailed link
+// (internal/auth reset.go), an account created from the sign-in page
+// when the admins allow it (internal/users signup.go), accounts an
+// admin adds by address alone
+// (internal/users byemail.go), and the admins' settings for these
+// (internal/signinways). The signed-out routes answer the same for every
+// name and address.
+
+// WaysBoot is what the signed-out page offers beside the password: set
+// on that page only.
+type WaysBoot struct {
+	// Mail: mail is set up, so a code can be mailed and a forgotten
+	// password reset.
+	Mail bool `json:"mail"`
+	// Signup: anyone may create an account.
+	Signup bool `json:"signup"`
+}
+
+// waysBoot reads it from the settings each process keeps for a few
+// seconds: no statement on a signed-out page.
+func (s *Server) waysBoot(ctx context.Context) *WaysBoot {
+	w := &WaysBoot{Mail: s.auth.MailOn()}
+	if s.ways != nil && w.Mail {
+		if set, err := s.ways.Get(ctx); err == nil {
+			w.Signup = set.SignupOn()
+		} else {
+			s.log.ErrorContext(ctx, "sign-in settings not read", "err", err)
+		}
+	}
+	return w
+}
+
+// shownName is how the request's person is named in a mail: their
+// display name, else their username.
+func shownName(p *Principal) string {
+	if p.User.DisplayName != "" {
+		return p.User.DisplayName
+	}
+	return p.User.Username
+}
+
+type resetStartInput struct {
+	Body struct {
+		Login string `json:"login" maxLength:"254" doc:"Username or email"`
+	}
+}
+
+type tokenInput struct {
+	Body struct {
+		Token string `json:"token" maxLength:"64"`
+	}
+}
+
+type resetOpenOutput struct{ Body auth.ResetOpened }
+
+type resetFinishInput struct {
+	Body struct {
+		Token    string `json:"token" maxLength:"64"`
+		Password string `json:"password" maxLength:"1024"`
+	}
+}
+
+type signupInput struct {
+	Body struct {
+		Username    string `json:"username" minLength:"1" maxLength:"64"`
+		Email       string `json:"email" maxLength:"254"`
+		DisplayName string `json:"displayName,omitempty" maxLength:"128"`
+		Password    string `json:"password" maxLength:"1024"`
+	}
+}
+
+type signupOutput struct {
+	Body struct {
+		Browser string `json:"browser" doc:"Kept by the browser that asked: with it the mailed link confirms without the password"`
+	}
+}
+
+type signupConfirmInput struct {
+	Body struct {
+		Token    string `json:"token" maxLength:"64"`
+		Browser  string `json:"browser,omitempty" maxLength:"64"`
+		Password string `json:"password,omitempty" maxLength:"1024"`
+	}
+}
+
+// signupConfirmOutput: signed in (the cookies and Boot), or waiting for
+// an admin's approval.
+type signupConfirmOutput struct {
+	SetCookie []string `header:"Set-Cookie"`
+	Body      struct {
+		Waiting bool  `json:"waiting"`
+		Boot    *Boot `json:"boot,omitempty"`
+	}
+}
+
+type signinSettingsOutput struct{ Body signinways.Ways }
+
+type signinSettingsInput struct{ Body signinways.Ways }
+
+type addByEmailInput struct {
+	Body struct {
+		Emails   []string `json:"emails" maxItems:"200"`
+		GroupIDs []int64  `json:"groupIds,omitempty" maxItems:"100"`
+	}
+}
+
+type addByEmailOutput struct {
+	Body struct {
+		Results []users.Added `json:"results"`
+	}
+}
+
+type waitingSignupsOutput struct {
+	Body struct {
+		Signups []users.WaitingSignup `json:"signups"`
+	}
+}
+
+func (s *Server) registerSelfService() {
+	tags := []string{"Sign-in"}
+
+	register(s, huma.Operation{OperationID: "reset-start", Method: http.MethodPost, Path: "/auth/reset", Tags: tags,
+		Summary: "Ask for a link to reset a forgotten password", Description: "Answers the same for every name; the link is mailed to the account's address when it has one.",
+		DefaultStatus: 204}, Public,
+		func(ctx context.Context, in *resetStartInput) (*empty, error) {
+			return &empty{}, s.auth.ResetStart(ctx, clientOf(ctx), in.Body.Login)
+		})
+
+	register(s, huma.Operation{OperationID: "reset-open", Method: http.MethodPost, Path: "/auth/reset/open", Tags: tags,
+		Summary: "Whose password a reset link sets", Description: "Every link that cannot be used answers the same 404, counted as a wrong try."}, Public,
+		func(ctx context.Context, in *tokenInput) (*resetOpenOutput, error) {
+			got, err := s.auth.ResetOpen(ctx, clientOf(ctx), in.Body.Token)
+			return &resetOpenOutput{Body: got}, err
+		})
+
+	register(s, huma.Operation{OperationID: "reset-finish", Method: http.MethodPost, Path: "/auth/reset/finish", Tags: tags,
+		Summary: "Set the password with a reset link and sign in", Description: "The account's other sessions end. A second step that is not mail is still asked."}, Public,
+		func(ctx context.Context, in *resetFinishInput) (*signinOutput, error) {
+			res, err := s.auth.ResetFinish(ctx, clientOf(ctx), in.Body.Token, in.Body.Password)
+			countSignin("reset", err)
+			if err != nil {
+				return nil, err
+			}
+			return s.signedIn(ctx, res)
+		})
+
+	register(s, huma.Operation{OperationID: "signup", Method: http.MethodPost, Path: "/auth/signup", Tags: tags,
+		Summary: "Ask for an account (when the admins allow it)", Description: "The account is made by the link mailed to the address. Answers the same whether or not the address has an account."}, Public,
+		func(ctx context.Context, in *signupInput) (*signupOutput, error) {
+			if err := s.auth.MailGate(ctx, clientOf(ctx)); err != nil {
+				return nil, err
+			}
+			b := in.Body
+			browser, err := s.users.StartSignup(ctx, users.NewSignup{Username: b.Username, Email: b.Email, DisplayName: b.DisplayName, Password: b.Password},
+				s.auth.MailAllowed)
+			if err != nil {
+				return nil, err
+			}
+			out := &signupOutput{}
+			out.Body.Browser = browser
+			return out, nil
+		})
+
+	register(s, huma.Operation{OperationID: "signup-confirm", Method: http.MethodPost, Path: "/auth/signup/confirm", Tags: tags,
+		Summary: "Confirm the address of an account asked for", Description: "With the token the asking browser kept, or the password chosen (401 password_required asks for it). " +
+			"Signs in, or answers waiting where an admin approves each account."}, Public,
+		func(ctx context.Context, in *signupConfirmInput) (*signupConfirmOutput, error) {
+			var u users.User
+			var waiting bool
+			c := clientOf(ctx)
+			err := s.auth.SignupLink(ctx, c, in.Body.Token, func() (users.SignupStep, error) {
+				var step users.SignupStep
+				var err error
+				u, waiting, step, err = s.users.ConfirmSignup(ctx, users.ConfirmSignup{Token: in.Body.Token, Browser: in.Body.Browser, Password: in.Body.Password})
+				return step, err
+			})
+			if err != nil {
+				return nil, err
+			}
+			out := &signupConfirmOutput{}
+			if waiting {
+				out.Body.Waiting = true
+				return out, nil
+			}
+			res, err := s.auth.SignInInvited(ctx, c, u.ID)
+			countSignin("signup", err)
+			if err != nil {
+				return nil, err
+			}
+			signed, err := s.signedIn(ctx, res)
+			if err != nil {
+				return nil, err
+			}
+			out.SetCookie, out.Body.Boot = signed.SetCookie, &signed.Body
+			return out, nil
+		})
+
+	admin := []string{"Admin"}
+	register(s, huma.Operation{OperationID: "admin-signin-settings", Method: http.MethodGet, Path: "/admin/signin-settings", Tags: admin,
+		Summary: "Who may get in by themselves: emailed codes, creating accounts"}, Admin,
+		func(ctx context.Context, _ *empty) (*signinSettingsOutput, error) {
+			set, err := s.ways.Get(ctx)
+			return &signinSettingsOutput{Body: set}, err
+		})
+
+	register(s, huma.Operation{OperationID: "admin-signin-settings-save", Method: http.MethodPut, Path: "/admin/signin-settings", Tags: admin,
+		Summary: "Save them"}, AdminFresh,
+		func(ctx context.Context, in *signinSettingsInput) (*signinSettingsOutput, error) {
+			set, err := s.ways.Save(ctx, actor(principal(ctx)), in.Body)
+			return &signinSettingsOutput{Body: set}, err
+		})
+
+	register(s, huma.Operation{OperationID: "admin-users-by-email", Method: http.MethodPost, Path: "/admin/users/by-email", Tags: admin,
+		Summary: "Add people by address alone", Description: "Each address becomes an account with no password and is mailed the link to set one."}, AdminFresh,
+		func(ctx context.Context, in *addByEmailInput) (*addByEmailOutput, error) {
+			p := principal(ctx)
+			list, err := s.users.AddByEmail(ctx, actor(p), in.Body.Emails, in.Body.GroupIDs)
+			if err != nil {
+				return nil, err
+			}
+			for i, a := range list {
+				if a.Status != users.AddedOK {
+					continue
+				}
+				if err := s.auth.MailSetPassword(ctx, a.ID, shownName(p)); err != nil {
+					list[i].Status = users.AddedMailFailed
+				}
+			}
+			out := &addByEmailOutput{}
+			out.Body.Results = list
+			return out, nil
+		})
+
+	register(s, huma.Operation{OperationID: "admin-user-password-link", Method: http.MethodPost, Path: "/admin/users/{id}/password-link", Tags: admin,
+		Summary: "Mail someone the link to set their password", DefaultStatus: 204}, AdminFresh,
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			return &empty{}, s.auth.MailSetPassword(ctx, in.ID, shownName(principal(ctx)))
+		})
+
+	register(s, huma.Operation{OperationID: "admin-signups", Method: http.MethodGet, Path: "/admin/signups", Tags: admin,
+		Summary: "Accounts waiting for approval"}, Admin,
+		func(ctx context.Context, _ *empty) (*waitingSignupsOutput, error) {
+			list, err := s.users.WaitingSignups(ctx)
+			out := &waitingSignupsOutput{}
+			out.Body.Signups = list
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "admin-signup-approve", Method: http.MethodPost, Path: "/admin/signups/{id}/approve", Tags: admin,
+		Summary: "Approve a waiting account: it is made, and its person told by mail"}, AdminFresh,
+		func(ctx context.Context, in *idPath) (*userOutput, error) {
+			u, err := s.users.ApproveSignup(ctx, actor(principal(ctx)), in.ID)
+			return &userOutput{Body: u}, err
+		})
+
+	register(s, huma.Operation{OperationID: "admin-signup-decline", Method: http.MethodDelete, Path: "/admin/signups/{id}", Tags: admin,
+		Summary: "Decline a waiting account", DefaultStatus: 204}, AdminFresh,
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			return &empty{}, s.users.DeclineSignup(ctx, actor(principal(ctx)), in.ID)
+		})
+}

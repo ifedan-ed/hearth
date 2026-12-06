@@ -68,6 +68,39 @@ row's menu to:
 The link's secret is after `#` in the address, so it never reaches
 server or proxy logs. Hearth keeps only a hash of it.
 
+## Adding people by email
+
+Add people by email when they should have an account straight away, for
+example people moving from another server. Each address gets an account
+with no password, and an email with a link to set one.
+
+1. Go to Administration > Users and select Add by email.
+2. Type or paste the addresses, separated by commas, spaces or new
+   lines. You can add up to 200 at a time.
+3. Tick the groups they join, if any, and select Add.
+4. Check the list: Added, Has an account or Not an address is shown for
+   each address. Select Done.
+
+The username is made from the part of the address before the @. The link
+in the email works once, for 7 days. After that, the person selects
+Forgot password on the sign-in page to get a new one.
+
+> Note: Unlike an invitation, the account exists at once: you can share
+> with it and add it to groups before the person has signed in.
+
+## Approving new accounts
+
+When [Creating accounts](signin.md#letting-people-create-accounts) is
+set to Needs approval, people who confirmed their email address wait in
+Administration > Users under Waiting for approval. Every administrator
+gets a notification when someone is waiting.
+
+- Select Approve to make the account. The person gets an email and signs
+  in with the password they chose.
+- Select Decline to remove the request. No email is sent.
+
+A request that nobody answers is removed after 30 days.
+
 ## Creating an account by hand
 
 Create an account by hand when the person cannot receive mail, or for a
@@ -178,6 +211,10 @@ from a group, existing accounts and new ones alike.
 1. Next to Password, select Reset. A new random password is shown.
 2. Copy it and select Set password.
 3. Pass it on safely. The person can change it in Settings > Password.
+
+To let the person choose the password themselves, select Mail a link
+instead. Hearth sends a link to the account's email address that works
+once, for 7 days. The button is shown for members with an email address.
 
 ### Resetting two-factor authentication
 

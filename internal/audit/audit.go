@@ -81,6 +81,19 @@ const (
 	InviteResent   = "admin.invite_resent"
 	InviteRevoked  = "admin.invite_revoked"
 	InviteAccepted = "signin.invite_accepted"
+	// Self-service sign-in (docs/decisions.md, 2026-12-06): a reset link
+	// mailed to an account and the password set with one; an account
+	// asked for on the sign-in page whose address was confirmed (by the
+	// new account, or by nobody while it waits for an admin), approved or
+	// declined; accounts an admin added by address alone; the settings.
+	ResetSent             = "signin.reset_sent"
+	PasswordResetByMail   = "security.password_reset_by_mail"
+	SignupConfirmed       = "signin.signup_confirmed"
+	SignupWaiting         = "signin.signup_waiting"
+	SignupApproved        = "admin.signup_approved"
+	SignupDeclined        = "admin.signup_declined"
+	UserAddedByEmail      = "admin.user_added_by_email"
+	SigninSettingsChanged = "admin.signin_settings_changed"
 	// PolicyChanged: a security policy saved or removed, for everyone or
 	// a group, or the ways that count (details: before and after).
 	PolicyChanged = "admin.policy_changed"

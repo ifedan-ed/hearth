@@ -118,6 +118,9 @@ type Boot struct {
 	// out, its button on the sign-in page; signed in through it, the
 	// name to confirm with before security changes.
 	SSO *SSOBoot `json:"sso,omitempty"`
+	// Ways is what the signed-out page offers beside the password
+	// (selfservice.go); on that page only.
+	Ways *WaysBoot `json:"ways,omitempty"`
 	// Known is the phone app's known-device token, in the same answers
 	// only (internal/auth known.go): the app keeps it and sends it in
 	// X-Hearth-Known when it signs in again. Browsers get a cookie.
@@ -264,6 +267,9 @@ func (s *Server) BootFor(r *http.Request) Boot {
 		if n := s.sso.Name(r.Context()); n != "" {
 			b.SSO = &SSOBoot{Name: n}
 		}
+	}
+	if !b.SignedIn && b.Public == nil && b.ELink == nil {
+		b.Ways = s.waysBoot(r.Context())
 	}
 	if b.Theming == nil {
 		// Signed out, or a link's page: the instance's theming.

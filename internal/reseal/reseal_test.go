@@ -27,6 +27,9 @@ var notSealed = map[string]string{
 	"app_password_holds.held_hash":      isHash, // a random stand-in hash, put in the row while held
 	"app_password_holds.token_hash":     isHash, // the real hash, put back on release
 	"app_passwords.token_hash":          isHash,
+	"password_resets.token_hash":        isHash, // a reset link's token, hashed
+	"signups.browser_hash":              isHash, // the sign-up's browser binding, hashed
+	"signups.token_hash":                isHash, // a confirmation link's token, hashed
 	"appt_bookings.token_hash":          isHash,
 	"appt_poll_votes.token_hash":        isHash,
 	"audit_anchors.hash":                isHash,

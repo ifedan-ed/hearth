@@ -7,6 +7,8 @@ or email address and a password, with two-factor sign-in and passkeys.
 This page covers:
 
 - Hearth's own accounts: wrong passwords, sessions and emailed codes;
+- what people can do without you: emailed sign-in codes, forgotten
+  passwords and creating accounts;
 - the look of the sign-in page;
 - connecting an identity provider: OpenID Connect, Microsoft Entra ID or
   SAML 2.0;
@@ -48,6 +50,65 @@ same whether the account exists or not.
 > Note: These counts need the visitor's real address. Set
 > `TRUSTED_PROXIES` for your reverse proxy
 > ([Installing](install.md#configuring-the-reverse-proxy)).
+
+### Emailed sign-in codes
+
+A member can sign in with a six-digit code sent to their account's email
+address instead of their password (Get a code on the password page). An
+authenticator app or a passkey is still asked after the code. Guests
+always sign in this way, from Guest sign in.
+
+To switch members' codes off or on:
+
+1. Go to Administration > Sign-in.
+2. Under Accounts, set Emailed sign-in codes for members. The change is
+   saved at once.
+
+Default: on. A code is never sent to an account without an email
+address, a disabled account, or an account whose security policy allows
+only your identity provider. The sign-in page answers the same in every
+case.
+
+### Forgotten passwords
+
+Forgot password on the sign-in page sends a link to the account's email
+address. The link works once, for 30 minutes. Using it sets a new
+password and signs every other browser out of the account; app passwords
+and sync devices keep working. An authenticator app or a passkey is
+still asked afterwards.
+
+No link is sent to a guest, a disabled account, an account without an
+email address, or an account whose security policy allows only your
+identity provider. The page says "Check your mail" in every case.
+
+> Note: Emailed codes, reset links and the links below need outgoing
+> mail (`MAIL_SMTP_HOST`). Without it the sign-in page offers none of
+> them.
+
+Mail that a signed-out visitor can cause is limited: five such emails an
+hour to one account or address, and sixty requests an hour from one
+network.
+
+### Letting people create accounts
+
+By default only you create or invite accounts. To let people create
+their own from the sign-in page:
+
+1. Go to Administration > Sign-in.
+2. Under Accounts, set Creating accounts to Open or Needs approval. The
+   choice is saved at once.
+3. Optionally type the email domains allowed to create an account in
+   Allowed email domains, separated by commas, and select Save domains.
+   Empty allows any address.
+
+| Setting | What happens |
+| --- | --- |
+| Off | The sign-in page has no Create account. This is the default. |
+| Open | The account works as soon as the person opens the link sent to their address. |
+| Needs approval | After that link, the account waits until an administrator approves it. See [Approving new accounts](users.md#approving-new-accounts). |
+
+A new account is a member with no admin rights and no groups, and has
+the [default quota](users.md#setting-the-default-quota).
 
 ### How long sessions last
 

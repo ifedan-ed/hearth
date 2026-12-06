@@ -22,10 +22,12 @@ import (
 	"hearth/internal/db"
 	"hearth/internal/db/store"
 	"hearth/internal/fault"
+	hmail "hearth/internal/mail"
 	"hearth/internal/notifications"
 	"hearth/internal/orgpolicy"
 	"hearth/internal/quota"
 	"hearth/internal/searchpage"
+	"hearth/internal/signinways"
 )
 
 // Kinds of account.
@@ -132,6 +134,10 @@ type Service struct {
 	// mailer and origin send invitations (invites.go, SetMailer).
 	mailer Mailer
 	origin string
+	// ways reads the admins' sign-in settings (signup.go,
+	// SetSigninSettings); later sends a sign-up's mail after its answer.
+	ways  func(ctx context.Context) (signinways.Ways, error)
+	later hmail.Later
 	// newMember hear of a member who arrived by themselves (OnNewMember).
 	newMember []func(ctx context.Context, userID int64)
 	// profile hear of people whose name or address was written

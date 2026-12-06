@@ -62,9 +62,16 @@ const (
 	// SigninPasskey: a passkey alone, which must verify the person (PIN,
 	// fingerprint, face), so it stands for both factors.
 	SigninPasskey = "passkey"
-	// SigninEmailCode: a guest's code mailed to their address
-	// (auth/guestcode.go), the only way a guest signs in.
+	// SigninEmailCode: a code mailed to the account's address
+	// (auth/guestcode.go): the only way a guest signs in, and a member's
+	// way in without the password when the admins allow it.
 	SigninEmailCode = "email_code"
+	// A member's emailed code in place of the password (auth/guestcode.go),
+	// then the account's own second step: mail replaces the password,
+	// never an authenticator app or a passkey.
+	SigninEmailCodeTOTP       = "email_code+totp"
+	SigninEmailCodeBackupCode = "email_code+backup_code"
+	SigninEmailCodePasskey    = "email_code+passkey"
 	// SigninPasswordEmailCode: the password, then a code mailed to the
 	// account's proven address (a way a two-factor policy may count,
 	// O2). It proves the mailbox only, so SecondFactor stays false.
@@ -180,6 +187,16 @@ type Session struct {
 // provider.
 func (s *Session) ViaSSO() bool { return s.Method == SigninSSO || s.Method == SigninSSOMFA }
 
+// WithSecond names the sign-in that a pending one becomes once a second
+// step (totp, backup_code or passkey) is passed: after the password, or
+// after a member's emailed code.
+func (s *Session) WithSecond(second string) string {
+	if s != nil && s.Method == SigninEmailCode {
+		return SigninEmailCode + "+" + second
+	}
+	return SigninPassword + "+" + second
+}
+
 // SecondFactor reports whether this sign-in went past the password: a
 // TOTP code, a backup code, or a passkey (one that verified the person
 // when it stood alone). A session signed in with the password alone stays
@@ -187,7 +204,8 @@ func (s *Session) ViaSSO() bool { return s.Method == SigninSSO || s.Method == Si
 // this sign-in proved (Passwords' "Require two-factor" reads it).
 func (s *Session) SecondFactor() bool {
 	switch s.Method {
-	case SigninPasswordTOTP, SigninPasswordBackupCode, SigninPasswordPasskey, SigninPasskey, SigninSSOMFA:
+	case SigninPasswordTOTP, SigninPasswordBackupCode, SigninPasswordPasskey, SigninPasskey, SigninSSOMFA,
+		SigninEmailCodeTOTP, SigninEmailCodeBackupCode, SigninEmailCodePasskey:
 		return true
 	}
 	return false

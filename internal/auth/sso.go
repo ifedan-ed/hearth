@@ -60,6 +60,17 @@ func (s *Service) ssoRequired(ctx context.Context, q *store.Queries, row store.U
 	return s.refuseUnderSSO(ctx, row, method, eff)
 }
 
+// ssoOnly says whether the provider is this person's only way in now,
+// without refusing or recording anything: asked before a code or a reset
+// link is mailed, which such an account gets none of.
+func (s *Service) ssoOnly(ctx context.Context, q *store.Queries, row store.User) (bool, error) {
+	if row.Kind == "guest" || row.IsAdmin || s.ssoOn == nil || !s.ssoOn(ctx) {
+		return false, nil
+	}
+	eff, err := orgpolicy.For(ctx, q, row.ID)
+	return eff.SSOOnly, err
+}
+
 // SignInSSO signs in an account the provider vouched for: mfa when the
 // provider says it asked a second step and the admins trust that; sid is
 // the provider's session id. The account must be enabled; internal/sso

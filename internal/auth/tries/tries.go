@@ -84,6 +84,12 @@ const (
 	// Invite: an invitation's link (internal/users invites.go), 256
 	// random bits too, counted against the network only.
 	Invite = "invite"
+	// Reset: a password reset's link (internal/auth reset.go), and
+	// Signup: the link confirming an account somebody asked for
+	// (internal/users signup.go): 256 random bits each, counted against
+	// the network only.
+	Reset  = "reset"
+	Signup = "signup"
 	// SSO: the organisation's sign-in's round trip (its state), link
 	// ticket and the app's code (internal/sso), 256 random bits each,
 	// counted against the network only.

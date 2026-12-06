@@ -8,7 +8,7 @@
 // the throwaway Dovecot (MAIL_TEST_DOVECOT=1), any address of its own.
 // Desktop, phone and in WebKit on an iPhone.
 import { expect, request, test, type Locator, type Page, type TestInfo } from '@playwright/test'
-import { isPhone, makeUser, nav, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { fillSignIn, isPhone, makeUser, nav, password, shot, signedIn, signIn, unique, watchPolicy } from './helpers'
 import { connectDovecot, message, openMail, row, smtpDeliver } from './mail'
 
 /** A screenshot (helpers' shot), attached to the report too, so a run elsewhere brings it back. */
@@ -82,9 +82,7 @@ test('the browser hands a complex link to a signed-out tab: sign in, then the wh
   await page.goto('/mail/compose?uri=' + encodeURIComponent(link))
   await expect(page.getByLabel('Username or email')).toBeVisible()
   await snap(page, info, 'mailto-signin')
-  await page.getByLabel('Username or email').fill(who)
-  await page.getByLabel('Password', { exact: true }).fill(password)
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await fillSignIn(page, who, password)
 
   const compose = page.getByRole('dialog', { name: 'New message' })
   await expect(compose).toBeVisible({ timeout: 30_000 })
