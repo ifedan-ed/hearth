@@ -79,7 +79,7 @@ const open = async (page: Page, name: string) => {
   return v
 }
 
-for (let n = 1; n <= 6; n++) test(`the picture viewer ${n}`, async ({ page, baseURL }, info) => {
+for (let n = 1; n <= 20; n++) test(`the picture viewer ${n}`, async ({ page, baseURL }, info) => {
   test.setTimeout(180_000)
   page.on('console', (m) => { if (m.text().startsWith('PVPROBE')) console.log(m.text()) })
   await page.goto('/')
@@ -106,7 +106,7 @@ for (let n = 1; n <= 6; n++) test(`the picture viewer ${n}`, async ({ page, base
     const im = st.querySelector('img.pic') as HTMLImageElement
     return { ratio: Math.max(b.width / a.width, b.height / a.height), style: im.style.cssText, natural: im.naturalWidth, stage: [a.width, a.height], img: [b.width, b.height] }
   })
-  expect(fits.ratio).toBeGreaterThan(0.95)
+  expect(fits.ratio, JSON.stringify(fits)).toBeGreaterThan(0.95)
   // Safari can fire the thumbnail's load after the copy replaced it, with
   // the element still at the thumbnail's 256 x 192: replayed here in every
   // engine, the picture stays fitted (it was drawn at 256 px before).

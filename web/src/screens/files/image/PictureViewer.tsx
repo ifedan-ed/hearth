@@ -148,7 +148,7 @@ function Stage({ item, pictures, turn, onZoomed, onSwipe, ref }: {
       const d = drag.current
       // Drawn at its fitted size, centred; zoom and pan are a transform.
       const f = fitted(pic.current, stageSize())
-      console.log('PVPROBE apply', pic.current.w, pic.current.h, f.w, performance.now().toFixed(0))
+      console.log('PVPROBE apply', pic.current.w, pic.current.h, f.w, JSON.stringify(stageSize()), performance.now().toFixed(0))
       el.style.width = `${f.w}px`
       el.style.height = `${f.h}px`
       el.style.transform = `translate(-50%, -50%) translate(${v.x + d.x}px, ${v.y + d.y}px) rotate(${turn * 90}deg) scale(${v.scale})`
