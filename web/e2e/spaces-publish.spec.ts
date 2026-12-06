@@ -46,9 +46,10 @@ async function visitor(browser: Browser, info: TestInfo, baseURL: string) {
 
 // checkAddresses: every link and picture on the public page is the
 // link's own (or the web's, or mail), and each of the link's own opens
-// for the visitor: no 401, 403 or 404, no way to a sign-in.
+// for the visitor: no 401, 403 or 404. The one way out is Sign in
+// (signInLeads checks where it goes).
 async function checkAddresses(page: Page, ctx: BrowserContext, base: string) {
-  const urls = await page.locator('a[href], img[src], form[action]').evaluateAll((els) => els.map((e) =>
+  const urls = await page.locator('a[href]:not([rel="nofollow"]), img[src], form[action]').evaluateAll((els) => els.map((e) =>
     e.getAttribute('href') ?? e.getAttribute('src') ?? e.getAttribute('action') ?? ''))
   expect(urls.length).toBeGreaterThan(3)
   for (const u of urls) {
@@ -60,6 +61,26 @@ async function checkAddresses(page: Page, ctx: BrowserContext, base: string) {
   for (const img of await page.locator('main img').all()) {
     await img.scrollIntoViewIfNeeded()
     await expect.poll(() => img.evaluate((e) => (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth > 0)).toBe(true)
+  }
+}
+
+// signInLeads: Sign in, the one link out of the public pages, is a quiet
+// text button beside the search on a computer and a row at the drawer's
+// foot on a phone, and leads to the same place in the space itself.
+async function signInLeads(page: Page, to: string) {
+  const links = page.getByRole('link', { name: 'Sign in', exact: true })
+  const out = page.locator('a[rel="nofollow"]')
+  await expect(out).toHaveCount(2)
+  for (const a of await out.all()) {
+    await expect(a).toHaveText('Sign in')
+    await expect(a).toHaveAttribute('href', to)
+  }
+  if (page.viewportSize()!.width > 720) {
+    await expect(links).toHaveCount(1)
+    await expect(page.locator('.space-head-row').getByRole('link', { name: 'Sign in' })).toBeVisible()
+  } else {
+    // The header's one row keeps its room for the name.
+    await expect(page.locator('.space-head-row').getByText('Sign in')).toBeHidden()
   }
 }
 
@@ -262,7 +283,7 @@ test('a published space looks like the space: the same frame, navigation and scr
   await pub.goto(base)
   await expect(pub.locator('.news-card img').first()).toBeVisible()
   await navShown(pub)
-  const rows = (p: Page) => p.locator('.app-navigation').locator('.nav-caption, .nav-item').evaluateAll((els) => els.map((e) => (e.matches('.nav-caption') ? '# ' : '') + e.textContent!.trim()))
+  const rows = (p: Page) => p.locator('.app-navigation-list').locator('.nav-caption, .nav-item').evaluateAll((els) => els.map((e) => (e.matches('.nav-caption') ? '# ' : '') + e.textContent!.trim()))
   const want = ['Home', '# Files', 'Public', '# Pages', 'Pages', 'News', 'Wiki', '# Tables', 'Events', 'To do']
   expect(await rows(pub)).toEqual(want)
   // The space's own rows hold the public ones in the same order (the
@@ -270,13 +291,14 @@ test('a published space looks like the space: the same frame, navigation and scr
   const there = (await rows(page)).map((r) => (r === 'Documents' ? 'Public' : r))
   expect(there.filter((r) => want.includes(r) && r !== 'Members')).toEqual(want)
   for (const name of ['Forms', 'Members', 'Links', 'Contents', 'Settings', 'All spaces']) await expect(pub.locator('.app-navigation').getByText(name, { exact: true })).toHaveCount(0)
-  await expect(pub.locator('.app-navigation .nav-item svg.icon')).toHaveCount(7)
+  await expect(pub.locator('.app-navigation-list .nav-item svg.icon')).toHaveCount(7)
   await expect(pub.locator('.app-navigation .nav-item.active')).toHaveText('Home')
   // Nothing a visitor cannot use: no button at all, no Hearth bar, no
   // comments, no sign-in.
   await expect(pub.locator('button')).toHaveCount(0)
   await expect(pub.locator('script')).toHaveCount(0)
-  for (const text of ['Hearth', 'Sign in', 'Edit', 'Comments']) await expect(pub.getByText(text, { exact: true })).toHaveCount(0)
+  for (const text of ['Hearth', 'Edit', 'Comments']) await expect(pub.getByText(text, { exact: true })).toHaveCount(0)
+  await signInLeads(pub, real)
   await expect(pub.locator('.space-sub')).toHaveText(await page.locator('.space-sub').textContent() as string)
   // The same design: the computed styles of the frame's parts are the
   // app's, light and dark (the visitor's system decides).
@@ -304,6 +326,8 @@ test('a published space looks like the space: the same frame, navigation and scr
     await expect(realNav).toBeVisible()
     await expect.poll(async () => (await realNav.boundingBox())!.x).toBe(0)
     expect((await realNav.boundingBox())!.width).toBe(box.width)
+    // Sign in is the drawer's last row on a phone.
+    await expect(pubNav.locator('.app-navigation-footer').getByRole('link', { name: 'Sign in' })).toBeVisible()
     await pair(browser, info, 'space-pair-07-drawer', page, pub)
     await pub.locator('.app-navigation-scrim').click({ position: { x: pub.viewportSize()!.width - 10, y: 300 } })
     await expect(pubNav).toBeHidden()
@@ -332,6 +356,7 @@ test('a published space looks like the space: the same frame, navigation and scr
   await expect(pub.locator('.pg-state')).toHaveText(/^News\d{1,2} \w+ \d{4}$/)
   await expect(pub.locator('.pg-blk.span-2 .md')).toContainText('two of the four new beds')
   await expect(pub.locator('.pg-blk.span-1 figure.blk-image img')).toBeVisible()
+  await signInLeads(pub, `${real}/pages/${news.id}`)
   await page.goto(`${real}/pages/${news.id}`)
   await expect(page.locator('.pg-blk.span-1 figure.blk-image img')).toBeVisible()
   if (!phone(pub)) {
@@ -371,6 +396,7 @@ test('a published space looks like the space: the same frame, navigation and scr
   await expect(pub.locator('.md').getByRole('link', { name: 'Watering rota' })).toHaveAttribute('href', `${base}/${members.slug}`)
   await expect(pub.locator('.nav-item.active')).toHaveText('Wiki')
   await expect(pub.getByPlaceholder('Find a page')).toHaveCount(0)
+  await signInLeads(pub, `${real}/wiki/${works.id}`)
   await page.goto(`${real}/wiki/${works.id}`)
   await expect(page.locator('.wiki-head h3')).toHaveText(/How the garden works/)
   const wikiLooks = async (p: Page) => p.evaluate(() => ['.wiki-tree', '.wiki-row.active', '.wiki-row.active a', '.wiki-head h3', '.wiki-page', '.wiki-layout'].map((sel) => {
@@ -415,6 +441,21 @@ test('a published space looks like the space: the same frame, navigation and scr
   await expect(pub.locator('.space-hit').filter({ hasText: 'How the garden works' }).locator('.hit-where')).toHaveText('Wiki')
   await shot(pub, info, 'space-publish-07-public-search')
   await checkAddresses(pub, ctx, base)
+
+  // Sign in from a table: the app asks who one is at the table's own
+  // address in the space, and stays there once signed in.
+  await pub.goto(`${base}/-/tables/${c.lists['To do']}`)
+  await signInLeads(pub, `${real}/lists/${c.lists['To do']}`)
+  await shot(pub, info, 'space-publish-08-public-sign-in')
+  await openNav(pub)
+  await pub.getByRole('link', { name: 'Sign in', exact: true }).click()
+  await expect(pub).toHaveURL(`${real}/lists/${c.lists['To do']}`)
+  await pub.getByLabel('Username or email').fill(c.owner)
+  await pub.getByLabel('Password', { exact: true }).fill(password)
+  await pub.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(pub.getByRole('heading', { name: 'To do', level: 2 })).toBeVisible()
+  await expect(pub).toHaveURL(`${real}/lists/${c.lists['To do']}`)
+  await expect(pub.getByRole('button', { name: 'List settings' })).toBeVisible()
 
   // Not included means not there: a table the home does not show, and
   // every address the navigation does not offer.

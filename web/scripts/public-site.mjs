@@ -43,10 +43,10 @@ const sheets = [
 // the part of the app they come from.
 const classes = new Set([
   // The frame and its navigation (ui/layout.tsx).
-  'app-frame', 'no-nav', 'space-frame', 'app-navigation', 'app-navigation-top', 'app-navigation-list', 'app-navigation-scrim', 'app-content',
+  'app-frame', 'no-nav', 'space-frame', 'app-navigation', 'app-navigation-top', 'app-navigation-list', 'app-navigation-footer', 'app-navigation-scrim', 'app-content',
   'nav-row', 'nav-item', 'active', 'nav-item-name', 'nav-caption', 'nav-toggle',
   // Shared pieces (ui/ui.tsx, ui/icons.tsx).
-  'icon-btn', 'icon', 'muted', 'sr-only', 'badge', 'badge-accent', 'empty', 'row', 'btn', 'btn-primary', 'field',
+  'icon-btn', 'icon', 'muted', 'sr-only', 'badge', 'badge-accent', 'empty', 'row', 'btn', 'btn-primary', 'btn-ghost', 'hide-phone', 'only-phone', 'field',
   // The space's header and screens (screens/spaces).
   'space-nav-title', 'space-logo', 'big', 'space-header', 'space-head-row', 'space-head-text', 'space-title', 'space-sub', 'space-search', 'in-page',
   'space-search-btn', 'space-page', 'wide', 'space-page-head', 'quiet', 'bare', 'space-table', 'space-table-wrap', 'num', 'space-overview',
@@ -66,7 +66,7 @@ const classes = new Set([
 const allowed = (c) => classes.has(c) || c === 'md' || c.startsWith('md-')
 
 // The icons the public pages draw, by the app's names.
-const icons = ['home', 'library', 'pageEdit', 'news', 'wiki', 'table', 'panel', 'search', 'folder', 'file', 'link', 'spaces', 'chevron']
+const icons = ['home', 'library', 'pageEdit', 'news', 'wiki', 'table', 'panel', 'search', 'folder', 'file', 'link', 'spaces', 'chevron', 'account']
 
 // nodes parses a stylesheet into rules and the at-rules that hold rules.
 function nodes(text) {

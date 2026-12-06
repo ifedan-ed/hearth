@@ -25,6 +25,14 @@ body { padding-top: var(--bar); }
   .nav-check:not(:checked) ~ .app-frame .app-navigation-scrim { display: none; }
 }
 
+/* Sign in's row at the drawer's foot is a phone's only (beside the
+   search otherwise): the app's .only-phone, said again for a part that
+   sets its own display. */
+.app-navigation-footer.only-phone { display: none; }
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .app-navigation-footer.only-phone { display: flex; }
+}
+
 /* Links where the app has buttons: a folder's crumbs, a file's name. */
 .lib-crumbs a { color: var(--text); padding: 4px 8px; border-radius: var(--radius-sm); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-crumbs a:hover { background: var(--surface-2); }

@@ -242,8 +242,13 @@ menu, header and pages, and without anything a reader cannot use.
 
 On a phone, the side menu opens from the button beside the space's name,
 and search from the magnifier. The pages follow the reader's light or
-dark setting. Every link stays on the public pages; a reader never meets
-a sign-in, an Edit button or a comment box.
+dark setting. A reader never meets an Edit button or a comment box.
+
+Every link stays on the public pages, except Sign in. On a whole
+space's link, Sign in is beside the search (on a phone, at the foot of
+the side menu). It opens the same page, news post, wiki page, folder or
+table in the space itself, after signing in. A wiki's or a page's link
+has no Sign in.
 
 The link shows only published pages. Drafts, templates, pages in the
 trash and pages with permissions of their own are never shown, and

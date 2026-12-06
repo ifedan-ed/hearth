@@ -12,7 +12,11 @@
 
 {{/* The frame (AppFrame, SpaceNav, SpaceHeader). The navigation's toggle
      is a checkbox and its labels, as there is no script: checked closes
-     it on a computer and opens it over the page on a phone (site.css). */}}
+     it on a computer and opens it over the page on a phone (site.css).
+     Sign in (a space's link only) is the one address that leaves the
+     link: the same place in the space itself, where the app asks who
+     one is. Beside the search on a computer, at the drawer's foot on a
+     phone, where the header's one row has no room for it. */}}
 {{define "frame"}}{{template "head" .}}
 {{if .Nav}}<input type="checkbox" id="nav" class="nav-check sr-only" aria-label="Navigation" autocomplete="off">{{end}}
 <div class="app-frame space-frame{{if not .Nav}} no-nav{{end}}">
@@ -21,6 +25,7 @@
 <div class="app-navigation-list">{{range .Nav}}{{if .Caption}}<h3 class="nav-caption"><span>{{.Caption}}</span></h3>{{end}}
 {{range .Rows}}<div class="nav-row"><a href="{{.Href}}" class="nav-item{{if .Active}} active{{end}}"{{if .Active}} aria-current="page"{{end}}>{{icon .Icon 20}}<span class="nav-item-name">{{.Name}}</span></a></div>
 {{end}}{{end}}</div>
+{{if .SignIn}}<div class="app-navigation-footer only-phone"><div class="nav-row"><a href="{{.SignIn}}" class="nav-item" rel="nofollow">{{icon "account" 20}}<span class="nav-item-name">Sign in</span></a></div></div>{{end}}
 </nav>
 <label class="app-navigation-scrim" for="nav" aria-hidden="true"></label>{{end}}
 <main class="app-content" id="main">
@@ -29,6 +34,7 @@
 <span class="space-logo big" aria-hidden="true">{{.Logo}}</span>
 <div class="space-head-text"><h1 class="space-title"><a href="{{.Base}}">{{.Name}}</a></h1>{{if .Sub}}<span class="muted space-sub">{{.Sub}}</span>{{end}}</div>
 <form class="space-search" role="search" action="{{.Base}}" method="get">{{icon "search" 18}}<input name="q" aria-label="Search {{.Name}}" placeholder="Search this space" maxlength="200" enterkeyhint="search" value="{{.Query}}"></form>
+{{if .SignIn}}<a href="{{.SignIn}}" class="btn btn-ghost hide-phone" rel="nofollow">Sign in</a>{{end}}
 <a href="{{.Base}}?q=" class="icon-btn space-search-btn" aria-label="Search this space" title="Search this space">{{icon "search" 20}}</a>
 </div></header>{{end}}
 

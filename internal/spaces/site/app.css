@@ -28,6 +28,8 @@ svg.icon { flex: none; }
 .btn[aria-busy='true'] { cursor: progress; }
 .btn-primary { background: var(--accent); border-color: transparent; color: var(--accent-text); }
 .btn-primary:hover { background: var(--accent-hover); border-color: transparent; }
+.btn-ghost { background: transparent; border-color: transparent; color: var(--text); font-weight: 400; }
+.btn-ghost:hover { background: var(--surface-2); border-color: transparent; }
 .btn.wide { width: 100%; }
 .icon-btn { display: inline-grid; place-items: center; width: var(--click); height: var(--click); flex: none; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); cursor: pointer; }
 .icon-btn:hover { background: var(--surface-2); }
@@ -47,11 +49,13 @@ select { width: auto; padding-right: 28px; }
 .choice input { accent-color: var(--accent); width: 16px; height: 16px; }
 .badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--radius-pill); font-size: var(--font-size-200); font-weight: 500; background: var(--surface-3); color: var(--text); white-space: nowrap; }
 .badge-accent { background: var(--accent-soft); color: var(--accent-soft-text); }
+.only-phone { display: none; }
 .app-frame { display: flex; margin: 0 var(--frame-gap) var(--frame-gap); min-height: var(--frame-h); border-radius: var(--radius-lg); overflow: clip; position: relative; background: var(--surface); box-shadow: 0 0 0 1px var(--border-dark); }
 .app-navigation { flex: none; width: var(--nav-w); position: sticky; top: var(--bar); height: var(--frame-h); display: flex; flex-direction: column; background: var(--surface); border-right: 1px solid var(--border); z-index: 10; }
 .app-navigation-scrim { display: none; }
 .app-navigation-top { padding: 8px 8px 0; display: flex; flex-direction: column; gap: 8px; }
 .app-navigation-list { flex: 1; min-height: 0; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.app-navigation-footer { padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 2px; }
 .nav-row { position: relative; display: flex; align-items: center; }
 .nav-item { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: var(--click); padding: 0 8px 0 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; position: relative; }
 .nav-item:hover { background: var(--surface-2); }
@@ -79,6 +83,8 @@ select { width: auto; padding-right: 28px; }
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
   :root { --frame-gap: 0px; }
   .app-frame { border-radius: 0; margin: 0; }
+  .only-phone { display: inline-flex; }
+  .hide-phone { display: none; }
 }
 @media (pointer: coarse) {
   :root { --click: 44px; }
@@ -98,7 +104,7 @@ select { width: auto; padding-right: 28px; }
   html { -webkit-tap-highlight-color: color-mix(in srgb, var(--accent) 18%, transparent); }
   .btn:active { background: var(--accent-soft-hover); }
   .btn-primary:active { background: var(--accent-hover); }
-  .icon-btn:active, .nav-item:active { background: var(--surface-3); }
+  .icon-btn:active, .btn-ghost:active, .nav-item:active { background: var(--surface-3); }
   .nav-caption .icon-btn { width: 44px; height: 44px; }
   .field input, select { min-height: 44px; }
   .check-row, .choice label { min-height: 44px; }

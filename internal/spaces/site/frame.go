@@ -16,7 +16,8 @@ import (
 // and Tables with what the link includes, and the header with the mark,
 // the name, the kind and the search. Nothing a visitor cannot use is in
 // it: no Forms, Members, Links, Contents, Settings or All spaces, and no
-// row for a part the link leaves out.
+// row for a part the link leaves out. Sign in (signIn) leads members to
+// the same place in the space itself.
 //
 // A wiki's or a page's link has no navigation: its pages are the wiki's
 // tree beside the page.
@@ -65,6 +66,7 @@ func (s *Site) frame(p *spaces.Publication, at string) view {
 		return v
 	}
 	v.Name, v.Logo, v.Sub = p.SpaceTitle, initial(p.SpaceTitle), "Space"
+	v.signIn(p, "")
 	if p.SpaceKind == "team" {
 		v.Sub = "Team space"
 	}
@@ -87,6 +89,15 @@ func (s *Site) frame(p *spaces.Publication, at string) view {
 		v.Nav = append(v.Nav, g)
 	}
 	return v
+}
+
+// signIn points Sign in at a place in the space itself (rest: the
+// app's path under the space, "" for its home): the app asks who one is
+// there and stays at that address. A space's link only.
+func (v *view) signIn(p *spaces.Publication, rest string) {
+	if p.Kind == publink.KindSpace {
+		v.SignIn = "/spaces/" + p.SpaceSlug + rest
+	}
 }
 
 // initial is a name's first letter, the space's mark.
@@ -178,6 +189,7 @@ func (s *Site) wiki(w http.ResponseWriter, r *http.Request, p *spaces.Publicatio
 		}
 	}
 	v := s.frame(p, "wiki")
+	v.signIn(p, "/wiki")
 	v.Title, v.Heading = "Wiki", "Wiki"
 	s.render(w, http.StatusOK, "wiki", v)
 }
@@ -186,6 +198,7 @@ func (s *Site) wiki(w http.ResponseWriter, r *http.Request, p *spaces.Publicatio
 // each was published.
 func (s *Site) pages(w http.ResponseWriter, p *spaces.Publication) {
 	v := s.frame(p, "page")
+	v.signIn(p, "/pages")
 	v.Title, v.Heading = "Pages", "Pages"
 	for _, x := range p.Pages {
 		if x.Kind != "page" {
@@ -206,6 +219,7 @@ func (s *Site) pages(w http.ResponseWriter, p *spaces.Publication) {
 // news lists a space's news posts as cards, newest first.
 func (s *Site) news(w http.ResponseWriter, r *http.Request, p *spaces.Publication) {
 	v := s.frame(p, "news")
+	v.signIn(p, "/news")
 	v.Title, v.Heading = "News", "News"
 	news, err := s.spaces.PublicNews(r.Context(), p, 50)
 	if err != nil {
@@ -237,6 +251,7 @@ func (s *Site) serveTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := s.frame(p, "table:"+strconv.FormatInt(id, 10))
+	v.signIn(p, "/lists/"+strconv.FormatInt(id, 10))
 	v.Title, v.Heading, v.Description, v.Table = t.Title, t.Title, t.Description, &t
 	s.render(w, http.StatusOK, "table", v)
 }

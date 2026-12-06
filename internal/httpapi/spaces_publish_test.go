@@ -157,7 +157,7 @@ func TestSpacePublishToWeb(t *testing.T) {
 	// A wiki's link is the wiki alone: its tree beside the page, no
 	// space navigation, and none of a space's lists.
 	_, body, _ = anon.get(wikiPath)
-	if !strings.Contains(body, `class="wiki-tree"`) || strings.Contains(body, `class="app-navigation"`) {
+	if !strings.Contains(body, `class="wiki-tree"`) || strings.Contains(body, `class="app-navigation"`) || strings.Contains(body, "Sign in") || strings.Contains(body, `"/spaces/`) {
 		t.Errorf("wiki link's front: %s", body)
 	}
 	if s, _, _ := anon.get(wikiPath + "/-/wiki"); s != 200 {

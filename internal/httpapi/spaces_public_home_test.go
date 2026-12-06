@@ -20,6 +20,7 @@ func TestSpacePublicHome(t *testing.T) {
 	w := newSpaceWorld(t)
 	r := must(t, w.owner.do("POST", "/api/v1/spaces", map[string]any{"title": "Garden club", "template": "club"}), 201)
 	space := num(t, r.body, "id")
+	slug := r.body["slug"].(string)
 	b := fmt.Sprintf("/api/v1/spaces/%d", space)
 	c := must(t, w.owner.do("GET", b+"/contents", nil), 200)
 	lists := map[string]int64{}
@@ -71,6 +72,8 @@ func TestSpacePublicHome(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("home: %d %s", status, body)
 	}
+	// Sign in is the one address that leaves the link: the space itself.
+	body = signInAt(t, body, "/spaces/"+slug)
 	if !strings.Contains(body, "Two new raised beds") || !strings.Contains(body, "teaserword") ||
 		!strings.Contains(body, `src="`+path+"/"+newsSlug+`/img/pic"`) {
 		t.Errorf("home lacks the news card with its picture: %s", body)
@@ -169,7 +172,8 @@ func TestSpacePublicHome(t *testing.T) {
 	if s != 200 || dl != "minutes body" || !strings.HasPrefix(h.Get("Content-Disposition"), "attachment") || !strings.Contains(h.Get("Content-Security-Policy"), "sandbox") {
 		t.Errorf("download: %d %q %v", s, dl, h)
 	}
-	if s, got, _ := anon.get(fmt.Sprintf("%s/-/files/%d/Public/", path, lib)); s != 200 || !strings.Contains(got, "minutes-march.txt") || strings.Contains(got, "budget-draft") {
+	if s, got, _ := anon.get(fmt.Sprintf("%s/-/files/%d/Public/", path, lib)); s != 200 || !strings.Contains(got, "minutes-march.txt") || strings.Contains(got, "budget-draft") ||
+		!strings.Contains(got, fmt.Sprintf(`href="/spaces/%s/libraries/%d?path=%%2FPublic"`, slug, lib)) {
 		t.Errorf("folder page: %d %s", s, got)
 	}
 	for _, p := range []string{
@@ -207,7 +211,7 @@ func TestSpacePublicHome(t *testing.T) {
 	if !strings.Contains(body, `class="space-header"`) || !strings.Contains(body, `role="search"`) {
 		t.Errorf("no space header with its search: %s", body)
 	}
-	for _, not := range []string{"Sign in", "Add a comment", ">Edit<", "Version "} {
+	for _, not := range []string{"Add a comment", ">Edit<", "Version "} {
 		if strings.Contains(body, not) {
 			t.Errorf("the public home shows %q", not)
 		}
@@ -241,6 +245,7 @@ func TestSpacePublicHome(t *testing.T) {
 		t.Errorf("wiki: %d %s", s, html)
 	}
 	s, html, _ = anon.get(fmt.Sprintf("%s/-/tables/%d", path, lists["To do"]))
+	html = signInAt(t, html, fmt.Sprintf("/spaces/%s/lists/%d", slug, lists["To do"]))
 	if s != 200 || !strings.Contains(html, "Buy compost") || !strings.Contains(html, "1 Mar 2030") || strings.Contains(html, "Board pay review") ||
 		strings.Contains(html, "Assigned to") || !strings.Contains(html, `class="nav-item active" aria-current="page"`) {
 		t.Errorf("table: %d %s", s, html)
@@ -248,6 +253,7 @@ func TestSpacePublicHome(t *testing.T) {
 	checkAddresses(t, anon, path, html)
 	// The news post reads as the space's: its date, never who wrote it.
 	s, html, _ = anon.get(path + "/" + newsSlug)
+	html = signInAt(t, html, fmt.Sprintf("/spaces/%s/pages/%d", slug, num(t, np.body, "id")))
 	if s != 200 || !strings.Contains(html, `class="pg-grid"`) || !strings.Contains(html, ">News</span>") || strings.Contains(html, "Olive") {
 		t.Errorf("news post: %d %s", s, html)
 	}
@@ -295,6 +301,27 @@ func part(s, start, end string) string {
 	return s[i : i+j]
 }
 
+// signInRE is a public page's Sign in link: beside the search, and at
+// the foot of the phone's drawer.
+var signInRE = regexp.MustCompile(`<a href="([^"]*)" class="[^"]*" rel="nofollow">(?:<svg.*?</svg>)?(?:<span class="nav-item-name">)?Sign in`)
+
+// signInAt checks that a public page's Sign in links (two: the header's
+// and the drawer's) lead to want, and returns the page without them:
+// they are the only addresses on it that leave the link.
+func signInAt(t *testing.T, body, want string) string {
+	t.Helper()
+	found := signInRE.FindAllStringSubmatch(body, -1)
+	if len(found) != 2 {
+		t.Errorf("%d Sign in links, want 2", len(found))
+	}
+	for _, m := range found {
+		if got := strings.ReplaceAll(m[1], "&amp;", "&"); got != want {
+			t.Errorf("Sign in leads to %q, want %q", got, want)
+		}
+	}
+	return signInRE.ReplaceAllString(body, "<a>Sign in")
+}
+
 var addrRE = regexp.MustCompile(`(?:href|src|action)="([^"]*)"`)
 
 // checkAddresses fails for any address on a public page that is not the
@@ -302,6 +329,7 @@ var addrRE = regexp.MustCompile(`(?:href|src|action)="([^"]*)"`)
 // does not open for a visitor.
 func checkAddresses(t *testing.T, v *visitor, base, body string) {
 	t.Helper()
+	body = signInRE.ReplaceAllString(body, "<a>Sign in")
 	for _, m := range addrRE.FindAllStringSubmatch(body, -1) {
 		a := strings.ReplaceAll(m[1], "&amp;", "&")
 		switch {

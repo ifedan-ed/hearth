@@ -37,8 +37,10 @@
 //	GET  /p/s/<token>/-/site.<hash>.css         the stylesheet, kept by the browser
 //	POST /p/s/<token>                 the password, remembered by a cookie
 //
-// Every address on a page is one of the link's own (links.go), and what
-// the link does not include answers as a link that does not work.
+// Every address on a page is one of the link's own (links.go), but one:
+// Sign in on a space's link, which leads to the same place in the space
+// itself. What the link does not include answers as a link that does
+// not work.
 package site
 
 import (
@@ -185,6 +187,9 @@ type view struct {
 	// navigation (none for a wiki's or a page's link).
 	Name, Logo, Sub string
 	Nav             []navGroup
+	// SignIn is where Sign in leads: the same place in the space itself
+	// ("" on a wiki's or a page's link, which name no space).
+	SignIn string
 	// A screen's head. Quiet: the title for screen readers only (the
 	// space's home, whose name the header says).
 	Heading, Icon, Badge, Meta string
@@ -350,6 +355,13 @@ func (s *Site) page(w http.ResponseWriter, r *http.Request, p *spaces.Publicatio
 		v.Meta = c.Page.PublishedAt.Format("2 January 2006")
 	}
 	v.Blocks = s.blocks(r.Context(), p, c)
+	switch {
+	case at == "home":
+	case c.Page.Kind == "wiki":
+		v.signIn(p, "/wiki/"+strconv.FormatInt(id, 10))
+	default:
+		v.signIn(p, "/pages/"+strconv.FormatInt(id, 10))
+	}
 	if c.Page.Kind == "wiki" {
 		v.Icon = c.Page.Icon
 		v.Tree = tree(s.wikiItems(p, id))

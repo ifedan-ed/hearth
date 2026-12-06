@@ -228,6 +228,12 @@ func (s *Site) folder(w http.ResponseWriter, r *http.Request, p *spaces.Publicat
 		return
 	}
 	v := s.frame(p, "files")
+	// The same folder in the library (the app's ?path=).
+	rest := "/libraries/" + strconv.FormatInt(f.LibraryID, 10)
+	if d.Path != "/" {
+		rest += "?path=" + url.QueryEscape(d.Path)
+	}
+	v.signIn(p, rest)
 	v.Title, v.Heading = f.Title, f.Title
 	if d.Path != f.Path {
 		// Below the shared folder: the way back up, as the library's
