@@ -106,13 +106,18 @@ export function AddressField({ domain, value, onChange }: { domain: string; valu
 }
 
 /**
- * The badge for a mailbox Hearth itself relies on, or for one on the
- * members' domain that is no Hearth person's (notLinked).
+ * The badge for a mailbox Hearth itself relies on (a member's carries
+ * the person's name), or for one that has no Hearth account (notLinked).
  */
 export function HearthBadge({ use, notLinked }: { use: Mailbox['hearth']; notLinked?: boolean }) {
-  if (!use) return notLinked ? <Badge>Not linked</Badge> : null
+  if (!use) return notLinked ? <Badge>No Hearth account</Badge> : null
   if (use.kind === 'kept') return <Badge tone="warn">Kept</Badge>
-  return <Badge tone="accent">{use.kind === 'key' ? 'Hearth' : 'Member'}</Badge>
+  return <Badge tone="accent">{use.kind === 'key' ? 'Hearth' : use.person || 'Member'}</Badge>
+}
+
+/** How many of these mailboxes have no Hearth account, as the sentence above the list says it. */
+export function unownedSentence(n: number) {
+  return n === 1 ? '1 mailbox on the mail server has no Hearth account' : `${n} mailboxes on the mail server have no Hearth account`
 }
 
 /** The aliases' addresses, for an editor. */

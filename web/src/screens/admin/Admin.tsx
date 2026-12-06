@@ -126,7 +126,7 @@ function CreateUser({ open, groups, onClose, onCreated }: { open: boolean; group
           <Field label="Display name" maxLength={128} value={f.displayName} onChange={(e) => setF((x) => ({ ...x, displayName: e.target.value }))} />
           <Field label="Email" type="email" maxLength={254} value={f.email} onChange={(e) => setF((x) => ({ ...x, email: e.target.value }))} />
           <div className="field-row">
-            <Field label="Password" className="grow" required minLength={8} value={f.password} onChange={(e) => setF((x) => ({ ...x, password: e.target.value }))} autoComplete="off" spellCheck={false} />
+            <Field label="Password" className="grow" required minLength={10} value={f.password} onChange={(e) => setF((x) => ({ ...x, password: e.target.value }))} autoComplete="off" spellCheck={false} />
             <IconButton icon="key" label="New password" type="button" onClick={() => setF((x) => ({ ...x, password: randomPassword() }))} />
           </div>
           <fieldset className="choice">

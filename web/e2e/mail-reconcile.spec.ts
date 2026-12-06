@@ -2,8 +2,8 @@
 // mailprov reconcile.go) on Administration, Mailboxes, against the
 // throwaway mail server (scripts/mail-server.sh) with its admin's API
 // key: mailboxes for one group's members, a mailbox from before linked
-// by its address, the last check's report, one that is nobody's marked
-// Not linked, and a member's own page: quota, alias, and the rename
+// by its address, the last check's report, one that is nobody's said to
+// have no Hearth account, and a member's own page: quota, alias, and the rename
 // offered after their name changed (the old address stays an alias).
 // The settings are the server's own and are put back; the test's domain
 // and people are removed at the end, also when a step fails.
@@ -81,7 +81,7 @@ test("mailboxes follow Hearth's people: made, linked, checked, renamed", async (
     await expect.poll(async () => (await mailboxes(admin, dom.id)).filter((m) => m.hearth?.kind === 'member').length, { timeout: 60_000 }).toBe(2)
     await page.reload()
     await expect(check.getByText('When')).toBeVisible()
-    await expect(check.locator('dt', { hasText: 'Not linked' })).toBeVisible()
+    await expect(check.getByText(/on the mail server ha(s|ve) no Hearth account/)).toBeVisible()
     // The mailbox linked is named with its person.
     await expect(check.locator('dd', { hasText: `lin@${dom.name} · Lin Park` })).toBeVisible()
     await settled(page)
@@ -96,8 +96,8 @@ test("mailboxes follow Hearth's people: made, linked, checked, renamed", async (
     await tab(page, 'Mailboxes')
     await page.getByLabel('Domain').selectOption({ label: dom.name })
     const row = (address: string) => page.getByRole('listitem').filter({ hasText: address })
-    await expect(row(`rita.stone@${dom.name}`).getByText('Member')).toBeVisible()
-    await expect(row(`archive@${dom.name}`).getByText('Not linked')).toBeVisible()
+    await expect(row(`rita.stone@${dom.name}`).locator('.badge', { hasText: 'Rita Stone' })).toBeVisible()
+    await expect(row(`archive@${dom.name}`).getByText('No Hearth account')).toBeVisible()
     await fits(page)
     await shot(page, info, 'mailrec-mailboxes')
 

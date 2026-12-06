@@ -16,7 +16,7 @@ import { MailboxAvatar, StackedDots } from './parts'
 /** The second line of a mailbox in the sheet: where it lives. */
 function kindOf(a: MailAccount): string {
   if (a.group) return 'Group mailbox'
-  if (a.native) return 'Hearth'
+  if (a.native || a.owned) return 'Hearth'
   if (a.provider === 'google') return 'Google'
   if (a.provider === 'microsoft') return 'Microsoft'
   return a.server.replace(/^https?:\/\//, '')

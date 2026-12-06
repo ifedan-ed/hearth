@@ -35,6 +35,13 @@ export interface AccountInfo {
   colour: string
   /** The person's own Hearth Mail address (only an admin removes it). */
   native: boolean
+  /**
+   * A mailbox of the organisation's mail server assigned to the person,
+   * connected by Hearth itself: hidden, never removed, by them.
+   */
+  owned?: boolean
+  /** Taken out of the lists by the person; it stays connected. */
+  hidden?: boolean
 }
 
 export interface IMAPSettings {
@@ -110,6 +117,10 @@ export async function addIMAP(imap: IMAPSettings, password: string): Promise<Acc
 }
 
 export const removeAccount = (id: string) => api('DELETE', `/mail/accounts/${id}`)
+/** Take a mailbox out of the person's lists, or put it back. */
+export const setHidden = (id: string | number, hidden: boolean) => api('PATCH', `/mail/accounts/${id}`, { hidden })
+/** The person's own order of their mailboxes: every id, once. */
+export const orderAccounts = (ids: number[]) => api('PUT', '/mail/accounts/order', { ids })
 export const setAccountColour = async (id: string, colour: string) => (await api<{ account: AccountInfo }>('PATCH', `/mail/accounts/${id}`, { colour })).account
 
 /** Where the mail server's own sign-in starts (a navigation, not a fetch). */

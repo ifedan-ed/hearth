@@ -91,7 +91,7 @@ export function syncGroups(conn: MailAccount, session: Session): string[] {
     runtimes.set(id, { client: clientFor(conn.id, session, w.accountId), emailState: null })
     return {
       id, group: { conn: conn.id, accountId: w.accountId }, kind: conn.kind, server: conn.server, auth: conn.auth, provider: conn.provider,
-      username: w.name, connected: true, error: '', needsSignIn: false, colour: colourFor(w.name, conn.colour), native: false,
+      username: w.name, connected: true, error: '', needsSignIn: false, colour: colourFor(w.name, conn.colour), native: false, owned: false,
       mailboxes: old?.mailboxes ?? [], identities: old?.identities ?? [], unread: 0,
     }
   })

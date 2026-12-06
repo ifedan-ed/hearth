@@ -109,7 +109,7 @@ export function Password() {
   return (
     <form className="stack narrow" onSubmit={submit}>
       <Field label="Current password" type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
-      <Field label="New password" type="password" autoComplete="new-password" required minLength={8} value={next} onChange={(e) => setNext(e.target.value)} />
+      <Field label="New password" type="password" autoComplete="new-password" required minLength={10} value={next} onChange={(e) => setNext(e.target.value)} />
       <Field label="New password again" type="password" autoComplete="new-password" required value={again} onChange={(e) => setAgain(e.target.value)}
         error={mismatch ? 'Does not match' : undefined} />
       <ErrorText error={save.error} />
@@ -260,13 +260,17 @@ export function AppPasswords() {
   const { data, reload } = useData(() => api<Schemas['Security']>('GET', '/me/security'))
   const [name, setName] = useState('')
   const [scope, setScope] = useState<Schemas['AppPassword']['scope']>('dav')
+  // The one mailbox a Mail password opens; '' for every mailbox the
+  // person owns.
+  const [mailbox, setMailbox] = useState('')
   const [made, setMade] = useState<Schemas['NewAppPasswordOutputBody'] | null>(null)
   const [android, setAndroid] = useState(false)
   const create = useAction(async () => {
-    setMade(await api<Schemas['NewAppPasswordOutputBody']>('POST', '/me/app-passwords', { name, scope }))
+    setMade(await api<Schemas['NewAppPasswordOutputBody']>('POST', '/me/app-passwords', { name, scope, ...(scope === 'mail' && mailbox ? { mailbox } : {}) }))
     setName('')
     // Back to the usual choice, so the next one is not made for mail unnoticed.
     setScope('dav')
+    setMailbox('')
     await reload()
   })
   const revoke = useAction(async (a: Schemas['AppPassword']) => {
@@ -276,6 +280,7 @@ export function AppPasswords() {
   })
   useUsable(data !== null)
   const list = data?.appPasswords ?? []
+  const mailboxes = data?.mailboxes ?? []
   return (
     <div className="stack">
       <PhoneProfile onMade={reload} />
@@ -291,6 +296,16 @@ export function AppPasswords() {
             </select>
           </div>
         )}
+        {/* With several mailboxes, a Mail password opens them all or one. */}
+        {scope === 'mail' && mailboxes.length > 1 && (
+          <div className="field fit">
+            <label htmlFor="ap-mailbox">Mailbox</label>
+            <select id="ap-mailbox" value={mailbox} onChange={(e) => setMailbox(e.target.value)}>
+              <option value="">All mailboxes</option>
+              {mailboxes.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          </div>
+        )}
         <Button kind="primary" type="submit" icon="plus" busy={create.busy}>Create</Button>
         {/* Offered only where a phone can sign in to mail: the server names
             Hearth Mail's host only then (mailServer, with mailScope). */}
@@ -303,7 +318,7 @@ export function AppPasswords() {
             <li key={a.id}>
               <span className="list-main"><span className="list-icon"><Icon name="key" /></span><span className="list-text">
                 <span className="list-title">{a.name}</span>
-                <span className="muted">{scopeNames[a.scope]} · {a.lastUsedAt ? `Used ${ago(a.lastUsedAt).toLowerCase()}${a.lastUsedIp ? ' · ' + a.lastUsedIp : ''}` : 'Not used yet'}</span>
+                <span className="muted">{scopeNames[a.scope]}{a.mailbox ? ` · ${a.mailbox}` : ''} · {a.lastUsedAt ? `Used ${ago(a.lastUsedAt).toLowerCase()}${a.lastUsedIp ? ' · ' + a.lastUsedIp : ''}` : 'Not used yet'}</span>
               </span></span>
               <Button kind="ghost" onClick={() => revoke.run(a)}>Revoke</Button>
             </li>

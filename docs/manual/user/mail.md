@@ -27,6 +27,12 @@ connected. It is listed first under Mailboxes, and new mail is sent from
 it unless you choose another address. Only an administrator can remove
 it.
 
+An administrator can give you further mailboxes of your organisation
+(a shop's address, an older address of yours). They appear in Mail by
+themselves, each with its own folders, and you are never asked for a
+password. You cannot remove them, but you can hide one or change their
+order: see [Hiding and ordering mailboxes](#hiding-and-ordering-mailboxes).
+
 Signing in to Hearth does not open any other mail by itself. Each
 mailbox you add signs in on its own.
 
@@ -113,6 +119,21 @@ tells you that it is no longer available.
 3. Confirm with Remove mailbox.
 
 The mailbox is disconnected from Hearth. Its mail stays on its server.
+
+Your Hearth Mail address and the mailboxes an administrator gave you
+have no bin: only an administrator takes them away.
+
+## Hiding and ordering mailboxes
+
+1. Select Mail settings at the foot of the navigation.
+2. Under Mailboxes, select the arrows next to a mailbox to move it up or
+   down. Your Hearth Mail address stays first.
+3. To take a mailbox out of Mail's lists, select Hide next to it (the
+   crossed-out eye). It moves to the end of the list, marked Hidden.
+4. To bring it back, select Show.
+
+A hidden mailbox stays connected and keeps receiving mail. It is only
+left out of the navigation, All mailboxes and the sender list.
 
 ## Reading mail
 
@@ -305,8 +326,9 @@ Mail also appears in Hearth's search box in the header
 
 Select Mail settings at the foot of Mail's navigation.
 
-- Mailboxes: colours, signing in again, Out of office and Rules where
-  the server offers them, and removing a mailbox.
+- Mailboxes: colours, the order, hiding and showing, signing in again,
+  Out of office and Rules where the server offers them, and removing a
+  mailbox.
 - Writing: signatures, and the default font and size.
 - Notifications: Desktop notifications for new mail. Your browser asks
   for permission the first time.

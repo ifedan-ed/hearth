@@ -498,7 +498,8 @@ func (s *Service) EndSessions(ctx context.Context, userID int64, except string) 
 // the second factor and can be revoked one by one.
 //
 // The name is the account's username, its address, or the address of
-// its native mailbox: a phone's mail account sends the mailbox's address
+// one of its own mailboxes (the native one, or one assigned to it): a
+// phone's mail account sends the mailbox's address
 // with its one password, and Hearth Mail passes both on to Hearth's
 // CalDAV and CardDAV.
 func (s *Service) AppPasswordUser(ctx context.Context, c Client, username, secret string, use Use) (store.User, int64, error) {
@@ -511,14 +512,14 @@ func (s *Service) AppPasswordUser(ctx context.Context, c Client, username, secre
 // mail program's account something more than another client's
 // (internal/caldav: the phone's notes).
 func (s *Service) AppPasswordSignin(ctx context.Context, c Client, username, secret string, use Use) (store.User, int64, string, error) {
-	row, ap, err := s.appPassword(ctx, c, username, secret, use, 0, func(q *store.Queries, row store.User) (bool, error) {
+	row, ap, err := s.appPassword(ctx, c, username, secret, use, 0, 0, func(q *store.Queries, row store.User) (bool, error) {
 		name := strings.ToLower(strings.TrimSpace(username))
 		if subtle.ConstantTimeCompare([]byte(strings.ToLower(row.Username)), []byte(name)) == 1 || (row.Email != nil && strings.EqualFold(*row.Email, name)) {
 			return true, nil
 		}
 		// Asked only for a name that is neither: every other request
 		// costs no statement more than before.
-		boxes, err := q.NativeMailboxOf(ctx, row.ID)
+		boxes, err := q.OwnMailboxesOf(ctx, row.ID)
 		return err == nil && slices.Contains(boxes, name), err
 	})
 	return row, ap.ID, ap.Scope, err
@@ -531,10 +532,12 @@ var MailProtocols = []string{"imap", "smtp", "pop3", "sieve", "activesync", "jma
 // MailSignin checks the password a mail program sent to Hearth Mail
 // (internal/mailchannel, POST /internal/mail/auth): it must be an app
 // password of the member who owns the mailbox signed in to (ownerID,
-// found by mailapp.MailboxOwner; 0 when the login is nobody's mailbox),
-// made with the Mail scope. login is what the program typed (for the
-// log of a throttled try only) and c.IP the program's own address, as
-// Hearth Mail saw it.
+// found by mailapp.SigninOwner; 0 when the login is nobody's mailbox),
+// made with the Mail scope. mailboxID is that mailbox's row when it is
+// one assigned to its owner (mail_provisioned; 0 for a native mailbox
+// connected by hand): a password bound to a mailbox opens that one only.
+// login is what the program typed (for the log of a throttled try only)
+// and c.IP the program's own address, as Hearth Mail saw it.
 //
 // It is counted, refused and throttled exactly as AppPasswordUser
 // (appPassword below): one refusal for an unknown login, a wrong
@@ -544,9 +547,10 @@ var MailProtocols = []string{"imap", "smtp", "pop3", "sieve", "activesync", "jma
 //
 // The owner's imported Mail passwords (the mail server's own password of
 // a linked mailbox, kept as its Argon2id hash; ImportMailPassword) are
-// checked here too, and only here (keptMailPassword).
-func (s *Service) MailSignin(ctx context.Context, c Client, login string, ownerID int64, secret, protocol string) error {
-	row, ap, err := s.appPassword(ctx, c, login, secret, UseMail, ownerID, func(_ *store.Queries, row store.User) (bool, error) {
+// checked here too, and only here (keptMailPassword): the one imported
+// from this very mailbox, never another mailbox's.
+func (s *Service) MailSignin(ctx context.Context, c Client, login string, ownerID, mailboxID int64, secret, protocol string) error {
+	row, ap, err := s.appPassword(ctx, c, login, secret, UseMail, ownerID, mailboxID, func(_ *store.Queries, row store.User) (bool, error) {
 		return ownerID != 0 && row.ID == ownerID, nil
 	})
 	if err != nil {
@@ -603,8 +607,12 @@ func (s *Service) recordMailSignin(ctx context.Context, c Client, row store.User
 //
 // importedOf is the account whose imported Mail passwords are checked
 // when the secret is none of Hearth's own (MailSignin's mailbox owner; 0
-// for every other caller, which never reads them).
-func (s *Service) appPassword(ctx context.Context, c Client, name, secret string, use Use, importedOf int64, mine func(q *store.Queries, row store.User) (bool, error)) (store.User, store.AppPassword, error) {
+// for every other caller, which never reads them). mailboxID is the
+// mailbox signed in to (MailSignin's; 0 for every other caller): an app
+// password bound to a mailbox (app_passwords.mailbox_id: an imported one,
+// or Hearth's own sign-in for web Mail) is right for that mailbox alone
+// and wrong everywhere else, DAV included.
+func (s *Service) appPassword(ctx context.Context, c Client, name, secret string, use Use, importedOf, mailboxID int64, mine func(q *store.Queries, row store.User) (bool, error)) (store.User, store.AppPassword, error) {
 	q := store.New(s.pool)
 	hash := appPasswordHash(secret)
 	subject := "s" + hex.EncodeToString(hash[:16])
@@ -617,7 +625,7 @@ func (s *Service) appPassword(ctx context.Context, c Client, name, secret string
 	}
 	ap, err := q.FindAppPassword(ctx, hash)
 	if db.NotFound(err) && importedOf != 0 && use == UseMail {
-		return s.keptMailPassword(ctx, c, q, name, secret, subject, importedOf, mine)
+		return s.keptMailPassword(ctx, c, q, name, secret, subject, importedOf, mailboxID, mine)
 	}
 	if db.NotFound(err) {
 		return fail()
@@ -625,8 +633,9 @@ func (s *Service) appPassword(ctx context.Context, c Client, name, secret string
 	if err != nil {
 		return store.User{}, store.AppPassword{}, err
 	}
-	// A password used where its scope does not reach is a wrong password.
-	if !opens(ap.Scope, use) {
+	// A password used where its scope does not reach is a wrong password,
+	// and so is one bound to a mailbox used for anything but that mailbox.
+	if !opens(ap.Scope, use) || (ap.MailboxID != nil && *ap.MailboxID != mailboxID) {
 		return fail()
 	}
 	row, err := q.GetUser(ctx, ap.UserID)

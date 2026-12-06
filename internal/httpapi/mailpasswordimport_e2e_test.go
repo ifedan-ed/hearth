@@ -117,7 +117,7 @@ func TestMailPasswordImportEndToEnd(t *testing.T) {
 	if err != nil || rep.Linked != 1 {
 		t.Fatalf("the reconcile: linked %d, %v (%+v)", rep.Linked, err, rep)
 	}
-	if n := e.dbCount(`SELECT count(*) FROM mail_password_imports WHERE user_id = $1 AND outcome = 'waiting'`, kim.ID); n != 1 {
+	if n := e.dbCount(`SELECT count(*) FROM mail_provisioned WHERE user_id = $1 AND password_import = 'waiting'`, kim.ID); n != 1 {
 		t.Fatalf("Kim's import is not waiting after the link (%d rows)", n)
 	}
 	if n := e.dbCount(`SELECT count(*) FROM jobs WHERE kind = 'mail.password-import' AND state = 'pending'`); n != 1 {
@@ -125,7 +125,7 @@ func TestMailPasswordImportEndToEnd(t *testing.T) {
 	}
 	// Boss got a mailbox made by Hearth (its password Hearth's own): never
 	// on the list.
-	if n := e.dbCount(`SELECT count(*) FROM mail_password_imports`); n != 1 {
+	if n := e.dbCount(`SELECT count(*) FROM mail_provisioned WHERE password_import <> ''`); n != 1 {
 		t.Fatalf("%d people on the import's list, want Kim alone", n)
 	}
 

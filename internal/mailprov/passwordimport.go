@@ -26,12 +26,15 @@ import (
 // the domain is switched to Hearth checking, only Hearth's Mail app
 // passwords open it. So, when the mailbox is linked, Hearth asks the
 // server for that password's Argon2id hash, once, and keeps it as one
-// ordinary Mail app password named "Mail" (auth.ImportMailPassword): the
-// programs go on working unchanged. Mailboxes Hearth made itself are never
+// ordinary Mail app password named "Mail" (auth.ImportMailPassword),
+// which opens that mailbox only and goes with it when an admin moves it
+// to another person: the programs go on working unchanged. Mailboxes Hearth made itself are never
 // asked about: their password is Hearth's own random one.
 //
-// The work list is mail_password_imports: a row waits from the link (the
-// reconcile's record) until a run asks the server. Imported is final:
+// The work list is the mailboxes' own rows (mail_provisioned
+// .password_import, per mailbox since a person may own several): a
+// mailbox waits from the link (the reconcile's record) or the admin's
+// assignment until a run asks the server. Imported is final:
 // running again changes nothing, and a revoked "Mail" password does not
 // come back. Anything but an Argon2id hash (another algorithm, plain
 // text, no password, a password with a second factor or an expiry) is
@@ -159,12 +162,6 @@ func clipWhy(s string) string {
 	return "unsupported"
 }
 
-// importWait queues a run of the import after a link (inside the link's
-// transaction: q). A person whose password was already imported stays so.
-func importWait(ctx context.Context, q *store.Queries, userID int64, address string) error {
-	return q.WaitMailPasswordImport(ctx, store.WaitMailPasswordImportParams{UserID: userID, Address: address})
-}
-
 // queueImport asks for a run shortly; never fails its caller.
 func (s *Service) queueImport(ctx context.Context) {
 	if s.d.Jobs == nil || s.d.Client == nil {
@@ -222,23 +219,15 @@ func (s *Service) ImportPasswords(ctx context.Context) (int, error) {
 	return n, nil
 }
 
-// importOne asks the server about one person and records the outcome.
-func (s *Service) importOne(ctx context.Context, q *store.Queries, r store.MailPasswordImport) (bool, error) {
-	// Their mailbox as Hearth records it now (the address may have moved
-	// since the link). None, or kept after the person's deletion: nothing
-	// to import any more.
-	prov, err := q.ProvisionedOf(ctx, &r.UserID)
-	if db.NotFound(err) || err == nil && prov.DeleteAt != nil {
-		return false, q.DropMailPasswordImport(ctx, r.UserID)
-	}
+// importOne asks the server about one mailbox and records the outcome.
+// The password becomes its owner's Mail app password bound to that
+// mailbox.
+func (s *Service) importOne(ctx context.Context, q *store.Queries, r store.MailProvisioned) (bool, error) {
+	mark, err := s.Mark(ctx, *r.UserID)
 	if err != nil {
 		return false, err
 	}
-	mark, err := s.Mark(ctx, r.UserID)
-	if err != nil {
-		return false, err
-	}
-	pw, err := s.d.Client.AccountPassword(ctx, prov.Address, mark)
+	pw, err := s.d.Client.AccountPassword(ctx, r.Address, mark)
 	var out ImportOutcome
 	switch {
 	case errors.Is(err, ErrRefused):
@@ -250,25 +239,41 @@ func (s *Service) importOne(ctx context.Context, q *store.Queries, r store.MailP
 	}
 	if out.Imported {
 		err := db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
-			done, err := q.SetMailPasswordImport(ctx, store.SetMailPasswordImportParams{UserID: r.UserID, Outcome: "imported", Format: "argon2id"})
+			done, err := q.SetMailPasswordImport(ctx, store.SetMailPasswordImportParams{ID: r.ID, PasswordImport: "imported", PasswordFormat: "argon2id"})
 			if err != nil || done == 0 {
 				return err // done meanwhile by another run: nothing more
 			}
-			return auth.ImportMailPassword(ctx, q, r.UserID, pw.Hash)
+			// Whose it is now: an admin may have moved the mailbox since
+			// the list was read.
+			now, err := q.ProvisionedByRemoteID(ctx, r.RemoteID)
+			if err != nil {
+				return err
+			}
+			if now.UserID == nil || *now.UserID != *r.UserID {
+				return errMovedMeanwhile
+			}
+			return auth.ImportMailPassword(ctx, q, *r.UserID, r.ID, pw.Hash)
 		})
+		if errors.Is(err, errMovedMeanwhile) {
+			return false, nil // still waiting: asked again for its new owner
+		}
 		if !errors.Is(err, auth.ErrNotArgon2id) {
 			if err == nil {
-				s.d.Log.InfoContext(ctx, "mailprov: mail password imported", "user", r.UserID, "address", prov.Address)
+				s.d.Log.InfoContext(ctx, "mailprov: mail password imported", "user", *r.UserID, "address", r.Address)
 			}
 			return err == nil, err
 		}
 		// Said to be Argon2id but not one Hearth's checker reads.
 		out = ImportOutcome{Why: "format"}
 	}
-	s.d.Log.WarnContext(ctx, "mailprov: mail password not imported", "user", r.UserID, "address", prov.Address, "why", out.Why)
-	_, err = q.SetMailPasswordImport(ctx, store.SetMailPasswordImportParams{UserID: r.UserID, Outcome: "unsupported", Format: out.Why})
+	s.d.Log.WarnContext(ctx, "mailprov: mail password not imported", "user", *r.UserID, "address", r.Address, "why", out.Why)
+	_, err = q.SetMailPasswordImport(ctx, store.SetMailPasswordImportParams{ID: r.ID, PasswordImport: "unsupported", PasswordFormat: out.Why})
 	return false, err
 }
+
+// errMovedMeanwhile: the mailbox went to another person between the
+// list's reading and the import; nothing is stored for the old one.
+var errMovedMeanwhile = errors.New("mailprov: the mailbox moved meanwhile")
 
 // PasswordImports is the import's state for Administration, Mailboxes.
 type PasswordImports struct {

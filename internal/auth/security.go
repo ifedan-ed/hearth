@@ -247,7 +247,10 @@ type AppPassword struct {
 	Name string `json:"name"`
 	// Scope is what it opens (scope.go): dav (files, calendars and
 	// contacts) or mail (a mail program, with calendars and contacts).
-	Scope      string     `json:"scope" enum:"dav,mail"`
+	Scope string `json:"scope" enum:"dav,mail"`
+	// Mailbox is the address of the one mailbox a Mail password opens;
+	// empty for one that opens every mailbox the person owns.
+	Mailbox    string     `json:"mailbox,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 	LastUsedIP string     `json:"lastUsedIp"`
@@ -266,7 +269,7 @@ func (s *Service) ListAppPasswords(ctx context.Context, userID int64) ([]AppPass
 	}
 	out := make([]AppPassword, len(rows))
 	for i, r := range rows {
-		out[i] = appPasswordOf(r)
+		out[i] = AppPassword{ID: r.ID, Name: r.Name, Scope: r.Scope, Mailbox: r.Mailbox, CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt, LastUsedIP: r.LastUsedIp}
 	}
 	return out, nil
 }
@@ -290,6 +293,19 @@ func (s *Service) GetAppPassword(ctx context.Context, userID, id int64) (AppPass
 // five letters and digits, easy to type into a phone. scope is what it
 // opens (ScopeDAV or ScopeMail, scope.go), fixed for its life.
 func (s *Service) CreateAppPassword(ctx context.Context, userID int64, name, scope string) (AppPassword, string, error) {
+	return s.CreateAppPasswordFor(ctx, userID, name, scope, "")
+}
+
+// errNotOwnMailbox refuses a Mail password for a mailbox that is not one
+// assigned to the person.
+var errNotOwnMailbox = fault.Invalid("mailbox", "Choose one of your mailboxes")
+
+// CreateAppPasswordFor is CreateAppPassword for one mailbox: with mailbox
+// (the address of a mailbox assigned to the person) the Mail password
+// opens that mailbox only, for a mail program that should reach no other;
+// with none it opens every mailbox they own. Only a Mail password can be
+// bound.
+func (s *Service) CreateAppPasswordFor(ctx context.Context, userID int64, name, scope, mailbox string) (AppPassword, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len([]rune(name)) > 64 {
 		return AppPassword{}, "", fault.Invalid("name", "Use 1 to 64 characters")
@@ -304,12 +320,28 @@ func (s *Service) CreateAppPassword(ctx context.Context, userID int64, name, sco
 	secret := group(randomCode(16)[:25], 5)
 	var out AppPassword
 	err = s.inTx(ctx, func(q *store.Queries) error {
-		ap, err := q.CreateAppPassword(ctx, store.CreateAppPasswordParams{UserID: userID, Name: name, TokenHash: appPasswordHash(secret), Scope: scope})
+		var mailboxID *int64
+		details := map[string]any{"name": name, "scope": scope}
+		if mailbox = strings.ToLower(strings.TrimSpace(mailbox)); mailbox != "" {
+			if scope != ScopeMail {
+				return errNotOwnMailbox
+			}
+			m, err := q.ProvisionedByAddress(ctx, mailbox)
+			if db.NotFound(err) || err == nil && (m.UserID == nil || *m.UserID != userID || m.DeleteAt != nil) {
+				return errNotOwnMailbox
+			}
+			if err != nil {
+				return err
+			}
+			mailboxID, details["mailbox"] = &m.ID, mailbox
+		}
+		ap, err := q.CreateAppPassword(ctx, store.CreateAppPasswordParams{UserID: userID, Name: name, TokenHash: appPasswordHash(secret), Scope: scope, MailboxID: mailboxID})
 		if err != nil {
 			return err
 		}
 		out = appPasswordOf(ap)
-		return audit.Record(ctx, q, actorOf(row), audit.AppPasswordMade, target(row), map[string]any{"name": name, "scope": scope})
+		out.Mailbox = mailbox
+		return audit.Record(ctx, q, actorOf(row), audit.AppPasswordMade, target(row), details)
 	})
 	if err != nil {
 		return AppPassword{}, "", err

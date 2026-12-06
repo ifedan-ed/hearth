@@ -69,8 +69,20 @@ type mailAccountPath struct {
 type mailAccountPatchInput struct {
 	ID   int64 `path:"id"`
 	Body struct {
-		// Colour is one of mailapp.Colours.
-		Colour string `json:"colour" enum:"blue,orange,violet,green,pink,teal,amber,slate"`
+		// Colour is one of mailapp.Colours; left out: kept.
+		Colour string `json:"colour,omitempty" enum:"blue,orange,violet,green,pink,teal,amber,slate"`
+		// Hidden takes the mailbox out of the person's lists, or puts it
+		// back (it stays connected); left out: kept. The native mailbox
+		// is never hidden.
+		Hidden *bool `json:"hidden,omitempty"`
+	}
+}
+
+// mailOrderInput is the person's own order of their mailboxes: every
+// one of their mailboxes' ids, once.
+type mailOrderInput struct {
+	Body struct {
+		IDs []int64 `json:"ids" maxItems:"100"`
 	}
 }
 
@@ -425,12 +437,28 @@ func (s *Server) registerMail() {
 		})
 
 	register(s, reg(huma.Operation{OperationID: "mail-account-update", Method: http.MethodPatch, Path: "/mail/accounts/{id}",
-		Summary: "Change a mailbox's colour"}), Member,
+		Summary: "Change a mailbox's colour, or hide or show it"}), Member,
 		func(ctx context.Context, in *mailAccountPatchInput) (*mailAccountOutput, error) {
-			a, err := s.mail.SetColour(ctx, muser(principal(ctx)), in.ID, in.Body.Colour)
+			u := muser(principal(ctx))
+			if in.Body.Hidden != nil {
+				if err := s.mail.SetHidden(ctx, u, in.ID, *in.Body.Hidden); err != nil {
+					return nil, err
+				}
+			}
 			out := &mailAccountOutput{}
-			out.Body.Account = a
+			var err error
+			if in.Body.Colour != "" {
+				out.Body.Account, err = s.mail.SetColour(ctx, u, in.ID, in.Body.Colour)
+			} else {
+				out.Body.Account, err = s.mail.Account(ctx, u, in.ID)
+			}
 			return out, err
+		})
+
+	register(s, reg(huma.Operation{OperationID: "mail-accounts-order", Method: http.MethodPut, Path: "/mail/accounts/order",
+		Summary: "Put one's mailboxes in an order of one's own (the native one stays first)", DefaultStatus: 204}), Member,
+		func(ctx context.Context, in *mailOrderInput) (*empty, error) {
+			return &empty{}, s.mail.Reorder(ctx, muser(principal(ctx)), in.Body.IDs)
 		})
 
 	register(s, reg(huma.Operation{OperationID: "mail-session", Method: http.MethodGet, Path: "/mail/accounts/{id}/session",

@@ -68,15 +68,21 @@ each new member and connect it as their own mailbox in Mail.
 
 ### Connecting Hearth Mail
 
-On the mail server, make an API key for an account that may manage
-accounts (find, create, change and delete them, make app passwords for
-them, and read domains) but not change the server's settings. To run the server's domains, group
-mailboxes and mailing lists from Hearth too, the account must also be
-allowed to manage those. Then set:
+On the mail server, make an API key for an account that holds the
+administrators' role. Hearth's administrators are the mail server's
+administrators: with that key Hearth manages every mailbox of its
+domains, whatever role the mailbox's own account holds, and runs the
+server's domains, group mailboxes and mailing lists. Then set:
 
 - `MAIL_PROVISION_URL`: the mail server's address, such as
   `https://mail.example.org` (the origin only, no path);
 - `MAIL_PROVISION_TOKEN_FILE`: a file holding that API key.
+
+> Note: The mail server lets nobody change an account that may do more
+> than they may. With a key of a lesser role, a mailbox whose account is
+> an administrator on the mail server cannot be assigned or linked:
+> Hearth says "The mail server refused Hearth's key for this mailbox".
+> Give the key's account the administrators' role.
 
 Restart Hearth. Administration > Mailboxes then reads "Hearth Mail
 connected". Without the settings it reads "Hearth Mail not connected" and
@@ -137,9 +143,8 @@ members' mailboxes:
   until you change one of them. Its password and mail stay as they are,
   and it keeps the quota it has. If the member has no mailbox of their
   own in Mail yet (and the For setting includes them), Hearth connects it
-  there with an app password it makes on the mailbox (the API key must
-  be allowed to make app passwords). Hearth never links by a name that
-  only looks alike. Each link is listed under Last check and written to
+  there by itself, with a sign-in of its own. Hearth never links by a
+  name that only looks alike. Each link is listed under Last check and written to
   the audit log;
 - each mailbox carries its member's name;
 - each mailbox has the quota of the settings, or its member's own quota
@@ -158,8 +163,14 @@ Only mailboxes on the domain of the settings are compared. After you
 change the domain, the mailboxes on the old one stay as they are, and
 new mailboxes are made on the new one.
 
-Mailboxes on the domain that belong to no member are never changed. They
-are counted as Not linked and carry that badge on the Mailboxes tab.
+Mailboxes on the domain that belong to no member are never changed.
+Last check counts them in a sentence, such as "8 mailboxes on the mail
+server have no Hearth account", and the Mailboxes tab lists each with
+the badge No Hearth account and Assign (see [Giving a person several
+mailboxes](#giving-a-person-several-mailboxes)). The mailboxes you have
+assigned to people are kept theirs by the check: it never renames them
+or changes their quota, and it connects one again in its person's Mail
+if it is not.
 
 Hearth marks each mailbox it makes or links with this Hearth's own
 identity. A mailbox that another Hearth marked (listed as Another
@@ -183,7 +194,6 @@ did. Select Check now to run one.
 | Addresses | Mailboxes whose address changed on the mail server; Hearth followed |
 | Kept | Mailboxes of deleted accounts, now locked and kept |
 | Renames offered | Members whose name changed (see below) |
-| Not linked | Mailboxes on the domain that are no member's |
 | Not done | Why the check changed nothing |
 | Taken, Refused, Missing, No person | A mailbox the check could not bring in step, with its address |
 | Address in doubt | An email address that is another member's own mailbox: linked to nobody, and no mailbox made for the member with that email |
@@ -205,9 +215,11 @@ A mailbox that was on the mail server before Hearth linked it has a
 password its member already uses in their mail programs. When it is
 linked, Hearth asks the mail server for that password, as the mail
 server stores it (a one-way hash, never the password itself), and keeps
-it as one of the member's Mail app passwords, named Mail. Their mail
-programs go on signing in with the password they have, also after the
-domain is switched to Hearth checking mail passwords. The member sees it
+it as one of the member's Mail app passwords, named Mail. It opens that
+mailbox only, and goes with the mailbox when you move it to another
+person. Their mail programs go on signing in with the password they
+have, also after the domain is switched to Hearth checking mail
+passwords. The same happens when you assign a mailbox to a person. The member sees it
 in Settings, App passwords, and can revoke it like any other; a revoked
 one is not brought back.
 
@@ -221,8 +233,8 @@ whose password was not kept is asked about again each time.
 
 | Line | Meaning |
 |---|---|
-| Imported | Members whose password is kept as their Mail app password |
-| Waiting | Linked members not asked about yet |
+| Imported | Mailboxes whose password is kept as their owner's Mail app password |
+| Waiting | Linked or assigned mailboxes not asked about yet |
 | Not Argon2id | The mail server stores the password another way |
 | Second factor, Address limits, Expired, Expires, Several passwords | The password has a one-time code, works only from some addresses, has ended, has an end date, or the mailbox has more than one: an app password cannot keep that |
 | No password | The mailbox has no password of its own |
@@ -232,11 +244,71 @@ Members listed here make a Mail app password in Settings, App passwords,
 and put it into their mail programs. Switch a domain to Hearth checking
 only when no member of it is listed and nothing waits.
 
+### Giving a person several mailboxes
+
+A person can own any number of mailboxes of the mail server: their own,
+and others you assign to them, such as a shop's address or an address
+they had before. Each mailbox belongs to one person or to nobody.
+
+To assign a mailbox:
+
+1. Open the Mailboxes tab and choose the domain. A sentence above the
+   list counts the mailboxes that have no Hearth account.
+2. Select Assign on the mailbox, or select the mailbox.
+3. Under Hearth account, choose the person.
+4. Select Assign.
+
+You are not asked for the mailbox's password. The mailbox is the
+person's at once:
+
+- it appears in their Mail with its folders, and they are not asked for
+  a password;
+- it is offered in their phone profile;
+- the password it had on the mail server keeps working in the mail
+  programs already set up with it, as a Mail app password of the person
+  that opens this mailbox only (see [Keeping people's mail
+  passwords](#keeping-peoples-mail-passwords));
+- the person's own Mail app passwords open it too, and they can make
+  one for this mailbox alone in Settings > App passwords.
+
+The row then shows the person's name. A mailbox you assigned keeps its
+own Name and quota.
+
+To move a mailbox to another person, select it, choose the other person
+under Hearth account and select Move. It leaves the first person's Mail
+and phone profiles, the app passwords they made for it stop opening it,
+and the password it had on the mail server goes with it.
+
+To leave a mailbox without a Hearth account, choose None and select
+Unassign. It stays on the mail server with its mail.
+
+> Warning: On a domain where the mail server takes Hearth app passwords
+> only, nobody can sign in to a mailbox that has no Hearth account,
+> until you assign it again.
+
+When you make a mailbox (New mailbox), Hearth account assigns it in the
+same step.
+
+Assigning and moving work the same whether or not the mail server takes
+Hearth app passwords only for the domain: that switch never has to be
+turned off for them.
+
+To bring several mailboxes together under one person from the server,
+for example mailboxes that each had an account of their own, run:
+
+```sh
+docker compose exec hearth /hearth mail move --to <username> <address> <address>
+```
+
+Without `--apply` it changes nothing and prints one line per mailbox
+saying what would happen. Add `--apply` to move them. An account left
+without a mailbox can then be deleted in Users: a mailbox moved away
+first is no longer that account's, so it is neither locked nor deleted.
+
 ### Changing one member's mailbox
 
 1. Open the Mailboxes tab and choose the domain.
-2. Select the member's mailbox. It is marked Member and shows the
-   person's name.
+2. Select the member's mailbox. It shows the person's name.
 3. Change the Quota (GB) or the Aliases and select Save. A quota changed
    here is this member's own and stays when the settings' quota changes;
    set it to the settings' quota to follow the settings again. Saving
@@ -267,13 +339,14 @@ follows by itself. If the new address is taken, nothing changes.
 The phone profile (from the Hearth app, or from Settings > App passwords
 on the web) adds each person's Hearth Mail mailboxes to the iPhone's Mail
 app as Exchange accounts, besides contacts and calendars. Every mailbox
-the person has linked in Mail that lives on Hearth Mail and signs in with
-a password is offered and ticked; a profile carries at most 20. On a
-domain where Hearth Mail has Hearth App Passwords Only on, only the
-person's own mailbox is offered, and it signs in with the profile's own
-Hearth password; every other mailbox gets an app password of its own on
-the mail server. Revoking the profile's Hearth app password ends all of
-them.
+the person has in Mail that lives on Hearth Mail and signs in with a
+password is offered and ticked, the mailboxes they own first; a profile
+carries at most 20. On a domain where Hearth Mail has Hearth App
+Passwords Only on, every mailbox the person owns is offered and signs in
+with the profile's own Hearth password, and a mailbox they do not own is
+not offered (assign it to them instead); elsewhere each mailbox gets an
+app password of its own on the mail server. Revoking the profile's
+Hearth app password ends all of them.
 
 This is on by default. To switch it off, turn off Mail in phone profiles
 under Administration > Mailboxes, New members, and select Save. Profiles
@@ -286,9 +359,11 @@ then carry contacts and calendars only.
 
 ### Removing a member's mailbox
 
-When you delete an account, its mailbox is locked at once (a new password
-nobody knows, its other sign-ins removed) and deleted with its mail after
-the number of days you set.
+When you delete an account, every mailbox it owns is locked at once (a
+new password nobody knows, its other sign-ins removed) and deleted with
+its mail after the number of days you set. To keep one, move it to
+another person first (see [Giving a person several
+mailboxes](#giving-a-person-several-mailboxes)).
 
 > Note: If the person is under a [legal
 > hold](retention.md#placing-a-legal-hold-on-people), the mail server is
@@ -296,9 +371,10 @@ the number of days you set.
 
 ### Connecting a mailbox by hand
 
-For a mailbox the check cannot link (its address is not the person's
-email address in Hearth), or one on another mail server, connect it from
-the server. The password is
+A mailbox of your own mail server is assigned in Administration (see
+[Giving a person several mailboxes](#giving-a-person-several-mailboxes)).
+For a mailbox on another mail server that should be a person's own,
+connect it from the server. The password is
 read from standard input. Run:
 
 ```sh
@@ -326,9 +402,9 @@ copy of it. The mail server's other settings (spam filtering, TLS, the
 queue, relays) stay in its own console, which opens from Server console
 at the foot of Domains.
 
-> Note: Hearth looks after the mailboxes it relies on. A member's own
-> mailbox, and one kept after a member was deleted, are marked Member or
-> Kept: you can change their quota, aliases and address, but not their
+> Note: Hearth looks after the mailboxes it relies on. A member's
+> mailbox, and one kept after a member was deleted, are marked with the
+> member's name or Kept: you can change their quota, aliases and address, but not their
 > password, and they are not deleted here (delete the member in Users
 > instead). The account of Hearth's own API key is marked Hearth and is
 > left alone too. A domain those mailboxes are on cannot be switched off
@@ -401,7 +477,7 @@ or select Dismiss and delete the records by hand.
 
 1. Open the Mailboxes tab and choose the Domain.
 2. Select New mailbox, type the Address, Name and Password, optionally a
-   Quota (GB), and select Make.
+   Quota (GB) and the Hearth account it belongs to, and select Make.
 
 Select a mailbox to change its Name, Quota (GB) and Aliases, and select
 Save. An alias is another address the mailbox receives mail at. People

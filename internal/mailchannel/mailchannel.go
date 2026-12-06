@@ -76,9 +76,10 @@ const (
 // Mail is what the channel asks of the mail app (internal/mailapp).
 type Mail interface {
 	MailboxOwner(ctx context.Context, address string) (mailapp.User, string, bool, error)
-	// NativeMailboxOwner is MailboxOwner by the native mailbox only: what
-	// a sign-in accepts (internal/mailapp owner.go says why).
-	NativeMailboxOwner(ctx context.Context, address string) (mailapp.User, string, bool, error)
+	// SigninOwner is whose mailbox an address is for a sign-in: the
+	// person it is assigned to, else whose native mailbox it is, never an
+	// account address (internal/mailapp owner.go says why).
+	SigninOwner(ctx context.Context, address string) (mailapp.SigninOwner, error)
 	KnownAddresses(ctx context.Context, u mailapp.User, emails []string) ([]string, error)
 	SearchPeople(ctx context.Context, u mailapp.User, q string, limit int) ([]mailapp.PersonHit, error)
 }

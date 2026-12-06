@@ -46,6 +46,12 @@ type MailAccount struct {
 	// Native: the person's own address on Hearth Mail, listed first, the
 	// default sender of new mail; only an admin removes it.
 	Native bool `json:"native"`
+	// Owned: a mailbox of the organisation's mail server assigned to the
+	// person, connected by Hearth itself (the native one is): they cannot
+	// remove it, only hide it.
+	Owned bool `json:"owned"`
+	// Hidden: the person took it out of their lists; it stays connected.
+	Hidden bool `json:"hidden"`
 
 	userID   int64
 	settings Settings
@@ -99,7 +105,7 @@ type IMAPSettings struct {
 // fromRow turns a database row into an Account.
 func fromRow(r store.MailAccount) MailAccount {
 	a := MailAccount{ID: r.ID, Kind: r.Kind, Auth: r.Auth, Server: r.Server, Username: r.Username, Error: r.Error,
-		NeedsSignIn: r.NeedsSignin, Colour: r.Colour, Native: r.Native, userID: r.UserID}
+		NeedsSignIn: r.NeedsSignin, Colour: r.Colour, Native: r.Native, Owned: r.Owned || r.Native, Hidden: r.Hidden, userID: r.UserID}
 	_ = json.Unmarshal(r.Settings, &a.settings)
 	if a.settings.OAuth != nil {
 		a.Provider = a.settings.OAuth.Provider
@@ -220,14 +226,15 @@ func (s *Service) Remove(ctx context.Context, u User, id int64) error {
 	if err != nil {
 		return err
 	}
-	if a.Native {
+	if a.Native || a.Owned {
 		return ErrNativeMailbox
 	}
 	return s.remove(ctx, u, a)
 }
 
 // remove is Remove's work once who may remove it is settled (the person
-// for an additional mailbox, an admin for the native one).
+// for an additional mailbox, an admin for the native one and for one
+// assigned to the person).
 func (s *Service) remove(ctx context.Context, u User, a MailAccount) error {
 	id := a.ID
 	if a.Auth == AuthOAuth {
@@ -241,6 +248,14 @@ func (s *Service) remove(ctx context.Context, u User, a MailAccount) error {
 			return ErrNoAccount
 		} else if err != nil {
 			return err
+		}
+	} else if a.Owned {
+		ids, err := q.DeleteOwnedMailAccount(ctx, store.DeleteOwnedMailAccountParams{UserID: u.ID, Address: strings.ToLower(a.Username)})
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return ErrNoAccount
 		}
 	} else {
 		n, err := q.DeleteMailAccount(ctx, store.DeleteMailAccountParams{ID: id, UserID: u.ID})

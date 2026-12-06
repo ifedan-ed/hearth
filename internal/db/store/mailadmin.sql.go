@@ -12,6 +12,8 @@ import (
 
 const nativeDomains = `-- name: NativeDomains :many
 SELECT DISTINCT lower(split_part(username, '@', 2))::text AS domain FROM mail_accounts WHERE native
+UNION
+SELECT DISTINCT split_part(address, '@', 2)::text AS domain FROM mail_provisioned WHERE user_id IS NOT NULL AND delete_at IS NULL
 `
 
 // The domains Hearth members' own mailboxes are on.
@@ -81,7 +83,7 @@ func (q *Queries) NativeOwners(ctx context.Context, addresses []string) ([]Nativ
 }
 
 const provisionedByRemote = `-- name: ProvisionedByRemote :many
-SELECT p.remote_id, p.user_id, p.address, p.delete_at, p.named_for,
+SELECT p.remote_id, p.user_id, p.address, p.delete_at, p.named_for, p.assigned,
        coalesce(u.username, '')::text AS username, coalesce(u.display_name, '')::text AS display_name
 FROM mail_provisioned p LEFT JOIN users u ON u.id = p.user_id
 WHERE p.remote_id = ANY($1::text[])
@@ -93,6 +95,7 @@ type ProvisionedByRemoteRow struct {
 	Address     string
 	DeleteAt    *time.Time
 	NamedFor    string
+	Assigned    bool
 	Username    string
 	DisplayName string
 }
@@ -116,6 +119,7 @@ func (q *Queries) ProvisionedByRemote(ctx context.Context, remoteIds []string) (
 			&i.Address,
 			&i.DeleteAt,
 			&i.NamedFor,
+			&i.Assigned,
 			&i.Username,
 			&i.DisplayName,
 		); err != nil {

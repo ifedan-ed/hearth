@@ -206,14 +206,14 @@ func (s *Service) SearchPeople(ctx context.Context, u User, typed string, limit 
 	}
 	limit = min(limit, maxSuggestions)
 	var strongDir, weakDir, strongCards, weakCards []PersonHit
-	// Every address of the asking person (their account's and their
-	// native mailbox's), whether or not the search finds their own row:
+	// Every address of the asking person (their account's and their own
+	// mailboxes'), whether or not the search finds their own row:
 	// they are never offered themselves, by a card of theirs neither.
 	own := map[string]bool{}
 	if u.Email != "" {
 		own[pim.FoldAddress(u.Email)] = true
 	}
-	boxes, err := store.New(s.pool).NativeMailboxOf(ctx, u.ID)
+	boxes, err := store.New(s.pool).OwnMailboxesOf(ctx, u.ID)
 	if err != nil {
 		return nil, err
 	}

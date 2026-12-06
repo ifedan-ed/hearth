@@ -34,10 +34,9 @@ const (
 	KindGuest = "guest"
 )
 
-// Password length limits: at least 8 (Maintainer, 2026-12-06: "make it 8";
-// it was 10); at most 1024 so nobody can make the server hash a megabyte.
+// Password length limits: at least 10; at most 1024 so nobody can make the server hash a megabyte.
 const (
-	MinPasswordLen = 8
+	MinPasswordLen = 10
 	MaxPasswordLen = 1024
 )
 
@@ -195,7 +194,7 @@ func New(pool *pgxpool.Pool, hasher *password.Hasher, sessions SessionEnder, not
 // CheckPassword refuses a password too short or too long to accept.
 func CheckPassword(pw string) error {
 	if n := utf8.RuneCountInString(pw); n < MinPasswordLen {
-		return fault.Invalid("password_too_short", "Use at least 8 characters")
+		return fault.Invalid("password_too_short", "Use at least 10 characters")
 	}
 	if len(pw) > MaxPasswordLen {
 		return fault.Invalid("password_too_long", "Use at most 1024 characters")

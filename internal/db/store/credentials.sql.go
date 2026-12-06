@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"time"
 )
 
 const countBackupCodes = `-- name: CountBackupCodes :one
@@ -26,7 +27,7 @@ func (q *Queries) CountBackupCodes(ctx context.Context, userID int64) (CountBack
 }
 
 const createAppPassword = `-- name: CreateAppPassword :one
-INSERT INTO app_passwords (user_id, name, token_hash, scope) VALUES ($1, $2, $3, $4) RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash
+INSERT INTO app_passwords (user_id, name, token_hash, scope, mailbox_id) VALUES ($1, $2, $3, $4, $5) RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use
 `
 
 type CreateAppPasswordParams struct {
@@ -34,14 +35,18 @@ type CreateAppPasswordParams struct {
 	Name      string
 	TokenHash []byte
 	Scope     string
+	MailboxID *int64
 }
 
+// mailbox_id: the one mailbox of the person's a Mail password opens
+// (NULL: every mailbox they own, and for a Files and DAV password).
 func (q *Queries) CreateAppPassword(ctx context.Context, arg CreateAppPasswordParams) (AppPassword, error) {
 	row := q.db.QueryRow(ctx, createAppPassword,
 		arg.UserID,
 		arg.Name,
 		arg.TokenHash,
 		arg.Scope,
+		arg.MailboxID,
 	)
 	var i AppPassword
 	err := row.Scan(
@@ -54,18 +59,21 @@ func (q *Queries) CreateAppPassword(ctx context.Context, arg CreateAppPasswordPa
 		&i.LastUsedIp,
 		&i.Scope,
 		&i.PasswordHash,
+		&i.MailboxID,
+		&i.OwnUse,
 	)
 	return i, err
 }
 
 const createImportedAppPassword = `-- name: CreateImportedAppPassword :one
-INSERT INTO app_passwords (user_id, name, password_hash, scope) VALUES ($1, $2, $3, 'mail') RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash
+INSERT INTO app_passwords (user_id, name, password_hash, scope, mailbox_id) VALUES ($1, $2, $3, 'mail', $4) RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use
 `
 
 type CreateImportedAppPasswordParams struct {
 	UserID       int64
 	Name         string
 	PasswordHash *string
+	MailboxID    *int64
 }
 
 // Last use is written at most once a minute per app password: a sync
@@ -73,8 +81,15 @@ type CreateImportedAppPasswordParams struct {
 // A mail password imported from the mail server (migration 00199; auth
 // ImportMailPassword): an ordinary Mail app password whose secret is kept
 // as the server's Argon2id hash instead of a token hash.
+// mailbox_id: the mailbox it was the password of (migration 00203); it
+// opens that mailbox only.
 func (q *Queries) CreateImportedAppPassword(ctx context.Context, arg CreateImportedAppPasswordParams) (AppPassword, error) {
-	row := q.db.QueryRow(ctx, createImportedAppPassword, arg.UserID, arg.Name, arg.PasswordHash)
+	row := q.db.QueryRow(ctx, createImportedAppPassword,
+		arg.UserID,
+		arg.Name,
+		arg.PasswordHash,
+		arg.MailboxID,
+	)
 	var i AppPassword
 	err := row.Scan(
 		&i.ID,
@@ -86,6 +101,45 @@ func (q *Queries) CreateImportedAppPassword(ctx context.Context, arg CreateImpor
 		&i.LastUsedIp,
 		&i.Scope,
 		&i.PasswordHash,
+		&i.MailboxID,
+		&i.OwnUse,
+	)
+	return i, err
+}
+
+const createMailboxAppPassword = `-- name: CreateMailboxAppPassword :one
+INSERT INTO app_passwords (user_id, name, token_hash, scope, mailbox_id, own_use) VALUES ($1, $2, $3, 'mail', $4, true) RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use
+`
+
+type CreateMailboxAppPasswordParams struct {
+	UserID    int64
+	Name      string
+	TokenHash []byte
+	MailboxID *int64
+}
+
+// Hearth's own sign-in to a mailbox assigned to the person, for web Mail:
+// a Mail app password bound to that mailbox, never listed.
+func (q *Queries) CreateMailboxAppPassword(ctx context.Context, arg CreateMailboxAppPasswordParams) (AppPassword, error) {
+	row := q.db.QueryRow(ctx, createMailboxAppPassword,
+		arg.UserID,
+		arg.Name,
+		arg.TokenHash,
+		arg.MailboxID,
+	)
+	var i AppPassword
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.TokenHash,
+		&i.CreatedAt,
+		&i.LastUsedAt,
+		&i.LastUsedIp,
+		&i.Scope,
+		&i.PasswordHash,
+		&i.MailboxID,
+		&i.OwnUse,
 	)
 	return i, err
 }
@@ -122,9 +176,11 @@ func (q *Queries) CreatePasskey(ctx context.Context, arg CreatePasskeyParams) (P
 }
 
 const deleteAllAppPasswords = `-- name: DeleteAllAppPasswords :exec
-DELETE FROM app_passwords WHERE user_id = $1
+DELETE FROM app_passwords WHERE user_id = $1 AND NOT own_use
 `
 
+// Every device's password (a wipe, an admin's password reset). Hearth's
+// own sign-ins to the person's mailboxes are no device's: they stay.
 func (q *Queries) DeleteAllAppPasswords(ctx context.Context, userID int64) error {
 	_, err := q.db.Exec(ctx, deleteAllAppPasswords, userID)
 	return err
@@ -140,7 +196,7 @@ func (q *Queries) DeleteAllPasskeys(ctx context.Context, userID int64) error {
 }
 
 const deleteAppPassword = `-- name: DeleteAppPassword :one
-DELETE FROM app_passwords WHERE id = $1 AND user_id = $2 RETURNING name
+DELETE FROM app_passwords WHERE id = $1 AND user_id = $2 AND NOT own_use RETURNING name
 `
 
 type DeleteAppPasswordParams struct {
@@ -155,12 +211,51 @@ func (q *Queries) DeleteAppPassword(ctx context.Context, arg DeleteAppPasswordPa
 	return name, err
 }
 
+const deleteAppPasswordByID = `-- name: DeleteAppPasswordByID :exec
+DELETE FROM app_passwords WHERE id = $1 AND own_use
+`
+
+// One app password by its id alone: Hearth's own sign-in to a mailbox
+// that did not connect (internal/mailprov webaccess.go).
+func (q *Queries) DeleteAppPasswordByID(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, deleteAppPasswordByID, id)
+	return err
+}
+
 const deleteBackupCodes = `-- name: DeleteBackupCodes :exec
 DELETE FROM backup_codes WHERE user_id = $1
 `
 
 func (q *Queries) DeleteBackupCodes(ctx context.Context, userID int64) error {
 	_, err := q.db.Exec(ctx, deleteBackupCodes, userID)
+	return err
+}
+
+const deleteMailboxOwnPasswords = `-- name: DeleteMailboxOwnPasswords :exec
+DELETE FROM app_passwords WHERE mailbox_id = $1 AND token_hash IS NOT NULL
+`
+
+// The mailbox left its person (moved or unassigned): the Mail passwords
+// they made for that one mailbox go; the imported one is the mailbox's
+// and moves with it (MoveMailboxPasswords).
+func (q *Queries) DeleteMailboxOwnPasswords(ctx context.Context, mailboxID *int64) error {
+	_, err := q.db.Exec(ctx, deleteMailboxOwnPasswords, mailboxID)
+	return err
+}
+
+const deleteMailboxWebPasswords = `-- name: DeleteMailboxWebPasswords :exec
+DELETE FROM app_passwords WHERE mailbox_id = $1 AND own_use AND id <> $2::bigint
+`
+
+type DeleteMailboxWebPasswordsParams struct {
+	MailboxID *int64
+	Keep      int64
+}
+
+// Hearth's own sign-ins to a mailbox, all but one (keep; 0: all): the
+// mailbox moved to another person, or its connection got a new one.
+func (q *Queries) DeleteMailboxWebPasswords(ctx context.Context, arg DeleteMailboxWebPasswordsParams) error {
+	_, err := q.db.Exec(ctx, deleteMailboxWebPasswords, arg.MailboxID, arg.Keep)
 	return err
 }
 
@@ -181,7 +276,7 @@ func (q *Queries) DeletePasskey(ctx context.Context, arg DeletePasskeyParams) (s
 }
 
 const findAppPassword = `-- name: FindAppPassword :one
-SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash FROM app_passwords WHERE token_hash = $1
+SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use FROM app_passwords WHERE token_hash = $1
 `
 
 func (q *Queries) FindAppPassword(ctx context.Context, tokenHash []byte) (AppPassword, error) {
@@ -197,6 +292,8 @@ func (q *Queries) FindAppPassword(ctx context.Context, tokenHash []byte) (AppPas
 		&i.LastUsedIp,
 		&i.Scope,
 		&i.PasswordHash,
+		&i.MailboxID,
+		&i.OwnUse,
 	)
 	return i, err
 }
@@ -221,7 +318,7 @@ func (q *Queries) FindPasskey(ctx context.Context, credentialID []byte) (Passkey
 }
 
 const getAppPassword = `-- name: GetAppPassword :one
-SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash FROM app_passwords WHERE id = $1 AND user_id = $2
+SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use FROM app_passwords WHERE id = $1 AND user_id = $2
 `
 
 type GetAppPasswordParams struct {
@@ -244,18 +341,28 @@ func (q *Queries) GetAppPassword(ctx context.Context, arg GetAppPasswordParams) 
 		&i.LastUsedIp,
 		&i.Scope,
 		&i.PasswordHash,
+		&i.MailboxID,
+		&i.OwnUse,
 	)
 	return i, err
 }
 
 const importedAppPasswords = `-- name: ImportedAppPasswords :many
-SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash FROM app_passwords WHERE user_id = $1 AND password_hash IS NOT NULL ORDER BY id
+SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use FROM app_passwords
+WHERE user_id = $1 AND password_hash IS NOT NULL AND (mailbox_id IS NULL OR mailbox_id = $2::bigint) ORDER BY id
 `
 
-// A person's imported Mail passwords, checked at a mail sign-in that is
-// none of Hearth's own app passwords (normally one row or none).
-func (q *Queries) ImportedAppPasswords(ctx context.Context, userID int64) ([]AppPassword, error) {
-	rows, err := q.db.Query(ctx, importedAppPasswords, userID)
+type ImportedAppPasswordsParams struct {
+	UserID  int64
+	Mailbox int64
+}
+
+// A person's imported Mail passwords that open this mailbox, checked at a
+// mail sign-in that is none of Hearth's own app passwords (normally one
+// row or none): the one imported from that mailbox, and any from before
+// passwords were bound to a mailbox (mailbox_id NULL).
+func (q *Queries) ImportedAppPasswords(ctx context.Context, arg ImportedAppPasswordsParams) ([]AppPassword, error) {
+	rows, err := q.db.Query(ctx, importedAppPasswords, arg.UserID, arg.Mailbox)
 	if err != nil {
 		return nil, err
 	}
@@ -273,6 +380,8 @@ func (q *Queries) ImportedAppPasswords(ctx context.Context, userID int64) ([]App
 			&i.LastUsedIp,
 			&i.Scope,
 			&i.PasswordHash,
+			&i.MailboxID,
+			&i.OwnUse,
 		); err != nil {
 			return nil, err
 		}
@@ -300,18 +409,39 @@ func (q *Queries) InsertBackupCode(ctx context.Context, arg InsertBackupCodePara
 }
 
 const listAppPasswords = `-- name: ListAppPasswords :many
-SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash FROM app_passwords WHERE user_id = $1 ORDER BY created_at DESC
+SELECT a.id, a.user_id, a.name, a.token_hash, a.created_at, a.last_used_at, a.last_used_ip, a.scope, a.password_hash, a.mailbox_id, a.own_use, coalesce(p.address, '')::text AS mailbox
+FROM app_passwords a LEFT JOIN mail_provisioned p ON p.id = a.mailbox_id
+WHERE a.user_id = $1 AND NOT a.own_use ORDER BY a.created_at DESC
 `
 
-func (q *Queries) ListAppPasswords(ctx context.Context, userID int64) ([]AppPassword, error) {
+type ListAppPasswordsRow struct {
+	ID           int64
+	UserID       int64
+	Name         string
+	TokenHash    []byte
+	CreatedAt    time.Time
+	LastUsedAt   *time.Time
+	LastUsedIp   string
+	Scope        string
+	PasswordHash *string
+	MailboxID    *int64
+	OwnUse       bool
+	Mailbox      string
+}
+
+// Hearth's own sign-ins to the person's mailboxes for web Mail (own_use,
+// internal/mailprov webaccess.go) are not theirs to see or revoke: never
+// listed. mailbox: the address of the one mailbox a bound password opens
+// (” for one that is not bound).
+func (q *Queries) ListAppPasswords(ctx context.Context, userID int64) ([]ListAppPasswordsRow, error) {
 	rows, err := q.db.Query(ctx, listAppPasswords, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []AppPassword{}
+	items := []ListAppPasswordsRow{}
 	for rows.Next() {
-		var i AppPassword
+		var i ListAppPasswordsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
@@ -322,6 +452,9 @@ func (q *Queries) ListAppPasswords(ctx context.Context, userID int64) ([]AppPass
 			&i.LastUsedIp,
 			&i.Scope,
 			&i.PasswordHash,
+			&i.MailboxID,
+			&i.OwnUse,
+			&i.Mailbox,
 		); err != nil {
 			return nil, err
 		}
@@ -363,6 +496,27 @@ func (q *Queries) ListPasskeys(ctx context.Context, userID int64) ([]Passkey, er
 		return nil, err
 	}
 	return items, nil
+}
+
+const moveMailboxPasswords = `-- name: MoveMailboxPasswords :execrows
+UPDATE app_passwords SET user_id = $2, name = $3 WHERE mailbox_id = $1 AND password_hash IS NOT NULL
+`
+
+type MoveMailboxPasswordsParams struct {
+	MailboxID *int64
+	UserID    int64
+	Name      string
+}
+
+// The mailbox moved to another person: its imported password, the one
+// its mail programs sign in with, is the new owner's from now, under a
+// name that says which mailbox it opens.
+func (q *Queries) MoveMailboxPasswords(ctx context.Context, arg MoveMailboxPasswordsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, moveMailboxPasswords, arg.MailboxID, arg.UserID, arg.Name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const renamePasskey = `-- name: RenamePasskey :execrows

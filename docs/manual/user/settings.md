@@ -196,6 +196,30 @@ To create an app password:
 The list shows when and from where each app password was last used.
 Select Revoke to stop one; that device is signed out at once.
 
+### App passwords for mail programs
+
+If you have a mailbox on your organisation's mail server, an app password
+can be made for a mail program such as Thunderbird, Outlook or Apple Mail
+(IMAP and SMTP):
+
+1. Type a Device name.
+2. Under For, choose Mail.
+3. If you have several mailboxes, choose under Mailbox which one the
+   password opens, or keep All mailboxes.
+4. Select Create. The dialog shows the address to sign in with and the
+   password.
+
+A password for All mailboxes signs in to each of your mailboxes: type
+that mailbox's address as the username in the mail program. A password
+for one mailbox opens that mailbox only, which suits a program or a
+device that should reach nothing else. The list names the mailbox beside
+such a password.
+
+A password named Mail in the list is the one a mailbox already had on
+the mail server before your organisation moved it to Hearth. It opens
+that mailbox only, so the mail programs you had set up keep working. You
+can revoke it like any other.
+
 Phone profile, at the top of App passwords, downloads a profile that
 sets up an iPhone or iPad's Contacts, Calendar, Reminders and Mail in one
 step. See [Phone apps](phone-apps.md#without-the-hearth-app).

@@ -7,6 +7,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"hearth/internal/mailadmin"
+	"hearth/internal/mailprov"
 )
 
 // Administration, Mailboxes (internal/mailadmin): Hearth Mail's domains,
@@ -70,6 +71,16 @@ type mailAccountChangeInput struct {
 	ID   string `path:"id" maxLength:"64"`
 	Body mailadmin.HostedAccountChange
 }
+
+// mailOwnerInput names the person a mailbox goes to.
+type mailOwnerInput struct {
+	ID   string `path:"id" maxLength:"64"`
+	Body struct {
+		UserID int64 `json:"userId" minimum:"1"`
+	}
+}
+
+type mailOwnerOutput struct{ Body mailprov.Assignment }
 
 type mailPasswordInput struct {
 	ID   string `path:"id" maxLength:"64"`
@@ -219,6 +230,17 @@ func (s *Server) registerMailAdmin() {
 			var err error
 			out.Body.Address, err = m.RenameMailbox(ctx, actor(principal(ctx)), in.ID, in.Body.Name)
 			return out, err
+		})
+	// Whose a mailbox is (internal/mailprov assign.go): no password of
+	// the mailbox is asked.
+	register(s, op("admin-mail-mailbox-assign", http.MethodPut, "/admin/mail/mailboxes/{id}/owner", "Assign a mailbox to a person, or move it to another"), AdminFresh,
+		func(ctx context.Context, in *mailOwnerInput) (*mailOwnerOutput, error) {
+			got, err := s.mailprov.Assign(ctx, actor(principal(ctx)), in.ID, in.Body.UserID)
+			return &mailOwnerOutput{Body: got}, err
+		})
+	register(s, op("admin-mail-mailbox-unassign", http.MethodDelete, "/admin/mail/mailboxes/{id}/owner", "Leave a mailbox without a Hearth account"), AdminFresh,
+		func(ctx context.Context, in *mailDomainPath) (*empty, error) {
+			return &empty{}, s.mailprov.Unassign(ctx, actor(principal(ctx)), in.ID)
 		})
 	register(s, op("admin-mail-mailbox-remove", http.MethodDelete, "/admin/mail/mailboxes/{id}", "Delete a mailbox and its mail"), AdminFresh,
 		func(ctx context.Context, in *mailDomainPath) (*empty, error) {
