@@ -117,6 +117,13 @@ every recipient and the whole message for mail. Click Confirm to do it,
 as you, or Decline. Recipients who are not in your contacts are pointed
 out.
 
+A new message, a reply and a forward can each carry files from Files:
+name them in your request ("reply to Sam's message and attach my CV").
+The card lists the attachments by name. A reply stays in its
+conversation, with the original quoted below your words, and a forward
+keeps the attachments the message already had. Files too large for
+mail are refused; share them with a link instead.
+
 > Note: If someone else changed the same thing in the meantime, the
 > action is refused rather than written over their change.
 

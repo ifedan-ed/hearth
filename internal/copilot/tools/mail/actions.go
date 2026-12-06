@@ -17,11 +17,13 @@ import (
 )
 
 // The mail actions, offered on demand (tool.OnDemand): sending a new
-// message, replying, forwarding, and sorting messages (move, archive,
-// trash, mark read or unread, flag). Each is a proposal the person sees
-// whole (from, to, copies, subject, the full text, attachments by name,
-// and who among the recipients is not in their contacts) and confirms
-// with one click; nothing is sent or changed before that. The proposal
+// message, replying, forwarding (each with files from Files attached, the
+// same way and under the same limit), and sorting messages (move,
+// archive, trash, mark read or unread, flag). Each is a proposal the
+// person sees whole (from, to, copies, subject, the full text,
+// attachments by name, and who among the recipients is not in their
+// contacts) and confirms with one click; nothing is sent or changed
+// before that. The proposal
 // is made again just before the confirmed run (tool.Runner.Act), from
 // the same arguments, so what runs is what was shown.
 
@@ -38,7 +40,7 @@ func Actions(d Deps) tool.Module {
 	m := module{d}
 	return tool.Module{Name: "mail_actions", Tools: []*tool.Tool{m.send(), m.reply(), m.forward(), m.organise()},
 		OnDemand: &tool.OnDemand{Summary: "send, reply to, forward, move, archive or mark mail",
-			Hints: []string{"send", "reply", "forward", "archive", "unread", "flag", "mark"}}}
+			Hints: []string{"send", "reply", "respond", "forward", "archive", "unread", "flag", "mark"}}}
 }
 
 var sendAccess = tool.Access{Area: "mail", Check: "mailapp.Service as the person: a mailbox they connected, its own sending identity; attachments read through files.Service as the person"}
@@ -108,13 +110,20 @@ func (m module) header(ctx context.Context, c *tool.Call, from mailapp.Sender, t
 	return append(fields, tool.ActionField{Label: "Subject", Value: subject}), nil
 }
 
+// attachParam is the attachments argument, one shape on every tool that
+// sends (send_mail, reply_mail, forward_mail): a model that knows one
+// knows them all, and none is chosen for being the only one that carries
+// files.
+const attachParam = `"attachments":{"type":"array","items":{"type":"string"},"description":"Paths in their files, sent as attachments"}`
+
 // attachments checks files from Files to attach: each one the person's
-// to read, a file, outside folders encrypted end to end, and together no
-// larger than the deployment sends as attachments (larger ones go as a
-// share link). Paths are cleaned and written back.
-func (m module) attachments(ctx context.Context, c *tool.Call) ([]filesvc.Node, error) {
+// to read, a file, outside folders encrypted end to end, and together
+// (with carried, the bytes a forward already carries) no larger than the
+// deployment sends as attachments (larger ones go as a share link).
+// Paths are cleaned and written back.
+func (m module) attachments(ctx context.Context, c *tool.Call, carried int64) ([]filesvc.Node, error) {
 	var out []filesvc.Node
-	var total int64
+	total := carried
 	var clean []string
 	for _, p := range c.Args.Strs("attachments") {
 		if !strings.HasPrefix(p, "/") {
@@ -139,7 +148,7 @@ func (m module) attachments(ctx context.Context, c *tool.Call) ([]filesvc.Node, 
 		out = append(out, n)
 		clean = append(clean, p)
 	}
-	if lim := m.Mail.LinkThreshold(); lim > 0 && total > lim {
+	if lim := m.Mail.LinkThreshold(); len(out) > 0 && lim > 0 && total > lim {
 		return nil, tool.Refuse(fmt.Sprintf("the attachments are %d MB together, more than the %d MB mail carries here; share them with a link instead",
 			total>>20, lim>>20))
 	}
@@ -165,11 +174,11 @@ func (m module) send() *tool.Tool {
 		Areas: tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Part, tool.AreaCalendar: tool.Part},
 		Title: "Send a message",
 		Kind:  tool.Action,
-		Description: "Send a new message from the person's mailbox. Attachments are paths in their files. " +
-			"For an answer to a message use reply_mail; to pass one on, forward_mail.",
+		Description: "Send a new message from the person's mailbox: one that answers no earlier message. " +
+			"An answer to a message, with or without files attached, is reply_mail (it stays in the conversation); to pass one on, forward_mail.",
 		Params: `{"type":"object","properties":{"to":{"type":"array","items":{"type":"string"}},"cc":{"type":"array","items":{"type":"string"}},` +
 			`"bcc":{"type":"array","items":{"type":"string"}},"subject":{"type":"string"},"body":{"type":"string","description":"Plain text"},` +
-			`"attachments":{"type":"array","items":{"type":"string"}},"account":{"type":"integer"}},"required":["to","subject","body"]}`,
+			attachParam + `,"account":{"type":"integer"}},"required":["to","subject","body"]}`,
 		Access: sendAccess, Needs: m.on,
 		Timeout: time.Minute, MaxResult: 2000,
 		Label: func(a tool.Args) string { return "Sending " + strconv.Quote(a.Str("subject")) },
@@ -185,7 +194,7 @@ func (m module) send() *tool.Tool {
 			if strings.TrimSpace(c.Args.Raw("body")) == "" {
 				return tool.Proposal{}, tool.Refuse("the message is empty")
 			}
-			files, err := m.attachments(ctx, c)
+			files, err := m.attachments(ctx, c, 0)
 			if err != nil {
 				return tool.Proposal{}, err
 			}
@@ -198,21 +207,16 @@ func (m module) send() *tool.Tool {
 				return tool.Proposal{}, err
 			}
 			fields = append(fields, tool.ActionField{Label: "Message", Value: shown(c.Args.Raw("body"))})
-			if len(files) > 0 {
-				fields = append(fields, tool.ActionField{Label: "Attachments", Value: names(files)})
-			}
+			fields = attachedField(fields, nil, files)
 			return tool.Proposal{Summary: "Send " + strconv.Quote(c.Args.Str("subject")) + " to " + addrs(to), Fields: fields}, nil
 		},
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
 			acct := c.Args.Num("account")
 			to, cc, bcc, _ := recipients(c, true)
 			out := mailapp.Outgoing{To: to, Cc: cc, Bcc: bcc, Subject: c.Args.Str("subject"), Text: c.Args.Raw("body")}
-			for _, p := range c.Args.Strs("attachments") {
-				at, err := m.attach(ctx, c, acct, p)
-				if err != nil {
-					return tool.Result{}, err
-				}
-				out.Attach = append(out.Attach, jmap.BodyPart{BlobID: at.BlobID, Type: at.Type, Name: at.Name, Size: at.Size})
+			var err error
+			if out.Attach, err = m.attachAll(ctx, c, acct); err != nil {
+				return tool.Result{}, err
 			}
 			id, err := m.Mail.SendMail(ctx, c.Person.Mail, acct, out)
 			if err != nil {
@@ -239,13 +243,45 @@ func (m module) attach(ctx context.Context, c *tool.Call, acct int64, p string) 
 	return m.Mail.AttachRead(ctx, c.Person.Mail, acct, "", n, rc)
 }
 
-// names are files' names, for the card.
-func names(files []filesvc.Node) string {
-	n := make([]string, len(files))
-	for i, f := range files {
-		n[i] = f.Name
+// attachAll makes every file the call attaches (the paths Propose
+// checked and wrote back) a blob of the sending account, in their order.
+func (m module) attachAll(ctx context.Context, c *tool.Call, acct int64) ([]jmap.BodyPart, error) {
+	var out []jmap.BodyPart
+	for _, p := range c.Args.Strs("attachments") {
+		at, err := m.attach(ctx, c, acct, p)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, jmap.BodyPart{BlobID: at.BlobID, Type: at.Type, Name: at.Name, Size: at.Size})
 	}
-	return strings.Join(n, ", ")
+	return out, nil
+}
+
+// attachedField adds the card's Attachments line, the same on every
+// sending card: by name, what the message already carries (a forward's
+// own attachments), then the files from Files. No line when there are
+// none.
+func attachedField(fields []tool.ActionField, carried []jmap.BodyPart, files []filesvc.Node) []tool.ActionField {
+	var n []string
+	for _, a := range carried {
+		n = append(n, a.Name)
+	}
+	for _, f := range files {
+		n = append(n, f.Name)
+	}
+	if len(n) == 0 {
+		return fields
+	}
+	return append(fields, tool.ActionField{Label: "Attachments", Value: strings.Join(n, ", ")})
+}
+
+// size is what the attachments a message already carries weigh together.
+func size(parts []jmap.BodyPart) int64 {
+	var n int64
+	for _, p := range parts {
+		n += p.Size
+	}
+	return n
 }
 
 // prefixed is a subject with "Re: " or "Fwd: " in front, once.
@@ -305,18 +341,23 @@ func replyTo(o mailapp.Original, own map[string]bool, all bool) (to, cc []jmap.A
 func (m module) reply() *tool.Tool {
 	return &tool.Tool{
 		Name:  "reply_mail",
-		Areas: tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Never, tool.AreaCalendar: tool.Part},
+		Areas: tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Part, tool.AreaCalendar: tool.Part},
 		Title: "Reply to a message",
 		Kind:  tool.Action,
-		Description: "Reply to a message of the person's (account and id from a search), threaded, with the original quoted below. " +
+		Description: "Reply to a message of the person's (account and id from a search): every answer to a message goes through this, " +
+			"with or without files attached. It stays in the message's conversation, with the original quoted below. " +
 			"all: reply to everyone it went to.",
 		Params: `{"type":"object","properties":{"account":{"type":"integer"},"id":{"type":"string"},"body":{"type":"string","description":"Plain text, without the quote"},` +
-			`"all":{"type":"boolean"},"cc":{"type":"array","items":{"type":"string"}}},"required":["account","id","body"]}`,
+			`"all":{"type":"boolean"},"cc":{"type":"array","items":{"type":"string"}},` + attachParam + `},"required":["account","id","body"]}`,
 		Access: sendAccess, Needs: m.on,
 		Timeout: time.Minute, MaxResult: 2000,
 		Label: func(tool.Args) string { return "Replying" },
 		Propose: func(ctx context.Context, c *tool.Call) (tool.Proposal, error) {
 			o, from, to, cc, err := m.replyParts(ctx, c)
+			if err != nil {
+				return tool.Proposal{}, err
+			}
+			files, err := m.attachments(ctx, c, 0)
 			if err != nil {
 				return tool.Proposal{}, err
 			}
@@ -328,6 +369,7 @@ func (m module) reply() *tool.Tool {
 			fields = append(fields,
 				tool.ActionField{Label: "Message", Value: shown(c.Args.Raw("body"))},
 				tool.ActionField{Label: "Below it", Value: fmt.Sprintf("the message from %s of %s, quoted", addrs(o.From), date(o.ReceivedAt, c.Person.Location()))})
+			fields = attachedField(fields, nil, files)
 			return tool.Proposal{Summary: "Reply to " + addrs(to) + ": " + strconv.Quote(subject), Fields: fields}, nil
 		},
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
@@ -335,9 +377,14 @@ func (m module) reply() *tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
+			attach, err := m.attachAll(ctx, c, o.Account)
+			if err != nil {
+				return tool.Result{}, err
+			}
 			refs := append(slices.Clone(o.References), o.MessageID...)
 			id, err := m.Mail.SendMail(ctx, c.Person.Mail, o.Account, mailapp.Outgoing{To: to, Cc: cc, Subject: prefixed("Re:", o.Subject),
-				Text: strings.TrimRight(c.Args.Raw("body"), "\n") + "\n\n" + quoted(o, c.Person.Location()), InReplyTo: o.MessageID, References: refs})
+				Text:   strings.TrimRight(c.Args.Raw("body"), "\n") + "\n\n" + quoted(o, c.Person.Location()),
+				Attach: attach, InReplyTo: o.MessageID, References: refs})
 			if err != nil {
 				return tool.Result{}, err
 			}
@@ -403,12 +450,12 @@ func forwarded(o mailapp.Original, z *time.Location) string {
 func (m module) forward() *tool.Tool {
 	return &tool.Tool{
 		Name:        "forward_mail",
-		Areas:       tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Never, tool.AreaCalendar: tool.Part},
+		Areas:       tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Part, tool.AreaCalendar: tool.Part},
 		Title:       "Forward a message",
 		Kind:        tool.Action,
-		Description: "Forward a message of the person's (account and id from a search) with its attachments, with their words above it.",
+		Description: "Forward a message of the person's (account and id from a search) with its attachments, with their words above it. attachments: more files to send with it.",
 		Params: `{"type":"object","properties":{"account":{"type":"integer"},"id":{"type":"string"},"to":{"type":"array","items":{"type":"string"}},` +
-			`"cc":{"type":"array","items":{"type":"string"}},"body":{"type":"string","description":"Their words above the forwarded message"}},"required":["account","id","to"]}`,
+			`"cc":{"type":"array","items":{"type":"string"}},"body":{"type":"string","description":"Their words above the forwarded message"},` + attachParam + `},"required":["account","id","to"]}`,
 		Access: sendAccess, Needs: m.on,
 		Timeout: time.Minute, MaxResult: 2000,
 		Label: func(tool.Args) string { return "Forwarding" },
@@ -421,6 +468,10 @@ func (m module) forward() *tool.Tool {
 			if err != nil {
 				return tool.Proposal{}, err
 			}
+			files, err := m.attachments(ctx, c, size(o.Attachments))
+			if err != nil {
+				return tool.Proposal{}, err
+			}
 			subject := prefixed("Fwd:", o.Subject)
 			fields, err := m.header(ctx, c, from, to, cc, nil, subject)
 			if err != nil {
@@ -430,13 +481,7 @@ func (m module) forward() *tool.Tool {
 				fields = append(fields, tool.ActionField{Label: "Message", Value: shown(body)})
 			}
 			fields = append(fields, tool.ActionField{Label: "Forwarded", Value: fmt.Sprintf("%q from %s of %s", o.Subject, addrs(o.From), date(o.ReceivedAt, c.Person.Location()))})
-			if len(o.Attachments) > 0 {
-				var n []string
-				for _, a := range o.Attachments {
-					n = append(n, a.Name)
-				}
-				fields = append(fields, tool.ActionField{Label: "Attachments", Value: strings.Join(n, ", ")})
-			}
+			fields = attachedField(fields, o.Attachments, files)
 			return tool.Proposal{Summary: "Forward " + strconv.Quote(o.Subject) + " to " + addrs(to), Fields: fields}, nil
 		},
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
@@ -449,8 +494,14 @@ func (m module) forward() *tool.Tool {
 			if body := strings.TrimRight(c.Args.Raw("body"), "\n"); strings.TrimSpace(body) != "" {
 				text = body + "\n\n" + text
 			}
+			// The original's attachments first (the blobs they are), then the
+			// files added from Files.
+			added, err := m.attachAll(ctx, c, o.Account)
+			if err != nil {
+				return tool.Result{}, err
+			}
 			id, err := m.Mail.SendMail(ctx, c.Person.Mail, o.Account, mailapp.Outgoing{To: to, Cc: cc, Subject: prefixed("Fwd:", o.Subject),
-				Text: text, Attach: o.Attachments, References: append(slices.Clone(o.References), o.MessageID...)})
+				Text: text, Attach: append(slices.Clone(o.Attachments), added...), References: append(slices.Clone(o.References), o.MessageID...)})
 			if err != nil {
 				return tool.Result{}, err
 			}

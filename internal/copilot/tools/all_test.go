@@ -415,7 +415,7 @@ func TestASwitchTakesItsToolsAway(t *testing.T) {
 	}
 	parts := map[string][]string{
 		tool.AreaMail:     {"search"},
-		tool.AreaFiles:    {"search_spaces", "search", "send_mail", "edit_image", "draw_figure", "make_presentation", "revise_presentation", "make_report", "make_infographic", "find_in_book", "read_pages", "book_contents", "make_page", "edit_page"},
+		tool.AreaFiles:    {"search_spaces", "search", "send_mail", "reply_mail", "forward_mail", "edit_image", "draw_figure", "make_presentation", "revise_presentation", "make_report", "make_infographic", "find_in_book", "read_pages", "book_contents", "make_page", "edit_page"},
 		tool.AreaCalendar: {"search", "send_mail", "reply_mail", "forward_mail"},
 		tool.AreaNotes:    {"search"},
 	}

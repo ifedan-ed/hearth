@@ -265,7 +265,8 @@ func TestCopilotNotesOffKeepsFilesToolsOutOfNotebooks(t *testing.T) {
 
 // TestCopilotMailKeepsToItsOwnArea (items 3, 6 and 7): mail's tools reach
 // two other areas. With Files off and Mail on, a message is still sent,
-// but not with a file attached; one proposed with an attachment before
+// but not with a file attached (a new message, a reply or a forward, all
+// the same); one proposed with an attachment before
 // the switch went off is not sent when confirmed after. With the
 // calendar off, the card no longer says who among the recipients is not
 // in the person's contacts (that is read from their contacts).
@@ -303,9 +304,24 @@ func TestCopilotMailKeepsToItsOwnArea(t *testing.T) {
 		t.Fatalf("all on: %+v", before.Fields)
 	}
 
+	// A message of Sam's for Ada to answer or pass on: the reply and the
+	// forward attach files as the send does.
+	ja := must(t, ada.do("GET", fmt.Sprintf("/api/v1/mail/accounts/%d/session", a1), nil), 200).body["primaryAccounts"].(map[string]any)["urn:ietf:params:jmap:mail"].(string)
+	sam.send(s1, js, users[2].login, users[0].login, "Ask "+run, "Please send the report.")
+	var ask string
+	eventually(t, "the question to arrive", 20*time.Second, func() bool {
+		ids := ada.query(a1, ja, ada.boxes(a1, ja)["inbox"], run)
+		if len(ids) == 1 {
+			ask = ids[0]
+		}
+		return len(ids) == 1
+	})
+
 	// Files off: no file goes with a message, the message alone does.
 	uses(t, ada, map[string]any{"files": false})
 	e.refusedFor(ada, "send_mail", map[string]any{"to": []string{users[2].login}, "subject": "With " + run, "body": "x", "attachments": []string{"/report.txt"}}, filesKept, "report.txt")
+	e.refusedFor(ada, "reply_mail", map[string]any{"account": a1, "id": ask, "body": "x", "attachments": []string{"/report.txt"}}, filesKept, "report.txt")
+	e.refusedFor(ada, "forward_mail", map[string]any{"account": a1, "id": ask, "to": []string{users[2].login}, "attachments": []string{"/report.txt"}}, filesKept, "report.txt")
 	// The one proposed before the switch, confirmed after it: not sent.
 	if got := decided(t, ada.decide(chat, before, true)); got.State == "done" {
 		t.Fatalf("a message with a file went after Files was switched off: %+v", got)

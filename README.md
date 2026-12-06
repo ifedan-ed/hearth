@@ -1470,8 +1470,8 @@ may use it: set up, switched on in Administration, and not for guests.
 - Actions are proposed, never done unasked: a draft in your Drafts folder,
   an event, a task, a new text file of any kind (Markdown, HTML, CSS,
   code in any language, CSV, JSON, SVG, LaTeX), a folder's files read for
-  a summary; sending, replying to and forwarding mail (with attachments
-  from Files), moving, archiving, trashing, marking and flagging mail;
+  a summary; sending, replying to and forwarding mail (each with
+  attachments from Files; a reply stays in its conversation), moving, archiving, trashing, marking and flagging mail;
   editing a text file (the changes shown line by line, the old text kept
   as a version), renaming, moving, copying, tagging, sharing (with people,
   groups, by mail or as a link with expiry and password) and deleting

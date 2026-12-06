@@ -166,11 +166,14 @@ func (m module) read() *tool.Tool {
 
 func (m module) draft() *tool.Tool {
 	return &tool.Tool{
-		Name:        "draft_mail",
-		Areas:       tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Never, tool.AreaCalendar: tool.Never},
-		Title:       "Save a draft",
-		Kind:        tool.Action,
-		Description: "Save a draft in the person's Drafts folder for them to check and send. It is never sent by you.",
+		Name:  "draft_mail",
+		Areas: tool.Areas{tool.AreaMail: tool.Whole, tool.AreaFiles: tool.Never, tool.AreaCalendar: tool.Never},
+		Title: "Save a draft",
+		Kind:  tool.Action,
+		// Never a step towards sending: a draft saved before a send stays
+		// in Drafts beside the sent message, for the person to clear away.
+		Description: "Save a draft in the person's Drafts folder for them to check and send themselves: only when they ask for a draft. " +
+			"It is never sent by you, and is no step towards sending: to send, reply or forward, load mail_actions.",
 		Params: `{"type":"object","properties":{"to":{"type":"array","items":{"type":"string"},"description":"Addresses"},` +
 			`"cc":{"type":"array","items":{"type":"string"}},"subject":{"type":"string"},"body":{"type":"string","description":"Plain text"},` +
 			`"account":{"type":"integer","description":"Which mailbox (an account number); leave out for the first"}},"required":["to","subject","body"]}`,
