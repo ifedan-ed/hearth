@@ -23,7 +23,7 @@ import (
 // so the same code serves JMAP and IMAP accounts.
 //
 // Out of office is kept as a script of its own named "vacation", as
-// inbuxa and Stalwart do, with the settings in a comment at its top so
+// Hearth Mail and Stalwart do, with the settings in a comment at its top so
 // they read back exactly. Enabling it activates that script unless
 // another is active (the web app's rules script then includes it).
 

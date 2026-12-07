@@ -287,7 +287,7 @@ test('a group mailbox follows membership while Mail is open', async ({ page, bas
     // Refresh is that next request, unless a push got there first.
     const direct = await fetch(jmapBase() + '/jmap/', {
       method: 'POST', headers: { Authorization: `Bearer ${process.env.MAIL_TEST_ADMIN_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:inbuxa:jmap'], methodCalls: [['x:Account/set', { update: { [b.annId]: { [`memberGroupIds/${b.groupId}`]: null } } }, 'u']] }),
+      body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', 'urn:hearth-mail:jmap'], methodCalls: [['x:Account/set', { update: { [b.annId]: { [`memberGroupIds/${b.groupId}`]: null } } }, 'u']] }),
     })
     expect(JSON.stringify(await direct.json())).toContain('"updated"')
     await page.getByRole('button', { name: 'Refresh' }).click()

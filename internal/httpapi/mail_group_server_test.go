@@ -831,10 +831,10 @@ func imapLogin(t *testing.T, addr, login, password string) *imapclient.Client {
 }
 
 // auditLog writes the server's audit records about the group's address
-// (inbuxa:AuditEvent, read with the admin's key) to the log.
+// (hearth-mail:AuditEvent, read with the admin's key) to the log.
 func auditLog(t *testing.T, b *groupBed) {
 	post := func(calls ...[]any) map[string]map[string]any {
-		body, _ := json.Marshal(map[string]any{"using": []string{"urn:ietf:params:jmap:core", "urn:inbuxa:jmap"}, "methodCalls": calls})
+		body, _ := json.Marshal(map[string]any{"using": []string{"urn:ietf:params:jmap:core", "urn:hearth-mail:jmap"}, "methodCalls": calls})
 		req, _ := http.NewRequest("POST", b.url+"/jmap/", bytes.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+b.adminToken)
 		req.Header.Set("Content-Type", "application/json")
@@ -878,13 +878,13 @@ func auditLog(t *testing.T, b *groupBed) {
 			}
 		}
 	}
-	r := post([]any{"inbuxa:AuditEvent/query", map[string]any{"accountId": own, "limit": 200}, "q"})
+	r := post([]any{"hearth-mail:AuditEvent/query", map[string]any{"accountId": own, "limit": 200}, "q"})
 	ids, _ := r["q"]["ids"].([]any)
 	if len(ids) == 0 {
 		t.Logf("FACT audit: the audit log returned no records (%v)", r["q"])
 		return
 	}
-	g := post([]any{"inbuxa:AuditEvent/get", map[string]any{"accountId": own, "ids": ids}, "g"})
+	g := post([]any{"hearth-mail:AuditEvent/get", map[string]any{"accountId": own, "ids": ids}, "g"})
 	list, _ := g["g"]["list"].([]any)
 	about := 0
 	kinds := map[string]int{}

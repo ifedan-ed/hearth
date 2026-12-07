@@ -540,7 +540,7 @@ Only `/internal/mail/` is served there. Use an address of its own, not
 > that Hearth and the mail server share, and leave it out of the reverse
 > proxy.
 
-In Hearth Mail, set `INBUXA_HEARTH_URL` to this listener, such as
+In Hearth Mail, set `HEARTH_MAIL_HEARTH_URL` to this listener, such as
 `http://172.31.187.2:8081`.
 
 A request with a wrong key is refused and logged, at most one line a
@@ -553,7 +553,7 @@ Required with `INTERNAL_LISTEN`.
 
 A file holding the key the mail server sends with every request, 32
 characters or more (`openssl rand -hex 32`). Give Hearth Mail the same
-key as `INBUXA_HEARTH_KEY_FILE`. To replace it, change the file on both
+key as `HEARTH_MAIL_HEARTH_KEY_FILE`. To replace it, change the file on both
 servers and restart both.
 
 ### MAIL_CONSOLE_URL

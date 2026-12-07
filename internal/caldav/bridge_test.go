@@ -283,7 +283,7 @@ func parseMS(t *testing.T, body string) ([]davResp, *string) {
 }
 
 // bridge is the client: one signed-in person at the DAV root the bridge
-// is configured with (INBUXA_DAV_URL, its trailing slash trimmed:
+// is configured with (HEARTH_MAIL_DAV_URL, its trailing slash trimmed:
 // crates/activesync/src/bridge.rs parse).
 type bridge struct {
 	t *testing.T

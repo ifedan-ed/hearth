@@ -24,8 +24,8 @@ type fakeServer struct {
 func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/jmap/session" {
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"capabilities":    map[string]any{"urn:ietf:params:jmap:core": map[string]any{"maxObjectsInGet": 3, "maxObjectsInSet": 3}, "urn:inbuxa:jmap": map[string]any{}},
-			"primaryAccounts": map[string]string{"urn:inbuxa:jmap": "key"}})
+			"capabilities":    map[string]any{"urn:ietf:params:jmap:core": map[string]any{"maxObjectsInGet": 3, "maxObjectsInSet": 3}, "urn:hearth-mail:jmap": map[string]any{}},
+			"primaryAccounts": map[string]string{"urn:hearth-mail:jmap": "key"}})
 		return
 	}
 	var req struct {

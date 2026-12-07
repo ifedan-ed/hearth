@@ -57,7 +57,7 @@ const (
 	EnterPath     = "/.hearth/enter"
 	AuthorizePath = "/.hearth/authorize"
 	CallbackPath  = "/oauth/callback"
-	ClientID      = "inbuxa-admin"
+	ClientID      = "hearth-mail-admin"
 )
 
 // Lifetimes. TicketTTL is the gate ticket's wait for the console's host

@@ -28,7 +28,7 @@ import (
 //
 // The client is eas_client_test.go's, sending what Hearth Mail's device
 // replays send (iPhone, 16.1). The mail server is started by
-// scripts/test.sh with the bridge on (INBUXA_DAV_URL at
+// scripts/test.sh with the bridge on (HEARTH_MAIL_DAV_URL at
 // MAIL_TEST_HEARTH_DAV_URL, passthrough, server scheduling, missing
 // folders left); this test lends that address this Hearth's handler, and
 // the channel its channel (the bridge's sign-in is asked there).

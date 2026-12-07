@@ -104,10 +104,10 @@ How it fits together ([architecture](docs/architecture.md)):
   signed assertions required, encrypted assertions read (or required),
   sign-ins started at Hearth or (if allowed) at the provider, and single
   logout both ways. The same account rules as OpenID Connect.
-- Planned, not built: sign-in through a provider interface, so other
-  identity systems (LDAP and Active Directory) can be added as modules,
-  and emailed codes, magic links, recovery and new-device mail on
-  Hearth's own sign-in ([the plan](docs/identity.md)).
+- Planned, not built: sign-in through a provider interface, and emailed
+  codes, magic links, recovery and new-device mail on Hearth's own
+  sign-in ([the plan](docs/identity.md)); then Kerberos sign-in (SPNEGO)
+  for browsers on domain-joined computers. LDAP is not supported.
 - Help in the account menu: the user guide and, for admins, the
   administration guide (docs/manual), with search across the pages a
   person may read; each page loads when opened, nothing on the first
@@ -594,7 +594,7 @@ mailbox.
 
 - Select conversations (as in every list, see What works now) to mark
   them read or unread, star, archive, delete or move to junk together.
-- Mailboxes on JMAP servers (inbuxa, Stalwart, Fastmail) and on IMAP and
+- Mailboxes on JMAP servers (Hearth Mail, Stalwart, Fastmail) and on IMAP and
   SMTP servers (Gmail, Outlook, iCloud, Dovecot and others) appear in the
   same screens.
 - Each mailbox signs in on its own: with the mail server's own sign-in page
@@ -793,6 +793,13 @@ revoked password is refused at the next question.
 
 ### Hearth Mail's admin console
 
+No console ships with Hearth Mail since 2026-12-06 (its wire names changed
+and upstream's console does not speak them): mail is administered from
+Administration here, with the mail server's administrator API key as the
+emergency way in. What follows describes the sign-in Hearth still offers
+to a console built for Hearth Mail's names; it waits to be removed
+(docs/todo.md).
+
 Hearth's admins open the mail server's own admin console from
 Administration, Mailboxes, Domains (Server console) and are signed in
 there with no second sign-in. Nobody else reaches a page of it.
@@ -832,10 +839,10 @@ Setting it up (example hosts; the console has a host of its own):
        openssl genpkey -algorithm ed25519 -out mail-console.key
        openssl pkey -in mail-console.key -pubout -out hearth-console.pub
 
-2. On the mail server: `INBUXA_CONSOLE_SIGNIN=hearth`,
-   `INBUXA_ADMIN_URL=https://mail-admin.example.org`,
-   `INBUXA_CONSOLE_HEARTH_URL=https://hearth.example.org` and
-   `INBUXA_CONSOLE_HEARTH_KEY_FILE` (the public key). Hearth Mail's README
+2. On the mail server: `HEARTH_MAIL_CONSOLE_SIGNIN=hearth`,
+   `HEARTH_MAIL_ADMIN_URL=https://mail-admin.example.org`,
+   `HEARTH_MAIL_CONSOLE_HEARTH_URL=https://hearth.example.org` and
+   `HEARTH_MAIL_CONSOLE_HEARTH_KEY_FILE` (the public key). Hearth Mail's README
    and its deploy/compose/README.md have the details.
 3. In Hearth: `MAIL_CONSOLE_URL=https://mail-admin.example.org`,
    `MAIL_CONSOLE_ACCOUNT` (an administrator account on the mail server, by
@@ -1927,7 +1934,8 @@ Verify).
 - A remote signing service: the address and client credentials of a
   qualified trust service provider's Cloud Signature Consortium API, and
   a check that lists its credentials and whether each is qualified. It
-  does not sign through it yet.
+  is not offered for signing: that needs a paid trust service, and
+  nothing more is built for it.
 - What it reaches: docs/signing-legal.md says, per jurisdiction (US, EU,
   Nigeria), which requirements are met and which are not, with the
   results of the EU's DSS validator and pyHanko on Hearth's documents. It
@@ -2709,10 +2717,10 @@ server address alone, with your username and an app password:
   contacts and calendars accounts. Otherwise the profile keeps those two
   accounts and every Exchange account is mail only. The phone's Notes app
   is not synced. Hearth Mail's bridge must point at Hearth with
-  `INBUXA_DAV_URL=http://hearth:8080/remote.php/dav`,
-  `INBUXA_DAV_AUTH=passthrough`, `INBUXA_DAV_SCHEDULING=server`,
-  `INBUXA_DAV_MISSING_FOLDERS=leave` and
-  `INBUXA_DAV_PRIVATE_NETWORK=true` (docs/mail-integration.md, section
+  `HEARTH_MAIL_DAV_URL=http://hearth:8080/remote.php/dav`,
+  `HEARTH_MAIL_DAV_AUTH=passthrough`, `HEARTH_MAIL_DAV_SCHEDULING=server`,
+  `HEARTH_MAIL_DAV_MISSING_FOLDERS=leave` and
+  `HEARTH_MAIL_DAV_PRIVATE_NETWORK=true` (docs/mail-integration.md, section
   7.5).
 - The profile is signed when the server runs the profile signer (below),
   so iOS and macOS show it as Verified with the server's name instead of
@@ -3505,6 +3513,8 @@ every mistake named.
 | MAIL_GROUP_MAILBOXES | false | Show members the group mailboxes of their mail server in Mail, beside their own mailbox (Mail, "Group mailboxes"). true or false |
 | MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of an account with its administrators' role (Hearth's admins are the mail admins; a lesser key cannot manage mailboxes whose account is an administrator there): members' mailboxes are made and kept in step there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
 | INTERNAL_LISTEN, MAIL_SERVICE_KEY_FILE | empty (off) | The channel Hearth Mail calls: the IP address and port of a listener of its own (for example `172.31.187.2:8081` on a network only Hearth and the mail server join; never a name, never all interfaces, never LISTEN's or METRICS_LISTEN's, never published) that serves only `/internal/mail/`, and a file with the shared key (32 characters or more, the one Hearth Mail has as INBUXA_HEARTH_KEY_FILE). Both or neither; served by the web role. The public address answers 404 below `/internal/` |
+| MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: members' mailboxes are made and kept in step there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
+| INTERNAL_LISTEN, MAIL_SERVICE_KEY_FILE | empty (off) | The channel Hearth Mail calls: the IP address and port of a listener of its own (for example `172.31.187.2:8081` on a network only Hearth and the mail server join; never a name, never all interfaces, never LISTEN's or METRICS_LISTEN's, never published) that serves only `/internal/mail/`, and a file with the shared key (32 characters or more, the one Hearth Mail has as HEARTH_MAIL_HEARTH_KEY_FILE). Both or neither; served by the web role. The public address answers 404 below `/internal/` |
 | MAIL_CONSOLE_URL, MAIL_CONSOLE_ACCOUNT, MAIL_CONSOLE_SIGNING_KEY_FILE | empty (off) | Hearth Mail's admin console opened from Administration with the admin's Hearth sign-in (Mail, "Hearth Mail's admin console"): the console's address (https, a host of its own, no path), the mail server administrator account it signs in as (an address), and a file with Hearth's Ed25519 private key (PEM). All three or none |
 | LITELLM_URL, LITELLM_KEY_FILE | empty (off) | The LiteLLM proxy and Hearth's key, both or neither: Dictate, the Copilot and the Office assistant, the reader's read aloud, and the content index's search by meaning |
 | QDRANT_URL, QDRANT_API_KEY_FILE | empty (off) | Hearth's Qdrant, both or neither: the vector store of the content index's search by meaning (files, notes, mail and the rest). The embedding model is chosen in Administration, Search index |
@@ -3823,7 +3833,6 @@ scripts/mail-server.sh           a throwaway Hearth Mail on a throwaway PostgreS
                                  names, see "The tests' mail server" below. MAIL_TEST_DOVECOT=1
                                  adds a Dovecot for the browser tests of IMAP mailboxes,
                                  MAIL_TEST_QDRANT=1 a Qdrant for search by meaning,
-                                 MAIL_TEST_CONSOLE=1 the server's admin console behind Hearth,
                                  MAIL_TEST_INTERNET=cloudflare lets the server reach Cloudflare's
                                  API and nothing else (the test of a refused DNS publish),
                                  MAIL_TEST_HEARTH_URL and MAIL_TEST_HEARTH_KEY (a key file) point
@@ -3990,7 +3999,7 @@ starts.
 - Against a Hearth Mail build no mail test skips for a missing setting:
   it fails instead (MAIL_TEST_HEARTH_MAIL, which the script sets). Tests
   behind a switch of their own (MAIL_TEST_DOVECOT, MAIL_TEST_QDRANT,
-  MAIL_TEST_CONSOLE, MAIL_TEST_INTERNET) still skip without the switch.
+  MAIL_TEST_INTERNET) still skip without the switch.
 - `MAIL_TEST_INTERNET=cloudflare` is for one test: a DNS provider that
   refuses a publish (TestMailAdminDNSFailed, web/e2e/mail-dns.spec.ts).
   The server is let through to api.cloudflare.com only, and is given a
@@ -4498,7 +4507,7 @@ SHUTDOWN_SECONDS, change stop_grace_period by as much:
 deploy/compose_test.go checks the two against the code.
 
 New members' mailboxes (Administration, Mailboxes) are connected to the
-example.org mail server, inbuxa: MAIL_PROVISION_URL is
+example.org mail server, Hearth Mail: MAIL_PROVISION_URL is
 https://mail.example and MAIL_PROVISION_TOKEN_FILE is
 deploy/secrets/mail-provision-key, in ops-ansible's
 `secrets/hearth.sops.yaml` (`files: mail-provision-key`), with a copy in
@@ -4511,16 +4520,17 @@ so the account is given the administrators' role when several mailboxes
 per person is deployed (docs/todo.md, "Hearth Mail").
 Making mailboxes stays off until an admin switches it on there with a
 domain and address pattern. To replace the key: make a new one for that
-account in inbuxa's console (stalwart.example), write it to both
+account over the mail server's management API (an administrator's API
+key; the server has no console since 2026-12-06), write it to both
 places, run the settings deploy, then delete the old key.
 
 The channel Hearth Mail calls (INTERNAL_LISTEN, MAIL_SERVICE_KEY_FILE)
 is not set on live yet. To set it: make a key (`openssl rand -hex 32`)
 as a secrets file of both containers (Hearth's MAIL_SERVICE_KEY_FILE,
-Hearth Mail's INBUXA_HEARTH_KEY_FILE), give the two containers a Docker
+Hearth Mail's HEARTH_MAIL_HEARTH_KEY_FILE), give the two containers a Docker
 network of their own (internal, nobody else on it), set INTERNAL_LISTEN
 to Hearth's fixed address there (`172.31.187.2:8081`) and Hearth Mail's
-INBUXA_HEARTH_URL to `http://172.31.187.2:8081`, and publish that port
+HEARTH_MAIL_HEARTH_URL to `http://172.31.187.2:8081`, and publish that port
 nowhere: not in Caddy, not as a host port. Hearth refuses a name or a
 listener without its address (`hearth:8081`, `:8081`, `0.0.0.0`): that
 could serve the channel on every network the container joins. The

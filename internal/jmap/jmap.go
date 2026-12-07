@@ -2,7 +2,7 @@
 // (RFC 8620 core, RFC 8621 mail): the wire types, and Conn, one signed-in
 // mail account, whatever server is behind it.
 //
-// Two kinds of Conn exist. HTTPConn talks JMAP to a JMAP server (inbuxa,
+// Two kinds of Conn exist. HTTPConn talks JMAP to a JMAP server (Hearth Mail,
 // Stalwart, Fastmail). internal/imapjmap answers the same requests itself
 // from an IMAP and SMTP server (Gmail, Outlook, Dovecot), so the web app,
 // the jobs and the indexer never need to know which kind an account is.

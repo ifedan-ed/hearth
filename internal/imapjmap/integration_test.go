@@ -831,7 +831,7 @@ func TestWatchSignsOut(t *testing.T) {
 // a server failure: Watch (which the mail watcher holds) returns
 // jmap.ErrUnauthorized, so Hearth asks for the mailbox's sign-in again
 // rather than retrying, and a JMAP call gets the method error
-// "forbidden". (The browser tests cannot try this on inbuxa, which bans an
+// "forbidden". (The browser tests cannot try this on Hearth Mail, which bans an
 // address after failed IMAP sign-ins.)
 func TestWrongPassword(t *testing.T) {
 	imapAddr := env(t, "IMAPTEST_DC_IMAP")

@@ -1,5 +1,5 @@
 // Mail, end to end, against a real Hearth and a throwaway JMAP server
-// (inbuxa) with three test mailboxes. Every screen at desktop and phone
+// (Hearth Mail) with three test mailboxes. Every screen at desktop and phone
 // width, with screenshots.
 import { expect, test } from '@playwright/test'
 import { api, expectInside, isPhone, makeUser, nav, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
@@ -417,7 +417,7 @@ test('sign in to a mailbox with the mail server\'s own page', async ({ page, bas
   await page.getByLabel('Email address or server').fill(jmapBase())
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('link', { name: /Sign in with/ }).click()
-  // The mail server's own sign-in page (inbuxa's).
+  // The mail server's own sign-in page (Hearth Mail's).
   await page.waitForURL((u) => u.toString().startsWith(jmapBase()))
   await shot(page, info, 'mail-oauth-server-page')
   await page.locator('input[type=email], input[name=username], input[autocomplete=username], input[type=text]').first().fill(three.login)

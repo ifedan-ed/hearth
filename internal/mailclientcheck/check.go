@@ -79,7 +79,7 @@ type Config struct {
 	DAVURL string
 	// RequireBridge makes missing calendar and contacts folders in
 	// ActiveSync a failure instead of a skip: set it for a mail server
-	// whose bridge to Hearth (INBUXA_DAV_URL) is configured.
+	// whose bridge to Hearth (HEARTH_MAIL_DAV_URL) is configured.
 	RequireBridge bool
 	// Insecure accepts any TLS certificate (a throwaway server's own).
 	Insecure bool
@@ -785,7 +785,7 @@ func (c *checker) bridge(folders []easFolder) (string, error) {
 	if cal > 0 && card > 0 {
 		return fmt.Sprintf("%d calendar and %d contacts folders", cal, card), nil
 	}
-	why := fmt.Sprintf("ActiveSync lists %d calendar and %d contacts folders: the mail server's bridge to Hearth is not configured (INBUXA_DAV_URL)", cal, card)
+	why := fmt.Sprintf("ActiveSync lists %d calendar and %d contacts folders: the mail server's bridge to Hearth is not configured (HEARTH_MAIL_DAV_URL)", cal, card)
 	if c.cfg.RequireBridge {
 		return "", errors.New(why)
 	}

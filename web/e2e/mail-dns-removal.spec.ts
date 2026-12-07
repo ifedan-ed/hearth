@@ -31,7 +31,7 @@ type Overview = { domains: { id: string; name: string }[]; dnsRemovals: Removal[
 /** One call to the mail server's own management API, with its admin key. */
 async function jmap(method: string, args: Record<string, unknown>) {
   const session = await (await fetch(`${env.MAIL_TEST_JMAP_URL}/jmap/session`, { headers: { Authorization: `Bearer ${env.MAIL_TEST_ADMIN_TOKEN}` } })).json()
-  const cap = ['urn:inbuxa:jmap', 'urn:stalwart:jmap'].find((c) => c in session.capabilities)!
+  const cap = ['urn:hearth-mail:jmap', 'urn:inbuxa:jmap', 'urn:stalwart:jmap'].find((c) => c in session.capabilities)!
   const res = await fetch(`${env.MAIL_TEST_JMAP_URL}/jmap/`, {
     method: 'POST', headers: { Authorization: `Bearer ${env.MAIL_TEST_ADMIN_TOKEN}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ using: ['urn:ietf:params:jmap:core', cap], methodCalls: [[method, args, '0']] }),

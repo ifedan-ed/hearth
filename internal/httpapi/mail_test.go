@@ -14,7 +14,7 @@ import (
 	"hearth/internal/testenv"
 )
 
-// The mail API against a real JMAP server: a throwaway inbuxa
+// The mail API against a real JMAP server: a throwaway Hearth Mail
 // (scripts/mail-server.sh) with three test mailboxes, never a live one.
 // One Hearth person connects two of them and every feature that needs
 // Hearth runs end to end: the proxy, push to the event stream, snooze,
@@ -381,7 +381,7 @@ func TestMailAPI(t *testing.T) {
 }
 
 // An IMAP and SMTP account through Hearth's connector: the same JMAP
-// through the same proxy, against the throwaway inbuxa's IMAP and
+// through the same proxy, against the throwaway server's IMAP and
 // submission ports (plain on loopback: test only).
 func TestMailIMAPAccount(t *testing.T) {
 	base, users := mailTestEnv(t)
@@ -409,7 +409,7 @@ func TestMailIMAPAccount(t *testing.T) {
 			"host": host, "port": ip, "security": "starttls", "username": users[2].login,
 			"smtpHost": host, "smtpPort": sp, "smtpSecurity": "starttls", "name": "Test Three", "email": users[2].login}})
 	}
-	// (A wrong IMAP password is not tried here: inbuxa bans the address
+	// (A wrong IMAP password is not tried here: the server bans the address
 	// after failed IMAP sign-ins, which would end the other tests. The
 	// connector's own tests cover it on Dovecot: TestWrongPassword.)
 	acct := int(must(t, add(users[2].password), 201).body["account"].(map[string]any)["id"].(float64))

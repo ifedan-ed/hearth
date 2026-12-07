@@ -11,7 +11,7 @@
 # runs the tests; when it is not there this script stops and says so. It never pulls another server
 # instead. MAIL_TEST_IMAGE names another image on purpose: another Hearth
 # Mail build, or another JMAP server (scripts/mail-image-upstream is the
-# Inbuxa release Hearth Mail was forked from; Stalwart), as an extra run
+# upstream Inbuxa release Hearth Mail was forked from; Stalwart), as an extra run
 # that proves nothing about Hearth Mail.
 #
 # When the server is a Hearth Mail build (its image says so in its title
@@ -42,23 +42,12 @@
 # mailbox made on first sign-in) starts beside it, for the browser tests of
 # IMAP mailboxes: MAIL_TEST_DOVECOT_IMAP and _SMTP.
 #
-# With MAIL_TEST_CONSOLE=1 (a Hearth Mail build only: refused otherwise) the
-# server's admin console is set up as it is behind Hearth: the server
-# lets Hearth sign the console in (INBUXA_CONSOLE_SIGNIN=hearth, with a
-# key pair made here), the console's pages run beside it, and Caddy stands
-# before them with Hearth's gate, as README's "Hearth Mail's admin
-# console" lays it out. Hearth is the browser tests' server on E2E_PORT.
-# MAIL_TEST_CONSOLE_URL (the console's address, through the gate),
-# MAIL_TEST_CONSOLE_ACCOUNT, MAIL_TEST_CONSOLE_KEY_FILE (Hearth's private
-# key) and MAIL_TEST_CONSOLE_DIRECT (the console's pages behind the gate,
-# to prove nothing there signs in without Hearth).
-#
 # With MAIL_TEST_HEARTH_URL and MAIL_TEST_HEARTH_KEY (both or neither) the
 # server is pointed at a Hearth's internal listener, the channel of
 # docs/mail-integration.md, section 2: the URL (http://<address>:<port>,
 # an address the container reaches, so the Docker bridge's, never
-# 127.0.0.1) becomes its INBUXA_HEARTH_URL and the key file (a path here)
-# its INBUXA_HEARTH_KEY_FILE. A test then serves Hearth's channel there
+# 127.0.0.1) becomes its HEARTH_MAIL_HEARTH_URL and the key file (a path here)
+# its HEARTH_MAIL_HEARTH_KEY_FILE. A test then serves Hearth's channel there
 # with the same key (scripts/test.sh picks both; TestMailChannelEndToEnd).
 # A server built before the channel ignores the two settings.
 #
@@ -66,9 +55,9 @@
 # server's ActiveSync bridge is on and points there, as a live Hearth
 # Mail's points at Hearth (docs/mail-integration.md, section 7.5): the
 # URL (http://<bridge address>:<port>/remote.php/dav) becomes its
-# INBUXA_DAV_URL with INBUXA_DAV_AUTH=passthrough,
-# INBUXA_DAV_SCHEDULING=server, INBUXA_DAV_MISSING_FOLDERS=leave and
-# INBUXA_DAV_PRIVATE_NETWORK=true. A phone's Exchange account then
+# HEARTH_MAIL_DAV_URL with HEARTH_MAIL_DAV_AUTH=passthrough,
+# HEARTH_MAIL_DAV_SCHEDULING=server, HEARTH_MAIL_DAV_MISSING_FOLDERS=leave and
+# HEARTH_MAIL_DAV_PRIVATE_NETWORK=true. A phone's Exchange account then
 # carries calendars and contacts from the Hearth a test serves there
 # (TestPhoneExchangeAccountEndToEnd).
 #
@@ -162,7 +151,7 @@ dir=$(mktemp -d "$root/server.XXXXXX")
 mkdir -p "$dir/etc" "$dir/data" && chmod 777 "$dir/etc" "$dir/data"
 boot=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 nsname=
-fail() { echo "mail-server.sh: $*" >&2; docker logs "$name" 2>&1 | tail -20 >&2; docker rm -f "$name" "$name-pg" "$name-console" "$name-gate" "$name-dns" "$name-dc" "$name-qd" ${nsname:+"$nsname"} >/dev/null 2>&1; rm -rf "$dir"; exit 1; }
+fail() { echo "mail-server.sh: $*" >&2; docker logs "$name" 2>&1 | tail -20 >&2; docker rm -f "$name" "$name-pg" "$name-dns" "$name-dc" "$name-qd" ${nsname:+"$nsname"} >/dev/null 2>&1; rm -rf "$dir"; exit 1; }
 
 # The store, started first so its first-start setup (initdb) runs while
 # the mail server boots; waited for just before the bootstrap names it.
@@ -172,13 +161,13 @@ fail() { echo "mail-server.sh: $*" >&2; docker logs "$name" 2>&1 | tail -20 >&2;
 pgimage=postgres:16-alpine@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab
 pgpass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 docker run -d --name "$name-pg" --memory 1g --shm-size 256m --tmpfs /var/lib/postgresql/data \
-  -e POSTGRES_DB=inbuxa -e POSTGRES_USER=inbuxa -e POSTGRES_PASSWORD="$pgpass" "$pgimage" >/dev/null || fail "PostgreSQL did not start"
+  -e POSTGRES_DB=hearth_mail -e POSTGRES_USER=hearth_mail -e POSTGRES_PASSWORD="$pgpass" "$pgimage" >/dev/null || fail "PostgreSQL did not start"
 pghost=$(docker inspect -f '{{(index .NetworkSettings.Networks "bridge").IPAddress}}' "$name-pg" || true)
 [ -n "$pghost" ] || fail "PostgreSQL has no address on the bridge"
 # Over TCP, not the socket: the image's first start runs a temporary
 # server on the socket only, then restarts; TCP answers only after that.
 pgready() {
-  for _ in $(seq 1 120); do docker exec "$name-pg" pg_isready -q -h 127.0.0.1 -U inbuxa -d inbuxa && return; sleep 0.25; done
+  for _ in $(seq 1 120); do docker exec "$name-pg" pg_isready -q -h 127.0.0.1 -U hearth_mail -d hearth_mail && return; sleep 0.25; done
   fail "PostgreSQL never became ready"
 }
 
@@ -190,9 +179,9 @@ bind=${MAIL_TEST_BIND:-127.0.0.1}
 # Fixed free ports, chosen now: the server must know its own public URL
 # (its session's URLs are absolute), so the HTTP port cannot be Docker's
 # random pick.
-read -r port smtp imap mx cport aport < <(python3 -I -c '
+read -r port smtp imap mx < <(python3 -I -c '
 import socket
-s=[socket.socket() for _ in range(6)]
+s=[socket.socket() for _ in range(4)]
 [x.bind(("'"$bind"'",0)) for x in s]
 print(*[x.getsockname()[1] for x in s])')
 
@@ -202,7 +191,7 @@ channel=()
 if [ -n "${MAIL_TEST_HEARTH_URL:-}" ] || [ -n "${MAIL_TEST_HEARTH_KEY:-}" ]; then
   [ -n "${MAIL_TEST_HEARTH_URL:-}" ] && [ -n "${MAIL_TEST_HEARTH_KEY:-}" ] || { rm -rf "$dir"; echo "mail-server.sh: MAIL_TEST_HEARTH_URL and MAIL_TEST_HEARTH_KEY go together" >&2; exit 1; }
   [ -r "$MAIL_TEST_HEARTH_KEY" ] || { rm -rf "$dir"; echo "mail-server.sh: MAIL_TEST_HEARTH_KEY: cannot read $MAIL_TEST_HEARTH_KEY" >&2; exit 1; }
-  channel=(-e INBUXA_HEARTH_URL="$MAIL_TEST_HEARTH_URL" -e INBUXA_HEARTH_KEY_FILE=/run/hearth-channel-key
+  channel=(-e HEARTH_MAIL_HEARTH_URL="$MAIL_TEST_HEARTH_URL" -e HEARTH_MAIL_HEARTH_KEY_FILE=/run/hearth-channel-key
     -v "$(realpath "$MAIL_TEST_HEARTH_KEY"):/run/hearth-channel-key:ro")
 fi
 
@@ -212,8 +201,8 @@ fi
 dav=()
 if [ -n "${MAIL_TEST_HEARTH_DAV_URL:-}" ]; then
   [ ${#channel[@]} -gt 0 ] || { rm -rf "$dir"; echo "mail-server.sh: MAIL_TEST_HEARTH_DAV_URL needs MAIL_TEST_HEARTH_URL and MAIL_TEST_HEARTH_KEY" >&2; exit 1; }
-  dav=(-e INBUXA_DAV_URL="$MAIL_TEST_HEARTH_DAV_URL" -e INBUXA_DAV_AUTH=passthrough -e INBUXA_DAV_SCHEDULING=server
-    -e INBUXA_DAV_MISSING_FOLDERS=leave -e INBUXA_DAV_PRIVATE_NETWORK=true)
+  dav=(-e HEARTH_MAIL_DAV_URL="$MAIL_TEST_HEARTH_DAV_URL" -e HEARTH_MAIL_DAV_AUTH=passthrough -e HEARTH_MAIL_DAV_SCHEDULING=server
+    -e HEARTH_MAIL_DAV_MISSING_FOLDERS=leave -e HEARTH_MAIL_DAV_PRIVATE_NETWORK=true)
 fi
 
 # Hearth's address as the server sees it: the bridge's gateway, where
@@ -258,38 +247,30 @@ UNBOUND
   [ -n "$resolver" ] || fail "the DNS stand-in has no address"
 fi
 
-# Both names: Hearth Mail and Inbuxa read INBUXA_*, Stalwart STALWART_*.
+# Each server reads its own names: Hearth Mail HEARTH_MAIL_* and
+# /etc/hearth-mail; the other servers this script can be pointed at on
+# purpose (MAIL_TEST_IMAGE), upstream Inbuxa INBUXA_* and Stalwart
+# STALWART_*. A server ignores the names that are not its own.
 run() {
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" --dns "$resolver" --add-host github.com:127.0.0.1 \
     --add-host objects.githubusercontent.com:127.0.0.1 \
     -p $bind:$port:8080 -p $bind:$smtp:587 -p $bind:$imap:143 -p $bind:$mx:25 \
-    -e INBUXA_PUBLIC_URL="http://$bind:$port" -e STALWART_PUBLIC_URL="http://$bind:$port" \
-    -v "$dir/etc:/etc/inbuxa" -v "$dir/etc:/etc/stalwart" -v "$dir/data:/var/lib/inbuxa" -v "$dir/data:/var/lib/stalwart" \
+    -e HEARTH_MAIL_PUBLIC_URL="http://$bind:$port" -e INBUXA_PUBLIC_URL="http://$bind:$port" -e STALWART_PUBLIC_URL="http://$bind:$port" \
+    -v "$dir/etc:/etc/hearth-mail" -v "$dir/etc:/etc/inbuxa" -v "$dir/etc:/etc/stalwart" \
+    -v "$dir/data:/var/lib/hearth-mail" -v "$dir/data:/var/lib/inbuxa" -v "$dir/data:/var/lib/stalwart" \
     "${channel[@]}" "${dav[@]}" "${internet[@]}" "$@" "$image" >/dev/null
   for _ in $(seq 1 60); do curl -sf -o /dev/null "http://$bind:$port/healthz/live" && return; sleep 0.5; done
   fail "the server never came up"
 }
 
-# MAIL_TEST_CONSOLE=1: the server's side of the console behind Hearth.
-# The key pair is made here for this run; the console's address is
-# Caddy's, on 127.0.0.1 while Hearth is on localhost, so the two never
-# share a cookie, as two hosts do not.
-console=()
-hearth=http://localhost:${E2E_PORT:-18930}
-if [ -n "${MAIL_TEST_CONSOLE:-}" ]; then
-  openssl genpkey -algorithm ed25519 -out "$dir/console.key" 2>/dev/null || fail "openssl made no key"
-  openssl pkey -in "$dir/console.key" -pubout -out "$dir/console.pub" && chmod 644 "$dir/console.key" "$dir/console.pub"
-  console=(-v "$dir/console.pub:/run/hearth-console.pub:ro" -e INBUXA_CONSOLE_SIGNIN=hearth -e INBUXA_ADMIN_URL="http://127.0.0.1:$cport"
-    -e INBUXA_CONSOLE_HEARTH_URL="$hearth" -e INBUXA_CONSOLE_HEARTH_KEY_FILE=/run/hearth-console.pub)
-fi
-
-run -e INBUXA_RECOVERY_ADMIN="admin:$boot" -e STALWART_RECOVERY_ADMIN="admin:$boot"
+basic=(-e HEARTH_MAIL_HTTP_BASIC_AUTH=all -e INBUXA_HTTP_BASIC_AUTH=all -e STALWART_HTTP_BASIC_AUTH=all)
+run -e HEARTH_MAIL_RECOVERY_ADMIN="admin:$boot" -e INBUXA_RECOVERY_ADMIN="admin:$boot" -e STALWART_RECOVERY_ADMIN="admin:$boot"
 pgready
 admin=$(python3 -I "$(dirname "$0")/mailtest/setup.py" bootstrap "http://$bind:$port" "$boot" "$pghost" "$pgpass") || fail "bootstrap failed"
-# JMAP takes passwords as well as tokens only with this switch (inbuxa's
-# live server has it too: INBUXA_HTTP_BASIC_AUTH=all).
-run -e INBUXA_HTTP_BASIC_AUTH=all -e STALWART_HTTP_BASIC_AUTH=all
+# JMAP takes passwords as well as tokens only with this switch (the live
+# server has it too: HEARTH_MAIL_HTTP_BASIC_AUTH=all).
+run "${basic[@]}"
 redirects=${MAIL_TEST_REDIRECTS:-http://localhost:${E2E_PORT:-18930}/api/v1/mail/oauth/callback}
 out=$(python3 -I "$(dirname "$0")/mailtest/setup.py" populate "http://$bind:$port" "$admin" "$redirects" "$gateway") || fail "setup failed"
 # A Hearth Mail build (its image's title; ci/image.Dockerfile there) has
@@ -302,54 +283,10 @@ if [ "$(title "$image")" = "Hearth Mail" ]; then
   case "$out" in *plain-listeners*) ;; *) fail "Hearth Mail made no plain IMAP and submission listeners" ;; esac
   case "$out" in *allowed-hearth*) ;; *) fail "Hearth Mail did not take Hearth's address ($gateway) as allowed" ;; esac
 fi
-# Only Hearth Mail lets Hearth sign its console in.
-[ -n "${MAIL_TEST_CONSOLE:-}" ] && [ -z "$hearthmail" ] && fail "MAIL_TEST_CONSOLE=1 needs a Hearth Mail build; $image is not one"
 # The new listeners open on a restart.
-run -e INBUXA_HTTP_BASIC_AUTH=all -e STALWART_HTTP_BASIC_AUTH=all "${console[@]}"
+run "${basic[@]}"
 containers="$name $name-pg"
 [ ${#channel[@]} -gt 0 ] && containers="$containers $name-dns"
-if [ -n "${MAIL_TEST_CONSOLE:-}" ]; then
-  # The console's pages (they call the server's API from the browser), on
-  # a port only the gate uses.
-  docker run -d --name "$name-console" -p "127.0.0.1:$aport:8080" -e API_BASE_URL="http://$bind:$port" \
-    registry.coffeylabs.org/inbuxa/inbuxa-admin:27.1-rc.24@sha256:7c03ef137f5f0d599d5735f72e5c28ae90851f7906afd206df240a3a86b95afe >/dev/null || fail "the console did not start"
-  # The gate: README's Caddy site, with this run's addresses.
-  cat > "$dir/Caddyfile" <<CADDY
-{
-	admin off
-	auto_https off
-}
-http://127.0.0.1:$cport {
-	bind 127.0.0.1
-	handle /.hearth/enter {
-		rewrite * /api/v1/mail-console/enter
-		reverse_proxy 127.0.0.1:${E2E_PORT:-18930}
-	}
-	handle {
-		forward_auth 127.0.0.1:${E2E_PORT:-18930} {
-			uri /api/v1/admin/forward-auth
-			@closed status 401
-			handle_response @closed {
-				redir * $hearth/admin/mailboxes 302
-			}
-		}
-		handle /.hearth/authorize {
-			rewrite * /login
-			reverse_proxy $bind:$port
-		}
-		handle {
-			reverse_proxy 127.0.0.1:$aport
-		}
-	}
-}
-CADDY
-  # Host network: the gate reaches Hearth, which runs on the host.
-  docker run -d --name "$name-gate" --network host -v "$dir/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11.2-alpine >/dev/null || fail "Caddy did not start"
-  for _ in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:$cport/" && break; sleep 0.5; done
-  containers="$containers $name-console $name-gate"
-  echo "export MAIL_TEST_CONSOLE_URL=http://127.0.0.1:$cport MAIL_TEST_CONSOLE_DIRECT=http://127.0.0.1:$aport"
-  echo "export MAIL_TEST_CONSOLE_ACCOUNT=admin@example.org MAIL_TEST_CONSOLE_KEY_FILE=$dir/console.key"
-fi
 if [ -n "${MAIL_TEST_DOVECOT:-}" ]; then
   dc=$("$(dirname "$0")/mailtest/dovecot.sh" "$name-dc" "$bind") || fail "Dovecot did not start"
   eval "$dc"

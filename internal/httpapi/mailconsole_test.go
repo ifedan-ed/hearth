@@ -21,7 +21,7 @@ import (
 // consoleOrigin is the console's host in these tests. Nothing listens
 // there: the tests play the reverse proxy, sending what it would to
 // Hearth. The real proxy, console and mail server are in the browser test
-// (web/e2e/mail-console.spec.ts).
+// (no browser test since the console went, 2026-12-06).
 const consoleOrigin = "https://mail-admin.example.org"
 
 // consoleEnv is a Hearth with MAIL_CONSOLE_* set; pub checks what it

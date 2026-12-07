@@ -2,7 +2,7 @@
 // (docs/mail-integration.md, section 2): /internal/mail/* on a listener
 // of its own (INTERNAL_LISTEN), reached only on the private network and
 // never through the public address, every request carrying the shared
-// key (MAIL_SERVICE_KEY_FILE; Hearth Mail's INBUXA_HEARTH_KEY_FILE).
+// key (MAIL_SERVICE_KEY_FILE; Hearth Mail's HEARTH_MAIL_HEARTH_KEY_FILE).
 //
 // Hearth owns people, contacts and calendars; Hearth Mail owns mail.
 // Through this channel the mail server asks what only Hearth knows:

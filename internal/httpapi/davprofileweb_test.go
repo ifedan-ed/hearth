@@ -98,7 +98,7 @@ func mailboxEnv(t *testing.T) (*env, string, func(server, user, auth string, nat
 	mail := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/jmap/session" {
-			_, _ = io.WriteString(w, `{"capabilities":{"urn:ietf:params:jmap:core":{"maxObjectsInGet":500,"maxObjectsInSet":500},"urn:inbuxa:jmap":{}},"primaryAccounts":{}}`)
+			_, _ = io.WriteString(w, `{"capabilities":{"urn:ietf:params:jmap:core":{"maxObjectsInGet":500,"maxObjectsInSet":500},"urn:hearth-mail:jmap":{}},"primaryAccounts":{}}`)
 			return
 		}
 		var in struct {

@@ -17,8 +17,9 @@ import (
 // Client is Hearth Mail's management API as Hearth uses it: the JMAP
 // registry objects (x:Domain, x:Account) behind POST /jmap/, signed in
 // with an API key of an admin account (a Bearer token). The same API
-// serves inbuxa, the server Hearth Mail is forked from, and Stalwart;
-// the admin capability's name is read from the session.
+// serves other servers of its family (upstream Inbuxa, which the public
+// test runs use, and Stalwart); the admin capability's name is read from
+// the session, and the server's own methods carry that name (ownMethod).
 type Client struct {
 	base  string
 	token string
@@ -27,7 +28,7 @@ type Client struct {
 	mu  sync.Mutex
 	cap string
 	// acct is the key's own account id for the capability (the session's
-	// primary account), which the server's inbuxa: methods name.
+	// primary account), which the server's own methods (ownMethod) name.
 	acct string
 	// maxGet and maxSet are the server's own limits on one method call
 	// (the session's maxObjectsInGet and maxObjectsInSet): the directory
@@ -106,7 +107,7 @@ func (c *Client) capability(ctx context.Context) (string, error) {
 	if core.MaxGet < 1 || core.MaxSet < 1 {
 		return "", errors.New("mailprov: the server's session names no maxObjectsInGet and maxObjectsInSet")
 	}
-	for _, name := range []string{"urn:inbuxa:jmap", "urn:stalwart:jmap"} {
+	for _, name := range []string{"urn:hearth-mail:jmap", "urn:inbuxa:jmap", "urn:stalwart:jmap"} {
 		if _, ok := s.Capabilities[name]; ok {
 			c.mu.Lock()
 			c.cap = name
@@ -514,8 +515,18 @@ func (c *Client) account(ctx context.Context) (string, error) {
 	return c.acct, nil
 }
 
+// ownMethod names one of the server's own JMAP methods (its objects
+// outside the registry) after its admin capability: the capability
+// urn:hearth-mail:jmap makes LegalHold/set "hearth-mail:LegalHold/set".
+// Called after account, which has read the session.
+func (c *Client) ownMethod(name string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return strings.TrimSuffix(strings.TrimPrefix(c.cap, "urn:"), ":jmap") + ":" + name
+}
+
 // Hold places a legal hold of the mail server's own on one account
-// (inbuxa:LegalHold: while it is on, the server destroys nothing of the
+// (hearth-mail:LegalHold: while it is on, the server destroys nothing of the
 // account, whichever client asks, and keeps what is deleted in its
 // archive). reference ties it to the Hearth hold ("hearth:hold:<user
 // id>"); reason is recorded by the server's own audit. It returns the
@@ -531,7 +542,7 @@ func (c *Client) Hold(ctx context.Context, accountID, name, reference, reason st
 		return "", err
 	}
 	hold := map[string]any{"name": name, "reference": reference, "scope": map[string]any{"accounts": []string{accountID}}}
-	if err := c.call(ctx, "inbuxa:LegalHold/set", map[string]any{"accountId": acct, "create": map[string]any{"h": hold}, "reason": reason}, &r); err != nil {
+	if err := c.call(ctx, c.ownMethod("LegalHold/set"), map[string]any{"accountId": acct, "create": map[string]any{"h": hold}, "reason": reason}, &r); err != nil {
 		return "", err
 	}
 	id := r.Created["h"].ID
@@ -556,7 +567,7 @@ func (c *Client) HoldByReference(ctx context.Context, reference string) (string,
 	if err != nil {
 		return "", err
 	}
-	if err := c.call(ctx, "inbuxa:LegalHold/get", map[string]any{"accountId": acct, "ids": nil, "properties": []string{"id", "reference", "released"}}, &r); err != nil {
+	if err := c.call(ctx, c.ownMethod("LegalHold/get"), map[string]any{"accountId": acct, "ids": nil, "properties": []string{"id", "reference", "released"}}, &r); err != nil {
 		return "", err
 	}
 	for _, h := range r.List {
@@ -575,6 +586,6 @@ func (c *Client) Release(ctx context.Context, holdID, reason string) error {
 	if err != nil {
 		return err
 	}
-	return c.call(ctx, "inbuxa:LegalHold/set", map[string]any{"accountId": acct, "update": map[string]any{holdID: map[string]any{
+	return c.call(ctx, c.ownMethod("LegalHold/set"), map[string]any{"accountId": acct, "update": map[string]any{holdID: map[string]any{
 		"released": true}}, "reason": reason}, nil)
 }

@@ -10,8 +10,8 @@
 // COOP on the redirect failed in desktop-webkit and iphone-webkit and
 // passed in Chromium; COOP on the first page alone passed everywhere.
 //
-// While it fails in WebKit, mail-console.spec's way in and mail.spec's
-// mail-server sign-in skip WebKit. When this starts passing there (a
+// While it fails in WebKit, mail.spec's mail-server sign-in skips
+// WebKit. When this starts passing there (a
 // Playwright upgrade), test.fail turns it red: remove those skips and
 // this file.
 import { createServer, type Server } from 'node:http'

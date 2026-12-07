@@ -427,7 +427,7 @@ type Spaces struct {
 // mailboxes, which each sign in on their own.
 type Mailboxes struct {
 	// MAIL_OAUTH_CLIENTS: OAuth clients registered for Hearth on mail
-	// servers that accept only registered clients (inbuxa), as
+	// servers that accept only registered clients (Hearth Mail), as
 	// "issuer=client-id" pairs, comma-separated, e.g.
 	// "https://mail.example=hearth-maintainer-com". Servers not listed use
 	// the client ID metadata document or dynamic registration when they
@@ -482,7 +482,7 @@ type MailChannel struct {
 	Listen string
 	// MAIL_SERVICE_KEY_FILE: a file holding the shared key (32
 	// characters or more), the same one Hearth Mail has as
-	// INBUXA_HEARTH_KEY_FILE. Both settings or neither.
+	// HEARTH_MAIL_HEARTH_KEY_FILE. Both settings or neither.
 	Key string
 }
 

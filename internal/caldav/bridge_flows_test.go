@@ -147,7 +147,7 @@ func TestBridgeDiscovery(t *testing.T) {
 		t.Fatalf("discovery took %d PROPFINDs", b.sent["PROPFIND"])
 	}
 	// A phone signs in to mail with its address; the same pair opens DAV
-	// (INBUXA_DAV_AUTH=passthrough), and the homes are the account's.
+	// (HEARTH_MAIL_DAV_AUTH=passthrough), and the homes are the account's.
 	mail := newBridge(t, e, who{name: "ada@example.org", secret: ada.secret, id: ada.id})
 	if got := mail.discover(); got != h {
 		t.Fatalf("signed in by address: %+v", got)

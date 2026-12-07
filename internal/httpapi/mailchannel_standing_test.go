@@ -109,7 +109,7 @@ func lendChannel(t *testing.T, h http.Handler) {
 // The mail server's ActiveSync bridge is pointed at Hearth's CalDAV and
 // CardDAV for the whole run as well (scripts/test.sh sets
 // MAIL_TEST_HEARTH_DAV_URL; mail-server.sh makes it the server's
-// INBUXA_DAV_URL with passthrough sign-in), as a live Hearth Mail's is at
+// HEARTH_MAIL_DAV_URL with passthrough sign-in), as a live Hearth Mail's is at
 // http://hearth:8080/remote.php/dav. Nothing of Hearth runs there between
 // tests, so the package answers every DAV request with 401, a Hearth that
 // knows nobody; a test that proves the phone's one Exchange account lends

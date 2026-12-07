@@ -242,7 +242,7 @@ func findBy(list any, field string, value any) map[string]any {
 }
 
 // jmapStatus is the answer to the mailbox's JMAP session with a
-// password (the throwaway server takes them: INBUXA_HTTP_BASIC_AUTH).
+// password (the throwaway server takes them: HEARTH_MAIL_HTTP_BASIC_AUTH).
 func jmapStatus(base, login, password string) int {
 	req, _ := http.NewRequest("GET", base+"/jmap/session", nil)
 	req.SetBasicAuth(login, password)

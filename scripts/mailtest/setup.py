@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Set up a throwaway Hearth Mail (or Inbuxa, or Stalwart) for Hearth's mail tests.
+"""Set up a throwaway Hearth Mail (or upstream Inbuxa, or Stalwart) for Hearth's mail tests.
 
   setup.py bootstrap <url> <recovery-password> [<postgres-host> <postgres-password>]
                                                   prints "user:secret" of the admin
@@ -26,9 +26,10 @@ class Jmap:
         self.base = base.rstrip("/")
         self.auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
         session = self.get("/jmap/session")
-        # The admin API's capability is the server's own name (Hearth Mail
-        # keeps Inbuxa's).
-        self.admin_cap = next((c for c in session["capabilities"] if c in ("urn:inbuxa:jmap", "urn:stalwart:jmap")), None)
+        # The admin API's capability is the server's own name: Hearth
+        # Mail's, or another server's this script is pointed at on purpose
+        # (upstream Inbuxa, Stalwart).
+        self.admin_cap = next((c for c in ("urn:hearth-mail:jmap", "urn:inbuxa:jmap", "urn:stalwart:jmap") if c in session["capabilities"]), None)
         self.using = ["urn:ietf:params:jmap:core"] + ([self.admin_cap] if self.admin_cap else [])
 
     def get(self, path):
@@ -55,7 +56,7 @@ class Jmap:
 
 def bootstrap(url, password, pg_host=None, pg_password=None):
     j = Jmap(url, "admin", password)
-    # inbuxa names the host serverHostname; Stalwart 1.0 defaultHostname.
+    # Hearth Mail names the host serverHostname; Stalwart 1.0 defaultHostname.
     names = [k for k in j.call("x:Bootstrap/get", {"ids": None})["list"][0] if k in ("serverHostname", "defaultHostname")]
     setup = {names[0] if names else "serverHostname": "mail.example.org", "defaultDomain": "example.org",
              "requestTlsCertificate": False, "generateDkimKeys": False}
@@ -66,8 +67,8 @@ def bootstrap(url, password, pg_host=None, pg_password=None):
     # ActiveSync on. Without one (scripts/mailtest/ci-image.sh, a
     # Stalwart image baked ahead of time) the server keeps its own.
     if pg_host:
-        setup["dataStore"] = {"@type": "PostgreSql", "host": pg_host, "port": 5432, "database": "inbuxa",
-                              "authUsername": "inbuxa", "authSecret": {"@type": "Value", "secret": pg_password}}
+        setup["dataStore"] = {"@type": "PostgreSql", "host": pg_host, "port": 5432, "database": "hearth_mail",
+                              "authUsername": "hearth_mail", "authSecret": {"@type": "Value", "secret": pg_password}}
         # Its log on stdout, as smoke.py sets it: `docker logs` then has
         # what the server did (mail-server.sh's fail() shows its tail);
         # left alone it writes to a file in the throwaway data folder.

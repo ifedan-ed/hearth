@@ -86,8 +86,7 @@ Screenshots go to web/screenshots/{desktop,iphone}/golive-*.png.
 - MAIL_TEST_DOVECOT=1 with scripts/mail-server.sh: the IMAP tests.
 - The mail server is the Hearth Mail build scripts/mail-image names, on
   this machine already (the README's "The tests' mail server"); the
-  services' script stops without it. MAIL_TEST_CONSOLE=1 sets up its
-  admin console behind Hearth (mail-console.spec);
+  services' script stops without it.
   MAIL_TEST_INTERNET=cloudflare lets it reach Cloudflare's API for
   mail-dns.spec's refused publish (a made-up token and name only).
 - E2E_LITELLM_KEY_FILE: the real model for Dictate's tests.

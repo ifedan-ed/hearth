@@ -30,7 +30,7 @@ import (
 // How Hearth names itself to a server is decided from the server's
 // metadata (RFC 8414) and the settings, never by trial and error:
 //   - a client registered for Hearth (MAIL_OAUTH_CLIENTS, by issuer), for
-//     servers that accept only registered clients (inbuxa);
+//     servers that accept only registered clients (Hearth Mail);
 //   - the client ID metadata document: the client_id is the URL of
 //     /api/v1/mail/oauth/client.json, which the server reads (Stalwart);
 //   - dynamic client registration (RFC 7591), once per issuer, kept in

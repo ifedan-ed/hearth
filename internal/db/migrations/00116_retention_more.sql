@@ -16,7 +16,7 @@ CREATE TABLE space_legal_holds (
 CREATE INDEX space_legal_holds_held_by ON space_legal_holds (held_by);
 
 -- A person's hold reaches their Hearth Mail mailbox as a hold of Hearth
--- Mail's own (inbuxa:LegalHold, scope the account): mail_hold is its id
+-- Mail's own (hearth-mail:LegalHold, scope the account): mail_hold is its id
 -- there once placed ('' until then, or with no mailbox Hearth made).
 -- Placing and releasing it are jobs (internal/mailprov holds.go), so a
 -- hold never waits on the mail server.
