@@ -1,7 +1,8 @@
 -- Talk's threads and messages sent later (internal/talk threads.go,
 -- scheduled.go). A thread's rows are kept by TalkSend (talk.sql).
 
--- A thread's root, its replies and the reactions on them, oldest first,
+-- A thread's root, its replies and the reactions on them, and the
+-- deletions of its replies (so a reply deleted stays gone), oldest first,
 -- after a sequence number (paging forward): index ranges of the
 -- primary key and of talk_messages_ref.
 -- name: TalkThreadMessages :many
@@ -9,7 +10,7 @@ SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at FROM talk_
 WHERE m.room_id = @room_id AND m.seq > @after::bigint AND (
     m.seq = @root::bigint
     OR (m.kind IN (1, 4) AND m.ref = @root::bigint)
-    OR (m.kind = 4 AND m.ref > 0 AND m.ref IN (
+    OR (m.kind IN (3, 4) AND m.ref > 0 AND m.ref IN (
         SELECT x.seq FROM talk_messages x WHERE x.room_id = @room_id AND x.kind = 1 AND x.ref = @root::bigint)))
 ORDER BY m.seq LIMIT @lim;
 

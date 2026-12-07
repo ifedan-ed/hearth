@@ -11,39 +11,14 @@
 //   pulled aside as a swipe to reply), Done back in the chat;
 // - an AI picture made with the picker minimised, a chip to open it again.
 // Screenshots ta1-ta9.
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { isPhone, shot } from './helpers'
-import { pair, plus, say } from './talkpair'
+import { hold, pair, plus, say } from './talkpair'
 
 // A 1 x 1 PNG, the stand-in model's picture.
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
 
 const chromium = (page: Page) => page.context().browser()?.browserType().name() === 'chromium'
-
-// hold presses and holds a finger on an element: real touches through
-// Chromium's protocol, and on WebKit (no way to make touches) the pointer
-// events and the click a hold makes there.
-async function hold(page: Page, el: Locator) {
-  await el.scrollIntoViewIfNeeded()
-  const b = (await el.boundingBox())!
-  const x = b.x + Math.min(b.width / 2, 120), y = b.y + b.height / 2
-  if (chromium(page)) {
-    const cdp = await page.context().newCDPSession(page)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
-    await page.waitForTimeout(800)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    await cdp.detach()
-    return
-  }
-  await page.evaluate(async (at) => {
-    const t = document.elementFromPoint(at.x, at.y)!
-    const o = { bubbles: true, cancelable: true, pointerType: 'touch', isPrimary: true, clientX: at.x, clientY: at.y }
-    t.dispatchEvent(new PointerEvent('pointerdown', o))
-    await new Promise((r) => setTimeout(r, 800))
-    t.dispatchEvent(new PointerEvent('pointerup', o))
-    t.dispatchEvent(new MouseEvent('click', o))
-  }, { x, y })
-}
 
 // fingerDrag pulls a finger to the right across the middle of the window
 // and calls during() while it is down. Chromium: real touches; WebKit

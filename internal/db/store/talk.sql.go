@@ -1694,7 +1694,9 @@ SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, 
 FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
 LEFT JOIN LATERAL (
     SELECT seq, sender_id, body, created_at FROM talk_messages x
-    WHERE x.room_id = r.id AND x.kind = 1 AND x.ref = 0 ORDER BY x.seq DESC LIMIT 1
+    WHERE x.room_id = r.id AND x.kind = 1 AND x.ref = 0
+      AND NOT EXISTS (SELECT 1 FROM talk_messages d WHERE d.room_id = r.id AND d.ref = x.seq AND d.kind = 3)
+    ORDER BY x.seq DESC LIMIT 1
 ) lm ON true
 LEFT JOIN LATERAL (
     SELECT u.id, u.username, u.display_name, o.read_seq FROM talk_members o JOIN users u ON u.id = o.user_id
@@ -1740,7 +1742,8 @@ type TalkRoomListRow struct {
 	ScheduledStale  int64
 }
 
-// The person's rooms, most recent first, each with its last message, the
+// The person's rooms, most recent first, each with its last message (a
+// deleted one left out, so its words do not stay as the room's line), the
 // other person of a direct room and whether the person still lacks its
 // keys: one statement for the whole list.
 func (q *Queries) TalkRoomList(ctx context.Context, userID int64) ([]TalkRoomListRow, error) {

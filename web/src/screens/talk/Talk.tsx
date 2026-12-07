@@ -751,6 +751,8 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
               {onDraft && m.ok && m.text && m.bot !== 'copilot' && <IconButton icon="sparkles" label="Draft reply" className="icon-btn talk-react-btn"
                 onClick={() => (setActive(0), onDraft(m.seq))} />}
               {m.ok && m.text && <IconButton icon="copy" label="Copy" className="icon-btn talk-react-btn" onClick={() => (setActive(0), void copyText(m.text))} />}
+              {/* One's own message, the Copilot's answer one's device sent included. */}
+              {m.sender === me && <IconButton icon="trash" label="Delete" className="icon-btn talk-react-btn" onClick={() => (setActive(0), void import('./deleting').then((d) => d.deleteMessage(room, m)))} />}
             </span>
           )}
         </div>

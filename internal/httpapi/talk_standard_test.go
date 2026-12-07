@@ -371,6 +371,51 @@ func TestTalkOwnMessagesOnly(t *testing.T) {
 	must(t, sealedChange(a, talk.KindEdit), 200)
 }
 
+// TestTalkDeletionEverywhere: a person's deletion of their own message
+// reaches every place a device reads it from: the other members' event
+// stream at once, the room list (whose line is no longer the deleted
+// words) and, for a reply, the thread's page, which a device opening the
+// thread later would otherwise show it from.
+func TestTalkDeletionEverywhere(t *testing.T) {
+	e := talkEnv(t)
+	a := newTalker(t, e, "alice")
+	b := newTalker(t, e, "bob")
+	group := createStandard(t, a, "group", "Book Club", b.p.User)
+	first := a.say(t, group, "first")
+	second := a.say(t, group, "second")
+	lastOf := func(tk *talker) int64 {
+		return int64(listRoom(t, tk, group)["last"].(map[string]any)["seq"].(float64))
+	}
+	if lastOf(b) != second {
+		t.Fatalf("bob's line before: %d, want %d", lastOf(b), second)
+	}
+
+	lines, stop := openStream(t, b.client)
+	defer stop()
+	del := must(t, a.do("POST", roomPath(group, "/messages"), map[string]any{"body": plainBody(group, a.p.User, talk.KindDelete, second, `{"v":1}`)}), 200)
+	ev := waitFor(t, lines, `"kind":3`)
+	if !strings.Contains(ev, fmt.Sprintf(`"ref":%d`, second)) || !strings.Contains(ev, fmt.Sprintf(`"seq":%d`, seqOf(del))) {
+		t.Fatalf("bob's deletion event: %s", ev)
+	}
+	if lastOf(b) != first || lastOf(a) != first {
+		t.Fatalf("the room's line after the deletion: bob %d, alice %d, want %d", lastOf(b), lastOf(a), first)
+	}
+
+	// A reply deleted in a thread: the thread's page names its deletion.
+	reply := must(t, b.do("POST", roomPath(group, "/messages"), map[string]any{"body": plainBody(group, b.p.User, talk.KindMessage, first, `{"v":1,"text":"a reply"}`)}), 200)
+	gone := seqOf(must(t, b.do("POST", roomPath(group, "/messages"), map[string]any{"body": plainBody(group, b.p.User, talk.KindDelete, seqOf(reply), `{"v":1}`)}), 200))
+	found := false
+	for _, m := range must(t, a.do("GET", roomPath(group, fmt.Sprintf("/threads/%d", first)), nil), 200).body["messages"].([]any) {
+		mm := m.(map[string]any)
+		if int64(mm["seq"].(float64)) == gone && mm["kind"].(float64) == float64(talk.KindDelete) && int64(mm["ref"].(float64)) == seqOf(reply) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("the thread's page leaves out the deletion of its reply")
+	}
+}
+
 // TestTalkStandardGuestPages: a guest's pages carry written messages and
 // their edits and deletions only. A call's notice, which carries the
 // call's media key, and reactions are for the members: no guest route

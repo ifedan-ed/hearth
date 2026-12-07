@@ -958,7 +958,9 @@ not been reviewed by an outside party yet.
 - The chat's details list its Media (a grid, Show all media), Files and
   Voice messages, opened on your device.
 - A message's actions (React, Reply, Reply in thread, Copy) on anyone's
-  message: on hover, a right click, a tap or a hold on a phone.
+  message: on hover, a right click, a tap or a hold on a phone. Delete on
+  your own messages, in Encrypted and Standard chats: asked once, then
+  gone for everyone, at once on every device.
 - Replies quoting a message (Reply on a message, or a swipe to the right
   on a phone), favourites listed first, and Find in chat.
 - Reactions: any emoji on a message, from a quick row or the full emoji

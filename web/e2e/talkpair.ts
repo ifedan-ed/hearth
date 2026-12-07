@@ -1,8 +1,8 @@
 // Two people in a direct chat, for Talk's specs: each in a browser context
 // of the test's project (desktop, phone or iPhone), signed in, the chat
-// started by the first and opened by the second. Shared by talk-plus and
-// talk-actions.
-import { expect, type Browser, type BrowserContextOptions, type Page, type TestInfo } from '@playwright/test'
+// started by the first and opened by the second. Shared by talk-plus,
+// talk-actions and talk-delete.
+import { expect, type Browser, type BrowserContextOptions, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { isPhone, makeUser, password, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 export type Person = { ctx: Awaited<ReturnType<Browser['newContext']>>; page: Page }
@@ -67,4 +67,32 @@ export async function pair(browser: Browser, baseURL: string, info: TestInfo, ta
   await ben.page.getByRole('listitem').filter({ hasText: adaName }).click()
   await expect(ben.page.locator('.talk-msg').filter({ hasText: 'Hi' })).toBeVisible()
   return { a, b, ada, ben, adaName, benName }
+}
+
+// chromium: the page runs in Chromium (real touches through its protocol).
+const chromium = (page: Page) => page.context().browser()?.browserType().name() === 'chromium'
+
+// hold presses and holds a finger on an element: real touches through
+// Chromium's protocol, and on WebKit (no way to make touches) the pointer
+// events and the click a hold makes there.
+export async function hold(page: Page, el: Locator) {
+  await el.scrollIntoViewIfNeeded()
+  const b = (await el.boundingBox())!
+  const x = b.x + Math.min(b.width / 2, 120), y = b.y + b.height / 2
+  if (chromium(page)) {
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    await page.waitForTimeout(800)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await cdp.detach()
+    return
+  }
+  await page.evaluate(async (at) => {
+    const t = document.elementFromPoint(at.x, at.y)!
+    const o = { bubbles: true, cancelable: true, pointerType: 'touch', isPrimary: true, clientX: at.x, clientY: at.y }
+    t.dispatchEvent(new PointerEvent('pointerdown', o))
+    await new Promise((r) => setTimeout(r, 800))
+    t.dispatchEvent(new PointerEvent('pointerup', o))
+    t.dispatchEvent(new MouseEvent('click', o))
+  }, { x, y })
 }

@@ -15,6 +15,14 @@
 // sequence number says whether it is on, so pages arriving in any order
 // (a newer page first, then older ones) fold to the same state.
 //
+// Deletions are messages too (kind 3, naming the sender's own message by
+// its ref; the server keeps the message and refuses a deletion of anyone
+// else's): the message named leaves the room and its thread, at once on
+// the sender's device and by the stream on every other. Pages load newest
+// first, so a deletion can come before the message it names: each room's
+// deletions are kept (removed) and every page loaded after is cleared of
+// what they name.
+//
 // Threads (docs/plans/talk.md, "Threads and send later"): a reply in a
 // thread is a written message whose ref names its root. The chat's pages
 // leave replies out; the root carries its thread's count (thread), and a
@@ -95,9 +103,11 @@ export type Room = RoomView & { preview: string; previewMine: boolean; typing: n
 // Reaction is one emoji on a message and who gave it, in the order given.
 export type Reaction = { emoji: string; users: number[] }
 
-// KIND_MESSAGE is a written message, KIND_REACTION a reaction
-// (docs/talk-format.md); only written messages are listed.
+// KIND_MESSAGE is a written message, KIND_DELETE a deletion of one,
+// KIND_REACTION a reaction (docs/talk-format.md); only written messages
+// are listed.
 const KIND_MESSAGE = 1
+export const KIND_DELETE = 3
 const KIND_REACTION = 4
 const KIND_NOTICE = 5
 
@@ -210,12 +220,16 @@ export const richOf = (p: Rich): Rich => ({ gif: p.gif, pic: p.pic, xkcd: p.xkcd
 // reactions to fold, and the range of sequence numbers they cover.
 // replies: written messages in a thread (the chat's pages have none; a
 // thread's page and the stream do).
-type Batch = { msgs: Msg[]; replies: Msg[]; reactions: Array<{ seq: number; sender: number; ref: number; emoji: string; on: boolean }>; min: number; max: number }
+// deletes: the deletions, each with the message it names and its sender.
+type Batch = {
+  msgs: Msg[]; replies: Msg[]; reactions: Array<{ seq: number; sender: number; ref: number; emoji: string; on: boolean }>
+  deletes: Array<{ sender: number; ref: number }>; min: number; max: number
+}
 
 type WireLike = { seq: number; sender: number; at: string; kind: number; ref?: number; thread?: Thread }
 
 function batch(ws: WireLike[], os: Array<Opened | undefined>): Batch {
-  const out: Batch = { msgs: [], replies: [], reactions: [], min: 0, max: 0 }
+  const out: Batch = { msgs: [], replies: [], reactions: [], deletes: [], min: 0, max: 0 }
   ws.forEach((w, i) => {
     const o = os[i]
     if (w.seq) {
@@ -226,6 +240,10 @@ function batch(ws: WireLike[], os: Array<Opened | undefined>): Batch {
       // A reaction that did not open, or names no emoji, changes nothing.
       const emoji = o?.ok ? o.payload?.emoji : undefined
       if (emoji && o!.ref > 0) out.reactions.push({ seq: w.seq, sender: w.sender, ref: o!.ref, emoji, on: o!.payload?.on !== false })
+    } else if (w.kind === KIND_DELETE) {
+      // The message it names is read from the opened (signed, in an
+      // Encrypted room) header; one that did not open removes nothing.
+      if (o?.ok && o.ref > 0) out.deletes.push({ sender: w.sender, ref: o.ref })
     } else if (w.kind === KIND_MESSAGE || w.kind === KIND_NOTICE) {
       // A call's new key is no line of its own.
       const m = toMsg(w, o)
@@ -273,9 +291,52 @@ function fold(id: number, reactions: Batch['reactions'], into: Map<number, React
   return out
 }
 
+// removed: each room's deletions known, by the message named, to the
+// person who deleted it (only a message of theirs is taken away; the
+// server refuses any other, and the device checks it again here).
+const removed = new Map<number, Map<number, number>>()
+
+// kept is msgs without the ones deleted; the same array when none is.
+function kept(id: number, msgs: Msg[]): Msg[] {
+  const r = removed.get(id)
+  if (!r?.size || !msgs.some((m) => m.seq && r.get(m.seq) === m.sender)) return msgs
+  return msgs.filter((m) => !m.seq || r.get(m.seq) !== m.sender)
+}
+
+// applyDeletes keeps a room's deletions and takes the messages they name
+// out of the room and its loaded threads.
+export function applyDeletes(id: number, ds: Batch['deletes']) {
+  if (!ds.length) return
+  let r = removed.get(id)
+  if (!r) removed.set(id, (r = new Map()))
+  for (const d of ds) r.set(d.ref, d.sender)
+  const rs = roomStates.get(id)
+  if (rs) {
+    const ms = kept(id, rs.messages)
+    if (ms !== rs.messages) setRoom(id, { messages: ms })
+  }
+  for (const [k, t] of threadStates) {
+    const [room, root] = k.split('/').map(Number)
+    if (room !== id) continue
+    const ms = kept(id, t.messages)
+    if (ms !== t.messages) setThread(id, root, { messages: ms })
+    // The thread's own message deleted: the open panel says so.
+    if (t.root && r.get(t.root.seq) === t.root.sender) setThread(id, root, { root: undefined, error: 'This message was deleted' })
+  }
+}
+
+// undelete puts back a message whose deletion the server refused.
+export function undelete(id: number, m: Msg) {
+  removed.get(id)?.delete(m.seq)
+  if (m.ref) {
+    if (threadStates.has(tkey(id, m.ref))) mergeThread(id, m.ref, [m])
+  } else merge(id, [m])
+}
+
 // take puts a batch into a room: written messages in order (merge), the
-// reactions folded, the loaded range widened.
+// reactions folded, the deletions applied, the loaded range widened.
 function take1(id: number, b: Batch) {
+  applyDeletes(id, b.deletes)
   const rs = roomState(id)
   const p: Partial<RoomState> = {}
   if (b.reactions.length) p.reacts = fold(id, b.reactions, rs.reacts)
@@ -506,7 +567,8 @@ export async function openRoom(id: number) {
     // talk.spec on GitHub: the room reloads when the list brings keys).
     const newer = now.messages.filter((m) => !m.pending && m.seq > b.max)
     given.delete(id)
-    setRoom(id, { messages: [...b.msgs, ...newer, ...pending], reacts: fold(id, b.reactions, new Map()), minSeq: b.min, maxSeq: Math.max(b.max, now.maxSeq),
+    applyDeletes(id, b.deletes)
+    setRoom(id, { messages: kept(id, [...b.msgs, ...newer, ...pending]), reacts: fold(id, b.reactions, new Map()), minSeq: b.min, maxSeq: Math.max(b.max, now.maxSeq),
       more: page.more, loading: false, error: undefined })
     void callsOf(id, b.msgs)
     markRead(id)
@@ -534,7 +596,8 @@ export async function older(id: number) {
     const page = await api<Schemas['TalkPage']>('GET', `/talk/rooms/${id}/messages?before=${rs.minSeq}&limit=50`)
     const b = await openPage(page)
     const now = roomState(id)
-    setRoom(id, { messages: [...b.msgs.reverse(), ...now.messages], reacts: fold(id, b.reactions, now.reacts),
+    applyDeletes(id, b.deletes)
+    setRoom(id, { messages: kept(id, [...b.msgs.reverse(), ...now.messages]), reacts: fold(id, b.reactions, now.reacts),
       minSeq: b.min || now.minSeq, more: page.more, loading: false })
     void callsOf(id, b.msgs)
   } catch {
@@ -560,7 +623,7 @@ async function catchUp(id: number) {
 function merge(id: number, msgs: Msg[]) {
   const rs = roomState(id)
   const have = new Set(rs.messages.filter((m) => !m.pending).map((m) => m.seq))
-  const fresh = msgs.filter((m) => !have.has(m.seq))
+  const fresh = kept(id, msgs).filter((m) => !have.has(m.seq))
   if (!fresh.length) return
   const clients = new Set(fresh.map((m) => m.client))
   const numbered = [...rs.messages.filter((m) => !m.pending), ...fresh].sort((a, b) => a.seq - b.seq)
@@ -599,7 +662,7 @@ export function useThread(id: number, root: number): ThreadState {
 function mergeThread(id: number, root: number, msgs: Msg[]) {
   const t = threadState(id, root)
   const have = new Set(t.messages.filter((m) => !m.pending).map((m) => m.seq))
-  const fresh = msgs.filter((m) => !have.has(m.seq))
+  const fresh = kept(id, msgs).filter((m) => !have.has(m.seq))
   if (!fresh.length) return
   const clients = new Set(fresh.map((m) => m.client))
   const numbered = [...t.messages.filter((m) => !m.pending), ...fresh].sort((a, b) => a.seq - b.seq)
@@ -618,6 +681,7 @@ export async function openThread(id: number, root: number) {
       const page = await api<Schemas['TalkThreadPage']>('GET', `/talk/rooms/${id}/threads/${root}?after=${after}&limit=500`)
       const b = await openPage(page)
       if (b.reactions.length) setRoom(id, { reacts: fold(id, b.reactions, roomState(id).reacts) })
+      applyDeletes(id, b.deletes)
       const top = b.msgs.find((m) => m.seq === root)
       if (top) setThread(id, root, { root: { ...top, thread: { replies: page.replies, lastAt: top.thread?.lastAt ?? top.at, unread: 0 } } })
       mergeThread(id, root, b.replies)
@@ -724,7 +788,7 @@ export async function send(id: number, text: string, extra: { bot?: string; for?
 const sending = new Map<number, Promise<unknown>>()
 
 // inOrder runs work after the room's earlier sends, and returns its result.
-function inOrder<T>(id: number, work: () => Promise<T>): Promise<T> {
+export function inOrder<T>(id: number, work: () => Promise<T>): Promise<T> {
   const done = (sending.get(id) ?? Promise.resolve()).then(work)
   const tail = done.catch(() => {})
   sending.set(id, tail)
@@ -804,8 +868,10 @@ export async function makeGeneration(id: number, gen: number) {
 }
 
 // deliver posts a sealed message; on success it is numbered (unless the
-// event did it first) and leaves the outbox.
-async function deliver(id: number, client: string, body: string, generation?: unknown, thread = 0, media?: string): Promise<number | undefined> {
+// event did it first) and leaves the outbox. again: what sends it once
+// more when the room's keys moved on (a written message is sent again
+// from what the room shows of it).
+export async function deliver(id: number, client: string, body: string, generation?: unknown, thread = 0, media?: string, again?: () => void): Promise<number | undefined> {
   try {
     const sent = await api<Schemas['TalkSent']>('POST', `/talk/rooms/${id}/messages`, { body, ...(generation ? { generation } : {}), ...(media ? { media } : {}) })
     await call('outboxDelete', { client })
@@ -828,6 +894,10 @@ async function deliver(id: number, client: string, body: string, generation?: un
       // next generation and send again, once.
       await call('outboxDelete', { client })
       await refresh()
+      if (again) {
+        again()
+        return
+      }
       const old = (thread ? threadState(id, thread) : roomState(id)).messages.find((m) => m.client === client)
       if (thread) setThread(id, thread, { messages: threadState(id, thread).messages.filter((m) => m.client !== client) })
       else setRoom(id, { messages: roomState(id).messages.filter((m) => m.client !== client) })
@@ -862,9 +932,10 @@ async function flushOutbox() {
       const rs = roomState(it.room)
       if (!rs.messages.some((m) => m.client === it.client)) {
         const [o] = await call('open', { messages: [{ room: it.room, seq: 0, sender: state.me, gen: 0, body: it.body }] })
-        // A reaction waiting to go was already shown where it belongs; a
-        // reply in a thread shows in its thread when that is opened.
-        if (o?.kind === KIND_REACTION || o?.kind === KIND_NOTICE || (o?.ref ?? 0) > 0) {
+        // A reaction waiting to go was already shown where it belongs, a
+        // deletion is shown by the stream once taken; a reply in a thread
+        // shows in its thread when that is opened.
+        if (o?.kind === KIND_REACTION || o?.kind === KIND_DELETE || o?.kind === KIND_NOTICE || (o?.ref ?? 0) > 0) {
           await deliver(it.room, it.client, it.body).catch(() => {})
           continue
         }
@@ -936,6 +1007,12 @@ async function onMessage(ev: TalkEvent) {
     return
   }
   const b = batch([w], [o])
+  // A deletion: out of the room and its threads, and the list's line
+  // fetched again when it may have been the message deleted.
+  if (b.deletes.length) {
+    applyDeletes(ev.room, b.deletes)
+    void refresh()
+  }
   if (b.replies.length) {
     onReply(ev, b.replies[0])
     return
