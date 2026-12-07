@@ -149,7 +149,7 @@ function useComposerRoom(el: RefObject<HTMLElement | null>) {
     if (!main || !bottom) return
     const ro = new ResizeObserver(() => {
       const box = main.querySelector<HTMLElement>('.cp-scroll')
-      const atEnd = !!box && box.scrollHeight - box.scrollTop - box.clientHeight < 80
+      const atEnd = !!box && box.scrollHeight - box.scrollTop - box.clientHeight <= 40
       main.style.setProperty('--cp-compose', `${Math.ceil(bottom.offsetHeight) + 12}px`)
       if (box && atEnd) box.scrollTop = box.scrollHeight
     })

@@ -11,7 +11,10 @@
 // the person nears the top and put above without the page moving (the
 // scroll position is kept by hand, the same in every browser: Safari
 // has no scroll anchoring); while an answer is written the thread
-// follows it, unless the person has scrolled up to read.
+// follows it only while the person is at the bottom (within 40 px). Any
+// move up (wheel, touch, keys, the scroll bar) stops following, until
+// they come back to the bottom or press "Jump to latest", shown while
+// new words arrive below; a question sent is gone to once.
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from '../../lib/router'
 import { Icon } from '../../ui/icons'
@@ -61,8 +64,21 @@ export function ThreadView({ store, actions, readOnly, empty, branching }: Threa
   const older = useStore(store, (s) => s.older)
   const loading = useStore(store, (s) => s.loading)
   const box = useRef<HTMLDivElement>(null)
-  // stick: follow the newest words (the person is at the bottom).
+  // stick: follow the newest words (the person is at the bottom); away
+  // draws its opposite, the "Jump to latest" button.
   const stick = useRef(true)
+  const [away, setAway] = useState(false)
+  const setStick = (on: boolean) => setAway(!(stick.current = on))
+  // seen: the scroll position as last left here. Lower now (and not a
+  // shorter thread's clamp to its bottom) means the person moved up,
+  // whatever with: caught here before the thread is pulled down again,
+  // as a scroll event may come only after the next word is drawn.
+  const seen = useRef(0)
+  const down = (el: HTMLElement) => {
+    if (el.scrollTop < seen.current - 1 && el.scrollHeight - el.scrollTop - el.clientHeight > 1) setStick(false)
+    else if (stick.current) el.scrollTop = el.scrollHeight
+    seen.current = el.scrollTop
+  }
   // The first turn and the height after the last drawing: a new first
   // turn with the old one still there means older turns came in above.
   const before = useRef<{ first?: number; height: number }>({ height: 0 })
@@ -73,9 +89,13 @@ export function ThreadView({ store, actions, readOnly, empty, branching }: Threa
   // Opening another chat starts at its newest turn.
   const id = thread.info?.id
   useLayoutEffect(() => {
-    stick.current = true
+    setStick(true)
     before.current = { height: 0 }
   }, [id])
+  // So does a new answer (a question sent, answer again), once.
+  useLayoutEffect(() => {
+    if (live) setStick(true)
+  }, [live])
 
   useLayoutEffect(() => {
     const el = box.current
@@ -84,9 +104,7 @@ export function ThreadView({ store, actions, readOnly, empty, branching }: Threa
     const prev = before.current
     if (first !== prev.first && prev.first !== undefined && shown.some((t) => t.key === prev.first)) {
       el.scrollTop += el.scrollHeight - prev.height
-    } else if (stick.current) {
-      el.scrollTop = el.scrollHeight
-    }
+    } else down(el)
     before.current = { first, height: el.scrollHeight }
     // Still near the top after drawing (a short window on a tall
     // screen): the next window now, not on the next scroll.
@@ -99,7 +117,7 @@ export function ThreadView({ store, actions, readOnly, empty, branching }: Threa
   follow.current = () => {
     const el = box.current
     if (!el) return
-    if (stick.current) el.scrollTop = el.scrollHeight
+    down(el)
     before.current.height = el.scrollHeight
   }
 
@@ -107,7 +125,10 @@ export function ThreadView({ store, actions, readOnly, empty, branching }: Threa
     const el = box.current
     if (!el) return
     const on = () => {
-      stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+      // Within 40 px of the bottom: follow again, unless this was a
+      // move up (down then stops it).
+      if (el.scrollHeight - el.scrollTop - el.clientHeight <= 40) setStick(true)
+      down(el)
       if (el.scrollTop < 400) void store.loadOlder()
     }
     el.addEventListener('scroll', on, { passive: true })
@@ -115,7 +136,7 @@ export function ThreadView({ store, actions, readOnly, empty, branching }: Threa
     // its own chunk; a picture arriving) grows the thread with no
     // drawing here: the thread stays at the bottom while the person is.
     const grew = new ResizeObserver(() => {
-      if (stick.current) el.scrollTop = el.scrollHeight
+      down(el)
       before.current.height = el.scrollHeight
     })
     if (el.firstElementChild) grew.observe(el.firstElementChild)
@@ -127,6 +148,7 @@ export function ThreadView({ store, actions, readOnly, empty, branching }: Threa
 
   const nothing = !loading && thread.turns.length === 0 && !live
   return (
+    <>
     <div className="cp-scroll" ref={box}>
       <div className="cp-thread" role="log" aria-live="polite" aria-busy={live || loading}>
         {/* Older turns being fetched: a spinner that takes no room, so
@@ -142,6 +164,9 @@ export function ThreadView({ store, actions, readOnly, empty, branching }: Threa
         <Problem store={store} />
       </div>
     </div>
+    {/* Over the thread's foot, taking no room: nothing moves. */}
+    {away && live && <Button className="cp-jump" onClick={() => box.current!.scrollTop = 1e9}>Jump to latest</Button>}
+    </>
   )
 }
 
