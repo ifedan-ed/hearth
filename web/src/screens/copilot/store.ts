@@ -17,8 +17,7 @@
 // buffer is drained. A step, an action, the end or a stop shows all.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError } from '../../api/client'
-import { capi, streamTurn, type ChatInfo, type TurnEvent } from './capi'
-import { on as onEvent, onCatchUp } from '../../lib/events'
+import { capi, streamTurn, type Chat, type ChatInfo, type TurnEvent } from './capi'
 import { advance, loadStream, withEvent } from './stream'
 import { emptyThread, fromChat, settle, startLive, withOlder, withSource, type Live, type Thread, type Turn } from './thread'
 import type { OpenedFile } from '../../shell/modules'
@@ -96,7 +95,10 @@ export class ChatStore {
   private last = 0
   private abort: AbortController | null = null
   // mine: the runs this store streamed; their live events are its own.
-  private mine = new Set<number>()
+  readonly mine = new Set<number>()
+  // reread reads the open chat again; set by watch.ts, fetched once the
+  // screen is up (nothing of it on the way to the first word).
+  reread?: () => Promise<void>
   private opened = 0
   // shared: the link's token, for a chat someone shared.
   private shared = ''
@@ -344,10 +346,10 @@ export class ChatStore {
   private async finish(cut: number, dropped = '', moved = false) {
     const id = this.id
     const n = this.opened
-    if (moved && !dropped) {
+    if (moved && !dropped && this.reread) {
       // The turns asked elsewhere come in above the new one.
       this.set({ live: null, error: this.s.live?.error ?? '' })
-      return this.refresh()
+      return this.reread()
     }
     if (!id) {
       this.set({ live: null, error: dropped, thread: { ...this.s.thread, busy: false } })
@@ -415,30 +417,19 @@ export class ChatStore {
     this.set({ error: '' })
   }
 
-  /**
-   * watch follows the open chat's turns made on the person's other
-   * devices and tabs (the live event copilot_chat, as a turn starts and
-   * once it has ended), and after the event stream was down: the chat is
-   * read again, unless this screen is writing the turn itself. It
-   * returns the end of the watch.
-   */
-  watch(): () => void {
-    const offs = [onEvent('copilot_chat', (d: { chat: number; run: number }) => d.chat === this.id && !this.mine.has(d.run) && this.refresh()), onCatchUp(() => this.refresh())]
-    return () => offs.forEach((f) => f())
+  /** idle: nothing is being written here (a chat read again may replace the thread). */
+  get idle(): boolean {
+    return !this.shared && !this.abort && !this.s.live
   }
 
-  // refresh reads the open chat again (as many turns as are shown), when
-  // nothing here is being written or opened.
-  private async refresh() {
-    const id = this.id
-    if (!id || this.shared || this.abort || this.s.live) return
-    const n = this.opened
-    try {
-      const c = await capi.chat(id, { turns: Math.max(FIRST, this.s.thread.turns.length) })
-      if (n === this.opened && !this.abort && !this.s.live) this.set({ thread: fromChat(c) })
-    } catch {
-      // The next event or the next open reads it.
-    }
+  /** gen counts the chats opened, so a late answer for another is dropped. */
+  get gen(): number {
+    return this.opened
+  }
+
+  /** take shows the chat read again, if it is still the one open and idle. */
+  take(gen: number, c: Chat) {
+    if (gen === this.opened && this.idle) this.set({ thread: fromChat(c) })
   }
 
   /** close lets the stream go (the screen is leaving; the server goes on). */
@@ -457,8 +448,11 @@ function message(e: unknown, otherwise: string): string {
 export function useChatStore(): ChatStore {
   const [store] = useState(() => new ChatStore())
   useEffect(() => {
-    const unwatch = store.watch()
-    return () => { unwatch(); store.close() }
+    // The watch on other devices' turns (watch.ts) comes as its own chunk.
+    let off = () => {}
+    let gone = false
+    void import('./watch').then((m) => { if (!gone) off = m.watch(store) })
+    return () => { gone = true; off(); store.close() }
   }, [store])
   return store
 }

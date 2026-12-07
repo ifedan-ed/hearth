@@ -53,6 +53,7 @@ vi.mock('./capi', () => ({
 }))
 
 const { ChatStore, FIRST, OLDER } = await import('./store')
+const { watch } = await import('./watch')
 const { capi } = await import('./capi')
 
 // A store whose frames are run by hand, 16 ms apart.
@@ -108,6 +109,7 @@ describe('the chat store', () => {
   it('reads the chat again when the question went after answers asked elsewhere', async () => {
     windows[`${FIRST}:0`] = chat([1])
     const { s } = made()
+    const unwatch = watch(s)
     await s.open(7)
     // The server put it after turn 2, asked on another device.
     windows['1:0'] = chat([3])
@@ -119,12 +121,13 @@ describe('the chat store', () => {
     await s.send({ text: 'q3' })
     expect(calls[0].body).toMatchObject({ seen: 10 })
     expect(s.state.thread.turns.map((t) => t.key)).toEqual([1, 2, 3])
+    unwatch()
   })
 
   it('shows turns made on another device as the live event tells, but not its own', async () => {
     windows[`${FIRST}:0`] = chat([1])
     const { s } = made()
-    const unwatch = s.watch()
+    const unwatch = watch(s)
     await s.open(7)
     windows[`${FIRST}:0`] = chat([1, 2])
     for (const h of live.copilot_chat) h({ chat: 8, run: 20, busy: false }) // another chat
