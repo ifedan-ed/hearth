@@ -182,6 +182,22 @@ if [ -z "${NO_MAIL_SERVER:-}" ]; then
   # there for its whole run and TestPhoneExchangeAccountEndToEnd lends it
   # a real Hearth.
   davport=$(python3 -I -c 'import socket,sys; s=socket.socket(); s.bind((sys.argv[1], 0)); print(s.getsockname()[1])' "$bridge")
+  # Can a container reach this machine at the bridge's address at all? A
+  # host firewall that drops what comes in from docker0 (ufw with INPUT
+  # DROP, on the test machine 2026-12-07) leaves the mail server unable to reach
+  # the channel and DAV ports above: every channel proof and every app
+  # password sign-in then fails with 503 or "sign-in temporarily
+  # unavailable", which says nothing of the cause. It is said here, once.
+  python3 -I -c 'import socket,sys,time; s=socket.socket(); s.bind((sys.argv[1], int(sys.argv[2]))); s.listen(1); s.settimeout(8)
+try: s.accept()
+except OSError: pass' "$bridge" "$chport" &
+  probe=$!
+  if ! docker run --rm postgres:18.6-alpine sh -c "nc -z -w 4 $bridge $chport" >/dev/null 2>&1; then
+    echo "test.sh: containers cannot reach this machine at $bridge (a host firewall drops what comes in from the Docker bridge):" >&2
+    echo "  Hearth Mail cannot reach Hearth's channel or DAV here, so the channel proofs and Hearth app-password sign-ins fail." >&2
+    echo "  Allow it on this machine, for example: ufw allow in on docker0 from 172.17.0.0/16 to $bridge" >&2
+  fi
+  wait "$probe" 2>/dev/null || true
   mkdir -p .work/mail
   chkey=$(mktemp "$PWD/.work/mail/channel-key.XXXXXX")
   head -c 32 /dev/urandom | base64 | tr -d '/+=\n' > "$chkey" && chmod 644 "$chkey"
