@@ -20,7 +20,7 @@ import (
 // Block is one part of a page. Fields not used by its kind stay empty.
 type Block struct {
 	ID   string `json:"id" pattern:"^[A-Za-z0-9_-]{1,40}$"`
-	Kind string `json:"kind" enum:"text,image,links,embed,library,list,news,people,events,divider"`
+	Kind string `json:"kind" enum:"text,image,links,embed,library,list,news,people,events,divider,form"`
 	// Span: thirds of the row (1 to 3).
 	Span int `json:"span,omitempty" minimum:"0" maximum:"3"`
 	// Title heads the block (all kinds but text and divider).
@@ -52,6 +52,10 @@ type Block struct {
 	// events: a calendar (one the reader can see) and how many days ahead.
 	CalendarID int64 `json:"calendarId,omitempty"`
 	Days       int   `json:"days,omitempty" minimum:"0" maximum:"365"`
+	// form: the form's address token (/p/f/<token>). The page shows the
+	// form's own fill page in a frame, so the form's sharing decides who
+	// may answer it there: a page reader the form is not for reads why.
+	FormToken string `json:"formToken,omitempty" maxLength:"64"`
 }
 
 // Content is a page's body.
@@ -60,6 +64,9 @@ type Content struct {
 }
 
 var blockID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
+
+// formToken is a form's address token (forms.token).
+var formToken = regexp.MustCompile(`^[A-Za-z0-9]{16,64}$`)
 
 // checkContent refuses a block that is malformed or reaches outside the
 // space, and fills in defaults (a full width, a few rows).
@@ -126,6 +133,13 @@ func (s *Service) checkContent(ctx context.Context, q *store.Queries, spaceID in
 				if len([]rune(n)) > 100 {
 					return bad("A name is too long")
 				}
+			}
+		case "form":
+			if !formToken.MatchString(b.FormToken) {
+				return bad("Pick a form")
+			}
+			if _, err := q.FormByToken(ctx, b.FormToken); err != nil {
+				return bad("Pick a form")
 			}
 		case "events":
 			if b.CalendarID == 0 {

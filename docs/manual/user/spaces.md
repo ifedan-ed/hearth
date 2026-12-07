@@ -134,7 +134,7 @@ need approval.
 1. Click New page under Pages (or New news post under News).
 2. Give it a title and click Add a block to add text, a picture from
    one of the space's libraries, quick links, an embed, a library, a
-   list, news, people, or a calendar's next events.
+   list, news, people, a calendar's next events, or a form.
 3. Arrange blocks in full width, two-thirds or one-third columns.
 4. Click Save as draft to keep working. Only editors see drafts.
 5. Click Publish to make it visible to readers. When the space needs
@@ -147,6 +147,12 @@ space's front page. Without a home page, the front page lists what is
 in the space.
 
 > Note: Embeds show only pages from sites your administrator allows.
+
+A Form block shows one of your forms (see [Forms](forms.md)) on the page,
+where readers answer it without leaving the page. Choose the form under
+Form in the block's settings. Who may answer is the form's own setting:
+a reader it is not for reads why in its place. On a published page the
+block is a link that opens the form.
 
 ## Commenting
 

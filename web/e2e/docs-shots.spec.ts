@@ -264,15 +264,16 @@ test('forms', async ({ page, baseURL, request }) => {
   await a.call('PUT', `/forms/${f.id}`, { version: f.version, title: 'Launch party', description: 'Tell us if you can come, so we can plan the food.', body: { sections: [{ id: 's1', questions: [
     { id: 'come', kind: 'single', title: 'Can you come?', required: true, choices: ['Yes', 'No', 'Not sure yet'] },
     { id: 'guests', kind: 'number', title: 'How many guests will you bring?', min: 0, max: 3, showIf: { match: 'all', conditions: [{ question: 'come', op: 'is', value: 'Yes' }] } },
-    { id: 'food', kind: 'multiple', title: 'What would you like to eat?', choices: ['Vegetarian', 'Fish', 'Meat'] },
+    { id: 'food', kind: 'multiple', title: 'What would you like to eat?', choices: ['Vegetarian', 'Fish', 'Meat'], other: true },
+    { id: 'most', kind: 'ranking', title: 'What matters most at a party?', choices: ['Music', 'Food', 'Company'] },
     { id: 'rate', kind: 'scale', title: 'How was the last party?', min: 1, max: 5, lowLabel: 'Not great', highLabel: 'Great' },
     { id: 'notes', kind: 'long', title: 'Anything else?' },
   ] }] } })
   await a.call('PUT', `/forms/${f.id}/settings`, { state: 'open', audience: 'anyone', thanks: 'Thank you, see you there.' })
   const answers: Record<string, string | string[]>[] = [
-    { come: 'Yes', guests: '1', food: ['Fish'], rate: '5', notes: 'Can we have music?' },
-    { come: 'Yes', guests: '2', food: ['Vegetarian', 'Fish'], rate: '4' },
-    { come: 'Not sure yet', food: ['Meat'], rate: '4', notes: 'I will know next week.' },
+    { come: 'Yes', guests: '1', food: ['Fish'], rate: '5', notes: 'Can we have music?', 'most.0': '2', 'most.1': '3', 'most.2': '1' },
+    { come: 'Yes', guests: '2', food: ['Vegetarian', 'Other'], 'food.other': 'Rice', rate: '4', 'most.0': '1', 'most.1': '3', 'most.2': '2' },
+    { come: 'Not sure yet', food: ['Meat'], rate: '4', notes: 'I will know next week.', 'most.0': '3', 'most.1': '2', 'most.2': '1' },
     { come: 'No', rate: '3' },
   ]
   for (const ans of answers) {

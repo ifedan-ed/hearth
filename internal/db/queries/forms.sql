@@ -23,7 +23,7 @@ SELECT * FROM forms WHERE id = $1 FOR UPDATE;
 -- The forms over the tables one reaches (Tables' Mine gives the ids and
 -- the levels), newest change first.
 -- name: FormsOfTables :many
-SELECT f.id, f.table_id, f.title, f.state, f.audience, f.opens_at, f.closes_at, f.modified_at, t.row_count
+SELECT f.id, f.table_id, f.title, f.token, f.state, f.audience, f.opens_at, f.closes_at, f.modified_at, t.row_count
 FROM forms f JOIN tbl_tables t ON t.id = f.table_id
 WHERE f.table_id = ANY(sqlc.arg(tables)::bigint[])
 ORDER BY f.modified_at DESC, f.id DESC;
@@ -36,8 +36,17 @@ WHERE id = $1 AND version = sqlc.arg(read)::integer RETURNING version;
 
 -- name: SaveFormSettings :exec
 UPDATE forms SET state = $2, audience = $3, opens_at = $4, closes_at = $5, max_answers = $6, one_each = $7,
-       allow_edit = $8, notify_mail = $9, thanks = $10, modified_at = now()
+       allow_edit = $8, notify_mail = $9, thanks = $10, quiz = $11, show_score = $12, modified_at = now()
 WHERE id = $1;
+
+-- A quiz's scores shown (or hidden again) to those who answered, when
+-- they are shown after review.
+-- name: SetFormScoresReleased :exec
+UPDATE forms SET scores_released = $2, modified_at = now() WHERE id = $1;
+
+-- The header picture's file in the owner's Files (NULL: none).
+-- name: SetFormHeader :exec
+UPDATE forms SET header_file_id = $2, modified_at = now() WHERE id = $1;
 
 -- name: SetFormAnswerScope :exec
 UPDATE forms SET answer_scope_id = $2 WHERE id = $1;
@@ -59,7 +68,11 @@ SELECT a.row_id, r.version FROM form_answers a JOIN tbl_rows r ON r.id = a.row_i
 WHERE a.form_id = $1 AND a.respondent_id = $2 ORDER BY a.row_id DESC LIMIT 1;
 
 -- name: AddFormAnswer :exec
-INSERT INTO form_answers (row_id, form_id, respondent_id) VALUES ($1, $2, $3);
+INSERT INTO form_answers (row_id, form_id, respondent_id, receipt) VALUES ($1, $2, $3, $4);
+
+-- The answer a quiz's receipt names (form_answers_receipt).
+-- name: FormAnswerByReceipt :one
+SELECT row_id FROM form_answers WHERE form_id = $1 AND receipt = sqlc.arg(receipt)::text AND receipt IS NOT NULL;
 
 -- name: TouchFormAnswer :exec
 UPDATE form_answers SET edited_at = now() WHERE row_id = $1;
@@ -104,3 +117,21 @@ CROSS JOIN LATERAL (
     WHERE r.table_id = sqlc.arg(table_id)::bigint AND r.data ? k.key
     ORDER BY r.id DESC LIMIT sqlc.arg(each)::integer
 ) AS x;
+
+-- A ranking's places, per question key: each item's average place (1 is
+-- first) over the answers that ranked it, and how many did.
+-- name: FormRanks :many
+SELECT e.key::text AS key, v.value::text AS value, avg(v.place)::float8 AS mean, count(*)::bigint AS n
+FROM tbl_rows r
+CROSS JOIN LATERAL jsonb_each(r.data) AS e
+CROSS JOIN LATERAL jsonb_array_elements_text(
+    CASE WHEN jsonb_typeof(e.value) = 'array' THEN e.value ELSE '[]'::jsonb END) WITH ORDINALITY AS v (value, place)
+WHERE r.table_id = sqlc.arg(table_id)::bigint AND e.key = ANY(sqlc.arg(keys)::text[])
+GROUP BY e.key, v.value;
+
+-- A quiz's answers as the scoring reads them: of each row only the keys
+-- of the questions that score (and the rules read), never the rest.
+-- name: FormQuizRows :many
+SELECT r.id, COALESCE((SELECT jsonb_object_agg(k.key, r.data -> k.key) FROM unnest(sqlc.arg(keys)::text[]) AS k (key)
+                       WHERE r.data ? k.key), '{}'::jsonb)::jsonb AS data
+FROM tbl_rows r WHERE r.table_id = sqlc.arg(table_id)::bigint ORDER BY r.id;

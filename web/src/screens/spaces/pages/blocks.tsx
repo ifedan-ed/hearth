@@ -2,7 +2,7 @@
 // its settings in the page editor. Blocks that show other data (a library,
 // a list, news, events) ask for it themselves, so a page's first answer
 // stays one request and the rest arrive in parallel.
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, type Schemas } from '../../../api/client'
 import { currentBoot } from '../../../lib/boot'
 import { useData } from '../../../lib/data'
@@ -29,6 +29,7 @@ export const blockKinds: { kind: Block['kind']; name: string; icon: IconName }[]
   { kind: 'events', name: 'Events', icon: 'calendar' },
   { kind: 'people', name: 'People', icon: 'people' },
   { kind: 'embed', name: 'Embed', icon: 'embed' },
+  { kind: 'form', name: 'Form', icon: 'forms' },
   { kind: 'divider', name: 'Divider', icon: 'divider' },
 ]
 
@@ -57,6 +58,8 @@ export function newBlock(kind: Block['kind'], ctx: SpaceCtx): Block {
       return { id, kind, span: 3, url: '', height: 400 }
     case 'people':
       return { id, kind, span: 1, title: 'People', userIds: [], names: [] }
+    case 'form':
+      return { id, kind, span: 3, formToken: '' }
   }
   return { id, kind, span: 3 }
 }
@@ -106,8 +109,30 @@ export function BlockView({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
       )
     case 'events':
       return titled(<EventsBlock block={block} />)
+    case 'form':
+      return titled(block.formToken ? <FormBlock token={block.formToken} title={block.title || 'Form'} /> : null)
   }
   return null
+}
+
+// FormBlock is a form's own page in a frame (/p/f/<token>?embed=1), so
+// the form's sharing decides who may answer it here, as anywhere: a
+// reader it is not for reads why. The page tells its height (fill.js),
+// only to Hearth's own address, and the frame takes it: no scroll inside
+// the page's scroll.
+function FormBlock({ token, title }: { token: string; title: string }) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  const [height, setHeight] = useState(480)
+  useEffect(() => {
+    const told = (e: MessageEvent) => {
+      if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return
+      const d = e.data as { hearthForm?: string; height?: number }
+      if (d?.hearthForm === 'height' && typeof d.height === 'number') setHeight(Math.max(160, Math.min(20000, Math.ceil(d.height))))
+    }
+    window.addEventListener('message', told)
+    return () => window.removeEventListener('message', told)
+  }, [])
+  return <iframe ref={frame} className="blk-form" src={`/p/f/${encodeURIComponent(token)}?embed=1`} height={height} title={title} loading="lazy" />
 }
 
 function ImageBlock({ block, ctx }: { block: Block; ctx: SpaceCtx }) {
@@ -305,6 +330,13 @@ export function BlockSettings({ block, ctx, onChange }: { block: Block; ctx: Spa
           <PeoplePicker block={block} onChange={(userIds, names) => set({ userIds, names })} />
         </>
       )
+    case 'form':
+      return (
+        <>
+          {title}
+          <FormSelect value={block.formToken ?? ''} onChange={(formToken) => set({ formToken })} />
+        </>
+      )
     case 'events':
       return (
         <>
@@ -358,6 +390,22 @@ function PicturePicker({ ctx, lib, value, onChange }: { ctx: SpaceCtx; lib: numb
         {currentBoot()?.immich && <Button type="button" icon="photos" onClick={() => setImmich(true)}>From Immich</Button>}
       </div>
       {immich && <Suspense fallback={null}><ImmichPicker multiple={false} onClose={() => setImmich(false)} onPick={(files) => void fromImmich(files[0])} /></Suspense>}
+    </div>
+  )
+}
+
+// FormSelect lists one's forms (those whose tables one may edit) by
+// their addresses; who may answer stays the form's own setting.
+function FormSelect({ value, onChange }: { value: string; onChange: (token: string) => void }) {
+  const { data } = useData(() => api<Schemas['FormsList']>('GET', '/forms'))
+  const forms = (data?.forms ?? []).map((f) => ({ title: f.title, token: f.address.slice(f.address.lastIndexOf('/') + 1) }))
+  return (
+    <div className="field">
+      <label htmlFor="blk-form">Form</label>
+      <select id="blk-form" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="" disabled>{data && forms.length === 0 ? 'No forms yet' : 'Pick a form'}</option>
+        {forms.map((f) => <option key={f.token} value={f.token}>{f.title}</option>)}
+      </select>
     </div>
   )
 }

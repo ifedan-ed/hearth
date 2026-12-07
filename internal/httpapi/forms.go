@@ -97,10 +97,78 @@ func (s *Server) registerForms() {
 			g, err := s.forms.SetPeople(ctx, who(ctx), in.ID, in.Body.Grants)
 			return out(formPeople{g}, err)
 		})
-	register(s, op("form-summary", http.MethodGet, "/forms/{id}/summary", "A form's answers in figures, per question"), Browser,
+	register(s, op("form-summary", http.MethodGet, "/forms/{id}/summary", "A form's answers in figures, per question (a quiz's scores too)"), Browser,
 		func(ctx context.Context, in *formPath) (*body[forms.Summary], error) {
 			return out(s.forms.Summary(ctx, who(ctx), in.ID))
 		})
+	register(s, op("form-scores", http.MethodPut, "/forms/{id}/scores", "Show a quiz's scores to those who answered it, or hide them again (Can edit)"), Browser,
+		func(ctx context.Context, in *struct {
+			ID   int64 `path:"id"`
+			Body struct {
+				Released bool `json:"released"`
+			}
+		}) (*body[forms.Form], error) {
+			return out(s.forms.ReleaseScores(ctx, who(ctx), in.ID, in.Body.Released))
+		})
+	register(s, op("form-header", http.MethodPut, "/forms/{id}/header", "Upload a form's header picture (JPEG, PNG, GIF or WebP, at most 20 MB; Can edit)"), Browser,
+		func(ctx context.Context, in *formHeaderUpload) (*body[forms.Form], error) {
+			return out(s.forms.SetHeader(ctx, who(ctx), in.ID, in.body))
+		})
+	register(s, op("form-header-file", http.MethodPut, "/forms/{id}/header/file", "Use a picture from one's Files as a form's header picture (a copy goes to the form's folder; Can edit)"), Browser,
+		func(ctx context.Context, in *struct {
+			ID   int64 `path:"id"`
+			Body struct {
+				Path string `json:"path" maxLength:"4096"`
+			}
+		}) (*body[forms.Form], error) {
+			// Read as the person: only a picture they may read is copied.
+			r, _, err := s.files.Read(ctx, fuser(principal(ctx)), in.Body.Path, 0, -1)
+			if err != nil {
+				return nil, err
+			}
+			defer r.Close()
+			return out(s.forms.SetHeader(ctx, who(ctx), in.ID, r))
+		})
+	register(s, op("form-header-remove", http.MethodDelete, "/forms/{id}/header", "Take a form's header picture away (Can edit)"), Browser,
+		func(ctx context.Context, in *formPath) (*body[forms.Form], error) {
+			return out(s.forms.RemoveHeader(ctx, who(ctx), in.ID))
+		})
+	qr := op("form-qr", http.MethodGet, "/forms/{id}/qr", "A form's address as a QR code, SVG or PNG (Can edit); made on the server, no outside service")
+	qr.Responses = map[string]*huma.Response{"200": {Description: "The code", Content: map[string]*huma.MediaType{"image/svg+xml": {}, "image/png": {}}}}
+	register(s, qr, Browser,
+		func(ctx context.Context, in *struct {
+			ID       int64  `path:"id"`
+			Format   string `query:"format" enum:"svg,png," doc:"svg (the default) or png"`
+			Download bool   `query:"download" doc:"As a file to save"`
+		}) (*huma.StreamResponse, error) {
+			data, ctype, err := s.forms.QR(ctx, who(ctx), in.ID, in.Format)
+			if err != nil {
+				return nil, err
+			}
+			return &huma.StreamResponse{Body: func(hctx huma.Context) {
+				hctx.SetHeader("Content-Type", ctype)
+				hctx.SetHeader("Cache-Control", "private, no-cache")
+				hctx.SetHeader("X-Content-Type-Options", "nosniff")
+				// The SVG is Hearth's own drawing; a policy keeps it inert
+				// when opened on its own.
+				hctx.SetHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+				if in.Download {
+					ext := ".svg"
+					if ctype == "image/png" {
+						ext = ".png"
+					}
+					hctx.SetHeader("Content-Disposition", contentDisposition("attachment", "Form QR code"+ext))
+				}
+				hctx.SetStatus(http.StatusOK)
+				_, _ = hctx.BodyWriter().Write(data)
+			}}, nil
+		})
+}
+
+// formHeaderUpload is a header picture's bytes, streamed.
+type formHeaderUpload struct {
+	ID int64 `path:"id"`
+	streamBody
 }
 
 // MountForms puts the forms' fill page on mux (internal/forms Mount),

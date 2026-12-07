@@ -11,17 +11,23 @@ import (
 )
 
 const addFormAnswer = `-- name: AddFormAnswer :exec
-INSERT INTO form_answers (row_id, form_id, respondent_id) VALUES ($1, $2, $3)
+INSERT INTO form_answers (row_id, form_id, respondent_id, receipt) VALUES ($1, $2, $3, $4)
 `
 
 type AddFormAnswerParams struct {
 	RowID        int64
 	FormID       int64
 	RespondentID *int64
+	Receipt      *string
 }
 
 func (q *Queries) AddFormAnswer(ctx context.Context, arg AddFormAnswerParams) error {
-	_, err := q.db.Exec(ctx, addFormAnswer, arg.RowID, arg.FormID, arg.RespondentID)
+	_, err := q.db.Exec(ctx, addFormAnswer,
+		arg.RowID,
+		arg.FormID,
+		arg.RespondentID,
+		arg.Receipt,
+	)
 	return err
 }
 
@@ -41,7 +47,7 @@ func (q *Queries) CountFormAnswers(ctx context.Context, formID int64) (int64, er
 const createForm = `-- name: CreateForm :one
 
 INSERT INTO forms (table_id, token, title, description, body)
-VALUES ($1, $2, $3, $4, $5) RETURNING id, table_id, token, title, description, body, state, audience, answer_scope_id, opens_at, closes_at, max_answers, one_each, allow_edit, notify_mail, thanks, folder_id, version, created_at, modified_at
+VALUES ($1, $2, $3, $4, $5) RETURNING id, table_id, token, title, description, body, state, audience, answer_scope_id, opens_at, closes_at, max_answers, one_each, allow_edit, notify_mail, thanks, folder_id, version, created_at, modified_at, quiz, show_score, scores_released, header_file_id
 `
 
 type CreateFormParams struct {
@@ -84,6 +90,10 @@ func (q *Queries) CreateForm(ctx context.Context, arg CreateFormParams) (Form, e
 		&i.Version,
 		&i.CreatedAt,
 		&i.ModifiedAt,
+		&i.Quiz,
+		&i.ShowScore,
+		&i.ScoresReleased,
+		&i.HeaderFileID,
 	)
 	return i, err
 }
@@ -98,7 +108,7 @@ func (q *Queries) DeleteForm(ctx context.Context, id int64) error {
 }
 
 const formAnswer = `-- name: FormAnswer :one
-SELECT row_id, form_id, respondent_id, submitted_at, edited_at FROM form_answers WHERE row_id = $1
+SELECT row_id, form_id, respondent_id, submitted_at, edited_at, receipt FROM form_answers WHERE row_id = $1
 `
 
 func (q *Queries) FormAnswer(ctx context.Context, rowID int64) (FormAnswer, error) {
@@ -110,8 +120,26 @@ func (q *Queries) FormAnswer(ctx context.Context, rowID int64) (FormAnswer, erro
 		&i.RespondentID,
 		&i.SubmittedAt,
 		&i.EditedAt,
+		&i.Receipt,
 	)
 	return i, err
+}
+
+const formAnswerByReceipt = `-- name: FormAnswerByReceipt :one
+SELECT row_id FROM form_answers WHERE form_id = $1 AND receipt = $2::text AND receipt IS NOT NULL
+`
+
+type FormAnswerByReceiptParams struct {
+	FormID  int64
+	Receipt string
+}
+
+// The answer a quiz's receipt names (form_answers_receipt).
+func (q *Queries) FormAnswerByReceipt(ctx context.Context, arg FormAnswerByReceiptParams) (int64, error) {
+	row := q.db.QueryRow(ctx, formAnswerByReceipt, arg.FormID, arg.Receipt)
+	var row_id int64
+	err := row.Scan(&row_id)
+	return row_id, err
 }
 
 const formAnswerOf = `-- name: FormAnswerOf :one
@@ -138,7 +166,7 @@ func (q *Queries) FormAnswerOf(ctx context.Context, arg FormAnswerOfParams) (For
 }
 
 const formByToken = `-- name: FormByToken :one
-SELECT f.id, f.table_id, f.token, f.title, f.description, f.body, f.state, f.audience, f.answer_scope_id, f.opens_at, f.closes_at, f.max_answers, f.one_each, f.allow_edit, f.notify_mail, f.thanks, f.folder_id, f.version, f.created_at, f.modified_at, COALESCE(t.owner_id, 0)::bigint AS owner_id, t.row_count
+SELECT f.id, f.table_id, f.token, f.title, f.description, f.body, f.state, f.audience, f.answer_scope_id, f.opens_at, f.closes_at, f.max_answers, f.one_each, f.allow_edit, f.notify_mail, f.thanks, f.folder_id, f.version, f.created_at, f.modified_at, f.quiz, f.show_score, f.scores_released, f.header_file_id, COALESCE(t.owner_id, 0)::bigint AS owner_id, t.row_count
 FROM forms f JOIN tbl_tables t ON t.id = f.table_id WHERE f.token = $1
 `
 
@@ -172,6 +200,10 @@ func (q *Queries) FormByToken(ctx context.Context, token string) (FormByTokenRow
 		&i.Form.Version,
 		&i.Form.CreatedAt,
 		&i.Form.ModifiedAt,
+		&i.Form.Quiz,
+		&i.Form.ShowScore,
+		&i.Form.ScoresReleased,
+		&i.Form.HeaderFileID,
 		&i.OwnerID,
 		&i.RowCount,
 	)
@@ -275,6 +307,93 @@ func (q *Queries) FormLatestTexts(ctx context.Context, arg FormLatestTextsParams
 	return items, nil
 }
 
+const formQuizRows = `-- name: FormQuizRows :many
+SELECT r.id, COALESCE((SELECT jsonb_object_agg(k.key, r.data -> k.key) FROM unnest($1::text[]) AS k (key)
+                       WHERE r.data ? k.key), '{}'::jsonb)::jsonb AS data
+FROM tbl_rows r WHERE r.table_id = $2::bigint ORDER BY r.id
+`
+
+type FormQuizRowsParams struct {
+	Keys    []string
+	TableID int64
+}
+
+type FormQuizRowsRow struct {
+	ID   int64
+	Data []byte
+}
+
+// A quiz's answers as the scoring reads them: of each row only the keys
+// of the questions that score (and the rules read), never the rest.
+func (q *Queries) FormQuizRows(ctx context.Context, arg FormQuizRowsParams) ([]FormQuizRowsRow, error) {
+	rows, err := q.db.Query(ctx, formQuizRows, arg.Keys, arg.TableID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FormQuizRowsRow{}
+	for rows.Next() {
+		var i FormQuizRowsRow
+		if err := rows.Scan(&i.ID, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const formRanks = `-- name: FormRanks :many
+SELECT e.key::text AS key, v.value::text AS value, avg(v.place)::float8 AS mean, count(*)::bigint AS n
+FROM tbl_rows r
+CROSS JOIN LATERAL jsonb_each(r.data) AS e
+CROSS JOIN LATERAL jsonb_array_elements_text(
+    CASE WHEN jsonb_typeof(e.value) = 'array' THEN e.value ELSE '[]'::jsonb END) WITH ORDINALITY AS v (value, place)
+WHERE r.table_id = $1::bigint AND e.key = ANY($2::text[])
+GROUP BY e.key, v.value
+`
+
+type FormRanksParams struct {
+	TableID int64
+	Keys    []string
+}
+
+type FormRanksRow struct {
+	Key   string
+	Value string
+	Mean  float64
+	N     int64
+}
+
+// A ranking's places, per question key: each item's average place (1 is
+// first) over the answers that ranked it, and how many did.
+func (q *Queries) FormRanks(ctx context.Context, arg FormRanksParams) ([]FormRanksRow, error) {
+	rows, err := q.db.Query(ctx, formRanks, arg.TableID, arg.Keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FormRanksRow{}
+	for rows.Next() {
+		var i FormRanksRow
+		if err := rows.Scan(
+			&i.Key,
+			&i.Value,
+			&i.Mean,
+			&i.N,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const formTallies = `-- name: FormTallies :many
 
 SELECT e.key::text AS key, v.value::text AS value, count(*)::bigint AS n
@@ -323,7 +442,7 @@ func (q *Queries) FormTallies(ctx context.Context, arg FormTalliesParams) ([]For
 }
 
 const formsOfTables = `-- name: FormsOfTables :many
-SELECT f.id, f.table_id, f.title, f.state, f.audience, f.opens_at, f.closes_at, f.modified_at, t.row_count
+SELECT f.id, f.table_id, f.title, f.token, f.state, f.audience, f.opens_at, f.closes_at, f.modified_at, t.row_count
 FROM forms f JOIN tbl_tables t ON t.id = f.table_id
 WHERE f.table_id = ANY($1::bigint[])
 ORDER BY f.modified_at DESC, f.id DESC
@@ -333,6 +452,7 @@ type FormsOfTablesRow struct {
 	ID         int64
 	TableID    int64
 	Title      string
+	Token      string
 	State      string
 	Audience   string
 	OpensAt    *time.Time
@@ -356,6 +476,7 @@ func (q *Queries) FormsOfTables(ctx context.Context, tables []int64) ([]FormsOfT
 			&i.ID,
 			&i.TableID,
 			&i.Title,
+			&i.Token,
 			&i.State,
 			&i.Audience,
 			&i.OpensAt,
@@ -374,7 +495,7 @@ func (q *Queries) FormsOfTables(ctx context.Context, tables []int64) ([]FormsOfT
 }
 
 const getForm = `-- name: GetForm :one
-SELECT f.id, f.table_id, f.token, f.title, f.description, f.body, f.state, f.audience, f.answer_scope_id, f.opens_at, f.closes_at, f.max_answers, f.one_each, f.allow_edit, f.notify_mail, f.thanks, f.folder_id, f.version, f.created_at, f.modified_at, COALESCE(t.owner_id, 0)::bigint AS owner_id, t.row_count
+SELECT f.id, f.table_id, f.token, f.title, f.description, f.body, f.state, f.audience, f.answer_scope_id, f.opens_at, f.closes_at, f.max_answers, f.one_each, f.allow_edit, f.notify_mail, f.thanks, f.folder_id, f.version, f.created_at, f.modified_at, f.quiz, f.show_score, f.scores_released, f.header_file_id, COALESCE(t.owner_id, 0)::bigint AS owner_id, t.row_count
 FROM forms f JOIN tbl_tables t ON t.id = f.table_id WHERE f.id = $1
 `
 
@@ -409,6 +530,10 @@ func (q *Queries) GetForm(ctx context.Context, id int64) (GetFormRow, error) {
 		&i.Form.Version,
 		&i.Form.CreatedAt,
 		&i.Form.ModifiedAt,
+		&i.Form.Quiz,
+		&i.Form.ShowScore,
+		&i.Form.ScoresReleased,
+		&i.Form.HeaderFileID,
 		&i.OwnerID,
 		&i.RowCount,
 	)
@@ -416,7 +541,7 @@ func (q *Queries) GetForm(ctx context.Context, id int64) (GetFormRow, error) {
 }
 
 const lockForm = `-- name: LockForm :one
-SELECT id, table_id, token, title, description, body, state, audience, answer_scope_id, opens_at, closes_at, max_answers, one_each, allow_edit, notify_mail, thanks, folder_id, version, created_at, modified_at FROM forms WHERE id = $1 FOR UPDATE
+SELECT id, table_id, token, title, description, body, state, audience, answer_scope_id, opens_at, closes_at, max_answers, one_each, allow_edit, notify_mail, thanks, folder_id, version, created_at, modified_at, quiz, show_score, scores_released, header_file_id FROM forms WHERE id = $1 FOR UPDATE
 `
 
 // The form's row, locked: a submission's transaction holds it while it
@@ -446,6 +571,10 @@ func (q *Queries) LockForm(ctx context.Context, id int64) (Form, error) {
 		&i.Version,
 		&i.CreatedAt,
 		&i.ModifiedAt,
+		&i.Quiz,
+		&i.ShowScore,
+		&i.ScoresReleased,
+		&i.HeaderFileID,
 	)
 	return i, err
 }
@@ -480,7 +609,7 @@ func (q *Queries) SaveFormBody(ctx context.Context, arg SaveFormBodyParams) (int
 
 const saveFormSettings = `-- name: SaveFormSettings :exec
 UPDATE forms SET state = $2, audience = $3, opens_at = $4, closes_at = $5, max_answers = $6, one_each = $7,
-       allow_edit = $8, notify_mail = $9, thanks = $10, modified_at = now()
+       allow_edit = $8, notify_mail = $9, thanks = $10, quiz = $11, show_score = $12, modified_at = now()
 WHERE id = $1
 `
 
@@ -495,6 +624,8 @@ type SaveFormSettingsParams struct {
 	AllowEdit  bool
 	NotifyMail bool
 	Thanks     string
+	Quiz       bool
+	ShowScore  string
 }
 
 func (q *Queries) SaveFormSettings(ctx context.Context, arg SaveFormSettingsParams) error {
@@ -509,6 +640,8 @@ func (q *Queries) SaveFormSettings(ctx context.Context, arg SaveFormSettingsPara
 		arg.AllowEdit,
 		arg.NotifyMail,
 		arg.Thanks,
+		arg.Quiz,
+		arg.ShowScore,
 	)
 	return err
 }
@@ -538,6 +671,37 @@ type SetFormFolderParams struct {
 
 func (q *Queries) SetFormFolder(ctx context.Context, arg SetFormFolderParams) error {
 	_, err := q.db.Exec(ctx, setFormFolder, arg.ID, arg.FolderID)
+	return err
+}
+
+const setFormHeader = `-- name: SetFormHeader :exec
+UPDATE forms SET header_file_id = $2, modified_at = now() WHERE id = $1
+`
+
+type SetFormHeaderParams struct {
+	ID           int64
+	HeaderFileID *int64
+}
+
+// The header picture's file in the owner's Files (NULL: none).
+func (q *Queries) SetFormHeader(ctx context.Context, arg SetFormHeaderParams) error {
+	_, err := q.db.Exec(ctx, setFormHeader, arg.ID, arg.HeaderFileID)
+	return err
+}
+
+const setFormScoresReleased = `-- name: SetFormScoresReleased :exec
+UPDATE forms SET scores_released = $2, modified_at = now() WHERE id = $1
+`
+
+type SetFormScoresReleasedParams struct {
+	ID             int64
+	ScoresReleased bool
+}
+
+// A quiz's scores shown (or hidden again) to those who answered, when
+// they are shown after review.
+func (q *Queries) SetFormScoresReleased(ctx context.Context, arg SetFormScoresReleasedParams) error {
+	_, err := q.db.Exec(ctx, setFormScoresReleased, arg.ID, arg.ScoresReleased)
 	return err
 }
 

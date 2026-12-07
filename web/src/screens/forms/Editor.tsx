@@ -5,12 +5,17 @@
 // themselves a moment after typing stops, over the version read, and on
 // leaving the tab; the server checks the whole form and makes its
 // questions' columns in the answers' table.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../../api/client'
 import { Button, ErrorText, IconButton, Switch } from '../../ui/ui'
-import { fapi, kindName, kinds, newId, newQuestion, opsOf, retype, type Body, type Condition, type Kind, type Question, type Rule, type Section } from './fapi'
+import { fapi, kindName, kinds, newId, newQuestion, opsOf, otherChoice, retype, scorable, type Body, type Condition, type Kind, type Question, type Rule, type Section } from './fapi'
 import { Attention } from './Attention'
 import type { FormProps } from './Forms'
+
+// A quiz's answer key and the header picture: in the parts' chunk
+// (parts.ts), so the editor most forms use stays small.
+const QuizKey = lazy(() => import('./parts').then((m) => ({ default: m.QuizKey })))
+const HeaderPicture = lazy(() => import('./parts').then((m) => ({ default: m.HeaderPicture })))
 
 type Draft = { title: string; description: string; body: Body }
 
@@ -138,6 +143,7 @@ export function Editor({ form, onSaved }: FormProps) {
       </div>
       {error ? <ErrorText error={error} /> : null}
       <Attention items={form.attention} repair={editable ? () => { pending.current = draft; void flush() } : undefined} />
+      <Suspense fallback={null}><HeaderPicture form={form} onSaved={onSaved} editable={editable} /></Suspense>
       <section className="card forms-head-card" data-surface="card" aria-label="Form">
         <label className="sr-only" htmlFor="form-title">Form title</label>
         <input id="form-title" className="forms-title-input" value={draft.title} maxLength={200} readOnly={!editable}
@@ -153,7 +159,7 @@ export function Editor({ form, onSaved }: FormProps) {
               onChange={(x) => setSection(si, x)} onRemove={() => removeSection(si)} />
           )}
           {s.questions.map((q, qi) => (
-            <QuestionCard key={q.id} q={q} open={open === q.id} onOpen={() => setOpen(q.id)} earlier={before(si, qi)}
+            <QuestionCard key={q.id} q={q} quiz={!!form.settings.quiz} open={open === q.id} onOpen={() => setOpen(q.id)} earlier={before(si, qi)}
               onChange={(x) => setQuestion(si, qi, x)} onRemove={() => { removeQuestion(si, qi); setOpen(null) }}
               onDuplicate={() => duplicate(si, qi)} onMove={(by) => move(si, qi, by)}
               first={si === 0 && qi === 0} last={si === body.sections.length - 1 && qi === s.questions.length - 1} />
@@ -172,7 +178,9 @@ export function Editor({ form, onSaved }: FormProps) {
 
 // forSave is the draft as the server takes it while someone is still
 // typing: an empty title, form or question, is saved as "Untitled"; empty
-// and repeated choices and rows are left out (the editor keeps them).
+// and repeated choices and rows are left out (the editor keeps them), a
+// ranking keeps two items at least, and an answer key keeps only the
+// choices still there.
 function forSave(d: Draft): Draft {
   const tidy = (xs: string[] | undefined, first: string) => {
     if (!xs) return xs
@@ -182,9 +190,13 @@ function forSave(d: Draft): Draft {
   }
   const body = {
     sections: d.body.sections.map((s) => ({
-      ...s, questions: s.questions.map((q) => ({
-        ...q, title: q.title.trim() || 'Untitled question', choices: tidy(q.choices, 'Option 1'), rows: tidy(q.rows, 'Row 1'),
-      })),
+      ...s, questions: s.questions.map((q) => {
+        let choices = tidy(q.choices, q.kind === 'ranking' ? 'Item 1' : 'Option 1')
+        if (q.kind === 'ranking' && choices && choices.length < 2) choices = [...choices, choices[0] === 'Item 2' ? 'Item 1' : 'Item 2']
+        const named = q.kind === 'single' || q.kind === 'dropdown' || q.kind === 'multiple'
+        const correct = named ? q.correct?.filter((c) => choices?.includes(c)) : q.correct?.map((c) => c.trim()).filter(Boolean)
+        return { ...q, title: q.title.trim() || 'Untitled question', choices, rows: tidy(q.rows, 'Row 1'), correct: correct?.length ? correct : undefined }
+      }),
     })),
   }
   return { title: d.title.trim() || 'Untitled form', description: d.description, body: cleanRules(body) }
@@ -210,7 +222,7 @@ export function cleanRules(body: Body): Body {
       if (!q || !opsOf(q.kind).some((o) => o.op === c.op)) return false
       // A choice compared with must still be one of the question's.
       const named = (c.op === 'is' || c.op === 'not' || c.op === 'contains') && q.kind !== 'grid' && q.choices
-      return !named || q.choices!.includes(c.value ?? '')
+      return !named || q.choices!.includes(c.value ?? '') || (!!q.other && c.value === otherChoice)
     })
     return kept.length ? { ...r, conditions: kept } : undefined
   }
@@ -249,18 +261,18 @@ function SectionCard({ section, index, count, earlier, onChange, onRemove }: {
 }
 
 type CardProps = {
-  q: Question; open: boolean; first: boolean; last: boolean; earlier: Question[]
+  q: Question; quiz: boolean; open: boolean; first: boolean; last: boolean; earlier: Question[]
   onOpen: () => void; onChange: (q: Question) => void; onRemove: () => void; onDuplicate: () => void; onMove: (by: -1 | 1) => void
 }
 
 // QuestionCard is one question: as it will read, or open for editing.
-function QuestionCard({ q, open, first, last, earlier, onOpen, onChange, onRemove, onDuplicate, onMove }: CardProps) {
+function QuestionCard({ q, quiz, open, first, last, earlier, onOpen, onChange, onRemove, onDuplicate, onMove }: CardProps) {
   const set = (p: Partial<Question>) => onChange({ ...q, ...p })
   if (!open) {
     return (
       <button type="button" className="card forms-q forms-q-closed" data-surface="card" onClick={onOpen} aria-label={`Edit question: ${q.title || 'Untitled question'}`}>
         <span className="forms-q-title">{q.title || <span className="muted">Untitled question</span>}{q.required && <span className="forms-req" aria-label="required"> *</span>}</span>
-        <span className="forms-q-meta muted">{kindName(q.kind)}{q.showIf ? ' · Shown by a rule' : ''}</span>
+        <span className="forms-q-meta muted">{kindName(q.kind)}{q.showIf ? ' · Shown by a rule' : ''}{quiz && q.correct?.length ? ` · ${q.points ?? 1} ${(q.points ?? 1) === 1 ? 'point' : 'points'}` : ''}</span>
         <Preview q={q} />
       </button>
     )
@@ -285,6 +297,7 @@ function QuestionCard({ q, open, first, last, earlier, onOpen, onChange, onRemov
         <input id={`${id}-help`} value={q.help ?? ''} maxLength={2000} onChange={(e) => set({ help: e.target.value })} />
       </div>
       <KindSettings q={q} set={set} />
+      {quiz && scorable(q.kind) && <Suspense fallback={null}><QuizKey q={q} set={set} /></Suspense>}
       <RuleEditor rule={q.showIf} earlier={earlier} label="Show this question only if" onChange={(showIf) => set({ showIf })} />
       <div className="forms-q-foot">
         <label className="check-row"><Switch checked={!!q.required} label="Required" onChange={(v) => set({ required: v })} /> Required</label>
@@ -302,8 +315,10 @@ function QuestionCard({ q, open, first, last, earlier, onOpen, onChange, onRemov
 // fields.
 function Preview({ q }: { q: Question }) {
   switch (q.kind) {
-    case 'single': case 'multiple': case 'dropdown':
-      return <span className="forms-preview">{(q.choices ?? []).slice(0, 6).map((c) => <span key={c} className="forms-chip">{c}</span>)}{(q.choices?.length ?? 0) > 6 && <span className="muted">…</span>}</span>
+    case 'single': case 'multiple': case 'dropdown': case 'ranking': {
+      const shown = [...(q.choices ?? []), ...(q.other ? [otherChoice] : [])]
+      return <span className="forms-preview">{shown.slice(0, 6).map((c, i) => <span key={c} className="forms-chip">{q.kind === 'ranking' ? `${i + 1}. ${c}` : c}</span>)}{shown.length > 6 && <span className="muted">…</span>}</span>
+    }
     case 'scale':
       return <span className="forms-preview muted">{q.min ?? 1} to {q.max ?? 5}</span>
     case 'rating':
@@ -326,11 +341,17 @@ function KindSettings({ q, set }: { q: Question; set: (p: Partial<Question>) => 
         <input id={`${id}-max`} inputMode="decimal" value={q.max ?? ''} onChange={(e) => set({ max: num(e.target.value) })} /></div>
     </div>
   )
+  // Other: a choice of the person's own words, kept beside the answer.
+  const other = <label className="check-row"><Switch checked={!!q.other} label="Offer Other" onChange={(v) => set({ other: v || undefined })} /> Offer Other</label>
   switch (q.kind) {
-    case 'single': case 'dropdown':
+    case 'single':
+      return <><ListEditor label="Choices" items={q.choices ?? []} add="Add choice" onChange={(choices) => set({ choices })} />{other}</>
+    case 'dropdown':
       return <ListEditor label="Choices" items={q.choices ?? []} add="Add choice" onChange={(choices) => set({ choices })} />
     case 'multiple':
-      return <><ListEditor label="Choices" items={q.choices ?? []} add="Add choice" onChange={(choices) => set({ choices })} />{limits(['Least to choose', 'Most to choose'])}</>
+      return <><ListEditor label="Choices" items={q.choices ?? []} add="Add choice" onChange={(choices) => set({ choices })} />{other}{limits(['Least to choose', 'Most to choose'])}</>
+    case 'ranking':
+      return <ListEditor label="Items" items={q.choices ?? []} add="Add item" least={2} onChange={(choices) => set({ choices })} />
     case 'grid':
       return (
         <>
@@ -388,7 +409,7 @@ function KindSettings({ q, set }: { q: Question; set: (p: Partial<Question>) => 
 
 // ListEditor edits a list of names (choices, a grid's rows): Enter adds
 // the next one, as Google Forms does.
-function ListEditor({ label, items, add, onChange }: { label: string; items: string[]; add: string; onChange: (items: string[]) => void }) {
+function ListEditor({ label, items, add, least = 1, onChange }: { label: string; items: string[]; add: string; least?: number; onChange: (items: string[]) => void }) {
   const refs = useRef<(HTMLInputElement | null)[]>([])
   const [focus, setFocus] = useState<number | null>(null)
   useEffect(() => {
@@ -408,7 +429,7 @@ function ListEditor({ label, items, add, onChange }: { label: string; items: str
           <input ref={(el) => { refs.current[i] = el }} value={it} maxLength={255} aria-label={`${label}: ${i + 1}`}
             onChange={(e) => onChange(items.map((x, j) => (j === i ? e.target.value : x)))}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); append(i + 1) } }} />
-          <IconButton icon="x" label={`Remove ${it || 'empty'}`} disabled={items.length <= 1} onClick={() => onChange(items.filter((_, j) => j !== i))} />
+          <IconButton icon="x" label={`Remove ${it || 'empty'}`} disabled={items.length <= least} onClick={() => onChange(items.filter((_, j) => j !== i))} />
         </div>
       ))}
       <Button kind="ghost" icon="plus" onClick={() => append(items.length)}>{add}</Button>
@@ -485,7 +506,7 @@ function ValueInput({ q, value, onChange }: { q: Question; value: string; onChan
   if ((q.kind === 'single' || q.kind === 'dropdown' || q.kind === 'multiple') && q.choices) {
     return (
       <select aria-label="Value" value={value} onChange={(e) => onChange(e.target.value)}>
-        {q.choices.map((c) => <option key={c} value={c}>{c}</option>)}
+        {[...q.choices, ...(q.other ? [otherChoice] : [])].map((c) => <option key={c} value={c}>{c}</option>)}
       </select>
     )
   }

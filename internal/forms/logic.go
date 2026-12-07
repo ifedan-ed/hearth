@@ -22,6 +22,9 @@ type Value struct {
 	Num *float64 `json:"num,omitempty"`
 	// Rows: a grid's choices by row.
 	Rows map[string][]string `json:"rows,omitempty"`
+	// Other: the person's own words beside the choice Other. Alone it is
+	// no answer: Other must be chosen too.
+	Other string `json:"other,omitempty"`
 }
 
 // Empty says nothing was given.

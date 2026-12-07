@@ -224,6 +224,8 @@ func (s *Service) answering(e entry, edit int64, hook *answerHook) tables.Open {
 type answerHook struct {
 	s *Service
 	e entry
+	// receipt is a new quiz answer's receipt (nil: none).
+	receipt *string
 }
 
 // RowWritten is tables.Hooks.
@@ -234,7 +236,7 @@ func (h *answerHook) RowWritten(ctx context.Context, q *store.Queries, t store.T
 		if h.e.as.ID != 0 {
 			who = &h.e.as.ID
 		}
-		if err := q.AddFormAnswer(ctx, store.AddFormAnswerParams{RowID: w.Row.ID, FormID: h.e.f.ID, RespondentID: who}); err != nil {
+		if err := q.AddFormAnswer(ctx, store.AddFormAnswerParams{RowID: w.Row.ID, FormID: h.e.f.ID, RespondentID: who, Receipt: h.receipt}); err != nil {
 			return nil, err
 		}
 		subject := "New answer to “" + h.e.f.Title + "”"
@@ -278,7 +280,12 @@ const (
 	msgShape    = "Enter an answer in the form this question asks for."
 	msgFileType = "This kind of file is not taken here."
 	msgFileSize = "The file is too large."
+	msgOther    = "Say what your other answer is."
+	msgRank     = "Put every item in order."
 )
+
+// maxOther is the most characters of the words beside Other.
+const maxOther = 500
 
 // fmtNum writes a bound as people read it: 5, 2.5.
 func fmtNum(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
@@ -405,13 +412,21 @@ func checkValue(q *Question, v Value) string {
 			return msgTime
 		}
 	case KindSingle, KindDropdown:
-		if !slices.Contains(q.Choices, text) {
+		if !slices.Contains(q.choiceList(), text) {
 			return msgChoice
+		}
+		if q.Other && text == OtherChoice {
+			return checkOther(v.Other)
 		}
 	case KindMultiple:
 		for _, c := range v.List {
-			if !slices.Contains(q.Choices, c) {
+			if !slices.Contains(q.choiceList(), c) {
 				return msgChoice
+			}
+		}
+		if q.Other && slices.Contains(v.List, OtherChoice) {
+			if msg := checkOther(v.Other); msg != "" {
+				return msg
 			}
 		}
 		n := len(v.List)
@@ -420,6 +435,17 @@ func checkValue(q *Question, v Value) string {
 		}
 		if q.Max != nil && n > int(*q.Max) {
 			return "Choose at most " + fmtNum(*q.Max) + "."
+		}
+	case KindRanking:
+		// Every item once, in an order: a ranking half made is no answer
+		// (duplicates were dropped above, so they show as missing items).
+		if len(v.List) != len(q.Choices) {
+			return msgRank
+		}
+		for _, c := range v.List {
+			if !slices.Contains(q.Choices, c) {
+				return msgRank
+			}
 		}
 	case KindGrid:
 		for _, r := range q.Rows {
@@ -439,6 +465,19 @@ func checkValue(q *Question, v Value) string {
 				}
 			}
 		}
+	}
+	return ""
+}
+
+// checkOther is what is wrong with the words beside Other ("" for
+// nothing): something must be said, and not a page of it.
+func checkOther(s string) string {
+	n := utf8.RuneCountInString(strings.TrimSpace(s))
+	if n == 0 {
+		return msgOther
+	}
+	if n > maxOther {
+		return "Use at most " + strconv.Itoa(maxOther) + " characters."
 	}
 	return ""
 }
@@ -497,6 +536,17 @@ func (b *Body) row(ans Answers, shown map[string]bool, keys map[int64]string, fi
 			}
 			continue
 		}
+		if q.Other {
+			// The words beside Other, kept only while Other is chosen.
+			if k, ok := key(1); ok {
+				chosen := v.Text == OtherChoice || slices.Contains(v.List, OtherChoice)
+				if asked && chosen {
+					out[k] = strings.TrimSpace(v.Other)
+				} else {
+					out[k] = nil
+				}
+			}
+		}
 		k, ok := key(0)
 		if !ok {
 			continue
@@ -510,7 +560,7 @@ func (b *Body) row(ans Answers, shown map[string]bool, keys map[int64]string, fi
 			}
 		case !asked || v.Empty():
 			out[k] = nil
-		case q.Kind == KindMultiple:
+		case q.Kind == KindMultiple || q.Kind == KindRanking:
 			out[k] = toAny(v.List)
 		case v.Num != nil:
 			out[k] = *v.Num
@@ -554,10 +604,12 @@ func toAny(s []string) []any {
 	return out
 }
 
-// Taken is an answer taken: its row, and whether it was a change.
+// Taken is an answer taken: its row, whether it was a change, and a
+// quiz answer's receipt (the thank-you page's way back to its score).
 type Taken struct {
 	Row     int64
 	Changed bool
+	Receipt string
 }
 
 // take checks and keeps an answer: a new one (edit 0) or a change of the
@@ -601,6 +653,16 @@ func (s *Service) take(ctx context.Context, e entry, ans Answers, ups map[string
 	out := Taken{Row: edit, Changed: edit != 0}
 	data := fit(e.body.row(ans, shown, keys, urls, who), have)
 	hook := &answerHook{s: s, e: e}
+	if e.f.Quiz {
+		if edit == 0 {
+			// A new answer's receipt: random, so it names no one and
+			// cannot be guessed; only its holder sees the score.
+			out.Receipt = publink.NewToken()
+			hook.receipt = &out.Receipt
+		} else if a, err := q.FormAnswer(ctx, edit); err == nil && a.Receipt != nil {
+			out.Receipt = *a.Receipt
+		}
+	}
 	if edit != 0 {
 		_, err = s.d.Tables.ChangeRow(ctx, s.answering(e, edit, hook), edit, 0, data)
 	} else {

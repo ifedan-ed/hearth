@@ -13,6 +13,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -53,8 +54,15 @@ var fillCSP = func() string {
 		return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 	}
 	return "default-src 'none'; style-src " + h(fillCSS) + "; script-src " + h(fillJS) +
-		"; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'"
+		"; img-src 'self' data:; form-action 'self'; base-uri 'none'; require-trusted-types-for 'script'; frame-ancestors "
 }()
+
+// The page's frames: none, but a space's page on Hearth's own address
+// (?embed=1, the Spaces block that shows a form) may frame it.
+const (
+	framedByNone = "'none'"
+	framedBySelf = "'self'"
+)
 
 // view is what the fill page and its messages show.
 type view struct {
@@ -79,6 +87,22 @@ type view struct {
 	// The thank-you.
 	Thanks   string
 	EditLink string
+	// A quiz's score on the thank-you (Score "" for none), each keyed
+	// question right or not; or, while the owner reviews, ScoreLater.
+	Score      string
+	Results    []resultView
+	ScoreLater bool
+	// Header is the header picture's address ("" for none).
+	Header string
+	// Embedded: drawn inside a space's page (?embed=1): no outer margins,
+	// and the page tells the page around it its height.
+	Embedded bool
+}
+
+// resultView is one keyed question on a quiz's thank-you page.
+type resultView struct {
+	Title string
+	Right bool
 }
 
 type sectionView struct {
@@ -97,17 +121,29 @@ type gridRowView struct {
 	Choices                []choiceView
 }
 
+// rankView is one item of a ranking: its place (a select, so the page
+// works without its script; the script moves the items and sets these).
+type rankView struct {
+	Label, Name, ID string
+	Place           int
+	Places          []int
+}
+
 type questionView struct {
 	ID, Kind, Title, Help, Name, Input, Mode, Auto string
 	Required, Group, Kept                          bool
-	Text                                           string
-	Choices                                        []choiceView
-	Rows                                           []gridRowView
-	Min, Max, Pattern, Message                     string
-	LowLabel, HighLabel                            string
-	Accept, Types, FileNote                        string
-	MaxMB                                          int
-	Problem                                        string
+	// Other: the choice Other with its line; OtherText what is on it.
+	Other, OtherChecked        bool
+	OtherText                  string
+	Items                      []rankView
+	Text                       string
+	Choices                    []choiceView
+	Rows                       []gridRowView
+	Min, Max, Pattern, Message string
+	LowLabel, HighLabel        string
+	Accept, Types, FileNote    string
+	MaxMB                      int
+	Problem                    string
 }
 
 // Described names what describes the question's field: its help and its
@@ -145,6 +181,7 @@ type ruleQuestion struct {
 func (s *Service) Mount(mux *http.ServeMux, who func(*http.Request) Visitor) {
 	mux.HandleFunc("GET /p/f/{token}", func(w http.ResponseWriter, r *http.Request) { s.serveFill(w, r, who(r)) })
 	mux.HandleFunc("POST /p/f/{token}", func(w http.ResponseWriter, r *http.Request) { s.serveSend(w, r, who(r)) })
+	mux.HandleFunc("GET /p/f/{token}/header", func(w http.ResponseWriter, r *http.Request) { s.serveHeader(w, r, who(r)) })
 }
 
 func (s *Service) render(w http.ResponseWriter, status int, name string, d view) {
@@ -155,7 +192,16 @@ func (s *Service) render(w http.ResponseWriter, status int, name string, d view)
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Security-Policy", fillCSP)
+	framed := framedByNone
+	if d.Embedded {
+		framed = framedBySelf
+	}
+	h.Set("Content-Security-Policy", fillCSP+framed)
+	if d.Embedded {
+		// The policy's frame-ancestors decides; the server's DENY would
+		// refuse the space's page too.
+		h.Set("X-Frame-Options", "SAMEORIGIN")
+	}
 	h.Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(status)
 	if err := fillTmpl.ExecuteTemplate(w, name, d); err != nil {
@@ -175,12 +221,16 @@ func (s *Service) refuse(w http.ResponseWriter, r *http.Request, err error, titl
 		if heading == "" || f.Status == http.StatusNotFound {
 			heading = "Form"
 		}
-		s.render(w, f.Status, "message", view{Heading: heading, Message: f.Message})
+		s.render(w, f.Status, "message", view{Heading: heading, Message: f.Message, Embedded: embedded(r)})
 		return
 	}
 	s.d.Log.ErrorContext(r.Context(), "forms: page failed", "err", err)
-	s.render(w, http.StatusInternalServerError, "message", view{Heading: "Form", Message: "Something went wrong. Try again in a moment."})
+	s.render(w, http.StatusInternalServerError, "message", view{Heading: "Form", Message: "Something went wrong. Try again in a moment.", Embedded: embedded(r)})
 }
+
+// embedded says the page is drawn inside a space's page (?embed=1; a
+// sent form posts back to the same address, so it carries it too).
+func embedded(r *http.Request) bool { return r.URL.Query().Get("embed") == "1" }
 
 // whyClosed is what a form that takes no answers says.
 func whyClosed(f store.Form, now time.Time) string {
@@ -216,18 +266,42 @@ func (s *Service) serveFill(w http.ResponseWriter, r *http.Request, v Visitor) {
 		if !e.f.OneEach && taking(e.f.State, e.f.OpensAt, e.f.ClosesAt, now) {
 			d.Again, d.AgainLabel = base, "Send another answer"
 		}
+		sc, later, err := s.scoreOf(ctx, e, r.URL.Query().Get("r"))
+		if err != nil {
+			s.refuse(w, r, err, e.f.Title)
+			return
+		}
+		d.ScoreLater = later
+		if sc != nil {
+			d.Score = strconv.Itoa(sc.Got) + " of " + strconv.Itoa(sc.Of) + " points"
+			for _, q := range e.body.Questions() {
+				if ok, keyed := sc.Right[q.ID]; keyed {
+					d.Results = append(d.Results, resultView{Title: q.Title, Right: ok})
+				}
+			}
+		}
+		if d.Embedded = embedded(r); d.Embedded {
+			// The links stay inside the space's page.
+			if d.EditLink != "" {
+				d.EditLink += "&embed=1"
+			}
+			if d.Again != "" {
+				d.Again += "?embed=1"
+			}
+		}
 		s.render(w, http.StatusOK, "done", d)
 		return
 	}
 	preview := false
 	if !taking(e.f.State, e.f.OpensAt, e.f.ClosesAt, now) {
 		if !e.manager {
-			s.render(w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: whyClosed(e.f, now)})
+			s.render(w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: whyClosed(e.f, now), Embedded: embedded(r)})
 			return
 		}
 		preview = true
 	}
-	d := view{Heading: e.f.Title, Description: e.f.Description, Preview: preview, CSRF: v.CSRF}
+	d := view{Heading: e.f.Title, Description: e.f.Description, Preview: preview, CSRF: v.CSRF, Header: s.headerOf(e, token),
+		Embedded: embedded(r)}
 	if e.as.ID != 0 {
 		d.As = "Answering as " + e.as.Name
 	}
@@ -246,13 +320,13 @@ func (s *Service) serveFill(w http.ResponseWriter, r *http.Request, v Visitor) {
 			}
 			d.Editing, d.Edit = true, mine.RowID
 		case e.f.OneEach:
-			s.render(w, http.StatusOK, "message", view{Heading: e.f.Title, Message: errAnswered.Message})
+			s.render(w, http.StatusOK, "message", view{Heading: e.f.Title, Message: errAnswered.Message, Embedded: embedded(r)})
 			return
 		}
 	}
 	if !preview && !d.Editing && e.f.MaxAnswers != nil {
 		if n, err := store.New(s.d.Pool).CountFormAnswers(ctx, e.f.ID); err == nil && n >= int64(*e.f.MaxAnswers) {
-			s.render(w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: errFull.Message})
+			s.render(w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: errFull.Message, Embedded: embedded(r)})
 			return
 		}
 	}
@@ -271,36 +345,7 @@ func (s *Service) answersOf(ctx context.Context, e entry, row int64) (Answers, m
 	if err != nil {
 		return nil, nil, err
 	}
-	keys := keysOf(have)
-	ans, kept := Answers{}, map[string]bool{}
-	for _, q := range e.body.Questions() {
-		if len(q.Columns) == 0 {
-			continue
-		}
-		if q.Kind == KindGrid {
-			v := Value{Rows: map[string][]string{}}
-			for i, rw := range q.Rows {
-				if i < len(q.Columns) {
-					v.Rows[rw] = strs(data[keys[q.Columns[i]]])
-				}
-			}
-			ans[q.ID] = v
-			continue
-		}
-		raw := data[keys[q.Columns[0]]]
-		switch x := raw.(type) {
-		case string:
-			if q.Kind == KindFile {
-				kept[q.ID] = true
-				continue
-			}
-			ans[q.ID] = Value{Text: x}
-		case float64:
-			ans[q.ID] = Value{Text: fmtNum(x), Num: &x}
-		case []any:
-			ans[q.ID] = Value{List: strs(x)}
-		}
-	}
+	ans, kept := e.body.fromRow(data, keysOf(have))
 	return ans, kept, nil
 }
 
@@ -388,16 +433,14 @@ func questionOf(q *Question, v Value, kept bool, problem string) questionView {
 		qv.Choices = choices(q.Choices, isText)
 	case KindSingle:
 		qv.Group, qv.Input, qv.Choices = true, "radio", choices(q.Choices, isText)
+		qv.Other, qv.OtherText, qv.OtherChecked = q.Other, v.Other, v.Text == OtherChoice
 	case KindMultiple:
 		qv.Group, qv.Input = true, "checkbox"
-		qv.Choices = choices(q.Choices, func(c string) bool {
-			for _, x := range v.List {
-				if x == c {
-					return true
-				}
-			}
-			return false
-		})
+		qv.Choices = choices(q.Choices, func(c string) bool { return slices.Contains(v.List, c) })
+		qv.Other, qv.OtherText, qv.OtherChecked = q.Other, v.Other, slices.Contains(v.List, OtherChoice)
+	case KindRanking:
+		qv.Group = true
+		qv.Items = rankItems(q, v.List)
 	case KindScale, KindRating:
 		lo, hi := 1, 5
 		if q.Kind == KindScale {
@@ -449,6 +492,36 @@ func questionOf(q *Question, v Value, kept bool, problem string) questionView {
 	return qv
 }
 
+// rankItems are a ranking's items as the page draws them: in the order
+// given (a sent or kept answer), else in the question's order with no
+// place chosen yet (the script then takes the order shown).
+func rankItems(q *Question, given []string) []rankView {
+	places := make([]int, len(q.Choices))
+	for i := range places {
+		places[i] = i + 1
+	}
+	order := q.Choices
+	ranked := len(given) == len(q.Choices)
+	if ranked {
+		order = given
+	}
+	out := make([]rankView, 0, len(order))
+	for i, item := range order {
+		at := slices.Index(q.Choices, item)
+		if at < 0 {
+			// A stored answer naming an item since taken out: drawn in the
+			// question's order instead.
+			return rankItems(q, nil)
+		}
+		rv := rankView{Label: item, Name: "q." + q.ID + "." + strconv.Itoa(at), ID: q.ID + "-k" + strconv.Itoa(at), Places: places}
+		if ranked {
+			rv.Place = i + 1
+		}
+		out = append(out, rv)
+	}
+	return out
+}
+
 // serveSend takes a sent form: its answers read (files into the scratch
 // folder), checked, kept; the page again with what is wrong, or the
 // thank-you.
@@ -462,7 +535,7 @@ func (s *Service) serveSend(w http.ResponseWriter, r *http.Request, v Visitor) {
 	}
 	// A cross-site post is never an answer: the page posts to itself.
 	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
-		s.render(w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: "Open the form and send it from there."})
+		s.render(w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: "Open the form and send it from there.", Embedded: embedded(r)})
 		return
 	}
 	// Whether an answer can be taken at all is decided before anything
@@ -476,13 +549,13 @@ func (s *Service) serveSend(w http.ResponseWriter, r *http.Request, v Visitor) {
 	ans, ups, form, err := readSent(r, e.body)
 	defer dropUploads(ups)
 	if err != nil {
-		s.render(w, http.StatusRequestEntityTooLarge, "message", view{Heading: e.f.Title, Message: "What was sent is too large."})
+		s.render(w, http.StatusRequestEntityTooLarge, "message", view{Heading: e.f.Title, Message: "What was sent is too large.", Embedded: embedded(r)})
 		return
 	}
 	// A signed-in answer carries the page's token from the person's own
 	// session, so another site cannot answer in their name.
 	if e.as.ID != 0 && subtle.ConstantTimeCompare([]byte(form["csrf"]), []byte(v.CSRF)) != 1 {
-		s.render(w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: "Reload the form and send it again."})
+		s.render(w, http.StatusForbidden, "message", view{Heading: e.f.Title, Message: "Reload the form and send it again.", Embedded: embedded(r)})
 		return
 	}
 	edit, _ := strconv.ParseInt(form["edit"], 10, 64)
@@ -499,14 +572,15 @@ func (s *Service) serveSend(w http.ResponseWriter, r *http.Request, v Visitor) {
 			return
 		}
 	}
-	_, probs, err := s.take(ctx, e, ans, ups, edit, prev)
+	taken, probs, err := s.take(ctx, e, ans, ups, edit, prev)
 	if err != nil {
 		f, ok := fault.As(err)
 		if !ok || f.Status >= 500 {
 			s.refuse(w, r, err, e.f.Title)
 			return
 		}
-		d := view{Heading: e.f.Title, Description: e.f.Description, CSRF: v.CSRF, Error: f.Message, Editing: edit != 0, Edit: edit}
+		d := view{Heading: e.f.Title, Description: e.f.Description, CSRF: v.CSRF, Error: f.Message, Editing: edit != 0, Edit: edit,
+			Header: s.headerOf(e, token), Embedded: embedded(r) || form["embed"] == "1"}
 		if e.as.ID != 0 {
 			d.As = "Answering as " + e.as.Name
 		}
@@ -518,7 +592,14 @@ func (s *Service) serveSend(w http.ResponseWriter, r *http.Request, v Visitor) {
 		s.render(w, f.Status, "fill", d)
 		return
 	}
-	http.Redirect(w, r, "/p/f/"+token+"?done=1", http.StatusSeeOther)
+	done := "/p/f/" + token + "?done=1"
+	if taken.Receipt != "" {
+		done += "&r=" + taken.Receipt
+	}
+	if form["embed"] == "1" {
+		done += "&embed=1"
+	}
+	http.Redirect(w, r, done, http.StatusSeeOther)
 }
 
 // preflight decides, before a sent form is read, whether it can be an
@@ -574,8 +655,11 @@ func readSent(r *http.Request, b Body) (Answers, map[string]Upload, map[string]s
 	for _, q := range b.Questions() {
 		byID[q.ID] = q
 	}
+	// places: a ranking's items by their index, each with the place sent
+	// (q.<id>.<item>), made into the ordered list at the end.
+	places := map[string]map[int]string{}
 	add := func(name, val string) {
-		if name == "csrf" || name == "edit" {
+		if name == "csrf" || name == "edit" || name == "embed" {
 			form[name] = val
 			return
 		}
@@ -590,6 +674,18 @@ func readSent(r *http.Request, b Body) (Answers, map[string]Upload, map[string]s
 		}
 		v := ans[id]
 		switch {
+		case q.Other && isRow && row == "other":
+			v.Other = val
+		case q.Kind == KindRanking && isRow:
+			i, err := strconv.Atoi(row)
+			if err != nil || i < 0 || i >= len(q.Choices) {
+				return
+			}
+			if places[id] == nil {
+				places[id] = map[int]string{}
+			}
+			places[id][i] = strings.TrimSpace(val)
+			return
 		case q.Kind == KindGrid && isRow:
 			i, err := strconv.Atoi(row)
 			if err != nil || i < 0 || i >= len(q.Rows) {
@@ -622,6 +718,7 @@ func readSent(r *http.Request, b Body) (Answers, map[string]Upload, map[string]s
 				add(k, x)
 			}
 		}
+		ranked(ans, places, byID)
 		return ans, ups, form, nil
 	}
 	mr, err := r.MultipartReader()
@@ -632,6 +729,7 @@ func readSent(r *http.Request, b Body) (Answers, map[string]Upload, map[string]s
 	for {
 		p, err := mr.NextPart()
 		if err == io.EOF {
+			ranked(ans, places, byID)
 			return ans, ups, form, nil
 		}
 		if err != nil {
@@ -669,6 +767,35 @@ func readSent(r *http.Request, b Body) (Answers, map[string]Upload, map[string]s
 		ups[id] = up
 		v := ans[id]
 		v.Text = up.Name
+		ans[id] = v
+	}
+}
+
+// ranked makes each ranking's sent places into its answer, the items in
+// order of their places. Places that are not each of 1 to n once (one
+// left out, one twice, not a number) leave the list short, which the
+// check says is not a whole ranking; no place at all is no answer.
+func ranked(ans Answers, places map[string]map[int]string, byID map[string]*Question) {
+	for id, got := range places {
+		q := byID[id]
+		slots := make([]string, len(q.Choices))
+		given := false
+		for i, p := range got {
+			if p == "" {
+				continue
+			}
+			given = true
+			n, err := strconv.Atoi(p)
+			if err != nil || n < 1 || n > len(slots) || slots[n-1] != "" {
+				continue
+			}
+			slots[n-1] = q.Choices[i]
+		}
+		if !given {
+			continue
+		}
+		v := ans[id]
+		v.List = slices.DeleteFunc(slots, func(s string) bool { return s == "" })
 		ans[id] = v
 	}
 }

@@ -8,7 +8,7 @@
 // /forms/<id>/settings, and /forms/answer/<token>: the fill page's way
 // through sign-in (a form for signed-in people sends a stranger here; the
 // web app signs them in, then this goes back to the fill page).
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import type { ScreenProps } from '../../shell/modules'
 import { useData } from '../../lib/data'
 import { match, navigate } from '../../lib/router'
@@ -16,11 +16,14 @@ import { useUsable } from '../../lib/usable'
 import { Icon } from '../../ui/icons'
 import { AppFrame } from '../../ui/layout'
 import { Badge, Button, Dialog, Empty, ErrorText, Field, IconButton, Loading, Page, toast, useAction } from '../../ui/ui'
-import { Answers } from './Answers'
 import { Editor } from './Editor'
 import { fapi, formHref, type Brief, type Form } from './fapi'
-import { FormSettings } from './Settings'
 import './forms.css'
+
+// The Answers and Settings tabs are in the parts' chunk (parts.ts): the
+// editor, where a form opens, draws without them.
+const Answers = lazy(() => import('./parts').then((m) => ({ default: m.Answers })))
+const FormSettings = lazy(() => import('./parts').then((m) => ({ default: m.FormSettings })))
 
 export default function Forms({ path }: ScreenProps) {
   const answer = match('/forms/answer/:token', path)
@@ -143,8 +146,8 @@ function FormPage({ id, tab }: { id: number; tab: Tab }) {
       </nav>
       <ErrorText error={toggle.error} />
       {tab === 'questions' && <Editor form={form} onSaved={setData} />}
-      {tab === 'answers' && <Answers form={form} />}
-      {tab === 'settings' && <FormSettings form={form} onSaved={setData} />}
+      {tab === 'answers' && <Suspense fallback={<Loading />}><Answers form={form} onSaved={setData} /></Suspense>}
+      {tab === 'settings' && <Suspense fallback={<Loading />}><FormSettings form={form} onSaved={setData} /></Suspense>}
     </Page>
   )
 }

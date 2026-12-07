@@ -1,6 +1,7 @@
 package forms
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -23,6 +24,8 @@ type Summary struct {
 	// Answers is how many rows the table holds.
 	Answers   int64         `json:"answers"`
 	Questions []QuestionSum `json:"questions"`
+	// Quiz: the scores, on a quiz with an answer key (nil otherwise).
+	Quiz *QuizSum `json:"quiz,omitempty"`
 }
 
 // QuestionSum is one question's figures. Counts are by choice (or by
@@ -40,6 +43,20 @@ type QuestionSum struct {
 	Least    *float64 `json:"least,omitempty"`
 	Most     *float64 `json:"most,omitempty"`
 	Latest   []string `json:"latest,omitempty"`
+	// Other: the latest words given beside Other.
+	Other []string `json:"other,omitempty"`
+	// Ranks: a ranking's items by their average place, first first.
+	Ranks []RankSum `json:"ranks,omitempty"`
+	// Right: on a quiz, how many answers got this keyed question right.
+	Right *int64 `json:"right,omitempty"`
+}
+
+// RankSum is one item of a ranking: its average place (1 is first) and
+// how many answers placed it.
+type RankSum struct {
+	Value string  `json:"value"`
+	Mean  float64 `json:"mean"`
+	N     int64   `json:"n"`
 }
 
 // Count is how often one value was given.
@@ -90,7 +107,7 @@ func (s *Service) Summary(ctx context.Context, actor Actor, id int64) (Summary, 
 	}
 	keys := keysOf(have)
 	// Which keys need which figure.
-	var tally, figures, texts []string
+	var tally, figures, texts, ranks []string
 	keyOf := func(q *Question, i int) string {
 		if i < len(q.Columns) {
 			return keys[q.Columns[i]]
@@ -109,13 +126,38 @@ func (s *Service) Summary(ctx context.Context, actor Actor, id int64) (Summary, 
 				tally = append(tally, k)
 			case KindShort, KindLong, KindEmail, KindPhone, KindDate, KindTime:
 				texts = append(texts, k)
+			case KindRanking:
+				ranks = append(ranks, k)
+			}
+		}
+		if qq.Other {
+			if k := keyOf(qq, 1); k != "" {
+				texts = append(texts, k)
 			}
 		}
 	}
 	var tallies []store.FormTalliesRow
 	var figs []store.FormFiguresRow
 	var latest []store.FormLatestTextsRow
+	var placed []store.FormRanksRow
+	var quiz *QuizSum
+	var right map[string]int64
 	g, gctx := errgroup.WithContext(ctx)
+	if f.Form.Quiz && body.HasKey() {
+		// One more read of the rows (only the keys scoring reads), scored
+		// here beside the other statements: a right answer depends on the
+		// rules and the key, which SQL cannot follow.
+		g.Go(func() (err error) {
+			quiz, right, err = quizSummary(gctx, q, f.Form.TableID, body, keys)
+			return err
+		})
+	}
+	if len(ranks) > 0 {
+		g.Go(func() (err error) {
+			placed, err = q.FormRanks(gctx, store.FormRanksParams{TableID: f.Form.TableID, Keys: ranks})
+			return err
+		})
+	}
 	g.Go(func() (err error) {
 		tallies, err = q.FormTallies(gctx, store.FormTalliesParams{TableID: f.Form.TableID, Keys: tally})
 		return err
@@ -130,6 +172,10 @@ func (s *Service) Summary(ctx context.Context, actor Actor, id int64) (Summary, 
 	})
 	if err := g.Wait(); err != nil {
 		return Summary{}, err
+	}
+	ranksOf := map[string][]RankSum{}
+	for _, r := range placed {
+		ranksOf[r.Key] = append(ranksOf[r.Key], RankSum{Value: r.Value, Mean: r.Mean, N: r.N})
 	}
 	byKey := map[string]map[string]int64{}
 	for _, t := range tallies {
@@ -158,7 +204,13 @@ func (s *Service) Summary(ctx context.Context, actor Actor, id int64) (Summary, 
 				qs.Answered = max(qs.Answered, figOf[rk].Answered)
 			}
 		case KindSingle, KindDropdown, KindMultiple:
-			qs.Counts = counted(qq.Choices, byKey[k])
+			qs.Counts = counted(qq.choiceList(), byKey[k])
+			if qq.Other {
+				qs.Other = textsOf[keyOf(qq, 1)]
+			}
+		case KindRanking:
+			qs.Ranks = ranksOf[k]
+			slices.SortFunc(qs.Ranks, func(a, b RankSum) int { return cmp.Compare(a.Mean, b.Mean) })
 		case KindScale, KindRating:
 			lo, hi := 1, 5
 			if qq.Kind == KindScale {
@@ -179,6 +231,12 @@ func (s *Service) Summary(ctx context.Context, actor Actor, id int64) (Summary, 
 			qs.Latest = textsOf[k]
 		}
 		out.Questions = append(out.Questions, qs)
+	}
+	out.Quiz = quiz
+	for i := range out.Questions {
+		if n, keyed := right[out.Questions[i].ID]; keyed {
+			out.Questions[i].Right = &n
+		}
 	}
 	return out, nil
 }

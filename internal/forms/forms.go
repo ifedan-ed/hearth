@@ -101,6 +101,11 @@ type Settings struct {
 	AllowEdit  bool   `json:"allowEdit,omitempty"`
 	NotifyMail bool   `json:"notifyMail,omitempty"`
 	Thanks     string `json:"thanks,omitempty" maxLength:"2000"`
+	// Quiz: answers are scored by the questions' answer keys (quiz.go);
+	// ShowScore is when the person sees their score: now, after review
+	// (once the scores are released) or never.
+	Quiz      bool   `json:"quiz,omitempty"`
+	ShowScore string `json:"showScore,omitempty" enum:"now,review,never,"`
 }
 
 // Form is a form as its managers see it.
@@ -125,6 +130,10 @@ type Form struct {
 	// Attention is what was changed in the answers' table that the form
 	// cannot follow (attention): one line each, empty when nothing is.
 	Attention []string `json:"attention"`
+	// ScoresReleased: a quiz shown after review shows its scores now.
+	ScoresReleased bool `json:"scoresReleased,omitempty"`
+	// Header is the header picture's address ("" for none).
+	Header string `json:"header,omitempty"`
 }
 
 // Brief is a form in the list of one's forms.
@@ -137,6 +146,8 @@ type Brief struct {
 	Answers    int64     `json:"answers"`
 	Taking     bool      `json:"taking"`
 	ModifiedAt time.Time `json:"modifiedAt"`
+	// Address is where people fill it in (a space's page embeds it).
+	Address string `json:"address"`
 }
 
 // taking says whether a form takes answers at the moment: open, past
@@ -154,8 +165,9 @@ func (s *Service) out(f store.Form, answers int64, lv acl.Level) (Form, error) {
 	out := Form{ID: f.ID, TableID: f.TableID, Title: f.Title, Description: f.Description, Address: s.address(f.Token), Version: f.Version,
 		Answers: answers, Level: lv.String(), ModifiedAt: f.ModifiedAt, Attention: []string{},
 		Settings: Settings{State: f.State, Audience: f.Audience, OpensAt: f.OpensAt, ClosesAt: f.ClosesAt, OneEach: f.OneEach,
-			AllowEdit: f.AllowEdit, NotifyMail: f.NotifyMail, Thanks: f.Thanks},
-		Taking: taking(f.State, f.OpensAt, f.ClosesAt, time.Now())}
+			AllowEdit: f.AllowEdit, NotifyMail: f.NotifyMail, Thanks: f.Thanks, Quiz: f.Quiz, ShowScore: f.ShowScore},
+		Taking: taking(f.State, f.OpensAt, f.ClosesAt, time.Now()), ScoresReleased: f.ScoresReleased,
+		Header: s.headerOf(entry{f: f}, f.Token)}
 	if f.MaxAnswers != nil {
 		out.Settings.MaxAnswers = int(*f.MaxAnswers)
 	}
@@ -220,7 +232,7 @@ func (s *Service) List(ctx context.Context, actor Actor) ([]Brief, error) {
 	out := make([]Brief, len(rows))
 	for i, r := range rows {
 		out[i] = Brief{ID: r.ID, TableID: r.TableID, Title: r.Title, State: r.State, Audience: r.Audience, Answers: r.RowCount,
-			Taking: taking(r.State, r.OpensAt, r.ClosesAt, now), ModifiedAt: r.ModifiedAt}
+			Taking: taking(r.State, r.OpensAt, r.ClosesAt, now), ModifiedAt: r.ModifiedAt, Address: s.address(r.Token)}
 	}
 	return out, nil
 }

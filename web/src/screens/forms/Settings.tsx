@@ -2,13 +2,16 @@
 // Save at its foot: who may answer (and,
 // for chosen people, the permissions dialog with its one role, Can
 // answer), when it opens and closes, the most answers, one answer each,
-// changing one's answer, the mail of each answer and the thank-you; then
-// deleting the form. Only those who manage the form's table change them.
+// changing one's answer, the mail of each answer and the thank-you, and
+// whether it is a quiz (and when people see their score); then deleting
+// the form. Only those who manage the form's table change them. The link
+// card has the form's QR code, drawn by the server, to download. Loaded
+// with the tab, in the parts' chunk (parts.ts).
 import { useEffect, useState, type FormEvent } from 'react'
 import { navigate } from '../../lib/router'
 import { PermissionsDialog } from '../../ui/perms'
 import { ask, Button, Copy, ErrorText, Field, Switch, toast, useAction } from '../../ui/ui'
-import { fapi, type Settings } from './fapi'
+import { fapi, qrHref, type Settings } from './fapi'
 import type { FormProps } from './Forms'
 
 // local is an instant as a datetime-local field shows it, in the
@@ -27,7 +30,13 @@ const audiences: { id: Settings['audience']; name: string }[] = [
   { id: 'people', name: 'Only people I choose' },
 ]
 
-export function FormSettings({ form, onSaved }: FormProps) {
+const showScores: { id: NonNullable<Settings['showScore']>; name: string }[] = [
+  { id: 'now', name: 'Right after sending' },
+  { id: 'review', name: 'After I review the answers' },
+  { id: 'never', name: 'Never' },
+]
+
+export default function FormSettings({ form, onSaved }: FormProps) {
   const [st, setSt] = useState<Settings>(form.settings)
   const [people, setPeople] = useState(false)
   useEffect(() => setSt(form.settings), [form.settings])
@@ -54,12 +63,19 @@ export function FormSettings({ form, onSaved }: FormProps) {
     e.preventDefault()
     void save.run()
   }
-  const changed = JSON.stringify(st) !== JSON.stringify(form.settings)
+  const changed = JSON.stringify({ ...st, showScore: st.showScore || 'now' }) !== JSON.stringify({ ...form.settings, showScore: form.settings.showScore || 'now' })
   return (
     <form className="stack forms-settings" onSubmit={submit}>
       <section className="card stack" aria-label="Link" data-surface="card">
         <h2 className="section-title">Link</h2>
         <Copy value={form.address} label="Link" />
+        <div className="forms-qr">
+          <img src={qrHref(form.id, 'svg')} alt={`QR code of the link to ${form.title}`} width={160} height={160} />
+          <div className="forms-qr-actions">
+            <a className="btn btn-secondary" href={qrHref(form.id, 'png', true)} download><span>Download PNG</span></a>
+            <a className="btn btn-ghost" href={qrHref(form.id, 'svg', true)} download><span>Download SVG</span></a>
+          </div>
+        </div>
       </section>
       <fieldset className="card stack forms-fieldset" data-surface="card" disabled={!full}>
         <legend className="section-title">Who can answer</legend>
@@ -84,6 +100,18 @@ export function FormSettings({ form, onSaved }: FormProps) {
         </div>
         <Field label="Most answers" type="number" inputMode="numeric" min={0} max={1000000} placeholder="No limit" value={st.maxAnswers || ''}
           onChange={(e) => set({ maxAnswers: Math.max(0, Math.min(1000000, Number(e.target.value) || 0)) })} />
+      </fieldset>
+      <fieldset className="card stack forms-fieldset" data-surface="card" disabled={!full}>
+        <legend className="section-title">Quiz</legend>
+        <label className="check-row"><Switch checked={!!st.quiz} label="This is a quiz" onChange={(v) => set({ quiz: v })} /> This is a quiz</label>
+        {st.quiz && (
+          <div className="field">
+            <label htmlFor="form-show-score">Show each person their score</label>
+            <select id="form-show-score" value={st.showScore || 'now'} onChange={(e) => set({ showScore: e.target.value as Settings['showScore'] })}>
+              {showScores.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </div>
+        )}
       </fieldset>
       <fieldset className="card stack forms-fieldset" data-surface="card" disabled={!full}>
         <legend className="section-title">After an answer</legend>

@@ -5896,6 +5896,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/forms/{id}/header": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload a form's header picture (JPEG, PNG, GIF or WebP, at most 20 MB; Can edit) */
+        put: operations["form-header"];
+        post?: never;
+        /** Take a form's header picture away (Can edit) */
+        delete: operations["form-header-remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/forms/{id}/header/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Use a picture from one's Files as a form's header picture (a copy goes to the form's folder; Can edit) */
+        put: operations["form-header-file"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/forms/{id}/people": {
         parameters: {
             query?: never;
@@ -5907,6 +5942,40 @@ export interface paths {
         get: operations["form-people"];
         /** Choose who may answer (Can manage) */
         put: operations["form-people-set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/forms/{id}/qr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A form's address as a QR code, SVG or PNG (Can edit); made on the server, no outside service */
+        get: operations["form-qr"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/forms/{id}/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Show a quiz's scores to those who answered it, or hide them again (Can edit) */
+        put: operations["form-scores"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5938,7 +6007,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A form's answers in figures, per question */
+        /** A form's answers in figures, per question (a quiz's scores too) */
         get: operations["form-summary"];
         put?: never;
         post?: never;
@@ -15894,11 +15963,12 @@ export interface components {
             caption?: string;
             /** Format: int64 */
             days?: number;
+            formToken?: string;
             /** Format: int64 */
             height?: number;
             id: string;
             /** @enum {string} */
-            kind: "text" | "image" | "links" | "embed" | "library" | "list" | "news" | "people" | "events" | "divider";
+            kind: "text" | "image" | "links" | "embed" | "library" | "list" | "news" | "people" | "events" | "divider" | "form";
             /** Format: int64 */
             libraryId?: number;
             /** Format: int64 */
@@ -17831,6 +17901,12 @@ export interface components {
         "Form-createRequest": {
             title: string;
         };
+        "Form-header-fileRequest": {
+            path: string;
+        };
+        "Form-scoresRequest": {
+            released: boolean;
+        };
         FormPeople: {
             grants: components["schemas"]["Grant"][];
         };
@@ -17855,6 +17931,7 @@ export interface components {
             sections: components["schemas"]["FormsSection"][];
         };
         FormsBrief: {
+            address: string;
             /** Format: int64 */
             answers: number;
             /** @enum {string} */
@@ -17888,12 +17965,14 @@ export interface components {
             attention: string[];
             body: components["schemas"]["FormsBody"];
             description: string;
+            header?: string;
             /** Format: int64 */
             id: number;
             /** @enum {string} */
             level: "read" | "edit" | "full";
             /** Format: date-time */
             modifiedAt: string;
+            scoresReleased?: boolean;
             settings: components["schemas"]["FormsSettings"];
             /** Format: int64 */
             tableId: number;
@@ -17908,11 +17987,12 @@ export interface components {
         FormsQuestion: {
             choices?: string[];
             columns?: number[];
+            correct?: string[];
             help?: string;
             highLabel?: string;
             id: string;
             /** @enum {string} */
-            kind: "short" | "long" | "number" | "email" | "phone" | "date" | "time" | "single" | "multiple" | "dropdown" | "scale" | "rating" | "grid" | "file";
+            kind: "short" | "long" | "number" | "email" | "phone" | "date" | "time" | "single" | "multiple" | "dropdown" | "scale" | "rating" | "grid" | "file" | "ranking";
             lowLabel?: string;
             /** Format: double */
             max?: number;
@@ -17922,7 +18002,10 @@ export interface components {
             /** Format: double */
             min?: number;
             multiple?: boolean;
+            other?: boolean;
             pattern?: string;
+            /** Format: int64 */
+            points?: number;
             required?: boolean;
             rows?: string[];
             showIf?: components["schemas"]["FormsRule"];
@@ -17942,8 +18025,32 @@ export interface components {
             mean?: number;
             /** Format: double */
             most?: number;
+            other?: string[];
+            ranks?: components["schemas"]["FormsRankSum"][];
+            /** Format: int64 */
+            right?: number;
             rows?: components["schemas"]["FormsRowSum"][];
             title: string;
+        };
+        FormsQuizSum: {
+            counts: components["schemas"]["FormsCount"][];
+            /** Format: int64 */
+            least: number;
+            /** Format: double */
+            mean: number;
+            /** Format: int64 */
+            most: number;
+            /** Format: int64 */
+            points: number;
+            /** Format: int64 */
+            scored: number;
+        };
+        FormsRankSum: {
+            /** Format: double */
+            mean: number;
+            /** Format: int64 */
+            n: number;
+            value: string;
         };
         FormsRowSum: {
             counts: components["schemas"]["FormsCount"][];
@@ -17973,6 +18080,9 @@ export interface components {
             oneEach?: boolean;
             /** Format: date-time */
             opensAt?: string;
+            quiz?: boolean;
+            /** @enum {string} */
+            showScore?: "now" | "review" | "never" | "";
             /** @enum {string} */
             state: "draft" | "open" | "closed";
             thanks?: string;
@@ -17981,6 +18091,7 @@ export interface components {
             /** Format: int64 */
             answers: number;
             questions: components["schemas"]["FormsQuestionSum"][];
+            quiz?: components["schemas"]["FormsQuizSum"];
         };
         Found: {
             /** Format: int64 */
@@ -38884,6 +38995,103 @@ export interface operations {
             };
         };
     };
+    "form-header": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormsForm"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "form-header-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormsForm"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "form-header-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Form-header-fileRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormsForm"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "form-people": {
         parameters: {
             query?: never;
@@ -38937,6 +39145,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FormPeople"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "form-qr": {
+        parameters: {
+            query?: {
+                /** @description svg (the default) or png */
+                format?: "svg" | "png" | "";
+                /** @description As a file to save */
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The code */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                    "image/svg+xml": unknown;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "form-scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Form-scoresRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormsForm"];
                 };
             };
             /** @description Error */

@@ -38,6 +38,12 @@ func (st *Settings) check() error {
 		// and nobody to let back in.
 		return bad("form_signed_in", "One answer each and changing answers need people to sign in")
 	}
+	if st.ShowScore == "" {
+		st.ShowScore = ShowNow
+	}
+	if !slices.Contains([]string{ShowNow, ShowReview, ShowNever}, st.ShowScore) {
+		return bad("form_show_score", "Unknown time to show the score")
+	}
 	st.Thanks = strings.TrimSpace(st.Thanks)
 	if len([]rune(st.Thanks)) > 2000 {
 		return bad("form_thanks", "The thank-you is too long")
@@ -94,11 +100,12 @@ func (s *Service) SaveSettings(ctx context.Context, actor Actor, id int64, st Se
 		}
 		if err := q.SaveFormSettings(ctx, store.SaveFormSettingsParams{ID: id, State: st.State, Audience: st.Audience, OpensAt: st.OpensAt,
 			ClosesAt: st.ClosesAt, MaxAnswers: max, OneEach: st.OneEach, AllowEdit: st.AllowEdit, NotifyMail: st.NotifyMail,
-			Thanks: st.Thanks}); err != nil {
+			Thanks: st.Thanks, Quiz: st.Quiz, ShowScore: st.ShowScore}); err != nil {
 			return err
 		}
 		f.Form.State, f.Form.Audience, f.Form.OpensAt, f.Form.ClosesAt, f.Form.MaxAnswers = st.State, st.Audience, st.OpensAt, st.ClosesAt, max
 		f.Form.OneEach, f.Form.AllowEdit, f.Form.NotifyMail, f.Form.Thanks, f.Form.ModifiedAt = st.OneEach, st.AllowEdit, st.NotifyMail, st.Thanks, time.Now()
+		f.Form.Quiz, f.Form.ShowScore = st.Quiz, st.ShowScore
 		out, err = s.out(f.Form, f.RowCount, lv)
 		return err
 	})

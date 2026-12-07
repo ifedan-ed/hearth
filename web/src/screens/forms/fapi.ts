@@ -1,7 +1,7 @@
 // Forms' API (internal/httpapi/forms.go) and the small helpers its
 // screens share: the question kinds in words, the tests a rule may make
 // of each kind (the server's opsOf, internal/forms body.go), new ids, and
-// a new question of a kind.
+// a new question of a kind, the choice Other and a quiz's answer key.
 import { api, type Schemas } from '../../api/client'
 
 export type Form = Schemas['FormsForm']
@@ -27,7 +27,23 @@ export const fapi = {
   people: async (id: number) => (await api<Schemas['FormPeople']>('GET', `/forms/${id}/people`)).grants ?? [],
   setPeople: async (id: number, grants: Grant[]) => (await api<Schemas['FormPeople']>('PUT', `/forms/${id}/people`, { grants })).grants ?? [],
   summary: (id: number) => api<Summary>('GET', `/forms/${id}/summary`),
+  /** A quiz's scores shown to those who answered (or hidden again). */
+  release: (id: number, released: boolean) => api<Form>('PUT', `/forms/${id}/scores`, { released }),
+  /** The header picture: an upload, a picture of one's Files, or none. */
+  header: (id: number, file: Blob) => api<Form>('PUT', `/forms/${id}/header`, undefined, { raw: file, type: 'application/octet-stream' }),
+  headerFromFiles: (id: number, path: string) => api<Form>('PUT', `/forms/${id}/header/file`, { path }),
+  removeHeader: (id: number) => api<Form>('DELETE', `/forms/${id}/header`),
 }
+
+/** The form's address as a QR code, drawn by the server. */
+export const qrHref = (id: number, format: 'svg' | 'png', download = false) =>
+  `/api/v1/forms/${id}/qr?format=${format}${download ? '&download=true' : ''}`
+
+/** The choice a single or multiple choice question offers with its Other switch (the server's OtherChoice). */
+export const otherChoice = 'Other'
+
+/** The kinds an answer key fits (the server's scorable). */
+export const scorable = (k: Kind) => k === 'single' || k === 'dropdown' || k === 'multiple' || k === 'short' || k === 'number'
 
 export const formHref = (id: number, tab: 'questions' | 'answers' | 'settings' = 'questions') =>
   tab === 'questions' ? `/forms/${id}` : `/forms/${id}/${tab}`
@@ -36,7 +52,7 @@ export const formHref = (id: number, tab: 'questions' | 'answers' | 'settings' =
 export const kinds: { id: Kind; name: string }[] = [
   { id: 'short', name: 'Short answer' }, { id: 'long', name: 'Paragraph' }, { id: 'single', name: 'One choice' },
   { id: 'multiple', name: 'Several choices' }, { id: 'dropdown', name: 'Dropdown' }, { id: 'scale', name: 'Linear scale' },
-  { id: 'rating', name: 'Rating' }, { id: 'grid', name: 'Choice grid' }, { id: 'number', name: 'Number' },
+  { id: 'rating', name: 'Rating' }, { id: 'grid', name: 'Choice grid' }, { id: 'ranking', name: 'Ranking' }, { id: 'number', name: 'Number' },
   { id: 'email', name: 'Email' }, { id: 'phone', name: 'Phone' }, { id: 'date', name: 'Date' }, { id: 'time', name: 'Time' },
   { id: 'file', name: 'File upload' },
 ]
@@ -85,6 +101,9 @@ export function newQuestion(kind: Kind, title = ''): Question {
       q.rows = ['Row 1']
       q.choices = ['Column 1']
       break
+    case 'ranking':
+      q.choices = ['Item 1', 'Item 2']
+      break
     case 'file':
       q.maxMb = 10
       break
@@ -96,9 +115,11 @@ export function newQuestion(kind: Kind, title = ''): Question {
 // whatever the new kind can use (its choices between the choice kinds).
 export function retype(q: Question, kind: Kind): Question {
   const fresh = newQuestion(kind, q.title)
-  const choiceKinds: Kind[] = ['single', 'multiple', 'dropdown', 'grid']
+  const choiceKinds: Kind[] = ['single', 'multiple', 'dropdown', 'grid', 'ranking']
+  const keeps = choiceKinds.includes(kind) && q.choices?.length && (kind !== 'ranking' || q.choices.length >= 2)
   return {
     ...fresh, id: q.id, help: q.help, required: q.required, showIf: q.showIf, columns: q.columns,
-    choices: choiceKinds.includes(kind) && q.choices?.length ? q.choices : fresh.choices,
+    choices: keeps ? q.choices : fresh.choices,
+    other: (kind === 'single' || kind === 'multiple') && q.other ? true : undefined,
   }
 }

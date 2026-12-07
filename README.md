@@ -396,13 +396,16 @@ How it fits together ([architecture](docs/architecture.md)):
   a grid that types like a spreadsheet, views with filters, sorts,
   grouping and a summary row, choices in colours; a space's lists are
   tables too. See "Tables" below.
-- Forms, as Google Forms and Microsoft Forms: questions of fourteen kinds
-  in sections, rules that show a question or section only for some
-  answers, required answers, lengths, ranges and patterns, file uploads
-  into the owner's Files; answered through a link by anyone, by people
-  signed in, or by people chosen, with dates, a most answers, one answer
-  each and changing one's answer; each answer a row of a table, summed up
-  with charts and told to the owner. See "Forms" below.
+- Forms, as Google Forms and Microsoft Forms: questions of fifteen kinds
+  in sections (ranking among them, and Other on choice questions), rules
+  that show a question or section only for some answers, required
+  answers, lengths, ranges and patterns, file uploads into the owner's
+  Files, quizzes with scores, a header picture and a QR code; answered
+  through a link by anyone, by people signed in, or by people chosen, or
+  inside a space's page, with dates, a most answers, one answer each and
+  changing one's answer; each answer a row of a table, summed up with
+  charts and told to the owner; answers imported from a file. See "Forms"
+  below.
 - Office: Word, Excel, PowerPoint and OpenDocument files open in the
   browser, full screen inside Hearth, with co-editing, a version kept on
   every save, shares and public links honoured, and new documents,
@@ -578,8 +581,11 @@ exported in Tables. How it is built: internal/forms and
   edit), with their state and answers; New makes one.
 - Questions: short answer, paragraph, number, email, phone, date, time,
   one choice, several choices, dropdown, linear scale, rating, choice
-  grid and file upload, with help text, required, lengths, ranges, how
-  many choices and a pattern with its message. Sections are pages of the
+  grid, ranking and file upload, with help text, required, lengths,
+  ranges, how many choices and a pattern with its message. One choice and
+  several choices can offer Other, with a line for the person's own
+  words, kept in a column of its own. A ranking is put in order with Up
+  and Down buttons, or dragged on a computer. Sections are pages of the
   form. A question or section can be shown only when earlier answers say
   so (all or any of several conditions). Changes save by themselves.
 - Who can answer: anyone with the link (a public link, under the sharing
@@ -592,9 +598,23 @@ exported in Tables. How it is built: internal/forms and
   answers, what is wrong said under the question before sending; it
   works without its script too. Uploads go into the owner's Files, in
   Forms/<the form's name>, at most 50 MB a file.
-- Answers: a summary per question with bars, averages and the latest
-  texts; the answers' table in Tables; CSV and Excel. The owner is told
-  of each answer under the bell, and by email when the form says so.
+- Quizzes: an answer key and points per question (one choice, dropdown,
+  several choices, short answer, number); each person sees their score
+  after sending, after the owner releases the scores, or never, through
+  their thank-you page's address only (a stranger's answer still names
+  no one). Scores are worked out when shown, so a corrected key scores
+  every answer again.
+- A header picture, uploaded or chosen from Files, kept in the form's
+  folder and shown across the top of the form; a QR code of the form's
+  link, made on the server, to download as PNG or SVG.
+- Answers: a summary per question with bars, averages, the latest texts,
+  Other's words and a ranking's average places; a quiz's scores and each
+  question's right answers; the answers' table in Tables; CSV and Excel;
+  answers imported from a CSV or Excel file (Tables' import into the
+  form's table, each column to a question). The owner is told of each
+  answer under the bell, and by email when the form says so.
+- A Spaces page can show a form (the Form block) to answer in place; the
+  form's own sharing decides who may answer.
 - Who may manage a form is who may manage its table (shared from
   Tables); changes to who may answer are in the audit log.
 

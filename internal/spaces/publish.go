@@ -590,10 +590,11 @@ type PubContent struct {
 }
 
 // publicBlocks are the kinds of block a public page shows: what is the
-// page's own (text, pictures, links, lines), never another part of the
+// page's own (text, pictures, links, lines; a form as a link to its own
+// page, where its sharing decides), never another part of the
 // space or another server; shownBlock adds the news, library and list
 // blocks a link shows.
-var publicBlocks = map[string]bool{"text": true, "image": true, "links": true, "divider": true}
+var publicBlocks = map[string]bool{"text": true, "image": true, "links": true, "divider": true, "form": true}
 
 // shownBlock says whether a link shows a block: the page's own kinds;
 // news, a library block of the shared folder's library and a list block

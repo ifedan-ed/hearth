@@ -7,6 +7,20 @@
 (function () {
   var html = document.documentElement
   html.className += ' js'
+  // Inside a space's page: the page around is told the form's height
+  // (the thank-you's too), on Hearth's own address only, whenever it may
+  // have changed.
+  function tell() {
+    if (!html.hasAttribute('data-embed') || window.parent === window) return
+    // The page's own content (main), not the document's scroll height,
+    // which is never less than the frame: the frame could only grow.
+    var main = document.querySelector('main')
+    if (main) window.parent.postMessage({ hearthForm: 'height', height: Math.ceil(main.getBoundingClientRect().bottom + window.scrollY) }, location.origin)
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    tell()
+    if (window.ResizeObserver) new ResizeObserver(tell).observe(document.body)
+  })
   document.addEventListener('DOMContentLoaded', function () {
     var form = document.querySelector('form.form')
     var data = document.getElementById('form-rules')
@@ -33,6 +47,17 @@
       } else if (q.kind === 'single' || q.kind === 'scale' || q.kind === 'rating') {
         var c = list.filter(function (x) { return x.checked })[0]
         if (c) v.text = c.value
+      } else if (q.kind === 'ranking') {
+        // The items in order of their places (answer.go's ranked): a place
+        // missing or given twice leaves the list short.
+        var slots = [], given = false
+        Array.prototype.slice.call(el(id).querySelectorAll('.rank-item')).forEach(function (li) {
+          var p = li.querySelector('select').value
+          if (p === '') return
+          given = true
+          if (!slots[p - 1]) slots[p - 1] = li.querySelector('.rank-label').textContent
+        })
+        if (given) v.list = slots.filter(function (x) { return !!x })
       } else if (q.kind === 'file') {
         var f = list[0]
         if (f && f.files && f.files.length) v.text = f.files[0].name
@@ -40,6 +65,8 @@
       } else if (list[0]) {
         v.text = list[0].value
       }
+      var other = el(id).querySelector('.other-text')
+      if (other) v.other = other.value
       if ((q.kind === 'number' || q.kind === 'scale' || q.kind === 'rating') && v.text !== undefined && v.text.trim() !== '') {
         var n = Number(v.text.trim())
         if (isFinite(n)) v.num = n
@@ -135,7 +162,13 @@
       whole: 'Choose a whole number from the scale.', email: 'Enter an email address, such as name@example.com.',
       phone: 'Enter a phone number.', date: 'Enter a date.', time: 'Enter a time.', choice: 'Choose one of the choices.',
       shape: 'Enter an answer in the form this question asks for.', fileType: 'This kind of file is not taken here.',
-      fileSize: 'The file is too large.'
+      fileSize: 'The file is too large.', other: 'Say what your other answer is.', rank: 'Put every item in order.'
+    }
+    // otherProblem is answer.go's checkOther.
+    function otherProblem(v) {
+      var n = Array.from((v.other || '').trim()).length
+      if (!n) return msgs.other
+      return n > 500 ? 'Use at most 500 characters.' : ''
     }
     function num(e, name) { var s = e.getAttribute(name); return s === null ? null : Number(s) }
 
@@ -176,7 +209,12 @@
         case 'phone': return /^[0-9+()./ -]{3,40}$/.test(text) ? '' : msgs.phone
         case 'date': return /^\d{4}-\d{2}-\d{2}$/.test(text) ? '' : msgs.date
         case 'time': return /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(text.slice(0, 5)) ? '' : msgs.time
+        case 'single': case 'dropdown':
+          return v.text === 'Other' && e.querySelector('.other-text') ? otherProblem(v) : ''
+        case 'ranking':
+          return v.list.length === e.querySelectorAll('.rank-item').length ? '' : msgs.rank
         case 'multiple':
+          if (v.list.indexOf('Other') >= 0 && e.querySelector('.other-text')) { var op = otherProblem(v); if (op) return op }
           if (min !== null && v.list.length < min) return 'Choose at least ' + min + '.'
           if (max !== null && v.list.length > max) return 'Choose at most ' + max + '.'
           return ''
@@ -225,12 +263,105 @@
       window.scrollTo(0, 0)
     }
 
+    // changed takes a change the script made (a ranking's move): the
+    // rules again, and a message gone once the answer is right.
+    function changed(q) {
+      apply()
+      if (q.classList.contains('bad')) show(q, q.getAttribute('data-q'), problem(q.getAttribute('data-q')))
+      tell()
+    }
+
+    // A ranking: each item gets its number and Up and Down; a computer
+    // may also drag it. The places (the selects the page sends) follow
+    // the order shown: at once on a required ranking, else from the
+    // first move, so a ranking left alone is no answer.
+    function places(list) {
+      Array.prototype.slice.call(list.children).forEach(function (li, i, all) {
+        li.querySelector('.rank-n').textContent = String(i + 1)
+        if (list.hasAttribute('data-touched')) li.querySelector('select').value = String(i + 1)
+        li.querySelector('.up').disabled = i === 0
+        li.querySelector('.down').disabled = i === all.length - 1
+      })
+    }
+    function button(cls, label, text) {
+      var b = document.createElement('button')
+      b.type = 'button'
+      b.className = cls
+      b.setAttribute('aria-label', label)
+      b.textContent = text
+      return b
+    }
+    function moved(list, li) {
+      list.setAttribute('data-touched', '')
+      places(list)
+      li.classList.add('moved')
+      var said = document.getElementById(list.id.replace(/-list$/, '-said'))
+      if (said) said.textContent = li.querySelector('.rank-label').textContent + ', place ' + li.querySelector('.rank-n').textContent + ' of ' + list.children.length
+      changed(list.closest('.q'))
+    }
+    Array.prototype.slice.call(form.querySelectorAll('.rank')).forEach(function (list) {
+      var q = list.closest('.q')
+      var placed = Array.prototype.slice.call(list.querySelectorAll('select')).some(function (x) { return x.value !== '' })
+      if (placed || q.hasAttribute('data-required')) list.setAttribute('data-touched', '')
+      Array.prototype.slice.call(list.children).forEach(function (li) {
+        var name = li.querySelector('.rank-label').textContent
+        var n = document.createElement('span')
+        n.className = 'rank-n'
+        n.setAttribute('aria-hidden', 'true')
+        li.insertBefore(n, li.firstChild)
+        li.appendChild(button('up', 'Move ' + name + ' up', '↑'))
+        li.appendChild(button('down', 'Move ' + name + ' down', '↓'))
+        li.draggable = true
+      })
+      places(list)
+      var dragging = null
+      list.addEventListener('dragstart', function (ev) {
+        dragging = ev.target.closest('.rank-item')
+        if (!dragging) return
+        dragging.classList.add('dragging')
+        ev.dataTransfer.effectAllowed = 'move'
+        ev.dataTransfer.setData('text/plain', '')
+      })
+      list.addEventListener('dragover', function (ev) {
+        if (!dragging) return
+        ev.preventDefault()
+        var over = ev.target.closest('.rank-item')
+        if (!over || over === dragging) return
+        var r = over.getBoundingClientRect()
+        list.insertBefore(dragging, ev.clientY > r.top + r.height / 2 ? over.nextSibling : over)
+      })
+      list.addEventListener('drop', function (ev) { ev.preventDefault() })
+      list.addEventListener('dragend', function () {
+        if (!dragging) return
+        dragging.classList.remove('dragging')
+        moved(list, dragging)
+        dragging = null
+      })
+    })
+
     form.addEventListener('click', function (ev) {
       var b = ev.target.closest && ev.target.closest('button')
       if (!b) return
       if (b.classList.contains('next')) go(1)
       if (b.classList.contains('back')) go(-1)
+      if (b.classList.contains('up') || b.classList.contains('down')) {
+        var li = b.closest('.rank-item'), list = li.parentNode
+        var up = b.classList.contains('up')
+        if (up && li.previousElementSibling) list.insertBefore(li, li.previousElementSibling)
+        else if (!up && li.nextElementSibling) list.insertBefore(li.nextElementSibling, li)
+        moved(list, li)
+        // The focus stays on the item: on its other button at an end.
+        var keep = li.querySelector(up ? '.up' : '.down')
+        ;(keep.disabled ? li.querySelector(up ? '.down' : '.up') : keep).focus()
+      }
     })
+    // Words typed beside Other choose Other.
+    form.addEventListener('input', function (ev) {
+      var t = ev.target
+      if (!t.classList || !t.classList.contains('other-text')) return
+      var pick = t.parentNode.querySelector('.other-pick input')
+      if (pick && t.value.trim() !== '' && !pick.checked) pick.checked = true
+    }, true)
     form.addEventListener('input', function (ev) {
       apply()
       var q = ev.target.closest && ev.target.closest('.q')
@@ -253,6 +384,7 @@
       if (form.getAttribute('data-sent')) { ev.preventDefault(); return }
       form.setAttribute('data-sent', '1')
     })
+    form.addEventListener('change', tell)
     // A page drawn again by the server with problems opens at the first.
     var bad = form.querySelector('.q.bad')
     var live = apply()

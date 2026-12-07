@@ -40,14 +40,16 @@ type Props = {
   onDone?: (tableId: number) => void
   /** A new table: open it. */
   onOpen?: (tableId: number) => void
+  /** The dialog's title, where another app imports into its table (Forms: Import answers). */
+  title?: string
 }
 
-export default function TableImport({ open, onClose, table, onDone, onOpen }: Props) {
+export default function TableImport({ open, onClose, table, onDone, onOpen, title: named }: Props) {
   const phone = useMedia('(max-width: 720px)')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [state, setState] = useState<State | null>(null)
   useEffect(() => { if (open) { setPreview(null); setState(null) } }, [open])
-  const title = !table ? 'Import a file' : 'Import rows'
+  const title = named ?? (!table ? 'Import a file' : 'Import rows')
   let body
   if (!preview) body = <Pick table={table} onPreview={setPreview} />
   else if (!state || state.state === 'staged') body = <Columns preview={preview} table={table} phone={phone} onStarted={setState} />

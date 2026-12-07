@@ -106,6 +106,17 @@ func (s *Site) blocks(ctx context.Context, p *spaces.Publication, c spaces.PubCo
 			if len(d.Rows) == 0 {
 				continue
 			}
+		case "form":
+			// A link to the form's own page, which asks who may answer it:
+			// a published page never frames another page of Hearth's.
+			if b.FormToken == "" {
+				continue
+			}
+			title := b.Title
+			if title == "" {
+				title = "Open the form"
+			}
+			d.Rows = []row{{Title: title, Href: "/p/f/" + url.PathEscape(b.FormToken), Icon: "link"}}
 		case "divider":
 		default:
 			continue
@@ -120,7 +131,7 @@ func (s *Site) blocks(ctx context.Context, p *spaces.Publication, c spaces.PubCo
 
 // blockNames name a block with no title for screen readers, as the app
 // does.
-var blockNames = map[string]string{"links": "Quick links", "news": "News", "library": "Document library", "list": "List"}
+var blockNames = map[string]string{"links": "Quick links", "news": "News", "library": "Document library", "list": "List", "form": "Form"}
 
 // cards are news posts as cards, each with its first picture where it
 // has one and the day it was published.

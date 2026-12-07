@@ -54,22 +54,33 @@ const (
 	KindRating   = "rating"   // one to five stars
 	KindGrid     = "grid"     // one choice (or several) per row
 	KindFile     = "file"     // a file, put into the owner's Files
+	KindRanking  = "ranking"  // the choices put in the person's order
 )
+
+// OtherChoice is the choice a single or multiple choice question offers
+// beside its own when it takes "Other": the person's own words go in the
+// question's second column, and its choice column holds this word.
+const OtherChoice = "Other"
 
 // Kinds are the question kinds, in the editor's order.
 var Kinds = []string{KindShort, KindLong, KindNumber, KindEmail, KindPhone, KindDate, KindTime, KindSingle, KindMultiple,
-	KindDropdown, KindScale, KindRating, KindGrid, KindFile}
+	KindDropdown, KindScale, KindRating, KindGrid, KindFile, KindRanking}
 
 // Question is one question. Which fields count depends on its kind; the
 // rest are dropped on save.
 type Question struct {
 	ID       string `json:"id" pattern:"^[a-z0-9]{1,16}$"`
-	Kind     string `json:"kind" enum:"short,long,number,email,phone,date,time,single,multiple,dropdown,scale,rating,grid,file"`
+	Kind     string `json:"kind" enum:"short,long,number,email,phone,date,time,single,multiple,dropdown,scale,rating,grid,file,ranking"`
 	Title    string `json:"title" maxLength:"500"`
 	Help     string `json:"help,omitempty" maxLength:"2000"`
 	Required bool   `json:"required,omitempty"`
-	// Choices: single, multiple and dropdown's choices; a grid's columns.
+	// Choices: single, multiple and dropdown's choices; a grid's columns;
+	// the items a ranking puts in order.
 	Choices []string `json:"choices,omitempty" maxItems:"100"`
+	// Other: a single or multiple choice question offers "Other" too,
+	// with a line for the person's own words (kept with the answer, in a
+	// column of its own).
+	Other bool `json:"other,omitempty"`
 	// Rows: a grid's rows. Multiple: a grid that takes several choices
 	// per row.
 	Rows     []string `json:"rows,omitempty" maxItems:"30"`
@@ -92,6 +103,14 @@ type Question struct {
 	MaxMB int      `json:"maxMb,omitempty" minimum:"0" maximum:"50"`
 	// ShowIf: the question is asked only when it holds.
 	ShowIf *Rule `json:"showIf,omitempty"`
+	// Correct and Points: the answer key, read when the form is a quiz
+	// (quiz.go). Single and dropdown: the choices taken as right (one or
+	// more); multiple: exactly the set to choose; short: the texts taken
+	// as right (any case); number: the one right number. Points: what a
+	// right answer is worth (1 when not given). Never shown to people
+	// answering: the fill page draws only what it asks.
+	Correct []string `json:"correct,omitempty" maxItems:"20"`
+	Points  int      `json:"points,omitempty" minimum:"0" maximum:"1000"`
 	// Columns are the answers' table's columns this question writes (one,
 	// or one per grid row), by id. The server sets them on save; what the
 	// editor sends is only a hint of which to keep.
@@ -118,6 +137,11 @@ const (
 	maxFileMB     = 50
 	defaultFileMB = 10
 	maxQuestions  = 300
+	// A ranking puts 2 to 20 items in order: more is not a ranking anyone
+	// does well on a phone.
+	maxRanked = 20
+	// The most points one question is worth in a quiz.
+	maxPoints = 1000
 )
 
 var idShape = regexp.MustCompile(`^[a-z0-9]{1,16}$`)
@@ -223,10 +247,12 @@ func (q *Question) check(name string) error {
 		if err := choices(1); err != nil {
 			return err
 		}
+		kept.Other = q.Other && q.Kind == KindSingle
 	case KindMultiple:
 		if err := choices(1); err != nil {
 			return err
 		}
+		kept.Other = q.Other
 		if !whole(q.Min) || !whole(q.Max) || q.Min != nil && *q.Min < 0 || q.Max != nil && *q.Max < 1 {
 			return bad("form_range", name+": how many choices is a whole number")
 		}
@@ -261,6 +287,13 @@ func (q *Question) check(name string) error {
 			return bad("form_rows", name+" needs a row")
 		}
 		kept.Multiple = q.Multiple
+	case KindRanking:
+		if err := choices(2); err != nil {
+			return err
+		}
+		if len(kept.Choices) > maxRanked {
+			return bad("form_choices", name+": a ranking has 2 to 20 items")
+		}
 	case KindFile:
 		for _, t := range q.Types {
 			t = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(t), "."))
@@ -282,8 +315,27 @@ func (q *Question) check(name string) error {
 	if kept.Min != nil && kept.Max != nil && *kept.Min > *kept.Max {
 		return bad("form_range", name+": the least is above the most")
 	}
+	if kept.Other {
+		for _, c := range kept.Choices {
+			if strings.EqualFold(c, OtherChoice) {
+				return bad("form_choices", name+": Other is offered by its switch; take out the choice named Other")
+			}
+		}
+	}
+	if err := kept.checkKey(q.Correct, q.Points, name); err != nil {
+		return err
+	}
 	*q = kept
 	return nil
+}
+
+// choiceList are the values the question's choice column takes: its
+// choices, and Other when it offers it.
+func (q *Question) choiceList() []string {
+	if !q.Other {
+		return q.Choices
+	}
+	return append(slices.Clip(q.Choices), OtherChoice)
 }
 
 // checkRule checks a rule names only questions before it, and asks of
@@ -306,7 +358,7 @@ func checkRule(r *Rule, before map[string]*Question, name string) error {
 		if !slices.Contains(opsOf(q.Kind), c.Op) {
 			return bad("form_rule", name+": that test does not fit the question it uses")
 		}
-		if (c.Op == "is" || c.Op == "not") && len(q.Choices) > 0 && q.Kind != KindGrid && !slices.Contains(q.Choices, c.Value) {
+		if (c.Op == "is" || c.Op == "not") && len(q.Choices) > 0 && q.Kind != KindGrid && !slices.Contains(q.choiceList(), c.Value) {
 			return bad("form_rule", name+": the rule names a choice the question does not have")
 		}
 		if (c.Op == "gt" || c.Op == "lt") && (q.Kind == KindNumber || q.Kind == KindScale || q.Kind == KindRating) {
@@ -330,7 +382,7 @@ func opsOf(kind string) []string {
 	case KindShort, KindLong, KindEmail, KindPhone:
 		return []string{"is", "not", "contains", "answered", "empty"}
 	}
-	// A grid or a file: given or not.
+	// A grid, a ranking or a file: given or not.
 	return []string{"answered", "empty"}
 }
 
@@ -393,9 +445,20 @@ func (q *Question) columns() []tables.ColumnSpec {
 		return one("phone", cols.ColumnSettings{})
 	case KindDate:
 		return one("date", cols.ColumnSettings{})
-	case KindSingle, KindDropdown:
-		return one("choice", cols.ColumnSettings{Choices: q.Choices})
-	case KindMultiple:
+	case KindSingle, KindDropdown, KindMultiple:
+		kind := "choice"
+		if q.Kind == KindMultiple {
+			kind = "multichoice"
+		}
+		out := one(kind, cols.ColumnSettings{Choices: q.choiceList()})
+		if q.Other {
+			// The person's own words beside "Other", in a column of its own
+			// so the choice column stays one of the choices.
+			out = append(out, tables.ColumnSpec{Title: q.Title + " (Other)", Kind: "text", Settings: cols.ColumnSettings{MaxLength: maxOther}})
+		}
+		return out
+	case KindRanking:
+		// The items in the person's order: a list column keeps its order.
 		return one("multichoice", cols.ColumnSettings{Choices: q.Choices})
 	case KindRating:
 		return one("rating", cols.ColumnSettings{})

@@ -1,0 +1,28 @@
+/* Forms' parts loaded after the editor (parts.ts): the header picture,
+   a quiz's answer key, the QR code, a ranking's places and a question's
+   right answers in the summary. Tokens from styles.css only. */
+/* The header picture above the title card, as the form's page shows it
+   (cropped to a banner, never stretched), with its buttons below. */
+.forms-header-pic { display: flex; flex-direction: column; gap: 4px; }
+.forms-header-pic img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 5; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface-2); }
+@media (max-width: 720px) { .forms-header-pic img { aspect-ratio: 2 / 1; } }
+.forms-header-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* A quiz's answer key in a question. */
+.forms-key { border: 0; border-top: 1px solid var(--border); margin: 0; padding: 8px 0 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.forms-key legend { font-size: var(--font-size-300); font-weight: 500; padding: 0; margin-bottom: 4px; }
+.forms-key-choices { display: flex; flex-direction: column; }
+.forms-key-choice { min-height: 44px; overflow-wrap: anywhere; }
+.forms-key textarea { width: 100%; font-family: inherit; }
+.forms-points { max-width: 160px; }
+
+/* The QR code of the form's link. */
+.forms-qr { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.forms-qr img { width: 160px; height: 160px; border: 1px solid var(--border); border-radius: var(--radius); }
+.forms-qr-actions { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+
+/* Answers: a ranking by average place, a quiz question's right answers. */
+.forms-ranks { margin: 0; padding-left: 24px; display: flex; flex-direction: column; gap: 4px; }
+.forms-ranks li { display: flex; gap: 12px; justify-content: space-between; flex-wrap: wrap; }
+.forms-rank-name { font-weight: 500; overflow-wrap: anywhere; }
+.forms-right { margin: 0; font-weight: 600; }
