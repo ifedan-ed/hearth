@@ -232,3 +232,29 @@ func TestBusyServer(t *testing.T) {
 		t.Fatalf("api: got %v", err)
 	}
 }
+
+// A marketing message whose HTML document came labelled text/plain is
+// read as HTML; plain text that only mentions a tag stays text, and a
+// real text/html part is HTML as before.
+func TestTextHTMLInPlainPart(t *testing.T) {
+	const doc = "\r\n<!DOCTYPE html><html><head><style>* { box-sizing: border-box; } body { margin: 0; }</style></head>" +
+		`<body><div data-block="image"><img src="https://d1.cloudfront.example/logo.png"></div><p>Please ignore our email from Friday.</p></body></html>`
+	mail := func(typ, value string) Email {
+		return Email{TextBody: []BodyPart{{PartID: "1", Type: typ}}, BodyValues: map[string]BodyValue{"1": {Value: value}}}
+	}
+	for _, c := range []struct {
+		name, typ, value string
+		html             bool
+	}{
+		{"document as text/plain", "text/plain", doc, true},
+		{"html element mid-text", "text/plain", "Forwarded:\n<html lang=\"en\"><body>x</body></html>", true},
+		{"plain text mentioning a tag", "text/plain", "Use <b> for bold, and a < b.\n<html> starts a page.", false},
+		{"text/html part", "text/html", "<p>Hi</p>", true},
+		{"plain text", "text/plain", "Hello,\nsee you.", false},
+	} {
+		text, html := mail(c.typ, c.value).Text()
+		if html != c.html || text != c.value {
+			t.Errorf("%s: html %v, want %v (text %q)", c.name, html, c.html, text)
+		}
+	}
+}

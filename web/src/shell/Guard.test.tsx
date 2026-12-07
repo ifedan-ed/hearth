@@ -39,7 +39,9 @@ const draw = (page: ReactNode, onUncaughtError?: () => void) => act(() => {
 })
 
 test('with no guard a screen that throws takes the page away', () => {
-  draw(<><header>Hearth</header><Screen at="/search" /></>, () => {})
+  // Inside act React hands an uncaught error back to the caller (React
+  // 19: act rethrows it rather than calling onUncaughtError).
+  expect(() => draw(<><header>Hearth</header><Screen at="/search" /></>, () => {})).toThrow('error loading dynamically imported module')
   expect(host.textContent).toBe('')
 })
 

@@ -138,9 +138,9 @@ export function Reader({ layout }: { layout: Layout }) {
           {messages.map((m) => <Card key={refOf(m)} email={m} expanded={expanded.has(refOf(m))} onToggle={() => toggle(refOf(m))} />)}
           {latest && (
             <div className="mail-reply-bar">
-              <Button icon="reply" onPointerDown={warmComposer} onClick={() => replyTo('reply', latest)}>Reply</Button>
-              <Button icon="replyAll" onPointerDown={warmComposer} onClick={() => replyTo('replyAll', latest)}>Reply all</Button>
-              <Button icon="forward" onPointerDown={warmComposer} onClick={() => replyTo('forward', latest)}>Forward</Button>
+              <Button icon="reply" onPointerDown={warmComposer} onClick={() => void replyTo('reply', latest)}>Reply</Button>
+              <Button icon="replyAll" onPointerDown={warmComposer} onClick={() => void replyTo('replyAll', latest)}>Reply all</Button>
+              <Button icon="forward" onPointerDown={warmComposer} onClick={() => void replyTo('forward', latest)}>Forward</Button>
             </div>
           )}
         </div>
@@ -286,12 +286,12 @@ function Card({ email, expanded, onToggle }: { email: Email, expanded: boolean, 
         {expanded && (
           <div className="mail-card-actions" onClick={(e) => e.stopPropagation()}>
             <button type="button" className={`icon-btn${flagged ? ' on' : ''}`} aria-label="Star" title="Star" aria-pressed={flagged} onClick={() => void setKeyword([refOf(email)], '$flagged', !flagged)}><Icon name="star" size={18} filled={flagged} /></button>
-            <IconButton icon="reply" label="Reply" onPointerDown={warmComposer} onClick={() => replyTo('reply', email)} />
+            <IconButton icon="reply" label="Reply" onPointerDown={warmComposer} onClick={() => void replyTo('reply', email)} />
             <MenuButton icon="more" label="More">
               {(close) => (
                 <div onClick={close}>
-                  <button type="button" role="menuitem" onClick={() => replyTo('replyAll', email)}><Icon name="replyAll" size={17} />Reply all</button>
-                  <button type="button" role="menuitem" onClick={() => replyTo('forward', email)}><Icon name="forward" size={17} />Forward</button>
+                  <button type="button" role="menuitem" onClick={() => void replyTo('replyAll', email)}><Icon name="replyAll" size={17} />Reply all</button>
+                  <button type="button" role="menuitem" onClick={() => void replyTo('forward', email)}><Icon name="forward" size={17} />Forward</button>
                   <button type="button" role="menuitem" onClick={() => void setKeyword([refOf(email)], '$seen', false)}><Icon name="mail" size={17} />Mark as unread</button>
                   <button type="button" role="menuitem" onClick={() => void findSimilar(refOf(email))}><Icon name="sparkles" size={17} />Similar messages</button>
                   <button type="button" role="menuitem" onClick={async () => printEmails([email], await cidsOf([email]))}><Icon name="print" size={17} />Print</button>

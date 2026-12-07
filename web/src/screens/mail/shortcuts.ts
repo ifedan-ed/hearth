@@ -58,9 +58,9 @@ export function useShortcuts(help: () => void) {
           b: () => { if (canSnooze(currentRole(), splitRef(thread).acct)) snoozing.thread = thread },
         } : {}),
         ...(latest ? {
-          r: () => replyTo('reply', latest),
-          a: () => replyTo('replyAll', latest),
-          f: () => replyTo('forward', latest),
+          r: () => void replyTo('reply', latest),
+          a: () => void replyTo('replyAll', latest),
+          f: () => void replyTo('forward', latest),
         } : {}),
       }
       const action = actions[e.key]

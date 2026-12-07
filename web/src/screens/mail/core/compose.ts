@@ -176,11 +176,12 @@ export function toEmailCreate(draft: Draft, identity: Identity, mailboxId: strin
 export type ReplyKind = 'reply' | 'replyAll' | 'forward'
 
 /**
- * Prefill for reply, reply-all or forward. `self` excludes our own
- * addresses; `signature` is the answering address's, when it has one
- * for answers.
+ * Prefill for reply, reply-all or forward. `quote` is the original's
+ * body as safe HTML (composer.ts quoteBodyOf: its HTML part sanitised,
+ * or its text as paragraphs); `self` excludes our own addresses;
+ * `signature` is the answering address's, when it has one for answers.
  */
-export function replyDraft(kind: ReplyKind, original: Email, bodyText: string, identity: Identity | null, self: string[], signature: Placed | null = null): Draft {
+export function replyDraft(kind: ReplyKind, original: Email, quote: string, identity: Identity | null, self: string[], signature: Placed | null = null): Draft {
   const draft = emptyDraft(original.acct, identity)
   draft.kind = 'reply'
   const mine = new Set(self.map((s) => s.toLowerCase()))
@@ -195,7 +196,7 @@ export function replyDraft(kind: ReplyKind, original: Email, bodyText: string, i
       `Subject: ${original.subject ?? ''}`,
       `To: ${(original.to ?? []).map(formatAddress).join(', ')}`,
     ]
-    draft.html = answerHtml(`<p>${header.map(escapeHtml).join('<br>')}</p>${textToParagraphs(bodyText)}`, signature)
+    draft.html = answerHtml(`<p>${header.map(escapeHtml).join('<br>')}</p>${quote}`, signature)
     draft.attachments = (original.attachments ?? [])
       .filter((p) => p.blobId && p.disposition !== 'inline')
       .map((p, i) => ({ key: `fwd-${i}`, name: p.name ?? 'attachment', type: p.type, size: p.size, blobId: p.blobId!, acct: original.acct, mode: 'attach', state: 'ready' }))
@@ -219,13 +220,14 @@ export function replyDraft(kind: ReplyKind, original: Email, bodyText: string, i
       add(original.cc, draft.cc)
     }
     const who = displayName(original.from?.[0])
-    draft.html = answerHtml(`<p>On ${escapeHtml(longDate(original.receivedAt))}, ${escapeHtml(who)} wrote:</p><blockquote type="cite">${textToParagraphs(bodyText)}</blockquote>`, signature)
+    draft.html = answerHtml(`<p>On ${escapeHtml(longDate(original.receivedAt))}, ${escapeHtml(who)} wrote:</p><blockquote type="cite">${quote}</blockquote>`, signature)
     draft.inReplyTo = original.messageId ?? null
     draft.references = [...(original.references ?? []), ...(original.messageId ?? [])]
   }
   return draft
 }
 
-function textToParagraphs(text: string): string {
+/** Plain text as paragraphs: escaped, a blank line parts paragraphs, a single break stays one. */
+export function textToParagraphs(text: string): string {
   return text.trim().split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
 }

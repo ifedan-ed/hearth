@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 )
 
@@ -369,14 +370,15 @@ type Email struct {
 // Text is the email's text: its text parts joined, and whether that is
 // HTML (RFC 8621 puts the HTML part in textBody when a message has no
 // plain alternative). Without body values the server's preview is all the
-// text there is.
+// text there is. A plain part that is really an HTML document (some
+// senders label their HTML text/plain) counts as HTML too.
 func (e Email) Text() (string, bool) {
 	var parts []string
 	html := false
 	for _, p := range e.TextBody {
 		if v, ok := e.BodyValues[p.PartID]; ok && strings.TrimSpace(v.Value) != "" {
 			parts = append(parts, v.Value)
-			if strings.EqualFold(p.Type, "text/html") {
+			if strings.EqualFold(p.Type, "text/html") || LooksLikeHTML(v.Value) {
 				html = true
 			}
 		}
@@ -385,6 +387,20 @@ func (e Email) Text() (string, bool) {
 		return e.Preview, false
 	}
 	return strings.Join(parts, "\n\n"), html
+}
+
+// htmlDocument finds a document's start: a doctype or <html> at the
+// beginning, or an <html ...> ... </html> pair anywhere.
+var (
+	htmlStart    = regexp.MustCompile(`(?i)^\s*(?:<!doctype\s+html|<html[\s>])`)
+	htmlDocument = regexp.MustCompile(`(?is)<html[\s>].*</html\s*>`)
+)
+
+// LooksLikeHTML says whether a "text/plain" body is really an HTML
+// document, the same test as the web app's (web/src/screens/mail/core/
+// html.ts looksLikeHtml). Text that merely mentions a tag stays text.
+func LooksLikeHTML(text string) bool {
+	return htmlStart.MatchString(text) || htmlDocument.MatchString(text)
 }
 
 // Changes is an Email/changes or Mailbox/changes answer.

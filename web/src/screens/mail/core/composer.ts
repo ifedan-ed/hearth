@@ -5,7 +5,7 @@
 import { observable, raw } from './reactive'
 import type { Email } from './types'
 import { dismiss, showAction, showError, showSuccess } from './toast'
-import { emptyDraft, newMessageHtml, pickIdentity, replyDraft, type Draft, type ReplyKind } from './compose'
+import { emptyDraft, newMessageHtml, pickIdentity, replyDraft, textToParagraphs, type ComposeAttachment, type Draft, type ReplyKind } from './compose'
 import { account, client, emails, errorText, ownAccounts, refOf } from './state'
 import { signatureFor } from './signatures'
 import { loadBodies } from './store'
@@ -13,7 +13,7 @@ import { viewAccount } from './store'
 import * as nc from './api'
 import { cancelScheduled, identityFor, ownAddresses, send, sendLater as scheduleSend, type Answering } from './outgoing'
 import { whenText } from './when'
-import { escapeHtml, htmlText, prepareText, toFragment } from './html'
+import { escapeHtml, htmlText, looksLikeHtml, prepareText, quoteHtml, toFragment } from './html'
 import { parseMailto } from './mailto'
 
 export const composer = observable({
@@ -89,20 +89,66 @@ export function composeFromMailto(link: string): boolean {
   return true
 }
 
-/** The text of a message for quoting: its plain part, or the HTML as text. */
+/**
+ * The text of a message's first body part of a type. JMAP lists the
+ * plain part under htmlBody when there is no HTML one (and the other way
+ * round), so the type is checked, as the reader does (Frame.tsx).
+ */
+function partValue(email: Email, parts: Email['textBody'], type: string): string {
+  const id = parts?.find((p) => p.type === type)?.partId
+  return (id ? email.bodyValues?.[id]?.value : undefined) ?? ''
+}
+
+/** The text of a message: its plain part (unless that is really HTML), or the HTML as text. */
 export function bodyTextOf(email: Email): string {
-  const textPart = email.textBody?.[0]?.partId
-  const value = textPart ? email.bodyValues?.[textPart]?.value : undefined
-  if (value) return value
-  const htmlPart = email.htmlBody?.[0]?.partId
-  const html = htmlPart ? email.bodyValues?.[htmlPart]?.value ?? '' : ''
+  const text = partValue(email, email.textBody, 'text/plain')
+  if (text && !looksLikeHtml(text)) return text
+  const html = partValue(email, email.htmlBody, 'text/html') || text
   return htmlText(html) || email.preview
 }
 
-export function replyTo(kind: ReplyKind, email: Email) {
+/**
+ * The message being answered or forwarded, as the quote's HTML: its HTML
+ * part sanitised for the composer (quoteHtml), else a plain part that is
+ * really HTML, read the same way, else its text, escaped, line breaks kept.
+ */
+export function quoteBodyOf(email: Email, cids: Record<string, string> = {}): string {
+  const html = partValue(email, email.htmlBody, 'text/html')
+  if (html) return quoteHtml(html, cids)
+  const text = partValue(email, email.textBody, 'text/plain')
+  if (looksLikeHtml(text)) return quoteHtml(text, cids)
+  return textToParagraphs(text || email.preview)
+}
+
+/**
+ * The inline (cid:) pictures the message's body shows, as the quote
+ * carries them: each part as a blob: address for the editor and as an
+ * inline part of the answer, from the blob already on the account (as
+ * Gmail does). A picture that cannot be fetched is left out.
+ */
+async function quotedPictures(email: Email): Promise<ComposeAttachment[]> {
+  const body = `${partValue(email, email.htmlBody, 'text/html')}${partValue(email, email.textBody, 'text/plain')}`
+  const parts = (email.attachments ?? []).filter((p) => p.cid && p.blobId && body.includes(`cid:${p.cid.replace(/^<|>$/g, '')}`))
+  const pictures = await Promise.all(parts.map(async (p, i): Promise<ComposeAttachment | null> => {
+    try {
+      const src = await client(email.acct).blobObjectUrl(p.blobId!, p.name ?? 'picture', p.type)
+      return { key: `q-${i}`, name: p.name ?? 'picture', type: p.type, size: p.size, blobId: p.blobId!, acct: email.acct, mode: 'attach', state: 'ready', cid: p.cid!.replace(/^<|>$/g, ''), src }
+    } catch {
+      return null
+    }
+  }))
+  return pictures.filter((p): p is ComposeAttachment => !!p)
+}
+
+export async function replyTo(kind: ReplyKind, email: Email) {
   const a = account(email.acct)
   const identity = pickIdentity(a?.identities ?? [], email, a?.username ?? '')
-  const draft = replyDraft(kind, email, bodyTextOf(email), identity, ownAddresses(email.acct), signatureFor(email.acct, identity?.email, 'reply'))
+  const pictures = await quotedPictures(email)
+  const cids = Object.fromEntries(pictures.map((p) => [p.cid!, p.src!]))
+  const draft = replyDraft(kind, email, quoteBodyOf(email, cids), identity, ownAddresses(email.acct), signatureFor(email.acct, identity?.email, 'reply'))
+  // Pictures sent back inline, not as files: the forward's own list
+  // leaves inline parts out, so none is there twice.
+  draft.attachments.push(...pictures)
   open(draft, { ref: refOf(email), kind: kind === 'forward' ? 'forward' : 'reply' })
 }
 
@@ -151,7 +197,8 @@ export async function editDraftByRef(ref: string) {
 
 /** A saved draft's HTML body, sanitised, for the editor. */
 function bodyHtml(html: string): string {
-  const div = document.createElement('div')
+  // An inert document: its pictures are never fetched (editor/picture.ts draws them).
+  const div = document.implementation.createHTMLDocument('').createElement('div')
   div.append(toFragment(html))
   return div.innerHTML
 }
