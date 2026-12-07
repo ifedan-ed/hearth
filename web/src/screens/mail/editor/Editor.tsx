@@ -91,7 +91,8 @@ function placePicture(state: EditorState, pos: number, picture: PMNode) {
 
 /** HTML as the editor's starting document (sanitised into nodes first; Trusted Types). */
 function parseInitial(editor: TiptapEditor, html: string) {
-  const holder = document.createElement('div')
+  // An inert document, so a quoted message's web pictures are not fetched while reading it.
+  const holder = document.implementation.createHTMLDocument('').createElement('div')
   holder.append(toFragment(html))
   return PMDOMParser.fromSchema(editor.schema).parse(holder)
 }
