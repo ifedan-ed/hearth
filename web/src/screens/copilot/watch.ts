@@ -4,8 +4,9 @@
 // screen is writing that turn itself; the same after the event stream was
 // down (events may have been missed). It also reads the chat again after
 // a question of this screen went after answers asked elsewhere (store.ts,
-// finish). Its own chunk, fetched once the screen is up: nothing of it
-// is on the way to the first word.
+// finish). In the stream helpers' chunk (stream/helpers.ts), which an
+// open chat waits for anyway: nothing of it is on the way to the first
+// word.
 import { on, onCatchUp } from '../../lib/events'
 import { capi } from './capi'
 import { FIRST, type ChatStore } from './store'

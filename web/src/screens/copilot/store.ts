@@ -18,7 +18,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError } from '../../api/client'
 import { capi, streamTurn, type Chat, type ChatInfo, type TurnEvent } from './capi'
-import { advance, loadStream, withEvent } from './stream'
+import { advance, loadStream, watchChat, withEvent } from './stream'
 import { emptyThread, fromChat, settle, startLive, withOlder, withSource, type Live, type Thread, type Turn } from './thread'
 import type { OpenedFile } from '../../shell/modules'
 
@@ -96,8 +96,8 @@ export class ChatStore {
   private abort: AbortController | null = null
   // mine: the runs this store streamed; their live events are its own.
   readonly mine = new Set<number>()
-  // reread reads the open chat again; set by watch.ts, fetched once the
-  // screen is up (nothing of it on the way to the first word).
+  // reread reads the open chat again; set by watch.ts (in the stream
+  // helpers' chunk: nothing of it on the way to the first word).
   reread?: () => Promise<void>
   private opened = 0
   // shared: the link's token, for a chat someone shared.
@@ -448,10 +448,11 @@ function message(e: unknown, otherwise: string): string {
 export function useChatStore(): ChatStore {
   const [store] = useState(() => new ChatStore())
   useEffect(() => {
-    // The watch on other devices' turns (watch.ts) comes as its own chunk.
+    // The watch on other devices' turns (watch.ts) comes with the stream
+    // helpers' chunk, which an open chat waits for anyway.
     let off = () => {}
     let gone = false
-    void import('./watch').then((m) => { if (!gone) off = m.watch(store) })
+    void loadStream().then(() => { if (!gone) off = watchChat(store) })
     return () => { gone = true; off(); store.close() }
   }, [store])
   return store

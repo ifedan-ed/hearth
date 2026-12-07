@@ -853,28 +853,7 @@ func TestCopilotTurnOutlivesTheDevice(t *testing.T) {
 	chat := al.question(map[string]any{"chat": 0, "text": "short"}).chat()
 	e.llm.Delay = 10 * time.Millisecond
 
-	ctx, cancel := context.WithCancel(context.Background())
-	raw, _ := json.Marshal(map[string]any{"chat": chat, "text": "write a lot"})
-	req, _ := http.NewRequestWithContext(ctx, "POST", e.base+"/api/v1/copilot/send", bytes.NewReader(raw))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Origin", al.origin)
-	req.Header.Set("X-CSRF-Token", al.csrf)
-	res, err := al.hc.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Read until the first words arrive, then go away.
-	buf := make([]byte, 4096)
-	var got strings.Builder
-	for !strings.Contains(got.String(), `"type":"text"`) {
-		n, err := res.Body.Read(buf)
-		got.Write(buf[:n])
-		if err != nil {
-			t.Fatalf("the stream ended early: %v %s", err, got.String())
-		}
-	}
-	cancel()
-	_ = res.Body.Close()
+	al.sendAndLeave(map[string]any{"chat": chat, "text": "write a lot"}, `"type":"text"`)
 
 	var state, note string
 	var content string
@@ -895,5 +874,76 @@ func TestCopilotTurnOutlivesTheDevice(t *testing.T) {
 	}
 	if tr := al.question(map[string]any{"chat": chat, "text": "next"}); tr.status != 200 {
 		t.Fatalf("after: %d", tr.status)
+	}
+}
+
+// sendAndLeave sends a question and reads its stream until a line holds
+// until, then goes away (the device closed the chat or lost the network).
+func (c *client) sendAndLeave(body map[string]any, until string) {
+	c.e.t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	raw, _ := json.Marshal(body)
+	req, _ := http.NewRequestWithContext(ctx, "POST", c.e.base+"/api/v1/copilot/send", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", c.origin)
+	req.Header.Set("X-CSRF-Token", c.csrf)
+	res, err := c.hc.Do(req)
+	if err != nil {
+		c.e.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	buf := make([]byte, 4096)
+	var got strings.Builder
+	for !strings.Contains(got.String(), until) {
+		n, err := res.Body.Read(buf)
+		got.Write(buf[:n])
+		if err != nil {
+			c.e.t.Fatalf("the stream ended before %s: %v %s", until, err, got.String())
+		}
+	}
+}
+
+// TestCopilotToolsRunAfterTheDeviceLeft: the model's first step calls a
+// tool and the device goes away as the step is shown (Maintainer's chat on
+// 2026-12-07: a book question whose tool calls were stored with no
+// results, the run "stopped" until he pressed Continue). The tools run,
+// their results are kept, the model is asked again and answers; nothing
+// waits for a device or for Continue.
+func TestCopilotToolsRunAfterTheDeviceLeft(t *testing.T) {
+	e := newCopilotEnv(t)
+	al, _ := e.person("alice")
+	upload(t, al, "/Quarterly report.txt", "Revenue rose by 12 percent in the third quarter.")
+	e.llm.Script = func(r llmtest.Request) llmtest.Reply {
+		if last := r.Messages[len(r.Messages)-1]; last.Role == "tool" {
+			return llmtest.Reply{Text: "The report says revenue rose by 12 percent."}
+		}
+		return llmtest.Reply{Calls: []llmtest.Call{{Name: "search_files", Args: map[string]any{"query": "report"}}}}
+	}
+	chat := al.question(map[string]any{"chat": 0, "text": "Hello"}).chat()
+	e.llm.Delay = 20 * time.Millisecond
+	al.sendAndLeave(map[string]any{"chat": chat, "text": "What does my report say?"}, `"type":"step"`)
+
+	var state string
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		_ = e.app.Pool.QueryRow(context.Background(), `SELECT state FROM copilot_runs WHERE chat_id = $1 ORDER BY id DESC LIMIT 1`, chat).Scan(&state)
+		if state != "running" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if state != "done" {
+		t.Fatalf("the run is %q after the device left", state)
+	}
+	if !strings.Contains(e.toolResults(chat), "Quarterly report.txt") {
+		t.Fatalf("no tool result kept: %q", e.toolResults(chat))
+	}
+	c := al.chat(chat, "")
+	if ans := c.Items[len(c.Items)-1]; ans.Kind != "answer" || ans.Text != "The report says revenue rose by 12 percent." {
+		t.Fatalf("the answer: %+v", ans)
+	}
+	if c.Busy || c.Turns[1].Runs[0].State != "done" {
+		t.Fatalf("after: busy %v runs %+v", c.Busy, c.Turns[1].Runs)
 	}
 }
