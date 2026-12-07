@@ -28,6 +28,10 @@ type Rules struct {
 	// both or neither.
 	Location string `json:"location" maxLength:"2000"`
 	Link     string `json:"link" maxLength:"2000"`
+	// TalkMeeting: each booking gets a Talk meeting of its own, its link
+	// in the event and the booker's mail (book.go). Absent in pages made
+	// before it: off.
+	TalkMeeting bool `json:"talkMeeting,omitempty"`
 	// Questions asked when booking, after name and email.
 	Questions []Question `json:"questions" maxItems:"10"`
 	// BusyCalendars are the calendars whose events make the owner busy.

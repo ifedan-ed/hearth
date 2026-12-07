@@ -13,6 +13,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	htmltemplate "html/template"
+	"strings"
 	texttemplate "text/template"
 	"time"
 
@@ -111,8 +112,12 @@ func (s *Service) mailBooker(ctx context.Context, o offer, b store.ApptBooking, 
 		token = s.bookingToken(b.EventUid)
 	}
 	m := bookerMail{Kind: kind, Title: b.Title, Owner: ownerName(o.owner), When: whenText(b.StartsAt, b.EndsAt, pim.LoadZone(b.Zone)),
-		Location: o.rules.Location, Link: o.rules.Link, Booked: kind == mailBooked, Moved: kind == mailMoved,
+		Location: o.rules.Location, Link: s.joinLink(o, b), Booked: kind == mailBooked, Moved: kind == mailMoved,
 		Cancelled: kind == mailCancelled || kind == mailCancelledByOwner, ByOwner: kind == mailCancelledByOwner, Reminder: kind == mailReminder}
+	if m.Cancelled {
+		// The booking's meeting ended with it: no link to join.
+		m.Link = o.rules.Link
+	}
 	if !m.Cancelled {
 		m.Manage = s.origin + "/p/booking/" + token
 	} else if b.PageID != nil && o.page.Active {
@@ -136,10 +141,14 @@ func (s *Service) mailBooker(ctx context.Context, o offer, b store.ApptBooking, 
 	if kind != mailReminder {
 		parts := s.ownerCopy(o, b, seq)
 		parts.Summary = b.Title + " with " + m.Owner
-		parts.Description = ""
-		if m.Manage != "" {
-			parts.Description = "Change or cancel: " + m.Manage
+		var lines []string
+		if l := s.meetingLink(b); l != "" && !m.Cancelled {
+			lines = append(lines, pim.MeetingLine(l))
 		}
+		if m.Manage != "" {
+			lines = append(lines, "Change or cancel: "+m.Manage)
+		}
+		parts.Description = strings.Join(lines, "\n\n")
 		parts.Method = "REQUEST"
 		if m.Cancelled {
 			parts.Method, parts.Cancelled = "CANCEL", true

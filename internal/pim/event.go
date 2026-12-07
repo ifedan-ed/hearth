@@ -60,6 +60,9 @@ type Event struct {
 	Sequence   int        `json:"sequence,omitempty"`
 	// Exceptions are the occurrences removed from a series (EXDATE).
 	Exceptions int `json:"exceptions,omitempty"`
+	// TalkMeeting is the event's Talk meeting's token (meeting.go), ""
+	// for none. Saving "new" through the web's routes makes one.
+	TalkMeeting string `json:"talkMeeting,omitempty" maxLength:"22"`
 }
 
 // Alarm is a reminder (VALARM).
@@ -248,6 +251,7 @@ func eventOf(c *ical.Component, z *zones) Event {
 		e.Attendees = append(e.Attendees, attendeeOf(p))
 	}
 	e.Alarms = alarmsOf(c)
+	e.TalkMeeting = text(c, PropTalkMeeting)
 	return e
 }
 
@@ -451,6 +455,7 @@ func (e Event) apply(c *ical.Component, cal *ical.Calendar, floating *time.Locat
 	setText(c, ical.PropSummary, e.Title)
 	setText(c, ical.PropLocation, e.Location)
 	setText(c, ical.PropDescription, e.Description)
+	setText(c, PropTalkMeeting, e.TalkMeeting)
 	if e.URL == "" {
 		c.Props.Del(ical.PropURL)
 	} else {

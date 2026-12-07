@@ -539,10 +539,12 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 	return nil
 }
 
-// userOf reads a user id back from a LiveKit identity (JoinToken's).
+// userOf reads who is in a call back from a LiveKit identity
+// (JoinToken's): a person's id, or a meeting's guest's id negated
+// (meetings.go). Only a meeting's call has guests.
 func userOf(identity string) (int64, bool) {
 	id, err := strconv.ParseInt(identity, 10, 64)
-	return id, err == nil && id > 0
+	return id, err == nil && id != 0
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }

@@ -63,6 +63,11 @@ function ready(): Promise<void> {
   return talk.open(me())
 }
 
+// ctl is what a chat's call is handed (live.ts Ctl): the layer, the
+// ring's length and the store's functions it uses, named one by one so
+// the bundler keeps no more of the store than before.
+const ctl = { layer: setState, ringFor: RING_FOR, talk: { roomOf: talk.roomOf, callKey: talk.callKey, sendCallNotice: talk.sendCallNotice, applyCall: talk.applyCall } }
+
 // live is the call's chunk, fetched on the first start or answer.
 let livePromise: Promise<typeof import('./live')> | null = null
 export const loadLive = () => (livePromise ??= import('./live'))
@@ -72,7 +77,7 @@ export async function startCall(room: number, video: boolean) {
   mount()
   setState({ live: true, full: true })
   const [live] = await Promise.all([loadLive(), ready()])
-  await live.enter({ room, video })
+  await live.enter({ room, video }, ctl)
 }
 
 // joinCall joins a call going on in a chat (Join in the chat, Answer on a
@@ -82,7 +87,7 @@ export async function joinCall(room: number, call: Call, video: boolean) {
   mount()
   setState({ live: true, full: true })
   const [live] = await Promise.all([loadLive(), ready()])
-  await live.enter({ room, video, call })
+  await live.enter({ room, video, call }, ctl)
 }
 
 // decline says no to a ringing call; the person's other tabs stop too.

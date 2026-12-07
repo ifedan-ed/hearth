@@ -1,6 +1,7 @@
 // Appointments' API (internal/httpapi/appointments.go), and the small
 // helpers its screens share: the usual settings of a new booking page and
 // durations in words.
+import { currentBoot } from '../../lib/boot'
 import { api, type Schemas } from '../../api/client'
 
 export type Page = Schemas['ApptPage']
@@ -39,6 +40,8 @@ export function newRules(zone: string, calendars: number[]): Rules {
     description: '', durations: [30], location: '', link: '', questions: [], busyCalendars: calendars, zone,
     weekly: [[], nineToFive, nineToFive, nineToFive, nineToFive, nineToFive, []], overrides: [],
     bufferBefore: 0, bufferAfter: 0, minNotice: 240, maxPerDay: 0, horizon: 60, step: 30, reminder: 1440,
+    // A new page gives each booking a Talk meeting where Talk is on.
+    talkMeeting: !!currentBoot()?.apps.some((a) => a.id === 'talk'),
   }
 }
 

@@ -214,6 +214,36 @@ The sound and pictures of a call are encrypted end to end. If someone is
 taken out of the chat during a call, they leave the call too, and the
 others carry on under a new key.
 
+## Joining a meeting
+
+A meeting is a call that belongs to a calendar event or a booking (see
+[Adding a Talk meeting to an event](calendar.md#adding-a-talk-meeting-to-an-event)).
+Meetings are not listed in Talk. You reach one by its link: from the
+invitation, the email, the event in Calendar or the booking's page.
+
+1. Open the meeting's link.
+2. If you are not signed in to Hearth, type Your name and select
+   Continue. The others see you under that name.
+3. Select Join with video, or Join with audio only.
+
+People signed in to Hearth join under their own name. You can join
+before the meeting starts; there is no waiting room. During the meeting
+you have the same controls as in any call.
+
+If you organised the meeting, its page also shows:
+
+- Link works until, the time the link stops working. Change it and
+  select Save, or select An hour after the end to go back to the
+  default.
+- End meeting, then End for everyone, to close the meeting now.
+
+When a meeting ends, at its time or because the event was cancelled,
+the call closes and the meeting's link says "This meeting has ended".
+
+> Note: As in a Standard chat, the server can see and hear a meeting's
+> call. Its sound and pictures are encrypted on the way between each
+> browser and Hearth.
+
 ## Seeing a chat's media and files
 
 Open Chat details from the chat's header. Media shows the pictures and

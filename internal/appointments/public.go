@@ -208,7 +208,7 @@ func facts(o offer, minutes int) []string {
 	if o.rules.Location != "" {
 		out = append(out, o.rules.Location)
 	}
-	if o.rules.Link != "" {
+	if o.rules.Link != "" || o.rules.TalkMeeting {
 		out = append(out, "Video meeting")
 	}
 	return out
@@ -475,7 +475,7 @@ func (s *Service) serveBooking(w http.ResponseWriter, r *http.Request) {
 	v := visitorOf(r, b.Zone)
 	self := "/p/booking/" + tok
 	d := view{Title: b.Title, Owner: ownerName(o.owner), Heading: b.Title, Facts: facts(o, int(b.EndsAt.Sub(b.StartsAt)/time.Minute)),
-		When: v.when(b.StartsAt, b.EndsAt), Location: o.rules.Location, Link: o.rules.Link, Name: b.Name, Email: b.Email,
+		When: v.when(b.StartsAt, b.EndsAt), Location: o.rules.Location, Link: s.joinLink(o, b), Name: b.Name, Email: b.Email,
 		Done: doneWords[r.URL.Query().Get("done")], Cancelled: b.Status != "booked", Self: v.with(self, nil),
 		ICS: self + "/event.ics", CancelURL: v.with(self+"/cancel", nil), AskCancel: v.with(self, url.Values{"cancel": {"1"}}),
 		Confirm: r.URL.Query().Get("cancel") == "1", ZonesURL: "/p/zones?to=" + url.QueryEscape(r.URL.RequestURI())}

@@ -13,20 +13,69 @@
 // taken out cannot open; everyone moves to it (KeySeq), keeping the old
 // one in LiveKit's ring for frames already on the way.
 //
+// A meeting's call (screens/meet; internal/talk meetings.go) goes through
+// the same code by another Way: the server starts it, and it has no frame
+// encryption (a meeting is Standard, and a guest has no Talk keys).
+//
 // This module is the chunk with LiveKit's client: fetched only to start
-// or answer a call.
+// or answer a call. Talk's store is reached only through what a chat's
+// call is handed by index.ts (Ctl), never imported here,
+// then (it is in memory already whenever a chat's call starts), so a
+// meeting's page never loads it.
 import {
   BaseKeyProvider, ConnectionState, isE2EESupported, LocalVideoTrack, Room, RoomEvent, Track, VideoPresets,
   type Participant, type RemoteParticipant,
 } from 'livekit-client'
 import { api, ApiError, csrfToken, type Schemas } from '../../../api/client'
 import { currentBoot } from '../../../lib/boot'
-import * as talk from '../store'
 import type { Call, TalkEvent } from '../store'
-import { RING_FOR, setState as setLayer } from './index'
 import { e2eeWorker } from './e2ee'
 
 type Joining = Schemas['TalkJoining']
+type Key = { key: CryptoKey; n: number }
+
+// Way is how this tab reaches a call: a chat's (chatWay) or a meeting's
+// link (screens/meet). join starts or joins it and gives LiveKit's token
+// with the media key (null: no frame encryption); leave tells the server
+// the person hung up, keepalive when the page is going away.
+export type Way = {
+  title: string
+  // direct: a chat of two, where the other one gone ends the call and
+  // nobody answering does too.
+  direct: boolean
+  // mini: the call may shrink to a corner (a chat's, while the person
+  // reads on); a meeting's page is the call.
+  mini: boolean
+  join(): Promise<{ j: Joining; key: Key | null }>
+  leave(c: Call, keepalive: boolean): void
+  // layer shows the call on the page: Talk's call layer (index.ts) for a
+  // chat's, the meeting's page for a meeting's (which draws by getLive).
+  layer(p: LayerPatch): void
+  // noAnswer: a direct chat's call nobody joins ends after this many ms.
+  noAnswer: number
+}
+
+// LayerPatch is what a call tells its page's layer (index.ts's state).
+export type LayerPatch = { live?: boolean; full?: boolean; inCall?: number }
+
+// Ctl is what Talk's call layer gives a chat's call: its state's setter
+// and how long a call rings (index.ts). Passed in, not imported, so a
+// meeting's page loads this chunk without Talk's store.
+export type Ctl = { layer: (p: LayerPatch) => void; ringFor: number; talk: Talk }
+
+// Talk is the part of Talk's store a chat's call uses.
+export type Talk = Pick<typeof import('../store'), 'roomOf' | 'callKey' | 'sendCallNotice' | 'applyCall'>
+
+// chatTalk: the store's part handed with the last chat's call (a new key
+// in it, onEvent and rekey).
+let chatTalk: Talk | null = null
+
+// setLayer is the layer of the call on now (its Way's).
+let setLayer: (p: LayerPatch) => void = () => {}
+
+// setFull grows the call to the whole screen or shrinks it to a corner.
+export const setFull = (full: boolean) => setLayer({ full })
+
 
 // CallKeys gives LiveKit the call's keys as the worker made them (not
 // extractable), in one ring shared by everyone in the call.
@@ -48,6 +97,9 @@ export type Live = {
   phase: Phase
   room: number
   call?: Call
+  // title: the chat's or the meeting's; mini as Way's.
+  title: string
+  mini: boolean
   video: boolean
   // note: why it is over, or what failed ("No answer", "Declined").
   note?: string
@@ -66,6 +118,7 @@ export type Live = {
 }
 
 let live: Live | null = null
+let way: Way | null = null
 let lk: Room | null = null
 let keys: CallKeys | null = null
 let keyIndex = 0
@@ -99,32 +152,63 @@ const redraw = () => set({})
 
 const me = () => currentBoot()?.user?.id ?? 0
 
-// enter starts a call in a room (no call given: start one, or join the one
-// going on there) or answers one.
-export async function enter(o: { room: number; video: boolean; call?: Call }) {
+// enter starts a call in a chat (no call given: start one, or join the
+// one going on there) or answers one.
+export function enter(o: { room: number; video: boolean; call?: Call }, ctl: Ctl) {
+  const talk = ctl.talk
+  chatTalk = talk
+  const chat = talk.roomOf(o.room)
+  const title = chat ? (chat.kind === 'direct' ? chat.peer?.displayName || chat.peer?.username || 'Call' : chat.name || 'Call') : 'Call'
+  return enterBy(o.room, o.video, chatWay(talk, o, title, chat?.kind === 'direct', ctl), o.call)
+}
+
+// chatWay is a chat's call: keys from the chat's notices, made and opened
+// by Talk's worker, so LiveKit carries frames it cannot decode.
+function chatWay(talk: Talk, o: { room: number; video: boolean; call?: Call }, title: string, direct: boolean, ctl: Ctl): Way {
+  return {
+    title, direct, mini: true, layer: ctl.layer, noAnswer: ctl.ringFor,
+    async join() {
+      if (!isE2EESupported()) throw new Error('This browser cannot join encrypted calls')
+      if (o.call) {
+        const j = await api<Joining>('POST', `/talk/rooms/${o.room}/calls/${o.call.id}/join`)
+        return { j, key: await talk.callKey(o.room, j.call.keySeq) }
+      }
+      const notice = await talk.sendCallNotice(o.room, 0, { notice: 'call', video: o.video })
+      const j = await api<Joining>('POST', `/talk/rooms/${o.room}/calls`, { seq: notice.seq, video: o.video })
+      // Someone started one at the same moment: theirs is joined, with its key.
+      const key = j.call.startSeq === notice.seq ? await talk.callKey(o.room, notice.seq, notice.client) : await talk.callKey(o.room, j.call.keySeq)
+      return { j, key }
+    },
+    leave(c, keepalive) {
+      const path = `/talk/rooms/${c.room}/calls/${c.id}/leave`
+      // Not api() as the page goes: the request must outlive the page
+      // (fetch's keepalive).
+      if (keepalive) {
+        void fetch(`/api/v1${path}`, { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'X-CSRF-Token': csrfToken() } }).catch(() => {})
+        return
+      }
+      void api<Call>('POST', path).then(talk.applyCall, () => {})
+    },
+  }
+}
+
+// enterBy starts or joins a call by a Way: a chat's (enter) or a
+// meeting's (screens/meet). room names it in the layer (0 for a meeting).
+export async function enterBy(room: number, video: boolean, by: Way, call?: Call) {
   if (live && live.phase !== 'over') {
-    if (live.room === o.room) return setLayer({ full: true })
+    if (live.room === room && room !== 0) return setLayer({ full: true })
     await hangUp()
   }
-  live = { phase: 'connecting', room: o.room, video: o.video, encrypted: false, mic: true, camera: o.video, screen: false, hand: false,
+  way = by
+  setLayer = by.layer
+  live = { phase: 'connecting', room, title: by.title, mini: by.mini, video, encrypted: false, mic: true, camera: video, screen: false, hand: false,
     grid: false, facing: 'user', since: Date.now(), version: 0 }
-  if (o.call) setLayer({ inCall: o.call.id })
+  if (call) setLayer({ inCall: call.id })
   setLayer({ live: true, full: true })
   redraw()
   try {
-    if (!isE2EESupported()) throw new Error('This browser cannot join encrypted calls')
-    let j: Joining
-    let key: { key: CryptoKey; n: number }
-    if (o.call) {
-      j = await api<Joining>('POST', `/talk/rooms/${o.room}/calls/${o.call.id}/join`)
-      key = await talk.callKey(o.room, j.call.keySeq)
-    } else {
-      const notice = await talk.sendCallNotice(o.room, 0, { notice: 'call', video: o.video })
-      j = await api<Joining>('POST', `/talk/rooms/${o.room}/calls`, { seq: notice.seq, video: o.video })
-      // Someone started one at the same moment: theirs is joined, with its key.
-      key = j.call.startSeq === notice.seq ? await talk.callKey(o.room, notice.seq, notice.client) : await talk.callKey(o.room, j.call.keySeq)
-    }
-    if (!live || live.room !== o.room) return
+    const { j, key } = await by.join()
+    if (!live || way !== by) return
     set({ call: j.call })
     setLayer({ inCall: j.call.id })
     await connect(j, key)
@@ -133,16 +217,18 @@ export async function enter(o: { room: number; video: boolean; call?: Call }) {
   }
 }
 
-async function connect(j: Joining, key: { key: CryptoKey; n: number }) {
-  keys = new CallKeys()
-  keys.set(key.key, key.n)
-  keyIndex = key.n
+async function connect(j: Joining, key: Key | null) {
+  keyIndex = key?.n ?? 0
   keySeq = j.call.keySeq
+  keys = key ? new CallKeys() : null
+  if (key) keys?.set(key.key, key.n)
   const room = new Room({
     adaptiveStream: true, dynacast: true,
     videoCaptureDefaults: { resolution: VideoPresets.h720.resolution, facingMode: 'user' },
     audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    encryption: { keyProvider: keys, worker: e2eeWorker() },
+    // A meeting's call has no frame encryption (no key): LiveKit's own
+    // transport encryption only.
+    encryption: keys ? { keyProvider: keys, worker: e2eeWorker() } : undefined,
   })
   lk = room
   for (const e of [RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed,
@@ -159,14 +245,14 @@ async function connect(j: Joining, key: { key: CryptoKey; n: number }) {
   // back soon, it is over here too (hanging up on their side ends it on
   // the server, and that event comes first; this is for a lost network).
   room.on(RoomEvent.ParticipantDisconnected, () => {
-    if (lk !== room || room.remoteParticipants.size > 0 || talk.roomOf(j.call.room)?.kind !== 'direct') return
+    if (lk !== room || room.remoteParticipants.size > 0 || !way?.direct) return
     clearTimeout(alone)
     alone = setTimeout(() => {
       if (lk === room && room.remoteParticipants.size === 0) void end('')
     }, GONE_FOR)
   })
   room.on(RoomEvent.Disconnected, () => void end(live?.phase === 'in' ? '' : 'The call ended'))
-  await room.setE2EEEnabled(true)
+  if (keys) await room.setE2EEEnabled(true)
   // The page closing or going away mid-call hangs up too, by a request
   // that outlives the page (LiveKit would notice only later).
   addEventListener('pagehide', leaveOnHide)
@@ -178,11 +264,11 @@ async function connect(j: Joining, key: { key: CryptoKey; n: number }) {
   await room.localParticipant.setMicrophoneEnabled(true).catch(() => set({ mic: false }))
   if (live?.video) await room.localParticipant.setCameraEnabled(true).catch(() => set({ camera: false }))
   // A direct chat's call that nobody answers ends by itself.
-  const chat = talk.roomOf(j.call.room)
-  if (chat?.kind === 'direct' && room.remoteParticipants.size === 0) {
+  if (way?.direct && room.remoteParticipants.size === 0) {
+    const wait = way.noAnswer
     noAnswer = setTimeout(() => {
       if (lk === room && room.remoteParticipants.size === 0) void end('No answer')
-    }, RING_FOR)
+    }, wait)
   }
 }
 
@@ -193,10 +279,11 @@ export async function onEvent(ev: TalkEvent) {
   if (!live || !c || live.call?.id !== c.id || !lk) return
   set({ call: c })
   if (c.endedAt) return void end('')
-  if (ev.declined && ev.declined !== me() && lk.remoteParticipants.size === 0 && talk.roomOf(c.room)?.kind === 'direct') return void end('Declined')
+  if (ev.declined && ev.declined !== me() && lk.remoteParticipants.size === 0 && way?.direct) return void end('Declined')
   if (c.keySeq > keySeq) {
     keySeq = c.keySeq
-    const k = await talk.callKey(c.room, c.keySeq)
+    if (!chatTalk) return
+    const k = await chatTalk.callKey(c.room, c.keySeq)
     keys?.set(k.key, k.n)
     keyIndex = Math.max(keyIndex, k.n)
   }
@@ -214,8 +301,9 @@ function lowestHere(): boolean {
 async function rekey(c: Call) {
   try {
     const n = (keyIndex + 1) % 16
-    const notice = await talk.sendCallNotice(c.room, c.startSeq, { notice: 'callkey', n })
-    const k = await talk.callKey(c.room, notice.seq, notice.client)
+    if (!chatTalk) return
+    const notice = await chatTalk.sendCallNotice(c.room, c.startSeq, { notice: 'callkey', n })
+    const k = await chatTalk.callKey(c.room, notice.seq, notice.client)
     keys?.set(k.key, k.n)
     keyIndex = k.n
     keySeq = notice.seq
@@ -227,14 +315,10 @@ async function rekey(c: Call) {
 }
 
 // leaveOnHide tells the server the person left as the page goes (a
-// closed tab, a reload, iOS taking Safari's page away). Not api(): the
-// request must outlive the page (fetch's keepalive).
+// closed tab, a reload, iOS taking Safari's page away).
 function leaveOnHide() {
   const c = live?.call
-  if (!c) return
-  void fetch(`/api/v1/talk/rooms/${c.room}/calls/${c.id}/leave`, {
-    method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'X-CSRF-Token': csrfToken() },
-  }).catch(() => {})
+  if (c) way?.leave(c, true)
 }
 
 // The controls.
@@ -300,9 +384,7 @@ async function end(note: string) {
   setLayer({ inCall: 0 })
   if (room && room.state !== ConnectionState.Disconnected) await room.disconnect().catch(() => {})
   // A call the server ended (its event) needs no word back.
-  if (c && !c.endedAt) {
-    void api<Call>('POST', `/talk/rooms/${c.room}/calls/${c.id}/leave`).then(talk.applyCall, () => {})
-  }
+  if (c && !c.endedAt) way?.leave(c, false)
   if (!live) return
   if (note) {
     set({ phase: 'over', note })
@@ -315,6 +397,7 @@ async function end(note: string) {
 
 function close() {
   live = null
+  way = null
   for (const l of listeners) l()
   setLayer({ live: false })
 }

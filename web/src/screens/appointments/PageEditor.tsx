@@ -9,6 +9,7 @@ import { navigate } from '../../lib/router'
 import { useUsable } from '../../lib/usable'
 import { DictateButton } from '../../ui/dictate/Dictate'
 import { Button, ErrorText, Field, IconButton, Loading, Page, Switch, toast } from '../../ui/ui'
+import { currentBoot } from '../../lib/boot'
 import { allZones } from '../calendar/tz'
 import { aapi, dayName, minutesText, newRules, weekOrder, type Collection, type PageInput, type Rules, type Span } from './aapi'
 
@@ -19,6 +20,7 @@ const steps = [5, 10, 15, 20, 30, 45, 60, 90, 120]
 const reminders = [0, 15, 30, 60, 120, 1440, 2880]
 
 export function PageEditor({ id, zone }: { id: number; zone: string }) {
+  const talkOn = !!currentBoot()?.apps.some((a) => a.id === 'talk')
   const { data, error } = useData(async () => {
     const [pages, calendars] = await Promise.all([aapi.pages(), aapi.calendars()])
     return { page: pages.find((p) => p.id === id) ?? null, calendars }
@@ -91,6 +93,11 @@ export function PageEditor({ id, zone }: { id: number; zone: string }) {
             <Field label="Location" value={rules.location} onChange={(e) => setRules({ location: e.target.value })} maxLength={2000} />
             <Field label="Video link" type="url" value={rules.link} onChange={(e) => setRules({ link: e.target.value })} maxLength={2000} placeholder="https://" />
           </div>
+          {/* Each booking its own Talk meeting, its link in the event and
+              the booker's mail (internal/appointments book.go). */}
+          {talkOn && (
+            <label className="check-row"><Switch checked={!!rules.talkMeeting} onChange={(v) => setRules({ talkMeeting: v })} label="Talk meeting for each booking" /> Talk meeting for each booking</label>
+          )}
           <div className="field">
             <label htmlFor="appt-desc">Description</label>
             <textarea id="appt-desc" ref={desc} className="appt-textarea" value={rules.description} maxLength={5000} rows={3}

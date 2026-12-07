@@ -1,0 +1,220 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"hearth/internal/auth/session"
+	"hearth/internal/pim"
+	"hearth/internal/talk"
+)
+
+// Talk meetings (internal/talk meetings.go): the meeting's page asks by
+// the link's token, signed in or not. A signed-in person comes in as
+// themselves; anyone else types a name and gets a guest's token, sent
+// back in X-Talk-Guest. The event routes (events.go) make and drop an
+// event's meeting through eventMeeting.
+
+// MeetPagePrefix is where a meeting's link points: /meet/<token>.
+const MeetPagePrefix = "/meet/"
+
+type meetPath struct {
+	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
+}
+
+type meetInput struct {
+	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
+	TalkGuestAuth
+}
+
+type meetViewOutput struct{ Body talk.MeetingView }
+
+type meetGuestInput struct {
+	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
+	Body  struct {
+		Name string `json:"name" minLength:"1" maxLength:"400"`
+	}
+}
+
+type meetGuestOutput struct{ Body talk.MeetingGuestSession }
+
+type meetCallInput struct {
+	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
+	TalkGuestAuth
+	Body struct {
+		Video bool `json:"video"`
+	}
+}
+
+type meetLeaveInput struct {
+	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
+	Call  int64  `path:"call"`
+	TalkGuestAuth
+}
+
+type meetUntilInput struct {
+	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
+	Body  struct {
+		Until *time.Time `json:"until,omitempty" doc:"When the link stops working; absent: the event's end and an hour"`
+	}
+}
+
+// meetVisitor is who asks: the signed-in person (by the cookie's full
+// session; the access step checked its CSRF token on a change), else the
+// guest whose token came, else nobody yet (zero).
+func (s *Server) meetVisitor(ctx context.Context, token, guest string) (talk.Visitor, error) {
+	if sess := cookieSession(ctx); sess != nil && sess.State == session.Full {
+		if row, err := s.users.Row(ctx, sess.UserID); err == nil && row != nil && row.DisabledAt == nil {
+			name := row.DisplayName
+			if name == "" {
+				name = row.Username
+			}
+			return talk.Visitor{User: row.ID, Name: name}, nil
+		}
+	}
+	if guest == "" {
+		return talk.Visitor{}, nil
+	}
+	return s.talk.MeetingGuest(ctx, token, guest)
+}
+
+func (s *Server) registerTalkMeetings(need func() error) {
+	tags := []string{"talk"}
+
+	register(s, huma.Operation{OperationID: "talk-meeting", Method: http.MethodGet, Path: "/talk/meet/{token}", Tags: tags,
+		Summary: "A meeting by its link: title, times, whether it ended, the call going on and who is asking"}, Public,
+		func(ctx context.Context, in *meetInput) (*meetViewOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			v, err := s.meetVisitor(ctx, in.Token, in.Guest)
+			if err != nil {
+				// A guest token gone (the meeting ended, or another's):
+				// the page asks for a name again.
+				v = talk.Visitor{}
+			}
+			m, err := s.talk.MeetingFor(ctx, in.Token, v)
+			return &meetViewOutput{Body: m}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-meeting-guest", Method: http.MethodPost, Path: "/talk/meet/{token}/guest", Tags: tags,
+		Summary: "Come into a meeting by its link as a guest, under a name: gives the guest's token"}, Public,
+		func(ctx context.Context, in *meetGuestInput) (*meetGuestOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			g, err := s.talk.MeetingGuestJoin(ctx, in.Token, in.Body.Name)
+			return &meetGuestOutput{Body: g}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-meeting-call", Method: http.MethodPost, Path: "/talk/meet/{token}/call", Tags: tags,
+		Summary: "Join the meeting's call (starting it when nobody is in): LiveKit's address and a token"}, Public,
+		func(ctx context.Context, in *meetCallInput) (*talkJoiningOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			v, err := s.meetVisitor(ctx, in.Token, in.Guest)
+			if err != nil {
+				return nil, err
+			}
+			j, err := s.talk.MeetingCall(ctx, in.Token, v, in.Body.Video)
+			return &talkJoiningOutput{Body: j}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-meeting-leave", Method: http.MethodPost, Path: "/talk/meet/{token}/calls/{call}/leave", Tags: tags,
+		Summary: "Hang up in the meeting's call"}, Public,
+		func(ctx context.Context, in *meetLeaveInput) (*talkCallOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			v, err := s.meetVisitor(ctx, in.Token, in.Guest)
+			if err != nil {
+				return nil, err
+			}
+			if v == (talk.Visitor{}) {
+				return nil, talk.ErrNoVisitor
+			}
+			c, err := s.talk.MeetingLeave(ctx, in.Token, v, in.Call)
+			return &talkCallOutput{Body: c}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-meeting-until", Method: http.MethodPut, Path: "/talk/meet/{token}/until", Tags: tags,
+		Summary: "The organiser sets when the meeting's link stops working (or back to the event's end and an hour)"}, Member,
+		func(ctx context.Context, in *meetUntilInput) (*meetViewOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			p := principal(ctx)
+			if err := s.talk.SetMeetingUntil(ctx, p.User.ID, in.Token, in.Body.Until); err != nil {
+				return nil, err
+			}
+			v, _ := s.meetVisitor(ctx, in.Token, "")
+			m, err := s.talk.MeetingFor(ctx, in.Token, v)
+			return &meetViewOutput{Body: m}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-meeting-end", Method: http.MethodPost, Path: "/talk/meet/{token}/end", Tags: tags,
+		Summary: "The organiser ends the meeting now: the call closes and the room's data is deleted"}, Member,
+		func(ctx context.Context, in *meetPath) (*empty, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			return &empty{}, s.talk.EndMeetingOf(ctx, principal(ctx).User.ID, in.Token)
+		})
+}
+
+// eventMeeting makes or drops an event's Talk meeting before it is saved
+// by the web's event routes; old is the token the stored event has ("" for
+// a new one). "new" makes a meeting (its times are set by the calendar
+// hook once the event is stored, internal/app talkmeetings.go) and puts
+// its link in the event; "" where the event had one takes the link out
+// (the hook ends the meeting); a token other than the stored one is never
+// taken from the client. It gives the token it made, so a failed save can
+// end it again.
+func (s *Server) eventMeeting(ctx context.Context, owner int64, e *pim.Event, old string) (string, error) {
+	switch {
+	case e.TalkMeeting == pim.MeetingNew && old != "":
+		e.TalkMeeting = old
+	case e.TalkMeeting == pim.MeetingNew:
+		if s.talk == nil {
+			return "", errTalkOff
+		}
+		m, err := s.talk.CreateMeeting(ctx, owner, e.Title, time.Now(), nil)
+		if err != nil {
+			return "", err
+		}
+		*e = pim.WithMeetingLink(*e, m.Token, m.Link)
+		return m.Token, nil
+	case e.TalkMeeting == "" && old != "" && s.talk != nil:
+		*e = pim.WithoutMeetingLink(*e, s.talk.MeetingLink(old))
+	default:
+		e.TalkMeeting = old
+	}
+	return "", nil
+}
+
+// unmakeMeeting ends a meeting made for a save that failed, so no meeting
+// is left that no event names.
+func (s *Server) unmakeMeeting(ctx context.Context, owner int64, made string, saved error) {
+	if made == "" || saved == nil {
+		return
+	}
+	if err := s.talk.EndMeetingOf(ctx, owner, made); err != nil {
+		s.log.WarnContext(ctx, "talk: meeting of an event not saved left open", "err", err)
+	}
+}
+
+// storedMeeting is the meeting token of the stored event an update
+// changes. Read only when the update could touch a meeting: it asks for
+// one, names one, or still carries a meeting's link.
+func (s *Server) storedMeeting(ctx context.Context, u pim.User, c pim.Collection, uri string, e pim.Event) (string, error) {
+	if e.TalkMeeting == "" && !strings.Contains(e.Description+e.Location+e.URL, "/meet/") {
+		return "", nil
+	}
+	old, err := s.pim.GetEvent(ctx, u, c, uri, "")
+	return old.TalkMeeting, err
+}

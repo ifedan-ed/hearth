@@ -300,6 +300,18 @@ func (s *Server) bootFor(r *http.Request) Boot {
 		// An end-to-end link's page: its facts, nobody's session.
 		return Boot{Apps: []App{}, ELink: s.ELinkBootFor(r, strings.Trim(token, "/"))}
 	}
+	if token, ok := strings.CutPrefix(r.URL.Path, MeetPagePrefix); ok && s.talk != nil {
+		// A Talk meeting's page (talk_meetings.go): the public pages' own
+		// small app, for everyone with the link, signed in here or not;
+		// a signed-in visitor's CSRF token so they join as themselves.
+		b := Boot{Apps: []App{}, Public: &PublicBoot{Token: strings.Trim(token, "/"), Meeting: true}}
+		if c, err := r.Cookie(s.cookieName); err == nil {
+			if sess, err := s.auth.Sessions().GetBrowser(r.Context(), c.Value); err == nil && sess != nil {
+				b.CSRF = sess.CSRF
+			}
+		}
+		return b
+	}
 	if token, ok := strings.CutPrefix(r.URL.Path, "/s/"); ok && s.shares != nil {
 		// A link's page: the link's data, and a signed-in visitor's CSRF
 		// token so their changing requests (an upload) pass.

@@ -270,7 +270,8 @@ LEFT JOIN LATERAL (
     SELECT u.id, u.username, u.display_name, o.read_seq FROM talk_members o JOIN users u ON u.id = o.user_id
     WHERE r.kind = 'direct' AND o.room_id = r.id AND o.user_id <> m.user_id LIMIT 1
 ) p ON true
-WHERE m.user_id = $1
+-- A meeting is reached by its link only, never listed (meetings.go).
+WHERE m.user_id = $1 AND r.kind <> 'meeting'
 ORDER BY m.favourite DESC, r.last_at DESC, r.id DESC;
 
 -- Key requests the person can answer: members of rooms the person holds

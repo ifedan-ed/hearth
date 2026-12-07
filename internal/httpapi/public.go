@@ -69,6 +69,9 @@ type PublicBoot struct {
 	// Error: why the link does not open (link_not_found, link_used_up).
 	Error string       `json:"error,omitempty"`
 	Share *PublicShare `json:"share,omitempty"`
+	// Meeting: the page is a Talk meeting's (/meet/<token>), Token its
+	// token; the page asks for the rest (talk-meeting).
+	Meeting bool `json:"meeting,omitempty"`
 }
 
 func (s *Server) publicItem(n files.Node) PublicItem {

@@ -7,8 +7,6 @@ import { Track, type Participant, type RemoteTrack, type VideoTrack as LkVideo }
 import { handheld } from '../../../lib/viewport'
 import { Icon, type IconName } from '../../../ui/icons'
 import { Avatar, Dialog } from '../../../ui/ui'
-import { roomOf } from '../store'
-import { setState as setLayer } from './index'
 import * as live from './live'
 import './live.css'
 
@@ -20,8 +18,7 @@ export default function LiveView({ full }: { full: boolean }) {
   const [devicesOpen, setDevicesOpen] = useState(false)
   if (!l) return null
   const room = live.lkRoom()
-  const chat = roomOf(l.room)
-  const title = chat ? (chat.kind === 'direct' ? chat.peer?.displayName || chat.peer?.username || 'Call' : chat.name || 'Call') : 'Call'
+  const title = l.title
   const people: Participant[] = room ? [...room.remoteParticipants.values(), room.localParticipant] : []
   const waiting = l.phase === 'in' && room && room.remoteParticipants.size === 0
   const status = l.phase === 'connecting' ? 'Connecting' : l.phase === 'over' ? l.note || 'Call ended' : waiting ? 'Calling' : ''
@@ -32,7 +29,7 @@ export default function LiveView({ full }: { full: boolean }) {
         <div className="call-mini-bar">
           <span className="call-mini-title">{status || title}</span>
           <Ctl icon={l.mic ? 'micOn' : 'micOff'} label={l.mic ? 'Mute' : 'Unmute'} on={!l.mic} onClick={() => void live.toggleMic()} />
-          <Ctl icon="expand" label="Open the call" onClick={() => setLayer({ full: true })} />
+          <Ctl icon="expand" label="Open the call" onClick={() => live.setFull(true)} />
           <Ctl icon="hangUp" label="Leave" danger onClick={() => void live.hangUp()} />
         </div>
       </div>
@@ -46,7 +43,7 @@ export default function LiveView({ full }: { full: boolean }) {
         {l.encrypted && <span className="call-lock" title="Encrypted end to end" aria-label="Encrypted end to end"><Icon name="lock" size={16} /></span>}
         <span className="call-top-gap" />
         {people.length > 2 && <Ctl icon={l.grid ? 'speakerView' : 'gridView'} label={l.grid ? 'Speaker view' : 'Grid view'} onClick={live.toggleGrid} />}
-        <Ctl icon="shrink" label="Minimise the call" onClick={() => setLayer({ full: false })} />
+        {l.mini && <Ctl icon="shrink" label="Minimise the call" onClick={() => live.setFull(false)} />}
       </header>
       {status && <div className="call-status" role="status">{status}</div>}
       <Stage people={people} grid={l.grid} />

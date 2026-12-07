@@ -29,6 +29,10 @@ function Glyph({ name, size = 20 }: { name: keyof typeof glyphs; size?: number }
   )
 }
 
+// A Talk meeting's page (/meet/<token>, Boot.public.meeting): its own
+// chunk, loaded only for that address.
+const Meeting = lazy(() => import('../meet/Meeting'))
+
 // The editor loads only when a document is opened in Office.
 const LinkEditor = lazy(() => import('../office/LinkEditor'))
 // A Typst document's preview, only when a .typ file is shown: the
@@ -50,6 +54,12 @@ type PublicShare = Schemas['PublicShare']
 type PublicItem = Schemas['PublicItem']
 
 export default function Public({ boot }: { boot: PublicBoot }) {
+  if (boot.meeting) return <Suspense fallback={null}><Meeting token={boot.token} /></Suspense>
+  return <Share boot={boot} />
+}
+
+// Share is a shared file's or folder's link.
+function Share({ boot }: { boot: PublicBoot }) {
   const [share, setShare] = useState<PublicShare | null>(boot.share ?? null)
   const [needsPassword, setNeedsPassword] = useState(!!boot.needsPassword)
   useUsable()

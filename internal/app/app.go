@@ -903,7 +903,11 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	})
 	if cfg.Talk.Enabled {
 		a.Talk = talk.New(talk.Deps{Pool: a.Pool, KV: a.KV, Box: box, Hub: a.Hub, SealedCopyDefault: cfg.Talk.SealedCopyDefault,
-			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Log: a.Log})
+			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log})
+		// Meetings follow their events (talkmeetings.go), and booking
+		// pages make one per booking.
+		a.PIM.AddHook(talkMeetings{t: a.Talk, log: a.Log})
+		a.Appointments.SetMeetings(a.Talk)
 		// A file's chat keeps only those who can read the file.
 		fileaccess.New(a.Pool, a.Talk, a.Files, a.Jobs, a.Log).Register()
 		// Bots reach their addresses through the link fetcher's rules:
@@ -1260,6 +1264,15 @@ func (a *App) registerTalkJobs() {
 		n, err := a.Talk.ReleaseDue(ctx)
 		if n > 0 {
 			a.Log.InfoContext(ctx, "talk: late messages released by the sweep", "messages", n)
+		}
+		return err
+	}})
+	// Meetings whose time is up ended, and ended ones forgotten after
+	// their days, each minute (meetings.go). Timed, unlaned: a few rows.
+	a.Jobs.Register(jobs.Kind{Name: talk.MeetingEndKind, Every: time.Minute, Timeout: time.Minute, Handler: func(ctx context.Context, _ json.RawMessage) error {
+		n, err := a.Talk.EndDueMeetings(ctx)
+		if n > 0 {
+			a.Log.InfoContext(ctx, "talk: meetings ended at their time", "meetings", n)
 		}
 		return err
 	}})

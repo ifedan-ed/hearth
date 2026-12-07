@@ -2414,6 +2414,23 @@ export interface paths {
         patch: operations["admin-user-update"];
         trace?: never;
     };
+    "/admin/users/{id}/clear-signin-waits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lift someone's sign-in waits after wrong passwords or codes (audited); their password, sessions and app passwords stay */
+        post: operations["admin-user-clear-signin-waits"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users/{id}/password": {
         parameters: {
             query?: never;
@@ -2442,23 +2459,6 @@ export interface paths {
         put?: never;
         /** Mail someone the link to set their password */
         post: operations["admin-user-password-link"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/users/{id}/clear-signin-waits": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Lift someone's sign-in waits after wrong passwords or codes (audited); their password, sessions and app passwords stay */
-        post: operations["admin-user-clear-signin-waits"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6125,6 +6125,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/immich/assets/{asset}/favourite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or clear a photo's favourite in Immich */
+        put: operations["immich-favourite"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/immich/assets/{asset}/original": {
         parameters: {
             query?: never;
@@ -6238,6 +6255,23 @@ export interface paths {
         put?: never;
         /** Send a picture or video from Files to Immich, as a new asset */
         post: operations["immich-send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/immich/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move photos to Immich's trash (restorable there) */
+        post: operations["immich-trash"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7900,7 +7934,7 @@ export interface paths {
         };
         /**
          * One of the person's app passwords, as Settings shows it
-         * @description 404 not_found when it is gone (revoked on the web, say). Only the native app's own session (Bearer, signed in with X-Hearth-Client: app); a browser or an app password gets 403 app_only.
+         * @description 404 not_found when it is gone (revoked on the web, say). lastRefusal: the last refusal of this password in the last day (reason not_here: sent for a mailbox or a use it does not open, such as a mailbox moved to someone else; disabled: the account is disabled), for the Contacts and Calendar screen to say why a profile does not sign in. Only the native app's own session (Bearer, signed in with X-Hearth-Client: app); a browser or an app password gets 403 app_only.
          */
         get: operations["native-dav-account"];
         put?: never;
@@ -13950,6 +13984,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/meet/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A meeting by its link: title, times, whether it ended, the call going on and who is asking */
+        get: operations["talk-meeting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/call": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join the meeting's call (starting it when nobody is in): LiveKit's address and a token */
+        post: operations["talk-meeting-call"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/calls/{call}/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hang up in the meeting's call */
+        post: operations["talk-meeting-leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The organiser ends the meeting now: the call closes and the room's data is deleted */
+        post: operations["talk-meeting-end"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/guest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Come into a meeting by its link as a guest, under a name: gives the guest's token */
+        post: operations["talk-meeting-guest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/until": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** The organiser sets when the meeting's link stops working (or back to the event's end and an hour) */
+        put: operations["talk-meeting-until"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/open": {
         parameters: {
             query?: never;
@@ -15854,6 +15990,7 @@ export interface components {
             reminder: number;
             /** Format: int64 */
             step: number;
+            talkMeeting?: boolean;
             weekly: components["schemas"]["ApptSpan"][][];
             zone: string;
         };
@@ -17821,6 +17958,7 @@ export interface components {
             start: string;
             /** @enum {string} */
             status?: "CONFIRMED" | "TENTATIVE" | "CANCELLED" | "";
+            talkMeeting?: string;
             timeZone?: string;
             title: string;
             uid?: string;
@@ -18690,6 +18828,9 @@ export interface components {
             key: string;
             url: string;
         };
+        ImmichFavouriteInputBody: {
+            favourite: boolean;
+        };
         ImmichFileInputBody: {
             /** Format: int64 */
             file: number;
@@ -18728,6 +18869,9 @@ export interface components {
             send: boolean;
             trash: boolean;
             url: string;
+        };
+        ImmichTrashInputBody: {
+            assets: string[];
         };
         ImportColumn: {
             /** Format: int64 */
@@ -19902,6 +20046,19 @@ export interface components {
         };
         MarksOutputBody: {
             marks: components["schemas"]["SignatureMark"][];
+        };
+        MeetCallInputBody: {
+            video: boolean;
+        };
+        MeetGuestInputBody: {
+            name: string;
+        };
+        MeetUntilInputBody: {
+            /**
+             * Format: date-time
+             * @description When the link stops working; absent: the event's end and an hour
+             */
+            until?: string;
         };
         MemberInfo: {
             displayName: string;
@@ -21786,6 +21943,7 @@ export interface components {
         };
         PublicBoot: {
             error?: string;
+            meeting?: boolean;
             needsPassword?: boolean;
             share?: components["schemas"]["PublicShare"];
             token: string;
@@ -24693,6 +24851,26 @@ export interface components {
             gifs: boolean;
             giphyKey?: string;
             packs: components["schemas"]["TalkPack"][];
+        };
+        TalkMeetingGuestSession: {
+            name: string;
+            token: string;
+        };
+        TalkMeetingView: {
+            call?: components["schemas"]["TalkCall"];
+            calls: boolean;
+            ended: boolean;
+            /** Format: date-time */
+            endsAt?: string;
+            me: string;
+            organiser: string;
+            organising: boolean;
+            /** Format: date-time */
+            startsAt: string;
+            title: string;
+            /** Format: date-time */
+            until?: string;
+            untilSet: boolean;
         };
         TalkMember: {
             displayName: string;
@@ -31329,6 +31507,35 @@ export interface operations {
             };
         };
     };
+    "admin-user-clear-signin-waits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "admin-user-password": {
         parameters: {
             query?: never;
@@ -31363,35 +31570,6 @@ export interface operations {
         };
     };
     "admin-user-password-link": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "admin-user-clear-signin-waits": {
         parameters: {
             query?: never;
             header?: never;
@@ -39751,6 +39929,39 @@ export interface operations {
             };
         };
     };
+    "immich-favourite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImmichFavouriteInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "immich-original": {
         parameters: {
             query?: never;
@@ -39962,6 +40173,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ImmichSentOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "immich-trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImmichTrashInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -57883,6 +58125,212 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TalkMedia"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkMeetingView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-call": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetCallInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkJoining"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-leave": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The guest's token, from joining */
+                "X-Talk-Guest"?: string;
+            };
+            path: {
+                token: string;
+                call: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkCall"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-guest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetGuestInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkMeetingGuestSession"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-until": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetUntilInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkMeetingView"];
                 };
             };
             /** @description Error */

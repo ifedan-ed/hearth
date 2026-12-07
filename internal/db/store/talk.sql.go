@@ -1714,7 +1714,7 @@ LEFT JOIN LATERAL (
     SELECT u.id, u.username, u.display_name, o.read_seq FROM talk_members o JOIN users u ON u.id = o.user_id
     WHERE r.kind = 'direct' AND o.room_id = r.id AND o.user_id <> m.user_id LIMIT 1
 ) p ON true
-WHERE m.user_id = $1
+WHERE m.user_id = $1 AND r.kind <> 'meeting'
 ORDER BY m.favourite DESC, r.last_at DESC, r.id DESC
 `
 
@@ -1758,6 +1758,7 @@ type TalkRoomListRow struct {
 // deleted one left out, so its words do not stay as the room's line), the
 // other person of a direct room and whether the person still lacks its
 // keys: one statement for the whole list.
+// A meeting is reached by its link only, never listed (meetings.go).
 func (q *Queries) TalkRoomList(ctx context.Context, userID int64) ([]TalkRoomListRow, error) {
 	rows, err := q.db.Query(ctx, talkRoomList, userID)
 	if err != nil {

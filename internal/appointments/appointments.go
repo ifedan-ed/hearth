@@ -40,6 +40,7 @@ import (
 	"hearth/internal/jobs"
 	"hearth/internal/mail"
 	"hearth/internal/pim"
+	"hearth/internal/talk"
 )
 
 // Mailer sends mail (internal/mail; nil or disabled: mail off).
@@ -83,6 +84,14 @@ type Deps struct {
 	Now func() time.Time
 }
 
+// Meetings makes Talk meetings for bookings (internal/talk meetings.go);
+// nil when Talk is off.
+type Meetings interface {
+	CreateMeeting(ctx context.Context, owner int64, title string, start time.Time, end *time.Time) (talk.Meeting, error)
+	EndMeetingOf(ctx context.Context, owner int64, token string) error
+	MeetingLink(token string) string
+}
+
 // Service is the Appointments app.
 type Service struct {
 	pool   *pgxpool.Pool
@@ -97,7 +106,13 @@ type Service struct {
 	// linkKey signs the bookers' links, derived from the master key.
 	linkKey []byte
 	now     func() time.Time
+	// meetings: Talk's, set once at start when Talk is on (SetMeetings).
+	meetings Meetings
 }
+
+// SetMeetings gives the Service Talk's meetings, for pages that make one
+// per booking. Called once at start, before any request.
+func (s *Service) SetMeetings(m Meetings) { s.meetings = m }
 
 // New makes the Service and hooks it into the calendar store. Call
 // Register to give the scheduler its kinds.

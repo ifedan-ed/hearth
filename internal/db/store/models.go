@@ -98,6 +98,7 @@ type ApptBooking struct {
 	EventUri    string
 	CreatedAt   time.Time
 	CancelledAt *time.Time
+	Meeting     *string
 }
 
 type ApptPage struct {
@@ -2578,6 +2579,20 @@ type TalkMedium struct {
 	RoomID int64
 	Seq    int64
 	Kind   string
+}
+
+type TalkMeeting struct {
+	ID        int64
+	Token     string
+	RoomID    *int64
+	OwnerID   int64
+	Title     string
+	StartsAt  time.Time
+	EndsAt    *time.Time
+	UntilAt   *time.Time
+	ExpiresAt *time.Time
+	EndedAt   *time.Time
+	CreatedAt time.Time
 }
 
 type TalkMember struct {

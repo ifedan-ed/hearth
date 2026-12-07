@@ -378,7 +378,7 @@ How it fits together ([architecture](docs/architecture.md)):
   attendees with their busy times and suggested free times; invitations
   answered; drag to move and resize; calendars shared with people, groups
   and teams, published, subscribed to by web address, imported and
-  exported as .ics. See "Calendar" below.
+  exported as .ics; Talk meetings in events. See "Calendar" below.
 - Appointments: booking pages people book without an account, and date
   polls where people say which times suit them. See "Appointments" below.
 - Mail: several mailboxes on any server (JMAP, or IMAP and SMTP such as
@@ -954,6 +954,19 @@ not been reviewed by an outside party yet.
   chat stays Encrypted there whatever the server says later.
 - Only a message's writer edits or deletes it. A guest's account can be
   in a group but does not rename it or change its picture.
+- Meetings for events and bookings, as Teams' meetings: an event's "Add
+  Talk meeting" switch, or a booking page's "Talk meeting for each
+  booking", makes a meeting whose link (/meet/<token>) goes into the
+  event and the invitations. Meetings are not in anyone's chat list; the
+  link is the way in. People signed in here join as themselves, anyone
+  else types a name and joins as a guest. The link works from the moment
+  it is made (no lobby) until an hour after the event ends, or a time
+  the organiser sets; moving the event moves it, and cancelling or
+  deleting the event ends it. When it ends, its call closes and
+  everything in it is deleted; only its title and times are kept for 30
+  days so the link says "This meeting has ended". A meeting's call is not
+  encrypted against the server (media is encrypted between each browser
+  and Hearth's LiveKit).
 - Nothing to manage: signing in on a new device opens every earlier
   message, with no key, recovery phrase or device check. By default Hearth
   keeps a sealed copy of each person's key (TALK_SEALED_COPY_DEFAULT), so
@@ -2900,6 +2913,15 @@ internal/pim through these operations (internal/httpapi/events.go):
 | POST /pim/free-busy, GET /pim/attendees?q= | busy times of people here; people and contacts to invite |
 | GET, PUT /me/timezone | the time zone the calendar shows (Settings, Time zone) |
 
+An event saved with `talkMeeting: "new"` gets a Talk meeting: the event
+comes back with its token in `talkMeeting` (stored as the
+X-HEARTH-TALK-MEETING property) and the link in its location, address
+and description. Saving it with `talkMeeting: ""` takes the link out and
+ends the meeting. Moving, cancelling or deleting the event, from the web
+or a calendar app, moves or ends the meeting (internal/app
+talkmeetings.go). The meeting's page is /meet/<token>; its operations
+are under /talk/meet/{token} (internal/httpapi/talk_meetings.go).
+
 Keyboard: t today, d day, w week, m month, a (or l) agenda, the arrows
 (or j, k, n, p) for the next and previous, c a new event. On a touch
 screen press and hold an event to drag it. A person card's "Schedule a
@@ -2917,8 +2939,10 @@ Booking pages and date polls, as Microsoft Bookings and Calendly
 (internal/appointments, web/src/screens/appointments).
 
 - Booking pages: a name, an address (/p/book/<address>), one or more
-  lengths, a place and a video meeting link (an outside service; Hearth
-  starts no calls), questions to ask. Free times come from your free time
+  lengths, a place, a video meeting link to an outside service, or a Talk
+  meeting made for each booking (its link in the event, both mails and
+  the booking's page; it moves and ends with the booking), questions to
+  ask. Free times come from your free time
   in the calendars you choose, inside weekly hours and dates with their own
   hours, with buffers before and after, a minimum notice, a most per day,
   how many days ahead and how far apart start times are.

@@ -80,7 +80,7 @@ func (q *Queries) ApptBookedBetween(ctx context.Context, arg ApptBookedBetweenPa
 }
 
 const apptBookingByID = `-- name: ApptBookingByID :one
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at FROM appt_bookings WHERE id = $1
+SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting FROM appt_bookings WHERE id = $1
 `
 
 func (q *Queries) ApptBookingByID(ctx context.Context, id int64) (ApptBooking, error) {
@@ -104,12 +104,13 @@ func (q *Queries) ApptBookingByID(ctx context.Context, id int64) (ApptBooking, e
 		&i.EventUri,
 		&i.CreatedAt,
 		&i.CancelledAt,
+		&i.Meeting,
 	)
 	return i, err
 }
 
 const apptBookingByToken = `-- name: ApptBookingByToken :one
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at FROM appt_bookings WHERE token_hash = $1
+SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting FROM appt_bookings WHERE token_hash = $1
 `
 
 func (q *Queries) ApptBookingByToken(ctx context.Context, tokenHash []byte) (ApptBooking, error) {
@@ -133,12 +134,13 @@ func (q *Queries) ApptBookingByToken(ctx context.Context, tokenHash []byte) (App
 		&i.EventUri,
 		&i.CreatedAt,
 		&i.CancelledAt,
+		&i.Meeting,
 	)
 	return i, err
 }
 
 const apptBookingByUID = `-- name: ApptBookingByUID :one
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at FROM appt_bookings WHERE event_uid = $1
+SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting FROM appt_bookings WHERE event_uid = $1
 `
 
 func (q *Queries) ApptBookingByUID(ctx context.Context, eventUid string) (ApptBooking, error) {
@@ -162,12 +164,13 @@ func (q *Queries) ApptBookingByUID(ctx context.Context, eventUid string) (ApptBo
 		&i.EventUri,
 		&i.CreatedAt,
 		&i.CancelledAt,
+		&i.Meeting,
 	)
 	return i, err
 }
 
 const apptBookings = `-- name: ApptBookings :many
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at FROM appt_bookings
+SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting FROM appt_bookings
 WHERE owner_id = $1 AND status = 'booked' AND ends_at > $2::timestamptz
 ORDER BY starts_at LIMIT 500
 `
@@ -205,6 +208,7 @@ func (q *Queries) ApptBookings(ctx context.Context, arg ApptBookingsParams) ([]A
 			&i.EventUri,
 			&i.CreatedAt,
 			&i.CancelledAt,
+			&i.Meeting,
 		); err != nil {
 			return nil, err
 		}
@@ -217,7 +221,7 @@ func (q *Queries) ApptBookings(ctx context.Context, arg ApptBookingsParams) ([]A
 }
 
 const apptCancelBooking = `-- name: ApptCancelBooking :one
-UPDATE appt_bookings SET status = 'cancelled', cancelled_at = now() WHERE id = $1 AND status = 'booked' RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at
+UPDATE appt_bookings SET status = 'cancelled', cancelled_at = now() WHERE id = $1 AND status = 'booked' RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting
 `
 
 func (q *Queries) ApptCancelBooking(ctx context.Context, id int64) (ApptBooking, error) {
@@ -241,6 +245,7 @@ func (q *Queries) ApptCancelBooking(ctx context.Context, id int64) (ApptBooking,
 		&i.EventUri,
 		&i.CreatedAt,
 		&i.CancelledAt,
+		&i.Meeting,
 	)
 	return i, err
 }
@@ -279,7 +284,7 @@ func (q *Queries) ApptClosePoll(ctx context.Context, arg ApptClosePollParams) (A
 
 const apptCreateBooking = `-- name: ApptCreateBooking :one
 INSERT INTO appt_bookings (page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, token_hash, event_uid, calendar_id, event_uri)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting
 `
 
 type ApptCreateBookingParams struct {
@@ -333,6 +338,7 @@ func (q *Queries) ApptCreateBooking(ctx context.Context, arg ApptCreateBookingPa
 		&i.EventUri,
 		&i.CreatedAt,
 		&i.CancelledAt,
+		&i.Meeting,
 	)
 	return i, err
 }
@@ -534,7 +540,7 @@ func (q *Queries) ApptLockOwner(ctx context.Context, ownerID int64) error {
 }
 
 const apptMoveBooking = `-- name: ApptMoveBooking :one
-UPDATE appt_bookings SET starts_at = $2, ends_at = $3 WHERE id = $1 RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at
+UPDATE appt_bookings SET starts_at = $2, ends_at = $3 WHERE id = $1 RETURNING id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting
 `
 
 type ApptMoveBookingParams struct {
@@ -564,12 +570,13 @@ func (q *Queries) ApptMoveBooking(ctx context.Context, arg ApptMoveBookingParams
 		&i.EventUri,
 		&i.CreatedAt,
 		&i.CancelledAt,
+		&i.Meeting,
 	)
 	return i, err
 }
 
 const apptOwnBooking = `-- name: ApptOwnBooking :one
-SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at FROM appt_bookings WHERE id = $1 AND owner_id = $2
+SELECT id, page_id, owner_id, title, starts_at, ends_at, name, email, zone, answers, status, token_hash, event_uid, calendar_id, event_uri, created_at, cancelled_at, meeting FROM appt_bookings WHERE id = $1 AND owner_id = $2
 `
 
 type ApptOwnBookingParams struct {
@@ -598,6 +605,7 @@ func (q *Queries) ApptOwnBooking(ctx context.Context, arg ApptOwnBookingParams) 
 		&i.EventUri,
 		&i.CreatedAt,
 		&i.CancelledAt,
+		&i.Meeting,
 	)
 	return i, err
 }
@@ -910,6 +918,21 @@ func (q *Queries) ApptPolls(ctx context.Context, ownerID int64) ([]ApptPollsRow,
 		return nil, err
 	}
 	return items, nil
+}
+
+const apptSetBookingMeeting = `-- name: ApptSetBookingMeeting :exec
+UPDATE appt_bookings SET meeting = $2 WHERE id = $1
+`
+
+type ApptSetBookingMeetingParams struct {
+	ID      int64
+	Meeting *string
+}
+
+// A booking's Talk meeting, once made (after its row is committed).
+func (q *Queries) ApptSetBookingMeeting(ctx context.Context, arg ApptSetBookingMeetingParams) error {
+	_, err := q.db.Exec(ctx, apptSetBookingMeeting, arg.ID, arg.Meeting)
+	return err
 }
 
 const apptUpdatePage = `-- name: ApptUpdatePage :one

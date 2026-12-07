@@ -179,6 +179,27 @@ saying who did not get it.
 Rooms and other resources set up in your organisation answer by
 themselves: they accept when they are free and decline a clash.
 
+## Adding a Talk meeting to an event
+
+A Talk meeting gives an event its own video call, with a link that goes
+out with the invitations.
+
+1. In the event editor, turn on Add Talk meeting.
+2. Select Save.
+
+The link is added to the event's Location and Description, so everyone
+invited gets it, with or without a Hearth account. Open the event again
+and select Join to go to the meeting. See
+[Joining a meeting](talk.md#joining-a-meeting).
+
+The meeting follows the event. When you move the event, the meeting
+moves too. When you cancel or delete the event, or turn off Add Talk
+meeting and save, the meeting ends.
+
+> Note: A meeting's link works from the moment you save until an hour
+> after the event ends. You can choose another time on the meeting's
+> page.
+
 ## Answering an invitation
 
 Invitations that wait for your answer are listed under Invitations at
@@ -206,8 +227,9 @@ or Microsoft Bookings.
 1. In Appointments, under Booking pages, select New page.
 2. Give it a Name. The Address is made from the name; change it if you
    like.
-3. Choose the Lengths people may book, a Location and, for online
-   meetings, a Video link to your meeting service.
+3. Choose the Lengths people may book and a Location. For online
+   meetings, turn on Talk meeting for each booking, or give a Video link
+   to another meeting service.
 4. Under Calendars, choose which calendars count as busy (Busy from) and
    where new bookings go (Bookings go to).
 5. Set your Weekly hours, and under Dates any days with other hours.
@@ -220,6 +242,11 @@ or Microsoft Bookings.
 The page shows times in the visitor's own time zone. Visitors get a
 confirmation email with the event attached and links to change the time
 or cancel, and a reminder before the meeting.
+
+With Talk meeting for each booking turned on, every booking gets its own
+meeting. Its link is in the event in your calendar, in the confirmation
+email and on the booking's page. When the booking moves, the meeting
+moves with it; when the booking is cancelled, the meeting ends.
 
 ### Managing bookings
 

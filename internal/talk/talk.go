@@ -66,6 +66,9 @@ type Deps struct {
 	// Asker is the Copilot answering in Standard rooms (standard.go); nil:
 	// no Copilot on this server.
 	Asker Asker
+	// Origin is the server's public address (https://hearth.example.org),
+	// for meetings' links (meetings.go).
+	Origin string
 	// Jobs runs what is due later: messages sent later (scheduled.go) and
 	// the word to a thread's people (threads.go).
 	Jobs Jobs

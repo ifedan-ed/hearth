@@ -88,8 +88,8 @@ func (l *LiveKit) sign(c lkClaims, life time.Duration) (string, error) {
 
 // JoinToken lets one person into one call's LiveKit room: publish their
 // microphone, camera and screen, hear and see the others, and set their
-// own attributes (a raised hand). The identity is the user's id, which is
-// how webhooks name them back.
+// own attributes (a raised hand). The identity is the user's id (a
+// meeting's guest's id negated), which is how webhooks name them back.
 func (l *LiveKit) JoinToken(call, user int64, name string) (string, error) {
 	yes := true
 	return l.sign(lkClaims{RegisteredClaims: jwt.RegisteredClaims{Subject: strconv.FormatInt(user, 10)}, Name: name,

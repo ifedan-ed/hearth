@@ -174,6 +174,7 @@ func (s *Server) registerTalk() {
 	s.registerTalkCalls(need)
 	s.registerTalkThreads(need)
 	s.registerTalkStandard(need)
+	s.registerTalkMeetings(need)
 	s.registerTalkBots()
 
 	register(s, huma.Operation{OperationID: "talk-rooms", Method: http.MethodGet, Path: "/talk/rooms", Tags: tags,
