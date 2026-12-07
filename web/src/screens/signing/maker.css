@@ -1,0 +1,45 @@
+/* Making a signature or initials (Maker.tsx): the Draw, Type and Upload
+   switch (the shared .segmented, ui/shared.css), the pad drawn on, the
+   typed faces and the uploaded picture. Loaded with Maker itself, so it
+   looks the same in a dialog in the PDF workspace, in My signatures and
+   on the signer's page. Hearth's tokens only (styles.css). */
+
+.sign-maker > .segmented { align-self: flex-start; }
+
+/* The pad: a sheet of paper with the dialog's field edge, wide enough to
+   sign across and tall enough for a finger. */
+.sign-pad {
+  display: block; width: 100%; height: 160px; box-sizing: border-box;
+  border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--paper);
+  touch-action: none; cursor: crosshair;
+}
+.sign-pad:hover { border-color: var(--border-max); }
+
+.sign-faces { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.sign-face {
+  font-size: var(--font-size-800); padding: 6px 12px; border: 1px solid var(--border-dark); border-radius: var(--radius);
+  background: var(--paper); color: #1b2a5c; /* raw: a signature's ink */
+  cursor: pointer; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.sign-face.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
+/* Upload: the app's own drop box over the hidden file input, then the
+   picture with its background taken out. */
+.sign-drop {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 160px;
+  border: 1px dashed var(--border-max); border-radius: var(--radius); background: var(--surface-2); color: var(--muted);
+  font: inherit; font-size: var(--font-size-300); cursor: pointer;
+}
+.sign-drop:hover { color: var(--text); border-color: var(--accent); }
+.sign-preview {
+  max-width: 100%; max-height: 120px; object-fit: contain; align-self: flex-start;
+  padding: 6px; border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--paper);
+}
+
+/* On a phone: the switch across the width, its parts equal; the pad
+   taller for a finger. */
+@media (max-width: 720px) {
+  .sign-maker > .segmented { align-self: stretch; flex-wrap: nowrap; }
+  .sign-maker > .segmented button { flex: 1; }
+  .sign-pad, .sign-drop { height: 200px; min-height: 200px; }
+}
