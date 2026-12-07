@@ -1,7 +1,8 @@
 # Sign-in
 
 People sign in to Hearth with a Hearth account, through your
-organisation's identity provider, or both. A Hearth account is a username
+organisation's identity provider, with their computer's Kerberos sign-in,
+or any of these. A Hearth account is a username
 or email address and a password, with two-factor sign-in and passkeys.
 
 This page covers:
@@ -12,10 +13,13 @@ This page covers:
 - the look of the sign-in page;
 - connecting an identity provider: OpenID Connect, Microsoft Entra ID or
   SAML 2.0;
+- Kerberos sign-in for computers joined to Active Directory, FreeIPA or
+  an MIT realm;
 - provisioning accounts from your directory with SCIM.
 
-> Note: Hearth is only ever the client of a provider. It does not act as
-> an OpenID Connect or SAML provider for other systems.
+> Note: Hearth is only ever the client of a provider, and only ever a
+> Kerberos service. It does not act as an OpenID Connect, SAML or
+> Kerberos provider for other systems.
 
 ## Signing in with Hearth accounts
 
@@ -368,6 +372,181 @@ The phone app signs in through the system's browser sheet and comes back
 to the app. Nothing extra is needed at the provider beyond the Redirect
 URI above.
 
+## Signing in with Kerberos
+
+On a computer joined to your Active Directory domain, FreeIPA domain or
+MIT Kerberos realm, people are already signed in to the realm. With
+Kerberos sign-in on, the browser proves that to Hearth (HTTP Negotiate,
+also called SPNEGO), and the person is signed in without typing a
+password. Windows, macOS and Linux all work, with Chrome, Edge, Firefox
+and Safari.
+
+What you need:
+
+- a service principal for Hearth, `HTTP/<the address people open>@<REALM>`,
+  for example `HTTP/hearth.example.org@CORP.EXAMPLE.ORG`. The host is the
+  name in the browser's address bar, not the server's own name;
+- its keytab, a file with the principal's keys, made as below;
+- browsers that are allowed to use Kerberos with Hearth's address (see
+  Setting up browsers);
+- the computers' clocks within five minutes of the server's.
+
+### Making the keytab
+
+Active Directory. Make a user account for the service (for example
+`svc-hearth`) with a long random password that never expires. On a domain
+controller, as a domain admin:
+
+```
+setspn -S HTTP/hearth.example.org CORP\svc-hearth
+ktpass /out hearth.keytab /princ HTTP/hearth.example.org@CORP.EXAMPLE.ORG ^
+  /mapuser CORP\svc-hearth /crypto AES256-SHA1 /ptype KRB5_NT_PRINCIPAL ^
+  /pass * /mapop set
+```
+
+Then, in the account's properties, tick "This account supports Kerberos
+AES 256 bit encryption". `setspn -S` refuses a principal that another
+account already has: each `HTTP/` name may belong to one account only.
+
+FreeIPA. As an IPA admin:
+
+```
+ipa service-add HTTP/hearth.example.org
+ipa-getkeytab -s ipa.example.org -p HTTP/hearth.example.org -k hearth.keytab
+```
+
+MIT Kerberos. On the KDC:
+
+```
+kadmin.local -q "addprinc -randkey HTTP/hearth.example.org"
+kadmin.local -q "ktadd -k hearth.keytab HTTP/hearth.example.org"
+```
+
+> Warning: The keytab is the service's password. Copy it to your own
+> computer over a safe channel, upload it, then delete every other copy.
+> Running `ktpass`, `ipa-getkeytab` or `ktadd` again makes new keys and
+> the uploaded keytab stops working: upload the new one.
+
+### Turning on Kerberos sign-in
+
+1. Go to Administration > Sign-in. Under Kerberos, fill in the Realm (as
+   it is written in tickets, usually upper case: `CORP.EXAMPLE.ORG`) and
+   the Service principal.
+2. Under Keytab, select Choose file and pick the keytab.
+3. Turn on Kerberos sign-in and select Save.
+
+Hearth checks the keytab when you save: it must be a keytab and hold a
+key of the service principal. After saving, the section lists the
+keytab's keys (principal, key version and encryption type, never the
+keys themselves) and shows Keytab loads. The keytab is stored sealed with
+the server's master key, as every other secret.
+
+The sign-in page then shows Sign in with Kerberos. With Try it when the
+sign-in page opens on, the page tries Kerberos by itself as it opens, so
+people on joined computers land straight in Hearth; it does not try
+again in a tab where someone has just signed out.
+
+### Choosing how a principal finds its account
+
+The principal `alice@CORP.EXAMPLE.ORG` is matched to an account by
+Account:
+
+- Username: the account named `alice` (any case).
+- Email address before the @: the one member whose address starts with
+  `alice@`. If two members' addresses share that part, the sign-in is
+  refused.
+
+Only users of the realm you entered sign in, and only plain user
+principals: `alice/admin@CORP.EXAMPLE.ORG` and users of trusted realms
+are refused. Guests never sign in with Kerberos.
+
+No account decides what happens to a principal without an account:
+Refuse (the default), or Make an account when creating accounts is Open.
+The account is named as the principal, has no password and is a plain
+member; it is made only while Creating accounts (under Accounts) is
+Open, and only with the Username mapping.
+
+### Kerberos and two-factor sign-in
+
+A Kerberos ticket counts as the password, not as a second factor. A
+person with an authenticator app or a passkey is still asked for it after
+Kerberos, and a two-factor security policy still applies.
+
+If your realm signs in with smart cards or Windows Hello for Business,
+turn on Counts as two-factor: the ticket then counts as both factors, no
+second step is asked, and two-factor policies are met.
+
+Kerberos follows the same rules as every other way in: the sign-in is in
+the audit log, session limits apply, a disabled account is refused, and a
+policy that makes your identity provider the only way in refuses
+Kerberos too. Tokens that fail the keytab's check count against the
+network as wrong tries; a computer that simply has no ticket does not.
+
+An account made by Kerberos has no password. Before security changes it
+confirms with a fresh ticket (Confirm with Kerberos).
+
+### Setting up browsers
+
+Browsers send a ticket only to addresses they are told to trust.
+
+- Chrome and Edge on Windows: add Hearth's address to the Local intranet
+  zone (Internet Options > Security > Local intranet > Sites), usually by
+  Group Policy (Site to Zone Assignment List, value `1`).
+- Chrome and Edge everywhere (and on macOS and Linux, where there is no
+  intranet zone): set the policy `AuthServerAllowlist` to Hearth's host,
+  for example `hearth.example.org` or `*.example.org`. On Windows by
+  Group Policy, on macOS with a configuration profile, on Linux in
+  `/etc/opt/chrome/policies/managed/` (Chrome) or
+  `/etc/opt/edge/policies/managed/` (Edge):
+
+  ```json
+  { "AuthServerAllowlist": "hearth.example.org" }
+  ```
+
+- Firefox: set `network.negotiate-auth.trusted-uris` to
+  `https://hearth.example.org` (in `about:config`, or for everyone with
+  the `Authentication` policy in `policies.json`).
+- Safari on macOS: nothing to set; it uses the Mac's Kerberos ticket for
+  any site that asks. The Mac must be joined to the domain or have a
+  ticket (`kinit`).
+
+On Linux, the person needs a ticket: computers joined with SSSD (FreeIPA,
+or Active Directory with `realm join`) get one at sign-in; others run
+`kinit alice@CORP.EXAMPLE.ORG`.
+
+### Behind a reverse proxy
+
+The browser sends its ticket in the `Authorization` header after Hearth
+answers `401` with `WWW-Authenticate: Negotiate`. The proxy must pass
+both through unchanged and must not ask for authentication itself.
+Caddy, Traefik and nginx do this as configured in
+[Installing Hearth](install.md#configuring-the-reverse-proxy). Use the
+same host name in the service principal as in the address people open:
+the browser asks for a ticket for that name.
+
+### When Kerberos sign-in does not work
+
+What the sign-in page says, and what to do:
+
+- This computer did not sign in with Kerberos: the browser sent no
+  ticket. Check the browser's settings above, that the person is signed
+  in to the realm (`klist` on macOS and Linux, `klist` in a Windows
+  command prompt), and that the address is the one in the service
+  principal.
+- This computer has no Kerberos ticket for this site: Windows offered
+  NTLM instead. The service principal is not registered for this name
+  (`setspn -Q HTTP/hearth.example.org`), or the address is not trusted.
+- This computer's clock is more than 5 minutes off: set the computer's
+  or the server's time (both should follow NTP).
+- Kerberos sign-in is not set up correctly: the ticket is for a key the
+  keytab does not have, usually because the keys were made again. Upload
+  a new keytab. The server's log says "a ticket for a key the keytab does
+  not hold".
+- This computer's sign-in is not one of this organisation's: the user is
+  of another realm, or is not a plain user principal.
+- There is no account for this computer's sign-in: see Choosing how a
+  principal finds its account.
+
 ## Provisioning accounts with SCIM
 
 Your directory (Entra ID, Okta and others) can create, change, switch off
@@ -406,6 +585,5 @@ audit log as made by "directory (SCIM)".
 
 ## Features not available yet
 
-- Sign-in through LDAP or Active Directory directly.
 - Emailed sign-in links, account recovery by mail, and mail about
   sign-ins from new devices for Hearth's own accounts.

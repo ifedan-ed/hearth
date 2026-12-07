@@ -105,10 +105,19 @@ How it fits together ([architecture](docs/architecture.md)):
   signed assertions required, encrypted assertions read (or required),
   sign-ins started at Hearth or (if allowed) at the provider, and single
   logout both ways. The same account rules as OpenID Connect.
-- Planned, not built: sign-in through a provider interface, and emailed
-  codes, magic links, recovery and new-device mail on Hearth's own
-  sign-in ([the plan](docs/identity.md)); then Kerberos sign-in (SPNEGO)
-  for browsers on domain-joined computers. LDAP is not supported.
+- Kerberos sign-in: browsers on computers joined to Active Directory,
+  FreeIPA or an MIT realm sign in without a password (HTTP Negotiate,
+  checked with the realm's keytab; mutual authentication). Administration,
+  Sign-in: the realm, the service principal, the keytab (stored sealed;
+  its keys listed), a principal matched to an account by username or by
+  the address before the @, accounts made at the first sign-in when
+  creating accounts is open, a button on the sign-in page or a try as it
+  opens. A ticket counts as the password (the account's second step
+  still applies) unless the admins count it as both factors. Off by
+  default ([admin manual](docs/manual/admin/signin.md#signing-in-with-kerberos)).
+- Planned, not built: sign-in through a provider interface, and magic
+  links and new-device mail on Hearth's own sign-in
+  ([the plan](docs/identity.md)). LDAP is not supported.
 - Help in the account menu: the user guide and, for admins, the
   administration guide (docs/manual), with search across the pages a
   person may read; each page loads when opened, nothing on the first
@@ -3535,8 +3544,6 @@ every mistake named.
 | MAIL_ALLOW_PRIVATE_SERVERS | false | Let mailboxes live on private or loopback addresses: tests on one machine only |
 | MAIL_GROUP_MAILBOXES | false | Show members the group mailboxes of their mail server in Mail, beside their own mailbox (Mail, "Group mailboxes"). true or false |
 | MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of an account with its administrators' role (Hearth's admins are the mail admins; a lesser key cannot manage mailboxes whose account is an administrator there): members' mailboxes are made and kept in step there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
-| INTERNAL_LISTEN, MAIL_SERVICE_KEY_FILE | empty (off) | The channel Hearth Mail calls: the IP address and port of a listener of its own (for example `172.31.187.2:8081` on a network only Hearth and the mail server join; never a name, never all interfaces, never LISTEN's or METRICS_LISTEN's, never published) that serves only `/internal/mail/`, and a file with the shared key (32 characters or more, the one Hearth Mail has as INBUXA_HEARTH_KEY_FILE). Both or neither; served by the web role. The public address answers 404 below `/internal/` |
-| MAIL_PROVISION_URL, MAIL_PROVISION_TOKEN_FILE | empty | Hearth Mail's address and an API key of one of its admins: members' mailboxes are made and kept in step there, and Administration, Mailboxes runs the server's domains, mailboxes, groups and lists. Both or neither |
 | INTERNAL_LISTEN, MAIL_SERVICE_KEY_FILE | empty (off) | The channel Hearth Mail calls: the IP address and port of a listener of its own (for example `172.31.187.2:8081` on a network only Hearth and the mail server join; never a name, never all interfaces, never LISTEN's or METRICS_LISTEN's, never published) that serves only `/internal/mail/`, and a file with the shared key (32 characters or more, the one Hearth Mail has as HEARTH_MAIL_HEARTH_KEY_FILE). Both or neither; served by the web role. The public address answers 404 below `/internal/` |
 | MAIL_CONSOLE_URL, MAIL_CONSOLE_ACCOUNT, MAIL_CONSOLE_SIGNING_KEY_FILE | empty (off) | Hearth Mail's admin console opened from Administration with the admin's Hearth sign-in (Mail, "Hearth Mail's admin console"): the console's address (https, a host of its own, no path), the mail server administrator account it signs in as (an address), and a file with Hearth's Ed25519 private key (PEM). All three or none |
 | LITELLM_URL, LITELLM_KEY_FILE | empty (off) | The LiteLLM proxy and Hearth's key, both or neither: Dictate, the Copilot and the Office assistant, the reader's read aloud, and the content index's search by meaning |

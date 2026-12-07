@@ -1,12 +1,15 @@
 package httpapi_test
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"net/netip"
 	"strings"
 	"testing"
 
 	"hearth/internal/audit"
+	"hearth/internal/config"
 )
 
 // TestProfileReinstallNeverLocksOut is 2026-12-07's loop on a phone:
@@ -213,5 +216,39 @@ func TestDavProfileReinstallKeepsPayloads(t *testing.T) {
 	}
 	if len(first) < 6 || strings.Join(first, " ") != strings.Join(second, " ") {
 		t.Fatalf("payloads differ between downloads:\n%v\n%v", first, second)
+	}
+}
+
+// TestBridgeNamesThePhone: Hearth Mail's ActiveSync bridge calls DAV for
+// a phone from its own address and names the phone in X-Forwarded-For.
+// From a trusted proxy (TRUSTED_PROXIES lists the mail-channel network)
+// the phone is what the password's last use shows, and what a wrong
+// password is held back and audited against; from anywhere else the
+// header is ignored.
+func TestBridgeNamesThePhone(t *testing.T) {
+	e := newEnv(t, func(c *config.Config) { c.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")} })
+	e.user("ada", false, "user")
+	a := e.client()
+	must(t, a.signin("ada", pw), 200)
+	secret, _, id := newAppPassword(t, a, "Laptop", "")
+	const phone = "2001:db8:15:5a32::4"
+	via := map[string]string{"Depth": "0", "X-Forwarded-For": phone}
+	if code, _ := davCall(t, "PROPFIND", e.base+"/remote.php/dav/", "ada", secret, davPropfind, via); code != 207 {
+		t.Fatalf("the bridge's call: %d", code)
+	}
+	var ip string
+	if err := e.app.Pool.QueryRow(context.Background(), `SELECT last_used_ip FROM app_passwords WHERE id = $1`, id).Scan(&ip); err != nil {
+		t.Fatal(err)
+	}
+	if ip != phone {
+		t.Fatalf("last used from %q, want the phone %s", ip, phone)
+	}
+	// A revoked password the phone still sends: held back, and the row
+	// names the phone.
+	for range 4 {
+		davCall(t, "PROPFIND", e.base+"/remote.php/dav/", "ada", "revoked-aaaa-bbbb-cccc-dddd", davPropfind, via)
+	}
+	if n := e.dbCount(`SELECT count(*) FROM audit_log WHERE action = $1 AND ip = $2`, audit.SigninThrottled, phone); n != 1 {
+		t.Fatalf("%d held-back rows naming the phone; want 1", n)
 	}
 }

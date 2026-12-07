@@ -42,7 +42,7 @@ type CreateAppPasswordParams struct {
 // mailbox_id: the one mailbox of the person's a Mail password opens
 // (NULL: every mailbox they own, and for a Files and DAV password).
 // device: made for a device's own accounts (a phone profile, Android's
-// account; migration 00206): listed as the device, not as a password.
+// account; migration 00207): listed as the device, not as a password.
 func (q *Queries) CreateAppPassword(ctx context.Context, arg CreateAppPasswordParams) (AppPassword, error) {
 	row := q.db.QueryRow(ctx, createAppPassword,
 		arg.UserID,

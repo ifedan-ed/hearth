@@ -50,6 +50,7 @@ import (
 	"hearth/internal/index"
 	"hearth/internal/index/filesrc"
 	"hearth/internal/jobs"
+	"hearth/internal/kerbsignin"
 	"hearth/internal/linkupload"
 	"hearth/internal/mailadmin"
 	"hearth/internal/mailapp"
@@ -165,6 +166,8 @@ type Server struct {
 	sso *sso.Service
 	// ways are the admins' sign-in settings (selfservice.go).
 	ways *signinways.Service
+	// kerberos is Kerberos sign-in (kerberos.go).
+	kerberos *kerbsignin.Service
 	// mailprov makes new members' Hearth Mail mailboxes.
 	mailprov *mailprov.Service
 	// mailadmin administers Hearth Mail (domains, mailboxes, groups, lists).
@@ -231,6 +234,8 @@ type Deps struct {
 	SSO *sso.Service
 	// SigninWays are the admins' sign-in settings (internal/signinways).
 	SigninWays *signinways.Service
+	// Kerberos is Kerberos sign-in (internal/kerbsignin).
+	Kerberos *kerbsignin.Service
 	// MailProv makes new members' Hearth Mail mailboxes (internal/mailprov).
 	MailProv *mailprov.Service
 	// MailAdmin administers Hearth Mail (internal/mailadmin).
@@ -322,7 +327,7 @@ type Deps struct {
 
 // New builds the API on mux.
 func New(mux *http.ServeMux, d Deps) *Server {
-	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, ways: d.SigninWays, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, talkbots: d.TalkBots, photos: d.Photos, immich: d.Immich, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, mod: d.Moderation, tables: d.Tables, forms: d.Forms, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
+	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, ways: d.SigninWays, kerberos: d.Kerberos, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, talkbots: d.TalkBots, photos: d.Photos, immich: d.Immich, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, mod: d.Moderation, tables: d.Tables, forms: d.Forms, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
 		hub: d.Hub, scanner: d.ScanWatch, errors: d.ClientErrors, log: d.Log, cookieName: CookieName(d.Config),
 		feed: d.Feed, draining: d.Draining}
 	s.mailConsole = d.MailConsole
@@ -351,6 +356,7 @@ func New(mux *http.ServeMux, d Deps) *Server {
 	s.registerWipe()
 	s.registerSCIMAdmin()
 	s.registerSSO()
+	s.registerKerberos()
 	s.registerMailProvisioning()
 	s.registerMailAdmin()
 	s.registerMailConsole()

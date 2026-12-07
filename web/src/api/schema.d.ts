@@ -904,6 +904,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/kerberos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Kerberos sign-in: the settings and whether the keytab loads */
+        get: operations["admin-kerberos"];
+        /** Save Kerberos sign-in */
+        put: operations["admin-kerberos-save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/libraries/{id}/quota": {
         parameters: {
             query?: never;
@@ -1319,6 +1337,24 @@ export interface paths {
         put: operations["admin-mail-mailbox-rename"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/mail/mailboxes/{id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Assign a mailbox to a person, or move it to another */
+        put: operations["admin-mail-mailbox-assign"];
+        post?: never;
+        /** Leave a mailbox without a Hearth account */
+        delete: operations["admin-mail-mailbox-unassign"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2754,6 +2790,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/confirm/kerberos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm it is you with a fresh Kerberos ticket before security changes
+         * @description The Negotiate exchange as for signing in; the ticket must be the signed-in account's.
+         */
+        post: operations["confirm-kerberos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/confirm/passkey/begin": {
         parameters: {
             query?: never;
@@ -2782,6 +2838,26 @@ export interface paths {
         put?: never;
         /** Confirm it is you with one of your passkeys: the passkey's answer */
         post: operations["confirm-passkey-finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/kerberos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with the computer's Kerberos ticket (HTTP Negotiate)
+         * @description Without an Authorization header: 401 with WWW-Authenticate: Negotiate. With "Authorization: Negotiate <SPNEGO token>": the same answer as a password sign-in (a second step may follow), with the mutual-authentication token in WWW-Authenticate; 403 kerberos_* when the token is refused (no ticket, a clock more than 5 minutes off, another realm, no account); 404 while Kerberos is off.
+         */
+        post: operations["signin-kerberos"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6170,6 +6246,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mail/accounts/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put one's mailboxes in an order of one's own (the native one stays first) */
+        put: operations["mail-accounts-order"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/mail/accounts/{id}": {
         parameters: {
             query?: never;
@@ -6184,7 +6277,7 @@ export interface paths {
         delete: operations["mail-account-remove"];
         options?: never;
         head?: never;
-        /** Change a mailbox's colour */
+        /** Change a mailbox's colour, or hide or show it */
         patch: operations["mail-account-update"];
         trace?: never;
     };
@@ -15680,6 +15773,13 @@ export interface components {
              */
             maxRatio: number;
         };
+        Assignment: {
+            address: string;
+            connected: boolean;
+            from?: string;
+            note?: string;
+            person: string;
+        };
         Attached: {
             accountId: string;
             blobId: string;
@@ -15908,6 +16008,7 @@ export interface components {
             /** Format: int64 */
             idleMinutes?: number;
             immich?: boolean;
+            kerberos?: boolean;
             known?: string;
             mail?: components["schemas"]["MailBoot"];
             /** Format: int64 */
@@ -18909,6 +19010,55 @@ export interface components {
             lanes: components["schemas"]["LaneState"][];
             load?: components["schemas"]["JobLoad"];
         };
+        KerberosAdminOutputBody: {
+            settings: components["schemas"]["KerberosSettings"];
+            status: components["schemas"]["KeytabStatus"];
+        };
+        KerberosInput: {
+            clearKeytab?: boolean;
+            enabled: boolean;
+            readonly hasKeytab: boolean;
+            /** @description The keytab file, base64 */
+            keytab?: string;
+            /** @enum {string} */
+            mapping: "username" | "email";
+            realm: string;
+            silent: boolean;
+            spn: string;
+            strong: boolean;
+            /** @enum {string} */
+            unknown: "refuse" | "create";
+            /** Format: date-time */
+            readonly updatedAt?: string;
+        };
+        KerberosSettings: {
+            enabled: boolean;
+            readonly hasKeytab: boolean;
+            /** @enum {string} */
+            mapping: "username" | "email";
+            realm: string;
+            silent: boolean;
+            spn: string;
+            strong: boolean;
+            /** @enum {string} */
+            unknown: "refuse" | "create";
+            /** Format: date-time */
+            readonly updatedAt?: string;
+        };
+        KeytabKey: {
+            /** Format: date-time */
+            added?: string;
+            encType: string;
+            /** Format: int32 */
+            kvno: number;
+            principal: string;
+        };
+        KeytabStatus: {
+            holdsSpn: boolean;
+            keys: components["schemas"]["KeytabKey"][];
+            loads: boolean;
+            problem?: string;
+        };
         Kind: {
             label: string;
             name: string;
@@ -19189,12 +19339,14 @@ export interface components {
             /** @enum {string} */
             colour: "blue" | "orange" | "violet" | "green" | "pink" | "teal" | "amber" | "slate";
             error: string;
+            hidden: boolean;
             /** Format: int64 */
             id: number;
             /** @enum {string} */
             kind: "jmap" | "imap";
             native: boolean;
             needsSignIn: boolean;
+            owned: boolean;
             provider?: string;
             server: string;
             username: string;
@@ -19204,7 +19356,8 @@ export interface components {
         };
         MailAccountPatchInputBody: {
             /** @enum {string} */
-            colour: "blue" | "orange" | "violet" | "green" | "pink" | "teal" | "amber" | "slate";
+            colour?: "blue" | "orange" | "violet" | "green" | "pink" | "teal" | "amber" | "slate";
+            hidden?: boolean;
         };
         MailAccountsOutputBody: {
             accounts: components["schemas"]["MailAccount"][];
@@ -19324,6 +19477,13 @@ export interface components {
         };
         MailMembersOutputBody: {
             members: components["schemas"]["HostedMember"][];
+        };
+        MailOrderInputBody: {
+            ids: number[];
+        };
+        MailOwnerInputBody: {
+            /** Format: int64 */
+            userId: number;
         };
         MailPasswordInputBody: {
             password: string;
@@ -22533,7 +22693,7 @@ export interface components {
             deviceProfiles: components["schemas"]["AppPassword"][];
             mailScope: boolean;
             mailServer?: string;
-            mailboxes: string[] | null;
+            mailboxes: string[];
             passkeys: components["schemas"]["Passkey"][];
             sessions: components["schemas"]["SessionInfo"][];
             totp: boolean;
@@ -25244,6 +25404,8 @@ export interface components {
             signupDomains: string[];
         };
         WaysBoot: {
+            kerberos?: boolean;
+            kerberosSilent?: boolean;
             mail: boolean;
             signup: boolean;
         };
@@ -27316,6 +27478,68 @@ export interface operations {
             };
         };
     };
+    "admin-kerberos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KerberosAdminOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-kerberos-save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KerberosInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KerberosAdminOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "admin-library-quota": {
         parameters: {
             query?: never;
@@ -28259,6 +28483,70 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MailRenameOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-mailbox-assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailOwnerInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assignment"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-mail-mailbox-unassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -31574,6 +31862,75 @@ export interface operations {
             };
         };
     };
+    "confirm-kerberos": {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    "WWW-Authenticate"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Boot"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "confirm-passkey-begin": {
         parameters: {
             query?: never;
@@ -31629,6 +31986,84 @@ export interface operations {
             };
             /** @description Error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signin-kerberos": {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    "WWW-Authenticate"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Boot"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -39254,6 +39689,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MailAccountOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-accounts-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailOrderInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

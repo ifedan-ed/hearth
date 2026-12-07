@@ -101,6 +101,11 @@ const (
 	// SCIM: the directory's provisioning token (internal/scim), 256
 	// random bits, counted against the network only.
 	SCIM = "scim"
+	// Kerberos: a Negotiate token that fails its check with the keytab
+	// (internal/kerbsignin). A ticket cannot be guessed, so, as a
+	// passkey, counted against the network only; a computer that merely
+	// has no ticket (NTLM, a clock off) is not counted at all.
+	Kerberos = "kerberos"
 )
 
 // Closed is how long a count lives after its last try, and so how long a

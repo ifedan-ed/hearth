@@ -9,7 +9,7 @@ import { ApiError, type Boot, type Schemas } from '../../api/client'
 import { currentBoot } from '../../lib/boot'
 import { theming, type Theming } from '../../lib/theming'
 import { CardFrame } from './card'
-import { readSigninLink, useGuestCode, useReset, useSecondStep, useSignIn } from './flow'
+import { readSigninLink, useGuestCode, useKerberos, useReset, useSecondStep, useSignIn } from './flow'
 import { CodeForm, ForgotForm, GuestForm, LinkForm, SecondForm, SignInForm, type Frame, type Ways } from './parts'
 import { ConfirmForm, ResetForm, SignupForm } from './account'
 import { InviteForm } from './invite'
@@ -41,6 +41,8 @@ const designs: Record<Design, { Frame: Frame; beside: boolean }> = {
 //
 // The organisation's provider (Boot.sso) adds its button; a round trip
 // it refused comes back as /?sso=<code>, said once above the form.
+// Kerberos (Boot.ways.kerberos) adds its own, and is tried as the page
+// opens when the admins chose so (flow.ts, useKerberos).
 export function SignIn({ setBoot, design = theming().signinDesign, sso = currentBoot()?.sso?.name, ways = pageWays() }: { setBoot: (b: Boot) => void; design?: Design; sso?: string; ways?: Ways }) {
   const { Frame, beside } = designs[design]
   const [link] = useState(readSigninLink)
@@ -51,6 +53,7 @@ export function SignIn({ setBoot, design = theming().signinDesign, sso = current
   const flow = useSignIn(setBoot, { offer: view === 'signin', login: invited })
   const guest = useGuestCode(setBoot, flow.login)
   const reset = useReset(flow.login)
+  const kerberos = useKerberos(setBoot, !!ways.kerberos && !!ways.kerberosSilent)
   const back = () => { guest.clearError(); reset.again(); setView('signin') }
   if (link) return <LinkForm link={link} flow={guest} Frame={Frame} />
   // The code's page, from Guest sign in or from Get a code; its way back
@@ -60,6 +63,7 @@ export function SignIn({ setBoot, design = theming().signinDesign, sso = current
   if (view === 'forgot') return <ForgotForm flow={reset} login={flow.login} setLogin={flow.setLogin} Frame={Frame} onBack={back} />
   if (view === 'signup') return <SignupForm Frame={Frame} email={flow.login} onBack={back} />
   return <SignInForm flow={flow} beside={beside} Frame={Frame} sso={sso} notice={notice} ways={ways} step={step} setStep={setStep}
+    kerberos={ways.kerberos ? kerberos : undefined}
     code={{ busy: guest.busy, error: guest.error, ask: () => void guest.send() }}
     onGuest={() => setView('guest')} onForgot={() => setView('forgot')} onSignup={() => setView('signup')} />
 }
@@ -70,7 +74,7 @@ export function SignIn({ setBoot, design = theming().signinDesign, sso = current
 let seenWays: Ways | null = null
 function pageWays(): Ways {
   const w = currentBoot()?.ways
-  if (w) seenWays = { mail: w.mail, signup: w.signup }
+  if (w) seenWays = { mail: w.mail, signup: w.signup, kerberos: !!w.kerberos, kerberosSilent: !!w.kerberosSilent }
   return seenWays ?? { mail: false, signup: false }
 }
 

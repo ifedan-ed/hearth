@@ -61,6 +61,7 @@ import (
 	"hearth/internal/index/pimsrc"
 	"hearth/internal/index/spacesrc"
 	"hearth/internal/jobs"
+	"hearth/internal/kerbsignin"
 	"hearth/internal/kube"
 	"hearth/internal/kv"
 	"hearth/internal/linkfetch"
@@ -162,6 +163,9 @@ type App struct {
 	SSO *sso.Service
 	// SigninWays are the admins' sign-in settings (internal/signinways).
 	SigninWays *signinways.Service
+	// Kerberos is Kerberos sign-in (internal/kerbsignin): off until an
+	// admin sets it up.
+	Kerberos *kerbsignin.Service
 	// MailProv makes new members' Hearth Mail mailboxes (internal/mailprov).
 	MailProv *mailprov.Service
 	// MailAdmin administers Hearth Mail from Administration, Mailboxes
@@ -413,6 +417,8 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.SigninWays = signinways.New(a.Pool)
 	a.Auth.SetSigninSettings(a.SigninWays.Get)
 	a.Users.SetSigninSettings(a.SigninWays.Get)
+	// Kerberos sign-in: its sessions are made by auth's SignInKerberos.
+	a.Kerberos = kerbsignin.New(kerbsignin.Deps{Pool: a.Pool, KV: a.KV, Box: box, Auth: a.Auth, Users: a.Users, Ways: a.SigninWays.Get, Log: a.Log})
 	a.teams = teams.New(a.Pool, a.notes)
 	var scanner files.Scanner
 	if cfg.Scan.Address != "" {
@@ -1066,7 +1072,7 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		webErrs = we
 		a.cleanup = append(a.cleanup, we.Flush)
 	}
-	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, SigninWays: a.SigninWays, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
+	api := httpapi.New(mux, httpapi.Deps{Config: a.Config, Pool: a.Pool, Auth: a.Auth, Users: a.Users, Policies: a.Policies, SSO: a.SSO, SigninWays: a.SigninWays, Kerberos: a.Kerberos, MailProv: a.MailProv, MailAdmin: a.MailAdmin, Teams: a.teams, Theming: a.themes, Push: a.Push, Files: a.Files, Mounts: a.Mounts, Jobs: a.Jobs, Photos: a.Photos, Immich: a.Immich, Content: a.Content, ContentFiles: a.ContentFiles, Signals: a.Signals, ReadAudit: a.ReadAudit, AppReports: a.AppReports, SCIM: a.SCIM, Shares: a.Shares, ELinks: a.ELinks, PIM: a.PIM, Mail: a.Mail,
 		Spaces: a.Spaces, Moderation: a.Moderation, Tables: a.Tables, Forms: a.Forms, Archives: a.Archives, Links: a.Links, Notes: a.Notes, Deck: a.Deck, Appointments: a.Appointments, References: a.References, Dictate: dictate.New(a.Pool, a.Config.LiteLLM.URL, a.Config.LiteLLM.Key, a.Log),
 		Reader: a.Reader, Office: a.Office, Proofing: proofing.New(a.Config.Office.LanguageToolURL), ProfileSigner: signerclient.New(a.Config.ProfileSigner.URL, a.Config.ProfileSigner.Secret), Dict: dict.New(a.Pool), Translate: translate.New(a.Config.Translate.URL), Copilot: a.Copilot, Digest: a.Digest, System: a.System, Mailer: a.Mailer, Backup: a.Backup, PersonalBackup: a.PersonalBackup, Passwords: a.Passwords, Talk: a.Talk, TalkBots: a.TalkBots, PDF: a.PDF, Watermarks: a.Watermarks, Signing: a.Signing, PDFTools: a.PDFTools, PDFNeeds: a.PDFNeeds, Pictures: a.Pictures, Documents: a.Documents, Compare: a.Compare, TypstPackages: a.TypstPackages, TypstLive: a.TypstLive, Notifications: a.notes, Hub: a.Hub, ScanWatch: a.ScanWatch, ClientErrors: webErrs, Log: a.Log,
 		MailConsole: mailconsole.New(a.Config, a.KV),
