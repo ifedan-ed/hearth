@@ -120,7 +120,8 @@ func serviceTicket(t *testing.T, ccache, kt []byte, host string) (pac bool, err 
 	return false, nil
 }
 
-// kerberosOn saves Kerberos sign-in for the directory's realm and keytab.
+// kerberosOn saves Kerberos sign-in for the directory's realm and keytab
+// and links alice's account to the realm's alice.
 func kerberosOn(t *testing.T, admin *client, realm, host string, kt []byte) {
 	t.Helper()
 	saved := must(t, admin.do("PUT", "/api/v1/admin/kerberos", map[string]any{"enabled": true, "realm": realm, "spn": "HTTP/" + host + "@" + realm,
@@ -128,6 +129,9 @@ func kerberosOn(t *testing.T, admin *client, realm, host string, kt []byte) {
 	if st := saved.body["status"].(map[string]any); st["loads"] != true || st["holdsSpn"] != true {
 		t.Fatalf("the directory's keytab: %s", saved.raw)
 	}
+	// alice's account was not made by Kerberos: it is reached through its
+	// link (TestKerberosNeedsLink).
+	must(t, kerberosLink(t, admin, "alice", "alice@"+realm), 200)
 }
 
 // TestKerberosActiveDirectory: an Active Directory domain (Samba AD DC),

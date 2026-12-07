@@ -15,14 +15,15 @@ import { Button, IconButton, toast } from '../../ui/ui'
 import type { ChatInfo } from './capi'
 import { Conversation, Welcome } from './Conversation'
 import { History } from './History'
-import { SHORTCUTS, touchScreen, useChatKeys } from './keys'
+import { touchScreen, useChatKeys } from './keys'
 import { useChatStore, useStore } from './store'
 import { ThreadView } from './Thread'
 import { shownRun } from './thread'
 import './copilot.css'
 
-// The shortcuts dialog (shared with Mail), fetched when first asked for.
-const ShortcutsDialog = lazy(() => import('../../ui/keys'))
+// The shortcuts dialog with the chat's list (Shortcuts.tsx), fetched
+// when first asked for.
+const ShortcutsDialog = lazy(() => import('./Shortcuts'))
 
 export default function Copilot({ boot, path }: { boot: Boot; path: string }) {
   const shared = match('/copilot/shared/:token', path)
@@ -114,7 +115,7 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
           <IconButton icon="keyboard" label="Keyboard shortcuts" className="icon-btn hide-phone" onClick={() => setHelp(true)} />
         </div>
       </Conversation>
-      {help && <Suspense fallback={null}><ShortcutsDialog open onClose={() => setHelp(false)} list={SHORTCUTS} /></Suspense>}
+      {help && <Suspense fallback={null}><ShortcutsDialog onClose={() => setHelp(false)} /></Suspense>}
     </AppFrame>
   )
 }

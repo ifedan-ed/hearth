@@ -97,9 +97,14 @@ func TestNotificationsReachPhones(t *testing.T) {
 	if len(devs) != 1 {
 		t.Fatalf("dead token kept: %+v", devs)
 	}
-	// A token registered by another account moves to it.
+	// A token registered by another account is refused while the session
+	// that registered it lives, and moves once it has ended.
 	v, _ := us.Create(ctx, audit.Actor{}, users.NewUser{Username: "bob", Password: "long enough password"})
 	_, bobs, _ := sessions.Create(ctx, v.ID, session.Full, "password", "", "app", true)
+	if err := svc.Register(ctx, v.ID, bobs.ID, PlatformIOS, hex("a"), EnvProduction, KindAlert); err != errTokenTaken {
+		t.Fatalf("a live session's token taken over: %v", err)
+	}
+	must(sessions.Delete(ctx, live))
 	must(svc.Register(ctx, v.ID, bobs.ID, PlatformIOS, hex("a"), EnvProduction, KindAlert))
 	if devs, _ = store.New(pool).ListPushDevices(ctx, store.ListPushDevicesParams{UserID: u.ID, Kind: KindAlert}); len(devs) != 0 {
 		t.Fatalf("token still Ada's: %+v", devs)

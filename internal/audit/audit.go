@@ -149,6 +149,10 @@ const (
 	// kerbsignin; details: the fields and the keytab's principals, never
 	// its keys).
 	KerberosChanged = "admin.kerberos_changed"
+	// An account linked to a Kerberos principal, or unlinked (details:
+	// the principal and who linked it: admin or self).
+	KerberosLinked   = "identity.kerberos_linked"
+	KerberosUnlinked = "identity.kerberos_unlinked"
 	// The default storage quota and a group's (internal/quota; details:
 	// the quota in bytes, -1 for none).
 	DefaultQuotaChanged = "admin.default_quota_changed"

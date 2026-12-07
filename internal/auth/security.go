@@ -296,6 +296,13 @@ func (s *Service) CreateAppPassword(ctx context.Context, userID int64, name, sco
 	return s.CreateAppPasswordFor(ctx, userID, name, scope, "")
 }
 
+// errGuestCodesOnly refuses a guest a passkey or an app password: a
+// guest's one way in is the code mailed to their address (AGENTS.md,
+// Sharing), checked here, where every route that makes either ends up
+// (Settings, the phone profile, the app's system accounts, the sync
+// apps' login flow).
+var errGuestCodesOnly = fault.New(403, "guest_codes_only", "Guests sign in with a code mailed to them")
+
 // errNotOwnMailbox refuses a Mail password for a mailbox that is not one
 // assigned to the person.
 var errNotOwnMailbox = fault.Invalid("mailbox", "Choose one of your mailboxes")
@@ -316,6 +323,9 @@ func (s *Service) CreateAppPasswordFor(ctx context.Context, userID int64, name, 
 	row, err := s.user(ctx, userID)
 	if err != nil {
 		return AppPassword{}, "", err
+	}
+	if row.Kind == "guest" {
+		return AppPassword{}, "", errGuestCodesOnly
 	}
 	secret := group(randomCode(16)[:25], 5)
 	var out AppPassword

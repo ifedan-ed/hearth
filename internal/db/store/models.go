@@ -1008,17 +1008,25 @@ type JobLaneRate struct {
 	Used   int32
 }
 
+type KerberosLink struct {
+	UserID    int64
+	Principal string
+	LinkedBy  string
+	CreatedAt time.Time
+}
+
 type KerberosSetting struct {
-	ID        bool
-	Enabled   bool
-	Realm     string
-	Spn       string
-	KeytabEnc []byte
-	Mapping   string
-	Unknown   string
-	Strong    bool
-	Silent    bool
-	UpdatedAt time.Time
+	ID         bool
+	Enabled    bool
+	Realm      string
+	Spn        string
+	KeytabEnc  []byte
+	Mapping    string
+	Unknown    string
+	Strong     bool
+	Silent     bool
+	UpdatedAt  time.Time
+	MailDomain string
 }
 
 type LegalHold struct {

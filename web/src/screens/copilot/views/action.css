@@ -1,0 +1,25 @@
+/* A proposed action (Confirm.tsx; the proposal views inside it use the
+   fields too). Loaded with the card, not with the chat. */
+.cp-action { border: 1px solid var(--border-dark); border-radius: var(--radius); padding: 12px 16px; background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
+.cp-action-pending { border-color: var(--border-max); }
+.cp-action-head { display: flex; align-items: center; gap: 8px; }
+.cp-action-head .icon { color: var(--accent); flex: none; }
+.cp-action-head strong { flex: 1; min-width: 0; font-weight: 600; }
+.cp-action-state { font-size: var(--font-size-200); padding: 2px 8px; border-radius: var(--radius-pill); box-shadow: var(--shadow-2); }
+.cp-done { background: var(--ok-soft); color: var(--ok); }
+.cp-declined { background: var(--surface-3); color: var(--muted); }
+.cp-failed { background: var(--warn-soft); color: var(--warn); }
+/* One grid for the whole card: the labels' column is as wide as its
+   longest label (at most 40 %), so "Organisation" or "Not in your
+   contacts" never breaks inside a word, and every value lines up. */
+.cp-fields { margin: 0; display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 6px 12px; font-size: var(--font-size-300); }
+.cp-field { display: contents; }
+.cp-field dt { color: var(--muted); overflow-wrap: normal; word-break: normal; }
+.cp-field dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
+/* A field across the card, its label above (a difference, a document's text). */
+.cp-field-wide dt, .cp-field-wide dd { grid-column: 1 / -1; }
+.cp-field.cp-field-doc dd { white-space: normal; max-height: none; overflow: visible; display: flex; flex-direction: column; }
+.cp-action-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.cp-action-result { margin: 0; color: var(--warn); font-size: var(--font-size-300); }
+.cp-action-open { display: inline-flex; align-items: center; gap: 2px; width: fit-content; color: var(--accent); font-weight: 500; }
+.cp-action-declined .cp-fields, .cp-action-failed .cp-fields { opacity: .7; }

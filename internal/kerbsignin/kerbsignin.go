@@ -54,10 +54,11 @@ const (
 	// MappingUsername: the principal's name is the account's username
 	// (any case): alice@CORP.EXAMPLE is the account "alice".
 	MappingUsername = "username"
-	// MappingEmail: the principal's name is the local part of the
-	// account's address (any case, any domain): alice@CORP.EXAMPLE is
-	// the one member whose address is alice@<anything>. Two such members
-	// are an ambiguity, refused.
+	// MappingEmail: the principal's name before the realm's mail domain
+	// is the account's whole address (any case): with the mail domain
+	// corp.example, alice@CORP.EXAMPLE is the member whose address is
+	// alice@corp.example, never an alice@ at another domain. The domain is
+	// one explicit setting (MailDomain), required with this mapping.
 	MappingEmail = "email"
 )
 
@@ -84,6 +85,9 @@ type KerberosSettings struct {
 	SPN       string `json:"spn" maxLength:"512"`
 	HasKeytab bool   `json:"hasKeytab" readOnly:"true"`
 	Mapping   string `json:"mapping" enum:"username,email"`
+	// MailDomain is the realm's people's mail domain for the email
+	// mapping ("" with the username mapping).
+	MailDomain string `json:"mailDomain,omitempty" maxLength:"253"`
 	Unknown   string `json:"unknown" enum:"refuse,create"`
 	// Strong: a ticket counts as both factors (smart cards, Windows Hello
 	// for Business). Off: the account's second step is still asked.
@@ -283,12 +287,16 @@ func (s *Service) Get(ctx context.Context) (KerberosSettings, KeytabStatus, erro
 	}
 	r := a.row
 	return KerberosSettings{Enabled: r.Enabled, Realm: r.Realm, SPN: r.Spn, HasKeytab: len(r.KeytabEnc) > 0, Mapping: r.Mapping, Unknown: r.Unknown,
-		Strong: r.Strong, Silent: r.Silent, UpdatedAt: r.UpdatedAt}, a.status, nil
+		MailDomain: r.MailDomain, Strong: r.Strong, Silent: r.Silent, UpdatedAt: r.UpdatedAt}, a.status, nil
 }
 
 // realmRule is a realm as Active Directory, FreeIPA and MIT write them:
 // letters, digits, dots and hyphens.
 var realmRule = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,253}[A-Za-z0-9])?$`)
+
+// domainRule is a mail domain: labels of letters, digits and hyphens,
+// joined by dots, at least two (corp.example).
+var domainRule = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 var (
 	errRealmField  = fault.Invalid("realm", "A realm is letters, digits, dots and hyphens, as CORP.EXAMPLE.ORG")
@@ -298,6 +306,7 @@ var (
 	errKeytabSPN   = fault.Invalid("keytab", "The keytab has no key for the service principal")
 	errNeedKeytab  = fault.Invalid("keytab", "Upload the keytab before switching Kerberos on")
 	errCreateEmail = fault.Invalid("unknown", "Accounts can be made only when the principal's name is the username")
+	errMailDomain  = fault.Invalid("mailDomain", "Give the mail domain of the realm's people, as corp.example")
 )
 
 // Save stores the settings for everyone (an admin, with a fresh
@@ -316,6 +325,15 @@ func (s *Service) Save(ctx context.Context, actor audit.Actor, in KerberosInput)
 	}
 	if in.Unknown == UnknownCreate && in.Mapping != MappingUsername {
 		return KerberosSettings{}, KeytabStatus{}, errCreateEmail
+	}
+	// The mail domain belongs to the email mapping alone: required and
+	// checked there, kept empty with the username mapping.
+	in.MailDomain = strings.ToLower(strings.TrimSpace(in.MailDomain))
+	switch {
+	case in.Mapping != MappingEmail:
+		in.MailDomain = ""
+	case len(in.MailDomain) > 253 || !domainRule.MatchString(in.MailDomain):
+		return KerberosSettings{}, KeytabStatus{}, errMailDomain
 	}
 	if in.Realm != "" && !realmRule.MatchString(in.Realm) {
 		return KerberosSettings{}, KeytabStatus{}, errRealmField
@@ -359,13 +377,13 @@ func (s *Service) Save(ctx context.Context, actor audit.Actor, in KerberosInput)
 		return KerberosSettings{}, KeytabStatus{}, errNeedKeytab
 	}
 	p := store.SaveKerberosSettingsParams{Enabled: in.Enabled, Realm: in.Realm, Spn: in.SPN, KeytabEnc: sealed, Mapping: in.Mapping,
-		Unknown: in.Unknown, Strong: in.Strong, Silent: in.Silent}
+		Unknown: in.Unknown, Strong: in.Strong, Silent: in.Silent, MailDomain: in.MailDomain}
 	err = db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
 		if _, err := q.SaveKerberosSettings(ctx, p); err != nil {
 			return err
 		}
 		return audit.Record(ctx, q, actor, audit.KerberosChanged, audit.Target{Type: "kerberos", Name: "Kerberos"}, map[string]any{
-			"enabled": in.Enabled, "realm": in.Realm, "spn": in.SPN, "mapping": in.Mapping, "unknown": in.Unknown,
+			"enabled": in.Enabled, "realm": in.Realm, "spn": in.SPN, "mapping": in.Mapping, "mailDomain": in.MailDomain, "unknown": in.Unknown,
 			"strong": in.Strong, "silent": in.Silent, "keytab": len(sealed) > 0, "keytabPrincipals": principals, "newKeytab": in.Keytab != ""})
 	})
 	if err != nil {
@@ -415,6 +433,11 @@ var (
 	errRefused   = fault.New(403, "kerberos_refused", "Kerberos sign-in was refused")
 	errNoAccount = fault.New(403, "kerberos_no_account", "There is no account for this computer's sign-in")
 	errOther     = fault.New(403, "kerberos_other_account", "This computer is signed in as someone else")
+	// errNotLinked: an account of the principal's name that Kerberos did
+	// not make and nobody linked to the principal (see find).
+	errNotLinked = fault.New(403, "kerberos_not_linked", "This account is not linked to this computer's sign-in. Sign in another way and link it in Settings.")
+	// errLinkedElsewhere: the principal is linked to another account.
+	errLinkedElsewhere = fault.Conflict("kerberos_linked_elsewhere", "This computer's sign-in is linked to another account")
 )
 
 // errUncounted marks a refusal that is not somebody guessing (a computer
@@ -564,12 +587,41 @@ func (s *Service) fresh(ctx context.Context, key string) (bool, error) {
 	return err == nil, err
 }
 
-// find is the account a principal maps to, by the admins' mapping:
-// errNoAccount when there is none (or, by address, more than one).
+// principalKey is how a principal is kept in kerberos_links: its name in
+// lower case (Active Directory's names are not case-sensitive) and its
+// realm as written in tickets.
+func principalKey(p kerberos.Principal) string { return strings.ToLower(p.Name) + "@" + p.Realm }
+
+// find is the account a principal lands in: errNoAccount when there is
+// none, errNotLinked when the username mapping names an account nobody
+// bound to the principal.
+//
+//   - A link (kerberos_links) decides first: Kerberos made the account, or
+//     an admin or its person bound it to the principal on purpose.
+//   - The email mapping: the member whose whole address is the name at the
+//     realm's mail domain. An address is an account's only once it is
+//     proven (a member's own change waits for the mailed code; the admins
+//     and the directory set them), and only addresses at the
+//     organisation's domain count, so nobody can give themselves the
+//     address the realm's alice is found by.
+//   - The username mapping without a link: refused when an account has the
+//     name. Anyone may have made "ceo" through open sign-up before the
+//     realm's ceo first signed in; a name alone never hands its account to
+//     a ticket (docs/decisions.md, 2026-12-07).
 func (s *Service) find(ctx context.Context, a *active, p kerberos.Principal) (int64, error) {
 	q := store.New(s.d.Pool)
+	link, err := q.KerberosLinkByPrincipal(ctx, principalKey(p))
+	if err == nil {
+		return link.UserID, nil
+	}
+	if !db.NotFound(err) {
+		return 0, err
+	}
 	if a.row.Mapping == MappingEmail {
-		rows, err := q.UsersByEmailLocal(ctx, p.Name)
+		if a.row.MailDomain == "" {
+			return 0, errNoAccount
+		}
+		rows, err := q.UsersByWholeEmail(ctx, p.Name+"@"+a.row.MailDomain)
 		if err != nil {
 			return 0, err
 		}
@@ -582,10 +634,15 @@ func (s *Service) find(ctx context.Context, a *active, p kerberos.Principal) (in
 		return rows[0].ID, nil
 	}
 	row, err := q.GetUserByUsername(ctx, p.Name)
-	if db.NotFound(err) || (err == nil && row.Kind != users.KindUser) {
+	switch {
+	case db.NotFound(err) || (err == nil && row.Kind != users.KindUser):
+		// A guest's name is no account here either: guests are never
+		// linked (they sign in with mailed codes only).
 		return 0, errNoAccount
+	case err != nil:
+		return 0, err
 	}
-	return row.ID, err
+	return 0, errNotLinked
 }
 
 // account is find, then, for a principal with no account, a new one when
@@ -605,7 +662,11 @@ func (s *Service) account(ctx context.Context, a *active, p kerberos.Principal) 
 		return 0, errNoAccount
 	}
 	u, err := s.d.Users.CreateExternal(ctx, users.External{Username: strings.ToLower(p.Name), DisplayName: p.Name, Exact: true,
-		Actor: &kerberosActor, Link: func(*store.Queries, int64) error { return nil }})
+		Actor: &kerberosActor, Link: func(q *store.Queries, id int64) error {
+			// Made by Kerberos, so bound to its principal at once: the next
+			// sign-in finds it by the link.
+			return q.PutKerberosLink(ctx, store.PutKerberosLinkParams{UserID: id, Principal: principalKey(p), LinkedBy: "kerberos"})
+		}})
 	if errors.Is(err, users.ErrNameUnfit) {
 		// The name does not fit the username rule as it is: an account
 		// under another name could never be found by it again.
@@ -620,3 +681,138 @@ func (s *Service) account(ctx context.Context, a *active, p kerberos.Principal) 
 // kerberosActor is who an account made at a first Kerberos sign-in is
 // recorded as made by.
 var kerberosActor = audit.Actor{Name: "kerberos"}
+
+// Links: an account bound to a Kerberos principal (kerberos_links). See
+// find for why an account Kerberos did not make needs one.
+
+// KerberosLink is a principal's link as Settings and Administration show it.
+type KerberosLink struct {
+	UserID    int64     `json:"userId"`
+	Username  string    `json:"username"`
+	Principal string    `json:"principal"`
+	LinkedBy  string    `json:"linkedBy" enum:"kerberos,admin,self"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+var (
+	errPrincipalField = fault.Invalid("principal", "A principal is name@REALM, of this server's realm")
+	errLinkGuest      = fault.Invalid("username", "Guests sign in with mailed codes only")
+)
+
+// LinkSelf binds the signed-in person's account to the principal of the
+// ticket their browser presents (Settings, Security): they proved the
+// account by their session (confirmed recently, the route's rule) and the
+// principal by the ticket. The reply is the mutual-authentication token.
+func (s *Service) LinkSelf(ctx context.Context, c auth.Client, actor audit.Actor, sess *session.Session, header string) ([]byte, error) {
+	a := s.on(ctx)
+	if a == nil {
+		return nil, errOff
+	}
+	acc, err := s.check(ctx, a, c, header)
+	if err != nil {
+		return nil, err
+	}
+	return acc.Reply, s.putLink(ctx, actor, sess.UserID, principalKey(acc.Principal), "self")
+}
+
+// UnlinkSelf removes the signed-in person's link (none is no error).
+func (s *Service) UnlinkSelf(ctx context.Context, actor audit.Actor, userID int64) error {
+	return s.deleteLink(ctx, actor, userID)
+}
+
+// OwnLink is the person's link, nil when they have none.
+func (s *Service) OwnLink(ctx context.Context, userID int64) (*KerberosLink, error) {
+	rows, err := store.New(s.d.Pool).KerberosLinkOf(ctx, userID)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	r := rows[0]
+	return &KerberosLink{UserID: r.UserID, Principal: r.Principal, LinkedBy: r.LinkedBy, CreatedAt: r.CreatedAt}, nil
+}
+
+// Links lists every link, for Administration.
+func (s *Service) Links(ctx context.Context) ([]KerberosLink, error) {
+	rows, err := store.New(s.d.Pool).KerberosLinks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]KerberosLink, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, KerberosLink{UserID: r.UserID, Username: r.Username, Principal: r.Principal, LinkedBy: r.LinkedBy, CreatedAt: r.CreatedAt})
+	}
+	return out, nil
+}
+
+// AdminLink binds a member's account (by username) to a principal an
+// admin types: name@REALM, of the realm Kerberos is set up for (a
+// principal of another realm could never sign in). Replaces the account's
+// link; refused when the principal is another account's.
+func (s *Service) AdminLink(ctx context.Context, actor audit.Actor, username, principal string) error {
+	name, realm, ok := strings.Cut(strings.TrimSpace(principal), "@")
+	st, _, err := s.Get(ctx)
+	if err != nil {
+		return err
+	}
+	if !ok || name == "" || strings.ContainsAny(name, "/@ ") || realm == "" || realm != st.Realm {
+		return errPrincipalField
+	}
+	row, err := store.New(s.d.Pool).GetUserByUsername(ctx, strings.TrimSpace(username))
+	if db.NotFound(err) {
+		return fault.Invalid("username", "No account has this username")
+	}
+	if err != nil {
+		return err
+	}
+	if row.Kind != users.KindUser {
+		return errLinkGuest
+	}
+	return s.putLink(ctx, actor, row.ID, principalKey(kerberos.Principal{Name: name, Realm: realm}), "admin")
+}
+
+// AdminUnlink removes an account's link.
+func (s *Service) AdminUnlink(ctx context.Context, actor audit.Actor, userID int64) error {
+	return s.deleteLink(ctx, actor, userID)
+}
+
+// putLink writes a link and its audit entry; a principal already bound
+// to another account is refused, never moved.
+func (s *Service) putLink(ctx context.Context, actor audit.Actor, userID int64, key, by string) error {
+	return db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
+		have, err := q.KerberosLinkByPrincipal(ctx, key)
+		switch {
+		case err == nil && have.UserID != userID:
+			return errLinkedElsewhere
+		case err != nil && !db.NotFound(err):
+			return err
+		}
+		row, err := q.GetUser(ctx, userID)
+		if err != nil {
+			return err
+		}
+		if row.Kind != users.KindUser {
+			return errLinkGuest
+		}
+		if err := q.PutKerberosLink(ctx, store.PutKerberosLinkParams{UserID: userID, Principal: key, LinkedBy: by}); err != nil {
+			if db.IsUniqueViolation(err) {
+				return errLinkedElsewhere
+			}
+			return err
+		}
+		return audit.Record(ctx, q, actor, audit.KerberosLinked, audit.UserTarget(row.ID, row.Username), map[string]any{"principal": key, "by": by})
+	})
+}
+
+// deleteLink removes an account's link and records it when there was one.
+func (s *Service) deleteLink(ctx context.Context, actor audit.Actor, userID int64) error {
+	return db.InTx(ctx, s.d.Pool, func(q *store.Queries) error {
+		n, err := q.DeleteKerberosLink(ctx, userID)
+		if err != nil || n == 0 {
+			return err
+		}
+		row, err := q.GetUser(ctx, userID)
+		if err != nil {
+			return err
+		}
+		return audit.Record(ctx, q, actor, audit.KerberosUnlinked, audit.UserTarget(row.ID, row.Username), nil)
+	})
+}

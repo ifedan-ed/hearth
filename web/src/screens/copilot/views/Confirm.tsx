@@ -10,6 +10,7 @@ import { Icon } from '../../../ui/icons'
 import { Button } from '../../../ui/ui'
 import type { ActionView } from '../capi'
 import { views } from './index'
+import './action.css'
 
 // A document's text, drawn formatted (DocText.tsx, its own chunk).
 const DocText = lazy(() => import('./DocText'))

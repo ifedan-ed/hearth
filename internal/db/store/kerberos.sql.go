@@ -7,11 +7,111 @@ package store
 
 import (
 	"context"
+	"time"
 )
+
+const deleteKerberosLink = `-- name: DeleteKerberosLink :execrows
+DELETE FROM kerberos_links WHERE user_id = $1
+`
+
+func (q *Queries) DeleteKerberosLink(ctx context.Context, userID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteKerberosLink, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const kerberosLinkByPrincipal = `-- name: KerberosLinkByPrincipal :one
+SELECT user_id, principal, linked_by, created_at FROM kerberos_links WHERE principal = $1
+`
+
+func (q *Queries) KerberosLinkByPrincipal(ctx context.Context, principal string) (KerberosLink, error) {
+	row := q.db.QueryRow(ctx, kerberosLinkByPrincipal, principal)
+	var i KerberosLink
+	err := row.Scan(
+		&i.UserID,
+		&i.Principal,
+		&i.LinkedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const kerberosLinkOf = `-- name: KerberosLinkOf :many
+SELECT user_id, principal, linked_by, created_at FROM kerberos_links WHERE user_id = $1
+`
+
+// An account's link, if it has one (at most one row).
+func (q *Queries) KerberosLinkOf(ctx context.Context, userID int64) ([]KerberosLink, error) {
+	rows, err := q.db.Query(ctx, kerberosLinkOf, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KerberosLink{}
+	for rows.Next() {
+		var i KerberosLink
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Principal,
+			&i.LinkedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const kerberosLinks = `-- name: KerberosLinks :many
+SELECT l.user_id, l.principal, l.linked_by, l.created_at, u.username
+FROM kerberos_links l JOIN users u ON u.id = l.user_id
+ORDER BY l.principal
+`
+
+type KerberosLinksRow struct {
+	UserID    int64
+	Principal string
+	LinkedBy  string
+	CreatedAt time.Time
+	Username  string
+}
+
+// Every link with its account, for Administration.
+func (q *Queries) KerberosLinks(ctx context.Context) ([]KerberosLinksRow, error) {
+	rows, err := q.db.Query(ctx, kerberosLinks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KerberosLinksRow{}
+	for rows.Next() {
+		var i KerberosLinksRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Principal,
+			&i.LinkedBy,
+			&i.CreatedAt,
+			&i.Username,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const kerberosSettings = `-- name: KerberosSettings :many
 
-SELECT id, enabled, realm, spn, keytab_enc, mapping, unknown, strong, silent, updated_at FROM kerberos_settings
+SELECT id, enabled, realm, spn, keytab_enc, mapping, unknown, strong, silent, updated_at, mail_domain FROM kerberos_settings
 `
 
 // Kerberos sign-in (internal/kerbsignin; migration 00206).
@@ -36,6 +136,7 @@ func (q *Queries) KerberosSettings(ctx context.Context) ([]KerberosSetting, erro
 			&i.Strong,
 			&i.Silent,
 			&i.UpdatedAt,
+			&i.MailDomain,
 		); err != nil {
 			return nil, err
 		}
@@ -47,24 +148,44 @@ func (q *Queries) KerberosSettings(ctx context.Context) ([]KerberosSetting, erro
 	return items, nil
 }
 
+const putKerberosLink = `-- name: PutKerberosLink :exec
+INSERT INTO kerberos_links (user_id, principal, linked_by) VALUES ($1, $2, $3)
+ON CONFLICT (user_id) DO UPDATE SET principal = excluded.principal, linked_by = excluded.linked_by, created_at = now()
+`
+
+type PutKerberosLinkParams struct {
+	UserID    int64
+	Principal string
+	LinkedBy  string
+}
+
+// An account's link, replacing the one it had. A principal linked to
+// another account is the caller's to refuse first (the unique index
+// refuses it in a race).
+func (q *Queries) PutKerberosLink(ctx context.Context, arg PutKerberosLinkParams) error {
+	_, err := q.db.Exec(ctx, putKerberosLink, arg.UserID, arg.Principal, arg.LinkedBy)
+	return err
+}
+
 const saveKerberosSettings = `-- name: SaveKerberosSettings :one
-INSERT INTO kerberos_settings (id, enabled, realm, spn, keytab_enc, mapping, unknown, strong, silent, updated_at)
-VALUES (true, $1, $2, $3, $4, $5, $6, $7, $8, now())
+INSERT INTO kerberos_settings (id, enabled, realm, spn, keytab_enc, mapping, unknown, strong, silent, mail_domain, updated_at)
+VALUES (true, $1, $2, $3, $4, $5, $6, $7, $8, $9, now())
 ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled, realm = excluded.realm, spn = excluded.spn,
     keytab_enc = excluded.keytab_enc, mapping = excluded.mapping, unknown = excluded.unknown,
-    strong = excluded.strong, silent = excluded.silent, updated_at = now()
-RETURNING id, enabled, realm, spn, keytab_enc, mapping, unknown, strong, silent, updated_at
+    strong = excluded.strong, silent = excluded.silent, mail_domain = excluded.mail_domain, updated_at = now()
+RETURNING id, enabled, realm, spn, keytab_enc, mapping, unknown, strong, silent, updated_at, mail_domain
 `
 
 type SaveKerberosSettingsParams struct {
-	Enabled   bool
-	Realm     string
-	Spn       string
-	KeytabEnc []byte
-	Mapping   string
-	Unknown   string
-	Strong    bool
-	Silent    bool
+	Enabled    bool
+	Realm      string
+	Spn        string
+	KeytabEnc  []byte
+	Mapping    string
+	Unknown    string
+	Strong     bool
+	Silent     bool
+	MailDomain string
 }
 
 func (q *Queries) SaveKerberosSettings(ctx context.Context, arg SaveKerberosSettingsParams) (KerberosSetting, error) {
@@ -77,6 +198,7 @@ func (q *Queries) SaveKerberosSettings(ctx context.Context, arg SaveKerberosSett
 		arg.Unknown,
 		arg.Strong,
 		arg.Silent,
+		arg.MailDomain,
 	)
 	var i KerberosSetting
 	err := row.Scan(
@@ -90,22 +212,24 @@ func (q *Queries) SaveKerberosSettings(ctx context.Context, arg SaveKerberosSett
 		&i.Strong,
 		&i.Silent,
 		&i.UpdatedAt,
+		&i.MailDomain,
 	)
 	return i, err
 }
 
-const usersByEmailLocal = `-- name: UsersByEmailLocal :many
+const usersByWholeEmail = `-- name: UsersByWholeEmail :many
 SELECT id, username, email, display_name, password_hash, kind, is_admin, disabled_at, webauthn_handle, totp_secret_enc, totp_pending_enc, totp_enabled_at, totp_last_step, password_changed_at, last_login_at, created_by, created_at, updated_at, quota_bytes, timezone, email_code_at, disabled_by, deleted_at FROM users
-WHERE kind = 'user' AND email IS NOT NULL AND lower(split_part(email, '@', 1)) = lower($1::text)
+WHERE kind = 'user' AND email IS NOT NULL AND lower(email) = lower($1::text)
 ORDER BY id
 LIMIT 2
 `
 
-// The accounts whose address's local part is the principal's name (any
-// case): members only. Two are an ambiguity the caller refuses, so two
-// are enough to read.
-func (q *Queries) UsersByEmailLocal(ctx context.Context, local string) ([]User, error) {
-	rows, err := q.db.Query(ctx, usersByEmailLocal, local)
+// The members whose whole address is this one (any case): the email
+// mapping, at the realm's mail domain. Never a guest; a disabled account
+// is found, and the sign-in refuses it as disabled. Two would be an
+// ambiguity the caller refuses, so two are enough to read.
+func (q *Queries) UsersByWholeEmail(ctx context.Context, email string) ([]User, error) {
+	rows, err := q.db.Query(ctx, usersByWholeEmail, email)
 	if err != nil {
 		return nil, err
 	}

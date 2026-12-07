@@ -32,6 +32,15 @@ async function kerberos(baseURL: string, body: Record<string, unknown>) {
   await admin.dispose()
 }
 
+// link binds an account to its principal of the test realm, as an admin
+// does: an account Kerberos did not make is reached by a ticket only
+// through a link (docs/decisions.md, 2026-12-07).
+async function link(baseURL: string, name: string) {
+  const admin = await api(baseURL, 'admin', adminPassword())
+  await admin.call('PUT', '/admin/kerberos/links', { username: name, principal: `${name}@CORP.EXAMPLE` })
+  await admin.dispose()
+}
+
 // Every test leaves Kerberos off, as the other suites expect the sign-in
 // page.
 test.afterEach(async ({ baseURL }) => { await kerberos(baseURL!, {}) })
@@ -40,7 +49,8 @@ test.afterEach(async ({ baseURL }) => { await kerberos(baseURL!, {}) })
 // the sign-in (or confirmation) route goes with the next header, as a
 // browser with a ticket sends it after Hearth's 401.
 async function browserTickets(page: Page, headers: string[]) {
-  await page.route(/\/api\/v1\/auth\/(confirm\/)?kerberos$/, (route) => {
+  await page.route(/\/api\/v1\/(auth\/(confirm\/)?kerberos|me\/kerberos-link)$/, (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
     const next = headers.shift()
     return route.continue(next ? { headers: { ...route.request().headers(), authorization: next } } : undefined)
   })
@@ -64,8 +74,10 @@ test('Administration, Sign-in: Kerberos with its keytab', async ({ page, baseURL
   await expect(form.getByText('Keytab loads')).toBeVisible()
   await expect(form.getByRole('list', { name: 'Keytab keys' }).getByText('HTTP/localhost@CORP.EXAMPLE').first()).toBeVisible()
   await expect(form.getByText('kvno 1 · aes256-cts-hmac-sha1-96')).toBeVisible()
-  // Accounts by address cannot be made: the choice is held to Refuse.
+  // Accounts by address cannot be made: the choice is held to Refuse,
+  // and the address is found at the mail domain asked for.
   await form.getByLabel('Account', { exact: true }).selectOption('email')
+  await expect(form.getByLabel('Mail domain')).toBeVisible()
   await expect(form.getByLabel('No account')).toBeDisabled()
   await expect(form.getByLabel('No account')).toHaveValue('refuse')
   await form.getByLabel('Account', { exact: true }).selectOption('username')
@@ -86,6 +98,7 @@ test('Sign in with Kerberos: the button, and a computer with no ticket', async (
   await makeUser(baseURL!, name)
   const m = material(name, 2)
   await kerberos(baseURL!, { enabled: true, realm: 'CORP.EXAMPLE', spn: m.spn, keytab: m.keytab, clearKeytab: false })
+  await link(baseURL!, name)
   await page.goto('/')
   const button = page.getByRole('button', { name: 'Sign in with Kerberos' })
   await expect(button).toBeVisible()
@@ -105,6 +118,7 @@ test('Tried as the page opens, and never right after signing out', async ({ page
   await makeUser(baseURL!, name)
   const m = material(name, 4)
   await kerberos(baseURL!, { enabled: true, realm: 'CORP.EXAMPLE', spn: m.spn, keytab: m.keytab, clearKeytab: false, silent: true })
+  await link(baseURL!, name)
   await browserTickets(page, m.headers)
   await page.goto('/')
   await signedIn(page)
@@ -129,4 +143,36 @@ test('A password sign-in is not offered Kerberos to confirm', async ({ page, bas
   await signedIn(page)
   const boot = await page.evaluate(() => fetch('/api/v1/auth/me').then((r) => r.json()))
   expect(boot.kerberos ?? false).toBe(false)
+})
+
+test('Linking an account: the person in Settings, and the admins\' list', async ({ page, baseURL }, info) => {
+  const name = unique(info, 'krl')
+  await makeUser(baseURL!, name)
+  const m = material(name, 2)
+  await kerberos(baseURL!, { enabled: true, realm: 'CORP.EXAMPLE', spn: m.spn, keytab: m.keytab, clearKeytab: false })
+  // Not linked: the ticket does not open the account.
+  await page.goto('/')
+  await browserTickets(page, m.headers.slice(0, 1))
+  await page.getByRole('button', { name: 'Sign in with Kerberos' }).click()
+  await expect(page.getByText('This account is not linked to this computer\'s sign-in')).toBeVisible()
+  // Signed in with the password, the person links it in Settings.
+  await page.unrouteAll()
+  await signIn(page, name, password)
+  await signedIn(page)
+  await page.goto('/settings/security')
+  await browserTickets(page, m.headers.slice(1))
+  await page.getByRole('button', { name: 'Link this computer' }).click()
+  await expect(page.getByText(`${name}@CORP.EXAMPLE`)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Unlink' })).toBeVisible()
+  if (isPhone(info)) expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll').toBe(true)
+  await shot(page, info, 'krb-05-settings-linked')
+  await signOut(page)
+  // The admins see it among the linked accounts.
+  await signIn(page, 'admin', adminPassword())
+  await signedIn(page)
+  await page.goto('/admin/signin')
+  const links = page.getByRole('form', { name: 'Linked accounts' })
+  await expect(links.getByText(`${name}@CORP.EXAMPLE`)).toBeVisible()
+  await links.scrollIntoViewIfNeeded()
+  await shot(page, info, 'krb-06-admin-links')
 })

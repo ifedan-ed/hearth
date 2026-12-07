@@ -1,11 +1,17 @@
 -- name: UpsertPushDevice :one
--- A token moves to whoever registers it last: a phone signed into another
--- account must not keep getting the first one's notifications.
+-- A token moves to whoever registers it last, once push.Register has
+-- seen that its owner's session is gone (a phone signed into another
+-- account must not keep getting the first one's notifications, and a
+-- live session's phone is never taken over).
 INSERT INTO push_devices (user_id, session_id, platform, token, apns_environment, kind)
 VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, session_id = EXCLUDED.session_id,
     platform = EXCLUDED.platform, apns_environment = EXCLUDED.apns_environment, kind = EXCLUDED.kind, last_used_at = now()
 RETURNING *;
+
+-- name: PushDeviceByToken :many
+-- Whose a token is now (at most one row: token is unique).
+SELECT * FROM push_devices WHERE token = $1;
 
 -- name: DeletePushDevice :execrows
 DELETE FROM push_devices WHERE user_id = $1 AND token = $2;

@@ -63,6 +63,9 @@ func (s *Service) BeginPasskeyRegistration(ctx context.Context, sess *session.Se
 	if err != nil {
 		return nil, err
 	}
+	if row.Kind == "guest" {
+		return nil, errGuestCodesOnly
+	}
 	u, _, err := s.loadWA(ctx, store.New(s.pool), row)
 	if err != nil {
 		return nil, err
@@ -102,6 +105,9 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, sess *session.S
 	row, err := s.user(ctx, sess.UserID)
 	if err != nil {
 		return Passkey{}, err
+	}
+	if row.Kind == "guest" {
+		return Passkey{}, errGuestCodesOnly
 	}
 	u, _, err := s.loadWA(ctx, store.New(s.pool), row)
 	if err != nil {

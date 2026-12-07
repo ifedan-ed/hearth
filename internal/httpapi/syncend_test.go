@@ -183,10 +183,16 @@ func TestCCode(t *testing.T) {
 // auth.
 func TestUGuest(t *testing.T) {
 	e := newEnv(t)
-	e.user("guest", false, "guest")
+	// A guest makes no app password (TestGuestOnlyMailedCodes): this one
+	// was made while the account was a member's, before it became a
+	// guest's.
+	e.user("guest", false, "user")
 	g := e.client()
 	must(t, g.signin("guest", pw), 200)
 	ap := must(t, g.do("POST", "/api/v1/me/app-passwords", map[string]string{"name": "cli"}), 200)
+	if _, err := e.app.Pool.Exec(context.Background(), "UPDATE users SET kind = 'guest' WHERE username = 'guest'"); err != nil {
+		t.Fatal(err)
+	}
 	app := e.appClient()
 	must(t, app.signin("guest", pw), 200)
 	for _, c := range []*syncClient{{e: e, basic: []string{"guest", ap.body["secret"].(string)}}, {e: e, bearer: app.bearer}} {

@@ -85,6 +85,41 @@ func (q *Queries) ListPushDevices(ctx context.Context, arg ListPushDevicesParams
 	return items, nil
 }
 
+const pushDeviceByToken = `-- name: PushDeviceByToken :many
+SELECT id, user_id, session_id, platform, token, apns_environment, created_at, last_used_at, kind FROM push_devices WHERE token = $1
+`
+
+// Whose a token is now (at most one row: token is unique).
+func (q *Queries) PushDeviceByToken(ctx context.Context, token string) ([]PushDevice, error) {
+	rows, err := q.db.Query(ctx, pushDeviceByToken, token)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PushDevice{}
+	for rows.Next() {
+		var i PushDevice
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.SessionID,
+			&i.Platform,
+			&i.Token,
+			&i.ApnsEnvironment,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+			&i.Kind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const touchPushDevice = `-- name: TouchPushDevice :exec
 UPDATE push_devices SET last_used_at = now() WHERE id = $1
 `
@@ -111,8 +146,10 @@ type UpsertPushDeviceParams struct {
 	Kind            string
 }
 
-// A token moves to whoever registers it last: a phone signed into another
-// account must not keep getting the first one's notifications.
+// A token moves to whoever registers it last, once push.Register has
+// seen that its owner's session is gone (a phone signed into another
+// account must not keep getting the first one's notifications, and a
+// live session's phone is never taken over).
 func (q *Queries) UpsertPushDevice(ctx context.Context, arg UpsertPushDeviceParams) (PushDevice, error) {
 	row := q.db.QueryRow(ctx, upsertPushDevice,
 		arg.UserID,

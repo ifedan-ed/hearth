@@ -109,8 +109,9 @@ How it fits together ([architecture](docs/architecture.md)):
   FreeIPA or an MIT realm sign in without a password (HTTP Negotiate,
   checked with the realm's keytab; mutual authentication). Administration,
   Sign-in: the realm, the service principal, the keytab (stored sealed;
-  its keys listed), a principal matched to an account by username or by
-  the address before the @, accounts made at the first sign-in when
+  its keys listed), a principal matched to the account linked to it (by
+  an admin, by the person in Settings, or made by Kerberos) or to the
+  whole address at the realm's mail domain, accounts made at the first sign-in when
   creating accounts is open, a button on the sign-in page or a try as it
   opens. A ticket counts as the password (the account's second step
   still applies) unless the admins count it as both factors. Off by

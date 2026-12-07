@@ -312,9 +312,40 @@ func (s *Service) Register(ctx context.Context, userID int64, sessionID, platfor
 	default:
 		return errDevice
 	}
-	_, err := store.New(s.d.Pool).UpsertPushDevice(ctx, store.UpsertPushDeviceParams{UserID: userID, SessionID: sessionID,
+	q := store.New(s.d.Pool)
+	if err := s.mayTake(ctx, q, userID, token); err != nil {
+		return err
+	}
+	_, err := q.UpsertPushDevice(ctx, store.UpsertPushDeviceParams{UserID: userID, SessionID: sessionID,
 		Platform: platform, Token: token, ApnsEnvironment: envp, Kind: kind})
 	return err
+}
+
+// errTokenTaken: the token is another person's, whose app session that
+// registered it is still signed in.
+var errTokenTaken = fault.Conflict("push_token_taken", "This phone's notifications belong to another account that is still signed in on it")
+
+// mayTake says whether userID may register token. A token another
+// account registered moves only once the session that registered it has
+// ended (signed out, expired, ended from Sessions): a phone handed to
+// someone else, signed in again. While that session lives, the token is
+// refused rather than moved, so nobody who learns a phone's token can
+// silence its owner's notifications by registering it as theirs. There
+// is no device id to compare: a token is per app install, and an app
+// signed in again on the same phone has ended its previous session.
+func (s *Service) mayTake(ctx context.Context, q *store.Queries, userID int64, token string) error {
+	rows, err := q.PushDeviceByToken(ctx, token)
+	if err != nil || len(rows) == 0 || rows[0].UserID == userID {
+		return err
+	}
+	alive, err := s.d.Sessions.Alive(ctx, rows[0].SessionID)
+	if err != nil {
+		return err
+	}
+	if alive {
+		return errTokenTaken
+	}
+	return nil
 }
 
 // Unregister forgets one of a person's tokens (the app does it when the

@@ -454,10 +454,21 @@ again in a tab where someone has just signed out.
 The principal `alice@CORP.EXAMPLE.ORG` is matched to an account by
 Account:
 
-- Username: the account named `alice` (any case).
-- Email address before the @: the one member whose address starts with
-  `alice@`. If two members' addresses share that part, the sign-in is
-  refused.
+- Username: the account linked to `alice@CORP.EXAMPLE.ORG`. An account
+  Kerberos made is linked as it is made. Any other account, even one
+  named `alice`, is reached only once it is linked: by you, under Linked
+  accounts below the Kerberos settings (type the username and the
+  principal), or by its person, who signs in another way and selects
+  Link this computer in Settings, Two-factor and passkeys. Until then a
+  ticket for `alice` is refused with "This account is not linked". So
+  somebody who made an account called `ceo` before your CEO first
+  signed in with Kerberos never receives the CEO's sign-in.
+- Email address at the mail domain: the member whose whole address is
+  `alice@` your Mail domain (say `corp.example`; required with this
+  choice). An address at another domain never matches. Members change
+  their own address only through a code mailed to the new one, so nobody
+  can take the address a principal is found by. A linked account is
+  found by its link first.
 
 Only users of the realm you entered sign in, and only plain user
 principals: `alice/admin@CORP.EXAMPLE.ORG` and users of trusted realms

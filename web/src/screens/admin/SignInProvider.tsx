@@ -150,6 +150,7 @@ function Kerberos() {
   const set = (patch: Partial<KerberosSettings>) => setF({ ...f, ...patch })
   const st = data.status
   return (
+    <>
     <form className="stack" aria-label="Kerberos" onSubmit={(e) => void save.run(e)}>
       <h2 className="section-title">Kerberos</h2>
       <div className="setting">
@@ -191,9 +192,13 @@ function Kerberos() {
           set({ mapping, unknown: mapping === 'email' ? 'refuse' : f.unknown })
         }}>
           <option value="username">Username</option>
-          <option value="email">Email address before the @</option>
+          <option value="email">Email address at the mail domain</option>
         </select>
       </div>
+      {f.mapping === 'email' && (
+        <Field label="Mail domain" maxLength={253} autoCapitalize="none" spellCheck={false} placeholder="corp.example" required
+          value={f.mailDomain ?? ''} onChange={(e) => set({ mailDomain: e.target.value })} />
+      )}
       <div className="field">
         <label htmlFor="krb-unknown">No account</label>
         <select id="krb-unknown" value={f.unknown} disabled={f.mapping === 'email'} onChange={(e) => set({ unknown: e.target.value as KerberosSettings['unknown'] })}>
@@ -211,6 +216,47 @@ function Kerberos() {
       </div>
       <ErrorText error={save.error} />
       <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
+    </form>
+    {data.settings.enabled && <KerberosLinks realm={data.settings.realm} />}
+    </>
+  )
+}
+
+// KerberosLinks lists the accounts bound to Kerberos principals and links
+// one more: an account Kerberos did not make is reached by a ticket only
+// through its link (people can also link their own in Settings).
+function KerberosLinks({ realm }: { realm: string }) {
+  const { data, reload } = useData(() => api<Schemas['KerberosLinksOutputBody']>('GET', '/admin/kerberos/links'))
+  const [username, setUsername] = useState('')
+  const [principal, setPrincipal] = useState('')
+  const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); await reload() })
+  if (!data) return <Loading />
+  const add = () => act.run(async () => {
+    await api('PUT', '/admin/kerberos/links', { username: username.trim(), principal: principal.trim() })
+    setUsername('')
+    setPrincipal('')
+  })
+  const remove = (l: Schemas['KerberosLink']) => act.run(async () => {
+    if (await ask(`Unlink ${l.username} from ${l.principal}?`, 'Unlink')) await api('DELETE', `/admin/kerberos/links/${l.userId}`)
+  })
+  return (
+    <form className="stack" aria-label="Linked accounts" onSubmit={(e) => { e.preventDefault(); void add() }}>
+      <h3 className="krb-links-title">Linked accounts</h3>
+      {data.links.length > 0 && (
+        <ul className="krb-keys krb-links" aria-label="Linked principals">
+          {data.links.map((l) => (
+            <li key={l.userId}><span className="field-value">{l.username}</span><span className="muted">{l.principal}</span>
+              <IconButton icon="trash" label={`Unlink ${l.username}`} onClick={() => void remove(l)} /></li>
+          ))}
+        </ul>
+      )}
+      <div className="field-pair">
+        <Field label="Username" maxLength={254} autoCapitalize="none" spellCheck={false} className="grow" value={username} onChange={(e) => setUsername(e.target.value)} />
+        <Field label="Principal" maxLength={512} autoCapitalize="none" spellCheck={false} className="grow" placeholder={`name@${realm || 'REALM'}`}
+          value={principal} onChange={(e) => setPrincipal(e.target.value)} />
+      </div>
+      <ErrorText error={act.error} />
+      <div className="actions"><Button type="submit" busy={act.busy} disabled={!username.trim() || !principal.trim()}>Link</Button></div>
     </form>
   )
 }

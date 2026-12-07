@@ -133,6 +133,7 @@ func TestKerberosSignIn(t *testing.T) {
 	must(t, admin.signin("root", pw), 200)
 	r := krbtest.New(t, "CORP.EXAMPLE", "localhost")
 	must(t, kerberosSetup(admin, r, r.Keytab(t), nil), 200)
+	must(t, kerberosLink(t, admin, "alice", "alice@CORP.EXAMPLE"), 200)
 
 	b := e.client()
 	first := negotiate(b, "/api/v1/auth/kerberos", "")
@@ -201,8 +202,8 @@ func TestKerberosSignIn(t *testing.T) {
 }
 
 // TestKerberosAccounts: how a principal finds its account and what one
-// without an account gets. By username (any case), or by the local part
-// of an address (refused when two accounts share it); guests and disabled
+// without an account gets. By its link (TestKerberosNeedsLink), or by the
+// whole address at the realm's mail domain; guests and disabled
 // accounts are never signed in; a new account is made only when the
 // admins chose so and creating accounts is Open, named exactly as the
 // principal and with no password.
@@ -225,6 +226,7 @@ func TestKerberosAccounts(t *testing.T) {
 	}
 
 	must(t, kerberosSetup(admin, r, r.Keytab(t), nil), 200)
+	must(t, kerberosLink(t, admin, "dave", "dave@CORP.EXAMPLE"), 200)
 	if got := try("gina"); got.status != 403 || got.code() != "kerberos_no_account" {
 		t.Fatalf("guest: %s", got.raw)
 	}
@@ -233,13 +235,13 @@ func TestKerberosAccounts(t *testing.T) {
 		t.Fatalf("disabled: %s", got.raw)
 	}
 
-	must(t, kerberosSetup(admin, r, r.Keytab(t), map[string]any{"mapping": "email"}), 200)
+	must(t, kerberosSetup(admin, r, r.Keytab(t), map[string]any{"mapping": "email", "mailDomain": "corp.example"}), 200)
 	ok := must(t, try("C.Smith"), 200)
 	if ok.body["user"].(map[string]any)["username"] != "carol" {
 		t.Fatalf("by address: %s", ok.raw)
 	}
 	if got := try("dup"); got.status != 403 || got.code() != "kerberos_no_account" {
-		t.Fatalf("two accounts share the local part: %s", got.raw)
+		t.Fatalf("addresses at other domains: %s", got.raw)
 	}
 	if got := try("carol"); got.status != 403 {
 		t.Fatalf("the username is not the mapping now: %s", got.raw)
@@ -280,6 +282,8 @@ func TestKerberosSecondStep(t *testing.T) {
 	must(t, admin.signin("root", pw), 200)
 	r := krbtest.New(t, "CORP.EXAMPLE", "localhost")
 	must(t, kerberosSetup(admin, r, r.Keytab(t), nil), 200)
+	must(t, kerberosLink(t, admin, "fay", "fay@CORP.EXAMPLE"), 200)
+	must(t, kerberosLink(t, admin, "gus", "gus@CORP.EXAMPLE"), 200)
 
 	f := e.client()
 	must(t, f.signin("fay", pw), 200)
@@ -346,6 +350,7 @@ func TestKerberosRealKDC(t *testing.T) {
 	if st := saved.body["status"].(map[string]any); st["loads"] != true || st["holdsSpn"] != true {
 		t.Fatalf("the KDC's keytab: %s", saved.raw)
 	}
+	must(t, kerberosLink(t, admin, "alice", "alice@TEST.HEARTH"), 200)
 
 	// First the browser's view without a ticket (the challenge), then
 	// curl --negotiate as a joined computer (curl sends its token at once

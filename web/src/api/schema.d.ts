@@ -922,6 +922,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/kerberos/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The accounts linked to Kerberos principals */
+        get: operations["admin-kerberos-links"];
+        /**
+         * Link a member's account to a Kerberos principal
+         * @description The principal is name@REALM of the realm Kerberos is set up for; it replaces the account's link. 409 when it is another account's.
+         */
+        put: operations["admin-kerberos-link"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/kerberos/links/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Unlink an account from its Kerberos principal */
+        delete: operations["admin-kerberos-unlink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/libraries/{id}/quota": {
         parameters: {
             query?: never;
@@ -7367,6 +7405,28 @@ export interface paths {
         post?: never;
         /** Clear what personal ranking recorded about you */
         delete: operations["me-index-signals-clear"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/kerberos-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether Kerberos sign-in is on, and the account's link */
+        get: operations["kerberos-link-get"];
+        put?: never;
+        /**
+         * Link this account to the computer's Kerberos sign-in
+         * @description The Negotiate exchange as for signing in; the ticket's principal is bound to the signed-in account, which it then signs in to. 409 kerberos_linked_elsewhere when the principal is another account's.
+         */
+        post: operations["kerberos-link"];
+        /** Unlink this account from Kerberos sign-in */
+        delete: operations["kerberos-unlink"];
         options?: never;
         head?: never;
         patch?: never;
@@ -19161,6 +19221,10 @@ export interface components {
             lanes: components["schemas"]["LaneState"][];
             load?: components["schemas"]["JobLoad"];
         };
+        KerberosAdminLinkInputBody: {
+            principal: string;
+            username: string;
+        };
         KerberosAdminOutputBody: {
             settings: components["schemas"]["KerberosSettings"];
             status: components["schemas"]["KeytabStatus"];
@@ -19171,6 +19235,7 @@ export interface components {
             readonly hasKeytab: boolean;
             /** @description The keytab file, base64 */
             keytab?: string;
+            mailDomain?: string;
             /** @enum {string} */
             mapping: "username" | "email";
             realm: string;
@@ -19182,9 +19247,27 @@ export interface components {
             /** Format: date-time */
             readonly updatedAt?: string;
         };
+        KerberosLink: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @enum {string} */
+            linkedBy: "kerberos" | "admin" | "self";
+            principal: string;
+            /** Format: int64 */
+            userId: number;
+            username: string;
+        };
+        KerberosLinksOutputBody: {
+            links: components["schemas"]["KerberosLink"][];
+        };
+        KerberosOwnOutputBody: {
+            link?: components["schemas"]["KerberosLink"];
+            on: boolean;
+        };
         KerberosSettings: {
             enabled: boolean;
             readonly hasKeytab: boolean;
+            mailDomain?: string;
             /** @enum {string} */
             mapping: "username" | "email";
             realm: string;
@@ -27696,6 +27779,97 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["KerberosAdminOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-kerberos-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KerberosLinksOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-kerberos-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KerberosAdminLinkInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KerberosLinksOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-kerberos-unlink": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -42317,6 +42491,139 @@ export interface operations {
         };
     };
     "me-index-signals-clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "kerberos-link-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KerberosOwnOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "kerberos-link": {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "WWW-Authenticate"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KerberosLink"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "kerberos-unlink": {
         parameters: {
             query?: never;
             header?: never;

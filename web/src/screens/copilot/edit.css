@@ -1,0 +1,9 @@
+/* Editing a question: in place of its bubble (EditQuestion.tsx; loaded
+   with it, not with the chat). */
+.cp-edit { display: flex; flex-direction: column; gap: 8px; align-self: stretch; padding: 10px; border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--surface); }
+.cp-edit textarea { width: 100%; min-height: 44px; border: 0; outline: 0; resize: none; background: none; color: var(--text); font: inherit; line-height: 1.5; }
+.cp-edit-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+
+@media (max-width: 720px) {
+  .cp-edit textarea { font-size: var(--font-size-400); }
+}

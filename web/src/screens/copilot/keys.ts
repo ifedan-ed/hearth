@@ -1,5 +1,5 @@
-// The chat's keyboard shortcuts. The list is also what the shortcuts
-// dialog shows (ui/keys.tsx, press ?), so the two cannot drift apart.
+// The chat's keyboard shortcuts (their list for the shortcuts dialog is
+// in Shortcuts.tsx, loaded when ? is pressed).
 // Letters go with Alt (by the key's place, so macOS's Option letters
 // work too): the composer has the focus nearly always, and a bare letter
 // there is typing. Browser and system keys are left alone (Ctrl+K is the
@@ -7,19 +7,6 @@
 // The panel takes only the composer's own keys (Enter, Escape, ArrowUp):
 // the app beside it has its own shortcuts.
 import { useEffect, useRef } from 'react'
-import type { Shortcut } from '../../ui/keys'
-
-export const SHORTCUTS: Shortcut[] = [
-  { keys: ['Enter'], label: 'Send' },
-  { keys: ['Shift', 'Enter'], label: 'New line' },
-  { keys: ['Esc'], label: 'Stop the answer' },
-  { keys: ['↑'], label: 'Edit the last question (empty field)' },
-  { keys: ['Shift', 'Esc'], label: 'Go to the message field' },
-  { keys: ['Alt', 'N'], label: 'New chat' },
-  { keys: ['Alt', 'R'], label: 'Answer again' },
-  { keys: ['Alt', 'C'], label: 'Copy the last answer' },
-  { keys: ['?'], label: 'Shortcuts' },
-]
 
 /** Handlers are what the screen-wide keys do. */
 export type Handlers = {

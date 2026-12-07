@@ -179,6 +179,8 @@ export function Security() {
         )}
       </div>
 
+      <KerberosLink />
+
       <div className="setting">
         <div className="setting-label"><Icon name="list" /><span><strong>Backup codes</strong>
           {data.backupCodes.total > 0 && <span className="muted"> {data.backupCodes.unused} of {data.backupCodes.total} left</span>}</span></div>
@@ -199,6 +201,33 @@ export function Security() {
           <Button kind="primary" onClick={() => setCodes(null)}>Done</Button>
         </div>
       </Dialog>
+    </div>
+  )
+}
+
+// KerberosLink is the account's link to the computer's Kerberos sign-in,
+// shown while Kerberos is on: an account Kerberos did not make is reached
+// by a ticket only once it is linked (docs/decisions.md, 2026-12-07). Link
+// is one request the browser answers with its ticket (HTTP Negotiate).
+function KerberosLink() {
+  const { data, reload } = useData(() => api<Schemas['KerberosOwnOutputBody']>('GET', '/me/kerberos-link'))
+  const act = useAction(async (fn: () => Promise<unknown>) => { await fn(); await reload() })
+  if (!data?.on) return null
+  const link = () => act.run(async () => {
+    await api('POST', '/me/kerberos-link')
+    toast('Linked')
+  })
+  const unlink = () => act.run(async () => {
+    if (await ask('Unlink Kerberos? This computer\'s sign-in no longer opens this account.', 'Unlink')) await api('DELETE', '/me/kerberos-link')
+  })
+  return (
+    <div className="setting setting-block">
+      <div className="setting-row">
+        <div className="setting-label"><Icon name="monitor" /><span><strong>Kerberos</strong>
+          {data.link && <span className="muted"> {data.link.principal}</span>}</span></div>
+        {data.link ? <Button onClick={unlink} busy={act.busy}>Unlink</Button> : <Button onClick={link} busy={act.busy}>Link this computer</Button>}
+      </div>
+      <ErrorText error={act.error} />
     </div>
   )
 }

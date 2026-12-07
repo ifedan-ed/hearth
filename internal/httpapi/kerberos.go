@@ -64,6 +64,35 @@ type kerberosAdminOutput struct {
 	}
 }
 
+// kerberosLinkOutput is a link made from Settings, with the
+// mutual-authentication token.
+type kerberosLinkOutput struct {
+	WWWAuthenticate string `header:"WWW-Authenticate"`
+	Body            kerbsignin.KerberosLink
+}
+
+type kerberosOwnOutput struct {
+	Body struct {
+		// On: Kerberos sign-in is set up and switched on.
+		On   bool             `json:"on"`
+		// Link is absent when the account has none.
+		Link *kerbsignin.KerberosLink `json:"link,omitempty"`
+	}
+}
+
+type kerberosLinksOutput struct {
+	Body struct {
+		Links []kerbsignin.KerberosLink `json:"links"`
+	}
+}
+
+type kerberosAdminLinkInput struct {
+	Body struct {
+		Username  string `json:"username" maxLength:"254"`
+		Principal string `json:"principal" maxLength:"512"`
+	}
+}
+
 type kerberosSaveInput struct {
 	Body kerbsignin.KerberosInput
 }
@@ -109,7 +138,77 @@ func (s *Server) registerKerberos() {
 			return &kerberosOutput{WWWAuthenticate: mutualHeader(reply), Body: b}, err
 		})
 
+	register(s, huma.Operation{OperationID: "kerberos-link", Method: http.MethodPost, Path: "/me/kerberos-link", Tags: tags,
+		Summary: "Link this account to the computer's Kerberos sign-in",
+		Description: "The Negotiate exchange as for signing in; the ticket's principal is bound to the signed-in account, which it then signs in to. " +
+			"409 kerberos_linked_elsewhere when the principal is another account's.",
+		Errors: []int{401, 403, 404, 409}}, MemberFresh,
+		func(ctx context.Context, in *kerberosInput) (*kerberosLinkOutput, error) {
+			p := principal(ctx)
+			reply, err := s.kerberos.LinkSelf(ctx, clientOf(ctx), actor(p), p.Session, in.Authorization)
+			if errors.Is(err, kerbsignin.ErrChallenge) {
+				return nil, negotiate()
+			}
+			if err != nil {
+				return nil, err
+			}
+			out := &kerberosLinkOutput{WWWAuthenticate: mutualHeader(reply)}
+			l, err := s.kerberos.OwnLink(ctx, p.User.ID)
+			if err != nil {
+				return nil, err
+			}
+			if l != nil { // just written; read back with its time
+				out.Body = *l
+			}
+			return out, nil
+		})
+
+	register(s, huma.Operation{OperationID: "kerberos-link-get", Method: http.MethodGet, Path: "/me/kerberos-link", Tags: tags,
+		Summary: "Whether Kerberos sign-in is on, and the account's link"}, Member,
+		func(ctx context.Context, _ *empty) (*kerberosOwnOutput, error) {
+			out := &kerberosOwnOutput{}
+			out.Body.On = s.kerberos.Offered(ctx).On
+			var err error
+			out.Body.Link, err = s.kerberos.OwnLink(ctx, principal(ctx).User.ID)
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "kerberos-unlink", Method: http.MethodDelete, Path: "/me/kerberos-link", Tags: tags,
+		DefaultStatus: http.StatusNoContent, Summary: "Unlink this account from Kerberos sign-in"}, MemberFresh,
+		func(ctx context.Context, _ *empty) (*empty, error) {
+			p := principal(ctx)
+			return &empty{}, s.kerberos.UnlinkSelf(ctx, actor(p), p.User.ID)
+		})
+
 	admin := []string{"Administration"}
+	register(s, huma.Operation{OperationID: "admin-kerberos-links", Method: http.MethodGet, Path: "/admin/kerberos/links", Tags: admin,
+		Summary: "The accounts linked to Kerberos principals"}, Admin,
+		func(ctx context.Context, _ *empty) (*kerberosLinksOutput, error) {
+			out := &kerberosLinksOutput{}
+			var err error
+			out.Body.Links, err = s.kerberos.Links(ctx)
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "admin-kerberos-link", Method: http.MethodPut, Path: "/admin/kerberos/links", Tags: admin,
+		Summary:     "Link a member's account to a Kerberos principal",
+		Description: "The principal is name@REALM of the realm Kerberos is set up for; it replaces the account's link. 409 when it is another account's."}, AdminFresh,
+		func(ctx context.Context, in *kerberosAdminLinkInput) (*kerberosLinksOutput, error) {
+			if err := s.kerberos.AdminLink(ctx, actor(principal(ctx)), in.Body.Username, in.Body.Principal); err != nil {
+				return nil, err
+			}
+			out := &kerberosLinksOutput{}
+			var err error
+			out.Body.Links, err = s.kerberos.Links(ctx)
+			return out, err
+		})
+
+	register(s, huma.Operation{OperationID: "admin-kerberos-unlink", Method: http.MethodDelete, Path: "/admin/kerberos/links/{id}", Tags: admin,
+		DefaultStatus: http.StatusNoContent, Summary: "Unlink an account from its Kerberos principal"}, AdminFresh,
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			return &empty{}, s.kerberos.AdminUnlink(ctx, actor(principal(ctx)), in.ID)
+		})
+
 	register(s, huma.Operation{OperationID: "admin-kerberos", Method: http.MethodGet, Path: "/admin/kerberos", Tags: admin,
 		Summary: "Kerberos sign-in: the settings and whether the keytab loads"}, Admin,
 		func(ctx context.Context, _ *empty) (*kerberosAdminOutput, error) {

@@ -5,3 +5,9 @@
 .cp-project-files { display: flex; flex-direction: column; gap: 2px; }
 .cp-project-files li { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cp-project-file { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Moving a chat to a folder (HistoryDialogs.tsx). */
+.cp-move { display: flex; flex-direction: column; gap: 2px; }
+.cp-move-to { min-height: 40px; padding: 0 12px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.cp-move-to:hover { background: var(--surface-2); }
+.cp-move-to.active { font-weight: 600; background: var(--surface-2); }

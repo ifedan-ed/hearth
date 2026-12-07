@@ -449,6 +449,7 @@ const SIGNIN_WORDS: Record<string, string> = {
   'signin.sso_logout': 'Signed out by the organisation', 'identity.linked': 'Linked to the organisation',
   'identity.account_created': 'Account made at first sign-in', 'identity.disabled_by_provider': 'Disabled by the organisation',
   'identity.enabled_by_provider': 'Enabled by the organisation', 'admin.sso_changed': 'Organisation sign-in changed', 'admin.kerberos_changed': 'Kerberos sign-in changed',
+  'identity.kerberos_linked': 'Linked to Kerberos', 'identity.kerberos_unlinked': 'Unlinked from Kerberos',
   'admin.mail_provisioning_changed': 'Mailboxes changed',
   'admin.user_deletion_kept': 'User deleted, kept for the retention days',
   'admin.user_signin_waits_cleared': 'Sign-in waits cleared',
