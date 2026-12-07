@@ -586,6 +586,11 @@ span.list-main { cursor: default; }
    content and the sidebar covers the content. */
 @media (max-width: 1023px) {
   .shell.with-panel .shell-body { margin-right: 0; }
+  /* The panel covers the app here: everything the app floats over its own
+     page (Mail's New message button, Files' uploads, z-index 30) stays
+     under the panel, not over its composer. Mail's pencil sat on the
+     Copilot's Send on an iPhone and took the tap (2026-12-07). */
+  .shell.with-panel .shell-body { isolation: isolate; }
   .side-panel { inset: var(--bar) 0 0 auto; width: min(460px, 100vw); border-radius: 0; z-index: 27; box-shadow: var(--shadow-28); }
   .app-frame.nav-closed .app-navigation { display: flex; }
   .app-navigation { position: fixed; top: var(--bar); left: 0; bottom: 0; height: auto; width: min(var(--nav-w), 86vw); z-index: 25;
