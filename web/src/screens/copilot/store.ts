@@ -17,7 +17,7 @@
 // buffer is drained. A step, an action, the end or a stop shows all.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError } from '../../api/client'
-import { capi, streamTurn, type Chat, type ChatInfo, type TurnEvent } from './capi'
+import { capi, streamTurn, type ChatInfo, type TurnEvent } from './capi'
 import { advance, loadStream, watchChat, withEvent } from './stream'
 import { emptyThread, fromChat, settle, startLive, withOlder, withSource, type Live, type Thread, type Turn } from './thread'
 import type { OpenedFile } from '../../shell/modules'
@@ -93,15 +93,16 @@ export class ChatStore {
   // dirty: the state changed since the last drawing.
   private dirty = false
   private last = 0
-  private abort: AbortController | null = null
+  // abort: the stream being read here (watch.ts reads it too).
+  abort: AbortController | null = null
   // mine: the runs this store streamed; their live events are its own.
   readonly mine = new Set<number>()
   // reread reads the open chat again; set by watch.ts (in the stream
   // helpers' chunk: nothing of it on the way to the first word).
   reread?: () => Promise<void>
-  private opened = 0
+  opened = 0
   // shared: the link's token, for a chat someone shared.
-  private shared = ''
+  shared = ''
   // A new question's chat once the server names it (the address follows).
   onChat: (c: ChatInfo) => void = () => {}
 
@@ -116,7 +117,7 @@ export class ChatStore {
     return () => { this.listeners.delete(fn) }
   }
 
-  private set(patch: Partial<State>, now = true) {
+  set(patch: Partial<State>, now = true) {
     this.s = { ...this.s, ...patch }
     if (now) this.emit()
     else {
@@ -415,21 +416,6 @@ export class ChatStore {
 
   dismiss() {
     this.set({ error: '' })
-  }
-
-  /** idle: nothing is being written here (a chat read again may replace the thread). */
-  get idle(): boolean {
-    return !this.shared && !this.abort && !this.s.live
-  }
-
-  /** gen counts the chats opened, so a late answer for another is dropped. */
-  get gen(): number {
-    return this.opened
-  }
-
-  /** take shows the chat read again, if it is still the one open and idle. */
-  take(gen: number, c: Chat) {
-    if (gen === this.opened && this.idle) this.set({ thread: fromChat(c) })
   }
 
   /** close lets the stream go (the screen is leaving; the server goes on). */

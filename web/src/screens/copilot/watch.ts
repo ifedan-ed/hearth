@@ -10,16 +10,20 @@
 import { on, onCatchUp } from '../../lib/events'
 import { capi } from './capi'
 import { FIRST, type ChatStore } from './store'
+import { fromChat } from './thread'
 
 /** watch follows store's open chat; it returns the end of the watch. */
 export function watch(store: ChatStore): () => void {
+  // idle: nothing is being written on this screen (nor a shared chat shown).
+  const idle = () => !store.shared && !store.abort && !store.state.live
   const again = async () => {
     const id = store.id
-    const gen = store.gen
-    if (!id || !store.idle) return
+    const gen = store.opened
+    if (!id || !idle()) return
     try {
       // As many turns as are shown, so older ones read in stay.
-      store.take(gen, await capi.chat(id, { turns: Math.max(FIRST, store.state.thread.turns.length) }))
+      const c = await capi.chat(id, { turns: Math.max(FIRST, store.state.thread.turns.length) })
+      if (gen === store.opened && idle()) store.set({ thread: fromChat(c) })
     } catch {
       // The next event, or the next open, reads it.
     }
