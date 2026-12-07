@@ -218,7 +218,9 @@ How it fits together ([architecture](docs/architecture.md)):
   connection drops, a restart or a phone waking), a virus scan on upload
   (see Virus scan);
   Markdown files shown formatted and edited in the browser (see Markdown
-  files); pictures and SVG viewed and edited (see Pictures and SVG); web
+  files); plain text files (.txt, .csv, .log, .json, .yaml, .xml, source
+  code) shown and edited as text, saved the same way (see Text files);
+  pictures and SVG viewed and edited (see Pictures and SVG); web
   pages (.html) shown working in a sandboxed frame (an origin of their
   own, no network), Source a press away. The
   New menu is where things are made: upload files or a folder, a new
@@ -2065,6 +2067,22 @@ sharing are Files' own. Notes are not end-to-end encrypted, so search
 - Export PDF (when Typst is set up, below) sets the file on a clean A4
   page and saves the PDF beside it or downloads it; pictures beside the
   file come along, pictures from other sites stay out.
+
+## Text files
+
+Plain text files open as text from Files: what Files types as text or
+source code (.txt, .log, .json, .yaml, .xml, .go, .py and the like) and
+.csv files.
+
+- Edit shows the text in a plain monospace editor; Wrap lines turns
+  wrapping on or off (remembered per browser). Save or Ctrl+S keeps the
+  old content as a version; a change made meanwhile is never
+  overwritten: keep both, replace, or discard yours, as for Markdown.
+- The file is saved with its own line endings and byte-order mark.
+  Files that are not UTF-8, or over 5 MB, are shown read-only with a
+  note; files up to 10 MB open in the browser.
+- Read-only shares show the text without Edit; a locked file's save is
+  refused with the reason.
 
 ## Typst documents
 

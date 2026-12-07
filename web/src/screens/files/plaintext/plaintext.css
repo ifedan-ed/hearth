@@ -1,0 +1,18 @@
+/* A plain text file in Files (plaintext/PlainText.tsx): the viewer's dark
+   frame with the text on a sheet in the middle, as wide as the viewer's
+   text always was; editing, the same sheet as a text area. The conflict
+   bar and Save are the Markdown editor's (markdown.css). */
+.text-viewer .text-stage { display: flex; flex-direction: column; align-items: center; place-items: initial; overflow: hidden; }
+.text-stage > .md-alert, .text-note { align-self: stretch; }
+.text-note { margin: 0; padding: 6px 16px; background: var(--surface-2); color: var(--muted); font-size: var(--font-size-200); }
+.text-viewer .text-body { flex: 1; min-height: 0; height: auto; align-self: center; }
+.text-source { flex: 1; min-height: 0; width: min(960px, 100%); align-self: center; resize: none; border: 0; border-radius: 0; margin: 0; padding: 20px 24px; background: var(--surface); color: var(--text); font: var(--font-size-300)/1.55 var(--font-mono); tab-size: 4; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.text-body.nowrap, .text-source.nowrap { white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+/* While editing, the frame is what the browser shows (lib/viewport.ts:
+   --vv-top and --vv-h, less the keyboard), so on a phone the text being
+   typed and Save stay above the keyboard. */
+.text-viewer.editing { top: var(--vv-top); bottom: auto; height: min(var(--vv-h, 100 * var(--dvh)), 100 * var(--dvh) - var(--vv-top) - var(--kb)); }
+@media (max-width: 720px) {
+  .text-source { padding: 12px 16px; }
+  .text-note { padding: 6px 12px; }
+}

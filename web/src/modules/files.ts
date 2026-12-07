@@ -80,7 +80,8 @@ export const files: HearthModule = {
     // The viewer takes every file: what it cannot show it offers as a
     // download. A module that opens a kind better registers a lower order:
     // Markdown files open formatted, with an editor (up to the size the
-    // viewer shows text; larger ones download).
+    // viewer shows text; larger ones download). Other text files are the
+    // viewer's, which shows and edits them (files/plaintext).
     openWith: [
       { id: 'markdown', order: 90, accepts: (it) => !it.isDir && isMarkdown(it.name) && it.size <= TEXT_MAX && !it.crypt, component: lazyNamed(() => import('../screens/files/markdown/MarkdownFile'), 'MarkdownFile') },
       { id: 'viewer', order: 100, accepts: () => true, component: lazyNamed(() => import('../screens/files/Viewer'), 'Viewer') },

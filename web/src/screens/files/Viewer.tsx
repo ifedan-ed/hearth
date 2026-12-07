@@ -1,9 +1,10 @@
 // The viewer: images (next and previous through the folder's images,
 // zoom), video and audio (the browser's own players, streamed with Range),
-// text (plain), PDF (pdf.js, loaded only when a PDF is opened), an HTML
+// plain text files, shown and edited (isPlainText: plaintext/PlainText.tsx,
+// its own chunk), PDF (pdf.js, loaded only when a PDF is opened), an HTML
 // page working in a sandboxed frame (PageFrame, below; its own origin, no
-// network), with its source a press away; anything else is offered as a
-// download.
+// network), with its source a press away and a file encrypted end to end
+// as its text only; anything else is offered as a download.
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Icon } from '../../ui/icons'
 import { Button, IconButton, Loading } from '../../ui/ui'
@@ -12,7 +13,21 @@ import { download, urls, type Item } from './fapi'
 import { kindOf, size, TEXT_MAX } from './paths'
 
 const PdfView = lazy(() => import('./PdfView'))
+const PlainTextFile = lazy(() => import('./plaintext/PlainText').then((m) => ({ default: m.PlainTextFile })))
 
+// Plain text files (isPlainText) are shown up to PLAIN_TEXT_MAX (larger
+// ones are offered as a download); PlainText.tsx edits them up to its
+// own, lower limit.
+const PLAIN_TEXT_MAX = 10 * 1024 * 1024
+
+// isPlainText: a file the viewer shows as text and lets people edit:
+// text and source code by type, and CSV, which it has always shown as
+// text. Web pages open working (Source shows their text), and a file
+// encrypted end to end is only shown.
+function isPlainText(it: Item): boolean {
+  const k = kindOf(it.mime, it.isDir)
+  return (k === 'text' || k === 'code' || it.mime === 'text/csv') && !/\.(html?|xhtml)$/i.test(it.name) && !it.crypt && it.size <= PLAIN_TEXT_MAX
+}
 
 /** isPage: an HTML file Files shows working (never one encrypted end to end). */
 function isPage(it: Item): boolean {
@@ -21,12 +36,19 @@ function isPage(it: Item): boolean {
 
 export function viewable(it: Item): boolean {
   const k = kindOf(it.mime, it.isDir)
-  return k === 'image' || k === 'video' || k === 'audio' || k === 'pdf' || isPage(it) || ((k === 'text' || k === 'code' || it.mime === 'text/csv') && it.size <= TEXT_MAX)
+  return k === 'image' || k === 'video' || k === 'audio' || k === 'pdf' || isPage(it) || isPlainText(it) || ((k === 'text' || k === 'code' || it.mime === 'text/csv') && it.size <= TEXT_MAX)
 }
 
-export function Viewer({ item, items, onOpen, onClose, onDetails }: {
-  item: Item; items: Item[]; onOpen: (it: Item) => void; onClose: () => void; onDetails: (it: Item) => void
-}) {
+type ViewerProps = { item: Item; items: Item[]; onOpen: (it: Item) => void; onClose: () => void; onDetails: (it: Item) => void }
+
+// Viewer hands a plain text file to its own screen (two components, so
+// moving from a picture to a text file never changes one's hooks).
+export function Viewer(p: ViewerProps) {
+  if (isPlainText(p.item)) return <Suspense fallback={null}><PlainTextFile key={p.item.id} {...p} /></Suspense>
+  return <MediaViewer {...p} />
+}
+
+function MediaViewer({ item, items, onOpen, onClose, onDetails }: ViewerProps) {
   const kind = kindOf(item.mime)
   // Next and previous move through the viewable files around this one.
   const ring = items.filter((i) => !i.isDir && viewable(i))

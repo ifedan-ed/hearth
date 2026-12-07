@@ -504,6 +504,10 @@ test('files: lists, menus, sidebar, viewers', async ({ page, baseURL }, info) =>
     await page.getByRole('button', { name: 'notes.txt', exact: true }).click()
     await page.waitForTimeout(800)
     await w.step('files-view-text')
+    await page.getByRole('button', { name: 'Edit' }).click()
+    await page.getByRole('textbox', { name: 'Text' }).click()
+    await page.waitForTimeout(500)
+    await w.step('files-text-edit', { focus: true })
     await page.keyboard.press('Escape')
   })
   await w.part('markdown', async () => {

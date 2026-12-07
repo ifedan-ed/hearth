@@ -48,6 +48,38 @@ animations run. Click Source to see its text, and Page to go back.
 > page that loads pictures or scripts from the web shows without them.
 > A page in a folder encrypted end to end opens as text.
 
+## Editing text files
+
+Text files open as text: .txt, .csv, .log, .json, .yaml, .xml and
+source code files. Markdown files and Typst documents have their own
+editors (see [Editing Markdown files](office.md#editing-markdown-files)).
+
+1. Click the file to open it.
+2. Click Edit.
+3. Change the text.
+4. Click Save, or press Ctrl+S (Cmd+S on a Mac).
+
+Click Wrap lines to turn wrapping of long lines on or off. Hearth
+remembers the choice on that browser.
+
+Each save keeps the text before it as a version, which you can restore
+from the file's details. The file keeps its line endings and encoding.
+
+If you close the file with changes that are not saved, Hearth asks
+whether to discard them.
+
+If someone else saved the file while you were editing it, nothing is
+overwritten. Choose one of these:
+
+- Keep both: your text is saved as a new file beside the original.
+- Replace: your text replaces theirs; theirs is kept as a version.
+- Discard mine: their text replaces yours in the editor.
+
+> Note: Files shared with you read-only have no Edit. A file locked by
+> a program on a computer cannot be saved until the lock is released;
+> Hearth says so when you click Save. A file that is not UTF-8 text,
+> or that is larger than 5 MB, is shown read-only with a note.
+
 ## Creating folders and files
 
 1. Click New.
