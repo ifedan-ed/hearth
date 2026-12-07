@@ -17072,7 +17072,7 @@ export interface components {
         CopilotSendInputBody: {
             /**
              * Format: int64
-             * @description The answer (run) this question follows; 0: the end of the branch shown
+             * @description The answer (run) this question follows, a branch made on purpose; 0: the end of the branch shown
              */
             after?: number;
             attachments?: number[];
@@ -17097,6 +17097,11 @@ export interface components {
             page?: string;
             /** @description Let the image model make pictures for this question; absent: your setting */
             pictures?: boolean;
+            /**
+             * Format: int64
+             * @description The last answer (run) the device showed, for the next question: it goes after the newest answer at or below that one (another device may have asked meanwhile; the run event's follows says which). Not with after or edit
+             */
+            seen?: number;
             text: string;
         };
         CopilotSettings: {
@@ -25536,6 +25541,8 @@ export interface components {
             error?: string;
             /** Format: int64 */
             firstMs?: number;
+            /** Format: int64 */
+            follows?: number;
             repeat?: boolean;
             run?: components["schemas"]["RunInfo"];
             source?: components["schemas"]["ChatSource"];

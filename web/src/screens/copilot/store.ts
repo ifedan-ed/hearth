@@ -18,7 +18,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError } from '../../api/client'
 import { capi, streamTurn, type ChatInfo, type TurnEvent } from './capi'
-import { advance, loadStream, withEvent } from './stream'
+import { advance, loadStream, watchChat, withEvent } from './stream'
 import { emptyThread, fromChat, settle, startLive, withOlder, withSource, type Live, type Thread, type Turn } from './thread'
 import type { OpenedFile } from '../../shell/modules'
 
@@ -56,7 +56,9 @@ export type Send = {
   pictures?: boolean
   attachments?: number[]
   // after: the index of the turn whose answer this question follows
-  // (branch from here); the end of the chat when left out.
+  // (branch from here); the end of the chat when left out, sent as the
+  // answer last seen, which the server puts after any newer answer of
+  // that branch (asked meanwhile on another device) instead of beside it.
   after?: number
   // edit: send as a new version of this turn's question (its index).
   edit?: number
@@ -91,10 +93,11 @@ export class ChatStore {
   // dirty: the state changed since the last drawing.
   private dirty = false
   private last = 0
-  private abort: AbortController | null = null
-  private opened = 0
+  // abort: the stream being read here (watch.ts reads it too).
+  abort: AbortController | null = null
+  opened = 0
   // shared: the link's token, for a chat someone shared.
-  private shared = ''
+  shared = ''
   // A new question's chat once the server names it (the address follows).
   onChat: (c: ChatInfo) => void = () => {}
 
@@ -109,7 +112,7 @@ export class ChatStore {
     return () => { this.listeners.delete(fn) }
   }
 
-  private set(patch: Partial<State>, now = true) {
+  set(patch: Partial<State>, now = true) {
     this.s = { ...this.s, ...patch }
     if (now) this.emit()
     else {
@@ -220,6 +223,7 @@ export class ChatStore {
     const { text, model, pictures, attachments, page, open } = q
     const body: Record<string, unknown> = { chat: t.info?.id ?? 0, text, key: crypto.randomUUID(), model, pictures, attachments, page, open,
       folder: t.info ? undefined : q.folder }
+    let seen = 0
     if (q.edit !== undefined) {
       cut = q.edit
       body.edit = turns[q.edit].key
@@ -227,9 +231,10 @@ export class ChatStore {
       const after = q.after ?? turns.length - 1
       cut = after + 1
       const run = turns[after]?.meta?.run
-      if (run) body.after = run
+      if (run && q.after !== undefined) body.after = run
+      else if (run) body.seen = seen = run
     }
-    return this.stream('/copilot/send', body, startLive(cut, q.text))
+    return this.stream('/copilot/send', body, startLive(cut, q.text), seen)
   }
 
   /** again answers a turn's question again (with another model if named). */
@@ -262,7 +267,7 @@ export class ChatStore {
     return this.stream(`/copilot/chats/${this.id}/actions/${action}`, { run: yes }, live)
   }
 
-  private async stream(path: string, body: unknown, live: Live): Promise<string> {
+  private async stream(path: string, body: unknown, live: Live, seen = 0): Promise<string> {
     // The hold-back, if the idle fetch has not brought it yet.
     void loadStream()
     const ctl = new AbortController()
@@ -270,8 +275,12 @@ export class ChatStore {
     const n = this.opened
     this.set({ live, error: '', thread: { ...this.s.thread, busy: true } })
     let taken = false
+    // moved: the question went after newer answers than this screen
+    // showed (asked on another device); the chat is read again at the end.
+    let moved = false
     const on = (e: TurnEvent) => {
       if (n !== this.opened) return
+      if (e.type === 'run' && seen && e.follows && e.follows !== seen) moved = true
       if (e.type === 'chat' && e.chat) {
         const fresh = !this.s.thread.info?.createdAt
         this.set({ thread: { ...this.s.thread, info: e.chat } })
@@ -319,7 +328,7 @@ export class ChatStore {
     } finally {
       if (this.abort === ctl) this.abort = null
     }
-    if (n === this.opened) await this.finish(live.cut, dropped)
+    if (n === this.opened) await this.finish(live.cut, dropped, moved)
     return ''
   }
 
@@ -329,7 +338,7 @@ export class ChatStore {
   // the turn may still be running on the server: the chat is read again
   // every WAIT ms while it is busy, for up to DROPPED_FOR ms, and the
   // drop's reason is shown only if the chat cannot be read at all.
-  private async finish(cut: number, dropped = '') {
+  private async finish(cut: number, dropped = '', moved = false) {
     const id = this.id
     const n = this.opened
     if (!id) {
@@ -337,14 +346,17 @@ export class ChatStore {
       return
     }
     try {
-      let tail = await capi.chat(id, { turns: 1 })
+      // moved: the turns asked elsewhere come in above the new one, so
+      // the newest window is read and shown whole.
+      const w = { turns: moved ? FIRST : 1 }
+      let tail = await capi.chat(id, w)
       for (let waited = 0; dropped && tail.busy && waited < DROPPED_FOR && n === this.opened; waited += WAIT) {
         await new Promise((r) => setTimeout(r, WAIT))
-        tail = await capi.chat(id, { turns: 1 })
+        tail = await capi.chat(id, w)
       }
       if (n !== this.opened) return
       const error = this.s.live?.error ?? ''
-      this.set({ thread: settle(this.s.thread, cut, tail), live: null, error })
+      this.set({ thread: moved ? fromChat(tail) : settle(this.s.thread, cut, tail), live: null, error })
     } catch (e) {
       if (n === this.opened) this.set({ live: this.s.live && { ...this.s.live, done: true, reveal: undefined }, thread: { ...this.s.thread, busy: false }, error: dropped || message(e, 'The chat could not be updated') })
     }
@@ -413,7 +425,14 @@ function message(e: unknown, otherwise: string): string {
 /** useChatStore keeps one store for a component's life. */
 export function useChatStore(): ChatStore {
   const [store] = useState(() => new ChatStore())
-  useEffect(() => () => store.close(), [store])
+  useEffect(() => {
+    // The watch on other devices' turns (watch.ts) comes with the stream
+    // helpers' chunk, which an open chat waits for anyway.
+    let off = () => {}
+    let gone = false
+    void loadStream().then(() => { if (!gone) off = watchChat(store) })
+    return () => { gone = true; off(); store.close() }
+  }, [store])
   return store
 }
 

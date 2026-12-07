@@ -242,7 +242,7 @@ func (s *Service) Continue(ctx context.Context, p Person, chatID, runID int64, e
 		return err
 	}
 	chat := store.CopilotChat(r)
-	release := s.releaser(ctx, chat.ID)
+	release := s.releaser(ctx, chat)
 	defer release()
 	run, err := s.q.GetCopilotRun(ctx, runID)
 	if err != nil {
