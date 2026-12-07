@@ -32,7 +32,14 @@ export class PictureView implements NodeView {
 
   private set(node: PMNode) {
     const { src, alt, width, height } = node.attrs
-    if (this.img.getAttribute('src') !== src) this.img.src = src ?? ''
+    // A web picture (one in a quoted message) is never fetched here: the
+    // page's policy refuses it, and fetching it would tell the sender the
+    // message was answered. It is drawn as a frame of its size and goes
+    // out in the answer as it came.
+    const web = /^(?:https?:)?\/\//i.test(src ?? '')
+    this.dom.classList.toggle('mail-pic-web', web)
+    if (web) this.img.removeAttribute('src')
+    else if (this.img.getAttribute('src') !== src) this.img.src = src ?? ''
     this.img.alt = alt ?? ''
     if (width) this.img.width = width
     else this.img.removeAttribute('width')

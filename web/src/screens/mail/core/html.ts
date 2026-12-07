@@ -169,6 +169,12 @@ export function prepareText(text: string): PreparedBody {
  */
 export function collapseQuotes(html: string): string {
   if (typeof document === 'undefined') return html
+  // A newsletter's <style> blocks wait outside while the quotes are
+  // folded: in a document made from the page, Chrome checks a <style>
+  // against the page's policy and logs a refusal. Where they sit in the
+  // body does not change what they style, so they go back first.
+  const styles: string[] = []
+  html = html.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, (block) => { styles.push(block); return '' })
   const doc = document.implementation.createHTMLDocument('')
   doc.body.append(toFragment(html))
   const quotes = doc.body.querySelectorAll('div.hearth-quote, blockquote[type="cite"], div.gmail_quote, blockquote.gmail_quote, div#divRplyFwdMsg')
@@ -183,7 +189,7 @@ export function collapseQuotes(html: string): string {
     quote.replaceWith(details)
     details.append(summary, quote)
   }
-  return doc.body.innerHTML
+  return styles.join('') + doc.body.innerHTML
 }
 
 function hasTextBefore(root: HTMLElement, target: Element): boolean {
@@ -238,11 +244,55 @@ export function releaseStyles(root: ParentNode) {
   }
 }
 
-/** The text of some HTML (quoting a message, search snippets). */
+/** The visible text of some HTML (a message's signature, search snippets). */
 export function htmlText(html: string): string {
-  const div = document.createElement('div')
-  div.append(toFragment(html))
+  // An inert document: its pictures are never fetched. <style> and
+  // <title> go with their text, which is not the message's words (and a
+  // <style> there is a policy refusal in Chrome; collapseQuotes).
+  const div = document.implementation.createHTMLDocument('').createElement('div')
+  div.append(DOMPurify.sanitize(holdStyles(html), { ...CONFIG, ADD_TAGS: [], FORBID_TAGS: [...FORBID_TAGS, 'style', 'title'], RETURN_DOM_FRAGMENT: true }) as unknown as DocumentFragment)
   return div.innerText || div.textContent || ''
+}
+
+/**
+ * Whether a "text/plain" body is really HTML: some senders label their
+ * HTML as plain text, or send it as both parts. A body that begins with a
+ * doctype or <html>, or holds a whole <html>...</html> document, is read
+ * as HTML; any other text stays text.
+ */
+export function looksLikeHtml(text: string): boolean {
+  return /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(text) || /<html[\s>][\s\S]*<\/html\s*>/i.test(text)
+}
+
+/** A picture source the quote keeps: web, blob: and raster data: pictures (cid: ones have no part to point at). */
+const QUOTED_PICTURE = /^(?:(?:https?:)?\/\/|blob:)/i
+
+/**
+ * A message's HTML as the composer's quote: sanitised as the reader's is
+ * (CONFIG), without what would act on the composer around it: <style>
+ * and <title> go with their text, so a newsletter's `* { box-sizing }`
+ * or `body { margin: 0 }` never reaches the page. Inline styles stay
+ * held (holdStyles) for the editor to read. Built in an inert document,
+ * so no picture is fetched here; the editor draws web pictures without
+ * fetching them either (editor/picture.ts), and they go out in the
+ * answer as they came.
+ */
+export function quoteHtml(raw: string): string {
+  const doc = document.implementation.createHTMLDocument('')
+  const frag = DOMPurify.sanitize(holdStyles(raw), {
+    ...CONFIG,
+    ADD_TAGS: [],
+    FORBID_TAGS: [...FORBID_TAGS, 'style', 'title'],
+    RETURN_DOM_FRAGMENT: true,
+  }) as unknown as DocumentFragment
+  doc.body.append(frag)
+  for (const img of Array.from(doc.body.querySelectorAll('img'))) {
+    const src = (img.getAttribute('src') ?? '').trim()
+    img.removeAttribute('srcset')
+    if (src.startsWith('//')) img.setAttribute('src', `https:${src}`)
+    else if (!QUOTED_PICTURE.test(src) && !SAFE_DATA_URI.test(src)) img.remove()
+  }
+  return doc.body.innerHTML
 }
 
 /**

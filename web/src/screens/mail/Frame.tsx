@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { composeHref, followMailtoLinks, openMailto } from '../../lib/mailtoLinks'
 import { Icon } from '../../ui/icons'
 import { composeFromMailto } from './core/composer'
-import { fillFrame, prepareHtml, prepareText, type FrameTheme } from './core/html'
+import { fillFrame, looksLikeHtml, prepareHtml, prepareText, type FrameTheme } from './core/html'
 import { client } from './core/state'
 import type { Email } from './core/types'
 
@@ -49,6 +49,8 @@ export function Frame({ email }: { email: Email }) {
     const html = email.htmlBody?.find((p) => p.type === 'text/html')
     if (html?.partId && email.bodyValues?.[html.partId]) return prepareHtml(email.bodyValues[html.partId].value, cids, remote)
     const text = (email.textBody ?? []).map((p) => (p.partId ? email.bodyValues?.[p.partId]?.value ?? '' : '')).join('\n')
+    // A plain part that is really HTML (core/html.ts looksLikeHtml) is shown as HTML.
+    if (looksLikeHtml(text)) return prepareHtml(text, cids, remote)
     return prepareText(text || email.preview)
   }, [email, cids, remote])
 

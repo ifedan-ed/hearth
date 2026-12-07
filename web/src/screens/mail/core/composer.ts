@@ -5,7 +5,7 @@
 import { observable, raw } from './reactive'
 import type { Email } from './types'
 import { dismiss, showAction, showError, showSuccess } from './toast'
-import { emptyDraft, newMessageHtml, pickIdentity, replyDraft, type Draft, type ReplyKind } from './compose'
+import { emptyDraft, newMessageHtml, pickIdentity, replyDraft, textToParagraphs, type Draft, type ReplyKind } from './compose'
 import { account, client, emails, errorText, ownAccounts, refOf } from './state'
 import { signatureFor } from './signatures'
 import { loadBodies } from './store'
@@ -13,7 +13,7 @@ import { viewAccount } from './store'
 import * as nc from './api'
 import { cancelScheduled, identityFor, ownAddresses, send, sendLater as scheduleSend, type Answering } from './outgoing'
 import { whenText } from './when'
-import { escapeHtml, htmlText, prepareText, toFragment } from './html'
+import { escapeHtml, htmlText, looksLikeHtml, prepareText, quoteHtml, toFragment } from './html'
 import { parseMailto } from './mailto'
 
 export const composer = observable({
@@ -89,20 +89,41 @@ export function composeFromMailto(link: string): boolean {
   return true
 }
 
-/** The text of a message for quoting: its plain part, or the HTML as text. */
+/**
+ * The text of a message's first body part of a type. JMAP lists the
+ * plain part under htmlBody when there is no HTML one (and the other way
+ * round), so the type is checked, as the reader does (Frame.tsx).
+ */
+function partValue(email: Email, parts: Email['textBody'], type: string): string {
+  const id = parts?.find((p) => p.type === type)?.partId
+  return (id ? email.bodyValues?.[id]?.value : undefined) ?? ''
+}
+
+/** The text of a message: its plain part (unless that is really HTML), or the HTML as text. */
 export function bodyTextOf(email: Email): string {
-  const textPart = email.textBody?.[0]?.partId
-  const value = textPart ? email.bodyValues?.[textPart]?.value : undefined
-  if (value) return value
-  const htmlPart = email.htmlBody?.[0]?.partId
-  const html = htmlPart ? email.bodyValues?.[htmlPart]?.value ?? '' : ''
+  const text = partValue(email, email.textBody, 'text/plain')
+  if (text && !looksLikeHtml(text)) return text
+  const html = partValue(email, email.htmlBody, 'text/html') || text
   return htmlText(html) || email.preview
+}
+
+/**
+ * The message being answered or forwarded, as the quote's HTML: its HTML
+ * part sanitised for the composer (quoteHtml), else a plain part that is
+ * really HTML, read the same way, else its text, escaped, line breaks kept.
+ */
+export function quoteBodyOf(email: Email): string {
+  const html = partValue(email, email.htmlBody, 'text/html')
+  if (html) return quoteHtml(html)
+  const text = partValue(email, email.textBody, 'text/plain')
+  if (looksLikeHtml(text)) return quoteHtml(text)
+  return textToParagraphs(text || email.preview)
 }
 
 export function replyTo(kind: ReplyKind, email: Email) {
   const a = account(email.acct)
   const identity = pickIdentity(a?.identities ?? [], email, a?.username ?? '')
-  const draft = replyDraft(kind, email, bodyTextOf(email), identity, ownAddresses(email.acct), signatureFor(email.acct, identity?.email, 'reply'))
+  const draft = replyDraft(kind, email, quoteBodyOf(email), identity, ownAddresses(email.acct), signatureFor(email.acct, identity?.email, 'reply'))
   open(draft, { ref: refOf(email), kind: kind === 'forward' ? 'forward' : 'reply' })
 }
 
@@ -151,7 +172,8 @@ export async function editDraftByRef(ref: string) {
 
 /** A saved draft's HTML body, sanitised, for the editor. */
 function bodyHtml(html: string): string {
-  const div = document.createElement('div')
+  // An inert document: its pictures are never fetched (editor/picture.ts draws them).
+  const div = document.implementation.createHTMLDocument('').createElement('div')
   div.append(toFragment(html))
   return div.innerHTML
 }
