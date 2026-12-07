@@ -25,6 +25,14 @@
 #                                   this script only, can run the harness:
 #                                   `the test runner go-test WORKTREE --fidelity`
 #                                   (AGENTS.md, "Running tests on the test machine").
+#   scripts/test.sh --external [go test args]
+#                                   also start the external storage test
+#                                   servers (scripts/lib/external-servers.sh:
+#                                   SFTP, SMB, FTP, WebDAV, the reference
+#                                   server), so the storage backends' and the
+#                                   API's mount tests run against them:
+#                                   `x86run go-test WORKTREE --external
+#                                   ./internal/storage/... ./internal/httpapi`.
 #   scripts/test.sh --detect [options]
 #                                   the whole detection corpus
 #                                   (scripts/test-pdf-detect.sh), the same
@@ -50,6 +58,8 @@ pass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 # --expand-contract --base-dir DIR`.
 expand=false
 [ "${1:-}" = --expand-contract ] && { expand=true; shift; }
+external=false
+[ "${1:-}" = --external ] && { external=true; shift; }
 keep=false
 [ "${1:-}" = --keep ] && { keep=true; shift; }
 mailc= maild= chkey=
@@ -62,6 +72,7 @@ cleanup() {
   [ -n "$mailc" ] && docker rm -f $mailc >/dev/null 2>&1
   [ -n "$maild" ] && rm -rf "$maild"
   [ -n "$chkey" ] && rm -f "$chkey"
+  declare -F ext_down >/dev/null && ext_down
   true
 }
 $keep || trap cleanup EXIT
@@ -128,6 +139,12 @@ export TEST_QDRANT_URL="http://127.0.0.1:$qdport" TEST_QDRANT_KEY="$pass"
 export TEST_S3_ENDPOINT="127.0.0.1:$s3port" TEST_S3_ACCESS_KEY=hearthtest TEST_S3_SECRET_KEY="$pass" TEST_S3_BUCKET=hearth-test
 # The PDF engine, when scripts/build-pdf-engine.sh has built it (its tests
 # skip otherwise).
+if $external; then
+  # shellcheck source=lib/external-servers.sh
+  . scripts/lib/external-servers.sh
+  ext_up || exit 1
+fi
+
 if [ -x pdf/bin/hearth-pdf ]; then
   export TEST_PDF_ENGINE="$PWD/pdf/bin/hearth-pdf"
   # The fonts a visible signature draws other scripts with: Typst's.

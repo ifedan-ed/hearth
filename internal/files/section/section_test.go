@@ -3,8 +3,10 @@ package section_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -278,4 +280,33 @@ func TestManyPlacesNoDeadlock(t *testing.T) {
 		}
 	}
 	wg.Wait()
+}
+
+// TestDifferentPlacesNeverQueue: while one request holds a place (as a
+// write to external storage does while it talks to the other server),
+// another request in the same process holds any other place at once.
+// With the 64 fixed stripes this process once queued its holders in,
+// about one place in 64 waited for the first hold to end, and when the
+// first hold's server was this same Hearth (a mount of itself), for
+// good. 300 places cover every one of the old stripes several times.
+func TestDifferentPlacesNeverQueue(t *testing.T) {
+	s := instance(t, 4)
+	ctx := context.Background()
+	err := s.Do(ctx, excl("mount/upload.txt"), func(*section.Hold) error {
+		for i := range 300 {
+			done := make(chan error, 1)
+			go func() {
+				c, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				done <- s.Do(c, excl("home/"+strconv.Itoa(i)+".txt"), func(*section.Hold) error { return nil })
+			}()
+			if err := <-done; err != nil {
+				return fmt.Errorf("place %d waited for an unrelated hold: %w", i, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }

@@ -116,9 +116,11 @@ Two settings apply to everyone:
 | `TRASH_DAYS` | 30 | Deleted items are kept this many days, then removed for good |
 | `MAX_VERSIONS` | 50 | Versions kept per file, after thinning |
 
-Versions saved close together are thinned: one a
-minute for the last hour, one an hour for the last day, one a day for
-the last month and one a week after that, up to `MAX_VERSIONS`. A
+Versions saved close together are thinned: one every
+2 seconds for the first 10 seconds, one every 10 seconds for the first
+minute, one a minute for the last hour, one an hour for the last day, one
+a day for the last month and one a week after that, up to
+`MAX_VERSIONS`. A
 version someone has named is never thinned.
 
 > Note: A retention policy or a legal hold can keep trash and versions

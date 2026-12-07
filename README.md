@@ -3654,6 +3654,9 @@ typed.
 `scripts/test-external.sh` tests every kind against a real server in a
 container (SFTP, Samba, FTP, WebDAV, the reference server for the Hearth or compatible server kind, and S3 on Silo, the maintained fork of MinIO). Google Drive,
 OneDrive and Dropbox are tested against fake copies of their APIs only.
+`scripts/test.sh --external` starts the same servers beside the usual test
+services, so the API's end-to-end test (TestMountsOnRealServers: an admin's
+mount for a group and a member's own, used through Files) runs too.
 
 ## Security in the browser
 
@@ -3932,7 +3935,8 @@ scripts/test-signing-legal.sh    signed PDFs at every level checked by pyHanko a
                                  containers without network; reports in docs/signing-legal-reports
 scripts/test-external.sh         the external storage backends against real SFTP, SMB, FTP,
                                  WebDAV, reference and S3 servers (NO_REFERENCE_SERVER=1 skips
-                                 the reference server)
+                                 the reference server); scripts/test.sh --external adds
+                                 the same servers to a whole run (scripts/lib/external-servers.sh)
 scripts/test-backup.sh           the backups against real Postgres, Valkey, S3 (Silo), SFTP and WebDAV:
                                  whole-server, person and folder restores compared by checksum and
                                  row counts, the restore test, personal backups plain and age-
