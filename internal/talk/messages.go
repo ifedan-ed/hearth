@@ -221,8 +221,9 @@ func (s *Service) checkSealed(ctx context.Context, p Person, room int64, body []
 }
 
 // delivered tells the room's members of a message just stored (with its
-// thread's count and who is in it, for a reply) and, for a reply, has
-// the thread's people told a little later (threads.go).
+// thread's count and who is in it, for a reply; with the thread's root
+// and its count without the reply, for a reply's deletion) and, for a
+// reply, has the thread's people told a little later (threads.go).
 //
 // signer is the sender's signing key for a sealed message, nil for a
 // Standard room's.
@@ -232,6 +233,18 @@ func (s *Service) delivered(ctx context.Context, signer *Signer, h Head, body []
 	if row.Replies > 0 {
 		ev.Replies, ev.Following = row.Replies, row.Following
 		s.replied(ctx, h.Room, h.Ref)
+	}
+	if h.Kind == KindDelete && h.Ref > 0 {
+		// A device holds a reply's root only when the thread is open, so
+		// the event names it. A failed lookup leaves the count as it was
+		// until the chat is next loaded: the deletion itself still goes.
+		t, err := store.New(s.d.Pool).TalkDeletedReply(ctx, store.TalkDeletedReplyParams{RoomID: h.Room, Seq: h.Ref})
+		switch {
+		case err == nil:
+			ev.Root, ev.Replies = t.Root, t.Shown
+		case !db.NotFound(err):
+			s.d.Log.WarnContext(ctx, "talk: a deleted reply's thread not counted", "room", h.Room, "err", err)
+		}
 	}
 	s.publish(ctx, row.Members, ev)
 }
@@ -358,7 +371,9 @@ func (s *Service) Messages(ctx context.Context, user, room, before, after int64,
 	add := func(seq, sender int64, kind int16, ref int64, gen int32, body []byte, at time.Time, replies int64, threadAt *time.Time, unread int64) {
 		m := Message{Room: room, Seq: seq, Sender: sender, Kind: kind, Ref: ref, Gen: gen, At: at, Body: body}
 		if replies > 0 && threadAt != nil {
-			m.Thread = &ThreadInfo{Replies: replies, LastAt: *threadAt, Unread: max(0, unread)}
+			// Never more unread than replies shown: a deleted reply left
+			// the count but not the read point (talk_threads.replies).
+			m.Thread = &ThreadInfo{Replies: replies, LastAt: *threadAt, Unread: min(max(0, unread), replies)}
 		}
 		out.Messages = append(out.Messages, m)
 		h := HeadOf(body)

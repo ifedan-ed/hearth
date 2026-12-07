@@ -115,16 +115,19 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 	return items, nil
 }
 
-const markAllNotificationsRead = `-- name: MarkAllNotificationsRead :exec
+const markAllNotificationsRead = `-- name: MarkAllNotificationsRead :execrows
 UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL
 `
 
-func (q *Queries) MarkAllNotificationsRead(ctx context.Context, userID int64) error {
-	_, err := q.db.Exec(ctx, markAllNotificationsRead, userID)
-	return err
+func (q *Queries) MarkAllNotificationsRead(ctx context.Context, userID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, markAllNotificationsRead, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const markNotificationRead = `-- name: MarkNotificationRead :exec
+const markNotificationRead = `-- name: MarkNotificationRead :execrows
 UPDATE notifications SET read_at = now() WHERE id = $1 AND user_id = $2 AND read_at IS NULL
 `
 
@@ -133,9 +136,12 @@ type MarkNotificationReadParams struct {
 	UserID int64
 }
 
-func (q *Queries) MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error {
-	_, err := q.db.Exec(ctx, markNotificationRead, arg.ID, arg.UserID)
-	return err
+func (q *Queries) MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markNotificationRead, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const mentionMailAddress = `-- name: MentionMailAddress :one

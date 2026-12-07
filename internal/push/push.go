@@ -86,13 +86,20 @@ type Service struct {
 	queue chan job
 	stop  context.CancelFunc
 	wg    sync.WaitGroup
+	// badgeDue: people with a badge push waiting to fold in more reads
+	// (badge.go); badgeDelay is badge.go's, shorter in tests.
+	badgeMu    sync.Mutex
+	badgeDue   map[int64]bool
+	badgeDelay time.Duration
 }
 
-// job is one queued push: a notification, or a call when call is set.
+// job is one queued push: a notification, a call when call is set, or
+// the person's unread count alone when badge is.
 type job struct {
 	userID int64
 	n      notifications.Notification
 	call   *Call
+	badge  bool
 }
 
 // Queue size and workers: enough for bursts (a calendar invitation to a
@@ -117,7 +124,7 @@ func New(d Deps) *Service {
 		d.Log.Info("push: Android notifications on (FCM)", "project", d.FCM.project)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{d: d, queue: make(chan job, queueSize), stop: cancel}
+	s := &Service{d: d, queue: make(chan job, queueSize), stop: cancel, badgeDue: map[int64]bool{}, badgeDelay: badgeDelay}
 	for range workers {
 		s.wg.Add(1)
 		go s.work(ctx)
@@ -144,9 +151,12 @@ func (s *Service) work(ctx context.Context) {
 		}
 		c, cancel := context.WithTimeout(ctx, sendTimeout)
 		var err error
-		if j.call != nil {
+		switch {
+		case j.call != nil:
 			_, err = s.SendCall(c, j.userID, *j.call)
-		} else {
+		case j.badge:
+			_, err = s.SendBadge(c, j.userID)
+		default:
 			var m Message
 			if m, err = s.message(c, j.userID, j.n); err == nil {
 				_, err = s.Send(c, j.userID, m)

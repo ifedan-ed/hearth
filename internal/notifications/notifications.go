@@ -48,9 +48,11 @@ func fromRow(r store.Notification) Notification {
 }
 
 // Pusher sends a stored notification to a person's phones without
-// waiting (internal/push.Service).
+// waiting (internal/push.Service); Badge tells them the person's unread
+// count after it dropped, silently, once for a run of reads.
 type Pusher interface {
 	Push(userID int64, n Notification)
+	Badge(userID int64)
 }
 
 // Mailer sends mail (internal/mail; a nil one is mail switched off).
@@ -189,13 +191,22 @@ func (s *Service) Unread(ctx context.Context, userID int64) (int64, error) {
 	return store.New(s.pool).CountUnreadNotifications(ctx, userID)
 }
 
-// MarkRead marks one (id > 0) or all (id == 0) as read.
+// MarkRead marks one (id > 0) or all (id == 0) as read. When the unread
+// count dropped, the person's phones are told the new count (their app
+// icons' badges); reading what was read already tells them nothing.
 func (s *Service) MarkRead(ctx context.Context, userID, id int64) error {
 	q := store.New(s.pool)
+	var n int64
+	var err error
 	if id == 0 {
-		return q.MarkAllNotificationsRead(ctx, userID)
+		n, err = q.MarkAllNotificationsRead(ctx, userID)
+	} else {
+		n, err = q.MarkNotificationRead(ctx, store.MarkNotificationReadParams{ID: id, UserID: userID})
 	}
-	return q.MarkNotificationRead(ctx, store.MarkNotificationReadParams{ID: id, UserID: userID})
+	if err == nil && n > 0 && s.push != nil {
+		s.push.Badge(userID)
+	}
+	return err
 }
 
 // Delete removes one notification.

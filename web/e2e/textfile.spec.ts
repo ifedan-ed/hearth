@@ -4,7 +4,8 @@
 // byte-order mark and CRLF line endings; lines wrapped or not; unsaved
 // changes asked about; a change made meanwhile met with the three ways
 // out; a lock's refusal shown; a file that is not UTF-8 or too large to
-// edit shown read-only with a note; a read-only share without Edit. On a
+// edit shown read-only with a note; a read-only share without Edit; a
+// settings file (.ini) is text too. On a
 // phone, a keyboard told through --kb (as the phone audit simulates one)
 // leaves the text being typed and Save above it. Desktop, phone and both
 // in WebKit (desktop-webkit, iphone).
@@ -79,6 +80,7 @@ test('a text file is edited, saved as a version and opened again', async ({ page
   await a.mkdir('/Plans')
   await a.put('/Plans/colleges.txt', crlf(sample))
   await a.put('/Plans/settings.json', '{\n  "theme": "dark"\n}\n')
+  await a.put('/Plans/app.ini', '[server]\nport = 8080\n')
   const bad = watchPage(page)
   await signIn(page, a.name, password)
   await signedIn(page)
@@ -158,6 +160,19 @@ test('a text file is edited, saved as a version and opened again', async ({ page
   // Source code and data files are text too.
   v = await openFile(page, 'settings.json')
   await expect(v.getByRole('button', { name: 'Edit' })).toBeVisible()
+  await v.getByRole('button', { name: 'Close' }).click()
+  // So are settings files: an .ini (once offered only as a download) is
+  // shown, edited and saved.
+  v = await openFile(page, 'app.ini')
+  await expect(v.locator('pre')).toContainText('port = 8080')
+  await v.getByRole('button', { name: 'Edit' }).click()
+  await v.getByRole('textbox', { name: 'Text' }).fill('[server]\nport = 9090\n')
+  const iniSaved = page.waitForResponse((r) => r.url().includes('/api/v1/files/content') && r.request().method() === 'PUT')
+  await v.getByRole('button', { name: 'Save' }).click()
+  expect((await iniSaved).status()).toBe(200)
+  await expect(v.getByRole('button', { name: 'Save' })).toBeDisabled()
+  expect((await a.bytes('/Plans/app.ini')).toString()).toBe('[server]\nport = 9090\n')
+  await shot(page, info, 'txt-05b-ini')
   expect(bad).toEqual([])
   await a.dispose()
 })

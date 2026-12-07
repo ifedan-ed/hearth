@@ -135,12 +135,19 @@ func (a *APNs) Send(ctx context.Context, env, device string, m Message) error {
 	if err != nil {
 		return err
 	}
-	return a.post(ctx, host, device, a.topic, "alert", body)
+	return a.post(ctx, host, device, apnsHeaders{topic: a.topic, pushType: "alert", priority: "10"}, body)
 }
 
-// post sends one push's body to a device on a topic as Apple's push type
-// (alert for notifications, voip for calls).
-func (a *APNs) post(ctx context.Context, host, device, topic, pushType string, body []byte) error {
+// apnsHeaders is how Apple is to take one push: its topic, push type
+// (alert for notifications and badges, voip for calls), priority (10 now,
+// 5 when it may wait for the phone's convenience) and collapse id (pushes
+// with the same one replace each other while undelivered; empty: none).
+type apnsHeaders struct {
+	topic, pushType, priority, collapseID string
+}
+
+// post sends one push's body to a device as h says.
+func (a *APNs) post(ctx context.Context, host, device string, h apnsHeaders, body []byte) error {
 	tok, err := a.token()
 	if err != nil {
 		return err
@@ -150,10 +157,13 @@ func (a *APNs) post(ctx context.Context, host, device, topic, pushType string, b
 		return err
 	}
 	req.Header.Set("authorization", "bearer "+tok)
-	req.Header.Set("apns-topic", topic)
-	req.Header.Set("apns-push-type", pushType)
-	req.Header.Set("apns-priority", "10")
-	if pushType == "voip" {
+	req.Header.Set("apns-topic", h.topic)
+	req.Header.Set("apns-push-type", h.pushType)
+	req.Header.Set("apns-priority", h.priority)
+	if h.collapseID != "" {
+		req.Header.Set("apns-collapse-id", h.collapseID)
+	}
+	if h.pushType == "voip" {
 		// A ring is now or never: Apple keeps no call to deliver later.
 		req.Header.Set("apns-expiration", "0")
 	}

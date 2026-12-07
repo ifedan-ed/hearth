@@ -40,6 +40,7 @@ type fakeApple struct {
 	pub    *ecdsa.PublicKey
 	mu     sync.Mutex
 	got    []map[string]any
+	header []http.Header
 	paths  []string
 	tokens []string
 	answer func(device string) (int, string)
@@ -70,6 +71,7 @@ func (f *fakeApple) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	device := strings.TrimPrefix(r.URL.Path, "/3/device/")
 	f.mu.Lock()
 	f.got, f.paths, f.tokens = append(f.got, body), append(f.paths, device), append(f.tokens, tok)
+	f.header = append(f.header, r.Header.Clone())
 	f.mu.Unlock()
 	status, reason := f.answer(device)
 	w.WriteHeader(status)

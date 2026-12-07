@@ -7,10 +7,10 @@ SELECT * FROM notifications WHERE user_id = $1 ORDER BY id DESC LIMIT $2;
 -- name: CountUnreadNotifications :one
 SELECT count(*) FROM notifications WHERE user_id = $1 AND read_at IS NULL;
 
--- name: MarkNotificationRead :exec
+-- name: MarkNotificationRead :execrows
 UPDATE notifications SET read_at = now() WHERE id = $1 AND user_id = $2 AND read_at IS NULL;
 
--- name: MarkAllNotificationsRead :exec
+-- name: MarkAllNotificationsRead :execrows
 UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL;
 
 -- name: DeleteNotification :exec

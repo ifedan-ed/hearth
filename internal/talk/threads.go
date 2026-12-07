@@ -97,7 +97,7 @@ func (s *Service) MyThreads(ctx context.Context, user int64) ([]MyThread, []Sign
 	out := make([]MyThread, len(rows))
 	want := map[[2]int64]bool{}
 	for i, r := range rows {
-		out[i] = MyThread{Room: r.RoomID, Replies: r.Replies, Unread: max(0, r.Replies-r.ReadReplies), LastAt: r.LastAt,
+		out[i] = MyThread{Room: r.RoomID, Replies: r.Shown, Unread: min(max(0, r.Replies-r.ReadReplies), r.Shown), LastAt: r.LastAt,
 			Root: Message{Room: r.RoomID, Seq: r.RootSeq, Sender: r.SenderID, Kind: KindMessage, Gen: r.Gen, At: r.CreatedAt, Body: r.Body}}
 		h := HeadOf(r.Body)
 		want[[2]int64{h.Sender, int64(h.SenderPgen)}] = true

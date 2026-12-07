@@ -394,7 +394,8 @@ func TestTalkDeletionEverywhere(t *testing.T) {
 	defer stop()
 	del := must(t, a.do("POST", roomPath(group, "/messages"), map[string]any{"body": plainBody(group, a.p.User, talk.KindDelete, second, `{"v":1}`)}), 200)
 	ev := waitFor(t, lines, `"kind":3`)
-	if !strings.Contains(ev, fmt.Sprintf(`"ref":%d`, second)) || !strings.Contains(ev, fmt.Sprintf(`"seq":%d`, seqOf(del))) {
+	// (A message of the chat, no reply: the event names no thread.)
+	if !strings.Contains(ev, fmt.Sprintf(`"ref":%d`, second)) || !strings.Contains(ev, fmt.Sprintf(`"seq":%d`, seqOf(del))) || strings.Contains(ev, `"root"`) {
 		t.Fatalf("bob's deletion event: %s", ev)
 	}
 	if lastOf(b) != first || lastOf(a) != first {
@@ -413,6 +414,45 @@ func TestTalkDeletionEverywhere(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("the thread's page leaves out the deletion of its reply")
+	}
+
+	// The root's count in the chat leaves deleted replies out, live too
+	// (2026-12-07: the chat said "2 replies" where the thread showed 1),
+	// as does the Threads list; with none left, the root shows no thread.
+	rootThread := func() map[string]any {
+		for _, m := range must(t, a.do("GET", roomPath(group, "/messages"), nil), 200).body["messages"].([]any) {
+			if mm := m.(map[string]any); int64(mm["seq"].(float64)) == first {
+				th, _ := mm["thread"].(map[string]any)
+				return th
+			}
+		}
+		t.Fatal("the root is not in the chat's page")
+		return nil
+	}
+	if th := rootThread(); th != nil {
+		t.Fatalf("a thread whose only reply was deleted: %v", th)
+	}
+	r2 := seqOf(must(t, b.do("POST", roomPath(group, "/messages"), map[string]any{"body": plainBody(group, b.p.User, talk.KindMessage, first, `{"v":1,"text":"second reply"}`)}), 200))
+	must(t, b.do("POST", roomPath(group, "/messages"), map[string]any{"body": plainBody(group, b.p.User, talk.KindMessage, first, `{"v":1,"text":"third reply"}`)}), 200)
+	if th := rootThread(); th == nil || th["replies"].(float64) != 2 {
+		t.Fatalf("the root's thread with two replies left: %v", th)
+	}
+	// Deleted twice (a resend from another device): counted once.
+	for range 2 {
+		must(t, b.do("POST", roomPath(group, "/messages"), map[string]any{"body": plainBody(group, b.p.User, talk.KindDelete, r2, `{"v":1}`)}), 200)
+	}
+	ev = waitFor(t, lines, fmt.Sprintf(`"kind":3,"ref":%d,`, r2))
+	if !strings.Contains(ev, fmt.Sprintf(`"root":%d`, first)) || !strings.Contains(ev, `"replies":1`) {
+		t.Fatalf("a reply's deletion event: %s", ev)
+	}
+	// Alice read none of the three: never more unread than replies shown.
+	if th := rootThread(); th == nil || th["replies"].(float64) != 1 || th["unread"].(float64) != 1 {
+		t.Fatalf("the root's thread after a deletion: %v", th)
+	}
+	for _, l := range must(t, a.do("GET", "/api/v1/talk/threads", nil), 200).body["threads"].([]any) {
+		if lt := l.(map[string]any); int64(lt["root"].(map[string]any)["seq"].(float64)) == first && (lt["replies"].(float64) != 1 || lt["unread"].(float64) != 1) {
+			t.Fatalf("the Threads list's count: %v", lt)
+		}
 	}
 }
 

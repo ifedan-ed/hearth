@@ -398,4 +398,12 @@ var extraTypes = map[string]string{
 	// out as application/octet-stream (internal/extract reads by the
 	// extension too, so files stored before this read as text as well).
 	".typ": "text/x-typst",
+	// Settings files are plain text a person reads and changes, so the
+	// viewer shows and edits them (web Viewer.tsx isPlainText); no system
+	// table names most of them. A name that is only a dot and a word
+	// (.gitignore) is its own extension. Migration 00205 gives files
+	// stored before this the same type.
+	".ini": "text/plain", ".conf": "text/plain", ".cfg": "text/plain", ".cnf": "text/plain",
+	".properties": "text/plain", ".env": "text/plain", ".editorconfig": "text/plain",
+	".gitignore": "text/plain", ".gitattributes": "text/plain", ".dockerignore": "text/plain",
 }

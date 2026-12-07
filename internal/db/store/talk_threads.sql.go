@@ -10,8 +10,40 @@ import (
 	"time"
 )
 
+const talkDeletedReply = `-- name: TalkDeletedReply :one
+SELECT x.ref AS root,
+       (SELECT count(*) FROM talk_messages y WHERE y.room_id = x.room_id AND y.ref = x.ref AND y.ref > 0 AND y.kind = 1
+          AND NOT EXISTS (SELECT 1 FROM talk_messages d
+                          WHERE d.room_id = y.room_id AND d.ref = y.seq AND d.ref > 0 AND d.kind = 3 AND d.sender_id = y.sender_id))::bigint AS shown
+FROM talk_messages x WHERE x.room_id = $1 AND x.seq = $2 AND x.kind = 1 AND x.ref > 0
+`
+
+type TalkDeletedReplyParams struct {
+	RoomID int64
+	Seq    int64
+}
+
+type TalkDeletedReplyRow struct {
+	Root  int64
+	Shown int64
+}
+
+// A deletion just stored that names a reply: the reply's thread (its
+// root) and the replies in it not deleted, so every device's chat shows
+// the root's count without the reply (no row: the message deleted was
+// no reply). As TalkMessagesBefore counts them.
+func (q *Queries) TalkDeletedReply(ctx context.Context, arg TalkDeletedReplyParams) (TalkDeletedReplyRow, error) {
+	row := q.db.QueryRow(ctx, talkDeletedReply, arg.RoomID, arg.Seq)
+	var i TalkDeletedReplyRow
+	err := row.Scan(&i.Root, &i.Shown)
+	return i, err
+}
+
 const talkMyThreads = `-- name: TalkMyThreads :many
-SELECT t.room_id, t.root_seq, t.replies, t.last_at, tm.read_replies, rt.sender_id, rt.gen, rt.body, rt.created_at
+SELECT t.room_id, t.root_seq, t.replies, t.last_at, tm.read_replies, rt.sender_id, rt.gen, rt.body, rt.created_at,
+       (SELECT count(*) FROM talk_messages y WHERE y.room_id = t.room_id AND y.ref = t.root_seq AND y.ref > 0 AND y.kind = 1
+          AND NOT EXISTS (SELECT 1 FROM talk_messages d
+                          WHERE d.room_id = y.room_id AND d.ref = y.seq AND d.ref > 0 AND d.kind = 3 AND d.sender_id = y.sender_id))::bigint AS shown
 FROM talk_thread_members tm
 JOIN talk_members rm ON rm.room_id = tm.room_id AND rm.user_id = tm.user_id
 JOIN talk_threads t ON t.room_id = tm.room_id AND t.root_seq = tm.root_seq
@@ -30,10 +62,14 @@ type TalkMyThreadsRow struct {
 	Gen         int32
 	Body        []byte
 	CreatedAt   time.Time
+	Shown       int64
 }
 
 // The threads the person is in, in rooms they are still in, the most
-// recent reply first, with the root (sealed) for its line.
+// recent reply first, with the root (sealed) for its line. shown: the
+// replies not deleted, as the chat's pages count them (talk.sql
+// TalkMessagesBefore); replies, every one written, is what the person's
+// read point is kept against.
 func (q *Queries) TalkMyThreads(ctx context.Context, userID int64) ([]TalkMyThreadsRow, error) {
 	rows, err := q.db.Query(ctx, talkMyThreads, userID)
 	if err != nil {
@@ -53,6 +89,7 @@ func (q *Queries) TalkMyThreads(ctx context.Context, userID int64) ([]TalkMyThre
 			&i.Gen,
 			&i.Body,
 			&i.CreatedAt,
+			&i.Shown,
 		); err != nil {
 			return nil, err
 		}

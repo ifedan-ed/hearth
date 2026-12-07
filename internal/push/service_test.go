@@ -3,6 +3,7 @@ package push
 import (
 	"context"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -102,5 +103,114 @@ func TestNotificationsReachPhones(t *testing.T) {
 	must(svc.Register(ctx, v.ID, bobs.ID, PlatformIOS, hex("a"), EnvProduction, KindAlert))
 	if devs, _ = store.New(pool).ListPushDevices(ctx, store.ListPushDevicesParams{UserID: u.ID, Kind: KindAlert}); len(devs) != 0 {
 		t.Fatalf("token still Ada's: %+v", devs)
+	}
+}
+
+// Reading notifications tells the person's phones the unread count left,
+// silently (a badge alone: no alert or sound on an iPhone, a data message
+// on Android), once for a run of reads; reading what was read sends
+// nothing.
+func TestBadgeAfterReads(t *testing.T) {
+	ctx := context.Background()
+	pool := testenv.Postgres(t)
+	kvc := testenv.Valkey(t)
+	sessions := session.NewStore(kvc, time.Hour, 24*time.Hour, 180*24*time.Hour)
+	a, apple := newFakeApple(t)
+	pushed := make(chan struct{}, 10)
+	apple.answer = func(string) (int, string) { pushed <- struct{}{}; return 200, "" }
+	f, google := fakeGoogle(t, func(string) (int, string) { pushed <- struct{}{}; return 200, `{"name":"projects/proj/messages/1"}` })
+	svc := New(Deps{Pool: pool, Sessions: sessions, Theming: theming.New(pool), APNs: a, FCM: f, Log: slog.Default()})
+	svc.badgeDelay = 300 * time.Millisecond
+	t.Cleanup(svc.Close)
+	notes := notifications.New(pool, events.NewHub(kvc, slog.Default()), svc)
+	fast := password.Params{MemoryKiB: 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
+	us := users.New(pool, password.NewHasher(fast, 2, ""), noSessions{}, notes)
+	u, err := us.Create(ctx, audit.Actor{}, users.NewUser{Username: "ada", Password: "long enough password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, phone, _ := sessions.Create(ctx, u.ID, session.Full, "password", "", "app", true)
+	if err := svc.Register(ctx, u.ID, phone.ID, PlatformIOS, strings.Repeat("a", 64), EnvProduction, KindAlert); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Register(ctx, u.ID, phone.ID, PlatformAndroid, strings.Repeat("b", 40), "", KindAlert); err != nil {
+		t.Fatal(err)
+	}
+	// Three unread, stored without a push of their own.
+	var ids []int64
+	for _, s := range []string{"one", "two", "three"} {
+		n, err := store.New(pool).CreateNotification(ctx, store.CreateNotificationParams{UserID: u.ID, Kind: notifications.KindShare, Subject: s, Link: "/files"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, n.ID)
+	}
+	// wait takes the pushes of one badge (the iPhone's and the Android's)
+	// and checks no third comes.
+	wait := func() {
+		t.Helper()
+		for range 2 {
+			select {
+			case <-pushed:
+			case <-time.After(10 * time.Second):
+				t.Fatal("no badge push arrived")
+			}
+		}
+		select {
+		case <-pushed:
+			t.Fatal("a run of reads sent more than one badge push")
+		case <-time.After(3 * svc.badgeDelay):
+		}
+	}
+	check := func(i int, want int64) {
+		t.Helper()
+		apple.mu.Lock()
+		body, h := apple.got[i], apple.header[i]
+		apple.mu.Unlock()
+		aps := body["aps"].(map[string]any)
+		if len(aps) != 1 || aps["badge"] != float64(want) || len(body) != 1 {
+			t.Fatalf("iPhone badge push: %v", body)
+		}
+		if h.Get("apns-push-type") != "alert" || h.Get("apns-priority") != "5" || h.Get("apns-collapse-id") != "badge" {
+			t.Fatalf("iPhone badge headers: %v", h)
+		}
+		msg := (*google)[i]["message"].(map[string]any)
+		data := msg["data"].(map[string]any)
+		if msg["notification"] != nil || data["kind"] != "badge" || data["badge"] != strconv.FormatInt(want, 10) ||
+			msg["android"].(map[string]any)["priority"] != "normal" {
+			t.Fatalf("Android badge push: %v", msg)
+		}
+	}
+
+	// Two read in a row: one push, with the count left after both.
+	for _, id := range ids[:2] {
+		if err := notes.MarkRead(ctx, u.ID, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wait()
+	check(0, 1)
+	// Read again: the count did not drop, nothing is sent.
+	if err := notes.MarkRead(ctx, u.ID, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-pushed:
+		t.Fatal("a read of a read notification sent a badge")
+	case <-time.After(3 * svc.badgeDelay):
+	}
+	// Mark all read: zero.
+	if err := notes.MarkRead(ctx, u.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	wait()
+	check(1, 0)
+	if err := notes.MarkRead(ctx, u.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-pushed:
+		t.Fatal("mark all read with none unread sent a badge")
+	case <-time.After(3 * svc.badgeDelay):
 	}
 }

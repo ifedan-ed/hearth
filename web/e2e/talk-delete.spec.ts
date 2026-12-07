@@ -4,8 +4,10 @@
 // one's own message only; it asks once, then the message leaves the chat
 // at once for the sender, live for the other person and for the sender's
 // second tab, stays gone after a reload, and is no longer the chat's line
-// in the list. Screenshots td1-td4.
-import { expect, test, type Page, type TestInfo } from '@playwright/test'
+// in the list. A reply deleted in a thread leaves its root's count in
+// the chat, live for the other person too, and the count goes with the
+// last reply. Screenshots td1-td6.
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { isPhone, makeUser, shot, unique } from './helpers'
 import { hold, openTalk, person, say } from './talkpair'
 
@@ -24,9 +26,9 @@ async function start(page: Page, login: string, name: string, kind: 'Encrypted' 
 const message = (page: Page, text: string) => page.locator('.talk-messages .talk-msg').filter({ hasText: text })
 
 // actions shows a message's actions as a person would: a hold on a touch
-// screen, the mouse over it on a desktop.
-async function actions(page: Page, info: TestInfo, text: string) {
-  const msg = message(page, text)
+// screen, the mouse over it on a desktop. msg: the message (the chat's
+// with this text unless given, as a thread panel's).
+async function actions(page: Page, info: TestInfo, text: string, msg: Locator = message(page, text)) {
   await expect(msg).not.toHaveClass(/pending/)
   if (isPhone(info)) await hold(page, msg.locator('.talk-bubble'))
   else await msg.locator('.talk-bubble').hover()
@@ -112,3 +114,63 @@ for (const kind of ['Encrypted', 'Standard'] as const) {
     for (const p of [ada, ben]) await p.ctx.close()
   })
 }
+
+test('talk: a deleted reply leaves its root\'s count in the chat', async ({ browser, baseURL }, info) => {
+  test.setTimeout(180_000)
+  const a = unique(info, 'delta')
+  const b = unique(info, 'deltb')
+  const adaName = `Ada ${a}`
+  const benName = `Ben ${b}`
+  await makeUser(baseURL!, a, { displayName: adaName })
+  await makeUser(baseURL!, b, { displayName: benName })
+  const ada = await person(browser, info, a)
+  const ben = await person(browser, info, b)
+  await openTalk(ben.page)
+  await openTalk(ada.page)
+  await start(ada.page, b, benName, 'Encrypted')
+  await say(ada.page, info, 'Plan the trip')
+  await ben.page.getByRole('listitem').filter({ hasText: adaName }).click()
+
+  // Ben replies twice in a thread from Ada's message.
+  const bar = await actions(ben.page, info, 'Plan the trip')
+  await bar.getByRole('button', { name: 'Reply in thread' }).click()
+  const panel = ben.page.getByRole('complementary', { name: 'Thread' })
+  const reply = (text: string) => panel.locator('.talk-msg').filter({ hasText: text })
+  for (const text of ['Saturday works', 'Bring the maps']) {
+    const box = panel.getByRole('textbox', { name: 'Message' })
+    await box.fill(text)
+    if (isPhone(info)) await panel.getByRole('button', { name: 'Send', exact: true }).click()
+    else await box.press('Enter')
+    await expect(reply(text)).not.toHaveClass(/pending/)
+  }
+  const chip = ada.page.locator('.talk-thread-chip')
+  await expect(chip).toContainText('2 replies')
+
+  // One reply deleted in the panel: Ada's count drops live.
+  await (await actions(ben.page, info, 'Saturday works', reply('Saturday works'))).getByRole('button', { name: 'Delete' }).click()
+  await ben.page.getByRole('dialog', { name: 'Delete' }).getByRole('button', { name: 'Delete' }).click()
+  await expect(reply('Saturday works')).toHaveCount(0)
+  await expect(panel.locator('.talk-thread-count')).toHaveText('1 reply')
+  await expect(chip).toContainText('1 reply')
+  // Never more unread than replies left.
+  await expect(chip.locator('.talk-unread')).toHaveText('1')
+  await shot(ada.page, info, 'td5-reply-count-after-delete')
+  // Ben's own chat, behind the panel, counts the same.
+  await panel.getByRole('button', { name: 'Close sidebar' }).click()
+  await expect(ben.page.locator('.talk-thread-chip')).toContainText('1 reply')
+  // Loaded again from the server: still one.
+  await ada.page.reload()
+  await expect(chip).toContainText('1 reply')
+  await expect(chip.locator('.talk-unread')).toHaveText('1')
+
+  // The last reply deleted: no count left on either side.
+  await ben.page.locator('.talk-thread-chip').click()
+  await (await actions(ben.page, info, 'Bring the maps', reply('Bring the maps'))).getByRole('button', { name: 'Delete' }).click()
+  await ben.page.getByRole('dialog', { name: 'Delete' }).getByRole('button', { name: 'Delete' }).click()
+  await expect(reply('Bring the maps')).toHaveCount(0)
+  await expect(chip).toHaveCount(0)
+  await shot(ada.page, info, 'td6-no-replies-left')
+  await panel.getByRole('button', { name: 'Close sidebar' }).click()
+  await expect(ben.page.locator('.talk-thread-chip')).toHaveCount(0)
+  for (const p of [ada, ben]) await p.ctx.close()
+})

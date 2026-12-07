@@ -197,10 +197,18 @@ FROM ins;
 -- A page of the chat's messages before a sequence number, newest first
 -- (scrolling back): one index range on the primary key. Replies in
 -- threads are left out (the thread lists them); a thread's root comes
--- with its replies, last reply and the person's unread in it.
+-- with its replies, last reply and the person's unread in it. The
+-- replies shown are those not deleted (a deletion is a kind-3 message of
+-- the reply's sender naming it; talk_threads.replies counts every reply
+-- ever written, which the unread counts are kept against), counted from
+-- talk_messages_ref only for a root that has a thread.
 -- name: TalkMessagesBefore :many
 SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at,
-       coalesce(t.replies, 0)::bigint AS replies, t.last_at AS thread_at,
+       (CASE WHEN t.root_seq IS NULL THEN 0 ELSE (
+           SELECT count(*) FROM talk_messages y WHERE y.room_id = m.room_id AND y.ref = m.seq AND y.ref > 0 AND y.kind = 1
+             AND NOT EXISTS (SELECT 1 FROM talk_messages d
+                             WHERE d.room_id = y.room_id AND d.ref = y.seq AND d.ref > 0 AND d.kind = 3 AND d.sender_id = y.sender_id)
+       ) END)::bigint AS replies, t.last_at AS thread_at,
        coalesce(t.replies - tm.read_replies, 0)::bigint AS thread_unread
 FROM talk_messages m
 LEFT JOIN talk_threads t ON t.room_id = m.room_id AND t.root_seq = m.seq
@@ -211,7 +219,11 @@ WHERE m.room_id = @room_id AND m.seq < @seq AND NOT (m.kind = 1 AND m.ref > 0) O
 -- up), as TalkMessagesBefore.
 -- name: TalkMessagesAfter :many
 SELECT m.seq, m.sender_id, m.kind, m.ref, m.gen, m.body, m.created_at,
-       coalesce(t.replies, 0)::bigint AS replies, t.last_at AS thread_at,
+       (CASE WHEN t.root_seq IS NULL THEN 0 ELSE (
+           SELECT count(*) FROM talk_messages y WHERE y.room_id = m.room_id AND y.ref = m.seq AND y.ref > 0 AND y.kind = 1
+             AND NOT EXISTS (SELECT 1 FROM talk_messages d
+                             WHERE d.room_id = y.room_id AND d.ref = y.seq AND d.ref > 0 AND d.kind = 3 AND d.sender_id = y.sender_id)
+       ) END)::bigint AS replies, t.last_at AS thread_at,
        coalesce(t.replies - tm.read_replies, 0)::bigint AS thread_unread
 FROM talk_messages m
 LEFT JOIN talk_threads t ON t.room_id = m.room_id AND t.root_seq = m.seq

@@ -196,10 +196,13 @@ type event struct {
 	Rekey    bool  `json:"rekey,omitempty"`
 	Declined int64 `json:"declined,omitempty"`
 	// Replies and Following: with a reply in a thread, the thread's
-	// replies now and who is in it (threads.go).
+	// replies now and who is in it (threads.go). With a reply's deletion,
+	// Root names its thread and Replies is the count without it (absent:
+	// none left).
 	Replies   int64   `json:"replies,omitempty"`
 	Following []int64 `json:"following,omitempty"`
-	// Root: a thread's root (t "thread_read": the person read it).
+	// Root: a thread's root (t "thread_read": the person read it; or a
+	// deleted reply's, above).
 	Root int64 `json:"root,omitempty"`
 	// Bot: with "typing", the one writing is the server's ("copilot")
 	// rather than a person (standard.go).

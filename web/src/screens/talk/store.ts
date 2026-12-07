@@ -155,7 +155,7 @@ function setState(p: Partial<State>) {
   emit()
 }
 
-function roomState(id: number): RoomState {
+export function roomState(id: number): RoomState {
   let r = roomStates.get(id)
   if (!r) {
     r = { messages: [], reacts: new Map(), more: true, loading: false, version: 0, minSeq: 0, maxSeq: 0, calls: new Map() }
@@ -164,7 +164,7 @@ function roomState(id: number): RoomState {
   return r
 }
 
-function setRoom(id: number, p: Partial<RoomState>) {
+export function setRoom(id: number, p: Partial<RoomState>) {
   roomStates.set(id, { ...roomState(id), ...p, version: roomState(id).version + 1 })
   emit()
 }
@@ -260,7 +260,7 @@ const given = new Map<number, Map<number, Map<string, Map<number, { seq: number;
 
 // fold applies reactions to a room's reacts, making a new array only for
 // the messages they change (their rows redraw; the others keep theirs).
-function fold(id: number, reactions: Batch['reactions'], into: Map<number, Reaction[]>): Map<number, Reaction[]> {
+export function fold(id: number, reactions: Batch['reactions'], into: Map<number, Reaction[]>): Map<number, Reaction[]> {
   if (!reactions.length) return into
   let room = given.get(id)
   if (!room) given.set(id, (room = new Map()))
@@ -581,7 +581,7 @@ export function closeRoom(id: number) {
   if (opened === id) opened = null
 }
 
-async function openPage(page: Schemas['TalkPage']): Promise<Batch> {
+export async function openPage(page: Schemas['TalkPage']): Promise<Batch> {
   if (page.signers.length) await call('signers', { signers: page.signers })
   if (!page.messages.length) return batch([], [])
   return batch(page.messages, await call('open', { messages: page.messages }))
@@ -646,7 +646,7 @@ function threadState(id: number, root: number): ThreadState {
   return threadStates.get(tkey(id, root)) ?? { messages: [], loading: false, more: false, maxSeq: 0, version: 0 }
 }
 
-function setThread(id: number, root: number, p: Partial<ThreadState>) {
+export function setThread(id: number, root: number, p: Partial<ThreadState>) {
   const t = threadState(id, root)
   threadStates.set(tkey(id, root), { ...t, ...p, version: t.version + 1 })
   emit()
@@ -659,7 +659,7 @@ export function useThread(id: number, root: number): ThreadState {
 
 // mergeThread puts numbered replies in order, replacing the pending one
 // with the same client id.
-function mergeThread(id: number, root: number, msgs: Msg[]) {
+export function mergeThread(id: number, root: number, msgs: Msg[]) {
   const t = threadState(id, root)
   const have = new Set(t.messages.filter((m) => !m.pending).map((m) => m.seq))
   const fresh = kept(id, msgs).filter((m) => !have.has(m.seq))
@@ -669,32 +669,11 @@ function mergeThread(id: number, root: number, msgs: Msg[]) {
   setThread(id, root, { messages: [...numbered, ...t.messages.filter((m) => m.pending && !clients.has(m.client))], maxSeq: Math.max(t.maxSeq, ...fresh.map((m) => m.seq)) })
 }
 
-// openThread loads a thread (its root, replies and their reactions) and
-// marks it read; viewing it, replies that come are read too.
-export async function openThread(id: number, root: number) {
+// viewThread says which thread is open on screen (threadload.ts, which
+// loads a thread: it is in the thread panel's lazy chunk, as only the
+// panel opens one).
+export function viewThread(id: number, root: number) {
   viewingThread = tkey(id, root)
-  await startPromise
-  setThread(id, root, { loading: true })
-  try {
-    let after = 0
-    for (let i = 0; i < 10; i++) {
-      const page = await api<Schemas['TalkThreadPage']>('GET', `/talk/rooms/${id}/threads/${root}?after=${after}&limit=500`)
-      const b = await openPage(page)
-      if (b.reactions.length) setRoom(id, { reacts: fold(id, b.reactions, roomState(id).reacts) })
-      applyDeletes(id, b.deletes)
-      const top = b.msgs.find((m) => m.seq === root)
-      if (top) setThread(id, root, { root: { ...top, thread: { replies: page.replies, lastAt: top.thread?.lastAt ?? top.at, unread: 0 } } })
-      mergeThread(id, root, b.replies)
-      after = b.max || after
-      if (!page.more) {
-        if (page.unread > 0) void readThread(id, root)
-        break
-      }
-    }
-    setThread(id, root, { loading: false, error: undefined })
-  } catch (e) {
-    setThread(id, root, { loading: false, error: e instanceof Error ? e.message : String(e) })
-  }
 }
 
 export function closeThread(id: number, root: number) {
@@ -702,7 +681,7 @@ export function closeThread(id: number, root: number) {
 }
 
 // readThread marks a thread read: its unread off the root and the room.
-async function readThread(id: number, root: number) {
+export async function readThread(id: number, root: number) {
   setThreadInfo(id, root, (t) => ({ ...t, unread: 0 }))
   await api('PUT', `/talk/rooms/${id}/threads/${root}/read`).catch(() => {})
   void refresh()
@@ -981,7 +960,8 @@ export function typing(id: number) {
 export type TalkEvent = {
   t: string; room: number; message?: Wire; signer?: Schemas['TalkSigner']; user?: number; seq?: number; n?: number; presence?: Presence
   call?: Call; ring?: boolean; rekey?: boolean; declined?: number
-  // A reply's thread: its replies now and who is in it; a thread read.
+  // A reply's thread: its replies now and who is in it; a thread read;
+  // a reply deleted: its root and the replies left.
   replies?: number; following?: number[]; root?: number
   // bot: with typing, the server's Copilot writes (Standard rooms).
   bot?: string
@@ -1008,9 +988,13 @@ async function onMessage(ev: TalkEvent) {
   }
   const b = batch([w], [o])
   // A deletion: out of the room and its threads, and the list's line
-  // fetched again when it may have been the message deleted.
+  // fetched again when it may have been the message deleted. A reply's:
+  // the server names its root and the replies left (none: absent), so
+  // the root's count in the chat drops whether the thread is open or not
+  // (and its unread, never more than the replies left).
   if (b.deletes.length) {
     applyDeletes(ev.room, b.deletes)
+    if (ev.root) setThreadInfo(ev.room, ev.root, (t, n = ev.replies ?? 0) => ({ ...t, replies: n, unread: Math.min(t.unread, n) }))
     void refresh()
   }
   if (b.replies.length) {

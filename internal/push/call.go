@@ -57,7 +57,7 @@ func (a *APNs) SendCall(ctx context.Context, env, device string, c Call) error {
 	if err != nil {
 		return err
 	}
-	return a.post(ctx, host, device, a.voipTopic, "voip", body)
+	return a.post(ctx, host, device, apnsHeaders{topic: a.voipTopic, pushType: "voip", priority: "10"}, body)
 }
 
 // callTTL: an FCM call message older than a ring is worth nothing.
