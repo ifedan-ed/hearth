@@ -344,6 +344,11 @@ export class ChatStore {
   private async finish(cut: number, dropped = '', moved = false) {
     const id = this.id
     const n = this.opened
+    if (moved && !dropped) {
+      // The turns asked elsewhere come in above the new one.
+      this.set({ live: null, error: this.s.live?.error ?? '' })
+      return this.refresh()
+    }
     if (!id) {
       this.set({ live: null, error: dropped, thread: { ...this.s.thread, busy: false } })
       return
@@ -356,12 +361,6 @@ export class ChatStore {
       }
       if (n !== this.opened) return
       const error = this.s.live?.error ?? ''
-      if (moved) {
-        // The turns asked elsewhere come in above the new one.
-        const c = await capi.chat(id, { turns: Math.max(FIRST, cut + 1) })
-        if (n === this.opened) this.set({ thread: fromChat(c), live: null, error })
-        return
-      }
       this.set({ thread: settle(this.s.thread, cut, tail), live: null, error })
     } catch (e) {
       if (n === this.opened) this.set({ live: this.s.live && { ...this.s.live, done: true, reveal: undefined }, thread: { ...this.s.thread, busy: false }, error: dropped || message(e, 'The chat could not be updated') })
@@ -424,23 +423,19 @@ export class ChatStore {
    * returns the end of the watch.
    */
   watch(): () => void {
-    const again = () => { void this.refresh() }
-    const offChat = onEvent('copilot_chat', (d: { chat?: number; run?: number }) => {
-      if (d.chat === this.id && !(d.run && this.mine.has(d.run))) again()
-    })
-    const offCatch = onCatchUp(again)
-    return () => { offChat(); offCatch() }
+    const offs = [onEvent('copilot_chat', (d: { chat: number; run: number }) => d.chat === this.id && !this.mine.has(d.run) && this.refresh()), onCatchUp(() => this.refresh())]
+    return () => offs.forEach((f) => f())
   }
 
   // refresh reads the open chat again (as many turns as are shown), when
   // nothing here is being written or opened.
   private async refresh() {
     const id = this.id
-    if (!id || this.shared || this.abort || this.s.loading || this.s.live) return
+    if (!id || this.shared || this.abort || this.s.live) return
     const n = this.opened
     try {
       const c = await capi.chat(id, { turns: Math.max(FIRST, this.s.thread.turns.length) })
-      if (n === this.opened && id === this.id && !this.abort && !this.s.live) this.set({ thread: fromChat(c) })
+      if (n === this.opened && !this.abort && !this.s.live) this.set({ thread: fromChat(c) })
     } catch {
       // The next event or the next open reads it.
     }
