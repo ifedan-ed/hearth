@@ -87,4 +87,9 @@ describe('quoting the message answered', () => {
     expect(folded.startsWith('<style>p { color: red; }</style>')).toBe(true)
     expect(folded).toContain('<details class="tq">')
   })
+
+  it('shows an inline picture by its part, and leaves out one without', () => {
+    const out = quoteHtml('<img src="cid:logo@x"><img src="cid:gone@x">', { 'logo@x': 'blob:http://h/1' })
+    expect(out).toBe('<img src="blob:http://h/1">')
+  })
 })

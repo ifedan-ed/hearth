@@ -264,7 +264,7 @@ export function looksLikeHtml(text: string): boolean {
   return /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(text) || /<html[\s>][\s\S]*<\/html\s*>/i.test(text)
 }
 
-/** A picture source the quote keeps: web, blob: and raster data: pictures (cid: ones have no part to point at). */
+/** A picture source the quote keeps as it is: web, blob: and raster data: pictures (cid: ones are given theirs). */
 const QUOTED_PICTURE = /^(?:(?:https?:)?\/\/|blob:)/i
 
 /**
@@ -275,9 +275,10 @@ const QUOTED_PICTURE = /^(?:(?:https?:)?\/\/|blob:)/i
  * held (holdStyles) for the editor to read. Built in an inert document,
  * so no picture is fetched here; the editor draws web pictures without
  * fetching them either (editor/picture.ts), and they go out in the
- * answer as they came.
+ * answer as they came. `cids` maps a Content-ID to the blob: address of
+ * its picture.
  */
-export function quoteHtml(raw: string): string {
+export function quoteHtml(raw: string, cids: Record<string, string> = {}): string {
   const doc = document.implementation.createHTMLDocument('')
   const frag = DOMPurify.sanitize(holdStyles(raw), {
     ...CONFIG,
@@ -289,7 +290,12 @@ export function quoteHtml(raw: string): string {
   for (const img of Array.from(doc.body.querySelectorAll('img'))) {
     const src = (img.getAttribute('src') ?? '').trim()
     img.removeAttribute('srcset')
-    if (src.startsWith('//')) img.setAttribute('src', `https:${src}`)
+    // An inline picture shows by the blob: address of its part (the
+    // answer carries the part again: composer.ts quotedPictures); one
+    // without a part is left out.
+    const cid = /^cid:/i.test(src) ? cids[src.slice(4).replace(/^<|>$/g, '')] : undefined
+    if (cid) img.setAttribute('src', cid)
+    else if (src.startsWith('//')) img.setAttribute('src', `https:${src}`)
     else if (!QUOTED_PICTURE.test(src) && !SAFE_DATA_URI.test(src)) img.remove()
   }
   return doc.body.innerHTML

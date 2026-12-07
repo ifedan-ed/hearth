@@ -18,6 +18,15 @@ const DOCUMENT = '<!DOCTYPE html><html><head><style>* { box-sizing: content-box 
   + '<img src="https://d1.cloudfront.example/logo.png" alt="Sender logo" width="120" height="40"></div></div>'
   + '<p>We are sorry: please ignore our email from Friday.</p></body></html>'
 
+/** A message whose HTML shows a picture of its own (cid:), as mail apps send one. */
+function related(o: { from: string, to: string, subject: string }) {
+  return [`From: "Sender News" <${o.from}>`, `To: <${o.to}>`, `Subject: ${o.subject}`, `Date: ${new Date().toUTCString()}`,
+    `Message-ID: <${Date.now()}.cid@example.org>`, 'MIME-Version: 1.0', 'Content-Type: multipart/related; boundary="r1"', '',
+    '--r1', 'Content-Type: text/html; charset=utf-8', '', '<p>Our <i>new</i> logo:</p><p><img src="cid:logo@x" alt="logo" width="20" height="20"></p>',
+    '--r1', 'Content-Type: image/png; name="logo.png"', 'Content-Transfer-Encoding: base64', 'Content-ID: <logo@x>', 'Content-Disposition: inline; filename="logo.png"', '',
+    PNG.split(',')[1], '--r1--', ''].join('\n')
+}
+
 async function setup(page: Page, baseURL: string, info: Parameters<typeof unique>[0]) {
   test.setTimeout(150_000)
   const who = unique(info, 'rq')
@@ -29,6 +38,8 @@ async function setup(page: Page, baseURL: string, info: Parameters<typeof unique
   await smtpDeliver([
     // HTML labelled text/plain, the only part.
     { to, from, raw: message({ from, fromName: 'Sender News', to, subject: `Sorry ${mark}`, text: DOCUMENT }) },
+    // A picture inside the message (multipart/related, cid:).
+    { to, from, raw: related({ from, to, subject: `Inline ${mark}` }) },
     // An ordinary multipart/alternative message.
     { to, from, raw: message({ from, fromName: 'Sender News', to, subject: `Rich ${mark}`, text: 'Plain version only.',
       html: `<p>The <b>rich</b> version.</p><p><img src="${PNG}" alt="dot" width="20" height="20"></p>` }) },
@@ -75,6 +86,19 @@ test('a reply and a forward quote the message formatted, never as markup', async
     // The message's own styles reached nothing.
     expect(await page.evaluate(() => getComputedStyle(document.body).margin)).toBe(margin)
     await shot(page, info, `reply-quote-${kind.toLowerCase()}-html-in-text`)
+    await discard(page, compose, info)
+  }
+
+  // A picture of the message's own: shown in the quote from its part, sent again inline.
+  {
+    await expect(row(page, `Inline ${mark}`)).toBeVisible()
+    const { compose, quote } = await answer(page, `Inline ${mark}`, 'Reply')
+    const logo = quote.locator('.mail-pic img')
+    await expect(logo).toHaveAttribute('src', /^blob:/)
+    await expect.poll(() => logo.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBe(2)
+    // Not a file chip: it travels inside the message.
+    await expect(compose.getByText('logo.png')).toHaveCount(0)
+    await shot(page, info, 'reply-quote-inline-picture')
     await discard(page, compose, info)
   }
 

@@ -5,7 +5,7 @@
 import { observable, raw } from './reactive'
 import type { Email } from './types'
 import { dismiss, showAction, showError, showSuccess } from './toast'
-import { emptyDraft, newMessageHtml, pickIdentity, replyDraft, textToParagraphs, type Draft, type ReplyKind } from './compose'
+import { emptyDraft, newMessageHtml, pickIdentity, replyDraft, textToParagraphs, type ComposeAttachment, type Draft, type ReplyKind } from './compose'
 import { account, client, emails, errorText, ownAccounts, refOf } from './state'
 import { signatureFor } from './signatures'
 import { loadBodies } from './store'
@@ -112,18 +112,43 @@ export function bodyTextOf(email: Email): string {
  * part sanitised for the composer (quoteHtml), else a plain part that is
  * really HTML, read the same way, else its text, escaped, line breaks kept.
  */
-export function quoteBodyOf(email: Email): string {
+export function quoteBodyOf(email: Email, cids: Record<string, string> = {}): string {
   const html = partValue(email, email.htmlBody, 'text/html')
-  if (html) return quoteHtml(html)
+  if (html) return quoteHtml(html, cids)
   const text = partValue(email, email.textBody, 'text/plain')
-  if (looksLikeHtml(text)) return quoteHtml(text)
+  if (looksLikeHtml(text)) return quoteHtml(text, cids)
   return textToParagraphs(text || email.preview)
 }
 
-export function replyTo(kind: ReplyKind, email: Email) {
+/**
+ * The inline (cid:) pictures the message's body shows, as the quote
+ * carries them: each part as a blob: address for the editor and as an
+ * inline part of the answer, from the blob already on the account (as
+ * Gmail does). A picture that cannot be fetched is left out.
+ */
+async function quotedPictures(email: Email): Promise<ComposeAttachment[]> {
+  const body = `${partValue(email, email.htmlBody, 'text/html')}${partValue(email, email.textBody, 'text/plain')}`
+  const parts = (email.attachments ?? []).filter((p) => p.cid && p.blobId && body.includes(`cid:${p.cid.replace(/^<|>$/g, '')}`))
+  const pictures = await Promise.all(parts.map(async (p, i): Promise<ComposeAttachment | null> => {
+    try {
+      const src = await client(email.acct).blobObjectUrl(p.blobId!, p.name ?? 'picture', p.type)
+      return { key: `q-${i}`, name: p.name ?? 'picture', type: p.type, size: p.size, blobId: p.blobId!, acct: email.acct, mode: 'attach', state: 'ready', cid: p.cid!.replace(/^<|>$/g, ''), src }
+    } catch {
+      return null
+    }
+  }))
+  return pictures.filter((p): p is ComposeAttachment => !!p)
+}
+
+export async function replyTo(kind: ReplyKind, email: Email) {
   const a = account(email.acct)
   const identity = pickIdentity(a?.identities ?? [], email, a?.username ?? '')
-  const draft = replyDraft(kind, email, quoteBodyOf(email), identity, ownAddresses(email.acct), signatureFor(email.acct, identity?.email, 'reply'))
+  const pictures = await quotedPictures(email)
+  const cids = Object.fromEntries(pictures.map((p) => [p.cid!, p.src!]))
+  const draft = replyDraft(kind, email, quoteBodyOf(email, cids), identity, ownAddresses(email.acct), signatureFor(email.acct, identity?.email, 'reply'))
+  // Pictures sent back inline, not as files: the forward's own list
+  // leaves inline parts out, so none is there twice.
+  draft.attachments.push(...pictures)
   open(draft, { ref: refOf(email), kind: kind === 'forward' ? 'forward' : 'reply' })
 }
 
