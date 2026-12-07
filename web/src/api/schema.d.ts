@@ -16824,8 +16824,8 @@ export interface components {
             createdAt: string;
             /** Format: int64 */
             id: number;
-            /** @description The last time in the last day a client sent this password and was refused, and why; null: none. A right password is never held back by a wait, so there is no wait to show */
-            lastRefusal: components["schemas"]["Refusal"] | null;
+            /** @description The last time in the last day a client sent this password and was refused, and why; absent: none. A right password is never held back by a wait, so there is no wait to show */
+            lastRefusal?: components["schemas"]["Refusal"];
             /**
              * Format: date-time
              * @description When a client last used it; null: never

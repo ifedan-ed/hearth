@@ -141,7 +141,7 @@ func writeFiles(t *testing.T, dir string, chain, key []byte) Files {
 // hearthProfile is the profile Hearth makes (internal/mobileconfig).
 func hearthProfile(t *testing.T) []byte {
 	b, err := mobileconfig.DAV(mobileconfig.DAVProfile{Origin: &url.URL{Scheme: "https", Host: domain}, Name: "Hearth",
-		Username: "ada", Password: "s3cret-app-password", AppPasswordID: 7})
+		Username: "ada", Password: "s3cret-app-password"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func leaksProfile(logs string) bool {
 // each an Exchange mail account (internal/mobileconfig).
 func hearthMailProfile(t *testing.T) []byte {
 	b, err := mobileconfig.DAV(mobileconfig.DAVProfile{Origin: &url.URL{Scheme: "https", Host: domain}, Name: "Hearth",
-		Username: "ada", Password: "s3cret-app-password", AppPasswordID: 7, Mail: []mobileconfig.Exchange{
+		Username: "ada", Password: "s3cret-app-password", Mail: []mobileconfig.Exchange{
 			{Host: mailHost, Email: "ada@example.org", Password: "s3cret-mail-1"},
 			{Host: mailHost, Email: "team@example.org", Password: "s3cret-mail-2"},
 		}})
@@ -347,7 +347,7 @@ func TestCheckProfileAcceptsMail(t *testing.T) {
 		many = append(many, mobileconfig.Exchange{Host: mailHost, Email: fmt.Sprintf("box%d@example.org", i), Password: "s3cret"})
 	}
 	b, err := mobileconfig.DAV(mobileconfig.DAVProfile{Origin: &url.URL{Scheme: "https", Host: domain}, Name: "Hearth",
-		Username: "ada", Password: "s3cret-app-password", AppPasswordID: 7, Mail: many})
+		Username: "ada", Password: "s3cret-app-password", Mail: many})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +421,7 @@ func TestCheckProfileRefusesMail(t *testing.T) {
 		many = append(many, mobileconfig.Exchange{Host: mailHost, Email: fmt.Sprintf("box%d@example.org", i), Password: "s3cret"})
 	}
 	b, err := mobileconfig.DAV(mobileconfig.DAVProfile{Origin: &url.URL{Scheme: "https", Host: domain}, Name: "Hearth",
-		Username: "ada", Password: "s3cret-app-password", AppPasswordID: 7, Mail: many})
+		Username: "ada", Password: "s3cret-app-password", Mail: many})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -820,7 +820,7 @@ func TestSignWithRealCertificate(t *testing.T) {
 	if st := s.Status(); !st.Domain.Usable {
 		t.Fatalf("status: %+v", st)
 	}
-	profile, err := mobileconfig.DAV(mobileconfig.DAVProfile{Origin: &url.URL{Scheme: "https", Host: host}, Name: "Hearth", Username: "test", Password: "x", AppPasswordID: 1})
+	profile, err := mobileconfig.DAV(mobileconfig.DAVProfile{Origin: &url.URL{Scheme: "https", Host: host}, Name: "Hearth", Username: "test", Password: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}

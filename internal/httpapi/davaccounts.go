@@ -95,7 +95,7 @@ type davAccountOutput struct {
 		Name        string        `json:"name"`
 		CreatedAt   time.Time     `json:"createdAt"`
 		LastUsedAt  *time.Time    `json:"lastUsedAt" nullable:"true" doc:"When a client last used it; null: never"`
-		LastRefusal *auth.Refusal `json:"lastRefusal" nullable:"true" doc:"The last time in the last day a client sent this password and was refused, and why; null: none. A right password is never held back by a wait, so there is no wait to show"`
+		LastRefusal *auth.Refusal `json:"lastRefusal,omitempty" doc:"The last time in the last day a client sent this password and was refused, and why; absent: none. A right password is never held back by a wait, so there is no wait to show"`
 	}
 }
 
