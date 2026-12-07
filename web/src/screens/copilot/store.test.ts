@@ -54,7 +54,7 @@ vi.mock('./capi', () => ({
 
 const { ChatStore, FIRST, OLDER } = await import('./store')
 const { watch } = await import('./watch')
-const { capi } = await import('./capi')
+const { capi, streamTurn } = await import('./capi')
 
 // A store whose frames are run by hand, 16 ms apart.
 function made() {
@@ -135,17 +135,21 @@ describe('the chat store', () => {
     expect(s.state.thread.turns.map((t) => t.key)).toEqual([1])
     for (const h of live.copilot_chat) h({ chat: 7, run: 20, busy: false })
     await vi.waitFor(() => expect(s.state.thread.turns.map((t) => t.key)).toEqual([1, 2]))
-    // Its own turn's event reads nothing more.
+    // While a turn is written here, events are its own: nothing is read.
+    let release = () => {}
+    vi.mocked(streamTurn).mockImplementationOnce(async (_p, _b, on) => {
+      on({ type: 'run', run: { id: 30, prompt: 3, model: 'standin', state: 'running', steps: 0, tokensIn: 0, tokensOut: 0, createdAt: '' } })
+      await new Promise<void>((r) => { release = r })
+    })
     windows['1:0'] = chat([3])
-    events = [
-      { type: 'run', follows: 20, run: { id: 30, prompt: 3, model: 'standin', state: 'running', steps: 0, tokensIn: 0, tokensOut: 0, createdAt: '' } },
-      { type: 'done', run: { id: 30, prompt: 3, model: 'standin', state: 'done', steps: 1, tokensIn: 1, tokensOut: 1, createdAt: '' } },
-    ]
-    await s.send({ text: 'q3' })
+    const sending = s.send({ text: 'q3' })
+    await vi.waitFor(() => expect(s.state.live).not.toBeNull())
     const reads = vi.mocked(capi.chat).mock.calls.length
-    for (const h of live.copilot_chat) h({ chat: 7, run: 30, busy: false })
+    for (const h of live.copilot_chat) h({ chat: 7, run: 30, busy: true })
     await Promise.resolve()
     expect(vi.mocked(capi.chat).mock.calls.length).toBe(reads)
+    release()
+    await sending
     // After the stream was down: read again.
     windows[`${FIRST}:0`] = chat([1, 2, 3, 4])
     catchUps.forEach((h) => h())

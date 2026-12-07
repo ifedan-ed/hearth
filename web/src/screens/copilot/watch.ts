@@ -1,7 +1,7 @@
 // The open chat's turns made on the person's other devices and tabs: the
 // live event copilot_chat comes as a turn starts and once it has ended
 // (internal/copilot, EventChat), and the chat is read again unless this
-// screen is writing that turn itself; the same after the event stream was
+// screen is writing a turn (its own turn's events come while it does); the same after the event stream was
 // down (events may have been missed). It also reads the chat again after
 // a question of this screen went after answers asked elsewhere (store.ts,
 // finish). In the stream helpers' chunk (stream/helpers.ts), which an
@@ -30,7 +30,7 @@ export function watch(store: ChatStore): () => void {
   }
   store.reread = again
   const offs = [
-    on('copilot_chat', (d: { chat: number; run: number }) => { if (d.chat === store.id && !store.mine.has(d.run)) void again() }),
+    on('copilot_chat', (d: { chat: number }) => { if (d.chat === store.id) void again() }),
     onCatchUp(() => void again()),
   ]
   return () => {

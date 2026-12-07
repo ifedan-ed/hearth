@@ -95,8 +95,6 @@ export class ChatStore {
   private last = 0
   // abort: the stream being read here (watch.ts reads it too).
   abort: AbortController | null = null
-  // mine: the runs this store streamed; their live events are its own.
-  readonly mine = new Set<number>()
   // reread reads the open chat again; set by watch.ts (in the stream
   // helpers' chunk: nothing of it on the way to the first word).
   reread?: () => Promise<void>
@@ -285,7 +283,6 @@ export class ChatStore {
     let moved = false
     const on = (e: TurnEvent) => {
       if (n !== this.opened) return
-      if (e.type === 'run' && e.run?.id) this.mine.add(e.run.id)
       if (e.type === 'run' && seen && e.follows && e.follows !== seen) moved = true
       if (e.type === 'chat' && e.chat) {
         const fresh = !this.s.thread.info?.createdAt
