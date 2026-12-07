@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"slices"
 	"testing"
 )
 
@@ -205,5 +206,37 @@ func TestWrittenPlaceLeftOut(t *testing.T) {
 	draw.Draw(img, image.Rect(200, 960, 380, 984), &image.Uniform{color.Gray{30}}, image.Point{}, draw.Src)
 	if got := suggest(mk(), nil, nil); len(got) != 0 {
 		t.Fatalf("a signed line is still offered: %+v", got)
+	}
+}
+
+// TestUnreadOnlyScans: Recognise text is offered for scans not recognised
+// yet, never for the pictures of a document of text (unreadPages).
+func TestUnreadOnlyScans(t *testing.T) {
+	text := []Line{{"Samples were dried at 105 degrees for 24 hours.", Rect{72, 100, 500, 112}}}
+	textPage := func(n int) Page { return Page{Number: n, Width: 595, Height: 842, Lines: text} }
+	scanPage := func(n int) Page { return Page{Number: n, Width: 595, Height: 842, Scan: true} }
+	// A page of only a chart, drawn or pictured over part of it, or of
+	// only a logo: no text, and no picture over the page.
+	figure := func(n int) Page { return Page{Number: n, Width: 595, Height: 842} }
+	for _, c := range []struct {
+		name  string
+		pages []Page
+		want  []int
+	}{
+		{"a scan", []Page{scanPage(1), scanPage(2), scanPage(3)}, []int{1, 2, 3}},
+		{"text with charts", []Page{textPage(1), figure(2), figure(3), textPage(4)}, nil},
+		{"text with a logo page", []Page{figure(1), textPage(2), textPage(3)}, nil},
+		{"a chart alone", []Page{figure(1)}, nil},
+		{"text with a few page-sized pictures", []Page{textPage(1), scanPage(2), textPage(3), textPage(4), scanPage(5)}, nil},
+		{"a typed page with scanned pages", []Page{textPage(1), scanPage(2), scanPage(3)}, []int{2, 3}},
+		{"scans and typed pages, half each", []Page{scanPage(1), textPage(2), scanPage(3), textPage(4)}, []int{1, 3}},
+		{"a recognised scan", []Page{{Number: 1, Scan: true, OCR: true, Lines: text}}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := Analyse(Input{Pages: len(c.pages), Analysed: c.pages}).Unread
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("unread %v, want %v", got, c.want)
+			}
+		})
 	}
 }

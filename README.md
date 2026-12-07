@@ -1259,7 +1259,9 @@ PDFs one worked on lately and the tools that start without a document.
   "Initials", in English and the main words in German, French, Spanish
   and Portuguese) and the lines and boxes beside them; a scan's labels
   are read from its recognised text, and a scan without any offers
-  Recognise text in the bar. Each document is
+  Recognise text in the bar (only for scanned pages, never for the
+  charts, figures or logos of a document of text; closed once, the bar
+  stays closed for that document in that browser). Each document is
   analysed once in the background when it is uploaded (a copy or an
   unchanged file is not analysed again); placing writes an update to the
   file, so its pages keep their structure.

@@ -41,8 +41,12 @@ import (
 // longer recognised by the analysis itself; a scan without text says so
 // (Result.Unread), so Fill & Sign can offer Recognise text instead of
 // showing nothing (results of 1 had neither places nor that mark), and a
-// question about one's name is no label.
-const Version = 2
+// question about one's name is no label. 3 (2026-12-07): only a page
+// that is one picture over nearly all of it counts as an unread scan,
+// and only when such pages are not a few among a document of text
+// (unreadPages), so a chart, a figure or a logo on a page of its own no
+// longer offers Recognise text.
+const Version = 3
 
 // RenderDPI is the resolution the engine draws pages at for the rules and
 // boxes: 100 dpi makes a 0.5 pt rule about one pixel, still dark enough
@@ -93,6 +97,10 @@ type Page struct {
 	// Shapes are the lines and boxes found in the page's picture
 	// (FindRules).
 	Shapes
+	// Scan: one picture covers nearly the whole page and something is
+	// drawn on it (a scanner's or a phone's page, not a blank sheet; a
+	// chart, a figure or a logo covers far less).
+	Scan bool
 	// OCR: the page is a scan and its lines are the words text
 	// recognition laid over it (Recognise text), not text the page was
 	// made with: their boxes are less exact.
@@ -169,9 +177,6 @@ type Input struct {
 	// Analysed are the pages read for suggestions (all of them, or the
 	// first and last of a long document).
 	Analysed []Page
-	// Unread are scanned pages among them with no text at all: nothing
-	// on them can be found until Recognise text has laid their words.
-	Unread []int
 }
 
 // Result is the analysis of one document.
@@ -179,7 +184,7 @@ type Result struct {
 	Version int `json:"version"`
 	Pages   int `json:"pages"`
 	// XFA: "dynamic" (the workspace shows it read-only), "static", or "".
-	XFA         string       `json:"xfa,omitempty"`
+	XFA         string               `json:"xfa,omitempty"`
 	Fields      []DetectedField      `json:"fields"`
 	Signatures  []DetectedSignature  `json:"signatures"`
 	Suggestions []DetectedSuggestion `json:"suggestions"`
@@ -261,7 +266,7 @@ func Analyse(in Input) Result {
 		res.Signatures = []DetectedSignature{}
 	}
 	res.Partial = len(in.Analysed) < in.Pages
-	res.Unread = in.Unread
+	res.Unread = unreadPages(in.Analysed)
 	// Widgets already in the file: a suggestion over one is the field
 	// itself, found exactly, and is dropped; a label beside one names
 	// that field.
@@ -283,6 +288,33 @@ func Analyse(in Input) Result {
 	}
 	numberBlocks(res.Suggestions)
 	return res
+}
+
+// unreadPages are the scanned pages without text whose places Recognise
+// text would let the analysis find: pages that are one picture over
+// nearly all of the page (Page.Scan) and have no text at all. A page of
+// vector drawings or a smaller picture is a chart or a figure, never a
+// scan. And a document with text on most of the pages read is a
+// document of text: its few page-sized pictures (a full-page photo, a
+// scanned chart) are pictures in it, and Fill & Sign does not offer
+// Recognise text for them (the owner met the offer on a lab report full
+// of text and charts, 2026-12-07). A scan with one typed page, or
+// a recognised scan with pages left over, keeps its offer.
+func unreadPages(pages []Page) []int {
+	var unread []int
+	text := 0
+	for _, p := range pages {
+		switch {
+		case len(p.Lines) > 0:
+			text++
+		case p.Scan:
+			unread = append(unread, p.Number)
+		}
+	}
+	if 2*text > len(pages) {
+		return nil
+	}
+	return unread
 }
 
 // numberBlocks gives places close together on a page one block number,

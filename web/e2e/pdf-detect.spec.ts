@@ -12,7 +12,8 @@
 // Certification of Identity: no fields, "Signature: ____ Date: ____"),
 // scanned-contract.pdf (Civil Service Form 2806-1 of 1939, image only),
 // tenancy-request.pdf (HUD-52517: the owner's and the household head's
-// signature blocks).
+// signature blocks). lab-report.typ (made here: text, a logo, a pictured
+// chart and a drawn chart, no scan).
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, request, test, type Page, type TestInfo } from '@playwright/test'
@@ -151,6 +152,33 @@ test('Fill & Sign through a scanned contract with a saved signature', async ({ p
   await shot(page, info, 'pdf-detect-scan')
   await g.getByRole('button', { name: 'Done' }).click()
   await expect(page.getByText('Saved').first()).toBeVisible({ timeout: 60_000 })
+})
+
+test('Recognise text is offered for scans only, and closed stays closed', async ({ page, baseURL }, info) => {
+  const p = await person(page, info, baseURL!, 'ocrbar')
+  // A lab report full of text and charts: its picture-only pages are no
+  // scan, so nothing is offered.
+  const report = await p.upload('/report.pdf', fx('lab-report.pdf'))
+  const needs = await p.json('GET', `/pdf/${report}/needs`)
+  expect(needs.unread ?? []).toEqual([])
+  await page.goto(`/pdf/${report}`)
+  await expect(page.locator('.page[data-page-number="1"] .canvasWrapper canvas').first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.pdf-needs')).toHaveCount(0)
+  await shot(page, info, 'pdf-detect-report-no-ocr')
+  const scan = await p.upload('/contract.pdf', fx('scanned-contract.pdf'))
+  test.skip(!(await p.json('GET', `/pdf/${scan}`)).ocr, 'needs the text recognition helper (scripts/build-ocr-helper.sh)')
+  // A scan offers it; its × is remembered for that document.
+  await openWithBar(page, scan, /Places to sign can be found once text is recognised/)
+  await page.locator('.pdf-needs').getByRole('button', { name: 'Close' }).click()
+  await expect(page.locator('.pdf-needs')).toHaveCount(0)
+  const answered = page.waitForResponse((r) => r.url().includes(`/pdf/${scan}/needs`))
+  await page.reload()
+  await answered
+  await expect(page.locator('.page[data-page-number="1"] .canvasWrapper canvas').first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.pdf-needs')).toHaveCount(0)
+  // Another scan still offers it.
+  const other = await p.upload('/contract-2.pdf', fx('scanned-contract.pdf'))
+  await openWithBar(page, other, /Places to sign can be found once text is recognised/)
 })
 
 test('Files marks PDFs that need a signature and lists them', async ({ page, baseURL }, info) => {

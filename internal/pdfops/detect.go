@@ -107,7 +107,8 @@ func (s *Service) DetectReader(ctx context.Context, r io.Reader) (Detection, err
 // AnalyseJob analyses in.pdf in the job (the fidelity harness and the
 // corpus test call it on their own files). It never recognises text: a
 // scanned page is read through the text layer Recognise text laid over
-// it, or listed in Result.Unread when it has none.
+// it, or listed in Result.Unread when it has none (pdfdetect decides
+// which pages those are, from each page's text and Page.Scan).
 func AnalyseJob(ctx context.Context, j *pdfengine.Job) (pdfdetect.Result, error) {
 	// First the document: its pages and sizes, fields, signatures, XFA.
 	rep, err := run(ctx, j,
@@ -194,11 +195,8 @@ func AnalyseJob(ctx context.Context, j *pdfengine.Job) (pdfdetect.Result, error)
 				}
 			}
 		}
-		// A page with ink but no text is a scan not recognised yet (a
-		// blank page is not).
-		if len(lines.Lines) == 0 && ink {
-			in.Unread = append(in.Unread, p)
-		}
+		// A blank sheet scanned is no scan to recognise.
+		pg.Scan = scan && ink
 		in.Analysed = append(in.Analysed, pg)
 	}
 	return pdfdetect.Analyse(in), nil

@@ -20,10 +20,14 @@ import { Maker } from '../signing/Maker'
 import { base64Of, markURL, sapi } from '../signing/sapi'
 import type { PDFOp } from './api'
 import { steps as order, summary, today, type Needs, type Step } from './needs'
+import { closeOcr, ocrClosed } from './ocrClosed'
 import type { Shape } from './Overlay'
 import { scaleOf, type Box, type Surface } from './viewer'
 
 type Props = {
+  // fileId: the PDF's file, under which the Recognise text bar's × is
+  // remembered (ocrClosed.ts).
+  fileId: number
   needs: Needs
   surface: Surface
   canEdit: boolean
@@ -38,10 +42,13 @@ type Props = {
   ocr: { recognising: boolean; run: () => Promise<void> } | null
 }
 
+// me is the person signed in (the bar's × is remembered per person).
+const me = () => currentBoot()?.user?.id ?? 0
+
 // Placed is what a place will get on Done: the change and its preview.
 type Placed = { op: PDFOp; preview: { text?: string; image?: string } }
 
-export default function FillSign({ needs, surface, canEdit, dirty, save, edit, setShapes, onDone, ocr }: Props) {
+export default function FillSign({ fileId, needs, surface, canEdit, dirty, save, edit, setShapes, onDone, ocr }: Props) {
   const [active, setActive] = useState(false)
   const [closed, setClosed] = useState(false)
   const [skipped, setSkipped] = useState<Set<string>>(new Set())
@@ -119,7 +126,9 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
   if (!text) {
     // A scan not recognised yet: nothing found, and why, with the way
     // to find it (AGENTS.md, "Screen text": a label and the control).
-    if (!needs.unread?.length || !ocr) return null
+    // Closed once for this document, it stays closed (Tools still has
+    // Recognise text).
+    if (!needs.unread?.length || !ocr || ocrClosed(me(), fileId)) return null
     return (
       <div className="pdf-needs" role="status">
         <Icon name="ocr" size={20} />
@@ -127,7 +136,7 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
         <Button kind="primary" busy={ocr.recognising} disabled={ocr.recognising} onClick={() => void ocr.run()}>
           {ocr.recognising ? 'Recognising…' : 'Recognise text'}
         </Button>
-        <IconButton icon="x" label="Close" onClick={() => setClosed(true)} />
+        <IconButton icon="x" label="Close" onClick={() => { closeOcr(me(), fileId); setClosed(true) }} />
       </div>
     )
   }

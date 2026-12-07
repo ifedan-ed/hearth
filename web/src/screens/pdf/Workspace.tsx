@@ -859,7 +859,7 @@ export default function Workspace({ path }: ScreenProps) {
         {/* (Not while preparing a form: its fields are being made.) */}
         {needs && surface && panel !== 'forms' && (needs.counts.fill > 0 || needs.counts.sign > 0 || (needs.unread?.length ?? 0) > 0) && (
           <Suspense fallback={null}>
-            <FillSign needs={needs} surface={surface} canEdit={canEdit} dirty={dirty} save={() => save(true)} setShapes={setFillShapes}
+            <FillSign fileId={id} needs={needs} surface={surface} canEdit={canEdit} dirty={dirty} save={() => save(true)} setShapes={setFillShapes}
               ocr={info?.ocr && canEdit ? { recognising, run: () => recognise(false) } : null}
               edit={(ops) => edit(ops)} onDone={() => toast('Saved')} />
           </Suspense>
