@@ -360,3 +360,65 @@ func (c *Counter) Forget(ctx context.Context, subject string, kinds ...string) e
 	}
 	return c.kv.Do(ctx, c.kv.B().Del().Key(keys...).Build()).Error()
 }
+
+// ForgetAll clears every count and wait of a subject (Account(id)), of
+// every kind, the stranger's and each known device's: an admin lifting a
+// person's sign-in waits (Administration, People, "Clear sign-in waits")
+// without the database. It answers how many counts it cleared. A
+// network's count is not the person's and stays; so do the counts of
+// wrong app passwords, which are kept per secret (a right one is never
+// held back by them).
+//
+// A known device's id is not known here, so the keys are found by SCAN
+// (one pass, MATCH on the subject; an admin's rare action) and filtered
+// to this exact subject, never one that merely starts with it (u58 is
+// not u587).
+func (c *Counter) ForgetAll(ctx context.Context, subject string) (int, error) {
+	if subject == "" {
+		return 0, nil
+	}
+	var keys []string
+	cleared := 0
+	cursor := uint64(0)
+	for {
+		e, err := c.kv.Do(ctx, c.kv.B().Scan().Cursor(cursor).Match(kv.Prefix+"tries*:"+subject+"*").Count(1000).Build()).AsScanEntry()
+		if err != nil {
+			return cleared, err
+		}
+		for _, k := range e.Elements {
+			if ofSubject(k, subject) {
+				keys = append(keys, k)
+				if strings.HasPrefix(k, kv.Prefix+"tries:") {
+					cleared++
+				}
+			}
+		}
+		if cursor = e.Cursor; cursor == 0 {
+			break
+		}
+	}
+	if len(keys) == 0 {
+		return 0, nil
+	}
+	return cleared, c.kv.Do(ctx, c.kv.B().Del().Key(keys...).Build()).Error()
+}
+
+// ofSubject says whether a key is a count or wait of exactly this
+// subject: tries:<kind>:<subject> or tries:<kind>:<subject>:<device>
+// (and the same under tries-wait:).
+func ofSubject(key, subject string) bool {
+	var rest string
+	switch {
+	case strings.HasPrefix(key, kv.Prefix+"tries:"):
+		rest = strings.TrimPrefix(key, kv.Prefix+"tries:")
+	case strings.HasPrefix(key, kv.Prefix+"tries-wait:"):
+		rest = strings.TrimPrefix(key, kv.Prefix+"tries-wait:")
+	default:
+		return false
+	}
+	_, after, ok := strings.Cut(rest, ":") // the kind
+	if !ok {
+		return false
+	}
+	return after == subject || strings.HasPrefix(after, subject+":")
+}

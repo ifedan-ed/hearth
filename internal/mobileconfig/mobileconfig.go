@@ -21,9 +21,14 @@
 //
 // Installing a profile whose PayloadIdentifier is already installed
 // replaces that profile, so the identifier is fixed per server and
-// account (reversed host + ".dav." + username), and each payload's UUID
-// is derived from the app password's id: the same password gives the
-// same profile, a new one replaces the old.
+// account (reversed host + ".dav." + username), and so is each payload's:
+// its identifier and its UUID name the server, the account and the
+// payload's role (the mailbox's address for an Exchange account), never
+// the app password. A new download (a new password, a new choice of
+// mailboxes) then updates the accounts already on the phone in place
+// instead of removing them and adding new ones: with new UUIDs every
+// reinstall made new Exchange accounts, which synced every folder afresh
+// and announced every message as new (2026-12-07).
 package mobileconfig
 
 import (
@@ -48,8 +53,6 @@ type DAVProfile struct {
 	Username string
 	// Password is the app password's secret.
 	Password string
-	// AppPasswordID is the app password's id, the seed of the UUIDs.
-	AppPasswordID int64
 	// Mail is the Hearth Mail mailboxes the person chose, each an
 	// Exchange ActiveSync account (push, the phone's own Mail app); none:
 	// the profile carries contacts and calendars only.
@@ -127,10 +130,10 @@ func reverseHost(host string) string {
 }
 
 // stableUUID is a name-based UUID (version 5 layout, SHA-1) of the
-// server, the app password and the payload's role: the same inputs give
-// the same UUID on every download.
-func stableUUID(host string, apID int64, role string) string {
-	h := sha1.Sum([]byte("hearth dav profile\x00" + host + "\x00" + strconv.FormatInt(apID, 10) + "\x00" + role))
+// server, the account and the payload's role: the same on every
+// download for that person, whatever the password.
+func stableUUID(host, username, role string) string {
+	h := sha1.Sum([]byte("hearth dav profile\x00" + host + "\x00" + username + "\x00" + role))
 	h[6] = (h[6] & 0x0f) | 0x50
 	h[8] = (h[8] & 0x3f) | 0x80
 	return fmt.Sprintf("%X-%X-%X-%X-%X", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
@@ -177,7 +180,7 @@ func DAV(p DAVProfile) ([]byte, error) {
 			{"PayloadType", payloadType},
 			{"PayloadVersion", 1},
 			{"PayloadIdentifier", id + "." + strings.ToLower(kind)},
-			{"PayloadUUID", stableUUID(e.host, p.AppPasswordID, kind)},
+			{"PayloadUUID", stableUUID(e.host, p.Username, kind)},
 			{"PayloadDisplayName", p.Name + " " + map[string]string{"CardDAV": "contacts", "CalDAV": "calendars"}[kind]},
 		}
 	}
@@ -209,7 +212,7 @@ func DAV(p DAVProfile) ([]byte, error) {
 			{"PayloadType", "com.apple.eas.account"},
 			{"PayloadVersion", 1},
 			{"PayloadIdentifier", id + ".mail." + strings.ToLower(m.Email)},
-			{"PayloadUUID", stableUUID(e.host, p.AppPasswordID, "Exchange "+strings.ToLower(m.Email))},
+			{"PayloadUUID", stableUUID(e.host, p.Username, "Exchange "+strings.ToLower(m.Email))},
 			{"PayloadDisplayName", m.Email},
 		})
 	}
@@ -218,7 +221,7 @@ func DAV(p DAVProfile) ([]byte, error) {
 		{"PayloadDisplayName", p.Name},
 		{"PayloadIdentifier", id},
 		{"PayloadType", "Configuration"},
-		{"PayloadUUID", stableUUID(e.host, p.AppPasswordID, "profile")},
+		{"PayloadUUID", stableUUID(e.host, p.Username, "profile")},
 		{"PayloadVersion", 1},
 		{"PayloadRemovalDisallowed", false},
 	}

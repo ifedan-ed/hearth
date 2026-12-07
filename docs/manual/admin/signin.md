@@ -40,7 +40,10 @@ growing waits instead:
 Each account and each kind of secret has its own count. A browser or
 phone that signed in before keeps its own, more lenient count, so a
 stranger's guesses do not lock the owner out of their usual device. A
-wrong app password holds back only that app password.
+wrong app password holds back only that app password: the right one
+always signs in, even while an old one on the same phone is waiting.
+To lift a person's waits at once, see
+[Clearing sign-in waits](users.md#clearing-sign-in-waits).
 
 Every network (an IPv4 address or an IPv6 /64) also has a ceiling across
 all accounts: 300 wrong tries in 15 minutes by default

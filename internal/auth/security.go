@@ -341,6 +341,7 @@ func (s *Service) CreateAppPasswordFor(ctx context.Context, userID int64, name, 
 		}
 		out = appPasswordOf(ap)
 		out.Mailbox = mailbox
+		details["id"] = ap.ID // profiles' passwords share a name; the id tells them apart
 		return audit.Record(ctx, q, actorOf(row), audit.AppPasswordMade, target(row), details)
 	})
 	if err != nil {
@@ -364,7 +365,9 @@ func (s *Service) RevokeAppPassword(ctx context.Context, userID, id int64) error
 		if err != nil {
 			return err
 		}
-		return audit.Record(ctx, q, actorOf(row), audit.AppPasswordGone, target(row), map[string]any{"name": name})
+		// The id as well as the name: a phone profile's passwords all share
+		// one name, and only the id tells which one went.
+		return audit.Record(ctx, q, actorOf(row), audit.AppPasswordGone, target(row), map[string]any{"name": name, "id": id})
 	})
 }
 

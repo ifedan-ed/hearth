@@ -2374,6 +2374,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/users/{id}/clear-signin-waits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lift someone's sign-in waits after wrong passwords or codes (audited); their password, sessions and app passwords stay */
+        post: operations["admin-user-clear-signin-waits"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users/{id}/reset-two-factor": {
         parameters: {
             query?: never;
@@ -16807,6 +16824,8 @@ export interface components {
             createdAt: string;
             /** Format: int64 */
             id: number;
+            /** @description The last time in the last day a client sent this password and was refused, and why; null: none. A right password is never held back by a wait, so there is no wait to show */
+            lastRefusal: components["schemas"]["Refusal"] | null;
             /**
              * Format: date-time
              * @description When a client last used it; null: never
@@ -22049,6 +22068,15 @@ export interface components {
             /** Format: int64 */
             items: number;
             name: string;
+        };
+        Refusal: {
+            /** Format: date-time */
+            at: string;
+            /**
+             * @description not_here: sent for a mailbox or a use it does not open (a mailbox moved to someone else); disabled: the account is disabled
+             * @enum {string}
+             */
+            reason: "not_here" | "disabled";
         };
         RegulatedOutputBody: {
             lines: string[];
@@ -30687,6 +30715,35 @@ export interface operations {
         };
     };
     "admin-user-password-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "admin-user-clear-signin-waits": {
         parameters: {
             query?: never;
             header?: never;

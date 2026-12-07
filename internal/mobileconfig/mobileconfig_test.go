@@ -110,7 +110,7 @@ var uuidShape = regexp.MustCompile(`^[0-9A-F]{8}-[0-9A-F]{4}-5[0-9A-F]{3}-[89AB]
 // from the origin, the account, the app password and the principal; the
 // fixed identifier and the UUIDs from the app password's id.
 func TestDAVProfile(t *testing.T) {
-	raw, err := DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "ABCDE-FGHIJ", AppPasswordID: 7})
+	raw, err := DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "ABCDE-FGHIJ"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestDAVProfile(t *testing.T) {
 func TestDAVProfileEscapes(t *testing.T) {
 	name := `Dan & Co <"Cloud">`
 	secret := `a<b>&c"d'e`
-	raw, err := DAV(DAVProfile{Origin: origin("https://h.example"), Name: name, Username: "d.an", Password: secret, AppPasswordID: 1})
+	raw, err := DAV(DAVProfile{Origin: origin("https://h.example"), Name: name, Username: "d.an", Password: secret})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestDAVProfileEscapes(t *testing.T) {
 
 // An http origin with a port (a test server's) gives no TLS and that port.
 func TestDAVProfileHTTPOrigin(t *testing.T) {
-	raw, err := DAV(DAVProfile{Origin: origin("http://127.0.0.1:18930"), Name: "Hearth", Username: "dan", Password: "x", AppPasswordID: 1})
+	raw, err := DAV(DAVProfile{Origin: origin("http://127.0.0.1:18930"), Name: "Hearth", Username: "dan", Password: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,25 +179,36 @@ func TestDAVProfileHTTPOrigin(t *testing.T) {
 	}
 }
 
-// The same app password gives the same UUIDs (installing again replaces
-// the profile); another gives others, under the same identifier.
+// Every download for one person gives the same payload identifiers and
+// UUIDs, whatever its password (each download makes a new one), so a
+// reinstall updates the accounts on the phone in place: new UUIDs made
+// new Exchange accounts each time, which synced afresh and announced
+// every message (2026-12-07). Another person's differ.
 func TestDAVProfileStableUUIDs(t *testing.T) {
-	uuids := func(id int64) []string {
-		raw, err := DAV(DAVProfile{Origin: origin("https://h.example"), Name: "H", Username: "dan", Password: "x", AppPasswordID: id})
+	ids := func(user, password string) []string {
+		mail := []Exchange{{Host: "mail.h.example", Email: user + "@h.example", Password: password, Hearth: true},
+			{Host: "mail.h.example", Email: "team@h.example", Password: "mail-made"}}
+		raw, err := DAV(DAVProfile{Origin: origin("https://h.example"), Name: "H", Username: user, Password: password, Mail: mail})
 		if err != nil {
 			t.Fatal(err)
 		}
 		p := parse(t, raw)
-		out := []string{p["PayloadUUID"].(string)}
+		out := []string{p["PayloadUUID"].(string), p["PayloadIdentifier"].(string)}
 		for _, c := range p["PayloadContent"].([]any) {
-			out = append(out, c.(map[string]any)["PayloadUUID"].(string))
+			out = append(out, c.(map[string]any)["PayloadUUID"].(string), c.(map[string]any)["PayloadIdentifier"].(string))
 		}
 		return out
 	}
-	a, b, c := uuids(5), uuids(5), uuids(6)
+	a, b, c := ids("dan", "first-password"), ids("dan", "second-password"), ids("eve", "first-password")
+	if len(a) != len(b) || len(a) != 6 {
+		t.Fatalf("payloads: %v %v", a, b)
+	}
 	for i := range a {
-		if a[i] != b[i] || a[i] == c[i] {
-			t.Fatalf("uuids %v %v %v", a, b, c)
+		if a[i] != b[i] {
+			t.Fatalf("a new password changed payload %d: %s, then %s", i/2, a[i], b[i])
+		}
+		if a[i] == c[i] {
+			t.Fatalf("two people share payload %d: %s", i/2, a[i])
 		}
 	}
 }
@@ -209,8 +220,7 @@ func TestDAVProfileStableUUIDs(t *testing.T) {
 func TestDAVProfileMail(t *testing.T) {
 	mail := []Exchange{{Host: "mail.example.com", Email: "dan@example.com", Password: "pw-1"},
 		{Host: "mail.example.com", Email: "Office@example.com", Password: "pw-2"}}
-	raw, err := DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "ABCDE",
-		AppPasswordID: 7, Mail: mail})
+	raw, err := DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "ABCDE", Mail: mail})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,8 +270,7 @@ func payloadTypes(content []any) []string {
 func TestDAVProfileHearthPasswordMailbox(t *testing.T) {
 	mail := []Exchange{{Host: "mail.example.com", Email: "Dan@example.com", Password: "pw-1", Hearth: true},
 		{Host: "mail.example.com", Email: "office@example.com", Password: "pw-2"}}
-	raw, err := DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "ABCDE",
-		AppPasswordID: 7, Mail: mail})
+	raw, err := DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "ABCDE", Mail: mail})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,8 +302,7 @@ func TestDAVProfileHearthPasswordMailbox(t *testing.T) {
 	// Without a mailbox on the Hearth password (the native one on its own
 	// mail server password, or another mailbox): the DAV accounts stay
 	// and every Exchange account is mail only.
-	raw, err = DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "ABCDE",
-		AppPasswordID: 7, Mail: mail[1:]})
+	raw, err = DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "ABCDE", Mail: mail[1:]})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,8 +312,7 @@ func TestDAVProfileHearthPasswordMailbox(t *testing.T) {
 	}
 
 	two := []Exchange{mail[0], {Host: "mail.example.com", Email: "other@example.com", Password: "pw-3", Hearth: true}}
-	if _, err := DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "x",
-		AppPasswordID: 7, Mail: two}); err == nil {
+	if _, err := DAV(DAVProfile{Origin: origin("https://cloud.example.com"), Name: "Hearth", Username: "dan", Password: "x", Mail: two}); err == nil {
 		t.Error("two mailboxes on the Hearth password were written")
 	}
 }

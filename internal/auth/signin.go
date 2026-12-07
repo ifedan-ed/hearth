@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -590,6 +591,11 @@ var MailProtocols = []string{"imap", "smtp", "pop3", "sieve", "activesync", "jma
 // checked here too, and only here (keptMailPassword): the one imported
 // from this very mailbox, never another mailbox's.
 func (s *Service) MailSignin(ctx context.Context, c Client, login string, ownerID, mailboxID int64, secret, protocol string) error {
+	// The channel's request comes from Hearth Mail, not from the mail
+	// program: every audit entry this sign-in writes (the sign-in, a
+	// held-back try) names the program's own address, as Hearth Mail saw
+	// it. Without this the held-back rows had no address at all.
+	ctx = audit.WithOrigin(ctx, audit.Origin{IP: c.ip(), UserAgent: "Mail program (" + protocol + ")"})
 	row, ap, err := s.appPassword(ctx, c, login, secret, UseMail, ownerID, mailboxID, func(_ *store.Queries, row store.User) (bool, error) {
 		return ownerID != 0 && row.ID == ownerID, nil
 	})
@@ -613,6 +619,7 @@ const mailSigninEvery = 24 * time.Hour
 // password signed in that way from that address within mailSigninEvery
 // (a marker in Valkey). The sign-in itself never waits on this: when
 // the marker cannot be set the entry is left out and the log says so.
+// The entry's address and agent are the audit origin MailSignin set.
 func (s *Service) recordMailSignin(ctx context.Context, c Client, row store.User, ap store.AppPassword, protocol string) {
 	key := kv.Prefix + "mail-signin:" + strconv.FormatInt(ap.ID, 10) + ":" + protocol + ":" + c.ip()
 	err := s.kv.Do(ctx, s.kv.B().Set().Key(key).Value("1").Nx().Ex(mailSigninEvery).Build()).Error()
@@ -623,8 +630,7 @@ func (s *Service) recordMailSignin(ctx context.Context, c Client, row store.User
 		s.log.WarnContext(ctx, "a mail program's sign-in was not written to the audit log", "err", err)
 		return
 	}
-	ctx = audit.WithOrigin(ctx, audit.Origin{IP: c.ip(), UserAgent: "Mail program (" + protocol + ")"})
-	if err := s.record(ctx, actorOf(row), audit.SigninOK, target(row), map[string]any{"method": "app_password", "protocol": protocol, "appPassword": ap.Name}); err != nil {
+	if err := s.record(ctx, actorOf(row), audit.SigninOK, target(row), map[string]any{"method": "app_password", "protocol": protocol, "appPassword": ap.Name, "appPasswordId": ap.ID}); err != nil {
 		s.log.ErrorContext(ctx, "writing a mail program's sign-in to the audit log failed", "err", err)
 		// The marker goes with the failed row, so the next sign-in writes it.
 		_ = s.kv.Do(ctx, s.kv.B().Del().Key(key).Build()).Error()
@@ -637,7 +643,8 @@ func (s *Service) recordMailSignin(ctx context.Context, c Client, row store.User
 // signs in to), and the account must not be disabled.
 //
 // Wrong ones are counted per app password sent (its hash), never per
-// account: a forgotten phone or mail client still sending a revoked one
+// account; one of Hearth's own sent where it does not open is refused
+// uncounted (notHere: it is no guess): a forgotten phone or mail client still sending a revoked one
 // holds back only itself, never the account's other devices or its web
 // sign-in. They count against the network too. An app password is random
 // enough that guessing one is hopeless, so a right one is let through
@@ -673,29 +680,112 @@ func (s *Service) appPassword(ctx context.Context, c Client, name, secret string
 	if err != nil {
 		return store.User{}, store.AppPassword{}, err
 	}
-	// A password used where its scope does not reach is a wrong password,
-	// and so is one bound to a mailbox used for anything but that mailbox.
-	if !opens(ap.Scope, use) || (ap.MailboxID != nil && *ap.MailboxID != mailboxID) {
-		return fail()
-	}
 	row, err := q.GetUser(ctx, ap.UserID)
 	if err != nil {
 		return store.User{}, store.AppPassword{}, err
 	}
-	// The app password must belong to the account named, so a leaked one is
-	// no use without knowing whose it is, and logs name the right account.
+	// A password used where its scope does not reach is a wrong password,
+	// and so is one bound to a mailbox used for anything but that mailbox,
+	// and one sent with an account it does not belong to (a leaked one is
+	// no use without knowing whose it is, and logs name the right
+	// account).
+	if !opens(ap.Scope, use) || (ap.MailboxID != nil && *ap.MailboxID != mailboxID) {
+		return s.notHere(ctx, c, ap, row, name)
+	}
 	ok, err := mine(q, row)
 	if err != nil {
 		return store.User{}, store.AppPassword{}, err
 	}
 	if !ok {
-		return fail()
+		return s.notHere(ctx, c, ap, row, name)
 	}
 	if row.DisabledAt != nil {
+		s.noteRefusal(ctx, ap.ID, RefusedDisabled)
 		return store.User{}, store.AppPassword{}, errDisabled
 	}
 	_ = q.TouchAppPassword(ctx, store.TouchAppPasswordParams{ID: ap.ID, LastUsedIp: c.ip()})
 	return row, ap, nil
+}
+
+// notHere refuses one of Hearth's own app passwords sent where it does
+// not open, with the same answer as any wrong password, but without
+// counting it: the secret is a stored one, so it is no guess, and a
+// count would only put a wait on it. The case that made this rule
+// (2026-12-07): a mailbox moved to another owner while the old owner's
+// phone profile still signed in to it with the profile's password; each
+// refusal counted, the password's wait grew to a day and, with Hearth
+// Mail keeping the 429 per login then, the phone's other mailboxes were
+// refused with it. Now that mailbox is refused alone, as a wrong
+// password (the phone asks for one), and the person's security history
+// says which device and mailbox, once a day per password and login
+// (a marker in Valkey), so they know to make the profile again.
+func (s *Service) notHere(ctx context.Context, c Client, ap store.AppPassword, row store.User, name string) (store.User, store.AppPassword, error) {
+	login := strings.ToLower(clip(name))
+	key := kv.Prefix + "not-here:" + strconv.FormatInt(ap.ID, 10) + ":" + login
+	err := s.kv.Do(ctx, s.kv.B().Set().Key(key).Value("1").Nx().Ex(24*time.Hour).Build()).Error()
+	if err == nil {
+		if rerr := s.record(ctx, actorOf(row), audit.SigninNotHere, target(row),
+			map[string]any{"appPassword": ap.Name, "appPasswordId": ap.ID, "login": login}); rerr != nil {
+			s.log.ErrorContext(ctx, "writing a misplaced app password's sign-in to the audit log failed", "err", rerr)
+			_ = s.kv.Do(ctx, s.kv.B().Del().Key(key).Build()).Error()
+		}
+	} else if !valkey.IsValkeyNil(err) {
+		s.log.WarnContext(ctx, "a misplaced app password's audit marker was not set", "err", err)
+	}
+	s.noteRefusal(ctx, ap.ID, RefusedNotHere)
+	return store.User{}, store.AppPassword{}, errWrongAppPassword
+}
+
+// Why one of the person's own app passwords was last refused
+// (Refusal.Reason).
+const (
+	// RefusedNotHere: sent where it does not open (a mailbox that is not
+	// the person's, a use its scope lacks); notHere.
+	RefusedNotHere = "not_here"
+	// RefusedDisabled: the account is disabled.
+	RefusedDisabled = "disabled"
+)
+
+// Refusal is the last time one of a person's own app passwords was
+// refused, for the native app's Contacts and Calendar screen (native
+// dav-accounts/{id}, lastRefusal): a profile that is installed but never
+// signs in can say why. Only a stored password's refusals are kept: a
+// wrong secret is nobody's, and a right one is never held back by a
+// wait (decisions.md, 2026-12-07), so there is no wait to report.
+type Refusal struct {
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason" enum:"not_here,disabled" doc:"not_here: sent for a mailbox or a use it does not open (a mailbox moved to someone else); disabled: the account is disabled"`
+}
+
+// refusalKey is where an app password's last refusal is kept a day.
+func refusalKey(apID int64) string {
+	return kv.Prefix + "ap-refused:" + strconv.FormatInt(apID, 10)
+}
+
+// noteRefusal keeps the refusal as the password's last; a failure is only
+// logged (the refusal itself stands).
+func (s *Service) noteRefusal(ctx context.Context, apID int64, reason string) {
+	raw, _ := json.Marshal(Refusal{At: s.clock().UTC(), Reason: reason})
+	if err := s.kv.Do(ctx, s.kv.B().Set().Key(refusalKey(apID)).Value(string(raw)).Ex(24*time.Hour).Build()).Error(); err != nil {
+		s.log.WarnContext(ctx, "an app password's refusal was not kept", "err", err)
+	}
+}
+
+// LastRefusal is the last refusal of an app password in the last day,
+// nil for none. The caller has checked whose it is (GetAppPassword).
+func (s *Service) LastRefusal(ctx context.Context, apID int64) (*Refusal, error) {
+	raw, err := s.kv.Do(ctx, s.kv.B().Get().Key(refusalKey(apID)).Build()).AsBytes()
+	if valkey.IsValkeyNil(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var r Refusal
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
 }
 
 // appPasswordHash is how an app password is stored.
@@ -712,4 +802,26 @@ func (s *Service) PendingMethods(ctx context.Context, pending *session.Session) 
 	}
 	methods, err := s.methods(ctx, store.New(s.pool), row)
 	return secondAfter(pending.Method, methods), err
+}
+
+// ClearSigninWaits lifts every wait on a person's sign-in (Administration,
+// People, "Clear sign-in waits"): the counts of wrong passwords, codes and
+// imported mail passwords on their account, a stranger's and each known
+// device's (tries.ForgetAll), so an admin can let someone in again
+// without the database. It is audited with the number cleared, also when
+// there was none to clear, as every admin action on a person is.
+// Nothing else changes: their password, sessions and app passwords stay.
+func (s *Service) ClearSigninWaits(ctx context.Context, actor audit.Actor, userID int64) error {
+	row, err := store.New(s.pool).GetUser(ctx, userID)
+	if db.NotFound(err) {
+		return fault.NotFound
+	}
+	if err != nil {
+		return err
+	}
+	n, err := s.tries.ForgetAll(ctx, tries.Account(userID))
+	if err != nil {
+		return err
+	}
+	return s.record(ctx, actor, audit.UserSigninWaitsCleared, target(row), map[string]any{"cleared": n})
 }
