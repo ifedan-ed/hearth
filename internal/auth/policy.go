@@ -79,7 +79,7 @@ func (s *Service) gate(ctx context.Context, q *store.Queries, row store.User, me
 		return false, nil, eff, nil
 	}
 	met, err := s.policyMet(ctx, q, row, eff)
-	met = met || method == session.SigninSSOMFA || method == session.SigninKerberosStrong
+	met = met || method == session.SigninSSOMFA
 	if err != nil {
 		return false, nil, eff, err
 	}
@@ -364,8 +364,7 @@ func (s *Service) MailCode(ctx context.Context, c Client, pending *session.Sessi
 	if err := s.takeMailCode(ctx, c, pending, row, code); err != nil {
 		return Result{}, err
 	}
-	// "password+email_code", or "kerberos+email_code" after a ticket.
-	return s.signIn(ctx, c, row, pending.WithSecond(MethodEmailCode), pending)
+	return s.signIn(ctx, c, row, session.SigninPasswordEmailCode, pending)
 }
 
 // SetupMailCode proves the address with the code mailed to it, turns
@@ -393,7 +392,7 @@ func (s *Service) SetupMailCode(ctx context.Context, c Client, sess *session.Ses
 	}
 	// Set up after a sign-in that was a mailed code already: that code
 	// is the sign-in (secondAfter).
-	method := sess.WithSecond(MethodEmailCode)
+	method := session.SigninPasswordEmailCode
 	if sess.Method == session.SigninEmailCode {
 		method = session.SigninEmailCode
 	}

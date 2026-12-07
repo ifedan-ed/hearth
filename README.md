@@ -104,19 +104,10 @@ How it fits together ([architecture](docs/architecture.md)):
   signed assertions required, encrypted assertions read (or required),
   sign-ins started at Hearth or (if allowed) at the provider, and single
   logout both ways. The same account rules as OpenID Connect.
-- Kerberos sign-in: browsers on computers joined to Active Directory,
-  FreeIPA or an MIT realm sign in without a password (HTTP Negotiate,
-  checked with the realm's keytab; mutual authentication). Administration,
-  Sign-in: the realm, the service principal, the keytab (stored sealed;
-  its keys listed), a principal matched to an account by username or by
-  the address before the @, accounts made at the first sign-in when
-  creating accounts is open, a button on the sign-in page or a try as it
-  opens. A ticket counts as the password (the account's second step
-  still applies) unless the admins count it as both factors. Off by
-  default ([admin manual](docs/manual/admin/signin.md#signing-in-with-kerberos)).
-- Planned, not built: sign-in through a provider interface, and magic
-  links and new-device mail on Hearth's own sign-in
-  ([the plan](docs/identity.md)). LDAP is not supported.
+- Planned, not built: sign-in through a provider interface, and emailed
+  codes, magic links, recovery and new-device mail on Hearth's own
+  sign-in ([the plan](docs/identity.md)); then Kerberos sign-in (SPNEGO)
+  for browsers on domain-joined computers. LDAP is not supported.
 - Help in the account menu: the user guide and, for admins, the
   administration guide (docs/manual), with search across the pages a
   person may read; each page loads when opened, nothing on the first

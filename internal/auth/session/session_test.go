@@ -117,33 +117,8 @@ func TestSecondFactor(t *testing.T) {
 		SigninPasswordPasskey: true, SigninPasskey: true, "": false, "password+something": false,
 		// A mailed code proves the mailbox only (organisations, O2).
 		SigninPasswordEmailCode: false,
-		// A Kerberos ticket is the password step; its second step counts,
-		// and so does a ticket the admins count as both factors.
-		SigninKerberos: false, "kerberos+totp": true, "kerberos+backup_code": true, "kerberos+passkey": true,
-		"kerberos+email_code": false, SigninKerberosStrong: true,
 	} {
 		if got := (&Session{Method: method}).SecondFactor(); got != want {
-			t.Errorf("%q: %v", method, got)
-		}
-	}
-}
-
-// TestKerberosMethods: a pending Kerberos sign-in names its second step
-// after the ticket, and every Kerberos session says it is one.
-func TestKerberosMethods(t *testing.T) {
-	k := &Session{Method: SigninKerberos}
-	if got := k.WithSecond("totp"); got != "kerberos+totp" {
-		t.Fatal(got)
-	}
-	if got := k.WithSecond("email_code"); got != "kerberos+email_code" {
-		t.Fatal(got)
-	}
-	if got := (&Session{Method: SigninPassword}).WithSecond("email_code"); got != SigninPasswordEmailCode {
-		t.Fatal(got)
-	}
-	for method, want := range map[string]bool{SigninKerberos: true, "kerberos+totp": true, SigninKerberosStrong: true,
-		SigninPassword: false, SigninSSO: false, "kerberosx": false} {
-		if got := (&Session{Method: method}).ViaKerberos(); got != want {
 			t.Errorf("%q: %v", method, got)
 		}
 	}

@@ -135,9 +135,6 @@ type client struct {
 	// known is the app's known-device token (Boot.known), sent back in
 	// X-Hearth-Known as the app does.
 	known string
-	// extra are headers sent with the next request only (a Negotiate
-	// token: kerberos_test.go's negotiate).
-	extra http.Header
 }
 
 // appClient is the phone app.
@@ -194,10 +191,6 @@ func (c *client) do(method, path string, body any) resp {
 	if c.basic != nil {
 		req.SetBasicAuth(c.basic[0], c.basic[1])
 	}
-	for k, v := range c.extra {
-		req.Header[k] = v
-	}
-	c.extra = nil
 	res, err := c.hc.Do(req)
 	if err != nil {
 		c.e.t.Fatal(err)

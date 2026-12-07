@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type Com
 import { ApiError } from '../../api/client'
 import { returnPath } from '../../lib/signinReturn'
 import { theming } from '../../lib/theming'
-import { methodTitles, type GuestFlow, type KerberosFlow, type Method, type ResetFlow, type SecondFlow, type SigninLink, type SignInFlow } from './flow'
+import { methodTitles, type GuestFlow, type Method, type ResetFlow, type SecondFlow, type SigninLink, type SignInFlow } from './flow'
 import './signin.css'
 
 // ------------------------------------------------------------- mark --
@@ -68,8 +68,6 @@ const glyphs = {
   back: 'M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z',
   chevron: 'M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z',
   eye: 'M12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9M12,4.5C17,4.5 21.27,7.61 23,12C21.27,16.39 17,19.5 12,19.5C7,19.5 2.73,16.39 1,12C2.73,7.61 7,4.5 12,4.5M3.18,12C4.83,15.36 8.24,17.5 12,17.5C15.76,17.5 19.17,15.36 20.82,12C19.17,8.64 15.76,6.5 12,6.5C8.24,6.5 4.83,8.64 3.18,12Z',
-  // A desktop computer: signing in with the computer's own (Kerberos).
-  computer: 'M21,16H3V4H21M21,2H3C1.89,2 1,2.89 1,4V16A2,2 0 0,0 3,18H10V20H8V22H16V20H14V18H21A2,2 0 0,0 23,16V4C23,2.89 22.1,2 21,2Z',
   // An office building: the organisation's own sign-in.
   org: 'M18,15H16V17H18M18,11H16V13H18M20,19H12V17H14V15H12V13H14V11H12V9H20M10,7H8V5H10M10,11H8V9H10M10,15H8V13H10M10,19H8V17H10M6,7H4V5H6M6,11H4V9H6M6,15H4V13H6M6,19H4V17H6M12,7V3H2V21H22V7H12Z',
   eyeOff: 'M2,5.27L3.28,4L20,20.72L18.73,22L15.65,18.92C14.5,19.3 13.28,19.5 12,19.5C7,19.5 2.73,16.39 1,12C1.69,10.24 2.79,8.69 4.19,7.46L2,5.27M12,9A3,3 0 0,1 15,12C15,12.35 14.94,12.69 14.83,13L11,9.17C11.31,9.06 11.65,9 12,9M12,4.5C17,4.5 21.27,7.61 23,12C22.18,14.08 20.79,15.88 19,17.19L17.58,15.76C18.94,14.82 20.06,13.54 20.82,12C19.17,8.64 15.76,6.5 12,6.5C10.91,6.5 9.84,6.68 8.84,7L7.3,5.47C8.74,4.85 10.33,4.5 12,4.5M3.18,12C4.83,15.36 8.24,17.5 12,17.5C12.69,17.5 13.37,17.43 14,17.29L11.72,15C10.29,14.85 9.15,13.71 9,12.28L5.6,8.87C4.61,9.72 3.78,10.78 3.18,12Z',
@@ -150,7 +148,7 @@ export type Frame = ComponentType<FrameProps>
 // What the page offers beside the password (Boot.ways): mail is set up,
 // so a code can be mailed and a forgotten password reset; anyone may
 // create an account.
-export type Ways = { mail: boolean; signup: boolean; kerberos?: boolean; kerberosSilent?: boolean }
+export type Ways = { mail: boolean; signup: boolean }
 
 const passwordProps = { label: 'Password', name: 'password', autoComplete: 'current-password', required: true } as const
 
@@ -169,10 +167,9 @@ const passwordProps = { label: 'Password', name: 'password', autoComplete: 'curr
 // organisations.md, O10a); notice: why its last round trip came back
 // refused. beside: the design puts the other ways in on a row of its own
 // beside the form (the card), not under the field. code: asking for the
-// mailed code (its busy and error are the code flow's). kerberos: Kerberos
-// sign-in, when the admins switched it on.
-export function SignInForm({ flow, beside, Frame, sso, notice, ways, step, setStep, code, kerberos, onGuest, onForgot, onSignup }: {
-  flow: SignInFlow; beside: boolean; Frame: Frame; sso?: string; notice?: unknown; ways: Ways; kerberos?: KerberosFlow
+// mailed code (its busy and error are the code flow's).
+export function SignInForm({ flow, beside, Frame, sso, notice, ways, step, setStep, code, onGuest, onForgot, onSignup }: {
+  flow: SignInFlow; beside: boolean; Frame: Frame; sso?: string; notice?: unknown; ways: Ways
   step: 'id' | 'pw'; setStep: (s: 'id' | 'pw') => void
   code: { busy: boolean; error: unknown; ask: () => void }; onGuest: () => void; onForgot: () => void; onSignup: () => void
 }) {
@@ -200,15 +197,13 @@ export function SignInForm({ flow, beside, Frame, sso, notice, ways, step, setSt
     onFocus: () => { if (shown.current && navigator.userActivation?.hasBeenActive) flow.startOffer() },
   } as const
   const password = { ...passwordProps, value: flow.password, onChange: (e: { target: { value: string } }) => flow.setPassword(e.target.value), inputRef: pw, 'aria-invalid': flow.error && flow.failures ? true : undefined } as const
-  // The other ways in, as a list: the organisation's provider, Kerberos,
-  // then the passkey. The provider's button is a top-level navigation to
-  // Hearth's start (internal/sso), which sends the browser on to the
-  // provider; Kerberos's is one request (flow.ts, useKerberos).
-  const hasWays = flow.passkeys || !!sso || !!kerberos
+  // The other ways in, as a list: the organisation's provider, then the
+  // passkey. The provider's button is a top-level navigation to Hearth's
+  // start (internal/sso), which sends the browser on to the provider.
+  const hasWays = flow.passkeys || !!sso
   const others = (props: BtnProps = {}) => hasWays && (
     <div className="sx-ways-in">
       {sso && <Btn kind="secondary" glyph={glyphs.org} onClick={() => location.assign(ssoStart())} {...props}>{`Sign in with ${sso}`}</Btn>}
-      {kerberos && <Btn kind="secondary" glyph={glyphs.computer} busy={kerberos.busy} onClick={() => { flow.clearError(); kerberos.run() }} {...props}>Sign in with Kerberos</Btn>}
       {flow.passkeys && <Btn kind="secondary" glyph={glyphs.passkey} busy={flow.prompting} onClick={flow.withPasskey} {...props}>Sign in with a passkey</Btn>}
     </div>
   )
@@ -228,7 +223,7 @@ export function SignInForm({ flow, beside, Frame, sso, notice, ways, step, setSt
           <Notice error={notice} />
           <Text {...username} autoFocus />
           <input className="sx-offstage" type="password" name="password" autoComplete="current-password" tabIndex={-1} aria-hidden="true" value={flow.password} onChange={(e) => flow.setPassword(e.target.value)} />
-          <Notice error={flow.error ?? kerberos?.error} />
+          <Notice error={flow.error} />
           <div className="sx-actions"><Btn kind="primary" type="submit" busy={flow.sending}>Next</Btn></div>
           {!beside && hasWays && <><Or />{others()}</>}
           {(ways.mail || ways.signup) && (

@@ -28,20 +28,12 @@ type WaysBoot struct {
 	Mail bool `json:"mail"`
 	// Signup: anyone may create an account.
 	Signup bool `json:"signup"`
-	// Kerberos: the page offers Kerberos sign-in (kerberos.go);
-	// KerberosSilent: it tries it by itself as it opens.
-	Kerberos       bool `json:"kerberos,omitempty"`
-	KerberosSilent bool `json:"kerberosSilent,omitempty"`
 }
 
 // waysBoot reads it from the settings each process keeps for a few
 // seconds: no statement on a signed-out page.
 func (s *Server) waysBoot(ctx context.Context) *WaysBoot {
 	w := &WaysBoot{Mail: s.auth.MailOn()}
-	if s.kerberos != nil {
-		o := s.kerberos.Offered(ctx)
-		w.Kerberos, w.KerberosSilent = o.On, o.Silent
-	}
 	if s.ways != nil && w.Mail {
 		if set, err := s.ways.Get(ctx); err == nil {
 			w.Signup = set.SignupOn()

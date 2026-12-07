@@ -31,7 +31,6 @@ import (
 	"hearth/internal/orgpolicy"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -84,15 +83,6 @@ const (
 	// SigninSSOMFA: through the provider, which says it asked a second
 	// step (its amr claim), and the admins chose to count that.
 	SigninSSOMFA = "sso+mfa"
-	// SigninKerberos: a Kerberos ticket from the computer's own sign-in
-	// (internal/kerbsignin), which stands for the password: the account's
-	// second step follows as after a password ("kerberos+totp" and the
-	// rest, WithSecond).
-	SigninKerberos = "kerberos"
-	// SigninKerberosStrong: a Kerberos ticket the admins count as both
-	// factors (smart cards, Windows Hello for Business): no second step,
-	// and a two-factor policy is met.
-	SigninKerberosStrong = "kerberos+strong"
 )
 
 // PendingTTL is how long a pending session waits for the second factor.
@@ -197,18 +187,12 @@ type Session struct {
 // provider.
 func (s *Session) ViaSSO() bool { return s.Method == SigninSSO || s.Method == SigninSSOMFA }
 
-// ViaKerberos says whether this session signed in with a Kerberos
-// ticket, alone or before its second step.
-func (s *Session) ViaKerberos() bool {
-	return s.Method == SigninKerberos || strings.HasPrefix(s.Method, SigninKerberos+"+")
-}
-
 // WithSecond names the sign-in that a pending one becomes once a second
-// step (totp, backup_code, passkey or email_code) is passed: after the
-// password, after a member's emailed code, or after a Kerberos ticket.
+// step (totp, backup_code or passkey) is passed: after the password, or
+// after a member's emailed code.
 func (s *Session) WithSecond(second string) string {
-	if s != nil && (s.Method == SigninEmailCode || s.Method == SigninKerberos) {
-		return s.Method + "+" + second
+	if s != nil && s.Method == SigninEmailCode {
+		return SigninEmailCode + "+" + second
 	}
 	return SigninPassword + "+" + second
 }
@@ -221,8 +205,7 @@ func (s *Session) WithSecond(second string) string {
 func (s *Session) SecondFactor() bool {
 	switch s.Method {
 	case SigninPasswordTOTP, SigninPasswordBackupCode, SigninPasswordPasskey, SigninPasskey, SigninSSOMFA,
-		SigninEmailCodeTOTP, SigninEmailCodeBackupCode, SigninEmailCodePasskey,
-		SigninKerberosStrong, SigninKerberos + "+totp", SigninKerberos + "+backup_code", SigninKerberos + "+passkey":
+		SigninEmailCodeTOTP, SigninEmailCodeBackupCode, SigninEmailCodePasskey:
 		return true
 	}
 	return false

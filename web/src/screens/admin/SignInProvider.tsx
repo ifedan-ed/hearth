@@ -5,10 +5,8 @@
 // attributes, who gets an account, and groups from the provider. The
 // addresses (and, for SAML, Hearth's metadata) to give the provider are
 // shown to copy. Nothing changes for anyone until it is switched on and
-// saved. Kerberos sign-in (internal/kerbsignin) is its own section: the
-// realm, Hearth's service principal and the keytab, with the keytab's
-// keys as the server read them.
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+// saved.
+import { useEffect, useState, type FormEvent } from 'react'
 import { api, type Schemas } from '../../api/client'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
@@ -58,7 +56,6 @@ export function SignInProvider() {
     <div className="stack">
       <Accounts />
       <ProviderForm data={data} reload={reload} />
-      <Kerberos />
       <Provisioning />
     </div>
   )
@@ -105,113 +102,6 @@ function Accounts() {
       )}
       <ErrorText error={save.error} />
     </section>
-  )
-}
-
-type KerberosSettings = Schemas['KerberosSettings']
-
-// readBase64 is a chosen file's bytes in base64, as the save sends a
-// keytab.
-const readBase64 = (f: File) => new Promise<string>((done, fail) => {
-  const r = new FileReader()
-  r.onload = () => done(String(r.result).replace(/^data:[^,]*,/, ''))
-  r.onerror = () => fail(r.error)
-  r.readAsDataURL(f)
-})
-
-// Kerberos is Kerberos sign-in (internal/kerbsignin): on or off, the
-// realm, the service principal, the keytab (kept sealed on the server;
-// a new file replaces it), how a principal finds its account, what one
-// without an account gets, whether a ticket counts as both factors and
-// whether the sign-in page tries it by itself. Below the form, the
-// keytab's keys as the server read them, or what is wrong with it.
-function Kerberos() {
-  const { data, reload } = useData(() => api<Schemas['KerberosAdminOutputBody']>('GET', '/admin/kerberos'))
-  const [f, setF] = useState<KerberosSettings | null>(null)
-  const [file, setFile] = useState<File | null>(null)
-  const input = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    if (!data) return
-    const st = data.settings
-    // A realm not set yet suggests the service principal for this
-    // address, as browsers will ask for it.
-    setF({ ...st, spn: st.spn || (st.realm ? `HTTP/${location.hostname}@${st.realm}` : '') })
-    setFile(null)
-  }, [data])
-  const save = useAction(async (e: FormEvent) => {
-    e.preventDefault()
-    if (!f) return
-    const { hasKeytab: _h, updatedAt: _u, ...rest } = f
-    await api('PUT', '/admin/kerberos', { ...rest, keytab: file ? await readBase64(file) : undefined })
-    await reload()
-    toast('Saved')
-  })
-  if (!data || !f) return <Loading />
-  const set = (patch: Partial<KerberosSettings>) => setF({ ...f, ...patch })
-  const st = data.status
-  return (
-    <form className="stack" aria-label="Kerberos" onSubmit={(e) => void save.run(e)}>
-      <h2 className="section-title">Kerberos</h2>
-      <div className="setting">
-        <span className="setting-label"><strong>Kerberos sign-in</strong></span>
-        <Switch label="Kerberos sign-in" checked={f.enabled} onChange={(enabled) => set({ enabled })} />
-      </div>
-      {data.settings.hasKeytab && (
-        <div className="sso-status">
-          <Badge tone={data.settings.enabled ? 'ok' : 'neutral'}>{data.settings.enabled ? 'On' : 'Off'}</Badge>
-          <Badge tone={st.loads && st.holdsSpn ? 'ok' : 'warn'}>{st.loads && st.holdsSpn ? 'Keytab loads' : st.problem ?? 'Keytab does not load'}</Badge>
-        </div>
-      )}
-      <div className="field-pair">
-        <Field label="Realm" maxLength={255} autoCapitalize="characters" spellCheck={false} className="grow" placeholder="CORP.EXAMPLE.ORG"
-          value={f.realm} onChange={(e) => set({ realm: e.target.value })} />
-        <Field label="Service principal" maxLength={512} autoCapitalize="none" spellCheck={false} className="grow"
-          placeholder={`HTTP/${location.hostname}@${f.realm || 'REALM'}`} value={f.spn} onChange={(e) => set({ spn: e.target.value })} />
-      </div>
-      <div className="setting">
-        <span className="setting-label">Keytab</span>
-        <span className="krb-file">
-          {(file || data.settings.hasKeytab) && <span className="field-value">{file ? file.name : 'Saved'}</span>}
-          <Button kind="secondary" icon="upload" onClick={() => input.current?.click()}>{file || data.settings.hasKeytab ? 'Replace' : 'Choose file'}</Button>
-        </span>
-        <input ref={input} type="file" accept=".keytab,application/octet-stream" hidden aria-label="Keytab file"
-          onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = '' }} />
-      </div>
-      {st.keys.length > 0 && (
-        <ul className="krb-keys" aria-label="Keytab keys">
-          {st.keys.map((k, i) => (
-            <li key={i}><span className="field-value">{k.principal}</span><span className="muted">{`kvno ${k.kvno} · ${k.encType}`}</span></li>
-          ))}
-        </ul>
-      )}
-      <div className="field">
-        <label htmlFor="krb-mapping">Account</label>
-        <select id="krb-mapping" value={f.mapping} onChange={(e) => {
-          const mapping = e.target.value as KerberosSettings['mapping']
-          set({ mapping, unknown: mapping === 'email' ? 'refuse' : f.unknown })
-        }}>
-          <option value="username">Username</option>
-          <option value="email">Email address before the @</option>
-        </select>
-      </div>
-      <div className="field">
-        <label htmlFor="krb-unknown">No account</label>
-        <select id="krb-unknown" value={f.unknown} disabled={f.mapping === 'email'} onChange={(e) => set({ unknown: e.target.value as KerberosSettings['unknown'] })}>
-          <option value="refuse">Refuse</option>
-          <option value="create">Make an account when creating accounts is Open</option>
-        </select>
-      </div>
-      <div className="setting">
-        <span className="setting-label">Counts as two-factor</span>
-        <Switch label="Counts as two-factor" checked={f.strong} onChange={(strong) => set({ strong })} />
-      </div>
-      <div className="setting">
-        <span className="setting-label">Try it when the sign-in page opens</span>
-        <Switch label="Try it when the sign-in page opens" checked={f.silent} onChange={(silent) => set({ silent })} />
-      </div>
-      <ErrorText error={save.error} />
-      <div className="actions"><Button kind="primary" type="submit" busy={save.busy}>Save</Button></div>
-    </form>
   )
 }
 

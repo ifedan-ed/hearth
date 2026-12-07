@@ -50,15 +50,7 @@ type External struct {
 	// provider (the directory's provisioning, internal/scim); nil: the
 	// provider.
 	Actor *audit.Actor
-	// Exact: the account must be named Username as it is, never a
-	// variant ("ada2"): the sign-in that makes it finds the account by
-	// that name next time (internal/kerbsignin). A name that does not fit
-	// the rule, or is taken, is refused (ErrNameUnfit, or the conflict).
-	Exact bool
 }
-
-// ErrNameUnfit: an Exact username that does not fit the username rule.
-var ErrNameUnfit = errors.New("users: the name does not fit the username rule")
 
 // ErrNoInvite: invite-only, and the address has no open invitation.
 var ErrNoInvite = errors.New("users: no open invitation for this address")
@@ -91,12 +83,8 @@ func (s *Service) external(ctx context.Context, x External, inv *store.Invite) (
 	if err != nil {
 		return User{}, err
 	}
-	name := x.Username
-	if x.Exact {
-		if suggestUsername(name) != name {
-			return User{}, ErrNameUnfit
-		}
-	} else if name, err = s.freeUsername(ctx, x.Username, x.Email); err != nil {
+	name, err := s.freeUsername(ctx, x.Username, x.Email)
+	if err != nil {
 		return User{}, err
 	}
 	var id int64

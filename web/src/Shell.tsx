@@ -1,11 +1,10 @@
 // The signed-in frame around every screen: the header (shell/Header.tsx),
-// the confirmation that security changes ask for (shell/ConfirmPassword.tsx,
-// loaded when asked), the live event
+// the password prompt that security changes ask for, the live event
 // stream, and the open module's screen. Which screens, settings,
 // search providers and widgets exist is the module registry's
 // (modules/index.ts); nothing here names an app.
-import { lazy, Suspense, useEffect, useState } from 'react'
-import { api, setHooks, type Boot } from './api/client'
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
+import { api, ApiError, setHooks, type Boot } from './api/client'
 import { forgetDeviceKeys } from './lib/devicekeys'
 import { connect, disconnect, on } from './lib/events'
 import { followInApp } from './lib/mailtoLinks'
@@ -20,7 +19,7 @@ import { ScannerBanner } from './shell/ScannerBanner'
 import { useBackCloses } from './lib/viewport'
 import { inApp } from './lib/inApp'
 import { Icon } from './ui/icons'
-import { Asker, Loading, Toasts } from './ui/ui'
+import { Asker, Button, Dialog, ErrorText, Field, Loading, Toasts } from './ui/ui'
 
 // A person card's "Schedule a meeting" opens the calendar's new event
 // with them invited (screens/calendar/Calendar.tsx reads the address).
@@ -36,9 +35,6 @@ const Due = lazy(() => import('./screens/security/Due'))
 // An organisation's idle limit signs out after a warning
 // (shell/IdleWatch.tsx), fetched only when one applies.
 const IdleWatch = lazy(() => import('./shell/IdleWatch'))
-// The confirmation security changes ask for (shell/ConfirmPassword.tsx),
-// fetched when one is asked for: most visits never see it.
-const ConfirmPassword = lazy(() => import('./shell/ConfirmPassword'))
 
 export function Shell({ boot, setBoot }: ShellProps) {
   const path = usePath()
@@ -89,10 +85,6 @@ export function Shell({ boot, setBoot }: ShellProps) {
     const out = await api<{ next?: string }>('POST', '/auth/signout').catch(() => null)
     disconnect()
     forgetDeviceKeys()
-    // The sign-in page must not sign this tab straight back in with the
-    // computer's Kerberos ticket (screens/signin/flow.ts, signedOutKey;
-    // the name is written out so this page does not load that chunk).
-    try { sessionStorage.setItem('hearth.signed-out', '1') } catch { /* no storage: the page then may try */ }
     location.assign(out?.next || '/')
   }
 
@@ -141,21 +133,16 @@ export function Shell({ boot, setBoot }: ShellProps) {
           <Guard at={open.id}><Panel boot={boot} path={path} onClose={() => setPanel(null)} minimise={() => setMinimised(true)} /></Guard>
         </aside>
       )}
-      {confirming !== null && (
-        <Suspense fallback={null}>
-          <ConfirmPassword
-            sso={boot.sso?.name}
-            kerberos={!!boot.kerberos}
-            noPassword={!!boot.user!.noPassword}
-            open
-            done={(ok, b) => {
-              if (b) setBoot(b)
-              confirming?.(ok)
-              setConfirming(null)
-            }}
-          />
-        </Suspense>
-      )}
+      <ConfirmPassword
+        sso={boot.sso?.name}
+        noPassword={!!boot.user!.noPassword}
+        open={confirming !== null}
+        done={(ok, b) => {
+          if (b) setBoot(b)
+          confirming?.(ok)
+          setConfirming(null)
+        }}
+      />
       <Toasts />
       <Asker />
       {boot.user!.isAdmin && <ScannerBanner />}
@@ -166,3 +153,77 @@ export function Shell({ boot, setBoot }: ShellProps) {
   )
 }
 
+// ConfirmPassword is asked before security changes when the last
+// confirmation is too old (the API answers confirm_required). Signed in
+// through the organisation's provider (sso), the person may confirm by
+// signing in there again, in a window of its own that reports back
+// (App.tsx, /signin/sso/done); an account without a password of its own
+// confirms only so. Someone with a passkey may use it instead of the
+// password (as opening hidden photos asks, like the iPhone's locked
+// album): the prompt is fetched as the dialog opens, and the button
+// shows only when the server gave one; the browser's prompt itself waits
+// for the press (Safari asks for one).
+function ConfirmPassword({ open, done, sso, noPassword }: { open: boolean; done: (ok: boolean, b?: Boot) => void; sso?: string; noPassword: boolean }) {
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState<unknown>(null)
+  const [busy, setBusy] = useState(false)
+  const [passkey, setPasskey] = useState<unknown>(null)
+  // A prompt is good once: fetched as the dialog opens and after a failed try.
+  const prompt = () => api<{ options?: unknown }>('POST', '/auth/confirm/passkey/begin').then((r) => r.options ?? null, () => null)
+  useEffect(() => {
+    if (!open || !('PublicKeyCredential' in window)) return
+    let live = true
+    void prompt().then((o) => live && setPasskey(o))
+    return () => { live = false; setPasskey(null) }
+  }, [open])
+  const byPasskey = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const { get } = await import('./lib/webauthn')
+      done(true, await api<Boot>('POST', '/auth/confirm/passkey/finish', await get(passkey as Parameters<typeof get>[0])))
+    } catch (err) {
+      setError(err instanceof ApiError ? err : null)
+      setPasskey(await prompt())
+    } finally {
+      setBusy(false)
+    }
+  }
+  useEffect(() => {
+    if (!open || !sso) return
+    const heard = (e: MessageEvent) => {
+      if (e.origin !== location.origin || typeof e.data?.hearthSSO !== 'boolean') return
+      void api<Boot>('GET', '/auth/me').then((b) => b.confirmed && done(true, b), setError)
+    }
+    addEventListener('message', heard)
+    return () => removeEventListener('message', heard)
+  }, [open, sso, done])
+  const viaSSO = () => window.open('/api/v1/auth/sso/start?confirm=1', 'hearth-sso', 'popup,width=520,height=680')
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      const b = await api<Boot>('POST', '/auth/confirm', { password })
+      setPassword('')
+      setError(null)
+      done(true, b)
+    } catch (err) {
+      setError(err instanceof ApiError ? err : null)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog open={open} title={noPassword ? "Confirm it's you" : "Confirm your password"} onClose={() => { setPassword(''); setError(null); done(false) }}>
+      <form onSubmit={submit} className="stack">
+        {!noPassword && <Field label="Password" type="password" autoComplete="current-password" required autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />}
+        <ErrorText error={error} />
+        <div className="actions">
+          {sso && <Button kind={noPassword ? 'primary' : undefined} type="button" onClick={viaSSO}>{`Confirm with ${sso}`}</Button>}
+          {passkey !== null && <Button type="button" icon="key" busy={busy} onClick={() => void byPasskey()}>Use a passkey</Button>}
+          {!noPassword && <Button kind="primary" type="submit" busy={busy}>Confirm</Button>}
+        </div>
+      </form>
+    </Dialog>
+  )
+}
