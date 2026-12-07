@@ -152,7 +152,7 @@ func davProfileExpiredPage() *davProfileDownloadOutput {
 // Files and DAV for Android's account, and for a profile whatever its
 // chosen mailboxes need (mailprov.ProfileScope).
 func (s *Server) davAccount(ctx context.Context, device, scope string) (auth.AppPassword, string, error) {
-	return s.auth.CreateAppPassword(ctx, principal(ctx).User.ID, auth.DavAccountName(device), scope)
+	return s.auth.CreateDeviceAppPassword(ctx, principal(ctx).User.ID, device, scope)
 }
 
 // instanceName is the instance's name as /me reports it (theming), the
@@ -308,7 +308,7 @@ func (s *Server) registerDavAccounts() {
 				// tied to it, by the sweep) would only linger unused, so it
 				// goes now. The person taps Add again once the signer is
 				// fixed.
-				if rerr := s.auth.RevokeAppPassword(ctx, u.ID, p.AppPasswordID); rerr != nil && !errors.Is(rerr, fault.NotFound) {
+				if rerr := s.auth.RevokeDeviceAppPassword(ctx, u.ID, p.AppPasswordID); rerr != nil && !errors.Is(rerr, fault.NotFound) {
 					s.log.ErrorContext(ctx, "dav profile: revoking the unsigned profile's app password", "err", rerr)
 				}
 				s.mailprov.Kick(ctx)
@@ -342,7 +342,7 @@ func (s *Server) registerDavAccounts() {
 		DefaultStatus: http.StatusNoContent, Summary: "Revoke one of the person's app passwords",
 		Description: "The caller's own only (404 otherwise)." + appOnly}, AppSession,
 		func(ctx context.Context, in *idPath) (*empty, error) {
-			if err := s.auth.RevokeAppPassword(ctx, principal(ctx).User.ID, in.ID); err != nil {
+			if err := s.auth.RevokeDeviceAppPassword(ctx, principal(ctx).User.ID, in.ID); err != nil {
 				return nil, err
 			}
 			// Its profile's mailbox passwords stop now, not at the next sweep.

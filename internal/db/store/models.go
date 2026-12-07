@@ -60,6 +60,7 @@ type AppPassword struct {
 	PasswordHash *string
 	MailboxID    *int64
 	OwnUse       bool
+	Device       bool
 }
 
 type AppPasswordHold struct {

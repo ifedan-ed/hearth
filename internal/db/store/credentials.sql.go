@@ -27,7 +27,7 @@ func (q *Queries) CountBackupCodes(ctx context.Context, userID int64) (CountBack
 }
 
 const createAppPassword = `-- name: CreateAppPassword :one
-INSERT INTO app_passwords (user_id, name, token_hash, scope, mailbox_id) VALUES ($1, $2, $3, $4, $5) RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use
+INSERT INTO app_passwords (user_id, name, token_hash, scope, mailbox_id, device) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use, device
 `
 
 type CreateAppPasswordParams struct {
@@ -36,10 +36,13 @@ type CreateAppPasswordParams struct {
 	TokenHash []byte
 	Scope     string
 	MailboxID *int64
+	Device    bool
 }
 
 // mailbox_id: the one mailbox of the person's a Mail password opens
 // (NULL: every mailbox they own, and for a Files and DAV password).
+// device: made for a device's own accounts (a phone profile, Android's
+// account; migration 00206): listed as the device, not as a password.
 func (q *Queries) CreateAppPassword(ctx context.Context, arg CreateAppPasswordParams) (AppPassword, error) {
 	row := q.db.QueryRow(ctx, createAppPassword,
 		arg.UserID,
@@ -47,6 +50,7 @@ func (q *Queries) CreateAppPassword(ctx context.Context, arg CreateAppPasswordPa
 		arg.TokenHash,
 		arg.Scope,
 		arg.MailboxID,
+		arg.Device,
 	)
 	var i AppPassword
 	err := row.Scan(
@@ -61,12 +65,13 @@ func (q *Queries) CreateAppPassword(ctx context.Context, arg CreateAppPasswordPa
 		&i.PasswordHash,
 		&i.MailboxID,
 		&i.OwnUse,
+		&i.Device,
 	)
 	return i, err
 }
 
 const createImportedAppPassword = `-- name: CreateImportedAppPassword :one
-INSERT INTO app_passwords (user_id, name, password_hash, scope, mailbox_id) VALUES ($1, $2, $3, 'mail', $4) RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use
+INSERT INTO app_passwords (user_id, name, password_hash, scope, mailbox_id) VALUES ($1, $2, $3, 'mail', $4) RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use, device
 `
 
 type CreateImportedAppPasswordParams struct {
@@ -103,12 +108,13 @@ func (q *Queries) CreateImportedAppPassword(ctx context.Context, arg CreateImpor
 		&i.PasswordHash,
 		&i.MailboxID,
 		&i.OwnUse,
+		&i.Device,
 	)
 	return i, err
 }
 
 const createMailboxAppPassword = `-- name: CreateMailboxAppPassword :one
-INSERT INTO app_passwords (user_id, name, token_hash, scope, mailbox_id, own_use) VALUES ($1, $2, $3, 'mail', $4, true) RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use
+INSERT INTO app_passwords (user_id, name, token_hash, scope, mailbox_id, own_use) VALUES ($1, $2, $3, 'mail', $4, true) RETURNING id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use, device
 `
 
 type CreateMailboxAppPasswordParams struct {
@@ -140,6 +146,7 @@ func (q *Queries) CreateMailboxAppPassword(ctx context.Context, arg CreateMailbo
 		&i.PasswordHash,
 		&i.MailboxID,
 		&i.OwnUse,
+		&i.Device,
 	)
 	return i, err
 }
@@ -196,16 +203,19 @@ func (q *Queries) DeleteAllPasskeys(ctx context.Context, userID int64) error {
 }
 
 const deleteAppPassword = `-- name: DeleteAppPassword :one
-DELETE FROM app_passwords WHERE id = $1 AND user_id = $2 AND NOT own_use RETURNING name
+DELETE FROM app_passwords WHERE id = $1 AND user_id = $2 AND NOT own_use AND device = $3::boolean RETURNING name
 `
 
 type DeleteAppPasswordParams struct {
 	ID     int64
 	UserID int64
+	Device bool
 }
 
+// device: a device's own password (removed with its setup) or a listed
+// one; the other kind is not found.
 func (q *Queries) DeleteAppPassword(ctx context.Context, arg DeleteAppPasswordParams) (string, error) {
-	row := q.db.QueryRow(ctx, deleteAppPassword, arg.ID, arg.UserID)
+	row := q.db.QueryRow(ctx, deleteAppPassword, arg.ID, arg.UserID, arg.Device)
 	var name string
 	err := row.Scan(&name)
 	return name, err
@@ -276,7 +286,7 @@ func (q *Queries) DeletePasskey(ctx context.Context, arg DeletePasskeyParams) (s
 }
 
 const findAppPassword = `-- name: FindAppPassword :one
-SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use FROM app_passwords WHERE token_hash = $1
+SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use, device FROM app_passwords WHERE token_hash = $1
 `
 
 func (q *Queries) FindAppPassword(ctx context.Context, tokenHash []byte) (AppPassword, error) {
@@ -294,6 +304,7 @@ func (q *Queries) FindAppPassword(ctx context.Context, tokenHash []byte) (AppPas
 		&i.PasswordHash,
 		&i.MailboxID,
 		&i.OwnUse,
+		&i.Device,
 	)
 	return i, err
 }
@@ -318,7 +329,7 @@ func (q *Queries) FindPasskey(ctx context.Context, credentialID []byte) (Passkey
 }
 
 const getAppPassword = `-- name: GetAppPassword :one
-SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use FROM app_passwords WHERE id = $1 AND user_id = $2
+SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use, device FROM app_passwords WHERE id = $1 AND user_id = $2
 `
 
 type GetAppPasswordParams struct {
@@ -343,12 +354,13 @@ func (q *Queries) GetAppPassword(ctx context.Context, arg GetAppPasswordParams) 
 		&i.PasswordHash,
 		&i.MailboxID,
 		&i.OwnUse,
+		&i.Device,
 	)
 	return i, err
 }
 
 const importedAppPasswords = `-- name: ImportedAppPasswords :many
-SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use FROM app_passwords
+SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use, device FROM app_passwords
 WHERE user_id = $1 AND password_hash IS NOT NULL AND (mailbox_id IS NULL OR mailbox_id = $2::bigint) ORDER BY id
 `
 
@@ -382,6 +394,7 @@ func (q *Queries) ImportedAppPasswords(ctx context.Context, arg ImportedAppPassw
 			&i.PasswordHash,
 			&i.MailboxID,
 			&i.OwnUse,
+			&i.Device,
 		); err != nil {
 			return nil, err
 		}
@@ -409,9 +422,9 @@ func (q *Queries) InsertBackupCode(ctx context.Context, arg InsertBackupCodePara
 }
 
 const listAppPasswords = `-- name: ListAppPasswords :many
-SELECT a.id, a.user_id, a.name, a.token_hash, a.created_at, a.last_used_at, a.last_used_ip, a.scope, a.password_hash, a.mailbox_id, a.own_use, coalesce(p.address, '')::text AS mailbox
+SELECT a.id, a.user_id, a.name, a.token_hash, a.created_at, a.last_used_at, a.last_used_ip, a.scope, a.password_hash, a.mailbox_id, a.own_use, a.device, coalesce(p.address, '')::text AS mailbox
 FROM app_passwords a LEFT JOIN mail_provisioned p ON p.id = a.mailbox_id
-WHERE a.user_id = $1 AND NOT a.own_use ORDER BY a.created_at DESC
+WHERE a.user_id = $1 AND NOT a.own_use AND NOT a.device ORDER BY a.created_at DESC
 `
 
 type ListAppPasswordsRow struct {
@@ -426,13 +439,15 @@ type ListAppPasswordsRow struct {
 	PasswordHash *string
 	MailboxID    *int64
 	OwnUse       bool
+	Device       bool
 	Mailbox      string
 }
 
 // Hearth's own sign-ins to the person's mailboxes for web Mail (own_use,
 // internal/mailprov webaccess.go) are not theirs to see or revoke: never
-// listed. mailbox: the address of the one mailbox a bound password opens
-// (” for one that is not bound).
+// listed, and neither are a device's own (device: ListDeviceAppPasswords).
+// mailbox: the address of the one mailbox a bound password opens (” for
+// one that is not bound).
 func (q *Queries) ListAppPasswords(ctx context.Context, userID int64) ([]ListAppPasswordsRow, error) {
 	rows, err := q.db.Query(ctx, listAppPasswords, userID)
 	if err != nil {
@@ -454,7 +469,47 @@ func (q *Queries) ListAppPasswords(ctx context.Context, userID int64) ([]ListApp
 			&i.PasswordHash,
 			&i.MailboxID,
 			&i.OwnUse,
+			&i.Device,
 			&i.Mailbox,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDeviceAppPasswords = `-- name: ListDeviceAppPasswords :many
+SELECT id, user_id, name, token_hash, created_at, last_used_at, last_used_ip, scope, password_hash, mailbox_id, own_use, device FROM app_passwords WHERE user_id = $1 AND device ORDER BY created_at DESC
+`
+
+// The passwords of a person's devices' own accounts (phone profiles,
+// Android's account), one per device setup, newest first.
+func (q *Queries) ListDeviceAppPasswords(ctx context.Context, userID int64) ([]AppPassword, error) {
+	rows, err := q.db.Query(ctx, listDeviceAppPasswords, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AppPassword{}
+	for rows.Next() {
+		var i AppPassword
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Name,
+			&i.TokenHash,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+			&i.LastUsedIp,
+			&i.Scope,
+			&i.PasswordHash,
+			&i.MailboxID,
+			&i.OwnUse,
+			&i.Device,
 		); err != nil {
 			return nil, err
 		}

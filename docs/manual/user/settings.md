@@ -223,6 +223,11 @@ can revoke it like any other.
 Phone profile, at the top of App passwords, downloads a profile that
 sets up an iPhone or iPad's Contacts, Calendar, Reminders and Mail in one
 step. See [Phone apps](phone-apps.md#without-the-hearth-app).
+Each phone with a profile is listed below it ("iPhone profile"), with
+when it was last used. Remove takes the whole profile away: its
+contacts, calendars and mail stop syncing on that phone. Its passwords
+are not in the app password list, so tidying that list never breaks a
+phone.
 
 If you have a Hearth Mail address, Set up Android makes an app password
 for the mail app on an Android phone. See

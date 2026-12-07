@@ -278,12 +278,34 @@ export function AppPasswords() {
     await api('DELETE', `/me/app-passwords/${a.id}`)
     await reload()
   })
+  // A device's profile goes whole: its one password and, with it, the
+  // mailbox passwords the profile carries (the server's sweep).
+  const removeProfile = useAction(async (a: Schemas['AppPassword']) => {
+    if (!(await ask(`Remove the ${profileDevice(a)} profile? Its contacts, calendars and mail stop syncing.`, 'Remove'))) return
+    await api('DELETE', `/me/device-profiles/${a.id}`)
+    await reload()
+  })
   useUsable(data !== null)
   const list = data?.appPasswords ?? []
+  const profiles = data?.deviceProfiles ?? []
   const mailboxes = data?.mailboxes ?? []
   return (
     <div className="stack">
       <PhoneProfile onMade={reload} />
+      {profiles.length > 0 && (
+        <ul className="list" aria-label="Device profiles">
+          {profiles.map((a) => (
+            <li key={a.id}>
+              <span className="list-main"><span className="list-icon"><Icon name="device" /></span><span className="list-text">
+                <span className="list-title">{profileDevice(a)} profile</span>
+                <span className="muted">{a.lastUsedAt ? `Used ${ago(a.lastUsedAt).toLowerCase()}` : 'Not used yet'}</span>
+              </span></span>
+              <Button kind="ghost" onClick={() => removeProfile.run(a)}>Remove</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ErrorText error={removeProfile.error} />
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void create.run() }}>
         <Field label="Device name" required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} placeholder="Laptop" />
         {/* Mail passwords only where one can sign in: the server says so
@@ -337,6 +359,12 @@ export function AppPasswords() {
       {data?.mailServer && <AndroidMail open={android} server={data.mailServer} onClose={() => setAndroid(false)} onMade={reload} />}
     </div>
   )
+}
+
+// profileDevice is the device a profile's password was made for: its
+// name is "Contacts and calendars (<device>)" (auth DavAccountName).
+function profileDevice(a: Schemas['AppPassword']) {
+  return /\((.*)\)$/.exec(a.name)?.[1] || 'Phone'
 }
 
 // profileMax is the most mailboxes one profile carries (the server's
