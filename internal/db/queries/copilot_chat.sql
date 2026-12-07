@@ -29,16 +29,27 @@ SELECT c.*, m.id AS message_id, (SELECT count(*) FROM a)::int AS attached FROM c
 -- the actions still waiting passed over (the person wrote again; each
 -- gets its answer so the model's calls are all answered, and its run is
 -- done), the question after the run it follows (the one named, a version
--- beside the question edited, or the one shown), its run (shown) and its
--- attachments. Nothing happens when a named run or question is not this
--- chat's: no row comes back (as when the chat is not theirs or is busy).
+-- beside the question edited, the newest answer at or below the one the
+-- device last showed (seen: another device may have asked meanwhile), or
+-- the one shown), its run (shown) and its attachments; follows is the run
+-- the question went after. Nothing happens when a named run or question
+-- is not this chat's: no row comes back (as when the chat is not theirs
+-- or is busy).
 -- name: ContinueCopilotChat :one
-WITH c AS (
+WITH RECURSIVE d(id) AS (
+    -- seen and the runs below it, on every branch (none without seen).
+    SELECT sqlc.narg(seen)::bigint
+    UNION ALL
+    SELECT r.id FROM d
+    JOIN copilot_messages q ON q.chat_id = @id AND q.parent_run = d.id AND q.role = 'user'
+    JOIN copilot_runs r ON r.prompt_id = q.id
+), c AS (
     UPDATE copilot_chats ch SET busy_until = @busy_until, updated_at = now(),
         leaf_run = nextval(pg_get_serial_sequence('copilot_runs', 'id'))
     WHERE ch.id = @id AND ch.user_id = @user_id AND (ch.busy_until IS NULL OR ch.busy_until < now())
       AND (sqlc.narg(after)::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = sqlc.narg(after)::bigint AND x.chat_id = ch.id))
       AND (sqlc.narg(edit)::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_messages x WHERE x.id = sqlc.narg(edit)::bigint AND x.chat_id = ch.id AND x.role = 'user'))
+      AND (sqlc.narg(seen)::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = sqlc.narg(seen)::bigint AND x.chat_id = ch.id))
     RETURNING ch.*
 ), p AS (
     UPDATE copilot_actions x SET state = 'declined', result = 'passed over', decided_at = now()
@@ -56,8 +67,15 @@ WITH c AS (
     SELECT c.id, 'user', @content, '[]', sqlc.narg(send_key),
            CASE WHEN sqlc.narg(edit)::bigint IS NOT NULL THEN (SELECT e.parent_run FROM copilot_messages e WHERE e.id = sqlc.narg(edit)::bigint)
                 WHEN sqlc.narg(after)::bigint IS NOT NULL THEN sqlc.narg(after)::bigint
+                -- The chat's shown answer when it is at or below seen (the
+                -- usual case: seen is it), else the newest run below seen
+                -- (a run's answers come after it, so the newest has none:
+                -- the end of a branch).
+                WHEN sqlc.narg(seen)::bigint IS NOT NULL THEN (
+                    SELECT CASE WHEN o.leaf_run IN (SELECT id FROM d) THEN o.leaf_run ELSE (SELECT max(id) FROM d) END
+                    FROM copilot_chats o WHERE o.id = c.id)
                 ELSE (SELECT o.leaf_run FROM copilot_chats o WHERE o.id = c.id) END
-    FROM c RETURNING id
+    FROM c RETURNING id, parent_run
 ), r AS (
     INSERT INTO copilot_runs (id, chat_id, prompt_id, model) SELECT c.leaf_run, c.id, m.id, @model FROM c, m RETURNING id
 ), a AS (
@@ -66,7 +84,7 @@ WITH c AS (
       AND copilot_attachments.message_id IS NULL
     RETURNING copilot_attachments.id
 )
-SELECT c.*, m.id AS message_id, (SELECT count(*) FROM a)::int AS attached FROM c, m;
+SELECT c.*, m.id AS message_id, m.parent_run AS follows, (SELECT count(*) FROM a)::int AS attached FROM c, m;
 
 -- Another answer to a question of the chat (regenerate, perhaps with
 -- another model): the hold, the actions still waiting passed over as for

@@ -712,3 +712,188 @@ func TestCopilotLongChatOpen(t *testing.T) {
 		t.Errorf("the newest 20 turns of a 500-message chat took %v, over 50 ms", window)
 	}
 }
+
+// runOf is the run a turn's run event names, and the answer it follows.
+func (t turn) runOf() (run, follows int64) {
+	for _, e := range t.events {
+		if e.Type == "run" && e.Run != nil {
+			return e.Run.ID, e.Follows
+		}
+	}
+	return 0, 0
+}
+
+// TestCopilotTwoDevices: one chat used from two devices. A device whose
+// view is behind (it last showed an older answer) sends the next
+// question with seen: it goes after the newest answer of that branch,
+// never beside it, and the run event says which answer it followed. Only
+// an explicit after (branch from here) or edit makes a branch, and seen
+// keeps a device on the branch it shows even when the chat's shown
+// branch is another. Each turn is announced on the live event stream,
+// as it starts and once the chat is free.
+func TestCopilotTwoDevices(t *testing.T) {
+	e := newCopilotEnv(t)
+	e.llm.Script = echo
+	web, alID := e.person("alice")
+	app := e.client()
+	must(t, app.signin("alice", pw), 200)
+	sub := e.app.Hub.Subscribe(alID, "")
+	t.Cleanup(func() { e.app.Hub.Unsubscribe(sub) })
+
+	first := web.question(map[string]any{"chat": 0, "text": "one"})
+	chat := first.chat()
+	r1, _ := first.runOf()
+	// Both devices have seen "one" and its answer. The web asks on.
+	tr := web.question(map[string]any{"chat": chat, "text": "two", "seen": r1})
+	r2, follows := tr.runOf()
+	if tr.status != 200 || follows != r1 {
+		t.Fatalf("a send at the end: %d follows %d, want %d", tr.status, follows, r1)
+	}
+	// The app still shows the first answer: its question goes after "two".
+	tr = app.question(map[string]any{"chat": chat, "text": "three", "seen": r1})
+	r3, follows := tr.runOf()
+	if tr.status != 200 || follows != r2 {
+		t.Fatalf("a stale send: %d follows %d, want %d (%s)", tr.status, follows, r2, tr.raw)
+	}
+	// The model read the whole branch, and the chat is one line.
+	last := e.llm.Requests()[len(e.llm.Requests())-1]
+	var asked []string
+	for _, m := range last.Messages {
+		if m.Role == "user" {
+			asked = append(asked, m.Text())
+		}
+	}
+	if strings.Join(asked, "|") != "one|two|three" {
+		t.Fatalf("the model read %q", asked)
+	}
+	c := web.chat(chat, "")
+	if got := strings.Join(texts(c), "|"); got != "user:one|answer:re: one|user:two|answer:re: two|user:three|answer:re: three" {
+		t.Fatalf("chat %s", got)
+	}
+	for _, turn := range c.Turns {
+		if len(turn.Versions) != 1 {
+			t.Fatalf("a silent branch: %+v", c.Turns)
+		}
+	}
+
+	// An explicit branch from the first answer still branches.
+	tr = web.question(map[string]any{"chat": chat, "text": "four", "after": r1})
+	if _, follows := tr.runOf(); tr.status != 200 || follows != r1 {
+		t.Fatalf("branch from here: %d follows %d", tr.status, follows)
+	}
+	c = web.chat(chat, "")
+	if got := strings.Join(texts(c), "|"); got != "user:one|answer:re: one|user:four|answer:re: four" || len(c.Turns[1].Versions) != 2 {
+		t.Fatalf("after the branch %s %+v", got, c.Turns)
+	}
+	// The app still shows the other branch (seen r3): its next question
+	// stays there, though the chat now shows "four".
+	tr = app.question(map[string]any{"chat": chat, "text": "five", "seen": r3})
+	if _, follows := tr.runOf(); tr.status != 200 || follows != r3 {
+		t.Fatalf("seen on the other branch: %d follows %d, want %d", tr.status, follows, r3)
+	}
+	if got := strings.Join(texts(web.chat(chat, "")), "|"); got != "user:one|answer:re: one|user:two|answer:re: two|user:three|answer:re: three|user:five|answer:re: five" {
+		t.Fatalf("after five %s", got)
+	}
+	// A device behind on that branch, the chat showing a branch beside it
+	// (r2 is under r1; the shown "five" is under r2): after "five".
+	web.question(map[string]any{"chat": chat, "text": "six", "after": r1})
+	tr = app.question(map[string]any{"chat": chat, "text": "seven", "seen": r2})
+	if _, follows := tr.runOf(); follows <= r3 {
+		t.Fatalf("seen behind on its branch: follows %d", follows)
+	}
+	if got := strings.Join(texts(web.chat(chat, "")), "|"); !strings.HasSuffix(got, "user:five|answer:re: five|user:seven|answer:re: seven") {
+		t.Fatalf("after seven %s", got)
+	}
+
+	// Refusals: seen with after or edit; an answer of another chat.
+	if tr := web.question(map[string]any{"chat": chat, "text": "x", "seen": r1, "after": r1}); tr.status != 422 {
+		t.Fatalf("seen and after: %d", tr.status)
+	}
+	other := web.question(map[string]any{"chat": 0, "text": "elsewhere"})
+	ro, _ := other.runOf()
+	if tr := web.question(map[string]any{"chat": chat, "text": "x", "seen": ro}); tr.status != 404 {
+		t.Fatalf("seen of another chat: %d %s", tr.status, tr.raw)
+	}
+
+	// Each turn was announced: busy as it started, free once it ended.
+	// (They go through Valkey, so they are waited for a moment.)
+	var busy, free int
+	wait := time.After(5 * time.Second)
+	for done := false; !done && (busy < 7 || free < 7); {
+		select {
+		case ev := <-sub.C:
+			if ev.Type != copilot.EventChat {
+				continue
+			}
+			var d copilot.ChatEvent
+			_ = json.Unmarshal(ev.Data, &d)
+			if d.Chat == chat && d.Busy {
+				busy++
+			} else if d.Chat == chat {
+				free++
+			}
+		case <-wait:
+			done = true
+		}
+	}
+	if busy != 7 || free != 7 {
+		t.Errorf("chat events: %d busy, %d free (want 7 each)", busy, free)
+	}
+}
+
+// TestCopilotTurnOutlivesTheDevice: the device that asked closes the
+// chat (or loses the network) while the answer is being written; the
+// answer is written to its end on the server and kept whole, not cut
+// off, and the chat is free for the next question.
+func TestCopilotTurnOutlivesTheDevice(t *testing.T) {
+	e := newCopilotEnv(t)
+	words := strings.Repeat("word ", 60)
+	e.llm.Script = func(llmtest.Request) llmtest.Reply { return llmtest.Reply{Text: words} }
+	al, _ := e.person("alice")
+	chat := al.question(map[string]any{"chat": 0, "text": "short"}).chat()
+	e.llm.Delay = 10 * time.Millisecond
+
+	ctx, cancel := context.WithCancel(context.Background())
+	raw, _ := json.Marshal(map[string]any{"chat": chat, "text": "write a lot"})
+	req, _ := http.NewRequestWithContext(ctx, "POST", e.base+"/api/v1/copilot/send", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", al.origin)
+	req.Header.Set("X-CSRF-Token", al.csrf)
+	res, err := al.hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Read until the first words arrive, then go away.
+	buf := make([]byte, 4096)
+	var got strings.Builder
+	for !strings.Contains(got.String(), `"type":"text"`) {
+		n, err := res.Body.Read(buf)
+		got.Write(buf[:n])
+		if err != nil {
+			t.Fatalf("the stream ended early: %v %s", err, got.String())
+		}
+	}
+	cancel()
+	_ = res.Body.Close()
+
+	var state, note string
+	var content string
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		_ = e.app.Pool.QueryRow(context.Background(), `SELECT r.state FROM copilot_runs r WHERE r.chat_id = $1 ORDER BY r.id DESC LIMIT 1`, chat).Scan(&state)
+		if state != "running" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	_ = e.app.Pool.QueryRow(context.Background(), `SELECT content, note FROM copilot_messages WHERE chat_id = $1 AND role = 'assistant' ORDER BY id DESC LIMIT 1`, chat).Scan(&content, &note)
+	if state != "done" || note != "" || strings.TrimSpace(content) != strings.TrimSpace(words) {
+		t.Fatalf("after the device left: state %q note %q, %d of %d characters", state, note, len(content), len(words))
+	}
+	if c := al.chat(chat, ""); c.Busy {
+		t.Fatal("the chat is still held")
+	}
+	if tr := al.question(map[string]any{"chat": chat, "text": "next"}); tr.status != 200 {
+		t.Fatalf("after: %d", tr.status)
+	}
+}

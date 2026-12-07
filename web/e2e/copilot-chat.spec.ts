@@ -5,10 +5,13 @@
 // with another model, a branch from an earlier answer, a picture pasted
 // and one attached by the button with the model picker, the history
 // (search, pin, folders, archive, rename, delete with Undo), the
-// keyboard shortcuts, offline, and the panel. Screenshots of each state,
+// keyboard shortcuts, offline, and the panel; one chat on two devices
+// (each shows the other's turns as they come; a device that was behind
+// asks after the newest answer, never beside it; an answer goes on when
+// the device that asked closes the chat). Screenshots of each state,
 // light and dark, at both widths and on the iPhone (WebKit).
 import { readFileSync } from 'node:fs'
-import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
 import { allowLarge, hasPictures, isPhone, makeUser, nav, openCopilot, password, sendChat, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 test.skip(!process.env.E2E_COPILOT_STANDIN, 'the chat runs with the stand-in model (E2E_COPILOT_STANDIN=1)')
@@ -304,4 +307,70 @@ test('copilot chat: the history, the keys, the panel', async ({ page, baseURL },
   await expect(panel.getByRole('heading', { name: 'Find my budget files' })).toBeVisible()
   await both(page, info, 'c16-panel')
   expect(policy).toEqual([])
+})
+
+// device opens a second device (a browser of its own, the same kind as
+// the project's) signed in as name, on the chat at path; blind: its live
+// event stream is refused, so it learns of nothing done elsewhere (a
+// phone asleep in a pocket).
+async function device(browser: Browser, info: TestInfo, baseURL: string, name: string, path: string, blind = false) {
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = info.project.use
+  const ctx = await browser.newContext({ baseURL, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch })
+  const page = await ctx.newPage()
+  if (blind) await page.route('**/api/v1/events', (r) => r.abort())
+  await signIn(page, name, password)
+  await signedIn(page)
+  await page.goto(path)
+  return page
+}
+
+const questions = (page: Page) => page.locator('.cp-turn .cp-bubble')
+
+test('copilot chat: one chat on two devices', async ({ page, baseURL, browser }, info) => {
+  test.setTimeout(150_000)
+  const name = await start(page, baseURL!, info, 'cd')
+  await openCopilot(page)
+  await ask(page, info, 'Hello from the first device')
+  await expect(page).toHaveURL(/\/copilot\/c\/\d+$/)
+  const path = new URL(page.url()).pathname
+  const other = await device(browser, info, baseURL!, name, path)
+  await expect(questions(other)).toHaveText(['Hello from the first device'])
+
+  // A question on the first device shows on the second as it is asked
+  // and answered, with no reload.
+  await ask(page, info, 'Hello again from the first device')
+  await expect(questions(other)).toHaveText(['Hello from the first device', 'Hello again from the first device'])
+  await expect(other.locator('.cp-turn').nth(1).locator('.cp-answer-tools')).toBeVisible()
+  await shot(other, info, 'c20-other-device')
+
+  // A device that heard nothing (opened before the last question, its
+  // live stream refused) asks: the question goes after the newest
+  // answer, not beside the one it showed; no versions anywhere.
+  const blind = await device(browser, info, baseURL!, name, path, true)
+  await expect(questions(blind)).toHaveCount(2)
+  await ask(page, info, 'A third from the first device')
+  await expect(questions(blind)).toHaveCount(2)
+  await ask(blind, info, 'Hello from the device that was behind')
+  const all = ['Hello from the first device', 'Hello again from the first device', 'A third from the first device', 'Hello from the device that was behind']
+  await expect(questions(blind)).toHaveText(all)
+  await expect(questions(page)).toHaveText(all)
+  await expect(questions(other)).toHaveText(all)
+  for (const p of [page, blind]) await expect(p.locator('.cp-arrows')).toHaveCount(0)
+  await shot(blind, info, 'c21-behind-asked-after')
+
+  // The first device asks for a long answer and closes the chat once it
+  // has begun: the answer is written to its end and shows whole on the
+  // other device, with no Continue.
+  await page.getByRole('textbox', { name: 'Ask the Copilot' }).fill('Tell me at length')
+  await sendChat(page)
+  await expect(page.locator('.cp-turn').last().locator('.cp-md')).toContainText('keeps writing')
+  await page.close()
+  await expect(questions(other)).toHaveCount(5)
+  const last = other.locator('.cp-turn').last()
+  await expect(last.locator('.cp-answer-tools')).toBeVisible({ timeout: 30_000 })
+  expect(((await last.locator('.cp-md').textContent()) ?? '').match(/keeps writing/g)?.length).toBe(40)
+  await expect(other.getByRole('button', { name: 'Continue' })).toHaveCount(0)
+  await shot(other, info, 'c22-finished-after-close')
+  await other.context().close()
+  await blind.context().close()
 })

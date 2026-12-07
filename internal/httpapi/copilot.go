@@ -256,8 +256,9 @@ type copilotSendInput struct {
 		Text   string `json:"text" minLength:"1" maxLength:"20000"`
 		// Page says what the person has open ("Files: /Projects").
 		Page  string `json:"page,omitempty" maxLength:"500"`
-		After int64  `json:"after,omitempty" minimum:"0" doc:"The answer (run) this question follows; 0: the end of the branch shown"`
+		After int64  `json:"after,omitempty" minimum:"0" doc:"The answer (run) this question follows, a branch made on purpose; 0: the end of the branch shown"`
 		Edit  int64  `json:"edit,omitempty" minimum:"0" doc:"Send this as a new version of that question instead (not with after)"`
+		Seen  int64  `json:"seen,omitempty" minimum:"0" doc:"The last answer (run) the device showed, for the next question: it goes after the newest answer at or below that one (another device may have asked meanwhile; the run event's follows says which). Not with after or edit"`
 		Model string `json:"model,omitempty" maxLength:"200" doc:"Answer with this model; empty: the person's"`
 		Key   string `json:"key,omitempty" maxLength:"64" doc:"The sender's own key for this send: a retry with it is not answered twice"`
 		// Pictures turns the image model's pictures on or off for this
@@ -395,15 +396,35 @@ func (c *capped) Read(p []byte) (int, error) {
 // proxies keep it open while a tool reads a large folder.
 const keepAlive = 15 * time.Second
 
-// copilotStream runs a turn and streams its events (text/event-stream,
-// one JSON event per "data:" line). A refusal before the first event
-// (the chat is busy, the Copilot is off) is an ordinary error answer.
+// copilotStream runs a task whose answer is not kept (Office's and
+// Talk's quick answers) and streams its events (text/event-stream, one
+// JSON event per "data:" line): the device going away ends it, since
+// nobody could read it afterwards. A refusal before the first event (the
+// Copilot is off) is an ordinary error answer.
 func (s *Server) copilotStream(run func(ctx context.Context, emit copilot.Emit) error) *huma.StreamResponse {
+	return s.turnStream(false, run)
+}
+
+// chatStream runs a chat's turn and streams its events as copilotStream
+// does, but the turn does not depend on the device: it runs to its end
+// on the server, and is kept, when the device closes the chat, locks
+// the phone or loses the network; only Stop ends it early. Events after
+// the device left are dropped; another device sees the turn through the
+// live event (copilot.EventChat) and reads the chat.
+func (s *Server) chatStream(run func(ctx context.Context, emit copilot.Emit) error) *huma.StreamResponse {
+	return s.turnStream(true, run)
+}
+
+func (s *Server) turnStream(detach bool, run func(ctx context.Context, emit copilot.Emit) error) *huma.StreamResponse {
 	return &huma.StreamResponse{Body: func(hctx huma.Context) {
 		_, w := humago.Unwrap(hctx)
 		rc := http.NewResponseController(w)
 		_ = rc.SetWriteDeadline(time.Time{})
 		ctx := hctx.Context()
+		runCtx := ctx
+		if detach {
+			runCtx = context.WithoutCancel(ctx)
+		}
 		var mu sync.Mutex
 		started := false
 		write := func(line string) {
@@ -413,6 +434,9 @@ func (s *Server) copilotStream(run func(ctx context.Context, emit copilot.Emit) 
 		emit := func(e copilot.TurnEvent) {
 			mu.Lock()
 			defer mu.Unlock()
+			if ctx.Err() != nil {
+				return // the device has gone; the turn goes on
+			}
 			if !started {
 				started = true
 				hctx.SetHeader("Content-Type", "text/event-stream")
@@ -443,7 +467,7 @@ func (s *Server) copilotStream(run func(ctx context.Context, emit copilot.Emit) 
 				}
 			}
 		}()
-		err := run(ctx, emit)
+		err := run(runCtx, emit)
 		if err == nil {
 			return
 		}
@@ -892,12 +916,12 @@ func (s *Server) registerCopilot() {
 		func(ctx context.Context, in *copilotSendInput) (*huma.StreamResponse, error) {
 			p := cuser(principal(ctx))
 			b := in.Body
-			req := copilot.SendRequest{Chat: b.Chat, Folder: b.Folder, Text: b.Text, Page: b.Page, After: b.After, Edit: b.Edit,
+			req := copilot.SendRequest{Chat: b.Chat, Folder: b.Folder, Text: b.Text, Page: b.Page, After: b.After, Edit: b.Edit, Seen: b.Seen,
 				Model: b.Model, Key: b.Key, Pictures: b.Pictures, Attachments: b.Attachments, Document: b.Document}
 			if b.Open != nil {
 				req.Open = &copilot.OpenFile{ID: b.Open.File, In: b.Open.In}
 			}
-			return s.copilotStream(func(ctx context.Context, emit copilot.Emit) error {
+			return s.chatStream(func(ctx context.Context, emit copilot.Emit) error {
 				return s.copilot.Send(ctx, p, req, emit)
 			}), nil
 		})
@@ -927,7 +951,7 @@ func (s *Server) registerCopilot() {
 		Summary: "Answer a question again (beside its other answers; with another model if named) and stream the turn"}, CopilotChat,
 		func(ctx context.Context, in *copilotRegenerateInput) (*huma.StreamResponse, error) {
 			p := cuser(principal(ctx))
-			return s.copilotStream(func(ctx context.Context, emit copilot.Emit) error {
+			return s.chatStream(func(ctx context.Context, emit copilot.Emit) error {
 				return s.copilot.Regenerate(ctx, p, in.ID, in.Body.Message, in.Body.Model, emit)
 			}), nil
 		})
@@ -935,7 +959,7 @@ func (s *Server) registerCopilot() {
 		Summary: "Run or decline a proposed action, and stream the rest of the turn"}, CopilotChat,
 		func(ctx context.Context, in *copilotDecideInput) (*huma.StreamResponse, error) {
 			p := cuser(principal(ctx))
-			return s.copilotStream(func(ctx context.Context, emit copilot.Emit) error {
+			return s.chatStream(func(ctx context.Context, emit copilot.Emit) error {
 				return s.copilot.Decide(ctx, p, in.ID, in.Action, in.Body.Run, emit)
 			}), nil
 		})
@@ -943,7 +967,7 @@ func (s *Server) registerCopilot() {
 		Summary: "Go on with an answer that ended before it had finished (at a limit, stopped or failed; the last of its branch) and stream the rest of the turn"}, CopilotChat,
 		func(ctx context.Context, in *copilotContinueInput) (*huma.StreamResponse, error) {
 			p := cuser(principal(ctx))
-			return s.copilotStream(func(ctx context.Context, emit copilot.Emit) error {
+			return s.chatStream(func(ctx context.Context, emit copilot.Emit) error {
 				return s.copilot.Continue(ctx, p, in.ID, in.Run, emit)
 			}), nil
 		})

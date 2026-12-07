@@ -293,12 +293,20 @@ func (q *Queries) AddCopilotPresentationArt(ctx context.Context, arg AddCopilotP
 }
 
 const continueCopilotChat = `-- name: ContinueCopilotChat :one
-WITH c AS (
-    UPDATE copilot_chats ch SET busy_until = $1, updated_at = now(),
+WITH RECURSIVE d(id) AS (
+    -- seen and the runs below it, on every branch (none without seen).
+    SELECT $1::bigint
+    UNION ALL
+    SELECT r.id FROM d
+    JOIN copilot_messages q ON q.chat_id = $2 AND q.parent_run = d.id AND q.role = 'user'
+    JOIN copilot_runs r ON r.prompt_id = q.id
+), c AS (
+    UPDATE copilot_chats ch SET busy_until = $3, updated_at = now(),
         leaf_run = nextval(pg_get_serial_sequence('copilot_runs', 'id'))
-    WHERE ch.id = $2 AND ch.user_id = $3 AND (ch.busy_until IS NULL OR ch.busy_until < now())
-      AND ($4::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = $4::bigint AND x.chat_id = ch.id))
-      AND ($5::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_messages x WHERE x.id = $5::bigint AND x.chat_id = ch.id AND x.role = 'user'))
+    WHERE ch.id = $2 AND ch.user_id = $4 AND (ch.busy_until IS NULL OR ch.busy_until < now())
+      AND ($5::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = $5::bigint AND x.chat_id = ch.id))
+      AND ($6::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_messages x WHERE x.id = $6::bigint AND x.chat_id = ch.id AND x.role = 'user'))
+      AND ($1::bigint IS NULL OR EXISTS (SELECT 1 FROM copilot_runs x WHERE x.id = $1::bigint AND x.chat_id = ch.id))
     RETURNING ch.id, ch.user_id, ch.title, ch.share_token, ch.busy_until, ch.created_at, ch.updated_at, ch.folder_id, ch.pinned, ch.archived, ch.leaf_run, ch.title_auto
 ), p AS (
     UPDATE copilot_actions x SET state = 'declined', result = 'passed over', decided_at = now()
@@ -313,25 +321,33 @@ WITH c AS (
     WHERE x.id IN (SELECT run_id FROM p) AND x.state = 'waiting'
 ), m AS (
     INSERT INTO copilot_messages (chat_id, role, content, tool_calls, send_key, parent_run)
-    SELECT c.id, 'user', $6, '[]', $7,
-           CASE WHEN $5::bigint IS NOT NULL THEN (SELECT e.parent_run FROM copilot_messages e WHERE e.id = $5::bigint)
-                WHEN $4::bigint IS NOT NULL THEN $4::bigint
+    SELECT c.id, 'user', $7, '[]', $8,
+           CASE WHEN $6::bigint IS NOT NULL THEN (SELECT e.parent_run FROM copilot_messages e WHERE e.id = $6::bigint)
+                WHEN $5::bigint IS NOT NULL THEN $5::bigint
+                -- The chat's shown answer when it is at or below seen (the
+                -- usual case: seen is it), else the newest run below seen
+                -- (a run's answers come after it, so the newest has none:
+                -- the end of a branch).
+                WHEN $1::bigint IS NOT NULL THEN (
+                    SELECT CASE WHEN o.leaf_run IN (SELECT id FROM d) THEN o.leaf_run ELSE (SELECT max(id) FROM d) END
+                    FROM copilot_chats o WHERE o.id = c.id)
                 ELSE (SELECT o.leaf_run FROM copilot_chats o WHERE o.id = c.id) END
-    FROM c RETURNING id
+    FROM c RETURNING id, parent_run
 ), r AS (
-    INSERT INTO copilot_runs (id, chat_id, prompt_id, model) SELECT c.leaf_run, c.id, m.id, $8 FROM c, m RETURNING id
+    INSERT INTO copilot_runs (id, chat_id, prompt_id, model) SELECT c.leaf_run, c.id, m.id, $9 FROM c, m RETURNING id
 ), a AS (
     UPDATE copilot_attachments SET message_id = m.id FROM m
-    WHERE copilot_attachments.id = ANY($9::bigint[]) AND copilot_attachments.user_id = $3
+    WHERE copilot_attachments.id = ANY($10::bigint[]) AND copilot_attachments.user_id = $4
       AND copilot_attachments.message_id IS NULL
     RETURNING copilot_attachments.id
 )
-SELECT c.id, c.user_id, c.title, c.share_token, c.busy_until, c.created_at, c.updated_at, c.folder_id, c.pinned, c.archived, c.leaf_run, c.title_auto, m.id AS message_id, (SELECT count(*) FROM a)::int AS attached FROM c, m
+SELECT c.id, c.user_id, c.title, c.share_token, c.busy_until, c.created_at, c.updated_at, c.folder_id, c.pinned, c.archived, c.leaf_run, c.title_auto, m.id AS message_id, m.parent_run AS follows, (SELECT count(*) FROM a)::int AS attached FROM c, m
 `
 
 type ContinueCopilotChatParams struct {
-	BusyUntil   *time.Time
+	Seen        *int64
 	ID          int64
+	BusyUntil   *time.Time
 	UserID      int64
 	After       *int64
 	Edit        *int64
@@ -355,6 +371,7 @@ type ContinueCopilotChatRow struct {
 	LeafRun    *int64
 	TitleAuto  bool
 	MessageID  int64
+	Follows    *int64
 	Attached   int32
 }
 
@@ -362,13 +379,17 @@ type ContinueCopilotChatRow struct {
 // the actions still waiting passed over (the person wrote again; each
 // gets its answer so the model's calls are all answered, and its run is
 // done), the question after the run it follows (the one named, a version
-// beside the question edited, or the one shown), its run (shown) and its
-// attachments. Nothing happens when a named run or question is not this
-// chat's: no row comes back (as when the chat is not theirs or is busy).
+// beside the question edited, the newest answer at or below the one the
+// device last showed (seen: another device may have asked meanwhile), or
+// the one shown), its run (shown) and its attachments; follows is the run
+// the question went after. Nothing happens when a named run or question
+// is not this chat's: no row comes back (as when the chat is not theirs
+// or is busy).
 func (q *Queries) ContinueCopilotChat(ctx context.Context, arg ContinueCopilotChatParams) (ContinueCopilotChatRow, error) {
 	row := q.db.QueryRow(ctx, continueCopilotChat,
-		arg.BusyUntil,
+		arg.Seen,
 		arg.ID,
+		arg.BusyUntil,
 		arg.UserID,
 		arg.After,
 		arg.Edit,
@@ -392,6 +413,7 @@ func (q *Queries) ContinueCopilotChat(ctx context.Context, arg ContinueCopilotCh
 		&i.LeafRun,
 		&i.TitleAuto,
 		&i.MessageID,
+		&i.Follows,
 		&i.Attached,
 	)
 	return i, err

@@ -3,7 +3,9 @@
 // pace (a word or more a frame, all at once on a step or the end), a
 // refused question given back, stop; a stream dropped after the server
 // took the turn (the saved chat shown, read again while it is busy; the
-// reason only when it cannot be read), and Continue.
+// reason only when it cannot be read), and Continue; a question sent
+// from a screen that was behind (another device asked meanwhile), and
+// turns made elsewhere read in as the live event tells of them.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Chat, ChatItem, TurnEvent } from './capi'
 
@@ -21,6 +23,20 @@ function chat(ids: number[], more = false): Chat {
     turns: ids.map((q) => ({ message: q, run: q * 10, runs: [{ id: q * 10, prompt: q, model: 'standin', state: 'done', steps: 1, tokensIn: 1, tokensOut: 1, createdAt: '' }], versions: [q], attachments: [] })),
   }
 }
+
+// The live event stream's handlers, called by hand.
+const live: Record<string, ((d: any) => void)[]> = {}
+const catchUps: (() => void)[] = []
+vi.mock('../../lib/events', () => ({
+  on: (type: string, h: (d: any) => void) => {
+    (live[type] ??= []).push(h)
+    return () => { live[type] = live[type].filter((x) => x !== h) }
+  },
+  onCatchUp: (h: () => void) => {
+    catchUps.push(h)
+    return () => { catchUps.splice(catchUps.indexOf(h), 1) }
+  },
+}))
 
 vi.mock('./capi', () => ({
   capi: {
@@ -79,13 +95,60 @@ describe('the chat store', () => {
     const { s } = made()
     await s.open(7)
     await s.send({ text: 'next', model: 'standin-large', attachments: [4], page: 'Files' })
-    expect(calls[0]).toEqual({ path: '/copilot/send', body: { chat: 7, text: 'next', key: 'key-1', model: 'standin-large', attachments: [4], page: 'Files', after: 30 } })
+    expect(calls[0]).toEqual({ path: '/copilot/send', body: { chat: 7, text: 'next', key: 'key-1', model: 'standin-large', attachments: [4], page: 'Files', seen: 30 } })
     await s.open(7)
     await s.send({ text: 'better', edit: 1 })
     expect(calls[1].body).toMatchObject({ edit: 2 })
     expect(calls[1].body.after).toBeUndefined()
     await s.send({ text: 'other way', after: 0 })
     expect(calls[2].body).toMatchObject({ after: 10 })
+    expect(calls[2].body.seen).toBeUndefined()
+  })
+
+  it('reads the chat again when the question went after answers asked elsewhere', async () => {
+    windows[`${FIRST}:0`] = chat([1])
+    const { s } = made()
+    await s.open(7)
+    // The server put it after turn 2, asked on another device.
+    windows['1:0'] = chat([3])
+    windows[`${FIRST}:0`] = chat([1, 2, 3])
+    events = [
+      { type: 'run', follows: 20, run: { id: 30, prompt: 3, model: 'standin', state: 'running', steps: 0, tokensIn: 0, tokensOut: 0, createdAt: '' } },
+      { type: 'done', run: { id: 30, prompt: 3, model: 'standin', state: 'done', steps: 1, tokensIn: 1, tokensOut: 1, createdAt: '' } },
+    ]
+    await s.send({ text: 'q3' })
+    expect(calls[0].body).toMatchObject({ seen: 10 })
+    expect(s.state.thread.turns.map((t) => t.key)).toEqual([1, 2, 3])
+  })
+
+  it('shows turns made on another device as the live event tells, but not its own', async () => {
+    windows[`${FIRST}:0`] = chat([1])
+    const { s } = made()
+    const unwatch = s.watch()
+    await s.open(7)
+    windows[`${FIRST}:0`] = chat([1, 2])
+    for (const h of live.copilot_chat) h({ chat: 8, run: 20, busy: false }) // another chat
+    await Promise.resolve()
+    expect(s.state.thread.turns.map((t) => t.key)).toEqual([1])
+    for (const h of live.copilot_chat) h({ chat: 7, run: 20, busy: false })
+    await vi.waitFor(() => expect(s.state.thread.turns.map((t) => t.key)).toEqual([1, 2]))
+    // Its own turn's event reads nothing more.
+    windows['1:0'] = chat([3])
+    events = [
+      { type: 'run', follows: 20, run: { id: 30, prompt: 3, model: 'standin', state: 'running', steps: 0, tokensIn: 0, tokensOut: 0, createdAt: '' } },
+      { type: 'done', run: { id: 30, prompt: 3, model: 'standin', state: 'done', steps: 1, tokensIn: 1, tokensOut: 1, createdAt: '' } },
+    ]
+    await s.send({ text: 'q3' })
+    const reads = vi.mocked(capi.chat).mock.calls.length
+    for (const h of live.copilot_chat) h({ chat: 7, run: 30, busy: false })
+    await Promise.resolve()
+    expect(vi.mocked(capi.chat).mock.calls.length).toBe(reads)
+    // After the stream was down: read again.
+    windows[`${FIRST}:0`] = chat([1, 2, 3, 4])
+    catchUps.forEach((h) => h())
+    await vi.waitFor(() => expect(s.state.thread.turns.map((t) => t.key)).toEqual([1, 2, 3, 4]))
+    unwatch()
+    expect(live.copilot_chat.length).toBe(0)
   })
 
   it('draws the words of one frame once, then settles the turn', async () => {

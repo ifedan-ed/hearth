@@ -79,6 +79,11 @@ type TurnEvent struct {
 	// Repeat (done): this send was made before (the same key) and is not
 	// answered again; the chat has its answer.
 	Repeat bool `json:"repeat,omitempty"`
+	// Follows (run, for a question): the answer the question went after.
+	// When the send named the answer it had seen and this differs, other
+	// answers came first (another device asked meanwhile): the device
+	// reads the chat again.
+	Follows int64 `json:"follows,omitempty"`
 	// Error: what went wrong, for the person.
 	Error string `json:"error,omitempty"`
 }
@@ -95,10 +100,14 @@ type SendRequest struct {
 	// Page says what the person has open ("Files: /Projects"), for
 	// "this folder" questions.
 	Page string
-	// After is the run this question follows (0: the end of the branch
-	// shown). Edit instead makes it a new version of that question (sent
-	// after the same answer as it). At most one of the two.
-	After, Edit int64
+	// After is the run this question follows, a branch made on purpose
+	// (0: the end of the branch shown). Edit instead makes it a new
+	// version of that question (sent after the same answer as it). Seen
+	// is the last answer the device showed when the question is simply
+	// the next one: it goes after the newest answer at or below that one
+	// (another device may have asked meanwhile), never beside it. At most
+	// one of the three.
+	After, Edit, Seen int64
 	// Model answers this question ("": the person's model).
 	Model string
 	// Pictures turns the image model's pictures on or off for this
@@ -121,7 +130,7 @@ type SendRequest struct {
 
 var (
 	errEmpty    = fault.Invalid("empty", "Write something first")
-	errAfter    = fault.Invalid("bad_branch", "Give the answer to follow or the question to edit, not both")
+	errAfter    = fault.Invalid("bad_branch", "Give one of the answer to follow, the question to edit or the answer seen")
 	errNoAnswer = fault.New(404, "not_found", "No such answer in this chat")
 )
 
@@ -132,7 +141,7 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 	if text == "" {
 		return errEmpty
 	}
-	if req.After != 0 && req.Edit != 0 {
+	if (req.After != 0 && req.Edit != 0) || (req.Seen != 0 && (req.After != 0 || req.Edit != 0)) {
 		return errAfter
 	}
 	if req.Document != nil && len(req.Document.Text) > MaxDocument {
@@ -176,7 +185,7 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 	}
 	busy := new(s.now().Add(holdFor))
 	var chat store.CopilotChat
-	var prompt int64
+	var prompt, follows int64
 	if req.Chat == 0 {
 		var folder *int64
 		if req.Folder != 0 {
@@ -195,15 +204,18 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 			LeafRun: r.LeafRun, TitleAuto: r.TitleAuto}, r.MessageID
 	} else {
 		r, err := s.q.ContinueCopilotChat(ctx, store.ContinueCopilotChatParams{BusyUntil: busy, ID: req.Chat, UserID: p.ID,
-			After: nonZero(req.After), Edit: nonZero(req.Edit), Content: text, SendKey: key, Model: model, Attachments: ids})
+			After: nonZero(req.After), Edit: nonZero(req.Edit), Seen: nonZero(req.Seen), Content: text, SendKey: key, Model: model, Attachments: ids})
 		if err != nil {
 			return s.sendFailed(ctx, p, req, err, emit)
 		}
 		chat, prompt = store.CopilotChat{ID: r.ID, UserID: r.UserID, Title: r.Title, ShareToken: r.ShareToken, BusyUntil: r.BusyUntil,
 			CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, FolderID: r.FolderID, Pinned: r.Pinned, Archived: r.Archived,
 			LeafRun: r.LeafRun, TitleAuto: r.TitleAuto}, r.MessageID
+		if r.Follows != nil {
+			follows = *r.Follows
+		}
 	}
-	release := s.releaser(ctx, chat.ID)
+	release := s.releaser(ctx, chat)
 	defer release()
 	info.Name = model
 	tn := cfg.turn(p, chat.ID)
@@ -214,7 +226,7 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 	tn.open, tn.openNode = s.openBook(ctx, cfg.keep.person(p), req.Open)
 	cinfo := infoOf(chat, true)
 	emit(TurnEvent{Type: "chat", Chat: &cinfo})
-	emit(TurnEvent{Type: "run", Run: &RunInfo{ID: tn.run, Prompt: prompt, Model: model, State: "running", CreatedAt: start}})
+	emit(TurnEvent{Type: "run", Run: &RunInfo{ID: tn.run, Prompt: prompt, Model: model, State: "running", CreatedAt: start}, Follows: follows})
 	var title chan string
 	if req.Chat == 0 && cfg.titleModel != "" {
 		// Named while the answer is written, never before its first word.
@@ -332,7 +344,7 @@ func (s *Service) Regenerate(ctx context.Context, p Person, chatID, prompt int64
 		return err
 	}
 	chat := store.CopilotChat(r)
-	release := s.releaser(ctx, chat.ID)
+	release := s.releaser(ctx, chat)
 	defer release()
 	tn := cfg.turn(p, chat.ID)
 	tn.run, tn.prompt, tn.model = *chat.LeafRun, prompt, info
@@ -418,7 +430,7 @@ func (s *Service) Decide(ctx context.Context, p Person, chatID, actionID int64, 
 		return err
 	}
 	chat := store.CopilotChat(r)
-	release := s.releaser(ctx, chat.ID)
+	release := s.releaser(ctx, chat)
 	defer release()
 	run, err := s.q.GetCopilotRun(ctx, *a.RunID)
 	if err != nil {
@@ -499,14 +511,54 @@ func (s *Service) runAction(ctx context.Context, p Person, model string, lim too
 
 // releaser gives a chat's hold back once (even when the request was
 // cancelled); calling it again does nothing.
-func (s *Service) releaser(ctx context.Context, chatID int64) func() {
+//
+// The person's other devices hear of the turn on the live event stream
+// (EventChat): once as it starts (sent beside the turn, so the first word
+// waits for nothing) and once the chat is free again, so they read the
+// chat and show the new question and answer.
+func (s *Service) releaser(ctx context.Context, chat store.CopilotChat) func() {
+	bg := context.WithoutCancel(ctx)
+	started := make(chan struct{})
+	go func() {
+		defer close(started)
+		s.announce(bg, chat, true)
+	}()
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			if err := s.q.ReleaseCopilotChat(context.WithoutCancel(ctx), chatID); err != nil {
-				s.log.ErrorContext(ctx, "copilot: release chat", "chat", chatID, "err", err)
+			if err := s.q.ReleaseCopilotChat(bg, chat.ID); err != nil {
+				s.log.ErrorContext(ctx, "copilot: release chat", "chat", chat.ID, "err", err)
 			}
+			<-started // the end is never heard before the start
+			s.announce(bg, chat, false)
 		})
+	}
+}
+
+// EventChat is the live event a chat's turn sends to the person's open
+// tabs and apps as it starts (busy) and once it has ended: a device
+// showing that chat, and not writing the turn itself, reads it again.
+const EventChat = "copilot_chat"
+
+// ChatEvent is EventChat's data: the chat, the run answering (the
+// device writing it knows it from its stream and ignores the event) and
+// whether it is still being written.
+type ChatEvent struct {
+	Chat int64 `json:"chat"`
+	Run  int64 `json:"run,omitempty"`
+	Busy bool  `json:"busy"`
+}
+
+func (s *Service) announce(ctx context.Context, chat store.CopilotChat, busy bool) {
+	if s.hub == nil {
+		return
+	}
+	var run int64
+	if chat.LeafRun != nil {
+		run = *chat.LeafRun // the run the hold was taken for
+	}
+	if err := s.hub.Publish(ctx, []int64{chat.UserID}, nil, EventChat, ChatEvent{Chat: chat.ID, Run: run, Busy: busy}); err != nil && s.log != nil {
+		s.log.WarnContext(ctx, "copilot: chat event", "chat", chat.ID, "err", err)
 	}
 }
 
