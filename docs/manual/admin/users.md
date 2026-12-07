@@ -16,10 +16,12 @@ Hearth has four kinds of account:
   and cannot share on, sync or use the Copilot.
 
 > Note: Hearth asks for your password again before admin actions and
-> security changes ("Confirm your password"). The confirmation lasts 30
+> security changes ("Confirm your password"). If you have a passkey, Use
+> a passkey confirms instead of the password. The confirmation lasts 30
 > minutes by default (`CONFIRM_MINUTES`). If you signed in through your
 > organisation's provider and have no Hearth password, the dialog offers
-> "Confirm with" and the provider's name instead.
+> "Confirm with" and the provider's name instead; after a Kerberos
+> sign-in, Confirm with Kerberos.
 
 ## Inviting people
 

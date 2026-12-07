@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"hearth/internal/audit"
 	"hearth/internal/auth"
@@ -333,7 +334,21 @@ func TestMemberCodeSignin(t *testing.T) {
 	if set.body["emailCodes"] != true || set.body["signup"] != "off" {
 		t.Fatalf("defaults: %s", set.raw)
 	}
+	if page := get(t, e.base+"/"); !strings.Contains(page, `"codes":true`) {
+		t.Fatalf("the signed-out page does not offer codes: %s", regexp.MustCompile(`"ways":\{[^}]*\}`).FindString(page))
+	}
 	must(t, admin.do("PUT", "/api/v1/admin/signin-settings", map[string]any{"emailCodes": false, "signup": "off", "signupDomains": []string{}}), 200)
+	// The page stops offering Get a code once the process's copy of the
+	// settings is renewed (internal/signinways keeps it 5 seconds).
+	for deadline := time.Now().Add(8 * time.Second); ; time.Sleep(250 * time.Millisecond) {
+		page := get(t, e.base+"/")
+		if strings.Contains(page, `"codes":false`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the signed-out page still offers codes: %s", regexp.MustCompile(`"ways":\{[^}]*\}`).FindString(page))
+		}
+	}
 	_, _ = e.app.KV.Do(ctx, e.app.KV.B().Del().Key("auth:guestcode-sent:"+itoa(eve.ID)).Build()).AsInt64()
 	before := mail.count()
 	must(t, e.client().do("POST", "/api/v1/auth/signin/guest-code", map[string]string{"address": "eve"}), 200)

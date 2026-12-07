@@ -50,9 +50,9 @@ address.
 If your account has an authenticator app or a passkey, Hearth still asks
 for it after the code.
 
-> Note: Your administrator can switch emailed codes off. No code arrives
-> then, and none arrives for an account without an email address. Sign in
-> with your password instead.
+> Note: Your administrator can switch emailed codes off. Get a code is
+> then not offered. No code arrives for an account without an email
+> address. Sign in with your password instead.
 
 ### Forgetting your password
 

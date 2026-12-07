@@ -26,6 +26,11 @@ type WaysBoot struct {
 	// Mail: mail is set up, so a code can be mailed and a forgotten
 	// password reset.
 	Mail bool `json:"mail"`
+	// Codes: members may ask for a mailed sign-in code (mail is set up
+	// and the admins left Emailed sign-in codes on), so the password
+	// page offers Get a code. Off, the button would only ever send
+	// nothing.
+	Codes bool `json:"codes"`
 	// Signup: anyone may create an account.
 	Signup bool `json:"signup"`
 	// Kerberos: the page offers Kerberos sign-in (kerberos.go);
@@ -44,7 +49,7 @@ func (s *Server) waysBoot(ctx context.Context) *WaysBoot {
 	}
 	if s.ways != nil && w.Mail {
 		if set, err := s.ways.Get(ctx); err == nil {
-			w.Signup = set.SignupOn()
+			w.Signup, w.Codes = set.SignupOn(), set.EmailCodes
 		} else {
 			s.log.ErrorContext(ctx, "sign-in settings not read", "err", err)
 		}

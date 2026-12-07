@@ -74,8 +74,8 @@ export function SignIn({ setBoot, design = theming().signinDesign, sso = current
 let seenWays: Ways | null = null
 function pageWays(): Ways {
   const w = currentBoot()?.ways
-  if (w) seenWays = { mail: w.mail, signup: w.signup, kerberos: !!w.kerberos, kerberosSilent: !!w.kerberosSilent }
-  return seenWays ?? { mail: false, signup: false }
+  if (w) seenWays = { mail: w.mail, codes: w.codes, signup: w.signup, kerberos: !!w.kerberos, kerberosSilent: !!w.kerberosSilent }
+  return seenWays ?? { mail: false, codes: false, signup: false }
 }
 
 // The words for a refused round trip through the provider

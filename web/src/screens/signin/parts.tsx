@@ -148,9 +148,10 @@ export type FrameProps = { title: string; children: ReactNode; aside?: ReactNode
 export type Frame = ComponentType<FrameProps>
 
 // What the page offers beside the password (Boot.ways): mail is set up,
-// so a code can be mailed and a forgotten password reset; anyone may
-// create an account.
-export type Ways = { mail: boolean; signup: boolean; kerberos?: boolean; kerberosSilent?: boolean }
+// so a forgotten password can be reset; members may get a mailed code
+// (codes: the admins left Emailed sign-in codes on); anyone may create
+// an account.
+export type Ways = { mail: boolean; codes: boolean; signup: boolean; kerberos?: boolean; kerberosSilent?: boolean }
 
 const passwordProps = { label: 'Password', name: 'password', autoComplete: 'current-password', required: true } as const
 
@@ -254,7 +255,7 @@ export function SignInForm({ flow, beside, Frame, sso, notice, ways, step, setSt
         <div className="sx-actions"><Btn kind="primary" type="submit" busy={flow.sending}>Sign in</Btn></div>
         {ways.mail && (
           <div className="sx-links">
-            <Btn kind="quiet" busy={code.busy} disabled={flow.sending} onClick={() => { flow.clearError(); code.ask() }}>Get a code</Btn>
+            {ways.codes && <Btn kind="quiet" busy={code.busy} disabled={flow.sending} onClick={() => { flow.clearError(); code.ask() }}>Get a code</Btn>}
             <Btn kind="quiet" disabled={flow.sending || code.busy} onClick={() => { flow.clearError(); onForgot() }}>Forgot password</Btn>
           </div>
         )}

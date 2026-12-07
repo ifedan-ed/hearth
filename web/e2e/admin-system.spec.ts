@@ -54,7 +54,9 @@ test('admin: the mail server and its test', async ({ page }, info) => {
   await page.goto('/admin/mail-server')
   await expect(page.getByRole('heading', { name: 'Mail server', level: 1 })).toBeVisible()
   const out = page.getByRole('region', { name: 'Outgoing mail' })
-  await expect(out.getByText('Deployment settings and secrets (SOPS)')).toBeVisible()
+  // Where the settings come from, in words true of any deployment.
+  await expect(out.getByText(/^Environment variables \(for example a \.env file\), read when Hearth starts/)).toBeVisible()
+  await expect(out.getByText(/SOPS/)).toHaveCount(0)
   // Read-only: no field or switch changes the settings.
   await expect(out.getByRole('textbox')).toHaveCount(0)
   await expect(out.getByRole('switch')).toHaveCount(0)

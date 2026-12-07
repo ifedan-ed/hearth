@@ -37,9 +37,11 @@ Restart Hearth after changing them.
 
 Administration > Mail server shows these settings as Hearth uses them,
 each with the setting it comes from, and whether a password is set (never
-the password). You cannot change them there: they are part of the
-deployment, so a change means editing the settings and restarting
-Hearth. To check them:
+the password). Set in says where they are read from: Hearth's
+environment variables, however your deployment sets them (a `.env` file,
+the compose file or a Kubernetes secret), and the password from the file
+`MAIL_SMTP_PASSWORD_FILE` names. You cannot change them there: a change
+means editing the settings and restarting Hearth. To check them:
 
 1. Open Administration > Mail server.
 2. In Send test mail to, keep your own address or type another.
@@ -112,10 +114,12 @@ cannot be switched on.
 From then on Hearth makes a mailbox for each new member (guests get
 none), at the first free address of the pattern, with a random password
 and the quota, and connects it as the person's own mailbox in Mail. This
-happens when an invitation is accepted and when someone signs in through
-your organisation's provider for the first time. With Bring in existing
-members and mailboxes on, it also happens at each check (see below) for
-everyone else, including the members you had before. Names without the
+happens when an invitation is accepted, when someone's own account from
+the sign-in page is ready (Creating accounts), and when someone signs in
+through your organisation's provider for the first time. Accounts you
+make yourself (New user, Add by email) get none at once. With Bring in
+existing members and mailboxes on, it also happens at each check (see
+below) for everyone else, including the members you had before. Names without the
 letters a to z (in Arabic script, for example) use the username instead.
 
 The line under the switch counts the active mailboxes and those kept

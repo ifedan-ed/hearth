@@ -71,6 +71,9 @@ To switch members' codes off or on:
 2. Under Accounts, set Emailed sign-in codes for members. The change is
    saved at once.
 
+Switched off, the password page no longer offers Get a code; Forgot
+password and Guest sign in stay.
+
 Default: on. A code is never sent to an account without an email
 address, a disabled account, or an account whose security policy allows
 only your identity provider. The sign-in page answers the same in every

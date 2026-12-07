@@ -25571,6 +25571,7 @@ export interface components {
             signupDomains: string[];
         };
         WaysBoot: {
+            codes: boolean;
             kerberos?: boolean;
             kerberosSilent?: boolean;
             mail: boolean;
