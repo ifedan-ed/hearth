@@ -168,11 +168,63 @@ type setResult struct {
 // arguments by call id. A method error is an error naming the method;
 // what a /set refused per object is left in its answer for the caller
 // (Batch makes it an error; Update reports it per object).
+//
+// The capability's name is read once and kept. When the server refuses it
+// (unknownCapability: the server was renamed under a running Hearth, as
+// Inbuxa became Hearth Mail on 2026-12-07 and Administration, Mailboxes
+// answered 502 until Hearth restarted), the session is read again and the
+// calls go once more under the name it offers now, the server's own
+// methods renamed with it.
 func (c *Client) roundTrip(ctx context.Context, calls []Invocation) (map[string]json.RawMessage, error) {
 	cp, err := c.capability(ctx)
 	if err != nil {
 		return nil, err
 	}
+	out, err := c.post(ctx, cp, calls)
+	if !errors.Is(err, errUnknownCapability) {
+		return out, err
+	}
+	c.mu.Lock()
+	if c.cap == cp {
+		c.cap = ""
+	}
+	c.mu.Unlock()
+	now, err := c.capability(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if now == cp {
+		return nil, fmt.Errorf("mailprov: the server refuses %s, which its session still offers", cp)
+	}
+	return c.post(ctx, now, renamed(calls, cp, now))
+}
+
+// errUnknownCapability: the server refused the request's admin capability
+// (unknownCapability), the whole request unread.
+var errUnknownCapability = errors.New("mailprov: the server does not know the admin capability")
+
+// ownPrefix is the prefix of the server's own methods under capability cp
+// ("urn:hearth-mail:jmap" gives "hearth-mail:").
+func ownPrefix(cp string) string {
+	return strings.TrimSuffix(strings.TrimPrefix(cp, "urn:"), ":jmap") + ":"
+}
+
+// renamed is calls with the server's own methods named after capability
+// now instead of was (ownMethod); registry methods (x:...) and standard
+// ones are left as they are.
+func renamed(calls []Invocation, was, now string) []Invocation {
+	out := make([]Invocation, len(calls))
+	for i, x := range calls {
+		if rest, ok := strings.CutPrefix(x.Method, ownPrefix(was)); ok {
+			x.Method = ownPrefix(now) + rest
+		}
+		out[i] = x
+	}
+	return out
+}
+
+// post sends the calls under capability cp; see roundTrip.
+func (c *Client) post(ctx context.Context, cp string, calls []Invocation) (map[string]json.RawMessage, error) {
 	list := make([]any, len(calls))
 	for i, x := range calls {
 		list[i] = []any{x.Method, x.Args, x.ID}
@@ -205,6 +257,13 @@ func (c *Client) roundTrip(ctx context.Context, calls []Invocation) (map[string]
 		return nil, fmt.Errorf("%w: %s HTTP %d", ErrUnavailable, names, res.StatusCode)
 	}
 	if res.StatusCode != http.StatusOK {
+		var problem struct {
+			Type string `json:"type"`
+		}
+		if res.StatusCode == http.StatusBadRequest && json.Unmarshal(raw, &problem) == nil &&
+			problem.Type == "urn:ietf:params:jmap:error:unknownCapability" {
+			return nil, fmt.Errorf("%w (%s)", errUnknownCapability, cp)
+		}
 		return nil, fmt.Errorf("mailprov: %s answered HTTP %d", names, res.StatusCode)
 	}
 	var r struct {
@@ -522,7 +581,7 @@ func (c *Client) account(ctx context.Context) (string, error) {
 func (c *Client) ownMethod(name string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return strings.TrimSuffix(strings.TrimPrefix(c.cap, "urn:"), ":jmap") + ":" + name
+	return ownPrefix(c.cap) + name
 }
 
 // Hold places a legal hold of the mail server's own on one account
