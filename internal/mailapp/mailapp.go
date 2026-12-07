@@ -114,6 +114,9 @@ type Service struct {
 	// arrived is told of new mail worth a notification (OnArrival: the
 	// Copilot's drafted replies); nil: nobody is.
 	arrived func(ctx context.Context, userID, account int64, mails []NewMail)
+	// sched records answers that arrive by mail (UseScheduling); nil:
+	// they are applied from the mail's card only.
+	sched Scheduling
 
 	mu    sync.Mutex
 	conns map[int64]*connEntry

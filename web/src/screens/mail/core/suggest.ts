@@ -1,12 +1,14 @@
 /**
- * Recipient suggestions: Hearth Contacts first, then people seen in mail
+ * Recipient suggestions: the server's (the directory, Hearth Contacts,
+ * Other contacts, in that order), then people seen in mail
  * already loaded on this page (so a frequent correspondent who is not a
  * contact still comes up). Pure ranking lives here for tests.
  */
 import type { EmailAddress } from './types'
 import { emails } from './state'
 
-export interface Suggestion { name: string, email: string, source: 'contacts' | 'recent' }
+/** The server's kind (person, group: the organisation; contact: in Contacts; other: Other contacts, written to before), or recent: mail on this page. */
+export interface Suggestion { name: string, email: string, source: 'person' | 'group' | 'contact' | 'other' | 'recent' }
 
 /** People in loaded mail matching the term, most recent first. */
 export function recentPeople(term: string, limit = 5): Suggestion[] {
@@ -26,7 +28,7 @@ export function recentPeople(term: string, limit = 5): Suggestion[] {
     .map(({ a }) => ({ name: a.name ?? '', email: a.email, source: 'recent' as const }))
 }
 
-/** Contacts first, then recent people not already listed, without already chosen addresses. */
+/** Contacts first (the server's order: the directory, Contacts, Other contacts), then recent people not already listed, without already chosen addresses. */
 export function mergeSuggestions(contacts: Suggestion[], recent: Suggestion[], chosen: string[], limit = 8): Suggestion[] {
   const skip = new Set(chosen.map((c) => c.toLowerCase()))
   const out: Suggestion[] = []

@@ -791,8 +791,16 @@ mailbox.
   appointments a message mentions, with Join for a video meeting link and
   "In your calendar" once the event is there; a deadline ("expires on",
   "due by") becomes a task or a reminder at that time.
-- Recipients come from Hearth Contacts; a sender's signature can fill in a
-  contact card after you check it.
+- Invitations you send go from your own Hearth Mail mailbox, in your
+  name (iMIP: Gmail, Outlook and Apple Mail show Accept and Decline), with
+  updates and cancellations; answers that come back are put on your event
+  by themselves. Invitations that reach your mailbox go into your calendar
+  unanswered (from people you know, always or never), updates and
+  cancellations follow; mail failing DMARC is never acted on.
+- Recipients come from the directory, Hearth Contacts and Other contacts
+  (the people you write to, kept from your Sent mail, managed in Contacts,
+  Other contacts); a sender's signature can fill in a contact card after
+  you check it.
 - Out of office, rules and blocked senders (Sieve) where the server offers
   them; one-click unsubscribe; print.
 - Search by words and by meaning, fused into one ranking; similar
@@ -807,7 +815,7 @@ Search, which takes it out of the index at once. A mailbox is found only
 by its owner.
 
 Planned, not built: native integration with Hearth Mail, the suite's
-mail server. Invitations go into Hearth Calendar as they arrive. Phones
+mail server. Phones
 get calendars and contacts from Hearth through Hearth Mail's ActiveSync.
 Recipients and the directory come from Hearth Contacts on every client,
 and mail joins Hearth's shared search

@@ -17,8 +17,11 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	netmail "net/mail"
 	"strings"
 	"time"
 
@@ -51,6 +54,17 @@ type Mailer interface {
 // (internal/notifications).
 type Notifier interface {
 	Notify(ctx context.Context, q *store.Queries, userID int64, kind, subject, link string) (func(), error)
+}
+
+// OwnMail sends mail from a person's own Hearth Mail mailbox
+// (internal/mailapp): invitations they organize and their answers go
+// out as them, DKIM-signed for their domain by the mail server, with a
+// copy in their Sent folder, instead of from Hearth's address.
+type OwnMail interface {
+	// SendOwn sends a complete message (raw) from the person's mailbox
+	// whose address is from. It fails when that mailbox is not connected
+	// and signed in; the scheduler retries and, in the end, tells them.
+	SendOwn(ctx context.Context, userID int64, from string, raw []byte) error
 }
 
 // Jobs is the scheduler (internal/jobs).
@@ -86,10 +100,13 @@ type Deps struct {
 
 // Service schedules, reminds, refreshes and publishes.
 type Service struct {
-	pool    *pgxpool.Pool
-	q       *store.Queries
-	pim     *pim.Service
-	mailer  Mailer
+	pool   *pgxpool.Pool
+	q      *store.Queries
+	pim    *pim.Service
+	mailer Mailer
+	// own sends from people's own mailboxes (UseOwnMail); nil: every
+	// calendar mail goes from Hearth's mailer.
+	own     OwnMail
 	notes   Notifier
 	jobs    Jobs
 	log     *slog.Logger
@@ -130,7 +147,7 @@ const (
 
 // Register gives the scheduler this package's kinds.
 func (s *Service) Register() {
-	s.jobs.Register(jobs.Kind{Name: kindMail, Handler: s.sendQueued, MaxAttempts: 8})
+	s.jobs.Register(jobs.Kind{Name: kindMail, Handler: s.sendQueued, MaxAttempts: 8, OnFail: s.mailFailed})
 	s.jobs.Register(jobs.Kind{Name: kindDecline, Handler: s.sendDecline})
 	s.jobs.Register(jobs.Kind{Name: kindAlarm, Handler: s.fire, Timeout: time.Minute})
 	// Due subscriptions are looked for every minute (a new one is fetched
@@ -146,15 +163,28 @@ func (s *Service) Register() {
 	}})
 }
 
+// UseOwnMail lets calendar mail go from people's own mailboxes. Set once
+// at start-up, before the first change is scheduled.
+func (s *Service) UseOwnMail(o OwnMail) { s.own = o }
+
 // queuedMail is a mail waiting in the scheduler (so a slow or failing
-// mail server never holds up saving an event, and is retried).
+// mail server never holds up saving an event, and is retried). With
+// From set it goes from that person's own mailbox (OwnMail), else from
+// Hearth's mailer.
 type queuedMail struct {
 	Message mail.Message `json:"message"`
+	// UserID, From and FromName: the person whose mailbox sends it, its
+	// address and their name (From only when it is theirs to send).
+	UserID   int64  `json:"userId,omitempty"`
+	From     string `json:"from,omitempty"`
+	FromName string `json:"fromName,omitempty"`
+	// Title is the event's, for telling them when it could not be sent.
+	Title string `json:"title,omitempty"`
 }
 
-func (s *Service) queueMail(ctx context.Context, m mail.Message) {
-	if _, err := s.jobs.Enqueue(ctx, kindMail, "", queuedMail{Message: m}, s.now()); err != nil {
-		s.log.WarnContext(ctx, "calendar mail not queued", "to", m.To, "err", err)
+func (s *Service) queueMail(ctx context.Context, q queuedMail) {
+	if _, err := s.jobs.Enqueue(ctx, kindMail, "", q, s.now()); err != nil {
+		s.log.WarnContext(ctx, "calendar mail not queued", "to", q.Message.To, "err", err)
 	}
 }
 
@@ -163,15 +193,52 @@ func (s *Service) sendQueued(ctx context.Context, payload json.RawMessage) error
 	if err := json.Unmarshal(payload, &q); err != nil {
 		return jobs.Permanent(err)
 	}
-	if !s.mailer.Enabled() {
+	if q.From != "" {
+		if s.own == nil {
+			return jobs.Permanent(errors.New("calendar mail: no mailbox to send from"))
+		}
+		to, err := netmail.ParseAddress(q.Message.To)
+		if err != nil {
+			return jobs.Permanent(err)
+		}
+		raw, err := mail.Compose(netmail.Address{Name: q.FromName, Address: q.From}, to, q.Message)
+		if err != nil {
+			return jobs.Permanent(err)
+		}
+		return s.own.SendOwn(ctx, q.UserID, q.From, raw)
+	}
+	if !s.mailOn() {
 		return jobs.Permanent(mail.ErrOff)
 	}
 	return s.mailer.Send(ctx, q.Message)
 }
 
-// mailOn says whether mail can go out (a nil interface or a nil *Mailer
-// inside it are both off).
+// mailFailed tells the person whose own mailbox could not send a
+// calendar mail, after the last try: a guest who was never invited must
+// not go unnoticed. (Hearth's mailer failing is the administrator's,
+// and logged by the scheduler as before.)
+func (s *Service) mailFailed(ctx context.Context, payload json.RawMessage, err error) {
+	var q queuedMail
+	if json.Unmarshal(payload, &q) != nil || q.From == "" || q.UserID == 0 {
+		return
+	}
+	s.log.WarnContext(ctx, "calendar mail not sent from the person's mailbox", "user", q.UserID, "err", err)
+	s.notify(ctx, q.UserID, fmt.Sprintf("Not sent from %s: \"%s\" to %s", q.From, q.Title, q.Message.To))
+}
+
+// mailOn says whether Hearth's own mailer can send (a nil interface or a
+// nil *Mailer inside it are both off).
 func (s *Service) mailOn() bool { return s.mailer != nil && s.mailer.Enabled() }
+
+// ownMailbox says whether a person's calendar mail goes from their own
+// mailbox: they have one (pim.User.Mailbox) and Hearth can send from
+// mailboxes. One rule, no second try from Hearth's address: a mail that
+// cannot leave their mailbox is retried there and then reported to them
+// (mailFailed), never sent from somewhere they did not choose.
+func (s *Service) ownMailbox(u pim.User) bool { return u.Mailbox != "" && s.own != nil }
+
+// canMail says whether calendar mail from this person can go at all.
+func (s *Service) canMail(u pim.User) bool { return s.ownMailbox(u) || s.mailOn() }
 
 // notify stores a calendar notification and announces it; failures are
 // logged.

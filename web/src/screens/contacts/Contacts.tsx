@@ -3,7 +3,9 @@
 // a time. The whole list is loaded once (a summary per card) and searched
 // in the browser, so typing filters at once; a change anywhere (this tab,
 // another, a phone syncing over CardDAV) reloads it through the event
-// stream.
+// stream. Other contacts (people written to who are in no address book,
+// kept by Mail) are listed beside the books, each with Add to contacts and
+// Delete, and the list can be switched off there.
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { api, ApiError } from '../../api/client'
 import { on } from '../../lib/events'
@@ -13,7 +15,7 @@ import { Icon } from '../../ui/icons'
 import { ask, Avatar, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { CollectionDialog, collections, Dot, ShareDialog, type Collection } from '../pim/collections'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
-import { capi, contactPath, exportURL, keyOf, matches, photoURL, type GroupCount, type ImportResult, type Ref, type Summary } from './capi'
+import { capi, contactPath, exportURL, keyOf, matches, photoURL, type GroupCount, type ImportResult, type Other, type Others, type Ref, type Summary } from './capi'
 import { Details } from './Details'
 import { Duplicates } from './Duplicates'
 import { Editor } from './Editor'
@@ -22,7 +24,7 @@ import { AppFrame, AppNavigation, NavCaption, NavItem, NavToggle } from '../../u
 import '../pim/pim.css'
 import './contacts.css'
 
-type Filter = { kind: 'all' } | { kind: 'group'; name: string } | { kind: 'book'; id: number }
+type Filter = { kind: 'all' } | { kind: 'group'; name: string } | { kind: 'book'; id: number } | { kind: 'other' }
 
 // The screen's routes: the list alone, a contact, its editor, a new
 // contact, the duplicates finder.
@@ -40,6 +42,8 @@ export default function Contacts({ path }: { path: string }) {
   const [list, setList] = useState<Summary[] | null>(null)
   const [groups, setGroups] = useState<GroupCount[]>([])
   const [books, setBooks] = useState<Collection[]>([])
+  // null: Mail could not say (no Other contacts entry).
+  const [others, setOthers] = useState<Others | null>(null)
   const [filter, setFilter] = useState<Filter>({ kind: 'all' })
   const [q, setQ] = useState('')
   const [error, setError] = useState<unknown>(null)
@@ -48,10 +52,11 @@ export default function Contacts({ path }: { path: string }) {
 
   const load = useCallback(async () => {
     try {
-      const [l, g, b] = await Promise.all([capi.list(), capi.groups(), collections('addressbook')])
+      const [l, g, b, o] = await Promise.all([capi.list(), capi.groups(), collections('addressbook'), capi.others().catch(() => null)])
       setList(l)
       setGroups(g)
       setBooks(b)
+      setOthers(o)
       setError(null)
     } catch (e) {
       setError(e)
@@ -92,6 +97,43 @@ export default function Contacts({ path }: { path: string }) {
     if (filter.kind === 'book' && c.book !== filter.id) return false
     return matches(c, q)
   }), [list, filter, q, visibleBooks])
+
+  const shownOthers = useMemo(() => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+    return (others?.contacts ?? []).filter((o) => words.every((w) => o.email.includes(w) || o.name.toLowerCase().includes(w)))
+  }, [others, q])
+  const dropOther = (o: Other) => setOthers((x) => x && { ...x, contacts: x.contacts.filter((c) => c.email !== o.email) })
+  // Add to contacts: a card in the default book; the server takes the
+  // address out of Other contacts.
+  const addOther = async (o: Other) => {
+    dropOther(o)
+    try {
+      await capi.addOther(o)
+      toast(`${o.name || o.email} added to contacts`)
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Could not add it')
+    }
+    void load()
+  }
+  const deleteOther = async (o: Other) => {
+    dropOther(o)
+    try {
+      await capi.deleteOther(o.email)
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Could not delete it')
+      void load()
+    }
+  }
+  // Off deletes every one, so it asks first.
+  const switchOthers = async () => {
+    if (!others) return
+    if (others.enabled && !(await ask('Turning this off deletes your Other contacts.', 'Turn off'))) return
+    try {
+      setOthers(await capi.setOthers(!others.enabled))
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Could not change it')
+    }
+  }
 
   const writableBooks = books.filter((b) => b.writable)
   const defaultBook = filter.kind === 'book' && writableBooks.some((b) => b.id === filter.id) ? filter.id : writableBooks[0]?.id
@@ -169,7 +211,7 @@ export default function Contacts({ path }: { path: string }) {
     : r.view === 'dupes' ? <Duplicates books={books} onChanged={load} />
     : null
 
-  const filterTitle = filter.kind === 'group' ? filter.name : filter.kind === 'book' ? (books.find((b) => b.id === filter.id)?.name ?? 'Contacts') : 'All contacts'
+  const filterTitle = filter.kind === 'group' ? filter.name : filter.kind === 'book' ? (books.find((b) => b.id === filter.id)?.name ?? 'Contacts') : filter.kind === 'other' ? 'Other contacts' : 'All contacts'
   return (
     <AppFrame className={`contacts${pane ? ' has-pane' : ''}`} navigation={
       <AppNavigation label="Address books and groups"
@@ -192,6 +234,7 @@ export default function Contacts({ path }: { path: string }) {
             dim={b.hidden} active={filter.kind === 'book' && filter.id === b.id} onClick={() => setFilter({ kind: 'book', id: b.id })} onContextMenu={(e) => bookMenu(e, b)}
             actions={<IconButton icon="more" label={`Actions for ${b.name}`} onClick={(e) => bookMenu(e, b)} />} />
         ))}
+        {others !== null && <NavItem name="Other contacts" icon="history" count={others.enabled ? others.contacts.length : ''} active={filter.kind === 'other'} onClick={() => setFilter({ kind: 'other' })} />}
       </AppNavigation>
     }>
       <div className="contacts-body">
@@ -205,7 +248,15 @@ export default function Contacts({ path }: { path: string }) {
           <span className="only-phone"><IconButton icon="plus" label="New contact" onClick={() => navigate('/contacts/new')} disabled={!defaultBook} /></span>
         </div>
         <ErrorText error={error} />
-        {list === null ? <Loading /> : shown.length === 0 ? (
+        {filter.kind === 'other' && others ? (<>
+          <div className="other-switch">
+            <span>Keep people you write to</span>
+            <button type="button" role="switch" className="switch" aria-checked={others.enabled} aria-label="Keep people you write to" onClick={() => void switchOthers()}><span /></button>
+          </div>
+          {!others.enabled ? <div className="clist-empty"><Empty icon="history" text="Other contacts are off" /></div>
+            : shownOthers.length === 0 ? <div className="clist-empty"><Empty icon="history" text={q ? 'No contact matches' : 'Nobody yet'} /></div>
+            : <OtherList items={shownOthers} onAdd={(o) => void addOther(o)} onDelete={(o) => void deleteOther(o)} />}
+        </>) : list === null ? <Loading /> : shown.length === 0 ? (
           <div className="clist-empty">
             <Empty icon="contacts" text={q ? 'No contact matches' : filter.kind === 'group' ? 'Nobody in this group' : 'No contacts yet'}>
               {!q && defaultBook && <Button icon="upload" onClick={() => setDialog({ kind: 'import' })}>Import a vCard file</Button>}
@@ -257,6 +308,31 @@ function ContactList({ items, selected }: { items: Summary[]; selected: string }
           </Link>
         )
       })}
+      <div style={{ height: win.padBottom }} />
+    </div>
+  )
+}
+
+// OtherList is the Other contacts: a name and address, how many sent
+// messages it was on, Add to contacts and Delete. Virtualised as the
+// contacts are: a person may have thousands.
+function OtherList({ items, onAdd, onDelete }: { items: Other[]; onAdd: (o: Other) => void; onDelete: (o: Other) => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const win = useScrollWindow(box, items.length, ROW)
+  return (
+    <div ref={box} className="clist" role="list" aria-label="Other contacts">
+      <div style={{ height: win.padTop }} />
+      {items.slice(win.start, win.end).map((o) => (
+        <div key={o.email} role="listitem" className="crow">
+          <Avatar name={o.name || o.email} size={40} />
+          <span className="crow-text">
+            <span className="crow-name">{o.name || o.email}</span>
+            <span className="crow-sub">{o.name ? `${o.email} · ` : ''}{o.uses === 1 ? '1 message' : `${o.uses} messages`}</span>
+          </span>
+          <IconButton icon="userPlus" label={`Add ${o.name || o.email} to contacts`} onClick={() => onAdd(o)} />
+          <IconButton icon="trash" label={`Delete ${o.name || o.email}`} onClick={() => onDelete(o)} />
+        </div>
+      ))}
       <div style={{ height: win.padBottom }} />
     </div>
   )

@@ -187,7 +187,8 @@ Press ? in Mail for the full list.
 ## Writing a message
 
 1. Select New message, or press c.
-2. Fill in To. Names and addresses are suggested from your contacts.
+2. Fill in To. Names and addresses are suggested from your
+   organisation, your contacts and your Other contacts, in that order.
    Select Cc Bcc to add those lines.
 3. Type a Subject and the message.
 4. Select Send, or press Ctrl+Enter.
@@ -293,6 +294,29 @@ the place, the people invited and any clash with your calendar.
 - When the organiser changes the meeting, the card says "Updated
   invitation" and offers Update calendar.
 - A cancelled meeting offers Remove from calendar.
+
+## Invitations in your calendar
+
+An invitation that reaches your Hearth Mail mailbox goes into your
+calendar by itself, as an event waiting for your answer. Nothing is
+sent until you answer, from the card in Mail, from the event in
+Calendar or from your phone.
+
+- Updates to the meeting change the event. Your answer stays, unless
+  the time changed.
+- A cancellation marks the event cancelled. It stays in your calendar
+  until you delete it.
+- Answers to meetings you organise are put on your event.
+
+To choose which invitations go in by themselves, open Mail settings
+and pick under Add invitations to my calendar:
+
+- From people I know (the default): your contacts, your Other contacts
+  and people in your organisation.
+- Always.
+- Never: invitations wait in Mail until you answer them.
+
+Mail that fails the sender's checks (DMARC) is never added.
 
 ## Adding dates from mail to your calendar
 

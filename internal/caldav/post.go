@@ -247,8 +247,8 @@ func propValue(c *ical.Component, n string) string {
 // isMe says whether a calendar user address is the asker's.
 func (h *Handler) isMe(req *request, addr string) bool {
 	a := strings.ToLower(strings.TrimSpace(addr))
-	if req.u.Email != "" && a == "mailto:"+strings.ToLower(req.u.Email) {
-		return true
+	if strings.HasPrefix(a, "mailto:") && h.pim.Addressed(req.ctx, req.u).Is(a) {
+		return true // their account's address or their own mailbox's
 	}
 	if p, ok := h.hrefPath(addr); ok && strings.EqualFold(strings.TrimSuffix(p, "/"), strings.TrimSuffix(principalHref(req.u.Username), "/")) {
 		return true

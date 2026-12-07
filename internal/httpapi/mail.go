@@ -303,6 +303,26 @@ type mailKnownOutput struct {
 	}
 }
 
+// mailInvitationsBody is which arriving invitations go into Calendar.
+type mailInvitationsBody struct {
+	Invitations string `json:"invitations" enum:"known,always,never"`
+}
+
+type mailInvitationsInput struct{ Body mailInvitationsBody }
+type mailInvitationsOutput struct{ Body mailInvitationsBody }
+
+type mailOtherDeleteInput struct {
+	Email string `path:"email" maxLength:"254"`
+}
+
+// mailOthersOutput is the person's Other contacts and their switch.
+type mailOthersOutput struct {
+	Body struct {
+		Enabled  bool                   `json:"enabled"`
+		Contacts []mailapp.OtherContact `json:"contacts"`
+	}
+}
+
 type mailSaveContactInput struct {
 	Body mailapp.ContactDetails
 }
@@ -742,7 +762,7 @@ func (s *Server) registerMail() {
 		})
 
 	register(s, reg(huma.Operation{OperationID: "mail-contacts", Method: http.MethodGet, Path: "/mail/contacts",
-		Summary: "Recipients from your contacts"}), Member,
+		Summary: "Recipients from the directory, your contacts and your Other contacts"}), Member,
 		func(ctx context.Context, in *mailContactsInput) (*mailContactsOutput, error) {
 			list, err := s.mail.SearchContacts(ctx, muser(principal(ctx)), in.Q, in.Limit)
 			out := &mailContactsOutput{}
@@ -757,6 +777,52 @@ func (s *Server) registerMail() {
 			out := &mailKnownOutput{}
 			out.Body.Known = known
 			return out, err
+		})
+
+	others := func(ctx context.Context, u mailapp.User) (*mailOthersOutput, error) {
+		on, list, err := s.mail.OtherContacts(ctx, u)
+		out := &mailOthersOutput{}
+		out.Body.Enabled, out.Body.Contacts = on, orEmpty(list)
+		return out, err
+	}
+	register(s, reg(huma.Operation{OperationID: "mail-other-contacts", Method: http.MethodGet, Path: "/mail/other-contacts",
+		Summary: "People you wrote to who are not in your contacts, and whether they are kept"}), Member,
+		func(ctx context.Context, _ *empty) (*mailOthersOutput, error) {
+			return others(ctx, muser(principal(ctx)))
+		})
+
+	register(s, reg(huma.Operation{OperationID: "mail-other-contacts-set", Method: http.MethodPut, Path: "/mail/other-contacts",
+		Summary: "Keep people you write to as Other contacts, or stop (they are deleted)"}), Member,
+		func(ctx context.Context, in *mailSemanticInput) (*mailOthersOutput, error) {
+			u := muser(principal(ctx))
+			if err := s.mail.SetOtherContacts(ctx, u, in.Body.Enabled); err != nil {
+				return nil, err
+			}
+			return others(ctx, u)
+		})
+
+	register(s, reg(huma.Operation{OperationID: "mail-other-contact-delete", Method: http.MethodDelete, Path: "/mail/other-contacts/{email}",
+		Summary: "Forget one of your Other contacts", DefaultStatus: 204}), Member,
+		func(ctx context.Context, in *mailOtherDeleteInput) (*empty, error) {
+			return &empty{}, s.mail.DeleteOtherContact(ctx, muser(principal(ctx)), in.Email)
+		})
+
+	register(s, reg(huma.Operation{OperationID: "mail-invitations", Method: http.MethodGet, Path: "/mail/prefs/invitations",
+		Summary: "Which invitations that arrive by mail go into your calendar"}), Member,
+		func(ctx context.Context, _ *empty) (*mailInvitationsOutput, error) {
+			p, err := s.mail.Prefs(ctx, muser(principal(ctx)))
+			out := &mailInvitationsOutput{}
+			out.Body.Invitations = p.Invitations
+			return out, err
+		})
+
+	register(s, reg(huma.Operation{OperationID: "mail-invitations-set", Method: http.MethodPut, Path: "/mail/prefs/invitations",
+		Summary: "Choose which invitations that arrive by mail go into your calendar"}), Member,
+		func(ctx context.Context, in *mailInvitationsInput) (*mailInvitationsOutput, error) {
+			if err := s.mail.SetInvitations(ctx, muser(principal(ctx)), in.Body.Invitations); err != nil {
+				return nil, err
+			}
+			return &mailInvitationsOutput{Body: in.Body}, nil
 		})
 
 	register(s, reg(huma.Operation{OperationID: "mail-contact-save", Method: http.MethodPut, Path: "/mail/contacts",

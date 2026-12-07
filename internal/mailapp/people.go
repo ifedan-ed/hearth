@@ -3,7 +3,6 @@ package mailapp
 import (
 	"context"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -19,18 +18,25 @@ import (
 // it, senders are looked up in it, and a sender's signature can fill a
 // card in it (after the person checked what was found).
 //
-// The web composer's suggestions (SearchContacts) and the reader's "in
-// your contacts" (KnownSenders) read the person's contacts only, from an
-// index kept 30 seconds (addressIndex). Hearth Mail's questions over the
-// channel (internal/mailchannel) have their own two below, SearchPeople
-// and KnownAddresses: they add the directory and ask the database for
-// the few cards that match, because a mail server asks about senders the
-// person never typed and nothing kept per person would be warm.
+// One ranking suggests recipients to everyone who asks: the web
+// composer (SearchContacts) and, through Hearth Mail (internal/
+// mailchannel), phones and Outlook (SearchPeople). Directory people and
+// the person's contacts come first, then their Other contacts (people
+// written to before, others.go). It asks the database for the few cards
+// and rows that match, so nothing kept per person has to be warm.
+//
+// The reader's "in your contacts" (KnownSenders) reads the person's
+// contacts only, from an index kept 30 seconds (addressIndex); the spam
+// filter's "known sender" (KnownAddresses) adds the directory and Other
+// contacts.
 
-// ContactHit is one address of one contact.
+// ContactHit is one suggested recipient as the web composer reads it.
+// Kind tells a member or contact from an Other contact, which the
+// composer does not mark as in Contacts.
 type ContactHit struct {
 	Name  string `json:"name"`
 	Email string `json:"email"`
+	Kind  string `json:"kind" enum:"person,group,contact,other"`
 }
 
 type contactRef struct {
@@ -100,49 +106,15 @@ func forgetContacts(userID int64) {
 	contactsMu.Unlock()
 }
 
-// SearchContacts suggests recipients: names or addresses starting with
-// the words typed rank first, then those merely containing them.
+// SearchContacts is SearchPeople for the web composer.
 func (s *Service) SearchContacts(ctx context.Context, u User, q string, limit int) ([]ContactHit, error) {
-	q = strings.ToLower(strings.TrimSpace(q))
-	out := []ContactHit{}
-	if q == "" {
-		return out, nil
-	}
-	refs, err := s.addressIndex(ctx, u)
+	hits, err := s.SearchPeople(ctx, u, q, limit)
 	if err != nil {
 		return nil, err
 	}
-	type scored struct {
-		h     ContactHit
-		score int
-	}
-	var hits []scored
-	seen := map[string]bool{}
-	for _, r := range refs {
-		e, n := strings.ToLower(r.email), strings.ToLower(r.name)
-		score := 0
-		switch {
-		case strings.HasPrefix(e, q), strings.HasPrefix(n, q):
-			score = 2
-		case strings.Contains(n, " "+q):
-			score = 2
-		case strings.Contains(e, q), strings.Contains(n, q):
-			score = 1
-		}
-		if score == 0 || seen[e] {
-			continue
-		}
-		seen[e] = true
-		hits = append(hits, scored{ContactHit{Name: r.name, Email: r.email}, score})
-	}
-	sort.SliceStable(hits, func(i, j int) bool {
-		if hits[i].score != hits[j].score {
-			return hits[i].score > hits[j].score
-		}
-		return strings.ToLower(hits[i].h.Name) < strings.ToLower(hits[j].h.Name)
-	})
-	for i := 0; i < len(hits) && i < limit; i++ {
-		out = append(out, hits[i].h)
+	out := make([]ContactHit, len(hits))
+	for i, h := range hits {
+		out[i] = ContactHit{Name: h.Name, Email: h.Email, Kind: h.Kind}
 	}
 	return out, nil
 }
@@ -166,8 +138,8 @@ func (s *Service) KnownSenders(ctx context.Context, u User, emails []string) (ma
 }
 
 // The kinds of a suggested recipient, as the channel's contract names
-// them. KindGroup (groups' mailboxes, step 2) and KindOther ("Other
-// contacts", step 8) join SearchPeople when they exist.
+// them. KindGroup comes with groups' mail addresses (none yet: a group
+// has no address of its own in Hearth).
 const (
 	KindPerson  = "person"
 	KindGroup   = "group"
@@ -188,14 +160,14 @@ type PersonHit struct {
 // maxSuggestions bounds one SearchPeople answer.
 const maxSuggestions = 100
 
-// SearchPeople suggests recipients to a mail program through Hearth
-// Mail (ActiveSync's ResolveRecipients and address list), at most
-// limit: strong matches first (a word of the name, the username or the
-// address starting with the words typed), members of the directory
-// before contacts among them, then the weak ones (the words inside a
-// name or address) in the same order. Guests see no directory. The
-// person's own addresses are never suggested to them. An address is
-// suggested once: a member who is also a contact is the member.
+// SearchPeople suggests recipients, at most limit: strong matches first
+// (a word of the name, the username or the address starting with the
+// words typed), members of the directory before contacts among them,
+// then the weak ones (the words inside a name or address) in the same
+// order, and last the person's Other contacts (strong matches first,
+// then the most written to). Guests see no directory. The person's own
+// addresses are never suggested to them. An address is suggested once:
+// a member who is also a contact is the member.
 func (s *Service) SearchPeople(ctx context.Context, u User, typed string, limit int) ([]PersonHit, error) {
 	// Names and usernames are matched lower-cased as Unicode does it
 	// ("Öz" finds Özil); addresses folded A to Z only (pim.FoldAddress).
@@ -256,7 +228,7 @@ func (s *Service) SearchPeople(ctx context.Context, u User, typed string, limit 
 		}
 	}
 	seen := own
-	for _, group := range [][]PersonHit{strongDir, strongCards, weakDir, weakCards} {
+	add := func(group []PersonHit) {
 		for _, h := range group {
 			e := pim.FoldAddress(h.Email)
 			if seen[e] || len(out) >= limit {
@@ -266,6 +238,19 @@ func (s *Service) SearchPeople(ctx context.Context, u User, typed string, limit 
 			out = append(out, h)
 		}
 	}
+	for _, group := range [][]PersonHit{strongDir, strongCards, weakDir, weakCards} {
+		add(group)
+	}
+	if len(out) >= limit {
+		return out, nil
+	}
+	// As many as could still be needed if each is also listed above (one
+	// that became a contact or a member after it was kept).
+	others, err := s.otherHits(ctx, u, q, limit)
+	if err != nil {
+		return nil, err
+	}
+	add(others)
 	return out, nil
 }
 
@@ -291,30 +276,25 @@ func cleanAddresses(emails []string) []string {
 
 // KnownAddresses is the addresses among these that the person knows,
 // folded and in the order asked: those in their contacts (their own
-// address books and those shared with them) and, unless the person is a
-// guest, members of the directory. Hearth Mail's spam filter asks it for
-// a sender it would file as Junk. "Other contacts" join here when they
-// exist (step 8).
+// address books and those shared with them), unless the person is a
+// guest members of the directory, and their Other contacts. Hearth
+// Mail's spam filter asks it for a sender it would file as Junk, and an
+// invitation that arrives is put in Calendar by it (arrivals.go).
 func (s *Service) KnownAddresses(ctx context.Context, u User, emails []string) ([]string, error) {
 	asked := cleanAddresses(emails)
-	known := map[string]bool{}
-	cards, err := s.pim.CardsWithAddresses(ctx, u.ID, asked)
+	if len(asked) == 0 {
+		return []string{}, nil
+	}
+	known, err := s.knownElsewhere(ctx, u, asked)
 	if err != nil {
 		return nil, err
 	}
-	for _, c := range cards {
-		known[pim.FoldAddress(c.Email)] = true
+	others, err := store.New(s.pool).OtherContactsWithAddresses(ctx, store.OtherContactsWithAddressesParams{UserID: u.ID, Emails: asked})
+	if err != nil {
+		return nil, err
 	}
-	if !u.Guest && len(asked) > 0 {
-		members, err := store.New(s.pool).DirectoryAddresses(ctx, asked)
-		if err != nil {
-			return nil, err
-		}
-		// Candidates by lower(); each counts only as itself folded A to
-		// Z, so a member's lookalike address never makes the plain one known.
-		for _, m := range members {
-			known[pim.FoldAddress(m)] = true
-		}
+	for _, e := range others {
+		known[e] = true
 	}
 	out := []string{}
 	for _, e := range asked {
@@ -365,8 +345,11 @@ func (s *Service) SaveContact(ctx context.Context, u User, d ContactDetails) (st
 			return "", err
 		}
 		fill(&c, d)
-		_, err = s.pim.UpdateContact(ctx, u.pim(), book, r.uri, c.ETag, c)
-		return "updated", err
+		if _, err = s.pim.UpdateContact(ctx, u.pim(), book, r.uri, c.ETag, c); err != nil {
+			return "", err
+		}
+		// A contact now: suggested from there, no longer as an Other one.
+		return "updated", s.forgetOther(ctx, u, d.Email)
 	}
 	book, err := s.defaultBook(ctx, u)
 	if err != nil {
@@ -381,8 +364,10 @@ func (s *Service) SaveContact(ctx context.Context, u User, d ContactDetails) (st
 		c.Name = pim.ContactName{Given: given, Family: family}
 	}
 	fill(&c, d)
-	_, err = s.pim.CreateContact(ctx, u.pim(), book, c)
-	return "created", err
+	if _, err = s.pim.CreateContact(ctx, u.pim(), book, c); err != nil {
+		return "", err
+	}
+	return "created", s.forgetOther(ctx, u, d.Email)
 }
 
 // fill adds what the card lacks.

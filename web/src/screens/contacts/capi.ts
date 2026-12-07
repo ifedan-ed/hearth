@@ -11,6 +11,10 @@ export type GroupCount = Schemas['GroupCount']
 export type DuplicateSet = Schemas['DuplicateSet']
 export type ImportResult = Schemas['ImportResult']
 export type Ref = { book: number; uri: string }
+// Other contacts: people written to who are in no address book, kept by
+// Mail (internal/mailapp others.go) while the person's switch is on.
+export type Other = { email: string; name: string; uses: number; lastUsed: string }
+export type Others = { enabled: boolean; contacts: Other[] }
 
 const enc = encodeURIComponent
 
@@ -32,6 +36,13 @@ export const capi = {
   duplicates: async () => (await api<{ sets: DuplicateSet[] | null }>('GET', '/contacts/duplicates')).sets ?? [],
   merge: (contacts: Ref[]) => api<Contact>('POST', '/contacts/merge', { contacts }),
   import: (book: number, file: Blob) => api<ImportResult>('POST', `/contacts/import?book=${book}`, undefined, { raw: file }),
+  others: () => api<Others>('GET', '/mail/other-contacts'),
+  // Off deletes them on the server; the answer is the list after.
+  setOthers: (enabled: boolean) => api<Others>('PUT', '/mail/other-contacts', { enabled }),
+  // A card in the default book; the server takes the address out of
+  // Other contacts.
+  addOther: (o: Other) => api<{ result: string }>('PUT', '/mail/contacts', { name: o.name, email: o.email }),
+  deleteOther: (email: string) => api<void>('DELETE', `/mail/other-contacts/${enc(email)}`),
 }
 
 export const photoURL = (r: Ref, etag: string, size: 64 | 128 | 256 = 64) => `/api/v1/contacts/${r.book}/${enc(r.uri)}/photo?size=${size}&v=${enc(etag)}`

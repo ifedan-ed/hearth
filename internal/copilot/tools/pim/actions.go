@@ -190,10 +190,10 @@ func setSpan(e *pimsvc.Event, start, end time.Time, allDay bool, z *time.Locatio
 func (m module) told(ctx context.Context, people []pimsvc.Attendee, me pimsvc.User, must bool) (string, error) {
 	var lines []string
 	for _, a := range people {
-		if strings.EqualFold(a.Email, me.Email) {
+		if me.Is(a.Email) {
 			continue
 		}
-		switch m.Sched.Reach(ctx, a.Email) {
+		switch m.Sched.Reach(ctx, me, a.Email) {
 		case sched.ReachHere:
 			lines = append(lines, who(a)+": in Hearth (their calendar and a notification)")
 		case sched.ReachMail:

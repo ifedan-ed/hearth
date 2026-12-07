@@ -6646,7 +6646,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Recipients from your contacts */
+        /** Recipients from the directory, your contacts and your Other contacts */
         get: operations["mail-contacts"];
         /** Save a sender to your contacts, or fill in their card */
         put: operations["mail-contact-save"];
@@ -6752,6 +6752,59 @@ export interface paths {
         /** Start signing in to a mailbox with its server's own page */
         get: operations["mail-oauth-start"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mail/other-contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** People you wrote to who are not in your contacts, and whether they are kept */
+        get: operations["mail-other-contacts"];
+        /** Keep people you write to as Other contacts, or stop (they are deleted) */
+        put: operations["mail-other-contacts-set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mail/other-contacts/{email}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget one of your Other contacts */
+        delete: operations["mail-other-contact-delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mail/prefs/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which invitations that arrive by mail go into your calendar */
+        get: operations["mail-invitations"];
+        /** Choose which invitations that arrive by mail go into your calendar */
+        put: operations["mail-invitations-set"];
         post?: never;
         delete?: never;
         options?: never;
@@ -16603,6 +16656,8 @@ export interface components {
         };
         ContactHit: {
             email: string;
+            /** @enum {string} */
+            kind: "person" | "group" | "contact" | "other";
             name: string;
         };
         ContactName: {
@@ -19514,6 +19569,10 @@ export interface components {
         MailHitsOutputBody: {
             results: components["schemas"]["Hit"][];
         };
+        MailInvitationsBody: {
+            /** @enum {string} */
+            invitations: "known" | "always" | "never";
+        };
         MailKeyOutputBody: {
             key: string;
         };
@@ -19555,6 +19614,10 @@ export interface components {
         };
         MailOrderInputBody: {
             ids: number[];
+        };
+        MailOthersOutputBody: {
+            contacts: components["schemas"]["OtherContact"][];
+            enabled: boolean;
         };
         MailOwnerInputBody: {
             /** Format: int64 */
@@ -20452,6 +20515,14 @@ export interface components {
             progress: components["schemas"]["Progress"];
             title: string;
             toc?: components["schemas"]["TOCEntry"][];
+        };
+        OtherContact: {
+            email: string;
+            /** Format: date-time */
+            lastUsed: string;
+            name: string;
+            /** Format: int32 */
+            uses: number;
         };
         OutlineLine: {
             kind: string;
@@ -25380,6 +25451,7 @@ export interface components {
             end: string;
             endDay?: string;
             etag: string;
+            iOrganize?: boolean;
             invited: boolean;
             location?: string;
             myPartStat?: string;
@@ -40857,6 +40929,159 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-other-contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailOthersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-other-contacts-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailSemanticInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailOthersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-other-contact-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                email: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailInvitationsBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "mail-invitations-set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailInvitationsBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailInvitationsBody"];
+                };
             };
             /** @description Error */
             default: {

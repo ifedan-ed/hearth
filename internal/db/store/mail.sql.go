@@ -508,7 +508,7 @@ func (q *Queries) MailOAuthClient(ctx context.Context, issuer string) (string, e
 }
 
 const mailPrefs = `-- name: MailPrefs :one
-SELECT user_id, view, semantic, updated_at, compose_font, compose_size FROM mail_prefs WHERE user_id = $1
+SELECT user_id, view, semantic, updated_at, compose_font, compose_size, other_contacts, invitations FROM mail_prefs WHERE user_id = $1
 `
 
 func (q *Queries) MailPrefs(ctx context.Context, userID int64) (MailPref, error) {
@@ -521,6 +521,8 @@ func (q *Queries) MailPrefs(ctx context.Context, userID int64) (MailPref, error)
 		&i.UpdatedAt,
 		&i.ComposeFont,
 		&i.ComposeSize,
+		&i.OtherContacts,
+		&i.Invitations,
 	)
 	return i, err
 }
@@ -882,6 +884,23 @@ func (q *Queries) SetMailHidden(ctx context.Context, arg SetMailHiddenParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setMailInvitations = `-- name: SetMailInvitations :exec
+INSERT INTO mail_prefs (user_id, invitations) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET invitations = EXCLUDED.invitations, updated_at = now()
+`
+
+type SetMailInvitationsParams struct {
+	UserID      int64
+	Invitations string
+}
+
+// Which invitations arriving by mail go into Hearth Calendar unanswered
+// ('known', 'always', 'never'; internal/mailapp arrivals.go).
+func (q *Queries) SetMailInvitations(ctx context.Context, arg SetMailInvitationsParams) error {
+	_, err := q.db.Exec(ctx, setMailInvitations, arg.UserID, arg.Invitations)
+	return err
 }
 
 const setMailNative = `-- name: SetMailNative :exec

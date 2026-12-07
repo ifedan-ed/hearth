@@ -163,9 +163,18 @@ To move an event to another calendar, open it and change Calendar.
 
 People with a Hearth account get the invitation in their calendar.
 Everyone else gets an email with the event attached and links to
-accept, answer maybe or decline. When you change the event, they get an
-update. When you remove someone or delete the event, they get a
-cancellation. Answers come back to you and show next to each attendee.
+accept, answer maybe or decline. Gmail, Outlook and Apple Mail show it
+with their own Accept and Decline buttons. When you change the event,
+they get an update. When you remove someone or delete the event, they
+get a cancellation. Answers come back to you and show next to each
+attendee.
+
+If you have a Hearth Mail mailbox, the invitations go from it, in your
+name, and a copy is in your Sent folder. Answers come back to that
+mailbox, and Hearth puts them on the event at once, whether or not you
+open the mail. Colleagues with a Hearth account get the email too.
+If your mailbox cannot send an invitation, you get a notification
+saying who did not get it.
 
 Rooms and other resources set up in your organisation answer by
 themselves: they accept when they are free and decline a clash.
@@ -178,7 +187,9 @@ you, with Accept, Maybe and Decline. For a repeating event, you can
 answer for one occurrence or for the whole series.
 
 Invitations that arrive by email can also be answered from the card in
-Mail ([Mail](mail.md#answering-invitations)).
+Mail ([Mail](mail.md#answering-invitations)). Those that reach your
+Hearth Mail mailbox from people you know are already in your calendar,
+waiting for your answer ([Mail](mail.md#invitations-in-your-calendar)).
 
 ## Booking pages and date polls
 

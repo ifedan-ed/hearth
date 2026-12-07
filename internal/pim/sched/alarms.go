@@ -279,7 +279,7 @@ func (s *Service) remind(ctx context.Context, owner pim.User, coll pim.Collectio
 		m, err := mail.EventMessage(owner.Email, mail.Event{Kind: "reminder", Title: title, When: when, Location: text(c, ical.PropLocation),
 			Description: text(c, ical.PropDescription), Link: s.origin + link})
 		if err == nil {
-			s.queueMail(ctx, m)
+			s.queueMail(ctx, queuedMail{Message: m})
 		}
 	default:
 		// The suite's one notification stream: the bell, the tab's live

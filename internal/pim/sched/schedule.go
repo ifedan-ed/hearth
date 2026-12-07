@@ -78,7 +78,7 @@ func (s *Service) BeforeStore(ctx context.Context, actor pim.User, coll pim.Coll
 		return data, nil
 	}
 	owner, err := s.pim.UserByID(ctx, coll.OwnerID)
-	if err != nil || owner.Email == "" {
+	if err != nil || owner.OrganizerAddress() == "" {
 		return data, nil // nobody to schedule as: stored as it is
 	}
 	cal, err := pim.ParseICS(data)
@@ -89,10 +89,11 @@ func (s *Service) BeforeStore(ctx context.Context, actor pim.User, coll pim.Coll
 		if len(everyAttendee(cal)) == 0 {
 			return data, nil
 		}
-		// Attendees and no organizer: the owner organizes (RFC 5545 needs one).
+		// Attendees and no organizer: the owner organizes (RFC 5545 needs
+		// one), as their own mailbox when they have one.
 		for _, c := range items(cal) {
 			o := ical.NewProp(ical.PropOrganizer)
-			o.Value = "mailto:" + owner.Email
+			o.Value = "mailto:" + owner.OrganizerAddress()
 			if owner.DisplayName != "" {
 				o.Params.Set(ical.ParamCommonName, owner.DisplayName)
 			}
@@ -134,7 +135,7 @@ func (s *Service) BeforeStore(ctx context.Context, actor pim.User, coll pim.Coll
 				if a == me || !serverSchedules(p) {
 					continue
 				}
-				p.Params.Set("SCHEDULE-STATUS", s.deliveryStatus(ctx, a))
+				p.Params.Set("SCHEDULE-STATUS", s.deliveryStatus(ctx, owner, a))
 			}
 		}
 		return pim.EncodeICS(cal)
@@ -153,14 +154,15 @@ func (s *Service) BeforeStore(ctx context.Context, actor pim.User, coll pim.Coll
 	return data, nil
 }
 
-// deliveryStatus is the SCHEDULE-STATUS an attendee will get (RFC 6638
-// 3.2.9): 1.2 delivered here, 1.1 sent by mail, 5.1 not deliverable.
-func (s *Service) deliveryStatus(ctx context.Context, who string) string {
+// deliveryStatus is the SCHEDULE-STATUS an attendee of from's event
+// will get (RFC 6638 3.2.9): 1.2 delivered here, 1.1 sent by mail (from
+// their own mailbox or Hearth's mailer, canMail), 5.1 not deliverable.
+func (s *Service) deliveryStatus(ctx context.Context, from pim.User, who string) string {
 	if strings.Contains(who, "@") {
 		if _, ok, err := s.pim.LocalUser(ctx, who); err == nil && ok {
 			return "1.2"
 		}
-		if s.mailOn() {
+		if s.canMail(from) {
 			return "1.1"
 		}
 	}
@@ -182,11 +184,11 @@ const (
 )
 
 // Reach says how scheduling would tell who (an address) of an event
-// saved now, so a confirmation can say exactly that before anything is
-// sent (the Copilot's invitation card). It is the same check
+// owner saves now, so a confirmation can say exactly that before anything
+// is sent (the Copilot's invitation card). It is the same check
 // deliveryStatus makes for SCHEDULE-STATUS.
-func (s *Service) Reach(ctx context.Context, who string) string {
-	switch s.deliveryStatus(ctx, who) {
+func (s *Service) Reach(ctx context.Context, owner pim.User, who string) string {
+	switch s.deliveryStatus(ctx, s.pim.Addressed(ctx, owner), who) {
 	case "1.2":
 		return ReachHere
 	case "1.1":
@@ -229,7 +231,7 @@ func attendeeMayStore(old, cur *ical.Calendar, me string) bool {
 // attendee's copy tells the organizer.
 func (s *Service) schedule(ctx context.Context, c pim.Change) error {
 	owner, err := s.pim.UserByID(ctx, c.Collection.OwnerID)
-	if err != nil || owner.Email == "" {
+	if err != nil || owner.OrganizerAddress() == "" {
 		return err
 	}
 	var oldCal, newCal *ical.Calendar
@@ -553,7 +555,13 @@ func firstAnswer(a map[string]string) string {
 }
 
 // send delivers one iTIP message to one attendee: here when they have an
-// account, else by mail.
+// account, else by mail. Someone here gets the mail too when the
+// organizer sends from their own mailbox: it is then a real invitation
+// from a person, which shows in their Inbox with the answer buttons of
+// any mail program (as Google Calendar mails its own guests), and the
+// copy here is already in their calendar (mail arriving for it changes
+// nothing, internal/mailapp arrivals.go). Hearth's own mailer never
+// mails people here: they have the notification.
 func (s *Service) send(ctx context.Context, from pim.User, to, method string, msg, full *ical.Calendar) error {
 	if len(items(msg)) == 0 {
 		return nil
@@ -562,7 +570,12 @@ func (s *Service) send(ctx context.Context, from pim.User, to, method string, ms
 		if u, ok, err := s.pim.LocalUser(ctx, to); err != nil {
 			return err
 		} else if ok {
-			return s.deliverLocal(ctx, from, u, method, msg, full)
+			if err := s.deliverLocal(ctx, from, u, method, msg, full); err != nil {
+				return err
+			}
+			if !s.ownMailbox(from) {
+				return nil
+			}
 		}
 		s.mailInvitation(ctx, from, to, method, msg, full)
 	}
@@ -803,9 +816,9 @@ func answerWords(a string) string {
 }
 
 // mailInvitation sends a REQUEST or CANCEL by mail, with answer links on
-// a request.
+// a request (for mail programs that cannot answer an iMIP message).
 func (s *Service) mailInvitation(ctx context.Context, from pim.User, to, method string, msg, full *ical.Calendar) {
-	if !s.mailOn() {
+	if !s.canMail(from) {
 		return
 	}
 	data, err := pim.EncodeICS(msg)
@@ -822,17 +835,12 @@ func (s *Service) mailInvitation(ctx context.Context, from pim.User, to, method 
 		}
 		e.Accept, e.Tentative, e.Decline = s.answerLinks(from.ID, uidOf(msg), to)
 	}
-	m, err := mail.EventMessage(to, e)
-	if err != nil {
-		s.log.WarnContext(ctx, "invitation mail not written", "err", err)
-		return
-	}
-	s.queueMail(ctx, m)
+	s.queueEventMail(ctx, from, to, e)
 }
 
 // mailReply sends an attendee's REPLY to an organizer elsewhere.
 func (s *Service) mailReply(ctx context.Context, from pim.User, org string, msg *ical.Calendar, answer string) {
-	if !s.mailOn() {
+	if !s.canMail(from) {
 		return
 	}
 	data, err := pim.EncodeICS(msg)
@@ -841,11 +849,29 @@ func (s *Service) mailReply(ctx context.Context, from pim.User, org string, msg 
 	}
 	e := mail.Event{Kind: "reply", From: nameOf(from), FromEmail: from.Email, Title: titleOf(msg), Answer: answerWords(answer), Calendar: data, Method: MethodReply}
 	fillWhen(&e, msg, from.Zone)
-	m, err := mail.EventMessage(org, e)
+	s.queueEventMail(ctx, from, org, e)
+}
+
+// queueEventMail writes a calendar mail and queues it: from the person's
+// own mailbox when they have one (ownMailbox), with their name and
+// address in From and no Reply-To, else from Hearth's mailer with
+// Reply-To them, as before mailboxes.
+func (s *Service) queueEventMail(ctx context.Context, from pim.User, to string, e mail.Event) {
+	own := s.ownMailbox(from)
+	if own {
+		// The mail is the person's own: answers go to From.
+		e.FromEmail = ""
+	}
+	m, err := mail.EventMessage(to, e)
 	if err != nil {
+		s.log.WarnContext(ctx, "calendar mail not written", "err", err)
 		return
 	}
-	s.queueMail(ctx, m)
+	q := queuedMail{Message: m}
+	if own {
+		q.UserID, q.From, q.FromName, q.Title = from.ID, from.Mailbox, nameOf(from), e.Title
+	}
+	s.queueMail(ctx, q)
 }
 
 // fillWhen puts the time, place and description in words on a mail. The

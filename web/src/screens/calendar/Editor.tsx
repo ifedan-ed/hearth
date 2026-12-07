@@ -143,7 +143,7 @@ export default function Editor({ editing, tz, me, collections, askScope, close }
   const opened = useRef('')
   const occ = editing.kind === 'open' ? editing.occ : null
   const cal = occ ? byId.get(occ.calendarId) : undefined
-  const invitedHere = !!occ?.organizer && !!me && occ.organizer.toLowerCase() !== me.toLowerCase() && !!occ.myPartStat
+  const invitedHere = !!occ?.organizer && !!me && occ.organizer.toLowerCase() !== me.toLowerCase() && !occ.iOrganize && !!occ.myPartStat
   const readOnly = !!occ && (!cal?.writable || !!occ.private || invitedHere)
 
   useEffect(() => {

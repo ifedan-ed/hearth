@@ -98,6 +98,12 @@ ON CONFLICT (user_id) DO UPDATE SET view = EXCLUDED.view, updated_at = now();
 INSERT INTO mail_prefs (user_id, semantic) VALUES ($1, $2)
 ON CONFLICT (user_id) DO UPDATE SET semantic = EXCLUDED.semantic, updated_at = now();
 
+-- Which invitations arriving by mail go into Hearth Calendar unanswered
+-- ('known', 'always', 'never'; internal/mailapp arrivals.go).
+-- name: SetMailInvitations :exec
+INSERT INTO mail_prefs (user_id, invitations) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET invitations = EXCLUDED.invitations, updated_at = now();
+
 -- Accounts whose mail is indexed, for the indexer: everyone's unless the
 -- person switched mail search off (no row is the default, on).
 -- name: SemanticMailAccounts :many

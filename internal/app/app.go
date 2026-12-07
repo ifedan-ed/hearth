@@ -687,6 +687,11 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.cleanup = append(a.cleanup, a.Mail.Close)
 	a.Mail.RegisterJobs()
 	a.Mail.UseIMAP()
+	// Calendar mail goes from people's own mailboxes when they have one,
+	// and answers that reach a mailbox are recorded on the event
+	// (docs/decisions.md, "One sender of invitations").
+	a.Sched.UseOwnMail(a.Mail)
+	a.Mail.UseScheduling(a.Sched)
 	// The mail policy's answers follow the policy version (O3's).
 	a.Mail.SetPolicyVersion(a.Auth.Sessions().CachedPolicyVersion)
 	// Each new member's Hearth Mail mailbox (internal/mailprov), when

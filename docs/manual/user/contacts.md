@@ -7,7 +7,7 @@ them ([Phone apps](phone-apps.md)).
 ![Contacts with the address books, the list and a contact card.](../images/contacts.png)
 
 The navigation lists All contacts, your Address books, the Groups used
-in them, and Find duplicates.
+in them, Other contacts and Find duplicates.
 
 ## Creating an address book
 
@@ -96,6 +96,22 @@ Android and Nokia phones work as well as current ones.
 
 Select Download in an address book's Actions. The file holds every
 contact in the address book.
+
+## Other contacts
+
+Other contacts are the people you send mail to who are not in your
+contacts. Hearth adds them by itself, from the mail in your Sent
+folder, whichever app you sent it from. Mail suggests them as
+recipients after your organisation and your contacts.
+
+- Select Add to contacts on one to make it a contact.
+- Select Delete to remove one. If you write to them again, they come
+  back.
+- To stop keeping them, turn off Keep people you write to at the top
+  of the list.
+
+> Warning: Turning off Keep people you write to deletes all your Other
+> contacts.
 
 ## Merging duplicate contacts
 

@@ -479,7 +479,12 @@ func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) erro
 		calls = append(calls,
 			jmap.Call("Email/changes", map[string]any{"sinceState": st.emailState, "maxChanges": 500}, "c"),
 			jmap.Call("Email/get", map[string]any{"#ids": jmap.Ref{ResultOf: "c", Name: "Email/changes", Path: "/created"},
-				"properties": []string{"id", "threadId", "mailboxIds", "keywords", "from", "subject", "preview"}}, "n"))
+				"properties": []string{"id", "threadId", "mailboxIds", "keywords", "from", "to", "cc", "bcc", "receivedAt", "subject", "preview"}}, "n"),
+			// Mail moved into Sent since (Hearth's composer writes a draft
+			// and moves it there when sent): its recipients, for Other
+			// contacts (arrivals.go). Addresses only, never a body.
+			jmap.Call("Email/get", map[string]any{"#ids": jmap.Ref{ResultOf: "c", Name: "Email/changes", Path: "/updated"},
+				"properties": []string{"id", "mailboxIds", "to", "cc", "bcc", "receivedAt"}}, "u"))
 	} else {
 		calls = append(calls, jmap.Call("Email/get", map[string]any{"ids": []string{}}, "s"))
 	}
@@ -513,7 +518,7 @@ func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) erro
 		}
 	}
 
-	var created []jmap.Email
+	var created, updated []jmap.Email
 	if st.emailState == "" {
 		var g struct {
 			State string `json:"state"`
@@ -530,9 +535,13 @@ func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) erro
 			return err
 		default:
 			st.emailState = ch.NewState
-			var n struct{ List []jmap.Email }
+			var n, u struct{ List []jmap.Email }
 			_ = r.Get("n", &n)
 			created = n.List
+			// A server that cannot answer this leaves Other contacts to
+			// the mail created in Sent; nothing else depends on it.
+			_ = r.Get("u", &u)
+			updated = u.List
 			if len(ch.Created)+len(ch.Updated)+len(ch.Destroyed) > 0 && s.index != nil {
 				if err := s.index.Changed(ctx, a.ID); err != nil {
 					s.log.DebugContext(ctx, "mail: indexer not nudged", "account", a.ID, "err", err)
@@ -556,6 +565,7 @@ func (s *Service) check(ctx context.Context, a MailAccount, st *watchState) erro
 		pub(EventUnread, unreadEvent{Account: a.ID, Unread: unread, Total: total})
 	}
 	st.primed = true
+	s.noteArrivals(ctx, a, roles, created, updated, st.own)
 	if fresh := notifiable(created, roles, st.own); len(fresh) > 0 {
 		if s.arrived != nil {
 			s.arrived(ctx, a.userID, a.ID, fresh)

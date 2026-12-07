@@ -1962,6 +1962,41 @@ func (q *Queries) UserByEmail(ctx context.Context, lower string) (UserByEmailRow
 	return i, err
 }
 
+const usersByNativeMailbox = `-- name: UsersByNativeMailbox :many
+SELECT u.id, m.username::text AS stored FROM mail_accounts m JOIN users u ON u.id = m.user_id
+WHERE m.native AND lower(m.username) = lower($1::text) AND u.kind = 'user' AND u.disabled_at IS NULL
+`
+
+type UsersByNativeMailboxRow struct {
+	ID     int64
+	Stored string
+}
+
+// The people whose own (native) Hearth Mail mailbox has this address,
+// for scheduling: an invitation to it is theirs, and their events'
+// organizer is it (pim.User.Mailbox). More than one row is a mistake in
+// the setup, and then the address is nobody's (as for the mail channel).
+// The index mail_accounts_native_address finds it.
+func (q *Queries) UsersByNativeMailbox(ctx context.Context, address string) ([]UsersByNativeMailboxRow, error) {
+	rows, err := q.db.Query(ctx, usersByNativeMailbox, address)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UsersByNativeMailboxRow{}
+	for rows.Next() {
+		var i UsersByNativeMailboxRow
+		if err := rows.Scan(&i.ID, &i.Stored); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const usersWithAccess = `-- name: UsersWithAccess :many
 SELECT c.owner_id AS user_id FROM pim_collections c WHERE c.id = $1
 UNION

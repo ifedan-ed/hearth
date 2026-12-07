@@ -109,8 +109,11 @@ type View struct {
 	Invited    bool   `json:"invited"`
 	Organizer  string `json:"organizer,omitempty"`
 	MyPartStat string `json:"myPartStat,omitempty"`
-	Busy       bool   `json:"busy"`
-	Private    bool   `json:"private,omitempty"`
+	// IOrganize: the organizer is the person, by their account's address
+	// or their own mailbox's (the screen cannot tell the second).
+	IOrganize bool `json:"iOrganize,omitempty"`
+	Busy      bool `json:"busy"`
+	Private   bool `json:"private,omitempty"`
 }
 
 // Edit scopes for a recurring series.
@@ -590,14 +593,16 @@ func applyAttendees(c *ical.Component, e Event, me User) {
 	c.Props.Del(ical.PropAttendee)
 	if len(e.Attendees) == 0 {
 		// No one invited: no organizer either (a plain event again).
-		if p := c.Props.Get(ical.PropOrganizer); p != nil && strings.EqualFold(mailOf(p.Value), me.Email) {
+		if p := c.Props.Get(ical.PropOrganizer); p != nil && me.Is(mailOf(p.Value)) {
 			c.Props.Del(ical.PropOrganizer)
 		}
 		return
 	}
-	if c.Props.Get(ical.PropOrganizer) == nil && me.Email != "" {
+	// The organizer's address is their own mailbox's when they have one
+	// (User.OrganizerAddress): guests' answers by mail come back to it.
+	if c.Props.Get(ical.PropOrganizer) == nil && me.OrganizerAddress() != "" {
 		o := ical.NewProp(ical.PropOrganizer)
-		o.Value = "mailto:" + me.Email
+		o.Value = "mailto:" + me.OrganizerAddress()
 		if me.DisplayName != "" {
 			o.Params.Set(ical.ParamCommonName, me.DisplayName)
 		}

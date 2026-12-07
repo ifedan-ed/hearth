@@ -341,17 +341,25 @@ type Prefs struct {
 	// ComposeFonts, ComposeSizes).
 	ComposeFont string `json:"composeFont"`
 	ComposeSize int16  `json:"composeSize"`
+	// OtherContacts: people written to are kept as Other contacts
+	// (others.go).
+	OtherContacts bool `json:"otherContacts"`
+	// Invitations: which invitations arriving by mail are put in Hearth
+	// Calendar unanswered (arrivals.go): known, always or never.
+	Invitations string `json:"invitations" enum:"known,always,never"`
 }
 
 // Prefs reads them (defaults when never set).
 func (s *Service) Prefs(ctx context.Context, u User) (Prefs, error) {
 	p, err := store.New(s.pool).MailPrefs(ctx, u.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		// The table's defaults (migrations 70 and 84), for a person who
-		// never set any: mail is searched unless they switch it off.
-		return Prefs{Semantic: true, ComposeFont: "sans", ComposeSize: 11}, nil
+		// The table's defaults (migrations 70, 84 and 208), for a person
+		// who never set any: mail is searched, Other contacts kept, and
+		// invitations from people they know put in Calendar.
+		return Prefs{Semantic: true, ComposeFont: "sans", ComposeSize: 11, OtherContacts: true, Invitations: InvitationsKnown}, nil
 	}
-	return Prefs{View: p.View, Semantic: p.Semantic, ComposeFont: p.ComposeFont, ComposeSize: p.ComposeSize}, err
+	return Prefs{View: p.View, Semantic: p.Semantic, ComposeFont: p.ComposeFont, ComposeSize: p.ComposeSize,
+		OtherContacts: p.OtherContacts, Invitations: p.Invitations}, err
 }
 
 // SetView remembers the view to open first ("all", an account id, or "").

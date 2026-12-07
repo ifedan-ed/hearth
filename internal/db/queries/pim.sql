@@ -234,6 +234,15 @@ SELECT * FROM pim_alarms WHERE object_id = $1;
 -- A local person by their address, for scheduling (organizer, attendee).
 SELECT id, username, display_name, email FROM users WHERE lower(email) = lower($1) AND disabled_at IS NULL LIMIT 1;
 
+-- name: UsersByNativeMailbox :many
+-- The people whose own (native) Hearth Mail mailbox has this address,
+-- for scheduling: an invitation to it is theirs, and their events'
+-- organizer is it (pim.User.Mailbox). More than one row is a mistake in
+-- the setup, and then the address is nobody's (as for the mail channel).
+-- The index mail_accounts_native_address finds it.
+SELECT u.id, m.username::text AS stored FROM mail_accounts m JOIN users u ON u.id = m.user_id
+WHERE m.native AND lower(m.username) = lower(@address::text) AND u.kind = 'user' AND u.disabled_at IS NULL;
+
 -- name: SetUserTimezone :exec
 UPDATE users SET timezone = $2 WHERE id = $1;
 

@@ -1105,6 +1105,14 @@ type MailOauthClient struct {
 	CreatedAt time.Time
 }
 
+type MailOtherContact struct {
+	UserID   int64
+	Email    string
+	Name     string
+	Uses     int32
+	LastUsed time.Time
+}
+
 type MailPasswordImport struct {
 	UserID    int64
 	Address   string
@@ -1114,12 +1122,14 @@ type MailPasswordImport struct {
 }
 
 type MailPref struct {
-	UserID      int64
-	View        string
-	Semantic    bool
-	UpdatedAt   time.Time
-	ComposeFont string
-	ComposeSize int16
+	UserID        int64
+	View          string
+	Semantic      bool
+	UpdatedAt     time.Time
+	ComposeFont   string
+	ComposeSize   int16
+	OtherContacts bool
+	Invitations   string
 }
 
 type MailProvisioned struct {

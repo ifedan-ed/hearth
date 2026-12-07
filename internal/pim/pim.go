@@ -21,6 +21,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -84,12 +85,40 @@ func AsInvalid(err error) (*Invalid, bool) {
 type User struct {
 	ID       int64
 	Username string
-	// Email is their address (scheduling knows them by it).
-	Email       string
+	// Email is their account's address (scheduling knows them by it).
+	Email string
+	// Mailbox is the address of their own Hearth Mail mailbox, when they
+	// have one (mail_accounts.native), else empty. Scheduling knows them
+	// by it too: invitations they organize carry it as ORGANIZER, so
+	// answers by mail come back to the mailbox Hearth follows, and an
+	// invitation sent to it is theirs. Filled by UserByID, LocalUser and
+	// Addressed; a User built elsewhere has it empty until Addressed.
+	Mailbox     string
 	DisplayName string
 	Guest       bool
 	// Zone is their time zone, for floating times; nil is UTC.
 	Zone *time.Location
+}
+
+// Is says whether an address (mailto: or bare, any case) is the
+// person's: their account's or their own mailbox's.
+func (u User) Is(address string) bool {
+	a := strings.TrimPrefix(FoldAddress(address), "mailto:")
+	if a == "" {
+		return false
+	}
+	return (u.Email != "" && a == FoldAddress(u.Email)) || (u.Mailbox != "" && a == FoldAddress(u.Mailbox))
+}
+
+// OrganizerAddress is the address the person organizes events as: their
+// own mailbox's when they have one (answers by mail then reach a mailbox
+// Hearth follows, and the invitations go out from it), else their
+// account's.
+func (u User) OrganizerAddress() string {
+	if u.Mailbox != "" {
+		return u.Mailbox
+	}
+	return u.Email
 }
 
 // Collection is a calendar, address book or subscription as one user sees

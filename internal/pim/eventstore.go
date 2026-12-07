@@ -29,6 +29,8 @@ func (s *Service) Views(ctx context.Context, u User, colls []Collection, from, t
 	if !to.After(from) || to.Sub(from) > maxViewRange {
 		return nil, fault.Invalid("range", "Ask for at most a year at a time")
 	}
+	// Their own answer may be under their mailbox's address.
+	u = s.Addressed(ctx, u)
 	out := []View{}
 	for _, c := range colls {
 		if c.Kind == KindAddressBook || !c.Has(CompEvent) {
@@ -77,10 +79,11 @@ func viewOf(c Collection, o Object, oc Occurrence, me User) View {
 	}
 	if org := comp.Props.Get(ical.PropOrganizer); org != nil {
 		v.Organizer = mailOf(org.Value)
+		v.IOrganize = me.Is(v.Organizer)
 	}
 	for _, a := range comp.Props[ical.PropAttendee] {
 		v.Invited = true
-		if me.Email != "" && strings.EqualFold(mailOf(a.Value), me.Email) {
+		if me.Is(mailOf(a.Value)) {
 			v.MyPartStat = strings.ToUpper(a.Params.Get(ical.ParamParticipationStatus))
 			if v.MyPartStat == "" {
 				v.MyPartStat = "NEEDS-ACTION"
@@ -119,6 +122,8 @@ func (s *Service) CreateEvent(ctx context.Context, u User, coll Collection, e Ev
 	if !coll.Has(CompEvent) {
 		return Event{}, ErrWrongKind
 	}
+	// An event with guests is organized as their mailbox (applyAttendees).
+	u = s.Addressed(ctx, u)
 	cal := ical.NewCalendar()
 	setRaw(cal.Component, ical.PropProductID, "-//Hearth//Calendar//EN")
 	setRaw(cal.Component, ical.PropVersion, "2.0")
@@ -193,6 +198,7 @@ func (s *Service) store(ctx context.Context, u User, coll Collection, uri, etag 
 // what changes: the whole series, one occurrence (rid), or that one and
 // the following ones (a new series from there).
 func (s *Service) UpdateEvent(ctx context.Context, u User, coll Collection, uri, etag, scope, rid string, e Event) (Event, error) {
+	u = s.Addressed(ctx, u)
 	o, obj, err := s.load(ctx, u, coll, uri, etag)
 	if err != nil {
 		return Event{}, err
@@ -523,7 +529,7 @@ func (s *Service) Respond(ctx context.Context, u User, coll Collection, uri, eta
 	if !partStats[partStat] {
 		return Event{}, fault.Invalid("partstat", "Answer ACCEPTED, DECLINED or TENTATIVE")
 	}
-	if u.Email == "" {
+	if u = s.Addressed(ctx, u); u.Email == "" && u.Mailbox == "" {
 		return Event{}, ErrNotInvited
 	}
 	o, obj, err := s.load(ctx, u, coll, uri, etag)
@@ -555,7 +561,7 @@ func (s *Service) Respond(ctx context.Context, u User, coll Collection, uri, eta
 	for _, c := range targets {
 		ps := c.Props[ical.PropAttendee]
 		for i := range ps {
-			if strings.EqualFold(mailOf(ps[i].Value), u.Email) {
+			if u.Is(mailOf(ps[i].Value)) {
 				ps[i].Params.Set(ical.ParamParticipationStatus, partStat)
 				ps[i].Params.Del(ical.ParamRSVP)
 				found = true

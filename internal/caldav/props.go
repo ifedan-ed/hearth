@@ -391,6 +391,12 @@ func (h *Handler) principalValue(req *request, t target, n name) (string, bool) 
 		if email != "" {
 			s = hrefEl("mailto:"+email) + s
 		}
+		// The person's own Hearth Mail mailbox first: the events they
+		// organize carry it (pim.User.OrganizerAddress), and clients take
+		// the first address as the one they schedule as.
+		if boxes, err := h.q.NativeMailboxOf(req.ctx, u.ID); err == nil && len(boxes) > 0 && !strings.EqualFold(boxes[0], email) {
+			s = hrefEl("mailto:"+boxes[0]) + s
+		}
 		return wrap(s)
 	case pEmails:
 		if email == "" {

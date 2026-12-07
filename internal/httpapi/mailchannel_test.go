@@ -237,12 +237,13 @@ func TestMailChannelKnownAndPeople(t *testing.T) {
 		t.Fatalf("a contact has busy times: %v", withBusy[1])
 	}
 
-	// The web composer is unchanged by the channel: the person's contacts
-	// only, by name (Bob is offered as her card names him).
+	// The web composer asks the same ranking (decisions.md, 2026-12-07):
+	// the member Bob first, as the directory names him, then the contact.
 	a := e.client()
 	must(t, a.signin("ada", pw), 200)
 	sugg := must(t, a.do("GET", "/api/v1/mail/contacts?q=bo", nil), 200).body["contacts"].([]any)
-	if len(sugg) != 2 || sugg[0].(map[string]any)["email"] != "bo@shared.example" || sugg[1].(map[string]any)["email"] != "bob@corp.example" || sugg[1].(map[string]any)["name"] != "Bobby" {
+	if len(sugg) != 2 || sugg[0].(map[string]any)["email"] != "bob@corp.example" || sugg[0].(map[string]any)["kind"] != "person" ||
+		sugg[1].(map[string]any)["email"] != "bo@shared.example" || sugg[1].(map[string]any)["kind"] != "contact" {
 		t.Fatalf("the web composer's suggestions: %v", sugg)
 	}
 	// And its "in your contacts" stays about contacts: a member who is no

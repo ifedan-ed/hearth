@@ -137,7 +137,8 @@ export function rememberView(view: string): void {
   void api('PUT', '/mail/prefs/view', { view }).catch(() => undefined)
 }
 
-export interface ContactHit { name: string, email: string }
+/** A suggested recipient: a member, a group, a contact, or an Other contact (someone written to before). */
+export interface ContactHit { name: string, email: string, kind: 'person' | 'group' | 'contact' | 'other' }
 
 export async function searchContacts(q: string): Promise<ContactHit[]> {
   return (await api<{ contacts: ContactHit[] }>('GET', `/mail/contacts?q=${encodeURIComponent(q)}&limit=8`)).contacts
@@ -189,6 +190,11 @@ export interface SemanticStatus {
   status?: { accounts: AccountIndexStatus[], model: { name: string, ok: boolean }, qdrant: { ok: boolean }, error: string | null }
   error?: string
 }
+
+/** Which invitations arriving by mail go into Calendar unanswered: from people the person knows, all, or none. */
+export type Invitations = 'known' | 'always' | 'never'
+export const invitations = async () => (await api<{ invitations: Invitations }>('GET', '/mail/prefs/invitations')).invitations
+export const setInvitations = (invitations: Invitations) => api<{ invitations: Invitations }>('PUT', '/mail/prefs/invitations', { invitations })
 
 export const semanticStatus = () => api<SemanticStatus>('GET', '/mail/semantic')
 export const setSemantic = (enabled: boolean) => api<SemanticStatus>('PUT', '/mail/semantic', { enabled })

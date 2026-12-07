@@ -1,7 +1,8 @@
 // Mail settings, in the mail screen's main pane: the mailboxes (add,
 // sign in again, their colour and order, hide one or show it again,
 // remove the additional ones; a mailbox of the organisation's assigned
-// to the person is hidden, never removed), desktop notifications, Hearth as the browser's
+// to the person is hidden, never removed), which invitations go into
+// Calendar by themselves, desktop notifications, Hearth as the browser's
 // mail handler, search by meaning with its progress, and per mailbox out
 // of office and rules with blocked senders, where its server offers them
 // (JMAP VacationResponse and Sieve).
@@ -168,6 +169,11 @@ function Main() {
         <ComposeFont />
       </section>
 
+      <section className="mail-settings-section" aria-labelledby="mail-set-invites">
+        <h2 id="mail-set-invites">Invitations</h2>
+        <InvitationsSetting />
+      </section>
+
       <section className="mail-settings-section" aria-labelledby="mail-set-notes">
         <h2 id="mail-set-notes">Notifications</h2>
         <div className="mail-set-row">
@@ -216,6 +222,32 @@ function Main() {
         </section>
       )}
     </>
+  )
+}
+
+/** Which invitations arriving by mail go into Calendar by themselves (unanswered), saved as soon as one is picked. */
+function InvitationsSetting() {
+  const [value, setValue] = useState<nc.Invitations | null>(null)
+  useEffect(() => { nc.invitations().then(setValue, () => setValue(null)) }, [])
+  const save = async (next: nc.Invitations) => {
+    const before = value
+    setValue(next)
+    try {
+      await nc.setInvitations(next)
+    } catch (e) {
+      setValue(before)
+      showError(errorText(e))
+    }
+  }
+  return (
+    <div className="mail-set-row">
+      <span className="mail-set-text"><span className="mail-set-name">Add invitations to my calendar</span></span>
+      <select aria-label="Add invitations to my calendar" value={value ?? 'known'} disabled={value === null} onChange={(e) => void save(e.target.value as nc.Invitations)}>
+        <option value="known">From people I know</option>
+        <option value="always">Always</option>
+        <option value="never">Never</option>
+      </select>
+    </div>
   )
 }
 
