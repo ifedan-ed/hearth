@@ -95,9 +95,6 @@ export class ChatStore {
   private last = 0
   // abort: the stream being read here (watch.ts reads it too).
   abort: AbortController | null = null
-  // reread reads the open chat again; set by watch.ts (in the stream
-  // helpers' chunk: nothing of it on the way to the first word).
-  reread?: () => Promise<void>
   opened = 0
   // shared: the link's token, for a chat someone shared.
   shared = ''
@@ -344,24 +341,22 @@ export class ChatStore {
   private async finish(cut: number, dropped = '', moved = false) {
     const id = this.id
     const n = this.opened
-    if (moved && !dropped && this.reread) {
-      // The turns asked elsewhere come in above the new one.
-      this.set({ live: null, error: this.s.live?.error ?? '' })
-      return this.reread()
-    }
     if (!id) {
       this.set({ live: null, error: dropped, thread: { ...this.s.thread, busy: false } })
       return
     }
     try {
-      let tail = await capi.chat(id, { turns: 1 })
+      // moved: the turns asked elsewhere come in above the new one, so
+      // the newest window is read and shown whole.
+      const w = { turns: moved ? FIRST : 1 }
+      let tail = await capi.chat(id, w)
       for (let waited = 0; dropped && tail.busy && waited < DROPPED_FOR && n === this.opened; waited += WAIT) {
         await new Promise((r) => setTimeout(r, WAIT))
-        tail = await capi.chat(id, { turns: 1 })
+        tail = await capi.chat(id, w)
       }
       if (n !== this.opened) return
       const error = this.s.live?.error ?? ''
-      this.set({ thread: settle(this.s.thread, cut, tail), live: null, error })
+      this.set({ thread: moved ? fromChat(tail) : settle(this.s.thread, cut, tail), live: null, error })
     } catch (e) {
       if (n === this.opened) this.set({ live: this.s.live && { ...this.s.live, done: true, reveal: undefined }, thread: { ...this.s.thread, busy: false }, error: dropped || message(e, 'The chat could not be updated') })
     }
