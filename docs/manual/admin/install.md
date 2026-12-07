@@ -458,7 +458,7 @@ and [Talk and calls](calls.md).
 5. Check `/readyz` again.
 
 When something is wrong, go back to the previous image tag and restore
-the dump. [Upgrades, migrations and imports](upgrades.md) has the
+the dump. [Upgrades and migrations](upgrades.md) has the
 details.
 
 > Warning: Hearth never migrates a database back down, so an older

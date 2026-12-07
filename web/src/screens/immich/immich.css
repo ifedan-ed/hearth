@@ -25,6 +25,8 @@
 .im-search { margin-bottom: 8px; }
 .im-empty { padding: 16px 4px; }
 .im-progress { margin-right: auto; font-size: var(--font-size-300); }
+.im-edit { display: flex; gap: 4px; margin-right: auto; flex-wrap: wrap; }
+.im-fav { position: absolute; left: 4px; bottom: 4px; color: var(--on-colour); filter: drop-shadow(0 0 2px var(--overlay)); }
 
 @media (max-width: 720px) {
   .im-grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 2px; }

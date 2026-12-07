@@ -37,6 +37,7 @@ export function Personal({ boot, setBoot }: ScreenProps) {
           <span className="setting-label"><strong>{data.url}</strong>{data.name && <span className="muted">{data.name}</span>}</span>
           <Button onClick={() => void disconnect.run()} busy={disconnect.busy}>Disconnect</Button>
         </div>
+        {(!data.favourite || !data.trash) && <p className="muted">Favourite and Delete need the key's asset.update and asset.delete permissions.</p>}
         <ErrorText error={disconnect.error} />
       </div>
     )

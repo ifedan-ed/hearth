@@ -86,10 +86,8 @@ const (
 	parseKnown = "the reader builds goldmark's whole tree and the source map (32 MB for 891 KB); opening and saving no longer read a page whole"
 	// saveKnown: the save waits for Files' durable write of the page
 	// with its old content kept as a version (Files alone takes as long
-	// as the whole save for the 5,000-block page). From step N2 the
-	// server writes the file off every person's path, a pause after
-	// typing, so this is never waited for.
-	saveKnown = "the save waits for Files' durable write with a version (Files alone takes as long for 891 KB); step N2 writes off the person's path"
+	// as the whole save for the 5,000-block page).
+	saveKnown = "the save waits for Files' durable write with a version (Files alone takes as long for 891 KB)"
 )
 
 // saveDocKnown: the source-preserving save fingerprints every block of
@@ -101,7 +99,7 @@ const saveDocKnown = "every block of the new document is fingerprinted and mappe
 // (2026-11-24: 271 ms for 5,000, 146 ms for 2,500, 67 ms for 1,250, 40 ms
 // for 625, at load 60): it lists the section's folder in Files and
 // compares every file with the index on every call.
-const listKnown = "the list walks the section's folder and reconciles every file on each call (271 ms at 5,000 pages); step N3 lists from the index"
+const listKnown = "the list walks the section's folder and reconciles every file on each call (271 ms at 5,000 pages)"
 
 // listCeiling is today's figure for listing a section of n pages (about
 // 0.055 ms a page) with a margin: the known miss may not grow.

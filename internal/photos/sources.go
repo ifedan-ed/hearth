@@ -12,9 +12,6 @@ import (
 	"hearth/internal/jobs"
 )
 
-// PhotosFolder is where imported photos are placed (internal/photoimport).
-const PhotosFolder = "/Photos"
-
 // Root is a person's whole tree: the one source every library has, so
 // Files' Timeline view works in any folder of their own files.
 const Root = "/"

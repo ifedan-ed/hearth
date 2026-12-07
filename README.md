@@ -2492,15 +2492,20 @@ every list is read from Immich when you open it, with your own key.
 - From Immich in Talk's + menu, Mail's attachments, Notes' toolbar and a
   Spaces picture block: Photos month by month, Albums and Search (Immich's
   search by meaning). The chosen photos are added as if picked from the
-  device.
+  device. Pictures in Immich's locked folder, archive or hidden are never
+  shown.
+- Favourite and Delete on the photos chosen in the picker: Delete asks
+  first and moves them to Immich's trash (restorable there for 30 days).
 - Send to Immich on a picture or video in Files (and in the timeline's
   viewer and selection) uploads it as a new asset; Open in Immich opens
   it there, found by its checksum.
 - Thumbnails come through Hearth, cached by the browser and on disk
   (IMMICH_CACHE_DIR), so scrolling back costs Immich nothing.
 - The key needs user.read, asset.read, asset.view, asset.download and
-  album.read; asset.upload for Send to Immich. It is kept encrypted and
-  only ever asks Immich to read, or to add a new asset.
+  album.read; asset.upload for Send to Immich, asset.update for
+  Favourite, asset.delete for Delete. It is kept encrypted, and the only
+  changes it ever asks of Immich are a new asset, a favourite and a move
+  to the trash (never a permanent delete).
 - Administration, Immich sets the address offered to everyone (it may be
   the server's own Immich on a private network); `hearth immich default
   URL` sets it from the command line.
@@ -3172,66 +3177,6 @@ web app, phones and desktop apps (CardDAV, CalDAV) see one set of data.
 - The last calendar with events and the last address book cannot be
   deleted; lists of tasks only, the Inbox among them, can.
 
-## Importing from Immich
-
-`hearth import immich` copies one Immich account's photos and videos into
-one Hearth account's Photos. It is a copy: Immich is only read, never
-changed, and nothing made in Hearth goes back. Both can run side by side
-for as long as wanted.
-
-```
-hearth import immich --url https://photos.example.org --key-file immich-key.txt \
-    --user alice --copy --albums --people
-```
-
-- It reads Immich through its API with an API key of the account,
-  read from the file given (`/dev/stdin` to pipe it in), never from the
-  command line. Make the key in Immich (Account settings, API keys) with
-  only these permissions: asset.read, asset.download, asset.statistics,
-  user.read, stack.read, partner.read, and album.read for `--albums`,
-  person.read and face.read for `--people`. A key that may change
-  anything (or "all") is refused before anything is read.
-- Tested with Immich 3; another major version is refused.
-- With none of `--copy`, `--albums`, `--people`, it lists what could be
-  copied: photos and videos with their sizes, albums, and what is left
-  and why. `--dry-run` says what would be copied and writes nothing;
-  `--report FILE` also writes the report as JSON.
-- `--copy`: every photo and video's original file, byte for byte, into
-  `/Photos/<year>/<year-month>/` by the day it was taken, under its own
-  name (a name already used that month by other content gets the first
-  six characters of the file's hash: `IMG_0001 (3fa9c1).JPG`). Each copy
-  is checked against Immich's checksum and the hash Hearth stored. With
-  it come the dates with their time zones, places, descriptions, ratings,
-  favourites, archive, stacks, Live Photos (still and video together) and
-  RAW files with their JPEG; a date or place corrected in Immich comes as
-  corrected.
-- A photo the account already has (the same bytes anywhere in its
-  files) is not copied again; what Immich says of it is applied to the
-  file that is there.
-- `--albums` and `--people` keep the albums (name, description, order,
-  cover, members) and the people (names, birth dates, face boxes) for
-  Photos' albums and people. Who an album is shared with in Immich is in
-  the report only.
-- Not copied: Immich's trash, its locked folder (an API key cannot read
-  it), other accounts' photos (partner shares, albums shared with the
-  account), external libraries (show their folder in Photos instead),
-  and Immich's own edits (the original is copied).
-- Running it again asks Immich only for what changed since the last
-  complete run and downloads nothing it has. It never overwrites or
-  deletes anything it did not make: a favourite or archive changed in
-  Hearth since is kept and reported, a photo deleted in Hearth is not
-  brought back. A run that was stopped is finished by the next.
-  `--max-bytes N` stops before N bytes; the quota and the disk's free
-  space are checked first. At most four requests go to Immich at once.
-- Every night: `hearth import immich nightly --url URL --key-file FILE
-  --user alice [--albums] [--people]` repeats the import for that account
-  in the night window (`JOBS_NIGHT_HOURS`), as background work that waits
-  while the server is busy; the key is kept sealed. `--list` shows what
-  is set up and how the last run went; `--user alice --off` stops it.
-  Nothing runs until one is set up.
-- Inside the container: `docker exec -i hearth /hearth import immich
-  ... --key-file /dev/stdin < immich-key.txt`.
-
 ## Browsers
 
 - Safari and iOS Safari 18 and later, Chrome, Edge and Android WebView
@@ -3761,13 +3706,6 @@ hearth audit verify [--file EXPORT.jsonl]
                                  check the audit log's hash chain in the database, or a
                                  JSON Lines export of the log on its own; exits non-zero
                                  when it does not hold
-hearth import immich --url URL --key-file FILE --user NAME [--copy] [--albums] [--people]
-      [--max-bytes N] [--dry-run] [--report FILE]
-                                 copy an Immich account's photos into a Hearth
-                                 account's Photos ("Importing from Immich")
-hearth import immich nightly --url URL --key-file FILE --user NAME [--albums] [--people]
-hearth import immich nightly --user NAME --off | --list
-                                 repeat that import every night, stop it, or list it
 hearth sync new-epoch            every storage gets a new sync epoch: run after
                                  restoring the database by hand (the restore
                                  playbook runs it); sync clients list their
@@ -3879,12 +3817,6 @@ scripts/test-dav-clients.sh      real CalDAV/CardDAV clients (python caldav, vdi
                                  runs them against the reference server as well
 scripts/test-scheduling.sh       invitations, updates, cancellations and replies by mail
                                  through a real mailpit, read back and parsed
-scripts/test-photoimport.sh      `hearth import immich` against a throwaway Immich 3.4 with a
-                                 generated library (COUNT pictures, 3000) seeded through its
-                                 API: refused keys, a deep comparison, reruns that download
-                                 nothing, changes on both sides, a killed run resumed,
-                                 --max-bytes, the nightly job, and Immich unchanged (its
-                                 database and every request on the wire)
 scripts/mail-server.sh           a throwaway Hearth Mail on a throwaway PostgreSQL with three test
                                  mailboxes (test.sh starts it; NO_MAIL_SERVER=1 leaves it out): the build scripts/mail-image
                                  names, see "The tests' mail server" below. MAIL_TEST_DOVECOT=1

@@ -68,13 +68,17 @@ type Filter struct {
 	Album string
 }
 
+// shown is the visibility every read of the pickers asks for: the
+// timeline's pictures, never the locked folder's (nor archived or hidden
+// ones), named on each request rather than left to Immich's defaults,
+// which differ by version and by session.
+const shown = "timeline"
+
 func (f Filter) query() url.Values {
-	q := url.Values{"order": {"desc"}, "withStacked": {"true"}}
-	switch {
-	case f.Album != "":
+	q := url.Values{"order": {"desc"}, "withStacked": {"true"}, "visibility": {shown}}
+	if f.Album != "" {
 		q.Set("albumId", f.Album)
-	default:
-		q.Set("visibility", "timeline")
+	} else {
 		q.Set("withPartners", "true")
 	}
 	return q
@@ -314,10 +318,12 @@ func (a searchAnswer) page() ImmichPage {
 	return out
 }
 
-// Smart is Immich's search by meaning ("a dog on a beach").
+// Smart is Immich's search by meaning ("a dog on a beach"), over the
+// timeline's pictures (shown).
 func (c *Client) Smart(ctx context.Context, query string, page int) (ImmichPage, error) {
 	var r searchAnswer
-	err := c.send(ctx, http.MethodPost, "/api/search/smart", map[string]any{"query": query, "page": max(page, 1), "size": PageSize}, &r)
+	err := c.send(ctx, http.MethodPost, "/api/search/smart", map[string]any{"query": query, "page": max(page, 1), "size": PageSize,
+		"visibility": shown}, &r)
 	return r.page(), err
 }
 
@@ -371,6 +377,18 @@ func (c *Client) Send(ctx context.Context, body io.Reader, name, mime string, cr
 	err = c.call(ctx, request{method: http.MethodPost, path: "/api/assets", body: pr, ctype: mw.FormDataContentType()}, &r)
 	_ = pr.Close()
 	return r.ID, r.Status == "duplicate", err
+}
+
+// SetFavourite sets or clears an asset's favourite (asset.update).
+func (c *Client) SetFavourite(ctx context.Context, id string, on bool) error {
+	return c.send(ctx, http.MethodPut, "/api/assets/"+id, map[string]bool{"isFavorite": on}, nil)
+}
+
+// Trash moves assets to Immich's trash (asset.delete), where Immich keeps
+// them for its trash's days (30 by default) and they can be restored;
+// never a permanent delete.
+func (c *Client) Trash(ctx context.Context, ids []string) error {
+	return c.send(ctx, http.MethodDelete, "/api/assets", map[string]any{"ids": ids, "force": false}, nil)
 }
 
 // Find is the asset with this SHA-1 in the key's library ("" when none):

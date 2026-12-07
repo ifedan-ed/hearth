@@ -3,8 +3,8 @@ package httpapi
 // A person's own Immich (internal/immichlive), connected in Settings with
 // their own API key: the connection, the admins' default address, what
 // the Immich picker reads (months, a month's photos, albums, search, the
-// pictures and an original, streamed), and Files' "Send to Immich" and
-// "Open in Immich".
+// pictures and an original, streamed), the picker's Favourite and Delete
+// (to Immich's trash), and Files' "Send to Immich" and "Open in Immich".
 //
 // Every call acts with the person's own key, so Immich decides what they
 // may see; an asset id from the browser is checked to be an Immich id
@@ -105,6 +105,19 @@ type immichPageOutput struct {
 type immichFileInput struct {
 	Body struct {
 		File int64 `json:"file"`
+	}
+}
+
+type immichFavouriteInput struct {
+	Asset string `path:"asset" maxLength:"36"`
+	Body  struct {
+		Favourite bool `json:"favourite"`
+	}
+}
+
+type immichTrashInput struct {
+	Body struct {
+		Assets []string `json:"assets" minItems:"1" maxItems:"500"`
 	}
 }
 
@@ -261,6 +274,41 @@ func (s *Server) registerImmich() {
 				hctx.SetStatus(http.StatusOK)
 				_, _ = io.Copy(hctx.BodyWriter(), res.Body)
 			}}, nil
+		})
+
+	fav := op("immich-favourite", http.MethodPut, "/immich/assets/{asset}/favourite", "Set or clear a photo's favourite in Immich")
+	fav.DefaultStatus = 204
+	register(s, fav, Member,
+		func(ctx context.Context, in *immichFavouriteInput) (*empty, error) {
+			c, err := conn(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if err := asset(in.Asset); err != nil {
+				return nil, err
+			}
+			if !c.Can(immichlive.Favouring...) {
+				return nil, fault.New(403, "immich_permission", "The Immich API key may not change photos (asset.update)")
+			}
+			return nil, immichErr(c.SetFavourite(ctx, in.Asset, in.Body.Favourite))
+		})
+	trash := op("immich-trash", http.MethodPost, "/immich/trash", "Move photos to Immich's trash (restorable there)")
+	trash.DefaultStatus = 204
+	register(s, trash, Member,
+		func(ctx context.Context, in *immichTrashInput) (*empty, error) {
+			c, err := conn(ctx)
+			if err != nil {
+				return nil, err
+			}
+			for _, id := range in.Body.Assets {
+				if err := asset(id); err != nil {
+					return nil, err
+				}
+			}
+			if !c.Can(immichlive.Trashing...) {
+				return nil, fault.New(403, "immich_permission", "The Immich API key may not delete photos (asset.delete)")
+			}
+			return nil, immichErr(c.Trash(ctx, in.Body.Assets))
 		})
 
 	register(s, op("immich-send", http.MethodPost, "/immich/send", "Send a picture or video from Files to Immich, as a new asset"), Member,

@@ -29,7 +29,6 @@ import (
 	"hearth/internal/mounts"
 	"hearth/internal/office"
 	"hearth/internal/passwords"
-	"hearth/internal/photoimport/nightly"
 	"hearth/internal/references"
 	"hearth/internal/secretbox"
 	"hearth/internal/shares"
@@ -46,7 +45,7 @@ func Columns() []secretbox.Column {
 	for _, cs := range [][]secretbox.Column{
 		atrest.SealedColumns, auth.SealedColumns, backup.SealedColumns, personal.SealedColumns,
 		immichlive.SealedColumns, mailapp.SealedColumns, mounts.SealedColumns, office.SealedColumns, passwords.SealedColumns,
-		nightly.SealedColumns, references.SealedColumns, shares.SealedColumns, signing.SealedColumns,
+		references.SealedColumns, shares.SealedColumns, signing.SealedColumns,
 		sso.SealedColumns, kerbsignin.SealedColumns, talk.SealedColumns, talkbots.SealedColumns,
 	} {
 		out = append(out, cs...)

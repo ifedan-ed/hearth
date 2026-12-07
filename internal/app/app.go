@@ -87,8 +87,6 @@ import (
 	"hearth/internal/pdfengine"
 	"hearth/internal/pdfneeds"
 	"hearth/internal/pdfops"
-	"hearth/internal/photoimport"
-	"hearth/internal/photoimport/nightly"
 	"hearth/internal/photos"
 	"hearth/internal/pictures"
 	"hearth/internal/pim"
@@ -305,11 +303,6 @@ type App struct {
 	// Immich is people's own Immich, connected in Settings
 	// (internal/immichlive).
 	Immich *immichlive.Service
-	// PhotoImporter copies photo libraries into Photos
-	// (internal/photoimport); PhotoNightly repeats an Immich import every
-	// night for the accounts an admin set up. Both nil when PHOTOS=off.
-	PhotoImporter *photoimport.Importer
-	PhotoNightly  *nightly.Service
 	// Load is the machine's load, read for the job lanes' pause.
 	Load *jobs.ProcLoad
 	// Backup is the server's own backup (internal/backup).
@@ -570,16 +563,6 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 			Config: photos.Config{RateDay: cfg.Photos.RateDay,
 				RateNight: cfg.Photos.RateNight, NightHours: night}})
 		a.Photos.Register()
-		storageDir := ""
-		if cfg.Storage.Kind == "local" {
-			storageDir = cfg.Storage.Dir
-		}
-		if a.PhotoImporter, err = photoimport.New(photoimport.Deps{Pool: a.Pool, Files: a.Files, Photos: a.Photos, Log: a.Log,
-			StorageDir: storageDir}); err != nil {
-			return a, err
-		}
-		a.PhotoNightly = nightly.New(nightly.Deps{Pool: a.Pool, Box: box, Jobs: a.Jobs, Importer: a.PhotoImporter, Log: a.Log, Night: night})
-		a.PhotoNightly.Register()
 	}
 	// Scheduling, reminders, subscriptions and published calendars hook
 	// into the calendar store and the scheduler (internal/pim/sched).

@@ -46,21 +46,32 @@ var isUUID = regexp.MustCompile(`^` + uuid + `$`)
 // ValidID reports whether id has Immich's id form.
 func ValidID(id string) bool { return isUUID.MatchString(id) }
 
-// rule is one operation the client may send.
+// rule is one operation the client may send; body, when set, must accept
+// the request's JSON body as well.
 type rule struct {
 	method string
 	path   *regexp.Regexp
+	body   func([]byte) bool
 }
 
 func op(method, path string) rule {
-	return rule{method, regexp.MustCompile(`^/api/` + strings.ReplaceAll(path, "{id}", uuid) + `$`)}
+	return rule{method: method, path: regexp.MustCompile(`^/api/` + strings.ReplaceAll(path, "{id}", uuid) + `$`)}
+}
+
+// withBody is op held to the bodies body accepts.
+func withBody(method, path string, body func([]byte) bool) rule {
+	r := op(method, path)
+	r.body = body
+	return r
 }
 
 // policy is every operation Hearth sends to Immich: reading the library
-// for the pickers, a picture's original, finding a file by checksum, and
-// one write, a new asset (Send to Immich). Nothing is ever changed or
-// deleted in Immich. Anything else is refused in this process, before
-// the network, whatever code asks (TestPolicy).
+// for the pickers, a picture's original, finding a file by checksum, a
+// new asset (Send to Immich), and two changes a person makes in the
+// picker: a favourite set or cleared, and pictures moved to Immich's
+// trash (never deleted for good). Anything else, or one of these with
+// any other body, is refused in this process, before the network,
+// whatever code asks (TestPolicy).
 var policy = []rule{
 	op("GET", "server/version"),
 	op("GET", "users/me"),
@@ -73,14 +84,63 @@ var policy = []rule{
 	op("GET", "albums/{id}"),
 	op("POST", "search/smart"),
 	op("POST", "search/metadata"),
-	// "Send to Immich": a new asset, nothing changed or deleted.
+	// "Send to Immich": a new asset.
 	op("POST", "assets"),
+	// Favourite: {"isFavorite": true|false} and nothing else.
+	withBody("PUT", "assets/{id}", favouriteBody),
+	// Delete: {"ids": [...], "force": false}, Immich's trash only.
+	withBody("DELETE", "assets", trashBody),
 }
 
-// allowed is the policy's answer for one request.
-func allowed(method, path string) bool {
+// favouriteBody accepts exactly {"isFavorite": bool}.
+func favouriteBody(b []byte) bool {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(b, &m) != nil || len(m) != 1 {
+		return false
+	}
+	v := string(m["isFavorite"])
+	return v == "true" || v == "false"
+}
+
+// maxTrash is the most pictures one Delete moves to the trash.
+const maxTrash = 500
+
+// trashBody accepts exactly {"ids": [1 to maxTrash Immich ids], "force":
+// false}: never a permanent delete.
+func trashBody(b []byte) bool {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(b, &m) != nil || len(m) != 2 || string(m["force"]) != "false" {
+		return false
+	}
+	var ids []string
+	if json.Unmarshal(m["ids"], &ids) != nil || len(ids) == 0 || len(ids) > maxTrash {
+		return false
+	}
+	for _, id := range ids {
+		if !ValidID(id) {
+			return false
+		}
+	}
+	return true
+}
+
+// allowed is the policy's answer for one request and its body.
+func allowed(method, path string, body []byte) bool {
 	for _, r := range policy {
-		if r.method == method && r.path.MatchString(path) {
+		if r.method == method && r.path.MatchString(path) && (r.body == nil || r.body(body)) {
+			return true
+		}
+	}
+	return false
+}
+
+// maxCheckedBody bounds a body the policy reads to check.
+const maxCheckedBody = 64 << 10
+
+// checked reports whether a rule for this request checks its body.
+func checked(method, path string) bool {
+	for _, r := range policy {
+		if r.body != nil && r.method == method && r.path.MatchString(path) {
 			return true
 		}
 	}
@@ -201,7 +261,22 @@ type request struct {
 // do sends r and returns the response on a 2xx (the caller closes its
 // body), a StatusError otherwise.
 func (c *Client) do(ctx context.Context, r request) (*http.Response, error) {
-	if !allowed(r.method, r.path) {
+	// A body the policy must see is read here (they are small); others
+	// (an upload) stream untouched.
+	var body []byte
+	if checked(r.method, r.path) {
+		if r.body != nil {
+			b, err := io.ReadAll(io.LimitReader(r.body, maxCheckedBody+1))
+			if err != nil {
+				return nil, err
+			}
+			if len(b) > maxCheckedBody {
+				return nil, fmt.Errorf("%w: %s %s: body too large", ErrRefused, r.method, r.path)
+			}
+			body, r.body = b, bytes.NewReader(b)
+		}
+	}
+	if !allowed(r.method, r.path, body) {
 		return nil, fmt.Errorf("%w: %s %s", ErrRefused, r.method, r.path)
 	}
 	u := c.base + r.path

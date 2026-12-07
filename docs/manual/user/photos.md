@@ -109,7 +109,9 @@ Select All in the same menu to go back to the timeline.
 
 1. In Immich, open Account settings, API keys, and make a new key. Give
    it at least user.read, asset.read, asset.view, asset.download and
-   album.read, and asset.upload if you want to send pictures to Immich.
+   album.read. Add asset.upload to send pictures to Immich, asset.update
+   to mark favourites, and asset.delete to delete photos (to Immich's
+   trash).
 2. In Hearth, open Settings, Immich.
 3. Check the Address (your administrator may have filled it in), paste
    the key into API key, and select Connect.
@@ -131,6 +133,20 @@ From Immich appears where you add pictures once Immich is connected:
 The picker has Photos, month by month, Albums and Search. Select the
 photos you want, then Add (Send, Attach or Insert). They are added as if
 you had picked them from your device.
+
+### Favourites and deleting in Immich
+
+Select photos in the picker, then:
+
+- Favourite, or Unfavourite when they all are favourites already.
+- Delete, then Delete again to confirm. The photos go to Immich's trash,
+  where you can restore them for 30 days.
+
+Both need the key's permissions (asset.update and asset.delete); without
+them, the buttons do not appear and Settings, Immich says what is missing.
+
+> Note: Photos in Immich's locked folder, archive or hidden never appear
+> in the picker.
 
 ### Sending a picture to Immich
 

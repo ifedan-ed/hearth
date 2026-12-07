@@ -20,10 +20,13 @@ import (
 )
 
 // Required are the permissions the pickers need; Sending the one Send to
-// Immich needs.
+// Immich needs; Favouring and Trashing the picker's Favourite and Delete
+// (without them those actions are not offered).
 var (
-	Required = []string{"user.read", "asset.read", "asset.view", "asset.download", "album.read"}
-	Sending  = []string{"asset.upload"}
+	Required  = []string{"user.read", "asset.read", "asset.view", "asset.download", "album.read"}
+	Sending   = []string{"asset.upload"}
+	Favouring = []string{"asset.update"}
+	Trashing  = []string{"asset.delete"}
 )
 
 // TestedMajor is the Immich major version this was built and tested
@@ -177,6 +180,10 @@ type ImmichStatus struct {
 	DefaultURL string `json:"defaultUrl"`
 	// Send: the key may send pictures to Immich.
 	Send bool `json:"send"`
+	// Favourite: the key may set favourites (asset.update).
+	Favourite bool `json:"favourite"`
+	// Trash: the key may move pictures to Immich's trash (asset.delete).
+	Trash bool `json:"trash"`
 }
 
 // StatusOf reads a person's status.
@@ -197,6 +204,8 @@ func (s *Service) StatusOf(ctx context.Context, user int64) (ImmichStatus, error
 	c := Conn{Permissions: row.Permissions}
 	st.Connected, st.URL, st.Name = true, row.Url, row.Name
 	st.Send = c.Can(Sending...)
+	st.Favourite = c.Can(Favouring...)
+	st.Trash = c.Can(Trashing...)
 	return st, nil
 }
 

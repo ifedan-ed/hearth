@@ -1,4 +1,4 @@
-# Upgrades, migrations and imports
+# Upgrades and migrations
 
 Hearth is upgraded by building a new image and recreating its
 containers. The database is migrated when the new version starts.
@@ -8,8 +8,7 @@ This page covers:
 - versions and keeping the previous image;
 - database migrations;
 - upgrading and going back;
-- migrating Notes' file format;
-- copying accounts from another server and photos from Immich.
+- migrating Notes' file format.
 
 ## Keeping track of versions
 
@@ -182,52 +181,3 @@ docker compose exec -T hearth /hearth notes migrate --user <username> --undo [--
 
 `hearth notes reindex --user <username>` (or `--all`) builds Notes'
 index again from the files alone, and is safe at any time.
-
-## Moving photos from Immich
-
-`hearth import immich` copies one Immich account's photos and videos into
-one Hearth account's Photos. Immich is only read.
-
-1. In Immich, under Account settings > API keys, make a key with only
-   these permissions: `asset.read`, `asset.download`,
-   `asset.statistics`, `user.read`, `stack.read`, `partner.read`, and
-   `album.read` (for albums) and `person.read` and `face.read` (for
-   people).
-2. See what there is:
-
-   ```sh
-   docker compose exec -T hearth /hearth import immich \
-     --url https://photos.example.org --key-file /dev/stdin --user alice < immich-key.txt
-   ```
-
-3. Copy, with `--copy`, and `--albums` and `--people` if wanted.
-
-> Note: A key that may change anything is refused.
-
-Originals are copied byte for byte into `/Photos/<year>/<year-month>/`,
-with dates, places, descriptions, ratings, favourites, archive, stacks,
-Live Photos and RAW files with their JPEG. A photo the account already
-has is not copied again. Immich's trash, locked folder, other accounts'
-photos and external libraries are not copied. The importer is tested
-with Immich 3 and refuses another major version.
-
-### Repeating the Immich import every night
-
-To repeat the import every night in the night window, run:
-
-```sh
-docker compose exec -T hearth /hearth import immich nightly \
-  --url https://photos.example.org --key-file /dev/stdin --user alice --albums --people < immich-key.txt
-```
-
-To list the nightly imports, run:
-
-```sh
-docker compose exec -T hearth /hearth import immich nightly --list
-```
-
-To stop one, run:
-
-```sh
-docker compose exec -T hearth /hearth import immich nightly --user alice --off
-```

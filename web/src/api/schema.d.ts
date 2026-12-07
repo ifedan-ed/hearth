@@ -18644,8 +18644,10 @@ export interface components {
         ImmichStatus: {
             connected: boolean;
             defaultUrl: string;
+            favourite: boolean;
             name?: string;
             send: boolean;
+            trash: boolean;
             url: string;
         };
         ImportColumn: {

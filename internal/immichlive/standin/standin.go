@@ -4,6 +4,12 @@
 // real city names). It answers the Go tests (httptest) and the
 // browser tests (scripts/standin-immich), never anyone's real Immich.
 //
+// Beside the library it holds two pictures in Immich's locked folder
+// (visibility "locked", Locked), one of them in an album and both found
+// by search. A read that names a visibility gets only that one; a read
+// that names none gets the locked pictures too (an Immich whose defaults
+// differ), so a picker read that forgets to ask is caught.
+//
 // It keeps what Send to Immich uploads in memory, so a test can see
 // exactly what reached "Immich", and it records every request (Requests)
 // for the policy's tests.
@@ -51,6 +57,11 @@ type Asset struct {
 	Lat, Lon float64
 	Albums   []int
 	Owner    string
+	// Visibility is Immich's: "timeline" (the zero value means it) or
+	// "locked" (the locked folder).
+	Visibility string
+	// Trashed: moved to the trash (Delete); left out of every read.
+	Trashed bool
 	// Data is an uploaded asset's bytes (an edit); nil: generated.
 	Data []byte
 	Mime string
@@ -119,7 +130,39 @@ func New(o Options) *Server {
 		}
 		s.add(a)
 	}
+	// The locked folder: one in the first album, both found by "beach".
+	locked := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	for i, al := range [][]int{{0}, nil} {
+		s.add(&Asset{ID: s.id(), Name: fmt.Sprintf("LOCKED_%d.jpg", i), W: 4000, H: 3000, Taken: locked.Add(time.Duration(i) * time.Minute),
+			Seed: uint64(i + 1), Tags: []string{"beach"}, City: "Lagos", Country: "Nigeria", Lat: 6.52, Lon: 3.38, Albums: al,
+			Owner: Owner, Mime: "image/jpeg", Visibility: "locked"})
+	}
 	return s
+}
+
+// visibility is an asset's visibility as Immich names it.
+func (a *Asset) visibility() string {
+	if a.Visibility == "" {
+		return "timeline"
+	}
+	return a.Visibility
+}
+
+// seen reports whether a read asking for visibility v ("" for none)
+// gets a.
+func (a *Asset) seen(v string) bool { return v == "" || a.visibility() == v }
+
+// Locked are the ids of the pictures in the locked folder.
+func (s *Server) Locked() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for _, a := range s.assets {
+		if a.visibility() == "locked" {
+			out = append(out, a.ID)
+		}
+	}
+	return out
 }
 
 func (s *Server) id() string {
@@ -184,16 +227,20 @@ func (s *Server) IDs() []string {
 	defer s.mu.Unlock()
 	out := []string{}
 	for _, a := range s.visible() {
-		out = append(out, a.ID)
+		if a.seen("timeline") {
+			out = append(out, a.ID)
+		}
 	}
 	return out
 }
 
-// visible is the timeline, newest first.
+// visible is every asset not in the trash, newest first.
 func (s *Server) visible() []*Asset {
 	var out []*Asset
 	for _, a := range s.assets {
-		out = append(out, a)
+		if !a.Trashed {
+			out = append(out, a)
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Taken.After(out[j].Taken) })
 	return out
@@ -232,7 +279,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "albums" && r.Method == "GET":
 		var out []map[string]any
 		for i, n := range s.albums {
-			members := s.filter(func(a *Asset) bool { return slices.Contains(a.Albums, i) })
+			members := s.filter(func(a *Asset) bool { return slices.Contains(a.Albums, i) && a.seen("timeline") })
 			al := map[string]any{"id": s.albumID(i), "albumName": n, "assetCount": len(members), "shared": i == 3}
 			if len(members) > 0 {
 				al["albumThumbnailAssetId"] = members[0].ID
@@ -250,6 +297,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.search(w, r, p == "search/smart")
 	case p == "assets" && r.Method == "POST":
 		s.upload(w, r)
+	case p == "assets" && r.Method == "DELETE":
+		s.trash(w, r)
+	case len(parts) == 2 && parts[0] == "assets" && r.Method == "PUT":
+		s.update(w, r, parts[1])
 	case len(parts) >= 2 && parts[0] == "assets":
 		a := s.byID[parts[1]]
 		if a == nil {
@@ -307,7 +358,7 @@ func (s *Server) timeline(q map[string][]string) []*Asset {
 	}
 	album := s.albumIndex(get("albumId"))
 	return s.filter(func(a *Asset) bool {
-		return get("albumId") == "" || slices.Contains(a.Albums, album)
+		return (get("albumId") == "" || slices.Contains(a.Albums, album)) && a.seen(get("visibility"))
 	})
 }
 
@@ -342,7 +393,7 @@ func (s *Server) bucket(w http.ResponseWriter, q map[string][]string) {
 		if !strings.HasPrefix(tb, month(a.Taken)) {
 			continue
 		}
-		vals := []any{a.ID, float64(a.W) / float64(a.H), nil, a.Taken.Add(-time.Hour).Format(time.RFC3339Nano), 1.0, a.Fav, !a.Video, nil, nil, nil, false, "timeline"}
+		vals := []any{a.ID, float64(a.W) / float64(a.H), nil, a.Taken.Add(-time.Hour).Format(time.RFC3339Nano), 1.0, a.Fav, !a.Video, nil, nil, nil, false, a.visibility()}
 		for i, k := range []string{"id", "ratio", "thumbhash", "fileCreatedAt", "localOffsetHours", "isFavorite", "isImage", "duration", "livePhotoVideoId", "stack", "isTrashed", "visibility"} {
 			b[k] = append(b[k], vals[i])
 		}
@@ -353,7 +404,7 @@ func (s *Server) bucket(w http.ResponseWriter, q map[string][]string) {
 func (s *Server) assetJSON(a *Asset) map[string]any {
 	out := map[string]any{"id": a.ID, "type": "IMAGE", "originalFileName": a.Name, "originalMimeType": a.Mime, "ownerId": a.Owner,
 		"fileCreatedAt": a.Taken.Add(-time.Hour), "fileModifiedAt": a.Taken, "localDateTime": a.Taken, "isFavorite": a.Fav,
-		"width": a.W, "height": a.H, "duration": nil,
+		"width": a.W, "height": a.H, "duration": nil, "visibility": a.visibility(),
 		"exifInfo": map[string]any{"make": "Fujifilm", "model": "X-T5", "lensModel": "XF 23mm F2", "fNumber": 2.8, "iso": 200,
 			"exposureTime": "1/250", "focalLength": 23, "city": a.City, "country": a.Country, "state": "", "latitude": a.Lat, "longitude": a.Lon,
 			"timeZone": "UTC+1", "fileSizeInByte": 4200000}}
@@ -362,15 +413,19 @@ func (s *Server) assetJSON(a *Asset) map[string]any {
 
 func (s *Server) search(w http.ResponseWriter, r *http.Request, smart bool) {
 	var body struct {
-		Query    string `json:"query"`
-		City     string `json:"city"`
-		Checksum string `json:"checksum"`
-		Page     int    `json:"page"`
-		Size     int    `json:"size"`
+		Query      string `json:"query"`
+		City       string `json:"city"`
+		Checksum   string `json:"checksum"`
+		Page       int    `json:"page"`
+		Size       int    `json:"size"`
+		Visibility string `json:"visibility"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	words := strings.Fields(strings.ToLower(body.Query))
 	hits := s.filter(func(a *Asset) bool {
+		if !a.seen(body.Visibility) {
+			return false
+		}
 		if body.Checksum != "" {
 			return s.sums[body.Checksum] == a.ID
 		}
@@ -516,4 +571,52 @@ func hsv(h, s, v float64) color.RGBA {
 		r, g, b = v, p, q
 	}
 	return color.RGBA{uint8(r * 255), uint8(g * 255), uint8(b * 255), 255}
+}
+
+// can reports whether the key holds perm.
+func (s *Server) can(perm string) bool {
+	return slices.Contains(s.perms, perm) || slices.Contains(s.perms, "all")
+}
+
+// update is PUT /api/assets/{id}: the favourite only.
+func (s *Server) update(w http.ResponseWriter, r *http.Request, id string) {
+	if !s.can("asset.update") {
+		writeJSON(w, 403, map[string]any{"message": "Missing required permission: asset.update"})
+		return
+	}
+	var body struct {
+		IsFavorite *bool `json:"isFavorite"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	a := s.byID[id]
+	if a == nil || a.Trashed {
+		writeJSON(w, 400, map[string]any{"message": "Not found or no asset.update access"})
+		return
+	}
+	if body.IsFavorite != nil {
+		a.Fav = *body.IsFavorite
+	}
+	writeJSON(w, 200, s.assetJSON(a))
+}
+
+// trash is DELETE /api/assets: to the trash, or (force) gone for good.
+func (s *Server) trash(w http.ResponseWriter, r *http.Request) {
+	if !s.can("asset.delete") {
+		writeJSON(w, 403, map[string]any{"message": "Missing required permission: asset.delete"})
+		return
+	}
+	var body struct {
+		IDs   []string `json:"ids"`
+		Force bool     `json:"force"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	for _, id := range body.IDs {
+		if a := s.byID[id]; a != nil {
+			a.Trashed = true
+			if body.Force {
+				delete(s.byID, id)
+			}
+		}
+	}
+	w.WriteHeader(204)
 }

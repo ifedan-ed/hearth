@@ -17,6 +17,7 @@ const (
 	isContent  = "plain content (pictures, documents, notes, mail bodies), not sealed"
 	isPublic   = "public: an id, a certificate or a public key"
 	isEndToEnd = "end to end: sealed on people's devices with keys the server never holds"
+	isRetired  = "retired: nothing reads it any more; its table is dropped in a later release (docs/todo.md)"
 )
 
 // notSealed is every binary column that holds no value sealed with the
@@ -70,6 +71,7 @@ var notSealed = map[string]string{
 	"photo_assets.sha1":                 isHash,
 	"photo_assets.sha256":               isHash,
 	"photo_assets.thumbhash":            isContent,
+	"photo_import_sources.key_sealed":   isRetired, // the Immich import's nightly keys: nothing reads them; the table goes in a later release
 	"photo_spines.data":                 isContent,
 	"saml_sp_keys.cert":                 isPublic,
 	"scan_findings.sha256":              isHash,

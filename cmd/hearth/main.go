@@ -21,11 +21,6 @@
 //	hearth digest preview --to ADDRESS
 //	                        send the weekly summary for admins to one address now
 //	hearth digest show      the weekly summary's settings and recipients
-//	hearth import immich ...
-//	                        copy an Immich account's photos into a Hearth
-//	                        account's Photos; `immich nightly` repeats it
-//	                        every night (cmd/hearth/immich.go,
-//	                        internal/photoimport)
 //	hearth sync new-epoch   every storage gets a new sync epoch (after a
 //	                        database restore; cmd/hearth/sync.go)
 //	hearth sync status      the sync feed's heads, markers and files still
@@ -102,7 +97,6 @@ var commands = []struct {
 	{"index", indexCommand},
 	{"digest", digestCommand},
 	{"audit", auditCommand},
-	{"import", importCommand},
 	{"sync", syncCommand},
 	{"signing", signingCommand},
 	{"notes", notesCommand},

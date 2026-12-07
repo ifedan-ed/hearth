@@ -6,6 +6,7 @@ import (
 	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,7 +55,7 @@ func TestImmich(t *testing.T) {
 		t.Fatalf("wrong key: %d %s", r.status, r.raw)
 	}
 	st := must(t, ada.do("PUT", "/api/v1/immich", map[string]string{"url": srv.URL, "key": standin.Key}), 200).body
-	if st["connected"] != true || st["name"] != "Sam Example" || st["send"] != true {
+	if st["connected"] != true || st["name"] != "Sam Example" || st["send"] != true || st["favourite"] != true || st["trash"] != true {
 		t.Fatalf("connected: %v", st)
 	}
 	// The key is sealed, never stored as given.
@@ -163,10 +164,28 @@ func TestImmich(t *testing.T) {
 		t.Fatalf("ben sends: %d %s", r.status, r.raw)
 	}
 
-	// Nothing but the allowed operations reached Immich: no change, no
-	// delete.
+	// Favourite and Delete (to Immich's trash, still there).
+	must(t, ada.do("PUT", "/api/v1/immich/assets/"+first[0]+"/favourite", map[string]bool{"favourite": true}), 204)
+	if a, _ := im.Asset(first[0]); !a.Fav {
+		t.Fatal("not a favourite in Immich")
+	}
+	must(t, ada.do("PUT", "/api/v1/immich/assets/"+first[0]+"/favourite", map[string]bool{"favourite": false}), 204)
+	if a, _ := im.Asset(first[0]); a.Fav {
+		t.Fatal("still a favourite in Immich")
+	}
+	must(t, ada.do("PUT", "/api/v1/immich/assets/not-an-id/favourite", map[string]bool{"favourite": true}), 404)
+	must(t, ada.do("POST", "/api/v1/immich/trash", map[string][]string{"assets": {"not-an-id"}}), 404)
+	must(t, ben.do("POST", "/api/v1/immich/trash", map[string][]string{"assets": {first[1]}}), 404)
+	must(t, ada.do("POST", "/api/v1/immich/trash", map[string][]string{"assets": {first[1]}}), 204)
+	if a, ok := im.Asset(first[1]); !ok || !a.Trashed || slices.Contains(im.IDs(), first[1]) {
+		t.Fatal("not moved to Immich's trash")
+	}
+
+	// Nothing but the allowed operations reached Immich: the only changes
+	// are a favourite and a move to the trash.
 	for _, r := range im.Requests() {
-		if !strings.HasPrefix(r, http.MethodGet+" ") && r != "POST /api/assets" && r != "POST /api/search/smart" && r != "POST /api/search/metadata" {
+		if !strings.HasPrefix(r, http.MethodGet+" ") && r != "POST /api/assets" && r != "POST /api/search/smart" && r != "POST /api/search/metadata" &&
+			r != "PUT /api/assets/"+first[0] && r != "DELETE /api/assets" {
 			t.Fatalf("Immich was asked %s", r)
 		}
 	}

@@ -8,30 +8,51 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"hearth/internal/fault"
 	"hearth/internal/immichlive/standin"
 )
 
 // The policy lets through the operations Hearth uses and nothing else:
-// no change and no delete ever reaches Immich, whatever code asks.
+// the only changes are a favourite and a move to Immich's trash, each
+// with exactly its body; no other change and no permanent delete ever
+// reaches Immich, whatever code asks.
 func TestPolicy(t *testing.T) {
 	id := "0000000a-0000-4000-8000-00000000000a"
 	for _, ok := range []string{"GET /api/server/version", "GET /api/timeline/bucket", "GET /api/assets/" + id + "/thumbnail",
-		"GET /api/assets/" + id + "/original", "GET /api/albums/" + id, "POST /api/search/smart", "POST /api/search/metadata", "POST /api/assets"} {
-		m, p, _ := strings.Cut(ok, " ")
-		if !allowed(m, p) {
+		"GET /api/assets/" + id + "/original", "GET /api/albums/" + id, "POST /api/search/smart", "POST /api/search/metadata", "POST /api/assets",
+		"PUT /api/assets/" + id + ` {"isFavorite":true}`, "PUT /api/assets/" + id + ` {"isFavorite": false}`,
+		`DELETE /api/assets {"ids":["` + id + `"],"force":false}`} {
+		m, rest, _ := strings.Cut(ok, " ")
+		p, body, _ := strings.Cut(rest, " ")
+		if !allowed(m, p, []byte(body)) {
 			t.Errorf("%s refused", ok)
 		}
 	}
-	for _, no := range []string{"DELETE /api/assets", "PUT /api/assets/" + id, "PUT /api/assets", "POST /api/stacks", "DELETE /api/albums/" + id,
+	for _, no := range []string{"DELETE /api/assets", `DELETE /api/assets {"ids":["` + id + `"]}`, `DELETE /api/assets {"ids":["` + id + `"],"force":true}`,
+		`DELETE /api/assets {"ids":[],"force":false}`, `DELETE /api/assets {"ids":["x"],"force":false}`,
+		`DELETE /api/assets {"ids":["` + id + `"],"force":false,"x":1}`, "DELETE /api/assets/" + id,
+		"PUT /api/assets/" + id, "PUT /api/assets/" + id + ` {"isFavorite":true,"isArchived":true}`, "PUT /api/assets/" + id + ` {"visibility":"locked"}`,
+		"PUT /api/assets/" + id + ` {"isFavorite":"yes"}`, `PUT /api/assets {"ids":["` + id + `"],"isFavorite":true}`,
+		"POST /api/stacks", "DELETE /api/albums/" + id, "PUT /api/assets/" + id + "/x {\"isFavorite\":true}",
 		"GET /api/assets/../users", "GET /api/assets/" + id + "/thumbnail/x", "GET /api/admin/users", "POST /api/api-keys", "GET /api/albums/not-an-id"} {
-		m, p, _ := strings.Cut(no, " ")
-		if allowed(m, p) {
+		m, rest, _ := strings.Cut(no, " ")
+		p, body, _ := strings.Cut(rest, " ")
+		if allowed(m, p, []byte(body)) {
 			t.Errorf("%s allowed", no)
 		}
+	}
+	// A refused body never leaves the process either.
+	c0 := NewClient("http://127.0.0.1:1", "k", true, roundTrip(func(*http.Request) (*http.Response, error) {
+		t.Fatal("a refused body reached the network")
+		return nil, nil
+	}))
+	if err := c0.send(context.Background(), http.MethodDelete, "/api/assets", map[string]any{"ids": []string{id}, "force": true}, nil); !errors.Is(err, ErrRefused) {
+		t.Fatalf("a permanent delete: %v", err)
 	}
 	// Refused in this process, before the network.
 	c := NewClient("http://127.0.0.1:1", "k", true, roundTrip(func(*http.Request) (*http.Response, error) {
@@ -133,6 +154,145 @@ func TestClient(t *testing.T) {
 	// A private address is refused unless allowed (the admins' default).
 	if _, err := NewClient(srv.URL, standin.Key, false, nil).Version(ctx); err == nil {
 		t.Fatal("a private address reached")
+	}
+}
+
+// Favourite and Delete: the favourite set and cleared, Delete moves to
+// the trash (the picture leaves every read and is still there, not gone
+// for good); a key without asset.update or asset.delete is refused by
+// Immich and told so.
+func TestFavouriteAndTrash(t *testing.T) {
+	im := standin.New(standin.Options{Count: 20})
+	srv := httptest.NewServer(im)
+	defer srv.Close()
+	ctx := context.Background()
+	c := NewClient(srv.URL, standin.Key, true, nil)
+	ids := im.IDs()
+	first, second := ids[0], ids[1]
+	for _, on := range []bool{true, false, true} {
+		if err := c.SetFavourite(ctx, first, on); err != nil {
+			t.Fatal(err)
+		}
+		if a, _ := im.Asset(first); a.Fav != on {
+			t.Fatalf("favourite %v: %v", on, a.Fav)
+		}
+	}
+	if err := c.Trash(ctx, []string{first, second}); err != nil {
+		t.Fatal(err)
+	}
+	if left := im.IDs(); slices.Contains(left, first) || slices.Contains(left, second) || len(left) != len(ids)-2 {
+		t.Fatalf("after Delete: %d of %d", len(left), len(ids))
+	}
+	if a, ok := im.Asset(first); !ok || !a.Trashed {
+		t.Fatal("deleted for good, not moved to the trash")
+	}
+	p, err := c.Smart(ctx, "beach", 1)
+	if err != nil || slices.Contains(p.Items.IDs, first) || slices.Contains(p.Items.IDs, second) {
+		t.Fatalf("a trashed picture found: %v", err)
+	}
+	// A key that may only read.
+	ro := standin.New(standin.Options{Count: 5, Permissions: Required})
+	srv2 := httptest.NewServer(ro)
+	defer srv2.Close()
+	c2 := NewClient(srv2.URL, standin.Key, true, nil)
+	id := ro.IDs()[0]
+	for _, err := range []error{c2.SetFavourite(ctx, id, true), c2.Trash(ctx, []string{id})} {
+		if f, ok := fault.As(Public(err)); !ok || f.Code != "immich_permission" {
+			t.Fatalf("a read-only key: %v", err)
+		}
+	}
+	if a, _ := ro.Asset(id); a.Fav || a.Trashed {
+		t.Fatal("a read-only key changed Immich")
+	}
+}
+
+// Pictures in Immich's locked folder never reach a picker: not in the
+// timeline, not in an album that holds one, not in smart search. Each
+// read names the timeline's visibility itself; the stand-in answers a
+// read that names none with the locked pictures too.
+func TestLockedFolderLeftOut(t *testing.T) {
+	im := standin.New(standin.Options{Count: 40})
+	srv := httptest.NewServer(im)
+	defer srv.Close()
+	ctx := context.Background()
+	c := NewClient(srv.URL, standin.Key, true, nil)
+	locked := im.Locked()
+	if len(locked) != 2 {
+		t.Fatalf("the stand-in's locked folder: %v", locked)
+	}
+	isLocked := func(id string) bool { return slices.Contains(locked, id) }
+	// Every month of the timeline and of every album.
+	albums, err := c.Albums(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inAlbums := 0
+	for _, f := range append([]Filter{{}}, func() (fs []Filter) {
+		for _, a := range albums {
+			fs = append(fs, Filter{Album: a.ID})
+		}
+		return
+	}()...) {
+		ms, err := c.Months(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range ms {
+			items, err := c.MonthItems(ctx, f, m.Bucket)
+			if err != nil || len(items.IDs) != m.Count {
+				t.Fatalf("%v %s: %d of %d, %v", f, m.Bucket, len(items.IDs), m.Count, err)
+			}
+			for _, id := range items.IDs {
+				if isLocked(id) {
+					t.Fatalf("%v %s: a locked picture %s", f, m.Bucket, id)
+				}
+			}
+			if f.Album != "" {
+				inAlbums += m.Count
+			}
+		}
+	}
+	if inAlbums == 0 {
+		t.Fatal("no album pictures read")
+	}
+	// Smart search, every page; "beach" finds both locked pictures when
+	// no visibility is named.
+	found := 0
+	for page := 1; page > 0; {
+		p, err := c.Smart(ctx, "beach", page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range p.Items.IDs {
+			if isLocked(id) {
+				t.Fatalf("search: a locked picture %s", id)
+			}
+		}
+		found += len(p.Items.IDs)
+		page = p.Next
+	}
+	if found == 0 {
+		t.Fatal("search found nothing")
+	}
+	// The stand-in does hand them out to a read that does not ask.
+	var all struct {
+		Assets struct {
+			Items []struct {
+				ID string `json:"id"`
+			} `json:"items"`
+		} `json:"assets"`
+	}
+	if err := c.send(ctx, http.MethodPost, "/api/search/smart", map[string]any{"query": "beach", "size": 1000}, &all); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, x := range all.Assets.Items {
+		if isLocked(x.ID) {
+			n++
+		}
+	}
+	if n != len(locked) {
+		t.Fatalf("the stand-in hid %d locked pictures itself", len(locked)-n)
 	}
 }
 

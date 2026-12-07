@@ -1,6 +1,6 @@
 // A person's own Immich (internal/httpapi/immich.go): the connection made
-// in Settings, what the picker reads, and Files' Send to Immich and Open
-// in Immich. Every call acts with the person's own key on the server;
+// in Settings, what the picker reads, its Favourite and Delete (to
+// Immich's trash), and Files' Send to Immich and Open in Immich. Every call acts with the person's own key on the server;
 // pictures come through Hearth, cached.
 import { api, type Schemas } from '../../api/client'
 
@@ -21,6 +21,8 @@ export const immichApi = {
   month: (bucket: string, album = '') => api<Items>('GET', `/immich/month?bucket=${bucket}${album ? `&album=${album}` : ''}`),
   albums: () => api<{ albums: Album[] | null }>('GET', '/immich/albums'),
   search: (q: string, page = 1) => api<Schemas['ImmichPage']>('GET', `/immich/search?q=${enc(q)}&page=${page}`),
+  favourite: (id: string, favourite: boolean) => api('PUT', `/immich/assets/${id}/favourite`, { favourite }),
+  trash: (assets: string[]) => api('POST', '/immich/trash', { assets }),
   send: (file: number) => api<{ url: string; already: boolean }>('POST', '/immich/send', { file }),
   find: (file: number) => api<{ url: string; already: boolean }>('GET', `/immich/find?file=${file}`),
 }

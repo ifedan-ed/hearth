@@ -316,38 +316,6 @@ JOIN fs_entries e ON e.storage_key = 'trash:' || t.id::text AND e.path = ''
 JOIN photo_assets a ON a.file_id = e.id
 WHERE t.id = ANY(sqlc.arg(ids)::bigint[]);
 
--- --------------------------------------------------------------- imports --
-
--- What an import says of a file, laid over what the file says
--- (photo_import_assets, internal/photoimport): its date with its zone
--- (unless the person corrected the date in Hearth), its place where it
--- has one, its description and rating. Run after the meta stage and by
--- the importer, so either order ends the same.
--- name: ApplyPhotoImport :many
-UPDATE photo_assets a SET
-    taken_at = CASE WHEN f.taken_at IS NOT NULL AND a.date_source <> 'manual' THEN f.taken_at ELSE a.taken_at END,
-    taken_local = CASE WHEN f.taken_at IS NOT NULL AND a.date_source <> 'manual' THEN f.taken_local ELSE a.taken_local END,
-    tz_offset = CASE WHEN f.taken_at IS NOT NULL AND a.date_source <> 'manual' THEN f.tz_offset ELSE a.tz_offset END,
-    date_source = CASE WHEN f.taken_at IS NOT NULL AND a.date_source <> 'manual' THEN 'import' ELSE a.date_source END,
-    latitude = coalesce(f.latitude, a.latitude),
-    longitude = coalesce(f.longitude, a.longitude),
-    description = f.description,
-    rating = f.rating
-FROM photo_import_assets f
-WHERE f.file_id = a.file_id AND a.file_id = ANY(sqlc.arg(ids)::bigint[])
-RETURNING a.file_id;
-
--- A Live Photo the source paired: the video under its still, whether the
--- files carry Apple's identifier or not. Either half may be the one just
--- indexed.
--- name: LinkImportedLive :many
-UPDATE photo_assets v SET parent_id = f.file_id, role = 'live'
-FROM photo_import_assets f
-WHERE f.live_video = v.file_id AND (f.file_id = ANY(sqlc.arg(ids)::bigint[]) OR f.live_video = ANY(sqlc.arg(ids)::bigint[]))
-  AND EXISTS (SELECT 1 FROM photo_assets s WHERE s.file_id = f.file_id)
-  AND v.parent_id IS DISTINCT FROM f.file_id
-RETURNING v.file_id;
-
 -- name: PhotoSpineIn :many
 -- Files' Timeline view of one folder: a view of the timeline narrowed to
 -- the areas the folder shows (keys and paths in pairs: a storage, and the

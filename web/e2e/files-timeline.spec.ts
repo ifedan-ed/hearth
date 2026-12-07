@@ -348,6 +348,34 @@ test('Immich: connect in Settings, pick in Notes and Talk, send from Files', asy
   await expect(picker).toBeHidden({ timeout: 30_000 })
   await expect(page.locator('.note-sheet img')).toHaveCount(2, { timeout: 30_000 })
   await shot(page, info, 'fim-7-notes-inserted')
+
+  // Favourite and Delete on a chosen photo: Delete asks first, then the
+  // photo goes to Immich's trash (the stand-in's library is shared by the
+  // projects, so a search result far down is the one taken).
+  await toolbar.getByRole('button', { name: 'From Immich' }).click()
+  await picker.getByRole('tab', { name: 'Search' }).click()
+  await picker.getByLabel('Search').fill('beach')
+  await picker.getByLabel('Search').press('Enter')
+  const found = picker.locator('.im-tile')
+  await expect(found.first()).toBeVisible({ timeout: 20_000 })
+  const before = await found.count()
+  const tile = found.nth(before - 1)
+  await tile.click()
+  const fav = picker.getByRole('button', { name: /^(Favourite|Unfavourite)$/ })
+  const wasFav = (await fav.textContent())?.includes('Unfavourite') ?? false
+  await fav.click()
+  await expect(tile.locator('.im-fav')).toHaveCount(wasFav ? 0 : 1)
+  await shot(page, info, 'fim-7b-favourite')
+  await fav.click()
+  await expect(tile.locator('.im-fav')).toHaveCount(wasFav ? 1 : 0)
+  await picker.getByRole('button', { name: 'Delete' }).click()
+  const confirm = page.getByRole('dialog', { name: 'Delete' })
+  await expect(confirm.getByText(/Immich's trash/)).toBeVisible()
+  await shot(page, info, 'fim-7c-delete-asks')
+  await confirm.getByRole('button', { name: 'Delete' }).click()
+  await expect(found).toHaveCount(before - 1)
+  await picker.getByRole('button', { name: 'Cancel' }).click()
+  await expect(picker).toBeHidden()
   void nb
 
   // Talk: From Immich in the + menu sends the photo into a chat.
