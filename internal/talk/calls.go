@@ -265,8 +265,10 @@ func (s *Service) LeaveCall(ctx context.Context, p Person, room, call int64) (Ca
 // ended tells everyone a call is over and closes its LiveKit room.
 func (s *Service) ended(ctx context.Context, c Call) {
 	members := s.tellCall(ctx, c, false, false)
-	// Every phone still ringing stops.
-	s.phones(members, push.Call{Room: c.Room, Call: c.ID, State: push.CallEnd})
+	// Every phone still ringing stops: those rung, never the starter's
+	// (iOS must show a call for every VoIP push, so a push to the
+	// caller's own phone flashed an incoming call on it).
+	s.phones(rungOf(members, c.StartedBy), push.Call{Room: c.Room, Call: c.ID, State: push.CallEnd})
 	if err := s.d.LiveKit.deleteRoom(ctx, c.ID); err != nil {
 		s.d.Log.Warn("talk: call's room not closed", "call", c.ID, "err", err)
 	}
@@ -382,9 +384,13 @@ func (s *Service) CallHook(ctx context.Context, auth string, body []byte) error 
 	}
 	s.tellCall(ctx, c, false, false)
 	if h.Event == "participant_joined" {
-		// Answered on one device: the person's others stop ringing.
-		uid, _ := userOf(h.Participant.Identity)
-		s.phones([]int64{uid}, push.Call{Room: c.Room, Call: c.ID, State: push.CallAnswered})
+		// Answered on one device: the person's others stop ringing. The
+		// starter joining their own call answers nothing (their phones
+		// never rang; a push there showed an incoming call on the
+		// caller's own phone).
+		if uid, _ := userOf(h.Participant.Identity); uid != c.StartedBy {
+			s.phones([]int64{uid}, push.Call{Room: c.Room, Call: c.ID, State: push.CallAnswered})
+		}
 	}
 	return nil
 }
@@ -440,6 +446,17 @@ func (s *Service) ring(ctx context.Context, p Person, c Call) {
 		}
 		announce()
 	}
+}
+
+// rungOf is who a call rang: the members but its starter.
+func rungOf(members []int64, starter int64) []int64 {
+	out := make([]int64, 0, len(members))
+	for _, m := range members {
+		if m != starter {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // phones sends a call's state to people's Talk apps, when push is there.
@@ -500,7 +517,7 @@ func (s *Service) DeclineCall(ctx context.Context, p Person, room, call int64) e
 					return err
 				}
 				s.publish(ctx, members, event{T: "call", Room: room, Call: &c, Declined: p.ID})
-				s.phones(members, push.Call{Room: room, Call: call, State: push.CallEnd})
+				s.phones(rungOf(members, c.StartedBy), push.Call{Room: room, Call: call, State: push.CallEnd})
 				if err := s.d.LiveKit.deleteRoom(ctx, call); err != nil {
 					s.d.Log.Warn("talk: call's room not closed", "call", call, "err", err)
 				}

@@ -37,7 +37,10 @@ func (r *rang) all() []string {
 
 // A call rings the others' Talk apps (closed or not): who calls, which
 // room and call, never a key; answering on one device stops the others
-// ringing; declining stops one's own; the call's end stops everyone's.
+// ringing; declining stops one's own; the call's end stops everyone's who
+// was rung. The caller's own phones get nothing at all: not when they
+// join their own call, not at its end (iOS shows a call for every VoIP
+// push, and the caller's phone flashed an incoming call).
 func TestTalkCallsRingPhones(t *testing.T) {
 	e, _ := callsEnv(t)
 	phones := &rang{}
@@ -61,6 +64,10 @@ func TestTalkCallsRingPhones(t *testing.T) {
 		t.Fatalf("a key in a call push: %s", got[0])
 	}
 
+	// Alice joins her own call (LiveKit's hook): nothing to her phones.
+	if st := hookAs(t, e.client(), lkSecret, "participant_joined", id, a.p.User); st != 204 && st != 200 {
+		t.Fatalf("webhook: %d", st)
+	}
 	// Bob answers on one device: his others stop ringing.
 	if st := hookAs(t, e.client(), lkSecret, "participant_joined", id, b.p.User); st != 204 && st != 200 {
 		t.Fatalf("webhook: %d", st)
@@ -76,7 +83,7 @@ func TestTalkCallsRingPhones(t *testing.T) {
 		want,
 		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"state":"answered"}`, b.p.User, room, id),
 		fmt.Sprintf(`[%d] {"room":%d,"call":%d,"state":"end"}`, c.p.User, room, id),
-		fmt.Sprintf(`[%d %d %d] {"room":%d,"call":%d,"state":"end"}`, a.p.User, b.p.User, c.p.User, room, id),
+		fmt.Sprintf(`[%d %d] {"room":%d,"call":%d,"state":"end"}`, b.p.User, c.p.User, room, id),
 	}
 	if fmt.Sprint(got) != fmt.Sprint(wantAll) {
 		t.Fatalf("rang\n%q\nwant\n%q", got, wantAll)
