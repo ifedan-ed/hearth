@@ -293,31 +293,7 @@ func (s *Service) GetAppPassword(ctx context.Context, userID, id int64) (AppPass
 // five letters and digits, easy to type into a phone. scope is what it
 // opens (ScopeDAV or ScopeMail, scope.go), fixed for its life.
 func (s *Service) CreateAppPassword(ctx context.Context, userID int64, name, scope string) (AppPassword, string, error) {
-	return s.createAppPassword(ctx, userID, name, scope, "", false)
-}
-
-// CreateDeviceAppPassword makes the password of a device's own accounts
-// (a phone profile, Android's system account), named for the device
-// (DavAccountName). It is not listed under App passwords and cannot be
-// revoked there one by one: Settings shows the device's profile with
-// one Remove (RevokeDeviceAppPassword), so a person tidying their list
-// never breaks a phone (decisions.md, 2026-12-07).
-func (s *Service) CreateDeviceAppPassword(ctx context.Context, userID int64, device, scope string) (AppPassword, string, error) {
-	return s.createAppPassword(ctx, userID, DavAccountName(device), scope, "", true)
-}
-
-// ListDeviceAppPasswords is the person's devices' own passwords, one per
-// profile or account, newest first.
-func (s *Service) ListDeviceAppPasswords(ctx context.Context, userID int64) ([]AppPassword, error) {
-	rows, err := store.New(s.pool).ListDeviceAppPasswords(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]AppPassword, len(rows))
-	for i, r := range rows {
-		out[i] = appPasswordOf(r)
-	}
-	return out, nil
+	return s.CreateAppPasswordFor(ctx, userID, name, scope, "")
 }
 
 // errNotOwnMailbox refuses a Mail password for a mailbox that is not one
@@ -330,11 +306,6 @@ var errNotOwnMailbox = fault.Invalid("mailbox", "Choose one of your mailboxes")
 // with none it opens every mailbox they own. Only a Mail password can be
 // bound.
 func (s *Service) CreateAppPasswordFor(ctx context.Context, userID int64, name, scope, mailbox string) (AppPassword, string, error) {
-	return s.createAppPassword(ctx, userID, name, scope, mailbox, false)
-}
-
-// createAppPassword makes an app password: listed, or a device's own.
-func (s *Service) createAppPassword(ctx context.Context, userID int64, name, scope, mailbox string, device bool) (AppPassword, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len([]rune(name)) > 64 {
 		return AppPassword{}, "", fault.Invalid("name", "Use 1 to 64 characters")
@@ -364,7 +335,7 @@ func (s *Service) createAppPassword(ctx context.Context, userID int64, name, sco
 			}
 			mailboxID, details["mailbox"] = &m.ID, mailbox
 		}
-		ap, err := q.CreateAppPassword(ctx, store.CreateAppPasswordParams{UserID: userID, Name: name, TokenHash: appPasswordHash(secret), Scope: scope, MailboxID: mailboxID, Device: device})
+		ap, err := q.CreateAppPassword(ctx, store.CreateAppPasswordParams{UserID: userID, Name: name, TokenHash: appPasswordHash(secret), Scope: scope, MailboxID: mailboxID})
 		if err != nil {
 			return err
 		}
@@ -380,26 +351,14 @@ func (s *Service) createAppPassword(ctx context.Context, userID int64, name, sco
 	return out, secret, nil
 }
 
-// RevokeAppPassword deletes one of a person's listed app passwords; a
-// device's own is not found here (RevokeDeviceAppPassword).
+// RevokeAppPassword deletes one of a person's app passwords.
 func (s *Service) RevokeAppPassword(ctx context.Context, userID, id int64) error {
-	return s.revokeAppPassword(ctx, userID, id, false)
-}
-
-// RevokeDeviceAppPassword removes a device's profile or account: its one
-// password (the profile's mailbox passwords on the mail server follow in
-// mailprov's sweep). A listed app password is not found here.
-func (s *Service) RevokeDeviceAppPassword(ctx context.Context, userID, id int64) error {
-	return s.revokeAppPassword(ctx, userID, id, true)
-}
-
-func (s *Service) revokeAppPassword(ctx context.Context, userID, id int64, device bool) error {
 	row, err := s.user(ctx, userID)
 	if err != nil {
 		return err
 	}
 	return s.inTx(ctx, func(q *store.Queries) error {
-		name, err := q.DeleteAppPassword(ctx, store.DeleteAppPasswordParams{ID: id, UserID: userID, Device: device})
+		name, err := q.DeleteAppPassword(ctx, store.DeleteAppPasswordParams{ID: id, UserID: userID})
 		if db.NotFound(err) {
 			return fault.NotFound
 		}

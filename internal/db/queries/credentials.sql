@@ -1,24 +1,16 @@
 -- mailbox_id: the one mailbox of the person's a Mail password opens
 -- (NULL: every mailbox they own, and for a Files and DAV password).
--- device: made for a device's own accounts (a phone profile, Android's
--- account; migration 00207): listed as the device, not as a password.
 -- name: CreateAppPassword :one
-INSERT INTO app_passwords (user_id, name, token_hash, scope, mailbox_id, device) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *;
+INSERT INTO app_passwords (user_id, name, token_hash, scope, mailbox_id) VALUES ($1, $2, $3, $4, $5) RETURNING *;
 
 -- Hearth's own sign-ins to the person's mailboxes for web Mail (own_use,
 -- internal/mailprov webaccess.go) are not theirs to see or revoke: never
--- listed, and neither are a device's own (device: ListDeviceAppPasswords).
--- mailbox: the address of the one mailbox a bound password opens ('' for
--- one that is not bound).
+-- listed. mailbox: the address of the one mailbox a bound password opens
+-- ('' for one that is not bound).
 -- name: ListAppPasswords :many
 SELECT a.*, coalesce(p.address, '')::text AS mailbox
 FROM app_passwords a LEFT JOIN mail_provisioned p ON p.id = a.mailbox_id
-WHERE a.user_id = $1 AND NOT a.own_use AND NOT a.device ORDER BY a.created_at DESC;
-
--- The passwords of a person's devices' own accounts (phone profiles,
--- Android's account), one per device setup, newest first.
--- name: ListDeviceAppPasswords :many
-SELECT * FROM app_passwords WHERE user_id = $1 AND device ORDER BY created_at DESC;
+WHERE a.user_id = $1 AND NOT a.own_use ORDER BY a.created_at DESC;
 
 -- One of a person's app passwords by id (the native app's view of the
 -- password it made for the system's contacts and calendars).
@@ -72,10 +64,8 @@ DELETE FROM app_passwords WHERE mailbox_id = $1 AND token_hash IS NOT NULL;
 UPDATE app_passwords SET last_used_at = now(), last_used_ip = $2
 WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute');
 
--- device: a device's own password (removed with its setup) or a listed
--- one; the other kind is not found.
 -- name: DeleteAppPassword :one
-DELETE FROM app_passwords WHERE id = $1 AND user_id = $2 AND NOT own_use AND device = sqlc.arg(device)::boolean RETURNING name;
+DELETE FROM app_passwords WHERE id = $1 AND user_id = $2 AND NOT own_use RETURNING name;
 
 -- Every device's password (a wipe, an admin's password reset). Hearth's
 -- own sign-ins to the person's mailboxes are no device's: they stay.

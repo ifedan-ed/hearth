@@ -58,11 +58,6 @@ type Security struct {
 	BackupCodes  auth.BackupCodeStatus `json:"backupCodes"`
 	AppPasswords []auth.AppPassword    `json:"appPasswords"`
 	Sessions     []auth.SessionInfo    `json:"sessions"`
-	// DeviceProfiles are the passwords of the person's devices' own
-	// accounts (phone profiles, Android's account), shown as the device
-	// with one Remove (DELETE /me/device-profiles/{id}), never among the
-	// app passwords to revoke one by one.
-	DeviceProfiles []auth.AppPassword `json:"deviceProfiles"`
 	// MailScope: an app password for mail can be made, because the
 	// channel to Hearth Mail is set up and the person has a mailbox of
 	// their own to sign in to. Settings offers the choice only then.
@@ -163,9 +158,6 @@ func (s *Server) security(ctx context.Context, p *Principal) (*securityOutput, e
 		return nil, err
 	}
 	if out.Body.AppPasswords, err = s.auth.ListAppPasswords(ctx, uid); err != nil {
-		return nil, err
-	}
-	if out.Body.DeviceProfiles, err = s.auth.ListDeviceAppPasswords(ctx, uid); err != nil {
 		return nil, err
 	}
 	if out.Body.Sessions, err = s.auth.ListSessions(ctx, p.Session); err != nil {
@@ -365,25 +357,13 @@ func (s *Server) registerSettings() {
 
 	// Revoking makes an account safer, so it needs no confirmation.
 	register(s, huma.Operation{OperationID: "app-password-revoke", Method: http.MethodDelete, Path: "/me/app-passwords/{id}", Tags: tags,
-		Summary: "Revoke an app password (a listed one: a device's profile is removed with device-profile-remove, 404 here)"}, Browser,
+		Summary: "Revoke an app password"}, Browser,
 		func(ctx context.Context, in *idPath) (*empty, error) {
 			if err := s.auth.RevokeAppPassword(ctx, principal(ctx).User.ID, in.ID); err != nil {
 				return nil, err
 			}
 			// A phone profile's mailbox passwords stop now, not at the
 			// next sweep, as when the app revokes it.
-			s.mailprov.Kick(ctx)
-			return &empty{}, nil
-		})
-
-	// Removing a device's profile makes the account safer too: no
-	// confirmation, as revoking an app password.
-	register(s, huma.Operation{OperationID: "device-profile-remove", Method: http.MethodDelete, Path: "/me/device-profiles/{id}", Tags: tags,
-		Summary: "Remove a device's profile (a phone profile's or Android account's password, and its mailbox passwords); 404 for anything else"}, Browser,
-		func(ctx context.Context, in *idPath) (*empty, error) {
-			if err := s.auth.RevokeDeviceAppPassword(ctx, principal(ctx).User.ID, in.ID); err != nil {
-				return nil, err
-			}
 			s.mailprov.Kick(ctx)
 			return &empty{}, nil
 		})

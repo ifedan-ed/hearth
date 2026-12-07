@@ -33,19 +33,11 @@ func TestDavProfileWeb(t *testing.T) {
 	if !strings.HasPrefix(link, e.base+"/api/v1/native/dav-profile/") || r.body["expiresIn"] != float64(600) {
 		t.Fatalf("answer: %s", r.raw)
 	}
-	// Its password shows as the device's profile, never among the app
-	// passwords to revoke one by one (a phone broke that way, 2026-12-07).
+	// The app password it made shows in App passwords, as the app's does.
 	sec := must(t, c.do("GET", "/api/v1/me/security", nil), 200)
-	profiles, _ := sec.body["deviceProfiles"].([]any)
-	if len(profiles) != 1 || profiles[0].(map[string]any)["name"] != "Contacts and calendars (iPhone)" {
-		t.Fatalf("device profiles: %s", sec.raw)
+	if !strings.Contains(string(sec.raw), `"Contacts and calendars (iPhone)"`) {
+		t.Fatalf("app passwords: %s", sec.raw)
 	}
-	for _, x := range sec.body["appPasswords"].([]any) {
-		if x.(map[string]any)["id"] == float64(id) {
-			t.Fatalf("the profile's password is listed under App passwords: %s", sec.raw)
-		}
-	}
-	must(t, c.do("DELETE", "/api/v1/me/app-passwords/"+itoa(id), nil), 404)
 
 	res, body := profileGet(t, link)
 	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "application/x-apple-aspen-config" ||
@@ -66,14 +58,14 @@ func TestDavProfileWeb(t *testing.T) {
 		t.Fatalf("second download: %d %s", res.StatusCode, body)
 	}
 
-	// Removed in Settings: the installed profile stops at once.
-	must(t, c.do("DELETE", "/api/v1/me/device-profiles/"+itoa(id), nil), 204)
+	// Revoked in App passwords: the installed profile stops at once.
+	must(t, c.do("DELETE", "/api/v1/me/app-passwords/"+itoa(id), nil), 204)
 	if code, _ := davCall(t, "PROPFIND", e.base+"/remote.php/dav/", "dan", secret, davPropfind, map[string]string{"Depth": "0"}); code != 401 {
 		t.Fatalf("revoked profile's password at DAV: %d", code)
 	}
 	// And a link not yet opened opens nothing.
 	r = must(t, c.do("POST", "/api/v1/me/dav-profile", map[string]string{"device": "iPad"}), 201)
-	must(t, c.do("DELETE", "/api/v1/me/device-profiles/"+itoa(int64(r.body["id"].(float64))), nil), 204)
+	must(t, c.do("DELETE", "/api/v1/me/app-passwords/"+itoa(int64(r.body["id"].(float64))), nil), 204)
 	if res, _ := profileGet(t, r.body["url"].(string)); res.StatusCode != 404 {
 		t.Fatalf("revoked password's link: %d", res.StatusCode)
 	}

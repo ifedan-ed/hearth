@@ -1,7 +1,7 @@
 // The phone profile from web Settings (App passwords, Phone profile): the
 // mailboxes offered come ticked, the download is the profile itself
 // (Hearth.mobileconfig, the media type iOS installs from), its link works
-// once, and the profile shows as the device's, removed whole.
+// once, and the profile's app password shows in the list to revoke.
 import { expect, request, test } from '@playwright/test'
 import { gotoSettings, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
 
@@ -41,13 +41,7 @@ test('phone profile download', async ({ page, baseURL }, info) => {
   expect(await res.text()).toContain('This link has expired')
   await again.dispose()
 
-  // The profile shows as the device's, never among the app passwords to
-  // revoke one by one; its one Remove takes it away whole.
-  const profiles = page.getByRole('list', { name: 'Device profiles' })
-  await expect(profiles.getByText(/ profile$/)).toBeVisible()
-  await expect(page.getByText(/^Contacts and calendars \(/)).toHaveCount(0)
+  // The profile's app password is listed, to revoke like any other.
+  await expect(page.getByText(/^Contacts and calendars \(/)).toBeVisible()
   await shot(page, info, '42-phone-profile-made')
-  await profiles.getByRole('button', { name: 'Remove' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
-  await expect(profiles).toHaveCount(0)
 })

@@ -499,7 +499,7 @@ func TestDavProfileMail(t *testing.T) {
 			t.Fatalf("%s from the web profile: %d", box.login, code)
 		}
 	}
-	must(t, p.web.do("DELETE", "/api/v1/me/device-profiles/"+itoa(webID), nil), 204)
+	must(t, p.web.do("DELETE", "/api/v1/me/app-passwords/"+itoa(webID), nil), 204)
 	if err := p.e.app.MailProv.SweepDevicePasswords(context.Background()); err != nil {
 		t.Fatal(err)
 	}

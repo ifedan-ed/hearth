@@ -6957,25 +6957,8 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke an app password (a listed one: a device's profile is removed with device-profile-remove, 404 here) */
+        /** Revoke an app password */
         delete: operations["app-password-revoke"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/me/device-profiles/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Remove a device's profile (a phone profile's or Android account's password, and its mailbox passwords); 404 for anything else */
-        delete: operations["device-profile-remove"];
         options?: never;
         head?: never;
         patch?: never;
@@ -22690,7 +22673,6 @@ export interface components {
         Security: {
             appPasswords: components["schemas"]["AppPassword"][];
             backupCodes: components["schemas"]["BackupCodeStatus"];
-            deviceProfiles: components["schemas"]["AppPassword"][];
             mailScope: boolean;
             mailServer?: string;
             mailboxes: string[];
@@ -41180,35 +41162,6 @@ export interface operations {
         };
     };
     "app-password-revoke": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "device-profile-remove": {
         parameters: {
             query?: never;
             header?: never;
