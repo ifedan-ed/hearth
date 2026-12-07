@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"path"
 
 	"hearth/internal/db/store"
+	"hearth/internal/fault"
 	"hearth/internal/files/intent"
 	"hearth/internal/files/section"
 	"hearth/internal/storage"
@@ -74,7 +77,7 @@ func (s *Service) DeleteEntry(ctx context.Context, u User, p string, opt DeleteO
 		if l.m.kind == MountShare {
 			return Gone{Left: true}, s.leaveShare(ctx, u, l.m)
 		}
-		return Gone{}, ErrForbidden
+		return Gone{}, mountRootRefusal(l.m)
 	}
 	if !l.m.perm.Has(PermDelete) {
 		return Gone{}, noPerm("delete")
@@ -272,4 +275,27 @@ func (o *trashOp) rows(ctx context.Context, tx rows, t *numbers) error {
 	}
 	o.seq = t.last[o.at.Key]
 	return nil
+}
+
+// mountRootRefusal is the refusal to delete the top of a mount that is
+// not a share (a share's top is left instead): still 403 no_permission,
+// as ever, but saying what the folder is and what to do instead. A
+// space's library carries the space's address in details.space, so the
+// web app can link to it.
+func mountRootRefusal(m *mount) error {
+	name := path.Base(m.point)
+	need := map[string]string{"need": "delete"}
+	switch m.kind {
+	case MountLibrary:
+		if m.space != "" {
+			return fault.New(403, ErrForbidden.Code, fmt.Sprintf("This is the %s space's library. Delete or leave the space instead.", m.space)).
+				With(map[string]string{"need": "delete", "space": m.spaceSlug, "spaceName": m.space})
+		}
+		return fault.New(403, ErrForbidden.Code, fmt.Sprintf("%s is a space's library. Delete or leave the space instead.", name)).With(need)
+	case MountExternal:
+		return fault.New(403, ErrForbidden.Code, fmt.Sprintf("%s is external storage added by an administrator. Only an administrator can remove it.", name)).With(need)
+	case MountRemote:
+		return fault.New(403, ErrForbidden.Code, fmt.Sprintf("%s is shared with you from another server by %s. Ask them to stop sharing it.", name, m.owner)).With(need)
+	}
+	return ErrForbidden
 }

@@ -51,7 +51,13 @@ export function useWindow(ref: RefObject<HTMLElement | null>, count: number, row
     if (top < scrollY + 100) scrollTo0(top - 100)
     else if (top + rowHeight > scrollY + innerHeight) scrollTo0(top + rowHeight - innerHeight + 8)
   }, [ref, rowHeight, perLine])
-  return { ...w, scrollTo }
+  // topOf is where item i's row starts on the page, drawn or not (the
+  // place a list is put back at, place.ts).
+  const topOf = useCallback((i: number) => {
+    const el = ref.current
+    return el ? el.getBoundingClientRect().top + scrollY + Math.floor(i / perLine) * rowHeight : null
+  }, [ref, rowHeight, perLine])
+  return { ...w, scrollTo, topOf }
 }
 
 function scrollTo0(y: number) {

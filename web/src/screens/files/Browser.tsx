@@ -21,12 +21,14 @@ import { can, download, filesApi, P, urls, type Item, type Quota } from './fapi'
 import { seedLinks, wantLinks } from './links'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { FileIcon, FolderPicker, NameDialog, ShareMark, VirusMark } from './parts'
-import { basename, crumbs, folderWords, isArchive, join, kindOf, parent, routeOf, size, uniqueName } from './paths'
+import { basename, crumbs, folderWords, isArchive, join, kindOf, parent, pathOf, routeOf, size, uniqueName } from './paths'
 import { carriesFiles } from '../../lib/filedrop'
 import { DropOverlay } from '../../ui/dropzone'
 import { fromDrop, fromHandle, fromInput, type Source, type Uploader } from './uploads'
 import { captureDrop, pickFolder } from './dropcapture'
 import { useWidth, useWindow } from './virtual'
+import { signature, usePlace } from './place'
+import { stickyHead } from './sticky'
 import { immichApi, isMedia } from '../immich/api'
 
 // An end-to-end folder has its own view, loaded only when one is opened.
@@ -92,6 +94,9 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const [dir, setDir] = useState(path)
   const [folder, setFolder] = useState<Item | null>(null)
   const [items, setItems] = useState<Item[] | null>(null)
+  // listed: the folder the items are of (set with them), so a place is
+  // put back only over its own folder's rows.
+  const [listed, setListed] = useState<string | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>(() => ({ key: stored('hearth-files-sort', 'name') as SortKey, asc: stored('hearth-files-asc', '1') === '1' }))
   // ?view=timeline (Photos' old addresses, a link) chooses the view and
@@ -225,6 +230,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
       if (!current()) return
       loads.current.applied = n
       listedDir.current = d
+      setListed(d)
       setFolder(r.folder)
       setItems(r.children)
       setQuota(r.quota)
@@ -346,12 +352,14 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // what it cannot show).
   const open = (it: Item) => {
     if (it.isDir) {
+      place.leave(it.id)
       navigate(routeOf(it.path))
       return
     }
     const opener = registry.openWith(it)
     if (!opener) return
     opener.prepare?.(it, 'open')
+    place.leave(it.id)
     setViewing(it)
   }
   const Opener = viewing ? registry.openWith(viewing)?.component : undefined
@@ -367,10 +375,11 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   }
   // closed: a viewer or editor shut over the folder. The folder is read
   // again (the file may have been saved, renamed or copied meanwhile)
-  // and the row it was on is brought into view, as the person left it.
+  // and the page put back as the person left it, the row it was on in
+  // view and focused (place.ts).
   const closed = (it: Item) => {
     setViewing(null)
-    toReveal.current = { id: it.id, select: false }
+    place.again(it.id)
     void reload()
   }
   // A mouse or pen button going down on a file: its opener may start
@@ -402,6 +411,25 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     reveal: (i) => (view === 'list' ? listWin : gridWin).scrollTo(i),
   })
   const selected = useMemo(() => sorted.filter((i) => sel.keys.has(i.id)), [sorted, sel.keys])
+
+  // The folder's place (place.ts): coming back to it (Back, a viewer's
+  // close, an editor's back arrow) puts the page where it was left, the
+  // opened file's row in view and focused. Rows are found by arithmetic,
+  // drawn or not (the list is windowed); the grid waits for its width.
+  const layout = view === 'grid' ? `grid${cols}` : view
+  const placeSig = useMemo(() => signature(sorted.map((it) => it.id), layout), [sorted, layout])
+  const place = usePlace({
+    list: 'files:' + dir, sig: placeSig, version: sorted,
+    ready: items !== null && listed === dir && view !== 'timeline' && (view !== 'grid' || gridWidth > 0),
+    locate: (id) => {
+      const i = sorted.findIndex((it) => it.id === id)
+      return i < 0 ? null : (view === 'list' ? listWin : gridWin).topOf(i)
+    },
+    focus: (id) => {
+      const i = sorted.findIndex((it) => it.id === id)
+      if (i >= 0) sel.focusRow(i)
+    },
+  })
   const selectedRef = useRef(selected)
   selectedRef.current = selected
 
@@ -456,8 +484,19 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     setItems((xs) => xs?.filter((x) => !ids.has(x.id)) ?? null)
     sel.clear()
     let failed = 0
-    for (const it of list) await filesApi.remove(it.path).catch(() => failed++)
-    toast(failed ? `${failed} could not be deleted` : `${what} moved to the trash`)
+    let refusal: ApiError | null = null
+    for (const it of list) {
+      await filesApi.remove(it.path).catch((e) => {
+        failed++
+        if (!refusal && e instanceof ApiError) refusal = e
+      })
+    }
+    // One refused: the server's own words (the top of a space's library
+    // says to delete or leave the space, with a way there).
+    const why = failed === 1 && list.length === 1 ? (refusal as ApiError | null) : null
+    const space = typeof why?.details?.space === 'string' && why.details.space ? why.details.space : ''
+    if (why) toast(why.message, space ? { label: 'Open space', run: () => navigate(`/spaces/${space}`) } : undefined)
+    else toast(failed ? `${failed} could not be deleted` : `${what} moved to the trash`)
     if (failed) void reload()
   }
 
@@ -626,12 +665,12 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
 
   return (
     <div
-      ref={main} className="files-main" tabIndex={-1} onKeyDown={sel.onKeyDown}
+      ref={main} className={`files-main${barInPlace ? ' bar-top' : ''}`} tabIndex={-1} onKeyDown={sel.onKeyDown}
       onDragOver={(e) => { if (writable && carriesFiles(e)) { e.preventDefault(); setDropOn(null); filesOver(e) } }}
       onDrop={(e) => writable && void onDrop(e)}
       onClick={(e) => { if (e.target === e.currentTarget) sel.clear() }}
     >
-      <div className="files-head" data-ring-above>
+      <div className="files-head" data-ring-above ref={stickyHead}>
         <NavToggle />
         {writable && <Button kind="primary" icon="plus" className="files-new" aria-haspopup="menu"
           onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }) }}>New</Button>}
@@ -743,7 +782,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
         ? <CompressDialog items={archiving.items} onDone={() => {}} onClose={() => { setArchiving(null); sel.clear() }} />
         : <ExtractDialog items={archiving.items} onDone={() => {}} onClose={() => { setArchiving(null); sel.clear() }} />}</Suspense>}
       {selAction && <Suspense fallback={null}><selAction.action.dialog items={selAction.items} onDone={() => void reload()} onClose={() => setSelAction(null)} /></Suspense>}
-      {viewing && Opener && <Suspense fallback={null}><Opener item={viewing} items={sorted} onOpen={setViewing} onClose={() => closed(viewing)} onDetails={(it) => setDetails(it)} /></Suspense>}
+      {viewing && Opener && <Suspense fallback={null}><Opener item={viewing} items={sorted} onOpen={setViewing} onClose={() => closed(viewing)} onDetails={(it) => setDetails(it)} replace={pathOf(location.pathname) === viewing.path} /></Suspense>}
       {details && <Details key={details.id + (detailsAt ?? '')} item={details} section={detailsAt} onClose={() => { setDetails(null); setDetailsAt(undefined) }} onChanged={() => void reload()} />}
       <NameDialog open={dialog?.kind === 'mkdir'} title="New folder" action="Create" initial={uniqueName('New folder', (items ?? []).map((i) => i.name))}
         onSave={async (name) => {

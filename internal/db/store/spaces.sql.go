@@ -1031,7 +1031,7 @@ func (q *Queries) ExpiredPageTrash(ctx context.Context, before *time.Time) ([]Ex
 const filesLibraries = `-- name: FilesLibraries :many
 SELECT l.id, l.title, l.scope_id, l.storage_key, l.quota_bytes, l.content_approval, s.id AS space_id, s.title AS space_title,
        s.scope_id AS space_scope_id, s.members_share,
-       (SELECT min(x.id) FROM space_libraries x WHERE x.space_id = s.id)::bigint AS first_id
+       (SELECT min(x.id) FROM space_libraries x WHERE x.space_id = s.id)::bigint AS first_id, s.slug AS space_slug
 FROM space_libraries l JOIN spaces s ON s.id = l.space_id
 WHERE l.show_in_files AND COALESCE(l.scope_id, s.scope_id) = ANY($1::bigint[])
 ORDER BY lower(s.title), l.id
@@ -1049,6 +1049,7 @@ type FilesLibrariesRow struct {
 	SpaceScopeID    int64
 	MembersShare    bool
 	FirstID         int64
+	SpaceSlug       string
 }
 
 // Libraries shown in Files, with what a person may do in each: every
@@ -1074,6 +1075,7 @@ func (q *Queries) FilesLibraries(ctx context.Context, scopes []int64) ([]FilesLi
 			&i.SpaceScopeID,
 			&i.MembersShare,
 			&i.FirstID,
+			&i.SpaceSlug,
 		); err != nil {
 			return nil, err
 		}

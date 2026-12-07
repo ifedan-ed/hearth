@@ -6,7 +6,7 @@ import { useEffect } from 'react'
 import { navigate } from '../../lib/router'
 import type { OpenWithProps } from '../../shell/modules'
 
-export function OpenInOffice({ item, from }: OpenWithProps) {
-  useEffect(() => navigate(`/office/${item.id}${from ? `?${new URLSearchParams({ from })}` : ''}`), [item.id, from])
+export function OpenInOffice({ item, from, replace }: OpenWithProps) {
+  useEffect(() => navigate(`/office/${item.id}${from ? `?${new URLSearchParams({ from })}` : ''}`, replace), [item.id, from, replace])
   return null
 }

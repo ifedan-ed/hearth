@@ -52,11 +52,15 @@ type Observer interface {
 // top, with what they may do there (spaces' libraries in Files). Limit is
 // the storage's quota in bytes (-1: none); writes there count against the
 // storage itself.
+// Space and SpaceSlug name the space the library belongs to and its
+// address, for the refusal to delete the mount's top (delete.go).
 type LibraryMount struct {
-	Name  string
-	Key   string
-	Perm  Perm
-	Limit int64
+	Name      string
+	Key       string
+	Perm      Perm
+	Limit     int64
+	Space     string
+	SpaceSlug string
 }
 
 // MountSource lists the extra mounts of a person (nil: none).

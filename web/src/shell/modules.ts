@@ -142,7 +142,11 @@ export type NewFileEntry = {
 // from: where the file was opened from when that is not Files (a Talk
 // chat); an opener that leaves for an address of its own (Office) returns
 // there, one drawn over the page just calls onClose.
-export type OpenWithProps = { item: Item; items: Item[]; onOpen: (it: Item) => void; onClose: () => void; onDetails: (it: Item) => void; from?: string }
+// replace: the address is the file's own (a link to it, a row of Recent
+// or Favourites): an opener that goes to an address of its own takes that
+// entry's place, so Back returns to where the file was chosen, not to an
+// address that opens it again.
+export type OpenWithProps = { item: Item; items: Item[]; onOpen: (it: Item) => void; onClose: () => void; onDetails: (it: Item) => void; from?: string; replace?: boolean }
 export type OpenWith = { id: string; order: number; accepts: (it: Item) => boolean; component: Lazy<OpenWithProps>; prepare?: (it: Item, when: 'press' | 'open') => void }
 export type FileListed = { id: string; accepts: (it: Item) => boolean; run: (items: Item[]) => void }
 export type DetailSectionProps = { item: Item; onChanged: () => void }

@@ -14,6 +14,9 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    // details: the refusal's facts, when the server sends them (a space's
+    // address with the refusal to delete its library from Files).
+    readonly details?: Record<string, unknown>,
   ) {
     super(message)
   }
@@ -72,7 +75,8 @@ export async function api<T = void>(method: string, path: string, body?: unknown
     if (data && typeof data.csrf === 'string' && data.csrf) setCsrf(data.csrf)
     return data as T
   }
-  const err = new ApiError(status, typeof data.code === 'string' ? data.code : 'error', typeof data.message === 'string' ? data.message : statusText)
+  const err = new ApiError(status, typeof data.code === 'string' ? data.code : 'error', typeof data.message === 'string' ? data.message : statusText,
+    data.details && typeof data.details === 'object' ? (data.details as Record<string, unknown>) : undefined)
   if (err.code === 'confirm_required' && !opts.retried) {
     if (await hooks.confirm()) return api<T>(method, path, body, { ...opts, retried: true })
   }

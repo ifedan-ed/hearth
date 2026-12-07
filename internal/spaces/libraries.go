@@ -1054,7 +1054,7 @@ func (s *Service) filesMounts(ctx context.Context, u files.User) ([]files.Librar
 			limit = *r.QuotaBytes
 		}
 		out = append(out, files.LibraryMount{Name: strings.ReplaceAll(name, "/", "-"), Key: r.StorageKey,
-			Perm: permOf(lv, r.MembersShare), Limit: limit})
+			Perm: permOf(lv, r.MembersShare), Limit: limit, Space: r.SpaceTitle, SpaceSlug: r.SpaceSlug})
 	}
 	return out, nil
 }

@@ -45,6 +45,9 @@ type mount struct {
 	// and limit is it (-1: none).
 	quotaKey string
 	limit    int64
+	// space and spaceSlug: a library's space, its title and address (the
+	// refusal to delete the mount's top points there; delete.go).
+	space, spaceSlug string
 	// pending: a share that reaches the person but is not in their files
 	// (not added, docs/plans/sharing-and-sites.md "Found before it is
 	// added"): reachable at PendingPoint, never listed in a folder or
@@ -273,7 +276,7 @@ func (s *Service) buildMounts(ctx context.Context, u User, placing bool) ([]*mou
 			}
 			have[x.Key] = true
 			keep(arrival{m: &mount{key: x.Key, backend: b, perm: x.Perm, kind: MountLibrary, versioned: versioned,
-				quotaKey: x.Key, limit: x.Limit, ownerKey: x.Key, ownerName: x.Name}, name: mountName(x.Name), save: savePoint(x.Key), now: pointNow(x.Key)}, recorded[x.Key])
+				quotaKey: x.Key, limit: x.Limit, ownerKey: x.Key, ownerName: x.Name, space: x.Space, spaceSlug: x.SpaceSlug}, name: mountName(x.Name), save: savePoint(x.Key), now: pointNow(x.Key)}, recorded[x.Key])
 		}
 	}
 

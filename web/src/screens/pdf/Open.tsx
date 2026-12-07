@@ -5,7 +5,7 @@ import { useEffect } from 'react'
 import { navigate } from '../../lib/router'
 import type { OpenWithProps } from '../../shell/modules'
 
-export function OpenInPdf({ item }: OpenWithProps) {
-  useEffect(() => navigate('/pdf/' + item.id), [item.id])
+export function OpenInPdf({ item, replace }: OpenWithProps) {
+  useEffect(() => navigate('/pdf/' + item.id, replace), [item.id, replace])
   return null
 }

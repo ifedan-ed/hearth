@@ -70,7 +70,8 @@ export default function Editor({ path }: ScreenProps) {
     if (name) document.title = `${name} - Hearth Suite`
   }, [name])
 
-  const back = () => navigate(from ?? (session ? routeOf(parent(session.path)) : '/files'))
+  // back: a return (lib/router), so the folder comes back where it was left.
+  const back = () => navigate(from ?? (session ? routeOf(parent(session.path)) : '/files'), false, true)
   const fromChat = chatOf(from) !== null
   const details = async (section: string) => {
     if (!session) return

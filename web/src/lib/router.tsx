@@ -5,8 +5,17 @@ import { replaceOnNavigate } from './viewport'
 
 const listeners = new Set<() => void>()
 
-export function navigate(to: string, replace = false) {
+// How the address last changed: 'pop' by Back or Forward, 'return' by a
+// screen's own way back to where it was opened from (an editor's back
+// arrow: navigate's back), 'push' by anything else (a link, the
+// navigation). A list reached by 'pop' or 'return' may put back the
+// place it was left at (screens/files/place.ts); a 'push' starts at the top.
+let how: 'push' | 'pop' | 'return' = 'push'
+export const arrival = () => how
+
+export function navigate(to: string, replace = false, back = false) {
   if (to === location.pathname + location.search) return
+  how = back ? 'return' : 'push'
   // Leaving from an open overlay (a menu's link): the overlay's own entry
   // (lib/viewport.ts) gives way to the new address, so back returns to
   // the screen the overlay was opened on.
@@ -16,7 +25,10 @@ export function navigate(to: string, replace = false) {
   window.scrollTo(0, 0)
 }
 
-window.addEventListener('popstate', () => listeners.forEach((l) => l()))
+window.addEventListener('popstate', () => {
+  how = 'pop'
+  listeners.forEach((l) => l())
+})
 
 // usePath re-renders on navigation and returns the current path.
 export function usePath(): string {

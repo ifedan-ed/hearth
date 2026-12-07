@@ -69,6 +69,21 @@
 .fgrid-head button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 4px 0; }
 /* The list's gap is in its head row's place: the bar keeps the rows where they were. */
 .files-main > .selbar { margin: 0 8px -4px; }
+/* The selection bar and the list's column row stick under the view's
+   top row (--files-head, sticky.ts) while the list scrolls, so the
+   actions stay at hand after selecting far down. The bar's side margins
+   are filled with the page, so rows do not show beside it. (On a phone
+   the bar is at the foot, fixed, and the column row is hidden.) */
+.files-main > .selbar:not(.foot), .flat-rows > .selbar:not(.foot), .flist > .frow.head, .files-main > .fgrid-head {
+  position: sticky; top: calc(var(--bar) + var(--files-head, 52px)); z-index: 3;
+}
+.flist > .frow.head, .files-main > .fgrid-head { background: var(--surface); }
+.files-main > .selbar:not(.foot), .flat-rows > .selbar:not(.foot) { box-shadow: -8px 0 0 0 var(--surface), 8px 0 0 0 var(--surface); }
+/* While something is selected (on a computer) the bar is what stays at
+   the top: the view's top row scrolls away with the list and the bar
+   sticks right under the app's bar (.bar-top, set while selecting). */
+.bar-top .files-head { position: static; }
+.bar-top > .selbar:not(.foot) { top: var(--bar); }
 .fcard .thumb { height: 120px; flex: none; border-radius: var(--radius-sm); background: var(--surface-2); display: grid; place-items: center; overflow: hidden; color: var(--muted); }
 .fcard .thumb img { width: 100%; height: 100%; object-fit: cover; }
 .fcard .thumb.pdf, .fcard .thumb.doc, .fcard .thumb.sheet, .fcard .thumb.slides { background: var(--paper); box-shadow: inset 0 0 0 1px var(--border); }

@@ -74,6 +74,21 @@ func TestSpacesInFiles(t *testing.T) {
 	}
 	shareTo(t, w.member, share)
 
+	// The library's top cannot be deleted from Files: the refusal says
+	// what it is and where to go instead (the space's address in details),
+	// still 403 no_permission; the library and its files stay.
+	r := must(t, w.member.do("DELETE", "/api/v1/files?path=%2FCrew", nil), 403)
+	if r.body["code"] != "no_permission" || r.body["message"] != "This is the Crew space's library. Delete or leave the space instead." {
+		t.Fatalf("deleting the library's top: %s", r.raw)
+	}
+	if d, _ := r.body["details"].(map[string]any); d["space"] != w.slug || d["need"] != "delete" {
+		t.Fatalf("the refusal's details: %s", r.raw)
+	}
+	if inFiles(w.memberID) == nil {
+		t.Fatal("the library left Files after a refused delete")
+	}
+	must(t, w.member.do("GET", "/api/v1/files/list?path=%2FCrew", nil), 200)
+
 	// Content approval takes the library out of viewers' Files.
 	libs := must(t, w.owner.do("GET", w.base+"/contents", nil), 200).body["libraries"].([]any)
 	lib := itoa(int64(libs[0].(map[string]any)["id"].(float64)))

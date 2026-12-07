@@ -702,7 +702,8 @@ export default function Workspace({ path }: ScreenProps) {
   // (A new field's box is the Forms panel's own shape: it sizes a click.)
   if (drawn && mode === 'crop') all.push({ key: 'drawn', page: drawn.page, box: drawn.box, kind: 'draft' })
 
-  const back = () => navigate(info ? routeOf(parent(info.path)) : '/files')
+  // back: a return (lib/router), so the folder comes back where it was left.
+  const back = () => navigate(info ? routeOf(parent(info.path)) : '/files', false, true)
   const go = (n: number) => { if (surface && n >= 1 && n <= pages) surface.viewer.currentPageNumber = n }
   const zoomBy = (f: number) => { if (surface) surface.viewer.currentScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, surface.viewer.currentScale * f)) }
   const canEdit = !!info?.canEdit && info.editable

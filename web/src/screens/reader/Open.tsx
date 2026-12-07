@@ -5,7 +5,7 @@ import { useEffect } from 'react'
 import { navigate } from '../../lib/router'
 import type { OpenWithProps } from '../../shell/modules'
 
-export function OpenInReader({ item }: OpenWithProps) {
-  useEffect(() => navigate('/reader/' + item.id), [item.id])
+export function OpenInReader({ item, replace }: OpenWithProps) {
+  useEffect(() => navigate('/reader/' + item.id, replace), [item.id, replace])
   return null
 }

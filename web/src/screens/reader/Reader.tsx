@@ -198,7 +198,7 @@ function Reading({ id }: { id: number }) {
 
   const back = () => {
     if (history.length > 1 && document.referrer.startsWith(location.origin)) history.back()
-    else navigate(opened ? routeOf(parent(opened.file.path)) : '/files/library')
+    else navigate(opened ? routeOf(parent(opened.file.path)) : '/files/library', false, true)
   }
 
   if (error) return <AppFrame className="reader"><div className="reader-content reader-message"><ErrorText error={error} /><Button onClick={() => navigate('/files/library')}>Library</Button></div></AppFrame>
