@@ -4485,8 +4485,10 @@ also turns office files into PDFs for the PDF tools) and Vaultwarden
 (Passwords' server, vault.example for Bitwarden's apps), behind Caddy (/etc/caddy/sites/hearth.caddy). Hearth runs as
 two containers of one image: hearth (HEARTH_ROLE=web) answers people,
 and hearth-jobs (HEARTH_ROLE=jobs) does all background work under a
-6 GB memory cap, a quarter of web's processor weight and at most four
-processors, started once web is healthy. A deploy
+12 GB memory cap, a quarter of web's processor weight and at most eight
+processors, started once web is healthy (web: 16 GB and eight; the
+office engine 8 GB and eight, Postgres 4 GB, ClamAV 10 GB; doubled on
+2026-12-07). A deploy
 of the part `server` restarts only those two; the office engine,
 Vaultwarden and ClamAV are parts of their own (below), Postgres's
 settings are the part `database` (README, "Database"), and Valkey and
