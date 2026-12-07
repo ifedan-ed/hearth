@@ -615,11 +615,29 @@ func (s *Service) deliverLocal(ctx context.Context, from, to pim.User, method st
 		return err
 	}
 	uid := uidOf(msg)
-	if _, err := s.pim.Deliver(ctx, to.ID, inboxURI(), method, uid, data); err != nil {
-		return err
-	}
 	copies, err := s.pim.CopiesOf(ctx, to.ID, uid)
 	if err != nil {
+		return err
+	}
+	// Only the organizer of the copies already there may change or cancel
+	// them (RFC 6638 3.2.2: the server checks the ORGANIZER). A meeting's
+	// UID is known to everyone invited to it; without this, any of them
+	// could organize an event of their own under that UID and rewrite or
+	// cancel the meeting in the other attendees' calendars, and in the
+	// organizer's own. A message about a UID that is someone else's event
+	// here is dropped whole, inbox included (decisions.md, "Security
+	// review B").
+	for _, cp := range copies {
+		cal, err := pim.ParseICS([]byte(cp.Data))
+		if err != nil {
+			continue
+		}
+		if org, _ := organizerOf(cal); !isMe(from, org) {
+			s.log.InfoContext(ctx, "scheduling: a message about another organizer's event refused", "from", from.ID, "to", to.ID)
+			return nil
+		}
+	}
+	if _, err := s.pim.Deliver(ctx, to.ID, inboxURI(), method, uid, data); err != nil {
 		return err
 	}
 	title := titleOf(msg)
