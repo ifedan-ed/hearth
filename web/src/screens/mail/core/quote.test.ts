@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bodyTextOf, quoteBodyOf } from './composer'
 import { replyDraft } from './compose'
-import { looksLikeHtml, quoteHtml } from './html'
+import { collapseQuotes, htmlText, looksLikeHtml, quoteHtml } from './html'
 import type { Email } from './types'
 
 // A marketing message whose HTML arrives labelled text/plain (the shape
@@ -79,5 +79,12 @@ describe('quoting the message answered', () => {
     const out = quoteHtml('<p style="color:red">x</p><img src="//cdn.example/a.png">')
     expect(out).toContain('hearth-style="color:red"')
     expect(out).toContain('src="https://cdn.example/a.png"')
+  })
+
+  it('reads text without a newsletter\'s styles, and folds quotes keeping them', () => {
+    expect(htmlText(DOCUMENT)).not.toMatch(/box-sizing|News/)
+    const folded = collapseQuotes('<style>p { color: red; }</style><p>New</p><blockquote type="cite"><p>old</p></blockquote>')
+    expect(folded.startsWith('<style>p { color: red; }</style>')).toBe(true)
+    expect(folded).toContain('<details class="tq">')
   })
 })

@@ -80,7 +80,7 @@ test('a reply and a forward quote the message formatted, never as markup', async
 
   // multipart/alternative: the HTML part, its picture shown.
   const { compose, quote } = await answer(page, `Rich ${mark}`, 'Reply')
-  await expect(quote.locator('b')).toHaveText('rich')
+  await expect(quote.locator('strong, b')).toHaveText('rich')
   await expect(quote).not.toContainText('Plain version only')
   const dot = quote.locator('.mail-pic img')
   await expect(dot).toHaveCount(1)

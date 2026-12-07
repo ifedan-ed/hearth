@@ -169,6 +169,12 @@ export function prepareText(text: string): PreparedBody {
  */
 export function collapseQuotes(html: string): string {
   if (typeof document === 'undefined') return html
+  // A newsletter's <style> blocks wait outside while the quotes are
+  // folded: in a document made from the page, Chrome checks a <style>
+  // against the page's policy and logs a refusal. Where they sit in the
+  // body does not change what they style, so they go back first.
+  const styles: string[] = []
+  html = html.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, (block) => { styles.push(block); return '' })
   const doc = document.implementation.createHTMLDocument('')
   doc.body.append(toFragment(html))
   const quotes = doc.body.querySelectorAll('div.hearth-quote, blockquote[type="cite"], div.gmail_quote, blockquote.gmail_quote, div#divRplyFwdMsg')
@@ -183,7 +189,7 @@ export function collapseQuotes(html: string): string {
     quote.replaceWith(details)
     details.append(summary, quote)
   }
-  return doc.body.innerHTML
+  return styles.join('') + doc.body.innerHTML
 }
 
 function hasTextBefore(root: HTMLElement, target: Element): boolean {
@@ -238,11 +244,13 @@ export function releaseStyles(root: ParentNode) {
   }
 }
 
-/** The text of some HTML (a message's signature, search snippets). */
+/** The visible text of some HTML (a message's signature, search snippets). */
 export function htmlText(html: string): string {
-  // An inert document: its pictures are never fetched.
+  // An inert document: its pictures are never fetched. <style> and
+  // <title> go with their text, which is not the message's words (and a
+  // <style> there is a policy refusal in Chrome; collapseQuotes).
   const div = document.implementation.createHTMLDocument('').createElement('div')
-  div.append(toFragment(html))
+  div.append(DOMPurify.sanitize(holdStyles(html), { ...CONFIG, ADD_TAGS: [], FORBID_TAGS: [...FORBID_TAGS, 'style', 'title'], RETURN_DOM_FRAGMENT: true }) as unknown as DocumentFragment)
   return div.innerText || div.textContent || ''
 }
 
