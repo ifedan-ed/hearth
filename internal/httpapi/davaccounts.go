@@ -91,10 +91,11 @@ type davProfileDownloadOutput struct {
 
 type davAccountOutput struct {
 	Body struct {
-		ID         int64      `json:"id"`
-		Name       string     `json:"name"`
-		CreatedAt  time.Time  `json:"createdAt"`
-		LastUsedAt *time.Time `json:"lastUsedAt" nullable:"true" doc:"When a client last used it; null: never"`
+		ID          int64         `json:"id"`
+		Name        string        `json:"name"`
+		CreatedAt   time.Time     `json:"createdAt"`
+		LastUsedAt  *time.Time    `json:"lastUsedAt" nullable:"true" doc:"When a client last used it; null: never"`
+		LastRefusal *auth.Refusal `json:"lastRefusal,omitempty" doc:"The last time in the last day a client sent this password and was refused, and why; absent: none. A right password is never held back by a wait, so there is no wait to show"`
 	}
 }
 
@@ -296,7 +297,7 @@ func (s *Server) registerDavAccounts() {
 				mail[i] = mobileconfig.Exchange{Host: b.Host, Email: b.Address, Password: b.Password, Hearth: b.Hearth}
 			}
 			body, err := mobileconfig.DAV(mobileconfig.DAVProfile{Origin: s.cfg.PublicURL, Name: name, Username: u.Username, Password: p.Secret,
-				AppPasswordID: p.AppPasswordID, Mail: mail})
+				Mail: mail})
 			if err != nil {
 				return nil, err
 			}
@@ -318,15 +319,22 @@ func (s *Server) registerDavAccounts() {
 		})
 
 	register(s, huma.Operation{OperationID: "native-dav-account", Method: http.MethodGet, Path: "/native/dav-accounts/{id}", Tags: tags,
-		Summary:     "One of the person's app passwords, as Settings shows it",
-		Description: "404 not_found when it is gone (revoked on the web, say)." + appOnly}, AppSession,
+		Summary: "One of the person's app passwords, as Settings shows it",
+		Description: "404 not_found when it is gone (revoked on the web, say). lastRefusal: the last refusal of this password in the last day " +
+			"(reason not_here: sent for a mailbox or a use it does not open, such as a mailbox moved to someone else; disabled: the account is disabled), " +
+			"for the Contacts and Calendar screen to say why a profile does not sign in." + appOnly}, AppSession,
 		func(ctx context.Context, in *idPath) (*davAccountOutput, error) {
 			ap, err := s.auth.GetAppPassword(ctx, principal(ctx).User.ID, in.ID)
 			if err != nil {
 				return nil, err
 			}
+			refusal, err := s.auth.LastRefusal(ctx, ap.ID)
+			if err != nil {
+				return nil, err
+			}
 			out := &davAccountOutput{}
 			out.Body.ID, out.Body.Name, out.Body.CreatedAt, out.Body.LastUsedAt = ap.ID, ap.Name, ap.CreatedAt, ap.LastUsedAt
+			out.Body.LastRefusal = refusal
 			return out, nil
 		})
 

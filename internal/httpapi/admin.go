@@ -197,6 +197,12 @@ func (s *Server) registerAdmin() {
 			return &empty{}, s.users.ResetTwoFactor(ctx, actor(principal(ctx)), in.ID)
 		})
 
+	register(s, huma.Operation{OperationID: "admin-user-clear-signin-waits", Method: http.MethodPost, Path: "/admin/users/{id}/clear-signin-waits", Tags: tags,
+		Summary: "Lift someone's sign-in waits after wrong passwords or codes (audited); their password, sessions and app passwords stay"}, AdminFresh,
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			return &empty{}, s.auth.ClearSigninWaits(ctx, actor(principal(ctx)), in.ID)
+		})
+
 	register(s, huma.Operation{OperationID: "admin-user-delete", Method: http.MethodDelete, Path: "/admin/users/{id}", Tags: tags,
 		Summary: "Delete an account (under a retention policy: disabled until its kept days pass)"}, AdminFresh,
 		func(ctx context.Context, in *idPath) (*userDeleteOutput, error) {

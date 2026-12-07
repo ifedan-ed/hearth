@@ -226,6 +226,13 @@ sign-in goes straight to the setup step, with no grace period.
 > Warning: This is the only way back for a person who lost their second
 > factor. Check who is asking before you do it.
 
+### Clearing sign-in waits
+
+When someone is held back after wrong passwords or codes ("Too many
+tries. Wait ..."), select Clear next to Sign-in waits. Their waits end
+at once, on every device. Their password, sessions and app passwords
+stay as they are. The audit log records who cleared them.
+
 ### Wiping a lost device
 
 Select Wipe next to Devices when a person's phone or laptop is lost or

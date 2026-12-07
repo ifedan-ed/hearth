@@ -314,6 +314,13 @@ function UserDialog({ user, me, groups, onClose, onChanged }: { user: User | nul
             })}>Reset</Button>
           </div>
         )}
+        <div className="setting">
+          <span>Sign-in waits</span>
+          <Button onClick={() => act.run(async () => {
+            await api('POST', `/admin/users/${user.id}/clear-signin-waits`)
+            toast('Sign-in waits cleared')
+          })}>Clear</Button>
+        </div>
         {!self && (
           <div className="setting">
             <span>Devices</span>
@@ -444,6 +451,8 @@ const SIGNIN_WORDS: Record<string, string> = {
   'identity.enabled_by_provider': 'Enabled by the organisation', 'admin.sso_changed': 'Organisation sign-in changed', 'admin.kerberos_changed': 'Kerberos sign-in changed',
   'admin.mail_provisioning_changed': 'Mailboxes changed',
   'admin.user_deletion_kept': 'User deleted, kept for the retention days',
+  'admin.user_signin_waits_cleared': 'Sign-in waits cleared',
+  'signin.app_password_not_here': 'App password refused for a mailbox or use it does not open',
 }
 
 function actionText(a: string) {

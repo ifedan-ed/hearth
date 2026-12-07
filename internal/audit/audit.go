@@ -23,6 +23,11 @@ const (
 	SigninThrottled  = "signin.throttled"
 	SignOut          = "signin.signout"
 	SecondFactorFail = "signin.second_factor_failed"
+	// SigninNotHere: one of the person's own app passwords was sent
+	// where it does not open (a mailbox that is no longer theirs, a scope
+	// it lacks); refused without counting, written once a day per
+	// password and login (internal/auth appPassword).
+	SigninNotHere = "signin.app_password_not_here"
 	// WebViewFromApp: the native app opened a web screen signed in, with
 	// a one-time ticket (internal/auth, webticket.go).
 	WebViewFromApp = "signin.web_view_from_app"
@@ -67,6 +72,10 @@ const (
 	UserAdminChanged  = "admin.user_admin_changed"
 	UserPasswordReset = "admin.user_password_reset"
 	UserTwoFactorOff  = "admin.user_two_factor_reset"
+	// UserSigninWaitsCleared: an admin lifted a person's sign-in waits
+	// (auth ClearSigninWaits; details: cleared, the counts removed).
+	UserSigninWaitsCleared = "admin.user_signin_waits_cleared"
+
 	UserGroupsChanged = "admin.user_groups_changed"
 	GroupCreated      = "admin.group_created"
 	GroupRenamed      = "admin.group_renamed"

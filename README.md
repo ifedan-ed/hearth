@@ -78,7 +78,8 @@ How it fits together ([architecture](docs/architecture.md)):
   more lenient count, so a stranger's guesses never lock the owner out
   of their usual device.
 - Wrong app passwords are counted per app password: a forgotten device
-  with an old one holds back only itself.
+  with an old one holds back only itself, and the right one always
+  signs in. Admins can clear a person's sign-in waits.
 - Sign-in through the organisation's own identity provider (OpenID
   Connect: Zitadel, Keycloak, Microsoft Entra, Google Workspace, Okta;
   Hearth is a client only, never a provider), set up in Administration,
