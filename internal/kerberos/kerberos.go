@@ -261,7 +261,7 @@ func (a *Acceptor) Accept(token []byte, clientIP net.IP) (Accepted, error) {
 	if err != nil || !ok {
 		return Accepted{}, classify(err)
 	}
-	p, err := userOf(req.Authenticator, a.spn.Realm)
+	p, err := userOf(req.Ticket.DecryptedEncPart, req.Authenticator, a.spn.Realm)
 	if err != nil {
 		return Accepted{}, err
 	}
@@ -338,13 +338,24 @@ func classify(err error) error {
 	return ErrRefused
 }
 
-// userOf is the authenticator's client as a Principal of realm: a plain
-// user principal (one name component) of that realm only.
-func userOf(auth types.Authenticator, realm string) (Principal, error) {
-	if auth.CRealm != realm || len(auth.CName.NameString) != 1 || auth.CName.NameString[0] == "" {
+// userOf is the ticket's client as a Principal of realm: a plain user
+// principal (one name component) of that realm only.
+//
+// The client's realm is read from the ticket's sealed part, which the KDC
+// wrote and only the service key opens, never from the authenticator: the
+// client seals the authenticator itself with the session key, so it can
+// write any realm there, and the library compares the authenticator's
+// name with the ticket's but not its realm. A trusted realm's alice
+// holding a cross-realm ticket for Hearth would otherwise sign in as this
+// realm's alice by writing this realm into her authenticator. The
+// authenticator must still agree with the ticket, so a mismatch is
+// refused rather than read either way.
+func userOf(tkt messages.EncTicketPart, auth types.Authenticator, realm string) (Principal, error) {
+	if tkt.CRealm != realm || auth.CRealm != tkt.CRealm || len(tkt.CName.NameString) != 1 || tkt.CName.NameString[0] == "" ||
+		!auth.CName.Equal(tkt.CName) {
 		return Principal{}, ErrRealm
 	}
-	return Principal{Name: auth.CName.NameString[0], Realm: auth.CRealm}, nil
+	return Principal{Name: tkt.CName.NameString[0], Realm: tkt.CRealm}, nil
 }
 
 // replayKey names an authenticator: its client, its time to the

@@ -69,6 +69,11 @@ process.env.E2E_APP_RELEASES ??= new URL('test-results/app-releases', import.met
 // E2E_OLD_ENGINE=1 the PDF and reader specs whole.
 const oldEngineSpecs = process.env.E2E_OLD_ENGINE ? /[\\/](old-engine|pdf|reader|pdf-edit)\.spec\.ts$/ : /old-engine\.spec\.ts$/
 
+// --project kerberos-real asked for (the project below); kept in the
+// environment for the workers, which load this file without arguments.
+if (process.argv.some((a) => a.endsWith('kerberos-real'))) process.env.E2E_KERBEROS_REAL = '1'
+const kerberosReal = process.env.E2E_KERBEROS_REAL === '1'
+
 export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,
@@ -121,6 +126,15 @@ export default defineConfig({
     // And the search's states (search-states.spec.ts): the page that
     // went blank on 2026-12-06 was Firefox's.
     { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close|search-states)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    // Kerberos sign-in in the real browsers (kerberos-real.spec.ts): a
+    // real MIT KDC in Docker and Chromium's and Firefox's own Negotiate.
+    // Defined only when asked for by name (--project kerberos-real), as on
+    // the test machine, so no whole run starts it; every other project skips the
+    // spec and says why. The workers load this file again without the
+    // arguments, so the choice is passed on in the environment.
+    ...(kerberosReal ? [
+      { name: 'kerberos-real', testMatch: /kerberos-real\.spec\.ts/, use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    ] : []),
     { name: 'phone-webkit', testMatch: /pdf-textedit\.spec\.ts/, use: { ...devices['iPhone 15'], viewport: { width: 390, height: 844 } } },
     { name: 'iphone-15', testMatch: /(mobile|walkthrough)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     { name: 'iphone-se', testMatch: /(mobile|walkthrough)\.spec\.ts/, use: { ...devices['iPhone SE (3rd gen)'] } },

@@ -99,6 +99,10 @@ func TestRefusals(t *testing.T) {
 		{"clock behind", r.Token(t, krbtest.Ticket{Client: "alice", Skew: -7 * time.Minute}).Bytes, kerberos.ErrSkew},
 		{"expired ticket", r.Token(t, krbtest.Ticket{Client: "alice", Expired: true}).Bytes, kerberos.ErrExpired},
 		{"another realm's user", r.Token(t, krbtest.Ticket{Client: "alice", ClientRealm: "TRUSTED.EXAMPLE"}).Bytes, kerberos.ErrRealm},
+		// A trusted realm's alice holds a cross-realm ticket for Hearth
+		// and writes Hearth's realm into the authenticator she seals
+		// herself: still TRUSTED's alice, never CORP's.
+		{"another realm's user claiming this realm", r.Token(t, krbtest.Ticket{Client: "alice", ClientRealm: "TRUSTED.EXAMPLE", AuthRealm: "CORP.EXAMPLE"}).Bytes, kerberos.ErrRealm},
 		{"an instance principal", r.Token(t, krbtest.Ticket{Client: "alice/admin"}).Bytes, kerberos.ErrRealm},
 		{"a key the keytab lacks", r.Rekeyed(t).Token(t, krbtest.Ticket{Client: "alice"}).Bytes, kerberos.ErrKey},
 		{"another realm's service", other.Token(t, krbtest.Ticket{Client: "alice"}).Bytes, kerberos.ErrKey},

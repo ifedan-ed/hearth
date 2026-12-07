@@ -86,6 +86,11 @@ type Ticket struct {
 	// Client is the user's principal name ("alice", or "alice/admin");
 	// ClientRealm its realm ("" for the realm's own).
 	Client, ClientRealm string
+	// AuthRealm, when set, is the realm the client writes into its
+	// authenticator instead of the ticket's client realm: the client
+	// holds the session key, so it can write any realm there, and only
+	// the ticket's (sealed by the KDC) may be believed.
+	AuthRealm string
 	// Skew moves the authenticator's time from now (a computer whose
 	// clock is off).
 	Skew time.Duration
@@ -130,7 +135,11 @@ func (r *Realm) Token(t TB, o Ticket) Token {
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, err := types.NewAuthenticator(crealm, cname)
+	arealm := crealm
+	if o.AuthRealm != "" {
+		arealm = o.AuthRealm
+	}
+	auth, err := types.NewAuthenticator(arealm, cname)
 	if err != nil {
 		t.Fatal(err)
 	}

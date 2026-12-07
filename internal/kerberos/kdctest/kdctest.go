@@ -99,16 +99,26 @@ func (k *KDC) Sh(t *testing.T, script string) []byte {
 	return run(t, "docker", "exec", k.container, "sh", "-ec", script)
 }
 
-// build makes the image when its tag is not there yet.
+// build makes the KDC's image when its tag is not there yet.
 func build(t *testing.T) string {
 	t.Helper()
-	h := sha256.Sum256(append(append(append([]byte{}, dockerfile...), script...), mutualPy...))
-	image := "hearth-test-kdc:" + hex.EncodeToString(h[:6])
+	return buildImage(t, "hearth-test-kdc", map[string][]byte{"Dockerfile": dockerfile, "realm.sh": script, "mutual.py": mutualPy})
+}
+
+// buildImage builds an image from files (a Dockerfile and what it
+// copies), tagged repo:<their hash>, unless that tag is there already.
+func buildImage(t *testing.T, repo string, files map[string][]byte) string {
+	t.Helper()
+	h := sha256.New()
+	for _, name := range []string{"Dockerfile", "realm.sh", "mutual.py", "dc.sh"} {
+		h.Write(files[name])
+	}
+	image := repo + ":" + hex.EncodeToString(h.Sum(nil)[:6])
 	if exec.Command("docker", "image", "inspect", image).Run() == nil {
 		return image
 	}
 	dir := t.TempDir()
-	for name, b := range map[string][]byte{"Dockerfile": dockerfile, "realm.sh": script, "mutual.py": mutualPy} {
+	for name, b := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), b, 0o755); err != nil {
 			t.Fatal(err)
 		}
