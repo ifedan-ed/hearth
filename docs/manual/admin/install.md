@@ -324,7 +324,11 @@ Whatever proxy you use, it must:
 - set `X-Forwarded-For` from the real client. Hearth believes the header
   only from the addresses in `TRUSTED_PROXIES`. Without that setting,
   every visitor looks like the proxy: the sign-in limit per network,
-  the audit log and the signing trail all record the wrong address.
+  the audit log and the signing trail all record the wrong address;
+- pass the `Authorization` request header and the `WWW-Authenticate`
+  response header through unchanged, and never answer a `401` itself:
+  [Kerberos sign-in](signin.md#signing-in-with-kerberos) is an exchange
+  of the two. The configurations below do.
 
 When the proxy runs on the Docker host, its connections come from the
 gateway of the Docker network Hearth is on (`172.31.184.1` in the

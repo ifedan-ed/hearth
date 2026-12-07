@@ -121,6 +121,9 @@ type Boot struct {
 	// Ways is what the signed-out page offers beside the password
 	// (selfservice.go); on that page only.
 	Ways *WaysBoot `json:"ways,omitempty"`
+	// Kerberos: signed in with a Kerberos ticket, so the confirmation
+	// before security changes offers a fresh ticket (kerberos.go).
+	Kerberos bool `json:"kerberos,omitempty"`
 	// Known is the phone app's known-device token, in the same answers
 	// only (internal/auth known.go): the app keeps it and sends it in
 	// X-Hearth-Known when it signs in again. Browsers get a cookie.
@@ -380,6 +383,9 @@ func (s *Server) boot(ctx context.Context, sess *session.Session) (Boot, error) 
 			b.SSO = &SSOBoot{Name: n}
 		}
 	}
+	// Signed in with a ticket: security changes may be confirmed with a
+	// fresh one (kerberos.go), while Kerberos is still on.
+	b.Kerberos = s.kerberos != nil && !sess.App && sess.ViaKerberos() && s.kerberos.Offered(ctx).On
 	b.E2EE, b.Sharing = sess.Limits.E2EE, sess.Limits.Sharing
 	switch {
 	case sess.App:

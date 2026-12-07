@@ -136,6 +136,10 @@ const (
 	IdentityEnabled        = "identity.enabled_by_provider"
 	SSOLogout              = "signin.sso_logout"
 	UserQuotaChanged       = "admin.user_quota_changed"
+	// KerberosChanged: Kerberos sign-in's settings saved (internal/
+	// kerbsignin; details: the fields and the keytab's principals, never
+	// its keys).
+	KerberosChanged = "admin.kerberos_changed"
 	// The default storage quota and a group's (internal/quota; details:
 	// the quota in bytes, -1 for none).
 	DefaultQuotaChanged = "admin.default_quota_changed"

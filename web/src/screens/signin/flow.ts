@@ -125,6 +125,45 @@ export function useSignIn(setBoot: (b: Boot) => void, opts: { offer?: boolean; l
   return { login, setLogin, password, setPassword, sending, prompting, error, failures, clearError: () => setError(null), submit, withPasskey, startOffer, passkeys: webauthn.supported() }
 }
 
+// signedOutKey marks a tab whose person just signed out (Shell's
+// signOut): the sign-in page then never tries Kerberos by itself, or the
+// ticket would sign them straight back in.
+export const signedOutKey = 'hearth.signed-out'
+const signedOutHere = () => { try { return sessionStorage.getItem(signedOutKey) === '1' } catch { return false } }
+
+// useKerberos is Kerberos sign-in (internal/kerbsignin): one request,
+// which the browser answers with the computer's ticket when it has one
+// for this site (HTTP Negotiate); the answer is a sign-in's, a second
+// step included. silent: the admins chose to try it as the page opens,
+// once per page and never right after a sign-out; a silent try that
+// fails says nothing, the button's says why.
+export function useKerberos(setBoot: (b: Boot) => void, silent: boolean) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const run = async (quiet = false) => {
+    setBusy(true)
+    setError(null)
+    try {
+      setBoot(await api<Boot>('POST', '/auth/kerberos'))
+    } catch (err) {
+      if (!quiet) setError(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+  useEffect(() => {
+    if (!silent || silentTried || signedOutHere()) return
+    silentTried = true
+    void run(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [silent])
+  return { busy, error, run: () => void run(), clearError: () => setError(null) }
+}
+export type KerberosFlow = ReturnType<typeof useKerberos>
+// silentTried: the page's one silent try was made (a sign-in page shown
+// again after a cancelled second step does not try again).
+let silentTried = false
+
 export type Method = 'totp' | 'passkey' | 'backup_code' | 'email_code'
 export const methodTitles: Record<Method, string> = { totp: 'Authenticator app', passkey: 'Passkey', backup_code: 'Backup code', email_code: 'Emailed code' }
 
