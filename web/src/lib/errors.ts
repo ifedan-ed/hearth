@@ -2,6 +2,7 @@
 // (POST /api/v1/client-errors). A tiny reporter, not a tracker's SDK: it is
 // all the app needs, at a few hundred bytes.
 import { csrfToken } from '../api/client'
+import { isMissingCode, reloadOnce } from './stale'
 
 let sent = 0
 
@@ -23,6 +24,10 @@ export function installErrorReporting() {
     const r = e.reason
     // ApiErrors are answers, shown on screen; not bugs.
     if (r && typeof r === 'object' && 'status' in r) return
+    // Code that could not be fetched, asked for outside any screen's
+    // drawing (a menu's action): the page loads again for it, once
+    // (lib/stale.ts), and only a failure after that is one to report.
+    if (isMissingCode(r) && reloadOnce()) return
     report(String(r?.message ?? r), r?.stack)
   })
 }

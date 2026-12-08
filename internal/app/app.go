@@ -314,6 +314,9 @@ type App struct {
 	Stats   *stats.Recorder
 	hasher  *password.Hasher
 	cleanup []func()
+	// keepAssets, set by Handler when WEB_ASSETS_DIR is, brings the kept
+	// web files up to date (KeepAssets runs it daily).
+	keepAssets func() error
 	// draining: SIGTERM came; see Drain.
 	draining atomic.Bool
 	// guestIdle is GUEST_IDLE_DAYS (the job users.idle_guests).
@@ -1099,6 +1102,22 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Earlier builds' files stay served (internal/web, keep.go): this
+	// build's are copied to WEB_ASSETS_DIR before the first page goes out,
+	// and a folder that cannot be written stops the start, since pages
+	// already open would fail at their next step as if nothing were kept.
+	if wa := a.Config.WebAssets; wa.Dir != "" {
+		keep := web.Keep{Dir: wa.Dir, MaxAge: time.Duration(wa.Days) * 24 * time.Hour, MaxBytes: int64(wa.MB) << 20}
+		kept, err := keep.Sync(webFiles, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		page.Kept(kept)
+		a.keepAssets = func() error {
+			_, err := keep.Sync(webFiles, time.Now())
+			return err
+		}
+	}
 	// The Office editor's address connects to the engine ahead of the page
 	// (docs/office-speed-capacity.md, section 8): on a distant line the
 	// connection is a round trip or more before the editor's frame can ask
@@ -1158,7 +1177,30 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprint(w, `{"status":404,"code":"not_found","message":"Not found"}`)
 	})
-	return api.SecurityHeaders(api.Client(observe.HTTP(a.Log, api.NativeApps(mux)))), nil
+	return api.SecurityHeaders(api.Client(observe.HTTP(a.Log, api.NativeApps(page.MarkBuild(httpapi.Prefix+"/", mux))))), nil
+}
+
+// KeepAssets marks this build's web files as in use once a day and
+// removes the ones past their time (internal/web, keep.go), until ctx
+// ends: a server that runs for weeks keeps its own build's files fresh
+// in a folder shared with other instances, and the folder within its
+// size. Nothing to do when WEB_ASSETS_DIR is not set.
+func (a *App) KeepAssets(ctx context.Context) {
+	if a.keepAssets == nil {
+		return
+	}
+	t := time.NewTicker(web.KeepEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := a.keepAssets(); err != nil {
+				a.Log.Error("keeping the web app's files", "err", err)
+			}
+		}
+	}
 }
 
 // MailChannelHandler is the internal API Hearth Mail calls

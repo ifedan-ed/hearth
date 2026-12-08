@@ -58,7 +58,7 @@ Every Hearth setting is an environment variable (the main README,
 The chart sets `PUBLIC_URL` (from `publicURL`), `HEARTH_ROLE`, `LISTEN`,
 `METRICS_LISTEN`, `MIGRATE_ON_START`, `SYNC_RESTORE_GUARD` with
 `SYNC_LINEAGE_DIR` or `SYNC_RESTORE_GUARD_CONFIGMAP`, `SCRATCH_DIR`,
-`INTERNAL_LISTEN` and every
+`WEB_ASSETS_DIR` (when `webAssets.claimName` is set), `INTERNAL_LISTEN` and every
 `*_FILE` path itself, and refuses them in `config`: a render fails rather
 than one value silently winning over another.
 
@@ -102,6 +102,26 @@ mirror, `TYPST_PACKAGES`, and admins' fonts beneath it,
 `TYPST_SHARED_FONTS`), /data/immich-cache (`IMMICH_CACHE_DIR`). Web also
 mounts the restore guard's claim. The requests' 2Gi of disk is their
 usual fill, so the scheduler places pods where it is free.
+
+### Upgrades and open pages
+
+The web app's code is fetched in parts, each a file named after its
+contents, and an image holds only its own release's. Set
+`webAssets.claimName` to a claim every web pod mounts (ReadWriteMany
+across nodes, about 1 Gi, writable by user 65532): each pod copies its
+release's files there at start and serves from it whatever its own
+release lacks. A page opened before an upgrade then goes on working,
+and during a rollout a page from the new release is served its files by
+a pod still on the old one, and the other way round. Files no running
+release has had for `WEB_ASSETS_DAYS` (14) are removed, and the folder
+stays within `WEB_ASSETS_MB` (1024).
+
+The volume is one all web pods share, not one per pod: a pod's own
+volume is empty when the pod is new, which is exactly when the earlier
+release's files are asked for, and it would not help a page answered by
+another pod. Without the claim nothing is kept: a page that asks for a
+file that is gone loads itself again, once, and carries on in the new
+release.
 
 ### Stopping
 

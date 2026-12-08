@@ -280,6 +280,9 @@ COPY --from=build --chown=65532:65532 /typst-packages /data/typst-packages
 # started from this empty folder, so owned by 65532.
 COPY --from=build --chown=65532:65532 /typst-packages /data/immich-cache
 COPY --from=build --chown=65532:65532 /scratch /data/scratch
+# The web app's files kept from one release to the next (WEB_ASSETS_DIR):
+# a named volume started from this empty folder, so owned by 65532.
+COPY --from=build --chown=65532:65532 /typst-packages /data/web-assets
 EXPOSE 8080 9090
 ENTRYPOINT ["/hearth"]
 CMD ["serve"]
