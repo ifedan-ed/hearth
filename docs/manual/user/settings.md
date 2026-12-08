@@ -307,7 +307,9 @@ own choosing (the same kinds as external storage).
 To add a backup:
 
 1. Go to Settings > Backups and select Add backup.
-2. Give it a Name, choose the Kind and fill in where it goes.
+2. Give it a Name, choose the Kind and fill in where it goes. A folder
+   named there that does not exist yet is made at the first run (or by
+   Check).
 3. Under Folders, pick the folders to copy. With none, all your files are
    copied.
 4. Optionally:

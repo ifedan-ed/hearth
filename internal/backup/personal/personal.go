@@ -396,7 +396,8 @@ func (s *Service) target(ctx context.Context, r store.PersonalBackup) (storage.B
 	})
 }
 
-// Check opens the target and lists its top folder: "ok", or what failed.
+// Check opens the target, makes its folder when it can and is not there
+// yet (makeRoot), and lists it: "ok", or what failed.
 func (s *Service) Check(ctx context.Context, userID, id int64) (string, error) {
 	r, err := s.own(ctx, userID, id)
 	if err != nil {
@@ -409,6 +410,10 @@ func (s *Service) Check(ctx context.Context, userID, id int64) (string, error) {
 	defer closeBackend(b)
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	// The folder the backup goes to is made as a run would make it.
+	if err := makeRoot(ctx, b); err != nil {
+		return external.CheckFailure(err), nil
+	}
 	if _, err := b.List(ctx, ""); err != nil {
 		return external.CheckFailure(err), nil
 	}

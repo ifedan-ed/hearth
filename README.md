@@ -2683,11 +2683,15 @@ managers and rclone expect:
   to be joined count against the quota, and an upload of no announced
   length is received only as far as the quota has room.
 - Times: `X-OC-Mtime: <Unix seconds>` on a PUT sets the
-  file's time; a PROPPATCH of `{DAV:}lastmodified` (Unix seconds) sets a
+  file's time (answered `X-OC-MTime: accepted`; a time outside the range
+  below, or one the storage cannot keep, leaves the file the time it was
+  written, and is not answered so); a PROPPATCH of `{DAV:}lastmodified` (Unix seconds) sets a
   file's or a folder's. A folder's time moves on again when something in
   it changes (a file's time being set included), so a client copying a
-  tree sets folders last, deepest first. A bad value
-  refuses the whole PROPPATCH (409).
+  tree sets folders last, deepest first. A bad value (not a number, not
+  after 1970, the year 10000 or later) refuses the whole PROPPATCH (409),
+  and so does a time the file's storage cannot keep, the file keeping
+  the time it had.
 - A file fetched over WebDAV is always a download (`Content-Disposition:
   attachment`, with a sandboxing `Content-Security-Policy`): a browser
   pointed at a WebDAV address never shows an uploaded HTML or SVG file as

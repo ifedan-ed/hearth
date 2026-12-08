@@ -56,7 +56,9 @@ For text and numbers, Fewest and Most (characters, or the number itself)
 set what an answer may be.
 
 > Note: Removing a question keeps its answers in the form's table, in a
-> column of their own.
+> column of their own. A question nobody has answered yet takes its
+> empty column with it, and so does turning Offer Other off, so adding
+> it back makes no second column.
 
 > Note: If a question's column is deleted or its choices are changed in
 > Tables, the Questions tab lists it above the form. Answers keep coming

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -248,18 +247,30 @@ func (h *Handler) ocID(id int64) string { return fmt.Sprintf("%08d%s", id, h.ins
 
 // ------------------------------------------------------------------ PUT --
 
-// mtimeHeader reads X-OC-Mtime (Unix seconds, maybe with a fraction).
+// mtimeHeader reads X-OC-Mtime (Unix seconds, maybe with a fraction),
+// held to the times unixTime takes; any other value is no time at all.
 func mtimeHeader(r *http.Request) time.Time {
-	v := r.Header.Get("X-OC-Mtime")
-	if v == "" {
-		return time.Time{}
+	t, _ := unixTime(r.Header.Get("X-OC-Mtime"))
+	return t
+}
+
+// keptTime says whether the storage kept the time a write asked for
+// (X-OC-Mtime). One it could not keep (past what its disk holds) is not
+// left as the storage made it (1901 and 2216 were seen live): the file
+// takes the time it was written instead, and the client is not told the
+// time was accepted, so it sets the time again its own way.
+func (h *Handler) keptTime(req *request, p string, n files.Node, asked time.Time, tokens []string) (files.Node, bool) {
+	if asked.IsZero() {
+		return n, false
 	}
-	f, err := strconv.ParseFloat(v, 64)
-	if err != nil || f <= 0 || math.IsInf(f, 0) {
-		return time.Time{}
+	if n.MTime.Equal(asked.Truncate(time.Microsecond)) {
+		return n, true
 	}
-	sec, frac := math.Modf(f)
-	return time.Unix(int64(sec), int64(frac*1e9)).UTC()
+	now := time.Now()
+	if d, err := h.files.SetMeta(req.ctx, req.u, p, files.MetaOptions{MTime: &now, LockTokens: tokens}); err == nil {
+		return d.Node, false
+	}
+	return n, false
 }
 
 func (h *Handler) put(req *request, tokens []string) error {
@@ -275,7 +286,8 @@ func (h *Handler) put(req *request, tokens []string) error {
 	if err != nil {
 		return h.parentMissing(req, req.path, err)
 	}
-	h.wrote(req, n, created, !opt.MTime.IsZero())
+	n, kept := h.keptTime(req, req.path, n, opt.MTime, tokens)
+	h.wrote(req, n, created, kept)
 	return nil
 }
 

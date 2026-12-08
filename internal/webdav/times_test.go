@@ -65,6 +65,35 @@ func TestSetTimes(t *testing.T) {
 	if got := lastmod("/Old/Inner"); got != "Mon, 01 Jan 2001 00:00:00 GMT" {
 		t.Errorf("a refused request changed the time: %s", got)
 	}
+	// Times from the year 10000 on (no HTTP date has them) are refused on
+	// a file and a folder alike, never a server error or a folder dated
+	// 1970 (seen live, 2026-12-08).
+	for _, v := range []string{"253402300800", "1e300", "9223372036854775807"} {
+		for _, p := range []string{"/Old/Inner", "/Old/a.txt"} {
+			pp := want(t, d("PROPPATCH", p, set(v), nil), 207)
+			if !strings.Contains(pp.body, "409 Conflict") {
+				t.Errorf("%s on %s: %s", v, p, pp.body)
+			}
+		}
+	}
+	if got := lastmod("/Old/Inner"); got != "Mon, 01 Jan 2001 00:00:00 GMT" {
+		t.Errorf("a time past 9999 changed the folder's: %s", got)
+	}
+	if got := lastmod("/Old/a.txt"); got != "Sat, 02 Feb 2002 00:00:00 GMT" {
+		t.Errorf("a time past 9999 changed the file's: %s", got)
+	}
+	// X-OC-Mtime on a PUT is held to the same times: past the year 9999
+	// the file is written with no time of its own (never a server error)
+	// and the time is not said to be accepted.
+	for _, v := range []string{"253402300800", "1e300"} {
+		r := d("PUT", "/Old/far.txt", "far", map[string]string{"X-OC-Mtime": v})
+		if r.status != 201 && r.status != 204 || r.header.Get("X-OC-MTime") == "accepted" {
+			t.Errorf("X-OC-Mtime %s: %d %q", v, r.status, r.header.Get("X-OC-MTime"))
+		}
+		if got := lastmod("/Old/far.txt"); strings.Contains(got, "10000") || strings.Contains(got, "1970") {
+			t.Errorf("X-OC-Mtime %s gave the file %s", v, got)
+		}
+	}
 	// getlastmodified itself stays read-only.
 	pp = want(t, d("PROPPATCH", "/Old", `<d:propertyupdate xmlns:d="DAV:"><d:set><d:prop><d:getlastmodified>x</d:getlastmodified></d:prop></d:set></d:propertyupdate>`, nil), 207)
 	if !strings.Contains(pp.body, "403 Forbidden") {

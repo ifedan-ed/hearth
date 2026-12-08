@@ -263,7 +263,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, title string) (Form, 
 			return err
 		}
 		body := starter()
-		made, done, err := s.d.Tables.KeepColumns(ctx, q, s.asManager(actor, t.ID), body.specs())
+		made, done, err := s.d.Tables.KeepColumns(ctx, q, s.asManager(actor, t.ID), body.specs(), nil)
 		if err != nil {
 			return err
 		}
@@ -387,7 +387,13 @@ func (s *Service) Save(ctx context.Context, actor Actor, id int64, version int32
 		if locked.Version != version {
 			return errChanged
 		}
-		made, done, err := s.d.Tables.KeepColumns(ctx, q, s.asManager(actor, f.Form.TableID), body.specs())
+		// The columns the form wrote before: those it no longer asks
+		// go while empty (KeepColumns' retire).
+		var was Body
+		if err := json.Unmarshal(locked.Body, &was); err != nil {
+			return err
+		}
+		made, done, err := s.d.Tables.KeepColumns(ctx, q, s.asManager(actor, f.Form.TableID), body.specs(), was.columnIDs())
 		if err != nil {
 			return err
 		}
