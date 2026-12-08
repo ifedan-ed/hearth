@@ -178,7 +178,7 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
           setAdding({ x: r.left, y: r.bottom + 4 })
         }}>Add</Button>
         <Button kind="primary" busy={busy} onClick={() => void finish()}>Done</Button>
-        <IconButton icon="x" label="Leave Fill & Sign" onClick={() => setActive(false)} />
+        <IconButton icon="x" label="Leave Fill & Sign" className="icon-btn pdf-guide-leave" onClick={() => setActive(false)} />
       </div>
       <ErrorText error={error} />
       {adding && <RowMenu at={adding} close={() => setAdding(null)} actions={[

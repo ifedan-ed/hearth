@@ -196,8 +196,10 @@ test('Fill & Sign through an author form: each signature in its own field', asyn
   await page.getByRole('menuitem', { name: 'Tick' }).click()
   await expect(g).toContainText('14 of 14 · Tick')
   await expect(page.locator('.pdf-shape.placed img')).toHaveCount(2)
-  // Each added below the one before, never over it.
-  const put = await page.locator('.pdf-shape.placed').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom] }))
+  // Each added by hand below the one before, never over it (the shapes
+  // come in the steps' order: the signature field's first).
+  const put = (await page.locator('.pdf-shape.placed').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom] }))).slice(1)
+  expect(put).toHaveLength(2)
   for (let i = 0; i < put.length; i++) {
     for (let j = i + 1; j < put.length; j++) {
       const [a, b] = [put[i], put[j]]
