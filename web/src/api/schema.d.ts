@@ -15739,6 +15739,7 @@ export interface components {
         ActionField: {
             label: string;
             markdown?: boolean;
+            picture?: boolean;
             value: string;
         };
         ActionView: {

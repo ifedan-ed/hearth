@@ -567,3 +567,77 @@ func TestCopilotMailActions(t *testing.T) {
 		t.Fatalf("bob's Copilot read ada's mail: %s", got)
 	}
 }
+
+// TestCopilotCreateFileSVG: an SVG written with create_file is shown on
+// its card as the drawing (svgsafe's, marked as a picture), never as its
+// text; any other file's content stays text. A card kept from before,
+// holding the drawing's text cut short, is shown with the drawing too.
+// Done, its Open leads to the file.
+func TestCopilotCreateFileSVG(t *testing.T) {
+	e := newCopilotEnv(t)
+	ctx := context.Background()
+	al, alID := e.person("alice")
+	fu := files.User{ID: alID, Username: "alice"}
+	picture := func(a *copilot.ActionView, label string) {
+		t.Helper()
+		for _, f := range a.Fields {
+			if f.Label == label && !f.Picture {
+				t.Fatalf("%s not marked as a picture: %+v", label, a.Fields)
+			}
+		}
+	}
+	tr := al.ask(0, call("create_file", map[string]any{"path": "/Oxygen.svg", "content": hostileSVG}))
+	chat := tr.chat()
+	w := proposal(t, tr)
+	picture(w, "Drawing")
+	d := field(w, "Drawing")
+	for _, bad := range []string{"<script", "onload", "onclick", "foreignObject", "javascript:", "evil.example", "@import"} {
+		if strings.Contains(d, bad) {
+			t.Fatalf("%q survived on the card: %s", bad, d)
+		}
+	}
+	if !strings.Contains(d, "<circle") || field(w, "Content") != "" {
+		t.Fatalf("card %+v", w.Fields)
+	}
+	got := decided(t, al.decide(chat, w, true))
+	if got.State != "done" || got.Link != "/files/all/Oxygen.svg" {
+		t.Fatalf("done: %+v", got)
+	}
+	if n, err := e.app.Files.Stat(ctx, fu, "/Oxygen.svg"); err != nil || n.IsDir {
+		t.Fatalf("written: %+v %v", n, err)
+	}
+
+	// A text file keeps its text on the card, not marked.
+	tx := proposal(t, al.ask(chat, call("create_file", map[string]any{"path": "/plan.txt", "content": "step one"})))
+	for _, f := range tx.Fields {
+		if f.Picture {
+			t.Fatalf("text marked as a picture: %+v", tx.Fields)
+		}
+	}
+	if field(tx, "Content") != "step one" {
+		t.Fatalf("text card %+v", tx.Fields)
+	}
+
+	// A card kept before SVGs were drawn: its text, cut, as "Content".
+	old, _ := json.Marshal([]map[string]string{{"label": "Folder", "value": "/"}, {"label": "Name", "value": "Oxygen.svg"},
+		{"label": "Content", "value": "<svg xmlns=\"http://www.w3.org/2000/svg\"><circle\n[... cut here]"}})
+	if _, err := e.app.Pool.Exec(ctx, `UPDATE copilot_actions SET fields = $1 WHERE id = $2`, old, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	var kept *copilot.ActionView
+	for _, it := range al.chat(chat, "").Items {
+		if it.Action != nil && it.Action.ID == w.ID {
+			kept = it.Action
+		}
+	}
+	if kept == nil {
+		t.Fatal("the kept card is not in the chat")
+	}
+	picture(kept, "Drawing")
+	if k := field(kept, "Drawing"); !strings.Contains(k, "<circle") || strings.Contains(k, "cut here") || strings.Contains(k, "<script") || field(kept, "Content") != "" {
+		t.Fatalf("kept card %+v", kept.Fields)
+	}
+	if field(kept, "Name") != "Oxygen.svg" {
+		t.Fatalf("kept card lost its other fields: %+v", kept.Fields)
+	}
+}

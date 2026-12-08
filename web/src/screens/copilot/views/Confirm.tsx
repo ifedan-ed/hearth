@@ -14,6 +14,8 @@ import './action.css'
 
 // A document's text, drawn formatted (DocText.tsx, its own chunk).
 const DocText = lazy(() => import('./DocText'))
+// A drawing, shown as a picture (Drawing.tsx, its own chunk).
+const Drawing = lazy(() => import('./Drawing'))
 
 const stateText: Record<ActionView['state'], string> = { pending: '', done: 'Done', declined: 'Declined', failed: 'Failed' }
 
@@ -54,15 +56,19 @@ export function Confirm({ a, readOnly, decide, busy }: ConfirmProps) {
 /**
  * Fields is the generic body: every field of the proposal, as it will be
  * used. A document's text (field.markdown) takes the card's width and is
- * drawn formatted; its Markdown as written stands in while that loads.
+ * drawn formatted; its Markdown as written stands in while that loads. A
+ * drawing (field.picture: an SVG the server cleaned) takes the card's
+ * width as a picture; its text is never shown, not even while loading.
  */
 export function Fields({ a }: { a: ActionView }) {
   return (
     <dl className="cp-fields">
       {a.fields.map((f) => (
-        <div key={f.label} className={f.markdown ? 'cp-field cp-field-wide cp-field-doc' : 'cp-field'}>
+        <div key={f.label} className={f.picture ? 'cp-field cp-field-wide cp-field-picture' : f.markdown ? 'cp-field cp-field-wide cp-field-doc' : 'cp-field'}>
           <dt>{f.label}</dt>
-          <dd>{f.markdown ? <Suspense fallback={f.value}><DocText text={f.value} /></Suspense> : f.value}</dd>
+          <dd>{f.picture
+            ? <Suspense fallback={null}><Drawing svg={f.value} label={f.label} /></Suspense>
+            : f.markdown ? <Suspense fallback={f.value}><DocText text={f.value} /></Suspense> : f.value}</dd>
         </div>
       ))}
     </dl>
