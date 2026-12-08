@@ -8271,6 +8271,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notes/paste": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turn a clipboard (HTML with a table, Markdown, tab-separated rows) into a page's blocks */
+        post: operations["notes-paste"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notes/recent": {
         parameters: {
             query?: never;
@@ -20540,6 +20557,18 @@ export interface components {
         };
         NPagesOutputBody: {
             pages: components["schemas"]["NotePageInfo"][];
+        };
+        NPasteInputBody: {
+            /** @description The clipboard's text/html, when it has one */
+            html?: string;
+            /** @description The clipboard's plain text */
+            text?: string;
+        };
+        NPasteOutputBody: {
+            /** @description The blocks to insert (ProseMirror JSON, as a page's doc holds them); none when kind is empty */
+            blocks: components["schemas"]["Node"][];
+            /** @description What was found: empty when there is nothing to convert (paste the clipboard as it is), html (a table in the HTML), markdown, table (tab-separated rows in the text) */
+            kind: string;
         };
         NPlacementInputBody: {
             /** Format: int64 */
@@ -45262,6 +45291,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "notes-paste": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NPasteInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NPasteOutputBody"];
+                };
             };
             /** @description Error */
             default: {

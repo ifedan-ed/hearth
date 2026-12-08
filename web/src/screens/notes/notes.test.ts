@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { dark, emptyInk, fromSVG, merge, newInkWidth, toInk, toSVG, type Ink } from './ink'
 import { fileURL, resolvePath, toB64, fromB64 } from './napi'
 import { bookmarklet } from './Clip'
+import { mayNeedReading } from './paste'
 
 const stroke = (id: string, x = 10) => ({ id, c: '#0070ad', s: 4, p: [[x, 10, 0.5], [x + 20, 20, 0.6], [x + 40, 15, 0.7]] as [number, number, number][] })
 
@@ -71,5 +72,41 @@ describe('paths and bytes', () => {
     const js = bookmarklet('https://hearth.example')
     expect(js.startsWith('javascript:(()=>{')).toBe(true)
     expect(js).toContain('"https://hearth.example/notes/clip"')
+  })
+})
+
+describe('the gate before a paste is read by the server', () => {
+  it('lets through tables, Markdown, tab-separated rows and bullet signs', () => {
+    for (const [html, text] of [
+      ['<meta charset="utf-8"><table><tr><td>a</td></tr></table>', 'a'],
+      ['<TABLE class="x"><tbody></tbody></TABLE>', ''],
+      ['', '# Heading'],
+      ['', 'Intro\n\n| a | b |\n| --- | --- |\n| 1 | 2 |'],
+      ['', 'Name\tAge\nAda\t36'],
+      ['', 'Call **now**.'],
+      ['', 'some `code` here'],
+      ['', 'a [link](https://example.org)'],
+      ['', '1. first\n2. second'],
+      ['', '- one\n- two'],
+      ['', '> quoted'],
+      ['', 'Title\n=====\n'],
+      ['', '```\ncode\n```'],
+      ['', '• one\n\t◦ two'],
+      ['<span style="color:#000"># Heading</span>', '# Heading'],
+    ]) expect(mayNeedReading(html, text), JSON.stringify([html, text])).toBe(true)
+  })
+  it('keeps plain words, bare addresses, real HTML and its own copies', () => {
+    for (const [html, text] of [
+      ['', 'Hello there.'],
+      ['', 'Dear Ada,\n\nSee you at 10.30.\n\nDaniel'],
+      ['', 'https://example.org/a_b_c?x=1'],
+      ['', 'my_notes_final.txt'],
+      ['', '2 * 3 = 6 and 5 > 3'],
+      ['', 'one\ttwo'],
+      ['', '   '],
+      ['<p>Some <strong>bold</strong> text</p>', 'Some **bold** text'],
+      ['<table data-pm-slice="0 0 []"><tr><td>a</td></tr></table>', 'a'],
+      ['<p data-pm-slice="1 1 []"># not read</p>', '# not read'],
+    ]) expect(mayNeedReading(html, text), JSON.stringify([html, text])).toBe(false)
   })
 })

@@ -15,18 +15,19 @@
 // page's Trusted Types policy has no room for anything else), and
 // pictures are drawn from files by their own node views.
 import { Extension, Node, mergeAttributes, type AnyExtension } from '@tiptap/core'
-import { Plugin, PluginKey } from '@tiptap/pm/state'
-import { DOMParser as PMDOMParser, Slice } from '@tiptap/pm/model'
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import { DOMParser as PMDOMParser, Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
-import { TableKit } from '@tiptap/extension-table'
+import { Table, TableKit } from '@tiptap/extension-table'
 import Highlight from '@tiptap/extension-highlight'
 import { Placeholder } from '@tiptap/extensions'
 import DOMPurify from 'dompurify'
 import { DictateInterim } from '../../ui/dictate/editor'
-import { fileURL, resolvePath } from './napi'
+import { fileURL, napi, resolvePath } from './napi'
+import { mayNeedReading } from './paste'
 import { InkView, SketchView } from './views'
 import './source.css'
 
@@ -193,13 +194,74 @@ function htmlSlice(view: EditorView, html: string): Slice {
   return PMDOMParser.fromSchema(view.state.schema).parseSlice(frag, { preserveWhitespace: false })
 }
 
+// Pasting more than words (docs/notes-syntax/README.md, "Pasting"). A
+// table copied from a chat answer or a spreadsheet, Markdown text and
+// tab-separated rows are read by the server (internal/notes/paste, the
+// page file's own Markdown reader), so a paste becomes exactly what the
+// file can hold and reads the same in the apps. Everything else is
+// pasted here as before, at once.
+type Range = { from: number; to: number }
+const pasteKey = new PluginKey<Range | null>('notesPasteDrop')
+
+// asTyped: the paste is to stay as the text it is: Paste as plain text
+// (Shift held, as ProseMirror itself reads it), or the caret is in code
+// (a code block, a Markdown block's source).
+function asTyped(view: EditorView): boolean {
+  const input = (view as unknown as { input?: { shiftKey?: boolean; lastKeyCode?: number } }).input
+  return !!(input?.shiftKey && input.lastKeyCode !== 45) || !!view.state.selection.$from.parent.type.spec.code
+}
+
+// pasteRead asks the server what the clipboard holds and puts it where
+// the selection was. When it holds nothing to convert, or the server
+// cannot be asked, the clipboard is pasted as it always was.
+async function pasteRead(view: EditorView, html: string, text: string) {
+  const { from, to } = view.state.selection
+  view.dispatch(view.state.tr.setMeta(pasteKey, { from, to }).setMeta('addToHistory', false))
+  const blocks = await napi.paste(html, text).then((r) => (r.kind ? r.blocks : null), () => null)
+  if (view.isDestroyed) return
+  const at = pasteKey.getState(view.state) ?? { from, to }
+  const { schema } = view.state
+  let tr = view.state.tr.setMeta(pasteKey, null)
+  tr = tr.setSelection(TextSelection.between(tr.doc.resolve(at.from), tr.doc.resolve(at.to)))
+  let slice: Slice | null = null
+  try {
+    if (blocks?.length) {
+      const nodes = blocks.map((b) => schema.nodeFromJSON(b))
+      nodes.forEach((n) => n.check())
+      // A paragraph at either end joins the text it is pasted into (one
+      // pasted line goes into the line); other blocks stay whole.
+      const open = (n: PMNode) => (n.type.name === 'paragraph' ? 1 : 0)
+      slice = new Slice(Fragment.fromArray(nodes), open(nodes[0]), open(nodes[nodes.length - 1]))
+    }
+  } catch {
+    slice = null // a block this editor does not know: pasted as it was
+  }
+  if (slice) {
+    view.dispatch(tr.replaceSelection(slice).scrollIntoView())
+    return
+  }
+  view.dispatch(tr.setMeta('addToHistory', false))
+  if (html) view.dispatch(view.state.tr.replaceSelection(htmlSlice(view, html)).scrollIntoView())
+  else view.pasteText(text)
+}
+
 const PasteDrop = Extension.create<{ ctx: PageCtx | null }>({
   name: 'notesPasteDrop',
   addOptions: () => ({ ctx: null }),
   addProseMirrorPlugins() {
     const ctx = this.options.ctx
-    return [new Plugin({
-      key: new PluginKey('notesPasteDrop'),
+    return [new Plugin<Range | null>({
+      key: pasteKey,
+      // Where a paste being read will go: the selection it was made on,
+      // kept in step with every change made while the server answers.
+      state: {
+        init: () => null,
+        apply: (tr, at) => {
+          const set = tr.getMeta(pasteKey) as Range | null | undefined
+          if (set !== undefined) return set
+          return at && { from: tr.mapping.map(at.from, -1), to: tr.mapping.map(at.to, 1) }
+        },
+      },
       props: {
         handleDOMEvents: {
           paste: (view, e) => {
@@ -212,6 +274,15 @@ const PasteDrop = Extension.create<{ ctx: PageCtx | null }>({
               return true
             }
             const html = dt.getData('text/html')
+            const text = dt.getData('text/plain')
+            if (ctx.canEdit && view.editable && !asTyped(view) && mayNeedReading(html, text)) {
+              // A table, Markdown or tab-separated rows: read by the
+              // server (the page file's own reader), then put where the
+              // selection was.
+              e.preventDefault()
+              void pasteRead(view, html, text)
+              return true
+            }
             if (html) {
               e.preventDefault()
               view.dispatch(view.state.tr.replaceSelection(htmlSlice(view, html)).scrollIntoView())
@@ -240,6 +311,21 @@ const PasteDrop = Extension.create<{ ctx: PageCtx | null }>({
         },
       },
     })]
+  },
+})
+
+// ScrollTable is Tiptap's table in a box that scrolls sideways
+// (.tableWrapper), never narrower than 140 px a column (cellMinWidth,
+// below): a wide table is read by scrolling it, on a phone above all,
+// not by squeezing its columns. On a page being edited the caret moves
+// through the cells and the box follows it; on a page only read the box
+// is a stop for the Tab key, so the arrow keys scroll it. (Never a stop
+// inside editable text: the focus would leave the editor for the box.)
+const ScrollTable = Table.extend({
+  renderHTML(props) {
+    const table = this.parent?.(props) ?? ['table', ['tbody', 0]]
+    const readOnly = !!this.editor && !this.editor.isEditable
+    return ['div', readOnly ? { class: 'tableWrapper', tabindex: '0', role: 'region', 'aria-label': 'Table' } : { class: 'tableWrapper' }, table]
   },
 })
 
@@ -283,7 +369,8 @@ export function extensionsFor(ctx: PageCtx | null, extra: AnyExtension[] = []): 
     }),
     TaskList,
     TaskItemWithKey.configure({ nested: true }),
-    TableKit.configure({ table: { resizable: false } }),
+    TableKit.configure({ table: false }),
+    ScrollTable.configure({ resizable: false, cellMinWidth: 140 }),
     Highlight,
     ImageBlock.configure({ ctx }),
     Attachment.configure({ ctx }),

@@ -437,33 +437,121 @@ func isList(n *Node) bool {
 	return n.Type == "bulletList" || n.Type == "orderedList" || n.Type == "taskList"
 }
 
-func (w writer) table(n *Node) string {
-	var rows [][]string
+// A table in the file is GitHub's: a first row of headings, then rows of
+// cells, every row as wide as the widest, each cell one line of text
+// with <br> for its line breaks. The editor's table can hold more (cells
+// of several paragraphs, lists or headings in a cell, cells spanning
+// columns, a first row that is not a heading row, as tables pasted from
+// other programs have them). tableRows is the table as the file holds
+// it, and both the writer and the fingerprint (canon) go through it, so
+// such a table is saved as what the file can say and reads back as
+// saved, instead of the save being refused.
+//
+// Each cell is its inline content (cellInline); a cell spanning columns
+// is followed by empty cells for the columns it covered; short rows end
+// with empty cells.
+func tableRows(n *Node) [][][]*Node {
+	var rows [][][]*Node
 	cols := 0
 	for _, r := range n.Content {
-		var cells []string
+		var cells [][]*Node
 		for _, c := range r.Content {
-			var parts []string
-			for _, p := range c.Content {
-				parts = append(parts, w.inline(p.Content, true))
+			cells = append(cells, cellInline(c.Content, 0))
+			for k := c.intAttr("colspan", 1); k > 1 && len(cells) < maxTableCols; k-- {
+				cells = append(cells, nil)
 			}
-			cells = append(cells, strings.Join(parts, "<br>"))
 		}
-		if len(cells) > cols {
-			cols = len(cells)
-		}
+		cols = max(cols, len(cells))
 		rows = append(rows, cells)
 	}
-	if len(rows) == 0 || cols == 0 {
+	for i := range rows {
+		for len(rows[i]) < cols {
+			rows[i] = append(rows[i], nil)
+		}
+	}
+	return rows
+}
+
+// maxTableCols bounds the empty cells a colspan can ask for (a pasted
+// colspan="100000" must not make a row of that many).
+const maxTableCols = 200
+
+// cellInline is a table cell's blocks as the one line of text a cell is
+// in the file: paragraphs and headings one after another with a line
+// break between; a list's items one a line behind a bullet, a number or
+// a box; a code block's lines as text; a quote's blocks; a table inside
+// the cell as lines of its cells. Pictures and other blocks are passed
+// on as they are.
+func cellInline(blocks []*Node, depth int) []*Node {
+	var out []*Node
+	line := func(ns ...*Node) {
+		if len(out) > 0 {
+			out = append(out, &Node{Type: "hardBreak"})
+		}
+		out = append(out, ns...)
+	}
+	for _, b := range blocks {
+		switch b.Type {
+		case "paragraph", "heading":
+			line(b.Content...)
+		case "codeBlock", "markdown":
+			for _, l := range strings.Split(strings.TrimRight(PlainText(b), "\n"), "\n") {
+				// Plain text, not a code span: a "|" inside one would
+				// split the cell.
+				if l == "" {
+					line()
+				} else {
+					line(&Node{Type: "text", Text: l})
+				}
+			}
+		case "bulletList", "orderedList", "taskList":
+			for k, item := range b.Content {
+				sign := "• "
+				switch {
+				case b.Type == "orderedList":
+					sign = strconv.Itoa(b.intAttr("start", 1)+k) + ". "
+				case b.Type == "taskList" && item.boolAttr("checked"):
+					sign = "☑ "
+				case b.Type == "taskList":
+					sign = "☐ "
+				case depth > 0:
+					sign = "◦ "
+				}
+				line(append([]*Node{{Type: "text", Text: sign}}, cellInline(item.Content, depth+1)...)...)
+			}
+		case "blockquote":
+			line(cellInline(b.Content, depth)...)
+		case "table":
+			for _, r := range tableRows(b) {
+				var l []*Node
+				for k, c := range r {
+					if k > 0 {
+						l = append(l, &Node{Type: "text", Text: " · "})
+					}
+					l = append(l, c...)
+				}
+				line(l...)
+			}
+		default:
+			line(b)
+		}
+	}
+	return out
+}
+
+func (w writer) table(n *Node) string {
+	rows := tableRows(n)
+	if len(rows) == 0 || len(rows[0]) == 0 {
 		return ""
 	}
-	line := func(cells []string) string {
-		for len(cells) < cols {
-			cells = append(cells, "")
+	line := func(cells [][]*Node) string {
+		parts := make([]string, len(cells))
+		for i, c := range cells {
+			parts[i] = w.inline(c, true)
 		}
-		return "| " + strings.Join(cells, " | ") + " |"
+		return "| " + strings.Join(parts, " | ") + " |"
 	}
-	out := []string{line(rows[0]), "|" + strings.Repeat(" --- |", cols)}
+	out := []string{line(rows[0]), "|" + strings.Repeat(" --- |", len(rows[0]))}
 	for _, r := range rows[1:] {
 		out = append(out, line(r))
 	}

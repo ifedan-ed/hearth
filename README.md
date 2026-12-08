@@ -2044,6 +2044,15 @@ Notebooks, sections and pages, as OneNote has them, in the Notes app.
 - A page holds typed text (headings, bold, italic, underline, strike,
   highlight, lists, to-do lists, quotes, code, tables, links), pictures
   and files pasted or dropped in, stylus ink and sketches.
+- Pasting keeps what was copied: a table from a chat answer, a
+  spreadsheet or a web page arrives as a table, with the line breaks and
+  bold in its cells; Markdown text becomes headings, lists, to-dos,
+  quotes, code, links and tables; rows of cells with tabs between them
+  become a table, and lines behind bullet signs a list. Ordinary text is
+  pasted as typed, and so is anything with Paste as plain text
+  (Ctrl+Shift+V) or inside a code block.
+- A table with many columns scrolls sideways in its own box, on a phone
+  too, instead of squeezing its columns.
 - Ink is drawn on the page: a pen draws at any time, with its pressure
   (its eraser end erases); a mouse or one finger draws once Draw is on,
   and two fingers scroll and zoom. A hand resting on the screen while

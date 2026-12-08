@@ -136,6 +136,10 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
     extensions,
     editable: page.canEdit,
     injectCSS: false,
+    // Pasted text is read as Markdown by the server or not at all
+    // (extensions.ts, pasteRead): Tiptap's own rules for pasted marks
+    // would read "_" and "*" in text the server found to be plain words.
+    enablePasteRules: false,
     // Always a document, never a string: Tiptap reads strings as HTML,
     // which the page's Trusted Types policy refuses. With co-editing the
     // Yjs state replaces it.
