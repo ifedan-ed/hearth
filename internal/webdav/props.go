@@ -63,6 +63,7 @@ func init() {
 		{nsDAV, "lockdiscovery"}, {nsDAV, "creationdate"}, {nsOC, "id"}, {nsOC, "fileid"}, {nsOC, "permissions"},
 		{nsOC, "size"}, {nsOC, "owner-id"}, {nsOC, "owner-display-name"}, {nsOC, "share-types"}, {nsOC, "checksums"},
 		{nsOC, "data-fingerprint"}, {nsNC, "has-preview"}, {nsNC, "mount-type"}, {nsNC, "is-encrypted"},
+		{nsDAV, "displayname"}, {nsNC, "system-tags"},
 	} {
 		protected[p.key()] = true
 	}
@@ -268,6 +269,14 @@ func (h *Handler) value(req *request, b *bytes.Buffer, n files.Node, info nodeIn
 			return put("")
 		case "getetag":
 			return put(`"` + xmlEscape(n.ETag) + `"`)
+		case "displayname":
+			// The item's own name, as Nextcloud serves it; the top of a
+			// person's tree is named after them. Clients that read names
+			// from here no longer have to decode them out of the href.
+			if n.Path == "/" || n.Name == "" {
+				return put(xmlEscape(req.u.Username))
+			}
+			return put(xmlEscape(n.Name))
 		case "quota-used-bytes":
 			if !n.IsDir {
 				return false
@@ -356,6 +365,17 @@ func (h *Handler) value(req *request, b *bytes.Buffer, n files.Node, info nodeIn
 			return put("")
 		case "is-encrypted":
 			return put("0")
+		case "system-tags":
+			// Hearth's tags are shared by everyone, as Nextcloud's
+			// collaborative ("system") tags are, so the same list is served
+			// here with the tag ids clients pass back to systemtag filters.
+			// An untagged item answers an empty list, never a 404, so a
+			// client can tell "no tags" from "property not supported".
+			var s strings.Builder
+			for _, t := range info.extras.Tags[n.ID] {
+				s.WriteString(`<nc:system-tag oc:id="` + strconv.FormatInt(t.ID, 10) + `" oc:user-visible="true" oc:user-assignable="true">` + xmlEscape(t.Name) + "</nc:system-tag>")
+			}
+			return put(s.String())
 		case "creation_time", "upload_time":
 			return put("0")
 		}

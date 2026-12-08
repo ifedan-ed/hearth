@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -465,4 +466,47 @@ func TestAppBearer(t *testing.T) {
 		}
 	}
 	want(t, e.do("PROPFIND", "/remote.php/dav/files/dan/", "", "", "", map[string]string{"Authorization": "Bearer " + cookie, "Depth": "0"}), 401)
+}
+
+// TestNameAndSystemTags: DAV:displayname and nc:system-tags answer 200 as
+// Nextcloud's do, so clients that ask for them (indexers, sync apps) get
+// the name and the shared tags instead of a 404 they must special-case.
+func TestNameAndSystemTags(t *testing.T) {
+	e := newEnv(t)
+	u, s := e.user("dan")
+	d := func(method, path, body string, h map[string]string) resp {
+		return e.do(method, "/remote.php/dav/files/dan"+path, "dan", s, body, h)
+	}
+	want(t, d("MKCOL", "/Docs", "", nil), 201)
+	want(t, d("PUT", "/Docs/a & b.txt", "hello", nil), 201)
+	want(t, d("PUT", "/Docs/plain.txt", "hi", nil), 201)
+	tag, err := e.app.Files.SetTag(context.Background(), files.User{ID: u.ID, Username: "dan"}, "/Docs/a & b.txt", "R&D", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `<d:propfind xmlns:d="DAV:" xmlns:nc="` + davns.NC + `"><d:prop><d:displayname/><nc:system-tags/></d:prop></d:propfind>`
+	pf := want(t, d("PROPFIND", "/Docs", body, map[string]string{"Depth": "1"}), 207)
+	for _, w := range []string{
+		"<d:displayname>Docs</d:displayname>",
+		"<d:displayname>a &amp; b.txt</d:displayname>",
+		"<d:displayname>plain.txt</d:displayname>",
+		`<nc:system-tag oc:id="` + strconv.FormatInt(tag.ID, 10) + `" oc:user-visible="true" oc:user-assignable="true">R&amp;D</nc:system-tag>`,
+		"<nc:system-tags></nc:system-tags>",
+	} {
+		if !strings.Contains(pf.body, w) {
+			t.Fatalf("propfind lacks %q: %s", w, pf.body)
+		}
+	}
+	if strings.Contains(pf.body, "404") {
+		t.Fatalf("a property answered 404: %s", pf.body)
+	}
+	root := want(t, d("PROPFIND", "/", body, map[string]string{"Depth": "0"}), 207)
+	if !strings.Contains(root.body, "<d:displayname>dan</d:displayname>") {
+		t.Fatalf("root name: %s", root.body)
+	}
+	// Both are live properties: a PROPPATCH cannot store a stale copy.
+	pp := want(t, d("PROPPATCH", "/Docs/plain.txt", `<d:propertyupdate xmlns:d="DAV:"><d:set><d:prop><d:displayname>x</d:displayname></d:prop></d:set></d:propertyupdate>`, nil), 207)
+	if !strings.Contains(pp.body, "403 Forbidden") {
+		t.Fatal(pp.body)
+	}
 }
