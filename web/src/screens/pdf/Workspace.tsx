@@ -171,9 +171,9 @@ export default function Workspace({ path }: ScreenProps) {
   useEffect(() => {
     if (!box.current) return
     const s = makeSurface(box.current)
-    // The view to come back to a second time (pagesloaded, below), and
-    // the scroll pagesinit reached.
-    let again: { want: { top: number; left: number }; top: number; left: number } | null = null
+    // The view to come back to a second time (pagesloaded, below), until
+    // the person moves the view themselves.
+    let again: { top: number; left: number } | null = null
     s.bus.on('pagechanging', (e: { pageNumber: number }) => setPage(e.pageNumber))
     s.bus.on('scalechanging', (e: { scale: number }) => { setZoom(e.scale); setTick((t) => t + 1) })
     s.bus.on('pagesinit', () => {
@@ -187,7 +187,7 @@ export default function Workspace({ path }: ScreenProps) {
         s.viewer.currentScale = v.scale
         s.viewer.container.scrollTop = v.top
         s.viewer.container.scrollLeft = v.left
-        again = { want: v, top: s.viewer.container.scrollTop, left: s.viewer.container.scrollLeft }
+        again = { top: v.top, left: v.left }
       } else {
         again = null
         s.viewer.currentScaleValue = innerWidth < 720 ? 'page-width' : 'auto'
@@ -195,21 +195,28 @@ export default function Workspace({ path }: ScreenProps) {
       }
       setTick((t) => t + 1)
     })
-    // At pagesinit every page still has the first page's size; pdf.js
+    // The person's own moves (a wheel, a touch, a press, a key) between
+    // pagesinit and pagesloaded: the view is then theirs.
+    const theirs = () => { again = null }
+    const moves = ['wheel', 'pointerdown', 'touchstart', 'keydown'] as const
+    for (const m of moves) addEventListener(m, theirs, { capture: true, passive: true })
+    // At pagesinit every page may still have the first page's size; pdf.js
     // reads the others' after it. A page of another size (one shown
     // turned in a book of upright pages) is then wider or further down
     // than the scroll could reach, and the view came back short of where
     // it was: the saved page jumped sideways. Once all sizes are known
-    // (pagesloaded) the scroll is set again, if it is still where
-    // pagesinit left it (the person, or a jump to a page, has not moved
-    // the view meanwhile).
+    // (pagesloaded) the scroll is set again, unless the person moved the
+    // view meanwhile. Not judged by where the scroll is: the pages' sizes
+    // settling move it too, also when pagesinit already had them all
+    // (2026-12-08: from 149 to 93 px in a third of the runs of pdf-book's
+    // save test, and the page stood 56 px off).
     s.bus.on('pagesloaded', () => {
       const a = again
       again = null
+      if (!a) return
       const c = s.viewer.container
-      if (!a || c.scrollTop !== a.top || c.scrollLeft !== a.left) return
-      c.scrollTop = a.want.top
-      c.scrollLeft = a.want.left
+      c.scrollTop = a.top
+      c.scrollLeft = a.left
       setTick((t) => t + 1)
     })
     s.bus.on('pagerendered', () => setTick((t) => t + 1))
@@ -238,7 +245,12 @@ export default function Workspace({ path }: ScreenProps) {
     })
     room.observe(box.current)
     setSurface(s)
-    return () => { removeEventListener('resize', resized); room.disconnect(); s.destroy() }
+    return () => {
+      removeEventListener('resize', resized)
+      for (const m of moves) removeEventListener(m, theirs, { capture: true })
+      room.disconnect()
+      s.destroy()
+    }
   }, [])
 
   const load = useCallback(async () => {

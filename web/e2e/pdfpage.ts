@@ -248,6 +248,12 @@ export async function session(baseURL: string, login: string) {
       return (await r.json()).id as number
     },
     paragraphs: (id: number, page = 1) => paragraphs(json, id, page),
+    // get is the bytes an API address answers with (a picture).
+    get: async (path: string) => {
+      const r = await ctx.get('/api/v1' + path)
+      expect(r.status(), path).toBe(200)
+      return r.body()
+    },
     // raw is a file's bytes as stored.
     raw: async (path: string) => (await ctx.get(`/api/v1/files/content?path=${encodeURIComponent(path)}`)).body(),
     versions: async (path: string) => ((await json('GET', `/files/versions?path=${encodeURIComponent(path)}`)).versions as unknown[]).length,
