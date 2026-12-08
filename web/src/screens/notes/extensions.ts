@@ -189,7 +189,7 @@ function pasteFiles(view: EditorView, files: File[], ctx: PageCtx, at?: number) 
 }
 
 function htmlSlice(view: EditorView, html: string): Slice {
-  const frag = DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true, FORBID_TAGS: ['img', 'style', 'script', 'svg', 'math', 'iframe', 'form'] })
+  const frag = DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true, FORBID_TAGS: ['img', 'style', 'script', 'svg', 'math', 'iframe', 'form'] }) ?? document.createDocumentFragment()
   return PMDOMParser.fromSchema(view.state.schema).parseSlice(frag, { preserveWhitespace: false })
 }
 

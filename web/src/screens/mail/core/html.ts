@@ -218,7 +218,7 @@ export interface FrameTheme {
  * document allows them (the frame), styleText reads them anywhere.
  */
 export function toFragment(html: string): DocumentFragment {
-  return DOMPurify.sanitize(holdStyles(html), { ...CONFIG, RETURN_DOM_FRAGMENT: true }) as unknown as DocumentFragment
+  return DOMPurify.sanitize(holdStyles(html), { ...CONFIG, RETURN_DOM_FRAGMENT: true }) ?? document.createDocumentFragment()
 }
 
 /** Rename style attributes inside tags (never text) to HELD_STYLE. */
@@ -250,7 +250,7 @@ export function htmlText(html: string): string {
   // <title> go with their text, which is not the message's words (and a
   // <style> there is a policy refusal in Chrome; collapseQuotes).
   const div = document.implementation.createHTMLDocument('').createElement('div')
-  div.append(DOMPurify.sanitize(holdStyles(html), { ...CONFIG, ADD_TAGS: [], FORBID_TAGS: [...FORBID_TAGS, 'style', 'title'], RETURN_DOM_FRAGMENT: true }) as unknown as DocumentFragment)
+  div.append(DOMPurify.sanitize(holdStyles(html), { ...CONFIG, ADD_TAGS: [], FORBID_TAGS: [...FORBID_TAGS, 'style', 'title'], RETURN_DOM_FRAGMENT: true }) ?? document.createDocumentFragment())
   return div.innerText || div.textContent || ''
 }
 
@@ -285,7 +285,7 @@ export function quoteHtml(raw: string, cids: Record<string, string> = {}): strin
     ADD_TAGS: [],
     FORBID_TAGS: [...FORBID_TAGS, 'style', 'title'],
     RETURN_DOM_FRAGMENT: true,
-  }) as unknown as DocumentFragment
+  }) ?? document.createDocumentFragment()
   doc.body.append(frag)
   for (const img of Array.from(doc.body.querySelectorAll('img'))) {
     const src = (img.getAttribute('src') ?? '').trim()
