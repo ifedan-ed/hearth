@@ -94,9 +94,12 @@ export function isMissingCode(e: unknown): boolean {
 // it): Vite's loader announces each as vite:preloadError before it
 // throws. The page loads again, once; the error is left to go its way,
 // and whoever catches it meanwhile asks reloadOnce and is told the load
-// is under way.
+// is under way. Not while a field is in use: code is also fetched ahead
+// of its use (the search's, when its box takes the focus), and a load
+// then would take the page from under what is being typed; the screen
+// that needs the code loads the page when it is opened.
 export function watchCode() {
-  window.addEventListener('vite:preloadError', () => { reloadOnce() })
+  window.addEventListener('vite:preloadError', () => { if (!typing()) reloadOnce() })
 }
 
 // --- A newer build ---------------------------------------------------
