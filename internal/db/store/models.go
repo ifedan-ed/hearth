@@ -2607,15 +2607,14 @@ type TalkMeetingWait struct {
 }
 
 type TalkMember struct {
-	RoomID     int64
-	UserID     int64
-	Role       string
-	ReadSeq    int64
-	JoinedAt   time.Time
-	ReadMsgs   int64
-	Favourite  bool
-	Muted      bool
-	HiddenUpto *int64
+	RoomID    int64
+	UserID    int64
+	Role      string
+	ReadSeq   int64
+	JoinedAt  time.Time
+	ReadMsgs  int64
+	Favourite bool
+	Muted     bool
 }
 
 type TalkMessage struct {

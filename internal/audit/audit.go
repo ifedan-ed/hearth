@@ -232,13 +232,6 @@ const (
 	// TalkRoomCopy: an open conversation's sealed copy of its keys given
 	// to someone who joined it by themselves (the target is the room).
 	TalkRoomCopy = "talk.room_copy"
-	// TalkRoomMadeFor: an admin made a group chat owned by someone else
-	// (details: the owner, the members, the kind); TalkOwnerChanged: an
-	// admin gave a chat's ownership to one of its members (details: who
-	// owned it, none when its owner had left, and who owns it now). The
-	// target is the room.
-	TalkRoomMadeFor  = "talk.room_made_for"
-	TalkOwnerChanged = "talk.owner_changed"
 )
 
 // Talk's bots (internal/talkbots): a bot made, changed or deleted, its

@@ -114,10 +114,6 @@ func (s *Service) StartCall(ctx context.Context, p Person, room, seq int64, vide
 	}
 	c := callOf(row)
 	if fresh {
-		// A call rings in the list: a chat someone hid comes back for it.
-		if err := q.TalkUnhideAll(ctx, room); err != nil {
-			return Joining{}, err
-		}
 		s.ring(ctx, p, c)
 	}
 	return s.joining(ctx, p, c)

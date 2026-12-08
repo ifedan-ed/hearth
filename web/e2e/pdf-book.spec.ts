@@ -86,50 +86,6 @@ async function moved(page: Page, a: string, b: string, view: Box, hole: [number,
   }, [a, b, view, hole, top] as const)
 }
 
-// drawn is page n of PDF id as the server's PDF engine draws it (PDFium,
-// GET /pdf/{id}/background) without block para, as a PNG at 150 dpi: the
-// same program on the same bytes gives the same pixels every time, which
-// the browser's canvas does not (see the save test below).
-async function drawn(s: Awaited<ReturnType<typeof person>>, id: number, n: number, para: number) {
-  const etag = (await s.json('GET', `/pdf/${id}`)).etag as string
-  return (await s.get(`/pdf/${id}/background?page=${n}&paragraph=${para}&dpi=150&v=${encodeURIComponent(etag)}`)).toString('base64')
-}
-
-// unlike counts the pixels that differ at all between two PNGs of a page
-// (pageWidth points wide, as shown) outside the boxes (points from the
-// page's top-left, grown by 2 points as differs does), with where they
-// are (points), or sized false when the pictures' sizes differ.
-async function unlike(page: Page, a: string, b: string, boxes: Rect[], pageWidth: number) {
-  return page.evaluate(async ([a, b, boxes, pageWidth]) => {
-    const load = async (s: string) => {
-      const img = new Image()
-      img.src = `data:image/png;base64,${s}`
-      await img.decode()
-      const c = new OffscreenCanvas(img.width, img.height)
-      const g = c.getContext('2d')!
-      g.drawImage(img, 0, 0)
-      return { d: g.getImageData(0, 0, img.width, img.height).data, w: img.width, h: img.height }
-    }
-    const [p, q] = [await load(a), await load(b)]
-    if (p.w !== q.w || p.h !== q.h) return { sized: false, outside: -1, where: [] as number[] }
-    const k = p.w / pageWidth
-    const inBox = (x: number, y: number) => boxes.some((r) => x >= (r[0] - 2) * k && x <= (r[2] + 2) * k && y >= (r[1] - 2) * k && y <= (r[3] + 2) * k)
-    let outside = 0
-    const where = [Infinity, Infinity, -Infinity, -Infinity]
-    for (let y = 0; y < p.h; y++) {
-      for (let x = 0; x < p.w; x++) {
-        const i = (y * p.w + x) * 4
-        if (p.d[i] === q.d[i] && p.d[i + 1] === q.d[i + 1] && p.d[i + 2] === q.d[i + 2] && p.d[i + 3] === q.d[i + 3]) continue
-        if (inBox(x, y)) continue
-        outside++
-        where[0] = Math.min(where[0], x / k); where[1] = Math.min(where[1], y / k)
-        where[2] = Math.max(where[2], x / k); where[3] = Math.max(where[3], y / k)
-      }
-    }
-    return { sized: true, outside, where: outside ? where.map((v) => Math.round(v)) : [] }
-  }, [a, b, boxes, pageWidth] as const)
-}
-
 // typeAtEnd opens block p of page n by a click into its first row, at
 // its middle, and types one letter at the end of the block's text (its
 // last row, which has room: the block keeps its rows and nothing runs
@@ -252,14 +208,7 @@ test('a book page edits in place: drawn, nothing else moves, notes beside the pa
 // The owner's rule for every PDF edit: saved, nothing the edit did not
 // change is anywhere else than it was. The page as drawn before, and as
 // drawn from the saved file, differ only in the block (where it was and
-// where it is now), on each of the book's pages: not one pixel, drawn by
-// the server's engine from each version's bytes. The browser's canvas is
-// not that judge: on 2026-12-08 the saved page's content stream was the
-// same bytes in 15 runs out of 15, and pdf.js in Chromium drew it the
-// same 14 times; once it drew the W of "We welcome" (page 3, its origin
-// at 298.5 pt, exactly half a pixel at 5/3 pixels a point) one whole
-// pixel along its line, every other pixel equal. The screen still shows
-// the typed letter, keeps the page's size, and does not move the page.
+// where it is now), on each of the book's pages.
 test('a book page saved after an edit: nothing outside the block moved', async ({ page, baseURL }, info) => {
   test.skip(isPhone(info), 'desktop editing; phones: pdf-textedit.spec.ts')
   const s = await person(page, info, baseURL!, 'pdfbooksave')
@@ -270,7 +219,6 @@ test('a book page saved after an edit: nothing outside the block moved', async (
     const holds = (q: { editor_text: string }) => q.editor_text.replace(/\s+/g, ' ').includes(c.part)
     const p = (await s.paragraphs(id, c.page)).find(holds)!
     expect(p, `${what}: the block`).toBeTruthy()
-    const drawnBefore = await drawn(s, id, c.page, p.paragraph)
     await open(page, id)
     await toPage(page, c.page)
     const pageWidth = await widthOf(page, c.page)
@@ -291,10 +239,8 @@ test('a book page saved after an edit: nothing outside the block moved', async (
     await waitForChange(page, c.page, 'before', pageWidth)
     const d = await differs(page, c.page, 'before', [p.rect, after.rect], pageWidth)
     expect(d.sized, `${what}: the page kept its size`).toBe(true)
+    expect(d.outside, `${what}: pixels changed outside the saved block, within ${d.where} (points)`).toBe(0)
     expect(d.inside, `${what}: the typed letter is saved`).toBeGreaterThan(0)
-    const e = await unlike(page, drawnBefore, await drawn(s, id, c.page, after.paragraph), [p.rect, after.rect], pageWidth)
-    expect(e.sized, `${what}: the page kept its size (engine)`).toBe(true)
-    expect(e.outside, `${what}: pixels changed outside the saved block, within ${e.where} (points)`).toBe(0)
     // The saved page stands where the page stood: the view did not
     // jump, up or sideways (a turned page wider than the window was
     // thrown back to its left side).
