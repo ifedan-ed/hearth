@@ -4505,9 +4505,13 @@ office engine 8 GB and eight, Postgres 4 GB, ClamAV 10 GB; doubled on
 2026-12-07). A deploy
 of the part `server` restarts only those two; the office engine,
 Vaultwarden and ClamAV are parts of their own (below), Postgres's
-settings are the part `database` (README, "Database"), and Valkey and
-Qdrant are started once by hand and keep running (`docker compose up -d
-hearth-qdrant`, for example). TRUSTED_PROXIES in the
+settings are the part `database` (README, "Database"), and Valkey,
+Qdrant and the backup store are started once by hand and keep running
+(`docker compose up -d hearth-qdrant`, for example). The backup store,
+hearth-backup-store (Silo, an S3 store, in deploy/data/backup-store), is
+where Administration > Backups writes, as user hearth-backup limited to
+bucket hearth-backup; its root password is
+/srv/secrets/hearth-backup-store-root-password. TRUSTED_PROXIES in the
 compose file lists the gateway of every Docker network the Hearth
 container is on: Caddy's connection arrives from one of them, and with
 only one listed every visitor is recorded under the proxy's address.

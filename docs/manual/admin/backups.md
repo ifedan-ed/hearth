@@ -141,10 +141,35 @@ passwords: everything needed to read the backup, except the age
 identity.
 
 Download it once after setting up the target, and again after changing
-it.
+it. On the command line, `hearth backup kit` prints the same file.
+
+There is no passphrase to choose or remember: Hearth makes the two
+repositories' passwords itself when the target is first saved, keeps
+them sealed with the master key, and keeps them when the target changes.
+The restore kit is the only copy outside the server. Without it, the
+backup cannot be opened once the server is gone.
 
 > Warning: Anyone with the restore kit can read the backup. Keep it
 > offline, for example printed or on a USB stick in a safe.
+
+## What to keep for a restore
+
+| What | Where it comes from | What it opens |
+| --- | --- | --- |
+| The restore kit | Restore kit, or `hearth backup kit` | The backup itself: the database, files, sessions and vaults |
+| The age identity | `age-keygen`, on your own computer | The copy of the master key in the backup |
+| The master key, if no age key is set | `MASTER_KEY_FILE` on the server | Files encrypted at rest, and everything Hearth seals (passwords of external storage, mail, sign-in methods) |
+| The `.env` file and the other secrets | The deploy folder | The server's settings |
+
+Keep the restore kit and the age identity in different places. If Master
+key copy is empty, the backup holds no copy of the master key: keep the
+key file itself somewhere safe, away from the kit, and skip the
+`restore-key` step below by putting it where `MASTER_KEY_FILE` points.
+
+A target on the same machine (a folder, or an object store beside
+Hearth) protects against mistakes and a damaged database, not against
+losing the machine. Keep another copy elsewhere, with Hearth's own
+backup or another tool.
 
 ## Checking that backups work
 
@@ -166,7 +191,9 @@ throwaway places:
 
 Administrators get a notification and an email (to the address on their
 account, when the server's outgoing mail is set up) when a backup or a
-restore test fails.
+restore test fails. One that a restart of the server stopped (an update,
+for example) shows "stopped by a restart of the server" in History and
+starts again by itself; nobody is told of it.
 
 ## Restoring files for one person
 

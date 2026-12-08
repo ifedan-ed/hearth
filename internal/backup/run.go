@@ -60,11 +60,29 @@ func (s *Service) Run(ctx context.Context, by *int64) (RunReport, error) {
 	}
 	runErr := s.run(ctx, started, &rep)
 	rep.Seconds = s.d.Now().Sub(started).Seconds()
+	runErr = stopped(ctx, runErr)
 	s.finish(ctx, row.ID, rep.Run, rep, runErr)
-	if runErr != nil {
+	if runErr != nil && !errors.Is(runErr, errStopped) {
 		s.tellFailure(ctx, "backup", "The backup failed: "+short(runErr))
 	}
 	return rep, runErr
+}
+
+// errStopped: the server stopped while a run or test went on (a deploy
+// restarts hearth-jobs). The runner hands the job to the next instance,
+// where it starts again, so it is recorded as stopped and nobody is told
+// of a failure. Live, 2026-12-08: three deploys in four hours stopped two
+// runs and a test, each mailed to the admins as a failure, and the test
+// was never run again.
+var errStopped = errors.New("stopped by a restart of the server; it starts again")
+
+// stopped turns err into errStopped when the job's context was cancelled
+// (the server stopping), not timed out or failed.
+func stopped(ctx context.Context, err error) error {
+	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+		return errStopped
+	}
+	return err
 }
 
 func (s *Service) run(ctx context.Context, started time.Time, rep *RunReport) error {
@@ -301,7 +319,7 @@ func (s *Service) tellFailure(ctx context.Context, kind, text string) {
 	defer cancel()
 	q := store.New(s.d.Pool)
 	runs, err := q.BackupRuns(fctx, store.BackupRunsParams{Kinds: []string{kind}, Lim: 2})
-	if err == nil && len(runs) == 2 && runs[1].State == "failed" {
+	if err == nil && len(runs) == 2 && runs[1].State == "failed" && runs[1].Error != errStopped.Error() {
 		return
 	}
 	s.mailAdmins(fctx, text)
