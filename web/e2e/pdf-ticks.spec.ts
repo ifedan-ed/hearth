@@ -206,20 +206,28 @@ test('Fill & Sign puts a tick, a cross and a dot on the page, kept on Done', asy
 
   await page.goto(`/pdf/${id}`)
   await page.getByRole('button', { name: 'Fill & Sign' }).click()
+  // The guide scrolls to its first field; marks are added once it has.
+  await page.waitForTimeout(1500)
   const marks = page.locator('.pdf-overlay .pdf-shape.placed')
   for (const label of ['Add a tick', 'Add a cross', 'Add a dot']) await page.getByRole('button', { name: label }).click()
   await expect(marks).toHaveCount(3)
   // The dot (picked, as the last added) is moved: dragged with a mouse.
   const dot = page.getByRole('group', { name: 'Dot' })
+  // A box relative to the page (the view may scroll meanwhile).
+  const onPage = async () => {
+    const [d, p] = [(await dot.boundingBox())!, (await page.locator('.page[data-page-number="1"]').boundingBox())!]
+    return { ...d, x: d.x - p.x, y: d.y - p.y }
+  }
   if (!info.project.use.hasTouch) {
     const b = (await dot.boundingBox())!
+    const before = await onPage()
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
     await page.mouse.down()
     await page.mouse.move(b.x + b.width / 2 + 60, b.y + b.height / 2 + 40, { steps: 6 })
     await page.mouse.up()
     // Taken by its middle, a mark moves and keeps its size.
-    const a = (await dot.boundingBox())!
-    expect(Math.abs(a.x - b.x - 60) <= 2 && Math.abs(a.y - b.y - 40) <= 2 && Math.abs(a.width - b.width) <= 1, `dot moved from ${JSON.stringify(b)} to ${JSON.stringify(a)}`).toBe(true)
+    const a = await onPage()
+    expect(Math.abs(a.x - before.x - 60) <= 2 && Math.abs(a.y - before.y - 40) <= 2 && Math.abs(a.width - before.width) <= 1, `dot moved from ${JSON.stringify(before)} to ${JSON.stringify(a)}`).toBe(true)
   }
   // The cross is picked and removed.
   await page.getByTitle('Cross', { exact: true }).click()
