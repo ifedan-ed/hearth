@@ -144,6 +144,17 @@ func TestSCIM(t *testing.T) {
 	must(t, dir.do(t, "DELETE", "/Groups/"+gid, nil), 204)
 	must(t, dir.do(t, "GET", "/Groups/"+gid, nil), 404)
 
+	// New token (admin/signin.md, "Provisioning accounts with SCIM"):
+	// the new one works and the directory's old one stops at once.
+	old := dir.token
+	fresh := must(t, admin.do("POST", "/api/v1/admin/scim/token", nil), 200).body["token"].(string)
+	if fresh == old {
+		t.Fatal("the same token again")
+	}
+	must(t, dir.do(t, "GET", "/Users", nil), 401)
+	dir.token = fresh
+	must(t, dir.do(t, "GET", "/Users", nil), 200)
+
 	// Switched off again: the token stops working.
 	must(t, admin.do("PUT", "/api/v1/admin/scim", map[string]any{"enabled": false}), 204)
 	must(t, dir.do(t, "GET", "/Users", nil), 401)

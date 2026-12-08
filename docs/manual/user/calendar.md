@@ -228,8 +228,9 @@ or Microsoft Bookings.
 2. Give it a Name. The Address is made from the name; change it if you
    like.
 3. Choose the Lengths people may book and a Location. For online
-   meetings, turn on Talk meeting for each booking, or give a Video link
-   to another meeting service.
+   meetings, Talk meeting for each booking is on when your organisation
+   has Talk. To use another meeting service instead, turn it off and
+   give the Video link.
 4. Under Calendars, choose which calendars count as busy (Busy from) and
    where new bookings go (Bookings go to).
 5. Set your Weekly hours, and under Dates any days with other hours.

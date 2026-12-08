@@ -66,10 +66,17 @@ test('the calendar', async ({ page, baseURL }, info) => {
   await shot(page, info, phone ? '91-calendar-day' : '91-calendar-week')
 
   if (!phone) {
-    // Drag over Thursday 14:00–15:30 to make an event.
+    // Drag over Thursday 14:00–15:30 to make an event. The grid opens
+    // scrolled to the time of day when the week holds today (TimeGrid),
+    // so at night 14:00 is out of sight: scroll it in first, whatever
+    // the clock says.
+    const hour = 48
+    const grid = page.locator('.tg-body')
+    // show scrolls the grid so hour h is near its top.
+    const show = (h: number) => grid.evaluate((el, top) => { el.scrollTop = top }, h * hour)
+    await show(13)
     const col = page.locator('.tg-col[data-day="2026-12-10"]')
     const box = (await col.boundingBox())!
-    const hour = 48
     // The column's box is in page terms, its scroll already counted.
     const yAt = (h: number) => box.y + h * hour
     await page.mouse.move(box.x + box.width / 2, yAt(14) + 2)
@@ -94,6 +101,7 @@ test('the calendar', async ({ page, baseURL }, info) => {
     await expect(page.getByRole('button', { name: /^Design review,/ })).toBeVisible()
 
     // Drag the lunch from Tuesday to Wednesday, an hour later.
+    await show(11)
     const lunch = page.getByRole('button', { name: /^Lunch with Grace,/ })
     const lb = (await lunch.boundingBox())!
     await page.mouse.move(lb.x + lb.width / 2, lb.y + 8)
@@ -102,6 +110,7 @@ test('the calendar', async ({ page, baseURL }, info) => {
     await page.mouse.up()
     await expect(page.locator('.tg-col[data-day="2026-12-09"]').getByRole('button', { name: /^Lunch with Grace, 13:00/ })).toBeVisible()
     // Make the dentist longer by its bottom edge.
+    await show(14)
     const dentist = page.getByRole('button', { name: /^Dentist,/ })
     const db = (await dentist.boundingBox())!
     await page.mouse.move(db.x + db.width / 2, db.y + db.height - 3)

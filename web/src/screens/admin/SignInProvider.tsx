@@ -344,7 +344,7 @@ function ProviderForm({ data, reload }: { data: Schemas['SsoAdminOutputBody']; r
   const st = data.status
   const saml = f.provider === 'saml'
   return (
-    <form className="stack" onSubmit={(e) => void save.run(e)}>
+    <form className="stack" aria-label="Identity provider" onSubmit={(e) => void save.run(e)}>
       <div className="setting">
         <span className="setting-label"><strong>Sign-in through your organisation</strong></span>
         <Switch label="Sign-in through your organisation" checked={f.enabled} onChange={(enabled) => set({ enabled })} />

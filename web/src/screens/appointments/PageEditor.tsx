@@ -89,15 +89,21 @@ export function PageEditor({ id, zone }: { id: number; zone: string }) {
               ))}
             </div>
           </div>
+          {/* Each booking its own Talk meeting, its link in the event and
+              the booker's mail (internal/appointments book.go), or a
+              video link to another service: one or the other. With both,
+              the meeting's link went out and the typed one was silently
+              dropped, so the Video link field shows only while the
+              meeting is off, and turning the meeting on clears it. */}
+          {talkOn && (
+            <label className="check-row"><Switch checked={!!rules.talkMeeting} onChange={(v) => setRules(v ? { talkMeeting: true, link: '' } : { talkMeeting: false })} label="Talk meeting for each booking" /> Talk meeting for each booking</label>
+          )}
           <div className="field-pair">
             <Field label="Location" value={rules.location} onChange={(e) => setRules({ location: e.target.value })} maxLength={2000} />
-            <Field label="Video link" type="url" value={rules.link} onChange={(e) => setRules({ link: e.target.value })} maxLength={2000} placeholder="https://" />
+            {!(talkOn && rules.talkMeeting) && (
+              <Field label="Video link" type="url" value={rules.link} onChange={(e) => setRules({ link: e.target.value })} maxLength={2000} placeholder="https://" />
+            )}
           </div>
-          {/* Each booking its own Talk meeting, its link in the event and
-              the booker's mail (internal/appointments book.go). */}
-          {talkOn && (
-            <label className="check-row"><Switch checked={!!rules.talkMeeting} onChange={(v) => setRules({ talkMeeting: v })} label="Talk meeting for each booking" /> Talk meeting for each booking</label>
-          )}
           <div className="field">
             <label htmlFor="appt-desc">Description</label>
             <textarea id="appt-desc" ref={desc} className="appt-textarea" value={rules.description} maxLength={5000} rows={3}
