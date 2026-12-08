@@ -140,7 +140,9 @@ function SpaceRoute({ ctx, rest }: { ctx: SpaceCtx; rest: string }) {
   if ((m = p('/pages/:id'))) return <PageScreen key={m.id} ctx={ctx} pageId={Number(m.id)} />
   if (p('/pages')) return <PagesList ctx={ctx} kind="page" />
   if (p('/news')) return <PagesList ctx={ctx} kind="news" />
-  if ((m = p('/wiki/:id'))) return <Wiki key={m.id} ctx={ctx} pageId={Number(m.id)} />
+  // The wiki is never keyed by its page: going from page to page keeps its
+  // tree (scroll, folds, filter) mounted and changes only the page beside it.
+  if ((m = p('/wiki/:id'))) return <Wiki ctx={ctx} pageId={Number(m.id)} />
   if (p('/wiki')) return <Wiki ctx={ctx} pageId={0} />
   if ((m = p('/libraries/:id'))) {
     const q = new URLSearchParams(search)

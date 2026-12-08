@@ -62,9 +62,18 @@
 .pg-version-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: var(--font-size-300); }
 .pg-preview { max-height: calc(60 * var(--dvh)); overflow: auto; }
 
-/* The wiki: its tree beside the page. */
-.wiki-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; }
-.wiki-tree { border-right: 1px solid var(--border); padding-right: 12px; font-size: var(--font-size-300); }
+/* The wiki: its tree beside the page. Going from page to page moves
+   nothing but the page: the tree is sticky under the bar with its own
+   scroll (its gutter kept, so a scrollbar never takes room from the rows),
+   and the layout is at least a screen tall, so a short page never pulls
+   the window's scroll back or takes the window's scrollbar away. The
+   pane's scroll margin is the tree's sticky line: a new page brought into
+   view (Wiki.tsx) starts where the tree already stands. */
+.wiki-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; min-height: calc(100 * var(--dvh) - var(--bar)); }
+.wiki-tree { border-right: 1px solid var(--border); padding: 0 12px 2px 2px; font-size: var(--font-size-300);
+  position: sticky; top: calc(var(--bar) + 12px); max-height: calc(var(--frame-h) - 24px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.wiki-pane { min-width: 0; scroll-margin-top: calc(var(--bar) + 12px); }
+.wiki-tree .wiki-find { position: sticky; top: 0; z-index: 1; }
 .wiki-tree ul { list-style: none; margin: 0; padding: 0; }
 .wiki-tree ul ul { padding-left: 14px; }
 /* A row: the fold button (or its place), then the page. A drop's place
@@ -82,6 +91,10 @@
 .wiki-twisty[aria-expanded='true'] svg { transform: rotate(90deg); }
 .wiki-twisty:hover { background: var(--surface-3); }
 .wiki-icon { flex: none; }
+/* A page's name keeps to one line (the whole name in its tooltip): the open
+   page's semibold name is wider, and wrapped it grew its row and pushed
+   every row under it down. */
+.wiki-row .wiki-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wiki-head h3 .wiki-icon { margin-right: 8px; }
 .wiki-find { width: 100%; min-height: 32px; padding: 0 8px; margin-bottom: 8px; border: 1px solid var(--border-max); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
 .wiki-none { padding: 6px 8px; }
@@ -95,6 +108,9 @@
 .wiki-trash-title { font-weight: 600; overflow-wrap: anywhere; }
 .wiki-page { min-width: 0; max-width: 820px; }
 .wiki-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* The line under the title clears the actions when they wrap under it on
+   a phone (pg-state's own pull-up let the 44 px buttons cover it). */
+.wiki-head + .pg-state { margin-top: 4px; }
 /* The page's name reads above its own headings (### is 20px), and keeps
    12rem before the actions wrap under it: with a bare flex: 1 a phone
    broke it a letter or two a line. */
@@ -112,8 +128,10 @@
   .pg-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .pg-blk.span-1, .pg-blk.span-2 { grid-column: 1 / -1; }
   .pg-hide-phone { display: none; }
+  /* A phone: the tree above the page, a little under half the screen
+     with its own scroll, so the page opened shows below it. */
   .wiki-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .wiki-tree { border-right: 0; border-bottom: 1px solid var(--border); padding: 0 0 8px; }
+  .wiki-tree { position: static; max-height: calc(45 * var(--dvh)); border-right: 0; border-bottom: 1px solid var(--border); padding: 0 2px 8px; }
   /* A phone's page title is 20 px (docs/design.md, "Phone", rule 10). */
   .wiki-head h3 { font-size: var(--font-size-500); }
   .blk-link-edit { grid-template-columns: minmax(0, 1fr) auto; }

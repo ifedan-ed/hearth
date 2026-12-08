@@ -5,7 +5,7 @@
 // one); deleted pages wait in the trash for 30 days; a page, with its
 // subpages, downloads as PDF or Markdown and can be published to the web.
 // Saving publishes at once (a new major version), as a wiki should.
-import { lazy, Suspense, useEffect, useMemo, useState, type DragEvent, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react'
 import { api, ApiError } from '../../../api/client'
 import { useData } from '../../../lib/data'
 import { Link, navigate, useSearch } from '../../../lib/router'
@@ -70,6 +70,23 @@ export default function Wiki({ ctx, pageId }: { ctx: SpaceCtx; pageId: number })
     if (asked !== null) setMaking({ title: asked })
   }, [asked])
   useUsable(list.data !== null)
+  // Going to another page keeps the window still (the tree's links keep
+  // the scroll); only when the page's top has gone up out of sight is the
+  // window brought back to it, so the new page is read from its start.
+  // The tree is sticky on a computer at that same line, so it stays put.
+  const pane = useRef<HTMLDivElement>(null)
+  const shown = useRef(id)
+  useEffect(() => {
+    if (shown.current === id) return
+    shown.current = id
+    const el = pane.current
+    if (!el) return
+    const margin = parseFloat(getComputedStyle(el).scrollMarginTop) || 0
+    const top = el.getBoundingClientRect().top
+    // Rounded up, so the page's top ends at or above the tree's sticky line
+    // and the tree stays stuck to it, never half a pixel below.
+    if (top < margin) window.scrollBy(0, Math.ceil(top - margin))
+  }, [id])
   const edit = can(space.level, 'edit')
   const reload = () => void list.reload()
   return (
@@ -81,8 +98,10 @@ export default function Wiki({ ctx, pageId }: { ctx: SpaceCtx; pageId: number })
       ) : (
         <div className="wiki-layout">
           <WikiTree ctx={ctx} pages={pages} kids={kids} current={id} editable={edit} onMoved={setPages} onTrash={() => setTrash(true)} />
-          {id ? <WikiPage key={id} ctx={ctx} id={id} pages={pages} editing={search.get('edit') === '1'}
-            onChanged={reload} onMoved={setPages} onSubpage={(parentId) => setMaking({ title: '', parentId })} /> : null}
+          <div className="wiki-pane" ref={pane}>
+            {id ? <WikiPage ctx={ctx} id={id} pages={pages} editing={search.get('edit') === '1'}
+              onChanged={reload} onMoved={setPages} onSubpage={(parentId) => setMaking({ title: '', parentId })} /> : null}
+          </div>
         </div>
       )}
       {making && <NewWikiPage ctx={ctx} title={making.title} parentId={making.parentId} pages={pages} onClose={() => setMaking(null)} />}
@@ -152,7 +171,7 @@ function WikiTree({ ctx, pages, kids, current, editable, onMoved, onTrash }: {
               <Icon name="chevron" size={16} />
             </button>
           ) : <span className="wiki-twisty" aria-hidden="true" />}
-          <Link href={wikiHref(space.slug, p.id)} aria-current={p.id === current ? 'page' : undefined}>
+          <Link href={wikiHref(space.slug, p.id)} keepScroll title={p.title} aria-current={p.id === current ? 'page' : undefined}>
             {p.icon && <span className="wiki-icon" aria-hidden="true">{p.icon}</span>}
             <span className="wiki-title">{p.title}</span>
           </Link>
@@ -178,6 +197,9 @@ function WikiTree({ ctx, pages, kids, current, editable, onMoved, onTrash }: {
   )
 }
 
+// WikiPage shows one page. It stays mounted from page to page: the page
+// shown keeps its place until the next one has arrived (marked busy
+// meanwhile), so the content never drops to a spinner's height and back.
 function WikiPage({ ctx, id, pages, editing, onChanged, onMoved, onSubpage }: {
   ctx: SpaceCtx; id: number; pages: PageInfo[]; editing: boolean; onChanged: () => void; onMoved: (p: PageInfo[]) => void; onSubpage: (parentId: number) => void
 }) {
@@ -191,7 +213,11 @@ function WikiPage({ ctx, id, pages, editing, onChanged, onMoved, onSubpage }: {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [emojiAt, setEmojiAt] = useState<DOMRect | null>(null)
   useEffect(() => {
-    api<Page>('GET', `/spaces/${space.id}/pages/${id}`).then(setPage, setError)
+    // Only the latest page's answer counts when clicks come quickly.
+    let latest = true
+    setError(null)
+    api<Page>('GET', `/spaces/${space.id}/pages/${id}`).then((p) => { if (latest) setPage(p) }, (e) => { if (latest) setError(e) })
+    return () => { latest = false }
   }, [space.id, id])
   const resolve = useMemo(() => wikiResolver(space.slug, pages), [space.slug, pages])
   const del = useAction(async () => {
@@ -209,8 +235,10 @@ function WikiPage({ ctx, id, pages, editing, onChanged, onMoved, onSubpage }: {
   })
   if (error) return <Empty icon="wiki" text={error instanceof ApiError && error.status === 404 ? 'Page not found' : 'The page could not be opened'} />
   if (!page) return <Loading />
+  const arriving = page.id !== id
   const edit = can(page.level, 'edit')
-  if (editing && edit) return <WikiEditor ctx={ctx} page={page} pages={pages} onSaved={(p) => { setPage(p); onChanged() }} />
+  if (editing && arriving) return <Loading />
+  if (editing && edit) return <WikiEditor key={page.id} ctx={ctx} page={page} pages={pages} onSaved={(p) => { setPage(p); onChanged() }} />
   const hasKids = pages.some((p) => p.parentId === page.id && !p.isTemplate)
   const exportURL = (format: 'pdf' | 'md', subpages = false) => `/api/v1/spaces/${space.id}/pages/${page.id}/export?format=${format}${subpages ? '&subpages=true' : ''}`
   const download = (href: string) => {
@@ -235,7 +263,7 @@ function WikiPage({ ctx, id, pages, editing, onChanged, onMoved, onSubpage }: {
     { label: 'Delete', icon: 'trash', danger: true, run: () => void del.run(), hidden: !edit },
   ]
   return (
-    <article className="wiki-page" aria-label={page.title}>
+    <article className="wiki-page" aria-label={page.title} aria-busy={arriving || undefined}>
       <div className="wiki-head">
         <h3>{page.icon && <span className="wiki-icon" aria-hidden="true">{page.icon}</span>}{page.title}</h3>
         <div className="space-page-actions">
@@ -253,10 +281,10 @@ function WikiPage({ ctx, id, pages, editing, onChanged, onMoved, onSubpage }: {
       {(page.backlinks ?? []).length > 0 && (
         <aside className="wiki-backlinks" aria-label="Linked from">
           <h4>Linked from</h4>
-          <ul>{page.backlinks!.map((b) => <li key={b.id}><Link href={wikiHref(space.slug, b.id)}>{b.icon && `${b.icon} `}{b.title}</Link></li>)}</ul>
+          <ul>{page.backlinks!.map((b) => <li key={b.id}><Link href={wikiHref(space.slug, b.id)} keepScroll>{b.icon && `${b.icon} `}{b.title}</Link></li>)}</ul>
         </aside>
       )}
-      {!page.isTemplate && <PageComments space={space.id} page={page.id} />}
+      {!page.isTemplate && <PageComments key={page.id} space={space.id} page={page.id} />}
       {menu && <RowMenu at={menu} actions={actions} close={() => setMenu(null)} />}
       {emojiAt && (
         <Suspense fallback={null}>
@@ -279,7 +307,7 @@ function Subpages({ ctx, pages, parent }: { ctx: SpaceCtx; pages: PageInfo[]; pa
   return (
     <aside className="wiki-backlinks" aria-label="Subpages">
       <h4>Subpages</h4>
-      <ul>{kids.map((k) => <li key={k.id}><Link href={wikiHref(ctx.space.slug, k.id)}>{k.icon && `${k.icon} `}{k.title}</Link></li>)}</ul>
+      <ul>{kids.map((k) => <li key={k.id}><Link href={wikiHref(ctx.space.slug, k.id)} keepScroll>{k.icon && `${k.icon} `}{k.title}</Link></li>)}</ul>
     </aside>
   )
 }

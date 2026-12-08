@@ -197,3 +197,114 @@ test('a ready club space', async ({ page, baseURL }, info) => {
   await shot(page, info, 'spaces-club-02-home')
   expect(policy).toEqual([])
 })
+
+// Going from page to page in a wiki of 40 pages moves nothing but the
+// page: the tree keeps its place, its rows and its own scroll in every
+// frame while the next page loads (held back here, so the wait is seen),
+// the clicked row is lit at once, the page shown stays until the next
+// has come, and no layout shift falls outside the page.
+test('the wiki tree stays still from page to page', async ({ page, baseURL }, info) => {
+  test.setTimeout(180_000)
+  const owner = unique(info, 'wks')
+  await makeUser(baseURL!, owner, { displayName: 'Steady Owner' })
+  const o = await api(baseURL!, owner, password)
+  const team = (await o.call('POST', '/teams', { name: `Ops ${owner}` })).team
+  const space = await o.call('GET', `/space-of-team/${team.id}`)
+  const sp = `/spaces/${space.id}`
+  // Long and short pages in turn, so a page's height changes with each
+  // click: 32 at the top, 8 under the third.
+  const long = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1} of the steps, long enough to fill a line or two of the page.`).join('\n\n')
+  const ids: number[] = []
+  for (let i = 1; i <= 40; i++) {
+    const title = `Runbook ${String(i).padStart(2, '0')}`
+    const parentId = i > 32 ? ids[2] : 0
+    ids.push((await o.call('POST', `${sp}/pages`, { kind: 'wiki', title, parentId, content: wiki(i % 2 ? long : 'Short.') })).id)
+  }
+  const policy = watchPolicy(page)
+  // Each page's answer is held back a little, so the frames while it
+  // loads are measured too.
+  await page.route(/\/api\/v1\/spaces\/\d+\/pages\/\d+$/, async (route) => {
+    if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, 400))
+    await route.continue()
+  })
+  await signIn(page, owner, password)
+  await signedIn(page)
+  await page.goto(`/spaces/${space.slug}/wiki/${ids[0]}`)
+  await expect(page.locator('.wiki-head h3')).toHaveText('Runbook 01')
+  const tree = page.getByRole('navigation', { name: 'Wiki pages' })
+  await expect(tree.locator('.wiki-row')).toHaveCount(40)
+
+  // Scrolled as a reader would be: the window down the long page (on a
+  // computer far enough for the tree to stick), the tree down its list.
+  await page.evaluate((phone) => window.scrollBy(0, phone ? 40 : 400), isPhone(info))
+  await tree.evaluate((el) => { el.scrollTop = 120 })
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+
+  // Every frame from here on: the tree's box, its scroll and each row's
+  // box; and every layout shift, with where it fell.
+  await page.evaluate(() => {
+    const w = window as unknown as { steady: { samples: string[]; inTree: number; outside: number; supported: boolean; stop: boolean } }
+    const treeEl = document.querySelector('.wiki-tree')!
+    const paneEl = document.querySelector('.wiki-pane')!
+    const box = (r: DOMRect) => [r.x, r.y, r.width, r.height].join(',')
+    const measure = () => [box(treeEl.getBoundingClientRect()), treeEl.scrollTop,
+      ...[...treeEl.querySelectorAll('.wiki-row')].map((r) => box(r.getBoundingClientRect()))].join('|')
+    w.steady = { samples: [measure()], inTree: 0, outside: 0, supported: PerformanceObserver.supportedEntryTypes.includes('layout-shift'), stop: false }
+    const frame = () => {
+      if (w.steady.stop) return
+      w.steady.samples.push(measure())
+      requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+    if (w.steady.supported) {
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries() as unknown as { sources: { node?: Node }[] }[]) {
+          for (const s of e.sources ?? []) {
+            if (!s.node) continue
+            if (treeEl.contains(s.node)) w.steady.inTree++
+            else if (!paneEl.contains(s.node)) w.steady.outside++
+          }
+        }
+      }).observe({ type: 'layout-shift' })
+    }
+  })
+  const before = await page.evaluate(() => (window as unknown as { steady: { samples: string[] } }).steady.samples[0])
+
+  // Ten clicks on rows in plain sight in the tree (none under its find
+  // field), each to a page other than the one open.
+  const visible = await tree.evaluate((el) => {
+    const t = el.getBoundingClientRect()
+    const find = el.querySelector('.wiki-find')!.getBoundingClientRect()
+    return [...el.querySelectorAll('.wiki-row a')].filter((a) => {
+      const r = a.getBoundingClientRect()
+      return r.top >= Math.max(t.top, find.bottom) && r.bottom <= Math.min(t.bottom, innerHeight) && a.getAttribute('aria-current') !== 'page'
+    }).map((a) => a.querySelector('.wiki-title')!.textContent!)
+  })
+  expect(visible.length).toBeGreaterThanOrEqual(5)
+  for (let i = 0; i < 10; i++) {
+    const title = visible[i % visible.length]
+    const link = tree.getByRole('link', { name: title, exact: true })
+    await link.click()
+    // Lit at once, while the page shown before stays (busy) till the next
+    // one has come.
+    await expect(link).toHaveAttribute('aria-current', 'page', { timeout: 300 })
+    if (i === 0) await expect(page.locator('.wiki-page[aria-busy="true"]')).toBeVisible({ timeout: 300 })
+    await expect(page.locator('.wiki-head h3')).toHaveText(title)
+    await expect(page.locator('.wiki-page[aria-busy="true"]')).toHaveCount(0)
+  }
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  const steady = await page.evaluate(() => {
+    const w = window as unknown as { steady: { samples: string[]; inTree: number; outside: number; supported: boolean; stop: boolean } }
+    w.steady.stop = true
+    return w.steady
+  })
+  expect(steady.samples.length).toBeGreaterThan(30)
+  // Not a pixel in any frame: the tree, its scroll and every row as before.
+  expect(steady.samples.filter((s) => s !== before)).toEqual([])
+  if (steady.supported) {
+    expect(steady.inTree).toBe(0)
+    expect(steady.outside).toBe(0)
+  }
+  await shot(page, info, 'spaces-wiki-03-steady')
+  expect(policy).toEqual([])
+})

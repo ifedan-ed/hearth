@@ -13,7 +13,9 @@ const listeners = new Set<() => void>()
 let how: 'push' | 'pop' | 'return' = 'push'
 export const arrival = () => how
 
-export function navigate(to: string, replace = false, back = false) {
+// keep leaves the window where it is (a wiki's tree, whose screen stays and
+// only its content changes); every other navigation starts at the top.
+export function navigate(to: string, replace = false, back = false, keep = false) {
   if (to === location.pathname + location.search) return
   how = back ? 'return' : 'push'
   // Leaving from an open overlay (a menu's link): the overlay's own entry
@@ -22,7 +24,7 @@ export function navigate(to: string, replace = false, back = false) {
   if (replaceOnNavigate() || replace) history.replaceState(null, '', to)
   else history.pushState(null, '', to)
   listeners.forEach((l) => l())
-  window.scrollTo(0, 0)
+  if (!keep) window.scrollTo(0, 0)
 }
 
 window.addEventListener('popstate', () => {
@@ -72,13 +74,14 @@ export function match(pattern: string, path: string): Record<string, string> | n
 
 // Link is an <a> that navigates without a page load (plain clicks only).
 // An address elsewhere (https://..., mailto:) is an ordinary link.
-export function Link({ href, onClick, ref, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; ref?: Ref<HTMLAnchorElement> }) {
+// keepScroll leaves the window's scroll as it is (navigate's keep).
+export function Link({ href, onClick, ref, keepScroll, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; ref?: Ref<HTMLAnchorElement>; keepScroll?: boolean }) {
   const click = (e: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(e)
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(href)) return
     e.preventDefault()
-    navigate(href)
+    navigate(href, false, false, keepScroll)
   }
   return <a ref={ref} href={href} onClick={click} {...rest} />
 }
