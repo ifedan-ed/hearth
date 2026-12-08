@@ -1339,6 +1339,9 @@ PDFs one worked on lately and the tools that start without a document.
   phones, above the keyboard. Places to sign take a saved signature or
   initials or one drawn there; dates default to today, names to yours.
   Every place is a suggestion that can be moved, resized or skipped.
+  A tick, a cross or a dot can be put anywhere on a page (a box the form
+  prints without a field), moved, resized or removed, and is saved on
+  Done as part of the page.
   Places are found in form fields and signature fields, and in flat and
   scanned documents from their labels ("Signature", "Date", "Print name",
   "Initials", in English and the main words in German, French, Spanish

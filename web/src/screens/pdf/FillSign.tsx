@@ -11,6 +11,8 @@
 // everything else in one change on the server (internal/pdfops add_image
 // and add_text, an incremental update: the page keeps its structure).
 // Every place is a suggestion: it can be moved, resized or skipped.
+// Marks (a tick, a cross, a dot: marks.ts) go anywhere on a page the
+// same way, for a box the form prints without a field.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { Icon } from '../../ui/icons'
@@ -22,7 +24,8 @@ import type { PDFOp } from './api'
 import { steps as order, summary, today, type Needs, type Step } from './needs'
 import { closeOcr, ocrClosed } from './ocrClosed'
 import type { Shape } from './Overlay'
-import { scaleOf, type Box, type Surface } from './viewer'
+import { clearOf, markAt, markKinds, markPicture, type Mark, type MarkKind } from './marks'
+import { scaleOf, visibleCentre, type Box, type Surface } from './viewer'
 
 type Props = {
   // fileId: the PDF's file, under which the Recognise text bar's × is
@@ -58,6 +61,11 @@ export default function FillSign({ fileId, needs, surface, canEdit, dirty, save,
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [choosing, setChoosing] = useState<Step | null>(null)
+  // The marks put on the pages, and the one picked (moved, removed).
+  const [marks, setMarks] = useState<Mark[]>([])
+  const [picked, setPicked] = useState<string | null>(null)
+  const pictures = useRef<Partial<Record<MarkKind, string>>>({})
+  const pictureOf = (k: MarkKind) => (pictures.current[k] ??= markPicture(k))
   const all = useMemo(() => order(needs).filter((s) => !skipped.has(s.key)), [needs, skipped])
   const cur = all[Math.min(at, all.length - 1)]
   const boxOf = (s: Step): Box => boxes[s.key] ?? (s.box as Box)
@@ -68,7 +76,18 @@ export default function FillSign({ fileId, needs, surface, canEdit, dirty, save,
   // what was put in each.
   useEffect(() => {
     if (!active) { setShapes([]); return }
-    setShapes(all.filter((s) => s.kind === 'place').map((s) => {
+    const markShapes: Shape[] = marks.map((m) => {
+      const here = m.key === picked
+      return {
+        key: 'fm:' + m.key, page: m.page, box: m.box, kind: 'placed', label: markKinds.find((k) => k.kind === m.kind)!.name,
+        onClick: () => setPicked(m.key),
+        onMove: here ? (b: Box) => setMarks((cur) => cur.map((x) => (x.key === m.key ? { ...x, box: b } : x))) : undefined,
+        onKey: here ? (e) => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeMark(m.key) } } : undefined,
+        focus: here,
+        children: <img src={pictureOf(m.kind)} alt="" />,
+      }
+    })
+    setShapes([...markShapes, ...all.filter((s) => s.kind === 'place').map((s): Shape => {
       const p = placed[s.key]
       const here = s === cur
       return {
@@ -77,8 +96,24 @@ export default function FillSign({ fileId, needs, surface, canEdit, dirty, save,
         onMove: here ? (b: Box) => setBoxes((cur) => ({ ...cur, [s.key]: b })) : undefined,
         children: p ? (p.preview.image ? <img src={p.preview.image} alt="" /> : <span>{p.preview.text}</span>) : here ? <span className="pdf-place-label">{placeWords[s.kind === 'place' ? s.place : 'text']}</span> : null,
       }
-    }))
-  }, [active, all, cur, placed, boxes])
+    })])
+  }, [active, all, cur, placed, boxes, marks, picked])
+
+  // addMark puts a mark in the middle of what is in view, picked so it
+  // can be dragged to its box at once.
+  const addMark = (kind: MarkKind) => {
+    const c = visibleCentre(surface.viewer)
+    const view = c && surface.viewer.getPageView(c.page - 1)
+    if (!c || !view) return
+    const one = view.viewport.clone({ scale: 1 })
+    const key = `${kind}-${Date.now()}-${marks.length}`
+    setMarks([...marks, { key, kind, page: c.page, box: clearOf(markAt(c.x, c.y, one.width, one.height), c.page, marks, one.width, 48 / scaleOf(surface.viewer, c.page)) }])
+    setPicked(key)
+  }
+  const removeMark = (key: string) => {
+    setMarks((cur) => cur.filter((m) => m.key !== key))
+    setPicked(null)
+  }
   useEffect(() => () => setShapes([]), [])
 
   // Moving to a step: its page scrolled so the place sits in the upper
@@ -111,9 +146,12 @@ export default function FillSign({ fileId, needs, surface, canEdit, dirty, save,
         const s = all.find((x) => x.key === key)
         return s ? fitOp(p.op, boxOf(s)) : p.op
       })
+      for (const m of marks) ops.push({ op: 'add_image', page: m.page, rect: [...m.box], png: base64Of(pictureOf(m.kind)) })
       if (ops.length && !(await edit(ops))) return
       setActive(false)
       setPlaced({})
+      setMarks([])
+      setPicked(null)
       onDone()
     } catch (e) {
       setError(e)
@@ -170,6 +208,10 @@ export default function FillSign({ fileId, needs, surface, canEdit, dirty, save,
           </>
         )}
         <Button icon="chevronDown" disabled={at >= n - 1} onClick={() => setAt(at + 1)} aria-label="Next">Next</Button>
+        <span className="pdf-guide-marks" role="group" aria-label="Marks">
+          {markKinds.map((k) => <IconButton key={k.kind} icon={k.icon} label={k.label} onClick={() => addMark(k.kind)} />)}
+          {picked && <IconButton icon="trash" label="Remove mark" onClick={() => removeMark(picked)} />}
+        </span>
         <Button kind="primary" busy={busy} onClick={() => void finish()}>Done</Button>
         <IconButton icon="x" label="Leave Fill & Sign" onClick={() => setActive(false)} />
       </div>
