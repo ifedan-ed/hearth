@@ -59,6 +59,10 @@
      the composer scrolls and Send's bar stays at its foot. */
   .mail-compose { padding-bottom: var(--safe-bottom); overflow-y: auto; overscroll-behavior: contain; }
   .mail-compose-foot { position: sticky; bottom: 0; z-index: 1; background: var(--surface); }
+  /* The text keeps its least height then (editor.css: the bar and 120 px)
+     and the composer scrolls: squeezed to nothing, its first lines, the
+     caret among them, were drawn under Send's bar. */
+  .mail-compose .mail-editor, .mail-compose .mail-editor-host { min-height: auto; flex-shrink: 0; }
   .mail-compose, .mail-compose.full { width: 100%; height: 100%; border-radius: 0; border: 0; }
   .mail-compose-fields { padding: 0 16px; }
   /* Cc Bcc stays on the To line, level with its first row. */
