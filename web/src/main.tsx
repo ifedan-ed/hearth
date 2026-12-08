@@ -5,7 +5,7 @@ import { setCsrf, type Boot } from './api/client'
 import { currentBoot, setCurrentBoot } from './lib/boot'
 import { App } from './App'
 import { installErrorReporting } from './lib/errors'
-import { cleanAddress, setOwnBuild, watchCode } from './lib/stale'
+import { cleanAddress, watchCode } from './lib/stale'
 import { Guard } from './shell/Guard'
 import { setTheming } from './lib/theming'
 import { startSignedOut } from './screens/signedOut'
@@ -24,8 +24,6 @@ installErrorReporting()
 watchCode()
 cleanAddress()
 const el = document.getElementById('boot')
-// The build this page is, which the server names on its data.
-setOwnBuild(el?.dataset.build)
 const boot: Boot = el ? JSON.parse(el.textContent || '{}') : { signedIn: false, apps: [], unread: 0, confirmed: false }
 // Home's first screen, which the server read after the page's head went
 // out (internal/web, Page.Late), belongs to the same first screen's data.

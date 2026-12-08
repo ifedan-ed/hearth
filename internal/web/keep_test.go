@@ -168,3 +168,19 @@ func TestBuildAndFreshMark(t *testing.T) {
 		t.Fatal("outside the API", w.Header())
 	}
 }
+
+// A worker another product left in browsers is answered with a script
+// (never the app's page) that removes it.
+func TestRetiredWorker(t *testing.T) {
+	w := httptest.NewRecorder()
+	ServeRetiredWorker(w, httptest.NewRequest("GET", RetiredWorkers[0], nil))
+	h := w.Header()
+	if w.Code != 200 || !strings.HasPrefix(h.Get("Content-Type"), "text/javascript") || h.Get("Cache-Control") != "no-store" || h.Get("Service-Worker-Allowed") != "/" {
+		t.Fatal(w.Code, h)
+	}
+	for _, want := range []string{"skipWaiting()", "caches.delete(", "registration.unregister()"} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("the worker lacks %s", want)
+		}
+	}
+}

@@ -2,7 +2,16 @@
 // minute; none offline. A newer build: the next move to another screen
 // loads it, once, when nothing on the page would be lost.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { cleanAddress, forTests, holdPage, isMissingCode, reloadOnce, seenBuild, setOwnBuild, takeNavigation } from './stale'
+import { cleanAddress, forTests, holdPage, isMissingCode, reloadOnce, seenBuild, takeNavigation } from './stale'
+
+// The page's data element names the build the page is (internal/web).
+function setOwnBuild(build: string) {
+  document.getElementById('boot')?.remove()
+  const el = document.body.appendChild(document.createElement('script'))
+  el.id = 'boot'
+  el.type = 'application/json'
+  el.dataset.build = build
+}
 
 let reload: () => void
 
@@ -59,7 +68,7 @@ test('the mark of a fresh load leaves the address, the rest stays', () => {
   expect(location.pathname + location.search + location.hash).toBe('/mail?open=7#top')
 })
 
-test('a newer build is loaded at the next move, once', () => {
+test('a newer build is loaded at the next move', () => {
   const load = vi.fn<(to: string) => void>()
   setOwnBuild('aaaa')
   // The server names this page's own build: nothing to do.
@@ -69,14 +78,16 @@ test('a newer build is loaded at the next move, once', () => {
   seenBuild('bbbb')
   expect(takeNavigation('/files', load)).toBe(true)
   expect(load).toHaveBeenCalledWith('/files')
-  // The page that came is still the old build's (a rollout's other
-  // instance answered): not again for the same build.
+  // While that load is under way nothing else is one.
+  expect(takeNavigation('/notes', load)).toBe(false)
+  // The page that came is the new build's: moves are the app's own again.
   forTests()
-  setOwnBuild('aaaa')
+  setOwnBuild('bbbb')
   seenBuild('bbbb')
   expect(takeNavigation('/notes', load)).toBe(false)
-  // The build after that one: once more.
-  seenBuild('cccc')
+  expect(load).toHaveBeenCalledTimes(1)
+  // A rollback names the earlier build again: the same.
+  seenBuild('aaaa')
   expect(takeNavigation('/notes', load)).toBe(true)
 })
 
@@ -89,12 +100,11 @@ test('a newer build waits for what the page would lose', () => {
   const release = holdPage(() => busy)
   expect(takeNavigation('/files', load)).toBe(false)
   busy = false
-  // Text in the field in use.
+  // A field in use.
   const box = document.body.appendChild(document.createElement('textarea'))
-  box.value = 'half a message'
   box.focus()
   expect(takeNavigation('/files', load)).toBe(false)
-  box.value = ''
+  box.blur()
   expect(load).not.toHaveBeenCalled()
   expect(takeNavigation('/files', load)).toBe(true)
   release()

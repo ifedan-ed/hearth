@@ -1163,6 +1163,11 @@ func (a *App) Handler(webFiles fs.FS) (http.Handler, error) {
 	// Spaces published to the web (/p/s/<token>).
 	site.New(a.Spaces, a.Log, a.Config.Secure()).Mount(mux)
 	mux.Handle("/", page)
+	// Service workers left in browsers by what ran at this address before
+	// Hearth: each is answered with a worker that removes itself.
+	for _, path := range web.RetiredWorkers {
+		mux.HandleFunc("GET "+path, web.ServeRetiredWorker)
+	}
 	// The internal API (Hearth Mail's channel, MailChannelHandler) has a
 	// listener of its own: on the public one nothing is served below
 	// /internal/, not even the web app's page.

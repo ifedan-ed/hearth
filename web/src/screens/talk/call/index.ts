@@ -13,7 +13,6 @@ import { currentBoot } from '../../../lib/boot'
 import { on } from '../../../lib/events'
 import * as talk from '../store'
 import type { Call, TalkEvent } from '../store'
-import { holdPage } from '../../../lib/stale'
 
 // RING_FOR: how long a call rings before it counts as unanswered here.
 export const RING_FOR = 45_000
@@ -36,8 +35,6 @@ type State = {
 }
 
 let state: State = { ringing: [], live: false, full: true, inCall: 0, version: 0 }
-// A call is not interrupted for a newer build of the app (lib/stale.ts).
-holdPage(() => state.live)
 const listeners = new Set<() => void>()
 
 export function getState() {

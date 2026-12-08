@@ -41,21 +41,19 @@ export const FRESH = '_fresh'
 // part of the same load, not a failure to show.
 let reloading = false
 
-// freshAddress is the page's address with the mark.
-function freshAddress(): string {
+// marked is the page's address with the mark (on) or without it.
+function marked(on: boolean): URL {
   const u = new URL(location.href)
-  u.searchParams.set(FRESH, '1')
-  return u.pathname + u.search + u.hash
+  if (on) u.searchParams.set(FRESH, '1')
+  else u.searchParams.delete(FRESH)
+  return u
 }
 
 // cleanAddress takes the mark off the address once the page has come
 // (main.tsx, before the app reads the address), so it is never copied,
 // kept in history or sent again by a later load.
 export function cleanAddress() {
-  const u = new URL(location.href)
-  if (!u.searchParams.has(FRESH)) return
-  u.searchParams.delete(FRESH)
-  history.replaceState(history.state, '', u.pathname + u.search + u.hash)
+  if (location.search.includes(FRESH)) history.replaceState(history.state, '', marked(false))
 }
 
 // reloadOnce loads the page again for missing code and says whether it
@@ -64,7 +62,7 @@ export function cleanAddress() {
 // and not without session storage (blocked: nothing could tell a second
 // load from the first).
 // (now and load are the tests' to give.)
-export function reloadOnce(now = Date.now(), load = () => location.replace(freshAddress())): boolean {
+export function reloadOnce(now = Date.now(), load = () => location.replace(marked(true))): boolean {
   if (reloading) return true
   try {
     if (!navigator.onLine || now - Number(sessionStorage.getItem(KEY)) < AGAIN) return false
@@ -78,8 +76,11 @@ export function reloadOnce(now = Date.now(), load = () => location.replace(fresh
 }
 
 // MISSING are the engines' words for a module that could not be fetched
-// (Safari; Chrome; Firefox) and Vite's for a chunk's stylesheet.
-const MISSING = /Importing a module script failed|Failed to fetch dynamically imported module|error loading dynamically imported module|Unable to preload CSS/i
+// (Safari: "Importing a module script failed"; Chrome: "Failed to fetch
+// dynamically imported module"; Firefox: "error loading dynamically
+// imported module") and Vite's for a chunk's stylesheet ("Unable to
+// preload CSS").
+const MISSING = /module script failed|dynamically imported module|preload CSS/
 
 // isMissingCode tells a failed fetch of the app's code from any other
 // error (which a load of the page would not mend).
@@ -100,25 +101,14 @@ export function watchCode() {
 
 // --- A newer build ---------------------------------------------------
 
-// own is the build this page came from (the page's data element carries
-// it, internal/web); newer, a different one the server has named since.
-let own = ''
-let newer = ''
+// newer: the server has named a build other than this page's own, which
+// the page's data element carries (internal/web).
+let newer = false
 
-// LOADED_FOR holds the build this tab last loaded itself afresh for:
-// while a rollout has instances of both builds answering, the page
-// loaded for the new one may come from the old, and must not load again
-// at every move.
-const LOADED_FOR = 'hearth-loaded-for'
-
-export function setOwnBuild(build: string | undefined) {
-  own = build ?? ''
-}
-
-// seenBuild is told the build named on an API answer (api/client.ts).
+// seenBuild is told the build named on an API answer (api/client.ts);
+// an answer that names none (a proxy's own) says nothing either way.
 export function seenBuild(build: string | null) {
-  if (!build || !own) return
-  newer = build === own ? '' : build
+  if (build) newer = build !== document.getElementById('boot')?.dataset.build
 }
 
 // holds are the page's parts that a load of the page would cost the
@@ -139,28 +129,19 @@ export function holdPage(busy: () => boolean, ask = false): () => void {
   }
 }
 
-// typing: the field in use holds text (a message being written, a
-// search). Text a screen has not saved is gone with the page.
-function typing(): boolean {
-  const el = document.activeElement
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return el.value !== ''
-  return el instanceof HTMLElement && el.isContentEditable && (el.textContent ?? '') !== ''
-}
+// typing: a field is in use (a message being written, a search). Text
+// a screen has not saved is gone with the page.
+const typing = () => !!document.activeElement?.matches('input,textarea,[contenteditable]')
 
 // takeNavigation is asked by the router at every move to another address
 // of the app: when a newer build is deployed and nothing holds the page,
 // it loads the address as a page (the new build's) and answers true; the
-// router then does nothing itself. Once per build.
+// router then does nothing itself. The page that comes names its own
+// build, so this ends with the first page the new build serves.
 // (load is the tests' to give.)
 export function takeNavigation(to: string, load = (to: string) => location.assign(to)): boolean {
   if (!newer || reloading || typing()) return false
   for (const busy of holds) if (busy()) return false
-  try {
-    if (sessionStorage.getItem(LOADED_FOR) === newer) return false
-    sessionStorage.setItem(LOADED_FOR, newer)
-  } catch {
-    return false
-  }
   reloading = true
   load(to)
   return true
@@ -169,7 +150,6 @@ export function takeNavigation(to: string, load = (to: string) => location.assig
 // forTests puts the module back as a page starts with it.
 export function forTests() {
   reloading = false
-  own = ''
-  newer = ''
+  newer = false
   holds.clear()
 }

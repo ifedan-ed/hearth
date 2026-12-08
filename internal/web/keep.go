@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -225,4 +226,37 @@ func buildID(files fs.FS, index []byte) string {
 		h.Write(manifest)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:12]
+}
+
+// RetiredWorkers are the addresses of service workers that another
+// product at this address registered in people's browsers before Hearth
+// took its place (Nextcloud's preview worker, with or without index.php
+// in front). A browser asks for its worker's script again at every load;
+// answered with the app's page (not a script) the update fails, so the
+// old worker stays for good. On 2026-12-08 an iPhone was still asking,
+// two days after the move.
+var RetiredWorkers = []string{
+	"/index.php/apps/files/preview-service-worker.js",
+	"/apps/files/preview-service-worker.js",
+}
+
+// retiredWorker is a worker that takes the old one's place at once,
+// deletes every cache it kept and removes its own registration: after
+// one load of any page the browser has no worker for this site.
+const retiredWorker = `self.addEventListener('install', () => self.skipWaiting())
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  for (const k of await caches.keys()) await caches.delete(k)
+  await self.registration.unregister()
+})()))
+`
+
+// ServeRetiredWorker answers one of RetiredWorkers. The old worker was
+// registered for the whole site from a script in a folder, which a
+// browser accepts only with Service-Worker-Allowed; the update is held
+// to the same rule.
+func ServeRetiredWorker(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Service-Worker-Allowed", "/")
+	_, _ = io.WriteString(w, retiredWorker)
 }

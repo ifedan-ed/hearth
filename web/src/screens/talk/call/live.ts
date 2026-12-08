@@ -44,6 +44,7 @@ import {
 } from 'livekit-client'
 import { api, ApiError, csrfToken, type Schemas } from '../../../api/client'
 import { currentBoot } from '../../../lib/boot'
+import { holdPage } from '../../../lib/stale'
 import type { Call, TalkEvent } from '../store'
 import { e2eeWorker } from './e2ee'
 import { remember, resumable } from './resume'
@@ -154,6 +155,8 @@ export type Live = {
 }
 
 let live: Live | null = null
+// A call is not interrupted for a newer build of the app (lib/stale.ts).
+holdPage(() => !!live)
 let way: Way | null = null
 let lk: Room | null = null
 // own: this tab's microphone, camera and screen tracks by source.
