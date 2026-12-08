@@ -57,6 +57,14 @@ var linkPaths = []map[string]any{
 	{"/": "/app/signin/*", "comment": "a sign-in link of a sign-in begun in the app"},
 }
 
+// talkLinkPaths are the addresses Hearth Talk opens itself: a meeting's
+// link (/meet/<token>), joined in the app as on the meeting's page.
+// Hearth's app does not claim them (linkPaths has no /meet), so the
+// system has one app to offer. Without Talk installed, the page opens.
+var talkLinkPaths = []map[string]any{
+	{"/": "/meet/*", "comment": "a Talk meeting"},
+}
+
 // AppleAppSiteAssociation is /.well-known/apple-app-site-association:
 // passkeys and saved passwords for the app (webcredentials) and the
 // links it opens (applinks), in Apple's current form ("details" with
@@ -64,7 +72,10 @@ var linkPaths = []map[string]any{
 func AppleAppSiteAssociation() []byte {
 	doc := map[string]any{
 		"applinks": map[string]any{
-			"details": []any{map[string]any{"appIDs": []string{AppleAppID}, "components": linkPaths}},
+			"details": []any{
+				map[string]any{"appIDs": []string{AppleAppID}, "components": linkPaths},
+				map[string]any{"appIDs": []string{TalkAppleAppID}, "components": talkLinkPaths},
+			},
 		},
 		"webcredentials": map[string]any{"apps": []string{AppleAppID}},
 	}
@@ -73,16 +84,21 @@ func AppleAppSiteAssociation() []byte {
 }
 
 // AssetLinks is /.well-known/assetlinks.json: Android's Digital Asset
-// Links statement that the app signed with AndroidCertSHA256 may open
-// this server's links and use its passkeys and passwords.
+// Links statements that the apps signed with AndroidCertSHA256 may open
+// this server's links (each app's intent filters say which) and, for
+// Hearth's app and Talk, use its passkeys and passwords.
 func AssetLinks() []byte {
-	doc := []any{map[string]any{
-		"relation": []string{"delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"},
-		"target": map[string]any{
-			"namespace": "android_app", "package_name": BundleID,
-			"sha256_cert_fingerprints": []string{AndroidCertSHA256},
-		},
-	}}
+	relations := []string{"delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"}
+	statement := func(pkg string) map[string]any {
+		return map[string]any{
+			"relation": relations,
+			"target": map[string]any{
+				"namespace": "android_app", "package_name": pkg,
+				"sha256_cert_fingerprints": []string{AndroidCertSHA256},
+			},
+		}
+	}
+	doc := []any{statement(BundleID), statement(TalkBundleID)}
 	b, _ := json.Marshal(doc)
 	return b
 }

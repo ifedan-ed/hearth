@@ -170,6 +170,9 @@ var (
 	ErrBadTime = fault.Invalid("talk_bad_time", "Choose a time within a year")
 	// ErrNoScheduled: not one of the person's messages to send later.
 	ErrNoScheduled = fault.New(404, "talk_no_scheduled", "That message is not there")
+	// ErrNoMessage: no written message of the chat has that number (or it
+	// was deleted).
+	ErrNoMessage = fault.New(404, "talk_no_message", "That message is not there")
 )
 
 // event is the data of a "talk" event; T says which kind.

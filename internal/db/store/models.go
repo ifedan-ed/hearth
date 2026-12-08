@@ -2630,6 +2630,13 @@ type TalkMessage struct {
 	Words     *string
 }
 
+type TalkPin struct {
+	RoomID   int64
+	Seq      int64
+	PinnedBy int64
+	PinnedAt time.Time
+}
+
 type TalkRoom struct {
 	ID          int64
 	Kind        string

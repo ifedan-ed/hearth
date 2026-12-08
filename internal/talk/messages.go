@@ -247,6 +247,10 @@ func (s *Service) delivered(ctx context.Context, signer *Signer, h Head, body []
 		}
 	}
 	s.publish(ctx, row.Members, ev)
+	if h.Kind == KindDelete && h.Ref > 0 {
+		// After the deletion itself, so a device has it before the pins.
+		s.unpinDeleted(ctx, h.Room, h.Ref, row.Members)
+	}
 }
 
 // resent tells apart why a send stored nothing: the same message stored

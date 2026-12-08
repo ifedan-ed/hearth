@@ -96,8 +96,36 @@ type talkFavouriteInput struct {
 	}
 }
 
+type talkPinsOutput struct {
+	Body talk.Pins
+}
+
+type talkPinInput struct {
+	Room int64 `path:"room"`
+	Seq  int64 `path:"seq" minimum:"1"`
+}
+
 func (s *Server) registerTalkThreads(need func() error) {
 	tags := []string{"talk"}
+
+	// Pinned messages: any member pins a written message; everyone in the
+	// chat sees it in the pinned bar (internal/talk pins.go).
+	register(s, huma.Operation{OperationID: "talk-pins", Method: http.MethodGet, Path: "/talk/rooms/{room}/pins", Tags: tags,
+		Summary: "A chat's pinned messages, the newest pin first, with their senders' keys"}, TalkRoom,
+		func(ctx context.Context, in *talkRoomPath) (*talkPinsOutput, error) {
+			p, err := s.talk.Pins(ctx, in.Room)
+			return &talkPinsOutput{Body: p}, err
+		})
+	register(s, huma.Operation{OperationID: "talk-pin", Method: http.MethodPut, Path: "/talk/rooms/{room}/pins/{seq}", Tags: tags,
+		Summary: "Pin a message of the chat for everyone in it"}, TalkRoom,
+		func(ctx context.Context, in *talkPinInput) (*empty, error) {
+			return nil, s.talk.SetPin(ctx, talkPerson(principal(ctx)), in.Room, in.Seq, true)
+		})
+	register(s, huma.Operation{OperationID: "talk-unpin", Method: http.MethodDelete, Path: "/talk/rooms/{room}/pins/{seq}", Tags: tags,
+		Summary: "Take a message's pin away"}, TalkRoom,
+		func(ctx context.Context, in *talkPinInput) (*empty, error) {
+			return nil, s.talk.SetPin(ctx, talkPerson(principal(ctx)), in.Room, in.Seq, false)
+		})
 
 	register(s, huma.Operation{OperationID: "talk-favourite", Method: http.MethodPut, Path: "/talk/rooms/{room}/favourite", Tags: tags,
 		Summary: "Put a chat among the person's favourites (listed first) or take it out"}, TalkRoom,

@@ -19,6 +19,11 @@ const AppleTeamID = "BCNM824X74"
 // Android.
 const BundleID = "com.maintainer.hearth"
 
+// TalkBundleID is Hearth Talk's bundle identifier on Apple's platforms
+// and its package name on Android: an app of its own, signed by the same
+// team and with the same Android key as Hearth's.
+const TalkBundleID = "com.maintainer.hearth.talk"
+
 // AndroidCertSHA256 is the SHA-256 fingerprint of the certificate the
 // Android app is signed with (the key kept from the earlier phone app's
 // builds), as Android's tools print it.
@@ -31,3 +36,6 @@ const APIVersion = 1
 
 // AppleAppID is the apps' application identifier: team and bundle.
 const AppleAppID = AppleTeamID + "." + BundleID
+
+// TalkAppleAppID is Hearth Talk's application identifier.
+const TalkAppleAppID = AppleTeamID + "." + TalkBundleID

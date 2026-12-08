@@ -974,6 +974,14 @@ not been reviewed by an outside party yet.
   days so the link says "This meeting has ended". A meeting's call is not
   encrypted against the server (media is encrypted between each browser
   and Hearth's LiveKit).
+  With Hearth Talk installed on a phone, the meeting's link opens in the
+  app and is joined there the same way (the association files name Talk
+  for /meet/ alone).
+- Pinned messages: any member pins a written message for everyone in the
+  chat (`/talk/rooms/{room}/pins`); the list hands each pinned message
+  over as stored, so it stays sealed in an Encrypted chat, and a message
+  deleted for everyone loses its pin. Pinning is in the Hearth Talk
+  apps' message menu.
 - Nothing to manage: signing in on a new device opens every earlier
   message, with no key, recovery phrase or device check. By default Hearth
   keeps a sealed copy of each person's key (TALK_SEALED_COPY_DEFAULT), so

@@ -46,8 +46,20 @@ func TestAppleAppSiteAssociation(t *testing.T) {
 	if len(doc.Webcredentials.Apps) != 1 || doc.Webcredentials.Apps[0] != "BCNM824X74.com.maintainer.hearth" {
 		t.Fatalf("webcredentials: %+v", doc.Webcredentials)
 	}
-	if len(doc.Applinks.Details) != 1 || doc.Applinks.Details[0].AppIDs[0] != "BCNM824X74.com.maintainer.hearth" {
+	if len(doc.Applinks.Details) != 2 || doc.Applinks.Details[0].AppIDs[0] != "BCNM824X74.com.maintainer.hearth" ||
+		doc.Applinks.Details[1].AppIDs[0] != "BCNM824X74.com.maintainer.hearth.talk" {
 		t.Fatalf("applinks: %+v", doc.Applinks)
+	}
+	// A meeting's link opens Hearth Talk, never Hearth's app; Talk opens
+	// nothing else.
+	talkComponents := doc.Applinks.Details[1].Components
+	if !opensApp(talkComponents, "/meet/abc123") || opensApp(doc.Applinks.Details[0].Components, "/meet/abc123") {
+		t.Error("/meet/<token> must open Hearth Talk alone")
+	}
+	for _, other := range []string{"/talk/r/7", "/files", "/s/tok", "/api/v1/talk/meet/x", "/meeting"} {
+		if opensApp(talkComponents, other) {
+			t.Errorf("%s opens Hearth Talk", other)
+		}
 	}
 	included := map[string]bool{}
 	seenInclude := false
@@ -98,13 +110,19 @@ func TestAssetLinks(t *testing.T) {
 	if err := json.Unmarshal(AssetLinks(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	if len(doc) != 1 || doc[0].Target.Namespace != "android_app" || doc[0].Target.Package != "com.maintainer.hearth" ||
-		len(doc[0].Target.Fingerprints) != 1 || doc[0].Target.Fingerprints[0] != AndroidCertSHA256 {
-		t.Fatalf("target: %+v", doc)
+	if len(doc) != 2 {
+		t.Fatalf("statements: %+v", doc)
 	}
-	rel := strings.Join(doc[0].Relation, ",")
-	if rel != "delegate_permission/common.handle_all_urls,delegate_permission/common.get_login_creds" {
-		t.Fatalf("relations: %s", rel)
+	for i, pkg := range []string{"com.maintainer.hearth", "com.maintainer.hearth.talk"} {
+		d := doc[i]
+		if d.Target.Namespace != "android_app" || d.Target.Package != pkg ||
+			len(d.Target.Fingerprints) != 1 || d.Target.Fingerprints[0] != AndroidCertSHA256 {
+			t.Fatalf("target %d: %+v", i, d)
+		}
+		rel := strings.Join(d.Relation, ",")
+		if rel != "delegate_permission/common.handle_all_urls,delegate_permission/common.get_login_creds" {
+			t.Fatalf("relations of %s: %s", pkg, rel)
+		}
 	}
 }
 
