@@ -340,6 +340,15 @@ another Hearth or compatible server, SFTP, Google Drive or OneDrive.
 
 You set two limits for everyone under Personal backups in
 Administration > Backups: Hours (the window personal backups run in,
-01:00-07:00 by default) and Bandwidth (KiB/s). Back up now in a
-person's settings runs at once. A person is notified after three failed
+01:00-07:00 by default) and Bandwidth (KiB/s, 4096 by default), which is
+also the most the server reads for them in all.
+
+However many people use personal backups, one runs at a time on the
+whole server, across every Hearth container. The others wait their turn
+in the order they became due, and the nightly runs wait while the server
+is busy (80 % memory or 90 % processor). A run that has gone on for ten
+minutes while others wait stops and goes on from where it was when its
+turn comes again, so one person's large first copy never holds up the
+others. Back up now in a person's settings runs outside the hours and
+goes ahead of the nightly runs. A person is notified after three failed
 runs in a row.

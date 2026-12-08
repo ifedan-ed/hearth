@@ -317,9 +317,11 @@ To add a backup:
      file in Hearth. When this is off, copies stay.
 5. Select Save (or Save and connect).
 
-Each backup shows its last run. Back up now starts one at once, Check
-tests the target, Edit changes it, and Remove stops it (the copies stay
-where they are). Every night switches the nightly run off and on.
+Each backup shows its last run. Back up now starts one as soon as the
+server's backup before it is done (backups run one at a time, taking
+turns), Check tests the target, Edit changes it, and Remove stops it
+(the copies stay where they are). Every night switches the nightly run
+off and on.
 
 ## Time zone
 

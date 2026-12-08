@@ -9,9 +9,14 @@
 // to it: Hearth holds nothing that can open them (the age tool does).
 //
 // It runs gently (AGENTS.md, "Background work"): one backup at a time
-// across every instance (a lane of width one), as backlog that waits
-// while the server is busy, inside the admins' hours (01:00-07:00 by
-// default) unless the person asks for a run now, at the admins' bandwidth.
+// across every instance (a lane of width one), however many people have
+// one, as backlog that waits while the server is busy, inside the
+// admins' hours (01:00-07:00 by default) unless the person asks for a run
+// now, at the admins' bandwidth. The backups waiting are served in the
+// order they became due, and they take turns: a run that has gone on for
+// ten minutes while others wait gives its place to the next and goes on
+// when its turn comes again, so nobody's large first copy holds up the
+// others' nightly ones.
 // Each run copies only what changed since the last (each file's etag is
 // kept per backup, by file id, so a rename is a new path and a changed
 // file a new copy), and records every file as it is written, so a run
@@ -31,10 +36,12 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"filippo.io/age"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/time/rate"
 
 	"hearth/internal/db"
 	"hearth/internal/db/store"
@@ -66,15 +73,27 @@ type Deps struct {
 	Open func(ctx context.Context, cfg external.Config, save func(name, value string) error) (storage.Backend, error)
 	// Now is the clock (tests set it).
 	Now func() time.Time
+	// Turn is how long a run goes on while others wait (turn, 10
+	// minutes; tests set less).
+	Turn time.Duration
 }
 
 // Service is personal backups.
-type Service struct{ d Deps }
+type Service struct {
+	d Deps
+	// limit is the admins' bandwidth as one bucket for every run of this
+	// process (limiter, run.go). One run at a time, so it is the server's.
+	limitMu sync.Mutex
+	limit   *rate.Limiter
+}
 
 // New makes the service.
 func New(d Deps) *Service {
 	if d.Now == nil {
 		d.Now = time.Now
+	}
+	if d.Turn <= 0 {
+		d.Turn = turn
 	}
 	if d.Zone == nil {
 		d.Zone = time.UTC

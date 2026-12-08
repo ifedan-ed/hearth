@@ -83,8 +83,21 @@ func (p permanent) Unwrap() error { return p.err }
 // Permanent marks an error that retrying cannot fix.
 func Permanent(err error) error { return permanent{err} }
 
+// yield is a laned job giving its place back (Yield).
+type yield struct{ priority int }
+
+func (y yield) Error() string { return "the job gave its place back" }
+
+// Yield, returned by a laned kind's handler, ends this turn without a
+// result: the job is due again at once, behind the lane's jobs already
+// waiting at that priority, and its attempt is not counted. A long job
+// that goes on from where it stopped (a person's backup) uses it to take
+// turns with the others in its lane, so one large job never holds the
+// lane while others wait. The job keeps its key and payload.
+func Yield(priority int) error { return yield{priority} }
+
 var (
-	ran = promauto.NewCounterVec(prometheus.CounterOpts{Name: "hearth_jobs_total", Help: "Jobs run, by kind and result (done, retry, failed)."},
+	ran = promauto.NewCounterVec(prometheus.CounterOpts{Name: "hearth_jobs_total", Help: "Jobs run, by kind and result (done, retry, failed, yielded)."},
 		[]string{"kind", "result"})
 	lateness = promauto.NewHistogramVec(prometheus.HistogramOpts{Name: "hearth_job_lateness_seconds",
 		Help: "How long after its time a job started.", Buckets: []float64{.05, .1, .25, .5, 1, 2, 5, 10, 30, 60, 300}}, []string{"kind"})
@@ -491,7 +504,18 @@ func (r *Runner) runOne(j store.Job) {
 		r.notify(ctx) // another instance takes it now, not at its next wake-up
 		return
 	}
+	var y yield
 	switch {
+	case errors.As(err, &y) && j.Lane != "":
+		if yerr := q.YieldJob(ctx, store.YieldJobParams{ID: j.ID, LockedBy: r.worker, Priority: int32(y.priority)}); yerr != nil {
+			r.log.ErrorContext(ctx, "jobs: could not give the place back", "job", j.ID, "err", yerr)
+		}
+		ran.WithLabelValues(j.Kind, "yielded").Inc()
+		jobSeconds.WithLabelValues(j.Kind, "yielded").Observe(took.Seconds())
+		r.log.LogAttrs(ctx, slog.LevelInfo, "job yielded", slog.String("kind", j.Kind), slog.String("lane", j.Lane),
+			slog.Int64("job", j.ID), slog.Int64("ms", ms), slog.String("result", "yielded"))
+		r.notify(ctx) // the next in the lane starts now, on any instance
+		return
 	case err == nil:
 		finish := q.FinishJob
 		if k.Forget {

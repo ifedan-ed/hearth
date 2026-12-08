@@ -52,6 +52,14 @@ WHERE id = sqlc.arg(id) AND locked_by = sqlc.arg(locked_by) AND state = 'running
 UPDATE jobs SET state = 'pending', run_at = now(), attempts = greatest(attempts - 1, 0), locked_by = '', locked_until = NULL
 WHERE id = $1 AND locked_by = $2 AND state = 'running';
 
+-- A laned job that gave its place back (jobs.Yield): due again at once,
+-- so behind every job of its priority already waiting, at the priority it
+-- names, the attempt not counted.
+-- name: YieldJob :exec
+UPDATE jobs SET state = 'pending', run_at = now(), attempts = greatest(attempts - 1, 0), priority = sqlc.arg(priority)::int,
+       locked_by = '', locked_until = NULL
+WHERE id = sqlc.arg(id) AND locked_by = sqlc.arg(locked_by)::text AND state = 'running';
+
 -- name: FinishJob :exec
 UPDATE jobs SET state = 'done', finished_at = now(), last_error = '', locked_until = NULL WHERE id = $1 AND locked_by = $2;
 

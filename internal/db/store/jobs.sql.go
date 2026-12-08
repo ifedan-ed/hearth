@@ -778,3 +778,23 @@ func (q *Queries) WaitingJobsByKeyPrefix(ctx context.Context, arg WaitingJobsByK
 	}
 	return items, nil
 }
+
+const yieldJob = `-- name: YieldJob :exec
+UPDATE jobs SET state = 'pending', run_at = now(), attempts = greatest(attempts - 1, 0), priority = $1::int,
+       locked_by = '', locked_until = NULL
+WHERE id = $2 AND locked_by = $3::text AND state = 'running'
+`
+
+type YieldJobParams struct {
+	Priority int32
+	ID       int64
+	LockedBy string
+}
+
+// A laned job that gave its place back (jobs.Yield): due again at once,
+// so behind every job of its priority already waiting, at the priority it
+// names, the attempt not counted.
+func (q *Queries) YieldJob(ctx context.Context, arg YieldJobParams) error {
+	_, err := q.db.Exec(ctx, yieldJob, arg.Priority, arg.ID, arg.LockedBy)
+	return err
+}
