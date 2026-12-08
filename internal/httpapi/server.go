@@ -104,7 +104,6 @@ type Server struct {
 	cfg     *config.Config
 	pool    *pgxpool.Pool
 	api     huma.API
-	mux     *http.ServeMux
 	auth    *auth.Service
 	users   *users.Service
 	// policies: Administration, Security (docs/plans/organisations.md).
@@ -325,9 +324,18 @@ type Deps struct {
 	MailConsole *mailconsole.Service
 }
 
+// Mux is what the API puts its routes on: net/http's ServeMux when
+// serving, and a ServeMux that also notes each pattern in
+// TestEveryRouteDocumented, which holds every route under Prefix to the
+// OpenAPI document.
+type Mux interface {
+	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
+	ServeHTTP(http.ResponseWriter, *http.Request)
+}
+
 // New builds the API on mux.
-func New(mux *http.ServeMux, d Deps) *Server {
-	s := &Server{cfg: d.Config, pool: d.Pool, mux: mux, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, ways: d.SigninWays, kerberos: d.Kerberos, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, talkbots: d.TalkBots, photos: d.Photos, immich: d.Immich, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, mod: d.Moderation, tables: d.Tables, forms: d.Forms, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
+func New(mux Mux, d Deps) *Server {
+	s := &Server{cfg: d.Config, pool: d.Pool, auth: d.Auth, users: d.Users, policies: d.Policies, sso: d.SSO, ways: d.SigninWays, kerberos: d.Kerberos, mailprov: d.MailProv, mailadmin: d.MailAdmin, teams: d.Teams, theming: d.Theming, dictate: d.Dictate, reader: d.Reader, office: d.Office, proofing: d.Proofing, profileSigner: d.ProfileSigner, dict: d.Dict, lt: d.Translate, pdf: d.PDF, marks: d.Watermarks, signing: d.Signing, pdftools: d.PDFTools, pdfneeds: d.PDFNeeds, pictures: d.Pictures, documents: d.Documents, compare: d.Compare, copilot: d.Copilot, digest: d.Digest, system: d.System, mailer: d.Mailer, backup: d.Backup, personal: d.PersonalBackup, passwords: d.Passwords, talk: d.Talk, talkbots: d.TalkBots, photos: d.Photos, immich: d.Immich, content: d.Content, signals: d.Signals, reads: d.ReadAudit, appReports: d.AppReports, scim: d.SCIM, contentFiles: d.ContentFiles, files: d.Files, mounts: d.Mounts, jobs: d.Jobs, shares: d.Shares, elinks: d.ELinks, pim: d.PIM, mail: d.Mail, spaces: d.Spaces, mod: d.Moderation, tables: d.Tables, forms: d.Forms, links: d.Links, archives: d.Archives, notebook: d.Notes, notes: d.Notifications, deck: d.Deck, appts: d.Appointments, refs: d.References, push: d.Push,
 		hub: d.Hub, scanner: d.ScanWatch, errors: d.ClientErrors, log: d.Log, cookieName: CookieName(d.Config),
 		feed: d.Feed, draining: d.Draining}
 	s.mailConsole = d.MailConsole
@@ -338,7 +346,7 @@ func New(mux *http.ServeMux, d Deps) *Server {
 			panic(err) // hkdf of a key of this size does not fail
 		}
 	}
-	s.api = humago.NewWithPrefix(mux, Prefix, apiConfig())
+	s.api = humago.NewWithPrefix(mux, Prefix, apiConfig(CookieName(d.Config)))
 	s.api.UseMiddleware(s.accessMiddleware)
 	s.registerAuth()
 	s.registerNativeApps()
@@ -355,6 +363,7 @@ func New(mux *http.ServeMux, d Deps) *Server {
 	s.registerReadAudit()
 	s.registerWipe()
 	s.registerSCIMAdmin()
+	s.documentSCIM()
 	s.registerSSO()
 	s.registerKerberos()
 	s.registerMailProvisioning()
@@ -424,10 +433,15 @@ func New(mux *http.ServeMux, d Deps) *Server {
 }
 
 // apiConfig is Huma's configuration: the document at /api/v1/openapi.json,
-// no documentation page (it would load scripts from elsewhere).
-func apiConfig() huma.Config {
-	c := huma.DefaultConfig("Hearth", "0.1.0")
-	c.Info.Description = "Hearth's HTTP API. Every operation's x-access says who may call it."
+// no documentation page (it would load scripts from elsewhere). The
+// version is the API's, the one in the path and in X-Hearth-API
+// (docs/api.md, "Versions"); cookie is the session cookie's name.
+func apiConfig(cookie string) huma.Config {
+	c := huma.DefaultConfig("Hearth", "1")
+	c.Info.Description = "Hearth's HTTP API, version 1. Every operation lists the ways it may be signed (security) " +
+		"and carries x-access, the rule that decides who may call it. Errors are application/problem+json " +
+		"(ApiError: status, code, message, errors). The guide is docs/api.md."
+	c.Components.SecuritySchemes = securitySchemes(cookie)
 	c.DocsPath = ""
 	c.SchemasPath = ""
 	c.OpenAPIPath = "/openapi"
@@ -519,10 +533,14 @@ func schemaName(t reflect.Type, hint string) string {
 // Spec is the OpenAPI document, built without any service: the web app's
 // build makes its types from it (`hearth openapi`).
 func Spec() ([]byte, error) {
-	mux := http.NewServeMux()
-	cfg := &config.Config{}
-	s := New(mux, Deps{Config: cfg, Log: slog.Default()})
-	return s.api.OpenAPI().MarshalJSON()
+	return Document().MarshalJSON()
+}
+
+// Document is the OpenAPI document as Huma holds it, built without any
+// service: Spec's source, and what the contract test validates answers
+// against (its schemas resolve in Components.Schemas).
+func Document() *huma.OpenAPI {
+	return New(http.NewServeMux(), Deps{Config: &config.Config{}, Log: slog.Default()}).api.OpenAPI()
 }
 
 // CookieName is the session cookie's name: __Host- on https, which the
@@ -545,6 +563,7 @@ func register[I, O any](s *Server, op huma.Operation, a Access, fn func(context.
 		op.Extensions = map[string]any{}
 	}
 	op.Extensions["x-access"] = a.name
+	op.Security = securityFor(a)
 	huma.Register(s.api, op, func(ctx context.Context, in *I) (*O, error) {
 		out, err := fn(ctx, in)
 		if err != nil {

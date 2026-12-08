@@ -123,7 +123,7 @@ type auditOutput struct {
 }
 
 func (s *Server) registerAdmin() {
-	tags := []string{"Admin"}
+	tags := []string{"Administration"}
 	register(s, huma.Operation{OperationID: "admin-users", Method: http.MethodGet, Path: "/admin/users", Tags: tags,
 		Summary: "List accounts"}, Admin,
 		func(ctx context.Context, in *usersListInput) (*usersListOutput, error) {

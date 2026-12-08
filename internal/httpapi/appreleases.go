@@ -139,11 +139,11 @@ func (s *Server) registerAppReleases() {
 			return out, nil
 		})
 
-	register(s, huma.Operation{OperationID: "native-release-download", Method: http.MethodGet, Path: "/apps/native/release-files/{path...}", Tags: tags,
+	register(s, withBytes("The build", []string{"application/vnd.android.package-archive", "application/octet-stream"}, huma.Operation{OperationID: "native-release-download", Method: http.MethodGet, Path: "/apps/native/release-files/{path...}", Tags: tags,
 		Summary: "A native app build (Range supported)",
 		Description: "Only a path index.json lists; any other is 404. An .apk is application/vnd.android.package-archive, an .ipa and a desktop build application/octet-stream. " +
 			"A sync device's token reads only files under windows/, macos/ and linux/.",
-		Responses: map[string]*huma.Response{"200": {Description: "The build's bytes"}, "206": {Description: "A range of them"}}},
+		Responses: map[string]*huma.Response{"200": {Description: "The build's bytes"}, "206": {Description: "A range of them"}}}),
 		DeviceOrDesktopSync,
 		func(ctx context.Context, in *releaseFileInput) (*huma.StreamResponse, error) {
 			r, err := s.releases.Find(in.Path)
@@ -212,7 +212,7 @@ func (s *Server) serveRelease(r appreleases.Release) (*huma.StreamResponse, erro
 // mountAppInstall serves iOS's installer: the manifest.plist and the IPA
 // a token from install-link opens. A bad, expired or tampered token, or
 // one whose build is gone from index.json, is a plain 404.
-func (s *Server) mountAppInstall(mux *http.ServeMux) {
+func (s *Server) mountAppInstall(mux Mux) {
 	release := func(w http.ResponseWriter, req *http.Request) (appreleases.Release, bool) {
 		if s.installTokens == nil {
 			http.NotFound(w, req)

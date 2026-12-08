@@ -222,7 +222,7 @@ func (s *Server) registerSelfService() {
 			return out, nil
 		})
 
-	admin := []string{"Admin"}
+	admin := []string{"Administration"}
 	register(s, huma.Operation{OperationID: "admin-signin-settings", Method: http.MethodGet, Path: "/admin/signin-settings", Tags: admin,
 		Summary: "Who may get in by themselves: emailed codes, creating accounts"}, Admin,
 		func(ctx context.Context, _ *empty) (*signinSettingsOutput, error) {

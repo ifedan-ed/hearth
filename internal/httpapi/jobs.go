@@ -33,7 +33,7 @@ type jobLoad struct {
 }
 
 func (s *Server) registerJobs() {
-	tags := []string{"Admin"}
+	tags := []string{"Administration"}
 	register(s, huma.Operation{OperationID: "admin-jobs", Method: http.MethodGet, Path: "/admin/jobs", Tags: tags,
 		Summary: "Scheduled jobs: waiting by time, then finished"}, Admin,
 		func(ctx context.Context, in *jobsInput) (*jobsOutput, error) {

@@ -460,8 +460,8 @@ func (s *Server) registerSigning() {
 		Subject string           `query:"subject" maxLength:"200"`
 		Heading string           `query:"heading" maxLength:"1000"`
 	}
-	register(s, huma.Operation{OperationID: "admin-signing-mail-preview-page", Method: http.MethodGet, Path: "/admin/signing/mail-preview", Tags: tags,
-		Summary: "A signing mail's HTML with the given wording, as a page for the preview's frame"}, Admin,
+	register(s, withBytes("The page", []string{"text/html"}, huma.Operation{OperationID: "admin-signing-mail-preview-page", Method: http.MethodGet, Path: "/admin/signing/mail-preview", Tags: tags,
+		Summary: "A signing mail's HTML with the given wording, as a page for the preview's frame"}), Admin,
 		func(ctx context.Context, in *mailPreviewPage) (*huma.StreamResponse, error) {
 			html, err := s.signing.PreviewMailPage(ctx, in.Kind, signing.Wording{Subject: in.Subject, Heading: in.Heading})
 			if err != nil {

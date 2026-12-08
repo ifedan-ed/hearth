@@ -93,7 +93,7 @@ func contentRange(h string, size int64) (byteRange, error) {
 }
 
 func (s *Server) registerSyncReads(op func(id, method, path, summary string) huma.Operation) {
-	register(s, op("content", http.MethodGet, "/files/{id}/content", "A file's bytes, of the version named by If-Match"), Sync,
+	register(s, withBytes("The file's bytes", []string{"application/octet-stream"}, op("content", http.MethodGet, "/files/{id}/content", "A file's bytes, of the version named by If-Match")), Sync,
 		func(ctx context.Context, in *syncContentInput) (*huma.StreamResponse, error) {
 			u := syncFiles(ctx)
 			id, err := syncID(in.ID)

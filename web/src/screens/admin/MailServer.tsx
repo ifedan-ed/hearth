@@ -35,7 +35,7 @@ export function MailServer() {
           <h2 className="sys-title">Outgoing mail</h2>
           <Badge tone={data.configured ? 'ok' : 'warn'}>{data.configured ? 'On' : 'Off'}</Badge>
         </div>
-        {data.configured && (
+        {s && (
           <>
             <Setting label="Server" value={`${s.host}:${s.port}`} name="MAIL_SMTP_HOST, MAIL_SMTP_PORT" />
             <Setting label="Encryption" value={TLS[s.tls] ?? s.tls} name="MAIL_SMTP_TLS" />
@@ -44,7 +44,7 @@ export function MailServer() {
             <Setting label="From" value={s.fromName ? `${s.fromName} <${s.from}>` : s.from} name="MAIL_FROM, MAIL_FROM_NAME" />
           </>
         )}
-        <Setting label="Set in" value={setIn(data.configured && s.password)} />
+        <Setting label="Set in" value={setIn(!!s?.password)} />
       </section>
       {data.configured && <TestMail to={data.to} />}
       <section className="card sys-card" aria-label="More mail settings">

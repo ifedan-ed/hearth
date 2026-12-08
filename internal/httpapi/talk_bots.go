@@ -77,7 +77,7 @@ type talkBotRoomsOutput struct {
 }
 
 func (s *Server) registerTalkBots() {
-	tags := []string{"talk"}
+	tags := []string{"Talk"}
 	need := func() error {
 		if s.talkbots == nil {
 			return errTalkOff

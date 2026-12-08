@@ -281,8 +281,8 @@ func (s *Server) registerSSO() {
 	// provider loads this in a hidden frame of its own page when the
 	// person signs out there. Its sessions through that provider session
 	// end; the answer is an empty page that only the provider may frame.
-	register(s, huma.Operation{OperationID: "sso-frontchannel-logout", Method: http.MethodGet, Path: "/auth/sso/frontchannel", Tags: tags,
-		Summary: "The provider's front-channel logout (a hidden frame on the provider's sign-out page)"}, Public,
+	register(s, withBytes("A blank page", []string{"text/html"}, huma.Operation{OperationID: "sso-frontchannel-logout", Method: http.MethodGet, Path: "/auth/sso/frontchannel", Tags: tags,
+		Summary: "The provider's front-channel logout (a hidden frame on the provider's sign-out page)"}), Public,
 		func(ctx context.Context, in *ssoFrontchannelInput) (*huma.StreamResponse, error) {
 			if err := s.sso.FrontchannelLogout(ctx, in.Iss, in.SID); err != nil {
 				s.log.WarnContext(ctx, "sso: front-channel logout failed", "err", err)
@@ -343,10 +343,10 @@ var errAppOnlyStart = fault.New(400, "app_only", "Send X-Hearth-Client: app")
 // began it, and single logout. The start is sso-start, as for OpenID
 // Connect.
 func (s *Server) registerSAML(tags []string) {
-	register(s, huma.Operation{OperationID: "saml-metadata", Method: http.MethodGet, Path: "/auth/saml/metadata", Tags: tags,
+	register(s, withBytes("The metadata", []string{"application/samlmetadata+xml"}, huma.Operation{OperationID: "saml-metadata", Method: http.MethodGet, Path: "/auth/saml/metadata", Tags: tags,
 		Summary: "Hearth's SAML service provider metadata (its entity ID)",
 		Description: "Signed metadata to give the identity provider: the entity ID, the ACS and single logout addresses and the certificate " +
-			"Hearth signs requests with and providers encrypt assertions to."}, Public,
+			"Hearth signs requests with and providers encrypt assertions to."}), Public,
 		func(ctx context.Context, _ *empty) (*huma.StreamResponse, error) {
 			md, err := s.sso.SPMetadata(ctx)
 			if err != nil {

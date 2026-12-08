@@ -143,7 +143,7 @@ func (s *Server) registerSpaceComments() {
 			return &empty{}, s.spaces.Review(ctx, who(ctx), in.ID, in.Body.Approve, false)
 		})
 
-	admin := []string{"Admin"}
+	admin := []string{"Administration"}
 	register(s, huma.Operation{OperationID: "admin-comments-held", Method: http.MethodGet, Path: "/admin/comments/held", Tags: admin,
 		Summary: "Every held comment"}, Admin,
 		func(ctx context.Context, _ *empty) (*body[heldList], error) {

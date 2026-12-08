@@ -7,21 +7,3 @@
 .talk-admin-sticker img { width: 100%; height: 100%; object-fit: contain; }
 .talk-admin-sticker .icon-btn { position: absolute; top: -8px; right: -8px; background: var(--surface-raised); border: 1px solid var(--border-dark); border-radius: 50%; }
 .talk-details-h { margin: 8px 0 0; font-size: var(--font-size-200); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-
-/* Administration, Talk, Chats (AdminChats.tsx): each group chat with its
-   owner, the people found while choosing an owner or members, and a
-   chat's members to give it to. */
-.talk-admin-chats-head { display: flex; align-items: center; gap: 8px; }
-.talk-admin-chats-head h2 { flex: 1; }
-.talk-admin-chat {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px;
-  border: 1px solid var(--border-dark); border-radius: var(--radius); background: var(--surface);
-}
-.talk-admin-chat-main { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.talk-admin-chat-main strong { overflow-wrap: anywhere; }
-.talk-admin-chat-sub { font-size: var(--font-size-200); color: var(--muted); overflow-wrap: anywhere; }
-.talk-admin-found { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); max-height: 220px; overflow: auto; }
-.talk-admin-found button { width: 100%; min-height: 44px; padding: 8px 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); text-align: left; cursor: pointer; }
-.talk-admin-found button:hover, .talk-admin-found button:focus-visible { background: var(--surface-2); }
-.talk-admin-members { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow: auto; }
-.talk-admin-members label { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 4px; cursor: pointer; }

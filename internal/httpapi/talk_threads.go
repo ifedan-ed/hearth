@@ -106,7 +106,7 @@ type talkPinInput struct {
 }
 
 func (s *Server) registerTalkThreads(need func() error) {
-	tags := []string{"talk"}
+	tags := []string{"Talk"}
 
 	// Pinned messages: any member pins a written message; everyone in the
 	// chat sees it in the pinned bar (internal/talk pins.go).

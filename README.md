@@ -982,10 +982,6 @@ not been reviewed by an outside party yet.
   calls still ring.
 - Hide chat: a direct chat or Note to self leaves the person's list on
   every device until the next message or call in it.
-- Chats made by an admin: Administration, Talk, Chats (and `hearth talk
-  rooms`, `hearth talk room create`, `hearth talk room owner`) makes a
-  group chat owned by someone with the members chosen, and gives a chat
-  to another of its members; both are in the audit log.
 - Pinned messages: any member pins a written message for everyone in the
   chat (`/talk/rooms/{room}/pins`); the list hands each pinned message
   over as stored, so it stays sealed in an Encrypted chat, and a message
@@ -3047,7 +3043,14 @@ deploy/               the compose project for cloud.example
 
 The OpenAPI document is generated from the code: `hearth openapi`, or
 `GET /api/v1/openapi.json`. Every operation carries `x-access`, the rule
-that decides who may call it.
+that decides who may call it, and `security`, the ways it may be signed
+(browser session, app session, app password, sync token, SCIM token),
+derived from the same rule; SCIM's routes are in it too. The API's guide
+(signing in, app password scopes, errors, rate limits, pages, events,
+webhooks, versions and deprecation, with curl examples) is
+docs/manual/admin/api.md, also under Help.
+TestEveryRouteDocumented fails on a route under /api/v1 missing from the
+document, and TestAPIContract checks answers against it.
 
 ## Sharing
 

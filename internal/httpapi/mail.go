@@ -525,8 +525,8 @@ func (s *Server) registerMail() {
 			return &mailBlobOutput{Body: b}, err
 		})
 
-	register(s, reg(huma.Operation{OperationID: "mail-download", Method: http.MethodGet, Path: "/mail/accounts/{id}/download/{accountId}/{blobId}",
-		Summary: "Download a blob of a mailbox (an attachment, an inline picture)"}), Member,
+	register(s, withBytes("The blob, with its own media type", []string{"application/octet-stream"}, reg(huma.Operation{OperationID: "mail-download", Method: http.MethodGet, Path: "/mail/accounts/{id}/download/{accountId}/{blobId}",
+		Summary: "Download a blob of a mailbox (an attachment, an inline picture)"})), Member,
 		func(ctx context.Context, in *mailDownloadInput) (*huma.StreamResponse, error) {
 			rc, typ, err := s.mail.Download(ctx, muser(principal(ctx)), in.ID, in.AccountID, in.BlobID)
 			if err != nil {

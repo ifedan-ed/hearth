@@ -28,7 +28,7 @@ import (
 // and Google's systems fetch (more specific than the web app's
 // catch-all, so neither is ever answered with its page). Both are built
 // once: they change only with a new release.
-func (s *Server) MountNativeApps(mux *http.ServeMux) {
+func (s *Server) MountNativeApps(mux Mux) {
 	serve := func(body []byte) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {
 			h := w.Header()

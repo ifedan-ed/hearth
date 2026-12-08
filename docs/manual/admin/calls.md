@@ -52,44 +52,27 @@ GIPHY's developer site.
 > key is given to signed-in browsers and the page allows GIPHY's
 > addresses.
 
-## Making chats for people and changing owners
+## A chat that a service posts into
 
-Administration > Talk > Chats lists group chats with their owner, the
-number of members and their kind. Type in Find chats to find one by
-name.
+To have a service (a monitor, a build server) post its alerts into a
+chat that the right people read, use an ordinary chat and a webhook:
 
-To make a group chat that someone else owns (for example a chat that a
-service posts its alerts into):
-
-1. Select New chat.
-2. Enter the chat's Name.
-3. Find and choose its Owner, then its Members.
-4. Choose the Kind: Standard (the default; bots can post in it) or
-   Encrypted.
-5. Select Make.
-
-The chat is in the owner's and the members' lists at once, as if the
-owner had made it. You are not a member, and you cannot read it.
-
-To give a chat to another of its members, select Change owner on the
-chat, choose the member and select Save. The old owner stays in the
-chat as a member. This also gives an owner to a chat whose owner left
-(No owner in the list). Guests cannot own a chat, and direct chats have
-no owner to change.
-
-From the command line:
+1. The person who should own the chat makes it: in Talk, New > New
+   chat, with the members added, a Group name (for example Server
+   alerts) and the Kind Standard, then Start.
+2. In the chat, open Chat details > Bots, enter the webhook's name and
+   select Make. As an administrator you can instead select New bot in
+   Administration > Talk > Bots, choose Webhook and choose the chat.
+3. Copy the address shown. It is shown only this once.
+4. Give the address to the service. It posts with a POST request:
 
 ```sh
-docker compose exec hearth /hearth talk rooms --name alerts
-docker compose exec hearth /hearth talk room create --owner alex --name "Server alerts" --member sam --member priya
-docker compose exec hearth /hearth talk room owner --room 42 --to sam
+curl -X POST -H 'Content-Type: application/json' \
+  -d '{"text": "Disk on db1 at 91%"}' \
+  https://hearth.example.com/api/v1/talk/hooks/<token>
 ```
 
-`hearth talk rooms` prints each chat's id, kind, members, owner and
-name. `room create` makes a Standard chat unless `--encrypted` is
-given. Both changes, from Administration or the command line, are
-written to the audit log (`talk.room_made_for` and
-`talk.owner_changed`).
+Encrypted chats refuse bots, so the chat must be Standard.
 
 ## Managing bots
 

@@ -563,7 +563,7 @@ func (s *Server) registerSpaces() {
 			p, err := s.spaces.MovePage(ctx, who(ctx), in.ID, in.Page, in.Body)
 			return out(pageList{p}, err)
 		})
-	register(s, op("space-page-export", http.MethodGet, "/spaces/{id}/pages/{page}/export", "A page as Markdown or PDF, with a wiki page's subpages if asked"), Browser,
+	register(s, withBytes("The page", []string{"text/markdown", "application/pdf"}, op("space-page-export", http.MethodGet, "/spaces/{id}/pages/{page}/export", "A page as Markdown or PDF, with a wiki page's subpages if asked")), Browser,
 		func(ctx context.Context, in *pageExportInput) (*huma.StreamResponse, error) {
 			title, md, err := s.spaces.ExportPage(ctx, who(ctx), in.ID, in.Page, in.Subpages)
 			if err != nil {
@@ -655,7 +655,7 @@ func (s *Server) registerSpaces() {
 		func(ctx context.Context, in *docUploadInput) (*body[spaces.Doc], error) {
 			return out(s.spaces.Upload(ctx, who(ctx), in.ID, in.Lib, in.Path, in.body, in.size))
 		})
-	register(s, op("space-doc-download", http.MethodGet, "/spaces/{id}/libraries/{lib}/content", "A file's content"), Browser,
+	register(s, withBytes("The file, with its own media type", []string{"application/octet-stream"}, op("space-doc-download", http.MethodGet, "/spaces/{id}/libraries/{lib}/content", "A file's content")), Browser,
 		func(ctx context.Context, in *docContentInput) (*huma.StreamResponse, error) {
 			r, n, err := s.spaces.Download(ctx, who(ctx), in.ID, in.Lib, in.Path)
 			if err != nil {
@@ -694,7 +694,7 @@ func (s *Server) registerSpaces() {
 				_, _ = io.Copy(hctx.BodyWriter(), r)
 			}}, nil
 		})
-	register(s, op("space-doc-preview", http.MethodGet, "/spaces/{id}/libraries/{lib}/preview", "A file's thumbnail"), Browser,
+	register(s, withBytes("The thumbnail", []string{"image/*"}, op("space-doc-preview", http.MethodGet, "/spaces/{id}/libraries/{lib}/preview", "A file's thumbnail")), Browser,
 		func(ctx context.Context, in *docPreviewInput) (*huma.StreamResponse, error) {
 			data, ctype, etag, err := s.spaces.Preview(ctx, who(ctx), in.ID, in.Lib, in.Path, in.W, in.H)
 			if errors.Is(err, files.ErrNoPreview) {
