@@ -256,11 +256,12 @@ const RoomRow = memo(function RoomRow({ r, active }: { r: Room; active: boolean 
           <span className="talk-row-name">{name}</span>
           {r.standard && <span className="talk-kind-mark" title="Standard"><Icon name="lockOpen" size={14} label="Standard" /></span>}
           {r.favourite && <Icon name="starFilled" size={14} />}
+          {r.muted && <span className="talk-muted-mark" title="Muted"><Icon name="bellOff" size={14} label="Muted" /></span>}
           {r.last && <time className="talk-row-time" dateTime={r.lastAt}>{shortTime(r.lastAt)}</time>}
         </span>
         <span className="talk-row-bottom">
           <span className={`talk-row-line${r.typing.length ? ' typing' : ''}`}>{line}</span>
-          {r.unread > 0 && <span className="talk-unread" aria-label={`${r.unread} unread`}>{r.unread > 99 ? '99+' : r.unread}</span>}
+          {r.unread > 0 && <span className={`talk-unread${r.muted ? ' muted' : ''}`} aria-label={`${r.unread} unread`}>{r.unread > 99 ? '99+' : r.unread}</span>}
         </span>
       </span>
     </Link>

@@ -2614,6 +2614,7 @@ type TalkMember struct {
 	JoinedAt  time.Time
 	ReadMsgs  int64
 	Favourite bool
+	Muted     bool
 }
 
 type TalkMessage struct {

@@ -51,6 +51,10 @@
 .talk-row-line.typing { color: var(--accent); font-style: italic; }
 .talk-unread { flex: none; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: var(--radius-pill); background: var(--accent); color: var(--accent-text);
   font-size: var(--font-size-200); font-weight: 600; display: inline-grid; place-items: center; }
+/* A muted chat: its count in grey (no accent pulls the eye), a bell-off mark by its name. */
+.talk-unread.muted { background: var(--muted); }
+.talk-muted-mark { display: inline-flex; }
+.talk-row-top .talk-muted-mark .icon { color: var(--muted); }
 
 /* Skeletons: rows and bubbles of the real sizes while the first answer
    comes. */

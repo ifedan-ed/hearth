@@ -114,6 +114,13 @@ Pinned messages show in a bar under the chat's name: select the bar to
 go to the message, and again for the next pin ("Pinned 1 of 2"). Select
 Unpin on a pinned message to take it away. A message deleted for
 everyone loses its pin. Pins work the same in the Hearth Talk app.
+## Muting a chat
+
+Turn on Mute in a chat's Chat details. A muted
+chat shows a bell with a line through it in the list, and its unread
+count in grey. Replies in its threads bring you no notification. Calls
+in a muted chat still ring. Mute follows you: it is the same on every
+device you use, the Hearth Talk app included. Turn Mute off to undo it.
 
 ## Replying in a thread
 

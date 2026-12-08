@@ -977,6 +977,9 @@ not been reviewed by an outside party yet.
   With Hearth Talk installed on a phone, the meeting's link opens in the
   app and is joined there the same way (the association files name Talk
   for /meet/ alone).
+- Mute: a person mutes a chat for themselves on every device (the web
+  and the Hearth Talk apps); its thread replies bring no notification,
+  calls still ring.
 - Pinned messages: any member pins a written message for everyone in the
   chat (`/talk/rooms/{room}/pins`); the list hands each pinned message
   over as stored, so it stays sealed in an Encrypted chat, and a message

@@ -127,6 +127,12 @@ func (s *Server) registerTalkThreads(need func() error) {
 			return nil, s.talk.SetPin(ctx, talkPerson(principal(ctx)), in.Room, in.Seq, false)
 		})
 
+	register(s, huma.Operation{OperationID: "talk-mute", Method: http.MethodPut, Path: "/talk/rooms/{room}/mute", Tags: tags,
+		Summary: "Mute a chat for the person on all their devices (no notifications from it), or unmute it"}, TalkRoom,
+		func(ctx context.Context, in *talkFavouriteInput) (*empty, error) {
+			return nil, s.talk.SetMuted(ctx, talkPerson(principal(ctx)), in.Room, in.Body.On)
+		})
+
 	register(s, huma.Operation{OperationID: "talk-favourite", Method: http.MethodPut, Path: "/talk/rooms/{room}/favourite", Tags: tags,
 		Summary: "Put a chat among the person's favourites (listed first) or take it out"}, TalkRoom,
 		func(ctx context.Context, in *talkFavouriteInput) (*empty, error) {

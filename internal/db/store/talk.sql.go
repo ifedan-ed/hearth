@@ -1696,7 +1696,7 @@ SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, 
        coalesce(lm.seq, 0)::bigint AS last_msg_seq, coalesce(lm.sender_id, 0)::bigint AS last_sender, lm.body AS last_body,
        coalesce(lm.created_at, r.created_at) AS last_msg_at,
        coalesce(p.id, 0)::bigint AS peer_id, coalesce(p.username, '')::text AS peer_username,
-       coalesce(p.display_name, '')::text AS peer_display_name, coalesce(p.read_seq, 0)::bigint AS peer_read, m.favourite,
+       coalesce(p.display_name, '')::text AS peer_display_name, coalesce(p.read_seq, 0)::bigint AS peer_read, m.favourite, m.muted,
        (r.gen > 0 AND NOT EXISTS (SELECT 1 FROM talk_room_keys k WHERE k.room_id = r.id AND k.gen = r.gen AND k.user_id = m.user_id))::boolean AS waiting,
        (SELECT coalesce(sum(t.replies - tw.read_replies), 0) FROM talk_thread_members tw
         JOIN talk_threads t ON t.room_id = tw.room_id AND t.root_seq = tw.root_seq
@@ -1748,6 +1748,7 @@ type TalkRoomListRow struct {
 	PeerDisplayName string
 	PeerRead        int64
 	Favourite       bool
+	Muted           bool
 	Waiting         bool
 	ThreadUnread    int64
 	Scheduled       int64
@@ -1798,6 +1799,7 @@ func (q *Queries) TalkRoomList(ctx context.Context, userID int64) ([]TalkRoomLis
 			&i.PeerDisplayName,
 			&i.PeerRead,
 			&i.Favourite,
+			&i.Muted,
 			&i.Waiting,
 			&i.ThreadUnread,
 			&i.Scheduled,
@@ -2102,6 +2104,25 @@ type TalkSetGenerationParams struct {
 func (q *Queries) TalkSetGeneration(ctx context.Context, arg TalkSetGenerationParams) error {
 	_, err := q.db.Exec(ctx, talkSetGeneration, arg.ID, arg.Gen)
 	return err
+}
+
+const talkSetMuted = `-- name: TalkSetMuted :execrows
+UPDATE talk_members SET muted = $3 WHERE room_id = $1 AND user_id = $2
+`
+
+type TalkSetMutedParams struct {
+	RoomID int64
+	UserID int64
+	Muted  bool
+}
+
+// A room muted by the person (on all their devices), or not.
+func (q *Queries) TalkSetMuted(ctx context.Context, arg TalkSetMutedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, talkSetMuted, arg.RoomID, arg.UserID, arg.Muted)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const talkSetSwitches = `-- name: TalkSetSwitches :exec

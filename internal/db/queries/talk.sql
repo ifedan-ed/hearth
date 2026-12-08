@@ -252,7 +252,7 @@ SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, 
        coalesce(lm.seq, 0)::bigint AS last_msg_seq, coalesce(lm.sender_id, 0)::bigint AS last_sender, lm.body AS last_body,
        coalesce(lm.created_at, r.created_at) AS last_msg_at,
        coalesce(p.id, 0)::bigint AS peer_id, coalesce(p.username, '')::text AS peer_username,
-       coalesce(p.display_name, '')::text AS peer_display_name, coalesce(p.read_seq, 0)::bigint AS peer_read, m.favourite,
+       coalesce(p.display_name, '')::text AS peer_display_name, coalesce(p.read_seq, 0)::bigint AS peer_read, m.favourite, m.muted,
        (r.gen > 0 AND NOT EXISTS (SELECT 1 FROM talk_room_keys k WHERE k.room_id = r.id AND k.gen = r.gen AND k.user_id = m.user_id))::boolean AS waiting,
        (SELECT coalesce(sum(t.replies - tw.read_replies), 0) FROM talk_thread_members tw
         JOIN talk_threads t ON t.room_id = tw.room_id AND t.root_seq = tw.root_seq
@@ -466,6 +466,10 @@ UPDATE talk_rooms SET picture_at = NULL WHERE id = $1;
 
 -- name: TalkPicture :one
 SELECT mime, data FROM talk_room_pictures WHERE room_id = $1;
+
+-- A room muted by the person (on all their devices), or not.
+-- name: TalkSetMuted :execrows
+UPDATE talk_members SET muted = $3 WHERE room_id = $1 AND user_id = $2;
 
 -- A room among the person's favourites (listed first), or not.
 -- name: TalkSetFavourite :execrows

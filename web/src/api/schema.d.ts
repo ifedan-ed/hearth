@@ -14685,6 +14685,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/rooms/{room}/mute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Mute a chat for the person on all their devices (no notifications from it), or unmute it */
+        put: operations["talk-mute"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/rooms/{room}/picture": {
         parameters: {
             query?: never;
@@ -25152,6 +25169,7 @@ export interface components {
             members: number;
             /** Format: int64 */
             msgs: number;
+            muted: boolean;
             name: string;
             open: components["schemas"]["TalkOpenness"];
             peer?: components["schemas"]["TalkPeer"];
@@ -59729,6 +59747,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TalkSent"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-mute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkFavouriteInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

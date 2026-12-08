@@ -55,6 +55,9 @@ WHERE tm.room_id = @room_id AND tm.root_seq = @root
   AND t.room_id = tm.room_id AND t.root_seq = tm.root_seq
   AND tm.notified_replies < t.replies AND tm.read_replies < t.replies
   AND rm.room_id = tm.room_id AND rm.user_id = tm.user_id
+  -- A chat the person muted brings no notification (its replies still
+  -- count in the thread).
+  AND NOT rm.muted
 RETURNING tm.user_id, t.replies - tm.read_replies AS unread;
 
 -- name: TalkRoomName :one

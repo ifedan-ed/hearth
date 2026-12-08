@@ -12,9 +12,21 @@ import { AppSidebar } from '../../ui/layout'
 import { RowMenu } from '../../ui/rowmenu'
 import { ask, Avatar, Button, Copy, Dialog, Empty, ErrorText, IconButton, Loading, Switch, toast, useAction } from '../../ui/ui'
 import { addMembers, join, leave, noteToSelf, setAbout, setAccess, setPicture, startConversation } from './members'
-import { sendNotice, startChat, type Room } from './store'
+import { refresh, sendNotice, startChat, type Room } from './store'
 import { RoomAvatar, roomName, type MakingWhat } from './Talk'
 import '../../ui/shared.css'
+
+// setMuted mutes the chat for oneself on every device (Hearth keeps it):
+// no notifications from it, and its unread count shown quietly. Only Chat
+// details offers it, so it lives in this lazy chunk.
+export async function setMuted(id: number, on: boolean) {
+  try {
+    await api('PUT', `/talk/rooms/${id}/mute`, { on })
+    await refresh()
+  } catch (e) {
+    toast(e instanceof Error ? e.message : 'Not saved')
+  }
+}
 
 // Media, Files and Voice messages: a chunk of their own, with the media
 // drawing they share.
@@ -187,6 +199,11 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
             <ErrorText error={doAccess.error} />
           </>
         )}
+        {/* Mute: for oneself, on every device (Hearth keeps it). */}
+        <div className="setting">
+          <div className="setting-label"><span><strong>Mute</strong></span></div>
+          <Switch checked={room.muted} label="Mute" onChange={(v) => void setMuted(room.id, v)} />
+        </div>
         {copilot && (
           <div className="setting">
             <div className="setting-label"><span><strong>Copilot</strong></span></div>

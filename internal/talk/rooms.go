@@ -421,7 +421,11 @@ type RoomView struct {
 	// Favourite: among the person's favourites, listed first; PeerRead:
 	// in a direct chat, how far the other person has read (the quiet
 	// "read" mark under one's own messages).
-	Favourite      bool  `json:"favourite"`
+	Favourite bool `json:"favourite"`
+	// Muted: the person muted the chat (every device of theirs): its
+	// thread replies bring no notification, and the apps leave it out of
+	// their unread badge.
+	Muted          bool  `json:"muted"`
 	PeerRead       int64 `json:"peerRead,omitempty"`
 	ThreadUnread   int64 `json:"threadUnread"`
 	Scheduled      int64 `json:"scheduled"`
@@ -487,7 +491,7 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 		v := RoomView{ID: r.ID, Kind: r.Kind, Name: r.Name, Gen: r.Gen, Rotate: r.Rotate, LastSeq: r.LastSeq, LastAt: r.LastAt,
 			Members: r.Members, ReadSeq: r.ReadSeq, Msgs: r.Msgs, Unread: max(0, r.Msgs-r.ReadMsgs), Role: r.Role, Waiting: r.Waiting, Copilot: r.Copilot, Standard: r.Standard,
 			ThreadUnread: max(0, r.ThreadUnread), Scheduled: r.Scheduled, ScheduledStale: r.ScheduledStale,
-			Favourite: r.Favourite, PeerRead: r.PeerRead}
+			Favourite: r.Favourite, Muted: r.Muted, PeerRead: r.PeerRead}
 		if r.FileID != nil {
 			v.File = *r.FileID
 		}
@@ -545,6 +549,21 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 		}
 	}
 	return out, nil
+}
+
+// SetMuted mutes a room for the person or not, on all their devices, and
+// tells their other tabs and apps. Calls still ring in a muted chat: a
+// call is someone reaching for the person now.
+func (s *Service) SetMuted(ctx context.Context, p Person, room int64, on bool) error {
+	n, err := store.New(s.d.Pool).TalkSetMuted(ctx, store.TalkSetMutedParams{RoomID: room, UserID: p.ID, Muted: on})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNoRoom
+	}
+	s.publish(ctx, []int64{p.ID}, event{T: "room", Room: room})
+	return nil
 }
 
 // SetFavourite puts a room among the person's favourites (listed first)

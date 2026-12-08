@@ -37,6 +37,8 @@ const icons = {
   starFilled: 'mdiStar',
   // Spaces' alert button when an alert is on.
   bellFilled: 'mdiBell',
+  // Talk's muted chats (the list's mark, the header's Mute).
+  bellOff: 'mdiBellOffOutline',
   // The navigation's toggle and the copy button: inside app screens.
   panel: 'mdiDockLeft',
   copy: 'mdiContentCopy',
