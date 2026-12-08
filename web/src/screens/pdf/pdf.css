@@ -276,6 +276,8 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
 .pdf-guide { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--surface); flex-wrap: wrap; }
 .pdf-guide .btn, .pdf-guide .icon-btn { min-height: 44px; min-width: 44px; }
 .pdf-guide-what { flex: 1; min-width: 8em; font-size: var(--font-size-300); color: var(--text); }
+/* Fill & Sign's marks (marks.ts): a tick, a cross, a dot, set apart from the steps. */
+.pdf-guide-marks { display: inline-flex; align-items: center; gap: 4px; padding-left: 8px; border-left: 1px solid var(--border); }
 .pdf-req { color: var(--danger); }
 .pdf-shape.place { border: 2px dashed var(--accent); background: transparent; pointer-events: auto; }
 .pdf-shape.placed { border: 1px solid var(--accent); background: transparent; pointer-events: auto; overflow: hidden; }

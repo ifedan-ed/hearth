@@ -75,12 +75,16 @@ export function bookPages(n: number, lines = 40): PageSpec[] {
 export type TickField = { name: string; rect: Rect4; shape: 'merged' | 'kid' }
 type Rect4 = [number, number, number, number]
 
+// TickPair is one check box field with a kid per answer, each kid's on
+// state named by its answer (/Yes, /No): ticking one clears the other.
+export type TickPair = { name: string; kids: { state: string; rect: Rect4 }[] }
+
 // tickRows is a page of Yes/No questions laid out as a rental application
 // exported from a word processor lays them: each row's labels above it, a
 // box glyph (ZapfDingbats) printed in the page's text under every check
 // box, the words Yes and No beside them, and a text field after each
 // pair. Military Yes is a kid, No merged; Medical Resident both merged.
-export const tickRows: { fields: TickField[]; texts: { name: string; rect: Rect4 }[]; lines: { x: number; y: number; size: number; text: string; dingbat?: boolean }[] } = {
+export const tickRows: { fields: TickField[]; pair: TickPair; texts: { name: string; rect: Rect4 }[]; lines: { x: number; y: number; size: number; text: string; dingbat?: boolean }[] } = {
   fields: [
     { name: '04', rect: [58.2, 456.27, 70.53, 468.6], shape: 'kid' },
     { name: '05', rect: [98.78, 456.27, 111.11, 468.6], shape: 'merged' },
@@ -91,6 +95,9 @@ export const tickRows: { fields: TickField[]; texts: { name: string; rect: Rect4
     { name: '10', rect: [205.33, 416.0, 217.66, 428.3], shape: 'kid' },
     { name: '11', rect: [253.26, 416.0, 265.58, 428.3], shape: 'kid' },
   ],
+  // Medical Fellow: one field whose two kids are Yes and No, as a form
+  // made in Acrobat holds a Yes/No pair.
+  pair: { name: 'Fellow', kids: [{ state: 'Yes', rect: [366.06, 415.9, 378.38, 428.2] }, { state: 'No', rect: [411.73, 415.9, 424.06, 428.2] }] },
   texts: [
     { name: 'Lease expires', rect: [149.64, 450.48, 359.16, 474.72] },
     { name: 'End of programme', rect: [451.2, 450.48, 579.72, 474.72] },
@@ -110,6 +117,8 @@ export const tickRows: { fields: TickField[]; texts: { name: string; rect: Rect4
     { x: 87.7, y: 418, size: 14, text: 'q', dingbat: true }, { x: 103, y: 418, size: 10, text: 'No' },
     { x: 205.3, y: 418, size: 14, text: 'q', dingbat: true }, { x: 220, y: 418, size: 10, text: 'Yes' },
     { x: 253.3, y: 418, size: 14, text: 'q', dingbat: true }, { x: 269, y: 418, size: 10, text: 'No' },
+    { x: 370, y: 439, size: 10, text: 'Medical Fellow?' },
+    { x: 382, y: 418, size: 10, text: 'Yes' }, { x: 427, y: 418, size: 10, text: 'No' },
   ],
 }
 
@@ -129,8 +138,9 @@ export function makeTickForm(): Buffer {
   const down = 'q 0.75 g 0 0 12.33 12.33 re f 0.5 0.5 11.33 11.33 re s Q'
   const tick = 'q 1 1 10.33 10.33 re W n BT /ZaDb 8.58 Tf 2.53 3.26 Td (4) Tj ET Q'
   const form = (body: string, font: boolean) => add(stream(`/Type /XObject /Subtype /Form /BBox [0 0 12.33 12.33]${font ? ' /Resources << /Font << /ZaDb 6 0 R >> >>' : ''}`, body))
-  const ap = `/AP << /N << /Yes ${ref(form(`${box}\n${tick}`, true))} /Off ${ref(form(box, false))} >> /D << /Yes ${ref(form(`${down}\n${tick}`, true))} /Off ${ref(form(down, false))} >> >>`
-  const widget = (rect: Rect4) => `/Type /Annot /Subtype /Widget /F 4 /P 3 0 R /Rect [${rect.join(' ')}] /MK << /BC [0] /BG [1] /CA (4) >> ${ap} /AS /Off`
+  const on = { n: ref(form(`${box}\n${tick}`, true)), off: ref(form(box, false)), dn: ref(form(`${down}\n${tick}`, true)), doff: ref(form(down, false)) }
+  const ap = (state: string) => `/AP << /N << /${state} ${on.n} /Off ${on.off} >> /D << /${state} ${on.dn} /Off ${on.doff} >> >>`
+  const widget = (rect: Rect4, state = 'Yes') => `/Type /Annot /Subtype /Widget /F 4 /P 3 0 R /Rect [${rect.join(' ')}] /MK << /BC [0] /BG [1] /CA (4) >> ${ap(state)} /AS /Off`
   const fields: number[] = []
   const annots: number[] = []
   for (const f of tickRows.fields) {
@@ -143,6 +153,12 @@ export function makeTickForm(): Buffer {
       add(`<< /FT /Btn /T (${f.name}) /Kids [${ref(kid)}] >>`)
       fields.push(parent); annots.push(kid)
     }
+  }
+  {
+    const parent = objs.length + tickRows.pair.kids.length + 1
+    const kids = tickRows.pair.kids.map((k) => add(`<< ${widget(k.rect, k.state)} /Parent ${ref(parent)} >>`))
+    add(`<< /FT /Btn /T (${tickRows.pair.name}) /Kids [${kids.map(ref).join(' ')}] >>`)
+    fields.push(parent); annots.push(...kids)
   }
   for (const t of tickRows.texts) {
     const w = t.rect[2] - t.rect[0], h = t.rect[3] - t.rect[1]

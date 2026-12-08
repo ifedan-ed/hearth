@@ -9,11 +9,18 @@
 // where a person presses it, at its centre, in the Select mode and in
 // the Edit mode, then the form is saved and read back: the ticked state
 // must be what another reader reads, /V on the field (the parent of a
-// kid) and /AS on each widget.
+// kid) and /AS on each widget. One press also takes a tick off again
+// (Maintainer: a ticked box took several clicks to clear), and in a Yes/No
+// pair held as one field with two kids a press moves the tick, the
+// ticked one clears it, and the field's /V follows the tick when saved.
+//
+// Fill & Sign's marks (marks.ts): a tick, a cross and a dot put on the
+// page where no field is, one moved, one removed, saved on Done as page
+// content the engine lists as pictures.
 import { expect, request, test, type Page } from '@playwright/test'
 import { makeUser, password, signIn, signedIn, unique } from './helpers'
 import { tool } from './pdfpage'
-import { makeTickForm, tickRows, type TickField } from './pdfgen'
+import { makeTickForm, tickRows, type TickField, type TickPair } from './pdfgen'
 
 test.setTimeout(180_000)
 
@@ -45,13 +52,39 @@ async function state(page: Page, name: string, at: { x: number; y: number }) {
   }, { name, at })
 }
 
+// pairState is the pair's two boxes, Yes then No, as ticked on the page.
+const pairState = (page: Page) => page.evaluate((name) => [...document.querySelectorAll<HTMLInputElement>('.annotationLayer input[type="checkbox"]')]
+  .filter((i) => i.name === name).sort((a, b) => a.getBoundingClientRect().x - b.getBoundingClientRect().x).map((i) => i.checked), tickRows.pair.name)
+
+// pressKid presses one of the pair's boxes by its answer.
+const pressKid = (page: Page, state: string, touch: boolean) =>
+  press(page, { name: tickRows.pair.name, shape: 'kid', rect: tickRows.pair.kids.find((k) => k.state === state)!.rect }, touch)
+
+// objects reads a PDF's objects, the last definition of each (as a
+// reader does after an incremental save).
+function objects(pdf: Buffer) {
+  const objs = new Map<number, string>()
+  for (const m of pdf.toString('latin1').matchAll(/(\d+) 0 obj([\s\S]*?)endobj/g)) objs.set(Number(m[1]), m[2])
+  return objs
+}
+
+// pairSaved answers the pair's /V and each kid's /AS by its answer.
+function pairSaved(pdf: Buffer, pair: TickPair) {
+  const objs = objects(pdf)
+  const [num, body] = [...objs].find(([, b]) => new RegExp(`/T\\s*\\(${pair.name}\\)`).test(b)) ?? []
+  if (num === undefined || body === undefined) return null
+  const kids = [...objs.values()].filter((b) => new RegExp(`/Parent\\s+${num}\\s+0\\s+R`).test(b))
+  const asOf = (state: string) => /\/AS\s*\/(\w+)/.exec(kids.find((k) => new RegExp(`/N\\s*<<[^>]*/${state}\\b`).test(k)) ?? '')?.[1]
+  return { V: /\/V\s*\/(\w+)/.exec(body)?.[1], ...Object.fromEntries(pair.kids.map((k) => [k.state, asOf(k.state)])) }
+}
+
+const content = (ctx: Awaited<ReturnType<typeof request.newContext>>) => ctx.get('/api/v1/files/content?path=%2Fticks.pdf').then(async (r) => Buffer.from(await r.body()))
+
 // saved reads the file's objects (the last definition of each, as a
 // reader does after an incremental save) and answers, for each box, /V
 // of its field and /AS of its widget.
 function saved(pdf: Buffer, fields: TickField[]) {
-  const text = pdf.toString('latin1')
-  const objs = new Map<number, string>()
-  for (const m of text.matchAll(/(\d+) 0 obj([\s\S]*?)endobj/g)) objs.set(Number(m[1]), m[2])
+  const objs = objects(pdf)
   const out: Record<string, { V?: string; AS?: string }> = {}
   for (const f of fields) {
     // The field: the object named (T) by the box's name.
@@ -76,7 +109,8 @@ for (const mode of ['select', 'edit'] as const) {
 
     await page.goto(`/pdf/${id}`)
     const boxes = page.locator('.page[data-page-number="1"] .annotationLayer input[type="checkbox"]')
-    await expect(boxes).toHaveCount(tickRows.fields.length, { timeout: 30_000 })
+    const all = tickRows.fields.length + tickRows.pair.kids.length
+    await expect(boxes).toHaveCount(all, { timeout: 30_000 })
     await page.locator('.page[data-page-number="1"]').evaluate((el) => el.scrollIntoView({ block: 'center' }))
     if (mode === 'edit') {
       await tool(page, 'Edit text and pictures')
@@ -85,11 +119,20 @@ for (const mode of ['select', 'edit'] as const) {
       await page.waitForTimeout(1500)
     }
     const touch = !!info.project.use.hasTouch
+    // Each box: a press ticks it, the next takes the tick off, the next
+    // ticks it again: one press each.
     for (const f of tickRows.fields) {
-      const at = await press(page, f, touch)
-      await page.waitForTimeout(400)
-      const st = await state(page, f.name, at)
-      expect({ ticked: st.ticked, onTop: st.onTop, editing: st.editing }, `box ${f.name} (${f.shape}) after a press`).toEqual({ ticked: true, onTop: true, editing: false })
+      for (const ticked of [true, false, true]) {
+        const at = await press(page, f, touch)
+        await page.waitForTimeout(300)
+        expect(await state(page, f.name, at), `box ${f.name} (${f.shape}) after a press`).toEqual({ ticked, onTop: true, editing: false })
+      }
+    }
+    // The pair: the tick goes where pressed, and the ticked one clears.
+    for (const [answer, want] of [['No', [false, true]], ['Yes', [true, false]], ['Yes', [false, false]], ['No', [false, true]]] as const) {
+      await pressKid(page, answer, touch)
+      await page.waitForTimeout(300)
+      expect(await pairState(page), `the pair after a press on ${answer}`).toEqual(want)
     }
     await page.screenshot({ path: `screenshots/pdf-ticks-${mode}-${info.project.name}.png` })
     if (mode === 'edit' && !touch) {
@@ -118,16 +161,70 @@ for (const mode of ['select', 'edit'] as const) {
     // kid) and on its widget, in the file's bytes and in the engine's
     // own reading of the form.
     await page.getByRole('button', { name: 'Save', exact: true }).first().click()
-    await expect.poll(async () => {
-      const bytes = Buffer.from(await (await ctx.get('/api/v1/files/content?path=%2Fticks.pdf')).body())
-      return saved(bytes, tickRows.fields)
-    }, { timeout: 30_000 }).toEqual(Object.fromEntries(tickRows.fields.map((f) => [f.name, { V: 'Yes', AS: 'Yes' }])))
+    await expect.poll(async () => saved(await content(ctx), tickRows.fields), { timeout: 30_000 })
+      .toEqual(Object.fromEntries(tickRows.fields.map((f) => [f.name, { V: 'Yes', AS: 'Yes' }])))
+    expect(pairSaved(await content(ctx), tickRows.pair), 'the pair in the saved file').toEqual({ V: 'No', Yes: 'Off', No: 'No' })
     const listed = (await (await ctx.get(`/api/v1/pdf/${id}/fields`, { headers: { 'X-CSRF-Token': csrf } })).json()).fields as { name: string; value: unknown }[]
     for (const f of tickRows.fields) expect(listed.find((l) => l.name === f.name)?.value, `box ${f.name} as the engine reads it`).toBe(true)
 
     // Opened again, the boxes are ticked.
     await page.reload()
-    await expect(boxes).toHaveCount(tickRows.fields.length, { timeout: 30_000 })
+    await expect(boxes).toHaveCount(all, { timeout: 30_000 })
     for (const f of tickRows.fields) await expect(page.locator(`.page[data-page-number="1"] .annotationLayer input[name="${f.name}"]`)).toBeChecked()
+    await expect.poll(() => pairState(page)).toEqual([false, true])
+
+    // The pair's tick moved and saved twice: /V follows it each time,
+    // also when the widget saved first is the one the tick left (pdf.js
+    // wrote /V /Off then: pdfjs-worker-patches.mjs, 4).
+    if (mode === 'select') {
+      for (const [answer, want] of [['Yes', { V: 'Yes', Yes: 'Yes', No: 'Off' }], ['No', { V: 'No', Yes: 'Off', No: 'No' }]] as const) {
+        const before = await content(ctx)
+        await page.locator('.page[data-page-number="1"]').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+        await pressKid(page, answer, touch)
+        await page.getByRole('button', { name: 'Save', exact: true }).first().click()
+        await expect.poll(async () => (await content(ctx)).length, { timeout: 30_000 }).not.toBe(before.length)
+        expect(pairSaved(await content(ctx), tickRows.pair), `the pair saved on ${answer}`).toEqual(want)
+        await page.reload()
+        await expect(boxes).toHaveCount(all, { timeout: 30_000 })
+        await expect.poll(() => pairState(page)).toEqual([want.Yes === 'Yes', want.No === 'No'])
+      }
+    }
   })
 }
+
+test('Fill & Sign puts a tick, a cross and a dot on the page, kept on Done', async ({ page, baseURL }, info) => {
+  const name = unique(test.info(), 'marks')
+  await makeUser(baseURL!, name)
+  await signIn(page, name, password)
+  await signedIn(page)
+  const ctx = await request.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL! } })
+  const csrf = (await (await ctx.post('/api/v1/auth/signin', { data: { login: name, password } })).json()).csrf as string
+  const up = await ctx.put('/api/v1/files/content?path=%2Fticks.pdf', { data: makeTickForm(), headers: { 'X-CSRF-Token': csrf } })
+  const id = (await up.json()).id as number
+  const pictures = async () => ((await (await ctx.get(`/api/v1/pdf/${id}/images?page=1`, { headers: { 'X-CSRF-Token': csrf } })).json()).images ?? []) as { rect: number[] }[]
+  expect(await pictures()).toHaveLength(0)
+
+  await page.goto(`/pdf/${id}`)
+  await page.getByRole('button', { name: 'Fill & Sign' }).click()
+  const marks = page.locator('.pdf-overlay .pdf-shape.placed')
+  for (const label of ['Add a tick', 'Add a cross', 'Add a dot']) await page.getByRole('button', { name: label }).click()
+  await expect(marks).toHaveCount(3)
+  // The dot (picked, as the last added) is moved: dragged with a mouse.
+  const dot = page.getByRole('group', { name: 'Dot' })
+  if (!info.project.use.hasTouch) {
+    const b = (await dot.boundingBox())!
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(b.x + b.width / 2 + 60, b.y + b.height / 2 + 40, { steps: 6 })
+    await page.mouse.up()
+  }
+  // The cross is picked and removed.
+  await page.getByTitle('Cross', { exact: true }).click()
+  await page.getByRole('button', { name: 'Remove mark' }).click()
+  await expect(marks).toHaveCount(2)
+  await page.screenshot({ path: `screenshots/pdf-marks-${info.project.name}.png` })
+  await page.getByRole('button', { name: 'Done' }).click()
+  // Saved as page content: the engine lists two pictures on the page.
+  await expect.poll(async () => (await pictures()).length, { timeout: 30_000 }).toBe(2)
+  await expect(marks).toHaveCount(0)
+})
