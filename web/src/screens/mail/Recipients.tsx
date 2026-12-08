@@ -72,7 +72,8 @@ export function Recipients({ label, value, onChange, autoFocus }: { label: strin
             <button type="button" aria-label={`Remove ${displayName(a)}`} onClick={(e) => { e.stopPropagation(); onChange(value.filter((_, j) => j !== i)) }}><Icon name="x" size={13} /></button>
           </span>
         ))}
-        <input ref={input} aria-label={label} value={text} autoFocus={autoFocus} autoComplete="off" role="combobox" aria-expanded={hits.length > 0}
+        {/* Addresses, never a sign-in: the email keyboard, and nothing for a browser to fill in. */}
+        <input ref={input} inputMode="email" aria-label={label} value={text} autoFocus={autoFocus} autoComplete="off" role="combobox" aria-expanded={hits.length > 0}
           onChange={(e) => { const v = e.target.value; if (/[,;]\s*$/.test(v)) take(v); else setText(v) }}
           onPaste={(e) => { const v = e.clipboardData.getData('text'); if (/[,;\n]/.test(v)) { e.preventDefault(); take(text + v) } }}
           onKeyDown={key} onBlur={() => setTimeout(() => { if (text.trim()) take(text); setHits([]) }, 150)} />
