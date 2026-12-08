@@ -15,8 +15,10 @@ Mail, Notes and Spaces, and pictures in Files can be sent to it (see
 2. Select Timeline at the top right, beside List and Grid. On a phone
    it is in the menu at the top right.
 
-Files remembers Timeline for that folder only: other folders, and Files
-itself, keep showing your list or grid. Photos' old address shows the
+Files remembers Timeline for that folder only, on that device, also
+after the folder is renamed or moved: other folders, and Files itself,
+keep showing your list or grid, and so does a new folder given its old
+name. Photos' old address shows the
 timeline of all of Files for that visit. Each picture is placed by the date
 and time it was taken, in the time zone where it was taken.
 

@@ -28,6 +28,7 @@ import { fromDrop, fromHandle, fromInput, type Source, type Uploader } from './u
 import { captureDrop, pickFolder } from './dropcapture'
 import { useWidth, useWindow } from './virtual'
 import { signature, usePlace } from './place'
+import { choose, isTimeline, loadMarks, saveMarks, settle } from './timelines'
 import { stickyHead } from './sticky'
 import { immichApi, isMedia } from '../immich/api'
 
@@ -67,18 +68,6 @@ function stored<T extends string>(key: string, fallback: T): T {
     return (localStorage.getItem(key) as T) || fallback
   } catch {
     return fallback
-  }
-}
-// TIMELINE_KEY keeps the folders shown as a Timeline, newest first, at
-// most TIMELINE_KEEP of them.
-const TIMELINE_KEY = 'hearth-files-timelines'
-const TIMELINE_KEEP = 50
-function storedList(key: string): string[] {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
-  } catch {
-    return []
   }
 }
 function store(key: string, v: string) {
@@ -123,7 +112,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // server offers it (not to guests, nor with the photo index off).
   const views = useMemo(() => VIEWS.filter((v) => v.id !== 'timeline' || currentBoot()?.timeline), [])
   const [base, setBase] = useState<'list' | 'grid'>(() => (stored<string>('hearth-files-view', 'list') === 'grid' ? 'grid' : 'list'))
-  const [timelines, setTimelines] = useState<string[]>(() => storedList(TIMELINE_KEY))
+  const [timelines, setTimelines] = useState(loadMarks)
   const [visit, setVisit] = useState<string | null>(() => {
     const asked = new URLSearchParams(location.search).get('view')
     if (asked !== 'timeline' || !views.some((v) => v.id === 'timeline')) return null
@@ -133,7 +122,17 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     return path
   })
   const timelineOn = views.some((v) => v.id === 'timeline')
-  const view: View = timelineOn && (visit === dir || timelines.includes(dir)) ? 'timeline' : base
+  // The open folder's id once its listing is in (Timeline is kept by id:
+  // timelines.ts); the path alone before that.
+  const openID = folder && listed === dir ? folder.id : null
+  const view: View = timelineOn && (visit === dir || isTimeline(timelines, dir, openID)) ? 'timeline' : base
+  useEffect(() => {
+    const next = settle(timelines, dir, openID)
+    if (next) {
+      setTimelines(next)
+      saveMarks(next)
+    }
+  }, [timelines, dir, openID])
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; item: Item } | null>(null)
   const [viewing, setViewing] = useState<Item | null>(null)
   const registry = useRegistry()
@@ -387,10 +386,9 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   }
   const setViewMode = (v: View) => {
     setVisit(null)
-    const rest = timelines.filter((p) => p !== dir)
-    const next = v === 'timeline' ? [dir, ...rest].slice(0, TIMELINE_KEEP) : rest
+    const next = choose(timelines, dir, openID, v === 'timeline')
     setTimelines(next)
-    store(TIMELINE_KEY, JSON.stringify(next))
+    saveMarks(next)
     if (v !== 'timeline') {
       setBase(v)
       store('hearth-files-view', v)
