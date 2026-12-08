@@ -92,12 +92,14 @@ for (const mode of ['select', 'edit'] as const) {
       expect({ ticked: st.ticked, onTop: st.onTop, editing: st.editing }, `box ${f.name} (${f.shape}) after a press`).toEqual({ ticked: true, onTop: true, editing: false })
     }
     await page.screenshot({ path: `screenshots/pdf-ticks-${mode}-${info.project.name}.png` })
-    if (mode === 'edit') {
+    if (mode === 'edit' && !touch) {
       // With the row's printed text open for editing (a click on "Yes"),
       // the boxes inside the block still take a press: the open block's
       // layer is not over them, and the block stays open. (Its side
       // handles keep their 44 px at its two edges, over the boxes there.)
-      // Each box is pressed again (it was ticked: now unticked).
+      // Each box is pressed again (it was ticked: now unticked). With a
+      // mouse only: at a phone's scale those handles cover the whole of
+      // a short row like this one.
       const yes = tickRows.lines.find((l) => l.text === 'Yes')!
       await press(page, { name: 'Yes', shape: 'merged', rect: [yes.x + 2, yes.y + 1, yes.x + 12, yes.y + 7] }, touch)
       await expect(page.locator('.pdf-te-outline').first()).toBeVisible({ timeout: 10_000 })
