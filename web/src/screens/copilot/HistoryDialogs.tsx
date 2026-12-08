@@ -140,3 +140,15 @@ export function FolderMenu({ folder, at, onClose, onChange }: { folder: ChatFold
     ]} />
   )
 }
+
+// shareLink shares a chat by link (on: making the link when it has none,
+// then copying it) or stops sharing it, and gives the chat as it is now.
+// Here rather than in History.tsx, so the list carries none of it until
+// it is used.
+export async function shareLink(c: ChatInfo, on: boolean): Promise<ChatInfo> {
+  if (!on) return capi.share(c.id, false)
+  const s = c.share ? c : await capi.share(c.id, true)
+  void navigator.clipboard?.writeText(`${location.origin}/copilot/shared/${s.share}`)
+  toast('Link copied')
+  return s
+}

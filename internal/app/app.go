@@ -906,7 +906,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 			TwoFactor: a.Auth, GiphyKey: cfg.Talk.GiphyKey, Images: a.Images, LiveKit: livekitOf(cfg.Talk.Calls), Notify: a.notes, Phones: a.Push, Jobs: a.Jobs, Asker: copilot.TalkAsker{S: a.Copilot}, Origin: cfg.Origin(), Log: a.Log})
 		// Meetings follow their events (talkmeetings.go), and booking
 		// pages make one per booking.
-		a.PIM.AddHook(talkMeetings{t: a.Talk, log: a.Log})
+		a.PIM.AddHook(talkMeetings{t: a.Talk, pim: a.PIM, log: a.Log})
 		a.Appointments.SetMeetings(a.Talk)
 		// A file's chat keeps only those who can read the file.
 		fileaccess.New(a.Pool, a.Talk, a.Files, a.Jobs, a.Log).Register()

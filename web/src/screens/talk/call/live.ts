@@ -15,7 +15,23 @@
 //
 // A meeting's call (screens/meet; internal/talk meetings.go) goes through
 // the same code by another Way: the server starts it, and it has no frame
-// encryption (a meeting is Standard, and a guest has no Talk keys).
+// encryption (a meeting is Standard, and a guest has no Talk keys). It
+// has a chat of its own over LiveKit's data channel (chat.ts), and its
+// page hears the server's word that the lobby changed by the same channel
+// (onData).
+//
+// Staying in the call (docs/decisions.md, "Talk's calls: staying in"):
+// LiveKit's client mends a broken connection itself (an ICE restart, a
+// new signalling connection, a full reconnect), and the call says
+// Reconnecting meanwhile. When LiveKit gives up (a long loss, the server
+// leaving), this tab joins the same call again with a new token for up
+// to REJOIN_FOR, the microphone and camera as they were and a shared
+// screen handed over as it is (asking for it again would need a press).
+// A reload comes back into the call by itself: the call is remembered in
+// the tab (sessionStorage, resumable) and the page going away is not a
+// hang-up for the server. Speech comes first when the network is short:
+// the microphone's sender has high priority (and redundant audio), video
+// is sent in layers the server drops first (simulcast, dynacast).
 //
 // This module is the chunk with LiveKit's client: fetched only to start
 // or answer a call. Talk's store is reached only through what a chat's
@@ -23,21 +39,23 @@
 // then (it is in memory already whenever a chat's call starts), so a
 // meeting's page never loads it.
 import {
-  BaseKeyProvider, ConnectionState, isE2EESupported, LocalVideoTrack, Room, RoomEvent, Track, VideoPresets,
-  type Participant, type RemoteParticipant,
+  BaseKeyProvider, ConnectionQuality, ConnectionState, DisconnectReason, isE2EESupported, LocalVideoTrack, Room, RoomEvent, Track, VideoPresets,
+  type LocalTrackPublication, type Participant, type RemoteParticipant, type RoomOptions,
 } from 'livekit-client'
 import { api, ApiError, csrfToken, type Schemas } from '../../../api/client'
 import { currentBoot } from '../../../lib/boot'
 import type { Call, TalkEvent } from '../store'
 import { e2eeWorker } from './e2ee'
+import { remember, resumable } from './resume'
 
 type Joining = Schemas['TalkJoining']
 type Key = { key: CryptoKey; n: number }
 
 // Way is how this tab reaches a call: a chat's (chatWay) or a meeting's
-// link (screens/meet). join starts or joins it and gives LiveKit's token
-// with the media key (null: no frame encryption); leave tells the server
-// the person hung up, keepalive when the page is going away.
+// link (screens/meet). join starts or joins it (the call named: that one,
+// when coming back to it) and gives LiveKit's token with the media key
+// (null: no frame encryption); leave tells the server the person hung up,
+// or (page) that the page is going away, which is not a hang-up.
 export type Way = {
   title: string
   // direct: a chat of two, where the other one gone ends the call and
@@ -46,13 +64,18 @@ export type Way = {
   // mini: the call may shrink to a corner (a chat's, while the person
   // reads on); a meeting's page is the call.
   mini: boolean
-  join(): Promise<{ j: Joining; key: Key | null }>
-  leave(c: Call, keepalive: boolean): void
+  join(call?: Call): Promise<{ j: Joining; key: Key | null }>
+  leave(c: Call, page: boolean): void
+  // resume names the call in the tab's memory for a reload ("chat:<room>",
+  // "meet:<token>").
+  resume: string
   // layer shows the call on the page: Talk's call layer (index.ts) for a
   // chat's, the meeting's page for a meeting's (which draws by getLive).
   layer(p: LayerPatch): void
   // noAnswer: a direct chat's call nobody joins ends after this many ms.
   noAnswer: number
+  // chat: the call has its own chat (a meeting's; chat.ts).
+  chat?: boolean
 }
 
 // LayerPatch is what a call tells its page's layer (index.ts's state).
@@ -113,6 +136,19 @@ export type Live = {
   grid: boolean
   // facing: the camera on a phone, front ("user") or back.
   facing: 'user' | 'environment'
+  // unread: a meeting chat's messages not seen yet (its page draws it).
+  unread: number
+  // reconnecting: the connection broke and is being mended (LiveKit's own
+  // or this tab joining again).
+  reconnecting: boolean
+  // waitingFor: in a direct call, the other one's name while their side
+  // is gone and the call waits for them to come back.
+  waitingFor?: string
+  // weak: this tab's connection is poor, said beside the call.
+  weak: boolean
+  // muteAudio: the browser holds the others' sound back until a press
+  // (a call joined again without one, after a reload).
+  muteAudio: boolean
   since: number
   version: number
 }
@@ -120,18 +156,47 @@ export type Live = {
 let live: Live | null = null
 let way: Way | null = null
 let lk: Room | null = null
+// own: this tab's microphone, camera and screen tracks by source.
+const own = new Map<Track.Source, MediaStreamTrack>()
+// want: whether the person wants the microphone and camera on (their
+// presses), which a rejoin brings back; what LiveKit has may differ for a
+// while (a device gone, a room going down).
+const want = { mic: true, camera: false }
 let keys: CallKeys | null = null
 let keyIndex = 0
 let keySeq = 0
 let noAnswer: ReturnType<typeof setTimeout> | undefined
-// alone: in a direct chat's call, the other person left (their network,
-// most likely); the call ends if they are not back in GONE_FOR.
+// alone: in a direct chat's call, the other person's side went (a reload,
+// a lost network, a closed tab); the call ends if they are not back in
+// GONE_FOR. Long enough for a reload to join again (measured in
+// talk-call-recovery.spec), short enough that a closed tab does not leave
+// the other alone in a call for long.
 let alone: ReturnType<typeof setTimeout> | undefined
-const GONE_FOR = 10_000
+const GONE_FOR = 15_000
+// REJOIN_FOR: how long this tab keeps joining the call again after
+// LiveKit gave up on the connection, before it says the connection is
+// lost. REJOIN_PAUSE: between tries.
+const REJOIN_FOR = 90_000
+const REJOIN_PAUSE = 2_000
 const listeners = new Set<() => void>()
+// data: who listens to a data channel topic (onData).
+const data = new Map<string, Set<(payload: Uint8Array) => void>>()
+// chat: the meeting chat's chunk, once a meeting's call loaded it.
+let chat: typeof import('./chat') | null = null
 
 export const getLive = () => live
 export const lkRoom = () => lk
+
+// onData hears data channel messages under a topic in the call (a
+// meeting's page: the server saying the lobby changed).
+export function onData(topic: string, fn: (payload: Uint8Array) => void) {
+  let fns = data.get(topic)
+  if (!fns) data.set(topic, (fns = new Set()))
+  fns.add(fn)
+  return () => {
+    fns.delete(fn)
+  }
+}
 
 export function subscribe(l: () => void) {
   listeners.add(l)
@@ -147,7 +212,7 @@ function set(p: Partial<Live>) {
 }
 
 // redraw is LiveKit saying something changed (someone came, a track, who
-// is speaking).
+// is speaking, a connection's quality).
 const redraw = () => set({})
 
 const me = () => currentBoot()?.user?.id ?? 0
@@ -162,15 +227,29 @@ export function enter(o: { room: number; video: boolean; call?: Call }, ctl: Ctl
   return enterBy(o.room, o.video, chatWay(talk, o, title, chat?.kind === 'direct', ctl), o.call)
 }
 
+// resumeChat comes back into the chat's call this tab was in when its
+// page went (a reload), if it is still going on; ready opens Talk's keys
+// and list in the tab and mounts the call layer.
+export async function resumeChat(ctl: Ctl, ready: () => Promise<void>) {
+  const r = resumable('chat:')
+  if (!r) return
+  await ready()
+  const call = ctl.talk.roomOf(r.room)?.call
+  if (!call || call.id !== r.call) return remember(null)
+  ctl.layer({ live: true, full: true, inCall: call.id })
+  await enter({ room: r.room, video: r.video, call }, ctl)
+}
+
 // chatWay is a chat's call: keys from the chat's notices, made and opened
 // by Talk's worker, so LiveKit carries frames it cannot decode.
 function chatWay(talk: Talk, o: { room: number; video: boolean; call?: Call }, title: string, direct: boolean, ctl: Ctl): Way {
   return {
-    title, direct, mini: true, layer: ctl.layer, noAnswer: ctl.ringFor,
-    async join() {
+    title, direct, mini: true, layer: ctl.layer, noAnswer: ctl.ringFor, resume: `chat:${o.room}`,
+    async join(again?: Call) {
       if (!isE2EESupported()) throw new Error('This browser cannot join encrypted calls')
-      if (o.call) {
-        const j = await api<Joining>('POST', `/talk/rooms/${o.room}/calls/${o.call.id}/join`)
+      const call = again ?? o.call
+      if (call) {
+        const j = await api<Joining>('POST', `/talk/rooms/${o.room}/calls/${call.id}/join`)
         return { j, key: await talk.callKey(o.room, j.call.keySeq) }
       }
       const notice = await talk.sendCallNotice(o.room, 0, { notice: 'call', video: o.video })
@@ -179,12 +258,13 @@ function chatWay(talk: Talk, o: { room: number; video: boolean; call?: Call }, t
       const key = j.call.startSeq === notice.seq ? await talk.callKey(o.room, notice.seq, notice.client) : await talk.callKey(o.room, j.call.keySeq)
       return { j, key }
     },
-    leave(c, keepalive) {
+    leave(c, page) {
       const path = `/talk/rooms/${c.room}/calls/${c.id}/leave`
       // Not api() as the page goes: the request must outlive the page
-      // (fetch's keepalive).
-      if (keepalive) {
-        void fetch(`/api/v1${path}`, { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'X-CSRF-Token': csrfToken() } }).catch(() => {})
+      // (fetch's keepalive). The page going is not a hang-up: a direct
+      // call waits a moment for a reload to come back into it.
+      if (page) {
+        void fetch(`/api/v1${path}?page=true`, { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'X-CSRF-Token': csrfToken() } }).catch(() => {})
         return
       }
       void api<Call>('POST', path).then(talk.applyCall, () => {})
@@ -202,73 +282,242 @@ export async function enterBy(room: number, video: boolean, by: Way, call?: Call
   way = by
   setLayer = by.layer
   live = { phase: 'connecting', room, title: by.title, mini: by.mini, video, encrypted: false, mic: true, camera: video, screen: false, hand: false,
-    grid: false, facing: 'user', since: Date.now(), version: 0 }
+    grid: false, facing: 'user', unread: 0, reconnecting: false, weak: false, muteAudio: false, since: Date.now(), version: 0 }
+  want.mic = true
+  want.camera = video
   if (call) setLayer({ inCall: call.id })
   setLayer({ live: true, full: true })
   redraw()
+  // The page closing or going away mid-call says so, by a request that
+  // outlives the page (LiveKit would notice only later), and keeps the
+  // call in the tab's memory for a reload.
+  addEventListener('pagehide', leaveOnHide)
   try {
-    const { j, key } = await by.join()
+    const { j, key } = await by.join(call)
     if (!live || way !== by) return
     set({ call: j.call })
     setLayer({ inCall: j.call.id })
-    await connect(j, key)
+    await open(j, key, { mic: true, camera: video })
+    if (way !== by) return
+    set({ phase: 'in', since: Date.now() })
   } catch (e) {
     await end(e instanceof ApiError || e instanceof Error ? e.message : 'The call could not start')
+    return
+  }
+  // A direct chat's call that nobody answers ends by itself.
+  const r = lk
+  if (r && by.direct && r.remoteParticipants.size === 0) {
+    noAnswer = setTimeout(() => {
+      if (lk === r && r.remoteParticipants.size === 0 && live?.waitingFor === undefined) void end('No answer')
+    }, by.noAnswer)
   }
 }
 
-async function connect(j: Joining, key: Key | null) {
+// Kept is what a call carries over to its next connection: whether the
+// microphone and camera were on, and a shared screen's track as it is.
+type Kept = { mic: boolean; camera: boolean; screen?: MediaStreamTrack }
+
+// roomOptions are one LiveKit room's settings, the same for every
+// connection. Simulcast and dynacast send each picture in layers and only
+// those someone watches, adaptive streams take only what a tile's size
+// needs; speech goes before pictures on the way out (the sender's
+// priority) with redundancy against lost packets (RED), so a short
+// network keeps the voices.
+function roomOptions(): RoomOptions {
+  return {
+    adaptiveStream: true, dynacast: true,
+    // A room LiveKit drops keeps this tab's tracks, so a shared screen
+    // can go on in the next one; own (above) stops what is not kept.
+    stopLocalTrackOnUnpublish: false,
+    // LiveKit would leave on beforeunload, before pagehide says the page
+    // went, and the call would take that for a hang-up; leaveOnHide
+    // leaves itself, after telling the server it is only the page.
+    disconnectOnPageLeave: false,
+    videoCaptureDefaults: { resolution: VideoPresets.h720.resolution, facingMode: 'user' },
+    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    publishDefaults: {
+      simulcast: true, videoSimulcastLayers: [VideoPresets.h180, VideoPresets.h360],
+      audioPreset: { maxBitrate: 32_000, priority: 'high' }, dtx: true, red: true,
+    },
+    // A meeting's call has no frame encryption (no key): LiveKit's own
+    // transport encryption only.
+    encryption: keys ? { keyProvider: keys, worker: e2eeWorker() } : undefined,
+  }
+}
+
+// FINAL: how LiveKit says a call is over for this tab rather than a
+// connection to mend: hung up here, taken out, the room closed, or the
+// same person joining from another tab or device.
+const FINAL = new Set<DisconnectReason | undefined>([DisconnectReason.CLIENT_INITIATED, DisconnectReason.PARTICIPANT_REMOVED,
+  DisconnectReason.ROOM_DELETED, DisconnectReason.ROOM_CLOSED, DisconnectReason.DUPLICATE_IDENTITY])
+
+// open connects one LiveKit room for the call (the first time, or again
+// after a lost connection) and puts this tab's microphone, camera and
+// shared screen in it as kept.
+async function open(j: Joining, key: Key | null, kept: Kept) {
   keyIndex = key?.n ?? 0
   keySeq = j.call.keySeq
   keys = key ? new CallKeys() : null
   if (key) keys?.set(key.key, key.n)
-  const room = new Room({
-    adaptiveStream: true, dynacast: true,
-    videoCaptureDefaults: { resolution: VideoPresets.h720.resolution, facingMode: 'user' },
-    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    // A meeting's call has no frame encryption (no key): LiveKit's own
-    // transport encryption only.
-    encryption: keys ? { keyProvider: keys, worker: e2eeWorker() } : undefined,
-  })
+  const room = new Room(roomOptions())
   lk = room
+  // A diagnostic handle: the call's LiveKit room, for the browser's
+  // console and the recovery tests (talk-call-recovery.spec).
+  ;(globalThis as { hearthCall?: Room }).hearthCall = room
+  const mine = () => lk === room
+  const changed = () => mine() && redraw()
   for (const e of [RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.TrackSubscribed, RoomEvent.TrackUnsubscribed,
-    RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.ActiveSpeakersChanged, RoomEvent.LocalTrackPublished, RoomEvent.LocalTrackUnpublished,
-    RoomEvent.ParticipantAttributesChanged, RoomEvent.ConnectionStateChanged, RoomEvent.TrackSubscriptionStatusChanged]) room.on(e, redraw)
+    RoomEvent.TrackMuted, RoomEvent.TrackUnmuted, RoomEvent.ActiveSpeakersChanged, RoomEvent.ParticipantAttributesChanged,
+    RoomEvent.ConnectionStateChanged, RoomEvent.TrackSubscriptionStatusChanged, RoomEvent.TrackStreamStateChanged,
+    RoomEvent.MediaDevicesChanged, RoomEvent.ActiveDeviceChanged]) room.on(e, changed)
+  // What this tab sends, as LiveKit has it: a microphone that could not
+  // be restarted after its device went, a screen share the browser's own
+  // Stop sharing ended.
+  for (const e of [RoomEvent.TrackMuted, RoomEvent.TrackUnmuted]) room.on(e, () => mine() && syncLocal(room))
+  // This tab's own tracks, kept here because a room LiveKit drops forgets
+  // them: a rejoin hands the shared screen on and stops the rest, and an
+  // unpublish while connected (Stop sharing, from Hearth or the browser's
+  // bar) stops that track, as the room no longer does (Kept, below).
+  room.on(RoomEvent.LocalTrackPublished, (pub: LocalTrackPublication) => {
+    if (!mine() || !pub.track) return
+    own.set(pub.source, pub.track.mediaStreamTrack)
+    syncLocal(room)
+  })
+  // A room going down unpublishes everything while it still says it is
+  // connected, which is not the person turning things off: only a track
+  // that ended (the browser's Stop sharing, a device gone for good) is
+  // dropped here. Hearth's own Stop sharing stops its track itself.
+  room.on(RoomEvent.LocalTrackUnpublished, (pub: LocalTrackPublication) => {
+    if (!mine() || pub.track?.mediaStreamTrack.readyState !== 'ended') return
+    own.delete(pub.source)
+    if (pub.source === Track.Source.ScreenShare) set({ screen: false })
+  })
+  room.on(RoomEvent.ConnectionQualityChanged, (q: ConnectionQuality, p: Participant) => {
+    if (!mine()) return
+    if (p.isLocal) set({ weak: q === ConnectionQuality.Poor || q === ConnectionQuality.Lost })
+    else redraw()
+  })
+  room.on(RoomEvent.AudioPlaybackStatusChanged, () => mine() && set({ muteAudio: !room.canPlaybackAudio }))
   room.on(RoomEvent.ParticipantEncryptionStatusChanged, (on: boolean, p?: Participant) => {
-    if (!p || p === room.localParticipant) set({ encrypted: on })
+    if (mine() && (!p || p === room.localParticipant)) set({ encrypted: on })
+  })
+  // LiveKit mending the connection by itself: said meanwhile.
+  room.on(RoomEvent.Reconnecting, () => mine() && set({ reconnecting: true }))
+  room.on(RoomEvent.SignalReconnecting, () => mine() && set({ reconnecting: true }))
+  room.on(RoomEvent.Reconnected, () => {
+    if (!mine()) return
+    set({ reconnecting: false })
+    syncLocal(room)
   })
   room.on(RoomEvent.ParticipantConnected, () => {
+    if (!mine()) return
     clearTimeout(noAnswer)
     clearTimeout(alone)
+    set({ waitingFor: undefined })
   })
   // A direct chat's call is two people: when the other is gone and not
   // back soon, it is over here too (hanging up on their side ends it on
-  // the server, and that event comes first; this is for a lost network).
-  room.on(RoomEvent.ParticipantDisconnected, () => {
-    if (lk !== room || room.remoteParticipants.size > 0 || !way?.direct) return
+  // the server, and that event comes first; this is for a lost network,
+  // a reload that does not come back, a closed tab).
+  room.on(RoomEvent.ParticipantDisconnected, (p: RemoteParticipant) => {
+    if (!mine() || room.remoteParticipants.size > 0 || !way?.direct || live?.phase !== 'in') return
     clearTimeout(alone)
+    set({ waitingFor: p.name || p.identity })
     alone = setTimeout(() => {
-      if (lk === room && room.remoteParticipants.size === 0) void end('')
+      if (mine() && room.remoteParticipants.size === 0) void end('')
     }, GONE_FOR)
   })
-  room.on(RoomEvent.Disconnected, () => void end(live?.phase === 'in' ? '' : 'The call ended'))
+  room.on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
+    if (!mine()) return
+    if (live?.phase === 'in' && !FINAL.has(reason)) void rejoin(room)
+    else void end(live?.phase === 'in' ? '' : 'The call ended')
+  })
+  room.on(RoomEvent.DataReceived, (payload: Uint8Array, _p?: RemoteParticipant, _k?: unknown, topic?: string) => {
+    if (mine() && topic) data.get(topic)?.forEach((fn) => fn(payload))
+  })
+  // The chat listens before connecting: a history handed over the moment
+  // this tab arrives is not lost.
+  if (way?.chat) {
+    chat ??= await import('./chat')
+    chat.attach(room, (unread) => set({ unread }))
+  }
   if (keys) await room.setE2EEEnabled(true)
-  // The page closing or going away mid-call hangs up too, by a request
-  // that outlives the page (LiveKit would notice only later).
-  addEventListener('pagehide', leaveOnHide)
   await room.connect(j.url, j.token)
+  if (!mine()) return
   // A browser may hold sound back until a press; this runs within the
-  // press that started or answered the call.
+  // press that started or answered the call, and a call joined without
+  // one (after a reload) offers the press (muteAudio, hearSound).
   await room.startAudio().catch(() => {})
-  set({ phase: 'in', since: Date.now() })
-  await room.localParticipant.setMicrophoneEnabled(true).catch(() => set({ mic: false }))
-  if (live?.video) await room.localParticipant.setCameraEnabled(true).catch(() => set({ camera: false }))
-  // A direct chat's call that nobody answers ends by itself.
-  if (way?.direct && room.remoteParticipants.size === 0) {
-    const wait = way.noAnswer
-    noAnswer = setTimeout(() => {
-      if (lk === room && room.remoteParticipants.size === 0) void end('No answer')
-    }, wait)
+  set({ muteAudio: !room.canPlaybackAudio })
+  const lp = room.localParticipant
+  if (kept.mic) await lp.setMicrophoneEnabled(true).catch(() => {})
+  if (kept.camera) await lp.setCameraEnabled(true, { facingMode: live?.facing }).catch(() => {})
+  if (kept.screen?.readyState === 'live') await lp.publishTrack(kept.screen, { source: Track.Source.ScreenShare }).catch(() => {})
+  syncLocal(room)
+  const c = live?.call
+  if (c && way) remember({ way: way.resume, call: c.id, room: c.room, video: !!live?.video, at: Date.now() })
+}
+
+// syncLocal reads what this tab sends from LiveKit, so the controls show
+// what is so (a device gone, a share stopped from the browser's bar).
+// Only while connected: a room going down unpublishes everything, which
+// is not the person turning things off (a rejoin brings them back).
+function syncLocal(room: Room) {
+  if (room.state !== ConnectionState.Connected) return
+  const lp = room.localParticipant
+  set({ mic: lp.isMicrophoneEnabled, camera: lp.isCameraEnabled, screen: lp.isScreenShareEnabled })
+}
+
+// rejoin joins the same call again after LiveKit gave up on the
+// connection: a new token for the call (the server refuses one for a call
+// that is over), a new room, the microphone and camera as they were and
+// the shared screen's track handed over. It tries while the network is
+// there, for up to REJOIN_FOR.
+let rejoining = false
+async function rejoin(was: Room) {
+  if (rejoining || !live || !way) return
+  rejoining = true
+  const by = way
+  set({ reconnecting: true })
+  const screen = own.get(Track.Source.ScreenShare)
+  const kept: Kept = { ...want, screen }
+  // The screen's track stays (sharing again would need a press);
+  // everything else of the old room goes.
+  await was.disconnect(false).catch(() => {})
+  // A track LiveKit restarted (its device went) is the publication's now,
+  // not the one first published: both are stopped.
+  const tracks = [...own.values(), ...[...was.localParticipant.trackPublications.values()].map((p) => p.track?.mediaStreamTrack)]
+  for (const t of tracks) if (t && t !== screen) t.stop()
+  own.clear()
+  const until = Date.now() + REJOIN_FOR
+  try {
+    while (live && way === by && Date.now() < until) {
+      if (!navigator.onLine) {
+        await new Promise((r) => {
+          addEventListener('online', r, { once: true })
+          setTimeout(r, REJOIN_PAUSE * 2)
+        })
+        continue
+      }
+      try {
+        const { j, key } = await by.join(live.call)
+        if (!live || way !== by) return
+        set({ call: j.call })
+        await open(j, key, kept)
+        if (lk?.state === ConnectionState.Connected) {
+          set({ reconnecting: false })
+          return
+        }
+      } catch (e) {
+        // The call ended meanwhile: nothing to come back to.
+        if (e instanceof ApiError && (e.status === 404 || e.status === 410)) return void end('The call ended')
+      }
+      await new Promise((r) => setTimeout(r, REJOIN_PAUSE))
+    }
+    screen?.stop()
+    if (live && way === by) await end('Connection lost')
+  } finally {
+    rejoining = false
   }
 }
 
@@ -314,11 +563,28 @@ async function rekey(c: Call) {
   }
 }
 
-// leaveOnHide tells the server the person left as the page goes (a
-// closed tab, a reload, iOS taking Safari's page away).
+// leaveOnHide tells the server the page went (a closed tab, a reload,
+// iOS taking Safari's page away), and keeps the call in the tab's memory
+// from this moment, so a reload comes back into it.
+// pageGone: the page is going away; LiveKit then disconnects by itself,
+// and end must neither hang up nor forget the call (leaveOnHide said what
+// there is to say).
+let pageGone = false
+// A page kept by the browser and shown again (the back button) is a page
+// again; its call ended as it went (LiveKit left), so nothing is left to
+// say, but the next call hangs up as usual.
+addEventListener('pageshow', (e) => {
+  if (e.persisted) pageGone = false
+})
 function leaveOnHide() {
   const c = live?.call
-  if (c) way?.leave(c, true)
+  if (!c || !way) return
+  pageGone = true
+  if (live?.phase === 'in') remember({ way: way.resume, call: c.id, room: c.room, video: live.video, at: Date.now() })
+  way.leave(c, true)
+  // Out of LiveKit at once, so the others see the page gone (and wait for
+  // it) rather than after LiveKit's own timeout.
+  void lk?.disconnect()
 }
 
 // The controls.
@@ -326,12 +592,14 @@ function leaveOnHide() {
 export async function toggleMic() {
   if (!lk || !live) return
   const on = !live.mic
+  want.mic = on
   await lk.localParticipant.setMicrophoneEnabled(on).then(() => set({ mic: on }), () => {})
 }
 
 export async function toggleCamera() {
   if (!lk || !live) return
   const on = !live.camera
+  want.camera = on
   await lk.localParticipant.setCameraEnabled(on, { facingMode: live.facing }).then(() => set({ camera: on }), () => {})
 }
 
@@ -347,7 +615,13 @@ export async function flipCamera() {
 export async function toggleScreen() {
   if (!lk || !live) return
   const on = !live.screen
+  const was = own.get(Track.Source.ScreenShare)
   await lk.localParticipant.setScreenShareEnabled(on, { audio: false }).then(() => set({ screen: on }), () => set({ screen: false }))
+  if (!on) {
+    // The room keeps unpublished tracks (stopLocalTrackOnUnpublish off).
+    was?.stop()
+    own.delete(Track.Source.ScreenShare)
+  }
 }
 
 export async function toggleHand() {
@@ -357,6 +631,13 @@ export async function toggleHand() {
 }
 
 export const toggleGrid = () => set({ grid: !live?.grid })
+
+// hearSound is the press a browser wants before it plays the others'
+// sound (a call joined again after a reload).
+export async function hearSound() {
+  await lk?.startAudio().catch(() => {})
+  if (lk) set({ muteAudio: !lk.canPlaybackAudio })
+}
 
 export async function useDevice(kind: MediaDeviceKind, id: string) {
   await lk?.switchActiveDevice(kind, id).catch(() => {})
@@ -383,11 +664,16 @@ async function end(note: string) {
   const c = live?.call
   setLayer({ inCall: 0 })
   if (room && room.state !== ConnectionState.Disconnected) await room.disconnect().catch(() => {})
-  // A call the server ended (its event) needs no word back.
-  if (c && !c.endedAt) way?.leave(c, false)
+  for (const t of own.values()) t.stop()
+  own.clear()
+  if (!pageGone) {
+    remember(null)
+    // A call the server ended (its event) needs no word back.
+    if (c && !c.endedAt) way?.leave(c, false)
+  }
   if (!live) return
   if (note) {
-    set({ phase: 'over', note })
+    set({ phase: 'over', note, reconnecting: false, waitingFor: undefined })
     const was = live
     setTimeout(() => {
       if (live === was) close()
@@ -398,6 +684,7 @@ async function end(note: string) {
 function close() {
   live = null
   way = null
+  chat?.reset()
   for (const l of listeners) l()
   setLayer({ live: false })
 }

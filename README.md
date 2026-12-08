@@ -959,8 +959,15 @@ not been reviewed by an outside party yet.
   booking", makes a meeting whose link (/meet/<token>) goes into the
   event and the invitations. Meetings are not in anyone's chat list; the
   link is the way in. People signed in here join as themselves, anyone
-  else types a name and joins as a guest. The link works from the moment
-  it is made (no lobby) until an hour after the event ends, or a time
+  else types a name and joins as a guest. The organiser and the people
+  the event invites who have accounts here come straight in; anyone else
+  waits in the lobby until one of them lets them in, unless the
+  organiser turns on "Let people in directly". A meeting has its own
+  chat during the call, sent between the browsers in it over LiveKit's
+  data channel: the server keeps none of it, and it is gone when the
+  call ends; someone who comes in late gets what was said so far from
+  the others. The link works from the moment
+  it is made until an hour after the event ends, or a time
   the organiser sets; moving the event moves it, and cancelling or
   deleting the event ends it. When it ends, its call closes and
   everything in it is deleted; only its title and times are kept for 30
@@ -1055,6 +1062,14 @@ not been reviewed by an outside party yet.
   it and the others move to a new key. Hearth's own LiveKit carries the
   media (deploy part `calls`), with TURN over TLS on port 443 for
   networks that allow nothing else.
+- Calls that stay up: a broken connection is mended while the call
+  shows Reconnecting (LiveKit's own repair, then the page joining the
+  same call again for up to 90 s, microphone, camera and a shared screen
+  as they were); a reload comes back into the call by itself; when a
+  device goes (a headset pulled out) the default one takes over; speech
+  goes before video when bandwidth is short; a weak connection shows on
+  its tile. A direct call nobody answers stops ringing after a minute on
+  the server whatever became of the caller's page.
 - The Copilot in a chat: off by default, let in from the chat's details
   (either person of a direct chat, a group's owner) and marked in the
   chat's header for everyone. "@Copilot" followed by a question or

@@ -106,19 +106,16 @@ export function History({ active, href, onPick, full, version, onChanged, onGone
       },
     })
   }
-  const share = (c: ChatInfo) => act.run(async () => {
-    const s = c.share ? c : await capi.share(c.id, true)
-    copyLink(s.share!)
-    onChanged?.(s)
-  })
+  // Sharing is the dialogs' chunk's (shareLink), loaded on use.
+  const share = (c: ChatInfo, on: boolean) => act.run(async () => onChanged?.(await (await dialogs()).shareLink(c, on)))
   const actions = (c: ChatInfo): MenuAction[] => [
     { label: 'Rename', icon: 'pencil', run: () => setRenaming(c) },
     { label: c.pinned ? 'Unpin' : 'Pin', icon: c.pinned ? 'unpin' : 'pinned', hidden: !full, run: () => void change(c, { pinned: !c.pinned }) },
     { label: 'Move to folder', icon: 'move', hidden: !full, run: () => setMoving(c) },
     { label: c.archived ? 'Unarchive' : 'Archive', icon: c.archived ? 'unarchive' : 'archive', run: () => void change(c, { archived: !c.archived }) },
     'sep',
-    { label: c.share ? 'Copy link' : 'Share link', icon: c.share ? 'link' : 'share', run: () => void share(c) },
-    { label: 'Stop sharing', icon: 'ban', hidden: !c.share, run: () => void act.run(async () => onChanged?.(await capi.share(c.id, false))) },
+    { label: c.share ? 'Copy link' : 'Share link', icon: c.share ? 'link' : 'share', run: () => void share(c, true) },
+    { label: 'Stop sharing', icon: 'ban', hidden: !c.share, run: () => void share(c, false) },
     'sep',
     { label: 'Delete', icon: 'trash', danger: true, run: () => remove(c) },
   ]
@@ -259,7 +256,3 @@ function snippet(s: string) {
   return s.split(/(<<.*?>>)/).map((p, i) => (p.startsWith('<<') && p.endsWith('>>') ? <mark key={i}>{p.slice(2, -2)}</mark> : p))
 }
 
-function copyLink(token: string) {
-  void navigator.clipboard?.writeText(`${location.origin}/copilot/shared/${token}`)
-  toast('Link copied')
-}

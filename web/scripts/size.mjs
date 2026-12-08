@@ -222,7 +222,13 @@ if (process.argv.includes('--check')) {
   }
   const { ceilings } = JSON.parse(readFileSync(new URL('../size-budget.json', import.meta.url), 'utf8'))
   const over = Object.entries(ceilings).filter(([k, max]) => figures[k] === undefined || figures[k] > max * 1024)
-  for (const [k, max] of over) console.error(`over budget: ${k} is ${figures[k] === undefined ? 'missing' : kb(figures[k]) + ' KB'}, ceiling ${max} KB`)
+  for (const [k, max] of over) console.error(`over budget: ${k} is ${figures[k] === undefined ? 'missing' : `${kb(figures[k])} KB (${figures[k]} bytes)`}, ceiling ${max} KB (${Math.floor(max * 1024)} bytes)`)
+  // Within 100 bytes of a ceiling, in bytes: a tenth of a kilobyte rounds
+  // away whether the next change fits.
+  for (const [k, max] of Object.entries(ceilings)) {
+    const left = max * 1024 - (figures[k] ?? 0)
+    if (left >= 0 && left < 100) console.log(`near budget: ${k} is ${figures[k]} bytes, ${Math.floor(left)} under its ceiling`)
+  }
   if (over.length) process.exit(1)
   console.log('every size is under its ceiling (web/size-budget.json)')
 }

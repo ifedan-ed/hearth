@@ -90,6 +90,11 @@ export async function joinCall(room: number, call: Call, video: boolean) {
   await live.enter({ room, video, call }, ctl)
 }
 
+// resume comes back into the chat's call this tab was in when its page
+// went (a reload: call/resume.ts); live.ts decides. The shell calls it as
+// the page starts, only when the tab remembers a call.
+export const resume = async () => (await loadLive()).resumeChat(ctl, async () => (await ready(), mount()))
+
 // decline says no to a ringing call; the person's other tabs stop too.
 export function decline(r: Ringing) {
   stopRinging(r.call.id)

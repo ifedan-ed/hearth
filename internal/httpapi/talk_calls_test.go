@@ -34,12 +34,21 @@ const (
 
 // liveKitStandIn answers LiveKit's RoomService as Hearth uses it: it
 // records the participants taken out and the rooms closed, and lists the
-// participants a test put in a room (a room not in rooms is not there).
+// participants a test put in a room (a room not in rooms is not there),
+// and the data messages sent to rooms ("room/topic").
 type liveKitStandIn struct {
 	mu      sync.Mutex
 	removed []string
 	deleted []string
+	sent    []string
 	rooms   map[string][]string
+}
+
+// told gives the data messages Hearth sent so far.
+func (lk *liveKitStandIn) told() string {
+	lk.mu.Lock()
+	defer lk.mu.Unlock()
+	return fmt.Sprint(lk.sent)
 }
 
 // inRoom says who LiveKit has in a call's room (nil: no room).
@@ -71,7 +80,10 @@ func callsEnv(t *testing.T) (*env, *liveKitStandIn) {
 		var c jwt.MapClaims
 		_, err := jwt.ParseWithClaims(r.Header.Get("Authorization")[len("Bearer "):], &c, func(*jwt.Token) (any, error) { return []byte(lkSecret), nil })
 		video, _ := c["video"].(map[string]any)
-		var in struct{ Room, Identity string }
+		var in struct {
+			Room, Identity, Topic, Kind string
+			Data, Nonce                 []byte
+		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		if err != nil || video["roomAdmin"] != true || video["room"] != in.Room {
 			http.Error(w, "refused", 401)
@@ -90,6 +102,13 @@ func callsEnv(t *testing.T) (*env, *liveKitStandIn) {
 			}
 			lk.deleted = append(lk.deleted, in.Room)
 			delete(lk.rooms, in.Room)
+			_, _ = io.WriteString(w, "{}")
+		case "/twirp/livekit.RoomService/SendData":
+			if in.Kind != "RELIABLE" || len(in.Data) == 0 || len(in.Nonce) != 16 {
+				http.Error(w, "bad data", 400)
+				return
+			}
+			lk.sent = append(lk.sent, in.Room+"/"+in.Topic)
 			_, _ = io.WriteString(w, "{}")
 		case "/twirp/livekit.RoomService/ListParticipants":
 			ids, ok := lk.rooms[in.Room]

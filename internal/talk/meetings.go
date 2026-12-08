@@ -25,9 +25,13 @@ import (
 //
 // Whoever has the link comes in: a Hearth person signed in as themselves,
 // anyone else as a guest under a name they type (a talk_guests row of the
-// meeting's room, its link the meeting's token). There is no lobby: the
-// link works from the moment it is made until the meeting ends, so the
-// organiser, or anyone, may open it early.
+// meeting's room, its link the meeting's token). The link works from the
+// moment it is made until the meeting ends. The organiser and the Hearth
+// people the event invites come straight in; anyone else waits in the
+// lobby until one of them lets them in, unless the organiser chose "Let
+// people in directly" (lobby.go). The meeting's chat is the call's own,
+// over LiveKit's data channel between the browsers in it: the server
+// never sees it and nothing of it outlives the call (call/chat.ts).
 //
 // The meeting ends MeetingGrace after the event ends, or at a time its
 // organiser chose, or when the event is cancelled or deleted (the
@@ -115,6 +119,15 @@ type MeetingView struct {
 	// Calls: this server has calls. Call: the call going on, if any.
 	Calls bool  `json:"calls"`
 	Call  *Call `json:"call,omitempty"`
+	// Door: "Let people in directly" is on (nobody waits).
+	Door bool `json:"door"`
+	// Lobby: where the one asking stands (lobby.go: "" straight in,
+	// "ask", "waiting", "admitted", "refused").
+	Lobby string `json:"lobby,omitempty"`
+	// Admits: the one asking may let others in (the organiser and the
+	// event's Hearth people); Waiting is then who waits.
+	Admits  bool     `json:"admits"`
+	Waiting []Waiter `json:"waiting,omitempty"`
 }
 
 // MeetingLink is a meeting's link.
@@ -165,12 +178,16 @@ func (s *Service) CreateMeeting(ctx context.Context, owner int64, title string, 
 	return Meeting{Token: token, Link: s.MeetingLink(token)}, nil
 }
 
-// ScheduleMeeting follows its event: new times or title. Only the
-// organiser's own meeting that has not ended moves; anything else is no
-// error (an attendee's copy of the event names the same token).
-func (s *Service) ScheduleMeeting(ctx context.Context, owner int64, token, title string, start time.Time, end *time.Time) error {
+// ScheduleMeeting follows its event: new times or title, and the Hearth
+// people it invites (who come in without waiting). Only the organiser's
+// own meeting that has not ended moves; anything else is no error (an
+// attendee's copy of the event names the same token).
+func (s *Service) ScheduleMeeting(ctx context.Context, owner int64, token, title string, start time.Time, end *time.Time, invitees []int64) error {
+	if invitees == nil {
+		invitees = []int64{}
+	}
 	_, err := store.New(s.d.Pool).TalkScheduleMeeting(ctx, store.TalkScheduleMeetingParams{Title: cutTitle(title, maxMeetingTitle),
-		StartsAt: start, EndsAt: end, Grace: MeetingGrace.Seconds(), Token: token, OwnerID: owner})
+		StartsAt: start, EndsAt: end, Invitees: invitees, Grace: MeetingGrace.Seconds(), Token: token, OwnerID: owner})
 	if db.NotFound(err) {
 		return nil
 	}
@@ -297,7 +314,7 @@ func (s *Service) MeetingFor(ctx context.Context, token string, v Visitor) (Meet
 		return MeetingView{}, err
 	}
 	out := MeetingView{Title: m.Title, Organiser: displayName(m.OwnerDisplay, m.OwnerUsername), StartsAt: m.StartsAt, EndsAt: m.EndsAt,
-		Until: m.ExpiresAt, UntilSet: m.UntilAt != nil, Organising: v.User != 0 && v.User == m.OwnerID, Me: v.Name, Calls: s.CallsOn()}
+		Until: m.ExpiresAt, UntilSet: m.UntilAt != nil, Organising: v.User != 0 && v.User == m.OwnerID, Me: v.Name, Calls: s.CallsOn(), Door: m.OpenDoor}
 	if errors.Is(err, ErrMeetingEnded) {
 		out.Ended = true
 		return out, nil
@@ -310,6 +327,17 @@ func (s *Service) MeetingFor(ctx context.Context, token string, v Visitor) (Meet
 		out.Call = &call
 	} else if !db.NotFound(err) {
 		return MeetingView{}, err
+	}
+	if v.identity() != 0 {
+		if out.Lobby, err = lobbyOf(ctx, q, m, v); err != nil {
+			return MeetingView{}, err
+		}
+	}
+	if invited(m, v) {
+		out.Admits = true
+		if out.Waiting, err = waiting(ctx, q, *m.RoomID); err != nil {
+			return MeetingView{}, err
+		}
 	}
 	return out, nil
 }
@@ -364,7 +392,9 @@ func (s *Service) MeetingGuest(ctx context.Context, token, secret string) (Visit
 // MeetingCall puts a visitor into the meeting's call: the one going on,
 // or a new one the server starts with a notice of its own (sender 0, no
 // key: meetings' calls have no frame encryption, above). Two starting at
-// once: one call, as StartCall.
+// once: one call, as StartCall. A visitor who must wait knocks instead
+// (lobby.go): ErrLobby until someone lets them in, and their page asks
+// again every few seconds, which is how they join the moment they are.
 func (s *Service) MeetingCall(ctx context.Context, token string, v Visitor, video bool) (Joining, error) {
 	if s.d.LiveKit == nil {
 		return Joining{}, ErrCallsOff
@@ -375,6 +405,9 @@ func (s *Service) MeetingCall(ctx context.Context, token string, v Visitor, vide
 	q := store.New(s.d.Pool)
 	m, err := s.openMeeting(ctx, q, token)
 	if err != nil {
+		return Joining{}, err
+	}
+	if err := s.knock(ctx, q, m, v); err != nil {
 		return Joining{}, err
 	}
 	room := *m.RoomID

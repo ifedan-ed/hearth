@@ -21,3 +21,27 @@
 .meet-organiser { padding-top: 16px; border-top: 1px solid var(--border); }
 .meet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .meet-actions .btn { flex: 1 1 auto; justify-content: center; }
+/* Waiting in the lobby: a turning ring and the words, in the card. */
+.meet-waiting { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 500; }
+.meet-spinner { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 2px solid var(--border-dark); border-top-color: var(--accent); animation: spin .8s linear infinite; } /* raw: a spinner's turn, a loop's period */
+/* Who waits to come in, for those who let people in: in the card before
+   the call, and floating over the call's top while in it. */
+.meet-lobby { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 12px; text-align: left; }
+.meet-lobby h2 { margin: 0; font-size: var(--font-size-400); }
+.meet-lobby ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.meet-lobby li { display: flex; align-items: center; gap: 8px; }
+.meet-lobby-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.meet-lobby-float {
+  position: fixed; z-index: 66; top: calc(64px + var(--safe-top)); left: 50%; transform: translateX(-50%);
+  width: min(420px, calc(100% - 32px)); padding: 4px 16px 16px; color: var(--text);
+  background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-28);
+}
+/* The organiser's "Let people in directly": its words, the switch at the end. */
+.meet-door { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* The meeting's Chat among the call's controls, with its count. */
+.call-ctl-badged { position: relative; display: inline-flex; }
+.call-badge {
+  position: absolute; top: -2px; right: -2px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-pill);
+  display: grid; place-items: center; background: var(--danger-fill); color: var(--on-colour); font-size: var(--font-size-200); font-weight: 600;
+  pointer-events: none;
+}

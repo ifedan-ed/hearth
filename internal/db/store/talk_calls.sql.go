@@ -310,6 +310,49 @@ func (q *Queries) TalkCallsToCheck(ctx context.Context) ([]TalkCall, error) {
 	return items, nil
 }
 
+const talkCallsUnanswered = `-- name: TalkCallsUnanswered :many
+UPDATE talk_calls c SET ended_at = now(), people = '{}'
+FROM talk_rooms r
+WHERE r.id = c.room_id AND r.kind = 'direct' AND c.ended_at IS NULL AND c.answered_at IS NULL
+    AND c.started_at < now() - make_interval(secs => $1::float8)
+RETURNING c.id, c.room_id, c.start_seq, c.key_seq, c.started_by, c.video, c.started_at, c.answered_at, c.ended_at, c.people, c.joined
+`
+
+// Direct calls nobody answered within the ring's time (talk.RingTimeout):
+// over, whatever the caller's device did. Ended here, so they ring on
+// nowhere.
+func (q *Queries) TalkCallsUnanswered(ctx context.Context, ring float64) ([]TalkCall, error) {
+	rows, err := q.db.Query(ctx, talkCallsUnanswered, ring)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkCall{}
+	for rows.Next() {
+		var i TalkCall
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.StartSeq,
+			&i.KeySeq,
+			&i.StartedBy,
+			&i.Video,
+			&i.StartedAt,
+			&i.AnsweredAt,
+			&i.EndedAt,
+			&i.People,
+			&i.Joined,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const talkEndStaleCall = `-- name: TalkEndStaleCall :exec
 UPDATE talk_calls SET ended_at = now()
 WHERE room_id = $1 AND ended_at IS NULL AND people = '{}' AND started_at < now() - interval '1 minute'

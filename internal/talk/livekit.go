@@ -3,6 +3,7 @@ package talk
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -138,6 +139,18 @@ func (l *LiveKit) removeParticipant(ctx context.Context, call, user int64) error
 // one whose event stream is down. Not there is no error.
 func (l *LiveKit) deleteRoom(ctx context.Context, call int64) error {
 	_, err := l.twirp(ctx, "DeleteRoom", call, map[string]string{"room": roomName(call)})
+	return err
+}
+
+// sendData sends a small message to everyone in a call's room over
+// LiveKit's reliable data channel, under a topic the pages listen for (a
+// meeting's lobby changed: "hearth.lobby"). A room not there is no
+// error: nobody is in it to tell.
+func (l *LiveKit) sendData(ctx context.Context, call int64, topic string, data []byte) error {
+	// The nonce lets LiveKit drop a repeat of the same request.
+	nonce := make([]byte, 16)
+	_, _ = rand.Read(nonce)
+	_, err := l.twirp(ctx, "SendData", call, map[string]any{"room": roomName(call), "data": data, "kind": "RELIABLE", "topic": topic, "nonce": nonce})
 	return err
 }
 

@@ -14035,6 +14035,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/meet/{token}/door": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** The organiser's "Let people in directly": on, nobody waits in the lobby and those waiting come in */
+        put: operations["talk-meeting-door"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/meet/{token}/end": {
         parameters: {
             query?: never;
@@ -14063,6 +14080,23 @@ export interface paths {
         put?: never;
         /** Come into a meeting by its link as a guest, under a name: gives the guest's token */
         post: operations["talk-meeting-guest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/talk/meet/{token}/lobby": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Let people waiting in the meeting's lobby in, or turn them away (the organiser and the event's Hearth people) */
+        post: operations["talk-meeting-lobby"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14387,7 +14421,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Hang up: out of the call at once (in a direct chat, the call is over) */
+        /** Hang up: out of the call at once (in a direct chat, the call is over unless the page only went away) */
         post: operations["talk-call-leave"];
         delete?: never;
         options?: never;
@@ -20055,8 +20089,18 @@ export interface components {
         MeetCallInputBody: {
             video: boolean;
         };
+        MeetDoorInputBody: {
+            /** @description Let people in directly: nobody waits in the lobby */
+            open: boolean;
+        };
         MeetGuestInputBody: {
             name: string;
+        };
+        MeetLobbyInputBody: {
+            /** @description true lets them in, false turns them away */
+            admit: boolean;
+            /** @description Who to let in or turn away, as the call knows them; absent: everyone waiting */
+            who?: number[];
         };
         MeetUntilInputBody: {
             /**
@@ -24862,11 +24906,14 @@ export interface components {
             token: string;
         };
         TalkMeetingView: {
+            admits: boolean;
             call?: components["schemas"]["TalkCall"];
             calls: boolean;
+            door: boolean;
             ended: boolean;
             /** Format: date-time */
             endsAt?: string;
+            lobby?: string;
             me: string;
             organiser: string;
             organising: boolean;
@@ -24876,6 +24923,7 @@ export interface components {
             /** Format: date-time */
             until?: string;
             untilSet: boolean;
+            waiting?: components["schemas"]["TalkWaiter"][];
         };
         TalkMember: {
             displayName: string;
@@ -25201,6 +25249,13 @@ export interface components {
             /** Format: int64 */
             user: number;
             wrap: string;
+        };
+        TalkWaiter: {
+            name: string;
+            /** Format: date-time */
+            since: string;
+            /** Format: int64 */
+            who: number;
         };
         TalkXkcdOutputBody: {
             comics: components["schemas"]["TalkComic"][];
@@ -58252,6 +58307,41 @@ export interface operations {
             };
         };
     };
+    "talk-meeting-door": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetDoorInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkMeetingView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "talk-meeting-end": {
         parameters: {
             query?: never;
@@ -58303,6 +58393,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TalkMeetingGuestSession"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-meeting-lobby": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetLobbyInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkMeetingView"];
                 };
             };
             /** @description Error */
@@ -58996,7 +59121,10 @@ export interface operations {
     };
     "talk-call-leave": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The page went away (a reload, a closed tab): out of the call, but in a direct chat the other may wait for them to come back */
+                page?: boolean;
+            };
             header?: never;
             path: {
                 room: number;

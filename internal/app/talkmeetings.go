@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"hearth/internal/pim"
@@ -21,7 +22,9 @@ import (
 // ends nothing.
 //
 //   - moved, or its title changed: the meeting takes the event's first
-//     start and last end (its link stops an hour after);
+//     start and last end (its link stops an hour after), and the Hearth
+//     people among its attendees, who come in without waiting in the
+//     meeting's lobby;
 //   - cancelled as a whole, deleted, or its meeting taken out (the switch
 //     turned off): the meeting ends at once;
 //   - moved to another calendar: the deletion half is skipped, and the
@@ -31,8 +34,13 @@ import (
 // an event without a meeting costs one substring test.
 type talkMeetings struct {
 	t   *talk.Service
+	pim *pim.Service
 	log *slog.Logger
 }
+
+// maxInvitees bounds the attendees looked up for one event: past it the
+// rest wait in the lobby like anyone with the link.
+const maxInvitees = 200
 
 // Changed implements pim.Hook.
 func (m talkMeetings) Changed(ctx context.Context, c pim.Change) {
@@ -66,7 +74,7 @@ func (m talkMeetings) Changed(ctx context.Context, c pim.Change) {
 			m.report(ctx, m.t.EndMeetingOf(ctx, owner, now))
 		case now != "" && !cancelled:
 			if start, end, ok := meetingTimes(c); ok {
-				m.report(ctx, m.t.ScheduleMeeting(ctx, owner, now, c.New.Title, start, end))
+				m.report(ctx, m.t.ScheduleMeeting(ctx, owner, now, c.New.Title, start, end, m.invitees(ctx, c)))
 			}
 		}
 	}
@@ -88,6 +96,31 @@ func meetingTimes(c pim.Change) (time.Time, *time.Time, bool) {
 		return occ.Start, &end, true
 	}
 	return occ.Start, c.New.End, true
+}
+
+// invitees are the accounts here among the event's attendees (by their
+// address, as scheduling delivers invitations), read once per change. An
+// address that is nobody here, or more than one account, invites nobody.
+func (m talkMeetings) invitees(ctx context.Context, c pim.Change) []int64 {
+	e, err := pim.ReadEvent(*c.New, c.Collection, "")
+	if err != nil {
+		return nil
+	}
+	var out []int64
+	for i, a := range e.Attendees {
+		if i == maxInvitees {
+			break
+		}
+		u, ok, err := m.pim.LocalUser(ctx, a.Email)
+		if err != nil {
+			m.report(ctx, err)
+			return out
+		}
+		if ok && !slices.Contains(out, u.ID) {
+			out = append(out, u.ID)
+		}
+	}
+	return out
 }
 
 // report logs a failure; someone else's meeting is no failure.

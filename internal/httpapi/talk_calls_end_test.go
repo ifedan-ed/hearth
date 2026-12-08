@@ -168,9 +168,11 @@ func TestTalkCallEndings(t *testing.T) {
 		// A call whose last webhook was lost: Hearth thinks one is in it.
 		lost := startCall(t, e, "direct", "g")
 		lost.joined(t, e, lost.a.p.User)
-		// A call going on, whose people are put right from LiveKit's.
+		// A call going on (answered), whose people are put right from
+		// LiveKit's.
 		going := startCall(t, e, "direct", "h")
-		going.joined(t, e, going.a.p.User)
+		going.joined(t, e, going.a.p.User, going.b.p.User)
+		hookAs(t, e.client(), lkSecret, "participant_left", going.call, going.b.p.User)
 		lk.inRoom(going.call, going.a.p.User, going.b.p.User)
 		// A call just started is left alone: LiveKit may not have it yet.
 		fresh := startCall(t, e, "direct", "i")
@@ -189,5 +191,49 @@ func TestTalkCallEndings(t *testing.T) {
 			t.Fatalf("the call going on: %v", live)
 		}
 		must(t, fresh.b.do("POST", fmt.Sprintf("/api/v1/talk/rooms/%d/calls/%d/join", fresh.room, fresh.call), nil), 200)
+	})
+
+	t.Run("a direct call nobody answers stops ringing on the server", func(t *testing.T) {
+		// The caller sits in LiveKit's room, but their page sleeps and
+		// never hangs up: the sweep ends it past talk.RingTimeout.
+		s := startCall(t, e, "direct", "j")
+		lines, stop := openStream(t, s.b.client)
+		defer stop()
+		s.joined(t, e, s.a.p.User)
+		lk.inRoom(s.call, s.a.p.User)
+		if _, err := e.app.Pool.Exec(t.Context(), `UPDATE talk_calls SET started_at = now() - interval '61 seconds' WHERE id = $1`, s.call); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := e.app.Talk.SweepCalls(t.Context()); err != nil || n != 1 {
+			t.Fatalf("swept %d, %v", n, err)
+		}
+		waitFor(t, lines, `"endedAt"`)
+		s.over(t, lk, false, true)
+		// A group call ringing that long goes on: anyone may still join.
+		g := startCall(t, e, "group", "k")
+		g.joined(t, e, g.a.p.User)
+		lk.inRoom(g.call, g.a.p.User)
+		if _, err := e.app.Pool.Exec(t.Context(), `UPDATE talk_calls SET started_at = now() - interval '5 minutes' WHERE id = $1`, g.call); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := e.app.Talk.SweepCalls(t.Context()); err != nil || n != 0 {
+			t.Fatalf("swept a group call: %d, %v", n, err)
+		}
+	})
+
+	t.Run("a page going away in a direct call leaves it to the other", func(t *testing.T) {
+		// A reload or a closed tab is not a hang-up: Alice stays in the
+		// call, and Bob's page, back in a moment, joins it again.
+		s := startCall(t, e, "direct", "l")
+		s.joined(t, e, s.a.p.User, s.b.p.User)
+		c := must(t, s.b.do("POST", fmt.Sprintf("/api/v1/talk/rooms/%d/calls/%d/leave?page=true", s.room, s.call), nil), 200).body
+		if c["endedAt"] != nil || fmt.Sprint(c["people"]) != fmt.Sprintf("[%d]", s.a.p.User) {
+			t.Fatalf("after bob's page went: %v", c)
+		}
+		must(t, s.b.do("POST", fmt.Sprintf("/api/v1/talk/rooms/%d/calls/%d/join", s.room, s.call), nil), 200)
+		// Hanging up is still the end for both.
+		if c := s.leave(t, s.a); c["endedAt"] == nil {
+			t.Fatalf("alice hung up: %v", c)
+		}
 	})
 }

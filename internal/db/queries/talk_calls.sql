@@ -85,3 +85,13 @@ SELECT * FROM talk_calls WHERE ended_at IS NULL AND started_at < now() - interva
 UPDATE talk_calls SET people = @people::bigint[]
 WHERE id = @id AND ended_at IS NULL
 RETURNING *;
+
+-- Direct calls nobody answered within the ring's time (talk.RingTimeout):
+-- over, whatever the caller's device did. Ended here, so they ring on
+-- nowhere.
+-- name: TalkCallsUnanswered :many
+UPDATE talk_calls c SET ended_at = now(), people = '{}'
+FROM talk_rooms r
+WHERE r.id = c.room_id AND r.kind = 'direct' AND c.ended_at IS NULL AND c.answered_at IS NULL
+    AND c.started_at < now() - make_interval(secs => @ring::float8)
+RETURNING c.*;

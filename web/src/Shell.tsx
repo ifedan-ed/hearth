@@ -61,6 +61,9 @@ export function Shell({ boot, setBoot }: ShellProps) {
     // parallel with its code (shell/modules.ts, lazyScreen); fetching them
     // ahead here only added a request to every dashboard.
     const stopMail = startMailNotifications(setMailUnread)
+    // A reload during a Talk call comes back into it (talk/call/resume.ts):
+    // only a tab that remembers one loads the call's small chunk.
+    if (sessionStorage.getItem('hearth.call')) void import('./screens/talk/call').then((m) => m.resume())
     const offs = [
       on('hello', (d) => setUnread(d.unread ?? 0)),
       on('notification', () => setUnread((n) => n + 1)),

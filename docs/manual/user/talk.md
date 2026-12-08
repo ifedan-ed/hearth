@@ -214,6 +214,27 @@ The sound and pictures of a call are encrypted end to end. If someone is
 taken out of the chat during a call, they leave the call too, and the
 others carry on under a new key.
 
+### When the connection drops
+
+If your connection breaks during a call, the call shows Reconnecting and
+comes back by itself when the network does, also when you move from
+Wi-Fi to mobile data. Your microphone, camera and shared screen stay as
+they were. If it cannot come back within a minute and a half, the call
+says Connection lost.
+
+If you reload the page during a call, it joins the same call again. If
+the browser then asks, select Turn on sound to hear the others. In a
+call of two, the other person sees Waiting for you to come back for up
+to 15 seconds before their call ends.
+
+Your connection is weak shows when your network is too slow for a good
+call; a person whose connection is weak has a small signal mark on
+their picture. When there is little bandwidth, their voice is kept and
+their video may pause.
+
+If you unplug the headset you are using, the call switches to your
+device's default microphone.
+
 ## Joining a meeting
 
 A meeting is a call that belongs to a calendar event or a booking (see
@@ -227,11 +248,36 @@ invitation, the email, the event in Calendar or the booking's page.
 3. Select Join with video, or Join with audio only.
 
 People signed in to Hearth join under their own name. You can join
-before the meeting starts; there is no waiting room. During the meeting
-you have the same controls as in any call.
+before the meeting starts. During the meeting you have the same controls
+as in any call, and Chat.
+
+### The lobby
+
+The organiser and the people invited to the event who have a Hearth
+account come straight in. Anyone else waits in the lobby after selecting
+Join, until someone lets them in; their page joins the call by itself
+then. Select Cancel to stop waiting.
+
+The organiser and the invited Hearth people see who is waiting, on the
+meeting's page and at the top of the call:
+
+- Admit lets one person in, Admit all lets everyone waiting in.
+- Deny turns someone away. They cannot ask again from that page.
+
+### Chat in a meeting
+
+Select Chat in the call's controls to write to everyone in the call. A
+number on Chat shows messages you have not read. Someone who joins late
+sees what was said before they came. The chat goes from one browser to
+the others through the call and is not saved: when the call ends, it is
+gone.
+
+### Organising a meeting
 
 If you organised the meeting, its page also shows:
 
+- Let people in directly: turn it on and nobody waits in the lobby;
+  those waiting come in at once.
 - Link works until, the time the link stops working. Change it and
   select Save, or select An hour after the end to go back to the
   default.

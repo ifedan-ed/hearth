@@ -56,6 +56,21 @@ type meetLeaveInput struct {
 	TalkGuestAuth
 }
 
+type meetDoorInput struct {
+	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
+	Body  struct {
+		Open bool `json:"open" doc:"Let people in directly: nobody waits in the lobby"`
+	}
+}
+
+type meetLobbyInput struct {
+	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
+	Body  struct {
+		Who   []int64 `json:"who,omitempty" maxItems:"100" doc:"Who to let in or turn away, as the call knows them; absent: everyone waiting"`
+		Admit bool    `json:"admit" doc:"true lets them in, false turns them away"`
+	}
+}
+
 type meetUntilInput struct {
 	Token string `path:"token" pattern:"^[A-Za-z0-9_-]{22}$"`
 	Body  struct {
@@ -154,6 +169,35 @@ func (s *Server) registerTalkMeetings(need func() error) {
 			}
 			v, _ := s.meetVisitor(ctx, in.Token, "")
 			m, err := s.talk.MeetingFor(ctx, in.Token, v)
+			return &meetViewOutput{Body: m}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-meeting-door", Method: http.MethodPut, Path: "/talk/meet/{token}/door", Tags: tags,
+		Summary: "The organiser's \"Let people in directly\": on, nobody waits in the lobby and those waiting come in"}, Member,
+		func(ctx context.Context, in *meetDoorInput) (*meetViewOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			if err := s.talk.SetMeetingDoor(ctx, principal(ctx).User.ID, in.Token, in.Body.Open); err != nil {
+				return nil, err
+			}
+			v, _ := s.meetVisitor(ctx, in.Token, "")
+			m, err := s.talk.MeetingFor(ctx, in.Token, v)
+			return &meetViewOutput{Body: m}, err
+		})
+
+	register(s, huma.Operation{OperationID: "talk-meeting-lobby", Method: http.MethodPost, Path: "/talk/meet/{token}/lobby", Tags: tags,
+		Summary: "Let people waiting in the meeting's lobby in, or turn them away (the organiser and the event's Hearth people)"}, Member,
+		func(ctx context.Context, in *meetLobbyInput) (*meetViewOutput, error) {
+			if err := need(); err != nil {
+				return nil, err
+			}
+			v := talk.Visitor{User: principal(ctx).User.ID}
+			if err := s.talk.DecideLobby(ctx, in.Token, v, in.Body.Who, in.Body.Admit); err != nil {
+				return nil, err
+			}
+			mv, _ := s.meetVisitor(ctx, in.Token, "")
+			m, err := s.talk.MeetingFor(ctx, in.Token, mv)
 			return &meetViewOutput{Body: m}, err
 		})
 

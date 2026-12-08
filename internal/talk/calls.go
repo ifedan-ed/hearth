@@ -36,6 +36,12 @@ var (
 // CallSweepKind is the job that ends calls LiveKit has nobody in.
 const CallSweepKind = "talk.calls_sweep"
 
+// RingTimeout ends a direct call nobody answered, on the server (the
+// sweep), whatever became of the caller's device: devices stop ringing
+// after 45 s by themselves (call/index.ts RING_FOR), and this is the
+// bound when the caller's page sleeps or dies while it rings.
+const RingTimeout = time.Minute
+
 // noticeKind is a notice's kind in a message's header (docs/talk-format.md).
 const noticeKind = 5
 
@@ -218,22 +224,29 @@ func (s *Service) liveCalls(ctx context.Context, q *store.Queries, uid int64) (m
 
 // How a call ends (docs/plans/talk.md, section 6, "Ending"): it is over
 // the moment nobody is left in it, never a LiveKit timeout later.
-//   - Hang up (LeaveCall, the client's Hang up and its page going away):
-//     out of the call at once; in a direct chat that ends it for both,
-//     as a phone call; elsewhere it ends with the last one out.
+//   - Hang up (LeaveCall, the client's Hang up): out of the call at once;
+//     in a direct chat that ends it for both, as a phone call; elsewhere
+//     it ends with the last one out.
+//   - The page going away (a reload, a closed tab: LeaveCall with hungUp
+//     false): out of the call, but a direct call goes on for the other,
+//     whose device waits a little for them to come back (a reload rejoins
+//     by itself) before hanging up.
 //   - LiveKit noticing someone gone (closed tab, lost network: the
 //     participant_left webhook): out of the call; over if nobody is left.
 //   - Declined in a direct chat before anyone answered: over.
 //   - LiveKit closing the room (room_finished): over.
 //   - The sweep each minute (SweepCalls): a call LiveKit has nobody in
 //     (a webhook lost, a caller whose page died before connecting) is
-//     over; one whose people differ is corrected.
+//     over; one whose people differ is corrected; a direct call nobody
+//     answered within RingTimeout is over (no answer), whatever the
+//     caller's device did, so nothing rings on for ever.
 // Each end tells every member's tabs and phones, and closes the LiveKit
 // room so a device still in it is disconnected too.
 
-// LeaveCall is the person hanging up. It gives the call as it is now, so
-// the device that hung up shows the call's line at once.
-func (s *Service) LeaveCall(ctx context.Context, p Person, room, call int64) (Call, error) {
+// LeaveCall is the person hanging up (hungUp), or their page going away.
+// It gives the call as it is now, so the device that hung up shows the
+// call's line at once.
+func (s *Service) LeaveCall(ctx context.Context, p Person, room, call int64, hungUp bool) (Call, error) {
 	if s.d.LiveKit == nil {
 		return Call{}, ErrCallsOff
 	}
@@ -245,7 +258,7 @@ func (s *Service) LeaveCall(ctx context.Context, p Person, room, call int64) (Ca
 	if row.EndedAt != nil {
 		return callOf(row), nil
 	}
-	left, err := q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: p.ID, HungUp: true})
+	left, err := q.TalkCallLeft(ctx, store.TalkCallLeftParams{ID: call, UserID: p.ID, HungUp: hungUp})
 	if db.NotFound(err) {
 		// Ended meanwhile (the other hung up at the same moment).
 		left, err = q.TalkCallByID(ctx, store.TalkCallByIDParams{ID: call, RoomID: room})
@@ -288,7 +301,19 @@ func (s *Service) SweepCalls(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	n := 0
+	// Direct calls nobody answered in time: over, before asking LiveKit.
+	unanswered, err := q.TalkCallsUnanswered(ctx, RingTimeout.Seconds())
+	if err != nil {
+		return 0, err
+	}
+	for _, r := range unanswered {
+		n++
+		s.ended(ctx, callOf(r))
+	}
 	for _, r := range rows {
+		if slices.ContainsFunc(unanswered, func(u store.TalkCall) bool { return u.ID == r.ID }) {
+			continue
+		}
 		in, err := s.d.LiveKit.participants(ctx, r.ID)
 		if err != nil {
 			return n, err

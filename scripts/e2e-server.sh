@@ -72,6 +72,9 @@ rtc:
   node_ip: 127.0.0.1
   use_external_ip: false
   enable_loopback_candidate: true
+  congestion_control:
+    enabled: true
+    allow_pause: true
 keys:
   e2e-calls: $E2E_CALLS_SECRET
 webhook:

@@ -4,9 +4,12 @@
 // and saves; the event then carries the link and a Join button; the link
 // opened in a second browser with nobody signed in asks for a name and
 // joins as a guest; the organiser opens it too and joins as themselves.
-// With E2E_CALLS=1 (a real LiveKit, scripts/e2e-server.sh) both are then
-// in the call's screen. The meeting is in neither person's Talk list.
-// Screenshots m0-m5.
+// With E2E_CALLS=1 (a real LiveKit, scripts/e2e-server.sh): the guest
+// waits in the lobby until the organiser lets them in, both are in the
+// call's screen, they write to each other in the meeting's chat (the
+// unread count, the panel), and with "Let people in directly" on a late
+// guest comes straight in and finds what was said so far. The meeting is
+// in neither person's Talk list. Screenshots m0-m9.
 import { expect, test, type Page } from '@playwright/test'
 import { api, isPhone, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 
@@ -86,15 +89,67 @@ test('a Talk meeting in an event, joined by a guest and the organiser', async ({
   await shot(page, info, 'm3-organiser-page')
 
   if (calls) {
+    // The guest waits in the lobby; the organiser sees them there and
+    // lets them in, and the guest's page joins by itself.
     await guest.getByRole('button', { name: 'Join with video' }).click()
+    await expect(guest.getByRole('status').filter({ hasText: 'Waiting for someone to let you in' })).toBeVisible()
+    await shot(guest, info, 'm4-guest-waiting')
+    const lobby = page.getByRole('region', { name: 'Waiting to join' })
+    await expect(lobby.getByText('Gail Guest')).toBeVisible({ timeout: 15_000 })
+    await shot(page, info, 'm5-organiser-lobby')
+    await lobby.getByRole('button', { name: 'Let Gail Guest in' }).click()
     await inCall(guest, title)
     await page.getByRole('button', { name: 'Join with video' }).click()
     await inCall(page, title)
     // Each sees the other in the call.
-    await expect(page.getByRole('dialog', { name: `Call: ${title}` }).getByText('Gail Guest')).toBeVisible({ timeout: 20_000 })
-    await expect(guest.getByRole('dialog', { name: `Call: ${title}` }).getByText('Ada Organiser')).toBeVisible({ timeout: 20_000 })
-    await shot(page, info, 'm4-organiser-in-call')
-    await shot(guest, info, 'm5-guest-in-call')
+    const adaCall = page.getByRole('dialog', { name: `Call: ${title}` })
+    const gailCall = guest.getByRole('dialog', { name: `Call: ${title}` })
+    await expect(adaCall.getByText('Gail Guest')).toBeVisible({ timeout: 20_000 })
+    await expect(gailCall.getByText('Ada Organiser')).toBeVisible({ timeout: 20_000 })
+    await shot(page, info, 'm6-organiser-in-call')
+
+    // The meeting's chat: the guest writes, the organiser sees a count on
+    // Chat, opens it and answers.
+    await gailCall.getByRole('button', { name: 'Chat', exact: true }).click()
+    const gailChat = guest.getByRole('complementary', { name: 'Meeting chat' })
+    await gailChat.getByLabel('Message').fill('Hello from Gail')
+    await gailChat.getByLabel('Message').press('Enter')
+    await expect(gailChat.getByText('Hello from Gail')).toBeVisible()
+    await expect(adaCall.getByRole('button', { name: 'Chat, 1 new' })).toBeVisible({ timeout: 10_000 })
+    await adaCall.getByRole('button', { name: 'Chat, 1 new' }).click()
+    const adaChat = page.getByRole('complementary', { name: 'Meeting chat' })
+    await expect(adaChat.getByText('Hello from Gail')).toBeVisible()
+    await adaChat.getByLabel('Message').fill('Welcome, Gail')
+    await adaChat.getByRole('button', { name: 'Send' }).click()
+    await expect(gailChat.getByText('Welcome, Gail')).toBeVisible({ timeout: 10_000 })
+    await shot(guest, info, 'm7-guest-chat')
+    await adaChat.getByRole('button', { name: 'Close the chat' }).click()
+
+    // "Let people in directly": a late guest comes straight in and finds
+    // what was said so far in the chat. The organiser leaves the call for
+    // the meeting's page (a reload would bring them back into the call).
+    await adaCall.getByRole('button', { name: 'Leave' }).click()
+    await expect(adaCall).toBeHidden()
+    await page.getByRole('switch', { name: 'Let people in directly' }).click()
+    await expect(page.getByRole('switch', { name: 'Let people in directly' })).toHaveAttribute('aria-checked', 'true')
+    await shot(page, info, 'm8-door-open')
+    const lateCtx = await browser.newContext({ ...opts, baseURL, timezoneId: 'Europe/Berlin', locale: 'en-GB' })
+    if (browser.browserType().name() === 'chromium') await lateCtx.grantPermissions(['camera', 'microphone'])
+    const late = await lateCtx.newPage()
+    await late.goto(`/meet/${ev.talkMeeting}`)
+    await late.getByLabel('Your name').fill('Hal Late')
+    await late.getByRole('button', { name: 'Continue' }).click()
+    await late.getByRole('button', { name: 'Join with audio only' }).click()
+    await inCall(late, title)
+    const halCall = late.getByRole('dialog', { name: `Call: ${title}` })
+    await halCall.getByRole('button', { name: /^Chat/ }).click()
+    const halChat = late.getByRole('complementary', { name: 'Meeting chat' })
+    await expect(halChat.getByText('Hello from Gail')).toBeVisible({ timeout: 15_000 })
+    await expect(halChat.getByText('Welcome, Gail')).toBeVisible()
+    await shot(late, info, 'm9-late-chat-history')
+    await lateCtx.close()
+    // On a phone the chat covers the call: closed first.
+    await gailChat.getByRole('button', { name: 'Close the chat' }).click()
     await guest.getByRole('button', { name: 'Leave' }).click()
     await expect(guest.getByRole('dialog', { name: `Call: ${title}` })).toBeHidden()
   } else {

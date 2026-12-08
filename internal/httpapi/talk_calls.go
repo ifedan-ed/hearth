@@ -32,6 +32,12 @@ type talkCallPath struct {
 	Call int64 `path:"call"`
 }
 
+type talkCallLeaveInput struct {
+	Room int64 `path:"room"`
+	Call int64 `path:"call"`
+	Page bool  `query:"page" doc:"The page went away (a reload, a closed tab): out of the call, but in a direct chat the other may wait for them to come back"`
+}
+
 type talkCallKeyInput struct {
 	Room int64 `path:"room"`
 	Call int64 `path:"call"`
@@ -101,12 +107,12 @@ func (s *Server) registerTalkCalls(need func() error) {
 		})
 
 	register(s, huma.Operation{OperationID: "talk-call-leave", Method: http.MethodPost, Path: "/talk/rooms/{room}/calls/{call}/leave", Tags: tags,
-		Summary: "Hang up: out of the call at once (in a direct chat, the call is over)"}, TalkRoom,
-		func(ctx context.Context, in *talkCallPath) (*talkCallOutput, error) {
+		Summary: "Hang up: out of the call at once (in a direct chat, the call is over unless the page only went away)"}, TalkRoom,
+		func(ctx context.Context, in *talkCallLeaveInput) (*talkCallOutput, error) {
 			if err := need(); err != nil {
 				return nil, err
 			}
-			c, err := s.talk.LeaveCall(ctx, talkPerson(principal(ctx)), in.Room, in.Call)
+			c, err := s.talk.LeaveCall(ctx, talkPerson(principal(ctx)), in.Room, in.Call, !in.Page)
 			return &talkCallOutput{Body: c}, err
 		})
 

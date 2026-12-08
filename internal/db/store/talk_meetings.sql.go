@@ -13,7 +13,7 @@ import (
 const talkCreateMeeting = `-- name: TalkCreateMeeting :one
 INSERT INTO talk_meetings (token, room_id, owner_id, title, starts_at, ends_at, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees
 `
 
 type TalkCreateMeetingParams struct {
@@ -49,6 +49,8 @@ func (q *Queries) TalkCreateMeeting(ctx context.Context, arg TalkCreateMeetingPa
 		&i.ExpiresAt,
 		&i.EndedAt,
 		&i.CreatedAt,
+		&i.OpenDoor,
+		&i.Invitees,
 	)
 	return i, err
 }
@@ -111,7 +113,7 @@ func (q *Queries) TalkForgetMeetings(ctx context.Context, days int32) (int64, er
 }
 
 const talkMeetingByToken = `-- name: TalkMeetingByToken :one
-SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
+SELECT m.id, m.token, m.room_id, m.owner_id, m.title, m.starts_at, m.ends_at, m.until_at, m.expires_at, m.ended_at, m.created_at, m.open_door, m.invitees, coalesce(u.display_name, '')::text AS owner_display, coalesce(u.username, '')::text AS owner_username
 FROM talk_meetings m LEFT JOIN users u ON u.id = m.owner_id
 WHERE m.token = $1
 `
@@ -128,6 +130,8 @@ type TalkMeetingByTokenRow struct {
 	ExpiresAt     *time.Time
 	EndedAt       *time.Time
 	CreatedAt     time.Time
+	OpenDoor      bool
+	Invitees      []int64
 	OwnerDisplay  string
 	OwnerUsername string
 }
@@ -147,8 +151,67 @@ func (q *Queries) TalkMeetingByToken(ctx context.Context, token string) (TalkMee
 		&i.ExpiresAt,
 		&i.EndedAt,
 		&i.CreatedAt,
+		&i.OpenDoor,
+		&i.Invitees,
 		&i.OwnerDisplay,
 		&i.OwnerUsername,
+	)
+	return i, err
+}
+
+const talkMeetingDecide = `-- name: TalkMeetingDecide :execrows
+UPDATE talk_meeting_waits SET state = $1
+WHERE room_id = $2 AND state = 'waiting' AND (cardinality($3::bigint[]) = 0 OR who = ANY($3::bigint[]))
+`
+
+type TalkMeetingDecideParams struct {
+	State  string
+	RoomID int64
+	Who    []int64
+}
+
+// Letting in or turning away: only those still waiting (all of them for
+// an empty list).
+func (q *Queries) TalkMeetingDecide(ctx context.Context, arg TalkMeetingDecideParams) (int64, error) {
+	result, err := q.db.Exec(ctx, talkMeetingDecide, arg.State, arg.RoomID, arg.Who)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const talkMeetingDoor = `-- name: TalkMeetingDoor :one
+
+UPDATE talk_meetings SET open_door = $1
+WHERE token = $2 AND owner_id = $3 AND ended_at IS NULL
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees
+`
+
+type TalkMeetingDoorParams struct {
+	OpenDoor bool
+	Token    string
+	OwnerID  int64
+}
+
+// The lobby (internal/talk lobby.go).
+// "Let people in directly", the organiser's switch on their open meeting.
+func (q *Queries) TalkMeetingDoor(ctx context.Context, arg TalkMeetingDoorParams) (TalkMeeting, error) {
+	row := q.db.QueryRow(ctx, talkMeetingDoor, arg.OpenDoor, arg.Token, arg.OwnerID)
+	var i TalkMeeting
+	err := row.Scan(
+		&i.ID,
+		&i.Token,
+		&i.RoomID,
+		&i.OwnerID,
+		&i.Title,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.UntilAt,
+		&i.ExpiresAt,
+		&i.EndedAt,
+		&i.CreatedAt,
+		&i.OpenDoor,
+		&i.Invitees,
 	)
 	return i, err
 }
@@ -178,11 +241,40 @@ func (q *Queries) TalkMeetingGuest(ctx context.Context, arg TalkMeetingGuestPara
 	return i, err
 }
 
+const talkMeetingKnock = `-- name: TalkMeetingKnock :one
+INSERT INTO talk_meeting_waits AS w (room_id, who, name) VALUES ($1, $2, $3)
+ON CONFLICT (room_id, who) DO UPDATE SET name = EXCLUDED.name, seen_at = now(),
+    -- Knocking again after a long silence is asking again: back on top.
+    asked_at = CASE WHEN w.seen_at < now() - interval '1 minute' THEN now() ELSE w.asked_at END
+RETURNING state, (asked_at = seen_at)::boolean AS fresh
+`
+
+type TalkMeetingKnockParams struct {
+	RoomID int64
+	Who    int64
+	Name   string
+}
+
+type TalkMeetingKnockRow struct {
+	State string
+	Fresh bool
+}
+
+// A visitor knocking: their row (a first knock waits), its name and when
+// they last knocked. Gives what was decided and whether this knock is
+// the first, so the people who let others in hear of a newcomer once.
+func (q *Queries) TalkMeetingKnock(ctx context.Context, arg TalkMeetingKnockParams) (TalkMeetingKnockRow, error) {
+	row := q.db.QueryRow(ctx, talkMeetingKnock, arg.RoomID, arg.Who, arg.Name)
+	var i TalkMeetingKnockRow
+	err := row.Scan(&i.State, &i.Fresh)
+	return i, err
+}
+
 const talkMeetingUntil = `-- name: TalkMeetingUntil :one
 UPDATE talk_meetings SET until_at = $1,
     expires_at = coalesce($1::timestamptz, ends_at + make_interval(secs => $2::float8))
 WHERE token = $3 AND owner_id = $4 AND ended_at IS NULL
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees
 `
 
 type TalkMeetingUntilParams struct {
@@ -214,8 +306,61 @@ func (q *Queries) TalkMeetingUntil(ctx context.Context, arg TalkMeetingUntilPara
 		&i.ExpiresAt,
 		&i.EndedAt,
 		&i.CreatedAt,
+		&i.OpenDoor,
+		&i.Invitees,
 	)
 	return i, err
+}
+
+const talkMeetingWaitState = `-- name: TalkMeetingWaitState :one
+SELECT state FROM talk_meeting_waits WHERE room_id = $1 AND who = $2
+`
+
+type TalkMeetingWaitStateParams struct {
+	RoomID int64
+	Who    int64
+}
+
+// The visitor's decision, if they ever knocked.
+func (q *Queries) TalkMeetingWaitState(ctx context.Context, arg TalkMeetingWaitStateParams) (string, error) {
+	row := q.db.QueryRow(ctx, talkMeetingWaitState, arg.RoomID, arg.Who)
+	var state string
+	err := row.Scan(&state)
+	return state, err
+}
+
+const talkMeetingWaiting = `-- name: TalkMeetingWaiting :many
+SELECT who, name, asked_at FROM talk_meeting_waits
+WHERE room_id = $1 AND state = 'waiting' AND seen_at > now() - interval '20 seconds'
+ORDER BY asked_at, who LIMIT 100
+`
+
+type TalkMeetingWaitingRow struct {
+	Who     int64
+	Name    string
+	AskedAt time.Time
+}
+
+// Those waiting now: knocked within the last 20 seconds (the waiting page
+// knocks every few), longest waiting first.
+func (q *Queries) TalkMeetingWaiting(ctx context.Context, roomID int64) ([]TalkMeetingWaitingRow, error) {
+	rows, err := q.db.Query(ctx, talkMeetingWaiting, roomID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TalkMeetingWaitingRow{}
+	for rows.Next() {
+		var i TalkMeetingWaitingRow
+		if err := rows.Scan(&i.Who, &i.Name, &i.AskedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const talkMeetingsDue = `-- name: TalkMeetingsDue :many
@@ -246,18 +391,19 @@ func (q *Queries) TalkMeetingsDue(ctx context.Context) ([]int64, error) {
 }
 
 const talkScheduleMeeting = `-- name: TalkScheduleMeeting :one
-UPDATE talk_meetings SET title = $1, starts_at = $2, ends_at = $3,
+UPDATE talk_meetings SET title = $1, starts_at = $2, ends_at = $3, invitees = $4::bigint[],
     until_at = CASE WHEN until_at IS NOT NULL AND until_at > $2 THEN until_at END,
     expires_at = CASE WHEN until_at IS NOT NULL AND until_at > $2 THEN until_at
-        ELSE $3::timestamptz + make_interval(secs => $4::float8) END
-WHERE token = $5 AND owner_id = $6 AND ended_at IS NULL
-RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at
+        ELSE $3::timestamptz + make_interval(secs => $5::float8) END
+WHERE token = $6 AND owner_id = $7 AND ended_at IS NULL
+RETURNING id, token, room_id, owner_id, title, starts_at, ends_at, until_at, expires_at, ended_at, created_at, open_door, invitees
 `
 
 type TalkScheduleMeetingParams struct {
 	Title    string
 	StartsAt time.Time
 	EndsAt   *time.Time
+	Invitees []int64
 	Grace    float64
 	Token    string
 	OwnerID  int64
@@ -267,11 +413,14 @@ type TalkScheduleMeetingParams struct {
 // stops. The organiser's own time stays unless the event now starts after
 // it, when the default (the end and an hour) takes its place. Only the
 // organiser's own, open meeting.
+// invitees: the Hearth people among the event's attendees (the lobby lets
+// them in without waiting).
 func (q *Queries) TalkScheduleMeeting(ctx context.Context, arg TalkScheduleMeetingParams) (TalkMeeting, error) {
 	row := q.db.QueryRow(ctx, talkScheduleMeeting,
 		arg.Title,
 		arg.StartsAt,
 		arg.EndsAt,
+		arg.Invitees,
 		arg.Grace,
 		arg.Token,
 		arg.OwnerID,
@@ -289,6 +438,8 @@ func (q *Queries) TalkScheduleMeeting(ctx context.Context, arg TalkScheduleMeeti
 		&i.ExpiresAt,
 		&i.EndedAt,
 		&i.CreatedAt,
+		&i.OpenDoor,
+		&i.Invitees,
 	)
 	return i, err
 }

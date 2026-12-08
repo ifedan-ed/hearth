@@ -20,7 +20,10 @@ import (
 // for events and bookings"): an event's switch makes one and puts its
 // link in the event; it is in nobody's room list; a Hearth person joins
 // by the link as themselves and anyone else as a guest, both in the same
-// call; moving the event moves it, turning the switch off, cancelling or
+// call once let in from the lobby (the organiser and the event's Hearth
+// people come straight in, may let others in or turn them away, and "Let
+// people in directly" opens the door); moving the event moves it, turning
+// the switch off, cancelling or
 // deleting the event ends it, and so does its time running out (the
 // ending job), which deletes the room and everything in it; a booking
 // page's bookings each get one that follows the booking.
@@ -59,8 +62,10 @@ func TestTalkMeetings(t *testing.T) {
 	e, lk := callsEnv(t)
 	a := newTalker(t, e, "alice")
 	b := newTalker(t, e, "bob")
+	c := newTalker(t, e, "carol")
 	e.setProfile("alice", "Alice Organiser", "alice@example.org")
 	e.setProfile("bob", "Bob Member", "bob@example.org")
+	e.setProfile("carol", "Carol Outsider", "carol@example.org")
 	cals := must(t, a.do("GET", "/api/v1/pim/collections?kind=calendar", nil), 200).body["collections"].([]any)
 	cal := int(cals[0].(map[string]any)["id"].(float64))
 	events := fmt.Sprintf("/api/v1/pim/calendars/%d/events", cal)
@@ -68,9 +73,11 @@ func TestTalkMeetings(t *testing.T) {
 
 	// The switch: the event comes back naming its meeting, the link in
 	// its location, address and description, and the meeting has the
-	// event's times (the calendar's hook), ending an hour after.
+	// event's times (the calendar's hook), ending an hour after, and Bob,
+	// invited by his address here, among the people who skip the lobby.
 	ev := must(t, a.do("POST", events, map[string]any{"title": "Planning", "start": day + "T10:00:00", "end": day + "T11:00:00",
-		"timeZone": "UTC", "description": "Agenda first.", "talkMeeting": "new"}), 201).body
+		"timeZone": "UTC", "description": "Agenda first.", "talkMeeting": "new",
+		"attendees": []map[string]any{{"email": "bob@example.org"}, {"email": "someone@elsewhere.test"}}}), 201).body
 	tok, _ := ev["talkMeeting"].(string)
 	link := e.base + "/meet/" + tok
 	if len(tok) != 22 || ev["url"] != link || ev["location"] != link || ev["description"] != "Agenda first.\n\nJoin the Talk meeting: "+link {
@@ -80,6 +87,11 @@ func TestTalkMeetings(t *testing.T) {
 	start, _ := time.Parse(time.RFC3339, day+"T10:00:00Z")
 	if m.room == nil || !m.starts.Equal(start) || m.ends == nil || !m.ends.Equal(start.Add(time.Hour)) || !m.expires.Equal(start.Add(2*time.Hour)) {
 		t.Fatalf("meeting %+v", m)
+	}
+	var invitees []int64
+	_ = e.app.Pool.QueryRow(t.Context(), `SELECT invitees FROM talk_meetings WHERE token = $1`, tok).Scan(&invitees)
+	if fmt.Sprint(invitees) != fmt.Sprintf("[%d]", b.p.User) {
+		t.Fatalf("invitees %v, want bob %d", invitees, b.p.User)
 	}
 	// In nobody's room list: not the organiser's, and not even for a
 	// member the room might gain later (the list leaves the kind out).
@@ -131,14 +143,53 @@ func TestTalkMeetings(t *testing.T) {
 	if sub, name := lkSubject(t, j["token"].(string)); sub != fmt.Sprint(b.p.User) || name != "Bob Member" || j["url"] != "wss://calls.example.test" {
 		t.Fatalf("bob's token: %s %s %v", sub, name, j)
 	}
-	res, raw = anon.raw("POST", meet+"/call", bytes.NewReader([]byte(`{"video":true}`)), guest)
-	if res.StatusCode != 200 || !strings.Contains(string(raw), fmt.Sprintf(`"id":%d`, callID)) {
-		t.Fatalf("guest's join %d %s", res.StatusCode, raw)
+	// The guest and Carol (here, but not invited) wait in the lobby;
+	// those in the call hear of each newcomer once.
+	knock := func() (int, string) {
+		res, raw := anon.raw("POST", meet+"/call", bytes.NewReader([]byte(`{"video":true}`)), guest)
+		return res.StatusCode, string(raw)
 	}
-	var gj struct{ Token string }
-	_ = json.Unmarshal(raw, &gj)
+	if st, raw := knock(); st != 409 || !strings.Contains(raw, "talk_meeting_lobby") {
+		t.Fatalf("guest's first knock %d %s", st, raw)
+	}
+	knock()
+	must(t, c.do("POST", meet+"/call", map[string]any{"video": true}), 409)
+	lobbyNote := fmt.Sprintf("hearth-call-%d/%s", callID, talk.LobbyTopic)
+	if got := lk.told(); strings.Count(got, lobbyNote) != 2 {
+		t.Fatalf("LiveKit told %s, want two of %s", got, lobbyNote)
+	}
 	var gid int64
 	_ = e.app.Pool.QueryRow(t.Context(), `SELECT id FROM talk_guests WHERE room_id = $1`, *m.room).Scan(&gid)
+	// The organiser and Bob see both waiting, longest first; Carol and the
+	// guest see only where they stand.
+	for _, tk := range []*talker{a, b} {
+		v := must(t, tk.do("GET", meet, nil), 200).body
+		w, _ := v["waiting"].([]any)
+		if v["admits"] != true || len(w) != 2 || w[0].(map[string]any)["who"] != float64(-gid) || w[1].(map[string]any)["name"] != "Carol Outsider" {
+			t.Fatalf("an admitter's view: %v", v)
+		}
+	}
+	if v := must(t, c.do("GET", meet, nil), 200).body; v["lobby"] != "waiting" || v["admits"] != false || v["waiting"] != nil {
+		t.Fatalf("carol's view: %v", v)
+	}
+	// Only the organiser and the event's people let others in.
+	must(t, c.do("POST", meet+"/lobby", map[string]any{"who": []int64{-gid}, "admit": true}), 403)
+	if res, _ := anon.raw("POST", meet+"/lobby", bytes.NewReader([]byte(`{"admit":true}`)), guest); res.StatusCode != 401 && res.StatusCode != 403 {
+		t.Fatalf("a guest letting people in: %d", res.StatusCode)
+	}
+	// Bob lets the guest in, Alice turns Carol away.
+	must(t, b.do("POST", meet+"/lobby", map[string]any{"who": []int64{-gid}, "admit": true}), 200)
+	if v := must(t, a.do("POST", meet+"/lobby", map[string]any{"who": []int64{c.p.User}, "admit": false}), 200).body; v["waiting"] != nil {
+		t.Fatalf("still waiting: %v", v["waiting"])
+	}
+	must(t, c.do("POST", meet+"/call", map[string]any{"video": true}), 403)
+	st, raw0 := knock()
+	if st != 200 || !strings.Contains(raw0, fmt.Sprintf(`"id":%d`, callID)) {
+		t.Fatalf("guest's join %d %s", st, raw0)
+	}
+	raw = []byte(raw0)
+	var gj struct{ Token string }
+	_ = json.Unmarshal(raw, &gj)
 	if sub, name := lkSubject(t, gj.Token); sub != fmt.Sprint(-gid) || name != "Gail Guest" {
 		t.Fatalf("guest's token: %s %s", sub, name)
 	}
@@ -155,6 +206,18 @@ func TestTalkMeetings(t *testing.T) {
 	res, raw = anon.raw("POST", fmt.Sprintf("%s/calls/%d/leave", meet, callID), nil, guest)
 	if res.StatusCode != 200 || strings.Contains(string(raw), "endedAt") {
 		t.Fatalf("guest's leave %d %s", res.StatusCode, raw)
+	}
+
+	// "Let people in directly": the organiser's alone; on, a newcomer
+	// comes straight in.
+	must(t, b.do("PUT", meet+"/door", map[string]any{"open": true}), 403)
+	if v := must(t, a.do("PUT", meet+"/door", map[string]any{"open": true}), 200).body; v["door"] != true {
+		t.Fatalf("door: %v", v)
+	}
+	hank := e.client()
+	ht := must(t, hank.do("POST", meet+"/guest", map[string]any{"name": "Hank"}), 200).body["token"].(string)
+	if res, raw := hank.raw("POST", meet+"/call", bytes.NewReader([]byte(`{"video":false}`)), map[string]string{"X-Talk-Guest": ht, "Content-Type": "application/json"}); res.StatusCode != 200 {
+		t.Fatalf("through the open door %d %s", res.StatusCode, raw)
 	}
 
 	// Only the organiser sets when it stops.
@@ -185,7 +248,7 @@ func TestTalkMeetings(t *testing.T) {
 	var left int
 	_ = e.app.Pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM talk_rooms WHERE id = $1) + (SELECT count(*) FROM talk_messages WHERE room_id = $1)
 		+ (SELECT count(*) FROM talk_guests WHERE room_id = $1) + (SELECT count(*) FROM talk_calls WHERE room_id = $1)
-		+ (SELECT count(*) FROM talk_members WHERE room_id = $1)`, *m.room).Scan(&left)
+		+ (SELECT count(*) FROM talk_members WHERE room_id = $1) + (SELECT count(*) FROM talk_meeting_waits WHERE room_id = $1)`, *m.room).Scan(&left)
 	if left != 0 || !strings.Contains(lk.closed(), fmt.Sprintf("hearth-call-%d", callID)) {
 		t.Fatalf("after the end: %d rows left, LiveKit closed %s", left, lk.closed())
 	}

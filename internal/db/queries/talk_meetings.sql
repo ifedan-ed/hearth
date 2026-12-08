@@ -19,8 +19,10 @@ WHERE m.token = $1;
 -- stops. The organiser's own time stays unless the event now starts after
 -- it, when the default (the end and an hour) takes its place. Only the
 -- organiser's own, open meeting.
+-- invitees: the Hearth people among the event's attendees (the lobby lets
+-- them in without waiting).
 -- name: TalkScheduleMeeting :one
-UPDATE talk_meetings SET title = @title, starts_at = @starts_at, ends_at = sqlc.narg(ends_at),
+UPDATE talk_meetings SET title = @title, starts_at = @starts_at, ends_at = sqlc.narg(ends_at), invitees = @invitees::bigint[],
     until_at = CASE WHEN until_at IS NOT NULL AND until_at > @starts_at THEN until_at END,
     expires_at = CASE WHEN until_at IS NOT NULL AND until_at > @starts_at THEN until_at
         ELSE sqlc.narg(ends_at)::timestamptz + make_interval(secs => @grace::float8) END
@@ -61,3 +63,38 @@ DELETE FROM talk_meetings WHERE ended_at IS NOT NULL AND ended_at < now() - make
 SELECT g.id, g.name FROM talk_guests g
 JOIN talk_meetings m ON m.room_id = g.room_id AND m.token = g.link
 WHERE g.token_hash = @token_hash AND m.token = @meeting AND m.ended_at IS NULL;
+
+-- The lobby (internal/talk lobby.go).
+
+-- "Let people in directly", the organiser's switch on their open meeting.
+-- name: TalkMeetingDoor :one
+UPDATE talk_meetings SET open_door = @open_door
+WHERE token = @token AND owner_id = @owner_id AND ended_at IS NULL
+RETURNING *;
+
+-- A visitor knocking: their row (a first knock waits), its name and when
+-- they last knocked. Gives what was decided and whether this knock is
+-- the first, so the people who let others in hear of a newcomer once.
+-- name: TalkMeetingKnock :one
+INSERT INTO talk_meeting_waits AS w (room_id, who, name) VALUES (@room_id, @who, @name)
+ON CONFLICT (room_id, who) DO UPDATE SET name = EXCLUDED.name, seen_at = now(),
+    -- Knocking again after a long silence is asking again: back on top.
+    asked_at = CASE WHEN w.seen_at < now() - interval '1 minute' THEN now() ELSE w.asked_at END
+RETURNING state, (asked_at = seen_at)::boolean AS fresh;
+
+-- The visitor's decision, if they ever knocked.
+-- name: TalkMeetingWaitState :one
+SELECT state FROM talk_meeting_waits WHERE room_id = $1 AND who = $2;
+
+-- Those waiting now: knocked within the last 20 seconds (the waiting page
+-- knocks every few), longest waiting first.
+-- name: TalkMeetingWaiting :many
+SELECT who, name, asked_at FROM talk_meeting_waits
+WHERE room_id = $1 AND state = 'waiting' AND seen_at > now() - interval '20 seconds'
+ORDER BY asked_at, who LIMIT 100;
+
+-- Letting in or turning away: only those still waiting (all of them for
+-- an empty list).
+-- name: TalkMeetingDecide :execrows
+UPDATE talk_meeting_waits SET state = @state
+WHERE room_id = @room_id AND state = 'waiting' AND (cardinality(@who::bigint[]) = 0 OR who = ANY(@who::bigint[]));

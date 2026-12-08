@@ -2593,6 +2593,17 @@ type TalkMeeting struct {
 	ExpiresAt *time.Time
 	EndedAt   *time.Time
 	CreatedAt time.Time
+	OpenDoor  bool
+	Invitees  []int64
+}
+
+type TalkMeetingWait struct {
+	RoomID  int64
+	Who     int64
+	Name    string
+	State   string
+	AskedAt time.Time
+	SeenAt  time.Time
 }
 
 type TalkMember struct {
