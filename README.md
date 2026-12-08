@@ -3534,6 +3534,7 @@ every mistake named.
 | SIGNIN_WINDOW_MINUTES | 15 | The network count's window, from its first wrong try |
 | PASSWORD_HASHES_AT_ONCE | 4 | argon2 computations at once (64 MiB each) |
 | PHOTOS | on | on or off: the Photos module |
+| WEB_ASSETS_DIR, WEB_ASSETS_DAYS, WEB_ASSETS_MB | empty, 14, 1024 | A folder that outlives the container, shared by every web instance, where each release's web files are kept so pages opened before a deploy go on working (empty: none kept); how long a file no running release has is kept; the folder's size |
 | IMMICH_CACHE_DIR, IMMICH_CACHE_MB | empty, 512 | Where the Immich picker's thumbnails are kept on disk (empty: none), and the most kept |
 | PHOTOS_RATE_DAY, PHOTOS_RATE_NIGHT | 60, 600 | Background photo jobs each Photos lane may start a minute, by day and in the night window; what someone is looking at is never held back |
 | JOBS_PAUSE_MEMORY_PERCENT, JOBS_PAUSE_CPU_PERCENT | 80, 90 | Background lanes wait while the server's memory or processors are this busy |
@@ -4521,7 +4522,11 @@ and hearth-jobs (HEARTH_ROLE=jobs) does all background work under a
 processors, started once web is healthy (web: 16 GB and eight; the
 office engine 8 GB and eight, Postgres 4 GB, ClamAV 10 GB; doubled on
 2026-12-07). A deploy
-of the part `server` restarts only those two; the office engine,
+of the part `server` replaces only those two, the web one with no
+request refused: a second web container, the bridge (hearth-bridge, the
+profile `bridge`, port 8187), takes the requests while it is replaced
+(deploy/rollover.sh, which lists the steps; the admin manual, "Upgrading
+without downtime"); the office engine,
 Vaultwarden and ClamAV are parts of their own (below), Postgres's
 settings are the part `database` (README, "Database"), and Valkey,
 Qdrant and the backup store are started once by hand and keep running

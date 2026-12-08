@@ -15,6 +15,7 @@ import { cancelScheduled, identityFor, ownAddresses, send, sendLater as schedule
 import { whenText } from './when'
 import { escapeHtml, htmlText, looksLikeHtml, prepareText, quoteHtml, toFragment } from './html'
 import { parseMailto } from './mailto'
+import { holdPage } from '../../../lib/stale'
 
 export const composer = observable({
   open: false,
@@ -285,6 +286,8 @@ export async function sendLater(draft: Draft, answering: Answering | null, at: D
 
 // Leaving the page while a message waits for its Undo pause would drop it
 // back to Drafts; ask first.
-window.addEventListener('beforeunload', (e) => {
-  if (composer.pending > 0) e.preventDefault()
-})
+holdPage(() => composer.pending > 0, true)
+// A message being written stays on the page it is written on: the app's
+// own load for a newer build waits until the composer is closed (the
+// draft is in Drafts either way, but its window would be gone).
+holdPage(() => composer.open)

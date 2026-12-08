@@ -84,9 +84,63 @@ before you start it.
    LiveKit or Vaultwarden (in its `deploy/` folder), update those
    services as well.
 
-People who had Hearth open get the new web app when they reload the
-page. Phone apps keep working unless you raise their minimum build
+People who had Hearth open carry on in the page they have, which is
+served the files of the release it came from
+([Deploys and open pages](configuration.md#deploys-and-open-pages)),
+and get the new web app the next time they move to another screen, or
+when they reload the page. Phone apps keep working unless you raise their minimum build
 ([Native apps](apps.md)).
+
+### Upgrading without downtime
+
+Replacing the web container in place leaves the address unanswered for
+as long as the old one takes to stop and the new one to start, up to a
+minute. `deploy/rollover.sh` replaces it with no request refused, on a
+server with a proxy in front that can be told which of two addresses
+takes the requests (Nginx, with one `include`d file holding the
+upstream's `server` line):
+
+1. A second web container, the bridge (`hearth-bridge` in the Compose
+   file, profile `bridge`, port 8187), starts on the new release and is
+   waited for until `/readyz` answers. It applies the release's
+   migrations, which only ever add, so the old release goes on working
+   on the new schema.
+2. The proxy is told to send new requests to the bridge and reloaded.
+   Requests in flight finish where they are.
+3. The first container is replaced. The old one, on SIGTERM, ends its
+   event streams, which browsers and the apps open again at once (now
+   on the bridge), finishes the requests in flight for up to
+   `SHUTDOWN_SECONDS` (30), and stops. The new one starts and is waited
+   for.
+4. The proxy sends new requests to the first container again.
+5. The bridge stops the same way and is removed.
+
+The jobs container (`hearth-jobs`) is replaced afterwards, the plain
+way: it gives back what it was running, and the new one takes it up.
+Going back to the previous release is the same five steps with the
+previous image.
+
+The script takes the deployment's own commands from its environment
+(how to start and stop the bridge, how to replace the first container,
+how to reload the proxy; its head lists them), so it fits Docker
+Compose with Nginx as well as another pair. Pages that were open keep
+working throughout because both containers serve every release's files
+from `WEB_ASSETS_DIR` (see Configuration, "Deploys and open pages").
+
+What a rollover does not cover:
+
+- A request still running `SHUTDOWN_SECONDS` after its container was
+  told to stop is cut. An upload from the web app or a sync app carries
+  on from where it was; a single long download starts again.
+- The mail server's channel to Hearth has one address, the first
+  container's. While that container is replaced (step 3) the mail
+  server's questions go unanswered and it asks again, as during any
+  restart.
+- The office engine, the virus scanner and the other services are not
+  part of it; they restart only when they themselves are upgraded.
+
+On Kubernetes the chart's rolling update does the same with pods and
+needs no script.
 
 ### Changes that need a look after upgrading
 

@@ -55,7 +55,7 @@ function line(bytesPerSecond: number, have: { n: number; size: number }[] = [], 
   }
   vi.stubGlobal('XMLHttpRequest', FakeXHR)
   vi.stubGlobal('fetch', async (url: string, init: { method: string }) => {
-    const json = (status: number, data: unknown) => ({ status, statusText: '', json: async () => data })
+    const json = (status: number, data: unknown) => ({ status, statusText: '', headers: new Headers(), json: async () => data })
     if (init.method === 'POST' && url.endsWith('/files/uploads?inPlace=true')) { seen.started++; return json(201, {}) }
     if (init.method === 'POST' && url.endsWith('/finish')) { seen.finished++; return json(200, { id: 1 }) }
     if (init.method === 'GET') return json(200, { chunks: have })
