@@ -183,6 +183,7 @@ func (o *ops) send(req *http.Request, header map[string]string) (*http.Response,
 	if o.cfg.Username != "" || o.cfg.Password != "" {
 		req.SetBasicAuth(o.cfg.Username, o.cfg.Password)
 	}
+	req.Header.Set(MountHeader, "1")
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}
@@ -252,6 +253,15 @@ type multistatus struct {
 // share's, a person's own mount's) that goes on listing would take all
 // the memory there is.
 const MaxListing = 32 << 20
+
+// MountHeader is on every request this client makes: it tells a Hearth
+// at the other end that the request comes from storage mounted on a
+// Hearth (external storage, another server's share), so that Hearth
+// shows it its own storage only, never its mounts of other servers
+// (internal/files FromMount). Without it a mount of a Hearth by itself
+// could call itself round a loop until every hold waited. Other servers
+// ignore it.
+const MountHeader = "X-Hearth-Mount"
 
 // errListingTooLarge is a listing past MaxListing: refused, not cut
 // short, since a folder missing entries would look emptier than it is.

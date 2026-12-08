@@ -286,8 +286,13 @@ func New(d Deps) *Service {
 	}
 	// Half the pool at most is ever inside holds: every hold uses one
 	// connection, and what an operation reads besides (hold.go) finds the
-	// other half.
-	holds := int(d.Pool.Config().MaxConns) / 2
+	// other half. An eighth of the pool of that half is for the holds
+	// over another server's storage (section.Set.Remote), which last as
+	// long as that server takes: so they can never fill the room the
+	// holds of this server's own storage need.
+	half := int(d.Pool.Config().MaxConns) / 2
+	remoteHolds := max(1, int(d.Pool.Config().MaxConns)/8)
+	holds := max(1, half-remoteHolds)
 	if d.Options.TrashDays <= 0 {
 		d.Options.TrashDays = 30
 	}
@@ -297,7 +302,7 @@ func New(d Deps) *Service {
 	parts, _ := d.Primary.(storage.PartStager)
 	return &Service{parts: parts, pool: d.Pool, primary: d.Primary, hub: d.Hub, log: d.Log, scanner: d.Scanner, external: d.External, remote: d.Remote,
 		locks: d.Locks, opt: d.Options, keyring: d.Keyring, mounts: map[int64]cachedMounts{}, extBackends: map[int64]storage.Backend{},
-		counting: make(chan struct{}, 2), store: ops, sections: section.New(d.Pool, holds, d.Log), sessions: newSessions(), cuts: newCuts()}
+		counting: make(chan struct{}, 2), store: ops, sections: section.New(d.Pool, holds, remoteHolds, d.Log), sessions: newSessions(), cuts: newCuts()}
 }
 
 // now is the present instant: time.Now, or the tests' clock.

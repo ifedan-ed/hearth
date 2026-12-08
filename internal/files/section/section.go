@@ -118,6 +118,17 @@ type Set struct {
 	Shared []Place
 	// Fence: hold the fence shared too (H6), for as long as the places.
 	Fence bool
+	// Remote: the places are in storage on another server (external
+	// storage, another server's share), so the hold may last as long as
+	// that server takes to answer. Such holds count under a ceiling of
+	// their own (New's maxRemote), never under the one of the holds that
+	// only wait for this server: however many of them wait on slow or
+	// stuck servers, a hold of this server's own storage always finds
+	// room. That is also what lets a mount of this same server work: its
+	// outer hold waits for the inner write, which is a hold of local
+	// storage (the inner request never reaches another server's storage:
+	// internal/files FromMount).
+	Remote bool
 }
 
 // Overlaps reports whether a hold of s excludes a hold that has other
@@ -154,8 +165,11 @@ type Sections struct {
 	mu     sync.Mutex
 	queues map[int32]*queue
 	// room bounds the holds in progress, so holders never take every
-	// connection of the pool from the requests that hold nothing.
-	room chan struct{}
+	// connection of the pool from the requests that hold nothing;
+	// remoteRoom bounds the holds over another server's storage
+	// (Set.Remote) apart from them.
+	room       chan struct{}
+	remoteRoom chan struct{}
 	// unlocked: holds exclude nobody (Unlocked).
 	unlocked bool
 }
@@ -166,17 +180,18 @@ type Sections struct {
 // once without the protection and must see the fault it prevents. The
 // server never makes one.
 func Unlocked(pool *pgxpool.Pool, maxHolds int, log *slog.Logger) *Sections {
-	s := New(pool, maxHolds, log)
+	s := New(pool, maxHolds, 1, log)
 	s.unlocked = true
 	return s
 }
 
-// New makes holds on pool, at most maxHolds at once (at least one).
-func New(pool *pgxpool.Pool, maxHolds int, log *slog.Logger) *Sections {
-	if maxHolds < 1 {
-		maxHolds = 1
-	}
-	return &Sections{pool: pool, log: log, room: make(chan struct{}, maxHolds), queues: map[int32]*queue{}}
+// New makes holds on pool: at most maxHolds at once over this server's
+// own storage and, besides them, at most maxRemote over storage on
+// another server (Set.Remote); each at least one.
+func New(pool *pgxpool.Pool, maxHolds, maxRemote int, log *slog.Logger) *Sections {
+	maxHolds, maxRemote = max(maxHolds, 1), max(maxRemote, 1)
+	return &Sections{pool: pool, log: log, room: make(chan struct{}, maxHolds), remoteRoom: make(chan struct{}, maxRemote),
+		queues: map[int32]*queue{}}
 }
 
 // Hold is what an operation has while it holds its places.
@@ -358,12 +373,16 @@ func (s *Sections) holdOnce(ctx context.Context, set Set, wait bool, fn func(h *
 		taken++
 	}
 
+	room := s.room
+	if set.Remote {
+		room = s.remoteRoom
+	}
 	select {
-	case s.room <- struct{}{}:
+	case room <- struct{}{}:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	defer func() { <-s.room }()
+	defer func() { <-room }()
 
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {

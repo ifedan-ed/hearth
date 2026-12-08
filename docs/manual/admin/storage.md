@@ -241,5 +241,9 @@ outside the listed roots can be mounted.
   folder, or at the next scan.
 - Entries whose names Hearth cannot use are not shown: `..`, and names
   with a slash, a backslash or control characters.
+- Mounting a Hearth (this one or another) shows that account's own
+  files, shares and libraries, never its external storage or folders
+  shared from other servers, so a mount can never lead back into a
+  mount.
 - A WebDAV folder, or one on a Hearth or compatible server, whose listing is larger than 32 MB (about
   80,000 entries) or takes more than two minutes cannot be opened.

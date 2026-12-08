@@ -162,6 +162,44 @@ func (s *Service) Invalidate(userIDs ...int64) {
 // mountsOf is a person's mount table, longest point first, so the first
 // match of a path is the right mount.
 func (s *Service) mountsOf(ctx context.Context, u User) ([]*mount, error) {
+	list, err := s.allMountsOf(ctx, u)
+	if err != nil || !fromMount(ctx) {
+		return list, err
+	}
+	return nearOnly(list), nil
+}
+
+// fromMountKey marks a request made by a Hearth's own external storage
+// client (FromMount).
+type fromMountKey struct{}
+
+// FromMount marks ctx as a request made by external storage on a Hearth
+// (internal/storage/webdav sends its MountHeader): for it, a person's
+// files are their storage on this server only, without the folders of
+// external storage or of another server's shares. A mount of this same
+// Hearth can then never reach a mount again: a write through it holds
+// only this server's storage (section.Set.Remote), and a mount that
+// points at itself, directly or round a loop, finds nothing instead of
+// calling itself until every hold waits.
+func FromMount(ctx context.Context) context.Context {
+	return context.WithValue(ctx, fromMountKey{}, true)
+}
+
+func fromMount(ctx context.Context) bool { v, _ := ctx.Value(fromMountKey{}).(bool); return v }
+
+// nearOnly is list without the mounts of storage on another server.
+func nearOnly(list []*mount) []*mount {
+	out := make([]*mount, 0, len(list))
+	for _, m := range list {
+		if !isFarKey(m.key) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// allMountsOf is mountsOf for every request: a person's whole mount table.
+func (s *Service) allMountsOf(ctx context.Context, u User) ([]*mount, error) {
 	if u.scope != nil {
 		return []*mount{u.scope}, nil
 	}

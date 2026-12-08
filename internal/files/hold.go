@@ -118,6 +118,7 @@ func (s *Service) holdAs(ctx context.Context, set section.Set, change bool, fn f
 	_, judge := epochsOf(ctx)
 	judge = judge && change
 	set.Fence = judge
+	set = farSet(set)
 	for round := 0; ; round++ {
 		var pending []intent.Intent
 		err := s.sections.Do(ctx, set, func(sh *section.Hold) error {
@@ -162,6 +163,27 @@ func (s *Service) holdAs(ctx context.Context, set section.Set, change bool, fn f
 	}
 }
 
+// farSet marks a set whose places include storage on another server
+// (an external mount's "ext:", another server's share's "remote:") as
+// Remote, so its hold counts under the ceiling of such holds and never
+// takes the room of the holds of this server's own storage.
+func farSet(set section.Set) section.Set {
+	for _, ps := range [][]section.Place{set.Excl, set.Shared} {
+		for _, p := range ps {
+			if isFarKey(p.Key) {
+				set.Remote = true
+				return set
+			}
+		}
+	}
+	return set
+}
+
+// isFarKey says whether a storage key is storage on another server.
+func isFarKey(key string) bool {
+	return strings.HasPrefix(key, "ext:") || strings.HasPrefix(key, "remote:")
+}
+
 // finish carries out an intent's operation under an exclusive hold of its
 // places, unless it was finished meanwhile. wait false leaves an intent
 // whose places are held (a live operation) alone: section.ErrBusy.
@@ -170,7 +192,7 @@ func (s *Service) finish(ctx context.Context, it intent.Intent, wait bool) error
 	if !wait {
 		run = s.sections.Try
 	}
-	set := section.Set{Excl: it.Places()}
+	set := farSet(section.Set{Excl: it.Places()})
 	return run(ctx, set, func(sh *section.Hold) error {
 		conn := sh.Conn()
 		cur, ok, err := intent.Get(ctx, conn, it.ID)

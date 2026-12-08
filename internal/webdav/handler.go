@@ -33,6 +33,7 @@ import (
 	"hearth/internal/files"
 	"hearth/internal/httpapi"
 	"hearth/internal/reqctx"
+	storagedav "hearth/internal/storage/webdav"
 	"hearth/internal/users"
 )
 
@@ -150,7 +151,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	req := &request{w: w, r: r, u: u, ctx: r.Context()}
+	req := &request{w: w, r: r, u: u, ctx: mountCtx(r)}
 	if err := h.route(req); err != nil {
 		h.fail(w, r, err)
 		return
@@ -161,6 +162,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		h.serveFiles(req)
 	}
+}
+
+// mountCtx is the request's context, marked when it comes from external
+// storage on a Hearth (another one's, or this one's): such a request
+// sees this server's own storage only, never its mounts of other
+// servers (files.FromMount), so a mount can never loop back into one.
+func mountCtx(r *http.Request) context.Context {
+	if r.Header.Get(storagedav.MountHeader) != "" {
+		return files.FromMount(r.Context())
+	}
+	return r.Context()
 }
 
 const allowed = "OPTIONS, GET, HEAD, POST, DELETE, TRACE, PROPFIND, PROPPATCH, COPY, MOVE, LOCK, UNLOCK, PUT, MKCOL, REPORT"

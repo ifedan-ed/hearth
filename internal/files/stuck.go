@@ -75,7 +75,7 @@ func (s *Service) SettleIntent(ctx context.Context, id int64, drop bool) error {
 	if !drop {
 		return s.finish(ctx, it, true)
 	}
-	err = s.sections.Try(ctx, section.Set{Excl: it.Places()}, func(sh *section.Hold) error {
+	err = s.sections.Try(ctx, farSet(section.Set{Excl: it.Places()}), func(sh *section.Hold) error {
 		gone, err := intent.Delete(ctx, sh.Conn(), id)
 		if err != nil {
 			return err

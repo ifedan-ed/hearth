@@ -90,6 +90,6 @@ func (h *Handler) Public(links LinkOpener) http.Handler {
 		u := l.User
 		// The path inside the share, as route gives it for one's own tree.
 		inner := strings.TrimPrefix(strings.TrimPrefix(p, base), "/")
-		h.serveFiles(&request{w: w, r: r, u: u, ctx: r.Context(), kind: "files", base: base, path: "/" + inner, visit: &visit{links: links, link: l}})
+		h.serveFiles(&request{w: w, r: r, u: u, ctx: mountCtx(r), kind: "files", base: base, path: "/" + inner, visit: &visit{links: links, link: l}})
 	})
 }
