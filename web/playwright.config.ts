@@ -119,13 +119,13 @@ export default defineConfig({
     // (E2E_WEBKIT's desktop-webkit below takes its place, as a project of
     // the same name: both ran each of these specs twice.)
     ...(process.env.E2E_WEBKIT ? [] : [
-      { name: 'desktop-webkit', testMatch: /(files-return|pdf-textedit(-draw)?|pdf-book|signin-designs|signin-self|kerberos|office-addins-close|signing-mails|textfile|talk-delete)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+      { name: 'desktop-webkit', testMatch: /(files-return|pdf-textedit(-draw)?|pdf-book|signin-designs|signin-self|kerberos|office-addins-close|office-address-change|signing-mails|textfile|talk-delete)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
     ]),
     // The PDF Edit mode's clicks in Firefox too (Maintainer edits there):
     // pointer and focus events come in another order than in Chromium.
     // And the search's states (search-states.spec.ts): the page that
     // went blank on 2026-12-06 was Firefox's.
-    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close|search-states)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close|office-address-change|search-states)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
     // Kerberos sign-in in the real browsers (kerberos-real.spec.ts): a
     // real MIT KDC in Docker and Chromium's and Firefox's own Negotiate.
     // Defined only when asked for by name (--project kerberos-real), as on

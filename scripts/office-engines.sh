@@ -13,6 +13,8 @@
 #
 #   scripts/office-engines.sh up      start it; prints the settings for
 #                                     scripts/e2e-server.sh (eval them)
+#   scripts/office-engines.sh swap IMAGE   the same engine from another
+#                                     image (an engine update)
 #   scripts/office-engines.sh down    remove it, the network and the folder
 #
 # E2E_OFFICE_PLUGINS names a folder of add-ins (each a folder, as in
@@ -22,6 +24,10 @@
 # The themes folder Hearth writes replaces the image's whole themes folder
 # (the engine lists that folder only, not folders inside it, and the
 # image's own file there lists no theme).
+#
+# Only the test server's pages may frame the editor, as live
+# (HEARTH_FRAME_ANCESTORS, deploy/docker-compose.yml): under both names a
+# test may use for it.
 #
 # Hearth (the test server, on 127.0.0.1) is reached by the engine through
 # scripts/tcprelay on the network's gateway address, which e2e-server.sh
@@ -34,8 +40,18 @@ set -euo pipefail
 port=${E2E_PORT:-18930}
 name=${E2E_OFFICE_NAME:-hearth-e2e-office-$port}
 net=$name
-image=${HEARTH_OFFICE_IMAGE:-ghcr.io/ifedan-ed/hearth-office@sha256:046f51ae26f6f6692b609839f5dba5378613795c4355b90fc21097fc498db32c}
+image=${HEARTH_OFFICE_IMAGE:-ghcr.io/ifedan-ed/hearth-office@sha256:75b85e4c6a50eb33c15bbe40a7f0629b9175935e43e842362ad045be6282cda1}
 dir=${E2E_OFFICE_DIR:?set E2E_OFFICE_DIR to a work folder}
+# start IMAGE: runs the engine with the settings in args and waits until
+# it answers on eport.
+start() {
+  docker run -d "${args[@]}" "$1" >/dev/null
+  for _ in $(seq 120); do
+    curl -sf http://127.0.0.1:$eport/healthcheck >/dev/null && break
+    sleep 3
+  done
+  curl -sf http://127.0.0.1:$eport/healthcheck >/dev/null || { echo "Hearth Office did not start" >&2; exit 1; }
+}
 case "${1:-}" in
 up)
   docker network inspect "$net" >/dev/null 2>&1 || docker network create "$net" >/dev/null
@@ -66,18 +82,28 @@ print(*[x.getsockname()[1] for x in s])' "$gw")
       plugins+=(-v "${p%/}:/var/www/euro-office/documentserver/sdkjs-plugins/$(basename "$p"):ro")
     done
   fi
-  docker run -d --name "$name-ho" --network "$net" --memory 4g --cpus 4 -p 127.0.0.1:$eport:80 "${plugins[@]}" \
-    -v "$dir/themes:/var/www/euro-office/documentserver/web-apps/apps/common/main/resources/themes:ro" \
-    -v "$dir/fonts:/usr/share/fonts/truetype/hearth:ro" \
-    -e JWT_SECRET="$jwt" -e WOPI_ENABLED=true -e EXAMPLE_ENABLED=false -e ALLOW_PRIVATE_IP_ADDRESS=true \
-    -e NODE_CONFIG="$ai" \
-    "$image" >/dev/null
-  for _ in $(seq 120); do
-    curl -sf http://127.0.0.1:$eport/healthcheck >/dev/null && break
-    sleep 3
-  done
-  curl -sf http://127.0.0.1:$eport/healthcheck >/dev/null || { echo "Hearth Office did not start" >&2; exit 1; }
+  # The container's settings, kept for swap (one per line, the image
+  # last but given by swap).
+  args=(--name "$name-ho" --network "$net" --memory 4g --cpus 4 -p 127.0.0.1:$eport:80 "${plugins[@]}"
+    -v "$dir/themes:/var/www/euro-office/documentserver/web-apps/apps/common/main/resources/themes:ro"
+    -v "$dir/fonts:/usr/share/fonts/truetype/hearth:ro"
+    -e JWT_SECRET="$jwt" -e WOPI_ENABLED=true -e EXAMPLE_ENABLED=false -e ALLOW_PRIVATE_IP_ADDRESS=true
+    -e HEARTH_FRAME_ANCESTORS="http://localhost:$port http://127.0.0.1:$port"
+    -e NODE_CONFIG="$ai")
+  printf '%s\n' "${args[@]}" > "$dir/run.args"
+  printf '%s\n' "$eport" > "$dir/run.port"
+  start "$image"
   echo "export E2E_OFFICE_URL=http://127.0.0.1:$eport E2E_OFFICE_RELAY=$gw:$relay E2E_OFFICE_DIR=$dir E2E_OFFICE_ENGINE_KEY=$key E2E_OFFICE_JWT_SECRET=$jwt"
+  ;;
+swap)
+  # The same engine (address, secrets, folders) from another image: an
+  # engine update as a deploy makes it (web/e2e/office-engine-update.spec.ts).
+  [ -n "${2:-}" ] || { echo "usage: $0 swap IMAGE" >&2; exit 2; }
+  [ -f "$dir/run.args" ] || { echo "no engine of this checkout's to swap (up first)" >&2; exit 1; }
+  mapfile -t args < "$dir/run.args"
+  eport=$(cat "$dir/run.port")
+  docker rm -f "$name-ho" >/dev/null
+  start "$2"
   ;;
 down)
   docker rm -f "$name-ho" >/dev/null 2>&1 || true
@@ -85,5 +111,5 @@ down)
   rm -rf "$dir"
   ;;
 *)
-  echo "usage: $0 up|down" >&2; exit 2 ;;
+  echo "usage: $0 up|swap IMAGE|down" >&2; exit 2 ;;
 esac
