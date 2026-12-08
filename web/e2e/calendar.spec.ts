@@ -296,3 +296,47 @@ test('the Discard question, asked again at once', async ({ page, baseURL }, info
     await expect(fresh).toBeHidden()
   }
 })
+
+// Saving new events keeps the hours where they were: four events made
+// one after another by dragging, each editor pictured before its Save
+// (a full-page picture used to drop the grid's scroll to 00:00 whenever
+// the editor made the page taller: helpers.ts, shot).
+test('making events keeps the hours in sight', async ({ page, baseURL }, info) => {
+  test.skip(isPhone(info), 'dragging over the hours is the desktop grid')
+  const ada = unique(info, 'adh')
+  const bob = unique(info, 'bbh')
+  await makeUser(baseURL!, ada, { displayName: 'Ada', email: `${ada}@example.org` })
+  await makeUser(baseURL!, bob, { displayName: 'Bob Builder', email: `${bob}@example.org` })
+  const a = await api(baseURL!, ada, password)
+  await a.call('PUT', '/me/timezone', { timeZone: 'Europe/Berlin' })
+  await a.dispose()
+  await signIn(page, ada, password)
+  await signedIn(page)
+  await page.goto(`/calendar/week/${WEEK}`)
+  const grid = page.locator('.tg-body')
+  await expect(grid).toBeVisible()
+  const hour = 48
+  await grid.evaluate((el, top) => { el.scrollTop = top }, 13 * hour)
+  const at = await grid.evaluate((el) => el.scrollTop)
+  expect(at).toBeGreaterThan(0)
+  for (const [i, day] of ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10'].entries()) {
+    const box = (await page.locator(`.tg-col[data-day="${day}"]`).boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + (14 + i * 0.5) * hour + 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2, box.y + (15 + i * 0.5) * hour, { steps: 4 })
+    await page.mouse.up()
+    const ed = page.getByRole('dialog', { name: 'New event' })
+    await expect(ed).toBeVisible()
+    await ed.getByLabel('Title').fill(`Block ${i + 1}`)
+    // With someone invited and their busy times shown, the editor is as
+    // tall as it gets.
+    await ed.getByLabel('Attendees').fill(bob)
+    await ed.getByRole('button', { name: new RegExp(`Bob Builder ${bob}@`) }).click()
+    await ed.getByRole('button', { name: 'Show busy times' }).click()
+    await expect(ed.getByLabel('Busy times')).toBeVisible()
+    await shot(page, info, `93-editor-${i + 1}`)
+    await ed.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('button', { name: new RegExp(`^Block ${i + 1},`) })).toBeVisible()
+    expect(await grid.evaluate((el) => el.scrollTop), `after saving Block ${i + 1}`).toBe(at)
+  }
+})

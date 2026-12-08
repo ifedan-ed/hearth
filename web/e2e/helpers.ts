@@ -26,7 +26,25 @@ export async function shot(page: Page, info: TestInfo, name: string) {
     Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))),
     new Promise((r) => setTimeout(r, 1500)),
   ])).catch(() => {})
+  // A full-page picture makes the window as tall as the page for a
+  // moment: a panel that scrolls inside it (the calendar's hours) grows,
+  // its scroll drops to 0 and stays there once the window is back. The
+  // places are put back after the picture, so a shot never moves what
+  // the test does next (calendar.spec: a drag at 16:00 landed on 00:00
+  // after the editor's shot, whenever the editor made the page taller).
+  const kept = await page.evaluate(() => {
+    const w = window as unknown as { shotScrolled?: Element[] }
+    w.shotScrolled = [...document.querySelectorAll('*')].filter((el) => el.scrollTop > 0 || el.scrollLeft > 0)
+    return w.shotScrolled.map((el) => [el.scrollTop, el.scrollLeft])
+  }).catch(() => [] as number[][])
   await page.screenshot({ path: `screenshots/${info.project.name}/${name}.png`, fullPage: true, clip: await webkitClip(page, info) })
+  if (kept.length) {
+    await page.evaluate((at) => {
+      const w = window as unknown as { shotScrolled?: Element[] }
+      w.shotScrolled?.forEach((el, i) => { el.scrollTop = at[i][0]; el.scrollLeft = at[i][1] })
+      delete w.shotScrolled
+    }, kept).catch(() => {})
+  }
 }
 
 // webkitClip: Playwright's WebKit on Linux refuses a picture taller or

@@ -341,9 +341,20 @@ func TestMailAPI(t *testing.T) {
 	if known[strings.ToLower(users[1].login)] != true || known["nobody@example.org"] != false {
 		t.Fatalf("known: %v", known)
 	}
+	// The saved contact comes first, once; people mailed earlier in this
+	// test follow as other contacts (docs/manual/user/contacts.md,
+	// "Other contacts").
 	sugg := must(t, c.do("GET", "/api/v1/mail/contacts?q=test", nil), 200).body["contacts"].([]any)
-	if len(sugg) != 1 {
+	if len(sugg) == 0 {
+		t.Fatal("no suggestions")
+	}
+	if first := sugg[0].(map[string]any); first["kind"] != "contact" || !strings.EqualFold(first["email"].(string), users[1].login) {
 		t.Fatalf("suggestions: %v", sugg)
+	}
+	for _, x := range sugg[1:] {
+		if x := x.(map[string]any); x["kind"] != "other" || strings.EqualFold(x["email"].(string), users[1].login) {
+			t.Fatalf("suggestions: %v", sugg)
+		}
 	}
 	if r := must(t, c.do("PUT", "/api/v1/mail/contacts", map[string]string{"name": "Test Two", "email": users[1].login, "phone": "+44 20 7946 1111"}), 200); r.body["result"] != "updated" {
 		t.Fatalf("second save: %v", r.body)
