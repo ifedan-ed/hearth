@@ -33,7 +33,7 @@ func TestPageAndAssets(t *testing.T) {
 	// The default theme: nothing added to the page.
 	page := get("/teams/5")
 	body := page.Body.String()
-	if !strings.Contains(body, `data-theme="system"`) || strings.Contains(body, "theming") || !strings.Contains(body, `<script id="boot" type="application/json">`) {
+	if !strings.Contains(body, `data-theme="system"`) || strings.Contains(body, "theming") || !strings.Contains(body, `<script id="boot" type="application/json" data-build="`) {
 		t.Fatal(body)
 	}
 	if strings.Contains(body, "</script><b>") {

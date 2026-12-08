@@ -287,6 +287,9 @@ func startWeb(ctx context.Context, a *app.App) (http.Handler, error) {
 		return nil, err
 	}
 	go a.Hub.Run(ctx)
+	// The web app's files of this and earlier builds, kept in use and in
+	// bounds (WEB_ASSETS_DIR).
+	go a.KeepAssets(ctx)
 	// Stops of Copilot answers asked on other instances.
 	go a.Copilot.Run(ctx)
 	// Whether clamd answers: uploads stop waiting for it during a long

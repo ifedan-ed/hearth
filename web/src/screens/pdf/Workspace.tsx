@@ -29,6 +29,7 @@ import { PhoneTools, type PhoneItem } from './PhoneTools'
 import { mark, review, ruleSet, watch, type RuleSet } from './fill'
 import { useMedia, usePhone } from '../../lib/media'
 import './pdf.css'
+import { holdPage } from '../../lib/stale'
 
 const PagesPanel = lazy(() => import('./PagesPanel'))
 const RedactPanel = lazy(() => import('./RedactPanel'))
@@ -572,12 +573,7 @@ export default function Workspace({ path }: ScreenProps) {
     }
   }
   // Leaving with unsaved changes asks first.
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-    addEventListener('beforeunload', warn)
-    return () => removeEventListener('beforeunload', warn)
-  }, [dirty])
+  useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
 
   // Clicks and drags on pages, for the server's tools.
   const onPointerDown = (e: React.PointerEvent) => {

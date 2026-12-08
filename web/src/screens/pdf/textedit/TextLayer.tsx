@@ -43,6 +43,7 @@ import {
   vertical, widened, wordAt, type Box, type Draft, type Frame, type Style, type TextBlock, type TextLine, type Variants,
 } from './model'
 import './textedit.css'
+import { holdPage } from '../../../lib/stale'
 
 // What the workspace gives the layer.
 export type TextLayerProps = {
@@ -547,12 +548,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   const pending = !!edit && dirtyOf(edit) && !edit.saving
   useEffect(() => { onEditing(open, pending) }, [open, pending])
   // Leaving the page with a changed block asks first, as unsaved drawings do.
-  useEffect(() => {
-    if (!pending) return
-    const warn = (ev: BeforeUnloadEvent) => ev.preventDefault()
-    addEventListener('beforeunload', warn)
-    return () => removeEventListener('beforeunload', warn)
-  }, [pending])
+  useEffect(() => (pending ? holdPage(() => true, true) : undefined), [pending])
 
   // The blocks a draft runs into.
   const others = (e: Editing) => e.draft ? runsInto(e.draft.ink, e.block.ink, (blocks.get(e.page) ?? []).filter((b) => b.index !== e.block.index)) : []

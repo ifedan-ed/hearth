@@ -1,20 +1,41 @@
 // Missing code (lib/stale.ts): one load of the page, then none for a
-// minute; none offline.
+// minute; none offline. A newer build: the next move to another screen
+// loads it, once, when nothing on the page would be lost.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { reloadOnce } from './stale'
+import { cleanAddress, forTests, holdPage, isMissingCode, reloadOnce, seenBuild, takeNavigation } from './stale'
+
+// The page's data element names the build the page is (internal/web).
+function setOwnBuild(build: string) {
+  document.getElementById('boot')?.remove()
+  const el = document.body.appendChild(document.createElement('script'))
+  el.id = 'boot'
+  el.type = 'application/json'
+  el.dataset.build = build
+}
 
 let reload: () => void
 
 beforeEach(() => {
   sessionStorage.clear()
+  forTests()
   reload = vi.fn<() => void>()
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  document.body.replaceChildren()
+  history.replaceState(null, '', '/')
+})
 
 test('missing code loads the page again once', () => {
   expect(reloadOnce(1_000_000, reload)).toBe(true)
   expect(reload).toHaveBeenCalledTimes(1)
-  // Still missing after the load: no second one, the caller shows the failure.
+  // Asked again while that load is under way (several parts wanted the
+  // same file): the same load, not a failure to show.
+  expect(reloadOnce(1_000_100, reload)).toBe(true)
+  expect(reload).toHaveBeenCalledTimes(1)
+  // The page that came: still missing, so no second load, and the
+  // caller shows the failure.
+  forTests()
   expect(reloadOnce(1_030_000, reload)).toBe(false)
   expect(reload).toHaveBeenCalledTimes(1)
   // A later deploy, minutes on: once more.
@@ -26,4 +47,76 @@ test('offline, the page is not loaded again', () => {
   vi.stubGlobal('navigator', { onLine: false })
   expect(reloadOnce(Date.now(), reload)).toBe(false)
   expect(reload).not.toHaveBeenCalled()
+})
+
+test('each engine\'s words for code that could not be fetched are known', () => {
+  for (const m of [
+    'Importing a module script failed.', // Safari
+    'Failed to fetch dynamically imported module: https://cloud.example/assets/Composer-hqf8Rk_m.js', // Chrome
+    'error loading dynamically imported module: https://cloud.example/assets/Composer-hqf8Rk_m.js', // Firefox
+    'Unable to preload CSS for /assets/Composer-95Xy5lqv.css', // Vite
+  ]) expect(isMissingCode(new TypeError(m)), m).toBe(true)
+  expect(isMissingCode(new TypeError("undefined is not an object (evaluating 'a.b')"))).toBe(false)
+  expect(isMissingCode(null)).toBe(false)
+})
+
+test('the mark of a fresh load leaves the address, the rest stays', () => {
+  history.replaceState(null, '', '/mail?open=7&_fresh=1#top')
+  cleanAddress()
+  expect(location.pathname + location.search + location.hash).toBe('/mail?open=7#top')
+  cleanAddress()
+  expect(location.pathname + location.search + location.hash).toBe('/mail?open=7#top')
+})
+
+test('a newer build is loaded at the next move', () => {
+  const load = vi.fn<(to: string) => void>()
+  setOwnBuild('aaaa')
+  // The server names this page's own build: nothing to do.
+  seenBuild('aaaa')
+  expect(takeNavigation('/files', load)).toBe(false)
+  // A deploy: the next move is a load of that address.
+  seenBuild('bbbb')
+  expect(takeNavigation('/files', load)).toBe(true)
+  expect(load).toHaveBeenCalledWith('/files')
+  // While that load is under way nothing else is one.
+  expect(takeNavigation('/notes', load)).toBe(false)
+  // The page that came is the new build's: moves are the app's own again.
+  forTests()
+  setOwnBuild('bbbb')
+  seenBuild('bbbb')
+  expect(takeNavigation('/notes', load)).toBe(false)
+  expect(load).toHaveBeenCalledTimes(1)
+  // A rollback names the earlier build again: the same.
+  seenBuild('aaaa')
+  expect(takeNavigation('/notes', load)).toBe(true)
+})
+
+test('a newer build waits for what the page would lose', () => {
+  const load = vi.fn<(to: string) => void>()
+  setOwnBuild('aaaa')
+  seenBuild('bbbb')
+  // Something unsaved (an editor, a call).
+  let busy = true
+  const release = holdPage(() => busy)
+  expect(takeNavigation('/files', load)).toBe(false)
+  busy = false
+  // A field in use.
+  const box = document.body.appendChild(document.createElement('textarea'))
+  box.focus()
+  expect(takeNavigation('/files', load)).toBe(false)
+  box.blur()
+  expect(load).not.toHaveBeenCalled()
+  expect(takeNavigation('/files', load)).toBe(true)
+  release()
+})
+
+test('a page held with a question asks before it is left', () => {
+  const release = holdPage(() => true, true)
+  const leaving = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(leaving)
+  expect(leaving.defaultPrevented).toBe(true)
+  release()
+  const after = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(after)
+  expect(after.defaultPrevented).toBe(false)
 })

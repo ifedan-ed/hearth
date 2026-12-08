@@ -1,6 +1,7 @@
 // A small router on the History API: the app has a handful of screens, so
 // a library's worth of routing would cost more bytes than it saves.
 import { useEffect, useState, type AnchorHTMLAttributes, type MouseEvent, type Ref } from 'react'
+import { takeNavigation } from './stale'
 import { replaceOnNavigate } from './viewport'
 
 const listeners = new Set<() => void>()
@@ -17,6 +18,9 @@ export const arrival = () => how
 // only its content changes); every other navigation starts at the top.
 export function navigate(to: string, replace = false, back = false, keep = false) {
   if (to === location.pathname + location.search) return
+  // A newer build of the app is deployed and nothing here would be lost:
+  // the address is loaded as a page, which brings it (lib/stale.ts).
+  if (takeNavigation(to)) return
   how = back ? 'return' : 'push'
   // Leaving from an open overlay (a menu's link): the overlay's own entry
   // (lib/viewport.ts) gives way to the new address, so back returns to

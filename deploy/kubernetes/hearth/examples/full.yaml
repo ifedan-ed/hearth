@@ -133,6 +133,10 @@ secrets:
 syncLineage:
   claimName: hearth-lineage
 
+# Earlier releases' web files, for the pages still open on them.
+webAssets:
+  claimName: hearth-web-assets
+
 # Hearth Mail calls Hearth on the mail channel, from its own namespace.
 mailChannel:
   enabled: true

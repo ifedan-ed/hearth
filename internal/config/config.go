@@ -110,6 +110,7 @@ type Config struct {
 	Jobs           Jobs
 	Photos         Photos
 	Immich         Immich
+	WebAssets      WebAssets
 	Backup         Backup
 
 	// MIGRATE_ON_START: apply database migrations when serving starts
@@ -367,6 +368,23 @@ type Photos struct {
 	// (default 60 and 600). What a person is waiting for is never capped
 	// by these.
 	RateDay, RateNight int
+}
+
+// WebAssets is where the web app's built files are kept from one release
+// to the next (internal/web, keep.go): a page opened before a deploy goes
+// on asking for the files of the build it came from, and they are served
+// from here.
+type WebAssets struct {
+	// WEB_ASSETS_DIR: the folder, on a volume that outlives the container
+	// and that every web instance shares. Empty keeps none: only this
+	// build's own files are served, and a page opened before a deploy
+	// loads itself again at its next step.
+	Dir string
+	// WEB_ASSETS_DAYS: how long a file no running build has is kept
+	// (default 14). WEB_ASSETS_MB: the folder's size, past which the
+	// oldest such files go first (default 1024).
+	Days int
+	MB   int
 }
 
 // Immich is people's own Immich, connected in Settings
@@ -1052,6 +1070,12 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 		RateNight: r.int("PHOTOS_RATE_NIGHT", 600, 0, 100000),
 	}
 	c.Immich = Immich{CacheDir: r.str("IMMICH_CACHE_DIR", ""), CacheMB: r.int("IMMICH_CACHE_MB", 512, 16, 1<<20)}
+	c.WebAssets = WebAssets{Dir: r.str("WEB_ASSETS_DIR", ""), Days: r.int("WEB_ASSETS_DAYS", 14, 1, 3650), MB: r.int("WEB_ASSETS_MB", 1024, 16, 1<<20)}
+	if d := c.WebAssets.Dir; d != "" {
+		if st, err := os.Stat(d); !filepath.IsAbs(d) || err != nil || !st.IsDir() {
+			r.fail("WEB_ASSETS_DIR %q must be an existing folder, given as an absolute path", d)
+		}
+	}
 	r.scratchApart(c)
 	if err := r.err(); err != nil {
 		return nil, err
@@ -1079,7 +1103,7 @@ func (r *reader) scratchApart(c *Config) {
 		"OFFICE_SHARED_DIR": c.Office.SharedDir, "TYPST_PACKAGES": c.Typst.Packages,
 		"TYPST_SHARED_FONTS": c.Typst.SharedFonts, "BACKUP_WORK_DIR": c.Backup.WorkDir,
 		"BACKUP_VAULTWARDEN_DIR": c.Backup.VaultwardenDir, "IMMICH_CACHE_DIR": c.Immich.CacheDir,
-		"PDF_SERVER_FONTS_DIR": c.PDF.ServerFontsDir,
+		"PDF_SERVER_FONTS_DIR": c.PDF.ServerFontsDir, "WEB_ASSETS_DIR": c.WebAssets.Dir,
 	}
 	if c.Storage.Kind == "local" {
 		data["STORAGE_DIR"] = c.Storage.Dir

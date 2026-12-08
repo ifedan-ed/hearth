@@ -29,7 +29,7 @@ never silently lose to the chart's own (env wins over envFrom) or name a
 file nothing mounts. Called once from the ConfigMap.
 */}}
 {{- define "hearth.check" -}}
-{{- $owned := list "PUBLIC_URL" "HEARTH_ROLE" "LISTEN" "METRICS_LISTEN" "MIGRATE_ON_START" "SYNC_LINEAGE_DIR" "SYNC_RESTORE_GUARD" "SYNC_RESTORE_GUARD_CONFIGMAP" "INTERNAL_LISTEN" "SCRATCH_DIR" -}}
+{{- $owned := list "PUBLIC_URL" "HEARTH_ROLE" "LISTEN" "METRICS_LISTEN" "MIGRATE_ON_START" "SYNC_LINEAGE_DIR" "SYNC_RESTORE_GUARD" "SYNC_RESTORE_GUARD_CONFIGMAP" "INTERNAL_LISTEN" "SCRATCH_DIR" "WEB_ASSETS_DIR" -}}
 {{- range $where, $m := dict "config" .Values.config "web.config" .Values.web.config "jobs.config" .Values.jobs.config -}}
 {{- range $k, $_ := $m -}}
 {{- if has $k $owned }}{{ fail (printf "%s.%s: the chart sets %s itself" $where $k $k) }}{{ end -}}
@@ -110,6 +110,12 @@ env:
       fieldRef: {fieldPath: status.podIP}
   - name: INTERNAL_LISTEN
     value: "$(POD_IP):{{ $.Values.mailChannel.port }}"
+  {{- end }}
+  {{- if and (eq $as "web") $.Values.webAssets.claimName }}
+  # Earlier releases' web files stay served for the pages still open on
+  # them (the claim below, shared by every web pod).
+  - name: WEB_ASSETS_DIR
+    value: /data/web-assets
   {{- end }}
   # Where the sync restore guard keeps its value (syncRestoreGuard.mode).
   - name: SYNC_RESTORE_GUARD
@@ -224,6 +230,13 @@ volumes:
             requests:
               storage: {{ (index $.Values .role).scratchSize }}
   {{- end }}
+  {{- if and (eq .role "web") $.Values.webAssets.claimName }}
+  # The web app's files of this and earlier releases (WEB_ASSETS_DIR):
+  # one volume all web pods share, which outlives them.
+  - name: web-assets
+    persistentVolumeClaim:
+      claimName: {{ $.Values.webAssets.claimName }}
+  {{- end }}
   {{- if and (eq .role "web") (eq (include "hearth.guardMode" $) "folder") }}
   # The sync restore guard's folder (docs/sync-api.md 6.8): one volume all
   # web pods share, outside Postgres and S3, never backed up or restored.
@@ -243,6 +256,9 @@ volumeMounts:
   - {name: typst-packages, mountPath: /data/typst-packages}
   - {name: immich-cache, mountPath: /data/immich-cache}
   - {name: scratch, mountPath: /data/scratch}
+  {{- end }}
+  {{- if and (eq .role "web") .root.Values.webAssets.claimName }}
+  - {name: web-assets, mountPath: /data/web-assets}
   {{- end }}
   {{- if and (eq .role "web") (eq (include "hearth.guardMode" .root) "folder") }}
   - {name: lineage, mountPath: /run/hearth/lineage}
