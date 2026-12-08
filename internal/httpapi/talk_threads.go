@@ -133,6 +133,12 @@ func (s *Server) registerTalkThreads(need func() error) {
 			return nil, s.talk.SetMuted(ctx, talkPerson(principal(ctx)), in.Room, in.Body.On)
 		})
 
+	register(s, huma.Operation{OperationID: "talk-hide", Method: http.MethodPut, Path: "/talk/rooms/{room}/hide", Tags: tags,
+		Summary: "Take a direct chat or Note to self out of the person's list until a new message comes in it", DefaultStatus: 204}, TalkRoom,
+		func(ctx context.Context, in *talkRoomPath) (*empty, error) {
+			return nil, s.talk.Hide(ctx, talkPerson(principal(ctx)), in.Room)
+		})
+
 	register(s, huma.Operation{OperationID: "talk-favourite", Method: http.MethodPut, Path: "/talk/rooms/{room}/favourite", Tags: tags,
 		Summary: "Put a chat among the person's favourites (listed first) or take it out"}, TalkRoom,
 		func(ctx context.Context, in *talkFavouriteInput) (*empty, error) {

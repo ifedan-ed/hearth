@@ -104,9 +104,10 @@ export function Overlay({ viewer, shapes }: { viewer: PDFViewer | null; shapes: 
         const style = { left: x + s.box[0] * k, top: y + s.box[1] * k, width: (s.box[2] - s.box[0]) * k, height: (s.box[3] - s.box[1]) * k }
         if (s.onMove) {
           return (
-            // small: a picture under 64 pixels a side, whose corner targets
-            // stand outside it, so its body can still be taken to move it.
-            <div key={s.key} className={`pdf-shape ${s.kind} movable${s.corners && (style.width < 64 || style.height < 64) ? ' small' : ''}`} style={style} title={s.label} role="group" aria-label={s.label}
+            // small: a box under 64 pixels a side (a picture, a Fill & Sign
+            // mark), whose resize targets stand outside it, so its body
+            // can still be taken to move it.
+            <div key={s.key} className={`pdf-shape ${s.kind} movable${style.width < 64 || style.height < 64 ? ' small' : ''}`} style={style} title={s.label} role="group" aria-label={s.label}
               tabIndex={s.onKey ? 0 : undefined} onKeyDown={s.onKey} ref={s.focus ? takeFocus : undefined}
               onPointerDown={(e) => drag(e, s, k, null)} onClick={(e) => { e.stopPropagation(); s.onClick?.(e) }}>
               {s.children}

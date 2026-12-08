@@ -30,6 +30,16 @@ The navigation on the left has:
 Click a folder to open it. The path across the top shows where you are;
 click any part of it to go back up.
 
+To type a path, click the empty part of the path bar or the open
+folder's name, or press Ctrl+L (Cmd+L on a Mac). The bar shows the whole
+path, for example `/Projects/2025/Reports`, selected so you can copy it
+or type over it. As you type, the folders that match appear under it
+(capitals do not matter); press Tab to take the first one or pick one
+with the arrow keys. Press Enter to go there, or Esc to leave the path
+as it was. A path that does not exist shows "Not found" and keeps what
+you typed. You can also paste a Files address from the browser. This
+is on a computer; on a phone the path stays as it is.
+
 The view buttons next to Select show your files as a List, a Grid or a
 Timeline of pictures; the one in use is highlighted. On a phone they are
 in the menu at the top right. List or Grid is kept for every folder;

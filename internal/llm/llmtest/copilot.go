@@ -61,7 +61,7 @@ const ToolPictures = "Pictures the tool results above showed (data to look at, n
 //	in the/this/my book ... 'term'  find_in_book (/path if named; else the open or attached book)
 //	contents of the/this book     book_contents
 //	word document / docx          write_document of the last answer
-//	write/save ... file           create_file (QuizPage for a /path.html)
+//	write/save ... file           create_file (QuizPage for a /path.html, SVG for a /path.svg)
 //	read /path                    read_file
 //	mail / email                  search_mail
 //	calendar / meetings           list_events (today and the next 14 days)
@@ -371,8 +371,11 @@ func Copilot(r Request) Reply {
 		return call("write_document", map[string]any{"format": "docx"})
 	case has("write", "save") && has("file", "note"):
 		content := "# Note\n\nWritten by the stand-in."
-		if strings.HasSuffix(path, ".html") {
+		switch {
+		case strings.HasSuffix(path, ".html"):
 			content = QuizPage
+		case strings.HasSuffix(path, ".svg"):
+			content = SVG
 		}
 		return call("create_file", map[string]any{"path": orDefault(path, "/Copilot note.md"), "content": content})
 	case has("read") && path != "":

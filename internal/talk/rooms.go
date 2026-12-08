@@ -93,7 +93,8 @@ func (s *Service) CreateRoom(ctx context.Context, p Person, n NewRoom) (int64, e
 	}
 	dk := directKey(p.ID, members[0])
 	if id, err := q.TalkDirectRoom(ctx, &dk); err == nil {
-		return id, nil
+		// Started again: back in the person's list if they had hidden it.
+		return id, s.unhide(ctx, p, id)
 	} else if !db.NotFound(err) {
 		return 0, err
 	}
@@ -549,6 +550,34 @@ func (s *Service) Rooms(ctx context.Context, p Person, keysAfter int64) (List, e
 		}
 	}
 	return out, nil
+}
+
+// Hide takes a direct chat or the person's Note to self out of their
+// list (every device of theirs) until a new written message comes in it,
+// as one puts away a conversation that is over; nothing is deleted, and
+// the other person's list is untouched. Starting the chat again (New
+// chat, Note to self) or a call in it brings it back at once. A group or
+// a file's chat is left instead (RemoveMember).
+func (s *Service) Hide(ctx context.Context, p Person, room int64) error {
+	n, err := store.New(s.d.Pool).TalkHide(ctx, store.TalkHideParams{RoomID: room, UserID: p.ID})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		// The route has checked membership: the room is of another kind.
+		return ErrNotHidable
+	}
+	s.publish(ctx, []int64{p.ID}, event{T: "room", Room: room})
+	return nil
+}
+
+// unhide puts a room the person hid back in their list.
+func (s *Service) unhide(ctx context.Context, p Person, room int64) error {
+	if err := store.New(s.d.Pool).TalkUnhide(ctx, store.TalkUnhideParams{RoomID: room, UserID: p.ID}); err != nil {
+		return err
+	}
+	s.publish(ctx, []int64{p.ID}, event{T: "room", Room: room})
+	return nil
 }
 
 // SetMuted mutes a room for the person or not, on all their devices, and

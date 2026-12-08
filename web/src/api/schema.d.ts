@@ -2254,6 +2254,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/talk/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Group chats by name, with their owner */
+        get: operations["talk-admin-rooms"];
+        put?: never;
+        /** Make a group chat owned by someone, with the members chosen (the admin is not in it) */
+        post: operations["talk-admin-make-room"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/talk/rooms/{room}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A chat's members, to choose its new owner */
+        get: operations["talk-admin-room-members"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/talk/rooms/{room}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Give a group chat's ownership to one of its members; its owner stays in it as a member */
+        put: operations["talk-admin-room-owner"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/talk/stickers/{sticker}": {
         parameters: {
             query?: never;
@@ -14548,6 +14600,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/talk/rooms/{room}/hide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Take a direct chat or Note to self out of the person's list until a new message comes in it */
+        put: operations["talk-hide"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/talk/rooms/{room}/hooks": {
         parameters: {
             query?: never;
@@ -15670,6 +15739,7 @@ export interface components {
         ActionField: {
             label: string;
             markdown?: boolean;
+            picture?: boolean;
             value: string;
         };
         ActionView: {
@@ -24612,6 +24682,37 @@ export interface components {
         TalkAddInputBody: {
             joiners: components["schemas"]["TalkJoiner"][];
         };
+        TalkAdminMakeInputBody: {
+            /** @description Who else is in it */
+            members: number[];
+            name: string;
+            /**
+             * Format: int64
+             * @description Who owns the chat (an account, not a guest); they are in it
+             */
+            owner: number;
+            /** @description Standard (the default for a group: bots, search, guests by link) or Encrypted; fixed once made */
+            standard?: boolean;
+        };
+        TalkAdminOwnerInputBody: {
+            /**
+             * Format: int64
+             * @description The member who owns the chat from now on
+             */
+            user: number;
+        };
+        TalkAdminRoom: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int32 */
+            members: number;
+            name: string;
+            owner?: components["schemas"]["TalkPeer"];
+            standard: boolean;
+        };
+        TalkAdminRoomsOutputBody: {
+            rooms: components["schemas"]["TalkAdminRoom"][];
+        };
         TalkAnswerInputBody: {
             wraps: components["schemas"]["TalkGenWrap"][];
         };
@@ -31215,6 +31316,135 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TalkIDOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-admin-rooms": {
+        parameters: {
+            query?: {
+                /** @description Words of the chat's name; none: the most recently used */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkAdminRoomsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-admin-make-room": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkAdminMakeInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkCreatedOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-admin-room-members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TalkDetails"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-admin-room-owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TalkAdminOwnerInputBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -59431,6 +59661,35 @@ export interface operations {
             path: {
                 room: number;
                 guest: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "talk-hide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: number;
             };
             cookie?: never;
         };

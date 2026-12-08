@@ -980,6 +980,12 @@ not been reviewed by an outside party yet.
 - Mute: a person mutes a chat for themselves on every device (the web
   and the Hearth Talk apps); its thread replies bring no notification,
   calls still ring.
+- Hide chat: a direct chat or Note to self leaves the person's list on
+  every device until the next message or call in it.
+- Chats made by an admin: Administration, Talk, Chats (and `hearth talk
+  rooms`, `hearth talk room create`, `hearth talk room owner`) makes a
+  group chat owned by someone with the members chosen, and gives a chat
+  to another of its members; both are in the audit log.
 - Pinned messages: any member pins a written message for everyone in the
   chat (`/talk/rooms/{room}/pins`); the list hands each pinned message
   over as stored, so it stays sealed in an Encrypted chat, and a message

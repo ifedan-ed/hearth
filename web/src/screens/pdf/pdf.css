@@ -287,6 +287,9 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
 .pdf-shape > .pdf-place-label { position: absolute; left: -2px; bottom: 100%; padding: 1px 6px; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: var(--accent); color: var(--accent-text, #fff); font-size: var(--font-size-200); line-height: 1.4; font-weight: 600; }
 .pdf-shape > .pdf-resize { position: absolute; padding: 0; overflow: visible; right: -8px; bottom: -8px; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); touch-action: none; cursor: nwse-resize; pointer-events: auto; }
 .pdf-shape > .pdf-resize::before { content: ""; position: absolute; inset: -14px; }
+/* A small box's handle stands off its corner: its 44 px target then lies
+   outside the box, which can still be taken to move it. */
+.pdf-shape.small > .pdf-resize { right: -30px; bottom: -30px; }
 .annotationLayer .pdf-current { outline: 3px solid var(--accent); outline-offset: 1px; }
 .pdf-marks { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .pdf-mark { min-height: 64px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); cursor: pointer; }

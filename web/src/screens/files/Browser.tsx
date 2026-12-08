@@ -37,6 +37,9 @@ const FilesTimeline = lazy(() => import('../photos/FilesTimeline'))
 // Compress and Extract (archives/), loaded when one is chosen.
 const CompressDialog = lazy(() => import('./archives/Compress').then((m) => ({ default: m.CompressDialog })))
 const ExtractDialog = lazy(() => import('./archives/Extract').then((m) => ({ default: m.ExtractDialog })))
+// The path as text in place of the crumbs (Ctrl+L, a press on the bar;
+// computers only): its own chunk, fetched the first time it is opened.
+const PathField = lazy(() => import('./PathField'))
 const RenameMany = lazy(() => import('./RenameMany').then((m) => ({ default: m.RenameMany })))
 
 // Row and card sizes are fixed (files.css), so windowing is arithmetic and
@@ -312,6 +315,29 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // took one request on every first open; performance.md, "A file's
   // details pane").
   useEffect(() => whenIdle(() => void import('./details/sections')), [])
+  // The path as text (PathField) in place of the crumbs, on a computer;
+  // a phone keeps its crumbs as they are.
+  const [pathText, setPathText] = useState(false)
+  useEffect(() => setPathText(false), [dir])
+  const viewingNow = useRef(viewing)
+  viewingNow.current = viewing
+  const phoneNow = useRef(phone)
+  phoneNow.current = phone
+  // Ctrl+L (Cmd+L on a Mac) while Files has the focus, as in a file
+  // manager: the field in the folder's own text boxes and editors keeps
+  // the key, and so does an item open over the list.
+  useEffect(() => {
+    const k = (e: globalThis.KeyboardEvent) => {
+      if (phoneNow.current || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'l') return
+      const a = document.activeElement
+      const here = !viewingNow.current && (a === document.body || (!!a && !!main.current?.contains(a)))
+      if (!here || (a instanceof HTMLElement && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)))) return
+      e.preventDefault()
+      setPathText(true)
+    }
+    addEventListener('keydown', k)
+    return () => removeEventListener('keydown', k)
+  }, [])
 
   // Live: a change anywhere one can see reloads this folder (a burst of
   // changes, one reload).
@@ -675,6 +701,28 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const bar = <SelectionBar sel={sel} actions={barActions} label="Selection" />
   const barInPlace = sel.selecting && !barAtFoot
 
+  // The breadcrumb: each folder above a link up to it. A press anywhere on
+  // the bar but those links (the free space, the open folder's own name,
+  // a chevron) turns it into the path as text, on a computer.
+  // refocus: back to the folder after Escape or Enter; a press elsewhere
+  // keeps the focus where it went.
+  const closePath = (refocus: boolean) => {
+    setPathText(false)
+    if (refocus) main.current?.focus({ preventScroll: true })
+  }
+  const crumbBar = (
+    <nav className="crumbs" aria-label="Folder" onClick={(e) => { if (!phone && !(e.target as Element).closest('a')) setPathText(true) }}>
+      {crumbs(dir).map((c, i, all) => (
+        <span key={c.path} className="row" style={{ gap: 2, minWidth: 0 }}>
+          {i > 0 && <Icon name="chevron" size={16} />}
+          {i === all.length - 1 ? <span aria-current="page">{c.name}</span>
+            : <Link href={routeOf(c.path)} className={dropOn === c.path ? 'drop-target' : ''} {...dropTarget({ path: c.path, isDir: true })}
+              aria-label={c.name}><span className="crumb-up" aria-hidden><Icon name="folderUp" size={18} /></span><span className="crumb-name">{c.name}</span></Link>}
+        </span>
+      ))}
+    </nav>
+  )
+
   if (folder?.crypt?.mode === 'e2ee' && items !== null) {
     return <Suspense fallback={null}><E2EEBrowser dir={dir} folder={folder} items={items} reload={() => void reload()} /></Suspense>
   }
@@ -698,16 +746,7 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
         <NavToggle />
         {writable && <Button kind="primary" icon="plus" className="files-new" aria-haspopup="menu"
           onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }) }}>New</Button>}
-        <nav className="crumbs" aria-label="Folder">
-          {crumbs(dir).map((c, i, all) => (
-            <span key={c.path} className="row" style={{ gap: 2, minWidth: 0 }}>
-              {i > 0 && <Icon name="chevron" size={16} />}
-              {i === all.length - 1 ? <span aria-current="page">{c.name}</span>
-                : <Link href={routeOf(c.path)} className={dropOn === c.path ? 'drop-target' : ''} {...dropTarget({ path: c.path, isDir: true })}
-                  aria-label={c.name}><span className="crumb-up" aria-hidden><Icon name="folderUp" size={18} /></span><span className="crumb-name">{c.name}</span></Link>}
-            </span>
-          ))}
-        </nav>
+        {pathText && !phone ? <Suspense fallback={crumbBar}><PathField dir={dir} onClose={closePath} /></Suspense> : crumbBar}
         <div className="files-tools">
           {sorted.length > 0 && view !== 'timeline' && <IconButton icon="select" label="Select" className="icon-btn files-wide" onClick={sel.enter} />}
           {/* Every view, the one in use pressed: what is on shows. */}

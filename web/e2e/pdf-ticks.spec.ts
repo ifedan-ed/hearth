@@ -217,6 +217,9 @@ test('Fill & Sign puts a tick, a cross and a dot on the page, kept on Done', asy
     await page.mouse.down()
     await page.mouse.move(b.x + b.width / 2 + 60, b.y + b.height / 2 + 40, { steps: 6 })
     await page.mouse.up()
+    // Taken by its middle, a mark moves and keeps its size.
+    const a = (await dot.boundingBox())!
+    expect(Math.abs(a.x - b.x - 60) <= 2 && Math.abs(a.y - b.y - 40) <= 2 && Math.abs(a.width - b.width) <= 1, `dot moved from ${JSON.stringify(b)} to ${JSON.stringify(a)}`).toBe(true)
   }
   // The cross is picked and removed.
   await page.getByTitle('Cross', { exact: true }).click()

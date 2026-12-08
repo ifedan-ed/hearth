@@ -28,6 +28,19 @@ export async function setMuted(id: number, on: boolean) {
   }
 }
 
+// hide puts a direct chat or Note to self out of one's list (every
+// device) until a new message comes in it; New chat or Note to self
+// brings it back sooner. A group is left instead.
+async function hide(id: number) {
+  try {
+    await api('PUT', `/talk/rooms/${id}/hide`)
+    await refresh()
+    navigate('/talk')
+  } catch (e) {
+    toast(e instanceof Error ? e.message : 'Not hidden')
+  }
+}
+
 // Media, Files and Voice messages: a chunk of their own, with the media
 // drawing they share.
 const MediaSections = lazy(() => import('./media/Sections'))
@@ -239,6 +252,11 @@ export function Details({ room, me, copilot, onClose }: { room: Room; me: number
           <div className="actions">
             <Button icon="plus" onClick={() => setAdding(true)}>Add people</Button>
             <Button onClick={() => void doLeave()}>Leave</Button>
+          </div>
+        )}
+        {(room.kind === 'direct' || room.kind === 'self') && (
+          <div className="actions">
+            <Button onClick={() => void hide(room.id)}>Hide chat</Button>
           </div>
         )}
       </div>

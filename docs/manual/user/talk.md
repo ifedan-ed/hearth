@@ -122,6 +122,20 @@ count in grey. Replies in its threads bring you no notification. Calls
 in a muted chat still ring. Mute follows you: it is the same on every
 device you use, the Hearth Talk app included. Turn Mute off to undo it.
 
+## Hiding a chat
+
+A direct chat or your Note to self cannot be left, but you can take it
+out of your list:
+
+1. Open the chat's Chat details.
+2. Select Hide chat.
+
+The chat leaves your list on every device you use. Nothing is deleted,
+and the other person's list does not change. The chat comes back by
+itself with the next message written in it or a call in it. To open it
+sooner, start a New chat with the same person, or choose Note to self
+in New.
+
 ## Replying in a thread
 
 To answer one message without filling the chat, select Reply in thread
@@ -477,4 +491,5 @@ says "Waiting for a member to share the keys".
 
 Open Chat details from the chat's header to see the Members, rename a
 group, change a conversation's picture or description, Add people, or
-Leave. A group's owner can remove members with Remove.
+Leave. A group's owner can remove members with Remove. If a group's
+owner leaves, an administrator can give the group to another member.

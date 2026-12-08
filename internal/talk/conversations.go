@@ -127,7 +127,8 @@ func (s *Service) NoteToSelf(ctx context.Context, p Person) (int64, error) {
 	key := "self:" + strconv.FormatInt(p.ID, 10)
 	q := store.New(s.d.Pool)
 	if id, err := q.TalkDirectRoom(ctx, &key); err == nil {
-		return id, nil
+		// Opened again: back in the list if the person had hidden it.
+		return id, s.unhide(ctx, p, id)
 	} else if !db.NotFound(err) {
 		return 0, err
 	}
