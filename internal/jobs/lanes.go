@@ -296,11 +296,11 @@ func (r *Runner) claimLane(ctx context.Context, l *laneRun) (int, bool, error) {
 		if room <= 0 {
 			return nil
 		}
-		due, err := q.LaneDue(ctx, store.LaneDueParams{Lane: l.Name, MinPriority: PriorityNormal})
+		backlog, err := q.LaneBacklogDue(ctx, store.LaneBacklogDueParams{Lane: l.Name, Below: PriorityNormal})
 		if err != nil {
 			return err
 		}
-		if due.Total == due.Urgent {
+		if !backlog {
 			return nil // no backlog due
 		}
 		// Then the backlog, if the machine has room and the rate allows.

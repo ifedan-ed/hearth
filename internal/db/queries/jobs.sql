@@ -22,15 +22,30 @@ DO UPDATE SET payload = EXCLUDED.payload, priority = greatest(jobs.priority, EXC
 
 -- Claim the due jobs (and ones whose instance died mid-run), each by one
 -- instance only.
+--
+-- The due ones and the dead instance's are two locked reads (CTEs: a
+-- lock is not allowed in a UNION's branch), each through its
+-- state's partial index (jobs_due, jobs_running) and each stopping at lim
+-- rows; the nearest lim of both are claimed. One WHERE with "pending OR
+-- running" fitted neither index: every claim read the whole table and
+-- sorted what was waiting, so a claim's time grew with the backlog (12 ms
+-- at 31,000 waiting; docs/performance.md, "Many people at once").
 -- name: ClaimJobs :many
+WITH due AS (
+    SELECT j.id, j.run_at FROM jobs j
+    WHERE j.lane = '' AND j.state = 'pending' AND j.run_at <= now()
+    ORDER BY j.run_at LIMIT sqlc.arg(lim) FOR UPDATE SKIP LOCKED
+), dead AS (
+    SELECT j.id, j.run_at FROM jobs j
+    WHERE j.lane = '' AND j.state = 'running' AND j.locked_until < now()
+    ORDER BY j.locked_until LIMIT sqlc.arg(lim) FOR UPDATE SKIP LOCKED
+)
 UPDATE jobs SET state = 'running', locked_by = sqlc.arg(worker)::text, attempts = attempts + 1,
        locked_until = now() + make_interval(secs => sqlc.arg(lease_seconds)::int)
 WHERE id IN (
-    SELECT id FROM jobs
-    WHERE lane = '' AND ((state = 'pending' AND run_at <= now()) OR (state = 'running' AND locked_until < now()))
-    ORDER BY run_at
-    LIMIT sqlc.arg(lim)
-    FOR UPDATE SKIP LOCKED)
+    SELECT c.id FROM (SELECT * FROM due UNION ALL SELECT * FROM dead) c
+    ORDER BY c.run_at
+    LIMIT sqlc.arg(lim))
 RETURNING *;
 
 -- A finished job of a kind that keeps no history (a photo's stage: its
@@ -118,16 +133,29 @@ SELECT count(*)::int FROM jobs WHERE lane = $1 AND state = 'running' AND locked_
 -- says so. Without it the statement could never keep a prepared plan and
 -- was planned again at every call, up to two thirds of the call's time
 -- (docs/performance.md, "The database, second pass").
+--
+-- As ClaimJobs: waiting and abandoned jobs are two branches, the waiting
+-- ones read in jobs_lane_due's own order (priority, then age) and stopped
+-- at lim, so a claim costs the same with ten jobs waiting or a quarter of
+-- a million (an index backlog after a big upload or a move).
 -- name: ClaimLaneJobs :many
+WITH due AS (
+    SELECT j.id, j.priority, j.run_at FROM jobs j
+    WHERE j.lane = sqlc.arg(lane)::text AND j.lane <> '' AND j.state = 'pending'
+      AND j.priority >= sqlc.arg(min_priority)::int AND j.run_at <= now()
+    ORDER BY j.priority DESC, j.run_at, j.id LIMIT sqlc.arg(lim) FOR UPDATE SKIP LOCKED
+), dead AS (
+    SELECT j.id, j.priority, j.run_at FROM jobs j
+    WHERE j.lane = sqlc.arg(lane)::text AND j.lane <> '' AND j.state = 'running'
+      AND j.priority >= sqlc.arg(min_priority)::int AND j.locked_until < now()
+    ORDER BY j.locked_until LIMIT sqlc.arg(lim) FOR UPDATE SKIP LOCKED
+)
 UPDATE jobs SET state = 'running', locked_by = sqlc.arg(worker)::text, attempts = attempts + 1,
        locked_until = now() + make_interval(secs => sqlc.arg(lease_seconds)::int)
 WHERE id IN (
-    SELECT id FROM jobs
-    WHERE lane = sqlc.arg(lane)::text AND lane <> '' AND priority >= sqlc.arg(min_priority)::int
-      AND ((state = 'pending' AND run_at <= now()) OR (state = 'running' AND locked_until < now()))
-    ORDER BY priority DESC, run_at, id
-    LIMIT sqlc.arg(lim)
-    FOR UPDATE SKIP LOCKED)
+    SELECT c.id FROM (SELECT * FROM due UNION ALL SELECT * FROM dead) c
+    ORDER BY c.priority DESC, c.run_at, c.id
+    LIMIT sqlc.arg(lim))
 RETURNING *;
 
 -- The bulk jobs a lane started this minute (0 in a new minute).
@@ -138,6 +166,16 @@ SELECT coalesce((SELECT used FROM job_lane_rates WHERE lane = $1 AND minute = da
 INSERT INTO job_lane_rates (lane, minute, used) VALUES ($1, date_trunc('minute', now()), $2)
 ON CONFLICT (lane) DO UPDATE SET used = CASE WHEN job_lane_rates.minute = EXCLUDED.minute THEN job_lane_rates.used + EXCLUDED.used ELSE EXCLUDED.used END,
     minute = EXCLUDED.minute;
+
+-- Whether a lane has backlog due now (a job below the priority): the
+-- claim's question, answered at the first such row instead of counting
+-- every waiting job on every claim.
+-- It reads the lowest priority due, from the low end of jobs_lane_due
+-- (one row); "EXISTS (... priority < below)" let the planner read the
+-- table itself whenever the backlog was most of it.
+-- name: LaneBacklogDue :one
+SELECT coalesce((SELECT priority FROM jobs WHERE lane = sqlc.arg(lane)::text AND lane <> '' AND state = 'pending'
+    AND run_at <= now() ORDER BY priority, run_at DESC, id DESC LIMIT 1) < sqlc.arg(below)::int, false)::bool;
 
 -- What a lane has waiting, due now: at or above a priority, and in all.
 -- name: LaneDue :one

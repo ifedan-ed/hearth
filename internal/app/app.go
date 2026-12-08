@@ -743,7 +743,8 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// size; EPUB books through the reader's own text of them (so Library's
 	// search finds words inside books).
 	ixDeps := index.Deps{Pool: a.Pool, Jobs: a.Jobs, Log: a.Log, Reader: index.GoReader{X: extract.New(gen).WithPages(extract.BookPages).WithStream(preview.Paged{G: gen}).WithEPUB(reader.BookText)},
-		LiteLLMURL: cfg.LiteLLM.URL, LiteLLMKey: cfg.LiteLLM.Key, QdrantURL: cfg.Qdrant.URL, QdrantKey: cfg.Qdrant.Key, Night: night}
+		LiteLLMURL: cfg.LiteLLM.URL, LiteLLMKey: cfg.LiteLLM.Key, QdrantURL: cfg.Qdrant.URL, QdrantKey: cfg.Qdrant.Key, Night: night,
+		SearchesAtOnce: cfg.Search.AtOnce}
 	// One reader for all text recognition (OCR_PROVIDER): the helper, or
 	// a provider (internal/ocrcloud). The index reads scans and pictures
 	// in the background with it, its pages drawn on the engines'

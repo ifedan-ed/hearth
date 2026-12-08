@@ -27,14 +27,21 @@ func (q *Queries) AddLaneRateUsed(ctx context.Context, arg AddLaneRateUsedParams
 }
 
 const claimJobs = `-- name: ClaimJobs :many
+WITH due AS (
+    SELECT j.id, j.run_at FROM jobs j
+    WHERE j.lane = '' AND j.state = 'pending' AND j.run_at <= now()
+    ORDER BY j.run_at LIMIT $3 FOR UPDATE SKIP LOCKED
+), dead AS (
+    SELECT j.id, j.run_at FROM jobs j
+    WHERE j.lane = '' AND j.state = 'running' AND j.locked_until < now()
+    ORDER BY j.locked_until LIMIT $3 FOR UPDATE SKIP LOCKED
+)
 UPDATE jobs SET state = 'running', locked_by = $1::text, attempts = attempts + 1,
        locked_until = now() + make_interval(secs => $2::int)
 WHERE id IN (
-    SELECT id FROM jobs
-    WHERE lane = '' AND ((state = 'pending' AND run_at <= now()) OR (state = 'running' AND locked_until < now()))
-    ORDER BY run_at
-    LIMIT $3
-    FOR UPDATE SKIP LOCKED)
+    SELECT c.id FROM (SELECT id, run_at FROM due UNION ALL SELECT id, run_at FROM dead) c
+    ORDER BY c.run_at
+    LIMIT $3)
 RETURNING id, kind, key, payload, run_at, state, attempts, max_attempts, locked_by, locked_until, last_error, created_at, finished_at, lane, priority
 `
 
@@ -46,6 +53,14 @@ type ClaimJobsParams struct {
 
 // Claim the due jobs (and ones whose instance died mid-run), each by one
 // instance only.
+//
+// The due ones and the dead instance's are two locked reads (CTEs: a
+// lock is not allowed in a UNION's branch), each through its
+// state's partial index (jobs_due, jobs_running) and each stopping at lim
+// rows; the nearest lim of both are claimed. One WHERE with "pending OR
+// running" fitted neither index: every claim read the whole table and
+// sorted what was waiting, so a claim's time grew with the backlog (12 ms
+// at 31,000 waiting; docs/performance.md, "Many people at once").
 func (q *Queries) ClaimJobs(ctx context.Context, arg ClaimJobsParams) ([]Job, error) {
 	rows, err := q.db.Query(ctx, claimJobs, arg.Worker, arg.LeaseSeconds, arg.Lim)
 	if err != nil {
@@ -83,24 +98,32 @@ func (q *Queries) ClaimJobs(ctx context.Context, arg ClaimJobsParams) ([]Job, er
 }
 
 const claimLaneJobs = `-- name: ClaimLaneJobs :many
+WITH due AS (
+    SELECT j.id, j.priority, j.run_at FROM jobs j
+    WHERE j.lane = $4::text AND j.lane <> '' AND j.state = 'pending'
+      AND j.priority >= $5::int AND j.run_at <= now()
+    ORDER BY j.priority DESC, j.run_at, j.id LIMIT $3 FOR UPDATE SKIP LOCKED
+), dead AS (
+    SELECT j.id, j.priority, j.run_at FROM jobs j
+    WHERE j.lane = $4::text AND j.lane <> '' AND j.state = 'running'
+      AND j.priority >= $5::int AND j.locked_until < now()
+    ORDER BY j.locked_until LIMIT $3 FOR UPDATE SKIP LOCKED
+)
 UPDATE jobs SET state = 'running', locked_by = $1::text, attempts = attempts + 1,
        locked_until = now() + make_interval(secs => $2::int)
 WHERE id IN (
-    SELECT id FROM jobs
-    WHERE lane = $3::text AND lane <> '' AND priority >= $4::int
-      AND ((state = 'pending' AND run_at <= now()) OR (state = 'running' AND locked_until < now()))
-    ORDER BY priority DESC, run_at, id
-    LIMIT $5
-    FOR UPDATE SKIP LOCKED)
+    SELECT c.id FROM (SELECT id, priority, run_at FROM due UNION ALL SELECT id, priority, run_at FROM dead) c
+    ORDER BY c.priority DESC, c.run_at, c.id
+    LIMIT $3)
 RETURNING id, kind, key, payload, run_at, state, attempts, max_attempts, locked_by, locked_until, last_error, created_at, finished_at, lane, priority
 `
 
 type ClaimLaneJobsParams struct {
 	Worker       string
 	LeaseSeconds int32
+	Lim          int32
 	Lane         string
 	MinPriority  int32
-	Lim          int32
 }
 
 // Claim up to lim jobs of a lane at or above min_priority, highest first.
@@ -112,13 +135,18 @@ type ClaimLaneJobsParams struct {
 // says so. Without it the statement could never keep a prepared plan and
 // was planned again at every call, up to two thirds of the call's time
 // (docs/performance.md, "The database, second pass").
+//
+// As ClaimJobs: waiting and abandoned jobs are two branches, the waiting
+// ones read in jobs_lane_due's own order (priority, then age) and stopped
+// at lim, so a claim costs the same with ten jobs waiting or a quarter of
+// a million (an index backlog after a big upload or a move).
 func (q *Queries) ClaimLaneJobs(ctx context.Context, arg ClaimLaneJobsParams) ([]Job, error) {
 	rows, err := q.db.Query(ctx, claimLaneJobs,
 		arg.Worker,
 		arg.LeaseSeconds,
+		arg.Lim,
 		arg.Lane,
 		arg.MinPriority,
-		arg.Lim,
 	)
 	if err != nil {
 		return nil, err
@@ -407,6 +435,29 @@ func (q *Queries) LaneBacklog(ctx context.Context) ([]LaneBacklogRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const laneBacklogDue = `-- name: LaneBacklogDue :one
+SELECT coalesce((SELECT priority FROM jobs WHERE lane = $1::text AND lane <> '' AND state = 'pending'
+    AND run_at <= now() ORDER BY priority, run_at DESC, id DESC LIMIT 1) < $2::int, false)::bool
+`
+
+type LaneBacklogDueParams struct {
+	Lane  string
+	Below int32
+}
+
+// Whether a lane has backlog due now (a job below the priority): the
+// claim's question, answered at the first such row instead of counting
+// every waiting job on every claim.
+// It reads the lowest priority due, from the low end of jobs_lane_due
+// (one row); "EXISTS (... priority < below)" let the planner read the
+// table itself whenever the backlog was most of it.
+func (q *Queries) LaneBacklogDue(ctx context.Context, arg LaneBacklogDueParams) (bool, error) {
+	row := q.db.QueryRow(ctx, laneBacklogDue, arg.Lane, arg.Below)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const laneCounts = `-- name: LaneCounts :many

@@ -77,6 +77,7 @@ type Config struct {
 	MailChannel MailChannel
 	LiteLLM     LiteLLM
 	Qdrant      Qdrant
+	Search      Search
 	Push        Push
 	// ProfileSigner is the profile signer (cmd/hearth-signer).
 	ProfileSigner ProfileSigner
@@ -793,6 +794,17 @@ type Qdrant struct {
 // Enabled says whether a vector store is set up.
 func (q Qdrant) Enabled() bool { return q.URL != "" }
 
+// Search is the content index's searches.
+type Search struct {
+	// SEARCH_AT_ONCE: the most searches one instance runs at once (the
+	// header's search, Files' and the Copilot's alike; default 8). One
+	// search can hold up to three of the database pool's connections
+	// while its finders run side by side, so many at once could take the
+	// whole pool from every other request; a search beyond this waits for
+	// a place, briefly (docs/performance.md, "Many people at once").
+	AtOnce int
+}
+
 // ProfileSigner is Hearth's profile signer (cmd/hearth-signer,
 // internal/signer), a service of its own that holds the key which signs
 // the native apps' contacts and calendars profile, so Hearth never does.
@@ -913,6 +925,7 @@ func load(get func(string) string, readFile func(string) ([]byte, error)) (*Conf
 	c.MailConsole = r.mailConsole(c.PublicURL)
 	c.LiteLLM = r.litellm()
 	c.Qdrant = r.qdrant()
+	c.Search = Search{AtOnce: r.int("SEARCH_AT_ONCE", 8, 1, 256)}
 	c.ProfileSigner = r.profileSigner()
 	c.Push = r.push()
 	c.NativeMinBuilds = nativeapp.MinBuilds{
