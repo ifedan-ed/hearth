@@ -269,6 +269,11 @@ versions, previews, trash, shares and sessions.
   cannot be deleted until the hold is released.
 - If Mailboxes are on, the person's Hearth Mail mailbox is locked at once
   and deleted after the number of days set there.
+- Their place in spaces, on Deck boards and cards and in Talk meetings
+  goes with them. A Talk group they alone owned passes to the member who
+  has been in it longest; a chat nobody else is in is deleted with its
+  bots, unless someone under a legal hold wrote in it. Deleting a group
+  or a team removes its place in spaces and on boards the same way.
 
 To delete an account from the command line, run:
 

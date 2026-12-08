@@ -9,7 +9,7 @@
 // Playwright's WebKit: docs/todo.md lists them for a real iPhone.
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
-import { isPhone, password, shot, signIn, signedIn } from './helpers'
+import { chooseView, isPhone, password, shot, signIn, signedIn } from './helpers'
 import { filesPerson, mailPerson, notesPerson, photosPerson, referencesPerson, spacesPerson } from './selection-setup'
 
 // desk: a computer's window (the mouse and the keyboard), in any engine.
@@ -241,7 +241,7 @@ test('Files: the list, the grid and the trash', async ({ page, baseURL }, info) 
     await page.goBack()
 
     // The grid: the round check on a tile's corner.
-    await page.getByRole('button', { name: 'Grid', exact: true }).click()
+    await chooseView(page, 'Grid')
     const tiles = page.getByRole('grid', { name: 'Files' }).locator('.fcard')
     await expect(tiles.first()).toBeVisible()
     await tiles.nth(1).hover()
@@ -250,7 +250,7 @@ test('Files: the list, the grid and the trash', async ({ page, baseURL }, info) 
     await box(tiles.nth(1)).locator('input').click()
     await snap(page, info, 'files-grid-selected')
     await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: 'List', exact: true }).click()
+    await chooseView(page, 'List')
   } else {
     await touchChecks(page, rows, info, 'files-list')
     // A tap with nothing selected opens.

@@ -230,15 +230,3 @@ func (s *Service) afterAccessLoss(ctx context.Context, a Actor, boardID int64, b
 		_ = s.hub.Publish(context.WithoutCancel(ctx), lost, nil, Event, Change{Board: boardID, By: a.ID, Summary: true, Gone: true})
 	}
 }
-
-// ForgetUser removes a deleted account from the boards shared with it
-// and the cards assigned to it (users.OnDelete). Groups and teams that
-// go leave entries naming nobody, which reads skip.
-func (s *Service) ForgetUser(ctx context.Context, userID int64) error {
-	return s.tx(ctx, func(q *store.Queries) error {
-		if err := q.ForgetDeckUserACL(ctx, userID); err != nil {
-			return err
-		}
-		return q.ForgetDeckUserCards(ctx, userID)
-	})
-}

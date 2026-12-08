@@ -23,6 +23,10 @@
 .crumbs a.drop-target { background: var(--accent-soft); color: var(--accent-soft-text); }
 .files-tools { display: flex; gap: 4px; align-items: center; }
 .files-tools select { min-height: 34px; }
+/* The view switch: the three views side by side, the one in use pressed
+   (Browser.tsx), so which is on is plain without trying another. */
+.files-views { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.files-views .icon-btn[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-soft-text); }
 
 /* the list */
 .flist { background: var(--surface); }
@@ -212,11 +216,11 @@
   .files-tools .files-wide { display: none; }
   .files-tools .files-narrow { display: inline-grid; }
 }
-/* Up to 380 px (the 360 px Androids, the 375 px iPhone SE, 320 px) the
-   view switch goes into that menu too: with Timeline its two buttons left
-   the open folder's name 73 px at 375 px, cut to a few letters. */
-@media (max-width: 380px) {
-  .files-tools .files-view { display: none; }
+/* On a phone the view switch goes into that menu too: its three buttons
+   would leave the open folder's name a few letters (at 375 px two of
+   them left it 73 px). */
+@media (max-width: 430px) {
+  .files-tools .files-views { display: none; }
 }
 
 /* ---- Shared (SharedView.tsx): the tabs, then plain rows of icon, name

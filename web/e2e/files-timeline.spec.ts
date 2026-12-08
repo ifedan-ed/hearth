@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { api, gotoSettings, isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
+import { api, chooseView, gotoSettings, isPhone, makeUser, password, shot, signIn, signedIn, unique } from './helpers'
 import { connectDovecot, openMail } from './mail'
 import { client } from './selection-setup'
 import { person, plus } from './talkpair'
@@ -42,14 +42,6 @@ async function waitTiles(page: Page, n: number) {
 async function noSideways(page: Page) {
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(wide).toBeLessThanOrEqual(0)
-}
-
-// chooseView picks a view in Files' head: the other views' buttons (the
-// view in use has none; Files remembers the last one chosen).
-async function chooseView(page: Page, name: 'List' | 'Grid' | 'Timeline') {
-  const b = page.getByRole('button', { name, exact: true })
-  await expect(page.locator('.files-tools')).toBeVisible()
-  if (await b.count()) await b.click()
 }
 
 // withPhotos makes a person with the samples in /Holiday and one more
@@ -91,14 +83,28 @@ test('Files timeline: the view, the scrubber, a video, Edit with Replace or a co
   await shot(page, info, 'ftl-3-timeline-dark')
   await page.emulateMedia({ colorScheme: 'light' })
 
-  // The view is kept: the top of Files shows the timeline of all of it.
+  // Timeline is this folder's: Files itself (the menu's Files) opens in
+  // the list, with List the view shown as on (Maintainer, 2026-12-08: Files
+  // opened as a Timeline after one folder had been shown so).
   await page.goto('/files')
-  await waitTiles(page, Math.min(shown + 1, 8))
-  await expect.poll(async () => page.locator('.ph-tile').count()).toBe(shown + 1)
-  // Photos' old address opens the same view.
+  await expect(page.getByRole('grid', { name: 'Files' })).toBeVisible()
+  await expect(page.locator('.ph-tile')).toHaveCount(0)
+  if (!isPhone(info)) {
+    const views = page.getByRole('group', { name: 'View' })
+    await expect(views.getByRole('button', { name: 'List', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(views.getByRole('button', { name: 'Timeline', exact: true })).toHaveAttribute('aria-pressed', 'false')
+    await shot(page, info, 'ftl-1b-views')
+  }
+  // Photos' old address opens the timeline of all of Files, for that
+  // visit only: Files from the menu afterwards is the list again.
   await page.goto('/photos')
   await expect(page).toHaveURL(/\/files$/)
-  await waitTiles(page, 4)
+  await waitTiles(page, Math.min(shown + 1, 8))
+  await expect.poll(async () => page.locator('.ph-tile').count()).toBe(shown + 1)
+  await page.reload()
+  await expect(page.getByRole('grid', { name: 'Files' })).toBeVisible()
+  await expect(page.locator('.ph-tile')).toHaveCount(0)
+  // The folder chosen as a Timeline stays one.
   await page.goto('/files/all/Holiday')
   await waitTiles(page, 4)
 

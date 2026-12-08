@@ -1734,26 +1734,6 @@ func (q *Queries) EditDeckComment(ctx context.Context, arg EditDeckCommentParams
 	return err
 }
 
-const forgetDeckUserACL = `-- name: ForgetDeckUserACL :exec
-DELETE FROM deck_acl WHERE kind = 'user' AND subject_id = $1
-`
-
-// A deleted account's place on other people's boards and cards (its own
-// boards go with it by the foreign key).
-func (q *Queries) ForgetDeckUserACL(ctx context.Context, subjectID int64) error {
-	_, err := q.db.Exec(ctx, forgetDeckUserACL, subjectID)
-	return err
-}
-
-const forgetDeckUserCards = `-- name: ForgetDeckUserCards :exec
-DELETE FROM deck_assignees WHERE kind = 'user' AND subject_id = $1
-`
-
-func (q *Queries) ForgetDeckUserCards(ctx context.Context, subjectID int64) error {
-	_, err := q.db.Exec(ctx, forgetDeckUserCards, subjectID)
-	return err
-}
-
 const lockDeckBoard = `-- name: LockDeckBoard :one
 SELECT id FROM deck_boards WHERE id = $1 FOR UPDATE
 `

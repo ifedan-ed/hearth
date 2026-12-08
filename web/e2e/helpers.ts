@@ -409,3 +409,20 @@ export async function section(details: Locator, name: string) {
   await expect(head).toHaveAttribute('aria-expanded', 'true')
   return details.getByRole('region', { name: label })
 }
+
+// chooseView picks Files' List, Grid or Timeline: the View group's own
+// button where it shows (wider than a phone), else the head's Folder
+// actions menu, which offers the views not in use (Browser.tsx).
+export async function chooseView(page: Page, name: 'List' | 'Grid' | 'Timeline') {
+  await expect(page.locator('.files-tools')).toBeVisible()
+  const group = page.getByRole('group', { name: 'View' })
+  if (await group.isVisible()) {
+    await group.getByRole('button', { name, exact: true }).click()
+    await expect(group.getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'true')
+    return
+  }
+  await page.getByRole('button', { name: 'Folder actions' }).click()
+  const item = page.getByRole('menuitem', { name, exact: true })
+  if (await item.count()) await item.click()
+  else await page.keyboard.press('Escape')
+}

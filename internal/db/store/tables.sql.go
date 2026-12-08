@@ -1014,6 +1014,20 @@ func (q *Queries) SetRowScope(ctx context.Context, arg SetRowScopeParams) error 
 	return err
 }
 
+const setTableColumnKind = `-- name: SetTableColumnKind :exec
+UPDATE tbl_columns SET kind = $2 WHERE id = $1
+`
+
+type SetTableColumnKindParams struct {
+	ID   int64
+	Kind string
+}
+
+func (q *Queries) SetTableColumnKind(ctx context.Context, arg SetTableColumnKindParams) error {
+	_, err := q.db.Exec(ctx, setTableColumnKind, arg.ID, arg.Kind)
+	return err
+}
+
 const setTableScope = `-- name: SetTableScope :exec
 UPDATE tbl_tables SET scope_id = $2 WHERE id = $1
 `
@@ -1117,6 +1131,26 @@ func (q *Queries) SpaceTables(ctx context.Context, spaceID *int64) ([]TblTable, 
 		return nil, err
 	}
 	return items, nil
+}
+
+const tableColumnHasValues = `-- name: TableColumnHasValues :one
+SELECT EXISTS (SELECT 1 FROM tbl_rows WHERE table_id = $1::bigint
+    AND (data ? $2::text OR coalesce(approved_values ? $2::text, false)))::bool
+`
+
+type TableColumnHasValuesParams struct {
+	TableID int64
+	Key     string
+}
+
+// Whether any row holds a value under a column's key (its data or a
+// change waiting for approval): an empty column may change its kind in
+// place (KeepColumns).
+func (q *Queries) TableColumnHasValues(ctx context.Context, arg TableColumnHasValuesParams) (bool, error) {
+	row := q.db.QueryRow(ctx, tableColumnHasValues, arg.TableID, arg.Key)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const tableColumnKeyTaken = `-- name: TableColumnKeyTaken :one

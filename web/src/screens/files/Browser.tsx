@@ -66,6 +66,18 @@ function stored<T extends string>(key: string, fallback: T): T {
     return fallback
   }
 }
+// TIMELINE_KEY keeps the folders shown as a Timeline, newest first, at
+// most TIMELINE_KEEP of them.
+const TIMELINE_KEY = 'hearth-files-timelines'
+const TIMELINE_KEEP = 50
+function storedList(key: string): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
 function store(key: string, v: string) {
   try {
     localStorage.setItem(key, v)
@@ -99,22 +111,26 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   const [listed, setListed] = useState<string | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>(() => ({ key: stored('hearth-files-sort', 'name') as SortKey, asc: stored('hearth-files-asc', '1') === '1' }))
-  // ?view=timeline (Photos' old addresses, a link) chooses the view and
-  // keeps it, as the switch does. Timeline only where the server offers
-  // it (not to guests, nor with the photo index off).
+  // The view (docs/decisions.md, "Files' views"): List or Grid is the
+  // person's way of seeing folders, kept for every folder; Timeline is
+  // chosen for a folder of pictures and kept for that folder only, so
+  // Files opened from the menu (or any other folder) shows the list or
+  // grid as before. ?view=timeline (Photos' old addresses, a link) opens
+  // that one visit in Timeline and keeps nothing. Timeline only where the
+  // server offers it (not to guests, nor with the photo index off).
   const views = useMemo(() => VIEWS.filter((v) => v.id !== 'timeline' || currentBoot()?.timeline), [])
-  const [view, setView] = useState<View>(() => {
-    const asked = new URLSearchParams(location.search).get('view') as View | null
-    if (asked && views.some((v) => v.id === asked)) {
-      store('hearth-files-view', asked)
-      const rest = new URLSearchParams(location.search)
-      rest.delete('view')
-      history.replaceState(history.state, '', location.pathname + (rest.size ? '?' + rest : ''))
-      return asked
-    }
-    const v = stored<View>('hearth-files-view', 'list')
-    return views.some((x) => x.id === v) ? v : 'list'
+  const [base, setBase] = useState<'list' | 'grid'>(() => (stored<string>('hearth-files-view', 'list') === 'grid' ? 'grid' : 'list'))
+  const [timelines, setTimelines] = useState<string[]>(() => storedList(TIMELINE_KEY))
+  const [visit, setVisit] = useState<string | null>(() => {
+    const asked = new URLSearchParams(location.search).get('view')
+    if (asked !== 'timeline' || !views.some((v) => v.id === 'timeline')) return null
+    const rest = new URLSearchParams(location.search)
+    rest.delete('view')
+    history.replaceState(history.state, '', location.pathname + (rest.size ? '?' + rest : ''))
+    return path
   })
+  const timelineOn = views.some((v) => v.id === 'timeline')
+  const view: View = timelineOn && (visit === dir || timelines.includes(dir)) ? 'timeline' : base
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; item: Item } | null>(null)
   const [viewing, setViewing] = useState<Item | null>(null)
   const registry = useRegistry()
@@ -332,9 +348,10 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
   // selects instead (and a drag would fight the scroll).
   const fine = useMedia('(hover: hover) and (pointer: fine)')
   const barAtFoot = useBarAtFoot()
-  // The narrower phones (up to 380 px, files.css): the view switch joins
-  // the head's menu, so the open folder's name keeps room to be read.
-  const narrowest = useMedia('(max-width: 380px)')
+  // Phones (up to 430 px, files.css): the view switch joins the head's
+  // menu, so the open folder's name keeps room to be read; the menu
+  // offers the views not in use.
+  const narrowest = useMedia('(max-width: 430px)')
 
   const setSorting = (key: SortKey) => {
     const s = { key, asc: sort.key === key ? !sort.asc : true }
@@ -343,8 +360,15 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
     store('hearth-files-asc', s.asc ? '1' : '0')
   }
   const setViewMode = (v: View) => {
-    setView(v)
-    store('hearth-files-view', v)
+    setVisit(null)
+    const rest = timelines.filter((p) => p !== dir)
+    const next = v === 'timeline' ? [dir, ...rest].slice(0, TIMELINE_KEEP) : rest
+    setTimelines(next)
+    store(TIMELINE_KEY, JSON.stringify(next))
+    if (v !== 'timeline') {
+      setBase(v)
+      store('hearth-files-view', v)
+    }
   }
 
   // A file opens with the first module that takes it (modules/files.ts
@@ -686,10 +710,12 @@ export function Browser({ path, setQuota, uploader, onReloadable }: { path: stri
         </nav>
         <div className="files-tools">
           {sorted.length > 0 && view !== 'timeline' && <IconButton icon="select" label="Select" className="icon-btn files-wide" onClick={sel.enter} />}
-          {/* The two other views, one tap each. */}
-          {views.filter((v) => v.id !== view).map((v) => (
-            <IconButton key={v.id} icon={v.icon} label={v.label} className="icon-btn files-view" onClick={() => setViewMode(v.id)} />
-          ))}
+          {/* Every view, the one in use pressed: what is on shows. */}
+          <span className="files-views" role="group" aria-label="View">
+            {views.map((v) => (
+              <IconButton key={v.id} icon={v.icon} label={v.label} aria-pressed={v.id === view} onClick={() => setViewMode(v.id)} />
+            ))}
+          </span>
           {folder && folder.path !== '/' && <IconButton icon="info" label="Folder details" className="icon-btn files-wide" onClick={() => setDetails(folder)} />}
           {/* On a phone Select and the folder's details share one menu, so the
               open folder's name keeps its room in the row. */}

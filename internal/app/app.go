@@ -643,7 +643,8 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// Deck: boards of cards; its reminders and trash run on the scheduler.
 	a.Deck = deck.New(deck.Deps{Pool: a.Pool, Files: a.Files, Hub: a.Hub, Notes: a.notes, Jobs: a.Jobs, Log: a.Log})
 	a.Deck.RegisterJobs()
-	a.Users.OnDelete(a.Deck.ForgetUser)
+	// A deleted account's, group's or team's place on boards and cards
+	// goes with its row (migration 00212's trigger).
 	// Tables: a person's own tables go before the account (its cascade
 	// cannot delete a table and null its rows' makers in one statement).
 	a.Users.OnDelete(a.Tables.ForgetUser)

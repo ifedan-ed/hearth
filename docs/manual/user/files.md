@@ -30,8 +30,12 @@ The navigation on the left has:
 Click a folder to open it. The path across the top shows where you are;
 click any part of it to go back up.
 
-The button next to Select switches between List and Grid. In the list,
-click a column heading to sort by name, size or date.
+The view buttons next to Select show your files as a List, a Grid or a
+Timeline of pictures; the one in use is highlighted. On a phone they are
+in the menu at the top right. List or Grid is kept for every folder;
+Timeline is kept only for the folder you chose it in (see
+[Photos](photos.md)). In the list, click a column heading to sort by
+name, size or date.
 
 ## Opening files
 

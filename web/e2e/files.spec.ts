@@ -6,7 +6,7 @@ import { expect, request, test, type Page } from '@playwright/test'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { isPhone, makeUser, nav, openNew, password, shot, section, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { chooseView, isPhone, makeUser, nav, openNew, password, shot, section, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 const fx = (name: string) => join(import.meta.dirname, 'fixtures', name)
 
@@ -123,7 +123,7 @@ test('upload and view', async ({ page, baseURL }, info) => {
   await page.keyboard.press('Escape')
 
   // Grid: a thumbnail where the server makes previews, else the type's icon.
-  await page.getByRole('button', { name: 'Grid' }).click()
+  await chooseView(page, 'Grid')
   await expect(page.locator('.fcard')).toHaveCount(4)
   const listing = await page.request.get('/api/v1/files/list?path=/')
   const photo = (await listing.json()).children.find((c: { name: string }) => c.name === 'photo.png')
@@ -134,7 +134,7 @@ test('upload and view', async ({ page, baseURL }, info) => {
     test.info().annotations.push({ type: 'untested', description: 'no previewer on this server: grid shows icons' })
   }
   await shot(page, info, '66-files-grid')
-  await page.getByRole('button', { name: 'List' }).click()
+  await chooseView(page, 'List')
 })
 
 // Maintainer, 2026-11-25: Files' New menu makes plain text and Markdown files

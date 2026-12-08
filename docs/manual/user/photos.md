@@ -12,10 +12,12 @@ Mail, Notes and Spaces, and pictures in Files can be sent to it (see
 ## The Timeline view
 
 1. Open a folder in Files, or stay at the top for all of Files.
-2. Select Timeline at the top right, beside List or Grid. On a small
-   phone it is in the menu at the top right.
+2. Select Timeline at the top right, beside List and Grid. On a phone
+   it is in the menu at the top right.
 
-Files remembers the view you chose. Each picture is placed by the date
+Files remembers Timeline for that folder only: other folders, and Files
+itself, keep showing your list or grid. Photos' old address shows the
+timeline of all of Files for that visit. Each picture is placed by the date
 and time it was taken, in the time zone where it was taken.
 
 Scroll to move through time, or drag the scrubber of years and months

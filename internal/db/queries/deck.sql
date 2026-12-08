@@ -406,11 +406,3 @@ UNION SELECT DISTINCT x.owner_id::bigint FROM deck_cards x WHERE x.board_id = sq
 -- name: DeckBoardSubjects :many
 SELECT x.kind, x.subject_id FROM deck_acl x WHERE x.board_id = sqlc.arg(board_id)::bigint AND x.kind <> 'user'
 UNION SELECT a.kind, a.subject_id FROM deck_assignees a JOIN deck_cards c ON c.id = a.card_id WHERE c.board_id = sqlc.arg(board_id)::bigint AND a.kind <> 'user';
-
--- A deleted account's place on other people's boards and cards (its own
--- boards go with it by the foreign key).
--- name: ForgetDeckUserACL :exec
-DELETE FROM deck_acl WHERE kind = 'user' AND subject_id = $1;
-
--- name: ForgetDeckUserCards :exec
-DELETE FROM deck_assignees WHERE kind = 'user' AND subject_id = $1;

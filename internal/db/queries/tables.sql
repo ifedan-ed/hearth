@@ -88,6 +88,16 @@ SELECT * FROM tbl_columns WHERE table_id = $1 ORDER BY position, id;
 -- name: UpdateTableColumn :exec
 UPDATE tbl_columns SET title = $2, required = $3, settings = $4, position = $5 WHERE id = $1;
 
+-- Whether any row holds a value under a column's key (its data or a
+-- change waiting for approval): an empty column may change its kind in
+-- place (KeepColumns).
+-- name: TableColumnHasValues :one
+SELECT EXISTS (SELECT 1 FROM tbl_rows WHERE table_id = sqlc.arg(table_id)::bigint
+    AND (data ? sqlc.arg(key)::text OR coalesce(approved_values ? sqlc.arg(key)::text, false)))::bool;
+
+-- name: SetTableColumnKind :exec
+UPDATE tbl_columns SET kind = $2 WHERE id = $1;
+
 -- name: DeleteTableColumn :exec
 DELETE FROM tbl_columns WHERE id = $1;
 

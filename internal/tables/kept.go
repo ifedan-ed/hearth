@@ -31,11 +31,16 @@ type ColumnSpec struct {
 // KeepColumns makes the table's columns match specs, in q's transaction,
 // with full control through open: a spec whose column is still there
 // with the same kind has its title, settings and place set; one whose
-// column is gone, or is of another kind (a question changed from text
-// to a number), gets a new column, and the old one stays with its
-// values. Columns no spec names are left as they are: answers to a
-// question taken out of a form are kept. Titles are made unique with a
-// number ("Comments (2)"), as a table's columns must be.
+// column is gone gets a new column. One whose column is of another kind
+// (a question changed from text to a number) has the column's kind
+// changed in place while no row holds a value in it, else gets a new
+// column, the old one staying with its values. (Before, a new column was
+// made every time: a question added with Forms' default kind, named, then
+// changed to Short answer left an empty column with the question's name
+// and the answers under "First Name (2)".) Columns no spec names are left
+// as they are: answers to a question taken out of a form are kept.
+// Titles are made unique with a number ("Comments (2)"), as a table's
+// columns must be.
 //
 // It returns the columns in the order of specs, and what to call once
 // the transaction has committed (the table's hooks: the content index).
@@ -63,10 +68,31 @@ func (s *Service) KeepColumns(ctx context.Context, q *store.Queries, open Open, 
 		if !slices.Contains(cols.Kinds, sp.Kind) || sp.Kind == "calculated" || sp.Kind == "lookup" {
 			return nil, nil, fault.Invalid("column_kind", "Unknown kind")
 		}
-		if c, ok := byID[sp.ID]; ok && c.Kind == sp.Kind && !kept[c.ID] && c.Key != "title" {
-			keep[i] = c.ID
-			kept[c.ID] = true
+		c, ok := byID[sp.ID]
+		if !ok || kept[c.ID] || c.Key == "title" {
+			continue
 		}
+		if c.Kind != sp.Kind {
+			full, err := q.TableColumnHasValues(ctx, store.TableColumnHasValuesParams{TableID: t.ID, Key: c.Key})
+			if err != nil {
+				return nil, nil, err
+			}
+			if full {
+				continue
+			}
+			if err := q.SetTableColumnKind(ctx, store.SetTableColumnKindParams{ID: c.ID, Kind: sp.Kind}); err != nil {
+				return nil, nil, err
+			}
+			c.Kind = sp.Kind
+			byID[c.ID] = c
+			for j := range have {
+				if have[j].ID == c.ID {
+					have[j].Kind = sp.Kind
+				}
+			}
+		}
+		keep[i] = c.ID
+		kept[c.ID] = true
 	}
 	taken := map[string]bool{}
 	pos := 0
