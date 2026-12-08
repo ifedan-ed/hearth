@@ -124,6 +124,25 @@ VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *;
 -- name: ListSigners :many
 SELECT * FROM sign_signers WHERE request_id = $1 ORDER BY position;
 
+-- name: SignersOutOfTheWay :exec
+-- Making room at a position in the order (a signer added late): everyone
+-- from there on moves to a negative place first, as the request's
+-- (request, position) key is checked row by row, then SignersBackOneLater
+-- puts them back one later.
+UPDATE sign_signers SET position = -(position + 1) WHERE request_id = $1 AND position >= $2;
+
+-- name: SignersBackOneLater :exec
+UPDATE sign_signers SET position = -position WHERE request_id = $1 AND position < 0;
+
+-- name: AssignPlaceholder :execrows
+-- A placeholder signer (status unassigned) given to a person; their turn
+-- is worked out by the caller.
+UPDATE sign_signers SET user_id = $2, name = $3, email = $4, verify_method = $5, status = 'waiting'
+WHERE id = $1 AND status = 'unassigned';
+
+-- name: DeletePlaceholder :execrows
+DELETE FROM sign_signers WHERE id = $1 AND status = 'unassigned';
+
 -- name: SignerByToken :one
 SELECT * FROM sign_signers WHERE token_hash = $1;
 

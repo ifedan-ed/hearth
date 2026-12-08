@@ -11769,6 +11769,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/signing/requests/{id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish without the placeholders not yet named, once everyone named has signed */
+        post: operations["signing-request-finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/signing/requests/{id}/hold": {
         parameters: {
             query?: never;
@@ -11814,6 +11831,57 @@ export interface paths {
         put?: never;
         /** Remind the signers whose turn it is */
         post: operations["signing-request-remind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/signing/requests/{id}/signers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a signer, and their fields, to a request that is still open */
+        post: operations["signing-request-add-signer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/signing/requests/{id}/signers/{signer}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a placeholder signer from an open request (its fields stay in the document, empty) */
+        delete: operations["signing-request-placeholder-remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/signing/requests/{id}/signers/{signer}/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Name the person for a placeholder signer of an open request */
+        post: operations["signing-request-assign"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19639,6 +19707,12 @@ export interface components {
             support?: string;
             write?: string;
         };
+        LateSigner: {
+            fields: components["schemas"]["NewSignField"][];
+            /** Format: int64 */
+            position?: number;
+            signer: components["schemas"]["NewRequestSigner"];
+        };
         Layout: {
             custom: boolean;
             hidden: string[];
@@ -20541,9 +20615,10 @@ export interface components {
         NewRequestSigner: {
             email?: string;
             name?: string;
+            placeholder?: boolean;
             username?: string;
             /** @enum {string} */
-            verify: "link" | "email_code" | "account";
+            verify?: "link" | "email_code" | "account";
         };
         NewSignField: {
             box: components["schemas"]["PageBox"];
@@ -22964,7 +23039,7 @@ export interface components {
             /** Format: date-time */
             signedAt?: string;
             /** @enum {string} */
-            status: "waiting" | "pending" | "signed" | "declined";
+            status: "waiting" | "pending" | "signed" | "declined" | "unassigned";
             verified?: string;
             /** Format: date-time */
             verifiedAt?: string;
@@ -52835,6 +52910,140 @@ export interface operations {
         };
     };
     "signing-request-remind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignRequest"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signing-request-add-signer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LateSigner"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignRequest"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signing-request-assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                signer: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRequestSigner"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignRequest"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signing-request-placeholder-remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                signer: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignRequest"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "signing-request-finish": {
         parameters: {
             query?: never;
             header?: never;

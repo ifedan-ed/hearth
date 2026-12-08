@@ -190,3 +190,13 @@
 /* What a press will place, before it is placed (PdfPages' ghost): faint,
    and never in the way of the press itself. */
 .sign-ghost { opacity: .55; border-style: dotted; pointer-events: none; }
+
+/* Add signer: the new signer's box, and the others' fields shown faded
+   where they are (not movable). */
+.sign-signer-edit-one { border-left: 4px solid var(--signer); padding: 4px 0 4px 10px; }
+.sign-box.fixed { opacity: 0.55; }
+
+/* A placeholder signer on a sent request: Assign and Remove, or the
+   signer form in place, on a row of their own. */
+.sign-signers .sign-placeholder { flex-basis: 100%; }
+.sign-signers .sign-assign { max-width: 420px; }
