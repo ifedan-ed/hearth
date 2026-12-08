@@ -633,6 +633,33 @@ func (q *Queries) IndexRow(ctx context.Context, id int64) (IndexRowRow, error) {
 	return i, err
 }
 
+const lockTableForColumns = `-- name: LockTableForColumns :one
+SELECT id FROM tbl_tables WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockTableForColumns(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRow(ctx, lockTableForColumns, id)
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockTableForRows = `-- name: LockTableForRows :one
+SELECT id FROM tbl_tables WHERE id = $1 FOR KEY SHARE
+`
+
+// The two locks that keep a table's rows and its columns in step
+// (internal/tables, lock.go). A write of rows takes the table's row FOR
+// KEY SHARE before it reads the columns it checks values against: writes
+// of rows never wait on each other for it (nor on TouchTable's update),
+// but a change of columns, which takes the row FOR UPDATE, waits for
+// them, and they for it. So a value is never written under a column
+// deleted meanwhile, nor checked against choices taken away meanwhile.
+func (q *Queries) LockTableForRows(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRow(ctx, lockTableForRows, id)
+	err := row.Scan(&id)
+	return id, err
+}
+
 const ownTableTitles = `-- name: OwnTableTitles :many
 SELECT lower(title)::text FROM tbl_tables WHERE owner_id = $1
 `

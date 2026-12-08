@@ -552,6 +552,10 @@ internal/tables and [docs/plans/phase-8a.md](docs/plans/phase-8a.md).
   anyone who reads a table may keep views of their own.
 - A row's record in the side pane: every column, saved as it changes, and
   its history.
+- Live: an open table shows others' changes, and a form's new answers, as
+  they come, without a reload; a cell being typed in is left alone until
+  it is saved. Two people changing the same row: the second is asked to
+  reload instead of overwriting the first.
 - Phones: rows as cards, a row's record as a full sheet, New row.
 - Rows are selected as in every list, to delete them together.
 - Export: what the grid shows (its filters, sort and columns, saved or
@@ -590,6 +594,13 @@ exported in Tables. How it is built: internal/forms and
   and Down buttons, or dragged on a computer. Sections are pages of the
   form. A question or section can be shown only when earlier answers say
   so (all or any of several conditions). Changes save by themselves.
+- The answers' table starts with Respondent: the name of a signed-in
+  person who answered (as it was then; kept after their account is
+  deleted), empty for anyone with the link, signed in or not. The owner
+  may add columns and rows of their own and edit any value there: the
+  summary and a quiz's scores count them, and saving the form leaves
+  them alone. Answers keep coming in while the table is edited, its
+  columns too.
 - Who can answer: anyone with the link (a public link, under the sharing
   policy, with the one per-link limit), people signed in, or people and
   teams chosen; opens and closes at a time, the most answers, one answer

@@ -117,6 +117,33 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, id, JSON.stringify(ask), JSON.stringify(draft.summary), wantSummary, tick])
 
+  // Live (live.ts, loaded apart): others' changes (a form's answers,
+  // another person's edits) are fetched as they come, never while a cell
+  // is being typed in (the grid would move under the editor): then once
+  // it closes.
+  const typing = useRef(false)
+  const behind = useRef(false)
+  const catchUp = store.reload
+  useEffect(() => {
+    let stop: (() => void) | undefined
+    let gone = false
+    void import('./live').then((m) => {
+      if (!gone) stop = m.watchTable(id, () => {
+        if (typing.current) behind.current = true
+        else { catchUp(); setTick((t) => t + 1) }
+      })
+    })
+    return () => { gone = true; stop?.() }
+  }, [id, catchUp])
+  const onEditing = useCallback((now: boolean) => {
+    typing.current = now
+    if (!now && behind.current) {
+      behind.current = false
+      catchUp()
+      setTick((t) => t + 1)
+    }
+  }, [catchUp])
+
   // ------------------------------------------------------------ edits --
   // A change to what the view filters, sorts or groups on moves rows: the
   // windows are fetched again (a row's place is the server's to decide).
@@ -343,7 +370,7 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
           groups={group ? summary?.groups : undefined} groupCol={cols.find((c) => c.key === group) ?? (group ? builtinCol(group, columns) : undefined)}
           summary={summary} summaries={summaries}
           onWidth={(k, w) => setDraft((d) => ({ ...d, widths: { ...d.widths, [k]: w } }))}
-          onHeader={headerMenu} onFooter={footerMenu} onAddColumn={full ? () => { setEditing(undefined); setDialog('column') } : undefined}
+          onHeader={headerMenu} onFooter={footerMenu} onAddColumn={full ? () => { setEditing(undefined); setDialog('column') } : undefined} onEditing={onEditing}
           label={page.table.title} />
       )}
       <SelectionBar sel={sel} label="Selection" actions={[{ label: 'Delete', icon: 'trash', danger: true, run: () => void removeSelected(), hidden: !page.canAdd && level === 'read' }]} />

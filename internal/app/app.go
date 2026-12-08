@@ -592,6 +592,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	// through Spaces' rules (Spaces registers itself with it).
 	a.Tables = tables.New(a.Pool)
 	a.Tables.SetBackground(a.Jobs, a.Hub)
+	a.Tables.SetWatchers(a.Hub)
 	// Its imports: two runs at once across instances, in the jobs
 	// process; staged files go after a day (registered here, not in
 	// registerJobs, which runs before the engine is made).

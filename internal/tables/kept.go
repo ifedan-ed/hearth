@@ -57,6 +57,11 @@ func (s *Service) KeepColumns(ctx context.Context, q *store.Queries, open Open, 
 	if err := acl.Need(a.Level, acl.Full); err != nil {
 		return nil, nil, err
 	}
+	// A kind changed in place is decided on "no value in the column":
+	// no row may be written between that look and the change.
+	if err := lockForColumns(ctx, q, t.ID); err != nil {
+		return nil, nil, err
+	}
 	have, err := Columns(ctx, q, t.ID)
 	if err != nil {
 		return nil, nil, err

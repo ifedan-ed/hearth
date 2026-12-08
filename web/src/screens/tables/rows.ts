@@ -25,7 +25,7 @@ export type RowStore = {
   want: (first: number, last: number) => void
   /** A row saved: shown at once in its place (optimistic, then the server's). */
   put: (i: number, row: Row) => void
-  /** Rows added or gone, or moved by a change: every window is fetched again. */
+  /** Rows added or gone, or moved by a change (another person's too): every window is fetched again, the rows shown staying until the first comes. */
   reload: () => void
   /** Redraws when a window arrives. */
   version: number
@@ -53,12 +53,14 @@ export function useRows(table: number, ask: Ask): RowStore {
   // answer of an older ask is dropped (only the latest is shown).
   useEffect(() => {
     let gone = false
-    wins.current = new Map()
     loading.current = new Set([0])
-    names.current = { people: {}, lookups: {} }
     setError(null)
     tapi.rows(table, ask, { limit: WINDOW }).then((p) => {
       if (gone) return
+      // Swapped in at once: a reload (a live one too) never shows a blank
+      // grid between the old rows and the new.
+      wins.current = new Map()
+      names.current = { people: {}, lookups: {} }
       total.current = p.total
       merge(p)
       wins.current.set(0, { rows: p.rows, next: p.next })
@@ -71,7 +73,9 @@ export function useRows(table: number, ask: Ask): RowStore {
   }, [table, key, generation])
 
   const fetchWin = useCallback((w: number) => {
-    if (wins.current.has(w) || loading.current.has(w)) return
+    // While the first window of a reload is on its way, the windows held
+    // are the old ones: none is fetched after them.
+    if (wins.current.has(w) || loading.current.has(w) || loading.current.has(0)) return
     loading.current.add(w)
     const { table, ask, gen } = live.current
     const before = wins.current.get(w - 1)
@@ -94,9 +98,13 @@ export function useRows(table: number, ask: Ask): RowStore {
 
   const at = useCallback((i: number) => wins.current.get(Math.floor(i / WINDOW))?.rows[i % WINDOW], [])
 
+  // A row goes to its place only if it is still there: a reload since the
+  // save that answers it began may have moved it (and the save's own
+  // live event brings it where it is now). Another row is never
+  // overwritten.
   const put = useCallback((i: number, row: Row) => {
     const w = wins.current.get(Math.floor(i / WINDOW))
-    if (!w) return
+    if (w?.rows[i % WINDOW]?.id !== row.id) return
     const rows = w.rows.slice()
     rows[i % WINDOW] = row
     wins.current.set(Math.floor(i / WINDOW), { ...w, rows })

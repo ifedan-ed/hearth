@@ -40,6 +40,19 @@ UPDATE tbl_tables SET scope_id = $2 WHERE id = $1;
 -- name: DeleteTable :exec
 DELETE FROM tbl_tables WHERE id = $1;
 
+-- The two locks that keep a table's rows and its columns in step
+-- (internal/tables, lock.go). A write of rows takes the table's row FOR
+-- KEY SHARE before it reads the columns it checks values against: writes
+-- of rows never wait on each other for it (nor on TouchTable's update),
+-- but a change of columns, which takes the row FOR UPDATE, waits for
+-- them, and they for it. So a value is never written under a column
+-- deleted meanwhile, nor checked against choices taken away meanwhile.
+-- name: LockTableForRows :one
+SELECT id FROM tbl_tables WHERE id = $1 FOR KEY SHARE;
+
+-- name: LockTableForColumns :one
+SELECT id FROM tbl_tables WHERE id = $1 FOR UPDATE;
+
 -- A write's mark on its table: the row count moves by delta and the table
 -- is changed now, in the write's own transaction.
 -- name: TouchTable :exec

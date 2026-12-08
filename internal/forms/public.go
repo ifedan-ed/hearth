@@ -573,6 +573,21 @@ func (s *Service) serveSend(w http.ResponseWriter, r *http.Request, v Visitor) {
 		}
 	}
 	taken, probs, err := s.take(ctx, e, ans, ups, edit, prev)
+	for tries := 1; errors.Is(err, errFormMoved) && tries < 3; tries++ {
+		// The form was saved, or its table's columns changed in Tables,
+		// between reading them and taking the answer: the answer is taken
+		// again against them as they are now. Only what is wrong with the
+		// answers themselves goes back to the person (before, every
+		// answer sent while the owner's editor saved came back with "The
+		// form changed", to be sent again).
+		again, rerr := s.reach(ctx, token, v)
+		if rerr != nil {
+			err = rerr
+			break
+		}
+		e = again
+		taken, probs, err = s.take(ctx, e, ans, ups, edit, prev)
+	}
 	if err != nil {
 		f, ok := fault.As(err)
 		if !ok || f.Status >= 500 {

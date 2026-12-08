@@ -39,6 +39,12 @@ Tables lists the tables you can reach, the most recently changed first.
 The header row and the first column stay in place as you scroll. Even a
 table with tens of thousands of rows scrolls straight to any of them.
 
+What others change, and new answers to a form, show by themselves while
+the table is open. A cell you are typing in is left alone until you
+save it. If someone else changed the same row since you opened it,
+Hearth says so instead of writing over their change: reload and make
+yours again.
+
 ### Opening a row's record
 
 Point at a row and click Open (the arrows at the start of the row; on a
@@ -57,6 +63,9 @@ Email, Phone, Rating or Calculated.
 
 A Calculated column works out its value from other columns with a
 formula. A Lookup column shows information from a row in another list.
+
+A column's kind cannot be changed once it is made. To change it, add a
+column of the new kind and delete the old one.
 
 ### Changing a column
 

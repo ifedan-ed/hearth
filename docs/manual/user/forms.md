@@ -170,6 +170,18 @@ The link stays the same when you change who can answer.
 The Answers tab sums up the answers: how often each choice was given, the
 average, lowest and highest of numbers and scales, and the latest texts.
 
+In the answers' table, the first column, Respondent, holds the name of
+the person who answered when the form is for people signed in or people
+you choose. It is the name they had then, and it stays if their account
+is deleted later. With Anyone with the link, Respondent is empty, even
+for someone who is signed in: those answers do not say who gave them.
+
+You can work in the answers' table while answers come in. Rows and
+values you type there are kept: the summary and a quiz's scores count
+them, and saving the form again leaves them as they are. A person who
+changes their own answer changes only the questions the form asks, never
+a column you added.
+
 - Open in Tables opens the answers' table, where each answer is a row:
   filter, sort, group and edit them there.
 - CSV and Excel download every answer.

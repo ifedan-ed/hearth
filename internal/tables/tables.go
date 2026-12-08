@@ -106,6 +106,8 @@ type Service struct {
 	// (SetBackground; import.go).
 	queue  Queue
 	events Publisher
+	// watchers tell the tabs showing a table of its changes (live.go).
+	watchers Watchers
 }
 
 // SpaceAccess is Spaces' answer to "what may this person do in this

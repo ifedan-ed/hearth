@@ -194,9 +194,12 @@ func gate(ctx context.Context, q *store.Queries, f store.Form, as tables.Actor, 
 
 // answering is the engine's Open for one answer: the form locked, its
 // version still the one the answers were checked against, the gate
-// passed; the answer is made by e.as with edit rights, and the hook
-// records it.
-func (s *Service) answering(e entry, edit int64, hook *answerHook) tables.Open {
+// passed, and the table's columns, taken for a write of rows, still the
+// ones the answer's row was built from (built: their shape, columnsShape);
+// the answer is made by e.as with edit rights, and the hook records it.
+// A form or columns changed meanwhile is errFormMoved, which serveSend
+// answers by taking the answer again against them as they are now.
+func (s *Service) answering(e entry, edit int64, built string, hook *answerHook) tables.Open {
 	return func(ctx context.Context, q *store.Queries) (store.TblTable, tables.Access, error) {
 		f, err := q.LockForm(ctx, e.f.ID)
 		if db.NotFound(err) {
@@ -214,6 +217,20 @@ func (s *Service) answering(e entry, edit int64, hook *answerHook) tables.Open {
 		t, err := q.GetTable(ctx, f.TableID)
 		if err != nil {
 			return t, tables.Access{}, err
+		}
+		// Columns deleted or changed in Tables since the row was built: a
+		// value could land under a column gone (or a new one of the same
+		// key), or be refused for a choice taken away. Held from here to
+		// the commit, the lock keeps them as they are now.
+		if err := tables.LockForRows(ctx, q, t.ID); err != nil {
+			return t, tables.Access{}, err
+		}
+		have, err := tables.Columns(ctx, q, t.ID)
+		if err != nil {
+			return t, tables.Access{}, err
+		}
+		if columnsShape(have) != built {
+			return t, tables.Access{}, errFormMoved
 		}
 		return t, tables.Access{Actor: e.as, Level: acl.Edit, Hooks: hook, Unrequired: true}, nil
 	}
@@ -596,6 +613,21 @@ func fit(data map[string]any, have []cols.Column) map[string]any {
 	return data
 }
 
+// columnsShape is what of a table's columns an answer's row is built
+// from (row, fit): each column's id, key, kind and settings, in order.
+// Titles and places are left out: a column renamed or moved takes the
+// answer as before.
+func columnsShape(have []cols.Column) string {
+	var b strings.Builder
+	for _, c := range have {
+		set, _ := json.Marshal(c.Settings)
+		b.WriteString(strconv.FormatInt(c.ID, 10) + "\x00" + c.Key + "\x00" + c.Kind + "\x00")
+		b.Write(set)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
 func toAny(s []string) []any {
 	out := make([]any, len(s))
 	for i, x := range s {
@@ -663,11 +695,12 @@ func (s *Service) take(ctx context.Context, e entry, ans Answers, ups map[string
 			out.Receipt = *a.Receipt
 		}
 	}
+	built := columnsShape(have)
 	if edit != 0 {
-		_, err = s.d.Tables.ChangeRow(ctx, s.answering(e, edit, hook), edit, 0, data)
+		_, err = s.d.Tables.ChangeRow(ctx, s.answering(e, edit, built, hook), edit, 0, data)
 	} else {
 		var r tables.Row
-		r, err = s.d.Tables.AddRow(ctx, s.answering(e, 0, hook), data)
+		r, err = s.d.Tables.AddRow(ctx, s.answering(e, 0, built, hook), data)
 		out.Row = r.ID
 	}
 	if err != nil {

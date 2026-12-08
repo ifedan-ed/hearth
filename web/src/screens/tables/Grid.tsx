@@ -59,6 +59,8 @@ export type GridProps = {
   onHeader: (c: GridCol, x: number, y: number) => void
   onFooter: (c: GridCol, x: number, y: number) => void
   onAddColumn?: () => void
+  /** A cell's editor opened (true) or closed: the table's view holds others' changes back meanwhile. */
+  onEditing?: (editing: boolean) => void
   label: string
 }
 
@@ -119,7 +121,11 @@ export function Grid(props: GridProps) {
   const box = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState<At>({ r: 0, c: 0 })
   const [anchor, setAnchor] = useState<At | null>(null)
-  const [editing, setEditing] = useState<{ at: At; text?: string } | null>(null)
+  // The cell being typed in, with its row as it was when typing began:
+  // the value goes to that row even if others' changes moved it.
+  const [editing, setEditing] = useState<{ at: At; text?: string; row?: Row } | null>(null)
+  const onEditing = props.onEditing
+  useEffect(() => { onEditing?.(!!editing) }, [editing, onEditing])
   // The row under a mouse: a row is two parts (the frozen pane's and the
   // rest), so its hover is the grid's state, not CSS :hover.
   const [hover, setHover] = useState(-1)
@@ -230,8 +236,9 @@ export function Grid(props: GridProps) {
     return out
   }
 
-  const commit = (at: At, value: unknown) => {
-    const row = store.at(at.r)
+  const commit = (at: At, value: unknown, began?: Row) => {
+    const now = store.at(at.r)
+    const row = began && now?.id !== began.id ? began : now
     setEditing(null)
     box.current?.focus({ preventScroll: true })
     if (value === undefined) return
@@ -251,7 +258,7 @@ export function Grid(props: GridProps) {
       commit(at, !(row?.data[gc.key]))
       return
     }
-    setEditing({ at, text })
+    setEditing({ at, text, row: store.at(at.r) })
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -369,13 +376,13 @@ export function Grid(props: GridProps) {
   const foot = Object.keys(props.summaries).length > 0
   const ed = editing
   const edCol = ed ? cols[ed.at.c] : null
-  const edRow = ed ? store.at(ed.at.r) : undefined
+  const edRow = ed ? ed.row ?? store.at(ed.at.r) : undefined
   const editor = ed && edCol && (
     <CellEditor key={`${ed.at.r}:${ed.at.c}`} gc={edCol} row={edRow} text={ed.text} names={store.names}
       // The first column's editor sits in the frozen pane, whose tops start under the header.
       style={{ top: (ed.at.c === 0 ? 0 : HEAD_H) + flat.of(ed.at.r) * ROW_H, left: lefts[ed.at.c], minWidth: edCol.width }}
       done={(v, go) => {
-        commit(ed.at, v)
+        commit(ed.at, v, ed.row)
         if (go) move({ r: ed.at.r + (go === 'down' ? 1 : 0), c: ed.at.c + (go === 'right' ? 1 : go === 'left' ? -1 : 0) })
       }}
       cancel={() => { setEditing(null); box.current?.focus({ preventScroll: true }) }} />

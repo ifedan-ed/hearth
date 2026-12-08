@@ -16,7 +16,9 @@ import (
 )
 
 // A table's columns: made, changed and removed with full control on the
-// table. A column's kind never changes (its values would no longer fit).
+// table, each under the table's lock for columns (lock.go). A column's
+// kind never changes (its values would no longer fit); a form's question
+// may change its own empty column's kind (KeepColumns).
 
 func columnOut(r store.TblColumn) cols.Column {
 	return cols.New(r.ID, r.Key, r.Title, r.Kind, r.Required, r.Settings, r.Position)
@@ -71,6 +73,9 @@ func (s *Service) AddColumn(ctx context.Context, open Open, n TableColumn) (cols
 		}
 		table = t.ID
 		if err := acl.Need(a.Level, acl.Full); err != nil {
+			return err
+		}
+		if err := lockForColumns(ctx, q, t.ID); err != nil {
 			return err
 		}
 		have, err := Columns(ctx, q, t.ID)
@@ -220,6 +225,9 @@ func (s *Service) ChangeColumn(ctx context.Context, open Open, id int64, e Colum
 		if err := acl.Need(a.Level, acl.Full); err != nil {
 			return err
 		}
+		if err := lockForColumns(ctx, q, t.ID); err != nil {
+			return err
+		}
 		title, err := cols.Title("column_title", e.Title)
 		if err != nil {
 			return err
@@ -261,6 +269,9 @@ func (s *Service) DeleteColumn(ctx context.Context, open Open, id int64) error {
 		}
 		table = t.ID
 		if err := acl.Need(a.Level, acl.Full); err != nil {
+			return err
+		}
+		if err := lockForColumns(ctx, q, t.ID); err != nil {
 			return err
 		}
 		if col.Key == "title" {

@@ -394,15 +394,20 @@ func (s *Service) AddRows(ctx context.Context, open Open, data []map[string]any)
 	}
 	var out []Row
 	var afters []func()
+	var table int64
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		t, a, err := open(ctx, q)
 		if err != nil {
 			return err
 		}
+		table = t.ID
 		if !(t.AllowSubmit && a.Level >= acl.Read) {
 			if err := acl.Need(a.Level, acl.Edit); err != nil {
 				return err
 			}
+		}
+		if err := LockForRows(ctx, q, t.ID); err != nil {
+			return err
 		}
 		have, err := Columns(ctx, q, t.ID)
 		if err != nil {
@@ -439,7 +444,7 @@ func (s *Service) AddRows(ctx context.Context, open Open, data []map[string]any)
 	for i, r := range out {
 		changed[i] = r.ID
 	}
-	s.changed(ctx, Change{Rows: changed})
+	s.changed(ctx, Change{Table: table, Rows: changed})
 	return out, nil
 }
 
@@ -517,9 +522,14 @@ func (s *Service) ChangeRows(ctx context.Context, open Open, changes []RowChange
 	}
 	var out []Row
 	var afters []func()
+	var table int64
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		t, a, err := open(ctx, q)
 		if err != nil {
+			return err
+		}
+		table = t.ID
+		if err := LockForRows(ctx, q, t.ID); err != nil {
 			return err
 		}
 		have, err := Columns(ctx, q, t.ID)
@@ -589,7 +599,7 @@ func (s *Service) ChangeRows(ctx context.Context, open Open, changes []RowChange
 	for i, r := range out {
 		changed[i] = r.ID
 	}
-	s.changed(ctx, Change{Rows: changed})
+	s.changed(ctx, Change{Table: table, Rows: changed})
 	return out, nil
 }
 
@@ -604,9 +614,15 @@ func (s *Service) DeleteRows(ctx context.Context, open Open, ids []int64) error 
 		return fault.Invalid("rows_count", "Delete 1 to 1,000 rows at a time")
 	}
 	var afters []func()
+	var table int64
 	err := db.InTx(ctx, s.pool, func(q *store.Queries) error {
 		t, a, err := open(ctx, q)
 		if err != nil {
+			return err
+		}
+		table = t.ID
+		// The table before the rows, as a change of columns takes them.
+		if err := LockForRows(ctx, q, t.ID); err != nil {
 			return err
 		}
 		for _, id := range ids {
@@ -646,7 +662,7 @@ func (s *Service) DeleteRows(ctx context.Context, open Open, ids []int64) error 
 	for _, f := range afters {
 		f()
 	}
-	s.changed(ctx, Change{Rows: ids, Gone: true})
+	s.changed(ctx, Change{Table: table, Rows: ids, Gone: true})
 	return nil
 }
 
