@@ -146,3 +146,15 @@ func TestFillerRun(t *testing.T) {
 		t.Fatal("words are no run")
 	}
 }
+
+// TestDotsBeforeDate: "Signature: <dots> Date:" is two labels whatever
+// the number of dots (normalise takes a leader in pairs, so an odd one
+// leaves a dot before "Date", which read it as a date of something).
+func TestDotsBeforeDate(t *testing.T) {
+	for _, dots := range []string{"....................", "....................."} {
+		got := findLabels("\t Signature: " + dots + " \t Date: ")
+		if len(got) != 2 || got[0].kind != KindSignature || got[1].kind != KindDate {
+			t.Errorf("%d dots: %+v", len(dots), got)
+		}
+	}
+}

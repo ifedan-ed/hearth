@@ -103,7 +103,7 @@ func TestDetectScannedContract(t *testing.T) {
 	if len(after.Unread) != 0 || !slices.Equal(after.Recognised, before.Unread) {
 		t.Fatalf("recognised: unread %v, recognised %v: want every page read through its text layer", after.Unread, after.Recognised)
 	}
-	if after.Counts().Sign == 0 {
+	if !slices.ContainsFunc(after.Suggestions, func(s pdfdetect.DetectedSuggestion) bool { return s.Kind == pdfdetect.KindSignature }) {
 		t.Fatalf("no place to sign found on the recognised scan: %+v", after.Suggestions)
 	}
 }

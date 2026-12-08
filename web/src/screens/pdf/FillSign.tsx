@@ -126,7 +126,14 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
     const div = c && (surface.viewer.getPageView(c.page - 1)?.div as HTMLElement | undefined)
     if (!c || !div) return
     const k = scaleOf(surface.viewer, c.page)
-    const s = handStep(`h:${Date.now()}`, place, c, { width: div.clientWidth / k, height: div.clientHeight / k })
+    // Below the places already put on this page by hand, never over them.
+    const spot = { ...c }
+    const mine = added.filter((o) => o.page === c.page && !skipped.has(o.key)).map(boxOf)
+    const b = handStep('', place, spot, { width: Infinity, height: Infinity }).box
+    if (mine.some((o) => b[0] < o[2] && o[0] < b[2] && b[1] < o[3] && o[1] < b[3])) {
+      spot.y = Math.max(...mine.map((o) => o[3])) + 8 + (b[3] - b[1]) / 2
+    }
+    const s = handStep(`h:${Date.now()}`, place, spot, { width: div.clientWidth / k, height: div.clientHeight / k })
     setAdded([...added, s])
     setAt(all.length)
     if (place === 'tick') {

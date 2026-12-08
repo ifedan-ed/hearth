@@ -48,11 +48,11 @@ async function person(page: Page, info: TestInfo, baseURL: string, base: string)
   }
 }
 
-// open goes to the workspace and waits for the bar.
+// openWithBar goes to the workspace and waits for the bar's sentence.
 async function openWithBar(page: Page, id: number, text: RegExp) {
   await page.goto(`/pdf/${id}`)
   await expect(page.locator('.page[data-page-number="1"] .canvasWrapper canvas').first()).toBeVisible({ timeout: 30_000 })
-  await expect(page.locator('.pdf-needs')).toContainText(text, { timeout: 120_000 })
+  await expect(page.locator('.pdf-needs > span')).toHaveText(text, { timeout: 120_000 })
 }
 
 // draw makes a signature stroke on the pad.
@@ -196,6 +196,14 @@ test('Fill & Sign through an author form: each signature in its own field', asyn
   await page.getByRole('menuitem', { name: 'Tick' }).click()
   await expect(g).toContainText('14 of 14 · Tick')
   await expect(page.locator('.pdf-shape.placed img')).toHaveCount(2)
+  // Each added below the one before, never over it.
+  const put = await page.locator('.pdf-shape.placed').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom] }))
+  for (let i = 0; i < put.length; i++) {
+    for (let j = i + 1; j < put.length; j++) {
+      const [a, b] = [put[i], put[j]]
+      expect(Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 1 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 1, `placed ${i} and ${j} overlap`).toBe(false)
+    }
+  }
   await shot(page, info, 'pdf-detect-rows-placed')
   await g.getByRole('button', { name: 'Done' }).click()
   await expect(page.getByText('Saved').first()).toBeVisible({ timeout: 60_000 })
@@ -225,6 +233,9 @@ test('Files marks PDFs that need a signature and lists them', async ({ page, bas
   const made = await p.json('POST', '/pdf/new', { folder: '/Forms', name: 'agreement.pdf', from: 'blank', pages: 1 })
   const doc = await p.json('GET', `/pdf/${made.id}`)
   await p.json('POST', `/pdf/${made.id}/edit`, { etag: doc.etag, ops: [{ op: 'add_field', page: 1, type: 'signature', rect: [72, 600, 300, 640], name: 'Signature' }] })
+  // One place to sign: its field (asked now, so the answer is kept for
+  // the marks rather than waiting for the background analysis).
+  expect((await p.json('GET', `/pdf/${made.id}/needs`)).counts).toEqual({ fill: 0, sign: 1 })
   await page.goto('/files/all/Forms')
   const row = page.getByRole('row').filter({ hasText: 'agreement.pdf' })
   await expect(async () => {
