@@ -42,6 +42,8 @@ const warm = (load: () => Promise<unknown>) => () => { load().catch(() => {}) }
 // fetched when a button that opens them is first pointed at or focused,
 // so they are there by the press.
 const loadPicker = () => import('./reacting')
+// A chat's pinned bar, and with it the pins' list and their live updates.
+const PinBar = lazy(() => import('./pinbar'))
 // The list search's message matches (Standard chats, on the server).
 const FoundMessages = lazy(() => import('./found'))
 const EmojiHost = lazy(loadPicker)
@@ -346,6 +348,9 @@ function presenceLine(r: Room): string {
 // file's chat in its details), which has its own title: no header.
 export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; me: number; copilot: boolean; embedded?: boolean; calls?: boolean }) {
   const msgs = useRoomMessages(room.id)
+  // The chat's pins (pinbar.tsx, its own chunk): the bar tells which
+  // messages are pinned, for their actions' Pin or Unpin.
+  const [pinnedSeqs, setPinnedSeqs] = useState<Set<number>>(() => new Set())
   const [details, setDetails] = useState(false)
   // Finding words among the messages loaded (they are opened here only).
   const [finding, setFinding] = useState<string | null>(null)
@@ -439,7 +444,8 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         </div>
       )}
       {calls && room.call && <Suspense fallback={null}><CallStrip room={room} me={me} /></Suspense>}
-      <Messages room={room} me={me} msgs={msgs.messages} calls={msgs.calls} reacts={msgs.reacts} more={msgs.more} loading={msgs.loading} onMore={onMore}
+      <Suspense fallback={null}><PinBar room={room.id} onPinned={setPinnedSeqs} /></Suspense>
+      <Messages room={room} me={me} pinned={room.kind === 'file' ? undefined : pinnedSeqs} msgs={msgs.messages} calls={msgs.calls} reacts={msgs.reacts} more={msgs.more} loading={msgs.loading} onMore={onMore}
         onThread={room.kind === 'file' ? undefined : openThreadAt} onQuote={onQuote} find={finding ?? ''} embedded={embedded}
         onDraft={copilot && room.standard && room.copilot ? onDraft : undefined} />
       {room.waiting && <div className="talk-waiting" role="status">Waiting for a member to share the keys</div>}
@@ -492,9 +498,11 @@ const GROUP_GAP = 5 * 60_000
 // an older page added above moves nothing; each row's size is kept by the
 // browser once drawn (content-visibility), so long histories scroll at
 // full speed.
-function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThread, onQuote, find, embedded, onDraft }: {
+function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThread, onQuote, find, embedded, onDraft, pinned }: {
   room: Room; me: number; msgs: Msg[]; calls: Map<number, Call>; reacts: Map<number, Reaction[]>; more: boolean; loading: boolean; onMore: (seq: number, at: DOMRect) => void
   onThread?: (root: number) => void; onQuote: (q: Quote) => void; find: string; embedded?: boolean; onDraft?: (seq: number) => void
+  // pinned: the chat's pinned messages (none in a file's chat, which has no pins).
+  pinned?: Set<number>
 }) {
   // On a touch screen a tap on a message shows its reaction button (no
   // hover there); one message at a time.
@@ -573,7 +581,7 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
             reacts={m.seq ? reacts.get(m.seq) : undefined} me={me} room={room.id} active={active === m.seq} setActive={setActive} onMore={onMore}
             call={m.notice === 'call' ? calls.get(m.seq) : undefined} onThread={onThread} onQuote={onQuote} avatar={avatars}
             read={m.sender === me && !!m.seq && peerRead >= m.seq} from={room.kind === 'direct' && m.sender !== me ? roomName(room) : undefined}
-            onDraft={m.sender !== me ? onDraft : undefined} />
+            onDraft={m.sender !== me ? onDraft : undefined} pinned={pinned && pinned.has(m.seq)} />
         ))}
       </div>
     </div>
@@ -651,7 +659,7 @@ export function useNames(room: Room): Map<number, string> {
 // avatar, in a group); grid: pictures sent right after this one, drawn
 // with it; read: the other person of a direct chat has read it; onQuote:
 // a reply quoting it is offered.
-export const MessageRow = memo(function MessageRow({ m, mine, first, last = true, day, name, onRetry, reacts, me, room, active, setActive, onMore, call, onThread, onQuote, avatar, read, grid, from, onDraft }: {
+export const MessageRow = memo(function MessageRow({ m, mine, first, last = true, day, name, onRetry, reacts, me, room, active, setActive, onMore, call, onThread, onQuote, avatar, read, grid, from, onDraft, pinned }: {
   m: Msg; mine: boolean; first: boolean; last?: boolean; day: string | null; name: string; onRetry: () => void
   reacts?: Reaction[]; me: number; room: number; active: boolean; setActive: (seq: number) => void; onMore: (seq: number, at: DOMRect) => void
   call?: Call; onThread?: (root: number) => void; onQuote?: (q: Quote) => void; avatar?: boolean; read?: boolean; grid?: Msg[]
@@ -659,6 +667,8 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
   from?: string
   // onDraft: the Copilot may draft a reply to it (a Standard room's).
   onDraft?: (seq: number) => void
+  // pinned: pinned in the chat (undefined where nothing is pinned: no Pin).
+  pinned?: boolean
 }) {
   const time = new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   const canReact = !!m.seq && !m.pending && m.ok
@@ -751,6 +761,8 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
               {onDraft && m.ok && m.text && m.bot !== 'copilot' && <IconButton icon="sparkles" label="Draft reply" className="icon-btn talk-react-btn"
                 onClick={() => (setActive(0), onDraft(m.seq))} />}
               {m.ok && m.text && <IconButton icon="copy" label="Copy" className="icon-btn talk-react-btn" onClick={() => (setActive(0), void copyText(m.text))} />}
+              {pinned !== undefined && m.seq > 0 && m.kind === 1 && <IconButton icon={pinned ? 'unpin' : 'pinned'} label={pinned ? 'Unpin' : 'Pin'} className="icon-btn talk-react-btn"
+                onClick={() => (setActive(0), void import('./pins').then((p) => p.setPin(room, m.seq, !pinned)))} />}
               {/* One's own message, the Copilot's answer one's device sent included. */}
               {m.sender === me && <IconButton icon="trash" label="Delete" className="icon-btn talk-react-btn" onClick={() => (setActive(0), void import('./deleting').then((d) => d.deleteMessage(room, m)))} />}
             </span>

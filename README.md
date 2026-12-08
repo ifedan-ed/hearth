@@ -980,8 +980,9 @@ not been reviewed by an outside party yet.
 - Pinned messages: any member pins a written message for everyone in the
   chat (`/talk/rooms/{room}/pins`); the list hands each pinned message
   over as stored, so it stays sealed in an Encrypted chat, and a message
-  deleted for everyone loses its pin. Pinning is in the Hearth Talk
-  apps' message menu.
+  deleted for everyone loses its pin. Pin and Unpin are in a message's
+  actions on the web and in the Hearth Talk apps; the pinned bar under a
+  chat's name shows them, live for everyone in it.
 - Nothing to manage: signing in on a new device opens every earlier
   message, with no key, recovery phrase or device check. By default Hearth
   keeps a sealed copy of each person's key (TALK_SEALED_COPY_DEFAULT), so

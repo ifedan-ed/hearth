@@ -107,6 +107,14 @@ Select React on a message and pick an emoji from the quick row or the
 full emoji picker. Everyone in the chat sees the reaction at once.
 Select the same reaction again to take it back.
 
+## Pinning a message
+
+Select Pin in a message's actions to pin it for everyone in the chat.
+Pinned messages show in a bar under the chat's name: select the bar to
+go to the message, and again for the next pin ("Pinned 1 of 2"). Select
+Unpin on a pinned message to take it away. A message deleted for
+everyone loses its pin. Pins work the same in the Hearth Talk app.
+
 ## Replying in a thread
 
 To answer one message without filling the chat, select Reply in thread

@@ -1,0 +1,61 @@
+// A chat's pinned messages (internal/talk pins.go): any member pins a
+// written message for everyone in the chat, and the chat shows its pins in
+// a bar under its header. Hearth keeps only which message is pinned; its
+// list hands each pinned message over as stored, so it is opened here like
+// any page (sealed in an Encrypted chat), also one older than the
+// messages loaded. A "pins" event (pinned, unpinned, a pinned message
+// deleted) takes the list again for a chat whose pins are shown.
+import { useSyncExternalStore } from 'react'
+import { api, type Schemas } from '../../api/client'
+import { on } from '../../lib/events'
+import { toast } from '../../ui/ui'
+import { openPage, type Msg } from './store'
+
+// Pinned is one pin as the bar shows it: the message opened.
+export type Pinned = { seq: number; by: number; at: string; msg: Msg }
+
+const none: Pinned[] = []
+const byRoom = new Map<number, Pinned[]>()
+const listeners = new Set<() => void>()
+
+function set(room: number, list: Pinned[]) {
+  byRoom.set(room, list)
+  for (const l of listeners) l()
+}
+
+const subscribe = (l: () => void) => {
+  listeners.add(l)
+  return () => listeners.delete(l)
+}
+
+// usePins is a chat's pins, the newest pin first ([] until loaded).
+export function usePins(room: number): Pinned[] {
+  return useSyncExternalStore(subscribe, () => byRoom.get(room) ?? none)
+}
+
+// loadPins reads a chat's pins from Hearth and opens their messages.
+export async function loadPins(room: number) {
+  const r = await api<Schemas['TalkPins']>('GET', `/talk/rooms/${room}/pins`)
+  const opened = await openPage({ messages: r.pins.map((p) => p.message), signers: r.signers, more: false })
+  const bySeq = new Map(opened.msgs.map((m) => [m.seq, m]))
+  set(room, r.pins.flatMap((p) => {
+    const msg = bySeq.get(p.seq)
+    return msg ? [{ seq: p.seq, by: p.by, at: p.at, msg }] : []
+  }))
+}
+
+// setPin pins a message for everyone in the chat, or takes its pin away
+// (a refusal is said); the list is read again either way (another member
+// may have changed it).
+export async function setPin(room: number, seq: number, pin: boolean) {
+  try {
+    await api(pin ? 'PUT' : 'DELETE', `/talk/rooms/${room}/pins/${seq}`)
+  } catch (e) {
+    toast(e instanceof Error ? e.message : 'Not pinned')
+  }
+  await loadPins(room).catch(() => {})
+}
+
+on('talk', (ev: { t: string; room: number }) => {
+  if (ev.t === 'pins' && byRoom.has(ev.room)) void loadPins(ev.room).catch(() => {})
+})

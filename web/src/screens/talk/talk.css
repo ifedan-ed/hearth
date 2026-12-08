@@ -197,6 +197,14 @@
   background: var(--surface); color: var(--text); font: inherit; font-size: var(--font-size-200); font-weight: 600; cursor: pointer; align-self: center; }
 .talk-scheduled-bar:hover { background: var(--surface-2); }
 @media (pointer: coarse) { .talk-scheduled-bar { min-height: 44px; } }
+/* A chat's pinned messages under its header (pins.ts): one line, the accent
+   on the label; the whole bar goes to the message and on to the next. */
+.talk-pinned-bar { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 16px; border: 0;
+  border-bottom: 1px solid var(--border-dark); background: var(--surface); color: var(--accent); font: inherit; text-align: start; cursor: pointer; }
+.talk-pinned-bar:hover { background: var(--surface-2); }
+.talk-pinned-text { display: flex; flex-direction: column; min-width: 0; }
+.talk-pinned-label { font-size: var(--font-size-200); font-weight: 600; }
+.talk-pinned-line { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* An AI picture being made while the picker is minimised: the same chip,
    with a small turning mark while it is made. */
 .talk-chip-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border-dark); border-top-color: var(--accent); animation: spin .8s linear infinite; } /* raw: a spinner's turn, a loop's period */
