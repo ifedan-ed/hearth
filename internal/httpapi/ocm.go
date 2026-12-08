@@ -17,7 +17,7 @@ import (
 // shares service checks; nothing else here needs signing in.
 
 // MountOCM puts the OCM endpoints on mux.
-func (s *Server) MountOCM(mux *http.ServeMux) {
+func (s *Server) MountOCM(mux Mux) {
 	discovery := func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.shares.Discover())
 	}

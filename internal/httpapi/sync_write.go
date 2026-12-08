@@ -77,6 +77,16 @@ func syncHash(s string) ([]byte, error) {
 // syncTime is a time of this API: microseconds since 1970 (1.6).
 func syncTime(us int64) time.Time { return time.UnixMicro(us).UTC() }
 
+// syncTimeEnd is the first microsecond of the year 10000: a time of this
+// API is before it. A later one has no place in JSON's or HTTP's dates,
+// and a file dated so made every listing of its folder fail, for
+// everyone who shares it.
+const syncTimeEnd = 253402300800000000
+
+// syncTimeOK says whether us is a time this API takes: after 1970 and
+// before the year 10000.
+func syncTimeOK(us int64) bool { return us > 0 && us < syncTimeEnd }
+
 // syncName checks one path element by the rules of section 13. The name
 // is never repaired: one that is not NFC is refused, so a client that
 // forgot to normalise finds out at once.
@@ -287,7 +297,7 @@ func (b *SyncBody) options(create bool) (files.WriteOptions, error) {
 		return o, errSyncInvalid
 	}
 	us, err := strconv.ParseInt(b.MTime, 10, 64)
-	if err != nil || us <= 0 {
+	if err != nil || !syncTimeOK(us) {
 		return o, errSyncInvalid
 	}
 	o.MTime = syncTime(us)
@@ -463,6 +473,9 @@ func (s *Server) registerSyncWrites(op func(id, method, path, summary string) hu
 			}
 			opt := files.MetaOptions{Cond: cond, Exec: in.Body.Exec}
 			if in.Body.MTime != nil {
+				if !syncTimeOK(*in.Body.MTime) {
+					return nil, errSyncInvalid
+				}
 				t := syncTime(*in.Body.MTime)
 				opt.MTime = &t
 			}
@@ -586,6 +599,9 @@ func (s *Server) registerSyncWrites(op func(id, method, path, summary string) hu
 			}
 			opt := files.CopyOptions{IfHash: sum, Exec: in.Body.Exec}
 			if in.Body.MTime != nil {
+				if !syncTimeOK(*in.Body.MTime) {
+					return nil, errSyncInvalid
+				}
 				t := syncTime(*in.Body.MTime)
 				opt.MTime = &t
 			}

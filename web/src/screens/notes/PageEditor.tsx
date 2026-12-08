@@ -28,6 +28,7 @@ import { emptyInkFile, newInkWidth } from './ink'
 import { napi, resolvePath, type DocJSON, type Page, type PageRef, type Viewer } from './napi'
 import SketchEditor from './SketchLoader'
 import { currentBoot } from '../../lib/boot'
+import { holdPage } from '../../lib/stale'
 
 // Photos from the person's own Immich, inserted as pictures (when connected).
 const ImmichPicker = lazy(() => import('../immich/Picker').then((m) => ({ default: m.ImmichPicker })))
@@ -135,6 +136,10 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
     extensions,
     editable: page.canEdit,
     injectCSS: false,
+    // Pasted text is read as Markdown by the server or not at all
+    // (extensions.ts, pasteRead): Tiptap's own rules for pasted marks
+    // would read "_" and "*" in text the server found to be plain words.
+    enablePasteRules: false,
     // Always a document, never a string: Tiptap reads strings as HTML,
     // which the page's Trusted Types policy refuses. With co-editing the
     // Yjs state replaces it.
@@ -222,11 +227,9 @@ function PageBody({ page, sync, viewers, saver, reload, onRenamed, onMenu, back,
       void save()
     }
   }, [save])
-  useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (timer.current || (sync && !sync.idle())) e.preventDefault() }
-    addEventListener('beforeunload', warn)
-    return () => removeEventListener('beforeunload', warn)
-  }, [sync])
+  // Until it is saved the page is held (lib/stale.ts): the browser asks
+  // before the page goes, and the app's own load for a newer build waits.
+  useEffect(() => holdPage(() => !!timer.current || (!!sync && !sync.idle()), true), [sync])
 
   const rename = async () => {
     const t = title.trim()

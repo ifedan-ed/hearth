@@ -7,12 +7,14 @@
 // fields and empty signature fields, nothing guessed from its printed
 // lines. Fields are filled in pdf.js's own form widgets (each focused in
 // turn, so a phone's keyboard opens on it); a signature field gets the
-// person's signature, chosen here. Add puts a signature, initials, text
-// or a tick anywhere by hand. What is placed shows over the page until
-// Done, which saves the form values (pdf.js) and then places everything
-// else in one change on the server (internal/pdfops add_image and
-// add_text, an incremental update: the page keeps its structure). Every
-// place can be moved, resized or removed.
+// person's signature, chosen here. Add puts a signature, initials or
+// text anywhere by hand; marks (a tick, a cross, a dot: marks.ts) go
+// anywhere the same way, for a box the form prints without a field. What
+// is placed shows over the page until Done, which saves the form values
+// (pdf.js) and then places everything else in one change on the server
+// (internal/pdfops add_image and add_text, an incremental update: the
+// page keeps its structure). Every place can be moved, resized or
+// removed.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { Icon } from '../../ui/icons'
@@ -24,6 +26,7 @@ import { base64Of, markURL, sapi } from '../signing/sapi'
 import type { PDFOp } from './api'
 import { handStep, steps as order, summary, today, type Needs, type Step } from './needs'
 import type { Shape } from './Overlay'
+import { clearOf, markAt, markKinds, markPicture, type Mark, type MarkKind } from './marks'
 import { scaleOf, visibleCentre, type Box, type Surface } from './viewer'
 
 type Props = {
@@ -51,6 +54,11 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [choosing, setChoosing] = useState<Step | null>(null)
+  // The marks put on the pages, and the one picked (moved, removed).
+  const [marks, setMarks] = useState<Mark[]>([])
+  const [picked, setPicked] = useState<string | null>(null)
+  const pictures = useRef<Partial<Record<MarkKind, string>>>({})
+  const pictureOf = (k: MarkKind) => (pictures.current[k] ??= markPicture(k))
   // added: the places put on the pages by hand (Add), after the
   // document's own steps.
   const [added, setAdded] = useState<Step[]>([])
@@ -65,7 +73,18 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
   // what was put in each.
   useEffect(() => {
     if (!active) { setShapes([]); return }
-    setShapes(all.filter((s) => s.kind === 'place').map((s) => {
+    const markShapes: Shape[] = marks.map((m) => {
+      const here = m.key === picked
+      return {
+        key: 'fm:' + m.key, page: m.page, box: m.box, kind: 'placed', label: markKinds.find((k) => k.kind === m.kind)!.name,
+        onClick: () => setPicked(m.key),
+        onMove: here ? (b: Box) => setMarks((cur) => cur.map((x) => (x.key === m.key ? { ...x, box: b } : x))) : undefined,
+        onKey: here ? (e) => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeMark(m.key) } } : undefined,
+        focus: here,
+        children: <img src={pictureOf(m.kind)} alt="" />,
+      }
+    })
+    setShapes([...markShapes, ...all.filter((s) => s.kind === 'place').map((s): Shape => {
       const p = placed[s.key]
       const here = s === cur
       return {
@@ -74,8 +93,24 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
         onMove: here ? (b: Box) => setBoxes((cur) => ({ ...cur, [s.key]: b })) : undefined,
         children: p ? (p.preview.image ? <img src={p.preview.image} alt="" /> : <span>{p.preview.text}</span>) : here ? <span className="pdf-place-label">{placeWords[s.kind === 'place' ? s.place : 'text']}</span> : null,
       }
-    }))
-  }, [active, all, cur, placed, boxes])
+    })])
+  }, [active, all, cur, placed, boxes, marks, picked])
+
+  // addMark puts a mark in the middle of what is in view, picked so it
+  // can be dragged to its box at once.
+  const addMark = (kind: MarkKind) => {
+    const c = visibleCentre(surface.viewer)
+    const view = c && surface.viewer.getPageView(c.page - 1)
+    if (!c || !view) return
+    const one = view.viewport.clone({ scale: 1 })
+    const key = `${kind}-${Date.now()}-${marks.length}`
+    setMarks([...marks, { key, kind, page: c.page, box: clearOf(markAt(c.x, c.y, one.width, one.height), c.page, marks, one.width, 48 / scaleOf(surface.viewer, c.page)) }])
+    setPicked(key)
+  }
+  const removeMark = (key: string) => {
+    setMarks((cur) => cur.filter((m) => m.key !== key))
+    setPicked(null)
+  }
   useEffect(() => () => setShapes([]), [])
 
   // Moving to a step: its page scrolled so the place sits in the upper
@@ -108,9 +143,13 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
         const s = all.find((x) => x.key === key)
         return s ? fitOp(p.op, boxOf(s)) : p.op
       })
+      for (const m of marks) ops.push({ op: 'add_image', page: m.page, rect: [...m.box], png: base64Of(pictureOf(m.kind)) })
       if (ops.length && !(await edit(ops))) return
       setActive(false)
       setPlaced({})
+      setAdded([])
+      setMarks([])
+      setPicked(null)
       onDone()
     } catch (e) {
       setError(e)
@@ -120,8 +159,8 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
   }
 
   // add puts a place on the page in view, in its middle, and goes to it:
-  // a tick is placed at once, the rest ask what goes in them.
-  const add = (place: 'signature' | 'initials' | 'text' | 'tick') => {
+  // the dialog asks what goes in it.
+  const add = (place: 'signature' | 'initials' | 'text') => {
     const c = visibleCentre(surface.viewer)
     const div = c && (surface.viewer.getPageView(c.page - 1)?.div as HTMLElement | undefined)
     if (!c || !div) return
@@ -136,10 +175,7 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
     const s = handStep(`h:${Date.now()}`, place, spot, { width: div.clientWidth / k, height: div.clientHeight / k })
     setAdded([...added, s])
     setAt(all.length)
-    if (place === 'tick') {
-      const png = tickPNG()
-      setPlaced({ ...placed, [s.key]: { op: { op: 'add_image', page: s.page, rect: [...s.box], png: base64Of(png) }, preview: { image: png } } })
-    } else setChoosing(s)
+    setChoosing(s)
   }
 
   if (closed || !text) return null
@@ -163,7 +199,7 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
         </span>
         {cur?.kind === 'place' && (
           <>
-            {cur.place !== 'tick' && <Button kind="primary" onClick={() => setChoosing(cur)}>{placed[cur.key] ? 'Change' : placeAction[cur.place]}</Button>}
+            <Button kind="primary" onClick={() => setChoosing(cur)}>{placed[cur.key] ? 'Change' : placeAction[cur.place]}</Button>
             <IconButton icon="trash" label="Skip this place" onClick={() => {
               setSkipped(new Set([...skipped, cur.key]))
               const next = { ...placed }
@@ -173,6 +209,10 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
           </>
         )}
         <Button icon="chevronDown" disabled={at >= n - 1} onClick={() => setAt(at + 1)} aria-label="Next">Next</Button>
+        <span className="pdf-guide-marks" role="group" aria-label="Marks">
+          {markKinds.map((k) => <IconButton key={k.kind} icon={k.icon} label={k.label} onClick={() => addMark(k.kind)} />)}
+          {picked && <IconButton icon="trash" label="Remove mark" onClick={() => removeMark(picked)} />}
+        </span>
         <Button icon="plus" aria-label="Add" aria-haspopup="menu" aria-expanded={!!adding} onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect()
           setAdding({ x: r.left, y: r.bottom + 4 })
@@ -185,7 +225,6 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
         { label: 'Signature', icon: 'signature', run: () => add('signature') },
         { label: 'Initials', icon: 'ink', run: () => add('initials') },
         { label: 'Text', icon: 'text', run: () => add('text') },
-        { label: 'Tick', icon: 'check', run: () => add('tick') },
       ]} />}
       {choosing && choosing.kind === 'place' && (
         <PlaceDialog step={choosing} box={boxOf(choosing)} onClose={() => setChoosing(null)} onPlace={(p) => {
@@ -198,26 +237,8 @@ export default function FillSign({ needs, surface, canEdit, dirty, save, edit, s
   )
 }
 
-const placeWords = { signature: 'Signature', initials: 'Initials', date: 'Date', name: 'Name', text: 'Text', tick: 'Tick' } as const
+const placeWords = { signature: 'Signature', initials: 'Initials', date: 'Date', name: 'Name', text: 'Text' } as const
 const placeAction = { signature: 'Sign', initials: 'Initial', date: 'Date', name: 'Name', text: 'Write' } as const
-
-// tickPNG draws a tick mark (a data: URL of a PNG), dark ink on nothing,
-// as a pen would make it; placed as a picture, so it looks the same in
-// every viewer whatever fonts it has.
-function tickPNG(): string {
-  const c = document.createElement('canvas')
-  c.width = c.height = 64
-  const g = c.getContext('2d')!
-  g.strokeStyle = '#111'
-  g.lineWidth = 9
-  g.lineCap = g.lineJoin = 'round'
-  g.beginPath()
-  g.moveTo(10, 34)
-  g.lineTo(26, 50)
-  g.lineTo(54, 14)
-  g.stroke()
-  return c.toDataURL('image/png')
-}
 
 function fieldWords(s: Extract<Step, { kind: 'field' }>) {
   const t = s.field.type

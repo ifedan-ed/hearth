@@ -23,6 +23,7 @@ comments
 passwords
 monitoring
 apps
+api
 upgrades
 troubleshooting
 regulated-use

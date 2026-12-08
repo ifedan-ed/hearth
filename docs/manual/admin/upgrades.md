@@ -84,8 +84,11 @@ before you start it.
    LiveKit or Vaultwarden (in its `deploy/` folder), update those
    services as well.
 
-People who had Hearth open get the new web app when they reload the
-page. Phone apps keep working unless you raise their minimum build
+People who had Hearth open carry on in the page they have, which is
+served the files of the release it came from
+([Deploys and open pages](configuration.md#deploys-and-open-pages)),
+and get the new web app the next time they move to another screen, or
+when they reload the page. Phone apps keep working unless you raise their minimum build
 ([Native apps](apps.md)).
 
 ### Changes that need a look after upgrading

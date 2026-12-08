@@ -228,3 +228,51 @@ test('a column deleted in Tables: the owner is told, Repair makes it again', asy
   expect((await a.call('GET', `/tables/${made.tableId}/rows`)).columns.map((c: { title: string }) => c.title)).toContain('Name')
   await a.dispose()
 })
+
+// Edits one at a time in the editor, each saved before the next: Other
+// turned off and on again, a question removed and added again under its
+// name. The answers' table keeps one column each, with no empty one left
+// behind and no "(2)" (live, 2026-12-08: "Colour (Other)" stayed empty
+// beside "Colour (Other) (2)").
+test('Other off and on, a question removed and added again: one column each', async ({ page, baseURL }, info) => {
+  const owner = unique(info, 'fedit')
+  await makeUser(baseURL!, owner)
+  const a = await api(baseURL!, owner, password)
+  await signIn(page, owner, password)
+  await signedIn(page)
+  await openApp(page, 'Forms')
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('dialog', { name: 'New form' }).getByLabel('Name').fill('Colours')
+  await page.getByRole('button', { name: 'Create' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Colours' })).toBeVisible()
+  const form = (await a.call('GET', '/forms')).forms[0]
+  // saved waits until the server's form has what the editor shows.
+  const saved = async (want: (qs: { title: string; other?: boolean }[]) => boolean) => {
+    await expect.poll(async () => want((await a.call('GET', `/forms/${form.id}`)).body.sections[0].questions), { timeout: 15_000 }).toBe(true)
+  }
+  await page.getByRole('button', { name: /^Edit question/ }).click()
+  await page.getByLabel('Question', { exact: true }).fill('Colour')
+  await page.getByLabel('Choices: 1').fill('Red')
+  await page.getByRole('switch', { name: 'Offer Other' }).click()
+  await saved((qs) => qs[0].title === 'Colour' && qs[0].other === true)
+  await page.getByRole('switch', { name: 'Offer Other' }).click()
+  await saved((qs) => !qs[0].other)
+  await page.getByRole('switch', { name: 'Offer Other' }).click()
+  await saved((qs) => qs[0].other === true)
+
+  await page.getByRole('button', { name: 'Add question' }).click()
+  await page.getByLabel('Question', { exact: true }).fill('Name')
+  await page.getByLabel('Kind').selectOption('short')
+  await saved((qs) => qs.length === 2 && qs[1].title === 'Name')
+  await page.getByRole('button', { name: 'Remove question' }).click()
+  await saved((qs) => qs.length === 1)
+  await page.getByRole('button', { name: 'Add question' }).click()
+  await page.getByLabel('Question', { exact: true }).fill('Name')
+  await page.getByLabel('Kind').selectOption('short')
+  await saved((qs) => qs.length === 2 && qs[1].title === 'Name')
+  await shot(page, info, 'forms-10-edits')
+
+  const cols = (await a.call('GET', `/tables/${form.tableId}/rows`)).columns.map((c: { title: string }) => c.title)
+  expect(cols).toEqual(['Respondent', 'Colour', 'Colour (Other)', 'Name'])
+  await a.dispose()
+})

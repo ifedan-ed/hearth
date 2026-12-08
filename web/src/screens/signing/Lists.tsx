@@ -38,7 +38,12 @@ export function Inbox() {
 }
 
 // progress is "2 of 3 signed".
-const progress = (r: Request) => `${(r.signers ?? []).filter((s) => s.status === 'signed').length} of ${(r.signers ?? []).length} signed`
+// How far a request is: signed of all, and the placeholders not named.
+const progress = (r: Request) => {
+  const all = r.signers ?? []
+  const open = all.filter((s) => s.status === 'unassigned').length
+  return `${all.filter((s) => s.status === 'signed').length} of ${all.length} signed` + (open ? ` · ${open} not assigned yet` : '')
+}
 
 export function Sent() {
   const { data, error } = useData(() => sapi.sent())

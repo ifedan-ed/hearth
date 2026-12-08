@@ -27,8 +27,10 @@ import type { TextBlock } from './textedit/model'
 import { reveal, useEditMode, type EditMode } from './EditMode'
 import { PhoneTools, type PhoneItem } from './PhoneTools'
 import { mark, review, ruleSet, watch, type RuleSet } from './fill'
+import { onFormField } from './widgets'
 import { useMedia, usePhone } from '../../lib/media'
 import './pdf.css'
+import { holdPage } from '../../lib/stale'
 
 const PagesPanel = lazy(() => import('./PagesPanel'))
 const RedactPanel = lazy(() => import('./RedactPanel'))
@@ -572,12 +574,7 @@ export default function Workspace({ path }: ScreenProps) {
     }
   }
   // Leaving with unsaved changes asks first.
-  useEffect(() => {
-    if (!dirty) return
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-    addEventListener('beforeunload', warn)
-    return () => removeEventListener('beforeunload', warn)
-  }, [dirty])
+  useEffect(() => (dirty ? holdPage(() => true, true) : undefined), [dirty])
 
   // Clicks and drags on pages, for the server's tools.
   const onPointerDown = (e: React.PointerEvent) => {
@@ -586,6 +583,8 @@ export default function Workspace({ path }: ScreenProps) {
     // the first click into text used to do nothing, and only a second one
     // edited. (A finger's, on its tap: the click below.)
     if (surface && mode === 'edit' && !textLayerOn()) {
+      // (A press on one of the PDF's form fields is the field's: widgets.ts.)
+      if (onFormField(e.target)) return
       const at = pageAt(surface.viewer, e)
       if (at && e.pointerType === 'mouse') firstPress.current = { page: at.page, p: [at.x, at.y] }
       return
@@ -619,6 +618,7 @@ export default function Workspace({ path }: ScreenProps) {
   }
   const onClick = (e: React.MouseEvent) => {
     if (surface && mode === 'edit' && !textLayerOn() && !firstPress.current) {
+      if (onFormField(e.target)) return
       const at = pageAt(surface.viewer, e)
       if (at) firstPress.current = { page: at.page, p: [at.x, at.y] }
       return

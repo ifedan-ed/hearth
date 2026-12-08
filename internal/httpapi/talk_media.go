@@ -108,7 +108,7 @@ func picture(mime string, data []byte, cache string) *huma.StreamResponse {
 }
 
 func (s *Server) registerTalkMedia() {
-	tags := []string{"talk"}
+	tags := []string{"Talk"}
 	need := func() error {
 		if s.talk == nil {
 			return errTalkOff
@@ -126,8 +126,8 @@ func (s *Server) registerTalkMedia() {
 			return &talkMediaOutput{Body: m}, err
 		})
 
-	register(s, huma.Operation{OperationID: "talk-sticker", Method: http.MethodGet, Path: "/talk/stickers/{sticker}", Tags: tags,
-		Summary: "A pack's sticker, to show in the picker and to seal into a chat"}, Browser,
+	register(s, withBytes("The sticker", []string{"image/*"}, huma.Operation{OperationID: "talk-sticker", Method: http.MethodGet, Path: "/talk/stickers/{sticker}", Tags: tags,
+		Summary: "A pack's sticker, to show in the picker and to seal into a chat"}), Browser,
 		func(ctx context.Context, in *talkStickerPath) (*huma.StreamResponse, error) {
 			if err := need(); err != nil {
 				return nil, err
@@ -207,8 +207,8 @@ func (s *Server) registerTalkMedia() {
 			return out, err
 		})
 
-	register(s, huma.Operation{OperationID: "talk-attachment", Method: http.MethodGet, Path: "/talk/rooms/{room}/attachments/{attachment}", Tags: tags,
-		Summary: "A chat's sealed attachment, as its sender's device sealed it"}, TalkRoom,
+	register(s, withBytes("The sealed bytes", []string{"application/octet-stream"}, huma.Operation{OperationID: "talk-attachment", Method: http.MethodGet, Path: "/talk/rooms/{room}/attachments/{attachment}", Tags: tags,
+		Summary: "A chat's sealed attachment, as its sender's device sealed it"}), TalkRoom,
 		func(ctx context.Context, in *talkAttachmentPath) (*huma.StreamResponse, error) {
 			data, err := s.talk.Attachment(ctx, in.Room, in.Attachment)
 			if err != nil {
@@ -229,8 +229,8 @@ func (s *Server) registerTalkMedia() {
 			return out, err
 		})
 
-	register(s, huma.Operation{OperationID: "talk-xkcd-picture", Method: http.MethodGet, Path: "/talk/xkcd/{num}/picture", Tags: tags,
-		Summary: "An xkcd comic's picture, fetched by the server from xkcd, for the device to seal into a chat"}, Browser,
+	register(s, withBytes("The comic", []string{"image/*"}, huma.Operation{OperationID: "talk-xkcd-picture", Method: http.MethodGet, Path: "/talk/xkcd/{num}/picture", Tags: tags,
+		Summary: "An xkcd comic's picture, fetched by the server from xkcd, for the device to seal into a chat"}), Browser,
 		func(ctx context.Context, in *talkXkcdPath) (*huma.StreamResponse, error) {
 			if err := need(); err != nil {
 				return nil, err
@@ -254,7 +254,7 @@ var errTalkNoFile = fault.New(404, "talk_no_file", "That file is not there")
 // web offers it on files outside end-to-end folders only (a room's name
 // is not sealed).
 func (s *Server) registerTalkFiles() {
-	register(s, huma.Operation{OperationID: "talk-file-room", Method: http.MethodPost, Path: "/talk/files/{file}/room", Tags: []string{"talk"},
+	register(s, huma.Operation{OperationID: "talk-file-room", Method: http.MethodPost, Path: "/talk/files/{file}/room", Tags: []string{"Talk"},
 		Summary: "Open a file's own chat: made by the first who opens it, joined by anyone who can read the file"}, Browser,
 		func(ctx context.Context, in *talkFilePath) (*talkIDOutput, error) {
 			if s.talk == nil {

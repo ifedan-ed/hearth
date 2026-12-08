@@ -101,7 +101,11 @@
 .note-body ul[data-type='taskList'] li > label > input { width: 24px; height: 24px; margin: 0; }
 .note-body ul[data-type='taskList'] li > div { flex: 1; }
 .note-body ul[data-type='taskList'] li[data-checked='true'] > div { color: var(--muted); text-decoration: line-through; }
-.note-body table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: .6em 0; }
+/* A table is as wide as the text, or wider when it has many columns (its
+   min-width is 140 px a column, set on it by the editor): then its box
+   scrolls sideways and the page does not. */
+.note-body .tableWrapper { overflow-x: auto; margin: .6em 0; }
+.note-body table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 0; }
 .note-body td, .note-body th { border: 1px solid var(--border-dark); padding: 4px 8px; vertical-align: top; }
 .note-body th { background: var(--surface-2); font-weight: 600; text-align: left; }
 .note-body .selectedCell { background: var(--accent-soft); }

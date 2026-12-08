@@ -125,7 +125,7 @@ type passwordsRelayOutput struct {
 }
 
 func (s *Server) registerPasswords() {
-	tags := []string{"passwords"}
+	tags := []string{"Passwords"}
 	need := func() error {
 		if s.passwords == nil {
 			return errPasswordsOff

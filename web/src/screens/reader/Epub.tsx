@@ -97,7 +97,7 @@ export default function Epub({ opened, marks, ref, onSelect, onMark, onPosition,
     const el = page.current
     if (!el || html === null) return
     const keep = { top: scroller.current?.scrollTop ?? 0, left: scroller.current?.scrollLeft ?? 0 }
-    el.replaceChildren(DOMPurify.sanitize(html, CLEAN))
+    el.replaceChildren(DOMPurify.sanitize(html, CLEAN) ?? '')
     for (const m of mine) {
       const a = m.anchor as EpubAnchor
       wrap(el, a.start, a.end, () => {

@@ -173,9 +173,10 @@ field: a document without fields has no bar.
    Leave Fill & Sign (the cross) closes the guide.
 
 To sign or write where the document has no field, click Add and choose
-Signature, Initials, Text or Tick. It is placed in the middle of the
-page in view: drag it where it belongs and drag its corner to size it.
-Skip this place removes it again.
+Signature, Initials or Text. It is placed in the middle of the page in
+view: drag it where it belongs and drag its corner to size it. Skip this
+place removes it again. Add a tick, Add a cross and Add a dot put a mark
+the same way, for a box the form prints without a field.
 
 A field that has rules keeps to them while you fill it: a number field
 takes only a number, a field with a word limit stops at it, and a field
@@ -413,6 +414,9 @@ Certificates (in Signing) holds the certificate your signatures use:
    same place.
 2. For each signer, tick Has a Hearth account and type their username,
    or type their name and email. Add a signer adds more (up to 20).
+   For someone not known yet (a co-author still to be found), tick Not
+   known yet and give a Label; you name them later (below). At least
+   one signer must be named.
 3. Choose each signer's Identity check:
    - Hearth sign-in: they sign in to Hearth as that account;
    - Email code: a six-digit code sent to their address, valid for ten
@@ -448,8 +452,8 @@ and click Sign. Signing works on a phone too.
 
 Signing > Sent lists your requests. Open one to see each signer's state
 and the audit trail: every step with its time, network address and
-browser. While it waits, Remind sends a reminder now and Cancel request
-ends it. Legal hold keeps the request and its records whatever the
+browser. While it waits, Add signer adds someone who joins late, Remind
+sends a reminder now and Cancel request ends it. Legal hold keeps the request and its records whatever the
 organisation's keeping periods say, until Release hold. A finished
 request also has Signing certificate, How it was produced (a statement
 of how the signed file was made) and Delete.
@@ -459,6 +463,42 @@ certificate next to the original, as "name (signed).pdf" and "name
 (signing certificate).pdf", and emails both to every signer and to
 you. The signing certificate is a PDF naming every signer, how they were
 identified and when they signed, with the whole trail attached.
+
+### Naming a signer later
+
+A signer sent as Not known yet shows under Signing > Sent as Not
+assigned yet, with all their fields already in the document. Open the
+request and click Assign beside them, describe the person as when
+sending, and click Assign. They get their link when it is their turn,
+and every kind of field works for them, even after others have signed.
+In a request signed one after another, the request waits at a signer
+not yet named.
+
+Remove beside them takes them off the request. Once everyone named has
+signed, Finish without the rest removes all of them and completes the
+request. Their fields stay in the document, empty: taking fields out of
+a signed document would count as a change to what was signed. The audit
+trail records each name given and each removal.
+
+### Adding a signer later
+
+When someone joins after the request has gone out (a co-author, say),
+open the request under Signing > Sent and click Add signer:
+
+1. Describe them as when sending: Has a Hearth account and their
+   username, or their name and email, and their Identity check.
+2. For a request signed one after another, choose under Signs where they
+   come: before any signer whose turn has not yet come, or Last.
+3. Place their fields on the pages. The other signers' fields are shown
+   faded where they are.
+4. Click Send. They get their link by email when it is their turn (at
+   once when everyone signs at the same time).
+
+Nobody who has already signed is asked again, and their signatures stay
+valid: the new fields are added to the document after them. Once anyone
+has signed, only Signature fields can be added; initials, date, name and
+text fields would count as a change to what was signed. A request has at
+most 20 signers. The audit trail records who added the signer and when.
 
 Requests waiting for you are under Signing > To sign, and in Files under
 Needs my signature. PDFs in Files with an empty signature field or fields

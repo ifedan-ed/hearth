@@ -17,7 +17,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
 import { Editor as TiptapEditor, Extension } from '@tiptap/core'
 import { DOMParser as PMDOMParser, Slice, type Node as PMNode } from '@tiptap/pm/model'
-import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
+import { Plugin, PluginKey, Selection, type EditorState } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { fontClass, installFormatStyles, sizeClass } from '../core/formats'
 import { toFragment } from '../core/html'
@@ -180,14 +180,24 @@ export const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(prop
         attributes: {
           class: `mail-editor-area ${fontClass(defaults.font)} ${sizeClass(defaults.size)}`,
           role: 'textbox', 'aria-multiline': 'true', 'aria-label': label,
+          // Free text, not a field a browser fills in: iOS offered the
+          // saved sign-in over the keyboard while writing (Maintainer,
+          // 2026-12-08).
+          autocomplete: 'off',
         },
       },
       onUpdate: () => latest.current.onChange?.(),
     })
     // The starting document, read with the editor's own schema (made once),
-    // with no undo step and no change reported for it.
+    // with no undo step and no change reported for it. The caret goes to
+    // its start in the same step: left to follow the replacement it ends
+    // up at the end of the text (inside the quoted message or the
+    // signature), and that is where it would show when the text takes
+    // the focus later without a press to place it (a Tab into it, a
+    // focus given by script).
     const doc = parseInitial(ed, initial)
-    ed.view.dispatch(ed.state.tr.replaceWith(0, ed.state.doc.content.size, doc.content).setMeta('addToHistory', false).setMeta('preventUpdate', true))
+    const tr = ed.state.tr.replaceWith(0, ed.state.doc.content.size, doc.content)
+    ed.view.dispatch(tr.setSelection(Selection.atStart(tr.doc)).setMeta('addToHistory', false).setMeta('preventUpdate', true))
     insert.current = (source) => void insertPicture(ed.view, source)
     if (latest.current.focusStart) ed.commands.focus('start')
     setEditor(ed)

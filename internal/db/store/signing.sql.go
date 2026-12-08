@@ -278,6 +278,35 @@ func (q *Queries) AddSigningCert(ctx context.Context, arg AddSigningCertParams) 
 	return i, err
 }
 
+const assignPlaceholder = `-- name: AssignPlaceholder :execrows
+UPDATE sign_signers SET user_id = $2, name = $3, email = $4, verify_method = $5, status = 'waiting'
+WHERE id = $1 AND status = 'unassigned'
+`
+
+type AssignPlaceholderParams struct {
+	ID           int64
+	UserID       *int64
+	Name         string
+	Email        string
+	VerifyMethod string
+}
+
+// A placeholder signer (status unassigned) given to a person; their turn
+// is worked out by the caller.
+func (q *Queries) AssignPlaceholder(ctx context.Context, arg AssignPlaceholderParams) (int64, error) {
+	result, err := q.db.Exec(ctx, assignPlaceholder,
+		arg.ID,
+		arg.UserID,
+		arg.Name,
+		arg.Email,
+		arg.VerifyMethod,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const clearSignBrowserProofs = `-- name: ClearSignBrowserProofs :execrows
 UPDATE sign_signers s SET browser_hash = NULL FROM sign_requests r
 WHERE s.request_id = r.id AND s.browser_hash IS NOT NULL AND r.finished_at < $1 AND NOT r.legal_hold
@@ -386,6 +415,18 @@ func (q *Queries) DefaultSignatureMark(ctx context.Context, arg DefaultSignature
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const deletePlaceholder = `-- name: DeletePlaceholder :execrows
+DELETE FROM sign_signers WHERE id = $1 AND status = 'unassigned'
+`
+
+func (q *Queries) DeletePlaceholder(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePlaceholder, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteSignEvidence = `-- name: DeleteSignEvidence :execrows
@@ -1621,6 +1662,33 @@ UPDATE sign_signers SET last_reminded_at = now() WHERE id = $1
 
 func (q *Queries) SignerReminded(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, signerReminded, id)
+	return err
+}
+
+const signersBackOneLater = `-- name: SignersBackOneLater :exec
+UPDATE sign_signers SET position = -position WHERE request_id = $1 AND position < 0
+`
+
+func (q *Queries) SignersBackOneLater(ctx context.Context, requestID int64) error {
+	_, err := q.db.Exec(ctx, signersBackOneLater, requestID)
+	return err
+}
+
+const signersOutOfTheWay = `-- name: SignersOutOfTheWay :exec
+UPDATE sign_signers SET position = -(position + 1) WHERE request_id = $1 AND position >= $2
+`
+
+type SignersOutOfTheWayParams struct {
+	RequestID int64
+	Position  int32
+}
+
+// Making room at a position in the order (a signer added late): everyone
+// from there on moves to a negative place first, as the request's
+// (request, position) key is checked row by row, then SignersBackOneLater
+// puts them back one later.
+func (q *Queries) SignersOutOfTheWay(ctx context.Context, arg SignersOutOfTheWayParams) error {
+	_, err := q.db.Exec(ctx, signersOutOfTheWay, arg.RequestID, arg.Position)
 	return err
 }
 

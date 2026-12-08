@@ -129,6 +129,112 @@ only page of that name in the notebook; the path from /Notebooks; the
 only page of that name in the owner's notebooks. Names compare without
 regard to case. A link nobody can resolve is "not made yet".
 
+## Tables
+
+A table in the file is GitHub's: a first row of headings, a delimiter
+row, then rows of cells, every row as wide as the widest. A cell is one
+line of text with its marks; a line break in a cell is `<br>`, a `|` in
+it `\|`. Alignment colons in the delimiter row are read and not kept
+when the table is written anew.
+
+An editor's table can hold more than that (tables pasted from other
+programs do). It is saved as what the file can say, and reads back so:
+
+| In the editor | In the file |
+| --- | --- |
+| A first row of plain cells | the heading row |
+| Heading cells in other rows | cells |
+| Several paragraphs or a heading in a cell | lines of the cell, `<br>` between |
+| A list in a cell | a line an item: `• item`, `◦ deeper`, `1. item`, `☐ to-do`, `☑ done` |
+| A code block or a Markdown block in a cell | its lines, as text |
+| A quote in a cell | its blocks, as lines |
+| A table in a cell | a line a row, ` · ` between its cells |
+| A cell over several columns | the cell, then empty cells for the columns it covered |
+| A row shorter than the widest | empty cells at its end |
+
+(`tableRows` and `cellInline` in internal/notes/doc/render.go; both the
+writer and the save's comparison go through them, so such a table is
+never refused. Before 2026-12-08 it was: "This change could not be saved
+exactly".)
+
+## Pasting
+
+What a paste becomes is decided in one place for every editor, the web's
+and the apps': `POST /api/v1/notes/paste` with the clipboard's `html`
+(when it has any) and `text` answers `kind` and `blocks`, the page's
+blocks to put at the selection (internal/notes/paste). Markdown is read
+by the page file's own reader, so a paste is exactly what the same text
+would be as a page's file, and always saves. `kind` is empty when there
+is nothing to convert: the editor then pastes the clipboard as it always
+has.
+
+An editor asks only when the clipboard may hold a table or Markdown
+(web/src/screens/notes/paste.ts): its HTML has a `<table`, or its text
+has a tab and a line break, a pair of Markdown's marks, a sign that
+starts a block at the start of a line, or a bullet sign. It never asks
+for its own copies, for Paste as plain text (Shift held) or when the
+caret is in a code block or a Markdown block: those are pasted as typed.
+
+The rules, in order:
+
+1. HTML with a table in it is converted whole: the table, and the
+   headings, lists and text around it. Pictures are left out (their alt
+   text stays).
+2. Otherwise, HTML with structure (headings, lists, links, bold...) is
+   the editor's to read as before, and `kind` is empty.
+3. Otherwise (no HTML, or HTML that only wraps text) the plain text is
+   read:
+   - Rows of cells with tabs between them are a table. The first line
+     is the heading row: two cells or more, none empty; at least one row
+     follows. A line's end before a row has its cells is a line break in
+     the cell it falls in; lines with no tab after a full row are more
+     lines of its last cell; a line with fewer cells is a short row; a
+     blank line ends the table. Cells are text as copied, never read as
+     Markdown.
+   - Lines behind a bullet sign (`• ◦ ▪ ▫ ‣ ⁃ ∙ ● ○ ■ □ ◆ ◇ ➢ ➤ ·` and
+     a space) are a list, nested by their indents, or by the sign where
+     nothing is indented.
+   - The rest is read as Markdown, with one difference from a page's
+     file: the end of a line inside a paragraph is a line break, not a
+     space (pasted text is seldom wrapped by hand).
+4. Text in which that finds nothing (only paragraphs of words; lines
+   kept as source, such as a stray tag; lines that are code only because
+   they are indented) is not Markdown: `kind` is empty and it is pasted
+   as typed.
+
+One paragraph pasted into a line joins the line; other blocks go in as
+blocks.
+
+What Markdown becomes (the node and mark names of internal/notes/doc):
+
+| Markdown | Block or mark |
+| --- | --- |
+| `# H` to `###### H`; `H` over `===` or `---` | `heading` (`level` 1 to 6) |
+| A paragraph | `paragraph` |
+| `**b**`, `__b__` | mark `bold` |
+| `*i*`, `_i_` | mark `italic` |
+| `~~s~~` | mark `strike` |
+| `` `code` `` | mark `code` |
+| `<u>…</u>`, `<mark>…</mark>` | marks `underline`, `highlight` |
+| `[text](url)`, `<url>`, a bare `https://…` or `www.…` | mark `link` (`href`) |
+| Two spaces or `\` at a line's end, `<br>`, a line's end in a paragraph | `hardBreak` |
+| ```` ```lang ```` or `~~~` fences; lines indented by four | `codeBlock` (`language`) |
+| `> quote` | `blockquote` |
+| `- a`, `* a`, `+ a` | `bulletList` of `listItem` |
+| `1. a`, `1) a` | `orderedList` (`start`) of `listItem` |
+| Items indented under an item | a list inside the `listItem` |
+| `- [ ] a`, `- [x] a` | `taskList` of `taskItem` (`checked`) |
+| `![alt](src)` | `image` (`src`, `alt`), a block |
+| A pipe table | `table` of `tableRow`; the first row `tableHeader` cells, the others `tableCell`, each one `paragraph` |
+| In a cell: marks, `<br>`, `\|` | marks, `hardBreak`, the character `|` |
+| `---`, `***`, `___` | `horizontalRule` |
+| `[[Page]]` | mark `link` (`wiki:<target>`) |
+| Footnotes, reference links, a link with a title, math, comments, raw HTML | kept as written: `markdownInline` (a source chip) or `markdown` (a Markdown block), as in "The text" above |
+
+The tests: internal/notes/paste (every construct, the fixtures in its
+testdata) and web/e2e/notes-paste.spec.ts (the same fixtures through the
+editor at desktop, phone and iPhone width).
+
 ## Saving keeps what was not changed
 
 Hearth never rewrites a file to its own taste (docs/notes-v2.md, B3):

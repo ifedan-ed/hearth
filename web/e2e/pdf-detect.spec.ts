@@ -5,7 +5,7 @@
 // and Previous, a signature drawn where the form has no field, by hand
 // with Add); through an author form's rows (each row's signature field is
 // the place to sign, never the degree's column beside it; text added by
-// hand); no bar for a flat form or a scan; the Files mark and "Needs my
+// hand, and initials below it); no bar for a flat form or a scan; the Files mark and "Needs my
 // signature" for a signature field; and a signing request whose fields
 // are placed for two signers from the layout, then moved, given to the
 // other signer and removed (the sender's own suggestions, kept).
@@ -191,15 +191,15 @@ test('Fill & Sign through an author form: each signature in its own field', asyn
   await dlg.getByRole('button', { name: 'Place' }).click()
   await expect(page.locator('.pdf-shape.placed', { hasText: 'Corresponding author' })).toBeVisible()
   await expect(g).toContainText('13 of 13 · Text')
-  // A tick, placed at once.
+  // Initials, added by hand too: below the text, never over it.
   await g.getByRole('button', { name: 'Add' }).click()
-  await page.getByRole('menuitem', { name: 'Tick' }).click()
-  await expect(g).toContainText('14 of 14 · Tick')
+  await page.getByRole('menuitem', { name: 'Initials' }).click()
+  await draw(page)
+  await page.getByRole('dialog', { name: 'Initials' }).getByRole('button', { name: 'Use this' }).click()
+  await expect(g).toContainText('14 of 14 · Initials')
   await expect(page.locator('.pdf-shape.placed img')).toHaveCount(2)
-  // Each added by hand below the one before, never over it (the shapes
-  // come in the steps' order: the signature field's first).
-  const put = (await page.locator('.pdf-shape.placed').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom] }))).slice(1)
-  expect(put).toHaveLength(2)
+  const put = await Promise.all([page.locator('.pdf-shape.placed', { hasText: 'Corresponding author' }), page.locator('.pdf-shape.placed img').last().locator('..')]
+    .map(async (l) => { const r = (await l.boundingBox())!; return [r.x, r.y, r.x + r.width, r.y + r.height] }))
   for (let i = 0; i < put.length; i++) {
     for (let j = i + 1; j < put.length; j++) {
       const [a, b] = [put[i], put[j]]

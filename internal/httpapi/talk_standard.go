@@ -85,7 +85,7 @@ type talkGuestRemoveInput struct {
 }
 
 func (s *Server) registerTalkStandard(need func() error) {
-	tags := []string{"talk"}
+	tags := []string{"Talk"}
 
 	register(s, huma.Operation{OperationID: "talk-search", Method: http.MethodGet, Path: "/talk/search", Tags: tags,
 		Summary: "Messages holding the words in the person's Standard chats, newest first (Encrypted chats are searched on the device)"}, Browser,

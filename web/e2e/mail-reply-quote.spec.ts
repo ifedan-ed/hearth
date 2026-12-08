@@ -43,6 +43,9 @@ async function setup(page: Page, baseURL: string, info: Parameters<typeof unique
     // An ordinary multipart/alternative message.
     { to, from, raw: message({ from, fromName: 'Sender News', to, subject: `Rich ${mark}`, text: 'Plain version only.',
       html: `<p>The <b>rich</b> version.</p><p><img src="${PNG}" alt="dot" width="20" height="20"></p>` }) },
+    // Plain text only, to two people (Reply all is offered).
+    { to, from, raw: message({ from, fromName: 'Sender News', to, subject: `Plain ${mark}`, text: 'A plain line.\n\nIts second paragraph.',
+      headers: { Cc: 'Other Reader <other@sender.example>' } }) },
   ])
   await signIn(page, who, password)
   await signedIn(page)
@@ -111,5 +114,131 @@ test('a reply and a forward quote the message formatted, never as markup', async
   await expect.poll(() => dot.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBe(2)
   await shot(page, info, 'reply-quote-multipart')
   await discard(page, compose, info)
+  expect(policy).toEqual([])
+})
+
+/** Where the caret is in the composer's text: the top-level block it is in, and whether the text has the focus. */
+const caret = (page: Page) => page.evaluate(() => {
+  const area = document.querySelector('.mail-compose .mail-editor-area')!
+  const sel = getSelection()!
+  let node: Node | null = sel.anchorNode
+  while (node && node.parentNode !== area) node = node.parentNode
+  const block = node as HTMLElement | null
+  const at = sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null
+  const line = block?.getBoundingClientRect()
+  return {
+    focused: document.activeElement === area,
+    collapsed: sel.isCollapsed,
+    index: block ? Array.from(area.children).indexOf(block) : -1,
+    tag: block?.tagName ?? '',
+    text: block?.textContent ?? '',
+    // The caret's own box where the engine gives one, else its line's.
+    top: at && at.height ? at.top : line?.top ?? -1,
+    bottom: at && at.height ? at.bottom : line?.bottom ?? -1,
+  }
+})
+
+// Maintainer, 2026-12-08, Safari on an iPhone: a reply opened with the caret
+// on the "On ... wrote:" line, so what he typed joined it. An answer
+// opens on an empty line of its own at the very top, one blank line above
+// the signature (when it goes above) and the quoted message, with the
+// caret in it and in view above the keyboard.
+test('an answer opens on an empty first line with the caret in it; typing never joins the quote', async ({ page, baseURL }, info) => {
+  const policy = watchPolicy(page)
+  const mark = await setup(page, baseURL!, info)
+  await expect(row(page, `Plain ${mark}`)).toBeVisible({ timeout: 30_000 })
+  const cases = [
+    { subject: `Rich ${mark}`, kind: 'Reply', line: /^On .+, Sender News wrote:$/ },
+    { subject: `Plain ${mark}`, kind: 'Reply', line: /^On .+, Sender News wrote:$/ },
+    { subject: `Plain ${mark}`, kind: 'Reply all', line: /^On .+, Sender News wrote:$/ },
+    { subject: `Rich ${mark}`, kind: 'Forward', line: /^-+ Forwarded message -+/ },
+  ] as const
+  for (const c of cases) {
+    const name = `${c.kind} ${c.subject.split(' ')[0]}`.toLowerCase().replace(/ /g, '-')
+    const { compose, quote } = await answer(page, c.subject, c.kind)
+    const area = compose.getByRole('textbox', { name: 'Message' })
+    const first = area.locator(':scope > *').first()
+    const attribution = quote.locator('p').first()
+    await expect(attribution).toHaveText(c.line)
+    const before = await attribution.textContent()
+    // A reply has someone to go to, so the text has the caret; a forward
+    // starts in To, and the caret waits at the top for when the text
+    // takes the focus (given here with no tap to place it).
+    if (c.kind === 'Forward') {
+      await expect(compose.getByRole('combobox', { name: 'To' })).toBeFocused()
+      await area.focus()
+    }
+    await expect(area).toBeFocused()
+    // Nothing here is a sign-in to a browser (iOS offered the saved
+    // password over the keyboard): no form around the text, no password
+    // or account field on the page, and every field asks for no filling in.
+    expect(await page.evaluate(() => {
+      const compose = document.querySelector('.mail-compose')!
+      const area = compose.querySelector('.mail-editor-area')!
+      const fields = Array.from(compose.querySelectorAll<HTMLInputElement>('input:not([type=file])'))
+      const signIn = /user|login|pass|account|e-?mail/i
+      return {
+        form: !!area.closest('form'),
+        area: area.getAttribute('autocomplete'),
+        to: compose.querySelector('input[aria-label=To]')!.getAttribute('inputmode'),
+        filled: fields.filter((f) => f.autocomplete !== 'off').map((f) => f.getAttribute('aria-label')),
+        signIn: Array.from(document.querySelectorAll<HTMLInputElement>('input')).filter((f) => f.type === 'password' || f.type === 'email' || signIn.test(`${f.name} ${f.id} ${f.autocomplete}`)).length,
+      }
+    })).toEqual({ form: false, area: 'off', to: 'email', filled: [], signIn: 0 })
+    // The caret: in the first block, an empty paragraph above everything.
+    await expect.poll(() => caret(page), name).toMatchObject({ focused: true, collapsed: true, index: 0, tag: 'P', text: '' })
+    // One blank line, then the quoted message, its first line as it was.
+    await expect(area.locator(':scope > *').nth(1)).toHaveText('')
+    await expect(area.locator(':scope > *').nth(2)).toHaveClass(/hearth-quote/)
+    const inSight = async () => {
+      const at = await caret(page)
+      const seen = await page.evaluate(() => ({ top: visualViewport!.offsetTop, bottom: visualViewport!.offsetTop + visualViewport!.height }))
+      // Between the formatting bar and Send's bar, which stays at the composer's foot.
+      const bar = await compose.locator('.mail-editor-bar').evaluate((el) => el.getBoundingClientRect().bottom)
+      const foot = await compose.locator('.mail-compose-foot').evaluate((el) => el.getBoundingClientRect().top)
+      const top = (await compose.boundingBox())!.y
+      return at.top >= Math.max(seen.top, top, bar) - 1 && at.bottom <= Math.min(seen.bottom, foot)
+    }
+    // The keyboard comes up (the visual viewport loses its height, as on
+    // an iPhone): the caret's line is still in what is seen.
+    if (isPhone(info)) {
+      await page.evaluate(() => {
+        const vv = window.visualViewport!
+        const h = innerHeight
+        Object.defineProperty(vv, 'height', { configurable: true, get: () => h - 336 })
+        vv.dispatchEvent(new Event('resize'))
+      })
+      await expect.poll(inSight, `${name}: the caret above the keyboard`).toBe(true)
+    }
+    await shot(page, info, `reply-caret-${name}`)
+    await page.keyboard.type('Hello')
+    await expect(first).toHaveText('Hello')
+    if (isPhone(info)) await expect.poll(inSight, `${name}: the line typed above the keyboard`).toBe(true)
+    expect(await first.evaluate((el) => el.tagName)).toBe('P')
+    await expect(attribution).toHaveText(before!)
+    await expect(area.locator(':scope > *').nth(1)).toHaveText('')
+    // A second line stays above the quote too.
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('Again')
+    await expect(area.locator(':scope > *').nth(1)).toHaveText('Again')
+    await expect(attribution).toHaveText(before!)
+    // A finger a little off: a tap in the room just above the quoted
+    // message belongs to the line before it, never to "On ... wrote:".
+    const box = (await quote.boundingBox())!
+    if (info.project.use.hasTouch) await page.touchscreen.tap(box.x + 60, box.y - 4)
+    else await page.mouse.click(box.x + 60, box.y - 4)
+    await expect.poll(() => caret(page), `${name}: a tap above the quote`).toMatchObject({ focused: true, index: 2, tag: 'P', text: '' })
+    await page.keyboard.type('Under')
+    await expect(area.locator(':scope > *').nth(2)).toHaveText('Under')
+    await expect(attribution).toHaveText(before!)
+    await shot(page, info, `reply-caret-${name}-typed`)
+    if (isPhone(info)) {
+      await page.evaluate(() => {
+        delete (window.visualViewport as unknown as { height?: number }).height
+        window.visualViewport!.dispatchEvent(new Event('resize'))
+      })
+    }
+    await discard(page, compose, info)
+  }
   expect(policy).toEqual([])
 })

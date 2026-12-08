@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -279,5 +280,70 @@ func TestListedNamesCleaned(t *testing.T) {
 	}
 	if got := strings.Join(names, " "); got != "ok.txt sub" {
 		t.Fatalf("listed: %q", got)
+	}
+}
+
+// TestMakeRoot: a backup's folder named at a file server but never made
+// is made level by level under the person's files, a plain address's
+// last folder alone, and a folder already there is left as it is (no
+// MKCOL). Before, every file of such a backup failed on its missing
+// parent (live, 2026-12-08).
+func TestMakeRoot(t *testing.T) {
+	var mu sync.Mutex
+	have := map[string]bool{"/remote.php/dav/files/dan/": true}
+	var made []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		p := r.URL.EscapedPath()
+		if !strings.HasSuffix(p, "/") {
+			p += "/"
+		}
+		switch r.Method {
+		case "PROPFIND":
+			if !have[p] {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.WriteHeader(http.StatusMultiStatus)
+			w.Write([]byte(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>` + p +
+				`</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`))
+		case "MKCOL":
+			parent := p[:strings.LastIndex(strings.TrimSuffix(p, "/"), "/")+1]
+			switch {
+			case have[p]:
+				w.WriteHeader(http.StatusMethodNotAllowed)
+			case !have[parent]:
+				w.WriteHeader(http.StatusConflict)
+			default:
+				have[p] = true
+				made = append(made, p)
+				w.WriteHeader(http.StatusCreated)
+			}
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	fs, _ := NewFileServer(srv.URL, "dan", "x", "Backups/My Hearth", false, nil)
+	if err := fs.MakeRoot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.MakeRoot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	plain, _ := New(Config{URL: srv.URL + "/remote.php/dav/files/dan/Box/"})
+	if err := plain.MakeRoot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(made, " "); got != "/remote.php/dav/files/dan/Backups/ /remote.php/dav/files/dan/Backups/My%20Hearth/ /remote.php/dav/files/dan/Box/" {
+		t.Fatalf("made %s", got)
+	}
+	// A plain address two folders deep under one that is missing makes
+	// only its last folder, and says the parent is missing.
+	deep, _ := New(Config{URL: srv.URL + "/remote.php/dav/files/dan/No/Such/"})
+	if err := deep.MakeRoot(ctx); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("a missing parent: %v", err)
 	}
 }

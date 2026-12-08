@@ -988,6 +988,17 @@ Required with `QDRANT_URL`.
 
 A file holding Qdrant's API key.
 
+### SEARCH_AT_ONCE
+
+Default: `8`. Allowed: 1 to 256.
+
+The most searches one container runs at once: the header's search,
+Files' and the Copilot's. A search beyond it waits up to five seconds
+for one to finish, then says search is busy. It keeps a crowd of
+searches from taking every database connection from the rest of the
+server. Raise it with `DATABASE_MAX_CONNS`; each search can use three
+connections at a time.
+
 ## Reader and references
 
 Translation in the Reader's Look up, and PubMed and Crossref for References.
@@ -1137,6 +1148,44 @@ day. What someone is looking at is never held back.
 Default: `600`. Allowed: 0 to 100000.
 
 The same, during the night window (`JOBS_NIGHT_HOURS`).
+
+## Deploys and open pages
+
+The web app's code is fetched in parts, each a file named after its
+contents. A page that was open before a deploy goes on asking for the
+files of the release it came from, which the new release does not have.
+Hearth keeps them.
+
+### WEB_ASSETS_DIR
+
+Default: empty (nothing is kept).
+
+A folder where each release's web files are copied at start, and from
+which the server answers for whatever file its own release lacks. It
+must outlive the container (a volume) and be writable by the server;
+with several web instances, all of them mount the same one, so that
+during a rollout a page from one release is answered by an instance of
+the other. The Compose file sets it to a named volume, `web-assets`; the
+Helm chart sets it when `webAssets.claimName` names a claim.
+
+A folder that cannot be written stops the server at start, with the
+reason. It needs no backup: a start fills it again.
+
+Without it, a page that asks for a file that is gone loads itself
+again, once, at the same address, and carries on in the new release.
+
+### WEB_ASSETS_DAYS
+
+Default: `14`. Allowed: 1 to 3650.
+
+How long a file is kept after the last day a running release had it.
+
+### WEB_ASSETS_MB
+
+Default: `1024`. Allowed: 16 to 1048576.
+
+The folder's size. Past it the oldest files of earlier releases are
+removed first; the running release's own never are.
 
 ## Immich
 

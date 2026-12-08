@@ -311,6 +311,8 @@ func TestNotesEveryEndpointChecksAccess(t *testing.T) {
 		{method: "GET", path: "/api/v1/notes/recent", read: true},
 		{method: "GET", path: "/api/v1/notes/by-file/" + itoa(num(t, p, "fileId")), read: true},
 		{method: "POST", path: "/api/v1/notes/clip", body: map[string]any{"sectionId": sec, "url": "https://example.org/a", "html": "<p>clipped</p>", "selection": true}},
+		// Reading a clipboard touches nobody's notes: anyone signed in.
+		{method: "POST", path: "/api/v1/notes/paste", body: map[string]any{"text": "# Title"}, read: true},
 		{method: "POST", path: "/api/v1/notes/import?kind=markdown&name=Imp", body: zipOfNote(t), read: true},
 		// The owner's own folder (at another path for the others).
 		{method: "POST", path: "/api/v1/notes/import-folder", body: map[string]any{"path": "/Notebooks/Team", "name": "Copy"}, own: true},
@@ -351,7 +353,7 @@ func TestNotesEveryEndpointChecksAccess(t *testing.T) {
 			return strings.Replace(x.path, "{x}", fresh(x.prep), 1)
 		}
 		// A stranger sees nothing of dan's (lists answer empty).
-		if r := ca.do(x.method, target(), x.body); r.status < 400 && x.method != "GET" && !strings.HasSuffix(x.path, "/notebooks") && !strings.Contains(x.path, "/import") {
+		if r := ca.do(x.method, target(), x.body); r.status < 400 && x.method != "GET" && !strings.HasSuffix(x.path, "/notebooks") && !strings.HasSuffix(x.path, "/paste") && !strings.Contains(x.path, "/import") {
 			t.Errorf("%s as a stranger: %d %s", name, r.status, r.raw)
 		} else if x.method == "GET" && r.status == 200 && strings.Contains(string(r.raw), id) {
 			t.Errorf("%s as a stranger shows the page: %s", name, r.raw)
@@ -551,6 +553,48 @@ func TestNotesImportOneNote(t *testing.T) {
 	r = d.do("POST", "/api/v1/notes/import?kind=onenote&name=Locked", read("Encryption.one"))
 	if r.status != 422 || !strings.Contains(string(r.raw), "password-protected") {
 		t.Fatalf("encrypted: %d %s", r.status, r.raw)
+	}
+}
+
+// A paste is read by the server and saved as read: a table copied with
+// no heading cells and a paragraph a line (the shape that was refused,
+// 2026-12-08), Markdown, and words that are neither.
+func TestNotesPaste(t *testing.T) {
+	w := newNotesWorld(t)
+	d := w.dan
+	_, sec := w.notebook(t, d, "Pastes")
+	id := w.page(t, d, sec, "Pasted")["id"].(string)
+	html := `<table><tr><td><p>Town</p></td><td><p>Notes</p></td></tr><tr><td><p><b>Jos</b></p></td><td><p>cool</p><p>high</p></td></tr></table>`
+	r := must(t, d.do("POST", "/api/v1/notes/paste", map[string]any{"html": html, "text": "Town\tNotes"}), 200)
+	if r.body["kind"] != "html" {
+		t.Fatalf("a table in HTML: %s", r.raw)
+	}
+	must(t, d.do("PUT", "/api/v1/notes/pages/"+id, map[string]any{"doc": map[string]any{"type": "doc", "content": r.body["blocks"]}}), 200)
+	if md := fileText(t, d, "/Notebooks/Pastes/General/Pasted.md"); !strings.Contains(md, "| Town | Notes |\n| --- | --- |\n| **Jos** | cool<br>high |") {
+		t.Fatalf("the page's file:\n%s", md)
+	}
+	// The editor's own table, as it holds one pasted without the server
+	// (a first row of plain cells, two paragraphs in a cell), is saved too.
+	cell := func(kind string, paras ...string) map[string]any {
+		var content []any
+		for _, p := range paras {
+			content = append(content, map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": p}}})
+		}
+		return map[string]any{"type": kind, "attrs": map[string]any{"colspan": 1, "rowspan": 1, "colwidth": nil}, "content": content}
+	}
+	row := func(cells ...any) map[string]any { return map[string]any{"type": "tableRow", "content": cells} }
+	table := map[string]any{"type": "table", "content": []any{row(cell("tableCell", "A"), cell("tableCell", "B")), row(cell("tableCell", "1", "one"), cell("tableCell", "2"))}}
+	must(t, d.do("PUT", "/api/v1/notes/pages/"+id, map[string]any{"doc": map[string]any{"type": "doc", "content": []any{table}}}), 200)
+	if md := fileText(t, d, "/Notebooks/Pastes/General/Pasted.md"); !strings.Contains(md, "| A | B |\n| --- | --- |\n| 1<br>one | 2 |") {
+		t.Fatalf("the page's file:\n%s", md)
+	}
+	r = must(t, d.do("POST", "/api/v1/notes/paste", map[string]any{"text": "# Title\n\n- [x] done\n"}), 200)
+	if r.body["kind"] != "markdown" || !strings.Contains(string(r.raw), `"taskItem"`) || !strings.Contains(string(r.raw), `"heading"`) {
+		t.Fatalf("Markdown: %s", r.raw)
+	}
+	r = must(t, d.do("POST", "/api/v1/notes/paste", map[string]any{"text": "Just some words."}), 200)
+	if r.body["kind"] != "" || len(r.body["blocks"].([]any)) != 0 {
+		t.Fatalf("plain words: %s", r.raw)
 	}
 }
 

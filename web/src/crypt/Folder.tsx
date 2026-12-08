@@ -26,7 +26,7 @@ export function EncryptionSection({ item, onChanged }: { item: Item; onChanged: 
   const [e2eeSetup, setE2eeSetup] = useState(false)
   const load = async () => {
     try {
-      setCrypt((await api<{ crypt: Crypt | null }>('GET', `/crypt/folder?path=${enc(item.path)}`)).crypt)
+      setCrypt((await api<{ crypt?: Crypt }>('GET', `/crypt/folder?path=${enc(item.path)}`)).crypt ?? null)
     } catch (e) {
       setError(e)
     }
@@ -49,7 +49,7 @@ export function EncryptionSection({ item, onChanged }: { item: Item; onChanged: 
     setBusy(true)
     setError(null)
     try {
-      setCrypt((await api<{ crypt: Crypt | null }>('PUT', '/crypt/folder', { path: item.path, mode })).crypt)
+      setCrypt((await api<{ crypt?: Crypt }>('PUT', '/crypt/folder', { path: item.path, mode })).crypt ?? null)
       onChanged()
     } catch (e) {
       setError(e)

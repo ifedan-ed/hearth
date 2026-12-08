@@ -116,11 +116,12 @@ func TestForms(t *testing.T) {
 	for _, c := range cols {
 		titles = append(titles, obj(c)["title"].(string))
 	}
-	if strings.Join(titles, "|") != "Respondent|Coming?|Why not?|Nights|Food [Lunch]|Food [Dinner]|Last year|Your paper|Untitled question" {
+	if strings.Join(titles, "|") != "Respondent|Coming?|Why not?|Nights|Food [Lunch]|Food [Dinner]|Last year|Your paper" {
 		t.Fatalf("the table's columns: %v", titles)
 	}
-	// The starter question's column stays, after the form's, with its
-	// values: answers to a question taken out are kept.
+	// The starter question, replaced before anyone answered, took its
+	// empty column with it (a question with answers keeps its column:
+	// TestFormQuestionsTakenOutAndBack).
 
 	// A draft: a member reads that it takes no answers, the owner sees a
 	// preview without Send.

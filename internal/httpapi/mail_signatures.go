@@ -121,8 +121,8 @@ func (s *Server) registerMailSignatures() {
 			return out, nil
 		})
 
-	register(s, reg(huma.Operation{OperationID: "mail-signature-picture", Method: http.MethodGet, Path: "/mail/signature-pictures/{id}",
-		Summary: "A picture of the person's signatures"}), Member,
+	register(s, withBytes("The picture", []string{"image/*"}, reg(huma.Operation{OperationID: "mail-signature-picture", Method: http.MethodGet, Path: "/mail/signature-pictures/{id}",
+		Summary: "A picture of the person's signatures"})), Member,
 		func(ctx context.Context, in *mailPicturePath) (*huma.StreamResponse, error) {
 			mime, data, err := s.mail.SignaturePicture(ctx, muser(principal(ctx)), in.ID)
 			if err != nil {

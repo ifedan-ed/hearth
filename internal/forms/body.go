@@ -412,6 +412,15 @@ func (b *Body) specs() []tables.ColumnSpec {
 	return out
 }
 
+// columnIDs are the columns the body's questions write, as recorded.
+func (b *Body) columnIDs() []int64 {
+	var out []int64
+	for _, q := range b.Questions() {
+		out = append(out, q.Columns...)
+	}
+	return out
+}
+
 // setColumns records the columns KeepColumns made for specs, in the same
 // order, on the questions.
 func (b *Body) setColumns(made []cols.Column) {

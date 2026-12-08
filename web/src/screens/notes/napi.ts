@@ -10,6 +10,8 @@ export type PageRef = Schemas['NotePageRef']
 export type Saved = Schemas['NoteSaved']
 export type Viewer = Schemas['NoteViewer']
 export type Imported = Schemas['NotesImported']
+// A paste read by the server: what it found and the blocks to insert.
+export type Pasted = { kind: '' | 'html' | 'markdown' | 'table'; blocks: DocJSON[] }
 // A document as the editor holds it (ProseMirror JSON).
 export type DocJSON = { type: string; attrs?: Record<string, unknown>; content?: DocJSON[]; text?: string; marks?: { type: string; attrs?: Record<string, unknown> }[] }
 
@@ -47,6 +49,10 @@ export const napi = {
   recent: () => api<{ pages: PageRef[] }>('GET', `${P}/recent`).then((r) => r.pages),
   byFile: (fileId: number) => api<{ id: string }>('GET', `${P}/by-file/${fileId}`).then((r) => r.id),
   clip: (c: { sectionId: number; url: string; title?: string; html: string; selection?: boolean }) => api<{ id: string }>('POST', `${P}/clip`, c).then((r) => r.id),
+  // paste: a clipboard that may be more than words (HTML with a table,
+  // Markdown, tab-separated rows) as blocks of a page; kind is empty
+  // when there is nothing to convert (internal/notes/paste).
+  paste: (html: string, text: string) => api<Pasted>('POST', `${P}/paste`, { html: html || undefined, text: text || undefined }),
   importFile: (kind: string, name: string, file: Blob, onProgress: (sent: number) => void) =>
     api<Imported>('POST', `${P}/import?kind=${kind}&name=${encodeURIComponent(name)}`, undefined, { raw: file, type: 'application/octet-stream', onProgress }),
   importFolder: (path: string, name: string) => api<Imported>('POST', `${P}/import-folder`, { path, name }),

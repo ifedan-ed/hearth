@@ -247,7 +247,7 @@ export default function Composer({ layout, own = false }: { layout: Layout, own?
           </div>
           {showCc && <Recipients label="Cc" value={draft.cc} onChange={(v) => { draft.cc = v }} />}
           {showCc && <Recipients label="Bcc" value={draft.bcc} onChange={(v) => { draft.bcc = v }} />}
-          <input className="mail-subject" aria-label="Subject" placeholder="Subject" value={draft.subject} onChange={(e) => { draft.subject = e.target.value }} />
+          <input className="mail-subject" aria-label="Subject" placeholder="Subject" autoComplete="off" value={draft.subject} onChange={(e) => { draft.subject = e.target.value }} />
         </div>
         <Editor ref={editor} initial={draft.html} defaults={defaults} label="Message" focusStart={draft.to.length > 0}
           onChange={() => setEdits((n) => n + 1)}

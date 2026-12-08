@@ -491,5 +491,4 @@ says "Waiting for a member to share the keys".
 
 Open Chat details from the chat's header to see the Members, rename a
 group, change a conversation's picture or description, Add people, or
-Leave. A group's owner can remove members with Remove. If a group's
-owner leaves, an administrator can give the group to another member.
+Leave. A group's owner can remove members with Remove.

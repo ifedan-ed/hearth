@@ -16,6 +16,7 @@
  */
 import type { ComposeAttachment } from './compose'
 import * as nc from './api'
+import { pictureBlob } from './html'
 import { client, connOf, sharedOf, state } from './state'
 import { upload } from './outgoing'
 import { urls as filesUrls } from '../../files/fapi'
@@ -233,7 +234,7 @@ export async function bringPictures(list: ComposeAttachment[], html: string, acc
   const wanted = new Set<string>()
   for (const m of html.matchAll(BORROWED)) if (!have.has(m[1])) wanted.add(m[1])
   await Promise.all([...wanted].map(async (src) => {
-    const blob = await (await fetch(src, { credentials: 'same-origin' })).blob()
+    const blob = await pictureBlob(src)
     const type = blob.type || 'image/png'
     const file = new File([blob], `picture.${type.split('/')[1] ?? 'png'}`, { type })
     list.push({ key: nextKey(), name: file.name, type, size: file.size, file, mode: 'attach', state: 'uploading', cid: newCid(), src })

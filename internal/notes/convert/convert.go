@@ -75,7 +75,13 @@ func Node(root *html.Node, o Options) (Result, error) {
 		}
 	}
 	clean(root, o)
-	conv := converter.NewConverter(converter.WithPlugins(base.NewBasePlugin(), commonmark.NewCommonmarkPlugin(), table.NewTablePlugin(), strikethrough.NewStrikethroughPlugin()))
+	// Tables: a cell's line breaks, paragraphs and lists are kept (as
+	// <br>, which the page's reader makes line breaks); without that the
+	// converter gives up on any table with a break in a cell and writes
+	// its cells as loose lines. A table with no heading row gets its first
+	// row as one, since a Markdown table must have one.
+	tables := table.NewTablePlugin(table.WithNewlineBehavior(table.NewlineBehaviorPreserve), table.WithHeaderPromotion(true))
+	conv := converter.NewConverter(converter.WithPlugins(base.NewBasePlugin(), commonmark.NewCommonmarkPlugin(), tables, strikethrough.NewStrikethroughPlugin()))
 	// Addresses were made absolute in clean(); the converter must not
 	// resolve the stored pictures' relative paths against the page.
 	md, err := conv.ConvertNode(root)

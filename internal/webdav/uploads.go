@@ -128,7 +128,8 @@ func (h *Handler) uploadFinish(req *request) error {
 	if err != nil {
 		return h.parentMissing(fr, dest, err)
 	}
-	h.wrote(req, n, created, !opt.MTime.IsZero())
+	n, kept := h.keptTime(fr, dest, n, opt.MTime, tokens)
+	h.wrote(req, n, created, kept)
 	return nil
 }
 

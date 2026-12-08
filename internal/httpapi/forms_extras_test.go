@@ -43,7 +43,7 @@ func TestFormsOtherAndRanking(t *testing.T) {
 	for _, c := range cols {
 		titles = append(titles, obj(c)["title"].(string))
 	}
-	if strings.Join(titles, "|") != "Respondent|Where|Where (Other)|Order|Untitled question" {
+	if strings.Join(titles, "|") != "Respondent|Where|Where (Other)|Order" {
 		t.Fatalf("columns %v", titles)
 	}
 	// The page offers Other with its line, and the ranking's places.

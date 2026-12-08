@@ -4,6 +4,7 @@
 // screen: confirm_required opens the password prompt and retries once, and
 // a lost session sends the app back to sign-in.
 import type { components } from './schema'
+import { seenBuild } from '../lib/stale'
 
 export type Schemas = components['schemas']
 export type Boot = Schemas['Boot']
@@ -68,6 +69,9 @@ export async function api<T = void>(method: string, path: string, body?: unknown
     const res = await fetch('/api/v1' + path, { method, headers, body: payload, credentials: 'same-origin', signal: opts.signal })
     status = res.status
     statusText = res.statusText
+    // The app's build on the server now: a newer one than this page's
+    // is taken at the next move to another screen (lib/stale.ts).
+    seenBuild(res.headers.get('X-Hearth-Web'))
     data = status === 204 || status === 202 ? {} : await res.json().catch(() => ({}))
   }
   if (status === 204 || status === 202) return undefined as T

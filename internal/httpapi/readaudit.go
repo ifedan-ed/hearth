@@ -56,7 +56,7 @@ type auditVerifyOutput struct {
 }
 
 func (s *Server) registerReadAudit() {
-	tags := []string{"Admin"}
+	tags := []string{"Administration"}
 
 	register(s, huma.Operation{OperationID: "admin-audit-reads", Method: http.MethodGet, Path: "/admin/audit/reads", Tags: tags,
 		Summary: "The audit of reads, newest first"}, Admin,

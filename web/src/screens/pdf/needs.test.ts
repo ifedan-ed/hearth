@@ -56,7 +56,7 @@ describe('steps', () => {
 describe('handStep', () => {
   it('centres the place on the point, inside the page', () => {
     expect(handStep('h:1', 'signature', { page: 1, x: 300, y: 400 }, { width: 612, height: 792 }).box).toEqual([220, 380, 380, 420])
-    expect(handStep('h:2', 'tick', { page: 3, x: 2, y: 790 }, { width: 612, height: 792 })).toMatchObject({ page: 3, box: [0, 778, 14, 792], place: 'tick', required: false })
+    expect(handStep('h:2', 'initials', { page: 3, x: 2, y: 790 }, { width: 612, height: 792 })).toMatchObject({ page: 3, box: [0, 762, 60, 792], place: 'initials', required: false })
   })
 })
 

@@ -16,6 +16,8 @@ import (
 
 	"hearth/internal/fault"
 	"hearth/internal/notes"
+	"hearth/internal/notes/doc"
+	"hearth/internal/notes/paste"
 	"hearth/internal/searchpage"
 )
 
@@ -119,6 +121,8 @@ type nResourceOutput struct{ Body notes.NoteResource }
 const (
 	noteStateBody = 44 << 20
 	noteSaveBody  = 48 << 20
+	// A paste: its HTML and text at their longest, JSON's escapes included.
+	notePasteBody = 16 << 20
 )
 
 type nYInitInput struct {
@@ -187,6 +191,23 @@ type nByFileOutput struct {
 }
 
 type nClipInput struct{ Body notes.NoteClip }
+
+// nPasteInput is a clipboard: its HTML (when it has any) and its plain
+// text, as the browser or the app read them.
+type nPasteInput struct {
+	Body struct {
+		HTML string `json:"html,omitempty" maxLength:"4000000" doc:"The clipboard's text/html, when it has one"`
+		Text string `json:"text,omitempty" maxLength:"2000000" doc:"The clipboard's plain text"`
+	}
+}
+
+// nPasteOutput is the paste as blocks of a page.
+type nPasteOutput struct {
+	Body struct {
+		Kind   string      `json:"kind" doc:"What was found: empty when there is nothing to convert (paste the clipboard as it is), html (a table in the HTML), markdown, table (tab-separated rows in the text)"`
+		Blocks []*doc.Node `json:"blocks" doc:"The blocks to insert (ProseMirror JSON, as a page's doc holds them); none when kind is empty"`
+	}
+}
 
 type nImportInput struct {
 	Kind string `query:"kind" enum:"joplin,evernote,onenote,markdown" required:"true" doc:"onenote takes a .one section, a .onepkg package, OneDrive's .zip of a notebook or a .mht page"`
@@ -401,6 +422,22 @@ func (s *Server) registerNotes() {
 			out := &nByFileOutput{}
 			out.Body.ID = id
 			return out, err
+		})
+	// A paste that is more than words (a table, Markdown, tab-separated
+	// rows) is read here, by the page file's own reader, for every editor
+	// alike (internal/notes/paste). It reads nothing of the person's and
+	// stores nothing.
+	register(s, reg(huma.Operation{OperationID: "notes-paste", Method: http.MethodPost, Path: "/notes/paste",
+		Summary: "Turn a clipboard (HTML with a table, Markdown, tab-separated rows) into a page's blocks", MaxBodyBytes: notePasteBody}), Device,
+		func(_ context.Context, in *nPasteInput) (*nPasteOutput, error) {
+			r := paste.Convert(in.Body.HTML, in.Body.Text)
+			out := &nPasteOutput{}
+			out.Body.Kind = r.Kind
+			out.Body.Blocks = r.Blocks
+			if out.Body.Blocks == nil {
+				out.Body.Blocks = []*doc.Node{}
+			}
+			return out, nil
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-import", Method: http.MethodPost, Path: "/notes/import",
 		Summary: "Import a Joplin (.jex), Evernote (.enex), OneNote (.one, .onepkg, .zip, .mht) or Markdown (.zip) export into new notebooks"}), Browser,

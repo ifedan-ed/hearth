@@ -249,8 +249,7 @@ func (s *Server) registerImmich() {
 			return s.immichPicture(ctx, in.Asset, in.Size, in.V, in.IfNoneMatch)
 		})
 	orig := op("immich-original", http.MethodGet, "/immich/assets/{asset}/original", "A photo's original (a picked photo, attached or inserted)")
-	orig.Responses = map[string]*huma.Response{"200": {Description: "The file"}}
-	register(s, orig, MemberDevice,
+	register(s, withBytes("The file, with Immich's media type", []string{"image/*", "video/*"}, orig), MemberDevice,
 		func(ctx context.Context, in *immichAssetPath) (*huma.StreamResponse, error) {
 			c, err := conn(ctx)
 			if err != nil {

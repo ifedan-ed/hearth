@@ -218,7 +218,7 @@ export interface FrameTheme {
  * document allows them (the frame), styleText reads them anywhere.
  */
 export function toFragment(html: string): DocumentFragment {
-  return DOMPurify.sanitize(holdStyles(html), { ...CONFIG, RETURN_DOM_FRAGMENT: true }) as unknown as DocumentFragment
+  return DOMPurify.sanitize(holdStyles(html), { ...CONFIG, RETURN_DOM_FRAGMENT: true }) ?? document.createDocumentFragment()
 }
 
 /** Rename style attributes inside tags (never text) to HELD_STYLE. */
@@ -250,7 +250,7 @@ export function htmlText(html: string): string {
   // <title> go with their text, which is not the message's words (and a
   // <style> there is a policy refusal in Chrome; collapseQuotes).
   const div = document.implementation.createHTMLDocument('').createElement('div')
-  div.append(DOMPurify.sanitize(holdStyles(html), { ...CONFIG, ADD_TAGS: [], FORBID_TAGS: [...FORBID_TAGS, 'style', 'title'], RETURN_DOM_FRAGMENT: true }) as unknown as DocumentFragment)
+  div.append(DOMPurify.sanitize(holdStyles(html), { ...CONFIG, ADD_TAGS: [], FORBID_TAGS: [...FORBID_TAGS, 'style', 'title'], RETURN_DOM_FRAGMENT: true }) ?? document.createDocumentFragment())
   return div.innerText || div.textContent || ''
 }
 
@@ -285,7 +285,7 @@ export function quoteHtml(raw: string, cids: Record<string, string> = {}): strin
     ADD_TAGS: [],
     FORBID_TAGS: [...FORBID_TAGS, 'style', 'title'],
     RETURN_DOM_FRAGMENT: true,
-  }) as unknown as DocumentFragment
+  }) ?? document.createDocumentFragment()
   doc.body.append(frag)
   for (const img of Array.from(doc.body.querySelectorAll('img'))) {
     const src = (img.getAttribute('src') ?? '').trim()
@@ -338,4 +338,17 @@ export function fillFrame(doc: Document, body: PreparedBody, theme: FrameTheme) 
   style.textContent = frameStyle(body, theme)
   doc.body.replaceChildren(toFragment(body.html))
   releaseStyles(doc.body)
+}
+
+/**
+ * A picture the composer's text shows from elsewhere, as a blob
+ * (attachments.ts bringPictures): one of Hearth's by its address, one
+ * held as a base64 data: address read in place. The page's policy
+ * refuses a fetch of a data: address, which left a message quoting such
+ * a picture unsaved and unsendable.
+ */
+export async function pictureBlob(src: string): Promise<Blob> {
+  if (!src.startsWith('data:')) return (await fetch(src, { credentials: 'same-origin' })).blob()
+  const bytes = Uint8Array.from(atob(src.slice(src.indexOf(',') + 1)), (c) => c.charCodeAt(0))
+  return new Blob([bytes], { type: src.slice(5, src.indexOf(';')) })
 }

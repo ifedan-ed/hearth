@@ -280,7 +280,9 @@ func (m module) writeSVG() *tool.Tool {
 			`"new":{"type":"boolean","description":"Save beside an existing file instead of as its new version"}},"required":["path","content"]}`,
 		Access: tool.Access{Area: "files", Check: "files.Service as the person: update on the file (If-Match on the version proposed) or create in its folder; the drawing sanitised by svgsafe; end-to-end folders refused"},
 		Cites:  []string{"file"}, Needs: m.filesOn,
-		Timeout: time.Minute, MaxResult: 2000,
+		// The drawing is shown as a picture on the card, never as text.
+		PictureFields: []string{"Drawing"},
+		Timeout:       time.Minute, MaxResult: 2000,
 		Label: func(a tool.Args) string { return "Drawing " + path.Base(clean(a.Str("path"))) },
 		Propose: func(ctx context.Context, c *tool.Call) (tool.Proposal, error) {
 			w, err := m.svgWritten(ctx, c)
@@ -296,7 +298,7 @@ func (m module) writeSVG() *tool.Tool {
 				fields = append(fields, tool.ActionField{Label: "Removed", Value: strings.Join(w.report.Removed, ", ")})
 			}
 			// The drawing last: the card draws it as a picture
-			// (web/src/screens/copilot/views/SvgDrawing.tsx).
+			// (PictureFields; web/src/screens/copilot/views/Drawing.tsx).
 			fields = append(fields, tool.ActionField{Label: "Drawing", Value: string(w.clean)})
 			return tool.Proposal{Summary: "Write " + path.Base(w.to), Fields: fields}, nil
 		},

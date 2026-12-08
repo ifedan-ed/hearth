@@ -982,10 +982,6 @@ not been reviewed by an outside party yet.
   calls still ring.
 - Hide chat: a direct chat or Note to self leaves the person's list on
   every device until the next message or call in it.
-- Chats made by an admin: Administration, Talk, Chats (and `hearth talk
-  rooms`, `hearth talk room create`, `hearth talk room owner`) makes a
-  group chat owned by someone with the members chosen, and gives a chat
-  to another of its members; both are in the audit log.
 - Pinned messages: any member pins a written message for everyone in the
   chat (`/talk/rooms/{room}/pins`); the list hands each pinned message
   over as stored, so it stays sealed in an Encrypted chat, and a message
@@ -1339,6 +1335,9 @@ PDFs one worked on lately and the tools that start without a document.
   phones, above the keyboard. Places to sign take a saved signature or
   initials or one drawn there; dates default to today, names to yours.
   Every place is a suggestion that can be moved, resized or skipped.
+  A tick, a cross or a dot can be put anywhere on a page (a box the form
+  prints without a field), moved, resized or removed, and is saved on
+  Done as part of the page.
   Places are found in form fields and signature fields, and in flat and
   scanned documents from their labels ("Signature", "Date", "Print name",
   "Initials", in English and the main words in German, French, Spanish
@@ -2045,6 +2044,15 @@ Notebooks, sections and pages, as OneNote has them, in the Notes app.
 - A page holds typed text (headings, bold, italic, underline, strike,
   highlight, lists, to-do lists, quotes, code, tables, links), pictures
   and files pasted or dropped in, stylus ink and sketches.
+- Pasting keeps what was copied: a table from a chat answer, a
+  spreadsheet or a web page arrives as a table, with the line breaks and
+  bold in its cells; Markdown text becomes headings, lists, to-dos,
+  quotes, code, links and tables; rows of cells with tabs between them
+  become a table, and lines behind bullet signs a list. Ordinary text is
+  pasted as typed, and so is anything with Paste as plain text
+  (Ctrl+Shift+V) or inside a code block.
+- A table with many columns scrolls sideways in its own box, on a phone
+  too, instead of squeezing its columns.
 - Ink is drawn on the page: a pen draws at any time, with its pressure
   (its eraser end erases); a mouse or one finger draws once Draw is on,
   and two fingers scroll and zoom. A hand resting on the screen while
@@ -2680,11 +2688,15 @@ managers and rclone expect:
   to be joined count against the quota, and an upload of no announced
   length is received only as far as the quota has room.
 - Times: `X-OC-Mtime: <Unix seconds>` on a PUT sets the
-  file's time; a PROPPATCH of `{DAV:}lastmodified` (Unix seconds) sets a
+  file's time (answered `X-OC-MTime: accepted`; a time outside the range
+  below, or one the storage cannot keep, leaves the file the time it was
+  written, and is not answered so); a PROPPATCH of `{DAV:}lastmodified` (Unix seconds) sets a
   file's or a folder's. A folder's time moves on again when something in
   it changes (a file's time being set included), so a client copying a
-  tree sets folders last, deepest first. A bad value
-  refuses the whole PROPPATCH (409).
+  tree sets folders last, deepest first. A bad value (not a number, not
+  after 1970, the year 10000 or later) refuses the whole PROPPATCH (409),
+  and so does a time the file's storage cannot keep, the file keeping
+  the time it had.
 - A file fetched over WebDAV is always a download (`Content-Disposition:
   attachment`, with a sandboxing `Content-Security-Policy`): a browser
   pointed at a WebDAV address never shows an uploaded HTML or SVG file as
@@ -3040,7 +3052,14 @@ deploy/               the compose project for cloud.example
 
 The OpenAPI document is generated from the code: `hearth openapi`, or
 `GET /api/v1/openapi.json`. Every operation carries `x-access`, the rule
-that decides who may call it.
+that decides who may call it, and `security`, the ways it may be signed
+(browser session, app session, app password, sync token, SCIM token),
+derived from the same rule; SCIM's routes are in it too. The API's guide
+(signing in, app password scopes, errors, rate limits, pages, events,
+webhooks, versions and deprecation, with curl examples) is
+docs/manual/admin/api.md, also under Help.
+TestEveryRouteDocumented fails on a route under /api/v1 missing from the
+document, and TestAPIContract checks answers against it.
 
 ## Sharing
 
@@ -3534,6 +3553,7 @@ every mistake named.
 | SIGNIN_WINDOW_MINUTES | 15 | The network count's window, from its first wrong try |
 | PASSWORD_HASHES_AT_ONCE | 4 | argon2 computations at once (64 MiB each) |
 | PHOTOS | on | on or off: the Photos module |
+| WEB_ASSETS_DIR, WEB_ASSETS_DAYS, WEB_ASSETS_MB | empty, 14, 1024 | A folder that outlives the container, shared by every web instance, where each release's web files are kept so pages opened before a deploy go on working (empty: none kept); how long a file no running release has is kept; the folder's size |
 | IMMICH_CACHE_DIR, IMMICH_CACHE_MB | empty, 512 | Where the Immich picker's thumbnails are kept on disk (empty: none), and the most kept |
 | PHOTOS_RATE_DAY, PHOTOS_RATE_NIGHT | 60, 600 | Background photo jobs each Photos lane may start a minute, by day and in the night window; what someone is looking at is never held back |
 | JOBS_PAUSE_MEMORY_PERCENT, JOBS_PAUSE_CPU_PERCENT | 80, 90 | Background lanes wait while the server's memory or processors are this busy |
@@ -3579,6 +3599,7 @@ every mistake named.
 | MAIL_CONSOLE_URL, MAIL_CONSOLE_ACCOUNT, MAIL_CONSOLE_SIGNING_KEY_FILE | empty (off) | Hearth Mail's admin console opened from Administration with the admin's Hearth sign-in (Mail, "Hearth Mail's admin console"): the console's address (https, a host of its own, no path), the mail server administrator account it signs in as (an address), and a file with Hearth's Ed25519 private key (PEM). All three or none |
 | LITELLM_URL, LITELLM_KEY_FILE | empty (off) | The LiteLLM proxy and Hearth's key, both or neither: Dictate, the Copilot and the Office assistant, the reader's read aloud, and the content index's search by meaning |
 | QDRANT_URL, QDRANT_API_KEY_FILE | empty (off) | Hearth's Qdrant, both or neither: the vector store of the content index's search by meaning (files, notes, mail and the rest). The embedding model is chosen in Administration, Search index |
+| SEARCH_AT_ONCE | 8 | The most searches one instance runs at once (header, Files, Copilot); the next waits up to 5 s, then is told search is busy. Keeps searches from taking the whole database pool |
 | OFFICE_ENGINE_KEY | empty (off) | The key the office engine presents to Hearth's assistant gateway (its aiSettings provider key), at least 32 characters; empty: no assistant |
 | OFFICE_SHARED_DIR | empty | The folder shared with the Hearth Office container: Hearth writes the editor's colour themes and the extra fonts there |
 | LIBRETRANSLATE_URL | empty (off) | The LibreTranslate server the reader's Look up translates phrases with, asked by Hearth server to server (live: http://libretranslate:5000 on the network site_translate); without it phrases are not translated and single words come from the dictionaries only |

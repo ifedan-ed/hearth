@@ -162,6 +162,41 @@ const checkRounds = 3
 // ErrEmptyQuery: nothing to search for.
 var ErrEmptyQuery = fault.New(400, "empty_query", "Type something to search for")
 
+// ErrSearchBusy: every place for a search stayed taken for searchWait.
+var ErrSearchBusy = fault.New(503, "search_busy", "Search is busy; try again in a moment")
+
+// searchWait is how long a search waits for a place (SEARCH_AT_ONCE):
+// long enough for the searches ahead of it to finish, short enough that
+// a crowd is told so instead of piling up.
+const searchWait = 5 * time.Second
+
+// takePlace waits for one of the instance's places for a search. The
+// places keep searches, which hold up to three database connections each
+// while their finders run, from taking the whole pool from every other
+// request when many people search at once (docs/performance.md, "Many
+// people at once"). The returned func gives the place back.
+func (s *Service) takePlace(ctx context.Context) (func(), error) {
+	if s.places == nil {
+		return func() {}, nil
+	}
+	leave := func() { <-s.places }
+	select {
+	case s.places <- struct{}{}:
+		return leave, nil
+	default:
+	}
+	t := time.NewTimer(searchWait)
+	defer t.Stop()
+	select {
+	case s.places <- struct{}{}:
+		return leave, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-t.C:
+		return nil, ErrSearchBusy
+	}
+}
+
 // Search runs a query as the person.
 func (s *Service) Search(ctx context.Context, v Viewer, q Query) (Result, error) {
 	res := Result{Hits: []Hit{}, Meaning: "off", Contents: ContentsOn}
@@ -180,6 +215,11 @@ func (s *Service) Search(ctx context.Context, v Viewer, q Query) (Result, error)
 		res.Contents = ContentsOff
 		return res, nil
 	}
+	leave, err := s.takePlace(ctx)
+	if err != nil {
+		return res, err
+	}
+	defer leave()
 	if s.behind(ctx) {
 		res.Contents = ContentsIndexing
 	}
@@ -483,9 +523,26 @@ const wordQuery = `replace(plainto_tsquery('english', $1)::text, ' & ', ' | ')::
 const termsQuery = `array_to_string(ARRAY(SELECT quote_literal(x) FROM unnest($1::text[]) x), ' | ')::tsquery`
 
 // wordParts ranks parts by their words (terms.go): each word's parts
-// found through the GIN index and their weights summed, reading only
-// the narrow rows (hash and number); the person's filter; then, for the
-// best few hundred alone, their words read to order equals by ts_rank.
+// found and their weights summed, reading only the narrow rows (hash and
+// number); then, for the best few hundred alone, their words read to
+// order equals by ts_rank.
+//
+// Only the person's own documents are read from the start (v: the
+// documents the filter lets them see, gathered through the indexes of
+// its three kinds of place, whole scopes, single files and shared
+// folders, with the whole filter checked on them; then only those
+// documents' parts). The filter's own WHERE, one OR across the three,
+// fits no index and read every document row.
+// The finder once matched the words across every person's parts and
+// applied the filter afterwards, so each search cost what the whole
+// server's matches cost: 38 ms at 50 people and 110 ms at 500 on the
+// load test's 82,000 parts, most of the database's time
+// (docs/performance.md, "Many people at once"). With v first, Postgres
+// reads the parts of the person's documents by their key, or, for one
+// who can read a great deal, still goes through the words' index and
+// keeps only v's parts: it chooses by v's size. The answer is the same
+// either way; ties are broken by document and part, so it is the same
+// list every time too.
 func (s *Service) wordParts(ctx context.Context, f filter, text string) ([]rankedPart, error) {
 	terms, err := s.wordTerms(ctx, text)
 	if err != nil || len(terms) == 0 {
@@ -495,22 +552,8 @@ func (s *Service) wordParts(ctx context.Context, f filter, text string) ([]ranke
 	for i, t := range terms {
 		lexemes[i], weights[i] = t.lexeme, t.weight
 	}
-	cond, args := f.sql(3)
-	rows, err := s.Pool.Query(ctx, `
-		WITH m AS (
-			SELECT x.hash, x.n, sum(t.w) AS sc
-			FROM unnest($1::text[], $2::float8[]) AS t (l, w)
-			JOIN LATERAL (SELECT hash, n FROM index_parts WHERE tsv @@ quote_literal(t.l)::tsquery) x ON true
-			GROUP BY x.hash, x.n),
-		c AS (
-			SELECT d.id, d.kind, d.ref, m.hash, m.n, m.sc
-			FROM m JOIN index_docs d ON d.hash = m.hash
-			WHERE d.state = 'ready' AND `+cond+`
-			ORDER BY m.sc DESC LIMIT `+itoa(5*f.legs())+`),
-		q AS (SELECT `+termsQuery+` AS tq)
-		SELECT c.id, c.kind, c.ref, c.n FROM c JOIN index_parts p ON p.hash = c.hash AND p.n = c.n, q
-		ORDER BY c.sc DESC, ts_rank(p.tsv, q.tq, 1) DESC, c.id, c.n
-		LIMIT `+itoa(f.legs()), append([]any{lexemes, weights}, args...)...)
+	sql, args := wordSQL(f, lexemes, weights)
+	rows, err := s.Pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -524,6 +567,38 @@ func (s *Service) wordParts(ctx context.Context, f filter, text string) ([]ranke
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// wordSQL is the word finder's statement and its arguments: the query's
+// lexemes and their weights, then the filter's.
+func wordSQL(f filter, lexemes []string, weights []float64) (string, []any) {
+	// $3 to $6 are the filter's places (filter.sql: whole scopes, single
+	// files as "kind:ref", shared folders' scopes and their folders).
+	cond, args := f.sql(3)
+	return `
+		WITH v AS MATERIALIZED (
+			SELECT d.id, d.kind, d.ref, d.hash FROM index_docs d
+			WHERE d.id IN (
+				SELECT x.id FROM index_docs x WHERE x.scope = ANY($3::text[])
+				UNION SELECT x.id FROM unnest($4::text[]) AS r
+					JOIN index_docs x ON x.kind = split_part(r, ':', 1) AND x.ref = substr(r, strpos(r, ':') + 1)
+				UNION SELECT x.id FROM unnest($5::text[], $6::bigint[]) AS a (s, dir)
+					JOIN index_docs x ON x.scope = a.s AND x.dirs @> ARRAY[a.dir])
+			AND d.state = 'ready' AND ` + cond + `),
+		m AS (
+			SELECT x.hash, x.n, sum(t.w) AS sc
+			FROM unnest($1::text[], $2::float8[]) AS t (l, w)
+			JOIN LATERAL (SELECT p.hash, p.n FROM index_parts p
+				WHERE p.hash IN (SELECT v.hash FROM v) AND p.tsv @@ quote_literal(t.l)::tsquery) x ON true
+			GROUP BY x.hash, x.n),
+		c AS (
+			SELECT v.id, v.kind, v.ref, m.hash, m.n, m.sc
+			FROM m JOIN v ON v.hash = m.hash
+			ORDER BY m.sc DESC, v.id, m.n LIMIT ` + itoa(5*f.legs()) + `),
+		q AS (SELECT ` + termsQuery + ` AS tq)
+		SELECT c.id, c.kind, c.ref, c.n FROM c JOIN index_parts p ON p.hash = c.hash AND p.n = c.n, q
+		ORDER BY c.sc DESC, ts_rank(p.tsv, q.tq, 1) DESC, c.id, c.n
+		LIMIT ` + itoa(f.legs()), append([]any{lexemes, weights}, args...)
 }
 
 // titleDocs ranks documents by their titles (file names): the name

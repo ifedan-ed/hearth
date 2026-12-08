@@ -115,6 +115,9 @@ func TestSyncWriteRoutes(t *testing.T) {
 	if r.body["code"] != "hash_mismatch" {
 		t.Fatal(r.raw)
 	}
+	// A time from the year 10000 on is refused (1.6): an entry dated so
+	// made every listing of its folder fail.
+	must(t, d.raw("PUT", "/api/v1/sync/files?parent="+root+"&name=far.txt", one, map[string]string{"If-None-Match": "*", "X-Hearth-Hash": hashOf(one), "X-Hearth-MTime": "253402300800000000"}), 422)
 	// A name that is not NFC is refused, not repaired.
 	r = must(t, d.create(root, "Cafe%CC%81.txt", one), 422)
 	if r.body["code"] != "name_refused" || r.body["details"].(map[string]any)["reason"] != "not_nfc" {

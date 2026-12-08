@@ -38,13 +38,18 @@ type ColumnSpec struct {
 // made every time: a question added with Forms' default kind, named, then
 // changed to Short answer left an empty column with the question's name
 // and the answers under "First Name (2)".) Columns no spec names are left
-// as they are: answers to a question taken out of a form are kept.
+// as they are: answers to a question taken out of a form are kept. The
+// exception is retire: columns the home made before and no longer wants
+// (a question taken out, a choice question's "Other" turned off) are
+// removed while no row holds a value in them, so taking a question out
+// and putting it back, or turning "Other" off and on, never leaves an
+// empty column behind and the new one under "(2)".
 // Titles are made unique with a number ("Comments (2)"), as a table's
 // columns must be.
 //
 // It returns the columns in the order of specs, and what to call once
 // the transaction has committed (the table's hooks: the content index).
-func (s *Service) KeepColumns(ctx context.Context, q *store.Queries, open Open, specs []ColumnSpec) ([]cols.Column, func(), error) {
+func (s *Service) KeepColumns(ctx context.Context, q *store.Queries, open Open, specs []ColumnSpec, retire []int64) ([]cols.Column, func(), error) {
 	t, a, err := open(ctx, q)
 	if err != nil {
 		return nil, nil, err
@@ -54,6 +59,9 @@ func (s *Service) KeepColumns(ctx context.Context, q *store.Queries, open Open, 
 	}
 	have, err := Columns(ctx, q, t.ID)
 	if err != nil {
+		return nil, nil, err
+	}
+	if have, err = dropEmpty(ctx, q, t.ID, have, specs, retire); err != nil {
 		return nil, nil, err
 	}
 	byID := make(map[int64]cols.Column, len(have))
@@ -161,6 +169,42 @@ func (s *Service) KeepColumns(ctx context.Context, q *store.Queries, open Open, 
 	}
 	table := t.ID
 	return out, func() { s.changed(ctx, Change{Table: table}) }, nil
+}
+
+// dropEmpty removes the columns in retire that no spec names, that are
+// not the Title column and that no row holds a value in (its data or a
+// change waiting for approval), and answers have without them. A column
+// with values stays: its answers are kept.
+func dropEmpty(ctx context.Context, q *store.Queries, table int64, have []cols.Column, specs []ColumnSpec, retire []int64) ([]cols.Column, error) {
+	if len(retire) == 0 {
+		return have, nil
+	}
+	named := make(map[int64]bool, len(specs))
+	for _, sp := range specs {
+		named[sp.ID] = true
+	}
+	out := have[:0:0]
+	for _, c := range have {
+		if !slices.Contains(retire, c.ID) || named[c.ID] || c.Key == "title" {
+			out = append(out, c)
+			continue
+		}
+		full, err := q.TableColumnHasValues(ctx, store.TableColumnHasValuesParams{TableID: table, Key: c.Key})
+		if err != nil {
+			return nil, err
+		}
+		if full {
+			out = append(out, c)
+			continue
+		}
+		if err := dropFromViews(ctx, q, table, c.Key); err != nil {
+			return nil, err
+		}
+		if err := q.DeleteTableColumn(ctx, c.ID); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // uniqueTitle is title cut to a column's 100 characters and, when another

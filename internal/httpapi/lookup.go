@@ -74,7 +74,7 @@ type lookupStateOutput struct {
 }
 
 func (s *Server) registerLookup() {
-	tags := []string{"reader"}
+	tags := []string{"Reader"}
 	register(s, huma.Operation{OperationID: "reader-lookup", Method: http.MethodGet, Path: "/reader/lookup", Tags: tags,
 		Summary: "A word's definitions and its words in another language, from the dictionaries on this server"}, Browser,
 		func(ctx context.Context, in *lookupInput) (*lookupOutput, error) {

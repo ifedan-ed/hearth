@@ -325,6 +325,40 @@ func (s *Server) registerSigning() {
 			r, err := s.signing.Cancel(ctx, suser(principal(ctx)), in.ID, sclient(ctx))
 			return &requestOutput{Body: r}, err
 		})
+	register(s, huma.Operation{OperationID: "signing-request-add-signer", Method: http.MethodPost, Path: "/signing/requests/{id}/signers", Tags: tags,
+		Summary: "Add a signer, and their fields, to a request that is still open"}, Member,
+		func(ctx context.Context, in *struct {
+			ID   int64 `path:"id"`
+			Body signing.LateSigner
+		}) (*requestOutput, error) {
+			r, err := s.signing.AddSigner(ctx, suser(principal(ctx)), in.ID, in.Body, sclient(ctx))
+			return &requestOutput{Body: r}, err
+		})
+	register(s, huma.Operation{OperationID: "signing-request-assign", Method: http.MethodPost, Path: "/signing/requests/{id}/signers/{signer}/assign", Tags: tags,
+		Summary: "Name the person for a placeholder signer of an open request"}, Member,
+		func(ctx context.Context, in *struct {
+			ID     int64 `path:"id"`
+			Signer int64 `path:"signer"`
+			Body   signing.NewRequestSigner
+		}) (*requestOutput, error) {
+			r, err := s.signing.Assign(ctx, suser(principal(ctx)), in.ID, in.Signer, in.Body, sclient(ctx))
+			return &requestOutput{Body: r}, err
+		})
+	register(s, huma.Operation{OperationID: "signing-request-placeholder-remove", Method: http.MethodDelete, Path: "/signing/requests/{id}/signers/{signer}", Tags: tags,
+		Summary: "Remove a placeholder signer from an open request (its fields stay in the document, empty)"}, Member,
+		func(ctx context.Context, in *struct {
+			ID     int64 `path:"id"`
+			Signer int64 `path:"signer"`
+		}) (*requestOutput, error) {
+			r, err := s.signing.RemovePlaceholder(ctx, suser(principal(ctx)), in.ID, in.Signer, sclient(ctx))
+			return &requestOutput{Body: r}, err
+		})
+	register(s, huma.Operation{OperationID: "signing-request-finish", Method: http.MethodPost, Path: "/signing/requests/{id}/finish", Tags: tags,
+		Summary: "Finish without the placeholders not yet named, once everyone named has signed"}, Member,
+		func(ctx context.Context, in *idParam) (*requestOutput, error) {
+			r, err := s.signing.FinishWithoutRest(ctx, suser(principal(ctx)), in.ID, sclient(ctx))
+			return &requestOutput{Body: r}, err
+		})
 	register(s, huma.Operation{OperationID: "signing-request-delete", Method: http.MethodDelete, Path: "/signing/requests/{id}", Tags: tags,
 		Summary: "Delete a request that is no longer open"}, Member,
 		func(ctx context.Context, in *idParam) (*struct{}, error) {
@@ -426,8 +460,8 @@ func (s *Server) registerSigning() {
 		Subject string           `query:"subject" maxLength:"200"`
 		Heading string           `query:"heading" maxLength:"1000"`
 	}
-	register(s, huma.Operation{OperationID: "admin-signing-mail-preview-page", Method: http.MethodGet, Path: "/admin/signing/mail-preview", Tags: tags,
-		Summary: "A signing mail's HTML with the given wording, as a page for the preview's frame"}, Admin,
+	register(s, withBytes("The page", []string{"text/html"}, huma.Operation{OperationID: "admin-signing-mail-preview-page", Method: http.MethodGet, Path: "/admin/signing/mail-preview", Tags: tags,
+		Summary: "A signing mail's HTML with the given wording, as a page for the preview's frame"}), Admin,
 		func(ctx context.Context, in *mailPreviewPage) (*huma.StreamResponse, error) {
 			html, err := s.signing.PreviewMailPage(ctx, in.Kind, signing.Wording{Subject: in.Subject, Heading: in.Heading})
 			if err != nil {

@@ -42,7 +42,9 @@ import {
   caretAt, centredRows, draggedFrame, drawable, inRegular, offsetAt, paragraphAt, restyle, rowEdge, rows, runs, runsInto, selectionQuads, singleRow, styleOf, union,
   vertical, widened, wordAt, type Box, type Draft, type Frame, type Style, type TextBlock, type TextLine, type Variants,
 } from './model'
+import { onFormField } from '../widgets'
 import './textedit.css'
+import { holdPage } from '../../../lib/stale'
 
 // What the workspace gives the layer.
 export type TextLayerProps = {
@@ -547,12 +549,7 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
   const pending = !!edit && dirtyOf(edit) && !edit.saving
   useEffect(() => { onEditing(open, pending) }, [open, pending])
   // Leaving the page with a changed block asks first, as unsaved drawings do.
-  useEffect(() => {
-    if (!pending) return
-    const warn = (ev: BeforeUnloadEvent) => ev.preventDefault()
-    addEventListener('beforeunload', warn)
-    return () => removeEventListener('beforeunload', warn)
-  }, [pending])
+  useEffect(() => (pending ? holdPage(() => true, true) : undefined), [pending])
 
   // The blocks a draft runs into.
   const others = (e: Editing) => e.draft ? runsInto(e.draft.ink, e.block.ink, (blocks.get(e.page) ?? []).filter((b) => b.index !== e.block.index)) : []
@@ -595,9 +592,12 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       // page under a tap, and iPhone Safari then takes the first tap as a
       // hover only (a second tap was needed to edit).
       if (ev.pointerType === 'touch') return
-      const at = pointOf(ev)
+      // Over one of the PDF's form fields nothing is outlined: a press
+      // there is the field's (widgets.ts).
+      const field = onFormField(ev.target)
+      const at = field ? null : pointOf(ev)
       pointer.current = at
-      if (!at) { setHover(null); return }
+      if (!at) { setHover(null); if (field && ev.pointerType === 'mouse') onMiss(null, false); return }
       if (!blocks.has(at.page)) void blocksOf(at.page)
       const b = blockAt(at.page, at.p)
       setHover(b ? { page: at.page, index: b.index } : null)
@@ -625,7 +625,10 @@ export function TextLayer({ viewer, scroll, engine, url, id, etag, phone, save, 
       // Not a press on the page's other layers (Fill & Sign's places,
       // the Edit mode's picture and new text, this editor's own bar and
       // questions).
-      if (ev.button !== 0 || (ev.target as HTMLElement | null)?.closest('.pdf-shape, .pdf-te-bar, .pdf-te-note, .pdf-te-handle')) return
+      // Nor one on the PDF's own form fields: a tick box or a field is
+      // filled in the Edit mode as anywhere else (widgets.ts), and the
+      // block being edited, if any, stays open.
+      if (ev.button !== 0 || (ev.target as HTMLElement | null)?.closest('.pdf-shape, .pdf-te-bar, .pdf-te-note, .pdf-te-handle') || onFormField(ev.target)) return
       const at = pointOf(ev)
       const e = editRef.current
       if (!at) return

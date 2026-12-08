@@ -741,11 +741,15 @@ func (h *Handler) proppatch(req *request, tokens []string) error {
 // times). getlastmodified stays protected.
 var lastModified = pname{nsDAV, "lastmodified"}
 
+// maxUnixTime is the first second of the year 10000: a time from then
+// on has no HTTP date (getlastmodified's four-digit year) and is refused.
+const maxUnixTime = 253402300800
+
 // unixTime reads a lastmodified value: Unix seconds, maybe with a
-// fraction, after 1970.
+// fraction, after 1970 and before the year 10000.
 func unixTime(v string) (time.Time, bool) {
 	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	if err != nil || f <= 0 || math.IsInf(f, 0) || math.IsNaN(f) {
+	if err != nil || f <= 0 || f >= maxUnixTime || math.IsNaN(f) {
 		return time.Time{}, false
 	}
 	sec, frac := math.Modf(f)
@@ -755,8 +759,9 @@ func unixTime(v string) (time.Time, bool) {
 // setTime gives the item at the request's path the time t: a file's on
 // its storage and in its row (SetMeta), a folder's in its row, where a
 // folder's time lives (files.SetFolderTime). A storage that keeps its own
-// file times (S3) cannot take one, and says so (409) rather than answer
-// as if it had.
+// file times (S3), or not this one (a disk whose times end in 2038),
+// cannot take it, and says so (409) rather than answer as if it had; the
+// file keeps the time it had, never the one the storage made of t.
 func (h *Handler) setTime(req *request, n files.Node, t time.Time, tokens []string) error {
 	if n.IsDir {
 		return h.files.SetFolderTime(req.ctx, req.u, req.path, t)
@@ -766,7 +771,13 @@ func (h *Handler) setTime(req *request, n files.Node, t time.Time, tokens []stri
 		return err
 	}
 	if !d.Node.MTime.Equal(t.Truncate(time.Microsecond)) {
-		return fault.New(409, "time_not_kept", "This storage keeps its own file times")
+		if !d.Node.MTime.Equal(n.MTime) {
+			was := n.MTime
+			if _, err := h.files.SetMeta(req.ctx, req.u, req.path, files.MetaOptions{MTime: &was, LockTokens: tokens}); err != nil {
+				return err
+			}
+		}
+		return fault.New(409, "time_not_kept", "This storage cannot keep that file time")
 	}
 	return nil
 }

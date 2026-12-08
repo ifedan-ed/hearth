@@ -235,6 +235,11 @@ func (s *Service) copyAll(ctx context.Context, r store.PersonalBackup, w window,
 		return err
 	}
 	defer closeBackend(target)
+	// A folder named at the target but not made yet is made first: else
+	// every file of the run fails on its missing parent.
+	if err := makeRoot(ctx, target); err != nil {
+		return fmt.Errorf("%w: %v", errTarget, err)
+	}
 	var recipient age.Recipient
 	if r.AgeRecipient != "" {
 		if recipient, err = age.ParseX25519Recipient(r.AgeRecipient); err != nil {
@@ -429,6 +434,16 @@ func (c *copier) copy(id int64, dest, etag string, size int64) error {
 	// copied is copied again next time.
 	return store.New(c.s.d.Pool).PutPersonalBackupFile(c.ctx, store.PutPersonalBackupFileParams{BackupID: c.backup, EntryID: id, Path: dest,
 		Etag: entry.Etag, Size: size})
+}
+
+// makeRoot makes the target's own folder when its kind can (a WebDAV
+// address or a file server's folder: webdav.Backend's MakeRoot); other
+// kinds keep their root as they are.
+func makeRoot(ctx context.Context, b storage.Backend) error {
+	if m, ok := b.(interface{ MakeRoot(context.Context) error }); ok {
+		return m.MakeRoot(ctx)
+	}
+	return nil
 }
 
 // mkdirs makes a folder at the target once per run.

@@ -98,7 +98,7 @@ func (s *Server) meetVisitor(ctx context.Context, token, guest string) (talk.Vis
 }
 
 func (s *Server) registerTalkMeetings(need func() error) {
-	tags := []string{"talk"}
+	tags := []string{"Talk"}
 
 	register(s, huma.Operation{OperationID: "talk-meeting", Method: http.MethodGet, Path: "/talk/meet/{token}", Tags: tags,
 		Summary: "A meeting by its link: title, times, whether it ended, the call going on and who is asking"}, Public,

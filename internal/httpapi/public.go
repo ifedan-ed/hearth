@@ -382,8 +382,8 @@ func (s *Server) registerPublic() {
 			}}, nil
 		})
 
-	register(s, huma.Operation{OperationID: "public-preview", Method: http.MethodGet, Path: "/public/{token}/preview", Tags: tags,
-		Summary: "A thumbnail of a shared file"}, Public,
+	register(s, withBytes("The thumbnail", []string{"image/*"}, huma.Operation{OperationID: "public-preview", Method: http.MethodGet, Path: "/public/{token}/preview", Tags: tags,
+		Summary: "A thumbnail of a shared file"}), Public,
 		func(ctx context.Context, in *publicPreviewInput) (*huma.StreamResponse, error) {
 			l, err := s.link(ctx, in.linkAuth)
 			if err != nil {

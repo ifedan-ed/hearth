@@ -48,7 +48,7 @@ type usageOutput struct {
 }
 
 func (s *Server) registerAdminSpaces() {
-	tags := []string{"Admin"}
+	tags := []string{"Administration"}
 	register(s, huma.Operation{OperationID: "admin-spaces", Method: http.MethodGet, Path: "/admin/spaces", Tags: tags,
 		Summary: "Every space with its managers, size and quota"}, Admin,
 		func(ctx context.Context, _ *empty) (*adminSpacesOutput, error) {

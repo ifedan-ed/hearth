@@ -5,6 +5,8 @@
 //
 // Built files under /assets/ have content hashes in their names and are
 // cached for a year; the page is never cached, so a deploy shows at once.
+// Earlier builds' files stay served from a folder on disk, for the pages
+// still open on them (keep.go).
 package web
 
 import (
@@ -81,6 +83,44 @@ type Handler struct {
 	// hints, when set (Hint), names the Link header values a page sends
 	// ahead of itself.
 	hints func(*http.Request) []string
+	// kept, when set (Kept), holds earlier builds' files under assets/,
+	// named without that prefix (keep.go).
+	kept fs.FS
+	// build names this build (buildID); bootOpen is the data element's
+	// opening tag with it.
+	build    string
+	bootOpen string
+}
+
+// FreshMark is the query mark of a page asked for because the app's code
+// could not be fetched (web/src/lib/stale.ts, FRESH). Its answer tells
+// the browser to forget what it cached for this site: on 2026-12-08 an
+// iPhone's Safari, given 503 for some of a screen's files while the
+// server restarted, went on failing to import them after the server was
+// back, without asking for them again, however often the page was loaded.
+const FreshMark = "_fresh"
+
+// BuildHeader carries the web app's build on every API answer
+// (MarkBuild): a page compares it with its own.
+const BuildHeader = "X-Hearth-Web"
+
+// Kept sets the folder earlier builds' files are served from (Keep.Sync's
+// answer): whatever under /assets/ this build lacks is looked for there.
+func (h *Handler) Kept(kept fs.FS) { h.kept = kept }
+
+// Build names the web app's build this handler serves.
+func (h *Handler) Build() string { return h.build }
+
+// MarkBuild puts the build on every answer under prefix (the API): the
+// one thing every open page keeps asking, so a page learns of a newer
+// build without a request of its own.
+func (h *Handler) MarkBuild(prefix string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, prefix) {
+			w.Header().Set(BuildHeader, h.build)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Hint sets the Link header values (another origin to connect to, say)
@@ -109,7 +149,9 @@ func New(files fs.FS, boot func(*http.Request) Page) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Handler{files: files, before: before, after: after, boot: boot, preloads: preloads}, nil
+	build := buildID(files, index)
+	return &Handler{files: files, before: before, after: after, boot: boot, preloads: preloads, build: build,
+		bootOpen: `<script id="boot" type="application/json" data-build="` + build + `">`}, nil
 }
 
 // manifestEntry is one chunk in Vite's build manifest (.vite/manifest.json).
@@ -200,11 +242,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.ServeFileFS(w, r, h.files, name)
 			return
 		}
+		// A file of an earlier build, for a page opened before the deploy.
+		if rel, ok := strings.CutPrefix(name, "assets/"); ok && h.kept != nil {
+			if f, err := fs.Stat(h.kept, rel); err == nil && f.Mode().IsRegular() {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				http.ServeFileFS(w, r, h.kept, rel)
+				return
+			}
+		}
 		// A missing file the app would ask for (a bundle, a top-level icon)
 		// is a 404; any other address is one of the app's pages, even
 		// when it ends in a name with a dot (a task's /tasks/t/1/x.ics, a
 		// file's path), so it reloads.
 		if strings.HasPrefix(name, "assets/") || (!strings.Contains(name, "/") && path.Ext(name) != "") {
+			// Never kept: the file may be there a moment later.
+			w.Header().Set("Cache-Control", "no-store")
 			http.NotFound(w, r)
 			return
 		}
@@ -266,11 +318,14 @@ func (h *Handler) page(w http.ResponseWriter, r *http.Request) {
 	var b bytes.Buffer
 	b.Grow(len(before) + len(data) + len(after) + 64)
 	b.Write(before)
-	b.WriteString(`<script id="boot" type="application/json">`)
+	b.WriteString(h.bootOpen)
 	b.Write(data)
 	b.WriteString(`</script>`)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Query().Has(FreshMark) {
+		w.Header().Set("Clear-Site-Data", `"cache"`)
+	}
 	upTo, tail, cut := bytes.Cut(after, []byte(bodyEnd))
 	if p.Late == nil || !cut {
 		b.Write(after)

@@ -54,6 +54,11 @@ type Config struct {
 	// (external.OwnDialer). No proxy is used then: through a proxy the
 	// dialer would judge the proxy's address, not the server's.
 	Dialer *net.Dialer
+	// RootLevels is how many of URL's last folders the backend may make
+	// when they are not there (MakeRoot): a file server's chosen folder
+	// under the person's files (NewFileServer); 0 is the URL's last
+	// folder alone.
+	RootLevels int
 }
 
 // Backend is a WebDAV mount.
@@ -104,7 +109,54 @@ func NewFileServer(serverURL, user, appPassword, root string, insecureTLS bool, 
 			u += url.PathEscape(part) + "/"
 		}
 	}
-	return New(Config{URL: u, Username: user, Password: appPassword, InsecureTLS: insecureTLS, Dialer: dialer})
+	levels := 0
+	for _, part := range strings.Split(strings.Trim(root, "/"), "/") {
+		if part != "" {
+			levels++
+		}
+	}
+	return New(Config{URL: u, Username: user, Password: appPassword, InsecureTLS: insecureTLS, Dialer: dialer, RootLevels: levels})
+}
+
+// MakeRoot makes the backend's own folder when it is not there yet, so a
+// backup to a folder named but never made writes there instead of
+// failing every file: a file server's chosen folder level by level under
+// the person's files (Config.RootLevels), a plain WebDAV address's last
+// folder. A folder already there is left as it is.
+func (b *Backend) MakeRoot(ctx context.Context) error {
+	if _, err := b.Stat(ctx, ""); !errors.Is(err, storage.ErrNotFound) {
+		return err
+	}
+	segs := strings.Split(strings.Trim(b.ops.base.EscapedPath(), "/"), "/")
+	n := min(max(b.ops.cfg.RootLevels, 1), len(segs))
+	for i := len(segs) - n; i < len(segs); i++ {
+		u := *b.ops.base
+		u.RawPath = "/" + strings.Join(segs[:i+1], "/") + "/"
+		u.Path, _ = url.PathUnescape(u.RawPath)
+		cctx, cancel := context.WithTimeout(ctx, b.ops.cfg.Timeout)
+		req, err := http.NewRequestWithContext(cctx, "MKCOL", u.String(), nil)
+		if err != nil {
+			cancel()
+			return err
+		}
+		resp, err := b.ops.send(req, nil)
+		if err != nil {
+			cancel()
+			return err
+		}
+		// 405: the folder is there already (made meanwhile, or a level
+		// above the one missing).
+		err = check(resp, http.StatusCreated, http.StatusMethodNotAllowed)
+		if err == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+		}
+		cancel()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Check stats the root folder.

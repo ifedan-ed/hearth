@@ -264,7 +264,7 @@ func (s *Server) registerPDF() {
 			d, err := t.Undo(ctx, fuser(principal(ctx)), in.FileID, in.Body.ETag, in.Body.Undo)
 			return &pdfDocOutput{Body: d}, err
 		})
-	register(s, op("pdf-background", http.MethodGet, "/pdf/{id}/background", "A page drawn without one text block: what the in-place editor draws a draft on"), Browser,
+	register(s, withBytes("The page drawn", []string{"image/png"}, op("pdf-background", http.MethodGet, "/pdf/{id}/background", "A page drawn without one text block: what the in-place editor draws a draft on")), Browser,
 		func(ctx context.Context, in *pdfBackgroundInput) (*huma.StreamResponse, error) {
 			data, err := t.Background(ctx, fuser(principal(ctx)), in.FileID, in.Page, in.Paragraph, in.DPI)
 			if err != nil {

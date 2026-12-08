@@ -65,7 +65,7 @@ type talkCallHookInput struct {
 }
 
 func (s *Server) registerTalkCalls(need func() error) {
-	tags := []string{"talk"}
+	tags := []string{"Talk"}
 
 	register(s, huma.Operation{OperationID: "talk-call-start", Method: http.MethodPost, Path: "/talk/rooms/{room}/calls", Tags: tags,
 		Summary: "Start a call in a chat (or join the one going on there), from the notice with its key"}, TalkRoom,

@@ -286,7 +286,10 @@ func (s *Service) Get(ctx context.Context) (ProviderSettings, ProviderStatus, er
 	q := store.New(s.d.Pool)
 	rows, err := q.SSOSettings(ctx)
 	if err != nil || len(rows) == 0 {
-		return ProviderSettings{Scopes: []string{}, Groups: []GroupMapping{}}, ProviderStatus{}, err
+		// Nothing saved: the kinds a new provider starts as on
+		// Administration's screen, so the answer stays within their
+		// values (a standard OpenID Connect provider; invited accounts).
+		return ProviderSettings{Provider: "oidc", Accounts: "invite", Scopes: []string{}, Groups: []GroupMapping{}}, ProviderStatus{}, err
 	}
 	r := rows[0]
 	out := ProviderSettings{Enabled: r.Enabled, Provider: r.Provider, Name: r.Name, Issuer: r.Issuer, ClientID: r.ClientID, HasSecret: len(r.ClientSecretEnc) > 0,

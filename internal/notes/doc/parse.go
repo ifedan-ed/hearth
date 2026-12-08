@@ -154,16 +154,34 @@ func ParseMarkdown(body []byte) *Node {
 	return d
 }
 
+// ParsePasted reads Markdown that a person pasted into a page (no front
+// matter): as ParseMarkdown, but the end of a line inside a paragraph is
+// a line break, not a space. Pasted text is seldom wrapped by hand, and
+// its lines are what the person saw (an address, the lines under a
+// heading in a chat answer); GitHub's comments and Obsidian read typed
+// text the same way. A page's own file is never read so: there the end
+// of a line is CommonMark's.
+func ParsePasted(body []byte) *Node {
+	d, _, _, _ := readWith(body, false, nil, true)
+	return d
+}
+
 // readBody parses Markdown into a document and, when mapped, its source
 // map. refs are reference definitions from elsewhere in the file (a part
 // read again alone).
 func readBody(body []byte, mapped bool, refs []parser.Reference) (*Node, map[*Node]span, []parser.Reference, *reader) {
+	return readWith(body, mapped, refs, false)
+}
+
+// readWith is readBody; breaks makes a line's end inside a paragraph a
+// line break (ParsePasted).
+func readWith(body []byte, mapped bool, refs []parser.Reference, breaks bool) (*Node, map[*Node]span, []parser.Reference, *reader) {
 	pc := parser.NewContext()
 	for _, r := range refs {
 		pc.AddReference(r)
 	}
 	root := md.Parser().Parse(text.NewReader(body), parser.WithContext(pc))
-	r := &reader{src: body, lines: lineStarts(body), mapped: mapped, footnotes: map[int][]byte{}}
+	r := &reader{src: body, lines: lineStarts(body), mapped: mapped, breaks: breaks, footnotes: map[int][]byte{}}
 	if mapped {
 		r.spans = map[*Node]span{}
 	}
@@ -252,9 +270,12 @@ func lineStarts(b []byte) []int {
 
 // reader is one conversion: the source, its lines and the map it fills.
 type reader struct {
-	src       []byte
-	lines     []int
-	mapped    bool
+	src    []byte
+	lines  []int
+	mapped bool
+	// breaks: a line's end inside a paragraph reads as a line break
+	// (pasted text, ParsePasted).
+	breaks    bool
 	spans     map[*Node]span
 	group     int
 	footnotes map[int][]byte
@@ -1197,7 +1218,7 @@ func (r *reader) inline(n ast.Node, marks []Mark, st *inlineState) {
 				t = unescape(t)
 			}
 			st.text(string(t), cur)
-			if c.HardLineBreak() {
+			if c.HardLineBreak() || (c.SoftLineBreak() && r.breaks) {
 				st.out = append(st.out, &Node{Type: "hardBreak"})
 			} else if c.SoftLineBreak() {
 				st.text(" ", cur)

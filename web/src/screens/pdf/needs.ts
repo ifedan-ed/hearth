@@ -42,9 +42,9 @@ export async function badges(items: Item[]): Promise<Map<number, Badge>> {
 
 // Step is one stop of Fill & Sign: a form field (filled in pdf.js's own
 // widget), or a place on the page: an empty signature field of the
-// document's, or a signature, initials, text or tick the person put on
+// document's, or a signature, initials or text the person put on
 // the page by hand, each placed by the server as one change on Done.
-export type Place = 'signature' | 'initials' | 'date' | 'name' | 'text' | 'tick'
+export type Place = 'signature' | 'initials' | 'date' | 'name' | 'text'
 export type Step =
   | { kind: 'field'; key: string; page: number; box: Rect; required: boolean; field: DetectedField }
   | { kind: 'place'; key: string; page: number; box: Rect; required: boolean; place: Place; label: string }
@@ -76,8 +76,8 @@ export function steps(n: Needs): Step[] {
 
 // handSizes are the boxes, in points, of what is put on a page by hand
 // (Fill & Sign's Add): about the size each is written at on a form.
-export const handSizes: Record<'signature' | 'initials' | 'text' | 'tick', [number, number]> = {
-  signature: [160, 40], initials: [60, 30], text: [160, 18], tick: [14, 14],
+export const handSizes: Record<'signature' | 'initials' | 'text', [number, number]> = {
+  signature: [160, 40], initials: [60, 30], text: [160, 18],
 }
 
 // handStep is a place put by hand at a point of a page (its middle

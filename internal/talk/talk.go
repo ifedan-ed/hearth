@@ -162,8 +162,6 @@ var (
 	ErrNotForGuests = fault.New(403, "talk_not_for_guests", "A guest cannot change that")
 	ErrBadMembers   = fault.Invalid("talk_bad_members", "Choose people to chat with")
 	ErrNotHidable   = fault.Invalid("talk_not_hidable", "Only a direct chat or Note to self can be hidden; leave a group instead")
-	ErrBadOwner     = fault.Invalid("talk_bad_owner", "The owner must be a member of the chat with an account, not a guest")
-	ErrNotGroup     = fault.Invalid("talk_not_group", "Only a group chat has an owner to change")
 	ErrBadName      = fault.Invalid("talk_bad_name", "Name the chat (at most 200 characters)")
 	ErrCopilotOff   = fault.New(403, "talk_copilot_off", "Copilot is off in this chat")
 	// ErrNoThread: the message named as a thread's root is not a written

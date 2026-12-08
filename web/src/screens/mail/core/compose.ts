@@ -102,14 +102,16 @@ export function newMessageHtml(signature: Placed | null): string {
 }
 
 /**
- * An answer's starting HTML: a line to type on, then the quoted message
- * in its block (editor/schema.ts Quoted), with the signature above or
- * below it as the person chose.
+ * An answer's starting HTML: a line to type on at the very top, one blank
+ * line under it, then the quoted message in its block (editor/schema.ts
+ * Quoted), with the signature above or below it as the person chose. The
+ * blank line keeps what is typed apart from the signature or the "On ...
+ * wrote:" line, as other mail programs do.
  */
 function answerHtml(quote: string, signature: Placed | null): string {
   const block = `<div class="hearth-quote">${quote}</div>`
   const sig = signatureBlock(signature)
-  return signature?.position === 'below' ? `<p></p>${block}${sig}` : `<p></p>${sig}${block}`
+  return signature?.position === 'below' ? `<p></p><p></p>${block}${sig}` : `<p></p><p></p>${sig}${block}`
 }
 
 /** Inline pictures that the HTML refers to, and the HTML with cid: in their place. */

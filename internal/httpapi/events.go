@@ -290,8 +290,8 @@ func (s *Server) registerEvents() {
 			return &icsImportOutput{Body: res}, err
 		})
 
-	register(s, huma.Operation{OperationID: "calendar-export", Method: http.MethodGet, Path: "/pim/calendars/{id}/export", Tags: tags,
-		Summary: "A calendar as one .ics file"}, Device,
+	register(s, withBytes("The calendar", []string{"text/calendar"}, huma.Operation{OperationID: "calendar-export", Method: http.MethodGet, Path: "/pim/calendars/{id}/export", Tags: tags,
+		Summary: "A calendar as one .ics file"}), Device,
 		func(ctx context.Context, in *idPath) (*huma.StreamResponse, error) {
 			u := puser(principal(ctx))
 			c, err := s.calendarFor(ctx, u, in.ID)

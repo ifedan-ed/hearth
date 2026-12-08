@@ -115,6 +115,19 @@ mailChannel:
 syncLineage:
   claimName: ""
 
+# The web app's files of this and earlier releases (WEB_ASSETS_DIR): a
+# PersistentVolumeClaim you make, mounted by every web pod, about 1 Gi
+# (WEB_ASSETS_MB bounds it). A page opened before an upgrade goes on
+# asking for the files of the release it came from, and during a rollout
+# a page from one release is answered by pods of the other: both are
+# served from here. With web pods on several nodes it must be
+# ReadWriteMany; on one node ReadWriteOnce serves. The volume's files must
+# be writable by the pods' user (65532; fsGroup sets it on most volumes).
+# Empty: nothing is kept, and such a page loads itself again, once, at
+# its next step. Nothing in it needs a backup.
+webAssets:
+  claimName: ""
+
 # Where the sync restore guard keeps its value (SYNC_RESTORE_GUARD,
 # docs/sync-api.md 6.8). folder: the claim above (syncLineage). kubernetes:
 # a ConfigMap named objectName in the release's namespace, which Hearth

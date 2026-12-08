@@ -83,7 +83,7 @@ type talkPictureInput struct {
 func guestOf(ctx context.Context) bool { return principal(ctx).User.Kind == "guest" }
 
 func (s *Server) registerTalkConversations(need func() error) {
-	tags := []string{"talk"}
+	tags := []string{"Talk"}
 
 	register(s, huma.Operation{OperationID: "talk-self", Method: http.MethodPost, Path: "/talk/self", Tags: tags,
 		Summary: "The person's Note to self, made on first use"}, Browser,
@@ -180,8 +180,8 @@ func (s *Server) registerTalkConversations(need func() error) {
 			return nil, s.talk.RemovePicture(ctx, guestOf(ctx), in.Room)
 		})
 
-	register(s, huma.Operation{OperationID: "talk-picture", Method: http.MethodGet, Path: "/talk/pictures/{room}", Tags: tags,
-		Summary: "A group's picture, for its members and whoever may join it"}, Browser,
+	register(s, withBytes("The picture", []string{"image/*"}, huma.Operation{OperationID: "talk-picture", Method: http.MethodGet, Path: "/talk/pictures/{room}", Tags: tags,
+		Summary: "A group's picture, for its members and whoever may join it"}), Browser,
 		func(ctx context.Context, in *talkPictureInput) (*huma.StreamResponse, error) {
 			if err := need(); err != nil {
 				return nil, err
