@@ -2,7 +2,6 @@ package files
 
 import (
 	"path"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -102,53 +101,13 @@ func asText(name, content string) (string, svgsafe.Report, error) {
 // isSVG is a name of an SVG drawing.
 func isSVG(name string) bool { return strings.EqualFold(path.Ext(name), ".svg") }
 
-// maxDrawn bounds an SVG drawn on its card, which keeps the drawing
-// whole (as write_svg's card does, with the same bound); a larger one is
-// written all the same, its card giving its size.
-const maxDrawn = 512 << 10
-
-// The labels of create_file's content field: a Markdown file's text is
-// drawn formatted (MarkdownFields), an SVG as the picture (PictureFields),
-// any other file's text as written.
-const (
-	labelText    = "Text"
-	labelDrawing = "Drawing"
-	labelContent = "Content"
-)
-
-// contentField is the proposal's field for a new file's content (already
-// passed through asText, so an SVG is svgsafe's): an SVG is its drawing,
-// shown as a picture and never as its text; Markdown is its text; any
-// other file its text as written, clipped for the card.
-func contentField(name, content string) tool.ActionField {
-	switch {
-	case isSVG(name) && len(content) > maxDrawn:
-		return tool.ActionField{Label: "Size", Value: size(int64(len(content)))}
-	case isSVG(name):
-		return tool.ActionField{Label: labelDrawing, Value: content}
-	}
+// contentLabel is the proposal's label for a file's content: Markdown is
+// drawn formatted ("Text", create_file's MarkdownFields), the rest as
+// written ("Content").
+func contentLabel(name string) string {
 	switch strings.ToLower(path.Ext(name)) {
 	case ".md", ".markdown":
-		return tool.ActionField{Label: labelText, Value: tool.Clip(content, 4000)}
+		return "Text"
 	}
-	return tool.ActionField{Label: labelContent, Value: tool.Clip(content, 4000)}
-}
-
-// redrawn is create_file's Redraw: a card kept from before SVGs were
-// drawn holds the drawing's text, clipped, as "Content"; it is shown as
-// a card proposed now is, its drawing cleaned again from the arguments
-// kept with it (the field's text was cut, so it cannot be drawn).
-func redrawn(a tool.Args, fs []tool.ActionField) []tool.ActionField {
-	p := cleanPath(a.Str("path"))
-	i := slices.IndexFunc(fs, func(f tool.ActionField) bool { return f.Label == labelContent })
-	if !isSVG(p) || i < 0 {
-		return fs
-	}
-	content, _, err := asText(path.Base(p), a.Raw("content"))
-	if err != nil {
-		return fs
-	}
-	out := slices.Clone(fs)
-	out[i] = contentField(p, content)
-	return out
+	return "Content"
 }

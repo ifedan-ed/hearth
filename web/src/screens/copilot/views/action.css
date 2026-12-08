@@ -19,8 +19,6 @@
 /* A field across the card, its label above (a difference, a document's text). */
 .cp-field-wide dt, .cp-field-wide dd { grid-column: 1 / -1; }
 .cp-field.cp-field-doc dd { white-space: normal; max-height: none; overflow: visible; display: flex; flex-direction: column; }
-/* A drawing (Drawing.tsx): the picture, never its text, whole. */
-.cp-field.cp-field-picture dd { white-space: normal; max-height: none; overflow: visible; }
 .cp-action-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
 .cp-action-result { margin: 0; color: var(--warn); font-size: var(--font-size-300); }
 .cp-action-open { display: inline-flex; align-items: center; gap: 2px; width: fit-content; color: var(--accent); font-weight: 500; }

@@ -228,7 +228,7 @@ export default function Workspace({ path }: ScreenProps) {
     const resized = () => setTick((t) => t + 1)
     addEventListener('resize', resized)
     // The pages' room changes without the window's (a bar above them
-    // comes or goes: Fill & Sign's after Recognise text): pdf.js draws
+    // comes or goes: Fill & Sign's, after a change): pdf.js draws
     // what is in view only on a scroll, so it is told. Without this a
     // phone showed a new version's first page blank. Only a change of
     // height counts: a zoom brings or takes away the scroll bar, which
@@ -869,10 +869,9 @@ export default function Workspace({ path }: ScreenProps) {
         )}
         {stamp.ui}
         {/* (Not while preparing a form: its fields are being made.) */}
-        {needs && surface && panel !== 'forms' && (needs.counts.fill > 0 || needs.counts.sign > 0 || (needs.unread?.length ?? 0) > 0) && (
+        {needs && surface && panel !== 'forms' && (needs.counts.fill > 0 || needs.counts.sign > 0) && (
           <Suspense fallback={null}>
-            <FillSign fileId={id} needs={needs} surface={surface} canEdit={canEdit} dirty={dirty} save={() => save(true)} setShapes={setFillShapes}
-              ocr={info?.ocr && canEdit ? { recognising, run: () => recognise(false) } : null}
+            <FillSign needs={needs} surface={surface} canEdit={canEdit} dirty={dirty} save={() => save(true)} setShapes={setFillShapes}
               edit={(ops) => edit(ops)} onDone={() => toast('Saved')} />
           </Suspense>
         )}

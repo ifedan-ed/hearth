@@ -56,9 +56,10 @@ type candidate struct {
 }
 
 // suggest finds the suggestions on one page. fields are the page's form
-// fields (a signature label beside a text field marks it Sign); taken
-// are the boxes of its fields and signature fields.
-func suggest(p Page, fields []*DetectedField, taken []Rect) []DetectedSuggestion {
+// fields (a label beside one names it: nothing is suggested for that
+// label); taken are the boxes of its fields and signature fields, which
+// no place may cover.
+func suggest(p Page, fields []DetectedField, taken []Rect) []DetectedSuggestion {
 	lines := mergeLines(p.Lines)
 	var sure, tentative []DetectedSuggestion
 	for i, l := range lines {
@@ -81,14 +82,14 @@ func suggest(p Page, fields []*DetectedField, taken []Rect) []DetectedSuggestion
 			if k+1 < len(labs) {
 				next = labs[k+1].start
 			}
+			m := measure(p, l, lab, next, k+1 < len(labs))
 			// A label beside a field names that field: nothing to suggest.
-			if f := servedField(l.Rect, fields, isCaption(p.Rules, p.Cells, lines, i)); f != nil {
-				if (lab.kind == KindSignature || lab.kind == KindInitials) && f.Type == "text" {
-					f.Sign = true
-				}
+			// Only this label's own part of the line counts: the field
+			// after "Date:" is not the place of the "Signature:" before it.
+			if servedField(l, m, fields, isCaption(p.Rules, p.Cells, lines, i)) {
 				continue
 			}
-			best, found := bestPlace(p, lines, i, lab, next, len(fields) == 0)
+			best, found := bestPlace(p, lines, i, lab, m, len(fields) == 0, taken)
 			if !found {
 				continue
 			}
@@ -115,9 +116,6 @@ func suggest(p Page, fields []*DetectedField, taken []Rect) []DetectedSuggestion
 			conf = math.Min(1, math.Round(conf*100)/100)
 			s := DetectedSuggestion{Kind: lab.kind, Page: p.Number, Box: round(best.box), Confidence: conf,
 				Label: strings.TrimSpace(strings.Trim(seg, " _.…:")), Role: roleNear(lines, i, best.box)}
-			if overTaken(s.Box, taken) {
-				continue
-			}
 			switch {
 			case conf >= MinConfidence:
 				sure = append(sure, s)
@@ -150,44 +148,74 @@ func segment(text string, start, end int) string {
 	return string(rs[a:b])
 }
 
-// bestPlace looks for the place the label lab in lines[i] names (the
-// label's part of the line ends at share next) and returns the best
-// supported one.
+// span is where a label sits on its line, estimated from the line's box
+// and text (the engine gives a line's box, not each character's).
+type span struct {
+	// inLine are the rules inside the line (gaps with no characters).
+	inLine []Rect
+	// slack is how far before the label's estimated end a rule may start:
+	// an estimate over typed underscores or dots is rougher.
+	slack float64
+	// kwStart and kwEnd bound the label's keyword ("Signature");
+	// labelEnd is where the label's own words end ("Signature of U.S.
+	// person"); segEnd is where this label's part of the line ends (the
+	// next label's start, or the line's end).
+	kwStart, kwEnd, labelEnd, segEnd float64
+	// end and next are the label's last character and its part's end, as
+	// character offsets into the line's text.
+	end, next int
+	// more: another label follows on the line, so this label's places
+	// end at segEnd.
+	more bool
+}
+
+// measure estimates where the label lab of line l sits (its part of the
+// line ends at character next).
+func measure(p Page, l Line, lab label, next int, more bool) span {
+	m := span{slack: 6, end: lab.end, next: next, more: more}
+	// Rules inside the line are gaps with no characters, unless the line
+	// types its lines as underscores or dots: then they are characters
+	// too, and counted as such.
+	if !strings.Contains(l.Text, "___") && !strings.Contains(l.Text, "...") && !strings.Contains(l.Text, "……") {
+		m.inLine = rulesIn(p.Rules, l.Rect)
+	} else {
+		m.slack = 16
+	}
+	x := func(c int) float64 { return charX(l.Rect, widthShare(l.Text, c), m.inLine) }
+	m.kwStart, m.kwEnd, m.segEnd = x(lab.start), x(lab.end), x(next)
+	m.labelEnd = x(lab.start + len([]rune(strings.TrimRight(segment(l.Text, lab.start, next), " \t_.…"))))
+	return m
+}
+
+// bestPlace looks for the place the label lab in lines[i] names (m: where
+// it sits) and returns the best supported one. No place covers a field
+// in taken (a field already in the document is never suggested again),
+// and the places found on the label's line stay in its own part of the
+// line: a rule or a blank after the next label is that label's.
 //
 // flat: the page has no form fields, so the weakest sign (empty space
 // under a signature label) is safe to use; on a form the empty space
 // next to a field is the field's surroundings.
-func bestPlace(p Page, lines []Line, i int, lab label, next int, flat bool) (candidate, bool) {
+func bestPlace(p Page, lines []Line, i int, lab label, m span, flat bool, taken []Rect) (candidate, bool) {
 	l := lines[i]
 	h := l.Rect.H()
-	// Rules inside the line are gaps with no characters, unless the line
-	// types its lines as underscores or dots: then they are characters
-	// too, and counted as such.
-	var inLine []Rect
-	// slack: how far before the label's estimated end a rule may start;
-	// an estimate over typed underscores (glyphs of their own width) is
-	// rougher.
-	slack := 6.0
-	if !strings.Contains(l.Text, "___") && !strings.Contains(l.Text, "...") && !strings.Contains(l.Text, "……") {
-		inLine = rulesIn(p.Rules, l.Rect)
-	} else {
-		slack = 16
-	}
-	kwStart := charX(l.Rect, widthShare(l.Text, lab.start), inLine)
-	kwEnd := charX(l.Rect, widthShare(l.Text, lab.end), inLine)
-	segEnd := charX(l.Rect, widthShare(l.Text, next), inLine)
-	// labelEnd: where the label's own words end ("Signature of U.S.
-	// person", not just "Signature"): a cell's place starts after them.
-	labelEnd := charX(l.Rect, widthShare(l.Text, lab.start+len([]rune(strings.TrimRight(segment(l.Text, lab.start, next), " _.…")))), inLine)
+	kwStart, kwEnd, segEnd, labelEnd := m.kwStart, m.kwEnd, m.segEnd, m.labelEnd
 	want := height[lab.kind]
 	strongSig := lab.strong && lab.kind == KindSignature
+	// ours says whether a rule starting at x lies in this label's part of
+	// the line (before the next label, give or take the estimate's error).
+	ours := func(x float64) bool { return !m.more || x < segEnd-m.slack/2 }
 	var cs []candidate
 	for _, r := range p.Rules {
 		mid := (r[1] + r[3]) / 2
 		switch {
 		// A rule after the label on its line: "Signature ________".
-		case mid >= l.Rect[1]+0.4*h && mid <= l.Rect[3]+0.6*h+2 && r[0] >= kwEnd-slack && r[0]-kwEnd <= 72:
-			cs = append(cs, candidate{Rect{math.Max(r[0], kwEnd+2), r[1] - want, r[2], r[1]}, signRule})
+		case mid >= l.Rect[1]+0.4*h && mid <= l.Rect[3]+0.6*h+2 && r[0] >= kwEnd-m.slack && r[0]-kwEnd <= 72 && ours(r[0]):
+			x1 := r[2]
+			if m.more {
+				x1 = math.Min(x1, segEnd-2)
+			}
+			cs = append(cs, candidate{Rect{math.Max(r[0], kwEnd+2), r[1] - want, x1, r[1]}, signRule})
 		// A rule just above the label, which is its caption: the
 		// signature line of a contract.
 		// (Not when the label heads a ruled cell, whose top that rule is:
@@ -204,15 +232,24 @@ func bestPlace(p Page, lines []Line, i int, lab label, next int, flat bool) (can
 			}
 		}
 	}
-	// Underscores or dots typed after the label, on its line.
-	if fill := fillerAfter(l.Text, lab.end, next); fill {
-		cs = append(cs, candidate{Rect{kwEnd + 2, l.Rect[3] - want, segEnd, l.Rect[3] + 2}, signRule})
+	// Underscores or dots typed after the label, on its line: the place
+	// is the run's own box (dotted), from its first to its last mark,
+	// not the rest of the line.
+	if a, b, ok := fillerRun(l.Text, m.end, m.next); ok {
+		x0 := charX(l.Rect, widthShare(l.Text, a), m.inLine)
+		x1 := charX(l.Rect, widthShare(l.Text, b), m.inLine)
+		// The run drawn on the page (found in its picture as a dotted
+		// rule) gives its exact ends where the estimate is rough.
+		if r, ok := ruleUnder(p.Rules, l.Rect, x0, x1); ok {
+			x0, x1 = math.Max(r[0], kwEnd+2), r[2]
+		}
+		cs = append(cs, candidate{Rect{x0, l.Rect[3] - want, x1, l.Rect[3] + 2}, signRule})
 	}
 	for _, b := range p.Boxes {
 		vover := math.Min(b[3], l.Rect[3]) - math.Max(b[1], l.Rect[1])
 		switch {
 		// A box to the right of the label: "Initials [  ]".
-		case b[0] >= kwEnd-2 && b[0]-kwEnd <= 60 && vover > -4:
+		case b[0] >= kwEnd-2 && b[0]-kwEnd <= 60 && vover > -4 && ours(b[0]):
 			cs = append(cs, candidate{b, signBox})
 		// A box just below the label.
 		case b[1] >= l.Rect[3]-2 && b[1]-l.Rect[3] <= 16 && b[0] <= kwStart+20 && b[2] > kwStart:
@@ -226,9 +263,9 @@ func bestPlace(p Page, lines []Line, i int, lab label, next int, flat bool) (can
 	if strongSig && flat {
 		cs = append(cs, candidate{Rect{kwStart, l.Rect[3] + 1, kwStart + maxWidth[KindSignature], l.Rect[3] + 1 + 2*want}, signSpace})
 	}
-	if seg := strings.TrimRight(segment(l.Text, lab.start, next), " "); strings.HasSuffix(seg, ":") && next == len([]rune(l.Text)) {
+	if seg := strings.TrimRight(segment(l.Text, lab.start, m.next), " "); strings.HasSuffix(seg, ":") && m.next == len([]rune(l.Text)) {
 		// The place starts after the whole label, colon included.
-		end := charX(l.Rect, widthShare(l.Text, lab.start+len([]rune(seg))), inLine)
+		end := charX(l.Rect, widthShare(l.Text, lab.start+len([]rune(seg))), m.inLine)
 		cs = append(cs, candidate{Rect{end + 4, l.Rect[3] - want, end + 4 + maxWidth[lab.kind], l.Rect[3] + 2}, signColon})
 	}
 	var best candidate
@@ -239,7 +276,7 @@ func bestPlace(p Page, lines []Line, i int, lab label, next int, flat bool) (can
 			c.box[2] = math.Min(c.box[2], p.Width-18)
 		}
 		box, ok := fit(c.box, lines, i, lab.kind, p.Shapes, c.score == signSpace)
-		if !ok {
+		if !ok || overTaken(box, taken) {
 			continue
 		}
 		c.box = box
@@ -255,6 +292,25 @@ func bestPlace(p Page, lines []Line, i int, lab label, next int, flat bool) (can
 		return best, false
 	}
 	return best, found
+}
+
+// ruleUnder finds the rule drawn along a line's baseline under most of
+// the span x0 to x1 (a typed run of dots or underscores, as the page's
+// picture shows it): the one covering the most of the span, if it covers
+// at least half of it.
+func ruleUnder(rules []Rect, l Rect, x0, x1 float64) (Rect, bool) {
+	var best Rect
+	most := 0.0
+	for _, r := range rules {
+		mid := (r[1] + r[3]) / 2
+		if mid < l[1]+0.4*l.H() || mid > l[3]+0.6*l.H()+2 {
+			continue
+		}
+		if over := math.Min(r[2], x1) - math.Max(r[0], x0); over > most {
+			best, most = r, over
+		}
+	}
+	return best, most >= 0.5*(x1-x0)
 }
 
 // headsCell says whether a label sits at the top of a drawn cell (a box
@@ -300,21 +356,27 @@ func charX(l Rect, s float64, gaps []Rect) float64 {
 	return x
 }
 
-// fillerAfter says whether the line's text after a label (between
-// characters end and next) is underscores or dots, at least five.
-func fillerAfter(text string, end, next int) bool {
-	rest := segment(text, end, next)
-	n := 0
-	for _, r := range rest {
-		switch r {
+// fillerRun finds the underscores or dots typed after a label (between
+// characters end and next; at least five, with nothing but spaces, tabs
+// and a colon around them) and answers the run's first character and the
+// one after its last, as offsets into the line's text.
+func fillerRun(text string, end, next int) (int, int, bool) {
+	rs := []rune(text)
+	a, b, n := -1, -1, 0
+	for k := max(0, end); k < min(next, len(rs)); k++ {
+		switch rs[k] {
 		case '_', '.', '…':
+			if a < 0 {
+				a = k
+			}
+			b = k + 1
 			n++
-		case ' ', ':':
+		case ' ', '\t', ':':
 		default:
-			return false
+			return 0, 0, false
 		}
 	}
-	return n >= 5
+	return a, b, n >= 5
 }
 
 // fit makes a place keep clear of the page's text and column lines: it
@@ -458,24 +520,34 @@ func closesCell(cells []Rect, r Rect) bool {
 	return false
 }
 
-// servedField finds the field a label line names: one right after it on
-// its band, just above it (the label as its caption) or, unless the
-// label is a caption, just below it.
-func servedField(l Rect, fields []*DetectedField, caption bool) *DetectedField {
+// servedField says whether a field is the one a label names: right
+// after the label's words on its band and before the next label on the
+// line (the field after "Date:" is the date's, not the place of the
+// "Signature:" before it), just above the label's words (the label as
+// its caption) or, unless the label is a caption, just below them. Only
+// the label's own words are measured, so a field over the column beside
+// them (the "Highest degree" box of the row above) is not its field.
+func servedField(l Line, m span, fields []DetectedField, caption bool) bool {
+	words := Rect{m.kwStart, l.Rect[1], math.Max(m.kwEnd, m.labelEnd), l.Rect[3]}
+	limit := l.Rect[2] + 80
+	if m.more {
+		limit = m.segEnd
+	}
 	for _, f := range fields {
 		b := f.Box
-		vover := math.Min(b[3], l[3]) - math.Max(b[1], l[1])
-		hover := math.Min(b[2], l[2]) - math.Max(b[0], l[0])
+		vover := math.Min(b[3], words[3]) - math.Max(b[1], words[1])
+		hover := math.Min(b[2], words[2]) - math.Max(b[0], words[0])
+		under := hover > 0.5*math.Min(words.W(), b.W())
 		switch {
-		case vover > 0.3*l.H() && b[0] >= l[2]-6 && b[0]-l[2] <= 80:
-			return f
-		case !caption && hover > 0 && b[1] >= l[3]-3 && b[1]-l[3] <= 14:
-			return f
-		case hover > 0 && b[3] <= l[1]+3 && l[1]-b[3] <= 12:
-			return f
+		case vover > 0.3*l.Rect.H() && b[0] >= words[2]-6 && b[0] < limit:
+			return true
+		case !caption && under && b[1] >= words[3]-3 && b[1]-words[3] <= 14:
+			return true
+		case under && b[3] <= words[1]+3 && words[1]-b[3] <= 12:
+			return true
 		}
 	}
-	return nil
+	return false
 }
 
 // overTaken says whether a place lies over an existing field.

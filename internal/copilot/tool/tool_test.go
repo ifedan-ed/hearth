@@ -432,13 +432,12 @@ func TestActions(t *testing.T) {
 	}
 }
 
-// TestMarkFields: the fields a tool declares as Markdown or as drawings
-// are marked by label, the others left as written; a tool no longer
-// offered marks none.
+// TestMarkFields: the fields a tool declares as Markdown are marked by
+// label, the others left as written; a tool no longer offered marks none.
 func TestMarkFields(t *testing.T) {
-	fs := []ActionField{{Label: "Name", Value: "a.pptx"}, {Label: "Text", Value: "# A"}, {Label: "Drawing", Value: "<svg/>"}}
-	MarkFields(&Tool{MarkdownFields: []string{"Text"}, PictureFields: []string{"Drawing"}}, fs)
-	if fs[0].Markdown || fs[0].Picture || !fs[1].Markdown || fs[1].Picture || fs[2].Markdown || !fs[2].Picture {
+	fs := []ActionField{{Label: "Name", Value: "a.pptx"}, {Label: "Text", Value: "# A"}}
+	MarkFields(&Tool{MarkdownFields: []string{"Text"}}, fs)
+	if fs[0].Markdown || !fs[1].Markdown {
 		t.Fatalf("%+v", fs)
 	}
 	gone := []ActionField{{Label: "Text", Value: "# A"}}

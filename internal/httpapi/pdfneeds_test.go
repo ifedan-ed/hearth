@@ -26,11 +26,13 @@ func uploadPDF(t *testing.T, c *client, p string, data []byte) int64 {
 	return pnum(must(t, c.do("GET", "/api/v1/files/stat?path="+q(p), nil), 200).body["id"])
 }
 
-// TestPDFNeeds: a form's analysis (fields, the flat signature place),
-// made in the background on upload and kept by content (a copy is not
-// analysed again), the Files badges in one request, "Needs my signature",
-// and who may see what: only files one may open, one's own files in the
-// list, never someone else's.
+// TestPDFNeeds: a form's analysis (fields, the flat signature place as a
+// suggestion), made in the background on upload and kept by content (a
+// copy is not analysed again), the Files badges in one request (from the
+// document's own fields only: a flat form has none), "Needs my
+// signature" (files with an empty signature field), and who may see
+// what: only files one may open, one's own files in the list, never
+// someone else's.
 func TestPDFNeeds(t *testing.T) {
 	engine := os.Getenv("TEST_PDF_ENGINE")
 	if engine == "" {
@@ -69,22 +71,23 @@ func TestPDFNeeds(t *testing.T) {
 	for time.Now().Before(deadline) {
 		r := must(t, d.do("POST", "/api/v1/pdf/needs", map[string]any{"ids": []int64{w9, foia, plain}}), 200)
 		items = r.body["items"].([]any)
-		if len(items) == 2 {
+		if len(items) == 1 {
 			break
 		}
 		time.Sleep(time.Second)
 	}
-	if len(items) != 2 {
-		t.Fatalf("badges: %v", items)
+	if len(items) != 1 || pnum(items[0].(map[string]any)["id"]) != w9 {
+		t.Fatalf("badges (the W-9's fields only; the flat form asks nothing of its own): %v", items)
 	}
 
-	// The W-9: 23 fields, none filled; its signature and date are flat.
+	// The W-9: 23 fields, none filled; its signature and date are flat,
+	// found as suggestions and never counted.
 	n := must(t, d.do("GET", fmt.Sprintf("/api/v1/pdf/%d/needs", w9), nil), 200)
 	if len(n.body["fields"].([]any)) != 23 || len(n.body["suggestions"].([]any)) != 2 {
 		t.Fatalf("w9: %s", n.raw)
 	}
 	counts := n.body["counts"].(map[string]any)
-	if pnum(counts["sign"]) != 1 || pnum(counts["fill"]) < 20 {
+	if pnum(counts["sign"]) != 0 || pnum(counts["fill"]) < 20 {
 		t.Fatalf("w9 counts: %v", counts)
 	}
 	// An ordinary PDF asks for nothing.
@@ -106,9 +109,23 @@ func TestPDFNeeds(t *testing.T) {
 		t.Errorf("analyses kept: %d, %v (want one per content: 3)", rows, err)
 	}
 
-	// Needs my signature: Dan's own files with a place to sign.
+	// Needs my signature: Dan's own files with an empty signature field,
+	// none of these (the W-9's and the flat form's lines are printed).
 	ts := must(t, d.do("GET", "/api/v1/pdf/to-sign", nil), 200)
-	if fs := ts.body["files"].([]any); len(fs) != 3 {
+	if fs := ts.body["files"].([]any); len(fs) != 0 {
+		t.Fatalf("dan's list: %s", ts.raw)
+	}
+	// A signature field of the document's own: one to sign, in the list.
+	sigdoc := newPDF(t, d, "/Forms", "Agreement", "Agreed by both parties.")
+	etag0 := info(t, d, sigdoc).body["etag"].(string)
+	must(t, d.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", sigdoc), map[string]any{"etag": etag0, "ops": []map[string]any{
+		{"op": "add_field", "page": 1, "type": "signature", "rect": []float64{72, 600, 300, 640}, "name": "Signature"}}}), 200)
+	sn := must(t, d.do("GET", fmt.Sprintf("/api/v1/pdf/%d/needs", sigdoc), nil), 200)
+	if c := sn.body["counts"].(map[string]any); pnum(c["sign"]) != 1 || pnum(c["fill"]) != 0 {
+		t.Fatalf("the signature field: %s", sn.raw)
+	}
+	ts = must(t, d.do("GET", "/api/v1/pdf/to-sign", nil), 200)
+	if fs := ts.body["files"].([]any); len(fs) != 1 || pnum(fs[0].(map[string]any)["id"]) != sigdoc {
 		t.Fatalf("dan's list: %s", ts.raw)
 	}
 
@@ -124,7 +141,7 @@ func TestPDFNeeds(t *testing.T) {
 	// file is not in her own list.
 	shareTo(t, d, map[string]any{"path": "/Forms", "type": "user", "withId": eve.ID, "permissions": 1})
 	must(t, ev.do("GET", fmt.Sprintf("/api/v1/pdf/%d/needs", foia), nil), 200)
-	if r := must(t, ev.do("POST", "/api/v1/pdf/needs", map[string]any{"ids": []int64{w9, foia}}), 200); len(r.body["items"].([]any)) != 2 {
+	if r := must(t, ev.do("POST", "/api/v1/pdf/needs", map[string]any{"ids": []int64{w9, foia, sigdoc}}), 200); len(r.body["items"].([]any)) != 2 {
 		t.Fatalf("eve's badges: %s", r.raw)
 	}
 	if r := must(t, ev.do("GET", "/api/v1/pdf/to-sign", nil), 200); len(r.body["files"].([]any)) != 0 {
@@ -323,7 +340,7 @@ func TestRecogniseTextInBackground(t *testing.T) {
 		t.Fatal("notified, but no new version")
 	}
 	n = needs()
-	if u, _ := n["unread"].([]any); len(u) != 0 || pnum(n["counts"].(map[string]any)["sign"]) == 0 || n["recognising"] == true {
+	if u, _ := n["unread"].([]any); len(u) != 0 || len(n["suggestions"].([]any)) == 0 || n["recognising"] == true {
 		t.Fatalf("after: %v", n)
 	}
 }

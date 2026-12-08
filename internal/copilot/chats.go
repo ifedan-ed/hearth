@@ -521,22 +521,12 @@ func (s *Service) storedStep(id, name, args string) ToolStep {
 	return stepOf(t, id, a, "failed")
 }
 
-// actionView is a kept action as the chat shows it: its fields drawn
-// again where its tool now draws them otherwise (Tool.Redraw), then its
-// document text and drawings marked by the tool's declaration (a tool
-// no longer offered: as kept).
+// actionView is a kept action as the chat shows it, its document text
+// marked by its tool's declaration (a tool no longer offered: as kept).
 func (s *Service) actionView(a store.CopilotAction) ActionView {
 	v := ActionView{ID: a.ID, Tool: a.Tool, Summary: a.Summary, State: a.State, Result: a.Result, Link: a.Link, Fields: []tool.ActionField{}}
 	_ = json.Unmarshal(a.Fields, &v.Fields)
 	t, _ := s.tools.Get(a.Tool)
-	if t != nil && t.Redraw != nil {
-		var args tool.Args
-		_ = json.Unmarshal(a.Args, &args)
-		if args == nil {
-			args = tool.Args{}
-		}
-		v.Fields = t.Redraw(args, v.Fields)
-	}
 	tool.MarkFields(t, v.Fields)
 	return v
 }

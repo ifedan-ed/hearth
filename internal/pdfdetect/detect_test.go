@@ -66,7 +66,7 @@ func TestNotPlaces(t *testing.T) {
 		}
 	}
 	// A label with no place beside it is not suggested either.
-	if got := suggest(page([]Line{{"Signature", Rect{72, 300, 120, 310}}, {"Lorem ipsum dolor sit amet", Rect{72, 312, 300, 322}}}), []*DetectedField{{}}, nil); len(got) != 0 {
+	if got := suggest(page([]Line{{"Signature", Rect{72, 300, 120, 310}}, {"Lorem ipsum dolor sit amet", Rect{72, 312, 300, 322}}}), []DetectedField{{}}, nil); len(got) != 0 {
 		t.Errorf("a bare label: %+v", got)
 	}
 }
@@ -115,12 +115,13 @@ func TestInitialsBox(t *testing.T) {
 }
 
 func TestFieldNamedByLabel(t *testing.T) {
-	// "Signature" under a text field: the field is the place (Sign), no
-	// suggestion is made over it.
-	f := &DetectedField{Name: "sig", Type: "text", Page: 1, Box: Rect{72, 680, 300, 698}}
-	got := suggest(page([]Line{{"Signature", Rect{72, 700, 120, 710}}}), []*DetectedField{f}, []Rect{f.Box})
-	if len(got) != 0 || !f.Sign {
-		t.Fatalf("got %+v, sign %v", got, f.Sign)
+	// "Signature" under a text field names that field: no suggestion is
+	// made, and the field stays a text field (the document says what it
+	// is, not its label).
+	f := DetectedField{Name: "sig", Type: "text", Page: 1, Box: Rect{72, 680, 300, 698}}
+	got := suggest(page([]Line{{"Signature", Rect{72, 700, 120, 710}}}), []DetectedField{f}, []Rect{f.Box})
+	if len(got) != 0 {
+		t.Fatalf("got %+v", got)
 	}
 }
 
@@ -131,14 +132,14 @@ func TestCountsAndBlocks(t *testing.T) {
 			{Name: "r", Type: "radio", Page: 1, Box: Rect{0, 20, 10, 30}},
 			{Name: "r", Type: "radio", Page: 1, Box: Rect{20, 20, 30, 30}},
 			{Name: "done", Type: "text", Page: 1, Filled: true, Box: Rect{0, 40, 10, 50}},
-			{Name: "s", Type: "text", Page: 1, Sign: true, Box: Rect{0, 60, 10, 70}},
 		},
 		Signatures: []DetectedSignature{{Field: "x", Page: 1, Signed: true, Signer: "Ada"}, {Field: "y", Page: 1}},
 		Analysed: []Page{page([]Line{{"Landlord", Rect{72, 600, 120, 610}}, {"Signature", Rect{72, 650, 120, 660}}, {"Date", Rect{300, 650, 330, 660}}},
 			Rect{72, 646, 250, 647}, Rect{300, 646, 450, 647})}})
 	c := r.Counts()
-	// Fill: a, the radio group once, the date; sign: s, y, the signature.
-	if c.Fill != 3 || c.Sign != 3 {
+	// Fill: a and the radio group once; sign: y. The signature and date
+	// found on the flat lines are suggestions, never counted.
+	if c.Fill != 2 || c.Sign != 1 || len(r.Suggestions) != 2 {
 		t.Fatalf("counts %+v (suggestions %+v)", c, r.Suggestions)
 	}
 	for _, s := range r.Suggestions {

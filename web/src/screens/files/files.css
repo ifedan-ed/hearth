@@ -257,15 +257,3 @@ button.shared-name:hover { text-decoration: underline; }
 /* Files' Spaces view: a row is the space's mark, its name over one's
    role, and the button that opens the space (no time column). */
 .spaces-view .shared-row { grid-template-columns: 36px minmax(0, 1fr) auto; }
-
-/* The folder path as text (PathField.tsx; computers only), in the place
-   of the crumbs in Files' top row: the box fills the row's free width, the folders on
-   offer and a path not found hang under it as the header search's do. */
-.path-field { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
-.path-box { flex: 1; }
-.path-input { font: inherit; color: var(--text); }
-.path-offers { left: 0; right: 0; list-style: none; margin: 0; padding: 4px; max-height: calc(50 * var(--dvh)); overflow: auto; overscroll-behavior: contain; }
-.path-offers li { display: flex; align-items: center; padding: 4px 10px; min-height: var(--click); border-radius: var(--radius-sm); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.path-offers li[aria-selected='true'], .path-offers li:hover { background: var(--surface-2); }
-.path-offers li[aria-selected='true'] { box-shadow: inset 3px 0 0 var(--accent); }
-.path-error { left: 0; right: auto; padding: 6px 10px; color: var(--danger); font-size: var(--font-size-300); }

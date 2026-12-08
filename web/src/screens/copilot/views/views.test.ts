@@ -110,19 +110,12 @@ describe('pictures the Copilot made', () => {
     expect(pictureSrc({ ...fig, kind: 'generated' }, true)).toBe('/api/v1/copilot/pictures/k_1-x')
   })
 
-  it('draws a drawing field as a picture, never inline and never as its text', async () => {
-    const { default: Drawing } = await import('./Drawing')
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>'
-    const html = renderToStaticMarkup(createElement(Drawing, { svg, label: 'Drawing' }))
+  it('draws the write_svg card\'s drawing as a picture, never inline', async () => {
+    const { default: SvgDrawing } = await import('./SvgDrawing')
+    const html = renderToStaticMarkup(createElement(SvgDrawing, { action: action({ tool: 'write_svg', summary: 'Write a.svg',
+      fields: [{ label: 'File', value: '/a.svg' }, { label: 'Drawing', value: '<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>' }] }) }))
     expect(html).toContain('<img src="data:image/svg+xml;charset=utf-8,%3Csvg')
     expect(html).not.toContain('<circle')
-    // On the card: the other fields as written, the drawing's text not
-    // even while its picture loads.
-    const card = renderToStaticMarkup(createElement(Confirm, { busy: false, a: action({ tool: 'create_file', summary: 'Create the file a.svg',
-      fields: [{ label: 'Name', value: 'a.svg' }, { label: 'Drawing', value: svg, picture: true }] }) }))
-    expect(card).toContain('a.svg')
-    expect(card).toContain('cp-field-picture')
-    expect(card).not.toContain('&lt;circle')
-    expect(card).not.toContain('<circle')
+    expect(html).toContain('/a.svg')
   })
 })

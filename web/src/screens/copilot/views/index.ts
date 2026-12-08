@@ -13,6 +13,7 @@ export const views = new ViewRegistry()
 
 views.proposals.add('edit_file', () => import('./FileDiff'))
 views.proposals.add('edit_space_page', () => import('./FileDiff'))
+views.proposals.add('write_svg', () => import('./SvgDrawing'))
 // Each loader is one chunk, shared by the tools it lists.
 const picture = () => import('./Picture')
 const made = () => import('./Made')

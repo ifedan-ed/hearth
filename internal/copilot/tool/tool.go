@@ -31,7 +31,6 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -367,23 +366,20 @@ type ActionField struct {
 	// as written. Set from the tool's MarkdownFields when the card is
 	// shown (MarkFields), so cards kept from before are drawn the same.
 	Markdown bool `json:"markdown,omitempty"`
-	// Picture: the value is an SVG drawing already cleaned by svgsafe
-	// (no scripts, no outside references), which the card draws as a
-	// picture (an <img>, the apps' isolated web view), never as text.
-	// Set from the tool's PictureFields as Markdown is.
-	Picture bool `json:"picture,omitempty"`
 }
 
 // MarkFields marks the fields an action's tool declares as Markdown
-// (Tool.MarkdownFields) or as a drawing (Tool.PictureFields); a nil
-// tool marks none.
+// (Tool.MarkdownFields); a nil tool marks none.
 func MarkFields(t *Tool, fs []ActionField) {
 	if t == nil {
 		return
 	}
 	for i := range fs {
-		fs[i].Markdown = fs[i].Markdown || slices.Contains(t.MarkdownFields, fs[i].Label)
-		fs[i].Picture = fs[i].Picture || slices.Contains(t.PictureFields, fs[i].Label)
+		for _, l := range t.MarkdownFields {
+			if fs[i].Label == l {
+				fs[i].Markdown = true
+			}
+		}
 	}
 }
 
@@ -434,17 +430,6 @@ type Tool struct {
 	// fields that hold a document's Markdown text ("Text"), drawn
 	// formatted on the card (ActionField.Markdown).
 	MarkdownFields []string
-	// PictureFields, on an action, are the labels of its proposal's
-	// fields that hold an SVG drawing cleaned by svgsafe ("Drawing"),
-	// drawn as a picture on the card (ActionField.Picture).
-	PictureFields []string
-	// Redraw, on an action, draws a kept card's fields again from the
-	// arguments kept with it, for a card kept before the tool drew its
-	// fields as it does now (create_file's SVG was once shown as its
-	// text). It returns the fields unchanged when they are current, and
-	// must not fail: the arguments are the model's. Nil keeps every card
-	// as stored.
-	Redraw func(a Args, fs []ActionField) []ActionField
 	// Label is the step as the person sees it while it runs ("Searching
 	// files for budget"). It must not fail: arguments are the model's.
 	Label func(a Args) string

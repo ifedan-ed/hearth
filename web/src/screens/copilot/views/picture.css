@@ -1,4 +1,4 @@
-/* Pictures in the chat (Picture.tsx, Drawing.tsx): their own chunk,
+/* Pictures in the chat (Picture.tsx, SvgDrawing.tsx): their own chunk,
    loaded when a chat first shows one. A neutral frame with a visible
    edge (docs/design.md, "Surfaces"); the picture keeps its proportions,
    is never drawn larger than it is, and never makes the column scroll

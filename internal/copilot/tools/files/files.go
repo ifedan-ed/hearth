@@ -296,11 +296,9 @@ func (m module) create() *tool.Tool {
 		Params:      `{"type":"object","properties":{"path":{"type":"string","description":"Where, with the name, e.g. /Notes/Plan.md"},"content":{"type":"string"}},"required":["path","content"]}`,
 		Access:      tool.Access{Area: "files", Check: "files.Service as the person: create permission on the folder; never over an existing file (If-None-Match); end-to-end folders refused; text only (UTF-8), an SVG cleaned by svgsafe"},
 		Cites:       []string{"file"},
-		// A Markdown file's text is shown formatted, an SVG as its
-		// drawing; any other file's text as written (contentField).
-		MarkdownFields: []string{labelText},
-		PictureFields:  []string{labelDrawing},
-		Redraw:         redrawn,
+		// A Markdown file's text is shown formatted; any other file's
+		// as written (its field is "Content").
+		MarkdownFields: []string{"Text"},
 		Timeout:        time.Minute, MaxResult: 2000,
 		Label: func(a tool.Args) string { return "Writing " + path.Base(cleanPath(a.Str("path"))) },
 		Propose: func(ctx context.Context, c *tool.Call) (tool.Proposal, error) {
@@ -333,7 +331,7 @@ func (m module) create() *tool.Tool {
 			if rep.Changed() {
 				fields = append(fields, tool.ActionField{Label: "Removed", Value: strings.Join(rep.Removed, ", ")})
 			}
-			fields = append(fields, contentField(p, content))
+			fields = append(fields, tool.ActionField{Label: contentLabel(p), Value: tool.Clip(content, 4000)})
 			return tool.Proposal{Summary: "Create the file " + path.Base(p), Fields: fields}, nil
 		},
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
