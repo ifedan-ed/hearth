@@ -271,7 +271,9 @@ LEFT JOIN LATERAL (
     WHERE r.kind = 'direct' AND o.room_id = r.id AND o.user_id <> m.user_id LIMIT 1
 ) p ON true
 -- A meeting is reached by its link only, never listed (meetings.go).
-WHERE m.user_id = $1 AND r.kind <> 'meeting'
+-- A chat the person hid is left out until a written message came after
+-- (rooms.go Hide).
+WHERE m.user_id = $1 AND r.kind <> 'meeting' AND (m.hidden_upto IS NULL OR r.msgs > m.hidden_upto)
 ORDER BY m.favourite DESC, r.last_at DESC, r.id DESC;
 
 -- Key requests the person can answer: members of rooms the person holds
@@ -466,6 +468,20 @@ UPDATE talk_rooms SET picture_at = NULL WHERE id = $1;
 
 -- name: TalkPicture :one
 SELECT mime, data FROM talk_room_pictures WHERE room_id = $1;
+
+-- A direct chat or Note to self out of the person's list until its next
+-- written message (rooms.go Hide): the count of written messages now.
+-- name: TalkHide :execrows
+UPDATE talk_members m SET hidden_upto = r.msgs FROM talk_rooms r
+WHERE m.room_id = @room_id AND m.user_id = @user_id AND r.id = m.room_id AND r.kind IN ('direct', 'self');
+
+-- The person's hidden chat back in their list (they started it again).
+-- name: TalkUnhide :exec
+UPDATE talk_members SET hidden_upto = NULL WHERE room_id = @room_id AND user_id = @user_id AND hidden_upto IS NOT NULL;
+
+-- The room back in every member's list (a call started in it).
+-- name: TalkUnhideAll :exec
+UPDATE talk_members SET hidden_upto = NULL WHERE room_id = $1 AND hidden_upto IS NOT NULL;
 
 -- A room muted by the person (on all their devices), or not.
 -- name: TalkSetMuted :execrows

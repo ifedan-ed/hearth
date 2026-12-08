@@ -43,6 +43,12 @@
 //	hearth notes migrate --user NAME [--apply | --undo [--run ID]]
 //	                        a person's notebooks to syntax v2; a dry run
 //	                        unless --apply
+//	hearth talk rooms [--name WORDS]
+//	                        list group chats with their ids and owners
+//	hearth talk room create --owner NAME --name CHAT [--member NAME ...] [--encrypted]
+//	                        make a group chat owned by someone (cmd/hearth/talk.go)
+//	hearth talk room owner --room ID --to NAME
+//	                        give a chat's ownership to one of its members
 //	hearth dict import SOURCE [--version V] (FILE | -)
 //	                        replace one of Look up's dictionaries (WordNet,
 //	                        a Wiktionary extract) with a published file
@@ -100,6 +106,7 @@ var commands = []struct {
 	{"sync", syncCommand},
 	{"signing", signingCommand},
 	{"notes", notesCommand},
+	{"talk", talkCommand},
 	{"dict", dictCommand},
 	{"immich", immichLinkCommand},
 	{"backup", backupCommand},

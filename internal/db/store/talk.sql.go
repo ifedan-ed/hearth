@@ -575,6 +575,26 @@ func (q *Queries) TalkHasRoomKey(ctx context.Context, arg TalkHasRoomKeyParams) 
 	return column_1, err
 }
 
+const talkHide = `-- name: TalkHide :execrows
+UPDATE talk_members m SET hidden_upto = r.msgs FROM talk_rooms r
+WHERE m.room_id = $1 AND m.user_id = $2 AND r.id = m.room_id AND r.kind IN ('direct', 'self')
+`
+
+type TalkHideParams struct {
+	RoomID int64
+	UserID int64
+}
+
+// A direct chat or Note to self out of the person's list until its next
+// written message (rooms.go Hide): the count of written messages now.
+func (q *Queries) TalkHide(ctx context.Context, arg TalkHideParams) (int64, error) {
+	result, err := q.db.Exec(ctx, talkHide, arg.RoomID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const talkInTeam = `-- name: TalkInTeam :one
 SELECT EXISTS (SELECT 1 FROM team_members WHERE team_id = $1 AND user_id = $2)::boolean
 `
@@ -1714,7 +1734,7 @@ LEFT JOIN LATERAL (
     SELECT u.id, u.username, u.display_name, o.read_seq FROM talk_members o JOIN users u ON u.id = o.user_id
     WHERE r.kind = 'direct' AND o.room_id = r.id AND o.user_id <> m.user_id LIMIT 1
 ) p ON true
-WHERE m.user_id = $1 AND r.kind <> 'meeting'
+WHERE m.user_id = $1 AND r.kind <> 'meeting' AND (m.hidden_upto IS NULL OR r.msgs > m.hidden_upto)
 ORDER BY m.favourite DESC, r.last_at DESC, r.id DESC
 `
 
@@ -1760,6 +1780,8 @@ type TalkRoomListRow struct {
 // other person of a direct room and whether the person still lacks its
 // keys: one statement for the whole list.
 // A meeting is reached by its link only, never listed (meetings.go).
+// A chat the person hid is left out until a written message came after
+// (rooms.go Hide).
 func (q *Queries) TalkRoomList(ctx context.Context, userID int64) ([]TalkRoomListRow, error) {
 	rows, err := q.db.Query(ctx, talkRoomList, userID)
 	if err != nil {
@@ -2191,4 +2213,29 @@ func (q *Queries) TalkSigners(ctx context.Context, arg TalkSignersParams) ([]Tal
 		return nil, err
 	}
 	return items, nil
+}
+
+const talkUnhide = `-- name: TalkUnhide :exec
+UPDATE talk_members SET hidden_upto = NULL WHERE room_id = $1 AND user_id = $2 AND hidden_upto IS NOT NULL
+`
+
+type TalkUnhideParams struct {
+	RoomID int64
+	UserID int64
+}
+
+// The person's hidden chat back in their list (they started it again).
+func (q *Queries) TalkUnhide(ctx context.Context, arg TalkUnhideParams) error {
+	_, err := q.db.Exec(ctx, talkUnhide, arg.RoomID, arg.UserID)
+	return err
+}
+
+const talkUnhideAll = `-- name: TalkUnhideAll :exec
+UPDATE talk_members SET hidden_upto = NULL WHERE room_id = $1 AND hidden_upto IS NOT NULL
+`
+
+// The room back in every member's list (a call started in it).
+func (q *Queries) TalkUnhideAll(ctx context.Context, roomID int64) error {
+	_, err := q.db.Exec(ctx, talkUnhideAll, roomID)
+	return err
 }

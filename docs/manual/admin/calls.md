@@ -52,6 +52,45 @@ GIPHY's developer site.
 > key is given to signed-in browsers and the page allows GIPHY's
 > addresses.
 
+## Making chats for people and changing owners
+
+Administration > Talk > Chats lists group chats with their owner, the
+number of members and their kind. Type in Find chats to find one by
+name.
+
+To make a group chat that someone else owns (for example a chat that a
+service posts its alerts into):
+
+1. Select New chat.
+2. Enter the chat's Name.
+3. Find and choose its Owner, then its Members.
+4. Choose the Kind: Standard (the default; bots can post in it) or
+   Encrypted.
+5. Select Make.
+
+The chat is in the owner's and the members' lists at once, as if the
+owner had made it. You are not a member, and you cannot read it.
+
+To give a chat to another of its members, select Change owner on the
+chat, choose the member and select Save. The old owner stays in the
+chat as a member. This also gives an owner to a chat whose owner left
+(No owner in the list). Guests cannot own a chat, and direct chats have
+no owner to change.
+
+From the command line:
+
+```sh
+docker compose exec hearth /hearth talk rooms --name alerts
+docker compose exec hearth /hearth talk room create --owner alex --name "Server alerts" --member sam --member priya
+docker compose exec hearth /hearth talk room owner --room 42 --to sam
+```
+
+`hearth talk rooms` prints each chat's id, kind, members, owner and
+name. `room create` makes a Standard chat unless `--encrypted` is
+given. Both changes, from Administration or the command line, are
+written to the audit log (`talk.room_made_for` and
+`talk.owner_changed`).
+
 ## Managing bots
 
 Bots post into Standard group chats only; Encrypted chats refuse them.
