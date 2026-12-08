@@ -16,6 +16,7 @@
  */
 import type { ComposeAttachment } from './compose'
 import * as nc from './api'
+import { pictureBlob } from './html'
 import { client, connOf, sharedOf, state } from './state'
 import { upload } from './outgoing'
 import { urls as filesUrls } from '../../files/fapi'
@@ -223,17 +224,6 @@ export function addPicture(list: ComposeAttachment[], source: { file: File } | {
 const BORROWED = /<img [^>]*src="((?:\/api\/v1\/mail\/signature-pictures\/[0-9a-f-]{36})|(?:data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+))"/g
 
 /**
- * A picture held as data (BORROWED's base64 form), as a blob. Read here:
- * the page's policy refuses a fetch of a data: address, which left a
- * message quoting such a picture unsaved and unsendable.
- */
-function dataBlob(src: string): Blob {
-  const comma = src.indexOf(',')
-  const bytes = Uint8Array.from(atob(src.slice(comma + 1)), (c) => c.charCodeAt(0))
-  return new Blob([bytes], { type: src.slice(5, src.indexOf(';')) })
-}
-
-/**
  * Before a save or a send: each picture the text shows from elsewhere (a
  * signature's picture in Hearth, a pasted picture held as data) becomes
  * an inline part of the message too, so the mail program shows it with
@@ -244,7 +234,7 @@ export async function bringPictures(list: ComposeAttachment[], html: string, acc
   const wanted = new Set<string>()
   for (const m of html.matchAll(BORROWED)) if (!have.has(m[1])) wanted.add(m[1])
   await Promise.all([...wanted].map(async (src) => {
-    const blob = src.startsWith('data:') ? dataBlob(src) : await (await fetch(src, { credentials: 'same-origin' })).blob()
+    const blob = await pictureBlob(src)
     const type = blob.type || 'image/png'
     const file = new File([blob], `picture.${type.split('/')[1] ?? 'png'}`, { type })
     list.push({ key: nextKey(), name: file.name, type, size: file.size, file, mode: 'attach', state: 'uploading', cid: newCid(), src })

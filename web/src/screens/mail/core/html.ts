@@ -339,3 +339,16 @@ export function fillFrame(doc: Document, body: PreparedBody, theme: FrameTheme) 
   doc.body.replaceChildren(toFragment(body.html))
   releaseStyles(doc.body)
 }
+
+/**
+ * A picture the composer's text shows from elsewhere, as a blob
+ * (attachments.ts bringPictures): one of Hearth's by its address, one
+ * held as a base64 data: address read in place. The page's policy
+ * refuses a fetch of a data: address, which left a message quoting such
+ * a picture unsaved and unsendable.
+ */
+export async function pictureBlob(src: string): Promise<Blob> {
+  if (!src.startsWith('data:')) return (await fetch(src, { credentials: 'same-origin' })).blob()
+  const bytes = Uint8Array.from(atob(src.slice(src.indexOf(',') + 1)), (c) => c.charCodeAt(0))
+  return new Blob([bytes], { type: src.slice(5, src.indexOf(';')) })
+}

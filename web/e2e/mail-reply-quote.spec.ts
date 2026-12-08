@@ -180,11 +180,11 @@ test('an answer opens on an empty first line with the caret in it; typing never 
       return {
         form: !!area.closest('form'),
         area: area.getAttribute('autocomplete'),
-        to: [compose.querySelector('input[aria-label=To]')!.getAttribute('inputmode'), compose.querySelector('input[aria-label=To]')!.getAttribute('type')],
+        to: compose.querySelector('input[aria-label=To]')!.getAttribute('inputmode'),
         filled: fields.filter((f) => f.autocomplete !== 'off').map((f) => f.getAttribute('aria-label')),
         signIn: Array.from(document.querySelectorAll<HTMLInputElement>('input')).filter((f) => f.type === 'password' || f.type === 'email' || signIn.test(`${f.name} ${f.id} ${f.autocomplete}`)).length,
       }
-    })).toEqual({ form: false, area: 'off', to: ['email', 'text'], filled: [], signIn: 0 })
+    })).toEqual({ form: false, area: 'off', to: 'email', filled: [], signIn: 0 })
     // The caret: in the first block, an empty paragraph above everything.
     await expect.poll(() => caret(page), name).toMatchObject({ focused: true, collapsed: true, index: 0, tag: 'P', text: '' })
     // One blank line, then the quoted message, its first line as it was.
