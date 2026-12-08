@@ -71,11 +71,6 @@ type Deps struct {
 	// engines); nil: this server has no text recognition, and they wait
 	// with that reason.
 	OCR Recogniser
-	// SearchesAtOnce is the most searches this instance runs at once
-	// (SEARCH_AT_ONCE); the rest wait for a place (search.go,
-	// searchPlace). 0 sets no limit: only tests that build the index by
-	// hand leave it out; the server always sets it.
-	SearchesAtOnce int
 }
 
 // Service is the content index.
@@ -105,9 +100,6 @@ type Service struct {
 
 	// terms caches word counts for the word finder (terms.go).
 	terms termStats
-	// places holds one token per search running now (SearchesAtOnce
-	// long); nil: no limit.
-	places chan struct{}
 }
 
 // New is the index. Sources are added with AddSource, then Register.
@@ -115,11 +107,7 @@ func New(d Deps) *Service {
 	if d.Collection == "" {
 		d.Collection = "hearth_content"
 	}
-	s := &Service{Deps: d, q: store.New(d.Pool), byKind: map[string]Source{}}
-	if d.SearchesAtOnce > 0 {
-		s.places = make(chan struct{}, d.SearchesAtOnce)
-	}
-	return s
+	return &Service{Deps: d, q: store.New(d.Pool), byKind: map[string]Source{}}
 }
 
 // AddSource adds a kind of document. Call before Register.

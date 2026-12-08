@@ -257,11 +257,19 @@ type Deps struct {
 	Pool   *pgxpool.Pool
 	Log    *slog.Logger
 	Events Publisher
+	// Now is the clock (nil: time.Now). What a task does on a date (a
+	// completed repeating task moves to its next occurrence after now)
+	// reads it, so a test sets a fixed moment and never depends on the
+	// day it runs.
+	Now func() time.Time
 }
 
 // New makes the Service.
 func New(d Deps) *Service {
-	return &Service{pool: d.Pool, q: store.New(d.Pool), log: d.Log, events: d.Events, now: time.Now}
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	return &Service{pool: d.Pool, q: store.New(d.Pool), log: d.Log, events: d.Events, now: d.Now}
 }
 
 // AddHook adds a hook run after every change.

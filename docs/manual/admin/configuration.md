@@ -988,17 +988,6 @@ Required with `QDRANT_URL`.
 
 A file holding Qdrant's API key.
 
-### SEARCH_AT_ONCE
-
-Default: `8`. Allowed: 1 to 256.
-
-The most searches one container runs at once: the header's search,
-Files' and the Copilot's. A search beyond it waits up to five seconds
-for one to finish, then says search is busy. It keeps a crowd of
-searches from taking every database connection from the rest of the
-server. Raise it with `DATABASE_MAX_CONNS`; each search can use three
-connections at a time.
-
 ## Reader and references
 
 Translation in the Reader's Look up, and PubMed and Crossref for References.

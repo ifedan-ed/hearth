@@ -645,7 +645,7 @@ func (s *Service) CreateTask(ctx context.Context, u User, list Collection, e Tas
 	if e.Summary == nil || strings.TrimSpace(*e.Summary) == "" {
 		return Task{}, fault.Invalid("summary", "Give the task a title")
 	}
-	now := timeNow()
+	now := s.now()
 	uid := NewUID()
 	cal := ical.NewCalendar()
 	cal.Props.SetText(ical.PropVersion, "2.0")
@@ -719,7 +719,7 @@ func (s *Service) UpdateTask(ctx context.Context, u User, list Collection, uri, 
 			return Task{}, err
 		}
 	}
-	t, err := s.editTask(ctx, u, list, uri, etag, func(c *ical.Component, z *zones) error { return applyTask(c, e, timeNow(), z) })
+	t, err := s.editTask(ctx, u, list, uri, etag, func(c *ical.Component, z *zones) error { return applyTask(c, e, s.now(), z) })
 	if err != nil {
 		return t, err
 	}
@@ -757,7 +757,7 @@ func (s *Service) checkParent(ctx context.Context, u User, list Collection, uri,
 func (s *Service) CompleteTask(ctx context.Context, u User, list Collection, uri, etag string, done, children bool) ([]Task, error) {
 	var changed []Task
 	t, err := s.editTask(ctx, u, list, uri, etag, func(c *ical.Component, z *zones) error {
-		now := timeNow()
+		now := s.now()
 		if done && c.Props.Get(ical.PropRecurrenceRule) != nil {
 			more, err := advance(c, z, now)
 			if err != nil {
@@ -803,8 +803,8 @@ func (s *Service) CompleteTask(ctx context.Context, u User, list Collection, uri
 				continue
 			}
 			ct, err := s.editTask(ctx, u, list, k.URI, k.ETag, func(c *ical.Component, _ *zones) error {
-				setStatus(c, TaskCompleted, timeNow())
-				stamp(c, timeNow())
+				setStatus(c, TaskCompleted, s.now())
+				stamp(c, s.now())
 				return nil
 			})
 			if err != nil {
@@ -839,7 +839,7 @@ func (s *Service) DeleteTask(ctx context.Context, u User, list Collection, uri, 
 		}
 		up := t.Parent
 		if _, err := s.editTask(ctx, u, list, k.URI, k.ETag, func(c *ical.Component, z *zones) error {
-			return applyTask(c, TaskEdit{Parent: &up}, timeNow(), z)
+			return applyTask(c, TaskEdit{Parent: &up}, s.now(), z)
 		}); err != nil {
 			return err
 		}

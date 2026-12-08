@@ -34,11 +34,15 @@ type noSessions struct{}
 func (noSessions) EndSessions(context.Context, int64, string) error { return nil }
 func (noSessions) EndSyncDevices(context.Context, int64) error      { return nil }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvAt(t, nil) }
+
+// newEnvAt is newEnv with the service's clock set (nil: the real one),
+// for tests whose answer depends on the date.
+func newEnvAt(t *testing.T, now func() time.Time) *env {
 	pool := testenv.Postgres(t)
 	fast := password.Params{MemoryKiB: 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
 	hasher := password.NewHasher(fast, 2, "")
-	return &env{t: t, ctx: context.Background(), p: pim.New(pim.Deps{Pool: pool, Log: slog.Default()}),
+	return &env{t: t, ctx: context.Background(), p: pim.New(pim.Deps{Pool: pool, Log: slog.Default(), Now: now}),
 		us: users.New(pool, hasher, noSessions{}, notifications.New(pool, nil, nil)), q: store.New(pool), pool: pool}
 }
 

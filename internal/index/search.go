@@ -162,41 +162,6 @@ const checkRounds = 3
 // ErrEmptyQuery: nothing to search for.
 var ErrEmptyQuery = fault.New(400, "empty_query", "Type something to search for")
 
-// ErrSearchBusy: every place for a search stayed taken for searchWait.
-var ErrSearchBusy = fault.New(503, "search_busy", "Search is busy; try again in a moment")
-
-// searchWait is how long a search waits for a place (SEARCH_AT_ONCE):
-// long enough for the searches ahead of it to finish, short enough that
-// a crowd is told so instead of piling up.
-const searchWait = 5 * time.Second
-
-// takePlace waits for one of the instance's places for a search. The
-// places keep searches, which hold up to three database connections each
-// while their finders run, from taking the whole pool from every other
-// request when many people search at once (docs/performance.md, "Many
-// people at once"). The returned func gives the place back.
-func (s *Service) takePlace(ctx context.Context) (func(), error) {
-	if s.places == nil {
-		return func() {}, nil
-	}
-	leave := func() { <-s.places }
-	select {
-	case s.places <- struct{}{}:
-		return leave, nil
-	default:
-	}
-	t := time.NewTimer(searchWait)
-	defer t.Stop()
-	select {
-	case s.places <- struct{}{}:
-		return leave, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-t.C:
-		return nil, ErrSearchBusy
-	}
-}
-
 // Search runs a query as the person.
 func (s *Service) Search(ctx context.Context, v Viewer, q Query) (Result, error) {
 	res := Result{Hits: []Hit{}, Meaning: "off", Contents: ContentsOn}
@@ -215,11 +180,6 @@ func (s *Service) Search(ctx context.Context, v Viewer, q Query) (Result, error)
 		res.Contents = ContentsOff
 		return res, nil
 	}
-	leave, err := s.takePlace(ctx)
-	if err != nil {
-		return res, err
-	}
-	defer leave()
 	if s.behind(ctx) {
 		res.Contents = ContentsIndexing
 	}

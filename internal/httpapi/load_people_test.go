@@ -70,7 +70,6 @@ var (
 	loadConns    = flag.Int("load.dbconns", 40, "Hearth's database pool (live's DATABASE_MAX_CONNS)")
 	loadExtra    = flag.String("load.extra", "nosearch,flatout", "extra phases at the largest level: nosearch (the same mix without search), flatout (100 people, no pauses)")
 	loadNoMail   = flag.Bool("load.nomail", false, "leave mail out")
-	loadSearchAt = flag.Int("load.searchatonce", 8, "SEARCH_AT_ONCE (the server's default is 8)")
 	loadMailMsgs = flag.Int("load.mailmsgs", 50, "messages in each of the three test mailboxes (every person's account is indexed on its own)")
 )
 
@@ -242,7 +241,6 @@ func TestManyPeople(t *testing.T) {
 		c.Mailboxes = config.Mailboxes{AllowPrivate: true, LinkThreshold: 10 << 20, OAuthClients: map[string]string{}}
 		c.Signin.PerNetwork = 1 << 30
 		c.Signin.HashesAtOnce = runtime.GOMAXPROCS(0)
-		c.Search = config.Search{AtOnce: *loadSearchAt}
 	})
 	rctx, cancel := context.WithCancel(ctx)
 	t.Cleanup(cancel)

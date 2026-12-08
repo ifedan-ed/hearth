@@ -74,7 +74,7 @@ func (s *Service) SetSections(ctx context.Context, u User, list Collection, name
 		}
 		if _, err := s.editTask(ctx, u, list, t.URI, t.ETag, func(c *ical.Component, _ *zones) error {
 			setSection(c, to)
-			stamp(c, timeNow())
+			stamp(c, s.now())
 			return nil
 		}); err != nil {
 			return Collection{}, err

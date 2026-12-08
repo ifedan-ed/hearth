@@ -135,9 +135,13 @@ func task(t *testing.T, ts []pim.Task, summary string) pim.Task {
 func str(s string) *string { return &s }
 
 // Tasks: subtasks, completing with children, repeating tasks moving on,
-// and loops refused.
+// and loops refused. The clock is fixed the day before the repeating
+// task is first due: completing one moves it to its next date after
+// now, so with the real clock the dates below held only until they
+// passed (it failed from 2026-12-08).
 func TestTasks(t *testing.T) {
-	e := newEnv(t)
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	e := newEnvAt(t, func() time.Time { return now })
 	a := e.user("ada")
 	l := e.cal(a, pim.DefaultCalendar)
 	p, err := e.p.CreateTask(e.ctx, a, l, pim.TaskEdit{Summary: str("Move house"), Due: str("2026-12-01")})
@@ -181,6 +185,17 @@ func TestTasks(t *testing.T) {
 		t.Fatalf("the last one: %+v", ch[0])
 	}
 
+	// Completed late, it skips the dates already past: three weeks on,
+	// the next date after now, not the week after the one it had.
+	late, err := e.p.CreateTask(e.ctx, a, l, pim.TaskEdit{Summary: str("Bins out"), Due: str("2026-12-01T09:00:00Z"), RRule: str("FREQ=WEEKLY")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	if ch, err := e.p.CompleteTask(e.ctx, a, l, late.URI, "", true, false); err != nil || ch[0].Due != "2026-12-22T09:00:00Z" || ch[0].Status != pim.TaskNeedsAction {
+		t.Fatalf("completed late: %+v %v", ch, err)
+	}
+
 	// Deleting a parent lifts its subtasks; moving takes subtasks along.
 	other, _ := e.p.CreateCollection(e.ctx, a, pim.NewCollection{Kind: pim.KindCalendar, Name: "Chores", Components: []string{pim.CompTodo}})
 	if _, err := e.p.MoveTask(e.ctx, a, l, p.URI, other); err != nil {
@@ -198,7 +213,6 @@ func TestTasks(t *testing.T) {
 	if len(ts) != 2 || ts[0].Parent != "" || ts[1].Parent != "" {
 		t.Fatalf("%+v", ts)
 	}
-	_ = time.Now
 }
 
 func ptr(i int) *int { return &i }
