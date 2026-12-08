@@ -14,7 +14,12 @@
 //
 // Everything it finds is a suggestion. Nothing is written into the file by
 // detection; the screens let the person accept, move, resize or remove
-// each one.
+// each one. Suggestions are offered only where someone asks for them:
+// Prepare form's Find fields, and the fields a signing request (or the
+// Copilot's) places for the sender to confirm. What a document asks of
+// its reader (Counts: Fill & Sign's bar, Files' badges, "Needs my
+// signature") is its own fields and signature fields alone, as Acrobat
+// reads it (Maintainer, 2026-12-08): a printed line is never a required step.
 //
 // Why the page picture and not the content stream's paths: the engine has
 // no tool that lists a page's vector paths, and the picture serves three
@@ -45,8 +50,11 @@ import (
 // that is one picture over nearly all of it counts as an unread scan,
 // and only when such pages are not a few among a document of text
 // (unreadPages), so a chart, a figure or a logo on a page of its own no
-// longer offers Recognise text.
-const Version = 3
+// longer offers Recognise text. 4 (2026-12-08): the counts are the
+// document's own fields alone (no suggestions, no text field taken for a
+// signature by its label), so badges and "Needs my signature" read
+// again.
+const Version = 4
 
 // RenderDPI is the resolution the engine draws pages at for the rules and
 // boxes: 100 dpi makes a 0.5 pt rule about one pixel, still dark enough
@@ -119,10 +127,6 @@ type DetectedField struct {
 	Required bool   `json:"required"`
 	Filled   bool   `json:"filled"`
 	ReadOnly bool   `json:"readOnly,omitempty"`
-	// Sign: a text field its label calls a signature ("Signature" under
-	// or beside it), as many forms make the signature line: offered as a
-	// place to sign, with the person's signature picture, not as text.
-	Sign bool `json:"sign,omitempty"`
 }
 
 // DetectedSignature is a signature field, empty or signed.
@@ -195,27 +199,25 @@ type Result struct {
 	// recognition (a layer Recognise text laid over them).
 	Recognised []int `json:"recognised,omitempty"`
 	// Unread lists the scanned pages with no text: their places can be
-	// found only once Recognise text has run (Fill & Sign offers it).
+	// suggested only once Recognise text has run.
 	Unread []int `json:"unread,omitempty"`
 }
 
 // DetectedCounts is what the bar and the Files badge say.
 type DetectedCounts struct {
-	// Fill: fields not filled in plus places to fill (dates, names, text).
+	// Fill: the document's fields not filled in.
 	Fill int `json:"fill"`
-	// Sign: empty signature fields plus places to sign or initial.
+	// Sign: the document's empty signature fields.
 	Sign int `json:"sign"`
 }
 
-// Counts sums what is left to do.
+// Counts sums what is left to do: the document's own fields and
+// signature fields, never the suggestions (a printed line is not a field
+// the document asks for).
 func (r Result) Counts() DetectedCounts {
 	var c DetectedCounts
 	for _, f := range r.Fields {
 		if f.ReadOnly || f.Filled || f.Type == "signature" || f.Type == "button" {
-			continue
-		}
-		if f.Sign {
-			c.Sign++
 			continue
 		}
 		// A group of radio buttons is one answer, but the engine lists
@@ -226,14 +228,6 @@ func (r Result) Counts() DetectedCounts {
 	for _, s := range r.Signatures {
 		if !s.Signed {
 			c.Sign++
-		}
-	}
-	for _, s := range r.Suggestions {
-		switch s.Kind {
-		case KindSignature, KindInitials:
-			c.Sign++
-		default:
-			c.Fill++
 		}
 	}
 	return c
@@ -267,13 +261,11 @@ func Analyse(in Input) Result {
 	}
 	res.Partial = len(in.Analysed) < in.Pages
 	res.Unread = unreadPages(in.Analysed)
-	// Widgets already in the file: a suggestion over one is the field
-	// itself, found exactly, and is dropped; a label beside one names
-	// that field.
+	// Widgets already in the file: a place over one is never suggested
+	// (the field is already there); a label beside one names that field.
 	taken := map[int][]Rect{}
-	fields := map[int][]*DetectedField{}
-	for i := range res.Fields {
-		f := &res.Fields[i]
+	fields := map[int][]DetectedField{}
+	for _, f := range res.Fields {
 		taken[f.Page] = append(taken[f.Page], f.Box)
 		fields[f.Page] = append(fields[f.Page], f)
 	}
@@ -296,10 +288,10 @@ func Analyse(in Input) Result {
 // vector drawings or a smaller picture is a chart or a figure, never a
 // scan. And a document with text on most of the pages read is a
 // document of text: its few page-sized pictures (a full-page photo, a
-// scanned chart) are pictures in it, and Fill & Sign does not offer
-// Recognise text for them (the owner met the offer on a lab report full
-// of text and charts, 2026-12-07). A scan with one typed page, or
-// a recognised scan with pages left over, keeps its offer.
+// scanned chart) are pictures in it, not pages to recognise (the owner
+// met such an offer on a lab report full of text and charts,
+// 2026-12-07). A scan with one typed page, or a recognised scan with
+// pages left over, keeps its unread pages.
 func unreadPages(pages []Page) []int {
 	var unread []int
 	text := 0

@@ -158,16 +158,25 @@ Comments and filling in a form do not break signatures that allow them.
 
 ## Filling in forms
 
-A PDF that asks for something says so in a bar above the pages, for
-example "This document has 3 fields to fill and 1 place to sign".
+A PDF with fields to fill in or sign says so in a bar above the pages,
+for example "This document has 3 fields to fill and 1 place to sign".
+Hearth counts the fields the document itself has, its signature fields
+included, as Adobe Acrobat does. A line printed on a page is not a
+field: a document without fields has no bar.
 
 1. Click Fill & Sign.
 2. Hearth goes through the fields, required ones first, then in reading
    order. Fill each one, then click Next. Previous goes back.
-3. At a place to sign, choose a saved signature or initials, or draw one
-   there. Dates start as today, names as yours.
+3. At a signature field, click Sign and choose a saved signature, or
+   draw one.
 4. Click Done. Hearth saves the values and places what you signed.
    Leave Fill & Sign (the cross) closes the guide.
+
+To sign or write where the document has no field, click Add and choose
+Signature, Initials or Text. It is placed in the middle of the page in
+view: drag it where it belongs and drag its corner to size it. Skip this
+place removes it again. Add a tick, Add a cross and Add a dot put a mark
+the same way, for a box the form prints without a field.
 
 A field that has rules keeps to them while you fill it: a number field
 takes only a number, a field with a word limit stops at it, and a field
@@ -176,17 +185,8 @@ the toolbar, for example "Age: Enter a number from 18 to 99." Save does
 not save a form with such a value, and asks before saving one with
 required fields left empty.
 
-Every place Hearth suggests can be moved, resized or skipped with Skip
-this place. Hearth finds places to sign in form fields and signature
-fields, and in flat and scanned documents from labels such as
-"Signature", "Date", "Print name" and "Initials" and the lines beside
-them.
-
-A scanned document has no text to find those labels in until its text
-is recognised. The bar then says "Places to sign can be found once text
-is recognised". Click Recognise text in the bar: it runs in the
-background, the button shows Recognising… meanwhile, and the places
-appear when it is done (see [Recognising text](#recognising-text-ocr)).
+To turn a printed form's lines into fields, use Find fields in
+[Making a form](#making-a-form).
 
 ## Making a form
 
@@ -207,7 +207,8 @@ Prepare form turns a PDF into a fillable form.
 Fields are named from the label printed beside them.
 
 - Find fields proposes fields for the blanks of a printed form (lines,
-  boxes, check boxes, signature lines); keep the ones you want.
+  boxes, check boxes, signature lines); keep the ones you want. It never
+  proposes a field where the document already has one.
 - Preview lets you try the form.
 - Flatten form turns the filled fields into ordinary page content.
 - Send for signature takes the form to Request signatures.
@@ -284,7 +285,7 @@ Cloud Vision and Mistral OCR read other languages too.
 > Note: Your administrator chooses what reads the text. With some
 > readers (Mistral OCR) the words have no exact places: each page's text
 > is added as one block, so you can search the PDF but not select its
-> text word by word, and Fill & Sign finds no places to sign on scans.
+> text word by word, and Find fields finds no fields on scans.
 
 > Note: If Recognise text is not in More tools, your administrator has
 > not set it up.
@@ -500,7 +501,7 @@ text fields would count as a change to what was signed. A request has at
 most 20 signers. The audit trail records who added the signer and when.
 
 Requests waiting for you are under Signing > To sign, and in Files under
-Needs my signature. PDFs in Files that need your signature or have fields
+Needs my signature. PDFs in Files with an empty signature field or fields
 to fill carry a small mark.
 
 ### Checking signatures

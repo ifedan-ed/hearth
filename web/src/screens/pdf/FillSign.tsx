@@ -1,36 +1,35 @@
 // Fill & Sign: the bar that says what a PDF asks for ("This document has
 // 3 fields to fill and 1 place to sign") and the guide that leads through
-// it. Loaded only when the analysis found something to do (or a scan
-// whose text is not recognised yet), so an ordinary
-// PDF never fetches this code.
+// it. Loaded only when the document has fields or signature fields of its
+// own to fill, so an ordinary PDF never fetches this code.
 //
-// Fields are filled in pdf.js's own form widgets (each focused in turn,
-// so a phone's keyboard opens on it); places on the page (a signature,
-// initials, a date, a name, text) are chosen here and shown over the page
-// until Done, which saves the form values (pdf.js) and then places
-// everything else in one change on the server (internal/pdfops add_image
-// and add_text, an incremental update: the page keeps its structure).
-// Every place is a suggestion: it can be moved, resized or skipped.
-// Marks (a tick, a cross, a dot: marks.ts) go anywhere on a page the
-// same way, for a box the form prints without a field.
+// As Acrobat's (Maintainer, 2026-12-08): the steps are the document's own
+// fields and empty signature fields, nothing guessed from its printed
+// lines. Fields are filled in pdf.js's own form widgets (each focused in
+// turn, so a phone's keyboard opens on it); a signature field gets the
+// person's signature, chosen here. Add puts a signature, initials or
+// text anywhere by hand; marks (a tick, a cross, a dot: marks.ts) go
+// anywhere the same way, for a box the form prints without a field. What
+// is placed shows over the page until Done, which saves the form values
+// (pdf.js) and then places everything else in one change on the server
+// (internal/pdfops add_image and add_text, an incremental update: the
+// page keeps its structure). Every place can be moved, resized or
+// removed.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { Icon } from '../../ui/icons'
+import { RowMenu } from '../../ui/rowmenu'
 import { Button, Dialog, ErrorText, IconButton, Loading } from '../../ui/ui'
 import { useData } from '../../lib/data'
 import { Maker } from '../signing/Maker'
 import { base64Of, markURL, sapi } from '../signing/sapi'
 import type { PDFOp } from './api'
-import { steps as order, summary, today, type Needs, type Step } from './needs'
-import { closeOcr, ocrClosed } from './ocrClosed'
+import { handStep, steps as order, summary, today, type Needs, type Step } from './needs'
 import type { Shape } from './Overlay'
 import { clearOf, markAt, markKinds, markPicture, type Mark, type MarkKind } from './marks'
 import { scaleOf, visibleCentre, type Box, type Surface } from './viewer'
 
 type Props = {
-  // fileId: the PDF's file, under which the Recognise text bar's × is
-  // remembered (ocrClosed.ts).
-  fileId: number
   needs: Needs
   surface: Surface
   canEdit: boolean
@@ -40,18 +39,12 @@ type Props = {
   edit: (ops: PDFOp[]) => Promise<boolean>
   setShapes: (s: Shape[]) => void
   onDone: () => void
-  // ocr queues Recognise text (null: the person cannot have it run): a
-  // scan without text has no places until it has run (needs.unread).
-  ocr: { recognising: boolean; run: () => Promise<void> } | null
 }
-
-// me is the person signed in (the bar's × is remembered per person).
-const me = () => currentBoot()?.user?.id ?? 0
 
 // Placed is what a place will get on Done: the change and its preview.
 type Placed = { op: PDFOp; preview: { text?: string; image?: string } }
 
-export default function FillSign({ fileId, needs, surface, canEdit, dirty, save, edit, setShapes, onDone, ocr }: Props) {
+export default function FillSign({ needs, surface, canEdit, dirty, save, edit, setShapes, onDone }: Props) {
   const [active, setActive] = useState(false)
   const [closed, setClosed] = useState(false)
   const [skipped, setSkipped] = useState<Set<string>>(new Set())
@@ -66,7 +59,11 @@ export default function FillSign({ fileId, needs, surface, canEdit, dirty, save,
   const [picked, setPicked] = useState<string | null>(null)
   const pictures = useRef<Partial<Record<MarkKind, string>>>({})
   const pictureOf = (k: MarkKind) => (pictures.current[k] ??= markPicture(k))
-  const all = useMemo(() => order(needs).filter((s) => !skipped.has(s.key)), [needs, skipped])
+  // added: the places put on the pages by hand (Add), after the
+  // document's own steps.
+  const [added, setAdded] = useState<Step[]>([])
+  const [adding, setAdding] = useState<{ x: number; y: number } | null>(null)
+  const all = useMemo(() => [...order(needs), ...added].filter((s) => !skipped.has(s.key)), [needs, added, skipped])
   const cur = all[Math.min(at, all.length - 1)]
   const boxOf = (s: Step): Box => boxes[s.key] ?? (s.box as Box)
   const text = summary(needs.counts)
@@ -150,6 +147,7 @@ export default function FillSign({ fileId, needs, surface, canEdit, dirty, save,
       if (ops.length && !(await edit(ops))) return
       setActive(false)
       setPlaced({})
+      setAdded([])
       setMarks([])
       setPicked(null)
       onDone()
@@ -160,24 +158,27 @@ export default function FillSign({ fileId, needs, surface, canEdit, dirty, save,
     }
   }
 
-  if (closed) return null
-  if (!text) {
-    // A scan not recognised yet: nothing found, and why, with the way
-    // to find it (AGENTS.md, "Screen text": a label and the control).
-    // Closed once for this document, it stays closed (Tools still has
-    // Recognise text).
-    if (!needs.unread?.length || !ocr || ocrClosed(me(), fileId)) return null
-    return (
-      <div className="pdf-needs" role="status">
-        <Icon name="ocr" size={20} />
-        <span>Places to sign can be found once text is recognised</span>
-        <Button kind="primary" busy={ocr.recognising} disabled={ocr.recognising} onClick={() => void ocr.run()}>
-          {ocr.recognising ? 'Recognising…' : 'Recognise text'}
-        </Button>
-        <IconButton icon="x" label="Close" onClick={() => { closeOcr(me(), fileId); setClosed(true) }} />
-      </div>
-    )
+  // add puts a place on the page in view, in its middle, and goes to it:
+  // the dialog asks what goes in it.
+  const add = (place: 'signature' | 'initials' | 'text') => {
+    const c = visibleCentre(surface.viewer)
+    const div = c && (surface.viewer.getPageView(c.page - 1)?.div as HTMLElement | undefined)
+    if (!c || !div) return
+    const k = scaleOf(surface.viewer, c.page)
+    // Below the places already put on this page by hand, never over them.
+    const spot = { ...c }
+    const mine = added.filter((o) => o.page === c.page && !skipped.has(o.key)).map(boxOf)
+    const b = handStep('', place, spot, { width: Infinity, height: Infinity }).box
+    if (mine.some((o) => b[0] < o[2] && o[0] < b[2] && b[1] < o[3] && o[1] < b[3])) {
+      spot.y = Math.max(...mine.map((o) => o[3])) + 8 + (b[3] - b[1]) / 2
+    }
+    const s = handStep(`h:${Date.now()}`, place, spot, { width: div.clientWidth / k, height: div.clientHeight / k })
+    setAdded([...added, s])
+    setAt(all.length)
+    setChoosing(s)
   }
+
+  if (closed || !text) return null
   if (!active) {
     return (
       <div className="pdf-needs" role="status">
@@ -212,10 +213,19 @@ export default function FillSign({ fileId, needs, surface, canEdit, dirty, save,
           {markKinds.map((k) => <IconButton key={k.kind} icon={k.icon} label={k.label} onClick={() => addMark(k.kind)} />)}
           {picked && <IconButton icon="trash" label="Remove mark" onClick={() => removeMark(picked)} />}
         </span>
+        <Button icon="plus" aria-label="Add" aria-haspopup="menu" aria-expanded={!!adding} onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect()
+          setAdding({ x: r.left, y: r.bottom + 4 })
+        }}>Add</Button>
         <Button kind="primary" busy={busy} onClick={() => void finish()}>Done</Button>
-        <IconButton icon="x" label="Leave Fill & Sign" onClick={() => setActive(false)} />
+        <IconButton icon="x" label="Leave Fill & Sign" className="icon-btn pdf-guide-leave" onClick={() => setActive(false)} />
       </div>
       <ErrorText error={error} />
+      {adding && <RowMenu at={adding} close={() => setAdding(null)} actions={[
+        { label: 'Signature', icon: 'signature', run: () => add('signature') },
+        { label: 'Initials', icon: 'ink', run: () => add('initials') },
+        { label: 'Text', icon: 'text', run: () => add('text') },
+      ]} />}
       {choosing && choosing.kind === 'place' && (
         <PlaceDialog step={choosing} box={boxOf(choosing)} onClose={() => setChoosing(null)} onPlace={(p) => {
           setPlaced({ ...placed, [choosing.key]: p })

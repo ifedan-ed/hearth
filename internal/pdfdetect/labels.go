@@ -86,8 +86,10 @@ func signingDate(before, after string) bool {
 
 var (
 	// dateLead: what may come before "date" in a signing date's label
-	// (numbering, "signature and", "today's").
-	dateLead = regexp.MustCompile(`^(\(?[0-9a-z]{1,3}[.)]|signature|signed|and|&|/|today'?s|today’s|ort,?|et|y|e|und|-|–)$`)
+	// (numbering, "signature and", "today's"), and the dot left of a
+	// leader of an odd number of dots ("Signature: ..... Date:", whose
+	// leader normalise takes in pairs).
+	dateLead = regexp.MustCompile(`^(\(?[0-9a-z]{1,3}[.)]|signature|signed|and|&|/|today'?s|today’s|ort,?|et|y|e|und|-|–|[.:]+)$`)
 	// dateTail: what may follow it ("signed", a format in brackets,
 	// punctuation).
 	dateTail = regexp.MustCompile(`^(signed|of signature|[(:/.,\-–].*|\d.*)$`)

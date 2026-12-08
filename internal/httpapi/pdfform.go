@@ -44,12 +44,15 @@ func (s *Server) registerPDFForm() {
 			if err != nil {
 				return nil, err
 			}
-			// The document's places to sign, initial or date (the analysis
-			// Fill & Sign and Request signatures read) where the detection
-			// found nothing: a signature line is a field of its own kind.
+			// The document's places to sign, initial or date (the
+			// analysis's suggestions, which Request signatures reads too)
+			// where the detection found nothing: a signature line is a
+			// field of its own kind. Nothing is proposed over a field the
+			// document already has.
 			if s.pdfneeds != nil {
 				if n, err := s.pdfneeds.Get(ctx, u, in.FileID); err == nil {
 					found = append(found, signPlaces(n.Suggestions, found)...)
+					found = clearOf(found, n.Fields, n.Signatures)
 				}
 			}
 			out := &pdfFindOutput{}
@@ -86,6 +89,37 @@ func signPlaces(sugg []pdfdetect.DetectedSuggestion, found []pdfops.PDFFieldProp
 		}
 		name := pdfops.FieldName(g.Label)
 		out = append(out, pdfops.PDFFieldProposal{Kind: g.Kind, Page: g.Page, Rect: r, Name: name})
+	}
+	return out
+}
+
+// clearOf leaves out the proposals that overlap a field or signature
+// field the document has (by a fifth of the smaller box: a proposal
+// touching a field's edge stays).
+func clearOf(found []pdfops.PDFFieldProposal, fields []pdfdetect.DetectedField, sigs []pdfdetect.DetectedSignature) []pdfops.PDFFieldProposal {
+	type box struct {
+		page int
+		r    [4]float64
+	}
+	var have []box
+	for _, f := range fields {
+		have = append(have, box{f.Page, [4]float64(f.Box)})
+	}
+	for _, sg := range sigs {
+		have = append(have, box{sg.Page, [4]float64(sg.Box)})
+	}
+	out := found[:0]
+	for _, f := range found {
+		clear := true
+		for _, h := range have {
+			if h.page == f.Page && overlapShare(f.Rect, h.r) > 0.2 {
+				clear = false
+				break
+			}
+		}
+		if clear {
+			out = append(out, f)
+		}
 	}
 	return out
 }

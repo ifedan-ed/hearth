@@ -291,3 +291,50 @@ func TestPDFFieldRules(t *testing.T) {
 		t.Fatalf("no way back: %s", set.raw)
 	}
 }
+
+// TestPDFFindFieldsBesideFields: Find fields on a form that has some
+// fields already proposes none over them (the document's own field is
+// the place), and still proposes the blanks that have none.
+func TestPDFFindFieldsBesideFields(t *testing.T) {
+	e := pdfEnv(t)
+	e.user("dan", false, "user")
+	c := e.client()
+	must(t, c.signin("dan", pw), 200)
+	id := newPDF(t, c, "/", "Rows", "Name: ____________________\n\nDegree: ____________________\n\nCity: ____________________")
+	type proposal struct {
+		Kind string     `json:"kind"`
+		Page int        `json:"page"`
+		Rect [4]float64 `json:"rect"`
+		Name string     `json:"name"`
+	}
+	find := func() []proposal {
+		t.Helper()
+		var found struct {
+			Fields []proposal `json:"fields"`
+		}
+		r := must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/form/find", id), nil), 200)
+		if err := json.Unmarshal(r.raw, &found); err != nil {
+			t.Fatal(err)
+		}
+		return found.Fields
+	}
+	before := find()
+	if len(before) != 3 {
+		t.Fatalf("found %+v", before)
+	}
+	// The degree's blank becomes a field of the document's own.
+	deg := before[1]
+	etag := info(t, c, id).body["etag"].(string)
+	must(t, c.do("POST", fmt.Sprintf("/api/v1/pdf/%d/edit", id), map[string]any{"etag": etag, "ops": []map[string]any{
+		{"op": "add_field", "page": 1, "type": "text", "rect": deg.Rect, "name": "Deg 1"},
+	}}), 200)
+	after := find()
+	if len(after) != 2 || after[0].Name != before[0].Name || after[1].Name != before[2].Name {
+		t.Fatalf("after the field was added: %+v", after)
+	}
+	for _, p := range after {
+		if w, h := math.Min(p.Rect[2], deg.Rect[2])-math.Max(p.Rect[0], deg.Rect[0]), math.Min(p.Rect[3], deg.Rect[3])-math.Max(p.Rect[1], deg.Rect[1]); w > 0 && h > 0 {
+			t.Errorf("%s is proposed over the field: %v", p.Name, p.Rect)
+		}
+	}
+}

@@ -280,7 +280,10 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
 .pdf-guide-marks { display: inline-flex; align-items: center; gap: 4px; padding-left: 8px; border-left: 1px solid var(--border); }
 .pdf-req { color: var(--danger); }
 .pdf-shape.place { border: 2px dashed var(--accent); background: transparent; pointer-events: auto; }
-.pdf-shape.placed { border: 1px solid var(--accent); background: transparent; pointer-events: auto; overflow: hidden; }
+.pdf-shape.placed { border: 1px solid var(--accent); background: transparent; pointer-events: auto; overflow: hidden; container-type: size; }
+/* Placed text previews at the size it is written in its place (fitOp's
+   textSize: most of the place's height), whatever the zoom. */
+.pdf-shape.placed > span { font-size: 70cqh; /* raw: the place's own height, as the text is written */ line-height: 1.2; }
 .pdf-shape.movable { pointer-events: auto; touch-action: none; cursor: move; border-style: solid; overflow: visible; }
 .pdf-shape img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
 .pdf-shape > span { display: block; font-size: var(--font-size-200); line-height: 1.2; padding: 1px 4px; color: var(--text); white-space: nowrap; overflow: hidden; pointer-events: none; }
@@ -299,7 +302,10 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
     padding: 6px 8px calc(6px + var(--safe-bottom)); border-top: 1px solid var(--border-dark); }
   .pdf-guide .btn > span:not(.spinner) { display: none; }
   .pdf-guide .btn.btn-primary > span { display: inline; }
-  .pdf-guide-what { order: -1; flex-basis: 100%; }
+  /* The step's words and Leave share the top row, so the buttons
+     (Previous, the place's own, Next, the marks, Add, Done) have the rows below. */
+  .pdf-guide-what { order: -2; flex-basis: calc(100% - 52px); }
+  .pdf-guide .pdf-guide-leave { order: -1; }
 }
 
 /* The Stamp tool (StampTool.tsx): its stamps in a row under the tools,

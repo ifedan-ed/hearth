@@ -2368,7 +2368,7 @@ func opFillDetected(r *opRun) (*opResult, error) {
 	}
 	values := map[string]any{}
 	for _, f := range res.Fields {
-		if f.Type == "text" && !f.Filled && !f.ReadOnly && !f.Sign && len(values) < 3 {
+		if f.Type == "text" && !f.Filled && !f.ReadOnly && len(values) < 3 {
 			values[f.Name] = "Ada Lovelace"
 		}
 	}
@@ -2393,9 +2393,9 @@ func opFillDetected(r *opRun) (*opResult, error) {
 	return &opResult{out: out, expect: e, note: fmt.Sprintf("%d fields", len(rects))}, nil
 }
 
-// placeFor is the first place of the given kinds Fill & Sign offers: a
-// suggestion, or for signatures an empty signature field or a text field
-// its label calls a signature.
+// placeFor is the first place of the given kinds a change is put in: a
+// suggestion (a place found on a printed line, as one put there by hand
+// in Fill & Sign would be), or for signatures an empty signature field.
 func placeFor(res pdfdetect.Result, kinds ...string) (int, pdfdetect.Rect, bool) {
 	for _, s := range res.Suggestions {
 		if slices.Contains(kinds, s.Kind) {
@@ -2406,11 +2406,6 @@ func placeFor(res pdfdetect.Result, kinds ...string) (int, pdfdetect.Rect, bool)
 		for _, sg := range res.Signatures {
 			if !sg.Signed && sg.Page > 0 {
 				return sg.Page, sg.Box, true
-			}
-		}
-		for _, f := range res.Fields {
-			if f.Sign && !f.Filled {
-				return f.Page, f.Box, true
 			}
 		}
 	}

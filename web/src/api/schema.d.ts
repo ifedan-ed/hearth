@@ -17949,7 +17949,6 @@ export interface components {
             page: number;
             readOnly?: boolean;
             required: boolean;
-            sign?: boolean;
             type: string;
         };
         DetectedSignature: {
