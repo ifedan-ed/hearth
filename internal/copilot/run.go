@@ -659,6 +659,7 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 		if err != nil {
 			return s.broke(bg, ctx, tn, totals, start, err, end)
 		}
+		shownTo(tn.origin, h.atts, cites, tn.open, tn.document, pageFor(tn.settings, tn.page))
 		books, err := bookRule(ctx, cites, tn.open, tn.openNode, tn.attached)
 		if err != nil {
 			return s.broke(bg, ctx, tn, totals, start, err, end)
