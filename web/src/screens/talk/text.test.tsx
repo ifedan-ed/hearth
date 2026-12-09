@@ -27,7 +27,7 @@ describe('MessageText', () => {
   it('never reads a shortcut inside a link', () => {
     const u = 'https://example.org/my_long_file_name.txt'
     expect(html(u)).toBe(link(u))
-    expect(html(`see ${u}?a=*1*&b=~~2~~ now`)).toBe(`see ${link((u + '?a=*1*&b=~~2~~').replace(/&/g, '&amp;'))} now`)
+    expect(html(`see ${u}?a=*1*&b=~~2~~&c=_3_4 now`)).toBe(`see ${link((u + '?a=*1*&b=~~2~~&c=_3_4').replace(/&/g, '&amp;'))} now`)
     // A shortcut around a link still holds, and code keeps the address as typed.
     expect(html(`**read ${u}** and _this ${u} too_`)).toBe(`<strong>read ${link(u)}</strong> and <em>this ${link(u)} too</em>`)
     expect(html(`\`curl ${u}\``)).toBe(`<code>curl ${u}</code>`)
