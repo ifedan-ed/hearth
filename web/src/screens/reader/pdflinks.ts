@@ -33,7 +33,8 @@ export async function linksOf(page: PDFPageProxy): Promise<PdfLink[]> {
     const action = typeof a.action === 'string' && ACTIONS.has(a.action) ? a.action : undefined
     const dest = a.dest ?? undefined
     if (!url && dest === undefined && !action) continue
-    const [x0, y0, x1, y1] = vp.convertToViewportRectangle(a.rect)
+    const [x0, y0] = vp.convertToViewportPoint(a.rect[0], a.rect[1])
+    const [x1, y1] = vp.convertToViewportPoint(a.rect[2], a.rect[3])
     const box: PdfLink['box'] = [Math.min(x0, x1) / vp.width, Math.min(y0, y1) / vp.height, Math.max(x0, x1) / vp.width, Math.max(y0, y1) / vp.height]
     out.push(url ? { box, url } : { box, dest, action })
   }
