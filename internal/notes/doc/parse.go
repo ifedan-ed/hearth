@@ -1122,7 +1122,13 @@ func (r *reader) table(t *east.Table) *Node {
 		rn := &Node{Type: "tableRow"}
 		for c := row.FirstChild(); c != nil; c = c.NextSibling() {
 			para := &Node{Type: "paragraph", Content: r.inlines(c, &st)}
-			rn.Content = append(rn.Content, &Node{Type: cellType, Attrs: map[string]any{"colspan": float64(1), "rowspan": float64(1), "colwidth": nil}, Content: []*Node{para}})
+			attrs := map[string]any{"colspan": float64(1), "rowspan": float64(1), "colwidth": nil}
+			// Every cell carries its column's alignment, as the editor's
+			// cells do (its align attribute); none is left out.
+			if tc, ok := c.(*east.TableCell); ok && tc.Alignment != east.AlignNone {
+				attrs["align"] = tc.Alignment.String()
+			}
+			rn.Content = append(rn.Content, &Node{Type: cellType, Attrs: attrs, Content: []*Node{para}})
 		}
 		out.Content = append(out.Content, rn)
 	}

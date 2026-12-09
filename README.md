@@ -2080,9 +2080,10 @@ Notebooks, sections and pages, as OneNote has them, in the Notes app.
 - A table with many columns scrolls sideways in its own box, on a phone
   too, instead of squeezing its columns.
 - While the cursor is in a table, a bar of buttons adds rows above or
-  below and columns left or right, and deletes a row, a column or the
-  table; each press is one step of Undo, and the file keeps a standard
-  Markdown table.
+  below and columns left or right, aligns a column left, centre or
+  right, and deletes a row, a column or the table; each press is one
+  step of Undo, and the file keeps a standard Markdown table, its
+  columns' alignment included.
 - Ink is drawn on the page: a pen draws at any time, with its pressure
   (its eraser end erases); a mouse or one finger draws once Draw is on,
   and two fingers scroll and zoom. A hand resting on the screen while

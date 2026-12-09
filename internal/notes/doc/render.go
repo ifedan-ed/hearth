@@ -472,6 +472,52 @@ func tableRows(n *Node) [][][]*Node {
 	return rows
 }
 
+// tableAligns is each column's alignment as the file writes it in the
+// delimiter row ("left", "center", "right", or "" for none): the first
+// row's cell over the column (a cell spanning columns aligns each of
+// them), "" past its end. The editor gives every cell of a column the
+// same alignment (tableops.ts) and the reader does too, so the first
+// row speaks for the column.
+func tableAligns(n *Node, cols int) []string {
+	out := make([]string, 0, cols)
+	if len(n.Content) > 0 {
+		for _, c := range n.Content[0].Content {
+			a := cellAlign(c)
+			for k := c.intAttr("colspan", 1); k > 0 && len(out) < cols; k-- {
+				out = append(out, a)
+			}
+		}
+	}
+	for len(out) < cols {
+		out = append(out, "")
+	}
+	return out
+}
+
+// cellAlign is a cell's align attribute when it is one the file can
+// write, else "".
+func cellAlign(c *Node) string {
+	switch a := c.attr("align"); a {
+	case "left", "center", "right":
+		return a
+	}
+	return ""
+}
+
+// delimiter is a column's cell of the delimiter row: GitHub's colons for
+// its alignment.
+func delimiter(align string) string {
+	switch align {
+	case "left":
+		return ":---"
+	case "center":
+		return ":---:"
+	case "right":
+		return "---:"
+	}
+	return "---"
+}
+
 // maxTableCols bounds the empty cells a colspan can ask for (a pasted
 // colspan="100000" must not make a row of that many).
 const maxTableCols = 200
@@ -551,7 +597,11 @@ func (w writer) table(n *Node) string {
 		}
 		return "| " + strings.Join(parts, " | ") + " |"
 	}
-	out := []string{line(rows[0]), "|" + strings.Repeat(" --- |", len(rows[0]))}
+	delim := "|"
+	for _, a := range tableAligns(n, len(rows[0])) {
+		delim += " " + delimiter(a) + " |"
+	}
+	out := []string{line(rows[0]), delim}
 	for _, r := range rows[1:] {
 		out = append(out, line(r))
 	}
