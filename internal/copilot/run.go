@@ -53,17 +53,14 @@ const (
 	// document, when the history is long) is sent again; the model has
 	// already answered from it.
 	oldResult = 1500
-	// titleWait is how long a new chat's stream waits after the answer
-	// for the title model's title.
-	titleWait = 15 * time.Second
 )
 
 // TurnEvent is one thing that happened in a turn, as streamed.
 type TurnEvent struct {
 	Type string `json:"type" enum:"chat,run,reasoning,text,step,source,action,done,error"`
-	// Chat: the chat (made for a first message) and its title; sent again
-	// when a title model names a new chat. A chat named again later
-	// (retitle.go) is told on the live event stream (EventTitle).
+	// Chat: the chat (made for a first message) and its title. Titles
+	// made after the answer (retitle.go) come on the live event stream
+	// (EventTitle).
 	Chat *ChatInfo `json:"chat,omitempty"`
 	// Run (run, done): the run answering, as it starts and as it ends.
 	Run *RunInfo `json:"run,omitempty"`
@@ -228,29 +225,13 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 	cinfo := infoOf(chat, true)
 	emit(TurnEvent{Type: "chat", Chat: &cinfo})
 	emit(TurnEvent{Type: "run", Run: &RunInfo{ID: tn.run, Prompt: prompt, Model: model, State: "running", CreatedAt: start}, Follows: follows})
-	var title chan string
-	if req.Chat == 0 && cfg.titleModel != "" {
-		// Named while the answer is written, never before its first word.
-		title = make(chan string, 1)
-		tn.first = func() { go s.makeTitle(context.WithoutCancel(ctx), cfg.titleModel, chat.ID, text, title) }
-	}
 	err = s.loop(ctx, tn, start, emit)
 	release()
-	// A chat already named may be named again as it moves on, in the
-	// background once the answer is sent and the chat is free.
-	if req.Chat != 0 && cfg.titleModel != "" && chat.TitleAuto && err == nil && ctx.Err() == nil {
-		s.retitleLater(ctx, cfg.titleModel, chat, tn.run)
-	}
-	if title != nil && err == nil && ctx.Err() == nil {
-		select {
-		case t := <-title:
-			if t != "" {
-				cinfo.Title = t
-				emit(TurnEvent{Type: "chat", Chat: &cinfo})
-			}
-		case <-time.After(titleWait):
-		case <-ctx.Done():
-		}
+	// The chat is named (a new one) or its name checked (retitle.go) by
+	// the model that just answered, in the background once the answer is
+	// sent and the chat is free.
+	if chat.TitleAuto && err == nil && ctx.Err() == nil {
+		s.titleLater(ctx, model, chat, tn.run, text, req.Chat == 0)
 	}
 	return err
 }
@@ -394,8 +375,6 @@ type turn struct {
 	// file.
 	open     *OpenFile
 	openNode files.Node
-	// first, when set, is called once as the model's first word arrives.
-	first func()
 	// question is the person's question this step answers, as the branch
 	// holds it (a tool may hold the model to what the person said).
 	question string
@@ -688,10 +667,6 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 		mark := func() {
 			if firstAt.IsZero() {
 				firstAt = s.now()
-				if tn.first != nil {
-					tn.first()
-					tn.first = nil
-				}
 			}
 		}
 		stream := llm.Stream{

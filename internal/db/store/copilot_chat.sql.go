@@ -2038,7 +2038,7 @@ type SetCopilotAutoTitleParams struct {
 	ID        int64
 }
 
-// A title model's first title, unless the person named the chat
+// A new chat's first title from its model, unless the person named the chat
 // meanwhile. The chat stays named by Hearth (title_auto), so it can be
 // named again as the conversation moves on; this counts as its first
 // check (one question, now).

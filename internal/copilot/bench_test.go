@@ -153,6 +153,9 @@ func (b *bench) turn(tb testing.TB) (overhead time.Duration, queries int64, firs
 	if err != nil {
 		tb.Fatal(err)
 	}
+	// The chat's title is asked for in the background after the answer:
+	// it has ended before the next turn is timed.
+	b.svc.Wait()
 	b.mu.Lock()
 	b.arrived = nil
 	b.mu.Unlock()

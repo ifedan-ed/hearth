@@ -14,8 +14,8 @@ const (
 // the chat's new title.
 const NewTopic = "New topic: "
 
-// Titles answers the Copilot's title calls so that tests which do not
-// look at titles see none change while a title model is set: a new
+// Titles answers the Copilot's title calls (Server.Titles) so that tests
+// which do not look at titles see none change: a new
 // chat's title request gets an empty answer (the chat keeps its first
 // words), and a title check answers KEEP unless the latest question
 // starts with NewTopic. ok is false for any other request.

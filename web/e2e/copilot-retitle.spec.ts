@@ -1,20 +1,17 @@
 // A chat named again as its conversation moves on (internal/copilot
-// retitle.go): after an answer the title model checks the title in the
-// background; a new title comes on the live event stream (copilot_title)
-// and the chat's header and the history show it without a reload. The
-// stand-in's check answers KEEP unless the question starts with "New
-// topic: ", and its first title is empty (a chat keeps its first words),
-// so choosing it as the title model changes no other spec's titles.
+// retitle.go): after an answer the chat's own model checks the title in
+// the background (no setting to choose); a new title comes on the live
+// event stream (copilot_title) and the chat's header and the history show
+// it without a reload. The stand-in's check answers KEEP unless the
+// question starts with "New topic: ", and its first title is empty (a
+// chat keeps its first words), so no other spec's titles change.
 import { expect, test } from '@playwright/test'
-import { adminPassword, api, isPhone, makeUser, nav, openCopilot, password, sendChat, shot, signIn, signedIn, unique } from './helpers'
+import { isPhone, makeUser, nav, openCopilot, password, sendChat, shot, signIn, signedIn, unique } from './helpers'
 
 test.skip(!process.env.E2E_COPILOT_STANDIN, 'the chat runs with the stand-in model (E2E_COPILOT_STANDIN=1)')
 
 test('copilot: a chat that moves on is named again, live', async ({ page, baseURL }, info) => {
   test.setTimeout(90_000)
-  const admin = await api(baseURL!, 'admin', adminPassword())
-  await admin.call('PUT', '/admin/copilot/title-model', { model: 'standin' })
-  await admin.dispose()
   const name = unique(info, 'rt')
   await makeUser(baseURL!, name, { displayName: 'Rita Title' })
   await signIn(page, name, password)

@@ -11,13 +11,16 @@ import (
 	"hearth/internal/llm/llmtest"
 )
 
-// Titles that follow the conversation (retitle.go): a chat moving to a
-// new subject is named again in the background, KEEP keeps the title, a
+// Titles (titles.go, retitle.go): a new chat is named after its first
+// answer, and a chat moving to a new subject named again, both in the
+// background and by the model that answered (no title model of their
+// own), with reasoning off and a few tokens; KEEP keeps the title, a
 // chat the person renamed is never checked, checks wait for new
 // questions and a quiet gap, the answer and the next question never wait
-// for a check, and a failing title model changes nothing.
+// for a title, and a failing model changes nothing.
 
-// titledEnv is alwaysEnv with a title model and a clock the test moves.
+// titledEnv is alwaysEnv with the stand-in's title calls scripted and
+// recorded, and a clock the test moves.
 type titledEnv struct {
 	*alwaysEnv
 	mu    sync.Mutex
@@ -26,6 +29,8 @@ type titledEnv struct {
 	// is a new chat's title.
 	check func(digest string) llmtest.Reply
 	first string
+	// asked are the title calls made: checks and first titles.
+	asked []llmtest.Request
 }
 
 func newTitledEnv(t *testing.T) *titledEnv {
@@ -33,20 +38,22 @@ func newTitledEnv(t *testing.T) *titledEnv {
 	e := &titledEnv{alwaysEnv: newAlwaysEnv(t), clock: time.Now(), first: "Stock levels"}
 	e.check = func(string) llmtest.Reply { return llmtest.Reply{Text: "KEEP"} }
 	e.s.now = func() time.Time { e.mu.Lock(); defer e.mu.Unlock(); return e.clock }
-	e.stand.Script = func(r llmtest.Request) llmtest.Reply {
-		switch sys := r.Messages[0].Text(); {
-		case strings.HasPrefix(sys, retitleSystem):
-			e.mu.Lock()
-			check := e.check
-			e.mu.Unlock()
-			return check(r.Messages[len(r.Messages)-1].Text())
-		case strings.HasPrefix(sys, titleSystem):
-			return llmtest.Reply{Text: e.first}
+	e.stand.Titles = func(r llmtest.Request) (llmtest.Reply, bool) {
+		sys := r.Messages[0].Text()
+		if !strings.HasPrefix(sys, retitleSystem) && !strings.HasPrefix(sys, titleSystem) {
+			return llmtest.Reply{}, false
 		}
-		return llmtest.Reply{Text: "Here is what I found about that, in a few lines."}
+		e.mu.Lock()
+		e.asked = append(e.asked, r)
+		check, first := e.check, e.first
+		e.mu.Unlock()
+		if strings.HasPrefix(sys, titleSystem) {
+			return llmtest.Reply{Text: first}, true
+		}
+		return check(r.Messages[len(r.Messages)-1].Text()), true
 	}
-	if _, err := e.s.SetTitleModel(context.Background(), "standin"); err != nil {
-		t.Fatal(err)
+	e.stand.Script = func(llmtest.Request) llmtest.Reply {
+		return llmtest.Reply{Text: "Here is what I found about that, in a few lines."}
 	}
 	t.Cleanup(e.s.Wait)
 	return e
@@ -59,16 +66,25 @@ func (e *titledEnv) later(d time.Duration) {
 	e.mu.Unlock()
 }
 
-// ask sends a question to chat (0: a new chat), waits for the title check
-// it may have started, and returns the chat.
-func (e *titledEnv) ask(t *testing.T, chat int64, text string) int64 {
+// send sends a question to chat (0: a new chat) with the model asked for
+// ("": the person's) and returns the chat; the title work it started is
+// left running.
+func (e *titledEnv) send(t *testing.T, chat int64, text, model string) int64 {
 	t.Helper()
 	var got told
-	if err := e.s.Send(context.Background(), e.p, SendRequest{Chat: chat, Text: text}, collect(&got)); err != nil {
+	if err := e.s.Send(context.Background(), e.p, SendRequest{Chat: chat, Text: text, Model: model}, collect(&got)); err != nil {
 		t.Fatal(err)
 	}
-	e.s.Wait()
 	return got.chat
+}
+
+// ask sends a question with the person's model and waits for the title
+// work it started.
+func (e *titledEnv) ask(t *testing.T, chat int64, text string) int64 {
+	t.Helper()
+	id := e.send(t, chat, text, "")
+	e.s.Wait()
+	return id
 }
 
 func (e *titledEnv) title(t *testing.T, chat int64) string {
@@ -80,15 +96,50 @@ func (e *titledEnv) title(t *testing.T, chat int64) string {
 	return c.Title
 }
 
-// checks is how many title checks the model was asked for.
-func (e *titledEnv) checks() int {
-	n := 0
-	for _, r := range e.stand.Requests() {
-		if strings.HasPrefix(r.Messages[0].Text(), retitleSystem) {
-			n++
+// calls are the title calls made whose instruction starts with system.
+func (e *titledEnv) calls(system string) []llmtest.Request {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var out []llmtest.Request
+	for _, r := range e.asked {
+		if strings.HasPrefix(r.Messages[0].Text(), system) {
+			out = append(out, r)
 		}
 	}
-	return n
+	return out
+}
+
+// checks is how many title checks were asked for.
+func (e *titledEnv) checks() int { return len(e.calls(retitleSystem)) }
+
+// The first title and every check are asked of the model that answered,
+// with reasoning off and a few tokens; there is no setting to choose.
+func TestTitlesUseTheChatsModel(t *testing.T) {
+	e := newTitledEnv(t)
+	if _, err := e.s.SetPeopleModels(context.Background(), []string{"standin-large"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.check = func(string) llmtest.Reply { return llmtest.Reply{Text: "Bigger subject"} }
+	chat := e.send(t, 0, "what changed in the stock levels", "standin-large")
+	e.s.Wait()
+	e.later(time.Hour)
+	e.ask(t, chat, "two")
+	e.send(t, chat, "three", "standin-large")
+	e.s.Wait()
+	first, checks := e.calls(titleSystem), e.calls(retitleSystem)
+	if len(first) != 1 || len(checks) != 1 || e.title(t, chat) != "Bigger subject" {
+		t.Fatalf("%d first titles, %d checks, title %q", len(first), len(checks), e.title(t, chat))
+	}
+	for _, r := range append(first, checks...) {
+		if r.Model != "standin-large" || r.Effort != "none" || r.MaxTokens != 40 {
+			t.Fatalf("a title call: model %q, effort %q, %d tokens", r.Model, r.Effort, r.MaxTokens)
+		}
+	}
+	// The person's own model names the chats it answers.
+	other := e.ask(t, 0, "plan a garden")
+	if got := e.calls(titleSystem); len(got) != 2 || got[1].Model != "standin" || e.title(t, other) != "Stock levels" {
+		t.Fatalf("the person's model: %+v, %q", got, e.title(t, other))
+	}
 }
 
 func TestRetitleFollowsTheConversation(t *testing.T) {
@@ -159,7 +210,7 @@ func TestRetitleLeavesRenamedChats(t *testing.T) {
 
 func TestRetitleNeverDelaysTheAnswer(t *testing.T) {
 	e := newTitledEnv(t)
-	// A title model that takes two seconds to answer.
+	// A model that takes two seconds to answer a title check.
 	e.check = func(string) llmtest.Reply {
 		time.Sleep(2 * time.Second)
 		return llmtest.Reply{Text: "Slow title"}

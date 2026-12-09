@@ -4,8 +4,8 @@
 // Office editor's AI Tools share (a person's own model comes first in
 // both); and the
 // deployment's limits on each tool (none until an admin sets one); the
-// title model, the web search tool and the image model, each off until
-// chosen.
+// web search tool and the image model, each off until chosen. Chats are
+// named by the model they answer with: no setting.
 import { useState } from 'react'
 import { useData } from '../../lib/data'
 import { useUsable } from '../../lib/usable'
@@ -162,10 +162,6 @@ export function Admin() {
     setData(await sapi.setAdmin({ enabled: next.enabled, office: next.office, model: next.model }))
     toast('Saved')
   })
-  const saveTitle = useAction(async (model: string) => {
-    setData(await sapi.setTitleModel(model))
-    toast('Saved')
-  })
   const saveSearch = useAction(async (tool: string) => {
     setData(await sapi.setWebSearch(tool))
     toast('Saved')
@@ -195,14 +191,6 @@ export function Admin() {
         </select>
       </label>
       <label className="setting">
-        <span className="setting-label"><strong>Title model</strong></span>
-        <select value={data.titleModel} onChange={(e) => void saveTitle.run(e.target.value)}>
-          <option value="">None (first words)</option>
-          {data.titleModel && !data.models.includes(data.titleModel) && <option value={data.titleModel}>{data.titleModel} (not offered)</option>}
-          {data.models.map((m) => <option key={m} value={m}>{m}</option>)}
-        </select>
-      </label>
-      <label className="setting">
         <span className="setting-label"><strong>Web search</strong></span>
         <select value={data.webSearch} onChange={(e) => void saveSearch.run(e.target.value)}>
           <option value="">Off</option>
@@ -219,7 +207,7 @@ export function Admin() {
         </select>
       </label>
       {data.error && <p className="error-text">{data.error}</p>}
-      <ErrorText error={save.error || saveTitle.error || saveSearch.error || saveImage.error} />
+      <ErrorText error={save.error || saveSearch.error || saveImage.error} />
       <PeopleModels data={data} onSaved={setData} />
       <Limits data={data} onSaved={setData} />
     </div>

@@ -449,23 +449,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/copilot/title-model": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Choose the model that names new chats (none by default) */
-        put: operations["admin-copilot-title-model"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/copilot/web-search": {
         parameters: {
             query?: never;
@@ -17285,7 +17268,6 @@ export interface components {
             readonly peopleModels: string[];
             readonly possible: boolean;
             readonly searchTools: string[];
-            readonly titleModel: string;
             readonly tools: components["schemas"]["ToolInfo"][];
             readonly webSearch: string;
         };
@@ -17484,10 +17466,6 @@ export interface components {
         CopilotSpeechInputBody: {
             /** @description A sentence or paragraph of an answer, at most 2000 characters */
             text: string;
-        };
-        CopilotTitleModelInputBody: {
-            /** @description A chat model that names new chats; empty: chats are named by their first words */
-            model: string;
         };
         CopilotWebSearchInputBody: {
             tool: string;
@@ -27204,39 +27182,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CopilotPeopleModelsInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CopilotAdminView"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    "admin-copilot-title-model": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CopilotTitleModelInputBody"];
             };
         };
         responses: {

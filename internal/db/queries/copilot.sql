@@ -1,14 +1,16 @@
+-- The columns are named: ai_settings.title_model is no longer read
+-- (titles use the chat's own model) and goes in a later release.
 -- name: GetAISettings :one
-SELECT * FROM ai_settings WHERE id;
+SELECT id, copilot_enabled, office_enabled, model, updated_at, tool_limits, web_search, image_model, people_models, people_image_models FROM ai_settings WHERE id;
 
 -- The one row, with the table's defaults, when it is missing (a database
 -- emptied by tests).
 -- name: EnsureAISettings :exec
 INSERT INTO ai_settings DEFAULT VALUES ON CONFLICT (id) DO NOTHING;
 
--- name: SetAISettings :one
+-- name: SetAISettings :exec
 UPDATE ai_settings SET copilot_enabled = $1, office_enabled = $2, model = $3, updated_at = now()
-WHERE id RETURNING *;
+WHERE id;
 
 -- name: SetCopilotToolLimits :exec
 UPDATE ai_settings SET tool_limits = $1, updated_at = now() WHERE id;
@@ -37,7 +39,8 @@ WITH RECURSIVE chain AS (
     SELECT f.id, f.parent_id, f.name, f.instructions, f.files, chain.depth + 1 FROM copilot_folders f JOIN chain ON f.id = chain.parent_id
     WHERE f.user_id = @user_id::bigint AND chain.depth < 16
 )
-SELECT s.*, coalesce(u.model, '')::text AS personal_model,
+SELECT s.id, s.copilot_enabled, s.office_enabled, s.model, s.updated_at, s.tool_limits, s.web_search, s.image_model, s.people_models, s.people_image_models,
+       coalesce(u.model, '')::text AS personal_model,
        coalesce(u.make_pictures, false)::boolean AS personal_make_pictures, coalesce(u.image_model, 'instance')::text AS personal_image_model, coalesce(u.web_search, true)::boolean AS personal_web_search,
        coalesce(u.use_mail, true)::boolean AS use_mail, coalesce(u.use_files, true)::boolean AS use_files,
        coalesce(u.use_calendar, true)::boolean AS use_calendar, coalesce(u.use_notes, true)::boolean AS use_notes,
@@ -71,9 +74,6 @@ CROSS JOIN LATERAL (
     WHERE p.group_id IS NULL OR p.group_id IN (SELECT m.group_id FROM group_members m WHERE m.user_id = @user_id::bigint)
 ) pol
 WHERE s.id;
-
--- name: SetCopilotTitleModel :exec
-UPDATE ai_settings SET title_model = $1, updated_at = now() WHERE id;
 
 -- name: SetCopilotWebSearch :exec
 UPDATE ai_settings SET web_search = $1, updated_at = now() WHERE id;

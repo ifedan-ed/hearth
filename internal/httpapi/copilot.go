@@ -151,12 +151,6 @@ type copilotPresentationThemeInput struct {
 	}
 }
 
-type copilotTitleModelInput struct {
-	Body struct {
-		Model string `json:"model" maxLength:"200" doc:"A chat model that names new chats; empty: chats are named by their first words"`
-	}
-}
-
 type copilotModelsOutput struct {
 	Body struct {
 		// Models are the chat models' names (kept for the settings
@@ -548,12 +542,6 @@ func (s *Server) registerCopilot() {
 	register(s, op("admin-copilot-limits", http.MethodPut, "/admin/copilot/limits", "Set this server's limits on the Copilot's tools (none by default)"), AdminFresh,
 		func(ctx context.Context, in *copilotLimitsInput) (*copilotAdminOutput, error) {
 			out, err := s.copilot.SetLimits(ctx, in.Body.Limits)
-			return &copilotAdminOutput{Body: out}, err
-		})
-
-	register(s, op("admin-copilot-title-model", http.MethodPut, "/admin/copilot/title-model", "Choose the model that names new chats (none by default)"), AdminFresh,
-		func(ctx context.Context, in *copilotTitleModelInput) (*copilotAdminOutput, error) {
-			out, err := s.copilot.SetTitleModel(ctx, in.Body.Model)
 			return &copilotAdminOutput{Body: out}, err
 		})
 

@@ -10,50 +10,83 @@ import (
 	"hearth/internal/llm"
 )
 
-// Titles: a new chat is named at once by its question's first words, as
-// before; when the admins choose a title model (ai_settings.title_model,
-// empty to start with: one explicit setting, no model guessed), that
-// model names the chat while the answer is being written. It is asked
-// only once the answer's first word has arrived, so the first token never
-// waits for it (docs/copilot-v2.md, C7), and its title replaces the first
-// words unless the person renamed the chat meanwhile. Later answers may
-// name the chat again as the conversation moves on (retitle.go).
+// Titles (Maintainer, 2026-12-09; decisions.md, "Chat titles use the chat's
+// own model"): a new chat is named at once by its question's first words;
+// once the first answer has been sent, the model that wrote it names the
+// chat in the background, and later answers may name it again as the
+// conversation moves on (retitle.go). There is no title model of its own
+// to choose: every chat is named by its own model, asked with reasoning
+// off and a few tokens. Nothing in the answer's path waits for a title:
+// it reaches the person's tabs and apps on the live event stream
+// (EventTitle), and a chat the person renamed is never named again.
 
-// titleTimeout bounds the title model's call.
+// titleTimeout bounds a title call.
 const titleTimeout = 20 * time.Second
 
-// titleSystem is the title model's instruction for a new chat.
+// titleSystem is the instruction for a new chat's title.
 // llmtest.TitleSystem starts the same way (the stand-in answers it).
 const titleSystem = "Name the conversation that starts with the person's message below: a title of 2 to 6 words, in the message's language, " +
 	"no quotes, no full stop. Answer with the title only."
 
-// makeTitle asks the title model for a chat's title and stores it, then
-// sends it on done ("" when there is none: the model failed, or the
-// person named the chat first).
-func (s *Service) makeTitle(ctx context.Context, model string, chatID int64, question string, done chan<- string) {
-	title := ""
-	defer func() { done <- title }()
+// titleLater names a chat after a turn has ended, in the background, with
+// the model that answered: a new chat from its question (first), any
+// other by a check of its title (retitle). It returns at once.
+func (s *Service) titleLater(ctx context.Context, model string, chat store.CopilotChat, run int64, question string, first bool) {
+	s.later.Add(1)
+	go func() {
+		defer s.later.Done()
+		ctx := context.WithoutCancel(ctx)
+		if first {
+			s.makeTitle(ctx, model, chat, question)
+		} else {
+			s.retitle(ctx, model, chat, run)
+		}
+	}()
+}
+
+// askTitle is one title call: the instruction and what the model reads,
+// with reasoning off and a few tokens; the answer cleaned as a title.
+func (s *Service) askTitle(ctx context.Context, model, system, text string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, titleTimeout)
 	defer cancel()
-	resp, err := s.llm.Chat(ctx, llm.Request{Model: model, MaxTokens: 40, Messages: []llm.Message{
-		{Role: llm.RoleSystem, Content: titleSystem},
-		{Role: llm.RoleUser, Content: tool.Clip(question, 2000)},
+	resp, err := s.llm.Chat(ctx, llm.Request{Model: model, MaxTokens: 40, Effort: llm.ReasoningOff, Messages: []llm.Message{
+		{Role: llm.RoleSystem, Content: system},
+		{Role: llm.RoleUser, Content: text},
 	}}, llm.Stream{})
 	if err != nil {
-		s.log.WarnContext(ctx, "copilot: title model failed", "err", err)
+		return "", err
+	}
+	return cleanTitle(resp.Message.Content), nil
+}
+
+// makeTitle names a new chat from its question and tells the person's
+// tabs, unless the person named it first.
+func (s *Service) makeTitle(ctx context.Context, model string, chat store.CopilotChat, question string) {
+	t, err := s.askTitle(ctx, model, titleSystem, tool.Clip(question, 2000))
+	if err != nil {
+		s.log.WarnContext(ctx, "copilot: title failed", "chat", chat.ID, "err", err)
 		return
 	}
-	t := cleanTitle(resp.Message.Content)
 	if t == "" {
 		return
 	}
-	n, err := s.q.SetCopilotAutoTitle(ctx, store.SetCopilotAutoTitleParams{ID: chatID, Title: t, CheckedAt: s.now()})
+	n, err := s.q.SetCopilotAutoTitle(ctx, store.SetCopilotAutoTitleParams{ID: chat.ID, Title: t, CheckedAt: s.now()})
 	if err != nil {
-		s.log.ErrorContext(ctx, "copilot: store title", "err", err)
+		s.log.ErrorContext(ctx, "copilot: store title", "chat", chat.ID, "err", err)
 		return
 	}
 	if n > 0 {
-		title = t
+		s.titled(ctx, chat, t)
+	}
+}
+
+// titled tells the person's open tabs and apps a chat's new title.
+func (s *Service) titled(ctx context.Context, chat store.CopilotChat, title string) {
+	if s.hub == nil {
+		return
+	}
+	if err := s.hub.Publish(ctx, []int64{chat.UserID}, nil, EventTitle, TitleEvent{Chat: chat.ID, Title: title}); err != nil {
+		s.log.WarnContext(ctx, "copilot: title event", "chat", chat.ID, "err", err)
 	}
 }
 

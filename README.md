@@ -1601,10 +1601,11 @@ may use it: set up, switched on in Administration, and not for guests.
 - A connection lost while an answer is written (a phone locking, a
   change of network) does not lose the answer: the chat shows what the
   server saved, finished or with Continue.
-- With a title model chosen in Administration, a chat's name follows
-  the conversation: when it moves to another subject, the chat is renamed
-  in the background a little after an answer, and the history and the
-  chat's heading change by themselves. A chat you renamed keeps your name.
+- Chats name themselves: a new chat starts with its question's first
+  words and is named by the model it answers with a little after the
+  first answer. When the conversation moves to another subject, the chat
+  is renamed the same way, and the history and the chat's heading change
+  by themselves. A chat you renamed keeps your name.
 - What the Copilot did on the way to an answer (its thoughts, the
   searches and reads) is one quiet line above it, such as "Searched
   PubMed, read 4 papers · 12 s", which opens into the full list of
@@ -1826,10 +1827,7 @@ may use it: set up, switched on in Administration, and not for guests.
   Copilot makes and changes pictures with (Off by default; the models
   LiteLLM lists as image generation are offered). The daily limits below
   apply to its tools like any other.
-- Administration, Copilot also holds the title model (a chat model that
-  names new chats while their first answer is written; none by default,
-  and chats are then named by their first words) and this server's
-  limits: how many questions a day each person may ask, and how many
+- Administration, Copilot also holds this server's limits: how many questions a day each person may ask, and how many
   times a day each may use each of the Copilot's tools. None are set
   unless an admin sets them.
 - Guests have no Copilot.

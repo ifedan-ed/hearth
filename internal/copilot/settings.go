@@ -39,9 +39,6 @@ type CopilotAdminView struct {
 	Limits map[string]int `json:"limits" readOnly:"true"`
 	// Tools are every tool there is, for the limits' list.
 	Tools []ToolInfo `json:"tools" readOnly:"true"`
-	// TitleModel names new chats after their first answer ("": a chat is
-	// named by its first words). Set with its own request.
-	TitleModel string `json:"titleModel" readOnly:"true"`
 	// WebSearch is the LiteLLM search tool the Copilot searches the web
 	// with ("": web search is off). Set with its own request.
 	WebSearch string `json:"webSearch" readOnly:"true"`
@@ -169,7 +166,7 @@ const VoiceReader = "reader"
 
 // settings reads the one row, putting it back if it went (the migration
 // writes it; tests empty tables).
-func (s *Service) settings(ctx context.Context) (store.AiSetting, error) {
+func (s *Service) settings(ctx context.Context) (store.GetAISettingsRow, error) {
 	row, err := s.q.GetAISettings(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if err := s.q.EnsureAISettings(ctx); err != nil {
@@ -216,12 +213,12 @@ func (s *Service) AdminSettings(ctx context.Context) (CopilotAdminView, error) {
 	if err != nil {
 		return CopilotAdminView{}, err
 	}
-	limits, err := limitsOf(row)
+	limits, err := limitsOf(row.ToolLimits)
 	if err != nil {
 		return CopilotAdminView{}, err
 	}
 	v := CopilotAdminView{CopilotAdmin: CopilotAdmin{Enabled: row.CopilotEnabled, Office: row.OfficeEnabled, Model: row.Model},
-		Limits: limits, Tools: s.toolList(), TitleModel: row.TitleModel, WebSearch: row.WebSearch, ImageModel: row.ImageModel,
+		Limits: limits, Tools: s.toolList(), WebSearch: row.WebSearch, ImageModel: row.ImageModel,
 		PeopleModels: row.PeopleModels, PeopleImageModels: row.PeopleImageModels,
 		Possible: s.llm.Enabled(), Models: []string{}, SearchTools: []string{}, ImageModels: []string{}}
 	if v.Possible {
@@ -257,29 +254,7 @@ func (s *Service) SetAdmin(ctx context.Context, a CopilotAdmin) (CopilotAdminVie
 	if _, err := s.settings(ctx); err != nil {
 		return CopilotAdminView{}, err
 	}
-	if _, err := s.q.SetAISettings(ctx, store.SetAISettingsParams{CopilotEnabled: a.Enabled, OfficeEnabled: a.Office, Model: a.Model}); err != nil {
-		return CopilotAdminView{}, err
-	}
-	return s.AdminSettings(ctx)
-}
-
-// SetTitleModel chooses the model that names new chats ("": none, chats
-// are named by their first words); it must be a chat model the proxy
-// offers.
-func (s *Service) SetTitleModel(ctx context.Context, model string) (CopilotAdminView, error) {
-	if model = strings.TrimSpace(model); model != "" {
-		models, err := s.Models(ctx)
-		if err != nil {
-			return CopilotAdminView{}, err
-		}
-		if !slices.Contains(models, model) {
-			return CopilotAdminView{}, errModel
-		}
-	}
-	if _, err := s.settings(ctx); err != nil {
-		return CopilotAdminView{}, err
-	}
-	if err := s.q.SetCopilotTitleModel(ctx, model); err != nil {
+	if err := s.q.SetAISettings(ctx, store.SetAISettingsParams{CopilotEnabled: a.Enabled, OfficeEnabled: a.Office, Model: a.Model}); err != nil {
 		return CopilotAdminView{}, err
 	}
 	return s.AdminSettings(ctx)
@@ -534,9 +509,8 @@ func (s *Service) Voice(ctx context.Context, userID int64) (model, voice string,
 type turnConfig struct {
 	// policy is the organisation's AI policy the turn runs under (O8).
 	policy orgpolicy.AI
-	// model is the person's (or the admins') model; titleModel names new
-	// chats ("": by their first words).
-	model, titleModel string
+	// model is the person's (or the admins') model.
+	model string
 	// lim applies the deployment's limits (nil: none).
 	lim tool.Limiter
 	// sentIn: a send with this key went to that chat already (0: none).
@@ -566,9 +540,7 @@ type turnConfig struct {
 
 // underPolicy narrows a turn to the organisation's AI policy: off is
 // refused; the models are those it allows (the person's choice, else the
-// first allowed; none left is off); a title model it does not allow is
-// not used (chats are named by their first words); web search goes when
-// it says so.
+// first allowed; none left is off); web search goes when it says so.
 func (c *turnConfig) underPolicy(pol orgpolicy.AI) error {
 	if pol.CopilotOff {
 		return orgpolicy.ErrCopilotOff
@@ -579,9 +551,6 @@ func (c *turnConfig) underPolicy(pol orgpolicy.AI) error {
 	}
 	if !pol.Allows(c.model) {
 		c.model = c.models[0]
-	}
-	if c.titleModel != "" && !pol.Allows(c.titleModel) {
-		c.titleModel = ""
 	}
 	if pol.NoWebSearch && c.tools != nil {
 		c.tools[SettingWebSearch] = ""
@@ -706,7 +675,7 @@ const (
 
 // turnSettings are what a person's turn runs with, checking the Copilot
 // is on, in one statement (CopilotTurnSettings): the settings row with
-// the deployment's limits and the title model, the person's own model,
+// the deployment's limits, the person's own model,
 // and whether a send with this key ("": none) was made before. Each is in
 // front of the first word, so they are one round trip.
 // chatID names the chat the turn is in, and folderID the folder a new
@@ -730,7 +699,7 @@ func (s *Service) turnSettings(ctx context.Context, p Person, key string, chatID
 	if !row.CopilotEnabled {
 		return turnConfig{}, ErrDisabled
 	}
-	c := turnConfig{model: row.Model, titleModel: row.TitleModel, sentIn: row.SentIn, tools: map[string]string{SettingWebSearch: row.WebSearch, SettingImageModel: row.ImageModel},
+	c := turnConfig{model: row.Model, sentIn: row.SentIn, tools: map[string]string{SettingWebSearch: row.WebSearch, SettingImageModel: row.ImageModel},
 		models: append([]string{row.Model}, row.PeopleModels...), draftReplies: row.DraftReplies,
 		person: personContext{instructions: row.PersonalInstructions, memoryOn: row.MemoryOn, memory: row.Memory,
 			project: row.ProjectNames, projectRules: row.ProjectInstructions, projectFiles: projectFilesOf(row.ProjectFiles)}}
@@ -801,7 +770,7 @@ func (s *Service) turnSettings(ctx context.Context, p Person, key string, chatID
 	if err := s.keptProjectFiles(ctx, p, &c); err != nil {
 		return turnConfig{}, err
 	}
-	limits, err := limitsOf(store.AiSetting{ToolLimits: row.ToolLimits})
+	limits, err := limitsOf(row.ToolLimits)
 	if err != nil {
 		return turnConfig{}, err
 	}

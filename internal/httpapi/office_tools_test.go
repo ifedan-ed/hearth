@@ -12,6 +12,7 @@ import (
 
 	"hearth/internal/config"
 	"hearth/internal/copilot"
+	"hearth/internal/llm/llmtest"
 )
 
 // standInModels is a stand-in LiteLLM with two chat models; it keeps
@@ -31,15 +32,31 @@ func newStandInModels(t *testing.T) *standInModels {
 		}
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		m.mu.Lock()
-		m.seen = append(m.seen, body)
-		m.mu.Unlock()
+		// A chat's title, asked in the background after its answer, is
+		// not one of the calls the tests look at.
+		if !titleCall(body) {
+			m.mu.Lock()
+			m.seen = append(m.seen, body)
+			m.mu.Unlock()
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Fine \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"words\"}}]}\n\n"+
 			"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":2}}\n\ndata: [DONE]\n\n")
 	}))
 	t.Cleanup(m.srv.Close)
 	return m
+}
+
+// titleCall reports whether a chat request is the Copilot's title call
+// (internal/copilot titles.go, retitle.go).
+func titleCall(body map[string]any) bool {
+	msgs, _ := body["messages"].([]any)
+	if len(msgs) == 0 {
+		return false
+	}
+	first, _ := msgs[0].(map[string]any)
+	sys, _ := first["content"].(string)
+	return strings.HasPrefix(sys, llmtest.TitleSystem) || strings.HasPrefix(sys, llmtest.RetitleSystem)
 }
 
 func (m *standInModels) last() map[string]any {
