@@ -23250,6 +23250,7 @@ export interface components {
             created: string;
             /** Format: int64 */
             createdBy?: number;
+            createdByName?: string;
             data: {
                 [key: string]: unknown;
             };

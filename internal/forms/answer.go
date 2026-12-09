@@ -249,11 +249,19 @@ type answerHook struct {
 func (h *answerHook) RowWritten(ctx context.Context, q *store.Queries, t store.TblTable, a tables.Access, w tables.Write) (func(), error) {
 	switch w.Kind {
 	case "add":
+		// Who answered, and their name as it is now: the name stays with
+		// the answer when the account is deleted (respondent_id goes
+		// NULL). A form for anyone with the link records neither (reach
+		// leaves e.as empty for it).
 		var who *int64
+		var name *string
 		if h.e.as.ID != 0 {
 			who = &h.e.as.ID
+			if h.e.as.Name != "" {
+				name = &h.e.as.Name
+			}
 		}
-		if err := q.AddFormAnswer(ctx, store.AddFormAnswerParams{RowID: w.Row.ID, FormID: h.e.f.ID, RespondentID: who, Receipt: h.receipt}); err != nil {
+		if err := q.AddFormAnswer(ctx, store.AddFormAnswerParams{RowID: w.Row.ID, FormID: h.e.f.ID, RespondentID: who, RespondentName: name, Receipt: h.receipt}); err != nil {
 			return nil, err
 		}
 		subject := "New answer to “" + h.e.f.Title + "”"

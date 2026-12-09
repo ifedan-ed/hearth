@@ -67,8 +67,17 @@ SELECT count(*)::bigint FROM form_answers WHERE form_id = $1;
 SELECT a.row_id, r.version FROM form_answers a JOIN tbl_rows r ON r.id = a.row_id
 WHERE a.form_id = $1 AND a.respondent_id = $2 ORDER BY a.row_id DESC LIMIT 1;
 
+-- respondent_name is who answered as they were named then (NULL on a
+-- form anyone answers): it outlives their account.
 -- name: AddFormAnswer :exec
-INSERT INTO form_answers (row_id, form_id, respondent_id, receipt) VALUES ($1, $2, $3, $4);
+INSERT INTO form_answers (row_id, form_id, respondent_id, respondent_name, receipt) VALUES ($1, $2, $3, $4, $5);
+
+-- The names kept with answers whose account is gone (Tables shows them
+-- as the rows' makers, internal/tables formerMakers): rows of other
+-- tables and answers nobody signed in to give are simply not found.
+-- name: FormerRespondents :many
+SELECT row_id, respondent_name::text AS name FROM form_answers
+WHERE row_id = ANY(sqlc.arg(ids)::bigint[]) AND respondent_id IS NULL AND respondent_name IS NOT NULL;
 
 -- The answer a quiz's receipt names (form_answers_receipt).
 -- name: FormAnswerByReceipt :one

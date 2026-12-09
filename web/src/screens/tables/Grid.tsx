@@ -323,7 +323,7 @@ export function Grid(props: GridProps) {
     for (let r = range.r0; r <= range.r1; r++) {
       const row = store.at(r)
       const line: string[] = []
-      for (let c = range.c0; c <= range.c1; c++) line.push(row ? cellText(cols[c].col, valueOf(row, cols[c]), store.names) : '')
+      for (let c = range.c0; c <= range.c1; c++) line.push(row ? makerName(row, cols[c], store.names) ?? cellText(cols[c].col, valueOf(row, cols[c]), store.names) : '')
       cells.push(line)
     }
     e.clipboardData.setData('text/plain', blockText(cells))
@@ -576,6 +576,17 @@ const Body = memo(function Body({ scroller, store, flat, cols, lefts, c0, c1, h,
   )
 })
 
+// makerName is who made or last changed a row, by name, for the built-in
+// Created by and Modified by (undefined for any other column). A maker
+// whose account is gone is named as kept with the row: a form's answer
+// keeps who answered (createdByName); otherwise nobody is named.
+export function makerName(row: Row, gc: GridCol, names: Names): string | undefined {
+  // The built-ins ending in _by are exactly Created by and Modified by.
+  if (!gc.builtin || !gc.key.endsWith('_by')) return undefined
+  const id = valueOf(row, gc)
+  return id ? names.people[String(id)] ?? '' : gc.key === 'created_by' && row.createdByName || ''
+}
+
 // valueOf is a row's value of a shown column, built-ins included.
 export function valueOf(row: Row, gc: GridCol): unknown {
   switch (gc.key) {
@@ -708,9 +719,7 @@ function cellView(gc: GridCol, row: Row, names: Names): CellView {
     const xs = v as string[]
     return { node: <>{xs.map((x) => <span key={x} className="tg-chip" data-colour={colourOf(gc.col, x)}>{x}</span>)}</>, cut: wider(xs.join(''), room - 20 * xs.length) }
   }
-  const text = gc.builtin && (gc.key === 'created_by' || gc.key === 'modified_by')
-    ? (v ? names.people[String(v)] ?? '' : '')
-    : formatValue(gc.builtin ? { kind: gc.key === 'id' ? 'number' : 'datetime', settings: {}, key: gc.key } : gc.col, v, names)
+  const text = makerName(row, gc, names) ?? formatValue(gc.builtin ? { kind: gc.key === 'id' ? 'number' : 'datetime', settings: {}, key: gc.key } : gc.col, v, names)
   return { node: text, cut: wider(text, room) }
 }
 

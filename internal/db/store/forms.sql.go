@@ -11,21 +11,25 @@ import (
 )
 
 const addFormAnswer = `-- name: AddFormAnswer :exec
-INSERT INTO form_answers (row_id, form_id, respondent_id, receipt) VALUES ($1, $2, $3, $4)
+INSERT INTO form_answers (row_id, form_id, respondent_id, respondent_name, receipt) VALUES ($1, $2, $3, $4, $5)
 `
 
 type AddFormAnswerParams struct {
-	RowID        int64
-	FormID       int64
-	RespondentID *int64
-	Receipt      *string
+	RowID          int64
+	FormID         int64
+	RespondentID   *int64
+	RespondentName *string
+	Receipt        *string
 }
 
+// respondent_name is who answered as they were named then (NULL on a
+// form anyone answers): it outlives their account.
 func (q *Queries) AddFormAnswer(ctx context.Context, arg AddFormAnswerParams) error {
 	_, err := q.db.Exec(ctx, addFormAnswer,
 		arg.RowID,
 		arg.FormID,
 		arg.RespondentID,
+		arg.RespondentName,
 		arg.Receipt,
 	)
 	return err
@@ -108,7 +112,7 @@ func (q *Queries) DeleteForm(ctx context.Context, id int64) error {
 }
 
 const formAnswer = `-- name: FormAnswer :one
-SELECT row_id, form_id, respondent_id, submitted_at, edited_at, receipt FROM form_answers WHERE row_id = $1
+SELECT row_id, form_id, respondent_id, submitted_at, edited_at, receipt, respondent_name FROM form_answers WHERE row_id = $1
 `
 
 func (q *Queries) FormAnswer(ctx context.Context, rowID int64) (FormAnswer, error) {
@@ -121,6 +125,7 @@ func (q *Queries) FormAnswer(ctx context.Context, rowID int64) (FormAnswer, erro
 		&i.SubmittedAt,
 		&i.EditedAt,
 		&i.Receipt,
+		&i.RespondentName,
 	)
 	return i, err
 }
@@ -431,6 +436,39 @@ func (q *Queries) FormTallies(ctx context.Context, arg FormTalliesParams) ([]For
 	for rows.Next() {
 		var i FormTalliesRow
 		if err := rows.Scan(&i.Key, &i.Value, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const formerRespondents = `-- name: FormerRespondents :many
+SELECT row_id, respondent_name::text AS name FROM form_answers
+WHERE row_id = ANY($1::bigint[]) AND respondent_id IS NULL AND respondent_name IS NOT NULL
+`
+
+type FormerRespondentsRow struct {
+	RowID int64
+	Name  string
+}
+
+// The names kept with answers whose account is gone (Tables shows them
+// as the rows' makers, internal/tables formerMakers): rows of other
+// tables and answers nobody signed in to give are simply not found.
+func (q *Queries) FormerRespondents(ctx context.Context, ids []int64) ([]FormerRespondentsRow, error) {
+	rows, err := q.db.Query(ctx, formerRespondents, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FormerRespondentsRow{}
+	for rows.Next() {
+		var i FormerRespondentsRow
+		if err := rows.Scan(&i.RowID, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

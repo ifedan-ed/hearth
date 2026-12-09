@@ -19,14 +19,18 @@ import (
 type Row struct {
 	ID int64 `json:"id"`
 	// Data: the values by column key, calculated columns filled in.
-	Data       map[string]any `json:"data"`
-	Version    int32          `json:"version"`
-	Approval   string         `json:"approval,omitempty" enum:"pending,approved,rejected,"`
-	CreatedBy  int64          `json:"createdBy,omitempty"`
-	CreatedAt  time.Time      `json:"created"`
-	ModifiedBy int64          `json:"modifiedBy,omitempty"`
-	ModifiedAt time.Time      `json:"modified"`
-	CanEdit    bool           `json:"canEdit"`
+	Data      map[string]any `json:"data"`
+	Version   int32          `json:"version"`
+	Approval  string         `json:"approval,omitempty" enum:"pending,approved,rejected,"`
+	CreatedBy int64          `json:"createdBy,omitempty"`
+	// CreatedByName is the maker's name as kept with the row, given only
+	// when their account is gone (CreatedBy 0): a form's answer keeps
+	// who answered (formerMakers).
+	CreatedByName string    `json:"createdByName,omitempty"`
+	CreatedAt     time.Time `json:"created"`
+	ModifiedBy    int64     `json:"modifiedBy,omitempty"`
+	ModifiedAt    time.Time `json:"modified"`
+	CanEdit       bool      `json:"canEdit"`
 	// Unique: a row with permissions of its own (Spaces' item permissions).
 	Unique bool `json:"unique"`
 }
@@ -136,7 +140,42 @@ func (s *Service) Rows(ctx context.Context, open Open, rq Query) (RowsPage, erro
 	if err := names(ctx, q, have, out.Rows, out.People, out.Lookups); err != nil {
 		return RowsPage{}, err
 	}
+	if err := formerMakers(ctx, q, t, out.Rows); err != nil {
+		return RowsPage{}, err
+	}
 	return out, nil
+}
+
+// formerMakers fills in CreatedByName for the rows of a form's answers
+// whose maker's account is gone: the name kept with the answer when it
+// was given (form_answers.respondent_name), so "Created by" and its
+// export still name the person (docs/decisions.md, "Forms: a deleted
+// person's answers keep their name"). One query by key, only for an
+// answers table with such rows; an answer nobody signed in to give has
+// no name and stays empty.
+func formerMakers(ctx context.Context, q *store.Queries, t store.TblTable, rows []Row) error {
+	if t.Template != "answers" {
+		return nil
+	}
+	var ids []int64
+	at := map[int64]int{}
+	for i, r := range rows {
+		if r.CreatedBy == 0 {
+			ids = append(ids, r.ID)
+			at[r.ID] = i
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	found, err := q.FormerRespondents(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, f := range found {
+		rows[at[f.RowID]].CreatedByName = f.Name
+	}
+	return nil
 }
 
 // rowOut is a row as one may see it: a reader of a table with content

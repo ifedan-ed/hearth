@@ -762,12 +762,13 @@ type Form struct {
 }
 
 type FormAnswer struct {
-	RowID        int64
-	FormID       int64
-	RespondentID *int64
-	SubmittedAt  time.Time
-	EditedAt     *time.Time
-	Receipt      *string
+	RowID          int64
+	FormID         int64
+	RespondentID   *int64
+	SubmittedAt    time.Time
+	EditedAt       *time.Time
+	Receipt        *string
+	RespondentName *string
 }
 
 type FsEntry struct {

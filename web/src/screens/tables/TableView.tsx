@@ -20,7 +20,7 @@ import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { rangeSource, SelectBox, SelectionBar, useSelection } from '../../ui/selection'
 import { ask as confirmIt, Badge, Button, Dialog, ErrorText, Field, IconButton, Loading, toast, useAction } from '../../ui/ui'
 import { ColumnDialog, formatValue, ValueInput, type Names } from './columns'
-import { Grid, valueOf, type Change, type GridCol } from './Grid'
+import { Grid, makerName, valueOf, type Change, type GridCol } from './Grid'
 import { RowMarks } from './marks'
 import { useRows } from './rows'
 import './tables.css'
@@ -92,10 +92,9 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
     for (const k of shownKeys) {
       const c = columns.find((x) => x.key === k)
       if (c) out.push({ key: c.key, title: c.title, kind: c.kind, col: c, width: widths[c.key] ?? defaultWidth[c.kind] ?? (c.key === 'title' ? 240 : 170), builtin: false })
-      else if (rowBuiltIns[k]) {
-        const kind = k === 'id' ? 'number' : k.endsWith('_by') ? 'person' : 'datetime'
-        out.push({ key: k, title: rowBuiltIns[k], kind: 'builtin', col: { id: 0, key: k, title: rowBuiltIns[k], kind, required: false, settings: {}, position: 0 } as Column,
-          width: widths[k] ?? (k === 'id' ? 80 : 180), builtin: true })
+      else {
+        const b = builtinCol(k)
+        if (b) out.push({ ...b, width: widths[k] ?? (k === 'id' ? 80 : 180) })
       }
     }
     return out
@@ -367,7 +366,7 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
         <Cards store={store} cols={cols} view={view} onOpen={setRecord} canAdd={page.canAdd} onAdd={() => setRecord(-1)} sel={sel} label={page.table.title} />
       ) : (
         <Grid store={store} cols={cols} save={save} add={add} undo={undo} canAdd={page.canAdd} open={setRecord} sel={sel}
-          groups={group ? summary?.groups : undefined} groupCol={cols.find((c) => c.key === group) ?? (group ? builtinCol(group, columns) : undefined)}
+          groups={group ? summary?.groups : undefined} groupCol={cols.find((c) => c.key === group) ?? (group ? builtinCol(group) : undefined)}
           summary={summary} summaries={summaries}
           onWidth={(k, w) => setDraft((d) => ({ ...d, widths: { ...d.widths, [k]: w } }))}
           onHeader={headerMenu} onFooter={footerMenu} onAddColumn={full ? () => { setEditing(undefined); setDialog('column') } : undefined} onEditing={onEditing}
@@ -412,7 +411,9 @@ export function TableView({ id, view: viewId, onView, onGone, spacePerms, lookup
   )
 }
 
-function builtinCol(key: string, _cols: Column[]): GridCol | undefined {
+// builtinCol is a row's built-in value (ID, Created, Modified and by whom)
+// as a column: shown in the grid or grouped by.
+function builtinCol(key: string): GridCol | undefined {
   if (!rowBuiltIns[key]) return undefined
   const kind = key === 'id' ? 'number' : key.endsWith('_by') ? 'person' : 'datetime'
   return { key, title: rowBuiltIns[key], kind: 'builtin', builtin: true, width: 160, col: { id: 0, key, title: rowBuiltIns[key], kind, required: false, settings: {}, position: 0 } as Column }
@@ -582,7 +583,7 @@ function Cards({ store, cols, view, onOpen, canAdd, onAdd, sel, label }: {
           {r && <RowMarks row={r} />}
         </span>
         {r && fields.map((c) => {
-          const t = formatValue(c.col, valueOf(r, c), store.names)
+          const t = makerName(r, c, store.names) ?? formatValue(c.col, valueOf(r, c), store.names)
           return t ? <span key={c.key} role="gridcell" className="tv-card-field"><span className="muted">{c.title}</span> {t}</span> : null
         })}
       </div>,

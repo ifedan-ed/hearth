@@ -4,10 +4,10 @@
 // answer, what is missing is said before anything is sent); the owner
 // reads the summary. A form for signed-in people takes a stranger
 // through sign-in and back, a section at a time, and lets them change
-// their answer. Desktop, phone and the iPhone (WebKit). Screenshots
-// forms-*.
+// their answer; a deleted person's answer keeps their name. Desktop,
+// phone and the iPhone (WebKit). Screenshots forms-*.
 import { expect, test, type Browser, type TestInfo } from '@playwright/test'
-import { api, fillSignIn, makeUser, openApp, password, shot, signedIn, signIn, unique, watchPolicy } from './helpers'
+import { adminPassword, api, fillSignIn, makeUser, openApp, password, shot, signedIn, signIn, unique, watchPolicy } from './helpers'
 
 test.setTimeout(180_000)
 
@@ -274,5 +274,55 @@ test('Other off and on, a question removed and added again: one column each', as
 
   const cols = (await a.call('GET', `/tables/${form.tableId}/rows`)).columns.map((c: { title: string }) => c.title)
   expect(cols).toEqual(['Respondent', 'Colour', 'Colour (Other)', 'Name'])
+  await a.dispose()
+})
+
+// Someone who answered a members' form is deleted (Maintainer, 2026-12-09):
+// the answer stays, and the answers' table names them as they were named
+// when they answered, in the Respondent column and in Created by (by
+// the name kept with the answer, the account being gone); never blank.
+// Desktop grid, phone cards, the iPhone.
+test("a deleted person's answer keeps their name", async ({ page, browser, baseURL }, info) => {
+  const owner = unique(info, 'fkeep')
+  const member = unique(info, 'fgone')
+  await makeUser(baseURL!, owner)
+  const gone = await makeUser(baseURL!, member, { displayName: 'Rita Gone' })
+  const a = await api(baseURL!, owner, password)
+  const made = await a.call('POST', '/forms', { title: 'Colours' })
+  await a.call('PUT', `/forms/${made.id}`, { version: made.version, title: 'Colours', body: { sections: [{ id: 's1', questions: [
+    { id: 'c', kind: 'short', title: 'Colour' },
+  ] }] } })
+  await a.call('PUT', `/forms/${made.id}/settings`, { state: 'open', audience: 'signed_in' })
+
+  const v = await visitor(browser, info, baseURL!)
+  await v.page.goto(made.address)
+  await fillSignIn(v.page, member, password)
+  await expect(v.page.getByText('Answering as Rita Gone')).toBeVisible()
+  await v.page.getByRole('textbox', { name: 'Colour' }).fill('Blue')
+  await v.page.getByRole('button', { name: 'Send' }).click()
+  await expect(v.page.getByText('Your answer was sent.')).toBeVisible()
+  await v.ctx.close()
+
+  const admin = await api(baseURL!, 'admin', adminPassword())
+  await admin.call('DELETE', `/admin/users/${gone.id}`)
+  await admin.dispose()
+
+  // A view with Created by beside the Respondent column.
+  await a.call('POST', `/tables/${made.tableId}/views`, { title: 'People', columns: ['title', 'created_by', 'colour'], isDefault: true })
+  const rows = (await a.call('GET', `/tables/${made.tableId}/rows`)).rows
+  expect(rows).toHaveLength(1)
+  expect(rows[0].data.title).toBe('Rita Gone')
+  expect(rows[0].createdBy).toBeUndefined()
+  expect(rows[0].createdByName).toBe('Rita Gone')
+
+  const policy = watchPolicy(page)
+  await signIn(page, owner, password)
+  await signedIn(page)
+  await page.goto(`/tables/${made.tableId}`)
+  const grid = page.getByRole('grid', { name: /^Colours( rows)?$/ })
+  await expect(grid.getByRole('gridcell').filter({ hasText: 'Rita Gone' })).toHaveCount(2)
+  await expect(grid).toContainText('Blue')
+  await shot(page, info, 'forms-11-deleted-respondent')
+  expect(policy).toEqual([])
   await a.dispose()
 })

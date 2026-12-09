@@ -37,6 +37,12 @@ import './talk.css'
 // reports its own failure. Left unhandled, a cut-off hint was a page
 // error (the phone audit, leaving /talk while a hover's chunk loaded).
 export const warm = (load: () => Promise<unknown>) => () => { load().catch(() => {}) }
+// warmOn is warm on being pointed at and on taking the focus, the pair a
+// button that opens a chunk carries.
+const warmOn = (load: () => Promise<unknown>) => {
+  const w = warm(load)
+  return { onPointerEnter: w, onFocus: w }
+}
 
 // The emoji picker and its host (reacting.tsx) are their own chunks,
 // fetched when a button that opens them is first pointed at or focused,
@@ -207,7 +213,7 @@ function RoomList({ rooms, status, error, selected, threads, onNew }: {
     <>
       <div className="talk-list-title">
         <h2>Chats</h2>
-        <IconButton icon="plus" label="New" aria-haspopup="menu" onPointerEnter={warm(loadPanels)} onFocus={warm(loadPanels)} onClick={onNew} />
+        <IconButton icon="plus" label="New" aria-haspopup="menu" {...warmOn(loadPanels)} onClick={onNew} />
       </div>
       <div className="talk-list-head">
         <div className="search-field">
@@ -216,7 +222,7 @@ function RoomList({ rooms, status, error, selected, threads, onNew }: {
         </div>
       </div>
       <Link href="/talk/threads" className={`talk-row talk-threads-row${threads ? ' active' : ''}${threadUnread ? ' unread' : ''}`} aria-current={threads ? 'page' : undefined}
-        onPointerEnter={warm(loadThread)} onFocus={warm(loadThread)}>
+        {...warmOn(loadThread)}>
         <Icon name="comment" size={20} />
         <span className="talk-row-name">Threads</span>
         {threadUnread > 0 && <span className="talk-unread" aria-label={`${threadUnread} unread`}>{threadUnread > 99 ? '99+' : threadUnread}</span>}
@@ -422,13 +428,13 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         </div>
         {room.copilot && <span className="talk-copilot-mark" title="Copilot is in this chat"><Badge tone="accent"><Icon name="sparkles" size={14} />Copilot</Badge></span>}
         {calls && room.kind !== 'self' && !room.call && <span className="talk-call-pill">
-          <IconButton icon="video" label="Video call" onPointerEnter={warm(loadCall)} onFocus={warm(loadCall)} onClick={() => void loadCall().then((c) => c.startCall(room.id, true))} />
-          <IconButton icon="phone" label="Call" onPointerEnter={warm(loadCall)} onFocus={warm(loadCall)} onClick={() => void loadCall().then((c) => c.startCall(room.id, false))} />
+          <IconButton icon="video" label="Video call" {...warmOn(loadCall)} onClick={() => void loadCall().then((c) => c.startCall(room.id, true))} />
+          <IconButton icon="phone" label="Call" {...warmOn(loadCall)} onClick={() => void loadCall().then((c) => c.startCall(room.id, false))} />
         </span>}
         <IconButton icon="search" label="Find in chat" aria-pressed={finding !== null} className="icon-btn hide-phone" onClick={() => setFinding(finding === null ? '' : null)} />
         <IconButton icon={room.favourite ? 'starFilled' : 'star'} label={room.favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={room.favourite}
           className={`icon-btn hide-phone talk-fav${room.favourite ? ' on' : ''}`} onClick={() => void loadPanels().then((p) => p.setFavourite(room.id, !room.favourite))} />
-        <IconButton icon="info" label="Chat details" aria-pressed={details} onPointerEnter={warm(loadPanels)} onFocus={warm(loadPanels)} onClick={() => setDetails(!details)} />
+        <IconButton icon="info" label="Chat details" aria-pressed={details} {...warmOn(loadPanels)} onClick={() => setDetails(!details)} />
       </header>}
       {finding !== null && (
         <div className="talk-find" data-ring-above>
@@ -446,7 +452,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         onDraft={copilot && room.standard && room.copilot ? onDraft : undefined} />
       {room.waiting && <div className="talk-waiting" role="status">Waiting for a member to share the keys</div>}
       {room.scheduled > 0 && (
-        <button type="button" className="talk-scheduled-bar" onPointerEnter={warm(loadLater)} onFocus={warm(loadLater)} onClick={() => setScheduled(true)}>
+        <button type="button" className="talk-scheduled-bar" {...warmOn(loadLater)} onClick={() => setScheduled(true)}>
           <Icon name="scheduled" size={16} />{room.scheduled === 1 ? '1 scheduled message' : `${room.scheduled} scheduled messages`}
         </button>
       )}
@@ -728,7 +734,7 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
               : m.poll ? <Poll m={m} reacts={reacts} me={me} room={room} />
               : m.refused ? <span className="talk-unreadable">{m.text}</span> : m.text && <MessageText text={m.text} />}
             {m.thread && m.thread.replies > 0 && onThread && (
-              <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} onPointerEnter={warm(loadThread)} onFocus={warm(loadThread)} onClick={() => onThread(m.seq)}>
+              <button type="button" className={`talk-thread-chip${m.thread.unread ? ' unread' : ''}`} {...warmOn(loadThread)} onClick={() => onThread(m.seq)}>
                 <Icon name="comment" size={16} />{m.thread.replies === 1 ? '1 reply' : `${m.thread.replies} replies`}
                 {m.thread.unread > 0 && <span className="talk-unread" aria-label={`${m.thread.unread} unread`}>{m.thread.unread}</span>}
               </button>
@@ -841,7 +847,7 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
       )}
       {bar && <Suspense fallback={null}><FormatBar field={ref} /></Suspense>}
       <div className="talk-compose-row">
-      {onPlus && <IconButton icon="plus" label="Add" type="button" aria-haspopup="menu" className="icon-btn talk-plus" onPointerEnter={warm(loadPlus)} onFocus={warm(loadPlus)} onClick={(e) => onPlus(e.currentTarget.getBoundingClientRect())} />}
+      {onPlus && <IconButton icon="plus" label="Add" type="button" aria-haspopup="menu" className="icon-btn talk-plus" {...warmOn(loadPlus)} onClick={(e) => onPlus(e.currentTarget.getBoundingClientRect())} />}
       <div className="talk-compose-box">
       <textarea ref={ref} rows={1} aria-label="Message" placeholder={thread ? 'Reply' : 'Message'} onKeyDown={onKey}
         onPaste={(e) => {
@@ -869,14 +875,14 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
           grow()
         }} />
         {onLater && has && <IconButton icon="sendLater" label="Send later" type="button" aria-haspopup="menu" className="icon-btn talk-send-more"
-          onPointerEnter={warm(loadLater)} onFocus={warm(loadLater)} onClick={(e) => ref.current && onLater(e.currentTarget.getBoundingClientRect(), ref.current.value)} />}
+          {...warmOn(loadLater)} onClick={(e) => ref.current && onLater(e.currentTarget.getBoundingClientRect(), ref.current.value)} />}
         <IconButton icon="text" label="Formatting" type="button" aria-pressed={bar}
           onClick={() => setBar(!!(localStorage[FORMAT] = bar ? '' : 1))} />
-        <IconButton icon="emoji" label="Emoji" type="button" onPointerEnter={warm(loadPicker)} onFocus={warm(loadPicker)} onClick={(e) => onEmoji(e.currentTarget.getBoundingClientRect())} />
-        {onMedia && <IconButton icon="gif" label="GIFs and stickers" type="button" onPointerEnter={warm(loadMedia)} onFocus={warm(loadMedia)} onClick={(e) => onMedia({ anchor: e.currentTarget.getBoundingClientRect(), tab: 'gifs' })} />}
+        <IconButton icon="emoji" label="Emoji" type="button" {...warmOn(loadPicker)} onClick={(e) => onEmoji(e.currentTarget.getBoundingClientRect())} />
+        {onMedia && <IconButton icon="gif" label="GIFs and stickers" type="button" {...warmOn(loadMedia)} onClick={(e) => onMedia({ anchor: e.currentTarget.getBoundingClientRect(), tab: 'gifs' })} />}
       </div>
       {!has && room.kind !== 'file' && typeof MediaRecorder !== 'undefined' ? (
-        <IconButton icon="mic" label="Record voice message" type="button" className="icon-btn talk-round" onPointerEnter={warm(loadVoice)} onFocus={warm(loadVoice)} onClick={() => setRecording(true)} />
+        <IconButton icon="mic" label="Record voice message" type="button" className="icon-btn talk-round" {...warmOn(loadVoice)} onClick={() => setRecording(true)} />
       ) : <IconButton icon="send" label="Send" type="submit" disabled={!has} className="icon-btn talk-round talk-send" />}
       </div>
     </form>

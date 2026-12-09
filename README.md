@@ -406,7 +406,8 @@ How it fits together ([architecture](docs/architecture.md)):
   through a link by anyone, by people signed in, or by people chosen, or
   inside a space's page, with dates, a most answers, one answer each and
   changing one's answer; each answer a row of a table, summed up with
-  charts and told to the owner; answers imported from a file. See "Forms"
+  charts and told to the owner; answers imported from a file; an answer
+  keeps who gave it by name after their account is deleted. See "Forms"
   below.
 - Office: Word, Excel, PowerPoint and OpenDocument files open in the
   browser, full screen inside Hearth, with co-editing, a version kept on

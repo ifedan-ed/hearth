@@ -173,8 +173,10 @@ average, lowest and highest of numbers and scales, and the latest texts.
 In the answers' table, the first column, Respondent, holds the name of
 the person who answered when the form is for people signed in or people
 you choose. It is the name they had then, and it stays if their account
-is deleted later. With Anyone with the link, Respondent is empty, even
-for someone who is signed in: those answers do not say who gave them.
+is deleted later: the answer is kept, and Created by in Tables and the
+CSV and Excel files show that same name. With Anyone with the link,
+Respondent is empty, even for someone who is signed in: those answers
+do not say who gave them.
 
 You can work in the answers' table while answers come in. Rows and
 values you type there are kept: the summary and a quiz's scores count

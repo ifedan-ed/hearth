@@ -178,6 +178,9 @@ func (e *Export) cell(c exportCol, r Row, p *RowsPage, loc *time.Location) sheet
 		case "modified":
 			return sheets.Cell{Kind: sheets.DateTime, Time: r.ModifiedAt.In(loc)}
 		case "created_by":
+			if r.CreatedBy == 0 {
+				return sheets.Cell{Text: r.CreatedByName}
+			}
 			return sheets.Cell{Text: p.People[strconv.FormatInt(r.CreatedBy, 10)]}
 		case "modified_by":
 			return sheets.Cell{Text: p.People[strconv.FormatInt(r.ModifiedBy, 10)]}
