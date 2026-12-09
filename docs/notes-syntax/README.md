@@ -134,8 +134,16 @@ regard to case. A link nobody can resolve is "not made yet".
 A table in the file is GitHub's: a first row of headings, a delimiter
 row, then rows of cells, every row as wide as the widest. A cell is one
 line of text with its marks; a line break in a cell is `<br>`, a `|` in
-it `\|`. Alignment colons in the delimiter row are read and not kept
-when the table is written anew.
+it `\|`.
+
+A column's alignment is the delimiter row's colons, GitHub's: `:---`
+left, `:---:` centre, `---:` right, `---` none (drawn as left). Every
+cell of the column carries it (the cell's `align` attribute, `left`,
+`center`, `right` or none), and the editor draws the cells so. A table
+written anew writes each column's colons in that form, from the first
+row's cells; a table left unchanged keeps its own bytes, however its
+delimiter row is spaced (`|:-|-:|` stays as it is until the table is
+edited).
 
 An editor's table can hold more than that (tables pasted from other
 programs do). It is saved as what the file can say, and reads back so:
@@ -165,8 +173,15 @@ added above the headings becomes the headings; deleting the headings
 makes the next row the headings), and deleting the only row or column
 deletes the table. Its cases, from the Markdown in to the Markdown saved,
 are web/src/screens/notes/tableops.cases.json, run by both sides
-(tableops.test.ts for the actions, TestTableActions for the save). The
-bar offers no alignment, since the file keeps none.
+(tableops.test.ts for the actions, TestTableActions for the save).
+
+The bar's Align left, Align centre and Align right set the caret's
+column (or the selected columns) and show the column's alignment
+pressed; pressing the pressed one clears it back to none. A row added
+takes its columns' alignment, a column added has none, and deleting a
+row or column leaves the others' as they were. A pasted table keeps its
+alignment: a Markdown table's colons, and HTML cells aligned by `align`
+or by `text-align` in their style.
 
 ## Pasting
 

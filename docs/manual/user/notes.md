@@ -61,6 +61,9 @@ second row of buttons shows under the toolbar:
 - Delete row. Deleting the first row makes the next one the headings.
 - Add column left and Add column right.
 - Delete column.
+- Align left, Align centre and Align right: the column the cursor is in.
+  The column's alignment shows pressed; press it again for none. A new
+  row lines up with its columns; a new column starts with none.
 - Delete table.
 
 Undo takes back one button press at a time. The page's file keeps the

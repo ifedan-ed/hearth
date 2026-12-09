@@ -5,6 +5,8 @@
    wrapper, so it is not changed). */
 .note-bars { position: sticky; top: var(--bar); z-index: 2; }
 .note-tablebar { display: flex; align-items: center; gap: 2px 6px; padding: 0 8px; background: var(--surface); border-bottom: 1px solid var(--border); }
+/* The column's alignment pressed, as the toolbar's marks (notes.css). */
+.note-tablebar .icon-btn.on { background: var(--accent-soft); color: var(--accent-soft-text); }
 /* Its first group has no rule before it. */
 .note-tablebar .note-tool-group:first-child { padding-left: 0; border-left: 0; }
 /* One row that scrolls sideways where the toolbar does (notes.css). */
