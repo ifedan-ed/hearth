@@ -6,35 +6,40 @@
 // chose), and a page of fifty messages draws in well under a frame.
 import { Fragment, memo, type ReactNode } from 'react'
 
-const LINK = /\b(?:https?:\/\/|mailto:)[^\s<>()]+[^\s<>().,;:!?'"]/gi
-const INLINE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\n]+\*|_[^_\n]+_)/g
+// A link is http, https or mailto: at a word's start, up to white space
+// or an angle bracket. Brackets belong to it only in pairs
+// (".../Rust_(language)" is whole; the ")" of a sentence's own brackets
+// ends it), and the stop or comma after it does not.
+const LINK = /\b(?:https?:\/\/|mailto:)(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?'"]|\([^\s<>()]*\))/gi
+// An underscore inside a word (snake_case) is never italic's mark.
+const INLINE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\n]+\*|(?<!\w)_[^_\n]+_(?!\w))/g
+// HELD stands for a link while the shortcuts are read.
+const HELD = '\ue000'
 
-function links(s: string, key: string): ReactNode[] {
-  const out: ReactNode[] = []
-  let at = 0
-  for (const m of s.matchAll(LINK)) {
-    // LINK matches http, https and mailto: addresses only, so nothing
-    // else (a javascript: address) can become a link. A mailto: link
-    // opens Hearth's composer (lib/mailtoLinks.ts).
-    if (m.index > at) out.push(s.slice(at, m.index))
-    out.push(<a key={`${key}l${m.index}`} href={m[0]} target={/^mailto:/i.test(m[0]) ? undefined : '_blank'} rel="noopener noreferrer">{m[0]}</a>)
-    at = m.index + m[0].length
-  }
-  if (at < s.length) out.push(s.slice(at))
-  return out
-}
-
+// inline draws a line: its links are found first and set aside, so no
+// shortcut is ever read inside an address (one with two underscores was
+// cut in pieces), then the shortcuts, then each link goes back where it
+// stood.
 function inline(s: string, key: string): ReactNode[] {
-  const out: ReactNode[] = []
-  s.split(INLINE).forEach((part, i) => {
-    const k = `${key}i${i}`
-    if (i % 2 === 0) out.push(...links(part, k))
-    else if (part.startsWith('`')) out.push(<code key={k}>{part.slice(1, -1)}</code>)
-    else if (part.startsWith('**')) out.push(<strong key={k}>{links(part.slice(2, -2), k)}</strong>)
-    else if (part.startsWith('~~')) out.push(<s key={k}>{links(part.slice(2, -2), k)}</s>)
-    else out.push(<em key={k}>{links(part.slice(1, -1), k)}</em>)
+  const held: string[] = []
+  let n = 0
+  // words draws text with its links. LINK matches http, https and
+  // mailto: addresses only, so nothing else (a javascript: address) can
+  // become a link. A mailto: link opens Hearth's composer
+  // (lib/mailtoLinks.ts).
+  const words = (t: string, k: string) => t.split(HELD).flatMap((w, i) => {
+    const l = i ? held[n++] : ''
+    return l ? [<a key={k + i} href={l} target={/^mailto:/i.test(l) ? undefined : '_blank'} rel="noopener noreferrer">{l}</a>, w] : [w]
   })
-  return out
+  return s.replace(LINK, (l) => (held.push(l), HELD)).split(INLINE).map((part, i) => {
+    const k = `${key}i${i}`
+    if (i % 2 === 0) return words(part, k)
+    // An address inside code is its characters.
+    if (part.startsWith('`')) return <code key={k}>{part.slice(1, -1).replace(/\ue000/g, () => held[n++] ?? '')}</code>
+    if (part.startsWith('**')) return <strong key={k}>{words(part.slice(2, -2), k)}</strong>
+    if (part.startsWith('~~')) return <s key={k}>{words(part.slice(2, -2), k)}</s>
+    return <em key={k}>{words(part.slice(1, -1), k)}</em>
+  })
 }
 
 // plainText is a message as one line of a list: the shortcuts' marks
