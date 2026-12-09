@@ -16,7 +16,7 @@ import { captureDrop } from '../files/dropcapture'
 import { AppFrame } from '../../ui/layout'
 import { Avatar, Badge, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { useScrollWindow } from '../../ui/scrollwindow'
-import { asksCopilot, closeRoom, older, open, openRoom, react, refresh, send, typing, useRoomMessages, useTalk, wire, type Call, type Msg, type Reaction, type Room } from './store'
+import { asksCopilot, closeRoom, older, open, openRoom, react, send, typing, useRoomMessages, useTalk, wire, type Call, type Msg, type Reaction, type Room } from './store'
 import { useReadingPlace } from './anchor'
 import { box as picBox } from './media/box'
 import { useHold, useSwipeReply } from './gestures'
@@ -430,7 +430,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         </span>}
         <IconButton icon="search" label="Find in chat" aria-pressed={finding !== null} className="icon-btn hide-phone" onClick={() => setFinding(finding === null ? '' : null)} />
         <IconButton icon={room.favourite ? 'starFilled' : 'star'} label={room.favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={room.favourite}
-          className={`icon-btn hide-phone talk-fav${room.favourite ? ' on' : ''}`} onClick={() => void setFavourite(room.id, !room.favourite)} />
+          className={`icon-btn hide-phone talk-fav${room.favourite ? ' on' : ''}`} onClick={() => void loadPanels().then((p) => p.setFavourite(room.id, !room.favourite))} />
         <IconButton icon="info" label="Chat details" aria-pressed={details} onPointerEnter={warm(loadPanels)} onFocus={warm(loadPanels)} onClick={() => setDetails(!details)} />
       </header>}
       {finding !== null && (
@@ -622,16 +622,6 @@ function MessagesSkeleton() {
 // Quote is the message a reply quotes: its number, who wrote it and the
 // start of its words (all sealed inside the reply).
 export type Quote = { seq: number; from: string; text: string }
-
-// setFavourite puts the chat among one's favourites (listed first).
-async function setFavourite(id: number, on: boolean) {
-  try {
-    await api('PUT', `/talk/rooms/${id}/favourite`, { on })
-    await refresh()
-  } catch (e) {
-    toast(e instanceof Error ? e.message : 'Not saved')
-  }
-}
 
 // useNames gives the display names of a group's members, for the names
 // above their messages.

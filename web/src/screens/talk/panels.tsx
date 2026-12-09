@@ -521,3 +521,14 @@ function PeoplePicker({ open, title, action, named, exclude, onClose, onPick }: 
     </Dialog>
   )
 }
+
+// setFavourite puts the chat among one's favourites (listed first):
+// the header's star, which fetches this chunk when pressed.
+export async function setFavourite(id: number, on: boolean) {
+  try {
+    await api('PUT', `/talk/rooms/${id}/favourite`, { on })
+    await refresh()
+  } catch (e) {
+    toast(e instanceof Error ? e.message : 'Not saved')
+  }
+}

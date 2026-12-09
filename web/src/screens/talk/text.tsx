@@ -42,7 +42,7 @@ function links(s: string, key: string): ReactNode[] {
 // line's start a list, a quote, a heading, a rule or four spaces of
 // code); words without them are drawn the same by both ways, so a wrong
 // yes only costs the fetch.
-const MARKS = /[*_~`|\\]|\]\(|<\S+>|&[#\w]+;|^\s*([-+>]|#+\s|\d+[.)]\s)|^(\t| {4})/m
+const MARKS = /[*_~`|\\]|\]\(|<\S+>|&[#\w]+;|^(\s*([-+>]|#+\s|\d+[.)]\s)|\t| {4})/m
 export const hasMarks = (t: string) => MARKS.test(t)
 
 // useLoaded fetches a chunk when need is first true and it is not in

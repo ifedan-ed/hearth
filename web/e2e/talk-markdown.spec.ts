@@ -270,7 +270,7 @@ test('talk markdown: a Standard chat, a webhook, pins and the search', async ({ 
   await ada.page.getByRole('list', { name: 'Chats' }).getByRole('listitem').filter({ hasText: chat }).click()
   await expect(ada.page.locator('.talk-room-head').getByRole('img', { name: 'Standard' })).toBeVisible()
   const built = bubble(ada.page, 'Build 412')
-  await expect(built.getByRole('heading', { name: 'Build 412', level: 3 })).toBeVisible()
+  await expect(built.getByRole('heading', { name: 'Build 412', level: 4 })).toBeVisible()
   await expect(built.locator('td strong')).toHaveText('passed')
   await expect(built.getByRole('checkbox')).toBeChecked()
   await expect(built.locator('code')).toHaveText('staging')
