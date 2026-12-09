@@ -13,13 +13,11 @@ import { Fragment, memo, type ReactNode } from 'react'
 const LINK = /\b(?:https?:\/\/|mailto:)(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?'"]|\([^\s<>()]*\))/gi
 // An underscore inside a word (snake_case) is never italic's mark.
 const INLINE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^*\n]+\*|(?<!\w)_[^_\n]+_(?!\w))/g
-// HELD stands for a link while the shortcuts are read.
-const HELD = '\ue000'
 
 // inline draws a line: its links are found first and set aside, so no
 // shortcut is ever read inside an address (one with two underscores was
 // cut in pieces), then the shortcuts, then each link goes back where it
-// stood.
+// stood (a private-use character stands for it meanwhile).
 function inline(s: string, key: string): ReactNode[] {
   const held: string[] = []
   let n = 0
@@ -27,17 +25,17 @@ function inline(s: string, key: string): ReactNode[] {
   // mailto: addresses only, so nothing else (a javascript: address) can
   // become a link. A mailto: link opens Hearth's composer
   // (lib/mailtoLinks.ts).
-  const words = (t: string, k: string) => t.split(HELD).flatMap((w, i) => {
-    const l = i ? held[n++] : ''
+  const words = (t: string, k: string) => t.split('\ue000').flatMap((w, i) => {
+    const l = i && held[n++]
     return l ? [<a key={k + i} href={l} target={/^mailto:/i.test(l) ? undefined : '_blank'} rel="noopener noreferrer">{l}</a>, w] : [w]
   })
-  return s.replace(LINK, (l) => (held.push(l), HELD)).split(INLINE).map((part, i) => {
+  return s.replace(LINK, (l) => (held.push(l), '\ue000')).split(INLINE).map((part, i) => {
     const k = `${key}i${i}`
     if (i % 2 === 0) return words(part, k)
     // An address inside code is its characters.
-    if (part.startsWith('`')) return <code key={k}>{part.slice(1, -1).replace(/\ue000/g, () => held[n++] ?? '')}</code>
-    if (part.startsWith('**')) return <strong key={k}>{words(part.slice(2, -2), k)}</strong>
-    if (part.startsWith('~~')) return <s key={k}>{words(part.slice(2, -2), k)}</s>
+    if (part[0] === '`') return <code key={k}>{part.slice(1, -1).replace(/\ue000/g, () => held[n++]!)}</code>
+    if (part[1] === '*') return <strong key={k}>{words(part.slice(2, -2), k)}</strong>
+    if (part[0] === '~') return <s key={k}>{words(part.slice(2, -2), k)}</s>
     return <em key={k}>{words(part.slice(1, -1), k)}</em>
   })
 }
