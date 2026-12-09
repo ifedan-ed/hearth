@@ -39,11 +39,13 @@ import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, use
 import { whenIdle } from '../../lib/idle'
 import { drawScale, MAX_PIXELS } from '../../lib/pdfpixels'
 import { dataOptions, keptWorker, pdfjs } from '../../lib/pdfjs'
+import { destTarget, explicit, pagesOf, readOutline } from '../../ui/outline/pdf'
 import { ErrorText, Loading } from '../../ui/ui'
 import { urls } from '../files/fapi'
 import { pdfPercent, sentences, type Mark, type Opened, type PdfAnchor, type PdfPosition } from './api'
 import { keepPictures } from './keep'
 import { layerText } from './layer'
+import { linkLayer, linksOf, type PdfLink } from './pdflinks'
 import { clampZoom, fits, GAP, keepCount, layout, MAX_ZOOM, MIN_ZOOM, near, PAD, pageAt, PHONE_GAP, PHONE_PAD, pointOf, resolveZoom, spotAt, type Layout, type Size, type Spot, type Zoom } from './layout'
 import type { Box } from './order'
 import { useProgress } from './progress'
@@ -94,13 +96,16 @@ type Props = {
   onContents?: (entries: PdfEntry[]) => void
   // dark: the pages are read dark, so their photos are kept natural.
   dark?: boolean
+  // onJump: a link inside the PDF (or a Contents entry) is about to move
+  // the view, so the screen keeps the place for Back.
+  onJump?: () => void
 }
 
 // Drawn is what a page has: its canvas (and the scale it was drawn at),
 // its text layer, at a high zoom the detail of the part on screen, and
 // once read dark the natural copies of its photos (kept: none found is an
 // empty list).
-type Drawn = { canvas?: HTMLCanvasElement; at: number; text?: HTMLElement; detail?: Detail; kept?: HTMLCanvasElement[] }
+type Drawn = { canvas?: HTMLCanvasElement; at: number; text?: HTMLElement; links?: HTMLElement | 'none'; detail?: Detail; kept?: HTMLCanvasElement[] }
 // Detail is a canvas over part of a page, drawn at full sharpness: the
 // part (fractions of the page) and the scale it was drawn at.
 type Detail = { canvas: HTMLCanvasElement; at: number; x0: number; y0: number; x1: number; y1: number }
@@ -126,11 +131,7 @@ const release = (d: Drawn) => {
   d.kept = undefined
 }
 
-// outline is pdf.js's outline as Contents entries.
-type Outline = { title: string; dest: unknown; items: Outline[] }
-const outline = (items: Outline[]): PdfEntry[] => items.map((o) => ({ title: o.title, dest: o.dest, children: o.items?.length ? outline(o.items) : undefined }))
-
-function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPosition, onTap, aloud, onDrawn, onContents, dark = false }: Props) {
+function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPosition, onTap, aloud, onDrawn, onContents, onJump, dark = false }: Props) {
   const id = opened.file.id
   const [doc, setDoc] = useState<pdfjs.PDFDocumentProxy | null>(null)
   const [sizes, setSizes] = useState<Size[]>([])
@@ -180,7 +181,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
       if (!live) return
       setSizes(Array.from({ length: d.numPages }, () => ({ w: vp.width, h: vp.height })))
       setDoc(d)
-      d.getOutline().then((o) => { if (live && o?.length) onContents?.(outline(o as Outline[])) }, () => {})
+      void readOutline(d).then((o) => { if (live && o.length) onContents?.(o) })
       d.getMetadata().then((m) => {
         const t = (m.info as { Title?: string } | undefined)?.Title?.trim()
         if (t) title.current = t
@@ -347,6 +348,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
       const d = drawn.current.get(n)!
       release(d)
       d.text?.remove()
+      if (d.links instanceof HTMLElement) d.links.remove()
       drawn.current.delete(n)
     }
   }
@@ -423,6 +425,13 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
         d.text = text
         if (aloud) whenIdle(() => { if (text.isConnected) layerText(text) })
         if (i === 0 && onDrawn) onDrawn(performance.now() - began.current)
+      }
+      // The page's links, once, over its text.
+      if (!d.links) {
+        const links = await linksOf(page)
+        if (cancelled || drawn.current.get(i) !== d) return
+        d.links = links.length ? linkLayer(links, (l) => followRef.current(l)) : 'none'
+        if (d.links !== 'none') layers.append(d.links)
       }
       for (const done of waiting.current.get(i) ?? []) done()
       waiting.current.delete(i)
@@ -709,20 +718,32 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
   // height on the page.
   const goToDest = async (dest: unknown) => {
     if (!doc) return
-    const d = (typeof dest === 'string' ? await doc.getDestination(dest) : dest) as unknown[] | null
-    if (!Array.isArray(d) || !d.length) return
-    const ref = d[0]
+    const d = await explicit(doc, dest)
+    if (!d) return
+    const { ref, top } = destTarget(d)
     const index = typeof ref === 'number' ? ref : await doc.getPageIndex(ref as never)
     let at = 0
-    const kind = (d[1] as { name?: string } | undefined)?.name
-    const top = kind === 'XYZ' ? d[3] : kind === 'FitH' || kind === 'FitBH' ? d[2] : null
-    if (typeof top === 'number') {
+    if (top !== null) {
       // The height on the page as shown (a turned page's top is a side).
       const vp = (await doc.getPage(index + 1)).getViewport({ scale: 1 })
       if (vp.rotation % 180 === 0) at = Math.min(1, Math.max(0, vp.convertToViewportPoint(0, top)[1] / vp.height))
     }
     goTo(index + 1, at)
   }
+
+  // follow follows a link inside the PDF: to its destination, or by its
+  // named action, the place kept first for Back.
+  const follow = (l: PdfLink) => {
+    const here = where().page
+    const to = l.action === 'NextPage' ? here + 1 : l.action === 'PrevPage' ? here - 1 : l.action === 'FirstPage' ? 1 : l.action === 'LastPage' ? pages : 0
+    if (!to && l.dest === undefined) return
+    onJump?.()
+    if (to) goTo(to)
+    else void goToDest(l.dest)
+  }
+  // (The link layers keep one function for their page's life.)
+  const followRef = useRef(follow)
+  followRef.current = follow
 
   // showWords marks words on page i (0-based) once its text is drawn.
   const showWords = async (i: number, words: string) => {
@@ -904,6 +925,7 @@ function Pdf({ opened, marks, zoom, onZoom, onShown, ref, onSelect, onMark, onPo
     goToEntry: (e) => {
       if ('dest' in e) void goToDest(e.dest)
     },
+    pagesOf: (dests, signal) => (doc ? pagesOf(doc, dests, signal) : Promise.resolve(dests.map(() => null))),
     readSource: (from?: From): ReadSource | null => {
       const at = from ? startAt(from) : null
       if (from && !at) return null

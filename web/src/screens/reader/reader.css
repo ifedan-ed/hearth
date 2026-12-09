@@ -125,6 +125,18 @@ mark.rmark.has-note.s-underline { text-decoration-style: solid; }
 .rpdf-layers canvas.rpdf-detail { right: auto; bottom: auto; }
 .rpdf-marks { position: absolute; inset: 0; pointer-events: none; z-index: 2; mix-blend-mode: multiply; }
 .reader.theme-dark .rpdf-marks { mix-blend-mode: screen; }
+/* A page's links (pdflinks.ts): over its text, unseen until pointed at or
+   focused, as a link in a printed book is the ink under it. */
+.rpdf-links { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.rpdf-links a { position: absolute; pointer-events: auto; border-radius: var(--radius-xs); }
+.rpdf-links a:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.rpdf-links a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Back after a link or a Contents entry moved the view (Reader.tsx):
+   over the page's top left, under the bar. */
+.reader-back { position: absolute; top: 64px; left: 12px; z-index: 6; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px 0 8px;
+  background: var(--surface-raised); color: var(--text); border: 1px solid var(--border-dark); border-radius: var(--radius-pill); box-shadow: var(--shadow-8); font: inherit; cursor: pointer; }
+.reader-back:hover { background: var(--surface-2); }
+@media (pointer: coarse), (max-width: 720px) { .reader-back { min-height: 44px; } }
 .rpdf-mark { position: absolute; background: var(--hl); border-radius: var(--radius-xs); }
 .rpdf-mark.s-underline { background: linear-gradient(to top, var(--hl-line) 0 2px, transparent 2px); border-radius: 0; }
 .rpdf-mark.s-strike { background: linear-gradient(transparent 0 calc(50% - 1px), var(--hl-line) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)); border-radius: 0; }
@@ -214,10 +226,12 @@ mark.rmark.has-note.s-underline { text-decoration-style: solid; }
 .reader-content > .error-text { position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 21; max-width: calc(100% - 32px); }
 
 /* The side panel's lists. */
-.reader-toc, .reader-toc ol { list-style: none; margin: 0; padding: 0; }
-.reader-toc ol { padding-left: 16px; }
-.reader-toc button { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--text); padding: 8px 10px; border-radius: var(--radius-sm); cursor: pointer; font: inherit; line-height: 1.35; }
-.reader-toc button:hover { background: var(--surface-2); }
+/* Contents (ui/outline): the tree fills the panel and scrolls on its own,
+   so its rows can be windowed; on a phone the sheet keeps its height
+   while the filter narrows the rows. */
+.reader .app-sidebar-slot:has(.otree-panel) { overflow: hidden; }
+.reader .app-sidebar:has(.otree-panel) { height: 100%; min-height: 0; }
+.reader .app-sidebar-body:has(.otree-panel) { min-height: 0; padding-bottom: 0; }
 .reader-marks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .reader-marks li { display: flex; align-items: flex-start; gap: 2px; border-left: 4px solid var(--hl); border-radius: var(--radius-sm); background: var(--surface-2); }
 .reader-mark-quote { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; text-align: left; border: 0; background: transparent; color: var(--text); padding: 8px 10px; cursor: pointer; font: inherit; }
@@ -336,6 +350,7 @@ mark.rmark.has-note.s-underline { text-decoration-style: solid; }
 }
 @media (max-width: 720px) {
   .reader .app-sidebar-slot { width: auto; top: auto; max-height: 70dvh; border-top: 1px solid var(--border-dark); border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-28); }
+  .reader .app-sidebar-slot:has(.otree-panel) { height: 70dvh; }
 }
 /* An empty panel: its icon alone. */
 .reader-empty { display: grid; place-items: center; padding: 32px 0; color: var(--muted); }

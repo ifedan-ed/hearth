@@ -74,9 +74,9 @@ test('an EPUB: opened from Files, contents, highlights, a note, settings, progre
 
   // Contents: the next chapter's section by its entry.
   const toc = await panel(page, 'Contents')
-  await expect(toc.getByRole('button', { name: 'BIBLIOGRAPHY', exact: true })).toBeVisible()
+  await expect(toc.getByRole('treeitem', { name: 'BIBLIOGRAPHY', exact: true })).toBeVisible()
   await shot(page, info, 'reader-02-contents')
-  await toc.getByRole('button', { name: 'BIBLIOGRAPHY', exact: true }).click()
+  await toc.getByRole('treeitem', { name: 'BIBLIOGRAPHY', exact: true }).click()
   if (await toc.isVisible()) await page.getByRole('button', { name: 'Close sidebar' }).click()
   await expect(article).toContainText('BIBLIOGRAPHY')
   await expect(page.locator('.reader-where')).toContainText(/SECTION IV|BIBLIOGRAPHY/)

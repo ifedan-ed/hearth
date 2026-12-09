@@ -59,6 +59,15 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 // The emoji picker, its own chunk as everywhere it is used.
 const EmojiPicker = lazy(() => import('../../ui/emoji/Picker'))
+// The outline tree (ui/outline), its own chunk as in the reader and the PDF view.
+const OutlineTree = lazy(() => import('../../ui/outline/OutlineTree'))
+// A book's contents for the sample: the entry on page 4 is the one read.
+const OUTLINE_SAMPLE = [
+  { title: 'Preface' },
+  { title: 'Part 1: Éléments', children: [{ title: 'Chapter 1', children: [{ title: 'Points and lines' }] }, { title: 'Chapter 2' }] },
+  { title: 'Index' },
+]
+const samplePages = async () => [1, 2, 3, 4, 6, 9]
 
 const menu: MenuAction[] = [
   { label: 'Open', icon: 'file', run: () => {} },
@@ -216,6 +225,14 @@ export function Design() {
 
       <Group title="Navigation tree">
         <NavTreeSample />
+      </Group>
+
+      <Group title="Outline tree">
+        <div className="ds-outline">
+          <Suspense fallback={null}>
+            <OutlineTree items={OUTLINE_SAMPLE} label="Contents" placesOf={samplePages} at={4} showPlace onPick={() => {}} />
+          </Suspense>
+        </div>
       </Group>
 
       <Group title="Tooltips">

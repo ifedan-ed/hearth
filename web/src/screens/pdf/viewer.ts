@@ -9,7 +9,7 @@ import { dataOptions, keptWorker, pdfjs } from '../../lib/pdfjs'
 // pdf_viewer.mjs reads pdf.js from globalThis.pdfjsLib as it loads, so the
 // global is set (below, by evaluation order) before it is imported.
 import './viewer-global'
-import { EventBus, PDFFindController, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs'
+import { EventBus, LinkTarget, PDFFindController, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs'
 import 'pdfjs-dist/web/pdf_viewer.css'
 
 export { pdfjs }
@@ -49,14 +49,57 @@ export type Surface = {
   viewer: PDFViewer
   bus: EventBus
   find: PDFFindController
+  // jumps: the places links inside the PDF (and Contents) moved from.
+  jumps: Jumps
   destroy: () => void
 }
+
+// Spot is where the view was: the page, and the scroll at a zoom.
+type Spot = { page: number; scale: number; top: number; left: number }
+
+// Jumps keeps the places a link inside the PDF, a named action or a
+// Contents entry moved the view from, the last on top, for Back (as
+// Preview's and Acrobat's back after a link). pdf.js's own PDFHistory
+// would write them into the address bar, which is Hearth's router's.
+export class Jumps {
+  private spots: Spot[] = []
+  private seen = new Set<() => void>()
+  constructor(private viewer: PDFViewer, private container: HTMLElement) {}
+  // keep notes where the view is now, before it moves.
+  keep() {
+    if (!this.viewer.pdfDocument) return
+    this.spots = [...this.spots.slice(-49), { page: this.viewer.currentPageNumber, scale: this.viewer.currentScale, top: this.container.scrollTop, left: this.container.scrollLeft }]
+    this.tell()
+  }
+  // last is the page Back goes to, or 0 when there is none.
+  last() { return this.spots[this.spots.length - 1]?.page ?? 0 }
+  // back returns to the last place kept: the same scroll at the same
+  // zoom, else the top of its page.
+  back() {
+    const s = this.spots.pop()
+    if (!s) return
+    if (Math.abs(this.viewer.currentScale - s.scale) < 1e-6) {
+      this.container.scrollTop = s.top
+      this.container.scrollLeft = s.left
+    } else this.viewer.currentPageNumber = s.page
+    this.tell()
+  }
+  // clear forgets them (a new version of the file is drawn).
+  clear() { this.spots = []; this.tell() }
+  on(fn: () => void) { this.seen.add(fn); return () => { this.seen.delete(fn) } }
+  private tell() { for (const fn of this.seen) fn() }
+}
+
+// The addresses a link may open: the web and mail, as Hearth's other
+// links (ui/markdown's safeHref); pdf.js would also open ftp: and tel:.
+const reWeb = /^(https?:\/\/|mailto:)[^\s]+$/i
 
 // makeSurface builds a viewer in container (absolutely placed, scrolling),
 // whose first child is the pages' element.
 export function makeSurface(container: HTMLDivElement): Surface {
   const bus = new EventBus()
-  const links = new PDFLinkService({ eventBus: bus })
+  // The web's links open in a new tab, never over Hearth.
+  const links = new PDFLinkService({ eventBus: bus, externalLinkTarget: LinkTarget.BLANK, externalLinkRel: 'noopener noreferrer nofollow' })
   const find = new PDFFindController({ eventBus: bus, linkService: links })
   const viewer = new PDFViewer({
     container, eventBus: bus, linkService: links, findController: find,
@@ -65,10 +108,25 @@ export function makeSurface(container: HTMLDivElement): Surface {
     maxCanvasPixels: 2 ** 24,
   })
   links.setViewer(viewer)
+  // A link inside the PDF (pdf.js's link layer calls these), a named
+  // action or a Contents entry keeps the place first, for Back.
+  const jumps = new Jumps(viewer, container)
+  const goToDestination = links.goToDestination.bind(links)
+  links.goToDestination = async (dest) => { jumps.keep(); return goToDestination(dest) }
+  const goToPage = links.goToPage.bind(links)
+  links.goToPage = (page) => { jumps.keep(); goToPage(page) }
+  const named = links.executeNamedAction.bind(links)
+  links.executeNamedAction = (action) => { if (action !== 'GoBack') jumps.keep(); else return jumps.back(); named(action) }
+  // Any other address pdf.js would link (ftp:, tel:) is no link.
+  container.addEventListener('click', (e) => {
+    const a = (e.target as Element | null)?.closest?.('.annotationLayer a[href]') as HTMLAnchorElement | null
+    const href = a?.getAttribute('href') ?? ''
+    if (a && href && !href.startsWith('#') && !reWeb.test(href)) e.preventDefault()
+  }, true)
   // Form fields' values read in their own direction: pdf.js's inputs are
   // left to right, so an Arabic value ending in digits read "2026لاغوس".
   bus.on('annotationlayerrendered', (e: { source?: { div?: HTMLElement } }) => autoDirection(e.source?.div))
-  return { viewer, bus, find, destroy: () => viewer.cleanup() }
+  return { viewer, bus, find, jumps, destroy: () => viewer.cleanup() }
 }
 
 // lockForm switches the form's inputs off (shown, never typed into or

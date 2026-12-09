@@ -9,17 +9,37 @@ export type PageSpec = { w: number; h: number; rotate?: 0 | 90 | 180 | 270; line
 
 const esc = (s: string) => s.replace(/[\\()]/g, (c) => '\\' + c)
 
-// Bookmark is an outline entry: its title and the page (1-based) it opens.
-export type Bookmark = { title: string; page: number }
+// Bookmark is an outline entry: its title, the page (1-based) it opens
+// and the entries under it. Titles are Latin-1 (PDFDocEncoding agrees
+// with it there), so accents can be tested.
+export type Bookmark = { title: string; page: number; children?: Bookmark[] }
 
-// makePdf writes the pages as a PDF file, with an outline when given.
-export function makePdf(pages: PageSpec[], outline: Bookmark[] = []): Buffer {
+// LinkSpec is a link on a page (1-based): its rectangle in PDF points
+// (from the bottom left), and where it goes: a page (an explicit
+// destination), a named destination (name; goto: through a GoTo action
+// rather than /Dest), a web address, or a named action (NextPage...).
+export type LinkSpec = { page: number; rect: [number, number, number, number]; to: { page: number } | { name: string; goto?: boolean } | { url: string } | { action: string } }
+
+// Extra is what a PDF carries beyond its pages and outline: links on its
+// pages and named destinations (name to page, 1-based, at its top).
+export type Extra = { links?: LinkSpec[]; names?: Record<string, number> }
+
+const countAll = (bs: Bookmark[]): number => bs.reduce((n, b) => n + 1 + countAll(b.children ?? []), 0)
+
+// makePdf writes the pages as a PDF file, with an outline, links and
+// named destinations when given.
+export function makePdf(pages: PageSpec[], outline: Bookmark[] = [], extra: Extra = {}): Buffer {
   const objs: string[] = []
   // 1: catalog, 2: pages, 3: the font; then per page its page and content;
-  // then the outline and its entries.
+  // then the outline and its entries; then the links; then the names.
   const kids = pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')
   const out0 = 4 + pages.length * 2
-  objs.push(`<< /Type /Catalog /Pages 2 0 R${outline.length ? ` /Outlines ${out0} 0 R /PageMode /UseOutlines` : ''} >>`)
+  const links = extra.links ?? []
+  const link0 = out0 + (outline.length ? 1 + countAll(outline) : 0)
+  const names = Object.entries(extra.names ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))
+  const namesObj = link0 + links.length
+  const at = (page: number) => `[${4 + (page - 1) * 2} 0 R /XYZ 0 ${pages[page - 1].h} 0]`
+  objs.push(`<< /Type /Catalog /Pages 2 0 R${outline.length ? ` /Outlines ${out0} 0 R /PageMode /UseOutlines` : ''}${names.length ? ` /Names << /Dests ${namesObj} 0 R >>` : ''} >>`)
   objs.push(`<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`)
   objs.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>')
   pages.forEach((p, i) => {
@@ -34,18 +54,47 @@ export function makePdf(pages: PageSpec[], outline: Bookmark[] = []): Buffer {
       })
     }
     const body = [...column(p.lines, 50), ...column(p.right ?? [], p.w / 2 + 15)].join('\n')
-    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${p.w} ${p.h}] /Rotate ${p.rotate ?? 0} /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`)
+    const annots = links.map((l, k) => (l.page === i + 1 ? `${link0 + k} 0 R` : '')).filter(Boolean)
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${p.w} ${p.h}] /Rotate ${p.rotate ?? 0} /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R${annots.length ? ` /Annots [${annots.join(' ')}]` : ''} >>`)
     objs.push(`<< /Length ${Buffer.byteLength(body, 'latin1')} >>\nstream\n${body}\nendstream`)
   })
   if (outline.length) {
-    const first = out0 + 1
-    objs.push(`<< /Type /Outlines /First ${first} 0 R /Last ${first + outline.length - 1} 0 R /Count ${outline.length} >>`)
-    outline.forEach((b, i) => {
-      const me = first + i
-      const links = `${i > 0 ? ` /Prev ${me - 1} 0 R` : ''}${i < outline.length - 1 ? ` /Next ${me + 1} 0 R` : ''}`
-      objs.push(`<< /Title (${esc(b.title)}) /Parent ${out0} 0 R${links} /Dest [${4 + (b.page - 1) * 2} 0 R /XYZ 0 ${pages[b.page - 1].h} 0] >>`)
-    })
+    // The entries in reading order, each given its object number (the
+    // outline's root is out0), then written with their links: parent,
+    // siblings, first and last child and the count of entries under them.
+    type Placed = { b: Bookmark; num: number; parent: number; prev?: number; next?: number; kids: Placed[] }
+    let next = out0 + 1
+    const place = (list: Bookmark[], parent: number): Placed[] => {
+      const placed = list.map((b) => ({ b, num: next++, parent, kids: [] as Placed[] }) as Placed)
+      placed.forEach((p, i) => {
+        p.prev = placed[i - 1]?.num
+        p.next = placed[i + 1]?.num
+        p.kids = p.b.children?.length ? place(p.b.children, p.num) : []
+      })
+      return placed
+    }
+    const top = place(outline, out0)
+    const count = (ps: Placed[]): number => ps.reduce((n, p) => n + 1 + count(p.kids), 0)
+    const all: Placed[] = []
+    const walk = (ps: Placed[]) => ps.forEach((p) => { all.push(p); walk(p.kids) })
+    walk(top)
+    // Written in object-number order (the numbers were given in a
+    // breadth-first way per list, so sort).
+    all.sort((a, b) => a.num - b.num)
+    objs.push(`<< /Type /Outlines /First ${top[0].num} 0 R /Last ${top[top.length - 1].num} 0 R /Count ${count(top)} >>`)
+    for (const p of all) {
+      const links = `${p.prev ? ` /Prev ${p.prev} 0 R` : ''}${p.next ? ` /Next ${p.next} 0 R` : ''}`
+      const kids = p.kids.length ? ` /First ${p.kids[0].num} 0 R /Last ${p.kids[p.kids.length - 1].num} 0 R /Count -${count(p.kids)}` : ''
+      objs.push(`<< /Title (${esc(p.b.title)}) /Parent ${p.parent} 0 R${links}${kids} /Dest [${4 + (p.b.page - 1) * 2} 0 R /XYZ 0 ${pages[p.b.page - 1].h} 0] >>`)
+    }
   }
+  for (const l of links) {
+    const t = l.to
+    const go = 'page' in t ? `/Dest ${at(t.page)}` : 'name' in t ? (t.goto ? `/A << /S /GoTo /D (${esc(t.name)}) >>` : `/Dest (${esc(t.name)})`)
+      : 'url' in t ? `/A << /S /URI /URI (${esc(t.url)}) >>` : `/A << /S /Named /N /${t.action} >>`
+    objs.push(`<< /Type /Annot /Subtype /Link /Rect [${l.rect.join(' ')}] /Border [0 0 0] ${go} >>`)
+  }
+  if (names.length) objs.push(`<< /Names [${names.map(([n, p]) => `(${esc(n)}) ${at(p)}`).join(' ')}] >>`)
   let out = '%PDF-1.7\n'
   const offsets: number[] = []
   objs.forEach((o, i) => {
@@ -173,6 +222,13 @@ export function makeTickForm(): Buffer {
   objs[3] = `<< /Fields [${fields.map(ref).join(' ')}] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R /ZaDb 6 0 R >> >> >>`
   objs[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'
   objs[5] = '<< /Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats >>'
+  for (const l of links) {
+    const t = l.to
+    const go = 'page' in t ? `/Dest ${at(t.page)}` : 'name' in t ? (t.goto ? `/A << /S /GoTo /D (${esc(t.name)}) >>` : `/Dest (${esc(t.name)})`)
+      : 'url' in t ? `/A << /S /URI /URI (${esc(t.url)}) >>` : `/A << /S /Named /N /${t.action} >>`
+    objs.push(`<< /Type /Annot /Subtype /Link /Rect [${l.rect.join(' ')}] /Border [0 0 0] ${go} >>`)
+  }
+  if (names.length) objs.push(`<< /Names [${names.map(([n, p]) => `(${esc(n)}) ${at(p)}`).join(' ')}] >>`)
   let out = '%PDF-1.7\n'
   const offsets: number[] = []
   objs.forEach((o, i) => {
