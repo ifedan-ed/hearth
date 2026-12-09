@@ -253,9 +253,40 @@ UPDATE copilot_chats SET
     archived = coalesce(sqlc.narg(archived), archived)
 WHERE id = @id AND user_id = @user_id;
 
--- A title model's title, unless the person named the chat meanwhile.
+-- A title model's first title, unless the person named the chat
+-- meanwhile. The chat stays named by Hearth (title_auto), so it can be
+-- named again as the conversation moves on; this counts as its first
+-- check (one question, now).
 -- name: SetCopilotAutoTitle :execrows
-UPDATE copilot_chats SET title = @title, title_auto = false WHERE id = @id AND title_auto;
+UPDATE copilot_chats SET title = @title, title_checked_at = @checked_at::timestamptz, title_checked_turns = 1
+WHERE id = @id AND title_auto;
+
+-- Claims a check of a chat's title (retitle.go): only a chat still named
+-- by Hearth, with at least min_turns questions since the last check and
+-- that check made at or before checked_before. Claimed in one statement,
+-- so two finishing turns never both ask; the title it had is returned.
+-- No row: nothing to check yet.
+-- name: ClaimCopilotRetitle :one
+UPDATE copilot_chats c SET title_checked_at = @now::timestamptz, title_checked_turns = q.n
+FROM (SELECT count(*)::int AS n FROM copilot_messages WHERE chat_id = @id AND role = 'user') q
+WHERE c.id = @id AND c.title_auto
+  AND q.n >= c.title_checked_turns + @min_turns::int
+  AND (c.title_checked_at IS NULL OR c.title_checked_at <= @checked_before::timestamptz)
+RETURNING c.title;
+
+-- What a title check reads: the chat's latest questions (newest first,
+-- each clipped) and the opening of the answer just written.
+-- name: CopilotRetitleDigest :many
+(SELECT m.role, left(m.content, 400)::text AS content, m.id FROM copilot_messages m
+ WHERE m.chat_id = @chat_id AND m.role = 'user' ORDER BY m.id DESC LIMIT 6)
+UNION ALL
+(SELECT a.role, left(a.content, 600)::text, a.id FROM copilot_messages a
+ WHERE a.run_id = @run_id::bigint AND a.role = 'assistant' AND a.content <> '' ORDER BY a.id DESC LIMIT 1);
+
+-- A checked chat's new title, unless the person renamed it, or it was
+-- named again, since the check began.
+-- name: SetCopilotRetitle :execrows
+UPDATE copilot_chats SET title = @title WHERE id = @id AND title_auto AND title = @was;
 
 -- name: ShareCopilotChat :execrows
 UPDATE copilot_chats SET share_token = $3 WHERE id = $1 AND user_id = $2;

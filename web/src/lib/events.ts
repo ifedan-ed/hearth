@@ -24,7 +24,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let missed = false
 const catchUps = new Set<() => void>()
 
-const types = ['hello', 'notification', 'session_ended', 'files', 'ping', 'pim.object', 'pim.collection', 'pim.inbox', 'mail', 'mail.unread', 'mail.new', 'mail.accounts', 'mail.signatures', 'notes.update', 'notes.reset', 'notes.presence', 'notes.saved', 'scanner', 'deck', 'photos', 'typst.live', 'typst.presence', 'typst.saved', 'copilot_presentation', 'copilot_report', 'copilot_infographic', 'copilot_chat', 'talk', 'tables', 'tables.import', 'spaces', 'files.archive', 'files.link']
+const types = ['hello', 'notification', 'session_ended', 'files', 'ping', 'pim.object', 'pim.collection', 'pim.inbox', 'mail', 'mail.unread', 'mail.new', 'mail.accounts', 'mail.signatures', 'notes.update', 'notes.reset', 'notes.presence', 'notes.saved', 'scanner', 'deck', 'photos', 'typst.live', 'typst.presence', 'typst.saved', 'copilot_presentation', 'copilot_report', 'copilot_infographic', 'copilot_chat', 'copilot_title', 'talk', 'tables', 'tables.import', 'spaces', 'files.archive', 'files.link']
 
 // RETRY_MS is the first wait before a closed stream is opened again; it
 // doubles with each failure in a row, up to RETRY_MAX_MS.

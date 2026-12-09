@@ -223,6 +223,11 @@ Chats are kept. In the history, each chat's menu has Rename, Pin, Move
 to folder, Archive, Share link and Delete (with Undo). Search chats
 looks through your own questions and answers.
 
+When your Hearth names chats with a model, a chat's name follows the
+conversation: as it moves to a new subject, the chat is renamed a
+little after an answer, and the history and the chat's heading change
+by themselves. A chat you renamed keeps your name.
+
 Share link makes a link that anyone signed in to your Hearth can read.
 Nobody else can continue the chat. Choose Stop sharing to end it.
 

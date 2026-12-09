@@ -1595,6 +1595,10 @@ may use it: set up, switched on in Administration, and not for guests.
 - A connection lost while an answer is written (a phone locking, a
   change of network) does not lose the answer: the chat shows what the
   server saved, finished or with Continue.
+- With a title model chosen in Administration, a chat's name follows
+  the conversation: when it moves to another subject, the chat is renamed
+  in the background a little after an answer, and the history and the
+  chat's heading change by themselves. A chat you renamed keeps your name.
 - What the Copilot did on the way to an answer (its thoughts, the
   searches and reads) is one quiet line above it, such as "Searched
   PubMed, read 4 papers · 12 s", which opens into the full list of

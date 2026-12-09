@@ -318,18 +318,20 @@ type CopilotAttachment struct {
 }
 
 type CopilotChat struct {
-	ID         int64
-	UserID     int64
-	Title      string
-	ShareToken *string
-	BusyUntil  *time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	FolderID   *int64
-	Pinned     bool
-	Archived   bool
-	LeafRun    *int64
-	TitleAuto  bool
+	ID                int64
+	UserID            int64
+	Title             string
+	ShareToken        *string
+	BusyUntil         *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	FolderID          *int64
+	Pinned            bool
+	Archived          bool
+	LeafRun           *int64
+	TitleAuto         bool
+	TitleCheckedAt    *time.Time
+	TitleCheckedTurns int32
 }
 
 type CopilotFolder struct {

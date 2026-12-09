@@ -101,6 +101,11 @@ func Copilot(r Request) Reply {
 	if rep, ok := moderation(r); ok {
 		return rep
 	}
+	// A chat's title and its later checks (internal/copilot titles.go,
+	// retitle.go).
+	if rep, ok := Titles(r); ok {
+		return rep
+	}
 	last := r.Messages[len(r.Messages)-1]
 	// A reply drafted as mail arrives (internal/copilot drafts.go): none
 	// for a newsletter, else DraftedReply.
