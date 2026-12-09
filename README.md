@@ -4552,7 +4552,11 @@ and hearth-jobs (HEARTH_ROLE=jobs) does all background work under a
 processors, started once web is healthy (web: 16 GB and eight; the
 office engine 8 GB and eight, Postgres 4 GB, ClamAV 10 GB; doubled on
 2026-12-07). A deploy
-of the part `server` restarts only those two; the office engine,
+of the part `server` replaces only those two, the web one with no
+request refused: a second web container, the bridge (hearth-bridge, the
+profile `bridge`, port 8187), takes the requests while it is replaced
+(deploy/rollover.sh, which lists the steps; the admin manual, "Upgrading
+without downtime"); the office engine,
 Vaultwarden and ClamAV are parts of their own (below), Postgres's
 settings are the part `database` (README, "Database"), and Valkey,
 Qdrant and the backup store are started once by hand and keep running

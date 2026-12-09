@@ -26,7 +26,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	mrand "math/rand/v2"
 	"os"
 	"sync"
@@ -458,9 +457,18 @@ func (r *Runner) signal() {
 
 // backoff is the wait before attempt n+1: 5 s doubling, at most an hour,
 // with a little jitter so many failures do not retry in step.
+//
+// The doubling is only worked out while it is under the hour (attempt
+// 10 waits 2560 s; from 11 on it is the hour). Doubled without that
+// limit, attempt 33 was past what a Duration holds: a negative wait, a
+// panic in Int64N, and the whole jobs process down and restarting for
+// as long as such a job was due (the deploy rehearsal of 2026-12-08:
+// virus checks retried for hours with the scanner away).
 func backoff(attempt int32) time.Duration {
-	d := 5 * time.Second * time.Duration(math.Pow(2, float64(attempt-1)))
-	d = min(d, time.Hour)
+	d := time.Hour
+	if attempt <= 10 {
+		d = 5 * time.Second << (max(attempt, 1) - 1)
+	}
 	return d + time.Duration(mrand.Int64N(int64(d/5)+1))
 }
 

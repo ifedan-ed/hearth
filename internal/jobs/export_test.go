@@ -15,3 +15,6 @@ func (r *Runner) KillForTest() { r.abandoned.Store(true) }
 
 // LaneCollectorForTest is the lanes' Prometheus collector for r.
 func (r *Runner) LaneCollectorForTest() prometheus.Collector { return &laneCollector{r: r} }
+
+// BackoffForTest is the wait before the next attempt (backoff).
+func BackoffForTest(attempt int32) time.Duration { return backoff(attempt) }
