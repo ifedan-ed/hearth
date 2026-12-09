@@ -40,7 +40,8 @@
 // meeting's page never loads it.
 import {
   BaseKeyProvider, ConnectionQuality, ConnectionState, DisconnectReason, isE2EESupported, LocalVideoTrack, Room, RoomEvent, Track, VideoPresets,
-  type LocalTrackPublication, type Participant, type RemoteParticipant, type RoomOptions,
+  type AudioCaptureOptions, type LocalTrack, type LocalTrackPublication, type Participant, type RemoteParticipant, type RoomOptions,
+  type ScreenShareCaptureOptions, type TrackPublishOptions,
 } from 'livekit-client'
 import { api, ApiError, csrfToken, type Schemas } from '../../../api/client'
 import { currentBoot } from '../../../lib/boot'
@@ -317,8 +318,36 @@ export async function enterBy(room: number, video: boolean, by: Way, call?: Call
 }
 
 // Kept is what a call carries over to its next connection: whether the
-// microphone and camera were on, and a shared screen's track as it is.
-type Kept = { mic: boolean; camera: boolean; screen?: MediaStreamTrack }
+// microphone and camera were on, and a shared screen's tracks as they are
+// (its picture, and its sound when that was shared).
+type Kept = { mic: boolean; camera: boolean; screen?: MediaStreamTrack; sound?: MediaStreamTrack }
+
+// A shared screen's sound (Maintainer, 2026-12-09): Chromium's picker (Chrome,
+// Edge) has its own Share audio box for a tab's sound or the whole
+// system's; Firefox and Safari give the picture only, so they are not
+// asked for sound and nothing promises it. withSound tells them apart by
+// suppressLocalAudioPlayback, a constraint only a browser that captures a
+// display's sound knows.
+const withSound = () => !!(navigator.mediaDevices?.getSupportedConstraints?.() as Record<string, boolean> | undefined)?.suppressLocalAudioPlayback
+
+// shareOptions are the screen picker's. The sound is taken as it is: no
+// echo cancelling, noise suppression or gain control, which are for a
+// voice and would duck music or a film's quiet parts. The whole system's
+// sound is offered beside a tab's (systemAudio), and this page's own
+// sound is left out of it where the browser can (restrictOwnAudio), so
+// the call's voices are not sent back to the people speaking.
+function shareOptions(): ScreenShareCaptureOptions {
+  if (!withSound()) return { audio: false }
+  const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true } as AudioCaptureOptions
+  return { audio, systemAudio: 'include' }
+}
+
+// SCREEN and SOUND publish a shared screen's two tracks. The sound goes
+// as music does, in stereo at 64 kbit/s, every packet sent (DTX would
+// drop a film's quiet parts, and RED would double it), and after speech
+// when the network is short (the microphone's priority is high).
+const SCREEN: TrackPublishOptions = { source: Track.Source.ScreenShare }
+const SOUND: TrackPublishOptions = { source: Track.Source.ScreenShareAudio, audioPreset: { maxBitrate: 64_000, priority: 'medium' }, dtx: false, red: false }
 
 // roomOptions are one LiveKit room's settings, the same for every
 // connection. Simulcast and dynacast send each picture in layers and only
@@ -393,7 +422,16 @@ async function open(j: Joining, key: Key | null, kept: Kept) {
   room.on(RoomEvent.LocalTrackUnpublished, (pub: LocalTrackPublication) => {
     if (!mine() || pub.track?.mediaStreamTrack.readyState !== 'ended') return
     own.delete(pub.source)
-    if (pub.source === Track.Source.ScreenShare) set({ screen: false })
+    if (pub.source !== Track.Source.ScreenShare) return
+    set({ screen: false })
+    // The share's sound ends with its picture (the browser's Stop sharing
+    // may leave it running): stopped first, so its own unpublishing here
+    // takes it out of own.
+    const sound = room.localParticipant.getTrackPublication(Track.Source.ScreenShareAudio)?.track
+    if (sound) {
+      sound.mediaStreamTrack.stop()
+      void room.localParticipant.unpublishTrack(sound).catch(() => {})
+    }
   })
   room.on(RoomEvent.ConnectionQualityChanged, (q: ConnectionQuality, p: Participant) => {
     if (!mine()) return
@@ -455,7 +493,10 @@ async function open(j: Joining, key: Key | null, kept: Kept) {
   const lp = room.localParticipant
   if (kept.mic) await lp.setMicrophoneEnabled(true).catch(() => {})
   if (kept.camera) await lp.setCameraEnabled(true, { facingMode: live?.facing }).catch(() => {})
-  if (kept.screen?.readyState === 'live') await lp.publishTrack(kept.screen, { source: Track.Source.ScreenShare }).catch(() => {})
+  if (kept.screen?.readyState === 'live') {
+    await lp.publishTrack(kept.screen, SCREEN).catch(() => {})
+    if (kept.sound?.readyState === 'live') await lp.publishTrack(kept.sound, SOUND).catch(() => {})
+  } else kept.sound?.stop()
   syncLocal(room)
   const c = live?.call
   if (c && way) remember({ way: way.resume, call: c.id, room: c.room, video: !!live?.video, at: Date.now() })
@@ -483,14 +524,15 @@ async function rejoin(was: Room) {
   const by = way
   set({ reconnecting: true })
   const screen = own.get(Track.Source.ScreenShare)
-  const kept: Kept = { ...want, screen }
-  // The screen's track stays (sharing again would need a press);
+  const sound = own.get(Track.Source.ScreenShareAudio)
+  const kept: Kept = { ...want, screen, sound }
+  // The screen's tracks stay (sharing again would need a press);
   // everything else of the old room goes.
   await was.disconnect(false).catch(() => {})
   // A track LiveKit restarted (its device went) is the publication's now,
   // not the one first published: both are stopped.
   const tracks = [...own.values(), ...[...was.localParticipant.trackPublications.values()].map((p) => p.track?.mediaStreamTrack)]
-  for (const t of tracks) if (t && t !== screen) t.stop()
+  for (const t of tracks) if (t && t !== screen && t !== sound) t.stop()
   own.clear()
   const until = Date.now() + REJOIN_FOR
   try {
@@ -518,6 +560,7 @@ async function rejoin(was: Room) {
       await new Promise((r) => setTimeout(r, REJOIN_PAUSE))
     }
     screen?.stop()
+    sound?.stop()
     if (live && way === by) await end('Connection lost')
   } finally {
     rejoining = false
@@ -615,15 +658,45 @@ export async function flipCamera() {
   set({ facing })
 }
 
+// toggleScreen shares the screen, with its sound where the browser gives
+// it (shareOptions), or stops both. The tracks are made here rather than
+// by LiveKit's setScreenShareEnabled, so the sound is published as sound
+// (SOUND), not with the microphone's settings.
+let sharing = false
 export async function toggleScreen() {
-  if (!lk || !live) return
-  const on = !live.screen
-  const was = own.get(Track.Source.ScreenShare)
-  await lk.localParticipant.setScreenShareEnabled(on, { audio: false }).then(() => set({ screen: on }), () => set({ screen: false }))
-  if (!on) {
-    // The room keeps unpublished tracks (stopLocalTrackOnUnpublish off).
-    was?.stop()
-    own.delete(Track.Source.ScreenShare)
+  if (!lk || !live || sharing) return
+  sharing = true
+  const lp = lk.localParticipant
+  try {
+    if (live.screen) {
+      const was = [own.get(Track.Source.ScreenShare), own.get(Track.Source.ScreenShareAudio)]
+      // Unpublishes the picture and its sound together.
+      await lp.setScreenShareEnabled(false).catch(() => {})
+      // The room keeps unpublished tracks (stopLocalTrackOnUnpublish off).
+      for (const t of was) t?.stop()
+      own.delete(Track.Source.ScreenShare)
+      own.delete(Track.Source.ScreenShareAudio)
+      set({ screen: false })
+      return
+    }
+    let tracks: LocalTrack[] = []
+    try {
+      // The picker; a person closing it is a refusal here.
+      tracks = await lp.createScreenTracks(shareOptions())
+      const picture = tracks.find((t) => t.source === Track.Source.ScreenShare)
+      if (!picture) throw new Error('no picture')
+      await lp.publishTrack(picture, SCREEN)
+      set({ screen: true })
+    } catch {
+      for (const t of tracks) t.stop()
+      set({ screen: false })
+      return
+    }
+    // A sound that cannot be published leaves the picture shared.
+    const sound = tracks.find((t) => t.source === Track.Source.ScreenShareAudio)
+    if (sound) await lp.publishTrack(sound, SOUND).catch(() => sound.stop())
+  } finally {
+    sharing = false
   }
 }
 

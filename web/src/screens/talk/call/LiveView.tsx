@@ -143,6 +143,7 @@ function TileView({ t, small }: { t: Tile; small?: boolean }) {
         {muted && !t.screen && <Icon name="micOff" size={16} label="Muted" />}
         {poor && <span className="call-poor" role="img" aria-label={t.p.connectionQuality === ConnectionQuality.Lost ? 'Connection lost' : 'Weak connection'} />}
         {t.screen ? `${name}: screen` : name}
+        {t.screen && t.p.getTrackPublication(Track.Source.ScreenShareAudio) && <Icon name="shareSound" size={16} label="With sound" />}
       </span>
     </div>
   )
@@ -163,7 +164,9 @@ function Video({ track, mirror, contain }: { track: LkVideo; mirror: boolean; co
   return <video ref={ref} className={`call-video${mirror ? ' mirror' : ''}${contain ? ' contain' : ''}`} autoPlay playsInline muted />
 }
 
-// Sounds plays another person's microphone and shared-screen sound.
+// Sounds plays another person's microphone and shared-screen sound, each
+// at its own level (this tab's own are never played back to it). Each
+// element names its track's source (data-call-audio).
 function Sounds({ p }: { p: Participant }) {
   const tracks = [Track.Source.Microphone, Track.Source.ScreenShareAudio]
     .map((s) => p.getTrackPublication(s)?.track as RemoteTrack | undefined).filter((x): x is RemoteTrack => !!x)
@@ -180,5 +183,5 @@ function Audio({ track }: { track: RemoteTrack }) {
       track.detach(el)
     }
   }, [track])
-  return <audio ref={ref} autoPlay data-call-audio="" />
+  return <audio ref={ref} autoPlay data-call-audio={track.source} />
 }

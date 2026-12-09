@@ -115,7 +115,7 @@ function OpenThread({ room, me, root, copilot, onClose }: { room: Room; me: numb
       {later && (
         <Suspense fallback={null}>
           <SendLater anchor={later.anchor} room={room} text={later.text} thread={root} onClose={() => setLater(null)}
-            onSent={() => field.current && (field.current.value = '', field.current.dispatchEvent(new Event('input', { bubbles: true })))} onList={() => setLater(null)} />
+            field={field} onList={() => setLater(null)} />
         </Suspense>
       )}
     </AppSidebar>

@@ -3,7 +3,7 @@
 // custom time's dialog and the panel of scheduled messages (edit, send
 // now, delete). Its own chunk with later.ts; nothing here draws with the
 // chat.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { AppSidebar } from '../../ui/layout'
 import { RowMenu, type MenuAction } from '../../ui/rowmenu'
 import { ask, Button, Dialog, Empty, ErrorText, IconButton, Loading, toast, useAction } from '../../ui/ui'
@@ -51,9 +51,18 @@ export function presets(now: number, tz: string): Array<{ label: string; at: Dat
   return out
 }
 
-// SendLater is the send button's menu for the text written.
-export function SendLater({ anchor, room, text, thread = 0, onClose, onSent, onList }: {
-  anchor: DOMRect; room: Room; text: string; thread?: number; onClose: () => void; onSent: () => void; onList: () => void
+// clearField empties the composer after its text was scheduled, as a
+// send does.
+function clearField(el: HTMLTextAreaElement | null) {
+  if (!el) return
+  el.value = ''
+  el.style.height = 'auto'
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+// SendLater is the send button's menu for the text written in field.
+export function SendLater({ anchor, room, text, thread = 0, field, onClose, onList }: {
+  anchor: DOMRect; room: Room; text: string; thread?: number; field: RefObject<HTMLTextAreaElement | null>; onClose: () => void; onList: () => void
 }) {
   const tz = useZone()
   const [custom, setCustom] = useState(false)
@@ -63,7 +72,7 @@ export function SendLater({ anchor, room, text, thread = 0, onClose, onSent, onL
   const go = async (when: Date) => {
     try {
       await schedule(room.id, text, when, thread)
-      onSent()
+      clearField(field.current)
       toast(`Scheduled for ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: tz }).format(when)}`)
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Not scheduled')

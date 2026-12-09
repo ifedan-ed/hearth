@@ -76,10 +76,12 @@ export async function framesOf(page: Page, identity: string) {
 }
 
 // soundLevel is the loudest moment of the other people's sound over half
-// a second (the fake microphone beeps).
-export async function soundLevel(page: Page) {
-  return page.evaluate(async () => {
-    const els = [...document.querySelectorAll<HTMLAudioElement>('audio[data-call-audio]')]
+// a second (the fake microphone beeps), from the elements playing one
+// source: their microphones, or a shared screen's sound
+// ('screen_share_audio').
+export async function soundLevel(page: Page, source = 'microphone') {
+  return page.evaluate(async (source) => {
+    const els = [...document.querySelectorAll<HTMLAudioElement>(`audio[data-call-audio="${source}"]`)]
     const el = els.find((e) => (e.srcObject as MediaStream | null)?.getAudioTracks().length)
     if (!el) return 0
     const ctx = new AudioContext()
@@ -95,6 +97,6 @@ export async function soundLevel(page: Page) {
     }
     await ctx.close()
     return peak
-  })
+  }, source)
 }
 

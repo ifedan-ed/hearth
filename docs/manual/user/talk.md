@@ -288,6 +288,24 @@ During a call you can:
   or use other apps, and Open the call to bring it back;
 - Leave.
 
+### Sharing your screen with its sound
+
+In Chrome and Edge you can share the sound of what you show, such as a
+video playing in a tab.
+
+1. Select Share screen.
+2. In the browser's picker, choose a tab or the entire screen.
+3. Turn on the picker's audio option (Also share tab audio, or Also
+   share system audio for the entire screen).
+4. Select Share.
+
+The others hear the sound at its own level, and the shared screen shows
+a speaker mark. Stop sharing stops the sound too.
+
+> Note: Firefox and Safari share the picture only. A tab's sound can
+> always be shared; the entire screen's sound only where the browser
+> offers it, which depends on the computer's system.
+
 A call in progress shows in its chat, with who is in it and a Join
 button. Every call leaves a line in the chat: answered and for how long,
 or missed.

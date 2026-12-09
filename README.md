@@ -1088,6 +1088,12 @@ not been reviewed by an outside party yet.
   it and the others move to a new key. Hearth's own LiveKit carries the
   media (deploy part `calls`), with TURN over TLS on port 443 for
   networks that allow nothing else.
+- A shared screen can carry its sound in Chrome and Edge (a tab's, or
+  the whole system's where the browser offers it): sent as the share's
+  own sound track, taken without echo cancelling, noise suppression or
+  gain control and sent as music (stereo, 64 kbit/s, after speech), never
+  played back to the sharer, marked with a speaker on the shared screen,
+  and stopped with the share. Firefox and Safari share the picture only.
 - Calls that stay up: a broken connection is mended while the call
   shows Reconnecting (LiveKit's own repair, then the page joining the
   same call again for up to 90 s, microphone, camera and a shared screen

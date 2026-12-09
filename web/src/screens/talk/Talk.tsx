@@ -313,14 +313,6 @@ function sendFiles(room: number, files: File[], thread = 0) {
   })
 }
 
-// clearField empties the composer after its text went another way (sent
-// later), as a send does.
-export function clearField(el: HTMLTextAreaElement) {
-  el.value = ''
-  el.style.height = 'auto'
-  el.dispatchEvent(new Event('input', { bubbles: true }))
-}
-
 // shortTime is a list's time: the hour today, the day this week, the date.
 export function shortTime(iso: string): string {
   const d = new Date(iso)
@@ -472,7 +464,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
       {later && (
         <Suspense fallback={null}>
           <SendLater anchor={later.anchor} room={room} text={later.text} onClose={() => setLater(null)}
-            onSent={() => composer.current && clearField(composer.current)} onList={() => setScheduled(true)} />
+            field={composer} onList={() => setScheduled(true)} />
         </Suspense>
       )}
       {scheduled && <Suspense fallback={null}><ScheduledPanel room={room} onClose={() => setScheduled(false)} /></Suspense>}

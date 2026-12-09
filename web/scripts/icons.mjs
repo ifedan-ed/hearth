@@ -139,6 +139,8 @@ const icons = {
   micOff: 'mdiMicrophoneOff',
   hangUp: 'mdiPhoneHangup',
   screenShare: 'mdiMonitorShare',
+  // A shared screen's tile when its sound is shared too.
+  shareSound: 'mdiVolumeHigh',
   cameraFlip: 'mdiCameraFlipOutline',
   hand: 'mdiHandBackRightOutline',
   gridView: 'mdiViewGridOutline',
