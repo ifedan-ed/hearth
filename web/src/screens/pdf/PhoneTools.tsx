@@ -11,7 +11,10 @@ import { Icon, type IconName } from '../../ui/icons'
 
 // An item is one tool: a button in the row, or in a menu. pressed marks
 // the tool (or panel) that is on.
-export type PhoneItem = { label: string; icon: IconName; pressed?: boolean; disabled?: boolean; run: () => void }
+// off: the props that switch the tool off when the PDF's own security
+// settings refuse it (Workspace's off()): a press then says why instead
+// of running it.
+export type PhoneItem = { label: string; icon: IconName; pressed?: boolean; disabled?: boolean; off?: object; run: () => void }
 
 type Props = {
   // The row's tools before Annotate and after it.
@@ -40,13 +43,13 @@ export function PhoneTools({ before, after, annotate, more, moreExtra, end }: Pr
   }, [open])
   const on = annotate.find((a) => a.pressed)
   const row = (it: PhoneItem) => (
-    <button key={it.label} type="button" className="pdf-tool" aria-pressed={!!it.pressed} title={it.label} aria-label={it.label} disabled={it.disabled} onClick={() => { close(); it.run() }}>
+    <button key={it.label} type="button" className="pdf-tool" aria-pressed={!!it.pressed} title={it.label} aria-label={it.label} disabled={it.disabled} onClick={() => { close(); it.run() }} {...it.off}>
       <Icon name={it.icon} size={20} />
     </button>
   )
   const item = (it: PhoneItem) => (
     <button key={it.label} type="button" className="pdf-pop-item" aria-pressed={it.pressed === undefined ? undefined : it.pressed} disabled={it.disabled}
-      onClick={() => { close(); it.run() }}>
+      onClick={() => { close(); it.run() }} {...it.off}>
       <Icon name={it.icon} size={20} /><span>{it.label}</span>
     </button>
   )

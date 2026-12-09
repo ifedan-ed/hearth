@@ -168,8 +168,8 @@ field: a document without fields has no bar.
 2. Hearth goes through the fields, required ones first, then in reading
    order. Fill each one, then click Next. Previous goes back.
 3. At a signature field, click Sign and choose a saved signature, or
-   draw one.
-4. Click Done. Hearth saves the values and places what you signed.
+   draw one. It goes into the signature field itself.
+4. Click Done. Hearth saves the values and what you signed.
    Leave Fill & Sign (the cross) closes the guide.
 
 To sign or write where the document has no field, click Add and choose
@@ -184,6 +184,25 @@ left with a value it does not take gets a red edge and its reason under
 the toolbar, for example "Age: Enter a number from 18 to 99." Save does
 not save a form with such a value, and asks before saving one with
 required fields left empty.
+
+### Filling in a protected form
+
+The author of a form can protect it with a permissions password, so
+that it can be filled in and signed but not changed. Hearth keeps to
+what the form allows, one kind of change at a time:
+
+- When it allows filling in, Fill & Sign fills its fields and signs its
+  signature fields as on any form, and Done saves it with its protection
+  as it was.
+- Tools the form does not allow stay in their places, dimmed. Click one
+  to read why, for example "This PDF allows filling its form but not
+  adding marks, text or pictures". On such a form Add and the marks are
+  off: they draw on the page, which is changing it.
+- A form that does not allow filling in says so in the bar, and its
+  fields take no typing.
+
+To lift the restrictions you need the form's permissions password: see
+[Opening a PDF with a password](#opening-a-pdf-with-a-password).
 
 To turn a printed form's lines into fields, use Find fields in
 [Making a form](#making-a-form).
@@ -340,6 +359,12 @@ Type the password to open it.
 
 > Note: Hearth then saves the PDF without the password as its new
 > version.
+
+A PDF that opens without a password can still carry restrictions under
+a permissions password (no changes, no copying, no printing). It opens
+as usual, and the tools it does not allow are dimmed. To lift the
+restrictions, open More tools > Password, type the permissions password
+under Remove the password and click Remove.
 
 ## Creating, merging and converting PDFs
 

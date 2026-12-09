@@ -852,6 +852,11 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
                 pdfcraft_cos::Object::Stream(s) => (s.dict.int(b"Width").unwrap_or(1) as u32, s.dict.int(b"Height").unwrap_or(1) as u32),
                 _ => (1, 1),
             };
+            // A signature field takes the picture as a signature written by hand: drawn in the
+            // field, which stays without a value (no digital signature is made here).
+            let signature = pdfcraft_forms::fields(doc)
+                .iter()
+                .any(|f| f.name == *name && object.is_none_or(|o| f.obj == o) && f.kind == pdfcraft_forms::FieldKind::Signature);
             // An XFA image field keeps the picture in the data too (as Designer saves it), and a
             // laid-out form shows it from there: so only pictures the layout can show, and only
             // for image fields (a laid-out one carries its SOM path; a static form's field name
@@ -859,7 +864,9 @@ pub(crate) fn run_edit(doc: &mut pdfcraft_cos::Document, edit: &Edit, cx: &mut E
             let is_xfa = pdfcraft_xfa::read_packets(doc).ok().flatten().is_some();
             let image_field = is_xfa
                 && pdfcraft_forms::fields(doc).iter().any(|f| f.name == *name && f.button == Some(pdfcraft_forms::af::ButtonAction::ImportIcon));
-            if image_field {
+            if signature {
+                pdfcraft_forms::set_signature_picture(doc, name, object, img, px)?;
+            } else if image_field {
                 let Some(content_type) = image_content_type(image) else {
                     return Err(EditError::Invalid(format!("{name}: an XFA form keeps a PNG, JPEG, GIF, BMP or TIFF picture; choose one of those")));
                 };

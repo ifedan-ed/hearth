@@ -6,7 +6,7 @@
 // comparison) runs on the server (internal/pdfops), which answers with
 // the new version, and the document is drawn again where one was.
 import { inApp } from '../../lib/inApp'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { navigate } from '../../lib/router'
 import { on, onCatchUp } from '../../lib/events'
 import type { ScreenProps } from '../../shell/modules'
@@ -19,7 +19,7 @@ import type { Needs } from './needs'
 import { pdfApi, type Agreed, type PDFDoc, type PDFInfo, type PDFOp, type PDFUndo } from './api'
 import { Overlay, type Shape } from './Overlay'
 import { MAX_SCALE, MIN_SCALE } from './scale'
-import { EditorType, makeSurface, openPdf, pageAt, visibleCentre, type Box, type Doc, type Surface } from './viewer'
+import { EditorType, lockForm, makeSurface, openPdf, pageAt, visibleCentre, type Box, type Doc, type Surface } from './viewer'
 import { useStamp } from './StampTool'
 import type { Engine } from './textedit/engine'
 import type { BlockSave } from './textedit/TextLayer'
@@ -108,6 +108,15 @@ const tools: { id: Mode; icon: IconName; label: string }[] = [
   { id: 'stamp', icon: 'stamp', label: 'Stamp' },
   { id: 'comment', icon: 'comment', label: 'Comment' },
 ]
+
+// The kind of change each mode makes, by which the PDF's own security
+// settings allow or refuse it (off and Refused, below); select makes none.
+const modeKind: Partial<Record<Mode, Kind>> = {
+  highlight: 'annotate', ink: 'annotate', freetext: 'annotate', comment: 'annotate', stamp: 'annotate',
+  edit: 'edit', field: 'form', redact: 'content',
+}
+// And each panel that is for changing the file (the others also read).
+const panelKind: Partial<Record<Panel, Kind>> = { edit: 'edit', forms: 'form', redact: 'content' }
 
 export default function Workspace({ path }: ScreenProps) {
   const id = Number(path.split('/')[2])
@@ -292,6 +301,11 @@ export default function Workspace({ path }: ScreenProps) {
     }
   }, [etag, info?.path, info?.locked, surface])
 
+  // A form the PDF's own security settings do not allow filling is shown,
+  // not typed into: its inputs are switched off as pdf.js draws them.
+  const noFill = !!reasonFor(info?.restricted, 'fill')
+  useEffect(() => (surface && noFill ? lockForm(surface) : undefined), [surface, noFill])
+
   // The form's rules (fill.ts): read once the document is on screen and
   // again for each version, only for a PDF with fields; the filler then
   // keeps to them, and a field's fault is said in the strip.
@@ -376,6 +390,10 @@ export default function Workspace({ path }: ScreenProps) {
   // a question to answer). Another tool ends the Edit mode, and the Edit
   // panel with it (it would show actions for a mode that is off).
   const setMode = async (m: Mode): Promise<boolean> => {
+    // A mode the PDF's own security settings refuse is never entered,
+    // whichever way it was asked for (a button, a panel, a key).
+    const refused = reasonFor(info?.restricted, modeKind[m])
+    if (refused) { toast(refused); return false }
     if (mode === 'edit' && m !== 'edit') {
       if (finishText.current && !(await finishText.current())) return false
       await editMode.commitText()
@@ -719,9 +737,14 @@ export default function Workspace({ path }: ScreenProps) {
   const go = (n: number) => { if (surface && n >= 1 && n <= pages) surface.viewer.currentPageNumber = n }
   const zoomBy = (f: number) => { if (surface) surface.viewer.currentScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, surface.viewer.currentScale * f)) }
   const canEdit = !!info?.canEdit && info.editable
+  // no is why the PDF's own security settings refuse a kind of change
+  // ('' when they allow it): its tools stay in their places, switched off.
+  const no = (kind: Kind | undefined) => reasonFor(info?.restricted, kind)
   // Leaving the Edit panel for another ends the Edit mode (the others set
   // their own mode or none).
   const toggle = async (p: Panel) => {
+    const refused = panel === p ? '' : reasonFor(info?.restricted, panelKind[p])
+    if (refused) { toast(refused); return }
     // Fields are looked for by themselves once only, as the form was made.
     prepareAsked.current = false
     if (panel === 'edit' && p !== 'edit' && mode === 'edit' && !(await setMode('select'))) return
@@ -787,13 +810,13 @@ export default function Workspace({ path }: ScreenProps) {
   // Pages; the rest under More.
   const panelItem = (id: Panel): PhoneItem => {
     const t = editTools.find((x) => x.id === id)!
-    return { label: t.label, icon: t.icon, pressed: panel === id, run: () => void toggle(id) }
+    return { label: t.label, icon: t.icon, pressed: panel === id, off: off(no(panelKind[id])), run: () => void toggle(id) }
   }
   const phoneBefore: PhoneItem[] = [
     { label: tools[0].label, icon: tools[0].icon, pressed: mode === 'select', run: () => pickTool('select') },
     ...(canEdit ? [panelItem('edit')] : []),
   ]
-  const phoneAnnotate: PhoneItem[] = canEdit ? tools.slice(1).map((t) => ({ label: t.label, icon: t.icon, pressed: mode === t.id, run: () => pickTool(t.id) })) : []
+  const phoneAnnotate: PhoneItem[] = canEdit ? tools.slice(1).map((t) => ({ label: t.label, icon: t.icon, pressed: mode === t.id, off: off(no(modeKind[t.id])), run: () => pickTool(t.id) })) : []
   const phoneAfter: PhoneItem[] = [
     { label: 'Sign', icon: 'signature', run: () => navigate(`/pdf/signing/sign?file=${id}`) },
     panelItem('pages'),
@@ -835,13 +858,13 @@ export default function Workspace({ path }: ScreenProps) {
         ) : (
           <div className="pdf-tools" role="toolbar" aria-label="PDF tools">
             {tools.filter((t) => canEdit || t.id === 'select').map((t) => (
-              <button key={t.id} type="button" className="pdf-tool" aria-pressed={mode === t.id} title={t.label} aria-label={t.label} onClick={() => pickTool(t.id)}>
+              <button key={t.id} type="button" className="pdf-tool" aria-pressed={mode === t.id} title={t.label} aria-label={t.label} onClick={() => pickTool(t.id)} {...off(no(modeKind[t.id]))}>
                 <Icon name={t.icon} size={20} />
               </button>
             ))}
             <span className="pdf-sep" />
             {editTools.filter((t) => !t.edit || canEdit).map((t) => (
-              <button key={t.id} type="button" className="pdf-tool" aria-pressed={panel === t.id} title={t.label} aria-label={t.label} onClick={() => void toggle(t.id)}>
+              <button key={t.id} type="button" className="pdf-tool" aria-pressed={panel === t.id} title={t.label} aria-label={t.label} onClick={() => void toggle(t.id)} {...off(no(panelKind[t.id]))}>
                 <Icon name={t.icon} size={20} />
               </button>
             ))}
@@ -871,7 +894,7 @@ export default function Workspace({ path }: ScreenProps) {
         {/* (Not while preparing a form: its fields are being made.) */}
         {needs && surface && panel !== 'forms' && (needs.counts.fill > 0 || needs.counts.sign > 0) && (
           <Suspense fallback={null}>
-            <FillSign needs={needs} surface={surface} canEdit={canEdit} dirty={dirty} save={() => save(true)} setShapes={setFillShapes}
+            <FillSign needs={needs} surface={surface} canEdit={canEdit} restricted={info?.restricted} dirty={dirty} save={() => save(true)} setShapes={setFillShapes}
               edit={(ops) => edit(ops)} onDone={() => toast('Saved')} />
           </Suspense>
         )}
@@ -1005,4 +1028,51 @@ export function TextDialog({ title, action, initial = '', onClose, onDone }: { t
       </form>
     </Dialog>
   )
+}
+
+// ---- What a PDF's own security settings refuse ----
+//
+// The server reads the file's permission flags and answers, per kind of
+// change (fill, sign, annotate, place, edit, form, content, pages, copy,
+// print), the sentence for each one the file does not allow
+// (PDFInfo.restricted; internal/pdfops permissions.go, which also holds
+// the list of what each kind covers). A tool for a refused kind is
+// switched off before the person does any work with it:
+//
+// - a button in a toolbar keeps its place, dimmed, and a press says the
+//   reason (off): on a phone there is no hover to read a title by;
+// - a group of controls in a panel gives way to the reason (Refused).
+//
+// (Here, with PanelHead, and not in a module of its own: a chunk more
+// for the workspace is one more name in the first page's list of them,
+// and the first page is at its ceiling.)
+
+// Restricted is PDFInfo.restricted: the reason by kind of change.
+export type Restricted = Record<string, string> | null | undefined
+
+// A kind of change, as the server names them.
+export type Kind = 'fill' | 'sign' | 'annotate' | 'place' | 'edit' | 'form' | 'content' | 'pages' | 'copy' | 'print'
+
+// reasonFor is why the file refuses a kind of change, '' when it allows
+// it (and for no kind: a tool that changes nothing).
+export const reasonFor = (r: Restricted, kind: Kind | undefined): string => (kind && r?.[kind]) || ''
+
+// off are the props that switch a button off for a reason: dimmed
+// (aria-disabled, pdf.css), still focusable, and a press says why
+// instead of acting. Spread after the button's own props; nothing when
+// there is no reason.
+export function off(reason: string) {
+  if (!reason) return {}
+  return {
+    'aria-disabled': true as const,
+    title: reason,
+    onClick: (e: ReactMouseEvent) => { e.preventDefault(); e.stopPropagation(); toast(reason) },
+  }
+}
+
+// Refused stands where a panel's controls would be when the file does not
+// allow what they do.
+export function Refused({ reason }: { reason: string }) {
+  if (!reason) return null
+  return <p className="pdf-refused" role="note"><Icon name="lock" size={16} /><span>{reason}</span></p>
 }

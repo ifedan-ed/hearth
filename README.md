@@ -1348,7 +1348,14 @@ PDFs one worked on lately and the tools that start without a document.
   Every place is a suggestion that can be moved, resized or skipped.
   A tick, a cross or a dot can be put anywhere on a page (a box the form
   prints without a field), moved, resized or removed, and is saved on
-  Done as part of the page.
+  Done as part of the page. A signature field of the form's own takes
+  the signature in the field itself.
+- Protected forms: a PDF's own security settings are kept to one kind of
+  change at a time, as its permission flags say. A form locked against
+  changes that still allows filling and signing is filled and signed in
+  Fill & Sign and saved with its protection untouched; tools it does not
+  allow (marks on the page, comments, editing, page changes) stay in
+  place, dimmed, and say why when pressed.
   Places are found in form fields and signature fields, and in flat and
   scanned documents from their labels ("Signature", "Date", "Print name",
   "Initials", in English and the main words in German, French, Spanish

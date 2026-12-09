@@ -713,6 +713,13 @@ impl Document {
         matches!(f.kind, FormFieldKind::CheckBox | FormFieldKind::Radio).then(|| pdfcraft_forms::check_style(&e.cos, f))
     }
 
+    /// Whether signature field `name` holds a picture of a signature written by hand and no
+    /// digital signature ([`pdfcraft_forms::signature_picture`]).
+    pub fn signature_picture(&self, name: &str) -> bool {
+        let Some(e) = self.editor.as_ref() else { return false };
+        self.form.iter().find(|f| f.name == name).is_some_and(|f| pdfcraft_forms::signature_picture(&e.cos, f))
+    }
+
     /// Whether text field `name`'s value is cut off by its box at the field's font size (#4018):
     /// the page (0-based) of the first widget that cuts it, and how.
     pub fn field_overflow(&self, name: &str) -> Option<(Option<usize>, pdfcraft_forms::appearance::Overflow)> {

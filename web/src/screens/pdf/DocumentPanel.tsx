@@ -8,7 +8,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { Button, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { PickFiles } from '../files/pick'
 import { folderOf, pdfApi, size, type Bookmark, type PDFOp, type Properties } from './api'
-import { PanelHead, type PanelProps } from './Workspace'
+import { PanelHead, reasonFor, Refused, type PanelProps } from './Workspace'
 
 const fields: [keyof Properties & string, string][] = [['title', 'Title'], ['author', 'Author'], ['subject', 'Subject'], ['keywords', 'Keywords']]
 // The information dictionary's own names for them.
@@ -20,7 +20,13 @@ export default function DocumentPanel({ info, surface, page, edit, onClose }: Pa
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState('')
   const [attaching, setAttaching] = useState(false)
-  const canChange = info.canEdit && info.editable
+  // Properties and attachments are the document's content, bookmarks its
+  // pages' (the PDF's own security settings allow each on its own):
+  // what they refuse is shown, with the reason in place of its controls.
+  const noContent = reasonFor(info.restricted, 'content'), noPages = reasonFor(info.restricted, 'pages')
+  const mayChange = info.canEdit && info.editable
+  const canChange = mayChange && !noContent
+  const canMark = mayChange && !noPages
   useEffect(() => {
     let gone = false
     pdfApi.properties(info.id).then((p) => {
@@ -52,6 +58,7 @@ export default function DocumentPanel({ info, surface, page, edit, onClose }: Pa
       <PanelHead title="Document" onClose={onClose} />
       <section aria-label="Properties">
         <h3>Properties</h3>
+        {mayChange && <Refused reason={noContent} />}
         <form className="stack pdf-wide" onSubmit={(e) => {
           e.preventDefault()
           void send('props', changed.map(([k]) => ({ op: 'set_info', name: keys[k], text: form[k].trim() })))
@@ -72,10 +79,11 @@ export default function DocumentPanel({ info, surface, page, edit, onClose }: Pa
       </section>
       <section aria-label="Bookmarks">
         <h3>Bookmarks</h3>
-        {canChange && <AddBookmark page={page} busy={busy === 'add'} onAdd={(title) => send('add', [{ op: 'bookmark', action: 'add', text: title, page }])} />}
+        {mayChange && <Refused reason={noPages} />}
+        {canMark && <AddBookmark page={page} busy={busy === 'add'} onAdd={(title) => send('add', [{ op: 'bookmark', action: 'add', text: title, page }])} />}
         {marks.length === 0 ? <p className="muted">No bookmarks</p> : (
           <ul className="pdf-outline" role="tree" aria-label="Bookmarks">
-            {marks.map((b, i) => <BookmarkRow key={b.path.join('.')} b={b} siblings={marks.length} index={i} page={page} canChange={canChange} go={go} send={send} />)}
+            {marks.map((b, i) => <BookmarkRow key={b.path.join('.')} b={b} siblings={marks.length} index={i} page={page} canChange={canMark} go={go} send={send} />)}
           </ul>
         )}
         {props.moreBookmarks && <p className="muted">The first 1,000 bookmarks are shown</p>}

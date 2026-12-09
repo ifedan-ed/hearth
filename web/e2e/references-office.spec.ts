@@ -2,8 +2,8 @@
 // the editor has a References tab of its own), against the real engine
 // (scripts/office-engines.sh, the image with the References add-in): the
 // References tab; citing from the library and from PubMed in one search;
-// the bibliography; a style change for the whole document; editing a
-// citation; the saved .docx in Zotero's own field format (instructions in
+// the bibliography, a paragraph of its own; a style change for the whole
+// document; editing a citation; the saved .docx in Zotero's own field format (instructions in
 // runs of at most 255 characters, as Word writes them; ZOTERO_PREF
 // properties); a .docx made the Word and Zotero way opened, refreshed and
 // edited; two people on one document; download and upload again; a
@@ -62,6 +62,19 @@ function fields(xml: string): Field[] {
   return out
 }
 
+// paragraphs are a document.xml's body paragraphs, as XML.
+function paragraphs(xml: string): string[] {
+  return xml.match(/<w:p[ >][\s\S]*?<\/w:p>/g) ?? []
+}
+
+// textBefore is the text a paragraph shows before the field whose
+// instruction contains instr ('' when the field starts the paragraph).
+function textBefore(para: string, instr: string): string {
+  const at = para.indexOf(instr)
+  const begin = para.lastIndexOf('w:fldCharType="begin"', at)
+  return [...para.slice(0, begin).matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join('')
+}
+
 // refs is the References add-in's side panel.
 async function panel(page: Page): Promise<Frame> {
   let f: Frame | undefined
@@ -113,6 +126,11 @@ async function cite(page: Page, ed: Frame, words: string, title: RegExp, opts: {
   await expect(result).toBeVisible({ timeout: 30_000 })
   await result.getByRole('button', { name: /^Add to the citation/ }).click()
   if (opts.page) await p.locator('.picked').last().getByLabel('Page').fill(opts.page)
+  // The panel keeps "Citation inserted" up for three seconds: one left from
+  // the citation before is gone first, or the wait below would take it for
+  // this one's and the test would go on before this citation is in (on a
+  // fast machine the bibliography then went in ahead of "(2)").
+  await expect(p.getByText('Citation inserted')).toBeHidden({ timeout: 10_000 })
   const t0 = Date.now()
   await p.getByRole('button', { name: 'Insert' }).click()
   await expect(p.getByText('Citation inserted')).toBeVisible({ timeout: 30_000 })
@@ -134,7 +152,8 @@ test('cite from the library and PubMed, a bibliography, a style, saved as Zotero
   info.annotations.push({ type: 'speed', description: `insert a citation: ${t} ms` })
   await page.keyboard.type(' and GenBank holds the sequences ')
   await cite(page, ed, 'GenBank[ti] AND 2013[dp] AND Nucleic Acids Res[ta]', /GenBank/, { fromPubMed: true })
-  await page.keyboard.press('Enter')
+  // No Enter first: the add-in itself puts the bibliography in a paragraph
+  // of its own, as Word with Zotero does, never on after "(2)".
   await tabButton(ed, 'Bibliography')
   await shot(page, info, 'references-office-vancouver')
 
@@ -154,6 +173,13 @@ test('cite from the library and PubMed, a bibliography, a style, saved as Zotero
   expect(fs1[1].result).toBe('(2)')
   expect(fs1[2].instr).toBe(' ADDIN ZOTERO_BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY ')
   expect(fs1[2].result).toContain('Axelsson I')
+  // The bibliography is its own paragraph: the text and its citations end
+  // in the paragraph before it, and nothing stands before the field.
+  const paras = paragraphs(part(saved, 'word/document.xml'))
+  const bib = paras.findIndex((x) => x.includes('ZOTERO_BIBL'))
+  expect(bib).toBeGreaterThan(0)
+  expect(textBefore(paras[bib], 'ZOTERO_BIBL')).toBe('')
+  expect(paras.findIndex((x) => x.includes(' and GenBank holds the sequences '))).toBe(bib - 1)
   writeFileSync(info.outputPath('Paper.docx'), saved)
   for (const f of fs1) expect(Math.max(...f.runs)).toBeLessThanOrEqual(255)
   const c1 = JSON.parse(fs1[0].instr.replace(/^ ADDIN ZOTERO_ITEM CSL_CITATION /, '').trim())

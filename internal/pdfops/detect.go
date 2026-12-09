@@ -155,7 +155,7 @@ func AnalyseJob(ctx context.Context, j *pdfengine.Job) (pdfdetect.Result, error)
 		// permissions forbid copying it: its fields and signatures are
 		// still what it asks for, without suggestions.
 		var f *fault.Error
-		if errors.As(err, &f) && f.Code == "pdf_failed" {
+		if errors.As(err, &f) && (f.Code == "pdf_failed" || f.Code == codeNotAllowed) {
 			return pdfdetect.Analyse(in), nil
 		}
 		return pdfdetect.Result{}, err
@@ -271,6 +271,9 @@ func readFields(rep *pdfengine.Report, i int) ([]pdfdetect.DetectedField, error)
 			Required bool            `json:"required"`
 			ReadOnly bool            `json:"read_only"`
 			Value    json.RawMessage `json:"value"`
+			// Picture: a signature field signed by hand, a picture of
+			// the signature drawn in it (sign_field).
+			Picture bool `json:"picture"`
 		} `json:"fields"`
 	}
 	if err := rep.First(i, &ff); err != nil {
@@ -282,7 +285,7 @@ func readFields(rep *pdfengine.Report, i int) ([]pdfdetect.DetectedField, error)
 			continue // not shown on any page: nothing to fill there
 		}
 		out = append(out, pdfdetect.DetectedField{Name: f.Name, Type: f.Type, Page: *f.Page, Box: pdfdetect.Rect(*f.Rect),
-			Required: f.Required, ReadOnly: f.ReadOnly, Filled: filled(f.Value)})
+			Required: f.Required, ReadOnly: f.ReadOnly, Filled: filled(f.Value) || f.Picture})
 	}
 	return out, nil
 }
@@ -325,6 +328,9 @@ func readSignatures(rep *pdfengine.Report, i int, fields []pdfdetect.DetectedFie
 		}
 		if f, ok := byName[s.Field]; ok {
 			sg.Page, sg.Box = f.Page, f.Box
+			// Signed by hand in the field (sign_field) is signed too:
+			// nothing is left to ask of the reader there.
+			sg.Signed = sg.Signed || f.Filled
 		} else if s.Page != nil && s.Rect != nil {
 			sg.Page, sg.Box = *s.Page, pdfdetect.Rect(*s.Rect)
 		}

@@ -16,7 +16,7 @@ import { pdfApi, folderOf } from './api'
 import { PickFiles } from '../files/pick'
 import { isPdfItem } from './Pick'
 import type { Doc } from './viewer'
-import { PanelHead, type PanelProps } from './Workspace'
+import { off, PanelHead, reasonFor, Refused, type PanelProps } from './Workspace'
 import { JobStatus, useJob } from './tools/kit'
 
 const CropForm = lazy(() => import('./tools/Crop'))
@@ -64,7 +64,13 @@ export default function PagesPanel(props: PanelProps) {
     setDragFrom(null)
     void run([{ op: 'move', pages, to }])
   }
-  const edit = info.canEdit && info.editable
+  // The PDF's own security settings allow page changes (insert, delete,
+  // turn by quarters, move, crop) and content changes (turn by any angle,
+  // fit to paper) each on their own; what they refuse gives way to the
+  // reason (Workspace.tsx).
+  const noPages = reasonFor(info.restricted, 'pages'), noContent = reasonFor(info.restricted, 'content')
+  const can = info.canEdit && info.editable
+  const edit = can && !noPages
   // A PDF dragged from the computer onto the pages is inserted after the
   // page it is dropped on (after the picked pages when dropped between
   // them): it is uploaded beside this PDF first (a free name, resumable),
@@ -95,6 +101,7 @@ export default function PagesPanel(props: PanelProps) {
     <div className="pdf-panel-body">
       <PanelHead title="Pages" onClose={onClose} />
       {sel.length > 0 && <p className="muted">{sel.length} picked</p>}
+      {can && <Refused reason={noPages} />}
       {edit && (
         <div className="pdf-row wrap">
           <Button icon="rotateLeft" onClick={() => void run([{ op: 'rotate', pages: target, degrees: 270 }])}>Left</Button>
@@ -110,12 +117,12 @@ export default function PagesPanel(props: PanelProps) {
           <Button type="submit" icon="move" disabled={!moveTo}>Move to</Button>
         </form>
       )}
-      {edit && (
+      {can && (
         <div className="pdf-row wrap">
-          <Button icon="repeat" disabled={n < 2 || sel.length === 1} onClick={() => void props.edit([{ op: 'reverse', pages: sel.length > 1 ? sel : undefined }])}>Reverse</Button>
-          <Button icon="crop" aria-expanded={tool === 'crop'} onClick={() => toggle('crop')}>Crop…</Button>
-          <Button icon="rotate" aria-expanded={tool === 'turn'} onClick={() => toggle('turn')}>Turn…</Button>
-          <Button icon="resize" aria-expanded={tool === 'fit'} onClick={() => toggle('fit')}>Fit to paper…</Button>
+          {edit && <Button icon="repeat" disabled={n < 2 || sel.length === 1} onClick={() => void props.edit([{ op: 'reverse', pages: sel.length > 1 ? sel : undefined }])}>Reverse</Button>}
+          {edit && <Button icon="crop" aria-expanded={tool === 'crop'} onClick={() => toggle('crop')}>Crop…</Button>}
+          <Button icon="rotate" aria-expanded={tool === 'turn'} onClick={() => toggle('turn')} {...off(noContent)}>Turn…</Button>
+          <Button icon="resize" aria-expanded={tool === 'fit'} onClick={() => toggle('fit')} {...off(noContent)}>Fit to paper…</Button>
           <Button icon="search" busy={job.running === 'blank'} onClick={() => void job.run('blank', async (signal) => {
             const r = await pdfApi.blank(info.id, signal)
             setSel(r.blank)
@@ -124,7 +131,7 @@ export default function PagesPanel(props: PanelProps) {
         </div>
       )}
       <JobStatus job={job} what="blank" />
-      {edit && tool && (
+      {can && tool && (
         <Suspense fallback={<Loading />}>
           {tool === 'crop' && <CropForm {...props} picked={sel} onDone={() => setTool(null)} />}
           {tool === 'turn' && <TurnForm {...props} picked={sel} onDone={() => setTool(null)} />}

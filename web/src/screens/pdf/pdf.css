@@ -14,6 +14,15 @@
 .pdf-tool { flex: none; display: inline-flex; align-items: center; justify-content: center; width: calc(var(--click) + 4px); height: calc(var(--click) + 4px); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); cursor: pointer; }
 .pdf-tool:hover { background: var(--surface-2); }
 .pdf-tool[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-soft-text); }
+/* A tool the PDF's own security settings refuse (Workspace.tsx): in its
+   place, dimmed; a press says why. */
+.pdf-tool[aria-disabled=true], .pdf-pop-item[aria-disabled=true] { opacity: .45; cursor: default; }
+.pdf-ws .btn[aria-disabled=true], .pdf-ws .icon-btn[aria-disabled=true] { opacity: .5; cursor: default; }
+.pdf-tool[aria-disabled=true]:hover { background: transparent; }
+/* The reason, where a panel's controls would be. */
+.pdf-refused { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 8px 12px; color: var(--muted); font-size: var(--font-size-300); }
+.pdf-refused > svg { flex: none; margin-top: 2px; }
+.pdf-refused > span { min-width: 0; overflow-wrap: anywhere; }
 .pdf-sep { flex: none; width: 1px; height: 24px; margin: 0 6px; background: var(--border); }
 .pdf-pageno { flex: none; display: flex; align-items: center; gap: 6px; font-size: var(--font-size-300); color: var(--muted); }
 .pdf-pageno input { width: 3.2em; min-height: 28px; padding: 0 4px; text-align: center; border: 1px solid var(--border-strong); border-bottom-color: var(--border-max); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
@@ -176,7 +185,7 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
 .pdf-recent a:hover { background: var(--surface-2); }
 .pdf-recent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* The tools' lists (tools/kit.tsx): a tool's name opens its form below
+/* The tools' lists (Workspace.tsx): a tool's name opens its form below
    it, one at a time; a running job's bar, time and Cancel. */
 .pdf-tool-item { display: flex; flex-direction: column; align-items: stretch; gap: 0; border-bottom: 1px solid var(--border); }
 .pdf-acc { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 4px; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--font-size-400); text-align: left; cursor: pointer; border-radius: var(--radius-sm); }

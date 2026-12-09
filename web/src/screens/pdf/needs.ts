@@ -42,12 +42,16 @@ export async function badges(items: Item[]): Promise<Map<number, Badge>> {
 
 // Step is one stop of Fill & Sign: a form field (filled in pdf.js's own
 // widget), or a place on the page: an empty signature field of the
-// document's, or a signature, initials or text the person put on
-// the page by hand, each placed by the server as one change on Done.
+// document's (signed in the field: sign_field), or a signature, initials
+// or text the person put on the page by hand (drawn onto the page:
+// add_image, add_text), each made by the server as one change on Done.
 export type Place = 'signature' | 'initials' | 'date' | 'name' | 'text'
 export type Step =
   | { kind: 'field'; key: string; page: number; box: Rect; required: boolean; field: DetectedField }
-  | { kind: 'place'; key: string; page: number; box: Rect; required: boolean; place: Place; label: string }
+  // field: the document's own signature field this place is (the
+  // signature goes into the field itself, which is filling it); absent
+  // for a place put on the page by hand.
+  | { kind: 'place'; key: string; page: number; box: Rect; required: boolean; place: Place; label: string; field?: string }
 
 // steps orders what the document asks for: required fields first, then
 // the rest, each in reading order (page, then top to bottom, then left to
@@ -68,7 +72,7 @@ export function steps(n: Needs): Step[] {
     out.push({ kind: 'field', key: 'f:' + f.name, page: f.page, box: f.box as Rect, required: f.required, field: f })
   }
   for (const s of n.signatures ?? []) {
-    if (!s.signed && s.page > 0) out.push({ kind: 'place', key: 's:' + s.field, page: s.page, box: s.box as Rect, required: true, place: 'signature', label: 'Signature' })
+    if (!s.signed && s.page > 0) out.push({ kind: 'place', key: 's:' + s.field, page: s.page, box: s.box as Rect, required: true, place: 'signature', label: 'Signature', field: s.field })
   }
   const reading = (a: Step, b: Step) => a.page - b.page || (Math.abs(a.box[1] - b.box[1]) > 6 ? a.box[1] - b.box[1] : a.box[0] - b.box[0])
   return [...out.filter((s) => s.required).sort(reading), ...out.filter((s) => !s.required).sort(reading)]

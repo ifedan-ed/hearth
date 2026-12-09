@@ -511,6 +511,72 @@ pub fn set_button_icon_target(doc: &mut Document, name: &str, object: Option<Obj
     redraw_field_object(doc, name, f.obj)
 }
 
+/// Put a picture of a handwritten signature in the empty signature field `name` (the exact field
+/// when `object` is given): the normal appearance of each of its widgets that is shown on a page
+/// becomes its frame (background and border, as an empty one is drawn) with the image over it,
+/// scaled to fit the widget, its shape kept, and centred. The field gets no value: this is no
+/// digital signature, and the field can still take one. It is how a form is signed by hand, and
+/// it is filling in a field, which a document's security allows more often than drawing on its
+/// pages (ISO 32000-2 Table 22, bit 9: "fill in existing interactive form fields (including
+/// signature fields)"). A field that is digitally signed is refused: its appearance is part of
+/// what was signed.
+pub fn set_signature_picture(doc: &mut Document, name: &str, object: Option<ObjRef>, image: ObjRef, px: (u32, u32)) -> Result<(), FormError> {
+    let f = fields(doc)
+        .into_iter()
+        .find(|f| f.name == name && object.is_none_or(|obj| f.obj == obj))
+        .ok_or_else(|| FormError::NoSuchField(name.into()))?;
+    if f.kind != FieldKind::Signature {
+        return invalid(format!("{name} is not a signature field"));
+    }
+    if doc.get(f.obj).as_dict().is_some_and(|d| d.contains(b"V")) {
+        return invalid(format!("{name} is already signed"));
+    }
+    let (iw, ih) = (f64::from(px.0.max(1)), f64::from(px.1.max(1)));
+    let mut drawn = false;
+    for w in f.widgets.iter().filter(|w| w.page.is_some() && !w.hidden) {
+        let (frame, place) = frame_only(doc, w);
+        let (width, height) = (place.layout_w, place.layout_h);
+        let k = (width / iw).min(height / ih);
+        let (sw, sh) = (iw * k, ih * k);
+        let content = format!("{frame}q {sw:.3} 0 0 {sh:.3} {:.3} {:.3} cm /{SIGNATURE_PICTURE} Do Q", (width - sw) / 2.0, (height - sh) / 2.0);
+        let mut xo = Dict::new();
+        xo.set(SIGNATURE_PICTURE.as_bytes().to_vec(), Object::Ref(image));
+        let mut res = Dict::new();
+        res.set(b"XObject".to_vec(), Object::Dict(xo));
+        let n = doc.add(Object::Stream(form_stream(place, content.into_bytes(), res)));
+        let mut fresh = Dict::new();
+        fresh.set(b"N".to_vec(), Object::Ref(n));
+        let ap = crate::merged_appearance(doc, w.obj, &fresh);
+        doc.update_dict(w.obj, |d| d.set(b"AP".to_vec(), Object::Dict(ap)))?;
+        drawn = true;
+    }
+    if !drawn {
+        return invalid(format!("{name} is not shown on any page"));
+    }
+    Ok(())
+}
+
+/// The name [`set_signature_picture`] gives the picture among its appearance's resources, which
+/// is how [`signature_picture`] knows the appearance again.
+const SIGNATURE_PICTURE: &str = "Signature";
+
+/// Whether signature field `f` holds a picture of a signature and no digital one: it has no
+/// value and one of its widgets' normal appearances draws an image named as
+/// [`set_signature_picture`] names it. A form filler takes such a field as signed by hand.
+pub fn signature_picture(doc: &Document, f: &Field) -> bool {
+    if f.kind != FieldKind::Signature || doc.get(f.obj).as_dict().is_some_and(|d| d.contains(b"V")) {
+        return false;
+    }
+    // A dictionary entry of `d`, resolved, as a dictionary of its own.
+    let dict_of = |d: &Dict, key: &[u8]| d.get(key).map(|o| doc.resolve(o)).and_then(|o| o.as_dict().cloned());
+    f.widgets.iter().any(|w| {
+        let Some(ap) = doc.get(w.obj).as_dict().and_then(|d| dict_of(d, b"AP")) else { return false };
+        let Some(n) = ap.reference(b"N") else { return false };
+        let Object::Stream(s) = &*doc.get(n) else { return false };
+        dict_of(&s.dict, b"Resources").and_then(|r| dict_of(&r, b"XObject")).is_some_and(|x| x.contains(SIGNATURE_PICTURE.as_bytes()))
+    })
+}
+
 fn empty_box(doc: &Document, w: &Widget) -> Stream {
     let (c, place) = frame_only(doc, w);
     form_stream(place, c.into_bytes(), Dict::new())

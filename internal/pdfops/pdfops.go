@@ -163,13 +163,18 @@ func (s *Service) stage(ctx context.Context, u files.User, j *pdfengine.Job, n f
 }
 
 // run runs steps, turning a step's failure into the API's 422 with the
-// engine's words.
+// engine's words, or Hearth's own for a refusal people meet (letters a
+// font lacks, what the document's security does not allow).
 func run(ctx context.Context, j *pdfengine.Job, steps ...pdfengine.Step) (*pdfengine.Report, error) {
 	rep, err := j.Run(ctx, steps)
 	var se *pdfengine.StepError
 	if errors.As(err, &se) {
 		if chars, ok := missingGlyphs(se.Message); ok {
 			return rep, fault.Conflict("missing_glyphs", "This text's font has no letters for "+chars)
+		}
+		// What the document's security does not allow, in Hearth's words.
+		if f, ok := permissionFault(se.Message); ok {
+			return rep, f
 		}
 		return rep, se.Fault()
 	}
