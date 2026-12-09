@@ -48,21 +48,40 @@ export function None({ text }: { text: string }) {
 export const firstName = (boot: Boot) => (boot.user!.displayName || boot.user!.username).split(' ')[0]
 
 export function greeting(now = new Date()) {
-  const h = now.getHours()
+  const h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: zone }).format(now))
   return h < 5 ? 'Good evening' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
 }
 
 // ----------------------------------------------------------------- dates --
 
-const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+// zone is the time zone Home's dates and times are shown in: the
+// person's Hearth time zone (Settings, Time zone), as Calendar and the
+// day summary use, else the device's (undefined). Each layout sets it
+// from its data before drawing (setHomeZone).
+let zone: string | undefined
+
+// setHomeZone takes Home's data's zone ("" or an unknown name: the
+// device's).
+export function setHomeZone(z: string | undefined) {
+  zone = undefined
+  if (!z) return
+  try {
+    new Intl.DateTimeFormat([], { timeZone: z })
+    zone = z
+  } catch { /* an old name the browser does not know: the device's */ }
+}
+
+// ymd is a moment's date in Home's zone, "2026-12-08".
+const ymd = (d: Date) => d.toLocaleDateString('sv', { timeZone: zone })
+const dayStart = (d: Date) => Date.parse(ymd(d))
 export const daysOff = (t: Date, now = new Date()) => Math.round((dayStart(t) - dayStart(now)) / 86_400_000)
-export const clock = (t: Date) => t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-export const longDate = (t: Date) => t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })
-export const shortDate = (t: Date) => t.toLocaleDateString([], { day: 'numeric', month: 'short' })
+export const clock = (t: Date) => t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: zone })
+export const longDate = (t: Date) => t.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', timeZone: zone })
+export const shortDate = (t: Date) => t.toLocaleDateString([], { day: 'numeric', month: 'short', timeZone: zone })
 
 export function dayName(t: Date, now = new Date()): string {
   const n = daysOff(t, now)
-  return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : n > 1 && n < 7 ? t.toLocaleDateString([], { weekday: 'long' }) : shortDate(t)
+  return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : n > 1 && n < 7 ? t.toLocaleDateString([], { weekday: 'long', timeZone: zone }) : shortDate(t)
 }
 
 // since words an age briefly, for a line that also names who did what:
@@ -88,9 +107,9 @@ export function until(start: Date, end: Date, now = new Date()): string {
   return dayName(start, now)
 }
 
-// A task's due date: a day ("2026-11-30") counts as that day's noon so
-// no time zone moves it to its neighbour.
-export const dueDate = (due?: string) => (due ? new Date(due.length === 10 ? due + 'T12:00:00' : due) : null)
+// A task's due date: a day ("2026-11-30") counts as that day's noon in
+// UTC, which is the same day in every zone from UTC-11 to UTC+11.
+export const dueDate = (due?: string) => (due ? new Date(due.length === 10 ? due + 'T12:00:00Z' : due) : null)
 // dueClass marks a due date that is late or today.
 export const dueClass = (d: Date, now = new Date()) => (daysOff(d, now) < 0 ? ' late' : daysOff(d, now) === 0 ? ' today' : '')
 
@@ -106,7 +125,7 @@ export function byDay<T extends { start: string }>(list: T[], now = new Date()):
   return out
 }
 
-export const eventHref = (e: Schemas['View']) => `/calendar/day/${e.day ?? new Date(e.start).toLocaleDateString('sv')}`
+export const eventHref = (e: Schemas['View']) => `/calendar/day/${e.day ?? ymd(new Date(e.start))}`
 export const eventKey = (e: Schemas['View']) => `${e.calendarId}:${e.uri}:${e.recurrenceId ?? ''}`
 export const taskHref = (t: Schemas['Task']) => `/tasks/t/${t.list}/${encodeURIComponent(t.uri)}`
 

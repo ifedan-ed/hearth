@@ -11,11 +11,13 @@ import { mdiTune } from '../glyphs'
 import { device } from '../../lib/format'
 import { Link } from '../../lib/router'
 import type { LayoutProps } from '../load'
-import { bytes, FirstSteps, fresh, Glyph, kindNames, Slot, UploadButton, useUpload } from '../parts'
+import { bytes, FirstSteps, fresh, Glyph, kindNames, setHomeZone, Slot, UploadButton, useUpload } from '../parts'
 import '../home.css'
 import './overview.css'
 
 export default function OverviewLayout({ boot, data, sections, steps, reload, customize, embedded }: LayoutProps) {
+  // Dates and times in the person's Hearth zone (parts.tsx).
+  setHomeZone(data.zone)
   const me = boot.user!
   const upload = useUpload(reload, !embedded, data.uploadFolder)
   const isNew = fresh(steps, data)

@@ -6,11 +6,13 @@
 // column, under the files on a phone.
 import { mdiCloudUploadOutline, mdiTune } from '../glyphs'
 import type { LayoutProps } from '../load'
-import { FirstSteps, firstName, fresh, Glyph, greeting, longDate, Slot, UploadButton, useUpload } from '../parts'
+import { FirstSteps, firstName, fresh, Glyph, greeting, longDate, setHomeZone, Slot, UploadButton, useUpload } from '../parts'
 import '../home.css'
 import './files.css'
 
 export default function FilesLayout({ boot, data, sections, steps, reload, customize }: LayoutProps) {
+  // Dates and times in the person's Hearth zone (parts.tsx).
+  setHomeZone(data.zone)
   const upload = useUpload(reload, true, data.uploadFolder)
   const slot = (name: string) => <Slot name={name} sections={sections} boot={boot} data={data} reload={reload} />
   return (

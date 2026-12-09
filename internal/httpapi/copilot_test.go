@@ -104,6 +104,10 @@ func (c *client) stream(path string, body any) turn {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Origin", c.origin)
 	req.Header.Set("X-CSRF-Token", c.csrf)
+	for k, v := range c.extra {
+		req.Header[k] = v
+	}
+	c.extra = nil
 	res, err := c.hc.Do(req)
 	if err != nil {
 		c.e.t.Fatal(err)

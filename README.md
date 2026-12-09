@@ -1562,6 +1562,12 @@ may use it: set up, switched on in Administration, and not for guests.
 
 ![The Copilot beside Files: "this folder" read after a Confirm, the answer citing both files](docs/screenshots/copilot-panel.png)
 
+- "What's my day?" (my_day, one call): today's events not yet over, in
+  your time zone (Settings, Time zone), on a 24-hour clock (12 hours for
+  American English), tasks and Deck cards due today or overdue and unread and
+  starred mail, each cited, and Talk chats with unread messages (names
+  and counts only; muted chats left out). What you keep from the
+  Copilot (mail, calendar) is not read.
 - Replies waiting in Drafts: with "Draft replies to new mail" on, each
   new message that needs an answer gets a short reply in Drafts,
   threaded to it, before it is opened. Newsletters, lists and no-reply
@@ -3434,7 +3440,9 @@ A new account sees its first steps instead of empty boxes. Customize
 orders and hides the sections, one choice for all three layouts, kept
 with the account. Things are made inside each app (Files' New menu,
 Calendar's, and so on), never from Home. Home draws from data that comes
-with the page, so it asks for nothing before it can be used.
+with the page, so it asks for nothing before it can be used. Its dates
+and times are in your time zone (Settings, Time zone) as Calendar's
+are, the device's only when none is set.
 
 ## The phone app
 

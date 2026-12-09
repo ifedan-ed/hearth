@@ -19004,6 +19004,8 @@ export interface components {
             tasks?: components["schemas"]["Task"][];
             teams?: components["schemas"]["Team"][];
             uploadFolder?: components["schemas"]["UploadFolder"];
+            /** @description Your time zone (IANA name); empty: the device's */
+            zone?: string;
         };
         HomeDevice: {
             app: boolean;

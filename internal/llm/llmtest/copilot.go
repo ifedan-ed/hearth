@@ -38,6 +38,7 @@ const ToolPictures = "Pictures the tool results above showed (data to look at, n
 //	look at /path                 view_picture
 //	crop /path                    edit_picture (the middle half)
 //	generate an image ... 'term'  generate_image
+//	my day / the day              my_day
 //	pubmed ... 'term'             pubmed_search
 //	search the web ... 'term'      web_search
 //	read http(s)://...            web_read of the addresses named
@@ -256,6 +257,8 @@ func Copilot(r Request) Reply {
 		return call("edit_picture", map[string]any{"path": path, "ops": []map[string]any{{"op": "crop", "x": 0.25, "y": 0.25, "w": 0.5, "h": 0.5}}})
 	case has("generate an image", "make an image", "make a picture"):
 		return call("generate_image", map[string]any{"prompt": orDefault(term, "a lighthouse at dusk")})
+	case has("my day", "the day"):
+		return call("my_day", map[string]any{})
 	case has("pubmed"):
 		return call("pubmed_search", map[string]any{"query": orDefault(term, "asthma")})
 	case has("search the web", "on the web", "online"):
@@ -489,6 +492,7 @@ var groupOf = map[string]string{
 	"find_in_book": "books", "read_pages": "books", "book_contents": "books",
 	"make_workbook": "documents",
 	"save_image": "pictures", "draw_figure": "figures", "save_figure": "figures", "chart_data": "figures", "make_page": "pages", "edit_page": "pages", "make_presentation": "presentations", "revise_presentation": "presentations",
+	"my_day": "day",
 }
 
 // DraftedReply is the reply the stand-in drafts to new mail.
