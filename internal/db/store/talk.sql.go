@@ -1761,7 +1761,8 @@ SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, 
         JOIN talk_threads t ON t.room_id = tw.room_id AND t.root_seq = tw.root_seq
         WHERE tw.user_id = m.user_id AND tw.room_id = r.id)::bigint AS thread_unread,
        (SELECT count(*) FROM talk_scheduled sc WHERE sc.sender_id = m.user_id AND sc.room_id = r.id)::bigint AS scheduled,
-       (SELECT count(*) FROM talk_scheduled sc WHERE sc.sender_id = m.user_id AND sc.room_id = r.id AND sc.stale)::bigint AS scheduled_stale
+       (SELECT count(*) FROM talk_scheduled sc WHERE sc.sender_id = m.user_id AND sc.room_id = r.id AND sc.stale)::bigint AS scheduled_stale,
+       EXISTS (SELECT 1 FROM talk_pins tp WHERE tp.room_id = r.id)::boolean AS pinned
 FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
 LEFT JOIN LATERAL (
     SELECT seq, sender_id, body, created_at FROM talk_messages x
@@ -1812,6 +1813,7 @@ type TalkRoomListRow struct {
 	ThreadUnread    int64
 	Scheduled       int64
 	ScheduledStale  int64
+	Pinned          bool
 }
 
 // The person's rooms, most recent first, each with its last message (a
@@ -1865,6 +1867,7 @@ func (q *Queries) TalkRoomList(ctx context.Context, userID int64) ([]TalkRoomLis
 			&i.ThreadUnread,
 			&i.Scheduled,
 			&i.ScheduledStale,
+			&i.Pinned,
 		); err != nil {
 			return nil, err
 		}
@@ -2277,69 +2280,4 @@ UPDATE talk_members SET hidden_upto = NULL WHERE room_id = $1 AND hidden_upto IS
 func (q *Queries) TalkUnhideAll(ctx context.Context, roomID int64) error {
 	_, err := q.db.Exec(ctx, talkUnhideAll, roomID)
 	return err
-}
-
-const talkUnreadChats = `-- name: TalkUnreadChats :many
-SELECT r.id, r.kind, r.name, r.last_at,
-       coalesce(p.display_name, '')::text AS peer_display_name, coalesce(p.username, '')::text AS peer_username,
-       (greatest(r.msgs - m.read_msgs, 0) + (SELECT coalesce(sum(greatest(t.replies - tw.read_replies, 0)), 0) FROM talk_thread_members tw
-        JOIN talk_threads t ON t.room_id = tw.room_id AND t.root_seq = tw.root_seq
-        WHERE tw.user_id = m.user_id AND tw.room_id = r.id))::bigint AS unread
-FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
-LEFT JOIN LATERAL (
-    SELECT u.username, u.display_name FROM talk_members o JOIN users u ON u.id = o.user_id
-    WHERE r.kind = 'direct' AND o.room_id = r.id AND o.user_id <> m.user_id LIMIT 1
-) p ON true
-WHERE m.user_id = $1 AND r.kind NOT IN ('meeting', 'self') AND NOT m.muted AND (m.hidden_upto IS NULL OR r.msgs > m.hidden_upto)
-  AND (r.msgs > m.read_msgs OR EXISTS (SELECT 1 FROM talk_thread_members tw JOIN talk_threads t ON t.room_id = tw.room_id AND t.root_seq = tw.root_seq
-        WHERE tw.user_id = m.user_id AND tw.room_id = r.id AND t.replies > tw.read_replies))
-ORDER BY r.last_at DESC, r.id DESC
-LIMIT $2
-`
-
-type TalkUnreadChatsParams struct {
-	UserID int64
-	Limit  int32
-}
-
-type TalkUnreadChatsRow struct {
-	ID              int64
-	Kind            string
-	Name            string
-	LastAt          time.Time
-	PeerDisplayName string
-	PeerUsername    string
-	Unread          int64
-}
-
-// The person's chats with unread messages (written ones, and replies in
-// threads they are in), the latest first: Talk's list's counts
-// (TalkRoomList), for the Copilot's my_day (internal/copilot day.go). Muted chats, meetings, Note to
-// self and chats they hid are left out.
-func (q *Queries) TalkUnreadChats(ctx context.Context, arg TalkUnreadChatsParams) ([]TalkUnreadChatsRow, error) {
-	rows, err := q.db.Query(ctx, talkUnreadChats, arg.UserID, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []TalkUnreadChatsRow{}
-	for rows.Next() {
-		var i TalkUnreadChatsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Kind,
-			&i.Name,
-			&i.LastAt,
-			&i.PeerDisplayName,
-			&i.PeerUsername,
-			&i.Unread,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }

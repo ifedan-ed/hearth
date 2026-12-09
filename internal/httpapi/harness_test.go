@@ -165,21 +165,6 @@ type client struct {
 	extra http.Header
 }
 
-// takeExtra puts the headers set for the next request only on req and
-// forgets them. With none set it writes nothing: one client may send
-// from several goroutines at once (TestCopilotIdempotentSend's two sends
-// of one question), and clearing the field on every request was a data
-// race between them.
-func (c *client) takeExtra(req *http.Request) {
-	if c.extra == nil {
-		return
-	}
-	for k, v := range c.extra {
-		req.Header[k] = v
-	}
-	c.extra = nil
-}
-
 // appClient is the phone app.
 func (e *env) appClient() *client {
 	return &client{e: e, hc: &http.Client{}, app: true}
@@ -234,7 +219,10 @@ func (c *client) do(method, path string, body any) resp {
 	if c.basic != nil {
 		req.SetBasicAuth(c.basic[0], c.basic[1])
 	}
-	c.takeExtra(req)
+	for k, v := range c.extra {
+		req.Header[k] = v
+	}
+	c.extra = nil
 	res, err := c.hc.Do(req)
 	if err != nil {
 		c.e.t.Fatal(err)

@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"reflect"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -268,11 +267,6 @@ type copilotSendInput struct {
 		// the PDF workspace), for questions about that book.
 		Open *copilotOpenFile `json:"open,omitempty"`
 	}
-	// AcceptLanguage decides the clock the Copilot writes times on, as
-	// Appointments' pages do: American English reads "3:30 PM", everyone
-	// else "15:30" (no setting of its own, and no bytes on the web app's
-	// size-capped pages).
-	AcceptLanguage string `header:"Accept-Language"`
 }
 
 // copilotOpenFile is the file open beside the Copilot's panel.
@@ -910,7 +904,6 @@ func (s *Server) registerCopilot() {
 		func(ctx context.Context, in *copilotSendInput) (*huma.StreamResponse, error) {
 			p := cuser(principal(ctx))
 			b := in.Body
-			p.Clock12 = strings.HasPrefix(strings.ToLower(in.AcceptLanguage), "en-us")
 			req := copilot.SendRequest{Chat: b.Chat, Folder: b.Folder, Text: b.Text, Page: b.Page, After: b.After, Edit: b.Edit, Seen: b.Seen,
 				Model: b.Model, Key: b.Key, Pictures: b.Pictures, Attachments: b.Attachments, Document: b.Document}
 			if b.Open != nil {

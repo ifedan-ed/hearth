@@ -264,7 +264,16 @@ for (const design of designs) {
       await pw.fill('correct horse battery')
       await expect(pw).toBeInViewport({ ratio: 1 })
       await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeInViewport({ ratio: 1 })
-      expect(await page.evaluate(() => scrollY)).toBe(0)
+      // On a scroll, the page's height and what reaches lowest are named.
+      const fit = await page.evaluate(() => {
+        let low = { bottom: 0, what: '' }
+        for (const el of document.body.querySelectorAll('*')) {
+          const r = el.getBoundingClientRect()
+          if (r.bottom + scrollY > low.bottom) low = { bottom: Math.round(r.bottom + scrollY), what: `${el.tagName.toLowerCase()}.${el.className}` }
+        }
+        return { scrollY, height: document.documentElement.scrollHeight, inner: innerHeight, low }
+      })
+      expect(fit.scrollY, JSON.stringify(fit)).toBe(0)
       await shot(page, info, `signin-${design}-keyboard-open`)
     })
 

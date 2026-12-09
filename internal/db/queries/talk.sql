@@ -266,7 +266,8 @@ SELECT r.id, r.kind, r.name, r.gen, r.rotate, r.last_seq, r.last_at, r.members, 
         JOIN talk_threads t ON t.room_id = tw.room_id AND t.root_seq = tw.root_seq
         WHERE tw.user_id = m.user_id AND tw.room_id = r.id)::bigint AS thread_unread,
        (SELECT count(*) FROM talk_scheduled sc WHERE sc.sender_id = m.user_id AND sc.room_id = r.id)::bigint AS scheduled,
-       (SELECT count(*) FROM talk_scheduled sc WHERE sc.sender_id = m.user_id AND sc.room_id = r.id AND sc.stale)::bigint AS scheduled_stale
+       (SELECT count(*) FROM talk_scheduled sc WHERE sc.sender_id = m.user_id AND sc.room_id = r.id AND sc.stale)::bigint AS scheduled_stale,
+       EXISTS (SELECT 1 FROM talk_pins tp WHERE tp.room_id = r.id)::boolean AS pinned
 FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
 LEFT JOIN LATERAL (
     SELECT seq, sender_id, body, created_at FROM talk_messages x
@@ -498,24 +499,3 @@ UPDATE talk_members SET muted = $3 WHERE room_id = $1 AND user_id = $2;
 -- A room among the person's favourites (listed first), or not.
 -- name: TalkSetFavourite :execrows
 UPDATE talk_members SET favourite = $3 WHERE room_id = $1 AND user_id = $2;
-
--- The person's chats with unread messages (written ones, and replies in
--- threads they are in), the latest first: Talk's list's counts
--- (TalkRoomList), for the Copilot's my_day (internal/copilot day.go). Muted chats, meetings, Note to
--- self and chats they hid are left out.
--- name: TalkUnreadChats :many
-SELECT r.id, r.kind, r.name, r.last_at,
-       coalesce(p.display_name, '')::text AS peer_display_name, coalesce(p.username, '')::text AS peer_username,
-       (greatest(r.msgs - m.read_msgs, 0) + (SELECT coalesce(sum(greatest(t.replies - tw.read_replies, 0)), 0) FROM talk_thread_members tw
-        JOIN talk_threads t ON t.room_id = tw.room_id AND t.root_seq = tw.root_seq
-        WHERE tw.user_id = m.user_id AND tw.room_id = r.id))::bigint AS unread
-FROM talk_members m JOIN talk_rooms r ON r.id = m.room_id
-LEFT JOIN LATERAL (
-    SELECT u.username, u.display_name FROM talk_members o JOIN users u ON u.id = o.user_id
-    WHERE r.kind = 'direct' AND o.room_id = r.id AND o.user_id <> m.user_id LIMIT 1
-) p ON true
-WHERE m.user_id = $1 AND r.kind NOT IN ('meeting', 'self') AND NOT m.muted AND (m.hidden_upto IS NULL OR r.msgs > m.hidden_upto)
-  AND (r.msgs > m.read_msgs OR EXISTS (SELECT 1 FROM talk_thread_members tw JOIN talk_threads t ON t.room_id = tw.room_id AND t.root_seq = tw.root_seq
-        WHERE tw.user_id = m.user_id AND tw.room_id = r.id AND t.replies > tw.read_replies))
-ORDER BY r.last_at DESC, r.id DESC
-LIMIT $2;

@@ -109,7 +109,6 @@ func TestTheTools(t *testing.T) {
 		"books.find_in_book", "books.read_pages", "books.book_contents",
 		"pages.make_page", "pages.edit_page",
 		"memory.update_memory",
-		"day.my_day",
 		"copilot.load_tools",
 	}
 	if !slices.Equal(got, want) {
@@ -193,7 +192,7 @@ func TestPlainTurnsKeepTheirTools(t *testing.T) {
 	loader := size([]llm.Tool{last})
 	all := reg.Offer(map[string]bool{"mail_actions": true, "file_actions": true, "web": true, "literature": true, "pim_actions": true,
 		"notes_actions": true, "pdf_actions": true,
-		"spaces_actions": true, "deck_actions": true, "documents": true, "pictures": true, "figures": true, "books": true, "pages": true, "memory": true, "day": true}, map[string]string{"web_search": "x", "image_model": "x"})
+		"spaces_actions": true, "deck_actions": true, "documents": true, "pictures": true, "figures": true, "books": true, "pages": true, "memory": true}, map[string]string{"web_search": "x", "image_model": "x"})
 	t.Logf("plain turn: %d characters of tools (load_tools %d); with every group: %d", size(plain.Tools), loader, size(all.Tools))
 	groups := strings.Count(last.Description, ": ")
 	if loader > 220+110*groups {
@@ -322,7 +321,6 @@ func TestEveryToolSaysHowItStandsToEachArea(t *testing.T) {
 		"pim": "calendar", "pim_actions": "calendar", "notes_actions": "files,notes",
 		"index": "mail,files,calendar,notes", "books": "mail,files,calendar,notes",
 		"deck": "files", "deck_actions": "files", "literature": "files", "web": "", "memory": "",
-		"day": "mail,files,calendar",
 	}
 	if !reflect.DeepEqual(reach, want) {
 		t.Fatalf("what the modules' services reach\n got %v\nwant %v", reach, want)
@@ -416,9 +414,9 @@ func TestASwitchTakesItsToolsAway(t *testing.T) {
 		tool.AreaNotes: {"create_note_page", "append_note_page"},
 	}
 	parts := map[string][]string{
-		tool.AreaMail:     {"search", "my_day"},
+		tool.AreaMail:     {"search"},
 		tool.AreaFiles:    {"search_spaces", "search", "send_mail", "reply_mail", "forward_mail", "edit_image", "draw_figure", "make_presentation", "revise_presentation", "make_report", "make_infographic", "find_in_book", "read_pages", "book_contents", "make_page", "edit_page"},
-		tool.AreaCalendar: {"search", "send_mail", "reply_mail", "forward_mail", "my_day"},
+		tool.AreaCalendar: {"search", "send_mail", "reply_mail", "forward_mail"},
 		tool.AreaNotes:    {"search"},
 	}
 	for _, area := range tool.AllAreas {

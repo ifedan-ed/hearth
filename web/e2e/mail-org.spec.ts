@@ -31,18 +31,23 @@ test('an admin sets up a mailbox for every new member', async ({ page, baseURL }
   await page.getByRole('switch', { name: 'A mailbox for every new member' }).click()
   await expect(existing).toBeEnabled()
   await expect(existing).not.toBeChecked()
-  await page.getByRole('switch', { name: 'Mail in phone profiles' }).click()
+  // Mail in phone profiles is on until an admin switches it off (on is
+  // the default since 2026-12-05; an earlier run may have left it either
+  // way): switched over, it is kept so, then put back on below.
+  const inProfile = page.getByRole('switch', { name: 'Mail in phone profiles' })
+  const wasOn = (await inProfile.getAttribute('aria-checked')) === 'true'
+  await inProfile.click()
   await shot(page, info, 'mailorg-mailboxes')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved')).toBeVisible()
   await page.reload()
-  await expect(page.getByRole('switch', { name: 'Mail in phone profiles' })).toBeChecked()
+  await expect(inProfile).toBeChecked({ checked: !wasOn })
   // A domain the server does not host is refused.
   await page.getByLabel('Domain').fill('nowhere.example')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Hearth Mail does not host this domain')).toBeVisible()
   const admin = await api(baseURL!, 'admin', adminPassword())
-  await admin.call('PUT', '/admin/mail/provisioning', { enabled: false, domain: 'example.org', pattern: 'first.last', quotaMb: 0, retentionDays: 30 })
+  await admin.call('PUT', '/admin/mail/provisioning', { enabled: false, domain: 'example.org', pattern: 'first.last', quotaMb: 0, retentionDays: 30, mailInProfile: true })
   await admin.dispose()
 })
 

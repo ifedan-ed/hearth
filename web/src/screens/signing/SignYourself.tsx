@@ -4,6 +4,14 @@
 // picture only, as Fill & Sign), and sign. The signed file replaces the
 // original (which stays as a version) or is saved beside it.
 //
+// The document's own empty signature fields stand on the pages as dashed
+// places; a press inside one puts the signature in that field (the
+// request names it: field), with a certificate or as a picture. That is
+// filling the field, which a form that refuses changes to its content
+// still allows, and earlier signatures stay valid. A press on a field
+// signed already says so and places nothing; anywhere else the signature
+// is placed freely, as before.
+//
 // On phones the document comes first, full width, under a header with a
 // back arrow and the file's name; the steps are a sheet at the bottom,
 // folded to a bar (the signature, the certificate, Sign) and opened by a
@@ -20,6 +28,7 @@ import { parent, routeOf } from '../files/paths'
 import { AddMark } from './Marks'
 import { PdfPages } from './PdfPages'
 import { PdfPicker } from './Picker'
+import { needsApi } from '../pdf/needs'
 import { fileRef, markURL, sapi, type Box } from './sapi'
 
 export default function SignYourself({ file }: { file: number }) {
@@ -41,7 +50,12 @@ function Signer({ file }: { file: number }) {
   const ref = useData(() => fileRef(file), [file])
   const marks = useData(() => sapi.marks())
   const certs = useData(() => sapi.certs())
+  // The document's signature fields (its analysis, as Fill & Sign reads
+  // it); without one the signature is placed freely.
+  const needs = useData(() => needsApi.get(file), [file])
   const [box, setBox] = useState<Box | null>(null)
+  // field: the document's own signature field the signature goes in.
+  const [field, setField] = useState('')
   const [markId, setMarkId] = useState(0)
   const [cert, setCert] = useState<'none' | 'hearth' | 'own' | ''>('')
   const [reason, setReason] = useState('')
@@ -56,16 +70,33 @@ function Signer({ file }: { file: number }) {
   const c = certs.data
   const certChoice = cert || (c?.own ? 'own' : c?.hearth ? 'hearth' : 'none')
   const sign = useAction(async () => {
-    const out = await sapi.sign({ fileId: file, box: box!, markId: chosen, certificate: certChoice, reason: reason || undefined, copy: copy || !ref.data!.canUpdate })
+    const out = await sapi.sign({ fileId: file, box: box!, field: field || undefined, markId: chosen, certificate: certChoice, reason: reason || undefined, copy: copy || !ref.data!.canUpdate })
     toast(out.level === 'picture' ? 'Signed' : `Signed (${out.level})`)
     navigate(out.level === 'picture' ? routeOf(parent(out.path)) : `/pdf/signing/verify?file=${out.fileId}`)
   })
 
   if (ref.error) return <Page title="Sign a PDF"><ErrorText error={ref.error} /></Page>
   if (!ref.data) return <Loading />
-  // A press on a page puts the signature there, in the size it was given
-  // by its corner (the default size the first time).
+  // The empty signature fields, each a place a press signs in.
+  const fields = (needs.data?.signatures ?? []).filter((s) => s.page > 0)
+  const spots = fields.filter((s) => !s.signed)
+  // A press inside an empty signature field puts the signature in it, in
+  // the field's own size; anywhere else on a page it goes there, in the
+  // size it was given by its corner (the default size the first time).
   const place = (page: number, x: number, y: number, size: { w: number; h: number }) => {
+    const spot = fields.find((s) => s.page === page && x >= s.box[0] && x <= s.box[2] && y >= s.box[1] && y <= s.box[3])
+    // A field signed already, with a certificate or by hand, is taken.
+    if (spot?.signed) {
+      toast('This box is already signed')
+      return
+    }
+    if (spot) {
+      // (The box is still sent, at least the 8 points the API asks of one.)
+      setField(spot.field)
+      setBox({ page, x: spot.box[0], y: spot.box[1], w: Math.max(8, spot.box[2] - spot.box[0]), h: Math.max(8, spot.box[3] - spot.box[1]) })
+      return
+    }
+    setField('')
     const w = Math.min(box?.w ?? W, size.w)
     const h = Math.min(box?.h ?? H, size.h)
     setBox({ page, x: Math.max(0, Math.min(size.w - w, x - w / 2)), y: Math.max(0, Math.min(size.h - h, y - h / 2)), w, h })
@@ -75,6 +106,15 @@ function Signer({ file }: { file: number }) {
   // or to its folder when the page was opened directly.
   const back = () => (history.length > 1 ? history.back() : navigate(folder))
   const certName = { own: 'Own certificate', hearth: 'Hearth certificate', none: 'Picture only' }[certChoice]
+  const where = box ? (field ? `Page ${box.page}, field` : `Page ${box.page}`) : 'Not placed'
+  // What stands on the pages: the empty fields not signed in (dashed),
+  // and the signature, movable unless it fills a field.
+  const mine = chosen ? <img src={markURL(chosen)} alt="Your signature here" /> : <span>Signature</span>
+  const shown = [
+    ...spots.filter((s) => s.field !== field).map((s) => ({ key: 'f:' + s.field, className: 'unassigned spot', children: <span>Signature</span>,
+      box: { page: s.page, x: s.box[0], y: s.box[1], w: s.box[2] - s.box[0], h: s.box[3] - s.box[1] } })),
+    ...(box ? [{ key: 'me', box, className: 'mine', children: mine, onMove: field ? undefined : setBox, keep: true }] : []),
+  ]
   const signButton = <Button kind="primary" busy={sign.busy} disabled={!box || !chosen} onClick={() => void sign.run()}>Sign</Button>
 
   return (
@@ -87,7 +127,7 @@ function Signer({ file }: { file: number }) {
           </div>
           <div className="stack">
             <h2>1. Where</h2>
-            <p className="muted">{box ? `Page ${box.page}` : 'Not placed'}</p>
+            <p className="muted">{where}</p>
           </div>
           <div className="stack">
             <h2>2. Your signature</h2>
@@ -124,7 +164,7 @@ function Signer({ file }: { file: number }) {
           <button type="button" className="sign-self-summary" aria-expanded={open} aria-controls="sign-steps" onClick={() => setOpen(!open)}>
             {chosen ? <img src={markURL(chosen)} alt="Your signature" /> : <span className="sign-self-none">No signature</span>}
             <span className="sign-self-text">
-              <span>{box ? `Page ${box.page}` : 'Not placed'}</span>
+              <span>{where}</span>
               <span className="muted small">{certName}</span>
             </span>
             <Icon name={open ? 'chevronDown' : 'chevronUp'} />
@@ -135,8 +175,7 @@ function Signer({ file }: { file: number }) {
             as a faint ghost where a press would put it: no sentence says so. */}
         <PdfPages url={urls.content(ref.data.path)} placing onPlace={place}
           ghost={box ? undefined : { w: W, h: H, children: chosen ? <img src={markURL(chosen)} alt="" /> : <span>Signature</span> }}
-          placed={box && chosen ? [{ key: 'me', box, className: 'mine', children: <img src={markURL(chosen)} alt="Your signature here" />, onMove: setBox, keep: true }]
-            : box ? [{ key: 'me', box, className: 'mine', children: <span>Signature</span>, onMove: setBox, keep: true }] : []} />
+          placed={shown} />
       </div>
       <AddMark role={adding ? 'signature' : null} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); setMarkId(m.id); void marks.reload() }} />
     </Page>
