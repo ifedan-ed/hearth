@@ -253,8 +253,12 @@ func fromHTML(data []byte) string {
 }
 
 // tidy trims each line's trailing blanks and folds runs of empty lines,
-// so a model is not sent pages of whitespace.
+// so a model is not sent pages of whitespace. PDFium's mark for a hyphen
+// it took off at a line's end (\x02, with no space: "for\x02tified") is
+// taken out, so the word is whole again for the word index and the model;
+// it is also the index's own highlight mark (index search.go, markOpen).
 func tidy(s string) string {
+	s = strings.ReplaceAll(s, "\x02", "")
 	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
 	var b strings.Builder
 	empty := 0

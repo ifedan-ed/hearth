@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,19 +36,31 @@ var errChangedWhileRead = errors.New("index: the file changed while it was read"
 
 // streamText is textOf for a document read in place: its hash from one
 // pass over the bytes (kept nowhere), then, unless a copy of it was read
-// already, its text from the reader.
-func (s *Service) streamText(ctx context.Context, ld Loaded, prio int) ([]byte, error) {
+// already, its text from the reader, every page, stored as it is read
+// (partWriter). reread reads it again even so: a text stored before
+// paged documents were kept whole (cut at MaxChars), whose parts are
+// replaced in the same transaction, so a search finds the old text or
+// the new, never neither.
+func (s *Service) streamText(ctx context.Context, ld Loaded, prio int, reread bool) ([]byte, error) {
 	start := time.Now()
 	sum, err := hashOf(ctx, ld)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.q.IndexText(ctx, sum); err == nil {
-		return sum, nil // a copy: read once already
+	if t, err := s.q.IndexText(ctx, sum); err == nil {
+		if !reread || !t.Cut || t.State != "ready" {
+			return sum, nil // a copy: read once already (or read whole since)
+		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
+	} else {
+		reread = false
 	}
-	x, readErr := s.Reader.ReadStream(ctx, ld.Name, ld.Doc.Mime, ld.Seek, s.between(prio))
+	w := &partWriter{s: s, hash: sum, reread: reread}
+	defer w.rollback(ctx)
+	pages, readErr := s.Reader.ReadStream(ctx, ld.Name, ld.Doc.Mime, ld.Seek, s.between(prio), func(n int, text string) error {
+		return w.page(ctx, n, text)
+	})
 	if readErr != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -56,8 +70,138 @@ func (s *Service) streamText(ctx context.Context, ld Loaded, prio int) ([]byte, 
 		}
 		return nil, err
 	}
-	// Every page was read, so the text is cut only where keep cuts it.
-	return sum, s.storeText(ctx, ld, sum, x, readErr, false, start)
+	return sum, w.finish(ctx, pages, readErr, start)
+}
+
+// chunkChars is how much of a book's text is gathered before it is cut
+// into parts and written (at a page's end): what reading a book holds in
+// memory, whatever its length (a 4,534-page textbook is 28 million
+// characters). A part never runs from one chunk into the next.
+const chunkChars = 4 << 20
+
+// partWriter stores a paged document's text as its pages are read: in
+// chunks of whole pages, each cut into parts and written in one
+// transaction, which commits with the text's row once every page is
+// read (a text is never "ready" without all its parts). A scan (too few
+// characters a page), an empty text or a failed reading is rolled back
+// and stored as storeText stores it; a text read again keeps its old
+// parts until the commit.
+type partWriter struct {
+	s      *Service
+	hash   []byte
+	reread bool
+	tx     pgx.Tx
+	chunk  strings.Builder
+	// parts written so far, chars of text read, pages with text, and
+	// whether a chunk was written (a one-page text has no page line).
+	parts, chars, pages int
+	flushed             bool
+}
+
+// begin opens the transaction: the text's row first (its parts refer to
+// it), or, for a text read again, its old parts deleted and its holders'
+// vectors to be made again (their parts may be numbered anew).
+func (w *partWriter) begin(ctx context.Context) error {
+	if w.tx != nil {
+		return nil
+	}
+	tx, err := w.s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	w.tx = tx
+	q := store.New(tx)
+	if w.reread {
+		if err := q.DeleteIndexParts(ctx, w.hash); err != nil {
+			return err
+		}
+		return q.ForgetIndexTextVectors(ctx, w.hash)
+	}
+	return q.AddIndexText(ctx, store.AddIndexTextParams{Hash: w.hash, State: "ready"})
+}
+
+// page adds one page's text; a full chunk is written.
+func (w *partWriter) page(ctx context.Context, n int, text string) error {
+	w.pages++
+	w.chunk.WriteString("--- Page " + strconv.Itoa(n) + " ---\n")
+	w.chunk.WriteString(text)
+	w.chunk.WriteString("\n\n")
+	if w.chunk.Len() >= chunkChars {
+		return w.flush(ctx)
+	}
+	return nil
+}
+
+// flush cuts the gathered pages into parts and writes them.
+func (w *partWriter) flush(ctx context.Context) error {
+	text := w.chunk.String()
+	w.chunk.Reset()
+	if !w.flushed {
+		text = strings.TrimLeft(text, "\n")
+	}
+	w.flushed = true
+	w.chars += len(text)
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	if err := w.begin(ctx); err != nil {
+		return err
+	}
+	parts := Cut(text)
+	heads, bodies := make([]string, len(parts)), make([]string, len(parts))
+	for i, p := range parts {
+		heads[i], bodies[i] = p.Heading, p.Body
+	}
+	_, err := w.tx.Exec(ctx, `
+		INSERT INTO index_parts (hash, n, heading, body)
+		SELECT $1::bytea, $2::int + i - 1, ($3::text[])[i], ($4::text[])[i]
+		FROM generate_series(1, cardinality($4::text[])) AS i
+		ON CONFLICT (hash, n) DO NOTHING`, w.hash, w.parts, heads, bodies)
+	w.parts += len(parts)
+	return err
+}
+
+// finish stores the text: every part written and the row ready, or, for
+// a scan, an empty text or a failed reading, what storeText stores.
+func (w *partWriter) finish(ctx context.Context, pages int, readErr error, start time.Time) error {
+	if readErr == nil && !w.flushed && w.pages == 1 && pages == 1 {
+		// One page reads as Read gives it: no page line.
+		text := strings.TrimSpace(w.chunk.String())
+		_, body, _ := strings.Cut(text, "\n")
+		w.chunk.Reset()
+		w.chunk.WriteString(body)
+	}
+	pending := len(strings.TrimSpace(w.chunk.String()))
+	chars := w.chars + w.chunk.Len()
+	words := w.chars + pending
+	if readErr != nil || words == 0 || pages > 0 && words < scanChars*pages {
+		w.rollback(ctx)
+		if w.reread {
+			// Read whole before and not now: the old text stays.
+			return readErr
+		}
+		// A scan waits for recognition, an empty text is "none", a
+		// failure says why: storeText's rules, with no text to keep.
+		return w.s.storeText(ctx, Loaded{}, w.hash, Extracted{Pages: pages}, readErr, false, start)
+	}
+	if err := w.flush(ctx); err != nil {
+		return err
+	}
+	if _, err := w.tx.Exec(ctx, `UPDATE index_texts SET state = 'ready', reason = '', chars = $2, cut = false, read_ms = $3, read_at = now()
+		WHERE hash = $1`, w.hash, int32(min(chars, math.MaxInt32)), int32(time.Since(start).Milliseconds())); err != nil {
+		return err
+	}
+	err := w.tx.Commit(ctx)
+	w.tx = nil
+	return err
+}
+
+// rollback ends the transaction unwritten (nothing when there is none).
+func (w *partWriter) rollback(ctx context.Context) {
+	if w.tx != nil {
+		_ = w.tx.Rollback(ctx)
+		w.tx = nil
+	}
 }
 
 // hashOf is the SHA-256 of a document's bytes, read once in order and
@@ -134,7 +278,12 @@ func (s *Service) storeText(ctx context.Context, ld Loaded, sum []byte, x Extrac
 		t.State, t.Reason = "failed", shortReason(readErr)
 	} else {
 		text := stripFrontMatter(ld.Name, x.Text)
-		text, capped := keep(text)
+		capped := false
+		if x.Pages == 0 {
+			// A paged document (a PDF) is kept whole, every page; other
+			// documents are cut at MaxChars.
+			text, capped = keep(text)
+		}
 		words := len(strings.TrimSpace(text))
 		switch {
 		case x.Pages > 0 && words < scanChars*x.Pages:

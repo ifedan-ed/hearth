@@ -1628,8 +1628,12 @@ may use it: set up, switched on in Administration, and not for guests.
   and the Copilot works on that file directly, whatever its length. It
   searches every page (by words everywhere, by meaning on the first 200
   pages), reads the pages or the chapter it needs, and finds chapters in
-  the book's table of contents. Each passage is cited by its page or
-  chapter and opens there. EPUB books are read the same way.
+  the book's table of contents. Searches by words show the best pages
+  first and find words however the page writes them (any case, accents,
+  ligatures, a word broken by a hyphen at a line's end). A PDF not yet
+  indexed is searched only in part (all of a short one), and the
+  Copilot says which pages it searched. Each passage is cited by its
+  page or chapter and opens there. EPUB books are read the same way.
 - Actions are proposed, never done unasked: a draft in your Drafts folder,
   an event, a task, a new text file of any kind (Markdown, HTML, CSS,
   code in any language, CSV, JSON, SVG, LaTeX), a folder's files read for

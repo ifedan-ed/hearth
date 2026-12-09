@@ -50,8 +50,8 @@ func (s *Service) Within(ctx context.Context, v Viewer, kind, ref, text string, 
 	// part by part in order; the passage around the first match in each.
 	rows, err := s.Pool.Query(ctx, `
 		WITH q AS (SELECT websearch_to_tsquery('english', $1) AS tq)
-		SELECT p.n, p.heading, p.body,
-		       ts_headline('english', p.body, q.tq, 'StartSel=`+markOpen+`, StopSel=`+markClose+`, MaxWords=30, MinWords=12, MaxFragments=1')
+		SELECT p.n, p.heading, `+unhyphened+`,
+		       ts_headline('english', `+unhyphened+`, q.tq, 'StartSel=`+markOpen+`, StopSel=`+markClose+`, MaxWords=30, MinWords=12, MaxFragments=1')
 		FROM q, index_parts p
 		WHERE p.hash = $2 AND p.tsv @@ q.tq
 		ORDER BY p.n

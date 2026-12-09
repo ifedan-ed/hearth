@@ -111,17 +111,18 @@ func (scanReader) Read(_ context.Context, _, _ string, data []byte) (Extracted, 
 	return Extracted{Text: "", Pages: bytes.Count(data, []byte("|")) + 1}, nil
 }
 func (scanReader) Streams(name, _ string) bool { return strings.HasSuffix(name, ".pdf") }
-func (r scanReader) ReadStream(ctx context.Context, name, mime string, src Seekable, _ func(context.Context) error) (Extracted, error) {
+func (r scanReader) ReadStream(ctx context.Context, name, mime string, src Seekable, _ func(context.Context) error, _ func(int, string) error) (int, error) {
 	rc, err := src.Open(ctx)
 	if err != nil {
-		return Extracted{}, err
+		return 0, err
 	}
 	defer rc.Close()
 	data, err := io.ReadAll(rc)
 	if err != nil {
-		return Extracted{}, err
+		return 0, err
 	}
-	return r.Read(ctx, name, mime, data)
+	x, err := r.Read(ctx, name, mime, data)
+	return x.Pages, err
 }
 func (r scanReader) PageAlone(ctx context.Context, _, _ string, src Seekable, n int) ([]byte, int, error) {
 	rc, err := src.Open(ctx)
