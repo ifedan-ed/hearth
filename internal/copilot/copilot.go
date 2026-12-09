@@ -59,6 +59,7 @@ import (
 	"hearth/internal/mailapp"
 	"hearth/internal/ncbi"
 	"hearth/internal/notes"
+	"hearth/internal/pagefigures"
 	"hearth/internal/pdfops"
 	"hearth/internal/pictures"
 	"hearth/internal/pim"
@@ -126,6 +127,10 @@ type Deps struct {
 	// text goes.
 	Reader   *reader.Service
 	PDFPages books.PDF
+	// PageFigures are the pictures on PDF pages, shown to a model that
+	// sees pictures beside the pages its tools read (tools/pagepics) and
+	// in the chat when an answer cites one; nil leaves them out.
+	PageFigures *pagefigures.Service
 	// Jobs runs presentations in the "slides" lane and Hub tells the
 	// person's tabs of each step (presentations.go); nil Jobs leaves
 	// presentations out.
@@ -186,6 +191,8 @@ type Service struct {
 	// reader and pdfPages serve books attached to a question (books.go).
 	reader   *reader.Service
 	pdfPages books.PDF
+	// pageFigures are the pictures on PDF pages (Deps.PageFigures).
+	pageFigures *pagefigures.Service
 	// logo is the logo as last scaled for a presentation (art.go).
 	logoMu sync.Mutex
 	logo   logoCache
@@ -204,7 +211,7 @@ func New(d Deps) *Service {
 		Index: d.Index, Shares: d.Shares, Users: d.Users, LLM: d.LLM, Web: d.Web,
 		Literature: d.Literature, Preprints: d.Preprints, References: d.References,
 		Sched: d.Sched, Notes: d.Notes, PDF: d.PDF, Signing: d.Signing, Documents: d.Documents, Origin: d.Origin, Pictures: d.Pictures, Images: d.Images,
-		Reader: d.Reader, PDFPages: d.PDFPages, Memory: memoryStore{q: store.New(d.Pool)}, Log: d.Log})...)
+		Reader: d.Reader, PDFPages: d.PDFPages, PageFigures: d.PageFigures, Memory: memoryStore{q: store.New(d.Pool)}, Log: d.Log})...)
 	if err != nil {
 		panic("copilot: " + err.Error())
 	}
@@ -212,7 +219,7 @@ func New(d Deps) *Service {
 		tools: reg, run: tool.NewRunner(tool.Slots, d.Log), stops: newStopper(d.KV, d.Log), now: time.Now,
 		docs: documents.Deps{Files: d.Files, PDF: d.Documents, Origin: d.Origin}, kv: d.KV, jobs: d.Jobs, hub: d.Hub, accentOf: d.Accent,
 		logoOf: d.Logo, images: d.Images, checkVoice: d.CheckVoice,
-		reader: d.Reader, pdfPages: d.PDFPages, mail: d.Mail, users: d.Users}
+		reader: d.Reader, pdfPages: d.PDFPages, pageFigures: d.PageFigures, mail: d.Mail, users: d.Users}
 	if s.inst == nil {
 		s.inst = func(context.Context) string { return "Hearth" }
 	}

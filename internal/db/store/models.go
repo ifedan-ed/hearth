@@ -347,23 +347,24 @@ type CopilotFolder struct {
 }
 
 type CopilotMessage struct {
-	ID         int64
-	ChatID     int64
-	Role       string
-	Content    string
-	Reasoning  string
-	ToolCalls  []byte
-	ToolCallID string
-	ToolName   string
-	Note       string
-	Model      string
-	FirstMs    *int32
-	CreatedAt  time.Time
-	View       []byte
-	RunID      *int64
-	ParentRun  *int64
-	SendKey    *string
-	Pictures   []int64
+	ID           int64
+	ChatID       int64
+	Role         string
+	Content      string
+	Reasoning    string
+	ToolCalls    []byte
+	ToolCallID   string
+	ToolName     string
+	Note         string
+	Model        string
+	FirstMs      *int32
+	CreatedAt    time.Time
+	View         []byte
+	RunID        *int64
+	ParentRun    *int64
+	SendKey      *string
+	Pictures     []int64
+	PagePictures []string
 }
 
 type CopilotPage struct {

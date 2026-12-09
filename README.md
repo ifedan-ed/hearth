@@ -1634,6 +1634,9 @@ may use it: set up, switched on in Administration, and not for guests.
   indexed is searched only in part (all of a short one), and the
   Copilot says which pages it searched. Each passage is cited by its
   page or chapter and opens there. EPUB books are read the same way.
+- Pictures in books and PDFs: with a model that sees pictures, the
+  Copilot also looks at the pictures on the pages it reads, each with the
+  caption next to it.
 - Actions are proposed, never done unasked: a draft in your Drafts folder,
   an event, a task, a new text file of any kind (Markdown, HTML, CSS,
   code in any language, CSV, JSON, SVG, LaTeX), a folder's files read for

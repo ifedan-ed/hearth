@@ -152,14 +152,14 @@ UPDATE copilot_runs SET state = @state, error = @error, unfinished = @unfinished
 WHERE id = @id;
 
 -- name: AddCopilotMessage :one
-INSERT INTO copilot_messages (chat_id, run_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, view, pictures)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce(sqlc.narg(pictures)::bigint[], '{}')) RETURNING *;
+INSERT INTO copilot_messages (chat_id, run_id, role, content, reasoning, tool_calls, tool_call_id, tool_name, note, model, first_ms, view, pictures, page_pictures)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, coalesce(sqlc.narg(pictures)::bigint[], '{}'), coalesce(sqlc.narg(page_pictures)::text[], '{}')) RETURNING *;
 
 -- The branch ending at a run, as the model reads it: from the first
 -- question down, each question followed by its run's messages in order,
 -- with how many files each question has attached (so the attachments are
 -- read only when there are some) and the files a tool showed the model as
--- pictures (view_picture).
+-- pictures (view_picture), and the pictures on PDF pages (page_pictures).
 -- name: CopilotPath :many
 WITH RECURSIVE path AS (
     SELECT r.id AS run, r.prompt_id AS prompt, 0 AS depth FROM copilot_runs r WHERE r.id = @run::bigint
@@ -167,7 +167,7 @@ WITH RECURSIVE path AS (
     SELECT pr.id, pr.prompt_id, path.depth + 1
     FROM path JOIN copilot_messages q ON q.id = path.prompt JOIN copilot_runs pr ON pr.id = q.parent_run
 )
-SELECT m.id, m.run_id, m.role, m.content, m.reasoning, m.tool_calls, m.tool_call_id, m.tool_name, m.note, m.pictures,
+SELECT m.id, m.run_id, m.role, m.content, m.reasoning, m.tool_calls, m.tool_call_id, m.tool_name, m.note, m.pictures, m.page_pictures,
        path.depth::int AS depth,
        (SELECT count(*) FROM copilot_attachments a WHERE a.message_id = m.id)::int AS attached
 FROM path JOIN copilot_messages m ON m.id = path.prompt OR m.run_id = path.run

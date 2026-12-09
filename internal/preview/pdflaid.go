@@ -30,17 +30,28 @@ func plainPage(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, i int) (string,
 }
 
 // laidPage is page i's text laid out by internal/pdflayout, from each
-// character and its box. GetPageTextStructured reads them in one pass
-// with its buffers made once per page; asking FPDFText_GetCharBox for
-// each character instead costs several times as much (go-pdfium makes
-// and frees four buffers in PDFium's memory on every call).
+// character and its box (pageChars).
 func laidPage(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, i int) (string, error) {
+	chars, err := pageChars(inst, doc, i)
+	if err != nil {
+		return "", err
+	}
+	return pdflayout.Text(chars), nil
+}
+
+// pageChars are page i's characters with their boxes, as pdflayout and
+// the figures' captions (pdffigures.go) read them. GetPageTextStructured
+// reads them in one pass with its buffers made once per page; asking
+// FPDFText_GetCharBox for each character instead costs several times as
+// much (go-pdfium makes and frees four buffers in PDFium's memory on
+// every call).
+func pageChars(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, i int) ([]pdflayout.Char, error) {
 	st, err := inst.GetPageTextStructured(&requests.GetPageTextStructured{
 		Page: requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: i}},
 		Mode: requests.GetPageTextStructuredModeChars,
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	chars := make([]pdflayout.Char, len(st.Chars))
 	for c, ch := range st.Chars {
@@ -51,5 +62,5 @@ func laidPage(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, i int) (string, 
 		b := ch.PointPosition
 		chars[c] = pdflayout.Char{R: r, Left: b.Left, Bottom: b.Bottom, Right: b.Right, Top: b.Top}
 	}
-	return pdflayout.Text(chars), nil
+	return chars, nil
 }

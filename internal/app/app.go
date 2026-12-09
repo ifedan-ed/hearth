@@ -74,7 +74,6 @@ import (
 	"hearth/internal/mailconsole"
 	"hearth/internal/mailprov"
 	"hearth/internal/mounts"
-	"hearth/internal/ocs"
 	"hearth/internal/ncbi"
 	"hearth/internal/notes"
 	"hearth/internal/notifications"
@@ -82,7 +81,9 @@ import (
 	"hearth/internal/ocrcloud"
 	"hearth/internal/ocrengine"
 	"hearth/internal/ocrtext"
+	"hearth/internal/ocs"
 	"hearth/internal/office"
+	"hearth/internal/pagefigures"
 	"hearth/internal/passwords"
 	"hearth/internal/pdfengine"
 	"hearth/internal/pdfneeds"
@@ -818,7 +819,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		Literature: a.Literature, Preprints: pre, References: a.References,
 		Mail: a.Mail, Spaces: a.Spaces, Deck: a.Deck, Extract: cx.WithLayout(gen), KV: a.KV, Index: a.Content, Shares: a.Shares, Users: a.Users, Log: a.Log,
 		Sched: a.Sched, Notes: a.Notes, PDF: a.PDFTools, Documents: a.Documents, Origin: cfg.Origin(), Pictures: a.Pictures, Images: a.Images,
-		Reader: a.Reader, PDFPages: gen, Jobs: a.Jobs, Hub: a.Hub,
+		Reader: a.Reader, PDFPages: gen, PageFigures: pagefigures.New(a.Files, gen, a.Log), Jobs: a.Jobs, Hub: a.Hub,
 		Accent: func(ctx context.Context) string {
 			if inst, err := a.themes.Instance(ctx); err == nil {
 				return inst.Primary

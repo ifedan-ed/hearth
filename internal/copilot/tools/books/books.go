@@ -46,6 +46,7 @@ import (
 
 	"hearth/internal/booktext"
 	"hearth/internal/copilot/tool"
+	"hearth/internal/copilot/tools/pagepics"
 	"hearth/internal/fault"
 	filesvc "hearth/internal/files"
 	indexsvc "hearth/internal/index"
@@ -56,7 +57,9 @@ import (
 // PDF reads a PDF a part at a time (internal/preview's PDFium pool).
 type PDF interface {
 	PDFOutline(ctx context.Context, src preview.Source) (int, []preview.OutlineEntry, error)
-	PDFPageText(ctx context.Context, src preview.Source, from, to int) ([]string, int, error)
+	// PDFPageTextFigures reads pages laid out for reading and, in the
+	// same pass over each page, the pictures of those figures names.
+	PDFPageTextFigures(ctx context.Context, src preview.Source, from, to int, figures func(page int) bool) ([]string, map[int][]preview.PageFigure, int, error)
 	PDFEachPage(ctx context.Context, src preview.Source, from, to int, fn func(page int, text string) bool) (int, error)
 }
 
@@ -86,6 +89,9 @@ type Deps struct {
 	Reader *reader.Service
 	Index  *indexsvc.Service
 	PDF    PDF
+	// Pictures show the model the pictures on the pages read_pages reads
+	// (pagepics); off when its parts are nil.
+	Pictures pagepics.Deps
 }
 
 var access = tool.Access{Area: "files", Check: "files.Service as the person (their files, shares and spaces' libraries; end-to-end encrypted folders refused), then reader.Service and index.Service, which check the file again as the person before reading any of its text"}
@@ -757,7 +763,10 @@ func (m module) runRead(ctx context.Context, c *tool.Call) (tool.Result, error) 
 	}
 	cut := to > from+pagesMax-1
 	to = min(to, from+pagesMax-1)
-	pages, total, err := m.pageTexts(ctx, c, b, from, to)
+	// The pages' pictures, for a model that sees them: those kept are
+	// read now, the others drawn in the pass that reads the pages' text.
+	pics := pagepics.Begin(ctx, c, m.Pictures, b.node, pageNumbers(from, to))
+	pages, total, err := m.pageTexts(ctx, c, b, from, to, pics)
 	if err != nil {
 		return tool.Result{}, err
 	}
@@ -771,6 +780,7 @@ func (m module) runRead(ctx context.Context, c *tool.Call) (tool.Result, error) 
 	var out strings.Builder
 	out.WriteString(head + "\n")
 	last, chars := from-1, 0
+	var refs []tool.PagePicture
 	for _, p := range pages {
 		if chars > 0 && chars+len(p.Text) > pageChars {
 			cut = true
@@ -785,6 +795,10 @@ func (m module) runRead(ctx context.Context, c *tool.Call) (tool.Result, error) 
 			return tool.Result{}, err
 		}
 		fmt.Fprintf(&out, "\n[%d] page %d:\n%s\n", n, p.Page, text)
+		if l, pr := pics.Show(p.Page); l != "" {
+			out.WriteString(l + "\n")
+			refs = append(refs, pr...)
+		}
 		chars += len(text)
 		last = p.Page
 	}
@@ -799,16 +813,27 @@ func (m module) runRead(ctx context.Context, c *tool.Call) (tool.Result, error) 
 	if last <= from {
 		note = fmt.Sprintf("page %d", from)
 	}
-	return tool.Result{Text: out.String(), Note: note}, nil
+	return tool.Result{Text: out.String(), Note: note, PagePictures: refs}, nil
+}
+
+// pageNumbers are the pages from to to.
+func pageNumbers(from, to int) []int {
+	out := make([]int, 0, max(to-from+1, 0))
+	for p := from; p <= to; p++ {
+		out = append(out, p)
+	}
+	return out
 }
 
 // pageTexts are a PDF's pages from to to with text, and its page count
 // when known (0 when only the index was read). Through PDFium they are
-// read from the file laid out for reading (preview's PDFPageText: tables
+// read from the file laid out for reading (preview's PDFPageTextFigures: tables
 // as Markdown, columns one after the other), and a page without a text
 // layer there takes the index's text of it, which holds what text
 // recognition read of a scan. Without PDFium, the index's text alone.
-func (m module) pageTexts(ctx context.Context, c *tool.Call, b book, from, to int) ([]indexsvc.PageText, int, error) {
+// The pages whose pictures pics still has to draw are drawn in the same
+// pass (each page loaded once, its characters read once).
+func (m module) pageTexts(ctx context.Context, c *tool.Call, b book, from, to int, pics *pagepics.Prepared) ([]indexsvc.PageText, int, error) {
 	if m.PDF == nil {
 		if m.Index != nil {
 			got, err := m.indexPages(ctx, c, b, from, to)
@@ -822,13 +847,14 @@ func (m module) pageTexts(ctx context.Context, c *tool.Call, b book, from, to in
 	if err != nil {
 		return nil, 0, err
 	}
-	texts, total, err := m.PDF.PDFPageText(ctx, src, from, to)
+	texts, figs, total, err := m.PDF.PDFPageTextFigures(ctx, src, from, to, pics.Missing)
 	if errors.Is(err, preview.ErrUnsupported) {
 		return nil, 0, tool.Refuse(b.node.Name + " could not be opened as a PDF (broken or protected by a password)")
 	}
 	if err != nil {
 		return nil, 0, err
 	}
+	pics.Made(ctx, figs, total)
 	var out []indexsvc.PageText
 	have := map[int]bool{}
 	for i, t := range texts {
