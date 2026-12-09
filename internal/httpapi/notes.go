@@ -224,6 +224,9 @@ type nImportFolderInput struct {
 
 type nImportOutput struct{ Body notes.NotesImported }
 
+// nDefaultOutput names the default folder.
+type nDefaultOutput struct{ Body notes.NoteDefault }
+
 // registerNotes registers Notes' operations.
 func (s *Server) registerNotes() {
 	tags := []string{"Notes"}
@@ -236,6 +239,12 @@ func (s *Server) registerNotes() {
 			out := &nNotebooksOutput{}
 			out.Body.Notebooks = list
 			return out, err
+		})
+	register(s, reg(huma.Operation{OperationID: "notes-default", Method: http.MethodPost, Path: "/notes/default",
+		Summary: "Your default folder (Notes in your notebook Notes), made when missing: where a new note made outside a folder goes"}), Device,
+		func(ctx context.Context, _ *struct{}) (*nDefaultOutput, error) {
+			d, err := s.notebook.DefaultFolder(ctx, fuser(principal(ctx)))
+			return &nDefaultOutput{Body: d}, err
 		})
 	register(s, reg(huma.Operation{OperationID: "notes-notebook-create", Method: http.MethodPost, Path: "/notes/notebooks",
 		Summary: "Make a notebook (with a first section)", DefaultStatus: 201}), Device,

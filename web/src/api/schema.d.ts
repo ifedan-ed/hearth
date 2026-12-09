@@ -8043,6 +8043,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notes/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Your default folder (Notes in your notebook Notes), made when missing: where a new note made outside a folder goes */
+        post: operations["notes-default"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notes/import": {
         parameters: {
             query?: never;
@@ -20818,6 +20835,12 @@ export interface components {
             title?: string;
             url: string;
         };
+        NoteDefault: {
+            /** Format: int64 */
+            notebookId: number;
+            /** Format: int64 */
+            sectionId: number;
+        };
         NotePage: {
             backlinks: components["schemas"]["NotePageRef"][];
             canEdit: boolean;
@@ -20893,6 +20916,8 @@ export interface components {
         };
         NoteSection: {
             color: string;
+            /** @description The default folder: new notes made outside a folder go here; it cannot be deleted or renamed */
+            default?: boolean;
             /** Format: int64 */
             id: number;
             name: string;
@@ -20923,6 +20948,8 @@ export interface components {
         Notebook: {
             canEdit: boolean;
             color: string;
+            /** @description Holds the default folder; it cannot be deleted or renamed */
+            default?: boolean;
             /** Format: int64 */
             id: number;
             name: string;
@@ -44662,6 +44689,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NByFileOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "notes-default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDefault"];
                 };
             };
             /** @description Error */

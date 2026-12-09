@@ -288,6 +288,8 @@ func TestNotesEveryEndpointChecksAccess(t *testing.T) {
 	eps := []ep{
 		{method: "GET", path: "/api/v1/notes/notebooks", read: true},
 		{method: "POST", path: "/api/v1/notes/notebooks", body: map[string]string{"name": "Mine"}, read: true},
+		// One's own default folder, made in one's own files: anyone.
+		{method: "POST", path: "/api/v1/notes/default", read: true},
 		{method: "PATCH", path: nbp, body: map[string]any{"name": "Team"}},
 		{method: "POST", path: nbp + "/sections", body: map[string]string{"name": "New"}},
 		{method: "PATCH", path: ns, body: map[string]any{"color": "#123456"}},
@@ -353,7 +355,7 @@ func TestNotesEveryEndpointChecksAccess(t *testing.T) {
 			return strings.Replace(x.path, "{x}", fresh(x.prep), 1)
 		}
 		// A stranger sees nothing of dan's (lists answer empty).
-		if r := ca.do(x.method, target(), x.body); r.status < 400 && x.method != "GET" && !strings.HasSuffix(x.path, "/notebooks") && !strings.HasSuffix(x.path, "/paste") && !strings.Contains(x.path, "/import") {
+		if r := ca.do(x.method, target(), x.body); r.status < 400 && x.method != "GET" && !strings.HasSuffix(x.path, "/notebooks") && !strings.HasSuffix(x.path, "/paste") && !strings.HasSuffix(x.path, "/default") && !strings.Contains(x.path, "/import") {
 			t.Errorf("%s as a stranger: %d %s", name, r.status, r.raw)
 		} else if x.method == "GET" && r.status == 200 && strings.Contains(string(r.raw), id) {
 			t.Errorf("%s as a stranger shows the page: %s", name, r.raw)
@@ -665,4 +667,114 @@ func TestNotesLongPageSavesAndStarts(t *testing.T) {
 	if r := must(t, d.do("GET", "/api/v1/notes/pages/"+id, nil), 200); !strings.Contains(string(r.raw), "Block 4999:") {
 		t.Fatal("the long page did not come back whole")
 	}
+}
+
+// TestNotesDefaultFolder: the default folder (decisions.md, 2026-12-09,
+// "Notes' default folder") is made when missing, marked in the list, and
+// neither it nor its notebook can be deleted or renamed; pages still move
+// out of it. Other folders are as before, and a notebook named Notes that
+// someone else shares is not one's default.
+func TestNotesDefaultFolder(t *testing.T) {
+	w := newNotesWorld(t)
+	d := w.dan
+	// flags reads the default marks from the notebooks list: notebook id
+	// to its mark and its sections' marks by id.
+	flags := func(c *client) (map[int64]bool, map[int64]bool) {
+		t.Helper()
+		books, secs := map[int64]bool{}, map[int64]bool{}
+		for _, b := range must(t, c.do("GET", "/api/v1/notes/notebooks", nil), 200).body["notebooks"].([]any) {
+			nb := b.(map[string]any)
+			books[num(t, nb, "id")] = nb["default"] == true
+			for _, s := range nb["sections"].([]any) {
+				sc := s.(map[string]any)
+				secs[num(t, sc, "id")] = sc["default"] == true
+			}
+		}
+		return books, secs
+	}
+	refused := func(r resp, what string) {
+		t.Helper()
+		if r.status != 409 || !strings.Contains(string(r.raw), "default_folder") {
+			t.Errorf("%s: %d %s, want 409 default_folder", what, r.status, r.raw)
+		}
+	}
+
+	// Another notebook first: the default is made beside it, not in it.
+	work, general := w.notebook(t, d, "Work")
+	if b, s := flags(d); b[work] || s[general] {
+		t.Fatalf("Work is marked default before any default exists: %v %v", b, s)
+	}
+	// Made when missing, once: a second call answers the same folder.
+	def := must(t, d.do("POST", "/api/v1/notes/default", nil), 200).body
+	nb, sec := num(t, def, "notebookId"), num(t, def, "sectionId")
+	if again := must(t, d.do("POST", "/api/v1/notes/default", nil), 200).body; num(t, again, "notebookId") != nb || num(t, again, "sectionId") != sec {
+		t.Fatalf("a second call made another default: %v, then %v", def, again)
+	}
+	if r := must(t, d.do("GET", "/api/v1/files/stat?path="+url.QueryEscape("/Notebooks/Notes/Notes"), nil), 200); num(t, r.body, "id") != sec {
+		t.Fatalf("the default is not /Notebooks/Notes/Notes: %s", r.raw)
+	}
+	b, s := flags(d)
+	if !b[nb] || !s[sec] || b[work] || s[general] {
+		t.Fatalf("marks: notebooks %v, sections %v", b, s)
+	}
+
+	// Refused: deleting or renaming the folder or its notebook.
+	refused(d.do("DELETE", fmt.Sprintf("/api/v1/notes/sections/%d", sec), nil), "delete the default section")
+	refused(d.do("DELETE", fmt.Sprintf("/api/v1/notes/notebooks/%d", nb), nil), "delete the default notebook")
+	refused(d.do("PATCH", fmt.Sprintf("/api/v1/notes/sections/%d", sec), map[string]any{"name": "Inbox"}), "rename the default section")
+	refused(d.do("PATCH", fmt.Sprintf("/api/v1/notes/notebooks/%d", nb), map[string]any{"name": "Mine"}), "rename the default notebook")
+	// Its colour and place change as any folder's, and a "rename" to its
+	// own name changes nothing.
+	must(t, d.do("PATCH", fmt.Sprintf("/api/v1/notes/sections/%d", sec), map[string]any{"color": "#123456", "name": "Notes"}), 204)
+	must(t, d.do("PATCH", fmt.Sprintf("/api/v1/notes/notebooks/%d", nb), map[string]any{"color": "#654321", "after": 0}), 204)
+
+	// Its pages move out and are deleted as any page: it can be emptied.
+	p := w.page(t, d, sec, "Draft")
+	q := w.page(t, d, sec, "Scrap")
+	must(t, d.do("PATCH", "/api/v1/notes/pages/"+p["id"].(string), map[string]any{"sectionId": general}), 200)
+	must(t, d.do("DELETE", "/api/v1/notes/pages/"+q["id"].(string), nil), 204)
+	if r := must(t, d.do("GET", fmt.Sprintf("/api/v1/notes/sections/%d/pages", sec), nil), 200); len(r.body["pages"].([]any)) != 0 {
+		t.Fatalf("the default folder did not empty: %s", r.raw)
+	}
+
+	// Other folders: renamed and deleted as before.
+	other := num(t, must(t, d.do("POST", fmt.Sprintf("/api/v1/notes/notebooks/%d/sections", nb), map[string]string{"name": "Ideas"}), 201).body, "id")
+	must(t, d.do("PATCH", fmt.Sprintf("/api/v1/notes/sections/%d", other), map[string]any{"name": "Plans"}), 204)
+	must(t, d.do("DELETE", fmt.Sprintf("/api/v1/notes/sections/%d", other), nil), 204)
+	must(t, d.do("PATCH", fmt.Sprintf("/api/v1/notes/notebooks/%d", work), map[string]any{"name": "Job"}), 204)
+	must(t, d.do("DELETE", fmt.Sprintf("/api/v1/notes/sections/%d", general), nil), 204)
+
+	// Someone else's notebook named Notes, shared with eve to edit: not
+	// eve's default, so she leaves it as any shared notebook; her own
+	// default is made in her own files.
+	shareTo(t, d, map[string]any{"path": "/Notebooks/Notes", "type": "user", "withId": w.eveID, "permissions": 31})
+	if b, s := flags(w.eve); b[nb] || s[sec] || len(b) != 1 {
+		t.Fatalf("eve's marks of dan's shared Notes: notebooks %v, sections %v", b, s)
+	}
+	mine := must(t, w.eve.do("POST", "/api/v1/notes/default", nil), 200).body
+	if num(t, mine, "notebookId") == nb || num(t, mine, "sectionId") == sec {
+		t.Fatalf("eve's default is dan's shared one: %v", mine)
+	}
+	if b, s := flags(w.eve); b[nb] || s[sec] || !b[num(t, mine, "notebookId")] || !s[num(t, mine, "sectionId")] {
+		t.Fatalf("eve's marks with her own default: notebooks %v, sections %v", b, s)
+	}
+	must(t, w.eve.do("DELETE", fmt.Sprintf("/api/v1/notes/notebooks/%d", nb), nil), 204)
+	refused(w.eve.do("DELETE", fmt.Sprintf("/api/v1/notes/notebooks/%d", num(t, mine, "notebookId")), nil), "eve deletes her own default notebook")
+	// Dan's stays his default.
+	if b, s := flags(d); !b[nb] || !s[sec] {
+		t.Fatalf("dan's default after eve left it: %v %v", b, s)
+	}
+
+	// A section named Notes the apps made in another notebook before
+	// there was a default notebook counts; the Notes notebook wins once
+	// it has one.
+	w.e.user("carol", false, "user")
+	c := w.e.client()
+	must(t, c.signin("carol", pw), 200)
+	diary, _ := w.notebook(t, c, "Diary")
+	made := num(t, must(t, c.do("POST", fmt.Sprintf("/api/v1/notes/notebooks/%d/sections", diary), map[string]string{"name": "Notes"}), 201).body, "id")
+	if got := must(t, c.do("POST", "/api/v1/notes/default", nil), 200).body; num(t, got, "sectionId") != made {
+		t.Fatalf("carol's Notes section in Diary is not her default: %v", got)
+	}
+	refused(c.do("DELETE", fmt.Sprintf("/api/v1/notes/notebooks/%d", diary), nil), "carol deletes the notebook holding her default")
 }

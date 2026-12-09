@@ -26,6 +26,12 @@ A notebook's menu also has Rename, Colour, Share, Show in Files and
 Delete. A
 section's menu has New page, Rename, Colour and Delete.
 
+Your default folder is the section Notes in the notebook Notes. A new
+page made with no section of your own open (New page with nothing open,
+or with a notebook shared with you read-only) goes there, and Hearth
+makes the folder when it is missing. You can move pages out of it and
+empty it, but not rename or delete it or its notebook.
+
 Pages are saved as you type. Search pages, above the list, finds pages by
 their words.
 
