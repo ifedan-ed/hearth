@@ -800,7 +800,9 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 	a.PDFTools = pdfops.New(pdfops.Deps{Files: a.Files, Engine: a.PDF, OCR: a.OCRReader, Images: a.Images, Log: a.Log})
 	// The Copilot reads as each person through the services above; its
 	// settings are shared with the Office editor's assistant.
-	// The Copilot's web reading reads PDFs through the same extractor.
+	// The Copilot's web reading reads PDFs through the same extractor;
+	// the Copilot's own reading of files and attachments lays their pages
+	// out (tables as Markdown: extract's WithLayout).
 	cx := extract.New(gen)
 	// Comparing a file's versions reads them through it too.
 	a.Compare = versiondiff.New(cx)
@@ -814,7 +816,7 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 		EuropePMCLimiter: kv.NewPacer(a.KV, "europepmc", 5), Cache: kv.NewCache(a.KV, "literature")})
 	a.Copilot = copilot.New(copilot.Deps{Pool: a.Pool, LLM: models, Files: a.Files, PIM: a.PIM, Web: web,
 		Literature: a.Literature, Preprints: pre, References: a.References,
-		Mail: a.Mail, Spaces: a.Spaces, Deck: a.Deck, Extract: cx, KV: a.KV, Index: a.Content, Shares: a.Shares, Users: a.Users, Log: a.Log,
+		Mail: a.Mail, Spaces: a.Spaces, Deck: a.Deck, Extract: cx.WithLayout(gen), KV: a.KV, Index: a.Content, Shares: a.Shares, Users: a.Users, Log: a.Log,
 		Sched: a.Sched, Notes: a.Notes, PDF: a.PDFTools, Documents: a.Documents, Origin: cfg.Origin(), Pictures: a.Pictures, Images: a.Images,
 		Reader: a.Reader, PDFPages: gen, Jobs: a.Jobs, Hub: a.Hub,
 		Accent: func(ctx context.Context) string {

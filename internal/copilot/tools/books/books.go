@@ -13,9 +13,10 @@
 //   - find_in_book: the word index over every page (index.Within,
 //     through the reader's Find, which also searches an EPUB's chapters)
 //     plus meaning on the pages that have vectors (index.Nearest);
-//   - read_pages: a range of a PDF's pages from the index's text of it
-//     (PDFium on the file while the index has not read it yet), or one
-//     section of an EPUB;
+//   - read_pages: a range of a PDF's pages read from the file through
+//     PDFium, laid out for reading (tables as Markdown tables, columns
+//     one after the other; internal/pdflayout), the index's text for a
+//     scanned page; or one section of an EPUB;
 //   - book_contents: the PDF's outline or the EPUB's table of contents,
 //     with pages, so "chapter 12" becomes a page range.
 //
@@ -35,6 +36,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -647,19 +649,19 @@ func (m module) runRead(ctx context.Context, c *tool.Call) (tool.Result, error) 
 }
 
 // pageTexts are a PDF's pages from to to with text, and its page count
-// when known (0 when only the index was read): from the index's text
-// when it has read the PDF, else from the file through PDFium.
+// when known (0 when only the index was read). Through PDFium they are
+// read from the file laid out for reading (preview's PDFPageText: tables
+// as Markdown, columns one after the other), and a page without a text
+// layer there takes the index's text of it, which holds what text
+// recognition read of a scan. Without PDFium, the index's text alone.
 func (m module) pageTexts(ctx context.Context, c *tool.Call, b book, from, to int) ([]indexsvc.PageText, int, error) {
-	if m.Index != nil {
-		got, err := m.Index.Pages(ctx, indexsvc.Viewer{ID: c.Person.ID, Files: c.Person.Files}, "file", b.id(), from, to)
-		if err != nil {
-			return nil, 0, err
-		}
-		if got.State == "ready" && (len(got.Pages) > 0 || got.Last >= from || m.PDF == nil) {
-			return got.Pages, 0, nil
-		}
-	}
 	if m.PDF == nil {
+		if m.Index != nil {
+			got, err := m.indexPages(ctx, c, b, from, to)
+			if err != nil || got.State == "ready" {
+				return got.Pages, 0, err
+			}
+		}
 		return nil, 0, tool.Refuse("this server cannot read PDFs' pages")
 	}
 	src, err := m.source(ctx, b)
@@ -674,12 +676,36 @@ func (m module) pageTexts(ctx context.Context, c *tool.Call, b book, from, to in
 		return nil, 0, err
 	}
 	var out []indexsvc.PageText
+	have := map[int]bool{}
 	for i, t := range texts {
 		if t = strings.TrimSpace(t); t != "" {
 			out = append(out, indexsvc.PageText{Page: from + i, Text: t})
+			have[from+i] = true
 		}
 	}
+	if len(out) == len(texts) || m.Index == nil {
+		return out, total, nil
+	}
+	got, err := m.indexPages(ctx, c, b, from, to)
+	if err != nil {
+		return nil, 0, err
+	}
+	if got.State != "ready" {
+		return out, total, nil
+	}
+	for _, p := range got.Pages {
+		if !have[p.Page] {
+			out = append(out, p)
+		}
+	}
+	slices.SortFunc(out, func(a, b indexsvc.PageText) int { return a.Page - b.Page })
 	return out, total, nil
+}
+
+// indexPages are the index's text of a PDF's pages from to to, read as
+// the person.
+func (m module) indexPages(ctx context.Context, c *tool.Call, b book, from, to int) (indexsvc.Paged, error) {
+	return m.Index.Pages(ctx, indexsvc.Viewer{ID: c.Person.ID, Files: c.Person.Files}, "file", b.id(), from, to)
 }
 
 // readSection reads an EPUB a chapter at a time: one contents entry (from
