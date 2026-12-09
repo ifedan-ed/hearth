@@ -30,7 +30,10 @@ Your default folder is the section Notes in the notebook Notes. A new
 page made with no section of your own open (New page with nothing open,
 or with a notebook shared with you read-only) goes there, and Hearth
 makes the folder when it is missing. You can move pages out of it and
-empty it, but not rename or delete it or its notebook.
+empty it, but not rename, move or delete it or its notebook. Files, file
+managers connected over WebDAV and the sync apps refuse that too, and
+so they do for the Notebooks folder that holds them. A page the Copilot
+writes for you goes there too, unless you name a notebook.
 
 Pages are saved as you type. Search pages, above the list, finds pages by
 their words.

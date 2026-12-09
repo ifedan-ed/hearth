@@ -82,6 +82,9 @@ func (s *Service) DeleteEntry(ctx context.Context, u User, p string, opt DeleteO
 	if !l.m.perm.Has(PermDelete) {
 		return Gone{}, noPerm("delete")
 	}
+	if err := s.checkKept(ctx, u, l); err != nil {
+		return Gone{}, err
+	}
 	return s.remove(ctx, u, l, opt, true)
 }
 

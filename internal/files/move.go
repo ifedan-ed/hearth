@@ -179,6 +179,16 @@ func (s *Service) MoveEntry(ctx context.Context, u User, from, to string, opt Mo
 	if !src.m.perm.Has(PermRead) || !src.m.perm.Has(PermDelete) {
 		return Done{}, noPerm("delete")
 	}
+	// A kept folder neither leaves its place nor has its place taken
+	// (kept.go): asked before the hold, as the keeper reads the files.
+	if err := s.checkKept(ctx, u, src); err != nil {
+		return Done{}, err
+	}
+	if opt.Overwrite || opt.Replace != nil {
+		if err := s.checkKept(ctx, u, dst); err != nil {
+			return Done{}, err
+		}
+	}
 	if err := s.checkE2EEMove(ctx, src, dst, false); err != nil {
 		return Done{}, err
 	}

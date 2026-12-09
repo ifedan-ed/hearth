@@ -95,11 +95,13 @@ type Deps struct {
 }
 
 // New makes the service and hooks it into the files system, so a page
-// changed through any door is reindexed.
+// changed through any door is reindexed and the default folder is kept
+// whichever door asks to delete or rename it (keeps).
 func New(d Deps) *Service {
 	s := &Service{pool: d.Pool, files: d.Files, hub: d.Hub, kv: d.KV, log: d.Log, web: clipClient(d.ClipAllowPrivate), cache: newFileCache(cacheBudget)}
 	if d.Files != nil {
 		d.Files.SetHooks("home", nil, observer{s}, nil)
+		d.Files.SetKeeper(s.keeps)
 	}
 	return s
 }
