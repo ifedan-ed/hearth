@@ -39,8 +39,9 @@
 .talk-md .md-align-right { text-align: right; }
 @media (pointer: coarse) {
   /* A task's box only shows: it takes no finger's room (styles.css gives
-     every checkbox a clear 13 px border to be pressed by). */
-  .talk-md li.md-task > input:first-child, .talk-md li.md-task > p:first-child > input:first-child { border: 0; }
+     every checkbox a clear 13 px border to be pressed by, and corners
+     for that size, which made this one round). */
+  .talk-md li.md-task > input:first-child, .talk-md li.md-task > p:first-child > input:first-child { border: 0; border-radius: var(--radius-sm); }
   /* A finger's target. */
   .talk-code pre { padding-right: 52px; }
   .talk-code .talk-code-copy { width: 44px; height: 44px; }
