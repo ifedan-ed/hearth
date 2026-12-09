@@ -2,11 +2,12 @@
 // it reads the chat's pins, keeps them live, tells the chat which
 // messages are pinned (for their Pin or Unpin) and shows the bar under
 // the chat's header: the pin shown ("Pinned", or "Pinned 2 of 3") and its
-// first line; a click goes to the message when it is loaded, and the bar
+// words without their marks; a click goes to the message when it is loaded, and the bar
 // on to the next pin.
 import { useEffect, useState } from 'react'
 import { Icon } from '../../ui/icons'
 import { loadPins, usePins } from './pins'
+import plainText from './md/plain'
 
 export default function PinBar({ room, onPinned }: { room: number; onPinned: (seqs: Set<number>) => void }) {
   const pins = usePins(room)
@@ -27,7 +28,7 @@ export default function PinBar({ room, onPinned }: { room: number; onPinned: (se
       <Icon name="pinned" size={16} />
       <span className="talk-pinned-text">
         <span className="talk-pinned-label">{pins.length > 1 ? `Pinned ${shown + 1} of ${pins.length}` : 'Pinned'}</span>
-        <span className="talk-pinned-line">{p.msg.ok ? p.msg.text || (p.msg.rich ? 'Attachment' : 'Message') : 'This message could not be opened'}</span>
+        <span className="talk-pinned-line">{p.msg.ok ? plainText(p.msg.text) || (p.msg.rich ? 'Attachment' : 'Message') : 'This message could not be opened'}</span>
       </span>
     </button>
   )

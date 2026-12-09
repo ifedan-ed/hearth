@@ -87,6 +87,53 @@ Everyone in a chat sees when you are typing, and whether you are Online,
 Away, or when you were last seen. You can turn each of these off in
 Settings > Talk.
 
+## Formatting a message
+
+A message can be formatted with Markdown. What you type is what is
+sent; everyone's app draws it.
+
+| Type | To get |
+|---|---|
+| `**bold**` | bold |
+| `*italic*` or `_italic_` | italic |
+| `~~struck~~` | struck-through text |
+| `` `code` `` | code in a line |
+| three backticks on a line, the code, three backticks on a line | a block of code, with a Copy code button |
+| `> text` | a quote |
+| `- item` | a bulleted list; indent an item by two spaces to nest it |
+| `1. item` | a numbered list |
+| `- [ ] task` and `- [x] task` | a list with empty and ticked boxes |
+| `[words](https://example.com)` | a link |
+| `# Heading`, `## Heading` | a heading |
+| `---` on a line of its own | a line across the message |
+| rows of cells between `\|` with a row of dashes under the first | a table |
+
+Addresses that start with `http://`, `https://`, `www.` or `mailto:`
+become links without any marks. A wide table or a long
+block of code scrolls inside the message. To show a character that
+would otherwise format, put a backslash before it: `\*`.
+
+> Note: HTML is not formatted: it is shown as the characters you typed.
+> A picture is sent as an attachment, not with Markdown.
+
+To format without typing the marks:
+
+1. Select Formatting in the message field. On a phone it appears once
+   you have written something. A bar of buttons opens over the field.
+2. Select the words to format.
+3. Select Bold, Italic, Code, List, Quote or Link. Selecting a button
+   again takes its marks off.
+
+With a keyboard, Ctrl+B makes the selection bold, Ctrl+I italic and
+Ctrl+E code (Cmd on a Mac). Shift+Enter starts a new line without
+sending.
+
+Text copied with its formatting from a web page or a document is pasted
+with Markdown's marks in place of the formatting.
+
+The chat list, a reply's quote, the pinned bar and search show a
+message's words without the marks.
+
 ## A message's actions
 
 Point at a message, select it, or on a phone touch and hold it, to show

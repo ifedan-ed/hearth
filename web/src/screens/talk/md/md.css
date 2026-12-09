@@ -1,0 +1,48 @@
+/* Markdown in a message (md/MessageMarkdown.tsx, docs/talk-markdown.md),
+   sized for a chat: headings a step or two over the words, lists and
+   quotes close, and what is wide (a table, code) scrolling inside the
+   bubble, never widening it. Loaded with the renderer.
+
+   The blocks stand straight in the bubble (the wrapper makes no box),
+   a blank line's worth between paragraphs, as words without marks are
+   drawn; a last paragraph is in line with the time after it. */
+.talk-md { display: contents; }
+.talk-md > p { margin: 0 0 var(--line-height-300); }
+.talk-md > p:last-child { display: inline; }
+.talk-md > :last-child { margin-bottom: 0; }
+.talk-md strong, .talk-md th { font-weight: 600; }
+.talk-md h3, .talk-md h4, .talk-md h5, .talk-md h6 { margin: 8px 0 4px; font-size: var(--font-size-300); line-height: var(--line-height-300); font-weight: 600; }
+.talk-md h3 { font-size: var(--font-size-500); line-height: var(--line-height-500); }
+.talk-md h4 { font-size: var(--font-size-400); line-height: var(--line-height-400); }
+.talk-md > :first-child { margin-top: 0; }
+.talk-md ul, .talk-md ol { margin: 0 0 8px; padding-left: 24px; }
+.talk-md li > ul, .talk-md li > ol, .talk-md li > p { margin: 0; }
+/* A task's box stands where its bullet would. */
+.talk-md li.md-task { list-style: none; }
+.talk-md li.md-task > input:first-child, .talk-md li.md-task > p:first-child > input:first-child { width: 16px; height: 16px; margin: 0 4px 0 -20px; vertical-align: -3px; accent-color: var(--accent); }
+.talk-md blockquote { margin: 0 0 8px; padding-left: 12px; border-left: 3px solid var(--border-max); }
+.talk-md blockquote > :last-child { margin-bottom: 0; }
+.talk-md code { font-family: var(--font-mono); font-size: .9em; padding: 1px 4px; border-radius: var(--radius-sm); background: var(--surface-3); color: var(--text); }
+.talk-code { position: relative; margin: 4px 0 8px; }
+.talk-code pre { margin: 0; padding: 8px 44px 8px 12px; max-height: 320px; overflow: auto; tab-size: 4; border-radius: var(--radius-sm); background: var(--surface-3); color: var(--text); white-space: pre; overflow-wrap: normal; }
+.talk-code pre code { padding: 0; background: none; font-size: var(--font-size-200); line-height: var(--line-height-300); }
+.talk-code .talk-code-copy { position: absolute; top: 2px; right: 2px; width: 32px; height: 32px; background: var(--surface-3); color: var(--muted); }
+.talk-code .talk-code-copy:hover { color: var(--text); }
+.talk-md hr { margin: 8px 0; border: 0; border-top: 1px solid var(--border-strong); }
+/* A table is as wide as its cells want (a cell's words wrap past 240 px)
+   and scrolls sideways in its frame: squeezed into a phone's bubble,
+   every cell broke into a column of single words. */
+.talk-md .md-table { margin: 4px 0 8px; max-width: 100%; overflow-x: auto; }
+.talk-md table { width: max-content; border-collapse: collapse; overflow-wrap: normal; }
+.talk-md th, .talk-md td { max-width: 240px; padding: 4px 8px; border: 1px solid var(--border-strong); text-align: left; vertical-align: top; }
+.talk-md .md-align-center { text-align: center; }
+.talk-md .md-align-right { text-align: right; }
+@media (pointer: coarse) {
+  /* A task's box only shows: it takes no finger's room (styles.css gives
+     every checkbox a clear 13 px border to be pressed by, and corners
+     for that size, which made this one round). */
+  .talk-md li.md-task > input:first-child, .talk-md li.md-task > p:first-child > input:first-child { border: 0; border-radius: var(--radius-sm); }
+  /* A finger's target. */
+  .talk-code pre { padding-right: 52px; }
+  .talk-code .talk-code-copy { width: 44px; height: 44px; }
+}

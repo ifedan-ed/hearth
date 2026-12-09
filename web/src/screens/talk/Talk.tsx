@@ -16,7 +16,7 @@ import { captureDrop } from '../files/dropcapture'
 import { AppFrame } from '../../ui/layout'
 import { Avatar, Badge, Button, Empty, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
 import { useScrollWindow } from '../../ui/scrollwindow'
-import { asksCopilot, closeRoom, older, open, openRoom, react, refresh, send, typing, useRoomMessages, useTalk, wire, type Call, type Msg, type Reaction, type Room } from './store'
+import { asksCopilot, closeRoom, older, open, openRoom, react, send, typing, useRoomMessages, useTalk, wire, type Call, type Msg, type Reaction, type Room } from './store'
 import { useReadingPlace } from './anchor'
 import { box as picBox } from './media/box'
 import { useHold, useSwipeReply } from './gestures'
@@ -24,7 +24,7 @@ import { usePicture } from './making'
 import { OpenCard } from './openctx'
 import type { Opening } from './opening'
 import type { Card } from './media/types'
-import { MessageText, plainText } from './text'
+import { hasMarks, MessageText, plainText, useLoaded, useMarkdown, usePlainText } from './text'
 import { BotName, Poll } from './bots/Message'
 import { fill, isCommand } from './bots/commands'
 import { isVote } from './bots/poll'
@@ -36,7 +36,7 @@ import './talk.css'
 // the real opening (lazy, or the click's own import) loads it again and
 // reports its own failure. Left unhandled, a cut-off hint was a page
 // error (the phone audit, leaving /talk while a hover's chunk loaded).
-const warm = (load: () => Promise<unknown>) => () => { load().catch(() => {}) }
+export const warm = (load: () => Promise<unknown>) => () => { load().catch(() => {}) }
 
 // The emoji picker and its host (reacting.tsx) are their own chunks,
 // fetched when a button that opens them is first pointed at or focused,
@@ -83,10 +83,7 @@ const loadRich = () => (richLoad ??= import('./media/Rich').then((m) => (RichNow
 // useRich gives the media's component once its chunk is in (null until
 // then), fetching it when need is first true.
 function useRich(need: boolean): RichView | null {
-  const [, loaded] = useState(0)
-  useEffect(() => {
-    if (need && !RichNow) void loadRich().then(() => loaded((n) => n + 1), () => {})
-  }, [need])
+  useLoaded(need && !RichNow, loadRich)
   return RichNow
 }
 
@@ -116,6 +113,17 @@ const Recorder = lazy(() => loadVoice().then((m) => ({ default: m.Recorder })))
 // The composer's + menu (plus.tsx): what can be put into the chat.
 const loadPlus = () => import('./plus')
 const PlusMenu = lazy(() => loadPlus().then((m) => ({ default: m.PlusMenu })))
+// A message's actions (actions.tsx): fetched when a message is first
+// pointed at, focused or tapped.
+const loadActions = () => import('./actions')
+const Actions = lazy(loadActions)
+// The composer's formatting (md/format.tsx): the bar, and the shortcuts
+// and the reading of pasted formatting, which it puts on a field that
+// takes the focus.
+const loadFormat = () => import('./md/format')
+const FormatBar = lazy(() => loadFormat().then((m) => ({ default: m.FormatBar })))
+// Where the device keeps whether the bar is shown ("1", or nothing).
+const FORMAT = 'hearth.talk.format'
 // The smart picker ("/" in an empty composer, or the + menu).
 const SmartPicker = lazy(() => import('./picker'))
 // A card's file or a file made in the chat, opened over the chat.
@@ -247,7 +255,8 @@ function ListSkeleton() {
 // unread count. Memoised: a message elsewhere does not redraw it.
 const RoomRow = memo(function RoomRow({ r, active }: { r: Room; active: boolean }) {
   const name = roomName(r)
-  const line = r.typing.length ? typingLine(r) : r.waiting ? 'Waiting for a member to share the keys' : r.preview ? `${r.previewMine ? 'You: ' : ''}${plainText(r.preview)}` : ''
+  const preview = usePlainText(r.preview)
+  const line = r.typing.length ? typingLine(r) : r.waiting ? 'Waiting for a member to share the keys' : preview ? `${r.previewMine ? 'You: ' : ''}${preview}` : ''
   return (
     <Link href={`/talk/r/${r.id}`} role="listitem" className={`talk-row${active ? ' active' : ''}${r.unread > 0 ? ' unread' : ''}`} aria-current={active ? 'true' : undefined}>
       <RoomAvatar r={r} size={44} />
@@ -297,17 +306,6 @@ function sendFiles(room: number, files: File[], thread = 0) {
   void import('./attach').then(async (a) => {
     for (const f of files) await a.sendDeviceFile(room, f, thread).catch((e: Error) => toast(e.message || 'Not sent'))
   })
-}
-
-// copyText puts a message's words on the clipboard, as written (a phone's
-// hold shows the actions rather than selecting text, so this is its Copy).
-async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    toast('Copied')
-  } catch {
-    toast('Not copied')
-  }
 }
 
 // clearField empties the composer after its text went another way (sent
@@ -432,7 +430,7 @@ export function RoomPane({ room, me, copilot, embedded, calls }: { room: Room; m
         </span>}
         <IconButton icon="search" label="Find in chat" aria-pressed={finding !== null} className="icon-btn hide-phone" onClick={() => setFinding(finding === null ? '' : null)} />
         <IconButton icon={room.favourite ? 'starFilled' : 'star'} label={room.favourite ? 'Remove from favourites' : 'Add to favourites'} aria-pressed={room.favourite}
-          className={`icon-btn hide-phone talk-fav${room.favourite ? ' on' : ''}`} onClick={() => void setFavourite(room.id, !room.favourite)} />
+          className={`icon-btn hide-phone talk-fav${room.favourite ? ' on' : ''}`} onClick={() => void loadPanels().then((p) => p.setFavourite(room.id, !room.favourite))} />
         <IconButton icon="info" label="Chat details" aria-pressed={details} onPointerEnter={warm(loadPanels)} onFocus={warm(loadPanels)} onClick={() => setDetails(!details)} />
       </header>}
       {finding !== null && (
@@ -534,7 +532,7 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
     const words = find.trim().toLowerCase()
     let prev: Msg | undefined
     for (const m of msgs) {
-      if (words && !(m.text.toLowerCase().includes(words) || m.rich?.file?.name.toLowerCase().includes(words) || m.rich?.card?.title.toLowerCase().includes(words))) continue
+      if (words && !(plainText(m.text).toLowerCase().includes(words) || m.rich?.file?.name.toLowerCase().includes(words) || m.rich?.card?.title.toLowerCase().includes(words))) continue
       const d = new Date(m.at)
       const day = !prev || new Date(prev.at).toDateString() !== d.toDateString() ? dayLabel(d) : null
       const first = !!day || !prev || prev.sender !== m.sender || !!prev.notice || d.getTime() - new Date(prev.at).getTime() > GROUP_GAP
@@ -556,10 +554,12 @@ function Messages({ room, me, msgs, calls, reacts, more, loading, onMore, onThre
   useReadingPlace(box, inner, [rows, reacts, calls])
   // A first page with pictures waits for the media's chunk (useRich), so
   // it is drawn once, at its size; later rows never wait.
-  const needRich = useMemo(() => msgs.some((m) => !!m.rich), [msgs])
+  // The same for a first page with Markdown and its renderer (text.tsx).
+  const [needRich, needMd] = useMemo(() => [msgs.some((m) => !!m.rich), msgs.some((m) => hasMarks(m.text))], [msgs])
   const richIn = useRich(needRich)
   const drawn = useRef(false)
-  const hold = needRich && !richIn && !drawn.current
+  const mdIn = useMarkdown(needMd)
+  const hold = ((needRich && !richIn) || (needMd && !mdIn)) && !drawn.current
   if (msgs.length && !hold) drawn.current = true
   // Others' messages carry their avatar in a group (not in a direct chat,
   // where the header says who).
@@ -622,16 +622,6 @@ function MessagesSkeleton() {
 // Quote is the message a reply quotes: its number, who wrote it and the
 // start of its words (all sealed inside the reply).
 export type Quote = { seq: number; from: string; text: string }
-
-// setFavourite puts the chat among one's favourites (listed first).
-async function setFavourite(id: number, on: boolean) {
-  try {
-    await api('PUT', `/talk/rooms/${id}/favourite`, { on })
-    await refresh()
-  } catch (e) {
-    toast(e instanceof Error ? e.message : 'Not saved')
-  }
-}
 
 // useNames gives the display names of a group's members, for the names
 // above their messages.
@@ -752,21 +742,9 @@ export const MessageRow = memo(function MessageRow({ m, mine, first, last = true
             </span>
           </div>
           {canReact && (hot || active) && (
-            <span className="talk-msg-actions" role="toolbar" aria-label="Message actions">
-              <IconButton icon="react" label="React" className="icon-btn talk-react-btn" onPointerEnter={warm(loadPicker)} onFocus={warm(loadPicker)}
-                onClick={(e) => (setActive(0), onMore(m.seq, e.currentTarget.getBoundingClientRect()))} />
-              {onQuote && m.bot !== 'copilot' && <IconButton icon="reply" label="Reply" className="icon-btn talk-react-btn"
-                onClick={() => (setActive(0), quoteIt())} />}
-              {onThread && m.bot !== 'copilot' && <IconButton icon="comment" label="Reply in thread" className="icon-btn talk-react-btn"
-                onPointerEnter={warm(loadThread)} onFocus={warm(loadThread)} onClick={() => (setActive(0), onThread(m.seq))} />}
-              {onDraft && m.ok && m.text && m.bot !== 'copilot' && <IconButton icon="sparkles" label="Draft reply" className="icon-btn talk-react-btn"
-                onClick={() => (setActive(0), onDraft(m.seq))} />}
-              {m.ok && m.text && <IconButton icon="copy" label="Copy" className="icon-btn talk-react-btn" onClick={() => (setActive(0), void copyText(m.text))} />}
-              {pinned !== undefined && m.seq > 0 && m.kind === 1 && <IconButton icon={pinned ? 'unpin' : 'pinned'} label={pinned ? 'Unpin' : 'Pin'} className="icon-btn talk-react-btn"
-                onClick={() => (setActive(0), void import('./pins').then((p) => p.setPin(room, m.seq, !pinned)))} />}
-              {/* One's own message, the Copilot's answer one's device sent included. */}
-              {m.sender === me && <IconButton icon="trash" label="Delete" className="icon-btn talk-react-btn" onClick={() => (setActive(0), void import('./deleting').then((d) => d.deleteMessage(room, m)))} />}
-            </span>
+            <Suspense fallback={null}>
+              <Actions m={m} me={me} room={room} pinned={pinned} setActive={setActive} onMore={onMore} onQuote={onQuote && quoteIt} onThread={onThread} onDraft={onDraft} />
+            </Suspense>
           )}
         </div>
         {!!shownReacts?.length && (
@@ -802,6 +780,9 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
   // A state worth saying: "@Copilot" in a chat the Copilot is not in
   // sends nothing (not even to the Copilot) and keeps the text.
   const [note, setNote] = useState('')
+  // The formatting bar (md/format.tsx), shown or not as last chosen on
+  // this device.
+  const [bar, setBar] = useState(() => !!localStorage[FORMAT])
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
   const grow = () => {
     const el = ref.current
@@ -861,6 +842,7 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
           <IconButton icon="x" label="Cancel reply" type="button" onClick={onQuoteDone} />
         </div>
       )}
+      {bar && <Suspense fallback={null}><FormatBar field={ref} /></Suspense>}
       <div className="talk-compose-row">
       {onPlus && <IconButton icon="plus" label="Add" type="button" aria-haspopup="menu" className="icon-btn talk-plus" onPointerEnter={warm(loadPlus)} onFocus={warm(loadPlus)} onClick={(e) => onPlus(e.currentTarget.getBoundingClientRect())} />}
       <div className="talk-compose-box">
@@ -871,6 +853,11 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
           if (!files.length || room.kind === 'file') return
           e.preventDefault()
           sendFiles(room.id, files, thread)
+        }}
+        onFocus={(e) => {
+          // The field in use: its shortcuts and its reading of pasted
+          // formatting come now (md/format.tsx, attach).
+          void loadFormat().then((f) => f.attach(e.target), () => {})
         }}
         onInput={(e) => {
           // "/" alone opens the smart picker.
@@ -886,6 +873,8 @@ export function Composer({ room, field: ref, onEmoji, onMedia, copilot, thread =
         }} />
         {onLater && has && <IconButton icon="sendLater" label="Send later" type="button" aria-haspopup="menu" className="icon-btn talk-send-more"
           onPointerEnter={warm(loadLater)} onFocus={warm(loadLater)} onClick={(e) => ref.current && onLater(e.currentTarget.getBoundingClientRect(), ref.current.value)} />}
+        <IconButton icon="text" label="Formatting" type="button" aria-pressed={bar}
+          onClick={() => setBar(!!(localStorage[FORMAT] = bar ? '' : 1))} />
         <IconButton icon="emoji" label="Emoji" type="button" onPointerEnter={warm(loadPicker)} onFocus={warm(loadPicker)} onClick={(e) => onEmoji(e.currentTarget.getBoundingClientRect())} />
         {onMedia && <IconButton icon="gif" label="GIFs and stickers" type="button" onPointerEnter={warm(loadMedia)} onFocus={warm(loadMedia)} onClick={(e) => onMedia({ anchor: e.currentTarget.getBoundingClientRect(), tab: 'gifs' })} />}
       </div>
