@@ -103,6 +103,7 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
    sliver of scrolled content a fractional scroll position (the sheet's
    dvh height) left visible above it. */
 .pdf-panel-head { position: sticky; top: 0; z-index: 1; box-shadow: 0 -8px 0 var(--surface); display: flex; align-items: center; justify-content: space-between; margin: 0 -16px; padding: 8px 8px 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.pdf-panel-acts { margin-left: auto; display: flex; align-items: center; gap: 4px; }
 .pdf-panel-head h2 { margin: 0; font-size: var(--font-size-400); line-height: var(--line-height-400); font-weight: 600; }
 .pdf-row { display: flex; align-items: center; gap: 8px; }
 .pdf-row.wrap { flex-wrap: wrap; }
@@ -209,6 +210,11 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
 .pdf-facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: var(--font-size-300); }
 .pdf-facts dt { color: var(--muted); }
 .pdf-facts dd { margin: 0; overflow-wrap: anywhere; }
+/* Contents (ContentsPanel.tsx): the tree fills the panel and scrolls on
+   its own, so its rows can be windowed; on a phone the sheet keeps its
+   height while the filter narrows the rows. */
+.pdf-panel:has(.pdf-contents) { overflow: hidden; max-height: var(--frame-h); }
+.pdf-contents { flex: 1; min-height: 0; padding-bottom: 8px; }
 .pdf-outline, .pdf-outline ul { list-style: none; margin: 0; padding: 0; align-self: stretch; }
 .pdf-outline ul { padding-left: 16px; }
 .pdf-outline-row { display: flex; align-items: center; gap: 4px; }
@@ -228,6 +234,7 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
      the bottom third so the page stays reachable (the pages end above
      the sheet: Workspace measures it). */
   .mode-field .pdf-panel, .mode-redact .pdf-panel, .mode-crop .pdf-panel { max-height: 34dvh; }
+  .pdf-panel:has(.pdf-contents) { height: 62dvh; }
   /* The Edit mode's sheet holds a picture's actions or new text's field
      with its buttons, which must show whole. */
   .mode-edit .pdf-panel { max-height: 40dvh; }
@@ -269,6 +276,12 @@ button.pdf-shape:hover, button.pdf-shape:focus-visible { background: color-mix(i
 .pdf-pop-extra { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; padding: 2px 6px 6px; border-bottom: 1px solid var(--border); margin-bottom: 2px; }
 .pdf-pop-extra .pdf-zoom { display: inline; }
 .pdf-pop-extra .pdf-pageno { margin-right: auto; }
+/* Back after a link inside the PDF or a Contents entry (viewer.ts Jumps):
+   at the pages' foot on the right (the page chip is on the left). */
+.pdf-back { position: absolute; bottom: 12px; right: 16px; z-index: 3; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px 0 8px;
+  background: var(--surface-raised); color: var(--text); border: 1px solid var(--border-dark); border-radius: var(--radius-pill); box-shadow: var(--shadow-8); font: inherit; cursor: pointer; }
+.pdf-back:hover { background: var(--surface-2); }
+@media (pointer: coarse), (max-width: 720px) { .pdf-back { min-height: 44px; } }
 .pdf-pagechip { position: absolute; left: 8px; bottom: 8px; z-index: 2; padding: 2px 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); color: var(--muted); font-size: var(--font-size-200); pointer-events: none; }
 
 /* Fill & Sign (FillSign.tsx): the bar saying what the PDF asks for, the

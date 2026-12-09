@@ -1,0 +1,38 @@
+/* An outline tree (OutlineTree.tsx): the filter and Expand all and
+   Collapse all over a list of rows that scrolls on its own. The panel
+   fills the height its host gives it (the reader's side panel and sheet,
+   the PDF workspace's panel), so the rows can be windowed. */
+.otree-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.otree-tools { flex: none; display: flex; align-items: center; gap: 4px; }
+.otree-find { min-width: 0; }
+.otree-find input::-webkit-search-cancel-button { cursor: pointer; }
+.otree-count { flex: none; margin: 0; color: var(--muted); font-size: var(--font-size-200); }
+
+/* The rows: one height each (32 px, 44 on touch screens and phones:
+   OutlineTree's TOUCH query), placed by the window. */
+.otree { --otree-row: 32px; --otree-fold: 24px; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; position: relative; margin: 0 -4px; padding: 0 4px; border-radius: var(--radius-sm); }
+.otree:focus { outline: none; }
+.otree-rows { position: relative; }
+.otree-row {
+  position: absolute; left: 0; right: 0; height: var(--otree-row); display: flex; align-items: center; gap: 2px;
+  padding: 0 8px 0 calc(var(--depth, 0) * 16px); border-radius: var(--radius-sm); color: var(--text); cursor: pointer; user-select: none;
+}
+.otree-row:hover { background: var(--surface-2); }
+/* The entry one is reading: the selected brand tint and a bar at its start. */
+.otree-row.cur { background: var(--accent-soft); color: var(--accent-soft-text); font-weight: 600; }
+.otree-row.cur::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: var(--radius-pill); background: var(--accent); }
+/* The entry the keys are on, while the tree has the keyboard's focus. */
+.otree:focus-visible .otree-row.act { box-shadow: inset 0 0 0 2px var(--accent); }
+.otree-fold { flex: none; width: var(--otree-fold); height: 100%; display: grid; place-items: center; color: var(--muted); border-radius: var(--radius-sm); }
+.otree-fold:not(:empty):hover { color: var(--text); background: var(--surface-3); }
+.otree-fold > * { transition: transform var(--duration-fast) var(--ease); }
+.otree-row[aria-expanded='true'] > .otree-fold > * { transform: rotate(90deg); }
+.otree-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.otree-place { flex: none; color: var(--muted); font-size: var(--font-size-200); font-variant-numeric: tabular-nums; }
+.otree-row.cur .otree-place { color: inherit; }
+.otree-hit { background: var(--accent-soft-hover); color: var(--accent-soft-text); border-radius: var(--radius-xs); font-weight: 600; }
+
+@media (pointer: coarse), (max-width: 720px) {
+  .otree { --otree-row: 44px; --otree-fold: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .otree-fold > * { transition: none; } }

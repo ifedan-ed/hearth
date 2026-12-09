@@ -44,6 +44,19 @@ each one.
 A PDF shows every page at its own size. Its outline, if it has one, is
 its Contents.
 
+Contents opens with the top level expanded: the arrow beside an entry
+opens or closes what is under it, and Expand all and Collapse all are
+beside the Filter box. Type in Filter to find entries by their words
+(capitals and accents do not matter); each match shows with the entries
+it sits under. The part you are reading is marked, and a PDF's entries
+show their page numbers. On a computer, the arrow keys move through the
+list, Left and Right close and open entries, and Enter goes there.
+
+Links inside a book or a PDF (a contents page, a footnote, "see Chapter
+2") go to their place, and Back at the top left returns to where you
+were; Contents does the same. Links to websites and email addresses open
+in a new tab.
+
 ## Changing the text and display
 
 Text and display opens under its button (a sheet on a phone). Changes

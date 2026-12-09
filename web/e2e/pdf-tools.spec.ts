@@ -1,8 +1,8 @@
 // The PDF workspace's page and file tools, clicked through as a person
 // would at desktop, phone and iPhone (WebKit): a watermark, a header and
 // footer, page numbers (read back from the saved file), crop by margins,
-// a turn by any angle, a fit to the other paper, reverse, blank pages found and picked, the Document panel (title, a
-// bookmark, an attachment added and saved to Files), a protected copy
+// a turn by any angle, a fit to the other paper, reverse, blank pages found and picked, the Document panel (title, a first
+// contents entry, an attachment added and saved to Files), a protected copy
 // opened locked and its password removed, pages to pictures, a print
 // layout, removing comments and hidden data, repair. Every form is
 // checked for overlapping controls; screenshots go to the folder in
@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { isPhone } from './helpers'
-import { open, panelOverlaps, person, settle, tool } from './pdfpage'
+import { open, panelOverlaps, person, settle, tool, toolButton } from './pdfpage'
 
 const fx = (n: string) => readFileSync(fileURLToPath(new URL(`fixtures/${n}`, import.meta.url)))
 const shots = process.env.PDF_TOOLS_SHOTS ?? 'screenshots/pdf-tools'
@@ -173,7 +173,7 @@ test('pages: turned by any angle, fitted to paper', async ({ page, baseURL }, in
   await shot(page, info.project.name, 'fit-done')
 })
 
-test('the Document panel: properties, a bookmark, an attachment', async ({ page, baseURL }, info) => {
+test('the Document panel: properties, a first contents entry, an attachment', async ({ page, baseURL }, info) => {
   const s = await person(page, info, baseURL!, 'pdfdoc')
   const made = await s.json('POST', '/pdf/new', { folder: '/', name: 'Book', from: 'text', text: 'Chapter one.\fChapter two.' })
   const id = made.id as number
@@ -185,9 +185,12 @@ test('the Document panel: properties, a bookmark, an attachment', async ({ page,
   await panel.getByLabel('Author').fill('Ada')
   await panel.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(async () => (await s.json('GET', `/pdf/${id}/properties`)).title, { timeout: 30_000 }).toBe('My book')
-  await panel.getByRole('textbox', { name: /New bookmark at page/ }).fill('Start here')
+  // A PDF with no contents gets its first entry here; Contents then
+  // stands in the toolbar, with the entry in it.
+  await panel.getByRole('textbox', { name: /New contents entry at page/ }).fill('Start here')
   await panel.getByRole('button', { name: 'Add', exact: true }).click()
-  await expect(panel.getByRole('treeitem', { name: /Start here/ })).toBeVisible({ timeout: 30_000 })
+  await expect(panel.getByRole('textbox', { name: /New contents entry at page/ })).toHaveCount(0, { timeout: 30_000 })
+  await expect(await toolButton(page, 'Contents')).toBeVisible()
   await panel.getByRole('button', { name: 'Attach a file…' }).click()
   const picker = page.getByRole('dialog', { name: 'Attach' })
   await picker.getByText('data.csv', { exact: true }).click()

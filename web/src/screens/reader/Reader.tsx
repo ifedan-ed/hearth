@@ -9,7 +9,7 @@
 // reading without taking selecting away (a drag or a long press still
 // selects, and a highlight still opens).
 import { inApp } from '../../lib/inApp'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useDark } from '../../lib/dark'
 import { useMedia } from '../../lib/media'
 import { navigate } from '../../lib/router'
@@ -37,6 +37,10 @@ import '../../ui/shared.css'
 const Epub = lazy(() => import('./Epub'))
 const Pdf = lazy(() => import('./Pdf'))
 const Find = lazy(() => import('./Find'))
+// The contents as a tree one can fold and filter (ui/outline), fetched
+// when Contents first opens.
+// (Typed as the module's own component: lazy() drops its type parameter.)
+const OutlineTree = lazy(() => import('../../ui/outline/OutlineTree')) as unknown as typeof import('../../ui/outline/OutlineTree').default
 // Look up's popover, fetched when its button is first pointed at.
 const lookupChunk = () => import('./Lookup')
 const Lookup = lazy(lookupChunk)
@@ -84,6 +88,9 @@ function Reading({ id }: { id: number }) {
   // A PDF's outline, once pdf.js has read it (a book's comes with it).
   const [outline, setOutline] = useState<PdfEntry[]>([])
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
+  // The places a link inside the file (or a Contents entry) moved away
+  // from, the last on top: Back returns to it, as a book reader's does.
+  const [jumps, setJumps] = useState<{ position: unknown; label: string }[]>([])
   // The style new highlights take: the last one chosen, on this device.
   const [style, setStyle] = useState<Style>(() => lastStyle())
   const view = useRef<ViewHandle>(null)
@@ -116,6 +123,11 @@ function Reading({ id }: { id: number }) {
   const playing = useMemo(() => (opened ? { title: opened.title, artist: (opened as { author?: string }).author, cover: urls.preview(opened.file.path, 512) + '&v=' + opened.file.etag } : undefined), [opened])
   const aloud = useAloud(settings?.speed ?? 1, () => view.current?.scroller() ?? null, playing)
   const onSelect = useCallback((s: Selected | null) => setSelected(s), [])
+  // onJump keeps the place before a link moves the view (at most 50).
+  const onJump = useCallback(() => {
+    const p = view.current?.place()
+    if (p) setJumps((j) => [...j.slice(-49), { position: p.position, label: p.label }])
+  }, [])
   // Told every frame one scrolls; the bar changes only when what it shows
   // does, so scrolling renders nothing else.
   const onPosition = useCallback((percent: number, label: string) => setWhere((w) => {
@@ -214,7 +226,7 @@ function Reading({ id }: { id: number }) {
     if (source) void aloud.jump(source)
   }
   tapRef.current = reading ? readFrom : undefined
-  const props = { opened, marks, ref: view, onSelect, onMark: setEditing, onPosition, onTap }
+  const props = { opened, marks, ref: view, onSelect, onMark: setEditing, onPosition, onTap, onJump }
   const toggleAloud = () => {
     const source = reading ? null : view.current?.readSource()
     if (reading) aloud.stop()
@@ -285,6 +297,13 @@ function Reading({ id }: { id: number }) {
           <span style={{ width: `${where.percent}%` }} />
         </div>
         {more && <RowMenu at={more} close={() => setMore(null)} actions={moreActions} />}
+        {jumps.length > 0 && (
+          <button type="button" className="reader-back" aria-label={`Back to ${jumps[jumps.length - 1].label}`} onClick={() => {
+            const to = jumps[jumps.length - 1]
+            setJumps((j) => j.slice(0, -1))
+            view.current?.goToPlace(to.position as never)
+          }}><Icon name="back" size={16} /><span>Back</span></button>
+        )}
         {hits && panel !== 'find' && hits.found.length > 1 && (
           <FindBar at={hits.at} of={hits.found.length} more={hits.more}
             onStep={(d) => {
@@ -333,7 +352,8 @@ function Reading({ id }: { id: number }) {
             ? <Suspense fallback={<Loading />}><Find id={id} epub={epub} chapters={(opened.chapters ?? []).map((c) => c.title)} local={findLocal}
               onPick={(found, at, more) => { setHits({ found, at, more }); view.current?.goToFound(found[at], foundNth(found, at)); if (matchMedia('(max-width: 1023px)').matches) setPanel('') }} /></Suspense>
             : panel === 'toc'
-            ? <Contents entries={epub ? opened.toc ?? [] : outline} onPick={(e) => { view.current?.goToEntry(e); if (matchMedia('(max-width: 1023px)').matches) setPanel('') }} />
+            ? <Contents entries={epub ? opened.toc ?? [] : outline} epub={epub} view={view} at={now ? placeOf(now.position) : null}
+              onPick={(e) => { onJump(); view.current?.goToEntry(e); if (matchMedia('(max-width: 1023px)').matches) setPanel('') }} />
             : <>
               <Bookmarks bookmarks={bookmarks} onPick={(b) => { view.current?.goToPlace(b.position); if (matchMedia('(max-width: 1023px)').matches) setPanel('') }}
                 onRemove={(b) => void readerApi.deleteBookmark(id, b.id).then(() => setBookmarks((bs) => bs.filter((x) => x.id !== b.id)), (e) => toast(e instanceof Error ? e.message : 'Not removed'))} />
@@ -354,18 +374,33 @@ function Reading({ id }: { id: number }) {
   )
 }
 
-function Contents({ entries, onPick }: { entries: Entry[]; onPick: (e: Entry) => void }) {
+// Contents is the book's contents or the PDF's outline as a tree to fold
+// and filter, the entry one is in marked (a book's by its chapter, a
+// PDF's by the page each entry goes to, which the view looks up).
+function Contents({ entries, epub, view, at, onPick }: { entries: Entry[]; epub: boolean; view: RefObject<ViewHandle | null>; at: number | null; onPick: (e: Entry) => void }) {
+  const placesOf = useCallback((items: readonly Entry[], signal: AbortSignal): Promise<(number | null)[]> => {
+    // A book's chapter is one place however many entries point into it:
+    // its first entry stands for it.
+    if (epub) {
+      const seen = new Set<number>()
+      return Promise.resolve(items.map((e) => ('chapter' in e && !seen.has(e.chapter) ? (seen.add(e.chapter), e.chapter) : null)))
+    }
+    const look = view.current?.pagesOf
+    return look ? look(items.map((e) => ('dest' in e ? e.dest : null)), signal) : Promise.resolve(items.map(() => null))
+  }, [epub, view])
   if (!entries.length) return <Empty icon="toc" label="No contents" />
   return (
-    <ol className="reader-toc">
-      {entries.map((e, i) => (
-        <li key={i}>
-          <button onClick={() => onPick(e)}>{e.title || 'Untitled'}</button>
-          {e.children && e.children.length > 0 && <Contents entries={e.children} onPick={onPick} />}
-        </li>
-      ))}
-    </ol>
+    <Suspense fallback={<Loading />}>
+      <OutlineTree items={entries} label="Contents" placesOf={placesOf} at={at} showPlace={!epub} onPick={onPick} />
+    </Suspense>
   )
+}
+
+// placeOf is a place as Contents counts it: a PDF's page or a book's
+// chapter.
+function placeOf(p: unknown): number | null {
+  const x = p as { page?: number; chapter?: number }
+  return x.page ?? x.chapter ?? null
 }
 
 // StylePicker chooses how a highlight is drawn.

@@ -38,6 +38,9 @@ export type Found = { chapter: number; page?: number; offset: number; length: nu
 export type ViewHandle = {
   goToMark: (m: Mark) => void
   goToEntry: (e: Entry) => void
+  // pagesOf is the page of each of a PDF's outline destinations (null
+  // where one goes nowhere), for Contents to mark the entry one is in.
+  pagesOf?: (dests: readonly unknown[], signal?: AbortSignal) => Promise<(number | null)[]>
   // readSource reads from the first sentence on screen, or from the
   // sentence at from; null when from is on no text.
   readSource: (from?: From) => ReadSource | null

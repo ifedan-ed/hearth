@@ -51,6 +51,22 @@ file's name.
   a pinch on a trackpad, zoom too. On a phone or tablet, pinch with two
   fingers: the pages zoom in and out, the tools stay as they are.
 
+### Contents and links
+
+A PDF with contents (an outline) has Contents in the toolbar, on a phone
+too. It opens with the top level expanded: the arrow beside an entry
+opens or closes what is under it, and Expand all and Collapse all are
+beside the Filter box. Type in Filter to find entries by their words
+(capitals and accents do not matter); each match shows with the entries
+it sits under. The entry you are reading is marked. Click or tap an
+entry to go there. On a computer, the arrow keys move through the list,
+Left and Right close and open entries, and Enter goes there.
+
+Links inside the PDF (a contents page, "see Chapter 2") go to their
+place when clicked or tapped, and Back at the top left of the pages
+returns to where you were. Links to websites and email addresses open
+in a new tab.
+
 ### Searching a PDF
 
 Open Search, type a word and click Find. Every match is marked; Previous
@@ -312,10 +328,13 @@ Cloud Vision and Mistral OCR read other languages too.
 ## Editing the document details
 
 Document shows and edits the file's Properties (title, author, subject
-and keywords), its Bookmarks and its Attachments.
+and keywords) and its Attachments. A PDF with no contents yet can get
+its first entry there, for the page in view.
 
-- Bookmarks: Add makes one for the page in view. Rename, Move up, Move
-  down, Under the one above, Out one level and Delete arrange them.
+- Contents: in Contents, Edit contents adds an entry for the page in
+  view; each entry's button has Rename, Move up, Move down, Under the
+  one above, Out one level, To page and Delete. Done goes back to the
+  list.
 - Attachments: Attach adds a file from your files. Each attachment can be
   saved to Files or deleted.
 

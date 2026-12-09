@@ -170,6 +170,12 @@ export function attachZoom<Z>(sc: HTMLElement, column: () => HTMLElement | HTMLE
     }
     const done = tap
     tap = null
+    // A tap on a link is the link's (pdflinks.ts): never half of a double
+    // tap, so following links in a row never zooms.
+    if ((e.target as Element | null)?.closest?.('.rpdf-links a')) {
+      lastTap = null
+      return
+    }
     if (!done || e.touches.length || e.timeStamp - done.t > TAP_GAP || mode !== '') return
     const prev = lastTap
     lastTap = { ...done, t: e.timeStamp }

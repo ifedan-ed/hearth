@@ -6,7 +6,7 @@
 // comparison) runs on the server (internal/pdfops), which answers with
 // the new version, and the document is drawn again where one was.
 import { inApp } from '../../lib/inApp'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { navigate } from '../../lib/router'
 import { on, onCatchUp } from '../../lib/events'
 import type { ScreenProps } from '../../shell/modules'
@@ -31,6 +31,7 @@ import { onFormField } from './widgets'
 import { useMedia, usePhone } from '../../lib/media'
 import './pdf.css'
 import { holdPage } from '../../lib/stale'
+import type { PdfOutlineEntry } from '../../ui/outline/pdf'
 
 const PagesPanel = lazy(() => import('./PagesPanel'))
 const RedactPanel = lazy(() => import('./RedactPanel'))
@@ -38,6 +39,7 @@ const FormsPanel = lazy(() => import('./FormsPanel'))
 const EditPanel = lazy(() => import('./EditPanel'))
 const ToolsPanel = lazy(() => import('./ToolsPanel'))
 const DocumentPanel = lazy(() => import('./DocumentPanel'))
+const ContentsPanel = lazy(() => import('./ContentsPanel'))
 const Locked = lazy(() => import('./Locked'))
 // Fill & Sign: loaded only when the PDF asks for something.
 const FillSign = lazy(() => import('./FillSign'))
@@ -67,7 +69,7 @@ const editorOf: Partial<Record<Mode, number>> = {
 // The modes that draw a box rather than take a click.
 const boxModes: Mode[] = ['redact', 'field', 'crop']
 
-export type Panel = 'pages' | 'search' | 'edit' | 'forms' | 'redact' | 'document' | 'tools'
+export type Panel = 'contents' | 'pages' | 'search' | 'edit' | 'forms' | 'redact' | 'document' | 'tools'
 
 // What a panel is given.
 export type PanelProps = {
@@ -125,6 +127,20 @@ export default function Workspace({ path }: ScreenProps) {
   const box = useRef<HTMLDivElement>(null)
   const [surface, setSurface] = useState<Surface | null>(null)
   const [doc, setDoc] = useState<Doc | null>(null)
+  // The PDF's outline (its contents), read with each version drawn: a PDF
+  // that has one gets Contents in the toolbar.
+  const [outline, setOutline] = useState<PdfOutlineEntry[]>([])
+  useEffect(() => {
+    let live = true
+    // (Fetched with the outline's code, not with this screen's: a module
+    // this screen imports is named in the first page's preload map.)
+    if (doc) void import('../../ui/outline/pdf').then((m) => m.readOutline(doc)).then((o) => { if (live) setOutline(o) })
+    else setOutline([])
+    return () => { live = false }
+  }, [doc])
+  // The page Back returns to after a link inside the PDF (0: none).
+  const [backTo, setBackTo] = useState(0)
+  useEffect(() => surface?.jumps.on(() => setBackTo(surface.jumps.last())), [surface])
   const [page, setPage] = useState(1)
   const [pages, setPages] = useState(0)
   const [zoom, setZoom] = useState(1)
@@ -177,6 +193,8 @@ export default function Workspace({ path }: ScreenProps) {
   // has no room for there).
   const narrow = usePhone()
   const tiny = useMedia('(max-width: 389px)')
+  const cramped = useMedia('(max-width: 374px)')
+  const roomy = useMedia('(min-width: 450px)')
 
   // The pdf.js viewer, made once for this screen.
   useEffect(() => {
@@ -770,6 +788,7 @@ export default function Workspace({ path }: ScreenProps) {
     : null
 
   const editTools: { id: Panel; icon: IconName; label: string; edit?: boolean }[] = [
+    ...(outline.length ? [{ id: 'contents' as Panel, icon: 'toc' as IconName, label: 'Contents' }] : []),
     { id: 'pages', icon: 'pages', label: 'Pages' },
     { id: 'search', icon: 'search', label: 'Search' },
     { id: 'edit', icon: 'editText', label: 'Edit text and pictures', edit: true },
@@ -785,7 +804,9 @@ export default function Workspace({ path }: ScreenProps) {
   const canRedo = redos.length > 0 && !busy
   // Save is on when there is something to save: what pdf.js's editors and
   // the form hold, or a text block open with changes (Save saves it).
-  const saveButton = info && canEdit && (narrow && tiny
+  // (Save is its icon alone under 390 px, and under 450 px when Contents
+  // is in the phone's row too: its word would push the row off the screen.)
+  const saveButton = info && canEdit && (narrow && (tiny || (!roomy && outline.length > 0))
     ? <button type="button" className="pdf-tool pdf-save-icon" aria-label="Save" title="Save" aria-busy={saving || busy} disabled={(!dirty && !textChanged) || saving || busy} onClick={() => void save()}><Icon name="save" size={20} /></button>
     : <Button kind="primary" icon="save" className="pdf-save" busy={saving || (narrow && busy)} disabled={!dirty && !textChanged} aria-label="Save" onClick={() => void save()}>Save</Button>
   )
@@ -817,8 +838,15 @@ export default function Workspace({ path }: ScreenProps) {
     ...(canEdit ? [panelItem('edit')] : []),
   ]
   const phoneAnnotate: PhoneItem[] = canEdit ? tools.slice(1).map((t) => ({ label: t.label, icon: t.icon, pressed: mode === t.id, off: off(no(modeKind[t.id])), run: () => pickTool(t.id) })) : []
+  // Contents stands in the row when the PDF has one (Maintainer, 2026-12-09:
+  // the outline was not to be found); under 375 px, with the editing
+  // tools there too (seven tools and Save need 364 px), Sign makes room
+  // for it and goes under More.
+  const sign: PhoneItem = { label: 'Sign', icon: 'signature', run: () => navigate(`/pdf/signing/sign?file=${id}`) }
+  const signInMore = cramped && canEdit && outline.length > 0
   const phoneAfter: PhoneItem[] = [
-    { label: 'Sign', icon: 'signature', run: () => navigate(`/pdf/signing/sign?file=${id}`) },
+    ...(signInMore ? [] : [sign]),
+    ...(outline.length ? [panelItem('contents')] : []),
     panelItem('pages'),
   ]
   const phoneMore: PhoneItem[] = [
@@ -826,7 +854,8 @@ export default function Workspace({ path }: ScreenProps) {
       { label: 'Undo', icon: 'undo' as IconName, disabled: !canUndo, run: () => void undo() },
       { label: 'Redo', icon: 'redo' as IconName, disabled: !canRedo, run: () => void redo() },
     ] : []),
-    ...editTools.filter((t) => t.id !== 'edit' && t.id !== 'pages' && (!t.edit || canEdit)).map((t) => panelItem(t.id)),
+    ...(signInMore ? [sign] : []),
+    ...editTools.filter((t) => t.id !== 'edit' && t.id !== 'pages' && t.id !== 'contents' && (!t.edit || canEdit)).map((t) => panelItem(t.id)),
     { label: 'Read', icon: 'read', run: () => navigate(`/reader/${id}`) },
     ...(info ? [{ label: 'Download', icon: 'download' as IconName, run: () => download(urls.content(info.path, true)) }] : []),
     ...(info && (info.signed ?? 0) > 0 ? [
@@ -923,6 +952,11 @@ export default function Workspace({ path }: ScreenProps) {
               </Suspense>
             )}
           </div>
+          {backTo > 0 && surface && (
+            <button type="button" className="pdf-back" aria-label={`Back to page ${backTo}`} onClick={() => surface.jumps.back()}>
+              <Icon name="back" size={16} /><span>Back</span>
+            </button>
+          )}
           {/* On a phone the page number is under More; the page in view
               and the count stay on the pages' corner. */}
           {narrow && pages > 0 && <div className="pdf-pageno pdf-pagechip">{page} of {pages}</div>}
@@ -937,6 +971,7 @@ export default function Workspace({ path }: ScreenProps) {
       {panel && panelProps && (
         <aside className="pdf-panel" aria-label={editTools.find((t) => t.id === panel)?.label}>
           <Suspense fallback={<Loading />}>
+            {panel === 'contents' && <ContentsPanel {...panelProps} outline={outline} />}
             {panel === 'pages' && <PagesPanel {...panelProps} />}
             {panel === 'search' && <SearchPanel surface={panelProps.surface} onClose={panelProps.onClose} />}
             {panel === 'edit' && <EditPanel {...panelProps} />}
@@ -1003,11 +1038,14 @@ function SearchPanel({ surface, onClose }: { surface: Surface; onClose: () => vo
   )
 }
 
-export function PanelHead({ title, onClose }: { title: string; onClose: () => void }) {
+// note: "Best on a computer" on phones, for a panel that edits (not
+// Contents, which only goes to places).
+export function PanelHead({ title, onClose, actions, note = true }: { title: string; onClose: () => void; actions?: ReactNode; note?: boolean }) {
   return (
     <header className="pdf-panel-head">
       <h2>{title}</h2>
-      <PhoneNote />
+      {note && <PhoneNote />}
+      {actions && <span className="pdf-panel-acts">{actions}</span>}
       <IconButton icon="x" label="Close panel" onClick={onClose} />
     </header>
   )

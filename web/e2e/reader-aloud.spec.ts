@@ -147,7 +147,7 @@ test('Read from here on a selection, in a PDF and a book', async ({ page, baseUR
   const article = page.getByRole('article', { name: 'Chapter' })
   await page.getByRole('button', { name: 'Contents', exact: true }).click()
   const toc = page.getByRole('complementary', { name: 'Contents' })
-  await toc.getByRole('button', { name: 'BIBLIOGRAPHY', exact: true }).click()
+  await toc.getByRole('treeitem', { name: 'BIBLIOGRAPHY', exact: true }).click()
   if (await toc.isVisible()) await page.getByRole('button', { name: 'Close sidebar' }).click()
   await expect(article).toContainText('Wizard of Oz')
   await select(page, '.reader-page', 'Wizard of Oz')
