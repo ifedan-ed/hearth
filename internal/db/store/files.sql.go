@@ -1759,23 +1759,29 @@ func (q *Queries) PutFile(ctx context.Context, arg PutFileParams) (FsEntry, erro
 const recentFiles = `-- name: RecentFiles :many
 SELECT f.id, f.storage_key, f.path, f.parent_id, f.name, f.is_dir, f.size, f.mtime, f.etag, f.mime, f.updated_at, f.change_seq, f.placed_seq, f.content_hash, f.exec FROM unnest($1::text[]) AS k(key)
 CROSS JOIN LATERAL (SELECT id, storage_key, path, parent_id, name, is_dir, size, mtime, etag, mime, updated_at, change_seq, placed_seq, content_hash, exec FROM fs_entries e WHERE e.storage_key = k.key AND NOT e.is_dir
-                    ORDER BY e.mtime DESC LIMIT $2) f
+                      AND NOT (starts_with(k.key, 'home:') AND starts_with(e.path, $2::text || '/'))
+                    ORDER BY e.mtime DESC LIMIT $3) f
 ORDER BY f.mtime DESC
-LIMIT $2
+LIMIT $3
 `
 
 type RecentFilesParams struct {
-	Keys []string
-	Lim  int32
+	Keys      []string
+	NotesRoot string
+	Lim       int32
 }
 
 // The newest files of these storages: the newest lim of each, through
 // fs_entries_recent, then the newest lim of those. As one scan of
 // storage_key = ANY(keys) ordered by mtime, the index could give no
 // order across two storages, and Postgres read every file of them all
-// (84 ms for 30,000 files; 3 ms per storage this way).
+// (84 ms for 30,000 files; 3 ms per storage this way). Notes' area of
+// a home storage (the folder notes_root and everything under it: pages,
+// _notebook.json, _resources) is left out here, before the limit, so a
+// run of note edits never empties the list; Notes has its own recent
+// pages.
 func (q *Queries) RecentFiles(ctx context.Context, arg RecentFilesParams) ([]FsEntry, error) {
-	rows, err := q.db.Query(ctx, recentFiles, arg.Keys, arg.Lim)
+	rows, err := q.db.Query(ctx, recentFiles, arg.Keys, arg.NotesRoot, arg.Lim)
 	if err != nil {
 		return nil, err
 	}

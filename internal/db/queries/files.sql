@@ -205,10 +205,15 @@ LIMIT sqlc.arg(lim);
 -- fs_entries_recent, then the newest lim of those. As one scan of
 -- storage_key = ANY(keys) ordered by mtime, the index could give no
 -- order across two storages, and Postgres read every file of them all
--- (84 ms for 30,000 files; 3 ms per storage this way).
+-- (84 ms for 30,000 files; 3 ms per storage this way). Notes' area of
+-- a home storage (the folder notes_root and everything under it: pages,
+-- _notebook.json, _resources) is left out here, before the limit, so a
+-- run of note edits never empties the list; Notes has its own recent
+-- pages.
 -- name: RecentFiles :many
 SELECT f.* FROM unnest(sqlc.arg(keys)::text[]) AS k(key)
 CROSS JOIN LATERAL (SELECT * FROM fs_entries e WHERE e.storage_key = k.key AND NOT e.is_dir
+                      AND NOT (starts_with(k.key, 'home:') AND starts_with(e.path, sqlc.arg(notes_root)::text || '/'))
                     ORDER BY e.mtime DESC LIMIT sqlc.arg(lim)) f
 ORDER BY f.mtime DESC
 LIMIT sqlc.arg(lim);

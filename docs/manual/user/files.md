@@ -13,7 +13,8 @@ in the trash before they are gone.
 The navigation on the left has:
 
 - All files: your own files and folders, and shares you have added.
-- Recent: what you opened or changed lately.
+- Recent: what you opened or changed lately. Your notes are not listed
+  here; Notes and Home's Notes section show them.
 - Favourites: what you starred.
 - Shared: what others share with you, what you share, and your links.
   See [Sharing](sharing.md).

@@ -4,9 +4,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -378,4 +380,69 @@ func TestFileByID(t *testing.T) {
 	// Someone it is not shared with, and an id that does not exist: alike.
 	must(t, m.do("GET", byID, nil), 404)
 	must(t, d.do("GET", "/api/v1/files/by-id/999999999", nil), 404)
+}
+
+// TestRecentLeavesOutNotes: Recent (GET /files/recent, which the apps'
+// Home reads, and Home's own Recent section) shows no file of Notes'
+// area: pages, _notebook.json and _resources, one's own and those of a
+// notebook shared with one. The rest is unchanged: a folder elsewhere
+// named Notebooks, and a file whose name only starts so, still show. A
+// run of note edits newer than every other file still leaves the other
+// files in a short list, since the area is left out before the limit.
+func TestRecentLeavesOutNotes(t *testing.T) {
+	e := newEnv(t)
+	e.user("dan", false, "user")
+	eve := e.user("eve", false, "user")
+	d, ev := e.client(), e.client()
+	must(t, d.signin("dan", pw), 200)
+	must(t, ev.signin("eve", pw), 200)
+
+	for _, dir := range []string{"/Docs", "/Docs/Notebooks", "/Notebooks", "/Notebooks/Team", "/Notebooks/Team/General", "/Notebooks/Team/_resources"} {
+		must(t, d.do("POST", "/api/v1/files/folder", map[string]string{"path": dir}), 201)
+	}
+	must(t, d.put("/report.txt", "a report"), 200)
+	must(t, d.put("/Notebooks.txt", "not a notebook"), 200)
+	must(t, d.put("/Docs/Notebooks/kept.txt", "a folder of that name elsewhere"), 200)
+	// Written after the files above, so a list cut before leaving the
+	// notes out would hold nothing else.
+	for i := range 12 {
+		must(t, d.put(fmt.Sprintf("/Notebooks/Team/General/Page %d.md", i), "a page"), 200)
+	}
+	must(t, d.put("/Notebooks/Team/_notebook.json", `{"color":"#123456"}`), 200)
+	must(t, d.put("/Notebooks/Team/_resources/pic.txt", "a pasted file"), 200)
+	shareTo(t, d, map[string]any{"path": "/Notebooks/Team", "type": "user", "withId": eve.ID, "permissions": 1})
+	must(t, ev.put("/eve.txt", "eve's own"), 200)
+
+	paths := func(c *client, limit int) []string {
+		t.Helper()
+		var out []string
+		for _, it := range must(t, c.do("GET", fmt.Sprintf("/api/v1/files/recent?limit=%d", limit), nil), 200).body["items"].([]any) {
+			out = append(out, it.(map[string]any)["path"].(string))
+		}
+		return out
+	}
+	for _, limit := range []int{3, 100} {
+		got := paths(d, limit)
+		for _, want := range []string{"/report.txt", "/Notebooks.txt", "/Docs/Notebooks/kept.txt"} {
+			if !slices.Contains(got, want) {
+				t.Errorf("dan's recent (limit %d) lacks %s: %v", limit, want, got)
+			}
+		}
+		if len(got) != 3 {
+			t.Errorf("dan's recent (limit %d): %v", limit, got)
+		}
+	}
+	// eve reaches the shared notebook, but its pages are not her recent
+	// files either.
+	if got := paths(ev, 100); len(got) != 1 || got[0] != "/eve.txt" {
+		t.Errorf("eve's recent: %v", got)
+	}
+	// Home's Recent reads the same list.
+	var home []string
+	for _, it := range must(t, d.do("GET", "/api/v1/home?layout=files", nil), 200).body["recentFiles"].([]any) {
+		home = append(home, it.(map[string]any)["path"].(string))
+	}
+	if len(home) != 3 || !slices.Contains(home, "/report.txt") {
+		t.Errorf("Home's recent files: %v", home)
+	}
 }

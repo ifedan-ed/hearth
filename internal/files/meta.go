@@ -228,13 +228,22 @@ func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
-// Recent lists the files changed most recently that one can see.
+// NotesRoot is the folder, in each person's home storage, that holds
+// their notebooks (Notes' area: internal/notes, Root). It lives here so
+// Files can leave that area out of Recent without importing Notes.
+const NotesRoot = "Notebooks"
+
+// Recent lists the files changed most recently that one can see, other
+// than those in Notes' area (NotesRoot of any home storage, a shared
+// notebook's too): note pages and their resources are files, but Notes
+// lists its own recent pages, and Home's Recent and the apps' would
+// otherwise fill with them.
 func (s *Service) Recent(ctx context.Context, u User, limit int32) ([]Node, error) {
 	keys, err := s.keysOf(ctx, u)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := store.New(s.pool).RecentFiles(ctx, store.RecentFilesParams{Keys: keys, Lim: limit * 3})
+	rows, err := store.New(s.pool).RecentFiles(ctx, store.RecentFilesParams{Keys: keys, Lim: limit * 3, NotesRoot: NotesRoot})
 	if err != nil {
 		return nil, err
 	}

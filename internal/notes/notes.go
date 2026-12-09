@@ -41,7 +41,7 @@ import (
 // Root is the folder, in each person's Files, that holds their notebooks.
 // Not "Notes": other notes apps keep their own (flat) notes in a folder
 // of that name, which Notes imports from (ImportFolder) and leaves alone.
-const Root = "Notebooks"
+const Root = files.NotesRoot
 
 // Holds says whether an entry of a storage is in the Notes area: a
 // person's notebooks folder itself or anything under it (notebooks,

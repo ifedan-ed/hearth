@@ -341,18 +341,16 @@ func (s *Server) started(ctx context.Context, p *Principal, withFolder bool) (St
 	return out, &f, nil
 }
 
-// recentFiles are the files changed last that are not Notes' pages (a
-// page is a file too, but Notes' own section shows those), each with the
-// newest thing the activity feed says about it.
+// recentFiles are the files changed last, each with the newest thing the
+// activity feed says about it. files.Recent already leaves out Notes'
+// area (Notes' own section shows its pages), as it does for the apps'
+// GET /files/recent.
 func (s *Server) recentFiles(ctx context.Context, u files.User) ([]RecentFile, error) {
-	// Half as many again are read, so a run of note pages still leaves a
-	// full list.
-	nodes, err := s.files.Recent(ctx, u, homeRecents*3/2)
+	nodes, err := s.files.Recent(ctx, u, homeRecents)
 	if err != nil {
 		return nil, err
 	}
-	nodes = slices.DeleteFunc(nodes, func(n files.Node) bool { return strings.HasPrefix(n.Path, "/"+notes.Root+"/") })
-	items, err := s.items(ctx, u, nodes[:min(len(nodes), homeRecents)])
+	items, err := s.items(ctx, u, nodes)
 	if err != nil {
 		return nil, err
 	}

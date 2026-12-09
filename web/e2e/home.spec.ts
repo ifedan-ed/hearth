@@ -59,6 +59,36 @@ async function open(page: Page, name: string) {
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
 const noSidewaysScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
 
+// Notes keeps its pages as files under /Notebooks, but they are Notes'
+// own: Home's Recent (and Files' Recent and the apps', which read the
+// same list) leave them out, and Home's Notes section lists them.
+test('Recent leaves note pages to Notes', async ({ page, baseURL }, info) => {
+  const name = unique(info, 'hn')
+  await makeUser(baseURL!, name, { displayName: 'Nell Page' })
+  await putFile(baseURL!, name, password, '/Plan.txt', 'the plan')
+  const a = await api(baseURL!, name, password)
+  const nb = await a.call('POST', '/notes/notebooks', { name: 'Garden' })
+  // Written after Plan.txt, so they would be the newest files.
+  for (const title of ['Quince jelly', 'Pruning roses']) await a.call('POST', `/notes/sections/${nb.sections[0].id}/pages`, { title })
+  await a.call('PUT', '/me/theming', { ...(await a.call('GET', '/me/theming')), homeLayout: 'files' })
+  const listed = await a.call('GET', '/files/recent')
+  expect((listed.items as { path: string }[]).map((i) => i.path)).toEqual(['/Plan.txt'])
+  await a.dispose()
+
+  await open(page, name)
+  const recent = region(page, 'Recent')
+  await expect(recent.getByRole('link', { name: /Plan\.txt/ })).toBeVisible()
+  await expect(recent.getByText(/Quince jelly|Pruning roses|_notebook/)).toHaveCount(0)
+  await expect(region(page, 'Notes').getByRole('link', { name: /Quince jelly/ })).toBeVisible()
+  await noSidewaysScroll(page)
+  await shot(page, info, 'home-recent-no-notes')
+
+  await page.goto('/files/recent')
+  await expect(page.getByText('Plan.txt').first()).toBeVisible()
+  await expect(page.getByText(/Quince jelly|Pruning roses|_notebook/)).toHaveCount(0)
+  await shot(page, info, 'files-recent-no-notes')
+})
+
 test('Files first: recent files with who did what, the day, storage; no request for its data', async ({ page, baseURL }, info) => {
   const name = unique(info, 'hf')
   await person(baseURL!, name, 'files')
