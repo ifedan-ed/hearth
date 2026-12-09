@@ -100,9 +100,6 @@ export class ChatStore {
   shared = ''
   // A new question's chat once the server names it (the address follows).
   onChat: (c: ChatInfo) => void = () => {}
-  // A chat was named again in the background (watch.ts): the history
-  // lists again.
-  onTitled: () => void = () => {}
 
   constructor(private readonly schedule: Schedule = frame, private readonly clock: Clock = now) {}
 
@@ -404,8 +401,8 @@ export class ChatStore {
     }
   }
 
-  /** renamed takes a new title (or pin, folder) from the history, or a title the server gave. */
-  renamed(c: Pick<ChatInfo, 'id'> & Partial<ChatInfo>) {
+  /** renamed takes a new title (or pin, folder) from the history. */
+  renamed(c: ChatInfo) {
     if (c.id === this.id) this.set({ thread: { ...this.s.thread, info: { ...this.s.thread.info!, ...c } } })
   }
 

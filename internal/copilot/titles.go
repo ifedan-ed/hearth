@@ -16,16 +16,10 @@ import (
 // model names the chat while the answer is being written. It is asked
 // only once the answer's first word has arrived, so the first token never
 // waits for it (docs/copilot-v2.md, C7), and its title replaces the first
-// words unless the person renamed the chat meanwhile. Later answers may
-// name the chat again as the conversation moves on (retitle.go).
+// words unless the person renamed the chat meanwhile.
 
 // titleTimeout bounds the title model's call.
 const titleTimeout = 20 * time.Second
-
-// titleSystem is the title model's instruction for a new chat.
-// llmtest.TitleSystem starts the same way (the stand-in answers it).
-const titleSystem = "Name the conversation that starts with the person's message below: a title of 2 to 6 words, in the message's language, " +
-	"no quotes, no full stop. Answer with the title only."
 
 // makeTitle asks the title model for a chat's title and stores it, then
 // sends it on done ("" when there is none: the model failed, or the
@@ -36,7 +30,8 @@ func (s *Service) makeTitle(ctx context.Context, model string, chatID int64, que
 	ctx, cancel := context.WithTimeout(ctx, titleTimeout)
 	defer cancel()
 	resp, err := s.llm.Chat(ctx, llm.Request{Model: model, MaxTokens: 40, Messages: []llm.Message{
-		{Role: llm.RoleSystem, Content: titleSystem},
+		{Role: llm.RoleSystem, Content: "Name the conversation that starts with the person's message below: a title of 2 to 6 words, in the message's language, " +
+			"no quotes, no full stop. Answer with the title only."},
 		{Role: llm.RoleUser, Content: tool.Clip(question, 2000)},
 	}}, llm.Stream{})
 	if err != nil {
@@ -47,7 +42,7 @@ func (s *Service) makeTitle(ctx context.Context, model string, chatID int64, que
 	if t == "" {
 		return
 	}
-	n, err := s.q.SetCopilotAutoTitle(ctx, store.SetCopilotAutoTitleParams{ID: chatID, Title: t, CheckedAt: s.now()})
+	n, err := s.q.SetCopilotAutoTitle(ctx, store.SetCopilotAutoTitleParams{ID: chatID, Title: t})
 	if err != nil {
 		s.log.ErrorContext(ctx, "copilot: store title", "err", err)
 		return

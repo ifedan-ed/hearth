@@ -108,33 +108,3 @@ func TestActRunsAConfirmedRead(t *testing.T) {
 		t.Fatalf("a failed read: %+v, %v", o, err)
 	}
 }
-
-// TestOriginSaid: a name is found in the person's words whole, case,
-// accents and punctuation aside, and never inside a longer word.
-func TestOriginSaid(t *testing.T) {
-	o := NewOrigin()
-	o.Hear("Save the cards in my Intern Year folder, and the chart in Ré-sumé")
-	o.Hear("Also: Ärzte/Notizen")
-	for name, want := range map[string]bool{
-		"Intern Year":   true,
-		"intern_year":   true,
-		"Re-Sumé":       true,
-		"ärzte":         true,
-		"arzte notizen": true,
-		"Intern":        true,
-		"Year folder":   true,
-		"Tern":          false,
-		"Intern Years":  false,
-		"Cardio":        false,
-		"":              false,
-		"///":           false,
-	} {
-		if got := o.Said(name); got != want {
-			t.Errorf("Said(%q) = %v, want %v", name, got, want)
-		}
-	}
-	var none *Origin
-	if none.Said("Intern Year") {
-		t.Error("a nil origin heard something")
-	}
-}

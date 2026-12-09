@@ -3,8 +3,10 @@ package signing
 // Signing a PDF yourself: your signature placed on a page, either as a
 // picture only (Fill & Sign: no certificate) or as a certificate
 // signature with that picture (PAdES, timestamped, with long-term
-// validation data when a timestamp authority is set up). The result
-// replaces the file (the old one kept as a version) or is saved beside it.
+// validation data when a timestamp authority is set up), either in a box
+// of the person's choosing or in one of the document's own signature
+// fields (signfield.go). The result replaces the file (the old one kept
+// as a version) or is saved beside it.
 
 import (
 	"bytes"
@@ -26,8 +28,18 @@ import (
 
 // SelfSign is a request to sign a file yourself.
 type SelfSign struct {
-	FileID int64   `json:"fileId"`
-	Box    PageBox `json:"box"`
+	FileID int64 `json:"fileId"`
+	// Box is where the signature goes when Field is empty.
+	Box PageBox `json:"box"`
+	// Field, when set, is the fully qualified name of one of the
+	// document's own unsigned signature fields: the signature goes into
+	// it (its value and its widget's look, appended as an update), and
+	// Box is not used. This is filling the field, which a form that
+	// refuses changes to its content still allows; a picture only is
+	// drawn in the field without a digital signature. Refused with
+	// no_signature_field, field_signed (409) or field_locked (409: an
+	// earlier signature locks it).
+	Field string `json:"field,omitempty" maxLength:"1000"`
 	// MarkID is the signature picture (0: the default one).
 	MarkID int64 `json:"markId,omitempty"`
 	// Certificate: none (a picture only), hearth (the certificate Hearth
@@ -68,11 +80,27 @@ func (s *Service) Sign(ctx context.Context, u User, in SelfSign) (SignedFile, er
 	if err != nil {
 		return SignedFile{}, err
 	}
+	// The field, checked before any work: one of the document's
+	// signature fields, not signed yet.
+	var before map[string]sigField
+	if in.Field != "" {
+		if before, err = s.signatureFields(ctx, doc); err != nil {
+			return SignedFile{}, err
+		}
+		if err := unsignedField(before, in.Field); err != nil {
+			return SignedFile{}, err
+		}
+	}
 	var out []byte
 	level := "picture"
 	switch in.Certificate {
 	case "none":
-		if out, err = s.stamp(ctx, doc, mark, in.Box); err != nil {
+		if in.Field != "" {
+			out, err = s.pictureInField(ctx, doc, mark, in.Field)
+		} else {
+			out, err = s.stamp(ctx, doc, mark, in.Box)
+		}
+		if err != nil {
 			return SignedFile{}, err
 		}
 	case "hearth", "own":
@@ -80,9 +108,12 @@ func (s *Service) Sign(ctx context.Context, u User, in SelfSign) (SignedFile, er
 		if err != nil {
 			return SignedFile{}, err
 		}
-		box := in.Box
-		reason := strings.TrimSpace(in.Reason)
-		if out, _, err = s.certSign(ctx, doc, id, nil, []signature{{box: &box, reason: reason, mark: mark}}, true); err != nil {
+		sig := signature{field: in.Field, reason: strings.TrimSpace(in.Reason), mark: mark}
+		if in.Field == "" {
+			box := in.Box
+			sig.box = &box
+		}
+		if out, _, err = s.certSign(ctx, doc, id, nil, []signature{sig}, true); err != nil {
 			return SignedFile{}, err
 		}
 		level = "B-B"
@@ -91,6 +122,12 @@ func (s *Service) Sign(ctx context.Context, u User, in SelfSign) (SignedFile, er
 		}
 	default:
 		return SignedFile{}, fault.Invalid("bad_certificate", "Choose none, hearth or own")
+	}
+	// Nothing is written that breaks an earlier signature.
+	if in.Field != "" {
+		if err := s.keptEarlier(ctx, before, out); err != nil {
+			return SignedFile{}, err
+		}
 	}
 	target := node.Path
 	opt := files.WriteOptions{IfMatch: node.ETag}

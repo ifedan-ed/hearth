@@ -58,8 +58,6 @@ export default function Panel({ boot, path, onClose, minimise }: PanelProps) {
       remember(c.id)
       setVersion((v) => v + 1)
     }
-    // A chat named again later: the history lists again.
-    store.onTitled = () => setVersion((v) => v + 1)
   }, [store])
   const info = useStore(store, (s) => s.thread.info)
   const where = useRef(path)

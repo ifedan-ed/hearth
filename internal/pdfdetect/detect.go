@@ -38,6 +38,8 @@ package pdfdetect
 import (
 	"math"
 	"sort"
+
+	"hearth/internal/fault"
 )
 
 // Version is the analysis's version. A cached Result made by an older
@@ -53,8 +55,10 @@ import (
 // longer offers Recognise text. 4 (2026-12-08): the counts are the
 // document's own fields alone (no suggestions, no text field taken for a
 // signature by its label), so badges and "Needs my signature" read
-// again.
-const Version = 4
+// again. 5 (2026-12-09): a signature field says whether it holds a
+// certificate signature (DetectedSignature.Digital), so the apps can
+// tell a field signed for good from one with only a picture drawn in.
+const Version = 5
 
 // RenderDPI is the resolution the engine draws pages at for the rules and
 // boxes: 100 dpi makes a 0.5 pt rule about one pixel, still dark enough
@@ -129,12 +133,23 @@ type DetectedField struct {
 	ReadOnly bool   `json:"readOnly,omitempty"`
 }
 
+// ErrSigned refuses to sign a signature field that is signed already,
+// with a certificate or by hand (a picture in it, which makes the field
+// read-only): Fill & Sign's sign_field and Signing's self-sign say the
+// same.
+var ErrSigned = fault.Conflict("field_signed", "This box is already signed")
+
 // DetectedSignature is a signature field, empty or signed.
 type DetectedSignature struct {
 	Field  string `json:"field"`
 	Page   int    `json:"page"`
 	Box    Rect   `json:"box"`
 	Signed bool   `json:"signed"`
+	// Digital: it holds a certificate signature (or a document
+	// timestamp), so it cannot be signed again (signing-sign refuses it
+	// with field_signed). Signed without Digital is a picture drawn in
+	// by hand, which a certificate signature may still go over.
+	Digital bool `json:"digital,omitempty"`
 	// Signer is who signed, from the signature's certificate.
 	Signer string `json:"signer,omitempty"`
 }

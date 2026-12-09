@@ -301,49 +301,6 @@ func TestCopilotRunFigures(t *testing.T) {
 	}
 }
 
-// TestCopilotRetitleLive: a chat that moves to a new subject is named
-// again after an answer (internal/copilot retitle.go), and the new title
-// reaches the person's open tabs and apps on the live event stream and is
-// in the chat list (which the native apps read again). The stand-in's
-// title check answers KEEP unless the question starts with
-// llmtest.NewTopic.
-func TestCopilotRetitleLive(t *testing.T) {
-	e := newCopilotEnv(t)
-	al, alID := e.person("alice")
-	sub := e.app.Hub.Subscribe(alID, "")
-	t.Cleanup(func() { e.app.Hub.Unsubscribe(sub) })
-	// Made before a title model was chosen: never checked yet.
-	chat := al.question(map[string]any{"chat": 0, "text": "what changed in the stock levels"}).chat()
-	al.question(map[string]any{"chat": chat, "text": "and last month"})
-	if _, err := e.app.Copilot.SetTitleModel(context.Background(), "standin"); err != nil {
-		t.Fatal(err)
-	}
-	if tr := al.question(map[string]any{"chat": chat, "text": llmtest.NewTopic + "Garden ideas"}); tr.status != 200 || len(tr.of("chat")) != 1 {
-		t.Fatalf("the turn: %d, %d chat events (the title is not on the stream)", tr.status, len(tr.of("chat")))
-	}
-	wait := time.After(10 * time.Second)
-	for got := false; !got; {
-		select {
-		case ev := <-sub.C:
-			if ev.Type != copilot.EventTitle {
-				continue
-			}
-			var d copilot.TitleEvent
-			_ = json.Unmarshal(ev.Data, &d)
-			if d.Chat != chat || d.Title != "Garden ideas" {
-				t.Fatalf("title event %+v", d)
-			}
-			got = true
-		case <-wait:
-			t.Fatal("no title event")
-		}
-	}
-	r := must(t, al.do("GET", "/api/v1/copilot/chats", nil), 200)
-	if !strings.Contains(string(r.raw), `"title":"Garden ideas"`) {
-		t.Fatalf("list %s", r.raw)
-	}
-}
-
 func TestCopilotTitleAndQuestionLimit(t *testing.T) {
 	e := newCopilotEnv(t)
 	e.llm.Script = func(r llmtest.Request) llmtest.Reply {

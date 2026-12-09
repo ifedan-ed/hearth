@@ -62,8 +62,7 @@ const (
 type TurnEvent struct {
 	Type string `json:"type" enum:"chat,run,reasoning,text,step,source,action,done,error"`
 	// Chat: the chat (made for a first message) and its title; sent again
-	// when a title model names a new chat. A chat named again later
-	// (retitle.go) is told on the live event stream (EventTitle).
+	// when a title model names a new chat.
 	Chat *ChatInfo `json:"chat,omitempty"`
 	// Run (run, done): the run answering, as it starts and as it ends.
 	Run *RunInfo `json:"run,omitempty"`
@@ -236,11 +235,6 @@ func (s *Service) Send(ctx context.Context, p Person, req SendRequest, emit Emit
 	}
 	err = s.loop(ctx, tn, start, emit)
 	release()
-	// A chat already named may be named again as it moves on, in the
-	// background once the answer is sent and the chat is free.
-	if req.Chat != 0 && cfg.titleModel != "" && chat.TitleAuto && err == nil && ctx.Err() == nil {
-		s.retitleLater(ctx, cfg.titleModel, chat, tn.run)
-	}
 	if title != nil && err == nil && ctx.Err() == nil {
 		select {
 		case t := <-title:
@@ -665,7 +659,6 @@ func (s *Service) loop(ctx context.Context, tn turn, start time.Time, out Emit) 
 		if err != nil {
 			return s.broke(bg, ctx, tn, totals, start, err, end)
 		}
-		shownTo(tn.origin, h.atts, cites, tn.open, tn.document, pageFor(tn.settings, tn.page))
 		books, err := bookRule(ctx, cites, tn.open, tn.openNode, tn.attached)
 		if err != nil {
 			return s.broke(bg, ctx, tn, totals, start, err, end)

@@ -515,11 +515,16 @@ pub fn set_button_icon_target(doc: &mut Document, name: &str, object: Option<Obj
 /// when `object` is given): the normal appearance of each of its widgets that is shown on a page
 /// becomes its frame (background and border, as an empty one is drawn) with the image over it,
 /// scaled to fit the widget, its shape kept, and centred. The field gets no value: this is no
-/// digital signature, and the field can still take one. It is how a form is signed by hand, and
-/// it is filling in a field, which a document's security allows more often than drawing on its
-/// pages (ISO 32000-2 Table 22, bit 9: "fill in existing interactive form fields (including
-/// signature fields)"). A field that is digitally signed is refused: its appearance is part of
-/// what was signed.
+/// digital signature. It is how a form is signed by hand, and it is filling in a field, which a
+/// document's security allows more often than drawing on its pages (ISO 32000-2 Table 22, bit 9:
+/// "fill in existing interactive form fields (including signature fields)").
+///
+/// The field is then taken: it is made read-only (`/Ff` bit 1, ISO 32000-2 Table 227), the mark
+/// every reader honours, so nobody signs over the picture, by hand or with a certificate. Its
+/// other flags stay as they were (the inherited ones written on the field itself, which replaces
+/// what it inherited). A field that is signed already, digitally or by hand, is refused: a
+/// digital signature's appearance is part of what was signed, and a picture is someone's
+/// signature.
 pub fn set_signature_picture(doc: &mut Document, name: &str, object: Option<ObjRef>, image: ObjRef, px: (u32, u32)) -> Result<(), FormError> {
     let f = fields(doc)
         .into_iter()
@@ -528,7 +533,7 @@ pub fn set_signature_picture(doc: &mut Document, name: &str, object: Option<ObjR
     if f.kind != FieldKind::Signature {
         return invalid(format!("{name} is not a signature field"));
     }
-    if doc.get(f.obj).as_dict().is_some_and(|d| d.contains(b"V")) {
+    if doc.get(f.obj).as_dict().is_some_and(|d| d.contains(b"V")) || signature_picture(doc, &f) {
         return invalid(format!("{name} is already signed"));
     }
     let (iw, ih) = (f64::from(px.0.max(1)), f64::from(px.1.max(1)));
@@ -553,6 +558,8 @@ pub fn set_signature_picture(doc: &mut Document, name: &str, object: Option<ObjR
     if !drawn {
         return invalid(format!("{name} is not shown on any page"));
     }
+    let ff = f.flags | crate::flags::READ_ONLY;
+    doc.update_dict(f.obj, |d| d.set(b"Ff".to_vec(), Object::Int(i64::from(ff))))?;
     Ok(())
 }
 
