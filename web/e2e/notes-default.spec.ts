@@ -112,3 +112,75 @@ test('notes: the default folder is made for new pages and cannot be deleted or r
   await a.dispose()
   expect(policy).toEqual([])
 })
+
+// Files keeps the default folder too (decisions.md, 2026-12-09, "Notes'
+// default folder is kept in Files too"): Delete and Rename on
+// Notebooks/Notes, and on the Notes section in it, are refused with
+// Hearth's words and the folder stays; another notebook is renamed as
+// ever. Desktop, phone and iPhone (WebKit). Screenshots nd4-nd6.
+test('files: the default folder of Notes cannot be deleted or renamed from Files', async ({ page, baseURL }, info) => {
+  test.setTimeout(90_000)
+  const policy = watchPolicy(page)
+  const name = unique(info, 'ndk')
+  await makeUser(baseURL!, name)
+  const a = await api(baseURL!, name, password)
+  await a.call('POST', '/notes/default')
+  await a.call('POST', '/notes/notebooks', { name: 'Work' })
+  const exists = async (p: string) => (await a.call('GET', '/files/stat?path=' + encodeURIComponent(p))).name as string
+  await signIn(page, name, password)
+  await signedIn(page)
+
+  // rowOf is a folder's row in the list; act opens its menu and picks an
+  // item.
+  const rowOf = (folder: string) => page.getByRole('row').filter({ has: page.getByRole('button', { name: folder, exact: true }) })
+  const act = async (folder: string, item: string) => {
+    await page.getByRole('button', { name: `Actions for ${folder}` }).click()
+    await page.getByRole('menuitem', { name: item }).click()
+  }
+
+  await page.goto('/files/all/Notebooks')
+  await expect(rowOf('Notes')).toBeVisible()
+  // Delete the notebook holding the default: asked, refused in Hearth's
+  // words, and the row is back.
+  await act('Notes', 'Delete')
+  await page.getByRole('dialog', { name: 'Delete' }).getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByText("This notebook holds Notes' default folder: it cannot be deleted, moved or renamed")).toBeVisible()
+  await expect(rowOf('Notes')).toBeVisible()
+  await shot(page, info, 'nd4-files-delete-refused')
+
+  // Rename it: the dialog says why and stays open; nothing renamed.
+  await act('Notes', 'Rename')
+  const rn = page.getByRole('dialog', { name: 'Rename' })
+  await rn.getByLabel('Name').fill('Mine')
+  await rn.getByRole('button', { name: 'Rename' }).click()
+  await expect(rn.getByRole('alert')).toContainText("This notebook holds Notes' default folder")
+  await shot(page, info, 'nd5-files-rename-refused')
+  await rn.getByRole('button', { name: 'Close' }).click()
+  await expect(rowOf('Notes')).toBeVisible()
+  await expect(rowOf('Mine')).toHaveCount(0)
+
+  // The default folder itself, inside it.
+  await page.goto('/files/all/Notebooks/Notes')
+  await expect(rowOf('Notes')).toBeVisible()
+  await act('Notes', 'Delete')
+  await page.getByRole('dialog', { name: 'Delete' }).getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByText("This is Notes' default folder: it cannot be deleted, moved or renamed")).toBeVisible()
+  await expect(rowOf('Notes')).toBeVisible()
+  await act('Notes', 'Rename')
+  await rn.getByLabel('Name').fill('Inbox')
+  await rn.getByRole('button', { name: 'Rename' }).click()
+  await expect(rn.getByRole('alert')).toContainText("This is Notes' default folder")
+  await shot(page, info, 'nd6-files-section-refused')
+  await rn.getByRole('button', { name: 'Close' }).click()
+  expect(await exists('/Notebooks/Notes/Notes')).toBe('Notes')
+
+  // Another notebook: renamed as ever.
+  await page.goto('/files/all/Notebooks')
+  await act('Work', 'Rename')
+  await rn.getByLabel('Name').fill('Job')
+  await rn.getByRole('button', { name: 'Rename' }).click()
+  await expect(rowOf('Job')).toBeVisible()
+  expect(await exists('/Notebooks/Job')).toBe('Job')
+  await a.dispose()
+  expect(policy).toEqual([])
+})

@@ -63,3 +63,59 @@ func TestOriginOf(t *testing.T) {
 		}
 	}
 }
+
+// TestOriginHearsThePersonOnly: the folder names files.Deliver accepts
+// come from the person's own messages of the branch, never from the
+// model's text or a tool's result (a folder list_folder returned is not
+// one they chose); the files they showed the Copilot are the attached
+// ones of every question, the books open in earlier turns and now, the
+// Office document, and the folder open in Files.
+func TestOriginHearsThePersonOnly(t *testing.T) {
+	run := func(context.Context, *tool.Call) (tool.Result, error) { return tool.Result{}, nil }
+	reg, err := tool.NewRegistry(tool.Module{Name: "test", Tools: []*tool.Tool{testTool("list_folder", run)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := []store.CopilotPathRow{
+		{Role: "user", Content: "I am revising cardiology"},
+		{Role: "assistant", Content: "Shall I save it in Teaching?", ToolCalls: []byte(`[]`)},
+		{Role: "tool", ToolName: "list_folder", Content: "/Intern Year\n/Teaching"},
+		{Role: "user", Content: "make flash cards on murmurs"},
+	}
+	cites := &citations{list: []*ChatSource{{Kind: "file", ref: "41", Detail: "open"}, {Kind: "file", ref: "42#p3", Detail: "open"}, {Kind: "file", ref: "43", Detail: "Found"}}}
+	o := originOf(reg, rows, cites, false)
+	if !o.Said("cardiology") || !o.Said("Murmurs") {
+		t.Error("the person's own words were not heard")
+	}
+	if o.Said("Intern Year") || o.Said("Teaching") {
+		t.Error("a folder only the model or a tool's result mentioned was heard as the person's")
+	}
+	atts := map[int64][]store.CopilotAttachment{1: {{FileID: 11}, {FileID: 12}}, 4: {{FileID: 11}}}
+	shownTo(o, atts, cites, &OpenFile{ID: 50, In: "reader"}, &Document{File: 60, Name: "Plan.docx"}, "Files, folder /Intern Year")
+	want := map[int64]bool{11: true, 12: true, 41: true, 42: true, 50: true, 60: true}
+	got := map[int64]bool{}
+	for _, id := range o.Shown {
+		if got[id] {
+			t.Errorf("file %d listed twice", id)
+		}
+		got[id] = true
+	}
+	if len(got) != len(want) {
+		t.Errorf("shown %v, want %v", o.Shown, want)
+	}
+	for id := range want {
+		if !got[id] {
+			t.Errorf("file %d not among those shown: %v", id, o.Shown)
+		}
+	}
+	if o.Here != "/Intern Year" {
+		t.Errorf("the folder open in Files is %q", o.Here)
+	}
+	// Another page (or none, as pageFor leaves it with Files off) names
+	// no folder.
+	o = originOf(reg, rows, cites, false)
+	shownTo(o, nil, &citations{}, nil, nil, "Mail")
+	if o.Here != "" || len(o.Shown) != 0 {
+		t.Errorf("a mail page showed %q %v", o.Here, o.Shown)
+	}
+}

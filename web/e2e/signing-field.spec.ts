@@ -61,6 +61,8 @@ test('sign a protected form in its own signature field', async ({ page, baseURL 
   const spot = layer.locator('.sign-box.spot')
   await expect(spot).toHaveCount(1)
   await expect(spot).toBeVisible()
+  // The pages are laid out to the screen's width before anything is pressed.
+  await expect.poll(async () => { const b = (await spot.boundingBox())!; return b.x + b.width <= page.viewportSize()!.width }).toBe(true)
   const where = phone ? page.locator('.sign-self-bar') : page.getByRole('complementary', { name: 'Signing' })
   await expect(where.getByText('Not placed')).toBeVisible()
   await page.screenshot({ path: `screenshots/signing-field/${info.project.name}-1-field.png` })
@@ -71,7 +73,7 @@ test('sign a protected form in its own signature field', async ({ page, baseURL 
   const at = { x: f.x - l.x + f.width / 2, y: f.y - l.y + f.height / 2 }
   if (phone) await layer.tap({ position: at })
   else await layer.click({ position: at })
-  await expect(where.getByText('Page 1, signature field')).toBeVisible()
+  await expect(where.getByText('Page 1, field')).toBeVisible()
   await expect(spot).toHaveCount(0)
   const mine = layer.locator('.sign-box.mine')
   const m = (await mine.boundingBox())!

@@ -66,6 +66,10 @@ type Request struct {
 	// Copilot's wrap-up at a turn's limit): the stand-in then calls no
 	// tool, whatever its script says, as a model keeps to it.
 	ToolChoice string `json:"tool_choice"`
+	// Effort is the reasoning effort asked for ("" when not sent).
+	Effort string `json:"reasoning_effort"`
+	// MaxTokens bounds the answer (0 when not sent).
+	MaxTokens int `json:"max_tokens"`
 }
 
 // Message is one message of a request. Its content is a text, or a list
@@ -158,6 +162,12 @@ type Call struct {
 type Server struct {
 	// Script decides each answer.
 	Script func(Request) Reply
+	// Titles answers the Copilot's chat-title calls before Script (ok:
+	// it answered) and they are not in Requests: every chat is named in
+	// the background after its answers, so a test's Script and its count
+	// of requests never see those calls unless the test sets its own.
+	// New sets the package's Titles; nil: Script answers them too.
+	Titles func(Request) (Reply, bool)
 	// Delay is the pause between streamed pieces (0 in Go tests; the
 	// browser tests use a little, so streaming can be seen).
 	Delay time.Duration
@@ -196,7 +206,7 @@ func (s *Server) ImageCalls() []ImageCall {
 }
 
 // New is a stand-in with the Copilot script.
-func New() *Server { return &Server{Script: Copilot} }
+func New() *Server { return &Server{Script: Copilot, Titles: Titles} }
 
 // EmbedCalls is how many embeddings requests came.
 func (s *Server) EmbedCalls() int {
@@ -376,6 +386,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, `{"error":{"message":"bad json"}}`, http.StatusBadRequest)
 			return
+		}
+		s.mu.Lock()
+		titles := s.Titles
+		s.mu.Unlock()
+		if titles != nil {
+			if rep, ok := titles(req); ok {
+				s.answer(w, r, rep)
+				return
+			}
 		}
 		s.mu.Lock()
 		s.requests = append(s.requests, req)

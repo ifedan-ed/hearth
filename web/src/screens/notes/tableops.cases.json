@@ -1,5 +1,5 @@
 {
-  "about": "The table bar's actions (tableops.ts), each from a page's Markdown to the Markdown saved. size: the table's rows and columns; caret: the row and column of the cell the caret is in (row 0 is the headings); after: the table the action leaves, each cell named by the row and column it came from (\"r c\") or empty for a new one, null when the table is gone; saved: the page's file after the save. Read by web/src/screens/notes/tableops.test.ts (the commands) and internal/notes/doc/tableops_test.go (the save).",
+  "about": "The table bar's actions (tableops.ts), each from a page's Markdown to the Markdown saved. size: the table's rows and columns; caret: the row and column of the cell the caret is in (row 0 is the headings); align: each column's alignment in the Markdown (left, center, right, or empty for none; none when left out); after: the table the action leaves, each cell named by the row and column it came from (\"r c\") or empty for a new one, null when the table is gone; alignAfter: each column's alignment after the action, which every cell of the column carries (none when left out); saved: the page's file after the save. Read by web/src/screens/notes/tableops.test.ts (the commands) and internal/notes/doc/tableops_test.go (the save).",
   "cases": [
     {
       "name": "a row above a row of cells",
@@ -387,7 +387,7 @@
       "saved": "Before\n\n| Name | Notes |  |\n| --- | --- | --- |\n| a \\| b | one<br>two |  |\n\nAfter\n"
     },
     {
-      "name": "alignment colons are not kept when the table is written anew (the format holds none)",
+      "name": "alignment colons are kept when the table is written anew; a new row takes its columns' alignment",
       "markdown": "Before\n\n| A | B |\n|:---|---:|\n| 1 | 2 |\n\nAfter\n",
       "size": [
         2,
@@ -398,6 +398,10 @@
         0
       ],
       "action": "rowBelow",
+      "align": [
+        "left",
+        "right"
+      ],
       "after": [
         [
           "0 0",
@@ -412,7 +416,11 @@
           ""
         ]
       ],
-      "saved": "Before\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n|  |  |\n\nAfter\n"
+      "alignAfter": [
+        "left",
+        "right"
+      ],
+      "saved": "Before\n\n| A | B |\n| :--- | ---: |\n| 1 | 2 |\n|  |  |\n\nAfter\n"
     },
     {
       "name": "a compact table is written in the writer's spacing",
@@ -441,6 +449,361 @@
         ]
       ],
       "saved": "Before\n\n| A | B |\n| --- | --- |\n|  |  |\n| 1 | 2 |\n\nAfter\n"
+    },
+    {
+      "name": "centre the caret's column",
+      "markdown": "Before\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        2,
+        1
+      ],
+      "action": "alignCenter",
+      "after": [
+        [
+          "0 0",
+          "0 1"
+        ],
+        [
+          "1 0",
+          "1 1"
+        ],
+        [
+          "2 0",
+          "2 1"
+        ]
+      ],
+      "alignAfter": [
+        "",
+        "center"
+      ],
+      "saved": "Before\n\n| A | B |\n| --- | :---: |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n"
+    },
+    {
+      "name": "align left from the headings",
+      "markdown": "Before\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        0,
+        0
+      ],
+      "action": "alignLeft",
+      "after": [
+        [
+          "0 0",
+          "0 1"
+        ],
+        [
+          "1 0",
+          "1 1"
+        ],
+        [
+          "2 0",
+          "2 1"
+        ]
+      ],
+      "alignAfter": [
+        "left",
+        ""
+      ],
+      "saved": "Before\n\n| A | B |\n| :--- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n"
+    },
+    {
+      "name": "align right a column aligned left; the other column keeps its own",
+      "markdown": "Before\n\n| A | B |\n| :--- | :---: |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        1,
+        0
+      ],
+      "action": "alignRight",
+      "align": [
+        "left",
+        "center"
+      ],
+      "after": [
+        [
+          "0 0",
+          "0 1"
+        ],
+        [
+          "1 0",
+          "1 1"
+        ],
+        [
+          "2 0",
+          "2 1"
+        ]
+      ],
+      "alignAfter": [
+        "right",
+        "center"
+      ],
+      "saved": "Before\n\n| A | B |\n| ---: | :---: |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n"
+    },
+    {
+      "name": "the column's own alignment pressed again: none",
+      "markdown": "Before\n\n| A | B |\n| --- | ---: |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        1,
+        1
+      ],
+      "action": "alignRight",
+      "align": [
+        "",
+        "right"
+      ],
+      "after": [
+        [
+          "0 0",
+          "0 1"
+        ],
+        [
+          "1 0",
+          "1 1"
+        ],
+        [
+          "2 0",
+          "2 1"
+        ]
+      ],
+      "alignAfter": [
+        "",
+        ""
+      ],
+      "saved": "Before\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n"
+    },
+    {
+      "name": "a column added right of an aligned one has none",
+      "markdown": "Before\n\n| A | B | C |\n| ---: | :---: | :--- |\n| 1 | 2 | 3 |\n\nAfter\n",
+      "size": [
+        2,
+        3
+      ],
+      "caret": [
+        1,
+        0
+      ],
+      "action": "columnRight",
+      "align": [
+        "right",
+        "center",
+        "left"
+      ],
+      "after": [
+        [
+          "0 0",
+          "",
+          "0 1",
+          "0 2"
+        ],
+        [
+          "1 0",
+          "",
+          "1 1",
+          "1 2"
+        ]
+      ],
+      "alignAfter": [
+        "right",
+        "",
+        "center",
+        "left"
+      ],
+      "saved": "Before\n\n| A |  | B | C |\n| ---: | --- | :---: | :--- |\n| 1 |  | 2 | 3 |\n\nAfter\n"
+    },
+    {
+      "name": "a column added left of the first has none",
+      "markdown": "Before\n\n| A | B | C |\n| :---: | --- | ---: |\n| 1 | 2 | 3 |\n\nAfter\n",
+      "size": [
+        2,
+        3
+      ],
+      "caret": [
+        0,
+        0
+      ],
+      "action": "columnLeft",
+      "align": [
+        "center",
+        "",
+        "right"
+      ],
+      "after": [
+        [
+          "",
+          "0 0",
+          "0 1",
+          "0 2"
+        ],
+        [
+          "",
+          "1 0",
+          "1 1",
+          "1 2"
+        ]
+      ],
+      "alignAfter": [
+        "",
+        "center",
+        "",
+        "right"
+      ],
+      "saved": "Before\n\n|  | A | B | C |\n| --- | :---: | --- | ---: |\n|  | 1 | 2 | 3 |\n\nAfter\n"
+    },
+    {
+      "name": "deleting a column keeps the others' alignment",
+      "markdown": "Before\n\n| A | B | C |\n| :--- | :---: | ---: |\n| 1 | 2 | 3 |\n\nAfter\n",
+      "size": [
+        2,
+        3
+      ],
+      "caret": [
+        1,
+        1
+      ],
+      "action": "deleteColumn",
+      "align": [
+        "left",
+        "center",
+        "right"
+      ],
+      "after": [
+        [
+          "0 0",
+          "0 2"
+        ],
+        [
+          "1 0",
+          "1 2"
+        ]
+      ],
+      "alignAfter": [
+        "left",
+        "right"
+      ],
+      "saved": "Before\n\n| A | C |\n| :--- | ---: |\n| 1 | 3 |\n\nAfter\n"
+    },
+    {
+      "name": "a row above the headings takes its columns' alignment",
+      "markdown": "Before\n\n| A | B |\n| ---: | :---: |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        0,
+        1
+      ],
+      "action": "rowAbove",
+      "align": [
+        "right",
+        "center"
+      ],
+      "after": [
+        [
+          "",
+          ""
+        ],
+        [
+          "0 0",
+          "0 1"
+        ],
+        [
+          "1 0",
+          "1 1"
+        ],
+        [
+          "2 0",
+          "2 1"
+        ]
+      ],
+      "alignAfter": [
+        "right",
+        "center"
+      ],
+      "saved": "Before\n\n|  |  |\n| ---: | :---: |\n| A | B |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n"
+    },
+    {
+      "name": "deleting the headings keeps the alignment",
+      "markdown": "Before\n\n| A | B |\n| :---: | ---: |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        0,
+        0
+      ],
+      "action": "deleteRow",
+      "align": [
+        "center",
+        "right"
+      ],
+      "after": [
+        [
+          "1 0",
+          "1 1"
+        ],
+        [
+          "2 0",
+          "2 1"
+        ]
+      ],
+      "alignAfter": [
+        "center",
+        "right"
+      ],
+      "saved": "Before\n\n| 1 | 2 |\n| :---: | ---: |\n| 3 | 4 |\n\nAfter\n"
+    },
+    {
+      "name": "a compact aligned table is written in the writer's spacing, its colons kept",
+      "markdown": "Before\n\n|A|B|C|\n|:-|:-:|-:|\n|1|2|3|\n\nAfter\n",
+      "size": [
+        2,
+        3
+      ],
+      "caret": [
+        1,
+        2
+      ],
+      "action": "alignCenter",
+      "align": [
+        "left",
+        "center",
+        "right"
+      ],
+      "after": [
+        [
+          "0 0",
+          "0 1",
+          "0 2"
+        ],
+        [
+          "1 0",
+          "1 1",
+          "1 2"
+        ]
+      ],
+      "alignAfter": [
+        "left",
+        "center",
+        "center"
+      ],
+      "saved": "Before\n\n| A | B | C |\n| :--- | :---: | :---: |\n| 1 | 2 | 3 |\n\nAfter\n"
     }
   ]
 }

@@ -109,6 +109,73 @@ export function Text({ label, inputRef, after, className = '', id, ...rest }: Te
   )
 }
 
+// codeLength is the length of every typed one-time code: the
+// authenticator's and the mailed ones alike.
+export const codeLength = 6
+
+// codeDigits is what a code field keeps of what arrived: the digits, at
+// most six, so a pasted "123 456" or "123-456" fills all six places.
+export function codeDigits(text: string): string {
+  return text.replace(/\D/g, '').slice(0, codeLength)
+}
+
+type CodeProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type' | 'maxLength'> & { label: string; value: string; onValue: (code: string) => void }
+
+// CodeBoxes is a six-digit code drawn as six places. One real field takes
+// the keys, a paste, the keyboard's code suggestion and the system's
+// autofill (one field is what iOS and Android fill from a text or an
+// authenticator); its own text and caret are never painted. Each digit
+// is drawn in its own place over it, with a caret drawn in the next
+// empty one, so nothing depends on how a browser lays out or scrolls the
+// field's text: on iPhone Safari a letter-spaced field scrolled sideways
+// and drew the digits one place to the right (2026-12-09). The field
+// carries no maxlength: the browser would cut a pasted "123 456" to
+// "123 45" before codeDigits could drop the space.
+export function CodeBoxes({ label, value, onValue, id, className = '', ...rest }: CodeProps) {
+  const auto = useId()
+  const fid = id ?? auto
+  const field = useRef<HTMLInputElement>(null)
+  // whole: every digit is selected (Select All, or a long press), so the
+  // next key or paste replaces the code; the places show it.
+  const [whole, setWhole] = useState(false)
+  // The caret is always after the last digit: a tap on an earlier place
+  // or a part selected would otherwise put it where no place shows it.
+  // A selection of the whole code stays, as it is how a code is replaced.
+  // Followed through the document's selectionchange and the field's
+  // select event: React's onSelect misses a selection made by script.
+  useEffect(() => {
+    const el = field.current
+    if (!el) return
+    const follow = () => {
+      if (document.activeElement !== el) return
+      const n = el.value.length
+      const all = n > 0 && el.selectionStart === 0 && el.selectionEnd === n
+      setWhole(all)
+      if (!all && (el.selectionStart !== n || el.selectionEnd !== n)) el.setSelectionRange(n, n)
+    }
+    document.addEventListener('selectionchange', follow)
+    el.addEventListener('select', follow)
+    el.addEventListener('focus', follow)
+    return () => {
+      document.removeEventListener('selectionchange', follow)
+      el.removeEventListener('select', follow)
+      el.removeEventListener('focus', follow)
+    }
+  }, [])
+  return (
+    <div className={`sx-field sx-code ${className}`}>
+      <label htmlFor={fid}>{label}</label>
+      <div className="sx-code-boxes" data-whole={(whole && value !== '') || undefined}>
+        <input id={fid} className="sx-code-input" type="text" inputMode="numeric" autoComplete="one-time-code" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+          {...rest} ref={field} value={value} onChange={(e) => onValue(codeDigits(e.target.value))} />
+        {Array.from({ length: codeLength }, (_, i) => (
+          <span key={i} className="sx-code-cell" aria-hidden="true" data-caret={i === value.length || undefined}>{value[i] ?? ''}</span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 // Secret is the password field with its show and hide button: one input
 // throughout, so password managers treat it as any other.
 export function Secret({ after, ...rest }: Omit<TextProps, 'type'>) {
@@ -293,10 +360,13 @@ export function SecondForm({ flow, Frame }: { flow: SecondFlow; Frame: Frame }) 
       ) : (
         <form className="sx-form" onSubmit={flow.submit}>
           {/* key: a fresh field (and its focus) for each method. */}
-          <Text key={flow.method} className={totp ? 'sx-code' : ''} label="Code" name="code" required autoFocus
-            inputMode={totp ? 'numeric' : 'text'} autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} maxLength={totp ? 6 : 32}
-            aria-invalid={flow.error ? true : undefined}
-            value={flow.code} onChange={(e) => flow.setCode(totp ? e.target.value.replace(/\D/g, '').slice(0, 6) : e.target.value)} />
+          {totp ? (
+            <CodeBoxes key={flow.method} label="Code" name="code" required autoFocus aria-invalid={flow.error ? true : undefined}
+              value={flow.code} onValue={flow.setCode} />
+          ) : (
+            <Text key={flow.method} label="Code" name="code" required autoFocus autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} maxLength={32}
+              aria-invalid={flow.error ? true : undefined} value={flow.code} onChange={(e) => flow.setCode(e.target.value)} />
+          )}
           <Notice error={flow.error} />
           <div className="sx-actions"><Btn kind="primary" type="submit" busy={flow.busy}>Verify</Btn></div>
           {flow.method === 'email_code' && <Btn kind="quiet" disabled={flow.busy} onClick={() => void flow.sendCode()}>Send again</Btn>}
@@ -338,8 +408,7 @@ export function CodeForm({ flow, Frame }: { flow: GuestFlow; Frame: Frame }) {
         <button type="button" className="sx-identity" aria-label={`${flow.addr}, change`} disabled={flow.busy} onClick={flow.change}>
           <Glyph d={glyphs.back} /><span>{flow.addr}</span>
         </button>
-        <Text className="sx-code" label="Code" name="code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-          aria-invalid={flow.error ? true : undefined} value={flow.code} onChange={(e) => flow.setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+        <CodeBoxes label="Code" name="code" required autoFocus aria-invalid={flow.error ? true : undefined} value={flow.code} onValue={flow.setCode} />
         <Notice error={flow.error} />
         <div className="sx-actions"><Btn kind="primary" type="submit" busy={flow.busy}>Sign in</Btn></div>
         <Btn kind="quiet" disabled={flow.busy || flow.again > 0} onClick={() => void flow.send()}>{flow.again > 0 ? `Send again in ${flow.again} s` : 'Send again'}</Btn>

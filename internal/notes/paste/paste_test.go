@@ -444,3 +444,39 @@ func TestHTMLCellsOfBlocks(t *testing.T) {
 	}
 	savesAsItself(t, "cells of blocks", r.Blocks)
 }
+
+// TestAlignedTables: a table's column alignment survives a paste, from a
+// Markdown pipe table's colons, from HTML cells aligned by attribute (as
+// GitHub draws one) and from HTML cells aligned by style (as chat
+// answers draw one): every cell carries its column's, and the page saves
+// the colons.
+func TestAlignedTables(t *testing.T) {
+	for name, clip := range map[string][2]string{
+		"markdown": {"", "| A | B | C | D |\n| :--- | :---: | ---: | --- |\n| 1 | 2 | 3 | 4 |\n"},
+		"html align": {`<table><thead><tr><th align="left">A</th><th align="center">B</th><th align="right">C</th><th>D</th></tr></thead>` +
+			`<tbody><tr><td align="left">1</td><td align="center">2</td><td align="right">3</td><td>4</td></tr></tbody></table>`, "A\tB\tC\tD\n1\t2\t3\t4"},
+		"html style": {`<table><thead><tr><th style="text-align: left">A</th><th style="text-align:center">B</th><th style="color: red; text-align: right;">C</th><th>D</th></tr></thead>` +
+			`<tbody><tr><td style="text-align: left">1</td><td style="text-align:center">2</td><td style="text-align: right">3</td><td>4</td></tr></tbody></table>`, "A\tB\tC\tD\n1\t2\t3\t4"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := paste.Convert(clip[0], clip[1])
+			tables := all(r.Blocks, "table")
+			if len(tables) != 1 {
+				t.Fatalf("%s: %d tables", r.Kind, len(tables))
+			}
+			want := []string{"left", "center", "right", ""}
+			for _, row := range tables[0].Content {
+				for j, c := range row.Content {
+					got, _ := c.Attrs["align"].(string)
+					if got != want[j] {
+						t.Fatalf("column %d aligned %q, want %q", j, got, want[j])
+					}
+				}
+			}
+			md := doc.Markdown(&doc.Node{Type: "doc", Content: r.Blocks})
+			if !strings.Contains(md, "| :--- | :---: | ---: | --- |") {
+				t.Fatalf("saved without the colons:\n%s", md)
+			}
+		})
+	}
+}

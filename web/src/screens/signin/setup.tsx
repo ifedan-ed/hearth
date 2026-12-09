@@ -7,7 +7,7 @@ import { useState, type FormEvent } from 'react'
 import { api, type Boot, type Schemas } from '../../api/client'
 import * as webauthn from '../../lib/webauthn'
 import { useUsable } from '../../lib/usable'
-import { Btn, Notice, Text, type Frame } from './parts'
+import { Btn, CodeBoxes, Notice, type Frame } from './parts'
 
 type Way = 'totp' | 'passkey' | 'email_code'
 const wayNames: Record<Way, string> = { totp: 'Authenticator app', passkey: 'Passkey', email_code: 'Emailed codes' }
@@ -50,7 +50,7 @@ export function SetupForm({ info, Frame, setBoot }: { info: Schemas['SetupInfo']
   const verify = (e: FormEvent) => {
     e.preventDefault()
     void run(async () => {
-      finish(await api<Boot>('POST', way === 'totp' ? '/auth/setup/totp/confirm' : '/auth/setup/email-code/confirm', { code: code.replace(/\s/g, '') }))
+      finish(await api<Boot>('POST', way === 'totp' ? '/auth/setup/totp/confirm' : '/auth/setup/email-code/confirm', { code }))
     })
   }
   const cancel = async () => {
@@ -72,8 +72,7 @@ export function SetupForm({ info, Frame, setBoot }: { info: Schemas['SetupInfo']
       <form className="sx-form" onSubmit={verify}>
         <img className="sx-qr" alt="QR code" src={'data:image/svg+xml;utf8,' + encodeURIComponent(totp.qr)} width={180} height={180} />
         <p className="sx-secret" aria-label="Secret">{totp.secret}</p>
-        <Text className="sx-code" label="Code" name="code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7}
-          value={code} onChange={(e) => setCode(e.target.value.replace(/[^\d ]/g, ''))} />
+        <CodeBoxes label="Code" name="code" required autoFocus value={code} onValue={setCode} />
         <Notice error={error} />
         <div className="sx-actions"><Btn kind="primary" type="submit" busy={busy}>Turn on</Btn></div>
         {back}
@@ -85,8 +84,7 @@ export function SetupForm({ info, Frame, setBoot }: { info: Schemas['SetupInfo']
       {sent ? (
         <form className="sx-form" onSubmit={verify}>
           <p className="sx-sent">{info.email}</p>
-          <Text className="sx-code" label="Code" name="code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-            value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+          <CodeBoxes label="Code" name="code" required autoFocus value={code} onValue={setCode} />
           <Notice error={error} />
           <div className="sx-actions"><Btn kind="primary" type="submit" busy={busy}>Turn on</Btn></div>
           <Btn kind="quiet" disabled={busy} onClick={send}>Send again</Btn>

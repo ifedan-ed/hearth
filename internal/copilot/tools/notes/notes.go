@@ -99,7 +99,7 @@ func (m module) create() *tool.Tool {
 		Title: "Write a note page",
 		Kind:  tool.Action,
 		Description: "Make a new page in one of the person's notebooks from Markdown. notebook and section are names; " +
-			"leave them out for the first notebook they may write in and its first section.",
+			"leave notebook out for their default folder (the notebook Notes, section Notes, made when missing).",
 		Params: `{"type":"object","properties":{"title":{"type":"string"},"markdown":{"type":"string"},"notebook":{"type":"string"},"section":{"type":"string"}},` +
 			`"required":["title","markdown"]}`,
 		Access: tool.Access{Area: "notes", Check: "notes.Service as the person: a notebook of theirs or shared with them that they may write in (CreatePage)"},
@@ -107,7 +107,7 @@ func (m module) create() *tool.Tool {
 		Timeout: 30 * time.Second, MaxResult: 2000,
 		Label: func(a tool.Args) string { return "Writing the page " + strconv.Quote(a.Str("title")) },
 		Propose: func(ctx context.Context, c *tool.Call) (tool.Proposal, error) {
-			nb, sec, text, _, err := m.planCreate(ctx, c)
+			nb, sec, text, _, err := m.planCreate(ctx, c, false)
 			if err != nil {
 				return tool.Proposal{}, err
 			}
@@ -116,7 +116,7 @@ func (m module) create() *tool.Tool {
 				{Label: "Text", Value: shown(text)}}}, nil
 		},
 		Run: func(ctx context.Context, c *tool.Call) (tool.Result, error) {
-			nb, sec, _, d, err := m.planCreate(ctx, c)
+			nb, sec, _, d, err := m.planCreate(ctx, c, true)
 			if err != nil {
 				return tool.Result{}, err
 			}
@@ -134,9 +134,13 @@ func (m module) create() *tool.Tool {
 }
 
 // planCreate finds the notebook and section a new page goes in, by their
-// names (any case) or the first the person may write in, and the page's
-// document and text.
-func (m module) planCreate(ctx context.Context, c *tool.Call) (notesvc.Notebook, notesvc.NoteSection, string, *doc.Node, error) {
+// names (any case), and the page's document and text. With no notebook
+// named the page goes into the person's default folder, as a page made
+// outside a folder in Notes does (docs/decisions.md, 2026-12-09, "Notes'
+// default folder"); a section named then is looked for in the default's
+// notebook. The proposal changes nothing, so a missing default folder is
+// shown by its names and made only by the run (create).
+func (m module) planCreate(ctx context.Context, c *tool.Call, create bool) (notesvc.Notebook, notesvc.NoteSection, string, *doc.Node, error) {
 	fail := func(err error) (notesvc.Notebook, notesvc.NoteSection, string, *doc.Node, error) {
 		return notesvc.Notebook{}, notesvc.NoteSection{}, "", nil, err
 	}
@@ -152,27 +156,30 @@ func (m module) planCreate(ctx context.Context, c *tool.Call) (notesvc.Notebook,
 		return fail(err)
 	}
 	want := strings.ToLower(c.Args.Str("notebook"))
-	i := slices.IndexFunc(books, func(b notesvc.Notebook) bool {
-		return (want == "" && b.CanEdit) || (want != "" && strings.ToLower(b.Name) == want)
-	})
-	if i < 0 {
-		var names []string
-		for _, b := range books {
-			names = append(names, b.Name)
+	var nb notesvc.Notebook
+	var sec notesvc.NoteSection
+	if want == "" {
+		if nb, sec, err = m.defaultFolder(ctx, c, books, create); err != nil {
+			return fail(err)
 		}
-		if want == "" {
-			return fail(tool.Refuse("you have no notebook to write in; make one in Notes first"))
+	} else {
+		i := slices.IndexFunc(books, func(b notesvc.Notebook) bool { return strings.ToLower(b.Name) == want })
+		if i < 0 {
+			var names []string
+			for _, b := range books {
+				names = append(names, b.Name)
+			}
+			return fail(tool.Refuse("no notebook " + strconv.Quote(c.Args.Str("notebook")) + "; the notebooks are " + strings.Join(names, ", ")))
 		}
-		return fail(tool.Refuse("no notebook " + strconv.Quote(c.Args.Str("notebook")) + "; the notebooks are " + strings.Join(names, ", ")))
+		nb = books[i]
+		if !nb.CanEdit {
+			return fail(tool.Refuse("you may only read the notebook " + nb.Name))
+		}
+		if len(nb.Sections) == 0 {
+			return fail(tool.Refuse("the notebook " + nb.Name + " has no section; add one in Notes first"))
+		}
+		sec = nb.Sections[0]
 	}
-	nb := books[i]
-	if !nb.CanEdit {
-		return fail(tool.Refuse("you may only read the notebook " + nb.Name))
-	}
-	if len(nb.Sections) == 0 {
-		return fail(tool.Refuse("the notebook " + nb.Name + " has no section; add one in Notes first"))
-	}
-	sec := nb.Sections[0]
 	if want := strings.ToLower(c.Args.Str("section")); want != "" {
 		j := slices.IndexFunc(nb.Sections, func(s notesvc.NoteSection) bool { return strings.ToLower(s.Name) == want })
 		if j < 0 {
@@ -184,7 +191,13 @@ func (m module) planCreate(ctx context.Context, c *tool.Call) (notesvc.Notebook,
 		}
 		sec = nb.Sections[j]
 	}
-	c.Args["notebook"], c.Args["section"] = nb.Name, sec.Name
+	if want != "" {
+		// What the proposal named is what the run writes into. The
+		// default folder is not pinned by name: before it is made it has
+		// no notebook to be found by its name, and the run's default is
+		// the person's at the yes.
+		c.Args["notebook"], c.Args["section"] = nb.Name, sec.Name
+	}
 	return nb, sec, text, d, nil
 }
 
@@ -286,4 +299,31 @@ func (m module) planAppend(ctx context.Context, c *tool.Call) (notesvc.NotePage,
 	}
 	c.Args["path"], c.Args["etag"] = page.Path, page.ETag
 	return page, text, nil
+}
+
+// defaultFolder is the person's default folder and its notebook, as the
+// notebooks list marks them; when they have none yet, the folder
+// notesvc.DefaultFolder makes: made here when create, else only named.
+func (m module) defaultFolder(ctx context.Context, c *tool.Call, books []notesvc.Notebook, create bool) (notesvc.Notebook, notesvc.NoteSection, error) {
+	for _, nb := range books {
+		if !nb.Default {
+			continue
+		}
+		for _, sec := range nb.Sections {
+			if sec.Default {
+				return nb, sec, nil
+			}
+		}
+	}
+	nb := notesvc.Notebook{Name: notesvc.DefaultName, CanEdit: true}
+	sec := notesvc.NoteSection{Name: notesvc.DefaultName}
+	if create {
+		d, err := m.Notes.DefaultFolder(ctx, c.Person.Files)
+		if err != nil {
+			return nb, sec, err
+		}
+		nb.ID, sec.ID = d.NotebookID, d.SectionID
+	}
+	nb.Sections = []notesvc.NoteSection{sec}
+	return nb, sec, nil
 }

@@ -34,13 +34,13 @@ const maxLimit = 100_000
 
 var errLimit = fault.Invalid("bad_limit", fmt.Sprintf("A limit is a whole number from 1 to %d, for a tool there is", maxLimit))
 
-// limitsOf reads the settings row's limits.
-func limitsOf(row store.AiSetting) (map[string]int, error) {
+// limitsOf reads the settings row's limits (its tool_limits).
+func limitsOf(raw []byte) (map[string]int, error) {
 	limits := map[string]int{}
-	if len(row.ToolLimits) == 0 {
+	if len(raw) == 0 {
 		return limits, nil
 	}
-	if err := json.Unmarshal(row.ToolLimits, &limits); err != nil {
+	if err := json.Unmarshal(raw, &limits); err != nil {
 		return nil, fmt.Errorf("copilot: tool limits: %w", err)
 	}
 	return limits, nil

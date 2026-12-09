@@ -106,7 +106,7 @@ function Signer({ file }: { file: number }) {
   // or to its folder when the page was opened directly.
   const back = () => (history.length > 1 ? history.back() : navigate(folder))
   const certName = { own: 'Own certificate', hearth: 'Hearth certificate', none: 'Picture only' }[certChoice]
-  const where = box ? (field ? `Page ${box.page}, signature field` : `Page ${box.page}`) : 'Not placed'
+  const where = box ? (field ? `Page ${box.page}, field` : `Page ${box.page}`) : 'Not placed'
   // What stands on the pages: the empty fields not signed in (dashed),
   // and the signature, movable unless it fills a field.
   const mine = chosen ? <img src={markURL(chosen)} alt="Your signature here" /> : <span>Signature</span>

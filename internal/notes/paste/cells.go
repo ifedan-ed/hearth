@@ -2,6 +2,7 @@ package paste
 
 import (
 	"strconv"
+	"strings"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -18,11 +19,36 @@ import (
 // flattenCells rewrites every table cell under n in place.
 func flattenCells(n *html.Node) {
 	if n.Type == html.ElementNode && (n.DataAtom == atom.Td || n.DataAtom == atom.Th) {
+		alignFromStyle(n)
 		flatten(n, 0)
 		return
 	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		flattenCells(c)
+	}
+}
+
+// alignFromStyle gives a cell aligned by its style (text-align, as chat
+// answers and most pages draw a Markdown table's alignment) the align
+// attribute the converter reads for the delimiter row's colons.
+func alignFromStyle(n *html.Node) {
+	var style string
+	for _, a := range n.Attr {
+		switch strings.ToLower(a.Key) {
+		case "align":
+			return
+		case "style":
+			style = a.Val
+		}
+	}
+	for _, decl := range strings.Split(style, ";") {
+		k, v, _ := strings.Cut(decl, ":")
+		if strings.EqualFold(strings.TrimSpace(k), "text-align") {
+			switch v = strings.ToLower(strings.TrimSpace(v)); v {
+			case "left", "center", "right":
+				n.Attr = append(n.Attr, html.Attribute{Key: "align", Val: v})
+			}
+		}
 	}
 }
 

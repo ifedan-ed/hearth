@@ -39,12 +39,14 @@ function Chats({ boot, id }: { boot: Boot; id: number | null }) {
   const [version, setVersion] = useState(0)
   const [help, setHelp] = useState(false)
   const bump = useCallback(() => setVersion((v) => v + 1), [])
-  // A new chat gets its address (and its row) as soon as the server names it.
+  // A new chat gets its address (and its row) as soon as the server names
+  // it; a chat named again later is listed again with its new title.
   useEffect(() => {
     store.onChat = (c: ChatInfo) => {
       navigate(`/copilot/c/${c.id}`, true)
       bump()
     }
+    store.onTitled = bump
   }, [store, bump])
   useLayoutEffect(() => { void store.open(id) }, [store, id])
   const info = useStore(store, (s) => s.thread.info)

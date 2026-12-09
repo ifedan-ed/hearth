@@ -38,6 +38,13 @@ var (
 	// ErrFieldLocked: signing the field would break an earlier signature
 	// that locks it (FieldMDP) or allows no changes (DocMDP).
 	ErrFieldLocked = fault.Conflict("field_locked", "An earlier signature locks this field: signing it would break that signature")
+	// ErrPictureBreaks: a picture drawn in a signature field of a signed
+	// document. A certificate signature in an empty field is a change
+	// signatures allow (form filling); a new look on a field that takes no
+	// value is not, and validators (pyHanko) then judge the earlier
+	// signatures modified. The workspace's sign_field refuses it the same
+	// way (breaks_signatures).
+	ErrPictureBreaks = fault.Conflict("breaks_signatures", "This PDF is signed: a picture in its field would make its signatures invalid. Sign with a certificate instead.")
 )
 
 // sigField is one signature field as the engine's validator lists it.
@@ -116,14 +123,21 @@ func unsignedField(before map[string]sigField, name string) error {
 	return nil
 }
 
+// signedAlready says whether any of before holds a certificate signature
+// or a document timestamp.
+func signedAlready(before map[string]sigField) bool {
+	for _, f := range before {
+		if f.Signed {
+			return true
+		}
+	}
+	return false
+}
+
 // keptEarlier checks that the signed result after leaves every signature
 // before held as it was: none newly disallowed or newly invalid.
 func (s *Service) keptEarlier(ctx context.Context, before map[string]sigField, after []byte) error {
-	earlier := false
-	for _, f := range before {
-		earlier = earlier || f.Signed
-	}
-	if !earlier {
+	if !signedAlready(before) {
 		return nil
 	}
 	now, err := s.signatureFields(ctx, after)

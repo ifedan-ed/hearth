@@ -10,7 +10,7 @@ import { mdiTune } from '../glyphs'
 import { Link } from '../../lib/router'
 import { Icon } from '../../ui/icons'
 import type { LayoutProps } from '../load'
-import { daysOff, dueDate, FirstSteps, firstName, fresh, Glyph, greeting, longDate, Slot, useUpload } from '../parts'
+import { daysOff, dueDate, FirstSteps, firstName, fresh, Glyph, greeting, longDate, setHomeZone, Slot, useUpload } from '../parts'
 import '../home.css'
 import './today.css'
 
@@ -26,6 +26,8 @@ export function counted(data: LayoutProps['data'], unread: number, now = new Dat
 }
 
 export default function TodayLayout({ boot, data, sections, steps, reload, customize }: LayoutProps) {
+  // Dates and times in the person's Hearth zone (parts.tsx).
+  setHomeZone(data.zone)
   const upload = useUpload(reload)
   const now = new Date()
   const slot = (name: string) => <Slot name={name} sections={sections} boot={boot} data={data} reload={reload} />

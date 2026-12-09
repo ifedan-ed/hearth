@@ -835,6 +835,8 @@ func Open(ctx context.Context, cfg *config.Config) (*App, error) {
 			}
 			return "Hearth"
 		}})
+	// Title checks a turn left running finish before the database closes.
+	a.cleanup = append(a.cleanup, a.Copilot.Wait)
 	// New mail is told to the Copilot, which drafts replies for those who
 	// asked it to (copilot/drafts.go; the job kind is in registerJobs).
 	a.Mail.OnArrival(a.Copilot.MailArrived)

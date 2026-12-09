@@ -10,6 +10,9 @@ events and tasks in their own apps.
 To come back to Home from anywhere, click your organisation's name in
 the header.
 
+Home shows dates and times in your time zone (Settings, Time zone), as
+Calendar does. With no time zone set, it uses your device's.
+
 ![Home in the Files first layout.](../images/home-files-first.png)
 
 ## Choosing a layout

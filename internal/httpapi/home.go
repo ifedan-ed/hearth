@@ -167,6 +167,10 @@ type HomeData struct {
 	Notes       []notes.NotePageRef `json:"notes,omitempty" doc:"The pages changed last"`
 	Teams       []teams.Team        `json:"teams,omitempty"`
 	Started     Started             `json:"started"`
+	// Zone is the person's Hearth time zone (Settings, Time zone), which
+	// Home's dates and times are shown in as Calendar's are; "" when
+	// they set none, and the device's zone is used.
+	Zone string `json:"zone,omitempty" doc:"Your time zone (IANA name); empty: the device's"`
 	// UploadFolder is where Home's Upload sends files and a link's file,
 	// shown beside the button and changed there (layouts with Upload).
 	UploadFolder *linkupload.UploadFolder `json:"uploadFolder,omitempty"`
@@ -236,7 +240,7 @@ func (s *Server) layout(ctx context.Context, userID int64) (Layout, error) {
 // parts already read where they can be.
 func (s *Server) homeData(ctx context.Context, p *Principal, layout string, hidden []string) HomeData {
 	var (
-		out = HomeData{Layout: layout}
+		out = HomeData{Layout: layout, Zone: p.User.Timezone}
 		mu  sync.Mutex
 		wg  sync.WaitGroup
 	)

@@ -412,7 +412,7 @@ workbook is printed, each within its print area.
    copy of it follows the pointer (on a touch screen, it stands on the
    first page); 1. Where says Not placed. The document's own empty
    signature fields show as dashed boxes: click inside one to sign in
-   that field (1. Where then says signature field).
+   that field (1. Where then says Page 1, field).
 3. Under 2. Your signature, choose a saved signature, or click New
    signature to make one.
 4. Under 3. Certificate, choose My own certificate, My certificate from

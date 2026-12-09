@@ -30,7 +30,10 @@ Your default folder is the section Notes in the notebook Notes. A new
 page made with no section of your own open (New page with nothing open,
 or with a notebook shared with you read-only) goes there, and Hearth
 makes the folder when it is missing. You can move pages out of it and
-empty it, but not rename or delete it or its notebook.
+empty it, but not rename, move or delete it or its notebook. Files, file
+managers connected over WebDAV and the sync apps refuse that too, and
+so they do for the Notebooks folder that holds them. A page the Copilot
+writes for you goes there too, unless you name a notebook.
 
 Pages are saved as you type. Search pages, above the list, finds pages by
 their words.
@@ -58,6 +61,9 @@ second row of buttons shows under the toolbar:
 - Delete row. Deleting the first row makes the next one the headings.
 - Add column left and Add column right.
 - Delete column.
+- Align left, Align centre and Align right: the column the cursor is in.
+  The column's alignment shows pressed; press it again for none. A new
+  row lines up with its columns; a new column starts with none.
 - Delete table.
 
 Undo takes back one button press at a time. The page's file keeps the

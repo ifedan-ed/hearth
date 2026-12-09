@@ -136,7 +136,7 @@ func (s *Service) DocTask(ctx context.Context, p Person, t DocTask, text func(st
 // text. none is the refusal when no model is set. The Office editor's
 // quick actions (DocTask) and the Copilot in a Talk room (ChatTask) are
 // both this.
-func (s *Service) oneCall(ctx context.Context, p Person, row store.AiSetting, ask string, none error, msgs []llm.Message, text func(string)) (DocTaskResult, error) {
+func (s *Service) oneCall(ctx context.Context, p Person, row store.GetAISettingsRow, ask string, none error, msgs []llm.Message, text func(string)) (DocTaskResult, error) {
 	// The person's model as their Copilot turns choose it (within the
 	// admins' list), and any model asked for checked against the same.
 	cfg := turnConfig{model: row.Model, models: append([]string{row.Model}, row.PeopleModels...)}
@@ -161,7 +161,7 @@ func (s *Service) oneCall(ctx context.Context, p Person, row store.AiSetting, as
 	if model == "" {
 		return DocTaskResult{}, none
 	}
-	limits, err := limitsOf(row)
+	limits, err := limitsOf(row.ToolLimits)
 	if err != nil {
 		return DocTaskResult{}, err
 	}

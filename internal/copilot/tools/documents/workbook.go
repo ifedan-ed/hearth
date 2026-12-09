@@ -80,7 +80,7 @@ func (m module) workbook() *tool.Tool {
 				return tool.Result{}, err
 			}
 			view.File, view.Name, view.Path = n.ID, n.Name, n.Path
-			return tool.Result{Text: fmt.Sprintf("Saved the workbook as %s (%s), shown to the person as a card; do not repeat its cells.", n.Path, view.Detail),
+			return tool.Result{Text: fmt.Sprintf("%s The workbook (%s) is shown to the person as a card; do not repeat its cells.", n.Where, view.Detail),
 				Note: "saved", Link: filetools.Link(n.Path), View: view}, nil
 		},
 	}

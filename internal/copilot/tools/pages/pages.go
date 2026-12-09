@@ -186,9 +186,9 @@ func (m module) deliver(ctx context.Context, c *tool.Call, id int64, title, doc 
 	if err := c.Pages.Delivered(ctx, id, n.ID, n.ETag); err != nil {
 		return delivered{}, err
 	}
-	text := "Saved as " + n.Path + "."
+	text := n.Where
 	if from.File != 0 {
-		text = "Saved as a new file, " + n.Path + ", as the earlier one was changed or moved meanwhile."
+		text = "The earlier file was changed or moved meanwhile, so this is a new file. " + text
 	}
 	return delivered{n.ID, n.Path, text}, nil
 }

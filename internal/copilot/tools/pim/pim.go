@@ -24,12 +24,8 @@ import (
 	"hearth/internal/pim/sched"
 )
 
-// eventLink opens one event in Calendar: its day, with the event open
-// (Calendar reads ?event=<calendar>/<uri>/<recurrence id>, the last part
-// empty for a whole series or a single event).
-func eventLink(day string, calendar int64, uri, recurrence string) string {
-	return "/calendar/day/" + day + "?event=" + url.QueryEscape(strconv.FormatInt(calendar, 10)+"/"+uri+"/"+recurrence)
-}
+// eventLink opens one event in Calendar (pim.EventLink).
+var eventLink = pimsvc.EventLink
 
 // Deps is what the module works with.
 type Deps struct {
@@ -248,7 +244,7 @@ func (m module) tasks() *tool.Tool {
 					detail = "due " + t.Due + " · " + detail
 				}
 				n, err := c.Sources.Number(ctx, "task", strconv.FormatInt(t.List, 10)+"/"+t.URI, t.Summary,
-					"/tasks/t/"+strconv.FormatInt(t.List, 10)+"/"+url.PathEscape(t.URI), detail)
+					pimsvc.TaskLink(t.List, t.URI), detail)
 				if err != nil {
 					return tool.Result{}, err
 				}

@@ -157,7 +157,7 @@ func (m module) deliverFigure(ctx context.Context, c *tool.Call, p tool.Picture,
 		return v, "", err
 	}
 	v.File, v.Path = n.ID, n.Path
-	return v, "Saved as " + n.Path + ". " + more, nil
+	return v, n.Where + " " + more, nil
 }
 
 // render draws a figure from draw_figure's arguments (raw, of type kind)

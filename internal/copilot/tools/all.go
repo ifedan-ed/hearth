@@ -16,6 +16,7 @@ import (
 
 	"hearth/internal/copilot/tool"
 	"hearth/internal/copilot/tools/books"
+	"hearth/internal/copilot/tools/day"
 	"hearth/internal/copilot/tools/deck"
 	"hearth/internal/copilot/tools/documents"
 	"hearth/internal/copilot/tools/files"
@@ -106,7 +107,10 @@ type Deps struct {
 	// Memory keeps the Copilot's memory of each person (update_memory);
 	// nil leaves it out.
 	Memory memory.Store
-	Log    *slog.Logger
+	// Chats are the person's Talk chats with unread messages, for
+	// my_day; nil leaves them out of it.
+	Chats day.Chats
+	Log   *slog.Logger
 }
 
 // All are the modules, one line each. Those offered on demand
@@ -147,6 +151,7 @@ func All(d Deps) []tool.Module {
 		with(books.Module, books.Deps{Files: d.Files, Reader: d.Reader, Index: d.Index, PDF: d.PDFPages}),
 		with(pages.Module, pages.Deps{Files: d.Files}),
 		with(memory.Module, memory.Deps{Store: d.Memory}),
+		with(day.Module, day.Deps{PIM: d.PIM, Deck: d.Deck, Mail: d.Mail, Chats: d.Chats}),
 	}
 }
 
@@ -220,7 +225,10 @@ var Reaches = map[reflect.Type][]string{
 	reflect.TypeFor[*ncbi.Service]():      nil,
 	reflect.TypeFor[*preprints.Client]():  nil,
 	reflect.TypeFor[memory.Store]():       nil,
-	reflect.TypeFor[*slog.Logger]():       nil,
+	// Talk's unread counts and chat names (my_day): none of the four
+	// areas.
+	reflect.TypeFor[day.Chats]():    nil,
+	reflect.TypeFor[*slog.Logger](): nil,
 }
 
 // reach adds the areas of every service in a Deps type (and in the

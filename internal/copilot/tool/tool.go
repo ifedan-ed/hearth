@@ -71,11 +71,15 @@ type Person struct {
 	Username string
 	Name     string
 	// Zone is their time zone (nil: UTC; Location gives it).
-	Zone   *time.Location
-	Files  files.User
-	PIM    pim.User
-	Mail   mailapp.User
-	Spaces spaces.Actor
+	Zone *time.Location
+	// Clock12: times are written on a 12-hour clock ("3:00 PM"), for
+	// American English (the browser's Accept-Language, as Appointments
+	// decide); false is 24 hours.
+	Clock12 bool
+	Files   files.User
+	PIM     pim.User
+	Mail    mailapp.User
+	Spaces  spaces.Actor
 }
 
 // Location is the person's time zone, UTC when they set none.

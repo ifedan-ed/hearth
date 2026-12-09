@@ -189,6 +189,9 @@ type Service struct {
 	// logo is the logo as last scaled for a presentation (art.go).
 	logoMu sync.Mutex
 	logo   logoCache
+	// later counts the work a turn left running after it ended (the
+	// title checks, retitle.go); tests wait on it.
+	later sync.WaitGroup
 }
 
 // New builds the Copilot. Without a model proxy (LLM nil) it is off and
@@ -201,7 +204,8 @@ func New(d Deps) *Service {
 		Index: d.Index, Shares: d.Shares, Users: d.Users, LLM: d.LLM, Web: d.Web,
 		Literature: d.Literature, Preprints: d.Preprints, References: d.References,
 		Sched: d.Sched, Notes: d.Notes, PDF: d.PDF, Signing: d.Signing, Documents: d.Documents, Origin: d.Origin, Pictures: d.Pictures, Images: d.Images,
-		Reader: d.Reader, PDFPages: d.PDFPages, Memory: memoryStore{q: store.New(d.Pool)}, Log: d.Log})...)
+		Reader: d.Reader, PDFPages: d.PDFPages, Memory: memoryStore{q: store.New(d.Pool)},
+		Chats: talkChats{q: store.New(d.Pool)}, Log: d.Log})...)
 	if err != nil {
 		panic("copilot: " + err.Error())
 	}
@@ -215,6 +219,11 @@ func New(d Deps) *Service {
 	}
 	return s
 }
+
+// Wait returns once the work turns left running has ended (the title
+// checks, retitle.go, each bounded by titleTimeout): the app waits before
+// it closes the database.
+func (s *Service) Wait() { s.later.Wait() }
 
 // Refusals.
 var (

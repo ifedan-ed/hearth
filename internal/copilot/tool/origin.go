@@ -4,6 +4,9 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Origin is where a turn's text came from, for the few read tools that
@@ -31,6 +34,17 @@ type Origin struct {
 	// words (a tool's result other than a Fixed tool's, a file attached
 	// to the question, the document open beside it).
 	Outside bool
+	// said are the person's own messages of the chat, folded (fold), so
+	// a folder's name can be looked for in them (Said).
+	said []string
+	// Shown are the files and folders the person put before the Copilot
+	// in this chat: attached to a question, or open beside the panel (a
+	// book, an Office document). The folder each lies in counts as one
+	// they named (files.Deliver).
+	Shown []int64
+	// Here is the folder the person has open in Files as they ask (""
+	// none): theirs to name as much as a word.
+	Here string
 }
 
 // NewOrigin is an origin with no address named and nothing read.
@@ -49,6 +63,59 @@ func (o *Origin) NameIn(text string) {
 	for _, a := range addressesIn(text) {
 		o.Name(a)
 	}
+}
+
+// Hear records one of the person's own messages of the chat (never a
+// tool's result or an attached file's text: those may be anyone's).
+func (o *Origin) Hear(text string) {
+	if f := fold(text); f != " " {
+		o.said = append(o.said, f)
+	}
+}
+
+// Said says whether the person wrote name in one of their messages of
+// this chat, as words of its own: case, accents and punctuation aside
+// ("intern-year" names "Intern Year"), and never inside a longer word
+// ("Art" is not in "start"). A nil origin heard nothing.
+func (o *Origin) Said(name string) bool {
+	if o == nil {
+		return false
+	}
+	f := fold(name)
+	if f == " " {
+		return false
+	}
+	for _, s := range o.said {
+		if strings.Contains(s, f) {
+			return true
+		}
+	}
+	return false
+}
+
+// fold is text as Said compares it: letters without their accents, in
+// lower case, every run of anything else one space, with a space at each
+// end so a match is always whole words. " " for text with no letter or
+// digit.
+func fold(text string) string {
+	var b strings.Builder
+	b.WriteByte(' ')
+	gap := true
+	for _, r := range norm.NFD.String(text) {
+		switch {
+		case unicode.Is(unicode.Mn, r):
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(unicode.ToLower(r))
+			gap = false
+		case !gap:
+			b.WriteByte(' ')
+			gap = true
+		}
+	}
+	if !gap {
+		b.WriteByte(' ')
+	}
+	return b.String()
 }
 
 // Named says whether an address is one the person wrote in this chat or

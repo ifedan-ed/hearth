@@ -208,9 +208,11 @@ print('signed')
 // TestSigningFieldKeepsEarlierSignatures: a document someone else has
 // signed (with pyHanko), their signature locking one field (FieldMDP).
 // That field is refused, with a certificate or a picture, and the file
-// stays as it was; the landlord's own field is refused as signed; another
-// field is signed, and pyHanko finds both signatures intact, valid and
-// trusted, the earlier one changed only by form filling it allows.
+// stays as it was; the landlord's own field is refused as signed; a
+// picture in any field is refused (it would break the landlord's
+// signature); another field is signed with a certificate, and pyHanko
+// finds both signatures intact, valid and trusted, the earlier one
+// changed only by form filling it allows.
 func TestSigningFieldKeepsEarlierSignatures(t *testing.T) {
 	e, pki, _ := signingEnv(t)
 	e.user("dan", false, "user")
@@ -245,10 +247,8 @@ func TestSigningFieldKeepsEarlierSignatures(t *testing.T) {
 	must(t, c.do("POST", "/api/v1/signing/marks", map[string]any{"role": "signature", "source": "drawn", "png": signaturePNG()}), 200)
 	must(t, c.do("POST", "/api/v1/signing/certificates/hearth", nil), 200)
 
-	for _, cert := range []string{"hearth", "none"} {
-		if r := signIn(c, id, "Tenant", cert); r.status != 409 || r.code() != "field_locked" {
-			t.Fatalf("the locked Tenant field (%s): %d %s", cert, r.status, r.raw)
-		}
+	if r := signIn(c, id, "Tenant", "hearth"); r.status != 409 || r.code() != "field_locked" {
+		t.Fatalf("the locked Tenant field: %d %s", r.status, r.raw)
 	}
 	if r := signIn(c, id, "Landlord", "hearth"); r.status != 409 || r.code() != "field_signed" {
 		t.Fatalf("the landlord's signed field: %d %s", r.status, r.raw)
@@ -257,10 +257,14 @@ func TestSigningFieldKeepsEarlierSignatures(t *testing.T) {
 		t.Fatal("a refused signature changed the file")
 	}
 
-	// The guarantor signs by hand (a picture, the field made read-only),
-	// then the witness with a certificate.
-	if r := must(t, signIn(c, id, "Guarantor", "none"), 200); r.body["level"] != "picture" {
-		t.Fatalf("the guarantor's picture: %s", r.raw)
+	// A picture in a field of a signed document would break the
+	// landlord's signature (pyHanko judges a new look on a field that
+	// takes no value a change form filling does not cover): refused.
+	if r := signIn(c, id, "Guarantor", "none"); r.status != 409 || r.code() != "breaks_signatures" {
+		t.Fatalf("a picture in the signed lease: %d %s", r.status, r.raw)
+	}
+	if !bytes.Equal(download(t, c, path), locked) {
+		t.Fatal("a refused picture changed the file")
 	}
 	must(t, signIn(c, id, "Witness", "hearth"), 200)
 	final := download(t, c, path)

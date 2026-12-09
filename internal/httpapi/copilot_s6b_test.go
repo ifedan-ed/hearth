@@ -280,7 +280,8 @@ func TestCopilotPIMActions(t *testing.T) {
 
 // TestCopilotNotesActions: a new page in a notebook's section and text
 // added to a page, each after the yes (the card shows the text as it is
-// written; an addition over a change made meanwhile refused). Bob may
+// written; an addition over a change made meanwhile refused); a page
+// with no notebook named goes into the default folder, made at the yes. Bob may
 // only read Alice's notebook; Carol has none of it.
 func TestCopilotNotesActions(t *testing.T) {
 	e := newCopilotEnv(t)
@@ -311,7 +312,7 @@ func TestCopilotNotesActions(t *testing.T) {
 		return string(b)
 	}
 
-	tr := al.ask(0, call("create_note_page", map[string]any{"title": "Ideas", "markdown": "# Ideas\n\n* first\n* second"}))
+	tr := al.ask(0, call("create_note_page", map[string]any{"notebook": "Work", "title": "Ideas", "markdown": "# Ideas\n\n* first\n* second"}))
 	chat := tr.chat()
 	np := proposal(t, tr)
 	if field(np, "Notebook") != "Work" || field(np, "Section") != nb.Sections[0].Name || field(np, "Text") != "# Ideas\n\n- first\n- second" {
@@ -327,6 +328,32 @@ func TestCopilotNotesActions(t *testing.T) {
 		t.Fatalf("pages %v", pages())
 	}
 	page := "/Notebooks/Work/" + nb.Sections[0].Name + "/Ideas.md"
+
+	// No notebook named: the default folder, as a page made outside a
+	// folder in Notes (decisions.md, 2026-12-09), never Work's first
+	// section. Proposed while there is none, nothing is made before the
+	// yes; the run makes it, and the next page finds it.
+	dp := proposal(t, al.ask(chat, call("create_note_page", map[string]any{"title": "Errand", "markdown": "Buy stamps"})))
+	if field(dp, "Notebook") != "Notes" || field(dp, "Section") != "Notes" {
+		t.Fatalf("default page proposal %+v", dp.Fields)
+	}
+	if _, err := e.app.Files.Stat(ctx, alu, "/Notebooks/Notes"); err == nil {
+		t.Fatal("the default folder was made before the yes")
+	}
+	if got := decided(t, al.decide(chat, dp, true)); got.State != "done" {
+		t.Fatalf("default page: %+v", got)
+	}
+	if got := text("/Notebooks/Notes/Notes/Errand.md"); !strings.Contains(got, "Buy stamps") {
+		t.Fatalf("the page in the default folder: %q", got)
+	}
+	dp = proposal(t, al.ask(chat, call("create_note_page", map[string]any{"title": "Errand two", "markdown": "Post them"})))
+	al.decide(chat, dp, true)
+	if got := text("/Notebooks/Notes/Notes/Errand two.md"); !strings.Contains(got, "Post them") {
+		t.Fatalf("the second page in the default folder: %q", got)
+	}
+	if !slices.Equal(pages(), []string{"Ideas"}) {
+		t.Fatalf("Work's first section after the default pages: %v", pages())
+	}
 
 	ap := proposal(t, al.ask(chat, call("append_note_page", map[string]any{"path": page, "markdown": "Third idea, from the chat."})))
 	if field(ap, "Added at the end") != "Third idea, from the chat." || field(ap, "Page") != "Ideas" {

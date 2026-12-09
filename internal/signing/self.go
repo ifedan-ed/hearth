@@ -96,6 +96,9 @@ func (s *Service) Sign(ctx context.Context, u User, in SelfSign) (SignedFile, er
 	switch in.Certificate {
 	case "none":
 		if in.Field != "" {
+			if signedAlready(before) {
+				return SignedFile{}, ErrPictureBreaks
+			}
 			out, err = s.pictureInField(ctx, doc, mark, in.Field)
 		} else {
 			out, err = s.stamp(ctx, doc, mark, in.Box)

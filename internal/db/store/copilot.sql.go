@@ -107,7 +107,8 @@ WITH RECURSIVE chain AS (
     SELECT f.id, f.parent_id, f.name, f.instructions, f.files, chain.depth + 1 FROM copilot_folders f JOIN chain ON f.id = chain.parent_id
     WHERE f.user_id = $2::bigint AND chain.depth < 16
 )
-SELECT s.id, s.copilot_enabled, s.office_enabled, s.model, s.updated_at, s.tool_limits, s.title_model, s.web_search, s.image_model, s.people_models, s.people_image_models, coalesce(u.model, '')::text AS personal_model,
+SELECT s.id, s.copilot_enabled, s.office_enabled, s.model, s.updated_at, s.tool_limits, s.web_search, s.image_model, s.people_models, s.people_image_models,
+       coalesce(u.model, '')::text AS personal_model,
        coalesce(u.make_pictures, false)::boolean AS personal_make_pictures, coalesce(u.image_model, 'instance')::text AS personal_image_model, coalesce(u.web_search, true)::boolean AS personal_web_search,
        coalesce(u.use_mail, true)::boolean AS use_mail, coalesce(u.use_files, true)::boolean AS use_files,
        coalesce(u.use_calendar, true)::boolean AS use_calendar, coalesce(u.use_notes, true)::boolean AS use_notes,
@@ -157,7 +158,6 @@ type CopilotTurnSettingsRow struct {
 	Model                string
 	UpdatedAt            time.Time
 	ToolLimits           []byte
-	TitleModel           string
 	WebSearch            string
 	ImageModel           string
 	PeopleModels         []string
@@ -203,7 +203,6 @@ func (q *Queries) CopilotTurnSettings(ctx context.Context, arg CopilotTurnSettin
 		&i.Model,
 		&i.UpdatedAt,
 		&i.ToolLimits,
-		&i.TitleModel,
 		&i.WebSearch,
 		&i.ImageModel,
 		&i.PeopleModels,
@@ -271,12 +270,27 @@ func (q *Queries) EnsureAISettings(ctx context.Context) error {
 }
 
 const getAISettings = `-- name: GetAISettings :one
-SELECT id, copilot_enabled, office_enabled, model, updated_at, tool_limits, title_model, web_search, image_model, people_models, people_image_models FROM ai_settings WHERE id
+SELECT id, copilot_enabled, office_enabled, model, updated_at, tool_limits, web_search, image_model, people_models, people_image_models FROM ai_settings WHERE id
 `
 
-func (q *Queries) GetAISettings(ctx context.Context) (AiSetting, error) {
+type GetAISettingsRow struct {
+	ID                bool
+	CopilotEnabled    bool
+	OfficeEnabled     bool
+	Model             string
+	UpdatedAt         time.Time
+	ToolLimits        []byte
+	WebSearch         string
+	ImageModel        string
+	PeopleModels      []string
+	PeopleImageModels []string
+}
+
+// The columns are named: ai_settings.title_model is no longer read
+// (titles use the chat's own model) and goes in a later release.
+func (q *Queries) GetAISettings(ctx context.Context) (GetAISettingsRow, error) {
 	row := q.db.QueryRow(ctx, getAISettings)
-	var i AiSetting
+	var i GetAISettingsRow
 	err := row.Scan(
 		&i.ID,
 		&i.CopilotEnabled,
@@ -284,7 +298,6 @@ func (q *Queries) GetAISettings(ctx context.Context) (AiSetting, error) {
 		&i.Model,
 		&i.UpdatedAt,
 		&i.ToolLimits,
-		&i.TitleModel,
 		&i.WebSearch,
 		&i.ImageModel,
 		&i.PeopleModels,
@@ -489,9 +502,9 @@ func (q *Queries) PutUserCopilot(ctx context.Context, arg PutUserCopilotParams) 
 	return err
 }
 
-const setAISettings = `-- name: SetAISettings :one
+const setAISettings = `-- name: SetAISettings :exec
 UPDATE ai_settings SET copilot_enabled = $1, office_enabled = $2, model = $3, updated_at = now()
-WHERE id RETURNING id, copilot_enabled, office_enabled, model, updated_at, tool_limits, title_model, web_search, image_model, people_models, people_image_models
+WHERE id
 `
 
 type SetAISettingsParams struct {
@@ -500,23 +513,9 @@ type SetAISettingsParams struct {
 	Model          string
 }
 
-func (q *Queries) SetAISettings(ctx context.Context, arg SetAISettingsParams) (AiSetting, error) {
-	row := q.db.QueryRow(ctx, setAISettings, arg.CopilotEnabled, arg.OfficeEnabled, arg.Model)
-	var i AiSetting
-	err := row.Scan(
-		&i.ID,
-		&i.CopilotEnabled,
-		&i.OfficeEnabled,
-		&i.Model,
-		&i.UpdatedAt,
-		&i.ToolLimits,
-		&i.TitleModel,
-		&i.WebSearch,
-		&i.ImageModel,
-		&i.PeopleModels,
-		&i.PeopleImageModels,
-	)
-	return i, err
+func (q *Queries) SetAISettings(ctx context.Context, arg SetAISettingsParams) error {
+	_, err := q.db.Exec(ctx, setAISettings, arg.CopilotEnabled, arg.OfficeEnabled, arg.Model)
+	return err
 }
 
 const setCopilotImageModel = `-- name: SetCopilotImageModel :exec
@@ -561,15 +560,6 @@ type SetCopilotPeopleModelsParams struct {
 // What people may choose besides the defaults.
 func (q *Queries) SetCopilotPeopleModels(ctx context.Context, arg SetCopilotPeopleModelsParams) error {
 	_, err := q.db.Exec(ctx, setCopilotPeopleModels, arg.Models, arg.ImageModels)
-	return err
-}
-
-const setCopilotTitleModel = `-- name: SetCopilotTitleModel :exec
-UPDATE ai_settings SET title_model = $1, updated_at = now() WHERE id
-`
-
-func (q *Queries) SetCopilotTitleModel(ctx context.Context, titleModel string) error {
-	_, err := q.db.Exec(ctx, setCopilotTitleModel, titleModel)
 	return err
 }
 

@@ -1562,6 +1562,12 @@ may use it: set up, switched on in Administration, and not for guests.
 
 ![The Copilot beside Files: "this folder" read after a Confirm, the answer citing both files](docs/screenshots/copilot-panel.png)
 
+- "What's my day?" (my_day, one call): today's events not yet over, in
+  your time zone (Settings, Time zone), on a 24-hour clock (12 hours for
+  American English), tasks and Deck cards due today or overdue and unread and
+  starred mail, each cited, and Talk chats with unread messages (names
+  and counts only; muted chats left out). What you keep from the
+  Copilot (mail, calendar) is not read.
 - Replies waiting in Drafts: with "Draft replies to new mail" on, each
   new message that needs an answer gets a short reply in Drafts,
   threaded to it, before it is opened. Newsletters, lists and no-reply
@@ -1595,6 +1601,11 @@ may use it: set up, switched on in Administration, and not for guests.
 - A connection lost while an answer is written (a phone locking, a
   change of network) does not lose the answer: the chat shows what the
   server saved, finished or with Continue.
+- Chats name themselves: a new chat starts with its question's first
+  words and is named by the model it answers with a little after the
+  first answer. When the conversation moves to another subject, the chat
+  is renamed the same way, and the history and the chat's heading change
+  by themselves. A chat you renamed keeps your name.
 - What the Copilot did on the way to an answer (its thoughts, the
   searches and reads) is one quiet line above it, such as "Searched
   PubMed, read 4 papers · 12 s", which opens into the full list of
@@ -1816,10 +1827,7 @@ may use it: set up, switched on in Administration, and not for guests.
   Copilot makes and changes pictures with (Off by default; the models
   LiteLLM lists as image generation are offered). The daily limits below
   apply to its tools like any other.
-- Administration, Copilot also holds the title model (a chat model that
-  names new chats while their first answer is written; none by default,
-  and chats are then named by their first words) and this server's
-  limits: how many questions a day each person may ask, and how many
+- Administration, Copilot also holds this server's limits: how many questions a day each person may ask, and how many
   times a day each may use each of the Copilot's tools. None are set
   unless an admin sets them.
 - Guests have no Copilot.
@@ -2087,9 +2095,10 @@ Notebooks, sections and pages, as OneNote has them, in the Notes app.
 - A table with many columns scrolls sideways in its own box, on a phone
   too, instead of squeezing its columns.
 - While the cursor is in a table, a bar of buttons adds rows above or
-  below and columns left or right, and deletes a row, a column or the
-  table; each press is one step of Undo, and the file keeps a standard
-  Markdown table.
+  below and columns left or right, aligns a column left, centre or
+  right, and deletes a row, a column or the table; each press is one
+  step of Undo, and the file keeps a standard Markdown table, its
+  columns' alignment included.
 - Ink is drawn on the page: a pen draws at any time, with its pressure
   (its eraser end erases); a mouse or one finger draws once Draw is on,
   and two fingers scroll and zoom. A hand resting on the screen while
@@ -3436,7 +3445,9 @@ A new account sees its first steps instead of empty boxes. Customize
 orders and hides the sections, one choice for all three layouts, kept
 with the account. Things are made inside each app (Files' New menu,
 Calendar's, and so on), never from Home. Home draws from data that comes
-with the page, so it asks for nothing before it can be used.
+with the page, so it asks for nothing before it can be used. Its dates
+and times are in your time zone (Settings, Time zone) as Calendar's
+are, the device's only when none is set.
 
 ## The phone app
 

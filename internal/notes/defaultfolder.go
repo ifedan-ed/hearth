@@ -3,6 +3,7 @@ package notes
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"hearth/internal/fault"
 	"hearth/internal/files"
@@ -19,13 +20,17 @@ import (
 //
 // Hearth is the one definition: the notebooks list marks the folder and
 // its notebook with `default: true`, and the apps read that flag rather
-// than work it out themselves.
+// than work it out themselves. The files layer asks the same definition
+// (keeps), so Files, WebDAV, the sync apps and the API's files endpoints
+// refuse what Notes refuses.
 
 // DefaultName is the name of the default notebook and of its section.
 const DefaultName = "Notes"
 
 // ErrDefaultFolder refuses deleting or renaming the default folder or its
-// notebook. Moving pages out of it, or emptying it, stays allowed.
+// notebook through Notes. Moving pages out of it, or emptying it, stays
+// allowed. Through the files layer the same refusal is files.ErrKeptFolder
+// (403 kept_folder) with keptDefault's words.
 var ErrDefaultFolder = fault.Conflict("default_folder", "Notes is the default folder: it cannot be deleted or renamed")
 
 // markDefault finds the default folder in books, a person's notebooks in
@@ -126,4 +131,49 @@ func (s *Service) refuseDefault(ctx context.Context, u files.User, id int64) err
 		return ErrDefaultFolder
 	}
 	return nil
+}
+
+// The words of the files layer's refusals (files.ErrKeptFolder), by what the
+// folder is to the default.
+const (
+	keptDefault  = "This is Notes' default folder: it cannot be deleted, moved or renamed"
+	keptNotebook = "This notebook holds Notes' default folder: it cannot be deleted, moved or renamed"
+	keptRoot     = "Notebooks holds Notes' default folder: it cannot be deleted, moved or renamed"
+)
+
+// keeps is the files layer's Keeper (files.SetKeeper): the person's
+// default folder, its notebook and /Notebooks stay where they are, so
+// deleting, moving or renaming any of them through any door is refused
+// (a folder above the default takes it along). inner is a path in the
+// person's own files. Only a path that could be one of them is looked
+// up: /Notebooks, a notebook in it, or a section named DefaultName, so
+// every other change pays a string test.
+func (s *Service) keeps(ctx context.Context, u files.User, inner string) (string, error) {
+	parts := strings.Split(inner, "/")
+	if parts[0] != Root || len(parts) > 3 || len(parts) == 3 && parts[2] != DefaultName {
+		return "", nil
+	}
+	books, err := s.Notebooks(ctx, u)
+	if err != nil {
+		return "", err
+	}
+	for _, nb := range books {
+		if !nb.Default {
+			continue
+		}
+		for _, sc := range nb.Sections {
+			if !sc.Default {
+				continue
+			}
+			switch "/" + inner {
+			case nb.Path + "/" + sc.Name:
+				return keptDefault, nil
+			case nb.Path:
+				return keptNotebook, nil
+			case "/" + Root:
+				return keptRoot, nil
+			}
+		}
+	}
+	return "", nil
 }
