@@ -339,12 +339,11 @@ jobs:
         with:
           name: go-plan
           path: .work/go-plan
-      - name: Typst, restic, the fidelity harness's tools and the signing tests' verifier
+      - name: Typst, restic and the fidelity harness's tools
         run: |
           scripts/fetch-typst.sh
           scripts/fetch-restic.sh
           scripts/pdftools/build.sh
-          scripts/pyhanko/build.sh
       - name: Go tests (shard ${{ matrix.shard }})
         run: |
           cut -c1-200 .work/go-plan/plan-${{ matrix.shard }}.txt

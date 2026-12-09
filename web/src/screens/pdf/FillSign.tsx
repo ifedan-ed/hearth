@@ -22,15 +22,11 @@
 // signing its fields, which then work as on any form, while what is
 // drawn onto its pages (marks, Add) is switched off with the reason; one
 // that allows no filling says so in the bar, and the guide never starts.
-//
-// A signature field signed already (with a certificate, or by hand: a
-// picture in it, the field then read-only) is no step, and a press on it
-// says "This box is already signed" (the server refuses it the same way).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { currentBoot } from '../../lib/boot'
 import { Icon } from '../../ui/icons'
 import { RowMenu } from '../../ui/rowmenu'
-import { Button, Dialog, ErrorText, IconButton, Loading, toast } from '../../ui/ui'
+import { Button, Dialog, ErrorText, IconButton, Loading } from '../../ui/ui'
 import { useData } from '../../lib/data'
 import { Maker } from '../signing/Maker'
 import { base64Of, markURL, sapi } from '../signing/sapi'
@@ -102,12 +98,7 @@ export default function FillSign({ needs, surface, canEdit, restricted, dirty, s
         children: <img src={pictureOf(m.kind)} alt="" />,
       }
     })
-    // The signed signature fields: a press on one says it is taken.
-    const signedShapes: Shape[] = (needs.signatures ?? []).filter((s) => s.signed && s.page > 0).map((s) => ({
-      key: 'fsigned:' + s.field, page: s.page, box: s.box as Box, kind: 'signed', label: 'Signed',
-      onClick: () => toast('This box is already signed'),
-    }))
-    setShapes([...signedShapes, ...markShapes, ...all.filter((s) => s.kind === 'place').map((s): Shape => {
+    setShapes([...markShapes, ...all.filter((s) => s.kind === 'place').map((s): Shape => {
       const p = placed[s.key]
       const here = s === cur
       return {
@@ -119,7 +110,7 @@ export default function FillSign({ needs, surface, canEdit, restricted, dirty, s
         children: p ? (p.preview.image ? <img src={p.preview.image} alt="" /> : <span>{p.preview.text}</span>) : here ? <span className="pdf-place-label">{placeWords[s.kind === 'place' ? s.place : 'text']}</span> : null,
       }
     })])
-  }, [active, all, cur, placed, boxes, marks, picked, needs])
+  }, [active, all, cur, placed, boxes, marks, picked])
 
   // addMark puts a mark in the middle of what is in view, picked so it
   // can be dragged to its box at once.

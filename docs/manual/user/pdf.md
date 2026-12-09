@@ -410,9 +410,7 @@ workbook is printed, each within its print area.
    Signing > Sign a PDF.
 2. Click on the page where your signature goes. Until you do, a faint
    copy of it follows the pointer (on a touch screen, it stands on the
-   first page); 1. Where says Not placed. The document's own empty
-   signature fields show as dashed boxes: click inside one to sign in
-   that field (1. Where then says Page 1, field).
+   first page); 1. Where says Not placed.
 3. Under 2. Your signature, choose a saved signature, or click New
    signature to make one.
 4. Under 3. Certificate, choose My own certificate, My certificate from
@@ -427,16 +425,6 @@ workbook is printed, each within its print area.
 A signature with a certificate is a digital signature (PAdES): anyone can
 check later that the file has not changed since you signed it. The
 picture only is like signing a printed page.
-
-Signing in a signature field is filling in the form, so it works on a
-form whose security settings allow filling and signing but not other
-changes, and it leaves earlier signatures valid. A field that is
-already signed, with a certificate or with a picture of a signature,
-cannot be signed again ("This box is already signed"), and a field an
-earlier signature locked cannot be signed at all: Hearth says so and
-leaves the file as it was. A picture put in a signature field makes the
-field read-only, so other PDF readers do not let anyone sign over it
-either.
 
 ### Managing your signatures
 

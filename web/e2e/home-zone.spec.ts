@@ -2,10 +2,12 @@
 // Time zone), as Calendar's (web/src/home/parts.tsx; HomeData.zone):
 // with the device in New York and the person's zone Lagos, the Next
 // card, To do's Today and Yesterday, the date over the greeting and the
-// counted line follow Lagos; with no zone set, the device's. Desktop,
-// phone and iPhone (WebKit). Screenshot hz0.
+// counted line follow Lagos; with no zone set, the device's. Then the
+// Copilot's "what's my day" (internal/copilot/tools/day) answers with
+// the same things, cited. Desktop, phone and iPhone (WebKit).
+// Screenshots hz0-hz1.
 import { expect, test, type Page } from '@playwright/test'
-import { api, makeUser, password, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
+import { api, makeUser, openCopilot, password, sendChat, shot, signIn, signedIn, unique, watchPolicy } from './helpers'
 
 const zone = 'Africa/Lagos'
 test.use({ timezoneId: 'America/New_York' })
@@ -59,4 +61,21 @@ test("home: cards in the person's Hearth zone, not the device's", async ({ page,
   await expect(page.getByRole('region', { name: 'Next' }).locator('.hmc-lead-meta'))
     .toContainText(ny.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }))
   expect(policy, 'no policy violations').toEqual([])
+})
+
+test("copilot: what's my day, in the person's zone and clock", async ({ page, baseURL }, info) => {
+  test.skip(!process.env.E2E_COPILOT_STANDIN, 'the stand-in model only (E2E_COPILOT_STANDIN=1)')
+  test.skip(Number(new Date().toLocaleTimeString('en-GB', { hour: '2-digit', timeZone: zone }).slice(0, 2)) >= 23, 'late in Lagos')
+  const name = unique(info, 'hzc')
+  await person(baseURL!, name, zone)
+  await signIn(page, name, password)
+  await signedIn(page)
+  await openCopilot(page)
+  await page.getByRole('textbox', { name: 'Ask the Copilot' }).fill("What's my day?")
+  await sendChat(page)
+  const answer = page.locator('.cp-turn').last()
+  await expect(answer).toContainText('Quarterly budget review', { timeout: 30_000 })
+  await expect(answer).toContainText('Send the venue deposit')
+  await expect(answer).toContainText('Renew the domain')
+  await shot(page, info, 'hz1-copilot-my-day')
 })

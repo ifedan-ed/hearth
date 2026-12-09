@@ -130,9 +130,6 @@
 .sign-box.movable { cursor: move; touch-action: none; overflow: visible; }
 .sign-resize { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border-radius: 50%; background: currentColor; border: 2px solid var(--surface); cursor: nwse-resize; touch-action: none; }
 .sign-resize::before { content: ""; position: absolute; inset: -15px; }
-/* Sign a PDF: the document's own empty signature fields. A press goes
-   through to the page, which puts the signature in the field. */
-.sign-box.spot { pointer-events: none; }
 .sign-picked { padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
 
 /* On touch screens a field's × would grow to a 44 px target and cover a

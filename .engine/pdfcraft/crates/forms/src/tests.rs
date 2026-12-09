@@ -3270,9 +3270,6 @@ fn a_signature_field_takes_a_picture_of_a_signature() {
     assert!(f.value.is_empty() && !doc.get(f.obj).as_dict().unwrap().contains(b"V"));
     assert!(signature_picture(&doc, &f));
     assert!(signature_picture(&reopen(&doc), &field_of(&reopen(&doc), &name)), "kept by a save");
-    // Taken: read-only for every reader, and a second picture is refused.
-    assert!(f.read_only() && field_of(&reopen(&doc), &name).read_only(), "read-only");
-    assert!(set_signature_picture(&mut doc, &name, None, img, (4, 1)).is_err(), "signed by hand already");
     // Only a signature field, and only an unsigned one.
     assert!(set_signature_picture(&mut doc, &text, None, img, (4, 1)).is_err(), "a text field");
     assert!(!signature_picture(&doc, &field_of(&doc, &text)));

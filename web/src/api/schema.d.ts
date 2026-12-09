@@ -17948,7 +17948,6 @@ export interface components {
         };
         DetectedSignature: {
             box: number[];
-            digital?: boolean;
             field: string;
             /** Format: int64 */
             page: number;
@@ -23494,7 +23493,6 @@ export interface components {
             /** @enum {string} */
             certificate: "none" | "hearth" | "own";
             copy?: boolean;
-            field?: string;
             /** Format: int64 */
             fileId: number;
             /** Format: int64 */

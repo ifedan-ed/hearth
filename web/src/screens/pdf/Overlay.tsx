@@ -14,7 +14,7 @@ export type Shape = {
   key: string
   page: number
   box: Box
-  kind: 'mark' | 'picture' | 'hover' | 'cropping' | 'draft' | 'match' | 'field' | 'place' | 'placed' | 'newtext' | 'proposal' | 'skipped' | 'signed'
+  kind: 'mark' | 'picture' | 'hover' | 'cropping' | 'draft' | 'match' | 'field' | 'place' | 'placed' | 'newtext' | 'proposal' | 'skipped'
   label?: string
   // onClick gets whether Shift was held (Prepare form adds to its
   // selection so).

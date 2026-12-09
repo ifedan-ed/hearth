@@ -329,15 +329,8 @@ func TestPDFSecurityFlags(t *testing.T) {
 			if n := needs.body["counts"].(map[string]any); pnum(n["sign"]) != 0 || pnum(n["fill"]) != 0 {
 				t.Errorf("signed in its field, yet still asked for: %s", needs.raw)
 			}
-			// Signed by hand is signed: a second picture is refused, the
-			// file as it was.
-			before := download(t, c, path)
-			if r := edit(id, map[string]any{"op": "sign_field", "field": "Signature", "png": sig}); r.status != 409 || r.body["message"] != "This box is already signed" {
-				t.Errorf("signing the signed box again: %d %s", r.status, r.raw)
-			}
-			if !bytes.Equal(download(t, c, path), before) {
-				t.Error("a refused second signature changed the file")
-			}
+			// Signing again is one more update; the picture is replaced.
+			must(t, edit(id, map[string]any{"op": "sign_field", "field": "Signature", "png": sig}), 200)
 			// A field that is no signature field takes no signature.
 			if r := edit(id, map[string]any{"op": "sign_field", "field": "Name", "png": sig}); r.status != 422 {
 				t.Errorf("a signature in a text field: %d %s", r.status, r.raw)

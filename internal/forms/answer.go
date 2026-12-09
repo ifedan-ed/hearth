@@ -193,13 +193,17 @@ func gate(ctx context.Context, q *store.Queries, f store.Form, as tables.Actor, 
 }
 
 // answering is the engine's Open for one answer: the form locked, its
-// version still the one the answers were checked against, the gate
-// passed, and the table's columns, taken for a write of rows, still the
-// ones the answer's row was built from (built: their shape, columnsShape);
-// the answer is made by e.as with edit rights, and the hook records it.
-// A form or columns changed meanwhile is errFormMoved, which serveSend
-// answers by taking the answer again against them as they are now.
-func (s *Service) answering(e entry, edit int64, built string, hook *answerHook) tables.Open {
+// version still the one the answers were checked against, and the gate
+// passed; the answer is made by e.as with edit rights, the hook records
+// it, and its row's values are made by values from the table's columns
+// as they are under the engine's lock (tables.Access.Values). A column
+// deleted, made again or given other choices in Tables while the answer
+// waited is so taken as it is now: the answer is neither refused nor
+// written under a key no column has (before, such an answer was refused
+// as "The form changed" once three tries had each met a newer change).
+// A form saved meanwhile is errFormMoved, which serveSend answers by
+// checking the answer again against the form as it is now.
+func (s *Service) answering(e entry, edit int64, values func([]cols.Column) map[string]any, hook *answerHook) tables.Open {
 	return func(ctx context.Context, q *store.Queries) (store.TblTable, tables.Access, error) {
 		f, err := q.LockForm(ctx, e.f.ID)
 		if db.NotFound(err) {
@@ -218,21 +222,7 @@ func (s *Service) answering(e entry, edit int64, built string, hook *answerHook)
 		if err != nil {
 			return t, tables.Access{}, err
 		}
-		// Columns deleted or changed in Tables since the row was built: a
-		// value could land under a column gone (or a new one of the same
-		// key), or be refused for a choice taken away. Held from here to
-		// the commit, the lock keeps them as they are now.
-		if err := tables.LockForRows(ctx, q, t.ID); err != nil {
-			return t, tables.Access{}, err
-		}
-		have, err := tables.Columns(ctx, q, t.ID)
-		if err != nil {
-			return t, tables.Access{}, err
-		}
-		if columnsShape(have) != built {
-			return t, tables.Access{}, errFormMoved
-		}
-		return t, tables.Access{Actor: e.as, Level: acl.Edit, Hooks: hook, Unrequired: true}, nil
+		return t, tables.Access{Actor: e.as, Level: acl.Edit, Hooks: hook, Unrequired: true, Values: values}, nil
 	}
 }
 
@@ -621,21 +611,6 @@ func fit(data map[string]any, have []cols.Column) map[string]any {
 	return data
 }
 
-// columnsShape is what of a table's columns an answer's row is built
-// from (row, fit): each column's id, key, kind and settings, in order.
-// Titles and places are left out: a column renamed or moved takes the
-// answer as before.
-func columnsShape(have []cols.Column) string {
-	var b strings.Builder
-	for _, c := range have {
-		set, _ := json.Marshal(c.Settings)
-		b.WriteString(strconv.FormatInt(c.ID, 10) + "\x00" + c.Key + "\x00" + c.Kind + "\x00")
-		b.Write(set)
-		b.WriteByte('\n')
-	}
-	return b.String()
-}
-
 func toAny(s []string) []any {
 	out := make([]any, len(s))
 	for i, x := range s {
@@ -691,7 +666,11 @@ func (s *Service) take(ctx context.Context, e entry, ans Answers, ups map[string
 		who = e.as.Name
 	}
 	out := Taken{Row: edit, Changed: edit != 0}
-	data := fit(e.body.row(ans, shown, keys, urls, who), have)
+	// The row's values, from the columns as the engine finds them under
+	// its lock (answering).
+	values := func(have []cols.Column) map[string]any {
+		return fit(e.body.row(ans, shown, keysOf(have), urls, who), have)
+	}
 	hook := &answerHook{s: s, e: e}
 	if e.f.Quiz {
 		if edit == 0 {
@@ -703,12 +682,13 @@ func (s *Service) take(ctx context.Context, e entry, ans Answers, ups map[string
 			out.Receipt = *a.Receipt
 		}
 	}
-	built := columnsShape(have)
+	// The engine takes the values from values (tables.Access.Values),
+	// not from the empty map handed over here.
 	if edit != 0 {
-		_, err = s.d.Tables.ChangeRow(ctx, s.answering(e, edit, built, hook), edit, 0, data)
+		_, err = s.d.Tables.ChangeRow(ctx, s.answering(e, edit, values, hook), edit, 0, map[string]any{})
 	} else {
 		var r tables.Row
-		r, err = s.d.Tables.AddRow(ctx, s.answering(e, 0, built, hook), data)
+		r, err = s.d.Tables.AddRow(ctx, s.answering(e, 0, values, hook), map[string]any{})
 		out.Row = r.ID
 	}
 	if err != nil {

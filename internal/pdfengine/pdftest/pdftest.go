@@ -12,7 +12,6 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
-	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"image"
@@ -224,94 +223,6 @@ func PyHankoArgs(t *testing.T, roots [][]byte, pdf []byte, ltv bool, extra ...st
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
 	return out.String(), err == nil && strings.Contains(out.String(), "judged VALID")
-}
-
-// PyHankoSig is pyHanko's verdict on one signature, read through its
-// own API rather than its command line, so an encrypted file is opened
-// as any reader opens it (the empty user password) and each signature's
-// verdict comes apart: Intact (the digest of the signed bytes matches),
-// Valid (the signature value checks), Trusted (the chain reaches a given
-// root), Coverage (ENTIRE_FILE, ENTIRE_REVISION, ...), Modification
-// (NONE, LTA_UPDATES, FORM_FILLING, ANNOTATIONS, OTHER: what changed
-// after it was made) and DocMDPOK (those changes are ones its locks and
-// certification allow).
-type PyHankoSig struct {
-	Field        string `json:"field"`
-	Intact       bool   `json:"intact"`
-	Valid        bool   `json:"valid"`
-	Trusted      bool   `json:"trusted"`
-	Coverage     string `json:"coverage"`
-	Modification string `json:"modification"`
-	DocMDPOK     bool   `json:"docmdp_ok"`
-}
-
-// PyHankoSignatures validates every signature in pdf with pyHanko,
-// offline, trusting only roots (PEM). Skips the test without Docker or
-// the image.
-func PyHankoSignatures(t *testing.T, roots [][]byte, pdf []byte) []PyHankoSig {
-	t.Helper()
-	files := map[string][]byte{"doc.pdf": pdf}
-	for i, r := range roots {
-		files[fmt.Sprintf("ca%d.pem", i)] = r
-	}
-	const script = `
-import glob, json
-from pyhanko.keys import load_cert_from_pemder
-from pyhanko.pdf_utils.reader import PdfFileReader
-from pyhanko.sign.validation import validate_pdf_signature
-from pyhanko_certvalidator import ValidationContext
-roots = [load_cert_from_pemder(p) for p in sorted(glob.glob('/w/ca*.pem'))]
-r = PdfFileReader(open('/w/doc.pdf', 'rb'))
-if r.encrypted:
-    r.decrypt('')
-out = []
-for s in r.embedded_regular_signatures:
-    st = validate_pdf_signature(s, ValidationContext(trust_roots=roots))
-    out.append({'field': s.field_name, 'intact': bool(st.intact), 'valid': bool(st.valid), 'trusted': bool(st.trusted),
-                'coverage': st.coverage.name if st.coverage else '',
-                'modification': st.modification_level.name if st.modification_level else '',
-                'docmdp_ok': bool(st.docmdp_ok)})
-print(json.dumps(out))
-`
-	out, _ := PyHankoScript(t, files, script)
-	var sigs []PyHankoSig
-	if err := json.Unmarshal(lastLine(out), &sigs); err != nil {
-		t.Fatalf("pyHanko's answer: %v\n%s", err, out)
-	}
-	return sigs
-}
-
-// PyHankoScript runs a Python script in the pyHanko image (pyHanko's
-// own API, for what its command line cannot do) with files (by name) in
-// /w, writable, and returns what it printed and the folder mounted at
-// /w, to read what it wrote there. Fails the test when the script
-// fails; skips it without Docker or the image.
-func PyHankoScript(t *testing.T, files map[string][]byte, script string) (string, string) {
-	t.Helper()
-	if exec.Command("docker", "image", "inspect", PyHankoImage).Run() != nil {
-		t.Skipf("the %s image is missing (scripts/pyhanko/build.sh)", PyHankoImage)
-	}
-	dir := t.TempDir()
-	_ = os.Chmod(dir, 0o777)
-	for name, data := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cmd := exec.Command("docker", "run", "--rm", "--network", "none", "-v", dir+":/w", "--entrypoint", "python3", PyHankoImage, "-c", script)
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("pyHanko's script: %v\n%s", err, out.String())
-	}
-	return out.String(), dir
-}
-
-// lastLine is the last non-empty line of s (a script's answer after any
-// warnings it printed).
-func lastLine(s string) []byte {
-	lines := strings.Split(strings.TrimSpace(s), "\n")
-	return []byte(lines[len(lines)-1])
 }
 
 // Text reads every page's text with PDFium (the previews' engine,

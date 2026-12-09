@@ -1966,11 +1966,8 @@ fn a_fill_only_document_is_filled_and_signed_in_its_signature_field() {
     // What they allow.
     s.apply(id, Edit::SetFieldValue { name: text.clone(), value: FieldValue::Text("Ada".into()) }).unwrap();
     assert!(!s.get(id).unwrap().signature_picture(&sig));
-    s.apply(id, Edit::SetFieldImage { name: sig.clone(), image: Arc::new(png.clone()) }).unwrap();
+    s.apply(id, Edit::SetFieldImage { name: sig.clone(), image: Arc::new(png) }).unwrap();
     assert!(s.get(id).unwrap().signature_picture(&sig));
-    // Taken: read-only, and a second picture is refused.
-    assert!(s.get(id).unwrap().form.iter().find(|f| f.name == sig).unwrap().read_only());
-    assert!(s.apply(id, Edit::SetFieldImage { name: sig.clone(), image: Arc::new(png) }).is_err());
     // Saved as an update of the same file, protected as before.
     let saved = s.save_bytes(id).unwrap();
     assert_eq!(&saved[..bytes.len()], &bytes[..], "incremental");
@@ -1981,7 +1978,6 @@ fn a_fill_only_document_is_filled_and_signed_in_its_signature_field() {
     assert!(!summary.owner && summary.permissions.bits == before, "the same permissions, still not the owner's");
     assert_eq!(d2.form.iter().find(|f| f.name == text).unwrap().value, vec!["Ada".to_string()]);
     assert!(d2.signature_picture(&sig), "the picture is read back with the empty password");
-    assert!(d2.form.iter().find(|f| f.name == sig).unwrap().read_only(), "read-only for every reader");
     assert!(d2.form.iter().find(|f| f.name == sig).unwrap().value.is_empty(), "no digital signature");
 }
 

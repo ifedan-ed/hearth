@@ -322,7 +322,7 @@ func readSignatures(rep *pdfengine.Report, i int, fields []pdfdetect.DetectedFie
 	seen := map[string]bool{}
 	out := []pdfdetect.DetectedSignature{}
 	for _, s := range sl.Signatures {
-		sg := pdfdetect.DetectedSignature{Field: s.Field, Signed: s.Signed, Digital: s.Signed}
+		sg := pdfdetect.DetectedSignature{Field: s.Field, Signed: s.Signed}
 		if s.Signer != nil {
 			sg.Signer = *s.Signer
 		}

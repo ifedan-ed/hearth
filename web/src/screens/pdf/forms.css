@@ -27,9 +27,6 @@
 .pdf-shape > .pdf-field-name { color: var(--accent-soft-text); font-size: var(--font-size-100); line-height: 14px; /* raw: one line inside a 16 px box */ text-overflow: ellipsis; }
 /* Proposals of Find fields: kept, and left out (a click toggles). */
 .pdf-shape.proposal { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: auto; cursor: pointer; }
-/* Fill & Sign: a signature field signed already shows its own signature;
-   the shape over it only takes the press that says it is taken. */
-.pdf-shape.signed { border-color: transparent; background: transparent; }
 .pdf-shape.skipped { border: 1px dashed var(--border-strong); background: transparent; pointer-events: auto; cursor: pointer; opacity: .6; }
 
 /* The selected field's properties, beside it. */

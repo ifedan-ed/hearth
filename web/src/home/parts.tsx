@@ -55,8 +55,8 @@ export function greeting(now = new Date()) {
 // ----------------------------------------------------------------- dates --
 
 // zone is the time zone Home's dates and times are shown in: the
-// person's Hearth time zone (Settings, Time zone), as Calendar uses,
-// else the device's (undefined). Each layout sets it
+// person's Hearth time zone (Settings, Time zone), as Calendar and the
+// day summary use, else the device's (undefined). Each layout sets it
 // from its data before drawing (setHomeZone).
 let zone: string | undefined
 
