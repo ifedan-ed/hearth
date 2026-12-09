@@ -40,7 +40,7 @@ set -euo pipefail
 port=${E2E_PORT:-18930}
 name=${E2E_OFFICE_NAME:-hearth-e2e-office-$port}
 net=$name
-image=${HEARTH_OFFICE_IMAGE:-ghcr.io/ifedan-ed/hearth-office@sha256:e424ef850f841ae1c04b59d84ea449afd61ce02bdaa9cf9ecc1d7a0cfc26a82b}
+image=${HEARTH_OFFICE_IMAGE:-ghcr.io/ifedan-ed/hearth-office@sha256:75b85e4c6a50eb33c15bbe40a7f0629b9175935e43e842362ad045be6282cda1}
 dir=${E2E_OFFICE_DIR:?set E2E_OFFICE_DIR to a work folder}
 # start IMAGE: runs the engine with the settings in args and waits until
 # it answers on eport.

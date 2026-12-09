@@ -1,0 +1,50 @@
+// A message's actions: the row of buttons over a message that is pointed
+// at, in focus or (on a touch screen) tapped or held. Its own chunk,
+// fetched when the first message shows them: nothing of it is needed to
+// draw a chat.
+import { IconButton, toast } from '../../ui/ui'
+import type { Msg } from './store'
+import { warm } from './Talk'
+
+// What React and Reply in thread open, warmed when their buttons are
+// pointed at or focused (the same chunks the chat itself opens).
+const loadPicker = () => import('./reacting')
+const loadThread = () => import('./thread')
+
+// copyText puts a message's words on the clipboard, as written (a phone's
+// hold shows the actions rather than selecting text, so this is its Copy).
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast('Copied')
+  } catch {
+    toast('Not copied')
+  }
+}
+
+// The row's own props (MessageRow), and onQuote already made for this
+// message. setActive(0) closes the row (a touch screen's) before an
+// action runs. onQuote, onThread, onDraft: offered where the chat gives
+// them; pinned: undefined where nothing is pinned (no Pin).
+export default function Actions({ m, me, room, pinned, setActive, onMore, onQuote, onThread, onDraft }: {
+  m: Msg; me: number; room: number; pinned?: boolean; setActive: (seq: number) => void; onMore: (seq: number, at: DOMRect) => void
+  onQuote?: () => void; onThread?: (root: number) => void; onDraft?: (seq: number) => void
+}) {
+  const human = m.bot !== 'copilot'
+  const done = () => setActive(0)
+  return (
+    <span className="talk-msg-actions" role="toolbar" aria-label="Message actions">
+      <IconButton icon="react" label="React" className="icon-btn talk-react-btn" onPointerEnter={warm(loadPicker)} onFocus={warm(loadPicker)}
+        onClick={(e) => (done(), onMore(m.seq, e.currentTarget.getBoundingClientRect()))} />
+      {onQuote && human && <IconButton icon="reply" label="Reply" className="icon-btn talk-react-btn" onClick={() => (done(), onQuote())} />}
+      {onThread && human && <IconButton icon="comment" label="Reply in thread" className="icon-btn talk-react-btn"
+        onPointerEnter={warm(loadThread)} onFocus={warm(loadThread)} onClick={() => (done(), onThread(m.seq))} />}
+      {onDraft && m.ok && m.text && human && <IconButton icon="sparkles" label="Draft reply" className="icon-btn talk-react-btn" onClick={() => (done(), onDraft(m.seq))} />}
+      {m.ok && m.text && <IconButton icon="copy" label="Copy" className="icon-btn talk-react-btn" onClick={() => (done(), void copyText(m.text))} />}
+      {pinned !== undefined && m.seq > 0 && m.kind === 1 && <IconButton icon={pinned ? 'unpin' : 'pinned'} label={pinned ? 'Unpin' : 'Pin'} className="icon-btn talk-react-btn"
+        onClick={() => (done(), void import('./pins').then((p) => p.setPin(room, m.seq, !pinned)))} />}
+      {/* One's own message, the Copilot's answer one's device sent included. */}
+      {m.sender === me && <IconButton icon="trash" label="Delete" className="icon-btn talk-react-btn" onClick={() => (done(), void import('./deleting').then((d) => d.deleteMessage(room, m)))} />}
+    </span>
+  )
+}

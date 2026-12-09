@@ -148,9 +148,6 @@
 .talk-msg.pending .talk-bubble { opacity: .7; }
 .talk-bubble a { color: var(--accent); }
 .talk-msg.mine .talk-bubble a { color: inherit; text-decoration: underline; }
-.talk-bubble code { font-size: .9em; padding: 1px 4px; border-radius: var(--radius-sm); background: var(--surface-3); }
-.talk-bubble pre { margin: 4px 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-3); overflow-x: auto; white-space: pre; }
-.talk-bubble pre code { padding: 0; background: none; }
 .talk-msg-meta { float: right; margin: 6px 0 -4px 12px; font-size: var(--font-size-100); line-height: var(--line-height-200); color: var(--muted); display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
 .talk-tick { display: inline-flex; }
 .talk-tick.read { color: var(--accent); }
@@ -244,6 +241,10 @@
   .talk-messages-inner { padding: 6px 12px 10px; }
   .talk-room-head { padding: 6px 8px; gap: 8px; min-height: 56px; }
   .talk-compose-box textarea { font-size: var(--font-size-400); }
+  /* A phone's field is narrow: Formatting (the box's one button that is
+     pressed or not) shows once something is written, in the place of
+     GIFs (which the + menu's picker has too). */
+  .talk-compose-box:has(:placeholder-shown) [aria-pressed], .talk-compose-box:not(:has(:placeholder-shown)) [aria-label^=GIF] { display: none; }
   /* The home bar's room, but not over the keyboard: what is not seen of
      the window (100dvh less --vv-h) is the keyboard, wherever Safari has
      panned (--kb alone shrinks to 0 as it pans); --kb too, for a keyboard

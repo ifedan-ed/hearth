@@ -105,7 +105,7 @@ export default defineConfig({
     // one press that gives a device the person's files) on an iPhone
     // (WebKit, as iOS Safari): viewing must be flawless on phones
     // (AGENTS.md, Phones).
-    { name: 'iphone', testMatch: /(pdf-ticks|-scroll|phone-profile(-handoff)?|-mail|forms(-extras)?|files-return|files-path|search|docs-site|photos(-bench)?|pdf-detect|talk-delete|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails|-add|-placeholders)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|personal-backups|mail-mailboxes|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab)?|app-inset|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs|-self)?|home|sharing|guests|organisations|sso(-saml)?|kerberos|mail-org|mail-admin|e2ee-links|mail-compose(-shots)?|mail-mailto|mail-reply-quote|pdf-edit|pdf-ios-edit|keyboard-pan|pdf-forms|tables(-live)?|spaces-wiki|spaces-comments|talk(-threads|-plus|-look|-steady|-standard|-bots|-meetings|-pins|-mute|-admin-rooms|-hide)?|link-upload|folder-upload|admin-system|admin-quotas|references(-folders)?|notes-ink|tasks|textfile|deploy-pages|notes-paste|files-views)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
+    { name: 'iphone', testMatch: /(pdf-ticks|-scroll|phone-profile(-handoff)?|-mail|forms(-extras)?|files-return|files-path|search|docs-site|photos(-bench)?|pdf-detect|talk-delete|pdf-form-layer|pdf-panels|copilot(-chat|-speed|-pictures|-stream|-presentation|-report|-infographic|-drop|-pages|-memory|-queue|-workbook|-maildrafts)?|typst(-live)?|signing(-legal|-phone|-scripts|-mails|-add|-placeholders)?|pdf-scripts|selection|design-system|phone-audit|office-phone|office-app|office-repair|office-versions|archives|details-pane|backups|personal-backups|mail-mailboxes|reader(-aloud|-more|-library|-chrome|-lookup|-zoom|-jump|-search|-ab)?|app-inset|appointments|app-releases|pdf-book|pdf-tools|pdf-ocr|sync-devices|signin(-designs|-self)?|home|sharing|guests|organisations|sso(-saml)?|kerberos|mail-org|mail-admin|e2ee-links|mail-compose(-shots)?|mail-mailto|mail-reply-quote|pdf-edit|pdf-ios-edit|keyboard-pan|pdf-forms|tables(-live)?|spaces-wiki|spaces-comments|talk(-markdown|-threads|-plus|-look|-steady|-standard|-bots|-meetings|-pins|-mute|-admin-rooms|-hide)?|link-upload|folder-upload|admin-system|admin-quotas|references(-folders)?|notes-ink|tasks|textfile|deploy-pages|notes-paste|files-views)\.spec\.ts/, use: { ...devices['iPhone 15'] } },
     // Editing PDF text in place, also in WebKit (Safari's engine) at both
     // widths: text input, selection and input methods differ there. The
     // sign-in designs on a desktop Safari too: every design, every state.
@@ -115,20 +115,17 @@ export default defineConfig({
     // a Talk message on a desktop Safari as well (talk-delete.spec).
     // A plain text file edited and saved in Safari's engine on a computer
     // too (textfile.spec; the iPhone lane above has it at phone width).
-    // The editor's right-click Paste on the first try (office-paste.spec),
-    // in Safari's engine and Firefox too: each has its own rule for a
-    // clipboard read.
     { name: 'ipad-webkit', testMatch: /(reader-speed|drop|notes-ink)\.spec\.ts/, use: { ...devices['iPad Pro 11'] } },
     // (E2E_WEBKIT's desktop-webkit below takes its place, as a project of
     // the same name: both ran each of these specs twice.)
     ...(process.env.E2E_WEBKIT ? [] : [
-      { name: 'desktop-webkit', testMatch: /(files-return|pdf-textedit(-draw)?|pdf-book|signin-designs|signin-self|kerberos|office-addins-close|office-address-change|signing-mails|textfile|talk-delete|office-paste)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+      { name: 'desktop-webkit', testMatch: /(files-return|pdf-textedit(-draw)?|pdf-book|signin-designs|signin-self|kerberos|office-addins-close|office-address-change|signing-mails|textfile|talk-delete)\.spec\.ts/, use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
     ]),
     // The PDF Edit mode's clicks in Firefox too (Maintainer edits there):
     // pointer and focus events come in another order than in Chromium.
     // And the search's states (search-states.spec.ts): the page that
     // went blank on 2026-12-06 was Firefox's.
-    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close|office-address-change|office-paste|search-states)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    { name: 'desktop-firefox', testMatch: /(pdf-edit|pdf-textedit|pdf-forms|office-addins-close|office-address-change|search-states)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
     // Kerberos sign-in in the real browsers (kerberos-real.spec.ts): a
     // real MIT KDC in Docker and Chromium's and Firefox's own Negotiate.
     // Defined only when asked for by name (--project kerberos-real), as on

@@ -13,7 +13,7 @@ import { call } from './crypt'
 import { closeThread, lineOf, send, useRoomMessages, useThread, type Msg, type Room } from './store'
 import { openThread } from './threadload'
 import { Composer, MessageRow, RoomAvatar, roomName, rowKey, shortTime, useNames } from './Talk'
-import { plainText } from './text'
+import plainText from './md/plain'
 import './thread.css'
 
 const EmojiHost = lazy(() => import('./reacting'))

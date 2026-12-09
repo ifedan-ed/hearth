@@ -173,7 +173,8 @@ func Words(kind int16, payload []byte) *string {
 		return nil
 	}
 	b := ReadBody(payload)
-	parts := []string{b.Title, b.Text}
+	// The text without its Markdown marks, as it is read (PlainText).
+	parts := []string{b.Title, PlainText(b.Text)}
 	if b.File != nil {
 		parts = append(parts, b.File.Name)
 	}

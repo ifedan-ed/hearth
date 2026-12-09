@@ -190,13 +190,8 @@ export function OfficeFrame({ session, addins, standby, onClose, onShare, onVers
           {slow && <p className="muted">The editor is taking long to answer. <Button onClick={() => location.reload()}>Try again</Button></p>}
         </div>
       )}
-      {/* The engine's origin is named in the allow list: this frame has no
-          src (the form posts into it), and a feature listed bare is then
-          given to Hearth's own origin only, so Chromium refused the
-          editor's clipboard read ("blocked because of a permissions
-          policy") and the menu's Paste fell back to the keyboard dialog. */}
       {!kept && <iframe ref={own} name={name} title={session.name} className="office-frame"
-        allow={['clipboard-read', 'clipboard-write', 'microphone', 'fullscreen'].map((f) => `${f} ${session.engineOrigin}`).join('; ')} allowFullScreen />}
+        allow="clipboard-read; clipboard-write; microphone; fullscreen" allowFullScreen />}
     </div>
   )
 }
