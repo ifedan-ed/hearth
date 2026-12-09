@@ -1,0 +1,446 @@
+{
+  "about": "The table bar's actions (tableops.ts), each from a page's Markdown to the Markdown saved. size: the table's rows and columns; caret: the row and column of the cell the caret is in (row 0 is the headings); after: the table the action leaves, each cell named by the row and column it came from (\"r c\") or empty for a new one, null when the table is gone; saved: the page's file after the save. Read by web/src/screens/notes/tableops.test.ts (the commands) and internal/notes/doc/tableops_test.go (the save).",
+  "cases": [
+    {
+      "name": "a row above a row of cells",
+      "markdown": "Before\n\n| A | **B** |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        1,
+        0
+      ],
+      "action": "rowAbove",
+      "after": [
+        [
+          "0 0",
+          "0 1"
+        ],
+        [
+          "",
+          ""
+        ],
+        [
+          "1 0",
+          "1 1"
+        ],
+        [
+          "2 0",
+          "2 1"
+        ]
+      ],
+      "saved": "Before\n\n| A | **B** |\n| --- | --- |\n|  |  |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n"
+    },
+    {
+      "name": "a row above the headings: the new row is the headings, the old headings a row of cells",
+      "markdown": "Before\n\n| A | **B** |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        0,
+        1
+      ],
+      "action": "rowAbove",
+      "after": [
+        [
+          "",
+          ""
+        ],
+        [
+          "0 0",
+          "0 1"
+        ],
+        [
+          "1 0",
+          "1 1"
+        ],
+        [
+          "2 0",
+          "2 1"
+        ]
+      ],
+      "saved": "Before\n\n|  |  |\n| --- | --- |\n| A | **B** |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n"
+    },
+    {
+      "name": "a row below the headings is a row of cells",
+      "markdown": "Before\n\n| A | **B** |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        0,
+        0
+      ],
+      "action": "rowBelow",
+      "after": [
+        [
+          "0 0",
+          "0 1"
+        ],
+        [
+          "",
+          ""
+        ],
+        [
+          "1 0",
+          "1 1"
+        ],
+        [
+          "2 0",
+          "2 1"
+        ]
+      ],
+      "saved": "Before\n\n| A | **B** |\n| --- | --- |\n|  |  |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n"
+    },
+    {
+      "name": "a row below the last",
+      "markdown": "Before\n\n| A | **B** |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        2,
+        1
+      ],
+      "action": "rowBelow",
+      "after": [
+        [
+          "0 0",
+          "0 1"
+        ],
+        [
+          "1 0",
+          "1 1"
+        ],
+        [
+          "2 0",
+          "2 1"
+        ],
+        [
+          "",
+          ""
+        ]
+      ],
+      "saved": "Before\n\n| A | **B** |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n|  |  |\n\nAfter\n"
+    },
+    {
+      "name": "a column left of the first",
+      "markdown": "Before\n\n| A | **B** |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        1,
+        0
+      ],
+      "action": "columnLeft",
+      "after": [
+        [
+          "",
+          "0 0",
+          "0 1"
+        ],
+        [
+          "",
+          "1 0",
+          "1 1"
+        ],
+        [
+          "",
+          "2 0",
+          "2 1"
+        ]
+      ],
+      "saved": "Before\n\n|  | A | **B** |\n| --- | --- | --- |\n|  | 1 | 2 |\n|  | 3 | 4 |\n\nAfter\n"
+    },
+    {
+      "name": "a column right of the last, from the headings",
+      "markdown": "Before\n\n| A | **B** |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        0,
+        1
+      ],
+      "action": "columnRight",
+      "after": [
+        [
+          "0 0",
+          "0 1",
+          ""
+        ],
+        [
+          "1 0",
+          "1 1",
+          ""
+        ],
+        [
+          "2 0",
+          "2 1",
+          ""
+        ]
+      ],
+      "saved": "Before\n\n| A | **B** |  |\n| --- | --- | --- |\n| 1 | 2 |  |\n| 3 | 4 |  |\n\nAfter\n"
+    },
+    {
+      "name": "a column between two",
+      "markdown": "Before\n\n| A | **B** |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        2,
+        0
+      ],
+      "action": "columnRight",
+      "after": [
+        [
+          "0 0",
+          "",
+          "0 1"
+        ],
+        [
+          "1 0",
+          "",
+          "1 1"
+        ],
+        [
+          "2 0",
+          "",
+          "2 1"
+        ]
+      ],
+      "saved": "Before\n\n| A |  | **B** |\n| --- | --- | --- |\n| 1 |  | 2 |\n| 3 |  | 4 |\n\nAfter\n"
+    },
+    {
+      "name": "delete a row of cells",
+      "markdown": "Before\n\n| A | **B** |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        1,
+        1
+      ],
+      "action": "deleteRow",
+      "after": [
+        [
+          "0 0",
+          "0 1"
+        ],
+        [
+          "2 0",
+          "2 1"
+        ]
+      ],
+      "saved": "Before\n\n| A | **B** |\n| --- | --- |\n| 3 | 4 |\n\nAfter\n"
+    },
+    {
+      "name": "delete the headings: the next row becomes the headings",
+      "markdown": "Before\n\n| A | **B** |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        0,
+        0
+      ],
+      "action": "deleteRow",
+      "after": [
+        [
+          "1 0",
+          "1 1"
+        ],
+        [
+          "2 0",
+          "2 1"
+        ]
+      ],
+      "saved": "Before\n\n| 1 | 2 |\n| --- | --- |\n| 3 | 4 |\n\nAfter\n"
+    },
+    {
+      "name": "delete a column",
+      "markdown": "Before\n\n| A | **B** |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        2,
+        0
+      ],
+      "action": "deleteColumn",
+      "after": [
+        [
+          "0 1"
+        ],
+        [
+          "1 1"
+        ],
+        [
+          "2 1"
+        ]
+      ],
+      "saved": "Before\n\n| **B** |\n| --- |\n| 2 |\n| 4 |\n\nAfter\n"
+    },
+    {
+      "name": "delete the table",
+      "markdown": "Before\n\n| A | **B** |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n\nAfter\n",
+      "size": [
+        3,
+        2
+      ],
+      "caret": [
+        1,
+        0
+      ],
+      "action": "deleteTable",
+      "after": null,
+      "saved": "Before\n\nAfter\n"
+    },
+    {
+      "name": "delete the only column: the table goes",
+      "markdown": "Before\n\n| Only |\n| --- |\n| x |\n\nAfter\n",
+      "size": [
+        2,
+        1
+      ],
+      "caret": [
+        1,
+        0
+      ],
+      "action": "deleteColumn",
+      "after": null,
+      "saved": "Before\n\nAfter\n"
+    },
+    {
+      "name": "delete the only row: the table goes",
+      "markdown": "Before\n\n| A | B |\n| --- | --- |\n\nAfter\n",
+      "size": [
+        1,
+        2
+      ],
+      "caret": [
+        0,
+        1
+      ],
+      "action": "deleteRow",
+      "after": null,
+      "saved": "Before\n\nAfter\n"
+    },
+    {
+      "name": "delete the last row of cells: the headings stay",
+      "markdown": "Before\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nAfter\n",
+      "size": [
+        2,
+        2
+      ],
+      "caret": [
+        1,
+        0
+      ],
+      "action": "deleteRow",
+      "after": [
+        [
+          "0 0",
+          "0 1"
+        ]
+      ],
+      "saved": "Before\n\n| A | B |\n| --- | --- |\n\nAfter\n"
+    },
+    {
+      "name": "escaped bars and line breaks in cells are kept",
+      "markdown": "Before\n\n| Name | Notes |\n| --- | --- |\n| a \\| b | one<br>two |\n\nAfter\n",
+      "size": [
+        2,
+        2
+      ],
+      "caret": [
+        1,
+        1
+      ],
+      "action": "columnRight",
+      "after": [
+        [
+          "0 0",
+          "0 1",
+          ""
+        ],
+        [
+          "1 0",
+          "1 1",
+          ""
+        ]
+      ],
+      "saved": "Before\n\n| Name | Notes |  |\n| --- | --- | --- |\n| a \\| b | one<br>two |  |\n\nAfter\n"
+    },
+    {
+      "name": "alignment colons are not kept when the table is written anew (the format holds none)",
+      "markdown": "Before\n\n| A | B |\n|:---|---:|\n| 1 | 2 |\n\nAfter\n",
+      "size": [
+        2,
+        2
+      ],
+      "caret": [
+        1,
+        0
+      ],
+      "action": "rowBelow",
+      "after": [
+        [
+          "0 0",
+          "0 1"
+        ],
+        [
+          "1 0",
+          "1 1"
+        ],
+        [
+          "",
+          ""
+        ]
+      ],
+      "saved": "Before\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n|  |  |\n\nAfter\n"
+    },
+    {
+      "name": "a compact table is written in the writer's spacing",
+      "markdown": "Before\n\n|A|B|\n|-|-|\n|1|2|\n\nAfter\n",
+      "size": [
+        2,
+        2
+      ],
+      "caret": [
+        0,
+        0
+      ],
+      "action": "rowBelow",
+      "after": [
+        [
+          "0 0",
+          "0 1"
+        ],
+        [
+          "",
+          ""
+        ],
+        [
+          "1 0",
+          "1 1"
+        ]
+      ],
+      "saved": "Before\n\n| A | B |\n| --- | --- |\n|  |  |\n| 1 | 2 |\n\nAfter\n"
+    }
+  ]
+}

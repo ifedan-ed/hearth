@@ -42,6 +42,21 @@ list, Numbered list and To-do list; Quote, Code and Table; and:
 - Ink (draw with a pen): a drawing area on the page.
 - Sketch: a drawing in Excalidraw, kept on the page as a picture.
 
+### Tables
+
+Table adds a table of three rows and three columns, the first row its
+headings. Tab moves to the next cell. While the cursor is in a table, a
+second row of buttons shows under the toolbar:
+
+- Add row above and Add row below.
+- Delete row. Deleting the first row makes the next one the headings.
+- Add column left and Add column right.
+- Delete column.
+- Delete table.
+
+Undo takes back one button press at a time. The page's file keeps the
+table as a Markdown table, so other apps that read Markdown show it too.
+
 The usual keys work: Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+Z and Ctrl+Shift+Z (Cmd
 on a Mac).
 

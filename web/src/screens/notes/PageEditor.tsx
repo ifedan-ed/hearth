@@ -25,6 +25,8 @@ import { NoteSync } from './collab'
 import { EditorTarget } from '../../ui/dictate/editor'
 import { extensionsFor, type PageCtx } from './extensions'
 import { emptyInkFile, newInkWidth } from './ink'
+import { TableBar } from './TableBar'
+import { inTable } from './tableops'
 import { napi, resolvePath, type DocJSON, type Page, type PageRef, type Viewer } from './napi'
 import SketchEditor from './SketchLoader'
 import { currentBoot } from '../../lib/boot'
@@ -330,6 +332,7 @@ function Toolbar({ editor, onLink, onPicture, onImmich, onInk, onSketch, dictate
       bold: e.isActive('bold'), italic: e.isActive('italic'), underline: e.isActive('underline'), strike: e.isActive('strike'), highlight: e.isActive('highlight'),
       bullet: e.isActive('bulletList'), ordered: e.isActive('orderedList'), task: e.isActive('taskList'), quote: e.isActive('blockquote'), code: e.isActive('codeBlock'),
       level: ([1, 2, 3] as const).find((l) => e.isActive('heading', { level: l })) ?? 0,
+      table: inTable(e.state),
     }),
   })
   const c = () => editor.chain().focus()
@@ -361,31 +364,36 @@ function Toolbar({ editor, onLink, onPicture, onImmich, onInk, onSketch, dictate
       { icon: 'sketch', label: 'Sketch', run: onSketch },
     ],
   ]
+  // The bars stick together under the header; the table's shows only
+  // while the caret is in a table.
   return (
-    <div className="note-toolbar" role="toolbar" aria-label="Formatting">
-      <select aria-label="Style" value={s.level} onChange={(e) => {
-        const l = Number(e.target.value)
-        if (l === 0) c().setParagraph().run()
-        else c().setHeading({ level: l as 1 | 2 | 3 }).run()
-        // The list keeps the focus after a pick; typing goes on in the page.
-        requestAnimationFrame(() => editor.commands.focus())
-      }}>
-        <option value={0}>Normal</option>
-        <option value={1}>Heading 1</option>
-        <option value={2}>Heading 2</option>
-        <option value={3}>Heading 3</option>
-      </select>
-      {groups.map((g, i) => (
-        <span key={i} className="note-tool-group">
-          {g.map((b) => (
-            <button key={b.label} type="button" className={`icon-btn${b.active ? ' on' : ''}`} aria-label={b.label} aria-pressed={b.active ?? undefined}
-              title={b.key ? `${b.label} (${b.key})` : b.label} onMouseDown={(e) => e.preventDefault()} onClick={b.run}>
-              <Icon name={b.icon} size={20} />
-            </button>
-          ))}
-        </span>
-      ))}
-      <span className="note-tool-group">{dictate}</span>
+    <div className="note-bars">
+      <div className="note-toolbar" role="toolbar" aria-label="Formatting">
+        <select aria-label="Style" value={s.level} onChange={(e) => {
+          const l = Number(e.target.value)
+          if (l === 0) c().setParagraph().run()
+          else c().setHeading({ level: l as 1 | 2 | 3 }).run()
+          // The list keeps the focus after a pick; typing goes on in the page.
+          requestAnimationFrame(() => editor.commands.focus())
+        }}>
+          <option value={0}>Normal</option>
+          <option value={1}>Heading 1</option>
+          <option value={2}>Heading 2</option>
+          <option value={3}>Heading 3</option>
+        </select>
+        {groups.map((g, i) => (
+          <span key={i} className="note-tool-group">
+            {g.map((b) => (
+              <button key={b.label} type="button" className={`icon-btn${b.active ? ' on' : ''}`} aria-label={b.label} aria-pressed={b.active ?? undefined}
+                title={b.key ? `${b.label} (${b.key})` : b.label} onMouseDown={(e) => e.preventDefault()} onClick={b.run}>
+                <Icon name={b.icon} size={20} />
+              </button>
+            ))}
+          </span>
+        ))}
+        <span className="note-tool-group">{dictate}</span>
+      </div>
+      {s.table && <TableBar editor={editor} />}
     </div>
   )
 }

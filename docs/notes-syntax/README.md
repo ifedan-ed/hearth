@@ -157,6 +157,17 @@ writer and the save's comparison go through them, so such a table is
 never refused. Before 2026-12-08 it was: "This change could not be saved
 exactly".)
 
+The web editor's table bar (web/src/screens/notes/TableBar.tsx and
+tableops.ts) adds rows above and below, columns left and right, and
+deletes rows, columns and the table. It leaves the table as the file
+holds it: the first row headings, no other row of headings only (a row
+added above the headings becomes the headings; deleting the headings
+makes the next row the headings), and deleting the only row or column
+deletes the table. Its cases, from the Markdown in to the Markdown saved,
+are web/src/screens/notes/tableops.cases.json, run by both sides
+(tableops.test.ts for the actions, TestTableActions for the save). The
+bar offers no alignment, since the file keeps none.
+
 ## Pasting
 
 What a paste becomes is decided in one place for every editor, the web's

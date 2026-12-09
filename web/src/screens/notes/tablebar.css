@@ -1,0 +1,16 @@
+/* The table bar (TableBar.tsx): a second row under the formatting
+   toolbar, there only while the caret is in a table. .note-bars holds
+   both and sticks under the header as the toolbar does (notes.css,
+   .note-toolbar: the toolbar's own sticking then stays within the
+   wrapper, so it is not changed). */
+.note-bars { position: sticky; top: var(--bar); z-index: 2; }
+.note-tablebar { display: flex; align-items: center; gap: 2px 6px; padding: 0 8px; background: var(--surface); border-bottom: 1px solid var(--border); }
+/* Its first group has no rule before it. */
+.note-tablebar .note-tool-group:first-child { padding-left: 0; border-left: 0; }
+/* One row that scrolls sideways where the toolbar does (notes.css). */
+@container note-pane (max-width: 559px) {
+  .note-tablebar { overflow-x: auto; }
+}
+@media (max-width: 1023px) {
+  .note-tablebar { overflow-x: auto; }
+}
