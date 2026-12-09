@@ -121,7 +121,9 @@ type Remover func(ctx context.Context, userID int64) error
 
 // Service manages accounts and groups.
 type Service struct {
-	pool     *pgxpool.Pool
+	pool *pgxpool.Pool
+	// cache keeps the accounts requests are made as (cache.go).
+	cache    rowCache
 	hasher   *password.Hasher
 	sessions SessionEnder
 	notes    *notifications.Service
@@ -979,17 +981,4 @@ func (s *Service) SetGroups(ctx context.Context, actor audit.Actor, id int64, gi
 		s.tellJoinedGroups(ctx, []int64{id})
 	}
 	return nil
-}
-
-// Row is the stored account, or nil when there is none: the access check's
-// one query per request (internal/httpapi).
-func (s *Service) Row(ctx context.Context, id int64) (*store.User, error) {
-	row, err := store.New(s.pool).GetUser(ctx, id)
-	if db.NotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &row, nil
 }

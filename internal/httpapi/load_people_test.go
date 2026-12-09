@@ -68,7 +68,7 @@ var (
 	loadHuge     = flag.Int("load.huge", 2, "folders of 8,000 files, shared with half the people each")
 	loadThink    = flag.Duration("load.think", time.Second, "a person's mean pause between actions")
 	loadConns    = flag.Int("load.dbconns", 40, "Hearth's database pool (live's DATABASE_MAX_CONNS)")
-	loadExtra    = flag.String("load.extra", "nosearch,flatout", "extra phases at the largest level: nosearch (the same mix without search), flatout (100 people, no pauses)")
+	loadExtra    = flag.String("load.extra", "nosearch,flatout", "extra phases at the largest level: nosearch (the same mix without search), flatout (100 people, no pauses); nocache: every phase first with the accounts cache off")
 	loadNoMail   = flag.Bool("load.nomail", false, "leave mail out")
 	loadMailMsgs = flag.Int("load.mailmsgs", 50, "messages in each of the three test mailboxes (every person's account is indexed on its own)")
 )
@@ -579,9 +579,16 @@ func TestManyPeople(t *testing.T) {
 		people   int
 		think    time.Duration
 		noSearch bool
+		// noCache: every request reads its account from the database (the
+		// accounts cache off, internal/users cache.go), for comparison.
+		noCache bool
 	}
 	var phases []phaseDef
+	compare := strings.Contains(*loadExtra, "nocache")
 	for _, l := range levels {
+		if compare {
+			phases = append(phases, phaseDef{name: fmt.Sprintf("%d people, no accounts cache", l), people: l, think: *loadThink, noCache: true})
+		}
 		phases = append(phases, phaseDef{name: fmt.Sprintf("%d people", l), people: l, think: *loadThink})
 	}
 	for _, x := range strings.Split(*loadExtra, ",") {
@@ -589,10 +596,14 @@ func TestManyPeople(t *testing.T) {
 		case "nosearch":
 			phases = append(phases, phaseDef{name: fmt.Sprintf("%d people, no search", top), people: top, think: *loadThink, noSearch: true})
 		case "flatout":
+			if compare {
+				phases = append(phases, phaseDef{name: "100 people, no pauses, no accounts cache", people: min(100, accounts), think: 0, noCache: true})
+			}
 			phases = append(phases, phaseDef{name: "100 people, no pauses", people: min(100, accounts), think: 0})
 		}
 	}
 	for _, ph := range phases {
+		e.accountCache(!ph.noCache)
 		res := runPhase(t, e, mon, people[:ph.people], vocab, ph.name, ph.think, ph.noSearch, mailOn)
 		raw, _ := json.Marshal(res)
 		t.Logf("LOADRESULT %s", raw)

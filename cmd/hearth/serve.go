@@ -287,6 +287,9 @@ func startWeb(ctx context.Context, a *app.App) (http.Handler, error) {
 		return nil, err
 	}
 	go a.Hub.Run(ctx)
+	// The accounts requests are made as, kept in memory while this
+	// instance hears every change to them (internal/users, cache.go).
+	go a.Users.RunCache(ctx)
 	// The web app's files of this and earlier builds, kept in use and in
 	// bounds (WEB_ASSETS_DIR).
 	go a.KeepAssets(ctx)

@@ -614,7 +614,15 @@ var (
 // the operation allows devices) an app password sent as HTTP Basic.
 func (s *Server) resolve(ctx huma.Context, sess *session.Session, a Access) (*Principal, error) {
 	if sess != nil && sess.State == session.Full {
-		row, err := s.users.Row(ctx.Context(), sess.UserID)
+		// The account from memory (internal/users, cache.go), changes to
+		// it heard by every instance within a notification's time; an
+		// admin's operation reads it fresh, so admin rights taken away
+		// stop the very next one on every instance.
+		rowOf := s.users.Row
+		if a.level == levelAdmin {
+			rowOf = s.users.FreshRow
+		}
+		row, err := rowOf(ctx.Context(), sess.UserID)
 		if err != nil {
 			return nil, err
 		}

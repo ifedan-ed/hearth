@@ -36,6 +36,8 @@ type env struct {
 	// cfg is what the app was opened with (a second instance on the same
 	// database: a restart).
 	cfg *config.Config
+	// accountCache turns the accounts cache off and on (newEnv).
+	accountCache func(on bool)
 }
 
 var page = fstest.MapFS{"index.html": {Data: []byte(`<html data-theme="system"><head><link rel="icon" href="/favicon.svg" type="image/svg+xml" /><!--hearth:boot--></head><body><div id="root"></div></body></html>`)}}
@@ -76,6 +78,9 @@ func newEnv(t *testing.T, tweak ...func(*config.Config)) *env {
 		t.Fatal(err)
 	}
 	go a.Hub.Run(ctx)
+	// As serve: the accounts kept in memory, every test with it on.
+	cacheCtx, cacheStop := context.WithCancel(ctx)
+	go a.Users.RunCache(cacheCtx)
 	srv.Config.Handler = h
 	srv.Start()
 	t.Cleanup(func() {
@@ -88,7 +93,27 @@ func newEnv(t *testing.T, tweak ...func(*config.Config)) *env {
 	for n, _ := a.Hub.Subscribers(ctx); n == 0; n, _ = a.Hub.Subscribers(ctx) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	return &env{t: t, app: a, srv: srv, base: u.String(), cfg: cfg}
+	for !a.Users.Listening() {
+		time.Sleep(10 * time.Millisecond)
+	}
+	e := &env{t: t, app: a, srv: srv, base: u.String(), cfg: cfg}
+	// accountCache turns the instance's accounts cache off (every
+	// request reads its account) and on again (the load test compares).
+	e.accountCache = func(on bool) {
+		if !on {
+			cacheStop()
+			for a.Users.Listening() {
+				time.Sleep(10 * time.Millisecond)
+			}
+			return
+		}
+		cacheCtx, cacheStop = context.WithCancel(ctx)
+		go a.Users.RunCache(cacheCtx)
+		for !a.Users.Listening() {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	return e
 }
 
 const pw = "correct horse battery"
